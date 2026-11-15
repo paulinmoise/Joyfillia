@@ -441,7 +441,51 @@ export const slateTheme: DesktopTheme = {
   }
 }
 
+// GWIZABOT: GwizaBot's own skin and the app's default. Warm sand paper, near-black
+// ink, Figtree for text. It is light only: the dark palette is the same as the
+// light one, and a background this bright never takes the `.dark` class, so the
+// app looks the same on a PC set to dark mode. Values mirror the design tokens
+// in src/plugins/gwizabot/ui/tokens.css.
+const GWIZABOT_COLORS: DesktopTheme['colors'] = {
+  background: '#d3cabc',
+  foreground: '#17141f',
+  card: '#e7e1d7',
+  cardForeground: '#17141f',
+  muted: '#c8bfb0',
+  mutedForeground: '#5e587a',
+  popover: '#f4f0ea',
+  popoverForeground: '#17141f',
+  primary: '#17141f',
+  primaryForeground: '#ffffff',
+  secondary: '#ddd5c9',
+  secondaryForeground: '#17141f',
+  accent: '#ddd5c9',
+  accentForeground: '#17141f',
+  border: '#b9b0a1',
+  input: '#b9b0a1',
+  ring: '#17141f',
+  midground: '#17141f',
+  midgroundForeground: '#ffffff',
+  destructive: '#b3261e',
+  destructiveForeground: '#ffffff',
+  sidebarBackground: '#d3cabc',
+  sidebarBorder: '#b9b0a1'
+}
+
+export const gwizabotTheme: DesktopTheme = {
+  name: 'gwizabot',
+  label: 'GwizaBot',
+  description: 'Warm paper, near-black ink',
+  colors: GWIZABOT_COLORS,
+  darkColors: GWIZABOT_COLORS,
+  typography: {
+    fontSans: `"Figtree Variable", "Figtree", ${SYSTEM_SANS}`,
+    fontMono: SYSTEM_MONO
+  }
+}
+
 export const BUILTIN_THEMES: Record<string, DesktopTheme> = {
+  gwizabot: gwizabotTheme,
   nous: nousTheme,
   github: githubTheme,
   catppuccin: catppuccinTheme,
@@ -459,7 +503,8 @@ export const BUILTIN_THEMES: Record<string, DesktopTheme> = {
 export const BUILTIN_THEME_LIST = Object.values(BUILTIN_THEMES)
 
 /** Skin used when nothing is persisted or the persisted name is retired. */
-export const DEFAULT_SKIN_NAME = 'nous'
+// GWIZABOT: the app opens in GwizaBot's skin.
+export const DEFAULT_SKIN_NAME = 'gwizabot'
 
 /** Names that no longer resolve to a skin of their own. A stored pick of one
  *  falls back to DEFAULT_SKIN_NAME, and a cached backend theme under one is

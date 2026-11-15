@@ -9,7 +9,9 @@
 'use strict'
 
 const variants = {
-  '': { display: 'Hermes', kebab: 'hermes', pascal: 'Hermes' },
+  // GWIZABOT: the default build of this fork is GwizaBot. The other variants
+  // are Hermes's own release shapes and are not built from this fork.
+  '': { display: 'GwizaBot', kebab: 'gwizabot', pascal: 'GwizaBot' },
   light: {
     display: 'Hermes Light',
     kebab: 'hermes-light',
@@ -34,6 +36,9 @@ if (!['', 'light', 'bundled', 'store'].includes(variant)) {
 const store = variant === 'store'
 const light = variant === 'light'
 const name = variants[store ? 'bundled' : (variant || '')]
+// GWIZABOT: GwizaBot installs under its own publisher names, so it never
+// shares an app id, data folder or package family with a Hermes install.
+const gwizabot = name === variants['']
 
 // The electron-updater feed channel this build PUBLISHES to. A canary
 // tag (vX.Y.Z+canary.YYYYMMDDTHHMMSSZ) writes canary.yml / light-canary.yml;
@@ -66,14 +71,14 @@ const identity = {
   store,
   light,
   displayName,
-  appId: `com.nousresearch.${name.kebab}${kebabSuffix}`,
+  appId: gwizabot ? `com.gwizabot.desktop${kebabSuffix}` : `com.nousresearch.${name.kebab}${kebabSuffix}`,
   // Store and commit builds do not publish a release feed.
   channel: store || buildCommit ? null : light ? (canary ? 'light-canary' : 'light') : (canary ? 'canary' : 'latest'),
   appNamePascal: `${name.pascal}${pascalSuffix}`,
   artifactNamePascal: name.pascal,
   windowsExecutableName: kebabSuffix ? cliName : displayName,
   cliName,
-  msixAppIdWithOrg: `NousResearch.${name.pascal}${pascalSuffix}`,
+  msixAppIdWithOrg: `${gwizabot ? 'GwizaBot' : 'NousResearch'}.${name.pascal}${pascalSuffix}`,
   ...(store
     ? {
         storeMsix: {

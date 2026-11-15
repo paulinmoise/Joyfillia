@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+/* GWIZABOT: GwizaBot's design tokens (colours, type, radius, glass). They add to the tokens below and replace none. */
+@import './plugins/gwizabot/ui/tokens.css';
 @plugin '@tailwindcss/typography';
 @import 'tw-shimmer';
 @import 'katex/dist/katex.min.css';

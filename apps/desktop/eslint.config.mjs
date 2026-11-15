@@ -34,6 +34,42 @@ export default [
       ]
     }
   },
+  // GWIZABOT: GwizaBot's plugin is a tree of folders (ui/, shell/, screens/), so
+  // its files reach each other with `../`. The fence still holds at the plugin's
+  // edge: one folder down may go up one level, two folders down may go up two,
+  // and nothing reaches `@/…` or another plugin.
+  {
+    files: ['src/plugins/gwizabot/*/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@/*', '../../*', '@hermes/shared'],
+              message: 'GwizaBot files import only @hermes/plugin-sdk, react and their own plugin folder.'
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    files: ['src/plugins/gwizabot/*/*/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@/*', '../../../*', '@hermes/shared'],
+              message: 'GwizaBot files import only @hermes/plugin-sdk, react and their own plugin folder.'
+            }
+          ]
+        }
+      ]
+    }
+  },
   {
     files: ['**/*.test.tsx'],
     rules: {
