@@ -46,11 +46,15 @@ What GwizaBot adds so far: the name and icon, the design tokens and shared parts
 Known gaps, in the order they should be closed:
 
 1. **Hermes's roster pane is not registered** (`src/plugins/hermes-bots/plugin.tsx`). GwizaBot's sidebar replaces it, but the pane also published roster state that Hermes's conversation screen uses: an Agent's name and face on a blank first conversation, per-Agent tab names, messages arriving in an open conversation in the background, and re-opening an idle conversation ahead of time. Two upstream tests about that pane are skipped. Rooms (Hermes group chats) and the schedules side pane have no entry point until GwizaBot's sidebar gets one.
-2. **Sending from Mission Control has not been run against a real engine.** It needs a model key.
+2. **A hired Agent has no model or key of its own.** The key and model set in Settings went to the first profile only (`default`, shown as Gwiza): `keza`'s `config.yaml` has no `model:` section and its `.env` holds no key. Whether such an Agent can answer has not been tried. Hiring must leave an Agent that works.
 3. **Hermes's first run still reaches Nous's servers** (a "guest access" check, a Nous model in the status bar, a prompt to share usage statistics) and shows its own welcome. All to be removed before anyone else gets the app.
 4. **A skin set in the data folder or by an Agent still repaints Hermes's own screens.** GwizaBot's screens paint their own paper and stay readable.
 5. **A packaged build still tells Windows it is Hermes at runtime** (`electron/main.ts`: app name and app id fall back to Hermes for the default build). Fix before the first installer, or Windows notifications will not show.
 6. **Wording:** Hermes's own screens still say "Hermes" and "bot" (about 340 English lines contain "Hermes"). They are replaced as GwizaBot's screens take over.
 7. **The glows-and-glass canvas is not carried in.** The app uses the flat sand canvas with the glass sidebar and cards.
+
+Closed since stage 1:
+
+- **Sending from Mission Control runs against a real engine** (16 November, OpenRouter with `z-ai/glm-5.3-flash`). The first run lost the message: a conversation Hermes has just created is on screen a few seconds before the engine is running it, and its message box says yes to a send in that gap and drops it. `send.ts` now waits until the conversation is connected, sends once, and only calls it sent when the conversation shows the message going out. The record is in `..\gwizabot\docs\research\2026-11-16-first-real-send.md`.
 
 Checks that fail on the development PC for reasons unrelated to GwizaBot are listed in `..\gwizabot\docs\research\2026-11-16-fork-first-run.md`.

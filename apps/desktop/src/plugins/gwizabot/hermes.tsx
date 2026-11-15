@@ -98,11 +98,43 @@ export async function openAgentChat(agentId: string): Promise<void> {
   }
 }
 
+/** True when that conversation is the one on screen. */
+function onScreen(conversationId: string): boolean {
+  return host.state.focusedStoredSessionId.get() === conversationId
+}
+
+/** True once that conversation is on screen and the engine is running it. Hermes shows a
+ *  conversation it has just created a few seconds before that. */
+function connected(conversationId: string): boolean {
+  return onScreen(conversationId) && Boolean(host.state.focusedSessionId.get())
+}
+
+/** Watches that conversation for a message going out: Hermes marks it as working the
+ *  moment one does. Listening, not looking now and then, so a short turn is not missed. */
+function watchForSend(conversationId: string): { taken: () => boolean; stop: () => void } {
+  let taken = false
+
+  const check = () => {
+    if (onScreen(conversationId) && (host.state.busy.get() || host.state.awaitingResponse.get())) {
+      taken = true
+    }
+  }
+
+  const stops = [host.state.busy.listen(check), host.state.awaitingResponse.listen(check)]
+
+  // Already working on something else: Hermes queues the new message behind it.
+  check()
+
+  return { taken: () => taken, stop: () => stops.forEach(stop => stop()) }
+}
+
 /** Sends `text` to the Chief of Staff's conversation as if the Owner had typed it there.
  *  If it cannot be sent, the words are left in that conversation's message box and the Owner is told. */
 export const sendToChiefOfStaff = createSender({
   open: () => openConversation(CHIEF_OF_STAFF_ID),
+  ready: connected,
   submit: (conversationId, text) => host.composer.submit(conversationId, text),
+  watch: watchForSend,
   saveDraft: (conversationId, text) => host.composer.setDraft(conversationId, text),
   notifyFailure: () => host.notify({ kind: 'error', message: t.missionControl.composer.failed }),
   now: () => Date.now(),

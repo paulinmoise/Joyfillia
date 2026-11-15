@@ -17,7 +17,14 @@ vi.mock('@hermes/plugin-sdk', async () => {
     useValue: useStore,
     useQuery: () => world.live,
     host: {
-      state: { gateway: atom('open'), connectionId: atom('local'), focusedStoredSessionId: atom<null | string>(null) },
+      state: {
+        gateway: atom('open'),
+        connectionId: atom('local'),
+        focusedStoredSessionId: atom<null | string>(null),
+        focusedSessionId: atom<null | string>(null),
+        busy: atom(false),
+        awaitingResponse: atom(false)
+      },
       request: vi.fn(),
       composer: { submit: vi.fn(() => true), setDraft: vi.fn(async () => true) },
       notify: vi.fn(),
@@ -38,13 +45,29 @@ import * as hermes from './hermes'
 const START = new Date(2026, 10, 16, 9, 0, 0)
 const seconds = (date: Date) => date.getTime() / 1000
 
+interface Settable<T> {
+  set: (value: T) => void
+}
+
 interface MockHost {
-  state: { gateway: { set: (value: string) => void } }
+  state: {
+    gateway: Settable<string>
+    focusedStoredSessionId: Settable<null | string>
+    focusedSessionId: Settable<null | string>
+    busy: Settable<boolean>
+    awaitingResponse: Settable<boolean>
+  }
   composer: { submit: ReturnType<typeof vi.fn>; setDraft: ReturnType<typeof vi.fn> }
   notify: ReturnType<typeof vi.fn>
 }
 
 const host = sdkHost as unknown as MockHost
+
+/** The conversation `c-1` is on screen and connected, as it is once Hermes has finished opening it. */
+function conversationConnected() {
+  host.state.focusedStoredSessionId.set('c-1')
+  host.state.focusedSessionId.set('runtime-1')
+}
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -53,7 +76,16 @@ beforeEach(() => {
   world.live = { data: [], isError: false }
   world.open = vi.fn(async () => ({ openedId: 'c-1', registryId: 'c-1' }))
   host.state.gateway.set('open')
-  host.composer.submit.mockReset().mockReturnValue(true)
+  host.state.focusedStoredSessionId.set(null)
+  host.state.focusedSessionId.set(null)
+  host.state.busy.set(false)
+  host.state.awaitingResponse.set(false)
+  // A message box that takes the message: the conversation starts working at once.
+  host.composer.submit.mockReset().mockImplementation(() => {
+    host.state.awaitingResponse.set(true)
+
+    return true
+  })
   host.composer.setDraft.mockClear()
   host.notify.mockClear()
 })
@@ -146,6 +178,7 @@ describe('openAgentChat', () => {
 
 describe('sendToChiefOfStaff', () => {
   it("opens the Chief of Staff's conversation and sends there, by its id", async () => {
+    conversationConnected()
 
     await hermes.sendToChiefOfStaff('Find three cake sellers')
 
@@ -153,14 +186,75 @@ describe('sendToChiefOfStaff', () => {
     expect(host.composer.submit).toHaveBeenCalledWith('c-1', 'Find three cake sellers')
   })
 
-  it('tells the Owner and keeps the words when the conversation will not take them', async () => {
+  // A first-ever conversation is on screen a few seconds before it is connected.
+  // Its message box takes a send in that gap and drops it without a word.
+  it('holds the message while the conversation is on screen but not yet connected', async () => {
+    host.state.focusedStoredSessionId.set('c-1')
 
-    host.composer.submit.mockReturnValue(false)
+    const sent = hermes.sendToChiefOfStaff('hello')
+
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(host.composer.submit).not.toHaveBeenCalled()
+
+    host.state.focusedSessionId.set('runtime-1')
+    await vi.advanceTimersByTimeAsync(500)
+    await sent
+
+    expect(host.composer.submit).toHaveBeenCalledTimes(1)
+    expect(host.composer.submit).toHaveBeenCalledWith('c-1', 'hello')
+  })
+
+  it('does not send into another conversation that happens to be connected', async () => {
+    host.state.focusedStoredSessionId.set('someone-else')
+    host.state.focusedSessionId.set('runtime-9')
 
     const sent = hermes.sendToChiefOfStaff('hello')
     const outcome = expect(sent).rejects.toThrow()
 
-    await vi.advanceTimersByTimeAsync(9_000)
+    await vi.advanceTimersByTimeAsync(60_000)
+    await outcome
+
+    expect(host.composer.submit).not.toHaveBeenCalled()
+  })
+
+  it('tells the Owner and keeps the words when the message box says yes and nothing goes out', async () => {
+    conversationConnected()
+    host.composer.submit.mockReset().mockReturnValue(true)
+
+    const sent = hermes.sendToChiefOfStaff('hello')
+    const outcome = expect(sent).rejects.toThrow()
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    await outcome
+
+    expect(host.composer.submit).toHaveBeenCalledTimes(1)
+    expect(host.composer.setDraft).toHaveBeenCalledWith('c-1', 'hello')
+    expect(host.notify).toHaveBeenCalledWith({ kind: 'error', message: "That didn't send. Try again." })
+  })
+
+  it('counts a reply that has already finished by the time it looks', async () => {
+    conversationConnected()
+    // The whole turn happens inside the send: working, then done.
+    host.composer.submit.mockReset().mockImplementation(() => {
+      host.state.busy.set(true)
+      host.state.busy.set(false)
+
+      return true
+    })
+
+    await hermes.sendToChiefOfStaff('hello')
+
+    expect(host.notify).not.toHaveBeenCalled()
+  })
+
+  it('tells the Owner and keeps the words when the conversation will not take them', async () => {
+    conversationConnected()
+    host.composer.submit.mockReset().mockReturnValue(false)
+
+    const sent = hermes.sendToChiefOfStaff('hello')
+    const outcome = expect(sent).rejects.toThrow()
+
+    await vi.advanceTimersByTimeAsync(60_000)
     await outcome
 
     expect(host.composer.setDraft).toHaveBeenCalledWith('c-1', 'hello')
