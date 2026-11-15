@@ -1,0 +1,138 @@
+// Turns what the engine knows about a profile into what GwizaBot shows as an
+// Agent. Pure functions only: no engine calls, no clock, no React.
+import { MASCOT_NAMES, type MascotName } from './ui/mascots/names'
+
+/** An Agent counts as working while its last sign of life is younger than this.
+ *  The engine's workers report at least every 60 s; 150 s bridges one missed report. */
+export const WORKING_WINDOW_MS = 150_000
+
+export type AgentState = 'working' | 'needs-owner' | 'idle'
+
+/** One profile as `hermes.ts` hands it over, already converted to milliseconds. */
+export interface ProfileRow {
+  name: string
+  display_name?: string | null
+  ui_meta?: Record<string, unknown> | null
+  /** Milliseconds since 1970. */
+  lastActiveAt?: number | null
+  lastMessagePreview?: string | null
+  chatSessionId?: string | null
+}
+
+export interface GwizaAgent {
+  /** The profile name. Used to address the Agent; never shown. */
+  id: string
+  name: string
+  /** Empty when none is set. */
+  role: string
+  mascot: MascotName
+  workspace: string | null
+  /** One short line; empty when nothing is known. */
+  status: string
+  state: AgentState
+  /** 'now', '52m', '2h', '3d', or empty. */
+  lastActive: string
+  chatSessionId: string | null
+}
+
+/** Where the roster plugin keeps a profile's title and folder. */
+const ROSTER_KEY = 'hermes-bots'
+/** Where GwizaBot keeps an Agent's mascot and Workspace. */
+const GWIZABOT_KEY = 'gwizabot'
+
+/** The Chief of Staff's and the Helper's drawings are never handed out by default. */
+const ASSIGNABLE: readonly MascotName[] = MASCOT_NAMES.filter(name => name !== 'gwiza' && name !== 'helper')
+
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+
+const STATE_ORDER: Record<AgentState, number> = { 'needs-owner': 0, working: 1, idle: 2 }
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function isMascot(value: unknown): value is MascotName {
+  return typeof value === 'string' && (MASCOT_NAMES as readonly string[]).includes(value)
+}
+
+/** A stable default mascot for an Agent that has none saved. */
+export function mascotFor(id: string): MascotName {
+  let sum = 0
+
+  for (const char of id) {
+    sum += char.codePointAt(0) ?? 0
+  }
+
+  return ASSIGNABLE[sum % ASSIGNABLE.length]
+}
+
+export function relativeAge(lastActiveAt: number | null | undefined, now: number): string {
+  if (lastActiveAt == null || lastActiveAt > now) {
+    return ''
+  }
+
+  const age = now - lastActiveAt
+
+  if (age < MINUTE) {
+    return 'now'
+  }
+
+  if (age < HOUR) {
+    return `${Math.floor(age / MINUTE)}m`
+  }
+
+  if (age < DAY) {
+    return `${Math.floor(age / HOUR)}h`
+  }
+
+  return `${Math.floor(age / DAY)}d`
+}
+
+export function toAgent(row: ProfileRow, ctx: { now: number; waiting: ReadonlySet<string> }): GwizaAgent {
+  const meta = record(row.ui_meta)
+  const roster = record(meta[ROSTER_KEY])
+  const own = record(meta[GWIZABOT_KEY])
+  const lastActiveAt = row.lastActiveAt ?? null
+  const working = lastActiveAt !== null && ctx.now - lastActiveAt < WORKING_WINDOW_MS
+
+  return {
+    id: row.name,
+    name: text(row.display_name) || row.name,
+    role: text(roster.title),
+    mascot: isMascot(own.mascot) ? own.mascot : mascotFor(row.name),
+    workspace: text(own.workspace) || text(roster.sectionName) || null,
+    status: text(row.lastMessagePreview).split('\n')[0].trim(),
+    state: ctx.waiting.has(row.name) ? 'needs-owner' : working ? 'working' : 'idle',
+    lastActive: relativeAge(lastActiveAt, ctx.now),
+    chatSessionId: row.chatSessionId ?? null
+  }
+}
+
+/** Agents with no Workspace first, then Workspaces by name. Inside a group:
+ *  whoever needs the Owner, then whoever is working, then by name. */
+export function groupByWorkspace(agents: GwizaAgent[]): { workspace: string | null; agents: GwizaAgent[] }[] {
+  const groups = new Map<string | null, GwizaAgent[]>()
+
+  for (const agent of agents) {
+    const members = groups.get(agent.workspace)
+
+    if (members) {
+      members.push(agent)
+    } else {
+      groups.set(agent.workspace, [agent])
+    }
+  }
+
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a === null ? -1 : b === null ? 1 : a.localeCompare(b)))
+    .map(([workspace, members]) => ({
+      workspace,
+      agents: members.sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || a.name.localeCompare(b.name))
+    }))
+}

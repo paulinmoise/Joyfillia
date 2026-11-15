@@ -1,0 +1,188 @@
+import { describe, expect, it } from 'vitest'
+
+import { groupByWorkspace, type GwizaAgent, mascotFor, type ProfileRow, relativeAge, toAgent, WORKING_WINDOW_MS } from './agents'
+import { MASCOT_NAMES } from './ui/mascots/names'
+
+const NOW = 1_800_000_000_000
+const ctx = (waiting: string[] = []) => ({ now: NOW, waiting: new Set(waiting) })
+const agent = (row: ProfileRow, waiting: string[] = []): GwizaAgent => toAgent(row, ctx(waiting))
+
+describe('toAgent', () => {
+  it('uses the display name when there is one', () => {
+    expect(agent({ name: 'keza', display_name: 'Keza' }).name).toBe('Keza')
+  })
+
+  it('falls back to the profile name when the display name is missing or blank', () => {
+    expect(agent({ name: 'keza' }).name).toBe('keza')
+    expect(agent({ name: 'keza', display_name: null }).name).toBe('keza')
+    expect(agent({ name: 'keza', display_name: '  ' }).name).toBe('keza')
+  })
+
+  it('keeps the profile name as the id', () => {
+    expect(agent({ name: 'keza', display_name: 'Keza' }).id).toBe('keza')
+  })
+
+  it('reads the role from the roster title', () => {
+    expect(agent({ name: 'keza', ui_meta: { 'hermes-bots': { title: 'Researcher' } } }).role).toBe('Researcher')
+  })
+
+  it('has an empty role when nothing usable is stored', () => {
+    expect(agent({ name: 'keza' }).role).toBe('')
+    expect(agent({ name: 'keza', ui_meta: null }).role).toBe('')
+    expect(agent({ name: 'keza', ui_meta: { 'hermes-bots': { title: 7 } } }).role).toBe('')
+    expect(agent({ name: 'keza', ui_meta: { 'hermes-bots': 'broken' } }).role).toBe('')
+  })
+
+  it('uses the saved mascot when it is a real one', () => {
+    expect(agent({ name: 'keza', ui_meta: { gwizabot: { mascot: 'teta' } } }).mascot).toBe('teta')
+  })
+
+  it('picks a mascot from the id when the saved one is missing or unknown', () => {
+    const fallback = mascotFor('keza')
+
+    expect(agent({ name: 'keza' }).mascot).toBe(fallback)
+    expect(agent({ name: 'keza', ui_meta: { gwizabot: { mascot: 'dragon' } } }).mascot).toBe(fallback)
+    expect(agent({ name: 'keza', ui_meta: { gwizabot: { mascot: 42 } } }).mascot).toBe(fallback)
+  })
+
+  it("reads the Workspace from GwizaBot's own record first", () => {
+    const row: ProfileRow = {
+      name: 'keza',
+      ui_meta: { gwizabot: { workspace: 'MenyaAI' }, 'hermes-bots': { sectionName: 'Old folder' } }
+    }
+
+    expect(agent(row).workspace).toBe('MenyaAI')
+  })
+
+  it('falls back to the roster section, then to no Workspace', () => {
+    expect(agent({ name: 'keza', ui_meta: { 'hermes-bots': { sectionName: 'MenyaAI' } } }).workspace).toBe('MenyaAI')
+    expect(agent({ name: 'keza', ui_meta: { gwizabot: { workspace: '   ' } } }).workspace).toBeNull()
+    expect(agent({ name: 'keza' }).workspace).toBeNull()
+  })
+
+  it('is working just inside the window and idle just outside it', () => {
+    expect(WORKING_WINDOW_MS).toBe(150_000)
+    expect(agent({ name: 'keza', lastActiveAt: NOW - 149_000 }).state).toBe('working')
+    expect(agent({ name: 'keza', lastActiveAt: NOW - 151_000 }).state).toBe('idle')
+    expect(agent({ name: 'keza', lastActiveAt: null }).state).toBe('idle')
+    expect(agent({ name: 'keza' }).state).toBe('idle')
+  })
+
+  it('needs the Owner when it is waiting, even while working', () => {
+    expect(agent({ name: 'keza', lastActiveAt: NOW - 1_000 }, ['keza']).state).toBe('needs-owner')
+    expect(agent({ name: 'keza' }, ['keza']).state).toBe('needs-owner')
+    expect(agent({ name: 'keza' }, ['shema']).state).toBe('idle')
+  })
+
+  it('shows the first line of the last message as the status', () => {
+    expect(agent({ name: 'keza', lastMessagePreview: 'Reading seller pages\nand more' }).status).toBe('Reading seller pages')
+    expect(agent({ name: 'keza', lastMessagePreview: '  Comparing prices  ' }).status).toBe('Comparing prices')
+    expect(agent({ name: 'keza', lastMessagePreview: null }).status).toBe('')
+    expect(agent({ name: 'keza' }).status).toBe('')
+  })
+
+  it('carries the conversation id through', () => {
+    expect(agent({ name: 'keza', chatSessionId: 'abc' }).chatSessionId).toBe('abc')
+    expect(agent({ name: 'keza' }).chatSessionId).toBeNull()
+  })
+
+  it('returns a complete Agent from a row with only a name', () => {
+    expect(agent({ name: 'x' })).toEqual({
+      id: 'x',
+      name: 'x',
+      role: '',
+      mascot: mascotFor('x'),
+      workspace: null,
+      status: '',
+      state: 'idle',
+      lastActive: '',
+      chatSessionId: null
+    })
+  })
+
+  it('maps one hundred rows without error', () => {
+    const rows = Array.from({ length: 100 }, (_, i): ProfileRow => ({ name: `agent-${i}`, lastActiveAt: NOW - i * 10_000 }))
+
+    expect(rows.map(row => agent(row))).toHaveLength(100)
+  })
+})
+
+describe('mascotFor', () => {
+  it('gives the same mascot for the same id every time', () => {
+    expect(mascotFor('keza')).toBe(mascotFor('keza'))
+  })
+
+  it('never gives the Chief of Staff or the Helper drawing', () => {
+    const picks = 'abcdefghijklmnopqrstuvwxyz'.split('').map(mascotFor)
+
+    expect(picks).not.toContain('gwiza')
+    expect(picks).not.toContain('helper')
+
+    for (const pick of picks) {
+      expect(MASCOT_NAMES).toContain(pick)
+    }
+  })
+
+  it('spreads ids over several mascots', () => {
+    expect(new Set('abcdefghijklmnopqrstuvwxyz'.split('').map(mascotFor)).size).toBeGreaterThanOrEqual(4)
+  })
+})
+
+describe('relativeAge', () => {
+  it('says now under a minute', () => {
+    expect(relativeAge(NOW - 59_000, NOW)).toBe('now')
+    expect(relativeAge(NOW, NOW)).toBe('now')
+  })
+
+  it('counts minutes, hours and days', () => {
+    expect(relativeAge(NOW - 52 * 60_000, NOW)).toBe('52m')
+    expect(relativeAge(NOW - 2 * 3_600_000, NOW)).toBe('2h')
+    expect(relativeAge(NOW - 3 * 86_400_000, NOW)).toBe('3d')
+  })
+
+  it('is empty when the time is unknown or in the future', () => {
+    expect(relativeAge(null, NOW)).toBe('')
+    expect(relativeAge(undefined, NOW)).toBe('')
+    expect(relativeAge(NOW + 5_000, NOW)).toBe('')
+  })
+})
+
+describe('groupByWorkspace', () => {
+  const make = (id: string, workspace: string | null, state: GwizaAgent['state'] = 'idle'): GwizaAgent => ({
+    id,
+    name: id,
+    role: '',
+    mascot: 'keza',
+    workspace,
+    status: '',
+    state,
+    lastActive: '',
+    chatSessionId: null
+  })
+
+  it('puts Agents with no Workspace in one group, first', () => {
+    const groups = groupByWorkspace([make('a', 'Zeta'), make('b', null), make('c', null), make('d', 'Alpha')])
+
+    expect(groups.map(group => group.workspace)).toEqual([null, 'Alpha', 'Zeta'])
+    expect(groups[0].agents.map(a => a.id)).toEqual(['b', 'c'])
+  })
+
+  it('leaves out the no-Workspace group when every Agent has one', () => {
+    expect(groupByWorkspace([make('a', 'Alpha')]).map(group => group.workspace)).toEqual(['Alpha'])
+  })
+
+  it('orders a group by who needs the Owner, then who is working, then by name', () => {
+    const groups = groupByWorkspace([
+      make('zed', 'Alpha'),
+      make('amy', 'Alpha'),
+      make('bob', 'Alpha', 'working'),
+      make('cat', 'Alpha', 'needs-owner')
+    ])
+
+    expect(groups[0].agents.map(a => a.id)).toEqual(['cat', 'bob', 'amy', 'zed'])
+  })
+
+  it('returns no groups for no Agents', () => {
+    expect(groupByWorkspace([])).toEqual([])
+  })
+})
