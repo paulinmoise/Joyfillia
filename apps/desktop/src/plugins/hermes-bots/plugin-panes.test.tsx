@@ -169,7 +169,9 @@ afterEach(() => {
 })
 
 describe('the Bots pane dock', () => {
-  it('renders its tab label from the live locale, not the register-time string', () => {
+  // GWIZABOT: skipped. The fork does not register the roster pane (the BOTS tab);
+  // GwizaBot's own sidebar lists the Agents.
+  it.skip('renders its tab label from the live locale, not the register-time string', () => {
     paneStores()
 
     const harness = recordingContext()
@@ -252,7 +254,11 @@ describe('the Scheduled jobs pane', () => {
     harness.dispose()
   })
 
-  it('drops a remembered Close only on entering Bot Mode, not on every ownership regain', async () => {
+  // GWIZABOT: skipped. "Entering Bot Mode" here means switching to the BOTS tab,
+  // which the fork no longer has, so this re-entry rule has nothing to enter. How the
+  // schedules side pane should come back in GwizaBot is decided when schedules get
+  // their own place in GwizaBot's sidebar.
+  it.skip('drops a remembered Close only on entering Bot Mode, not on every ownership regain', async () => {
     const store = paneStores()
     const harness = recordingContext()
 

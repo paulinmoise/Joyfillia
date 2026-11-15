@@ -1,0 +1,133 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { GwizaAgent } from '../agents'
+
+const hermes = vi.hoisted(() => ({
+  useAgents: vi.fn(),
+  openAgentChat: vi.fn(),
+  openHireAgent: vi.fn(),
+  HireAgentHost: () => null,
+  useCurrentPath: vi.fn(() => '/mission-control'),
+  goTo: vi.fn()
+}))
+
+vi.mock('../hermes', () => hermes)
+
+import GwizaSidebar from './Sidebar'
+
+const agent = (over: Partial<GwizaAgent> & { id: string }): GwizaAgent => ({
+  name: over.id,
+  role: '',
+  mascot: 'keza',
+  workspace: null,
+  status: '',
+  state: 'idle',
+  lastActive: '',
+  chatSessionId: null,
+  ...over
+})
+
+const STAFF: GwizaAgent[] = [
+  agent({ id: 'keza', name: 'Keza', role: 'Researcher', workspace: 'MenyaAI', state: 'working', status: 'Reading seller pages' }),
+  agent({ id: 'teta', name: 'Teta', role: 'Writer', workspace: 'MenyaAI', state: 'needs-owner', status: 'Waiting for your OK' }),
+  agent({ id: 'mutoni', name: 'Mutoni', role: 'Support', workspace: 'GwizaLender', lastActive: '2h' })
+]
+
+beforeEach(() => {
+  hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'ready' })
+  hermes.openAgentChat.mockResolvedValue(undefined)
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('GwizaSidebar', () => {
+  it('lists every Agent under its Workspace', () => {
+    render(<GwizaSidebar />)
+
+    expect(screen.getByText('MenyaAI')).toBeTruthy()
+    expect(screen.getByText('GwizaLender')).toBeTruthy()
+
+    for (const name of ['Keza', 'Teta', 'Mutoni']) {
+      expect(screen.getByText(name)).toBeTruthy()
+    }
+
+    expect(screen.getByText('Researcher')).toBeTruthy()
+    expect(screen.getByText('Reading seller pages')).toBeTruthy()
+    expect(screen.getByText('2h')).toBeTruthy()
+  })
+
+  it('never calls an Agent a bot or a profile', () => {
+    const { container } = render(<GwizaSidebar />)
+
+    expect(container.textContent ?? '').not.toMatch(/\bbots?\b|\bprofiles?\b/i)
+  })
+
+  it('marks an Agent that is waiting for the Owner', () => {
+    render(<GwizaSidebar />)
+
+    expect(screen.getAllByLabelText('Needs you')).toHaveLength(1)
+  })
+
+  it('says the Agents are starting while the engine connects', () => {
+    hermes.useAgents.mockReturnValue({ agents: [], reach: 'connecting' })
+    render(<GwizaSidebar />)
+
+    expect(screen.getByText('Starting your Agents…')).toBeTruthy()
+    expect(screen.queryByText('No Agents yet')).toBeNull()
+  })
+
+  it('keeps the last known Agents, dimmed, when the engine cannot be reached', () => {
+    hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'lost' })
+    render(<GwizaSidebar />)
+
+    expect(screen.getByText("Can't reach your Agents. Trying again…")).toBeTruthy()
+    expect(screen.getByText('Keza')).toBeTruthy()
+    expect(screen.getByRole('navigation', { name: 'Agents by Workspace' }).getAttribute('data-stale')).toBe('true')
+  })
+
+  it('offers to hire the first Agent when there are none', () => {
+    hermes.useAgents.mockReturnValue({ agents: [], reach: 'ready' })
+    render(<GwizaSidebar />)
+
+    expect(screen.getByText('No Agents yet')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Hire your first Agent' }))
+    expect(hermes.openHireAgent).toHaveBeenCalledTimes(1)
+  })
+
+  it("opens an Agent's conversation when its row is clicked", () => {
+    render(<GwizaSidebar />)
+
+    fireEvent.click(screen.getByRole('button', { name: /Keza/ }))
+    expect(hermes.openAgentChat).toHaveBeenCalledWith('keza')
+  })
+
+  it('says so on the row when a conversation will not open, and does not crash', async () => {
+    hermes.openAgentChat.mockRejectedValue(new Error('engine said no'))
+    render(<GwizaSidebar />)
+
+    fireEvent.click(screen.getByRole('button', { name: /Mutoni/ }))
+
+    await waitFor(() => expect(screen.getByText("Couldn't open this conversation")).toBeTruthy())
+    expect(screen.getByText('Keza')).toBeTruthy()
+  })
+
+  it('cuts a very long name short and keeps its width', () => {
+    const long = 'A'.repeat(60)
+
+    hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'long', name: long })], reach: 'ready' })
+    render(<GwizaSidebar />)
+
+    expect(screen.getByText(long).className).toContain('truncate')
+  })
+
+  it('goes to Mission Control from the logo and the menu', () => {
+    render(<GwizaSidebar />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mission Control' }))
+    expect(hermes.goTo).toHaveBeenCalledWith('/mission-control')
+  })
+})

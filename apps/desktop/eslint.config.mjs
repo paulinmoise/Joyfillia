@@ -55,6 +55,24 @@ export default [
     }
   },
   {
+    // GWIZABOT: hermes.tsx is the plugin's single door to Hermes's own roster,
+    // conversation and new-profile parts, which the SDK does not offer.
+    files: ['src/plugins/gwizabot/hermes.tsx'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@/*', '../*', '!../hermes-bots', '!../hermes-bots/*', '@hermes/shared'],
+              message: 'hermes.tsx may reach @hermes/plugin-sdk and the hermes-bots plugin, nothing else.'
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
     files: ['src/plugins/gwizabot/*/*/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [

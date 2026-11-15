@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
-import { groupByWorkspace, type GwizaAgent, mascotFor, type ProfileRow, relativeAge, toAgent, WORKING_WINDOW_MS } from './agents'
+import {
+  asChiefOfStaff,
+  groupByWorkspace,
+  type GwizaAgent,
+  mascotFor,
+  type ProfileRow,
+  relativeAge,
+  toAgent,
+  WORKING_WINDOW_MS
+} from './agents'
 import { MASCOT_NAMES } from './ui/mascots/names'
 
 const NOW = 1_800_000_000_000
@@ -60,16 +69,30 @@ describe('toAgent', () => {
     expect(agent({ name: 'keza' }).workspace).toBeNull()
   })
 
-  it('is working just inside the window and idle just outside it', () => {
+  it('is working while a worker reported in just inside the window, and idle just outside it', () => {
     expect(WORKING_WINDOW_MS).toBe(150_000)
-    expect(agent({ name: 'keza', lastActiveAt: NOW - 149_000 }).state).toBe('working')
-    expect(agent({ name: 'keza', lastActiveAt: NOW - 151_000 }).state).toBe('idle')
-    expect(agent({ name: 'keza', lastActiveAt: null }).state).toBe('idle')
+    expect(agent({ name: 'keza', workerActiveAt: NOW - 149_000 }).state).toBe('working')
+    expect(agent({ name: 'keza', workerActiveAt: NOW - 151_000 }).state).toBe('idle')
+    expect(agent({ name: 'keza', workerActiveAt: null }).state).toBe('idle')
     expect(agent({ name: 'keza' }).state).toBe('idle')
   })
 
+  it('is working while a conversation of its own is mid-reply', () => {
+    expect(agent({ name: 'keza', busy: true }).state).toBe('working')
+    expect(agent({ name: 'keza', busy: false }).state).toBe('idle')
+  })
+
+  it('is not working just because it spoke recently', () => {
+    // A reply that finished 100 s ago is over; only `busy` or a live worker means work is going on.
+    const row: ProfileRow = { name: 'keza', lastActiveAt: NOW - 100_000 }
+
+    expect(agent(row).state).toBe('idle')
+    expect(agent(row).lastActive).toBe('1m')
+  })
+
   it('needs the Owner when it is waiting, even while working', () => {
-    expect(agent({ name: 'keza', lastActiveAt: NOW - 1_000 }, ['keza']).state).toBe('needs-owner')
+    expect(agent({ name: 'keza', busy: true }, ['keza']).state).toBe('needs-owner')
+    expect(agent({ name: 'keza', workerActiveAt: NOW - 1_000 }, ['keza']).state).toBe('needs-owner')
     expect(agent({ name: 'keza' }, ['keza']).state).toBe('needs-owner')
     expect(agent({ name: 'keza' }, ['shema']).state).toBe('idle')
   })
@@ -184,5 +207,33 @@ describe('groupByWorkspace', () => {
 
   it('returns no groups for no Agents', () => {
     expect(groupByWorkspace([])).toEqual([])
+  })
+})
+
+describe('asChiefOfStaff', () => {
+  const base: GwizaAgent = {
+    id: 'default',
+    name: 'default',
+    role: '',
+    mascot: 'keza',
+    workspace: 'MenyaAI',
+    status: 'Hello',
+    state: 'working',
+    lastActive: 'now',
+    chatSessionId: 'c1'
+  }
+
+  const labels = { name: 'Gwiza', role: 'Chief of Staff' }
+
+  it("gives the Company's first Agent its name, role and mascot, in no Workspace", () => {
+    expect(asChiefOfStaff(base, labels)).toEqual({ ...base, name: 'Gwiza', role: 'Chief of Staff', mascot: 'gwiza', workspace: null })
+  })
+
+  it('keeps a name and role the Owner has chosen', () => {
+    const renamed = asChiefOfStaff({ ...base, name: 'Imena', role: 'Right hand' }, labels)
+
+    expect(renamed.name).toBe('Imena')
+    expect(renamed.role).toBe('Right hand')
+    expect(renamed.mascot).toBe('gwiza')
   })
 })

@@ -2,7 +2,7 @@
 // Agent. Pure functions only: no engine calls, no clock, no React.
 import { MASCOT_NAMES, type MascotName } from './ui/mascots/names'
 
-/** An Agent counts as working while its last sign of life is younger than this.
+/** A background worker counts as alive while its last report is younger than this.
  *  The engine's workers report at least every 60 s; 150 s bridges one missed report. */
 export const WORKING_WINDOW_MS = 150_000
 
@@ -13,8 +13,12 @@ export interface ProfileRow {
   name: string
   display_name?: string | null
   ui_meta?: Record<string, unknown> | null
-  /** Milliseconds since 1970. */
+  /** When it last did anything, in milliseconds since 1970. Only feeds the "2h" label. */
   lastActiveAt?: number | null
+  /** When a background worker of this Agent last reported in, in milliseconds since 1970. */
+  workerActiveAt?: number | null
+  /** One of its conversations is mid-reply right now. */
+  busy?: boolean
   lastMessagePreview?: string | null
   chatSessionId?: string | null
 }
@@ -99,7 +103,9 @@ export function toAgent(row: ProfileRow, ctx: { now: number; waiting: ReadonlySe
   const roster = record(meta[ROSTER_KEY])
   const own = record(meta[GWIZABOT_KEY])
   const lastActiveAt = row.lastActiveAt ?? null
-  const working = lastActiveAt !== null && ctx.now - lastActiveAt < WORKING_WINDOW_MS
+  const workerActiveAt = row.workerActiveAt ?? null
+  // A reply that ended a minute ago is finished work: only a reply in progress or a live worker counts.
+  const working = row.busy === true || (workerActiveAt !== null && ctx.now - workerActiveAt < WORKING_WINDOW_MS)
 
   return {
     id: row.name,
@@ -135,4 +141,17 @@ export function groupByWorkspace(agents: GwizaAgent[]): { workspace: string | nu
       workspace,
       agents: members.sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || a.name.localeCompare(b.name))
     }))
+}
+
+/** The Company's first Agent is its Chief of Staff: it wears the Gwiza mascot,
+ *  belongs to no single Workspace, and takes the given name and role until the
+ *  Owner chooses others. */
+export function asChiefOfStaff(agent: GwizaAgent, labels: { name: string; role: string }): GwizaAgent {
+  return {
+    ...agent,
+    name: agent.name === agent.id ? labels.name : agent.name,
+    role: agent.role || labels.role,
+    mascot: 'gwiza',
+    workspace: null
+  }
 }
