@@ -66,6 +66,34 @@ export async function openAgentChat(agentId: string): Promise<void> {
   await openBotCanonicalChat(agentId)
 }
 
+const FOCUS_WAIT_MS = 8_000
+const FOCUS_POLL_MS = 100
+
+/** Opens the Chief of Staff's conversation and sends `text` there as if the Owner had typed it. */
+export async function sendToChiefOfStaff(text: string): Promise<void> {
+  const opened = await openBotCanonicalChat(CHIEF_OF_STAFF_ID)
+
+  if (!opened) {
+    throw new Error("the Chief of Staff's conversation did not open")
+  }
+
+  // The message goes through the conversation's own message box, which exists
+  // only once that conversation is the one on screen.
+  const deadline = Date.now() + FOCUS_WAIT_MS
+
+  while (host.state.focusedStoredSessionId.get() !== opened.openedId) {
+    if (Date.now() > deadline) {
+      throw new Error("the Chief of Staff's conversation did not come to the front")
+    }
+
+    await new Promise(resolve => setTimeout(resolve, FOCUS_POLL_MS))
+  }
+
+  if (!host.composer.submit(null, text)) {
+    throw new Error('the message box refused the message')
+  }
+}
+
 const $hiring = atom(false)
 
 /** Opens the dialog for adding an Agent. `HireAgentHost` must be mounted somewhere. */
