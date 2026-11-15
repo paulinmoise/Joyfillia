@@ -9,6 +9,7 @@ const hermes = vi.hoisted(() => ({
   openHireAgent: vi.fn(),
   HireAgentHost: () => null,
   useCurrentPath: vi.fn(() => '/mission-control'),
+  useOpenConversationId: vi.fn((): null | string => null),
   goTo: vi.fn()
 }))
 
@@ -36,6 +37,8 @@ const STAFF: GwizaAgent[] = [
 
 beforeEach(() => {
   hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'ready' })
+  hermes.useCurrentPath.mockReturnValue('/mission-control')
+  hermes.useOpenConversationId.mockReturnValue(null)
   hermes.openAgentChat.mockResolvedValue(undefined)
 })
 
@@ -87,6 +90,46 @@ describe('GwizaSidebar', () => {
     expect(screen.getByText("Can't reach your Agents. Trying again…")).toBeTruthy()
     expect(screen.getByText('Keza')).toBeTruthy()
     expect(screen.getByRole('navigation', { name: 'Agents by Workspace' }).getAttribute('data-stale')).toBe('true')
+  })
+
+  it('dims the last known Agents while reconnecting too, so an old list never passes for a live one', () => {
+    hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'connecting' })
+    render(<GwizaSidebar />)
+
+    expect(screen.getByRole('navigation', { name: 'Agents by Workspace' }).getAttribute('data-stale')).toBe('true')
+  })
+
+  it('does not dim the list while the engine is reachable', () => {
+    render(<GwizaSidebar />)
+
+    expect(screen.getByRole('navigation', { name: 'Agents by Workspace' }).getAttribute('data-stale')).toBe('false')
+  })
+
+  it('marks the Agent whose conversation is on screen', () => {
+    hermes.useCurrentPath.mockReturnValue('/c-keza')
+    hermes.useOpenConversationId.mockReturnValue('c-keza')
+    hermes.useAgents.mockReturnValue({
+      agents: [agent({ id: 'keza', name: 'Keza', chatSessionId: 'c-keza' }), agent({ id: 'teta', name: 'Teta', chatSessionId: 'c-teta' })],
+      reach: 'ready'
+    })
+    render(<GwizaSidebar />)
+
+    expect(screen.getByRole('button', { name: /Keza/ }).getAttribute('aria-current')).toBe('true')
+    expect(screen.getByRole('button', { name: /Teta/ }).getAttribute('aria-current')).toBeNull()
+  })
+
+  it('marks no Agent while Mission Control is on screen, even if a conversation still holds focus behind it', () => {
+    hermes.useOpenConversationId.mockReturnValue('c-keza')
+    hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'keza', name: 'Keza', chatSessionId: 'c-keza' })], reach: 'ready' })
+    render(<GwizaSidebar />)
+
+    expect(screen.getByRole('button', { name: /Keza/ }).getAttribute('aria-current')).toBeNull()
+  })
+
+  it('paints its own paper, so it stays readable whatever skin the rest of the app is in', () => {
+    const { container } = render(<GwizaSidebar />)
+
+    expect((container.firstElementChild as HTMLElement).className).toContain('bg-canvas')
   })
 
   it('offers to hire the first Agent when there are none', () => {

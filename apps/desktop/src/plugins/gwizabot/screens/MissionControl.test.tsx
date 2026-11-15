@@ -63,6 +63,21 @@ describe('MissionControl', () => {
     expect(hermes.openAgentChat).toHaveBeenCalledWith('teta')
   })
 
+  it('says so on the card when a waiting conversation will not open', async () => {
+    hermes.openAgentChat.mockRejectedValue(new Error('engine said no'))
+    render(<MissionControl />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }))
+
+    await waitFor(() => expect(screen.getByText("Couldn't open this conversation")).toBeTruthy())
+  })
+
+  it('paints its own paper, so it stays readable whatever skin the rest of the app is in', () => {
+    const { container } = render(<MissionControl />)
+
+    expect((container.firstElementChild as HTMLElement).className).toContain('bg-canvas')
+  })
+
   it('says so when nothing is waiting', () => {
     hermes.useAgents.mockReturnValue({ agents: [STAFF[0], STAFF[1]], reach: 'ready' })
     render(<MissionControl />)

@@ -1,6 +1,7 @@
 import { type FormEvent, type ReactNode, useState } from 'react'
 
 import type { GwizaAgent } from '../agents'
+import { useNow } from '../clock'
 import { openAgentChat, openHireAgent, sendToChiefOfStaff, useAgents } from '../hermes'
 import { t } from '../i18n'
 import { greeting, liveNow, needsYou, summaryLine, todayLine } from '../missionControl'
@@ -18,13 +19,14 @@ const shell = t.shell
 /** The Owner's home page: what needs them, what is moving, and a box to tell the Chief of Staff what they need. */
 export function MissionControl() {
   const { agents, reach } = useAgents()
-  const now = new Date()
+  // Ticks, so a window left open overnight greets the Owner with the right day.
+  const now = new Date(useNow())
   const waiting = needsYou(agents)
   const working = liveNow(agents)
   const chief = agents.find(agent => agent.mascot === 'gwiza')
 
   return (
-    <div className="flex h-full min-h-0 flex-col items-center gap-6 overflow-y-auto p-3 pl-1.5 text-ink">
+    <div className="flex h-full min-h-0 flex-col items-center gap-6 overflow-y-auto bg-canvas p-3 pl-1.5 text-ink">
       <header className="flex w-full shrink-0 items-center justify-between">
         <Glass className="flex h-[42px] items-center rounded-field px-3.5">
           <span className="text-body font-semibold whitespace-nowrap text-ink-quiet">{todayLine(now)}</span>
@@ -100,22 +102,40 @@ function NeedsYou({ waiting }: { waiting: GwizaAgent[] }) {
       ) : (
         <ul className="flex flex-col">
           {waiting.map(agent => (
-            <li className="flex items-start gap-3 border-t border-line py-3.5 last:pb-0" key={agent.id}>
-              <Mascot name={agent.mascot} size={44} />
-              <div className="flex min-w-0 flex-1 flex-col gap-2">
-                <div className="flex flex-col gap-0.5">
-                  <div className="text-body-lg leading-[21px] font-bold">{text.needsYou.waiting(agent.name)}</div>
-                  {agent.status && <div className="line-clamp-2 text-small text-ink-quiet">{agent.status}</div>}
-                </div>
-                <div>
-                  <Button onClick={() => void openAgentChat(agent.id).catch(() => {})}>{text.needsYou.open}</Button>
-                </div>
-              </div>
-            </li>
+            <WaitingAgent agent={agent} key={agent.id} />
           ))}
         </ul>
       )}
     </Card>
+  )
+}
+
+function WaitingAgent({ agent }: { agent: GwizaAgent }) {
+  const [failed, setFailed] = useState(false)
+
+  const open = () => {
+    setFailed(false)
+    openAgentChat(agent.id).catch(() => setFailed(true))
+  }
+
+  return (
+    <li className="flex items-start gap-3 border-t border-line py-3.5 last:pb-0">
+      <Mascot name={agent.mascot} size={44} />
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex flex-col gap-0.5">
+          <div className="text-body-lg leading-[21px] font-bold">{text.needsYou.waiting(agent.name)}</div>
+          {agent.status && <div className="line-clamp-2 text-small text-ink-quiet">{agent.status}</div>}
+        </div>
+        <div className="flex items-center gap-2.5">
+          <Button onClick={open}>{text.needsYou.open}</Button>
+          {failed && (
+            <span className="text-small font-semibold text-stop-ink" role="alert">
+              {shell.roster.openFailed}
+            </span>
+          )}
+        </div>
+      </div>
+    </li>
   )
 }
 

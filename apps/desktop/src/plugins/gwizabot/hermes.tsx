@@ -3,95 +3,115 @@
 // its new-profile dialog. Everything else in this plugin goes through here, so
 // a Hermes update that moves those parts is fixed in one place.
 import { atom, host, useQuery, useValue } from '@hermes/plugin-sdk'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useLocation } from 'react-router'
 
 import { openBotCanonicalChat } from '../hermes-bots/canonical-chat'
 import { CreateAgentDialog } from '../hermes-bots/create-dialog'
-import { useRoster } from '../hermes-bots/data'
+import { cachedUnionRoster, useRoster } from '../hermes-bots/data'
 
 import { asChiefOfStaff, type GwizaAgent, toAgent } from './agents'
+import { useNow } from './clock'
 import { type EngineLiveSession, type EngineProfile, toProfileRows } from './engine'
 import { t } from './i18n'
+import { type Reach, resolveReach } from './reach'
+import { createSender } from './send'
+
+export type { Reach } from './reach'
 
 /** The engine's first profile, which GwizaBot presents as the Chief of Staff. */
 const CHIEF_OF_STAFF_ID = 'default'
 const REFRESH_MS = 5_000
+/** Long enough for a busy engine, short enough that a stuck one is noticed. */
+const LIVE_TIMEOUT_MS = 10_000
 
-/** Whether the screens can talk to the engine that runs the Agents. */
-export type Reach = 'connecting' | 'ready' | 'lost'
+/** Set once the engine has answered, so a later reconnect reads as lost, not as starting. */
+const $reachedBefore = atom(false)
 
-export function useReach(): Reach {
-  const socket = useValue(host.state.gateway)
+/** Rows the engine serves on this PC. Agents served from another computer are a later feature. */
+type RosterRows = NonNullable<NonNullable<ReturnType<typeof useRoster>['data']>['profiles']>
 
-  return socket === 'open' ? 'ready' : socket === 'idle' || socket === 'connecting' ? 'connecting' : 'lost'
+function localRows(rows: RosterRows | undefined): RosterRows {
+  return (rows ?? []).filter(row => !row.remoteSource && !row.ghost && !row.unserved)
 }
 
-/** Every Agent on this PC, refreshed every few seconds, with how reachable the engine is. */
+/** Every Agent on this PC, refreshed every few seconds, with how far that list can be trusted. */
 export function useAgents(): { agents: GwizaAgent[]; reach: Reach } {
-  const socket = useReach()
+  const socket = useValue(host.state.gateway)
   const connectionId = useValue(host.state.connectionId)
+  const reachedBefore = useValue($reachedBefore)
   const roster = useRoster()
+  // Ages "working" and "2h" even while the engine's answers stay the same.
+  const now = useNow()
 
   const live = useQuery({
     queryKey: ['gwizabot', 'live-sessions', connectionId],
-    queryFn: async () => (await host.request<{ sessions?: EngineLiveSession[] }>('session.active_list')).sessions ?? [],
-    enabled: socket === 'ready',
+    queryFn: async () =>
+      (await host.request<{ sessions?: EngineLiveSession[] }>('session.active_list', {}, LIVE_TIMEOUT_MS)).sessions ?? [],
+    enabled: socket === 'open',
     refetchInterval: REFRESH_MS
   })
+
+  const reach = resolveReach({
+    socket,
+    reachedBefore,
+    rosterError: roster.isError,
+    rosterPending: roster.isPending,
+    liveError: live.isError
+  })
+
+  useEffect(() => {
+    if (reach === 'ready') {
+      $reachedBefore.set(true)
+    }
+  }, [reach])
 
   const profiles = roster.data?.profiles
   const sessions = live.data
 
   const agents = useMemo(() => {
-    // Agents served from another computer are a later feature; the lean build lists this PC's only.
-    const local = (profiles ?? []).filter(row => !row.remoteSource && !row.ghost && !row.unserved) as EngineProfile[]
-    const { rows, waiting } = toProfileRows(local, sessions ?? [])
-    const now = Date.now()
+    const { rows, waiting } = toProfileRows(localRows(profiles) as EngineProfile[], sessions ?? [])
 
     return rows.map(row => {
       const agent = toAgent(row, { now, waiting })
 
       return agent.id === CHIEF_OF_STAFF_ID ? asChiefOfStaff(agent, t.shell.roster.chiefOfStaff) : agent
     })
-  }, [profiles, sessions])
-
-  const reach: Reach = socket !== 'ready' ? socket : roster.isError ? 'lost' : roster.isPending ? 'connecting' : 'ready'
+  }, [profiles, sessions, now])
 
   return { agents, reach }
 }
 
-/** Finds or creates the Agent's one standing conversation and shows it. */
-export async function openAgentChat(agentId: string): Promise<void> {
-  await openBotCanonicalChat(agentId)
+/** Opens one Agent's standing conversation and gives its id. Null when it would not open. */
+async function openConversation(agentId: string): Promise<{ openedId: string } | null> {
+  // Hermes guards against starting a second conversation while the engine is
+  // restarting by looking at the roster row, so hand it the row, not just the name.
+  const row = localRows(cachedUnionRoster()?.profiles).find(candidate => candidate.name === agentId)
+
+  return openBotCanonicalChat(row ?? agentId)
 }
 
-const FOCUS_WAIT_MS = 8_000
-const FOCUS_POLL_MS = 100
-
-/** Opens the Chief of Staff's conversation and sends `text` there as if the Owner had typed it. */
-export async function sendToChiefOfStaff(text: string): Promise<void> {
-  const opened = await openBotCanonicalChat(CHIEF_OF_STAFF_ID)
-
-  if (!opened) {
-    throw new Error("the Chief of Staff's conversation did not open")
+/** Finds or creates the Agent's one standing conversation and shows it. Rejects when it does not open. */
+export async function openAgentChat(agentId: string): Promise<void> {
+  if (!(await openConversation(agentId))) {
+    throw new Error(`the conversation with ${agentId} did not open`)
   }
+}
 
-  // The message goes through the conversation's own message box, which exists
-  // only once that conversation is the one on screen.
-  const deadline = Date.now() + FOCUS_WAIT_MS
+/** Sends `text` to the Chief of Staff's conversation as if the Owner had typed it there.
+ *  If it cannot be sent, the words are left in that conversation's message box and the Owner is told. */
+export const sendToChiefOfStaff = createSender({
+  open: () => openConversation(CHIEF_OF_STAFF_ID),
+  submit: (conversationId, text) => host.composer.submit(conversationId, text),
+  saveDraft: (conversationId, text) => host.composer.setDraft(conversationId, text),
+  notifyFailure: () => host.notify({ kind: 'error', message: t.missionControl.composer.failed }),
+  now: () => Date.now(),
+  sleep: ms => new Promise(resolve => setTimeout(resolve, ms))
+})
 
-  while (host.state.focusedStoredSessionId.get() !== opened.openedId) {
-    if (Date.now() > deadline) {
-      throw new Error("the Chief of Staff's conversation did not come to the front")
-    }
-
-    await new Promise(resolve => setTimeout(resolve, FOCUS_POLL_MS))
-  }
-
-  if (!host.composer.submit(null, text)) {
-    throw new Error('the message box refused the message')
-  }
+/** The stored id of the conversation on screen, or null. */
+export function useOpenConversationId(): null | string {
+  return useValue(host.state.focusedStoredSessionId)
 }
 
 const $hiring = atom(false)

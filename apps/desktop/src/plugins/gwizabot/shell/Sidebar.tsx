@@ -1,7 +1,15 @@
 import { type ReactNode, useState } from 'react'
 
 import { groupByWorkspace, type GwizaAgent } from '../agents'
-import { goTo, HireAgentHost, openAgentChat, openHireAgent, useAgents, useCurrentPath } from '../hermes'
+import {
+  goTo,
+  HireAgentHost,
+  openAgentChat,
+  openHireAgent,
+  useAgents,
+  useCurrentPath,
+  useOpenConversationId
+} from '../hermes'
 import { t } from '../i18n'
 import { cn } from '../ui/cn'
 import { AGENT_BG, AGENT_ON } from '../ui/components/agentColor'
@@ -18,10 +26,15 @@ const HOME = '/mission-control'
 export default function GwizaSidebar() {
   const { agents, reach } = useAgents()
   const path = useCurrentPath()
+  const conversationId = useOpenConversationId()
   const groups = groupByWorkspace(agents)
+  // Anything short of a live answer from the engine is an old list and must look like one.
+  const stale = reach !== 'ready'
+  // A conversation keeps its focus behind Mission Control, so only mark a row while a conversation is the page.
+  const openId = path === HOME ? null : conversationId
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col p-3 pr-1.5 text-ink">
+    <div className="flex h-full min-h-0 w-full flex-col bg-canvas p-3 pr-1.5 text-ink">
       <Glass className="flex min-h-0 flex-1 flex-col gap-2.5 px-2.5 pt-3 pb-2.5">
         <button
           aria-label={text.product}
@@ -49,12 +62,12 @@ export default function GwizaSidebar() {
           aria-label={text.roster.label}
           className={cn(
             '-mx-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1 [scrollbar-width:none]',
-            reach === 'lost' && 'opacity-50'
+            stale && 'opacity-50'
           )}
-          data-stale={reach === 'lost'}
+          data-stale={stale}
         >
           {groups.map(group => (
-            <WorkspaceGroup agents={group.agents} key={group.workspace ?? ''} workspace={group.workspace} />
+            <WorkspaceGroup agents={group.agents} key={group.workspace ?? ''} openId={openId} workspace={group.workspace} />
           ))}
 
           {reach === 'ready' && agents.length === 0 && (
@@ -105,7 +118,15 @@ function NavItem({ active, icon, label, onClick }: { active: boolean; icon: Reac
   )
 }
 
-function WorkspaceGroup({ agents, workspace }: { agents: GwizaAgent[]; workspace: null | string }) {
+function WorkspaceGroup({
+  agents,
+  openId,
+  workspace
+}: {
+  agents: GwizaAgent[]
+  openId: null | string
+  workspace: null | string
+}) {
   const working = agents.filter(agent => agent.state === 'working').length
   // A Workspace's badge borrows the colour of its first Agent in name order, so it stays put as states change.
   const badge = [...agents].sort((a, b) => a.name.localeCompare(b.name))[0]?.mascot
@@ -126,13 +147,13 @@ function WorkspaceGroup({ agents, workspace }: { agents: GwizaAgent[]; workspace
         {working > 0 && <span className="text-caption text-ink-quiet">{text.roster.working(working)}</span>}
       </div>
       {agents.map(agent => (
-        <AgentRow agent={agent} key={agent.id} />
+        <AgentRow agent={agent} key={agent.id} open={openId !== null && agent.chatSessionId === openId} />
       ))}
     </Glass>
   )
 }
 
-function AgentRow({ agent }: { agent: GwizaAgent }) {
+function AgentRow({ agent, open: isOpen }: { agent: GwizaAgent; open: boolean }) {
   const [failed, setFailed] = useState(false)
   const needsOwner = agent.state === 'needs-owner'
   const working = agent.state === 'working'
@@ -144,10 +165,11 @@ function AgentRow({ agent }: { agent: GwizaAgent }) {
 
   return (
     <button
+      aria-current={isOpen ? 'true' : undefined}
       className={cn(
         'flex h-11 shrink-0 items-center gap-2.5 rounded-row pl-2 text-left',
         working ? 'pr-3.5' : 'pr-2.5',
-        needsOwner ? 'bg-signal/26 hover:bg-signal/36' : 'hover:bg-ink/6'
+        needsOwner ? 'bg-signal/26 hover:bg-signal/36' : isOpen ? 'bg-ink/6' : 'hover:bg-ink/6'
       )}
       onClick={open}
       type="button"

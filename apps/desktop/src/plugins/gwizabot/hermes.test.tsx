@@ -1,0 +1,169 @@
+import { act, cleanup, renderHook } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
+
+// What the engine and Hermes's own parts answer, set per test.
+const world = vi.hoisted(() => ({
+  roster: { data: { profiles: [] as Record<string, unknown>[] }, isError: false, isPending: false },
+  live: { data: [] as { session_key: string; status: string }[] | undefined, isError: false },
+  open: null as unknown as Mock<(...args: unknown[]) => Promise<null | { openedId: string; registryId: string }>>
+}))
+
+vi.mock('@hermes/plugin-sdk', async () => {
+  const { atom } = await import('nanostores')
+  const { useStore } = await import('@nanostores/react')
+
+  return {
+    atom,
+    useValue: useStore,
+    useQuery: () => world.live,
+    host: {
+      state: { gateway: atom('open'), connectionId: atom('local'), focusedStoredSessionId: atom<null | string>(null) },
+      request: vi.fn(),
+      composer: { submit: vi.fn(() => true), setDraft: vi.fn(async () => true) },
+      notify: vi.fn(),
+      navigate: vi.fn()
+    }
+  }
+})
+
+vi.mock('../hermes-bots/data', () => ({ useRoster: () => world.roster, cachedUnionRoster: () => world.roster.data }))
+vi.mock('../hermes-bots/canonical-chat', () => ({ openBotCanonicalChat: (...args: unknown[]) => world.open(...args) }))
+vi.mock('../hermes-bots/create-dialog', () => ({ CreateAgentDialog: () => null }))
+vi.mock('react-router', () => ({ useLocation: () => ({ pathname: '/mission-control' }) }))
+
+import { host as sdkHost } from '@hermes/plugin-sdk'
+
+import * as hermes from './hermes'
+
+const START = new Date(2026, 10, 16, 9, 0, 0)
+const seconds = (date: Date) => date.getTime() / 1000
+
+interface MockHost {
+  state: { gateway: { set: (value: string) => void } }
+  composer: { submit: ReturnType<typeof vi.fn>; setDraft: ReturnType<typeof vi.fn> }
+  notify: ReturnType<typeof vi.fn>
+}
+
+const host = sdkHost as unknown as MockHost
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(START)
+  world.roster = { data: { profiles: [] }, isError: false, isPending: false }
+  world.live = { data: [], isError: false }
+  world.open = vi.fn(async () => ({ openedId: 'c-1', registryId: 'c-1' }))
+  host.state.gateway.set('open')
+  host.composer.submit.mockReset().mockReturnValue(true)
+  host.composer.setDraft.mockClear()
+  host.notify.mockClear()
+})
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
+
+describe('useAgents', () => {
+  // Kept first: the adapter remembers the first time the engine answers, and every later test reaches it.
+  it('is starting while the engine has never answered', () => {
+    host.state.gateway.set('connecting')
+
+    expect(renderHook(() => hermes.useAgents()).result.current.reach).toBe('connecting')
+  })
+
+  it('stops calling an Agent "working" once its worker has gone quiet, even if the engine keeps answering the same', async () => {
+    world.roster.data = { profiles: [{ name: 'keza', worker_session: { id: 'w1', last_active: seconds(START) - 10 } }] }
+
+    const { result } = renderHook(() => hermes.useAgents())
+
+    expect(result.current.agents[0].state).toBe('working')
+
+    act(() => {
+      vi.advanceTimersByTime(3 * 60_000)
+    })
+
+    expect(result.current.agents[0].state).toBe('idle')
+  })
+
+  it('does not claim to be ready when who is working or waiting cannot be read', async () => {
+    world.roster.data = { profiles: [{ name: 'keza' }] }
+    world.live = { data: undefined, isError: true }
+
+
+    expect(renderHook(() => hermes.useAgents()).result.current.reach).toBe('lost')
+  })
+
+  it('reads a reconnect after a good start as lost, not as starting', async () => {
+    world.roster.data = { profiles: [{ name: 'keza' }] }
+
+    const { result } = renderHook(() => hermes.useAgents())
+
+    expect(result.current.reach).toBe('ready')
+
+    act(() => host.state.gateway.set('connecting'))
+
+    expect(result.current.reach).toBe('lost')
+    expect(result.current.agents).toHaveLength(1)
+  })
+
+  it("leaves out Agents served from another computer and rows the engine can't serve", async () => {
+    world.roster.data = {
+      profiles: [{ name: 'keza' }, { name: 'far', remoteSource: 'office-pc' }, { name: 'gone', ghost: true }, { name: 'off', unserved: true }]
+    }
+
+
+    expect(renderHook(() => hermes.useAgents()).result.current.agents.map(a => a.id)).toEqual(['keza'])
+  })
+
+  it('shows the first profile as the Chief of Staff', async () => {
+    world.roster.data = { profiles: [{ name: 'default' }] }
+
+    const [chief] = renderHook(() => hermes.useAgents()).result.current.agents
+
+    expect(chief).toMatchObject({ name: 'Gwiza', role: 'Chief of Staff', mascot: 'gwiza' })
+  })
+})
+
+describe('openAgentChat', () => {
+  it("hands Hermes the Agent's roster row, which it needs to avoid starting a second conversation", async () => {
+    const row = { name: 'keza', canonical_session: { id: 'c-1' } }
+
+    world.roster.data = { profiles: [row] }
+
+
+    await hermes.openAgentChat('keza')
+
+    expect(world.open).toHaveBeenCalledWith(row)
+  })
+
+  it('fails when the conversation does not open', async () => {
+    world.open = vi.fn(async () => null)
+
+
+    await expect(hermes.openAgentChat('keza')).rejects.toThrow()
+  })
+})
+
+describe('sendToChiefOfStaff', () => {
+  it("opens the Chief of Staff's conversation and sends there, by its id", async () => {
+
+    await hermes.sendToChiefOfStaff('Find three cake sellers')
+
+    expect(world.open).toHaveBeenCalledWith('default')
+    expect(host.composer.submit).toHaveBeenCalledWith('c-1', 'Find three cake sellers')
+  })
+
+  it('tells the Owner and keeps the words when the conversation will not take them', async () => {
+
+    host.composer.submit.mockReturnValue(false)
+
+    const sent = hermes.sendToChiefOfStaff('hello')
+    const outcome = expect(sent).rejects.toThrow()
+
+    await vi.advanceTimersByTimeAsync(9_000)
+    await outcome
+
+    expect(host.composer.setDraft).toHaveBeenCalledWith('c-1', 'hello')
+    expect(host.notify).toHaveBeenCalledWith({ kind: 'error', message: "That didn't send. Try again." })
+  })
+})
