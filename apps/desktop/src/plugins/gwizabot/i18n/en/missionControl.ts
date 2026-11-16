@@ -24,10 +24,6 @@ export const missionControl = {
     open: 'Open conversation',
     none: 'Nothing is waiting for you.'
   },
-  missions: {
-    title: 'Missions',
-    later: 'Missions arrive in a later version.'
-  },
   live: {
     title: 'Live',
     none: 'Nothing is happening right now.',

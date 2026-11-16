@@ -16,7 +16,13 @@ const world = vi.hoisted(() => ({
   },
   attachAgents: null as unknown as Mock<() => Promise<unknown>>,
   noteAttach: null as unknown as Mock<(report: unknown) => void>,
-  soul: null as unknown as Mock<(agentId: string) => Promise<{ text: string; replace: boolean; current: boolean }>>
+  soul: null as unknown as Mock<(agentId: string) => Promise<{ text: string; replace: boolean; current: boolean }>>,
+  missions: {
+    start: null as unknown as Mock<(asked: unknown) => Promise<unknown>>,
+    accept: null as unknown as Mock<(id: number) => Promise<unknown>>,
+    sendBack: null as unknown as Mock<(id: number) => Promise<unknown>>
+  },
+  search: ''
 }))
 
 vi.mock('@hermes/plugin-sdk', async () => {
@@ -68,7 +74,15 @@ vi.mock('./settings/keys', () => ({
 }))
 vi.mock('./brain/useBrain', () => ({ noteAttach: (report: unknown) => world.noteAttach(report) }))
 vi.mock('../hermes-bots/roster-pane', () => ({ BotsPane: () => <button data-bots-pane type="button" /> }))
-vi.mock('react-router', () => ({ useLocation: () => ({ pathname: '/mission-control' }) }))
+vi.mock('react-router', () => ({ useLocation: () => ({ pathname: '/mission-control', search: world.search }) }))
+vi.mock('./missions/api', () => ({
+  missionsApi: {
+    start: (asked: unknown) => world.missions.start(asked),
+    accept: (id: number) => world.missions.accept(id),
+    sendBack: (id: number) => world.missions.sendBack(id)
+  },
+  saidWhy: () => null
+}))
 
 import { host as sdkHost } from '@hermes/plugin-sdk'
 
@@ -91,6 +105,7 @@ interface MockHost {
   }
   composer: { submit: ReturnType<typeof vi.fn>; setDraft: ReturnType<typeof vi.fn> }
   notify: ReturnType<typeof vi.fn>
+  request: ReturnType<typeof vi.fn>
 }
 
 const host = sdkHost as unknown as MockHost
@@ -116,6 +131,10 @@ beforeEach(() => {
   world.saveWorkspace = vi.fn(async () => ({}))
   world.keys.agentMail = vi.fn(async () => false)
   world.keys.removeAgentMail = vi.fn(async () => {})
+  world.missions.start = vi.fn(async () => ({ mission: { id: 3, lead: 'keza' }, brief: 'GwizaBot: the Owner gives you Mission 3…' }))
+  world.missions.accept = vi.fn(async () => ({ mission: { id: 3, lead: 'keza' }, brief: 'The Owner accepted Mission 3…' }))
+  world.missions.sendBack = vi.fn(async () => ({ mission: { id: 3, lead: 'keza' }, brief: 'The Owner sent Mission 3 back…' }))
+  world.search = ''
   host.state.gateway.set('open')
   host.state.focusedStoredSessionId.set(null)
   host.state.focusedSessionId.set(null)
@@ -758,6 +777,87 @@ describe('sendTestEmail', () => {
     expect(words).toContain('to nobody else')
     // No address is written for it: the Agent looks its own inbox up, and the card shows it.
     expect(words).not.toMatch(/@/)
+  })
+})
+
+describe('a Mission', () => {
+  beforeEach(() => {
+    // The engine says the Lead can answer.
+    host.request.mockResolvedValue({ ok: true })
+  })
+
+  const ASKED = { sentence: 'Compare two suppliers', workspaceId: 1, lead: 'keza', leadName: 'Keza' }
+  const MISSION = { id: 3, lead: 'keza' } as never
+
+  it("starts with its brief sent into the Lead's own conversation, as if the Owner had typed it there", async () => {
+    conversationConnected()
+
+    const started = await hermes.startMission(ASKED)
+
+    expect(world.missions.start).toHaveBeenCalledWith({ sentence: 'Compare two suppliers', workspaceId: 1, lead: 'keza' })
+    expect(world.open).toHaveBeenCalledWith('keza')
+    expect(host.composer.submit.mock.calls).toEqual([['c-1', 'GwizaBot: the Owner gives you Mission 3…']])
+    expect(started).toMatchObject({ ok: true, delivered: true })
+    expect(host.notify).not.toHaveBeenCalled()
+  })
+
+  it('tells the Owner, with the number of the Mission, when its brief did not reach the Lead', async () => {
+    world.open = vi.fn(async () => null)
+
+    const started = await hermes.startMission(ASKED)
+
+    expect(started).toMatchObject({ ok: true, delivered: false })
+    expect(host.notify).toHaveBeenCalledTimes(1)
+    expect(host.notify.mock.calls[0][0]).toMatchObject({ kind: 'error', message: expect.stringContaining('Mission 3 was created') })
+  })
+
+  it('says it once: no notice while the screen that says it is still the one in the window', async () => {
+    world.open = vi.fn(async () => null)
+    window.location.hash = '#/mission-control'
+
+    await hermes.startMission(ASKED)
+    expect(host.notify).not.toHaveBeenCalled()
+
+    window.location.hash = '#/mission?id=3'
+    await hermes.decideMission(MISSION, 'accept', 'Keza')
+    expect(host.notify).not.toHaveBeenCalled()
+
+    // The Lead's conversation opened and the send then failed: the screen that asked is gone.
+    window.location.hash = '#/chat-somewhere'
+    await hermes.decideMission(MISSION, 'send-back', 'Keza')
+    expect(host.notify).toHaveBeenCalledTimes(1)
+    window.location.hash = ''
+  })
+
+  it('starts no Mission for a Lead that has no model to answer with', async () => {
+    host.request.mockResolvedValue({ ok: false })
+
+    expect(await hermes.startMission(ASKED)).toEqual({ ok: false, refused: null, noModel: true })
+    expect(host.request).toHaveBeenCalledWith('setup.runtime_check', { profile: 'keza' })
+    expect(world.missions.start).not.toHaveBeenCalled()
+  })
+
+  it("gives the Lead the Owner's call in the Lead's own conversation", async () => {
+    conversationConnected()
+
+    await hermes.decideMission(MISSION, 'accept', 'Keza')
+    await hermes.decideMission(MISSION, 'send-back', 'Keza')
+
+    expect(world.missions.accept).toHaveBeenCalledWith(3)
+    expect(world.missions.sendBack).toHaveBeenCalledWith(3)
+    expect(host.composer.submit.mock.calls.map(call => call[1])).toEqual(['The Owner accepted Mission 3…', 'The Owner sent Mission 3 back…'])
+  })
+
+  it('has a page of its own, found by its number', () => {
+    expect(hermes.missionPath(12)).toBe('/mission?id=12')
+
+    world.search = '?id=12'
+    expect(renderHook(() => hermes.useMissionId()).result.current).toBe(12)
+
+    for (const rubbish of ['', '?id=', '?id=abc', '?id=-1', '?id=1.5', '?id=0', '?other=3']) {
+      world.search = rubbish
+      expect(renderHook(() => hermes.useMissionId()).result.current).toBeNull()
+    }
   })
 })
 

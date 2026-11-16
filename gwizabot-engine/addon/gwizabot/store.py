@@ -282,6 +282,96 @@ _SCHEMA = (
         "ALTER TABLE spend ADD COLUMN session_id TEXT NOT NULL DEFAULT ''",
         "CREATE INDEX spend_by_conversation ON spend (session_id)",
     ),
+    # 7: Missions. A Mission, the Tasks of its Plan as they are on Hermes's task board, and, for
+    # every model call made inside a Task, which Task that was.
+    (
+        """
+        CREATE TABLE missions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sentence TEXT NOT NULL,
+            workspace_id INTEGER NOT NULL,
+            lead TEXT NOT NULL,
+            lead_session TEXT NOT NULL DEFAULT '',
+            model TEXT NOT NULL DEFAULT '',
+            state TEXT NOT NULL,
+            finish_line TEXT NOT NULL DEFAULT '',
+            reviewer TEXT NOT NULL DEFAULT '',
+            started_at TEXT NOT NULL,
+            planned_at TEXT,
+            ended_at TEXT,
+            owners_call TEXT,
+            plan_refusal TEXT NOT NULL DEFAULT ''
+        )
+        """,
+        "CREATE INDEX missions_by_end ON missions (ended_at)",
+        """
+        CREATE TABLE mission_tasks (
+            mission_id INTEGER NOT NULL,
+            position INTEGER NOT NULL,
+            board_id TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            agent TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('task', 'review')),
+            what TEXT NOT NULL DEFAULT '',
+            finish_line TEXT NOT NULL DEFAULT '',
+            after TEXT NOT NULL DEFAULT '[]',
+            paused_for TEXT,
+            paused_at TEXT,
+            PRIMARY KEY (mission_id, position)
+        )
+        """,
+        "ALTER TABLE spend ADD COLUMN task TEXT NOT NULL DEFAULT ''",
+        "CREATE INDEX spend_by_task ON spend (task)",
+    ),
+    # 8: how many Plans of a Mission were refused. Every refusal is a model call the Owner pays
+    # for, so a Lead that cannot get its Plan right is stopped after a few.
+    ("ALTER TABLE missions ADD COLUMN plan_refusals INTEGER NOT NULL DEFAULT 0",),
+    # 9: rounds. A Mission the Owner sent back takes a new Plan, and the Tasks of the Plan before
+    # it are kept as history. A Task is now told apart by its Mission, its round and its number.
+    (
+        "ALTER TABLE missions ADD COLUMN round INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE mission_tasks RENAME TO mission_tasks_of_one_round",
+        """
+        CREATE TABLE mission_tasks (
+            mission_id INTEGER NOT NULL,
+            round INTEGER NOT NULL DEFAULT 1,
+            position INTEGER NOT NULL,
+            board_id TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            agent TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('task', 'review')),
+            what TEXT NOT NULL DEFAULT '',
+            finish_line TEXT NOT NULL DEFAULT '',
+            after TEXT NOT NULL DEFAULT '[]',
+            paused_for TEXT,
+            paused_at TEXT,
+            PRIMARY KEY (mission_id, round, position)
+        )
+        """,
+        """
+        INSERT INTO mission_tasks (mission_id, round, position, board_id, title, agent, kind, what, finish_line,
+            after, paused_for, paused_at)
+        SELECT mission_id, 1, position, board_id, title, agent, kind, what, finish_line, after, paused_for, paused_at
+        FROM mission_tasks_of_one_round
+        """,
+        "DROP TABLE mission_tasks_of_one_round",
+    ),
+    # 10: hand-offs to the Owner's own Claude Code or Codex program that are running now. They all
+    # draw on one subscription, so only so many may run at once, for the whole Company.
+    (
+        """
+        CREATE TABLE handoffs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            call_id TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            agent TEXT NOT NULL,
+            program TEXT NOT NULL,
+            started_at TEXT NOT NULL,
+            ended_at TEXT
+        )
+        """,
+        "CREATE INDEX handoffs_running ON handoffs (ended_at, started_at)",
+    ),
 )
 
 _COLUMNS = (

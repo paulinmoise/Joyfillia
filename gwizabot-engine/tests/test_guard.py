@@ -18,7 +18,7 @@ from conftest import part
 guard = part("guard")
 
 HOOK_NAMES = {"post_api_request", "post_auxiliary_call", "pre_llm_call", "pre_tool_call", "post_approval_response",
-              "post_tool_call"}
+              "post_tool_call", "kanban_task_claimed", "kanban_task_completed", "kanban_task_blocked"}
 
 
 class FakeCtx:
@@ -54,7 +54,7 @@ def problems(root: Path) -> list[dict]:
     return [json.loads(line) for line in file.read_text(encoding="utf-8").splitlines()] if file.exists() else []
 
 
-def test_the_add_on_registers_its_six_hooks(fake_ctx):
+def test_the_add_on_registers_its_nine_hooks(fake_ctx):
     guard.register_hooks(fake_ctx)
 
     assert {name for name, _ in fake_ctx.hooks} == HOOK_NAMES

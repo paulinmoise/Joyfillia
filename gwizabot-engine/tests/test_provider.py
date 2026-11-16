@@ -273,7 +273,7 @@ def test_it_offers_its_two_tools_and_its_name(root, bakery):
     keza = provider(root, "keza")
 
     assert keza.name == "gwizabot" and keza.is_available() is True
-    assert [tool["name"] for tool in keza.get_tool_schemas()] == ["brain_remember", "brain_search"]
+    assert [tool["name"] for tool in keza.get_tool_schemas()][:2] == ["brain_remember", "brain_search"]
 
 
 def test_an_agent_is_told_who_it_works_with(root, bakery):

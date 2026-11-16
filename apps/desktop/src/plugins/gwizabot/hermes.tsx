@@ -19,6 +19,8 @@ import { type EngineLiveSession, type EngineProfile, toProfileRows } from './eng
 import { hire, type Hired, type HireDeps, type HireRequest, type Step } from './hiring/hire'
 import { t } from './i18n'
 import { type Look, noteSavedLook, syncLooks, useLooks } from './looks'
+import { decideMission as decide, type Done, type MissionDeps, startMission as start } from './missions/actions'
+import { type Mission, missionsApi } from './missions/api'
 import { type Reach, resolveReach } from './reach'
 import { createSender } from './send'
 import { keysApi } from './settings/keys'
@@ -263,6 +265,59 @@ export function sendTestEmail(agentId: string): Promise<void> {
   return senderTo(agentId, () => host.notify({ kind: 'error', message: t.settings.email.testFailed }))(
     t.settings.email.testRequest
   )
+}
+
+/** What a Mission's actions need. `from` is the page that asks: while it is still the one in the
+ *  window it says what went wrong itself, so the Owner is told once, not twice. */
+function missionDeps(from: string): MissionDeps {
+  return {
+    start: asked => missionsApi.start(asked),
+    accept: id => missionsApi.accept(id),
+    sendBack: id => missionsApi.sendBack(id),
+    // Nothing is said here when it does not go out: the action says it, with the Mission's number.
+    send: (agentId, text) => senderTo(agentId, () => {})(text),
+    canAnswer: agentCanAnswer,
+    tell: message => {
+      if (!stillOn(from)) {
+        host.notify({ kind: 'error', message })
+      }
+    }
+  }
+}
+
+/** Starts a Mission and sends its brief into the Lead's own conversation, which then opens.
+ *  That send is the first thing that costs anything. Never rejects. */
+export function startMission(asked: {
+  sentence: string
+  workspaceId: number
+  lead: string
+  leadName: string
+  model?: string
+}): Promise<Done> {
+  return start(asked, missionDeps(MISSION_CONTROL))
+}
+
+/** The Owner's call on a Mission, then the word of it to the Lead, in the Lead's own
+ *  conversation: after Accept, that is where the email waits for Approval. Never rejects. */
+export function decideMission(mission: Mission, call: 'accept' | 'send-back', leadName: string): Promise<Done> {
+  return decide(mission, call, leadName, missionDeps(MISSION_PAGE))
+}
+
+/** One page shows any Mission: Hermes's routes are one fixed word each, so the Mission's number
+ *  follows as `?id=`. */
+export const MISSION_PAGE = '/mission'
+/** Where a Mission is started from. */
+const MISSION_CONTROL = '/mission-control'
+
+export function missionPath(id: number): string {
+  return `${MISSION_PAGE}?id=${id}`
+}
+
+/** The number of the Mission the page in the window is about. Null when it names none. */
+export function useMissionId(): null | number {
+  const typed = new URLSearchParams(useLocation().search).get('id') ?? ''
+
+  return /^[1-9]\d*$/.test(typed) ? Number(typed) : null
 }
 
 /** The first line the engine puts on an approval card for a send outside the Company

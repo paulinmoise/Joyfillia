@@ -29,6 +29,8 @@ describe('the GwizaBot plugin', () => {
     expect(paths).toEqual(expect.arrayContaining(['/brain', '/approvals', '/gwizabot-settings']))
     // The first run has a page of its own.
     expect(paths).toContain('/welcome')
+    // One page shows any Mission; its number follows as `?id=`.
+    expect(paths).toContain('/mission')
     // `/settings` is Hermes's own settings page.
     expect(paths).not.toContain('/settings')
     expect(paths).not.toContain('/')

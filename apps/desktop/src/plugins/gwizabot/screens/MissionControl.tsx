@@ -6,9 +6,12 @@ import { budgetReasons, dollars, spentLabel, unpricedReason } from '../books/mod
 import { type Answers, useAnswers } from '../books/useAnswers'
 import { useApprovals, useSpend } from '../books/useBooks'
 import { useNow } from '../clock'
-import { goTo, openAgentChat, openHireAgent, sendToChiefOfStaff, useAgents } from '../hermes'
+import { goTo, missionPath, openAgentChat, openHireAgent, sendToChiefOfStaff, useAgents } from '../hermes'
 import { t } from '../i18n'
 import { greeting, liveNow, summaryLine, todayLine, waitingBesides } from '../missionControl'
+import type { MissionLine } from '../missions/api'
+import { lineLabel, needsOwner, planningStopped } from '../missions/model'
+import { useMissions } from '../missions/useMissions'
 import { cn } from '../ui/cn'
 import { AGENT_BG } from '../ui/components/agentColor'
 import { CountBadge, StatusDot } from '../ui/components/Badge'
@@ -17,7 +20,10 @@ import { Glass } from '../ui/components/Glass'
 import { IconArrowUp } from '../ui/components/icons'
 import { Mascot } from '../ui/mascots/Mascot'
 
+import { NewMissionDialog } from './NewMissionDialog'
+
 const text = t.missionControl
+const missionText = t.missions
 const shell = t.shell
 const APPROVALS = '/approvals'
 const SETTINGS = '/gwizabot-settings'
@@ -47,7 +53,10 @@ export function MissionControl() {
   // A used-up Budget, and calls no Budget can count: both are the Owner's to settle in Settings.
   const unpriced = spend ? unpricedReason(spend) : null
   const paused = spend ? [...budgetReasons(spend, names), ...(unpriced ? [unpriced] : [])] : []
-  const needing = requests.length + waiting.length + paused.length
+  const missions = useMissions()
+  // A Mission only the Owner can move on: theirs to decide, failed, or one nobody could plan.
+  const missionsNeeding = missions.lines.filter(needsOwner)
+  const needing = requests.length + waiting.length + paused.length + missionsNeeding.length
   const working = liveNow(agents)
   const chief = agents.find(agent => agent.mascot === 'gwiza')
   // With Agents to show, the greeting, the cards and the message box share the height as on the drawing.
@@ -106,10 +115,15 @@ export function MissionControl() {
         ) : (
           <>
             <div className="flex w-full shrink-0 gap-3.5">
-              <NeedsYou agents={agents} answers={answers} paused={paused} requests={requests} waiting={waiting} />
-              <Card title={text.missions.title}>
-                <p className="border-t border-ink/12 pt-3 text-body text-ink-soft">{text.missions.later}</p>
-              </Card>
+              <NeedsYou
+                agents={agents}
+                answers={answers}
+                missions={missionsNeeding}
+                paused={paused}
+                requests={requests}
+                waiting={waiting}
+              />
+              <Missions missions={missions} names={names} />
               <Live working={working} />
             </div>
             <Composer chief={chief} />
@@ -134,21 +148,67 @@ function Card({ children, hero, title, trailing }: { children: ReactNode; hero?:
   )
 }
 
+/** The Missions that are not finished, then today's finished ones, each in one line, and the
+ *  button that starts a new one. A list that could not be read is never shown as "no Missions". */
+function Missions({ missions, names }: { missions: ReturnType<typeof useMissions>; names: Record<string, string> }) {
+  const [starting, setStarting] = useState(false)
+
+  const closeDialog = () => {
+    setStarting(false)
+    // A Mission started a moment ago is on the list at once, not five seconds later.
+    missions.refresh()
+  }
+
+  return (
+    <Card title={missionText.title} trailing={<Button className="-my-1 ml-auto" onClick={() => setStarting(true)}>{missionText.start}</Button>}>
+      {missions.unreachable && missions.known && <p className="text-small font-semibold text-ink-soft">{missionText.stale}</p>}
+      {!missions.board && <p className="text-small font-semibold text-ink-soft">{missionText.boardAway}</p>}
+      {!missions.known ? (
+        missions.unreachable && <p className="border-t border-ink/12 pt-3 text-body text-ink-soft">{missionText.unknown}</p>
+      ) : missions.lines.length === 0 ? (
+        <p className="border-t border-ink/12 pt-3 text-body text-ink-soft">{missionText.none}</p>
+      ) : (
+        <ul className={cn('flex max-h-[320px] flex-col overflow-y-auto', missions.unreachable && 'opacity-60')}>
+          {missions.lines.map(line => (
+            <li className="border-t border-ink/12" key={line.mission.id}>
+              <button
+                aria-label={missionText.open(line.mission.id)}
+                className="flex w-full flex-col gap-0.5 py-3 text-left hover:bg-ink/6"
+                onClick={() => goTo(missionPath(line.mission.id))}
+                type="button"
+              >
+                <span className="line-clamp-2 text-body font-bold break-words">{line.mission.sentence}</span>
+                <span className={cn('text-small', needsOwner(line) || line.waitingReason ? 'font-bold text-ink' : 'text-ink-soft')}>
+                  {missionText.line.numbered(line.mission.id, lineLabel(line, names))}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {starting && <NewMissionDialog onClose={closeDialog} />}
+    </Card>
+  )
+}
+
 function NeedsYou({
   agents,
   answers,
+  missions,
   paused,
   requests,
   waiting
 }: {
   agents: GwizaAgent[]
   answers: Answers
+  /** The Missions only the Owner can move on. */
+  missions: MissionLine[]
   /** One line per Budget that is used up. */
   paused: string[]
   requests: ApprovalRequest[]
   waiting: GwizaAgent[]
 }) {
-  const count = paused.length + requests.length + waiting.length
+  const count = paused.length + requests.length + waiting.length + missions.length
 
   return (
     <Card hero title={text.needsYou.title} trailing={count > 0 && <CountBadge>{count}</CountBadge>}>
@@ -176,6 +236,9 @@ function NeedsYou({
           ))}
           {waiting.map(agent => (
             <WaitingAgent agent={agent} key={agent.id} />
+          ))}
+          {missions.map(line => (
+            <WaitingMission key={line.mission.id} line={line} />
           ))}
         </ul>
       )}
@@ -212,6 +275,24 @@ function WaitingRequest({ answers, from, request }: { answers: Answers; from: Gw
           </p>
         )}
       </div>
+    </li>
+  )
+}
+
+/** A Mission that is the Owner's to decide, or that cannot go on by itself. Its page is where the Owner acts. */
+function WaitingMission({ line }: { line: MissionLine }) {
+  const { mission } = line
+  const words = missionText.needsYou
+
+  return (
+    <li className="flex flex-col items-start gap-2 border-t border-line py-3.5 last:pb-0">
+      <div className="flex flex-col gap-0.5">
+        <div className="text-body-lg leading-[21px] font-bold">
+          {mission.state === 'for_owner' ? words.forOwner(mission.id) : planningStopped(mission) ? words.planningStopped(mission.id) : words.failed(mission.id)}
+        </div>
+        <div className="line-clamp-2 text-small break-words text-ink-quiet">{mission.sentence}</div>
+      </div>
+      <Button onClick={() => goTo(missionPath(mission.id))}>{words.open}</Button>
     </li>
   )
 }

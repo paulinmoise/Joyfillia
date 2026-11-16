@@ -2,7 +2,8 @@
 // what was spent, the Budgets, and what Agents asked to send outside the Company.
 import { call, withQuery } from '../brain/api'
 
-export type RequestKind = 'email' | 'message' | 'tool' | 'web'
+/** `handoff`: an Agent wants to start Claude Code or Codex with more than file tools. */
+export type RequestKind = 'email' | 'handoff' | 'message' | 'tool' | 'web'
 export type Outcome =
   | 'approvals_off'
   | 'approved'

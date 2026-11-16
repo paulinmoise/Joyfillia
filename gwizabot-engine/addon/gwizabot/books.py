@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 
 from .store import BrainStore, utc_now
 
@@ -77,16 +78,23 @@ class Books:
         self._store = store
         self._now = now
 
+    @property
+    def store(self) -> BrainStore:
+        """The store these books are kept in, for the parts of the add-on that keep their own tables there."""
+        return self._store
+
     # ── spending ─────────────────────────────────────────────────────────────
 
     def record_spend(
         self, *, call_id: str, agent: str, kind: str, model: str, provider: str,
         tokens: Mapping[str, int], cost_usd: float | None, billing: str | None = None, session_id: str = "",
+        task: str = "",
     ) -> bool:
         """Count one model call. False when that call was already counted.
 
         `billing` says what kind of call it was: 'priced' (an amount is known), 'on_plan' (made on
-        a subscription plan: it has no amount of its own) or 'unknown'. Left out, it follows the amount."""
+        a subscription plan: it has no amount of its own) or 'unknown'. Left out, it follows the amount.
+        `task` is the Task on the task board the call was made inside, when it was made inside one."""
         call_id = _checked_id(call_id)
         if kind not in SPEND_KINDS:
             raise ValueError("A call is a turn's or a helper's.")
@@ -101,13 +109,13 @@ class Books:
         values = (
             call_id, agent, self._now(), kind, model or "", provider or "",
             *(_count(tokens.get(name)) for name in _TOKENS),
-            amount, billing, session_id or "",
+            amount, billing, session_id or "", task or "",
         )
         return self._store.write(
             lambda db: db.execute(
                 "INSERT OR IGNORE INTO spend (call_id, agent, at, kind, model, provider, input_tokens,"
-                " output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, billing, session_id)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, billing, session_id, task)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 values,
             ).rowcount > 0
         )
@@ -121,10 +129,15 @@ class Books:
                 return Spent(company=0.0, by_agent={}, unpriced_calls=0, unpriced_models=())
             where += f" AND session_id IN ({', '.join('?' * len(sessions))})"
             values += list(sessions)
+        return self.spent_where(where, values)
+
+    def spent_where(self, where: str, values: Sequence[object]) -> Spent:
+        """What the calls that meet `where` (a condition on the `spend` table) cost, added up the
+        same way: for the parts of the add-on that pick calls by something other than the day."""
 
         def grouped(column: str, what: str, condition: str) -> list[tuple]:
             return self._store.read(
-                f"SELECT {column}, {what} FROM spend WHERE {where} AND {condition} GROUP BY {column} ORDER BY {column}",
+                f"SELECT {column}, {what} FROM spend WHERE ({where}) AND {condition} GROUP BY {column} ORDER BY {column}",
                 tuple(values),
             )
 
@@ -225,6 +238,45 @@ class Books:
                 (since or "", limit),
             )
         return [_request(row) for row in rows]
+
+    # ── hand-offs ────────────────────────────────────────────────────────────
+
+    def open_handoff(
+        self, *, call_id: str, session_id: str, agent: str, program: str, most: int = 2, counts_for_s: int = 7200
+    ) -> bool:
+        """Count a hand-off as running, if fewer than `most` are. False when it may not start.
+
+        One that was never seen to finish stops counting after `counts_for_s` seconds: the program
+        that would have reported it may have died. The same tool call asked about twice is one."""
+        call_id = _checked_id(call_id)
+        now = self._now()
+        since = (datetime.strptime(now, "%Y-%m-%dT%H:%M:%SZ") - timedelta(seconds=counts_for_s)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        def work(db) -> bool:
+            running = "ended_at IS NULL AND started_at > ?"
+            if db.execute(
+                f"SELECT 1 FROM handoffs WHERE {running} AND session_id = ? AND call_id = ?", (since, session_id, call_id)
+            ).fetchone():
+                return True
+            if db.execute(f"SELECT count(*) FROM handoffs WHERE {running}", (since,)).fetchone()[0] >= most:
+                return False
+            db.execute(
+                "INSERT INTO handoffs (call_id, session_id, agent, program, started_at) VALUES (?, ?, ?, ?, ?)",
+                (call_id, session_id or "", agent, program, now),
+            )
+            return True
+
+        return self._store.write(work)
+
+    def close_handoff(self, call_id: str, *, session_id: str = "") -> bool:
+        """That hand-off has finished. False when none was running under that tool call."""
+        at = self._now()
+        return self._store.write(
+            lambda db: db.execute(
+                "UPDATE handoffs SET ended_at = ? WHERE ended_at IS NULL AND session_id = ? AND call_id = ?",
+                (at, session_id or "", call_id),
+            ).rowcount > 0
+        )
 
     def lose_waiting(self, *, agent: str | None = None, asked_before: str, outcome: str = "lost") -> int:
         """Close the waiting requests asked before `asked_before`: nobody can answer them any more.

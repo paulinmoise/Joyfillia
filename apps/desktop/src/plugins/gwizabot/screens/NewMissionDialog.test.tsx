@@ -1,0 +1,194 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { GwizaAgent } from '../agents'
+
+const hermes = vi.hoisted(() => ({
+  startMission: vi.fn(),
+  useAgents: vi.fn(),
+  goTo: vi.fn(),
+  missionPath: (id: number) => `/mission?id=${id}`
+}))
+
+const brain = vi.hoisted(() => ({ useWorkspaces: vi.fn() }))
+
+vi.mock('../hermes', () => hermes)
+vi.mock('../brain/useBrain', () => brain)
+vi.mock('../ui/mascots/Mascot', () => ({ Mascot: ({ name }: { name: string }) => <span data-mascot={name} /> }))
+
+import { NewMissionDialog } from './NewMissionDialog'
+
+const agent = (id: string, name: string, over: Partial<GwizaAgent> = {}): GwizaAgent => ({
+  id,
+  name,
+  role: '',
+  mascot: 'keza',
+  workspace: null,
+  status: '',
+  state: 'idle',
+  lastActive: '',
+  chatSessionId: null,
+  ...over
+})
+
+const STAFF = [agent('default', 'Gwiza', { mascot: 'gwiza' }), agent('keza', 'Keza'), agent('ganza', 'Ganza', { hiring: { workspaceId: 3 } })]
+
+const WORKSPACES = [
+  { id: 3, name: 'Bakery', memberIds: ['keza'], readerIds: [], memoryCount: 0 },
+  { id: 4, name: 'Lending', memberIds: [], readerIds: [], memoryCount: 0 }
+]
+
+const onClose = vi.fn()
+const show = () => render(<NewMissionDialog onClose={onClose} />)
+const sentence = () => screen.getByRole('textbox', { name: 'The Mission' }) as HTMLTextAreaElement
+const workspace = () => screen.getByRole('combobox', { name: 'Workspace' }) as HTMLSelectElement
+const lead = () => screen.getByRole('combobox', { name: 'Lead' }) as HTMLSelectElement
+const startButton = () => screen.getByRole('button', { name: 'Start' }) as HTMLButtonElement
+const type = (words: string) => fireEvent.change(sentence(), { target: { value: words } })
+
+const started = (over: Record<string, unknown> = {}) => ({ ok: true, mission: { id: 7, lead: 'default' }, delivered: true, ...over })
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'ready' })
+  hermes.startMission.mockResolvedValue(started())
+  brain.useWorkspaces.mockReturnValue(WORKSPACES)
+})
+
+afterEach(cleanup)
+
+describe('NewMissionDialog', () => {
+  it('asks for one sentence, a Workspace and a Lead, and says what a Mission costs', () => {
+    show()
+
+    expect(sentence().value).toBe('')
+    expect([...workspace().options].map(option => option.text)).toEqual(['Bakery', 'Lending'])
+    // The Chief of Staff leads unless the Owner picks another. An Agent whose hiring is not finished cannot.
+    expect([...lead().options].map(option => option.text)).toEqual(['Gwiza', 'Keza'])
+    expect(lead().value).toBe('default')
+    expect(screen.getByText(/costs more than one message/)).toBeTruthy()
+    expect(screen.getByText(/Your Budgets still apply/)).toBeTruthy()
+  })
+
+  it('cannot be started with nothing typed', () => {
+    show()
+
+    expect(startButton().disabled).toBe(true)
+    type('   ')
+    expect(startButton().disabled).toBe(true)
+    fireEvent.submit(sentence().closest('form')!)
+
+    expect(hermes.startMission).not.toHaveBeenCalled()
+  })
+
+  it('starts the Mission with what was typed and picked, then closes', async () => {
+    show()
+    type('Compare two cake-box suppliers and recommend one')
+    fireEvent.change(workspace(), { target: { value: '4' } })
+    fireEvent.change(lead(), { target: { value: 'keza' } })
+    fireEvent.click(startButton())
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(hermes.startMission).toHaveBeenCalledTimes(1)
+    expect(hermes.startMission).toHaveBeenCalledWith({
+      sentence: 'Compare two cake-box suppliers and recommend one',
+      workspaceId: 4,
+      lead: 'keza',
+      leadName: 'Keza'
+    })
+  })
+
+  it('cannot be started twice while the first start is on its way', async () => {
+    let finish: (value: unknown) => void = () => {}
+
+    hermes.startMission.mockReturnValue(new Promise(resolve => (finish = resolve)))
+    show()
+    type('Compare two suppliers')
+    fireEvent.click(startButton())
+    fireEvent.submit(sentence().closest('form')!)
+
+    expect(screen.getByRole('button', { name: 'Starting…' })).toHaveProperty('disabled', true)
+    expect(hermes.startMission).toHaveBeenCalledTimes(1)
+    finish(started())
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+  })
+
+  it("shows the engine's own sentence when it refuses the Mission, and keeps what was typed", async () => {
+    hermes.startMission.mockResolvedValue({
+      ok: false,
+      refused: 'A Mission needs its Lead and at least one other Agent. Add a Member to Lending on the Brain screen first.'
+    })
+    show()
+    type('Compare two suppliers')
+    fireEvent.click(startButton())
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'A Mission needs its Lead and at least one other Agent. Add a Member to Lending on the Brain screen first.'
+    )
+    expect(sentence().value).toBe('Compare two suppliers')
+    expect(onClose).not.toHaveBeenCalled()
+    expect(startButton().disabled).toBe(false)
+  })
+
+  it('says so in its own words when the engine gave no reason', async () => {
+    hermes.startMission.mockResolvedValue({ ok: false, refused: null })
+    show()
+    type('Compare two suppliers')
+    fireEvent.click(startButton())
+
+    expect((await screen.findByRole('alert')).textContent).toBe('The Mission could not be started. Try again.')
+  })
+
+  it('says when the Mission exists but its brief did not reach the Lead, and offers its page', async () => {
+    hermes.startMission.mockResolvedValue(started({ delivered: false }))
+    show()
+    type('Compare two suppliers')
+    fireEvent.click(startButton())
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      "Mission 7 was created, but its brief did not reach Gwiza. It is in Gwiza's message box: open the conversation and send it, or stop the Mission."
+    )
+    // Not started a second time from here: the Mission exists.
+    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open the Mission' }))
+
+    expect(hermes.goTo).toHaveBeenCalledWith('/mission?id=7')
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('says so when the Lead has no model to answer with, and leads to connecting one', async () => {
+    hermes.startMission.mockResolvedValue({ ok: false, refused: null, noModel: true })
+    show()
+    type('Compare two suppliers')
+    fireEvent.click(startButton())
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Gwiza cannot answer yet: no model is connected. No Mission was started.'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Connect a model' }))
+
+    expect(hermes.goTo).toHaveBeenCalledWith('/settings?tab=providers&pview=keys')
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('with no Workspace says what to do first, and starts nothing', () => {
+    brain.useWorkspaces.mockReturnValue([])
+    show()
+
+    expect(screen.getByText(/A Mission belongs to a Workspace/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open the Brain' }))
+
+    expect(hermes.goTo).toHaveBeenCalledWith('/brain')
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('closes on Cancel without starting anything', () => {
+    show()
+    type('Compare two suppliers')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(onClose).toHaveBeenCalled()
+    expect(hermes.startMission).not.toHaveBeenCalled()
+  })
+})
