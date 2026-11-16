@@ -151,6 +151,10 @@ WAKE_PHRASE = "hey gbot"
 _HERMES_WAKE_PHRASE = "hey hermes"
 
 
+def _whole(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
 def _section(settings: dict, name: str) -> dict:
     return dict(settings[name]) if isinstance(settings.get(name), dict) else {}
 
@@ -167,7 +171,22 @@ def _agent_settings(settings: dict) -> bool:
         # GwizaBot starts with it off (16 November 2026).
         "nous": {**_section(settings, "nous"), "guest": False},
         "wake_word": _section(settings, "wake_word"),
+        # Hermes picks up a Claude Code or Codex sign-in it finds on the PC, and writes into that
+        # program's own sign-in file. GwizaBot uses no sign-in the Owner did not give it (Plan 4,
+        # decision 2).
+        "auth": {**_section(settings, "auth"), "adopt_external_logins": False},
+        "telemetry": _section(settings, "telemetry"),
+        "onboarding": _section(settings, "onboarding"),
     }
+    # Hermes asks every new user to share usage statistics with Nous. GwizaBot answers no for
+    # them and does not ask. An Owner who answered it in Hermes's own settings keeps that answer.
+    # Hermes itself keeps an answered "no" as just the version of the question that was shown.
+    shared = wanted["telemetry"].get("shared_metrics")
+    answered = isinstance(shared, dict) and (shared.get("enabled") is not None or _whole(shared.get("offer_version")) >= 2)
+    if not answered:
+        wanted["telemetry"]["shared_metrics"] = {"enabled": False, "send": False, "offer_version": 2}
+    # Nor does an Agent offer, in its first reply, to build a profile of the user.
+    wanted["onboarding"].setdefault("profile_build", "off")
     if wanted["approvals"].get("mode") == "off":
         wanted["approvals"]["mode"] = "manual"
     # A schedule or any other run nobody watches must never approve its own sends. "deny" is
@@ -183,6 +202,46 @@ def _agent_settings(settings: dict) -> bool:
     changed = any(settings.get(name) != section for name, section in wanted.items())
     settings.update(wanted)
     return changed
+
+
+def tasks_at_once(memory_gb: float) -> int:
+    """How many Tasks may run at the same time on a PC with that much memory. Hermes works this
+    out on Linux only; on Windows it sets no limit at all."""
+    if memory_gb >= 24:
+        return 8
+    return 4 if memory_gb >= 12 else 2
+
+
+def installed_memory_gb() -> float:
+    """The PC's memory in GB. 0 when it cannot be read, which gives the smallest limit."""
+    try:
+        import psutil
+
+        return psutil.virtual_memory().total / 2**30
+    except Exception:
+        return 0.0
+
+
+def _company_settings(settings: dict, *, memory_gb: float) -> bool:
+    """Bring the settings of the whole Company (kept with the first Agent) to what GwizaBot needs."""
+    before = {name: _section(settings, name) for name in ("onboarding", "kanban")}
+    # GwizaBot has its own first run; Hermes's setup chat, which also signs the user up for
+    # Nous's free service, never starts.
+    onboarding = {**before["onboarding"], "run": False}
+    kanban = dict(before["kanban"])
+    # A limit the Owner set by hand is kept. So is a choice about Hermes splitting Tasks by
+    # itself; left unset, GwizaBot switches that off: in a Mission the Lead writes the Plan.
+    if kanban.get("max_in_progress") is None:
+        kanban["max_in_progress"] = tasks_at_once(memory_gb)
+    kanban.setdefault("auto_decompose", False)
+    changed = settings.get("onboarding") != onboarding or settings.get("kanban") != kanban
+    settings.update(onboarding=onboarding, kanban=kanban)
+    return changed
+
+
+def write_company_settings(root: Path, *, memory_gb: float) -> bool:
+    """Write the Company's own settings into the first Agent's folder. False when nothing changed."""
+    return _edit_settings(root, lambda settings: _company_settings(settings, memory_gb=memory_gb))
 
 
 def _allow_web_api(settings: dict) -> bool:

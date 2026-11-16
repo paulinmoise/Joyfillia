@@ -240,6 +240,31 @@ def test_attaching_reports_each_agent(client, root, monkeypatch):
     assert (root / "profiles" / "keza" / "plugins" / "gwizabot" / "store.py").is_file()
 
 
+def test_attaching_also_writes_the_companys_own_settings(client, root, source, monkeypatch):
+    attach = api._part("attach")
+    attach.place_copy(source, root / "plugins" / "gwizabot")
+    monkeypatch.setattr(attach, "write_agent_settings", lambda home: False)
+    monkeypatch.setattr(attach, "installed_memory_gb", lambda: 15.9)
+    written = []
+    monkeypatch.setattr(attach, "write_company_settings", lambda home, *, memory_gb: written.append((home, memory_gb)) or True)
+
+    assert client.post("/agents/attach").status_code == 200
+    assert written == [(root, 15.9)]
+
+
+def test_company_settings_that_cannot_be_written_do_not_stop_the_attaching(client, root, source, monkeypatch):
+    attach = api._part("attach")
+    attach.place_copy(source, root / "plugins" / "gwizabot")
+    monkeypatch.setattr(attach, "write_agent_settings", lambda home: False)
+
+    def refuse(home, *, memory_gb):
+        raise OSError("read-only")
+
+    monkeypatch.setattr(attach, "write_company_settings", refuse)
+
+    assert client.post("/agents/attach").status_code == 200
+
+
 def test_attaching_before_the_add_on_is_installed_says_so(client):
     refused = client.post("/agents/attach")
 

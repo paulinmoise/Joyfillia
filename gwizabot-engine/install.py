@@ -136,6 +136,9 @@ def main() -> int:
     print(f"data folder: {root}")
     print("add-on: " + ("installed" if attach.place_copy(SOURCE, installed) else "already up to date"))
     print("web API: " + ("allowed" if attach.enable_web_api(root) else "already allowed"))
+    memory_gb = attach.installed_memory_gb()
+    changed = attach.write_company_settings(root, memory_gb=memory_gb)
+    print("Company settings: " + ("written" if changed else "already right") + f" ({attach.tasks_at_once(memory_gb)} Tasks at once)")
 
     report = attach.attach_all(root, installed, write_setting=attach.write_agent_settings)
     for agent in report.attached:

@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from conftest import part
 
 attach = part("attach")
@@ -107,6 +109,9 @@ RIGHT = {
     "approvals": {"timeout": 86400},
     "nous": {"guest": False},
     "wake_word": {"phrase": "hey gbot", "provider": "sherpa"},
+    "auth": {"adopt_external_logins": False},
+    "telemetry": {"shared_metrics": {"enabled": False, "send": False, "offer_version": 2}},
+    "onboarding": {"profile_build": "off"},
 }
 
 
@@ -200,3 +205,83 @@ def test_unattended_modes_that_already_deny_are_not_written():
     settings["approvals"]["cron_mode"] = "deny"
 
     assert attach._agent_settings(settings) is False
+
+
+# ── Plan 4, Task 2: no borrowed sign-ins, no questions from Hermes's own first run ──
+
+
+def test_borrowed_sign_ins_are_switched_off_for_every_agent():
+    settings = {"auth": {"codex_login": "device_code"}}
+
+    assert attach._agent_settings(settings) is True
+    assert settings["auth"] == {"codex_login": "device_code", "adopt_external_logins": False}
+
+
+def test_the_usage_statistics_question_is_answered_no():
+    settings = {}
+    attach._agent_settings(settings)
+
+    assert settings["telemetry"]["shared_metrics"] == {"enabled": False, "send": False, "offer_version": 2}
+
+
+def test_an_owner_who_chose_to_share_usage_statistics_keeps_that_choice():
+    settings = {"telemetry": {"shared_metrics": {"enabled": True, "send": True, "offer_version": 2}, "other": 1}}
+    attach._agent_settings(settings)
+
+    assert settings["telemetry"] == {"shared_metrics": {"enabled": True, "send": True, "offer_version": 2}, "other": 1}
+
+
+def test_hermes_does_not_offer_to_build_a_profile_of_the_user():
+    settings = {"onboarding": {"seen": {"x": True}}}
+    attach._agent_settings(settings)
+
+    assert settings["onboarding"] == {"seen": {"x": True}, "profile_build": "off"}
+
+
+@pytest.mark.parametrize("memory_gb,tasks", [(7.8, 2), (11.9, 2), (15.9, 4), (23.9, 4), (31.9, 8), (64, 8), (0, 2), (-1, 2)])
+def test_tasks_at_once_follows_the_pcs_memory(memory_gb, tasks):
+    assert attach.tasks_at_once(memory_gb) == tasks
+
+
+def test_the_company_gets_its_own_first_run_and_a_limit_on_tasks_at_once():
+    settings = {}
+
+    assert attach._company_settings(settings, memory_gb=15.9) is True
+    assert settings == {"onboarding": {"run": False}, "kanban": {"max_in_progress": 4, "auto_decompose": False}}
+    assert attach._company_settings(settings, memory_gb=15.9) is False
+
+
+def test_a_task_limit_the_owner_set_by_hand_is_left_alone():
+    settings = {"kanban": {"max_in_progress": 6, "auto_decompose": True, "failure_limit": 3}}
+    attach._company_settings(settings, memory_gb=7.8)
+
+    assert settings["kanban"] == {"max_in_progress": 6, "auto_decompose": True, "failure_limit": 3}
+
+
+def test_hermess_own_first_run_is_switched_off_even_when_it_was_on():
+    settings = {"onboarding": {"run": True, "seen": {}}}
+    attach._company_settings(settings, memory_gb=8)
+
+    assert settings["onboarding"] == {"run": False, "seen": {}}
+
+
+def test_the_company_settings_are_written_to_the_first_agents_folder_only(root, monkeypatch):
+    written = []
+    monkeypatch.setattr(attach, "_edit_settings", lambda home, edit: written.append(home) or True)
+
+    assert attach.write_company_settings(root, memory_gb=16) is True
+    assert written == [root]
+
+
+def test_a_usage_statistics_question_hermes_left_open_is_answered_no_too():
+    settings = {"telemetry": {"shared_metrics": {"enabled": None, "offer_version": 1}}}
+    attach._agent_settings(settings)
+
+    assert settings["telemetry"]["shared_metrics"] == {"enabled": False, "send": False, "offer_version": 2}
+
+
+def test_a_no_that_hermes_keeps_as_just_the_question_s_version_is_not_written_again():
+    settings = {**RIGHT, "telemetry": {"shared_metrics": {"offer_version": 2}}}
+
+    assert attach._agent_settings(settings) is False
+    assert settings["telemetry"] == {"shared_metrics": {"offer_version": 2}}

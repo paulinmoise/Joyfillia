@@ -323,4 +323,9 @@ def attach_agents() -> dict:
     if not (installed / "__init__.py").is_file():
         raise HTTPException(status_code=503, detail="The Brain add-on is not installed in the data folder.")
     report = attach.attach_all(_root(), installed, write_setting=lambda home: attach.write_agent_settings(home))
+    try:
+        # Read by the engine when it next starts: how many Tasks may run at once, and no Hermes first run.
+        attach.write_company_settings(_root(), memory_gb=attach.installed_memory_gb())
+    except Exception:
+        pass  # the Agents are attached all the same; the installer writes these too
     return {"attached": report.attached, "unchanged": report.unchanged, "failed": report.failed}
