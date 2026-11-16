@@ -42,7 +42,7 @@ The results on the untouched release are recorded in `..\gwizabot\docs\research\
 
 ## Stage 4, in progress (16 November 2026)
 
-The plan is `..\gwizabot\docs\superpowers\plans6-11-16-plan-4-setup-and-missions.md`; its ledger is `..\gwizabot\docsesearch6-11-16-plan-4-ledger.md`. Built so far:
+The plan is `..\gwizabot\docs\superpowers\plans\2026-11-16-plan-4-setup-and-missions.md`; its ledger is `..\gwizabot\docs\research\2026-11-16-plan-4-ledger.md`. Built so far:
 
 - **Customise an Agent.** The Owner gives any Agent a name (any script) and one of the eight characters; both live in the Agent's own record, `ui_meta.gwizabot`, written with `profiles.configure`. GwizaBot's screens read them through `agents.ts` and `looks.ts`; Hermes's kept screens through `hermes-bots/first-agent.ts` (`ownerGivenName`) and `gwizabot/face.tsx`. The first Agent is "Gwiza" until renamed; its tag is `@gbot` until then.
 - **Settings.** `attach.py` now also writes, for every Agent, `auth.adopt_external_logins: false` (no borrowed Claude Code or Codex sign-ins), an answered "no" to the usage-statistics question and `onboarding.profile_build: off`; and for the Company, in the first Agent's folder, `onboarding.run: false` and `kanban.max_in_progress` from the PC's memory.
