@@ -171,7 +171,7 @@ function Missions({ missions, names }: { missions: ReturnType<typeof useMissions
               >
                 <span className="line-clamp-2 text-body font-bold break-words">{line.mission.sentence}</span>
                 <span className={cn('text-small', needsOwner(line) || line.waitingReason ? 'font-bold text-ink' : 'text-ink-soft')}>
-                  {lineLabel(line, names)}
+                  {missionText.line.numbered(line.mission.id, lineLabel(line, names))}
                 </span>
               </button>
             </li>

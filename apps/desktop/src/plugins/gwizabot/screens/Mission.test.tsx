@@ -204,6 +204,24 @@ describe('Mission', () => {
     expect(within(block).getByText('Two prices have no source.')).toBeTruthy()
   })
 
+  it("puts the reviewer's verdict and reasons right above Accept and Send back, where the Owner decides", () => {
+    shows(page('for_owner', REVIEWED))
+    render(<Mission />)
+
+    const decision = screen.getByRole('group', { name: "Teta's Review" })
+
+    expect(within(decision).getByText('Needs changes')).toBeTruthy()
+    expect(within(decision).getByText('Two prices have no source.')).toBeTruthy()
+    expect(within(decision).getByRole('button', { name: 'Accept' })).toBeTruthy()
+    expect(within(decision).getByRole('button', { name: 'Send back' })).toBeTruthy()
+    cleanup()
+
+    // Before the Review has ended there is no verdict to show, and nothing to decide.
+    shows(page('working'))
+    render(<Mission />)
+    expect(screen.queryByRole('group', { name: "Teta's Review" })).toBeNull()
+  })
+
   it('says so when the reviewer gave no verdict anyone can read, and never calls that a pass', () => {
     shows(page('for_owner', { ...REVIEWED, verdict: { passes: null, reasons: '' } }))
     render(<Mission />)

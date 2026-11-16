@@ -107,7 +107,13 @@ export function Mission() {
         {mission.state === 'failed' && <p className="text-body font-semibold">{text.page.failed}</p>}
         {mission.state === 'sent_back' && <p className="text-body font-semibold">{text.page.sentBack(lead.name)}</p>}
 
-        <Actions leadName={lead.name} onChanged={refresh} onStopped={show} page={page} />
+        <Actions
+          leadName={lead.name}
+          onChanged={refresh}
+          onStopped={show}
+          page={page}
+          reviewerName={who(mission.reviewer, agents).name}
+        />
       </Glass>
 
       <div className={cn('flex flex-col gap-2.5', unreachable && 'opacity-60')}>
@@ -167,12 +173,14 @@ function Actions({
   leadName,
   onChanged,
   onStopped,
-  page
+  page,
+  reviewerName
 }: {
   leadName: string
   onChanged: () => void
   onStopped: (page: MissionPage) => void
   page: MissionPage
+  reviewerName: string
 }) {
   const [busy, setBusy] = useState<'accept' | 'send-back' | 'stop' | null>(null)
   const [confirming, setConfirming] = useState(false)
@@ -239,22 +247,36 @@ function Actions({
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap items-center gap-2.5">
-          {decidable && (
-            <>
-              <Button disabled={busy !== null} onClick={() => decide('accept')} size="lg">
-                {busy === 'accept' ? text.actions.working : text.actions.accept}
-              </Button>
-              <Button disabled={busy !== null} onClick={() => decide('send-back')} size="lg" variant="outline">
-                {busy === 'send-back' ? text.actions.working : text.actions.sendBack}
-              </Button>
-            </>
+        // What the reviewer said sits right above the Owner's call: it is what the call is about.
+        <div aria-label={decidable ? text.page.reviewOf(reviewerName) : undefined} className="flex flex-col gap-3" role={decidable ? 'group' : undefined}>
+          {decidable && page.verdict && (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <SectionLabel>{text.page.reviewOf(reviewerName)}</SectionLabel>
+                <Tag tone={page.verdict.passes ? 'ok' : page.verdict.passes === false ? 'signal' : 'quiet'}>{verdictLabel(page.verdict)}</Tag>
+              </div>
+              <p className={cn('max-h-[110px] overflow-y-auto text-body break-words whitespace-pre-wrap', !page.verdict.reasons && 'text-ink-soft')}>
+                {page.verdict.reasons || text.page.noReasons}
+              </p>
+            </div>
           )}
-          {stoppable && (
-            <Button className="ml-auto" disabled={busy !== null} onClick={() => setConfirming(true)} size="md" variant="outline">
-              {text.actions.stop}
-            </Button>
-          )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {decidable && (
+              <>
+                <Button disabled={busy !== null} onClick={() => decide('accept')} size="lg">
+                  {busy === 'accept' ? text.actions.working : text.actions.accept}
+                </Button>
+                <Button disabled={busy !== null} onClick={() => decide('send-back')} size="lg" variant="outline">
+                  {busy === 'send-back' ? text.actions.working : text.actions.sendBack}
+                </Button>
+              </>
+            )}
+            {stoppable && (
+              <Button className="ml-auto" disabled={busy !== null} onClick={() => setConfirming(true)} size="md" variant="outline">
+                {text.actions.stop}
+              </Button>
+            )}
+          </div>
         </div>
       )}
       {error && (

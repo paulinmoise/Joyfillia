@@ -25,7 +25,8 @@ export const missions = {
     sentBack: (name: string) => `Sent back to ${name}`,
     stopped: 'Stopped',
     failed: 'A Task failed',
-    lastSeen: (line: string) => `${line} (as last seen)`
+    lastSeen: (line: string) => `${line} (as last seen)`,
+    numbered: (n: number, line: string) => `Mission ${n} · ${line}`
   },
   /** One Task's state, on the Mission's page. */
   task: {
@@ -61,6 +62,7 @@ export const missions = {
     files: 'Files',
     review: 'Review',
     reviewBy: (name: string) => `Review by ${name}`,
+    reviewOf: (name: string) => `${name}'s Review`,
     verdict: { passes: 'Passes', changes: 'Needs changes', none: 'The reviewer gave no clear verdict' },
     noReasons: 'The reviewer gave no reasons.',
     cost: 'Cost so far',

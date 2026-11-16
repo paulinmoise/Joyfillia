@@ -193,11 +193,12 @@ describe('MissionControl', () => {
 
     const rows = within(missionsCard()).getAllByRole('button', { name: /^Open Mission/ })
 
+    // Each line carries the Mission's number: two Missions can have the same sentence.
     expect(rows.map(row => row.textContent)).toEqual([
-      'Sentence of Mission 42 of 3 Tasks done · Keza is working',
-      'Sentence of Mission 3In Review with Teta',
-      'Sentence of Mission 2Waiting for a Budget',
-      'Sentence of Mission 1Stopped'
+      'Sentence of Mission 4Mission 4 · 2 of 3 Tasks done · Keza is working',
+      'Sentence of Mission 3Mission 3 · In Review with Teta',
+      'Sentence of Mission 2Mission 2 · Waiting for a Budget',
+      'Sentence of Mission 1Mission 1 · Stopped'
     ])
     fireEvent.click(rows[1])
 
@@ -210,7 +211,7 @@ describe('MissionControl', () => {
 
     const row = within(missionsCard()).getByRole('button', { name: 'Open Mission 5' })
 
-    expect(row.textContent).toBe('Sentence of Mission 5A Task failed')
+    expect(row.textContent).toBe('Sentence of Mission 5Mission 5 · A Task failed')
   })
 
   it("counts a Mission that is the Owner's to decide, or cannot go on, among what needs the Owner", () => {
