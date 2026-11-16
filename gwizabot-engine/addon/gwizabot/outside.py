@@ -548,6 +548,20 @@ def _field(args: Mapping, keys: tuple[str, ...]) -> str:
     return ""
 
 
+def _mail_recipients(args: Mapping, *, reply: bool) -> str:
+    """Everyone an email tool's call goes to: the copies and hidden copies too, which an Agent
+    could otherwise add unseen. A reply names no address, so it is said in words who gets it."""
+    named = [_field(args, _TO_KEYS)]
+    if reply and not named[0]:
+        to_all = args.get("replyAll") is True or args.get("reply_all") is True
+        named[0] = "everyone on the message it answers" if to_all else "the sender of the message it answers"
+    for key in ("cc", "bcc"):
+        copies = _field(args, (key,))
+        if copies:
+            named.append(f"{key} {copies}")
+    return ", ".join(one for one in named if one)
+
+
 def _shown(tool_name: str, args: Mapping) -> str:
     try:
         return f"{tool_name} {json.dumps(dict(args), ensure_ascii=False, default=str)}"
@@ -592,8 +606,10 @@ def _classify(tool_name: object, args: object) -> Send | None:
         if not any(word in last for word in _WRITING):
             return None
         is_mail = "mail" in tool_name.lower() and any(word in last for word in ("send", "reply", "forward"))
-        subject = _field(readable, ("subject",)) if is_mail else ""
-        return Send(kind="email" if is_mail else "tool", to=to, subject=subject, body=body, command=shown)
+        if not is_mail:
+            return Send(kind="tool", to=to, subject="", body=body, command=shown)
+        everyone = _mail_recipients(readable, reply="reply" in last)
+        return Send(kind="email", to=everyone, subject=_field(readable, ("subject",)), body=body, command=shown)
     if tool_name == "cronjob_manage":
         deliver = readable.get("deliver")
         if not isinstance(deliver, str) or deliver.strip().lower() in _INSIDE_DELIVERY:

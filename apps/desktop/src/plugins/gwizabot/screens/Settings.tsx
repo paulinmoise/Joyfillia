@@ -20,8 +20,8 @@ import { Mascot } from '../ui/mascots/Mascot'
 
 const text = t.settings
 
-/** Hermes's own page for model providers and the keys of its built-in tools. */
-const ENGINE_KEYS = '/settings?tab=keys'
+/** The engine's own settings, opened on the keys of model providers. (`?tab=keys` is its page for tool keys.) */
+const ENGINE_KEYS = '/settings?tab=providers&pview=keys'
 
 const FIELD =
   'glass-field h-10 min-w-0 rounded-field px-3.5 text-body-lg font-semibold outline-none placeholder:font-normal placeholder:text-placeholder focus-visible:border-ink'
@@ -408,7 +408,7 @@ function AgentEmail({ agents }: { agents: GwizaAgent[] }) {
   // An Agent that holds a key from before GwizaBot gave email tools gets them now. Asked once per
   // list of Agents, and never while it cannot be told who has them already.
   const keyed = agents
-    .filter(agent => has[agent.id] === true)
+    .filter(agent => has[agent.id] === true && !agent.hiring)
     .map(agent => agent.id)
     .join(' ')
 
@@ -463,7 +463,7 @@ function KeyRow({ agent, has, onChange }: { agent: GwizaAgent; has: KeyState; on
     try {
       const changed = await emailApi.setConnected(agent.id, done.has)
 
-      setNote({ failed: false, words: done.has && changed ? text.email.savedRestart(agent.name) : done.words })
+      setNote({ failed: false, words: done.has && changed ? text.email.savedLater(agent.name) : done.words })
     } catch {
       setNote(done.has ? { failed: true, words: text.email.notConnected(agent.name) } : { failed: false, words: done.words })
     } finally {

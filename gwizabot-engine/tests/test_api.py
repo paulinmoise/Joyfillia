@@ -691,3 +691,28 @@ def test_an_agent_whose_settings_cannot_be_read_counts_as_not_connected(client, 
     monkeypatch.setattr(api._part("attach"), "read_email", read)
 
     assert client.get("/agents/email").json() == {"connected": []}
+
+
+# ── a first run that was started and not finished ─────────────────────────────
+
+
+def test_a_first_run_that_is_owed_stays_owed_when_an_agent_is_hired_before_it_is_finished(client, root):
+    assert client.get("/setup").json() == {"done": False}
+
+    hired(root, "keza")
+
+    assert client.get("/setup").json() == {"done": False}
+
+
+def test_a_first_run_that_is_owed_stays_owed_after_a_model_call(client, root):
+    assert client.get("/setup").json() == {"done": False}
+
+    store = BrainStore(root / "gwizabot")
+    part("books").Books(store).record_spend(
+        call_id="c1", agent="default", kind="turn", model="m", provider="p", tokens={}, cost_usd=None
+    )
+    store.close()
+
+    assert client.get("/setup").json() == {"done": False}
+    assert client.put("/setup", json={"done": True}).json() == {"done": True}
+    assert client.get("/setup").json() == {"done": True}

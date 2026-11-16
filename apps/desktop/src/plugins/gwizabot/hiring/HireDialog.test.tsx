@@ -147,7 +147,7 @@ describe('HireDialog', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Connect a model' }))
 
-    expect(hermes.goTo).toHaveBeenCalledWith('/settings?tab=keys')
+    expect(hermes.goTo).toHaveBeenCalledWith('/settings?tab=providers&pview=keys')
     expect(onClose).toHaveBeenCalled()
   })
 

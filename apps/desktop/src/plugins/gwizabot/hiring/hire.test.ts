@@ -41,8 +41,8 @@ describe('hire', () => {
     expect(order).toEqual([
       'text Ganza Writer for the bakery',
       `create ganza ${TEXT} Writer for the bakery`,
-      'record ganza {"name":"Ganza","role":"Writer for the bakery","mascot":"ganza","finished":false,"hiring":{"workspaceId":3}}',
       'key ganza',
+      'record ganza {"name":"Ganza","role":"Writer for the bakery","mascot":"ganza","finished":false,"hiring":{"workspaceId":3}}',
       'attach',
       'workspace 3 ganza',
       'record ganza {"name":"Ganza","role":"Writer for the bakery","mascot":"ganza"}',
@@ -54,8 +54,8 @@ describe('hire', () => {
   it.each<[Step, Partial<HireDeps>, number]>([
     ['text', { soulFor: failing }, 0],
     ['create', { create: failing }, 1],
-    ['record', { record: failing }, 2],
-    ['key', { dropInheritedKey: failing }, 3],
+    ['key', { dropInheritedKey: failing }, 2],
+    ['record', { record: failing }, 3],
     ['attach', { attach: failing }, 4],
     ['workspace', { joinWorkspace: failing }, 5]
   ])('stops at the step that failed (%s) and says which', async (step, over, done) => {
@@ -92,7 +92,8 @@ describe('hire', () => {
     const { deps, order } = world()
 
     expect(await hire(GANZA, deps, { from: 'record' })).toEqual({ ok: true, greeted: true })
-    expect(order[0]).toMatch(/^record ganza/)
+    // Every step after its creation, the inherited email key first.
+    expect(order.slice(0, 2).map(step => step.split(' ')[0])).toEqual(['key', 'record'])
     expect(order.join('\n')).not.toMatch(/^(text|create) /m)
   })
 
@@ -102,7 +103,7 @@ describe('hire', () => {
     await hire({ ...GANZA, workspaceId: null }, deps)
 
     expect(order.join('\n')).not.toContain('workspace ')
-    expect(order[2]).toContain('"hiring":{"workspaceId":null}')
+    expect(order[3]).toContain('"hiring":{"workspaceId":null}')
   })
 
   it('an Agent that cannot answer is hired, and not greeted', async () => {
@@ -128,6 +129,6 @@ describe('hire', () => {
 
     await hire(GANZA, world().deps, { onStep })
 
-    expect(onStep.mock.calls.map(call => call[0])).toEqual(['text', 'create', 'record', 'key', 'attach', 'workspace', 'finish'])
+    expect(onStep.mock.calls.map(call => call[0])).toEqual(['text', 'create', 'key', 'record', 'attach', 'workspace', 'finish'])
   })
 })

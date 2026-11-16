@@ -15,8 +15,8 @@ import { newAgent } from './names'
 
 const text = t.hiring
 
-/** Hermes's own page for model providers and their keys. */
-const ENGINE_KEYS = '/settings?tab=keys'
+/** The engine's own page for the keys of model providers. (`?tab=keys` is its page for tool keys.) */
+const ENGINE_KEYS = '/settings?tab=providers&pview=keys'
 const NO_WORKSPACE = ''
 
 type Phase =

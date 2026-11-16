@@ -65,7 +65,9 @@ export const settings = {
     empty: 'Paste a key first.',
     failed: "The engine didn't take that key. Try again.",
     removeFailed: "That key couldn't be removed. Try again.",
-    savedRestart: (name: string) => `Saved. ${name} can use email after you restart GwizaBot.`,
+    /** A conversation that is awake keeps the tools it started with; it has the new ones when it next wakes. */
+    savedLater: (name: string) =>
+      `Saved. ${name} can use email. If ${name} is at work right now, its email tools arrive once it has rested.`,
     notConnected: (name: string) => `The key is saved, but ${name} couldn't be given its email tools. Save the key again to retry.`,
     test: 'Send a test email',
     testFailed: "That request didn't go out. Try again.",

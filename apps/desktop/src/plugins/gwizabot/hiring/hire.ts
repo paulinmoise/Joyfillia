@@ -13,7 +13,8 @@ export interface HireRequest {
 /** The steps that can fail a hire, in the order they run. */
 export type Step = 'attach' | 'create' | 'finish' | 'key' | 'record' | 'text' | 'workspace'
 
-const ORDER: Step[] = ['text', 'create', 'record', 'key', 'attach', 'workspace', 'finish']
+// The inherited key goes first: until it has, the new Agent could send email as the first Agent.
+const ORDER: Step[] = ['text', 'create', 'key', 'record', 'attach', 'workspace', 'finish']
 
 export interface HireDeps {
   /** What the new Agent is told about itself, from GwizaBot's web API. */
@@ -72,7 +73,8 @@ export async function hire(
     finish: () => deps.record(id, own)
   }
 
-  for (const step of ORDER.slice(ORDER.indexOf(options.from ?? 'text'))) {
+  // 'record': the Agent exists already, and every step after its creation is run again.
+  for (const step of ORDER.slice(options.from === 'record' ? ORDER.indexOf('create') + 1 : 0)) {
     options.onStep?.(step)
 
     try {

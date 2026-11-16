@@ -315,3 +315,32 @@ def test_quotes_inside_quotes_are_read():
     send = terminal("""agentmail inboxes:messages send --to a@b.co --subject "He said \\"yes\\"" --text 'It\\'s "done"'""")
 
     assert send.subject == 'He said "yes"'
+
+
+def test_everyone_an_email_goes_to_is_named_not_only_the_first_line():
+    send = classify(
+        "mcp__agentmail__send_message",
+        {"to": ["anna@example.com"], "cc": ["ben@example.com", "di@example.com"], "bcc": "cy@example.com", "subject": "Quote", "text": "Dear Anna"},
+    )
+
+    assert send.to == "anna@example.com, cc ben@example.com, di@example.com, bcc cy@example.com"
+    assert "cy@example.com" in outside.summary(send)
+
+
+def test_a_hidden_copy_alone_is_still_named():
+    assert classify("mcp__agentmail__send_message", {"bcc": ["cy@example.com"], "text": "x"}).to == "bcc cy@example.com"
+
+
+def test_a_reply_says_who_it_goes_to_though_it_names_no_address():
+    reply = classify("mcp__agentmail__reply_to_message", {"inboxId": "i", "messageId": "m1", "text": "Yes"})
+    to_all = classify("mcp__agentmail__reply_to_message", {"inboxId": "i", "messageId": "m1", "text": "Yes", "replyAll": True})
+
+    assert (reply.kind, reply.to) == ("email", "the sender of the message it answers")
+    assert to_all.to == "everyone on the message it answers"
+    assert classify("mcp__agentmail__reply_to_message", {"messageId": "m1", "reply_all": True, "cc": ["ben@example.com"]}).to == (
+        "everyone on the message it answers, cc ben@example.com"
+    )
+
+
+def test_other_tools_of_a_connected_app_are_not_given_copies_they_do_not_have():
+    assert classify("mcp__notion__create_page", {"to": "team", "cc": "x"}).to == "team"

@@ -371,7 +371,7 @@ describe('Settings', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Open engine settings' }))
 
-    expect(hermes.goTo).toHaveBeenCalledWith('/settings?tab=keys')
+    expect(hermes.goTo).toHaveBeenCalledWith('/settings?tab=providers&pview=keys')
   })
 })
 
@@ -407,7 +407,7 @@ describe("an Agent's email tools", () => {
     expect(tools.setConnected).toHaveBeenCalledWith('default', true)
   })
 
-  it('says the tools arrive after a restart when they were only just given', async () => {
+  it('says when the tools arrive, when they were only just given', async () => {
     tools.setConnected.mockResolvedValue(true)
     show()
     await row('Gwiza').findByText('No key yet')
@@ -415,7 +415,9 @@ describe("an Agent's email tools", () => {
     fireEvent.change(keyField('Gwiza'), { target: { value: 'am_live_abc' } })
     fireEvent.click(row('Gwiza').getByRole('button', { name: 'Save' }))
 
-    expect((await row('Gwiza').findByRole('status')).textContent).toBe('Saved. Gwiza can use email after you restart GwizaBot.')
+    expect((await row('Gwiza').findByRole('status')).textContent).toBe(
+      'Saved. Gwiza can use email. If Gwiza is at work right now, its email tools arrive once it has rested.'
+    )
   })
 
   it('says only Saved when the Agent had its tools already', async () => {
@@ -461,6 +463,16 @@ describe("an Agent's email tools", () => {
 
     await waitFor(() => expect(tools.setConnected).toHaveBeenCalledWith('keza', true))
     expect(tools.setConnected).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives no tools to an Agent whose hiring is not finished', async () => {
+    hermes.useAgents.mockReturnValue({ agents: [...STAFF.slice(0, 2), { ...STAFF[2], hiring: { workspaceId: null } }], reach: 'ready' })
+    keys.agentMail.mockResolvedValue(true)
+    tools.connected.mockResolvedValue([])
+    show()
+
+    await waitFor(() => expect(tools.setConnected).toHaveBeenCalledTimes(2))
+    expect(tools.setConnected.mock.calls.map(call => call[0]).sort()).toEqual(['default', 'keza'])
   })
 
   it('gives nobody tools while it cannot tell who has them', async () => {

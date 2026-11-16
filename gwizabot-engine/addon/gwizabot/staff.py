@@ -155,7 +155,15 @@ class Staff:
         said = self._books.setting(SETUP_KEY)
         if said is not None:
             return said == "1"
-        return len(self._homes) > 1 or self._books.has_spend()
+        if len(self._homes) > 1 or self._books.has_spend():
+            return True
+        # A new Company. The first run is owed from now on and that is written down: the Owner can
+        # hire an Agent or talk to one before finishing it, and must still be led back to it.
+        try:
+            self._books.set_setting(SETUP_KEY, "0")
+        except Exception:
+            pass  # asked again at the next look
+        return False
 
     def set_setup_done(self, done: bool) -> bool:
         self._books.set_setting(SETUP_KEY, "1" if done else "0")
