@@ -96,12 +96,17 @@ export function bindBrainApi(next: null | Rest): void {
   rest = next
 }
 
+/** The engine's first profile. Its data folder holds the one Brain and the add-on's web API. */
+const BRAIN_KEEPER = 'default'
+
 async function call<T>(path: string, opts?: { method?: string; body?: unknown }): Promise<T> {
   if (!rest) {
     throw new Error("the Brain's web API was used before the plugin had started")
   }
 
-  return rest<T>(path, opts)
+  // Hermes sends a plugin call to whichever Agent's conversation is open, and only the
+  // first Agent's settings carry this web API. A `profile` written in the path wins.
+  return rest<T>(`${path}${path.includes('?') ? '&' : '?'}profile=${BRAIN_KEEPER}`, opts)
 }
 
 function toMemory(wire: WireMemory): Memory {

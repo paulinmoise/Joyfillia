@@ -43,7 +43,7 @@ describe('brainApi', () => {
 
     const found = await brainApi.memories({ query: 'oven & steel', layer: 'workspace', workspaceId: 2 })
 
-    expect(rest).toHaveBeenCalledWith('/memories?query=oven+%26+steel&layer=workspace&workspace_id=2', undefined)
+    expect(rest).toHaveBeenCalledWith('/memories?query=oven+%26+steel&layer=workspace&workspace_id=2&profile=default', undefined)
     expect(found).toEqual([MEMORY])
   })
 
@@ -51,7 +51,7 @@ describe('brainApi', () => {
     rest.mockResolvedValue({ memories: [] })
 
     expect(await brainApi.memories({})).toEqual([])
-    expect(rest).toHaveBeenCalledWith('/memories', undefined)
+    expect(rest).toHaveBeenCalledWith('/memories?profile=default', undefined)
   })
 
   it('reads the summary into screen shapes', async () => {
@@ -67,7 +67,7 @@ describe('brainApi', () => {
 
     const summary = await brainApi.summary('2026-11-15T15:00:00Z')
 
-    expect(rest).toHaveBeenCalledWith('/summary?today_from=2026-11-15T15%3A00%3A00Z', undefined)
+    expect(rest).toHaveBeenCalledWith('/summary?today_from=2026-11-15T15%3A00%3A00Z&profile=default', undefined)
     expect(summary).toEqual({
       reachable: true,
       company: 4,
@@ -89,7 +89,7 @@ describe('brainApi', () => {
     rest.mockResolvedValue({ memory: WIRE_MEMORY })
 
     expect(await brainApi.add({ text: 'x y', layer: 'workspace', workspaceId: 2 })).toEqual(MEMORY)
-    expect(rest).toHaveBeenCalledWith('/memories', { method: 'POST', body: { text: 'x y', layer: 'workspace', workspace_id: 2 } })
+    expect(rest).toHaveBeenCalledWith('/memories?profile=default', { method: 'POST', body: { text: 'x y', layer: 'workspace', workspace_id: 2 } })
   })
 
   it('sends a correction as PATCH with the text', async () => {
@@ -97,7 +97,7 @@ describe('brainApi', () => {
 
     await brainApi.correct(7, 'The oven supplier is Rwanda Steel')
 
-    expect(rest).toHaveBeenCalledWith('/memories/7', { method: 'PATCH', body: { text: 'The oven supplier is Rwanda Steel' } })
+    expect(rest).toHaveBeenCalledWith('/memories/7?profile=default', { method: 'PATCH', body: { text: 'The oven supplier is Rwanda Steel' } })
   })
 
   it('moves a Memory by naming its new layer', async () => {
@@ -105,7 +105,7 @@ describe('brainApi', () => {
 
     await brainApi.move(7, { layer: 'company', workspaceId: null })
 
-    expect(rest).toHaveBeenCalledWith('/memories/7', { method: 'PATCH', body: { layer: 'company', workspace_id: null } })
+    expect(rest).toHaveBeenCalledWith('/memories/7?profile=default', { method: 'PATCH', body: { layer: 'company', workspace_id: null } })
   })
 
   it('deletes a Memory', async () => {
@@ -113,23 +113,23 @@ describe('brainApi', () => {
 
     await brainApi.remove(7)
 
-    expect(rest).toHaveBeenCalledWith('/memories/7', { method: 'DELETE' })
+    expect(rest).toHaveBeenCalledWith('/memories/7?profile=default', { method: 'DELETE' })
   })
 
   it('creates and changes a Workspace', async () => {
     rest.mockResolvedValue({ workspace: WIRE_WORKSPACE })
 
     expect(await brainApi.createWorkspace('Bakery')).toEqual(WORKSPACE)
-    expect(rest).toHaveBeenLastCalledWith('/workspaces', { method: 'POST', body: { name: 'Bakery' } })
+    expect(rest).toHaveBeenLastCalledWith('/workspaces?profile=default', { method: 'POST', body: { name: 'Bakery' } })
 
     await brainApi.saveWorkspace(2, { name: 'Kigali Bakery', memberIds: ['keza'], readerIds: [] })
-    expect(rest).toHaveBeenLastCalledWith('/workspaces/2', {
+    expect(rest).toHaveBeenLastCalledWith('/workspaces/2?profile=default', {
       method: 'PATCH',
       body: { name: 'Kigali Bakery', member_ids: ['keza'], reader_ids: [] }
     })
 
     await brainApi.saveWorkspace(2, { memberIds: ['keza'] })
-    expect(rest).toHaveBeenLastCalledWith('/workspaces/2', { method: 'PATCH', body: { member_ids: ['keza'] } })
+    expect(rest).toHaveBeenLastCalledWith('/workspaces/2?profile=default', { method: 'PATCH', body: { member_ids: ['keza'] } })
   })
 
   it('asks the engine to connect every Agent', async () => {
@@ -138,7 +138,17 @@ describe('brainApi', () => {
     rest.mockResolvedValue(report)
 
     expect(await brainApi.attachAgents()).toEqual(report)
-    expect(rest).toHaveBeenCalledWith('/agents/attach', { method: 'POST' })
+    expect(rest).toHaveBeenCalledWith('/agents/attach?profile=default', { method: 'POST' })
+  })
+
+  // Found on the first real run: with a named Agent's conversation open, Hermes sends the
+  // call to that Agent, whose settings do not carry the add-on's web API ("Plugin not found").
+  it('always asks the first Agent, whose folder holds the one Brain, whichever conversation is open', async () => {
+    rest.mockResolvedValue({ memories: [] })
+
+    await brainApi.memories({ query: 'x y' })
+
+    expect(new URLSearchParams(String(rest.mock.calls[0][0]).split('?')[1]).get('profile')).toBe('default')
   })
 
   it('fails loudly when used before it is bound', async () => {
