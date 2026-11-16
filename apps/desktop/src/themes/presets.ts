@@ -443,35 +443,35 @@ export const slateTheme: DesktopTheme = {
   }
 }
 
-// GWIZABOT: GwizaBot's own skin and the app's default. Warm sand paper, near-black
+// GWIZABOT: GwizaBot's own skin and the app's default. Warm cream paper, near-black
 // ink, Figtree for text. It is light only: the dark palette is the same as the
 // light one, and a background this bright never takes the `.dark` class, so the
 // app looks the same on a PC set to dark mode. Values mirror the design tokens
 // in src/plugins/gwizabot/ui/tokens.css.
 const GWIZABOT_COLORS: DesktopTheme['colors'] = {
-  background: '#d3cabc',
+  background: '#eae4da',
   foreground: '#17141f',
-  card: '#e7e1d7',
+  card: '#f4f0ea',
   cardForeground: '#17141f',
-  muted: '#c8bfb0',
+  muted: '#ded7cb',
   mutedForeground: '#5e587a',
-  popover: '#f4f0ea',
+  popover: '#faf8f4',
   popoverForeground: '#17141f',
   primary: '#17141f',
   primaryForeground: '#ffffff',
-  secondary: '#ddd5c9',
+  secondary: '#dfd8cc',
   secondaryForeground: '#17141f',
-  accent: '#ddd5c9',
+  accent: '#dfd8cc',
   accentForeground: '#17141f',
-  border: '#b9b0a1',
-  input: '#b9b0a1',
+  border: '#cdc5b7',
+  input: '#cdc5b7',
   ring: '#17141f',
   midground: '#17141f',
   midgroundForeground: '#ffffff',
   destructive: '#b3261e',
   destructiveForeground: '#ffffff',
-  sidebarBackground: '#d3cabc',
-  sidebarBorder: '#b9b0a1'
+  sidebarBackground: '#eae4da',
+  sidebarBorder: '#cdc5b7'
 }
 
 export const gwizabotTheme: DesktopTheme = {

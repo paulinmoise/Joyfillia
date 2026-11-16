@@ -124,7 +124,7 @@ export function Welcome() {
 
 function Page({ children, mascot, step }: { children: ReactNode; mascot: MascotName; step?: number }) {
   return (
-    <div className="flex h-full min-h-0 flex-col items-center overflow-y-auto bg-canvas p-3 pl-1.5 text-ink">
+    <div className="canvas-paper flex h-full min-h-0 flex-col items-center overflow-y-auto p-3 pl-1.5 text-ink">
       <div className="min-h-6 flex-1" />
       <Glass className="flex w-full max-w-[560px] shrink-0 flex-col items-start gap-4 px-9 pt-8 pb-7" level="hero">
         <div className="flex w-full items-end justify-between">

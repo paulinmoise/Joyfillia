@@ -74,7 +74,7 @@ export default function GwizaSidebar() {
   const openId = PAGES.includes(path) ? null : conversationId
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col bg-canvas p-3 pr-1.5 text-ink">
+    <div className="canvas-paper flex h-full min-h-0 w-full flex-col p-3 pr-1.5 text-ink">
       <Glass className="flex min-h-0 flex-1 flex-col gap-2.5 px-2.5 pt-3 pb-2.5">
         <button
           aria-label={text.product}
@@ -97,7 +97,7 @@ export default function GwizaSidebar() {
               trailing={
                 waiting > 0 && (
                   <span aria-label={text.nav.waiting(waiting)} role="img">
-                    <CountBadge size={20}>{waiting}</CountBadge>
+                    <CountBadge size={22}>{waiting}</CountBadge>
                   </span>
                 )
               }

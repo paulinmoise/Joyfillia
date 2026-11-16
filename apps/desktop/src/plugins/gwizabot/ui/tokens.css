@@ -16,9 +16,10 @@
   /* Headings are set in Outfit. Body text is Figtree, which the GwizaBot skin sets for the whole app. */
   --font-display: 'Outfit Variable', 'Outfit', system-ui, sans-serif;
 
-  /* Canvas: the warm paper everything floats on. */
-  --color-canvas: #d3cabc;
-  --color-canvas-dot: #9b917f;
+  /* Canvas: the warm paper everything floats on. The glows are painted from
+     canvas-glows.svg, which repeats their three colours. */
+  --color-canvas: #eae4da;
+  --color-canvas-dot: #b9b1a2;
   --color-glow-peach: #ffb98e;
   --color-glow-lilac: #d9b6ff;
   --color-glow-sun: #ffd95a;
@@ -159,11 +160,23 @@
   backdrop-filter: blur(var(--blur-chip));
 }
 
-/* The dotted paper. Put it on the element that fills the window. */
-@utility canvas-dots {
+/* The paper: cream, a dot every 22px, and the six blurred glows over the dots,
+   so a strong glow hides them and they show where the paper is bare.
+
+   Every GwizaBot surface paints it for itself (the sidebar, each page), so it
+   is there whatever skin or window setting Hermes is in. It is pinned to the
+   window, not to the surface, so the sidebar and the page show two parts of
+   one picture and it stays put while a page scrolls. */
+@utility canvas-paper {
   background-color: var(--color-canvas);
-  background-image: radial-gradient(circle, var(--color-canvas-dot) 1px, transparent 1.4px);
-  background-size: 22px 22px;
+  background-image:
+    url('./canvas-glows.svg'),
+    radial-gradient(circle, var(--color-canvas-dot) 1px, transparent 1.4px);
+  background-size:
+    100% 100%,
+    22px 22px;
+  background-repeat: no-repeat, repeat;
+  background-attachment: fixed;
 }
 
 /* People who ask for less transparency get solid panels instead of glass. */

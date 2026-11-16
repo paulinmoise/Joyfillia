@@ -447,6 +447,6 @@ describe('Brain', () => {
   it('paints its own paper', () => {
     const { container } = show()
 
-    expect((container.firstElementChild as HTMLElement).className).toContain('bg-canvas')
+    expect((container.firstElementChild as HTMLElement).className).toContain('canvas-paper')
   })
 })

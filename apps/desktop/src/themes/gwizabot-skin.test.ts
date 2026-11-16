@@ -24,7 +24,7 @@ describe('the GwizaBot skin', () => {
   })
 
   it("paints GwizaBot's canvas and ink", () => {
-    expect(skin.colors.background).toBe('#d3cabc')
+    expect(skin.colors.background).toBe('#eae4da')
     expect(skin.colors.foreground).toBe('#17141f')
     expect(skin.colors.primary).toBe('#17141f')
     expect(skin.colors.primaryForeground).toBe('#ffffff')

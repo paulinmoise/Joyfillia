@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" preserveAspectRatio="none">
+  <!-- The six blurred glows behind the glass, as drawn on the 1440 x 900 board
+       ("01 Mission Control - final") and stretched to the window. An image cannot
+       read the design tokens, so the three glow colours are repeated here: keep
+       them in step with the glow colours in tokens.css. -->
+  <defs>
+    <filter id="soft" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="80" />
+    </filter>
+  </defs>
+  <ellipse cx="210" cy="170" rx="260" ry="210" filter="url(#soft)" fill="#ffb98e" opacity="0.55" />
+  <ellipse cx="1010" cy="400" rx="330" ry="250" filter="url(#soft)" fill="#d9b6ff" opacity="0.9" />
+  <ellipse cx="760" cy="560" rx="240" ry="130" filter="url(#soft)" fill="#ffd95a" opacity="0.6" />
+  <ellipse cx="150" cy="760" rx="240" ry="190" filter="url(#soft)" fill="#d9b6ff" opacity="0.5" />
+  <ellipse cx="1330" cy="90" rx="210" ry="150" filter="url(#soft)" fill="#ffb98e" opacity="0.5" />
+  <ellipse cx="620" cy="250" rx="230" ry="150" filter="url(#soft)" fill="#ffb98e" opacity="0.85" />
+</svg>

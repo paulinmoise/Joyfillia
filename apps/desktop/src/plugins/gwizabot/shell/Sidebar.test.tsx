@@ -199,7 +199,7 @@ describe('GwizaSidebar', () => {
   it('paints its own paper, so it stays readable whatever skin the rest of the app is in', () => {
     const { container } = render(<GwizaSidebar />)
 
-    expect((container.firstElementChild as HTMLElement).className).toContain('bg-canvas')
+    expect((container.firstElementChild as HTMLElement).className).toContain('canvas-paper')
   })
 
   it('offers to hire the first Agent when there are none', () => {

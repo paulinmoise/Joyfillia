@@ -50,10 +50,12 @@ export function MissionControl() {
   const needing = requests.length + waiting.length + paused.length
   const working = liveNow(agents)
   const chief = agents.find(agent => agent.mascot === 'gwiza')
+  // With Agents to show, the greeting, the cards and the message box share the height as on the drawing.
+  const staffed = reach === 'ready' && agents.length > 0
 
   return (
-    <div className="flex h-full min-h-0 flex-col items-center gap-6 overflow-y-auto bg-canvas p-3 pl-1.5 text-ink">
-      <header className="flex w-full shrink-0 items-center justify-between">
+    <div className="canvas-paper flex h-full min-h-0 flex-col overflow-y-auto p-3 pl-1.5 text-ink">
+      <header className="flex w-full shrink-0 items-center justify-between pt-1 pr-1 pl-2">
         <Glass className="flex h-[42px] items-center rounded-field px-3.5">
           <span className="text-body font-semibold whitespace-nowrap text-ink-quiet">{todayLine(now)}</span>
         </Glass>
@@ -78,36 +80,42 @@ export function MissionControl() {
         )}
       </header>
 
-      <div className="flex shrink-0 flex-col items-center gap-1 pt-2 text-center">
-        {/* The Owner's name joins the greeting once setup has asked for it. */}
-        <h1 className="font-display text-display font-semibold tracking-display">{greeting(now.getHours(), '')}</h1>
-        {reach === 'ready' && <p className="text-lead text-ink-soft">{summaryLine(agents, needing)}</p>}
-      </div>
+      <div
+        className={cn(
+          'flex w-full flex-1 flex-col items-center gap-6 pt-[34px] pr-1 pl-3',
+          staffed ? 'justify-between' : 'justify-start'
+        )}
+      >
+        <div className="flex shrink-0 flex-col items-center gap-1 text-center">
+          {/* The Owner's name joins the greeting once setup has asked for it. */}
+          <h1 className="font-display text-display font-semibold tracking-display">{greeting(now.getHours(), '')}</h1>
+          {reach === 'ready' && <p className="text-lead text-ink-soft">{summaryLine(agents, needing)}</p>}
+        </div>
 
-      {reach !== 'ready' ? (
-        <Glass className="px-6 py-5" role="status">
-          <p className="text-body-lg text-ink-soft">{reach === 'connecting' ? shell.roster.starting : shell.roster.lost}</p>
-        </Glass>
-      ) : agents.length === 0 ? (
-        <Glass className="flex flex-col items-center gap-3 px-8 py-6" level="hero">
-          <Mascot name="gwiza" size={72} />
-          <Button onClick={openHireAgent} size="md">
-            {text.hireFirst}
-          </Button>
-        </Glass>
-      ) : (
-        <>
-          <div className="flex w-full shrink-0 gap-3.5">
-            <NeedsYou agents={agents} answers={answers} paused={paused} requests={requests} waiting={waiting} />
-            <Card title={text.missions.title}>
-              <p className="border-t border-ink/12 pt-3 text-body text-ink-soft">{text.missions.later}</p>
-            </Card>
-            <Live working={working} />
-          </div>
-          <div className="min-h-0 flex-1" />
-          <Composer chief={chief} />
-        </>
-      )}
+        {reach !== 'ready' ? (
+          <Glass className="px-6 py-5" role="status">
+            <p className="text-body-lg text-ink-soft">{reach === 'connecting' ? shell.roster.starting : shell.roster.lost}</p>
+          </Glass>
+        ) : agents.length === 0 ? (
+          <Glass className="flex flex-col items-center gap-3 px-8 py-6" level="hero">
+            <Mascot name="gwiza" size={72} />
+            <Button onClick={openHireAgent} size="md">
+              {text.hireFirst}
+            </Button>
+          </Glass>
+        ) : (
+          <>
+            <div className="flex w-full shrink-0 gap-3.5">
+              <NeedsYou agents={agents} answers={answers} paused={paused} requests={requests} waiting={waiting} />
+              <Card title={text.missions.title}>
+                <p className="border-t border-ink/12 pt-3 text-body text-ink-soft">{text.missions.later}</p>
+              </Card>
+              <Live working={working} />
+            </div>
+            <Composer chief={chief} />
+          </>
+        )}
+      </div>
     </div>
   )
 }
@@ -302,7 +310,7 @@ function Composer({ chief }: { chief: GwizaAgent | undefined }) {
           </span>
           <button
             aria-label={text.composer.send}
-            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-ink text-on-ink hover:bg-ink-soft disabled:cursor-default disabled:opacity-40"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-ink text-on-ink hover:bg-ink-soft disabled:cursor-default"
             disabled={!ready}
             type="submit"
           >

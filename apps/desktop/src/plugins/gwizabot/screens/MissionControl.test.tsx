@@ -119,7 +119,7 @@ describe('MissionControl', () => {
   it('paints its own paper, so it stays readable whatever skin the rest of the app is in', () => {
     const { container } = render(<MissionControl />)
 
-    expect((container.firstElementChild as HTMLElement).className).toContain('bg-canvas')
+    expect((container.firstElementChild as HTMLElement).className).toContain('canvas-paper')
   })
 
   it('says so when nothing is waiting', () => {

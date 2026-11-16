@@ -32,7 +32,7 @@ export function Settings() {
   const { spend, unreachable, refresh } = useSpend()
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3.5 overflow-y-auto bg-canvas p-3 pl-1.5 text-ink">
+    <div className="canvas-paper flex h-full min-h-0 flex-col gap-3.5 overflow-y-auto p-3 pl-1.5 text-ink">
       <header className="flex shrink-0 flex-col gap-0.5 px-2 pt-1">
         <h1 className="font-display text-page font-semibold tracking-display">{text.title}</h1>
         <p className="text-body-lg leading-[22px] text-ink-soft">{text.subtitle}</p>

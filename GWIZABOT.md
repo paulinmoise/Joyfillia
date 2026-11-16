@@ -40,6 +40,15 @@ pnpm run test:desktop:platforms
 
 The results on the untouched release are recorded in `..\gwizabot\docs\research\2026-11-16-fork-first-run.md`. A failure listed there is not a GwizaBot regression.
 
+## The paper and its glows (17 November 2026)
+
+GwizaBot's screens sit on the dotted cream paper with the six blurred glows, as drawn on the Paper board "01 Mission Control · final". The values are in `apps/desktop/src/plugins/gwizabot/ui/tokens.css` (`canvas` `#eae4da`, `canvas-dot` `#b9b1a2`) and the glows in `ui/canvas-glows.svg` beside it.
+
+- **Every GwizaBot surface paints the paper itself** with the class `canvas-paper` (the sidebar and each page). It is pinned to the window (`background-attachment: fixed`), so the sidebar and the page show two parts of one picture. Nothing in Hermes's pane frame was changed for it.
+- **Why not one layer behind the panes:** Hermes's panes are see-through only while its "window glass" setting is on. With it off they paint over anything behind them, and with it on a layer behind them also shows through Hermes's own conversation screen.
+- **Hermes's own screens, its title strip and its status bar stay flat**, in the skin's colours. The skin (`src/themes/presets.ts`) was re-drawn round the lighter paper.
+- **The glass tokens were not changed.** They matched the drawing; they looked flat because there was nothing behind them to frost.
+
 ## Stage 4: Stage A is built (17 November 2026)
 
 The plan is `..\gwizabot\docs\superpowers\plans\2026-11-16-plan-4-setup-and-missions.md`; its ledger, with every decision as a `Ruling:` line, is `..\gwizabot\.superpowers\sdd\2026-11-16-plan-4-setup-and-missions\progress.md`; what was run on the real app is in `..\gwizabot\docs\research\2026-11-17-plan-4-checks.md`. Stage A (a Company that works from nothing) is built. It is **done** only when the Owner has started GwizaBot on a new data folder with his own key, hired an Agent and approved a test email. Stage B (Missions) is not started.
