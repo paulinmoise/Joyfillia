@@ -474,3 +474,73 @@ def test_a_request_older_than_the_longest_wait_is_shown_as_timed_out_not_as_wait
 
     assert [request["call_id"] for request in answer["waiting"]] == ["fresh"]
     assert [(request["call_id"], request["outcome"]) for request in answer["decided"]] == [("two-days-old", "timed_out")]
+
+
+# ── the Company and its Agents ────────────────────────────────────────────────
+
+
+def hired(root, agent, **own):
+    import hermes_yaml as yaml
+
+    home = root if agent == "default" else root / "profiles" / agent
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "config.yaml").write_text("")
+    if own:
+        (home / "profile.yaml").write_text(yaml.safe_dump({"ui_meta": {"gwizabot": own}}), encoding="utf-8")
+    return home
+
+
+def test_the_company_starts_without_names_and_keeps_what_the_owner_gives(client):
+    assert client.get("/company").json() == {"company": {"name": "", "owner": "", "owner_email": ""}}
+    saved = client.put("/company", json={"name": "Kigali Bakes", "owner": "Moses"})
+    assert saved.json() == {"company": {"name": "Kigali Bakes", "owner": "Moses", "owner_email": ""}}
+    assert client.put("/company", json={"owner_email": "moses@example.com"}).json()["company"]["name"] == "Kigali Bakes"
+    assert client.get("/company").json()["company"]["owner_email"] == "moses@example.com"
+
+
+def test_a_bad_address_is_refused_in_words_and_changes_nothing(client):
+    client.put("/company", json={"name": "Kigali Bakes"})
+    refused = client.put("/company", json={"name": "Other", "owner_email": "not an address"})
+    assert refused.status_code == 422 and "email" in refused.json()["detail"]
+    assert client.get("/company").json()["company"] == {"name": "Kigali Bakes", "owner": "", "owner_email": ""}
+    assert client.put("/company", json={}).status_code == 422
+
+
+def test_the_staff_are_listed_from_their_own_records(client, root):
+    hired(root, "keza", name="Keza", role="Researcher", mascot="keza")
+    hired(root, "shema", name="Shema", finished=False)
+    assert client.get("/staff").json() == {
+        "staff": [
+            {"agent_id": "default", "name": "Gwiza", "role": "Chief of Staff", "mascot": "gwiza", "finished": True},
+            {"agent_id": "keza", "name": "Keza", "role": "Researcher", "mascot": "keza", "finished": True},
+            {"agent_id": "shema", "name": "Shema", "role": "", "mascot": "", "finished": False},
+        ]
+    }
+
+
+def test_what_an_agent_is_told_is_offered_with_whether_it_may_be_written(client, root):
+    home = hired(root, "keza", name="Keza", role="Researcher")
+    client.put("/company", json={"name": "Kigali Bakes", "owner": "Moses"})
+
+    (home / "SOUL.md").write_text("You are Hermes Agent, built by Nous Research. Be direct.", encoding="utf-8")
+    offered = client.get("/staff/keza/soul").json()
+    assert offered["replace"] is True and offered["current"] is False
+    assert offered["text"].startswith("# Keza\n") and "Kigali Bakes" in offered["text"]
+
+    (home / "SOUL.md").write_text(offered["text"], encoding="utf-8")
+    assert client.get("/staff/keza/soul").json() == {"text": offered["text"], "replace": True, "current": True}
+
+    (home / "SOUL.md").write_text("You are Keza. Always answer in Kinyarwanda.", encoding="utf-8")
+    kept = client.get("/staff/keza/soul").json()
+    assert kept["replace"] is False and kept["current"] is False
+
+
+def test_an_agent_with_no_text_yet_may_be_given_one(client, root):
+    hired(root, "keza")
+    assert client.get("/staff/keza/soul").json()["replace"] is True
+    assert client.get("/staff/default/soul").json()["text"].startswith("# Gwiza\n")
+
+
+def test_there_is_no_text_for_an_agent_that_does_not_exist(client, root):
+    assert client.get("/staff/nobody/soul").status_code == 404
+    assert client.get("/staff/..%2F..%2Fsecrets/soul").status_code == 404

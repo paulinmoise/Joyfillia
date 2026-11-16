@@ -315,6 +315,55 @@ def approvals(today_from: str = Query(...)) -> dict:
     return {"waiting": [asdict(request) for request in waiting], "decided": [asdict(request) for request in decided]}
 
 
+# ── the Company and its Agents ───────────────────────────────────────────────
+
+
+def _staff(store: Any) -> Any:
+    return _part("staff").Staff(_part("attach").agent_homes(_root()), _part("books").Books(store))
+
+
+@router.get("/company")
+def company() -> dict:
+    with _store() as store:
+        return {"company": asdict(_staff(store).company())}
+
+
+@router.put("/company")
+def set_company(change: dict = Body(...)) -> dict:
+    """Change the Company's name, the Owner's name, or the address Agents email the Owner at.
+    A key left out is not changed; an empty one is cleared."""
+    names = {key: "" if change[key] is None else change[key] for key in ("name", "owner", "owner_email") if key in change}
+    if not names:
+        raise HTTPException(status_code=422, detail="Nothing to change.")
+    with _store() as store, _refusals():
+        return {"company": asdict(_staff(store).set_company(**names))}
+
+
+@router.get("/staff")
+def staff() -> dict:
+    """Every Agent with the name, role and character the Owner gave it."""
+    with _store() as store:
+        return {"staff": [asdict(member) for member in _staff(store).all()]}
+
+
+@router.get("/staff/{agent_id}/soul")
+def soul(agent_id: str) -> dict:
+    """What that Agent is to be told about itself, for the desktop to hand to Hermes. `replace` is
+    false when the text the Agent has now is the Owner's own writing, which is never written over."""
+    identity = _part("identity")
+    with _store() as store:
+        text = _staff(store).soul(agent_id)
+    if text is None:
+        raise HTTPException(status_code=404, detail=f"There is no Agent {agent_id}.")
+    try:
+        path = _part("attach").agent_homes(_root())[agent_id] / "SOUL.md"
+        current = path.read_text(encoding="utf-8") if path.is_file() else ""
+    except Exception:
+        # A text that cannot be read cannot be judged, so it is left alone.
+        return {"text": text, "replace": False, "current": False}
+    return {"text": text, "replace": identity.may_replace(current), "current": identity.same(current, text)}
+
+
 @router.post("/agents/attach")
 def attach_agents() -> dict:
     """Give every Agent the add-on and the setting that selects it. Safe to call at any time."""

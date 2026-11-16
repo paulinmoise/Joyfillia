@@ -106,8 +106,12 @@ def recall_block(memories: Sequence[Memory], names: Mapping[int, str]) -> str:
     return "\n".join(lines) if len(lines) > 1 else ""
 
 
-def briefing(agent_id: str, workspaces: Sequence[Workspace]) -> str:
-    """The standing text in an Agent's instructions about the Brain."""
+_MAX_COLLEAGUES = 8
+
+
+def briefing(agent_id: str, workspaces: Sequence[Workspace], labels: Mapping[str, str] | None = None) -> str:
+    """The standing text in an Agent's instructions about the Brain. `labels` names the other
+    Agents ("Keza (Researcher)"); without it nobody is named."""
     mine = [w.name for w in workspaces if agent_id in w.member_ids]
     read_only = [w.name for w in workspaces if agent_id in w.reader_ids and agent_id not in w.member_ids]
 
@@ -122,6 +126,14 @@ def briefing(agent_id: str, workspaces: Sequence[Workspace]) -> str:
     if read_only:
         place += f" You can also read {_listed(read_only)}."
 
+    colleagues = []
+    for workspace in workspaces if labels is not None else ():
+        others = [agent for agent in workspace.member_ids if agent != agent_id][:_MAX_COLLEAGUES]
+        if agent_id in workspace.member_ids and others:
+            # One line, whatever a name contains.
+            named = [" ".join(labels.get(agent, agent).split()) for agent in others]
+            colleagues.append(f"- In {workspace.name} you work with {_listed(named)}.")
+
     return "\n".join(
         [
             "# The Brain",
@@ -134,6 +146,7 @@ def briefing(agent_id: str, workspaces: Sequence[Workspace]) -> str:
             "sense on its own.",
             "- Never record a password, key or token.",
             f"- {place}",
+            *colleagues,
         ]
     )
 

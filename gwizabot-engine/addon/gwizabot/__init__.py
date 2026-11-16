@@ -16,10 +16,12 @@ from typing import Any
 
 from agent.memory_provider import MemoryProvider
 
-from . import recall
+from . import attach, recall
 from .access import home_for, scope_for, target_for, writable_for
 from .attach import ADDON_NAME, brain_root
+from .books import Books
 from .guard import on_agent_loaded, register_hooks
+from .staff import Staff
 from .store import MAX_TEXT, BrainStore, Workspace, note_problem
 
 _VERSION = int((Path(__file__).resolve().parent / "VERSION").read_text(encoding="utf-8").strip())
@@ -125,10 +127,18 @@ class BrainProvider(MemoryProvider):
         if store is None:
             return ""
         try:
-            return recall.briefing(self._agent, store.workspaces())
+            return recall.briefing(self._agent, store.workspaces(), self._colleagues(store))
         except Exception as error:
             self._problem("briefing", error)
             return ""
+
+    def _colleagues(self, store: BrainStore) -> dict[str, str] | None:
+        """How the other Agents are named. None when that cannot be read: the briefing is given without."""
+        try:
+            return Staff(attach.agent_homes(self._folder.parent), Books(store)).labels()
+        except Exception as error:
+            self._problem("colleagues", error)
+            return None
 
     def prefetch(self, query: str, *, session_id: str = "") -> str:
         store = self._opened()

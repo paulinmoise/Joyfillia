@@ -274,3 +274,24 @@ def test_it_offers_its_two_tools_and_its_name(root, bakery):
 
     assert keza.name == "gwizabot" and keza.is_available() is True
     assert [tool["name"] for tool in keza.get_tool_schemas()] == ["brain_remember", "brain_search"]
+
+
+def test_an_agent_is_told_who_it_works_with(root, bakery):
+    import hermes_yaml as yaml
+
+    shema_home = home_of(root, "shema")
+    shema_home.mkdir(parents=True, exist_ok=True)
+    (shema_home / "config.yaml").write_text("")
+    (shema_home / "profile.yaml").write_text(
+        yaml.safe_dump({"ui_meta": {"gwizabot": {"name": "Shema", "role": "Analyst"}}}), encoding="utf-8"
+    )
+
+    assert "- In Bakery you work with Shema (Analyst)." in provider(root, "keza").system_prompt_block()
+
+
+def test_the_briefing_is_still_given_when_the_colleagues_cannot_be_read(root, bakery, monkeypatch):
+    def broken(*args, **kwargs):
+        raise OSError("no folder")
+
+    monkeypatch.setattr(part("attach"), "agent_homes", broken)
+    assert "# The Brain" in provider(root, "keza").system_prompt_block()
