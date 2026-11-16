@@ -43,6 +43,11 @@ export const staffApi = {
     return toCompany((await call<{ company: WireCompany }>('/company', { method: 'PUT', body })).company)
   },
 
+  /** The text for an Agent about to be hired, so it has it before its first message. */
+  async soulFor(name: string, role: string): Promise<string> {
+    return (await call<{ text: string }>('/staff/soul', { method: 'POST', body: { name, role } })).text
+  },
+
   soul(agentId: string): Promise<Soul> {
     return call<Soul>(`/staff/${encodeURIComponent(agentId)}/soul`)
   }

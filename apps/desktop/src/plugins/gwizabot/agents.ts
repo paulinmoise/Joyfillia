@@ -39,6 +39,9 @@ export interface GwizaAgent {
   /** 'now', '52m', '2h', '3d', or empty. */
   lastActive: string
   chatSessionId: string | null
+  /** Set only while hiring this Agent broke off half-way: it exists and is not ready. It
+   *  carries the Workspace it was meant for, so the hire can be finished. */
+  hiring?: { workspaceId: null | number }
 }
 
 /** The engine's first profile, which GwizaBot presents as the Chief of Staff. */
@@ -190,8 +193,16 @@ export function toAgent(row: ProfileRow, ctx: { now: number; waiting: ReadonlySe
     status: text(row.lastMessagePreview).split('\n')[0].trim(),
     state: ctx.waiting.has(row.name) ? 'needs-owner' : working ? 'working' : 'idle',
     lastActive: relativeAge(lastActiveAt, ctx.now),
-    chatSessionId: row.chatSessionId ?? null
+    chatSessionId: row.chatSessionId ?? null,
+    ...(own.finished === false ? { hiring: { workspaceId: meantFor(own.hiring) } } : {})
   }
+}
+
+/** The Workspace a half-hired Agent was meant for, from its own record. */
+function meantFor(hiring: unknown): null | number {
+  const workspaceId = record(hiring).workspaceId
+
+  return typeof workspaceId === 'number' ? workspaceId : null
 }
 
 /** Puts each Agent under the first listed Workspace it is a Member of (the list comes oldest

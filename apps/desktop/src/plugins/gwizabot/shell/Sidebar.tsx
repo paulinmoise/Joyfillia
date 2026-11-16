@@ -5,15 +5,18 @@ import { useApprovalReminders } from '../books/reminders'
 import { useApprovals } from '../books/useBooks'
 import { useWorkspaces } from '../brain/useBrain'
 import {
+  closeHireAgent,
   goTo,
-  HireAgentHost,
+  hireAgent,
   openAgentChat,
   openHireAgent,
   RosterKeeper,
   useAgents,
   useCurrentPath,
+  useHiring,
   useOpenConversationId
 } from '../hermes'
+import { HireDialog } from '../hiring/HireDialog'
 import { t } from '../i18n'
 import { AgentLookDialog } from '../screens/AgentLookDialog'
 import { cn } from '../ui/cn'
@@ -35,6 +38,7 @@ const PAGES = [HOME, BRAIN, APPROVALS, SETTINGS]
 /** GwizaBot's left side of the window: the logo, the main destinations, and every Agent by Workspace. */
 export default function GwizaSidebar() {
   const { agents, reach } = useAgents()
+  const hiring = useHiring()
   const path = useCurrentPath()
   const conversationId = useOpenConversationId()
   const requests = useApprovals().waiting
@@ -139,7 +143,7 @@ export default function GwizaSidebar() {
           {text.nav.settings}
         </button>
       </Glass>
-      <HireAgentHost />
+      {hiring && <HireDialog onClose={closeHireAgent} />}
       <RosterKeeper />
     </div>
   )
@@ -220,6 +224,7 @@ function WorkspaceGroup({
 function AgentRow({ agent, open: isOpen }: { agent: GwizaAgent; open: boolean }) {
   const [failed, setFailed] = useState(false)
   const [customising, setCustomising] = useState(false)
+  const [finishing, setFinishing] = useState<'failed' | 'idle' | 'running'>('idle')
   const needsOwner = agent.state === 'needs-owner'
   const working = agent.state === 'working'
 
@@ -227,6 +232,29 @@ function AgentRow({ agent, open: isOpen }: { agent: GwizaAgent; open: boolean })
     setFailed(false)
     openAgentChat(agent.id).catch(() => setFailed(true))
   }
+
+  // A hire that broke off: every step after the Agent was created can be run again.
+  const finish = () => {
+    if (!agent.hiring || finishing === 'running') {
+      return
+    }
+
+    setFinishing('running')
+    hireAgent(
+      { id: agent.id, name: agent.name, role: agent.role, mascot: agent.mascot, workspaceId: agent.hiring.workspaceId },
+      { from: 'record' }
+    )
+      .then(hired => setFinishing(hired.ok ? 'idle' : 'failed'))
+      .catch(() => setFinishing('failed'))
+  }
+
+  const hiringStatus = !agent.hiring
+    ? null
+    : finishing === 'failed'
+      ? t.hiring.finishFailed
+      : finishing === 'running'
+        ? t.hiring.finishing
+        : t.hiring.notFinished
 
   return (
     <div
@@ -252,22 +280,39 @@ function AgentRow({ agent, open: isOpen }: { agent: GwizaAgent; open: boolean })
           )}
         </span>
         <span
-          className={cn('truncate text-small leading-[17px]', failed || needsOwner ? 'font-bold text-ink' : 'text-ink-quiet')}
+          className={cn(
+            'truncate text-small leading-[17px]',
+            failed || needsOwner || hiringStatus ? 'font-bold text-ink' : 'text-ink-quiet'
+          )}
         >
-          {failed ? text.roster.openFailed : agent.status}
+          {failed ? text.roster.openFailed : (hiringStatus ?? agent.status)}
         </span>
       </span>
       {needsOwner ? <AlertBadge label={text.roster.needsYou} /> : working && <StatusDot className={AGENT_BG[agent.mascot]} />}
     </button>
-      {/* Shown on hover and to the keyboard; it sits over the row's right end, not inside the row's button. */}
-      <button
-        aria-label={text.look.open(agent.name)}
-        className="absolute top-1/2 right-1.5 flex size-7 -translate-y-1/2 items-center justify-center rounded-chip bg-canvas text-ink opacity-0 shadow-sm group-hover/agent:opacity-100 focus-visible:opacity-100"
-        onClick={() => setCustomising(true)}
-        type="button"
-      >
-        <IconPencil size={15} />
-      </button>
+      {agent.hiring ? (
+        <button
+          aria-label={t.hiring.finishLabel(agent.name)}
+          className="absolute top-1/2 right-1.5 flex h-7 -translate-y-1/2 items-center rounded-chip bg-ink px-2.5 text-caption font-bold text-on-ink disabled:opacity-60"
+          disabled={finishing === 'running'}
+          onClick={finish}
+          type="button"
+        >
+          {t.hiring.finish}
+        </button>
+      ) : (
+        <>
+          {/* Shown on hover and to the keyboard; it sits over the row's right end, not inside the row's button. */}
+          <button
+            aria-label={text.look.open(agent.name)}
+            className="absolute top-1/2 right-1.5 flex size-7 -translate-y-1/2 items-center justify-center rounded-chip bg-canvas text-ink opacity-0 shadow-sm group-hover/agent:opacity-100 focus-visible:opacity-100"
+            onClick={() => setCustomising(true)}
+            type="button"
+          >
+            <IconPencil size={15} />
+          </button>
+        </>
+      )}
       {customising && <AgentLookDialog agent={agent} onClose={() => setCustomising(false)} />}
     </div>
   )

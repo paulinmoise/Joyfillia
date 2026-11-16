@@ -544,3 +544,22 @@ def test_an_agent_with_no_text_yet_may_be_given_one(client, root):
 def test_there_is_no_text_for_an_agent_that_does_not_exist(client, root):
     assert client.get("/staff/nobody/soul").status_code == 404
     assert client.get("/staff/..%2F..%2Fsecrets/soul").status_code == 404
+
+
+def test_the_text_for_an_agent_about_to_be_hired(client):
+    client.put("/company", json={"name": "Kigali Bakes", "owner": "Moses"})
+    offered = client.post("/staff/soul", json={"name": " Ganza ", "role": "Writer"}).json()
+    assert offered["text"].startswith("# Ganza\n") and "Writer" in offered["text"] and "Kigali Bakes" in offered["text"]
+    assert "first contact" not in offered["text"]
+
+
+@pytest.mark.parametrize("asked", [{"name": "  "}, {"role": "Writer"}, {"name": "Ganza", "role": "r" * 201}, {"name": "x" * 41}, {"name": 7}])
+def test_a_hire_without_a_proper_name_or_role_gets_no_text(client, asked):
+    assert client.post("/staff/soul", json=asked).status_code == 422
+
+
+def test_a_hired_agents_text_is_the_one_it_would_be_given_again(client, root):
+    text = client.post("/staff/soul", json={"name": "Ganza", "role": "Writer"}).json()["text"]
+    home = hired(root, "ganza", name="Ganza", role="Writer")
+    (home / "SOUL.md").write_text(text, encoding="utf-8")
+    assert client.get("/staff/ganza/soul").json() == {"text": text, "replace": True, "current": True}

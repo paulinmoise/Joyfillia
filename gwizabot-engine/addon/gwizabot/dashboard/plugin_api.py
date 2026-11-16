@@ -346,6 +346,13 @@ def staff() -> dict:
         return {"staff": [asdict(member) for member in _staff(store).all()]}
 
 
+@router.post("/staff/soul")
+def soul_for_a_hire(asked: dict = Body(...)) -> dict:
+    """What an Agent about to be hired is to be told about itself, so it has it before its first message."""
+    with _store() as store, _refusals():
+        return {"text": _staff(store).soul_for(asked.get("name"), asked.get("role"))}
+
+
 @router.get("/staff/{agent_id}/soul")
 def soul(agent_id: str) -> dict:
     """What that Agent is to be told about itself, for the desktop to hand to Hermes. `replace` is

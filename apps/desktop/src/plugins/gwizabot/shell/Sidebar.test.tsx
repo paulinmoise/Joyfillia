@@ -8,7 +8,9 @@ const hermes = vi.hoisted(() => ({
   useAgents: vi.fn(),
   openAgentChat: vi.fn(),
   openHireAgent: vi.fn(),
-  HireAgentHost: () => null,
+  closeHireAgent: vi.fn(),
+  useHiring: vi.fn(() => false),
+  hireAgent: vi.fn(),
   RosterKeeper: vi.fn(() => null),
   useCurrentPath: vi.fn(() => '/mission-control'),
   useOpenConversationId: vi.fn((): null | string => null),
@@ -25,6 +27,13 @@ const books = vi.hoisted(() => ({
 }))
 
 vi.mock('../hermes', () => hermes)
+vi.mock('../hiring/HireDialog', () => ({
+  HireDialog: ({ onClose }: { onClose: () => void }) => (
+    <button data-testid="hire-dialog" onClick={onClose} type="button">
+      hire dialog
+    </button>
+  )
+}))
 vi.mock('../brain/useBrain', () => brain)
 vi.mock('../books/useBooks', () => ({ useApprovals: books.useApprovals }))
 vi.mock('../books/reminders', () => ({ useApprovalReminders: books.useApprovalReminders }))
@@ -323,5 +332,63 @@ describe('customising an Agent from the sidebar', () => {
 
     expect(screen.getByRole('dialog', { name: 'Customise Keza' })).toBeTruthy()
     expect(hermes.openAgentChat).not.toHaveBeenCalled()
+  })
+})
+
+describe('hiring from the sidebar', () => {
+  const HALF = agent({ id: 'ganza', name: 'Ganza', role: 'Writer', mascot: 'ganza', hiring: { workspaceId: 1 } })
+
+  beforeEach(() => {
+    hermes.hireAgent.mockReset()
+    hermes.hireAgent.mockResolvedValue({ ok: true, greeted: true })
+    hermes.useHiring.mockReturnValue(false)
+  })
+
+  it("shows GwizaBot's own dialog while an Agent is being hired, and closes it when asked", () => {
+    hermes.useHiring.mockReturnValue(true)
+    render(<GwizaSidebar />)
+
+    fireEvent.click(screen.getByTestId('hire-dialog'))
+
+    expect(hermes.closeHireAgent).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows no dialog otherwise', () => {
+    render(<GwizaSidebar />)
+
+    expect(screen.queryByTestId('hire-dialog')).toBeNull()
+  })
+
+  it('shows a half-hired Agent as not finished, with one button to finish', async () => {
+    hermes.useAgents.mockReturnValue({ agents: [...STAFF, HALF], reach: 'ready' })
+    render(<GwizaSidebar />)
+
+    expect(screen.getByRole('button', { name: /^Ganza/ }).textContent).toContain('Not finished')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish hiring Ganza' }))
+
+    await waitFor(() =>
+      expect(hermes.hireAgent).toHaveBeenCalledWith(
+        { id: 'ganza', name: 'Ganza', role: 'Writer', mascot: 'ganza', workspaceId: 1 },
+        { from: 'record' }
+      )
+    )
+  })
+
+  it('says so when finishing fails, and can be tried again', async () => {
+    hermes.hireAgent.mockResolvedValue({ ok: false, reached: 'attach' })
+    hermes.useAgents.mockReturnValue({ agents: [HALF], reach: 'ready' })
+    render(<GwizaSidebar />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish hiring Ganza' }))
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Ganza/ }).textContent).toContain("That didn't finish. Try again."))
+    expect(screen.getByRole('button', { name: 'Finish hiring Ganza' })).toBeTruthy()
+  })
+
+  it('offers no finishing for an Agent that is ready', () => {
+    render(<GwizaSidebar />)
+
+    expect(screen.queryByRole('button', { name: /^Finish hiring/ })).toBeNull()
   })
 })

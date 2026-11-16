@@ -301,3 +301,16 @@ describe('asChiefOfStaff', () => {
     expect(renamed.mascot).toBe('keza')
   })
 })
+
+describe('an Agent whose hiring broke off', () => {
+  it('is marked as half-hired, with the Workspace it was meant for', () => {
+    expect(agent({ name: 'ganza', ui_meta: { gwizabot: { finished: false, hiring: { workspaceId: 3 } } } }).hiring).toEqual({ workspaceId: 3 })
+    expect(agent({ name: 'ganza', ui_meta: { gwizabot: { finished: false } } }).hiring).toEqual({ workspaceId: null })
+    expect(agent({ name: 'ganza', ui_meta: { gwizabot: { finished: false, hiring: { workspaceId: 'x' } } } }).hiring).toEqual({ workspaceId: null })
+  })
+
+  it('is not marked on any other Agent', () => {
+    expect('hiring' in agent({ name: 'keza' })).toBe(false)
+    expect('hiring' in agent({ name: 'keza', ui_meta: { gwizabot: { finished: true, hiring: { workspaceId: 3 } } } })).toBe(false)
+  })
+})

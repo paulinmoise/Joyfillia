@@ -6,8 +6,10 @@ const world = vi.hoisted(() => ({
   roster: { data: { profiles: [] as Record<string, unknown>[] }, isError: false, isPending: false },
   live: { data: [] as { session_key: string; status: string }[] | undefined, isError: false },
   open: null as unknown as Mock<(...args: unknown[]) => Promise<null | { openedId: string; registryId: string }>>,
-  /** What Hermes's hire dialog was last given. */
-  dialog: null as null | { onClose: () => void; open: boolean },
+  soulFor: null as unknown as Mock<(name: string, role: string) => Promise<string>>,
+  workspaces: [] as { id: number; memberIds: string[] }[],
+  saveWorkspace: null as unknown as Mock<(id: number, change: { memberIds: string[] }) => Promise<unknown>>,
+  keys: { agentMail: null as unknown as Mock<(id: string) => Promise<boolean>>, removeAgentMail: null as unknown as Mock<(id: string) => Promise<void>> },
   attachAgents: null as unknown as Mock<() => Promise<unknown>>,
   noteAttach: null as unknown as Mock<(report: unknown) => void>,
   soul: null as unknown as Mock<(agentId: string) => Promise<{ text: string; replace: boolean; current: boolean }>>
@@ -40,15 +42,25 @@ vi.mock('@hermes/plugin-sdk', async () => {
 
 vi.mock('../hermes-bots/data', () => ({ useRoster: () => world.roster, cachedUnionRoster: () => world.roster.data }))
 vi.mock('../hermes-bots/canonical-chat', () => ({ openBotCanonicalChat: (...args: unknown[]) => world.open(...args) }))
-vi.mock('../hermes-bots/create-dialog', () => ({
-  CreateAgentDialog: (props: { onClose: () => void; open: boolean }) => {
-    world.dialog = props
-
-    return null
+vi.mock('./brain/api', () => ({
+  brainApi: {
+    attachAgents: () => world.attachAgents(),
+    summary: async () => ({ reachable: true, workspaces: world.workspaces }),
+    saveWorkspace: (id: number, change: { memberIds: string[] }) => world.saveWorkspace(id, change)
   }
 }))
-vi.mock('./brain/api', () => ({ brainApi: { attachAgents: () => world.attachAgents() } }))
-vi.mock('./staff/api', () => ({ staffApi: { soul: (agentId: string) => world.soul(agentId) } }))
+vi.mock('./staff/api', () => ({
+  staffApi: {
+    soul: (agentId: string) => world.soul(agentId),
+    soulFor: (name: string, role: string) => world.soulFor(name, role)
+  }
+}))
+vi.mock('./settings/keys', () => ({
+  keysApi: {
+    agentMail: (id: string) => world.keys.agentMail(id),
+    removeAgentMail: (id: string) => world.keys.removeAgentMail(id)
+  }
+}))
 vi.mock('./brain/useBrain', () => ({ noteAttach: (report: unknown) => world.noteAttach(report) }))
 vi.mock('../hermes-bots/roster-pane', () => ({ BotsPane: () => <button data-bots-pane type="button" /> }))
 vi.mock('react-router', () => ({ useLocation: () => ({ pathname: '/mission-control' }) }))
@@ -94,7 +106,11 @@ beforeEach(() => {
   world.noteAttach = vi.fn()
   // An Agent whose own text is the Owner's writing: nothing more happens after a save.
   world.soul = vi.fn(async () => ({ text: '', replace: false, current: false }))
-  world.dialog = null
+  world.soulFor = vi.fn(async () => '# Ganza')
+  world.workspaces = [{ id: 3, memberIds: ['keza'] }]
+  world.saveWorkspace = vi.fn(async () => ({}))
+  world.keys.agentMail = vi.fn(async () => false)
+  world.keys.removeAgentMail = vi.fn(async () => {})
   host.state.gateway.set('open')
   host.state.focusedStoredSessionId.set(null)
   host.state.focusedSessionId.set(null)
@@ -194,37 +210,6 @@ describe('connecting Agents to the Brain', () => {
     act(() => host.state.gateway.set('open'))
 
     expect(world.attachAgents).toHaveBeenCalledTimes(2)
-  })
-
-  it('connects a newly hired Agent when the hire dialog closes', () => {
-    render(<hermes.HireAgentHost />)
-    world.attachAgents.mockClear()
-
-    act(() => world.dialog?.onClose())
-
-    expect(world.attachAgents).toHaveBeenCalledTimes(1)
-  })
-
-  it('keeps what the engine said about each Agent, so a failed one can be named', async () => {
-    const report = { attached: ['teta'], unchanged: ['default'], failed: [{ agent: 'keza', reason: 'OSError' }] }
-
-    world.attachAgents = vi.fn(async () => report)
-    render(<hermes.HireAgentHost />)
-
-    act(() => world.dialog?.onClose())
-    await vi.waitFor(() => expect(world.noteAttach).toHaveBeenCalledWith(report))
-  })
-
-  it('is not stopped by a Brain that cannot be reached', async () => {
-    world.attachAgents = vi.fn(async () => {
-      throw new Error('503')
-    })
-    render(<hermes.HireAgentHost />)
-
-    act(() => world.dialog?.onClose())
-    await Promise.resolve()
-
-    expect(world.attachAgents).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -597,5 +582,91 @@ describe('saveAgentLook', () => {
     })
 
     expect(result.current.agents.find(agent => agent.id === 'keza')).toMatchObject({ name: 'Celine', mascot: 'teta' })
+  })
+})
+
+describe('hireAgent', () => {
+  const request = sdkHost.request as unknown as Mock<(method: string, params: Record<string, unknown>) => Promise<unknown>>
+  const GANZA = { id: 'ganza', name: 'Ganza', role: 'Writer', mascot: 'ganza' as const, workspaceId: 3 }
+
+  beforeEach(() => {
+    vi.useRealTimers()
+    request.mockReset()
+    request.mockImplementation(async method =>
+      method === 'setup.runtime_check' ? { ok: false } : { ok: true, applied: { ui_meta: true } }
+    )
+  })
+
+  it('creates the Agent told who it is, with no command of its own left on the PC', async () => {
+    expect(await hermes.hireAgent(GANZA)).toEqual({ ok: true, greeted: false, reason: 'no-model' })
+
+    expect(world.soulFor).toHaveBeenCalledWith('Ganza', 'Writer')
+    expect(request).toHaveBeenCalledWith('profiles.create', { name: 'ganza', description: 'Writer', soul: '# Ganza', no_alias: true })
+    expect(request).toHaveBeenCalledWith('profiles.configure', {
+      name: 'ganza',
+      ui_meta: { gwizabot: { name: 'Ganza', role: 'Writer', mascot: 'ganza', finished: false, hiring: { workspaceId: 3 } } }
+    })
+    expect(request).toHaveBeenLastCalledWith('setup.runtime_check', { profile: 'ganza' })
+    expect(world.attachAgents).toHaveBeenCalled()
+  })
+
+  it('writes the finished record whole, so nothing of the hiring is left in it', async () => {
+    await hermes.hireAgent(GANZA)
+
+    expect(request).toHaveBeenCalledWith('profiles.configure', {
+      name: 'ganza',
+      ui_meta: { gwizabot: { name: 'Ganza', role: 'Writer', mascot: 'ganza' } }
+    })
+  })
+
+  it("removes the email key a new Agent inherits from the first Agent's keys", async () => {
+    world.keys.agentMail.mockResolvedValue(true)
+
+    await hermes.hireAgent(GANZA)
+
+    expect(world.keys.removeAgentMail).toHaveBeenCalledWith('ganza')
+  })
+
+  it('removes no key when the new Agent has none', async () => {
+    await hermes.hireAgent(GANZA)
+
+    expect(world.keys.removeAgentMail).not.toHaveBeenCalled()
+  })
+
+  it('adds the Agent to the Workspace beside the Members it has', async () => {
+    await hermes.hireAgent(GANZA)
+
+    expect(world.saveWorkspace).toHaveBeenCalledWith(3, { memberIds: ['keza', 'ganza'] })
+  })
+
+  it('fails at the Workspace step when that Workspace is gone', async () => {
+    world.workspaces = []
+
+    expect(await hermes.hireAgent(GANZA)).toEqual({ ok: false, reached: 'workspace' })
+  })
+
+  it('stops when the engine does not create the Agent', async () => {
+    request.mockImplementation(async method => {
+      if (method === 'profiles.create') {
+        throw new Error('4062: profile exists')
+      }
+
+      return { ok: true, applied: { ui_meta: true } }
+    })
+
+    expect(await hermes.hireAgent(GANZA)).toEqual({ ok: false, reached: 'create' })
+    expect(request).not.toHaveBeenCalledWith('profiles.configure', expect.anything())
+  })
+})
+
+describe('the hire dialog', () => {
+  it('opens and closes', () => {
+    const { result } = renderHook(() => hermes.useHiring())
+
+    expect(result.current).toBe(false)
+    act(() => hermes.openHireAgent())
+    expect(result.current).toBe(true)
+    act(() => hermes.closeHireAgent())
+    expect(result.current).toBe(false)
   })
 })

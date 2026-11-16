@@ -3,16 +3,14 @@ import { type FormEvent, useState } from 'react'
 import { checkedLook, checkedRole, type GwizaAgent, NAME_MAX, ROLE_MAX } from '../agents'
 import { saveAgentLook } from '../hermes'
 import { t } from '../i18n'
-import { cn } from '../ui/cn'
 import { Button } from '../ui/components/Button'
 import { Dialog } from '../ui/components/Dialog'
 import { Mascot } from '../ui/mascots/Mascot'
-import { MASCOT_NAMES, type MascotName } from '../ui/mascots/names'
+import type { MascotName } from '../ui/mascots/names'
+
+import { AGENT_FIELD, CharacterPicker } from './CharacterPicker'
 
 const text = t.shell.look
-
-const FIELD =
-  'glass-field h-11 rounded-field px-3.5 text-body-lg font-semibold outline-none placeholder:font-normal placeholder:text-placeholder focus-visible:border-ink'
 
 /** Give an Agent the name, the role and the character the Owner wants. Nothing about an Agent
  *  is fixed: the Chief of Staff can be renamed and re-dressed like any other. The pick is
@@ -54,39 +52,14 @@ export function AgentLookDialog({ agent, onClose }: { agent: GwizaAgent; onClose
   return (
     <Dialog className="w-[760px]" onClose={onClose} title={text.title(agent.name)}>
       <form className="flex flex-col gap-6 sm:flex-row" onSubmit={save}>
-        <fieldset className="flex min-w-0 flex-1 flex-col gap-2.5">
-          <legend className="mb-2.5 text-small font-bold text-ink-soft">{text.characters}</legend>
-          <div className="grid grid-cols-4 gap-2.5">
-            {MASCOT_NAMES.map(option => (
-              <label
-                className={cn(
-                  'flex aspect-square cursor-pointer items-center justify-center rounded-card border-[1.5px] transition-colors',
-                  'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink',
-                  option === mascot ? 'border-ink bg-white/70' : 'border-transparent hover:bg-ink/6'
-                )}
-                key={option}
-              >
-                <input
-                  aria-label={text.mascots[option]}
-                  checked={option === mascot}
-                  className="sr-only"
-                  name="character"
-                  onChange={() => setMascot(option)}
-                  type="radio"
-                  value={option}
-                />
-                <Mascot detail="full" name={option} size={64} />
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <CharacterPicker onChange={setMascot} value={mascot} />
 
         <div className="flex w-full shrink-0 flex-col gap-4 sm:w-[264px]">
           <label className="flex flex-col gap-1.5">
             <span className="text-small font-bold">{text.name}</span>
             <input
               autoFocus
-              className={FIELD}
+              className={AGENT_FIELD}
               maxLength={NAME_MAX * 2}
               onChange={event => setName(event.target.value)}
               placeholder={text.namePlaceholder}
@@ -97,7 +70,7 @@ export function AgentLookDialog({ agent, onClose }: { agent: GwizaAgent; onClose
           <label className="flex flex-col gap-1.5">
             <span className="text-small font-bold">{text.role}</span>
             <input
-              className={FIELD}
+              className={AGENT_FIELD}
               maxLength={ROLE_MAX * 2}
               onChange={event => setRole(event.target.value)}
               placeholder={text.rolePlaceholder}

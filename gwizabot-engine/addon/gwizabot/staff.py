@@ -22,6 +22,7 @@ FIRST_AGENT_NAME = "Gwiza"
 CHIEF_ROLE = "Chief of Staff"
 _FIRST_AGENT_MASCOT = "gwiza"
 NAME_MAX = 80
+AGENT_NAME_MAX = 40
 ROLE_MAX = 200
 _EMAIL_MAX = 254
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
@@ -146,6 +147,13 @@ class Staff:
         for key, value in kept.items():
             self._books.set_setting(key, value or None)
         return self.company()
+
+    def soul_for(self, name: object, role: object) -> str:
+        """What an Agent about to be hired under that name and role is told about itself."""
+        name = _one_line(name, "An Agent's name", AGENT_NAME_MAX, may_be_empty=False)
+        role = checked_role(role) if role not in (None, "") else ""
+        company = self.company()
+        return identity.soul_text(name=name, role=role, company=company.name, owner=company.owner, chief_of_staff=False)
 
     def soul(self, agent_id: str) -> str | None:
         """What that Agent is told about itself. None when there is no such Agent."""

@@ -1,13 +1,12 @@
 // The one GwizaBot file that reaches past the plugin SDK into Hermes's own
-// parts: its roster query, its "open this profile's conversation" routine and
-// its new-profile dialog. Everything else in this plugin goes through here, so
-// a Hermes update that moves those parts is fixed in one place.
+// parts: its roster query and its "open this profile's conversation" routine.
+// Everything else in this plugin goes through here, so a Hermes update that
+// moves those parts is fixed in one place.
 import { atom, host, useQuery, useValue } from '@hermes/plugin-sdk'
 import { useEffect, useMemo } from 'react'
 import { useLocation } from 'react-router'
 
 import { openBotCanonicalChat } from '../hermes-bots/canonical-chat'
-import { CreateAgentDialog } from '../hermes-bots/create-dialog'
 import { cachedUnionRoster, useRoster } from '../hermes-bots/data'
 import { BotsPane } from '../hermes-bots/roster-pane'
 
@@ -16,10 +15,12 @@ import { brainApi } from './brain/api'
 import { noteAttach } from './brain/useBrain'
 import { useNow } from './clock'
 import { type EngineLiveSession, type EngineProfile, toProfileRows } from './engine'
+import { hire, type Hired, type HireDeps, type HireRequest, type Step } from './hiring/hire'
 import { t } from './i18n'
 import { type Look, noteSavedLook, syncLooks, useLooks } from './looks'
 import { type Reach, resolveReach } from './reach'
 import { createSender } from './send'
+import { keysApi } from './settings/keys'
 import { staffApi } from './staff/api'
 import { type IdentityDeps, tellAgent, tellEveryAgent as tellEach, type Told } from './staff/identity'
 
@@ -224,18 +225,26 @@ function watchForSend(conversationId: string): { taken: () => boolean; stop: () 
   return { taken: () => taken, stop: () => stops.forEach(stop => stop()) }
 }
 
+/** A `send(text)` into one Agent's standing conversation, as if the Owner had typed it there.
+ *  If it cannot be sent, the words are left in that conversation's message box. */
+function senderTo(agentId: string, notifyFailure: () => void): (text: string) => Promise<void> {
+  return createSender({
+    open: () => openConversation(agentId),
+    ready: connected,
+    submit: (conversationId, text) => host.composer.submit(conversationId, text),
+    watch: watchForSend,
+    saveDraft: (conversationId, text) => host.composer.setDraft(conversationId, text),
+    notifyFailure,
+    now: () => Date.now(),
+    sleep: ms => new Promise(resolve => setTimeout(resolve, ms))
+  })
+}
+
 /** Sends `text` to the Chief of Staff's conversation as if the Owner had typed it there.
  *  If it cannot be sent, the words are left in that conversation's message box and the Owner is told. */
-export const sendToChiefOfStaff = createSender({
-  open: () => openConversation(CHIEF_OF_STAFF_ID),
-  ready: connected,
-  submit: (conversationId, text) => host.composer.submit(conversationId, text),
-  watch: watchForSend,
-  saveDraft: (conversationId, text) => host.composer.setDraft(conversationId, text),
-  notifyFailure: () => host.notify({ kind: 'error', message: t.missionControl.composer.failed }),
-  now: () => Date.now(),
-  sleep: ms => new Promise(resolve => setTimeout(resolve, ms))
-})
+export const sendToChiefOfStaff = senderTo(CHIEF_OF_STAFF_ID, () =>
+  host.notify({ kind: 'error', message: t.missionControl.composer.failed })
+)
 
 /** The first line the engine puts on an approval card for a send outside the Company
  *  (`CARD_MARK` in gwizabot-engine/addon/gwizabot/outside.py). */
@@ -309,18 +318,75 @@ export function openHireAgent(): void {
   $hiring.set(true)
 }
 
-/** Hermes's own new-profile dialog, shown when `openHireAgent` is called. Its
- *  wording is still Hermes's; GwizaBot's own hiring flow replaces it later. */
-export function HireAgentHost() {
-  const open = useValue($hiring)
-  const roster = useRoster()
+export function closeHireAgent(): void {
+  $hiring.set(false)
+}
 
-  const close = () => {
-    $hiring.set(false)
-    connectAgentsToBrain()
-  }
+/** True while the Owner is hiring an Agent. The sidebar shows GwizaBot's hire dialog then. */
+export function useHiring(): boolean {
+  return useValue($hiring)
+}
 
-  return <CreateAgentDialog onClose={close} open={open} roster={roster.data?.profiles ?? []} />
+const hireDeps: HireDeps = {
+  soulFor: (name, role) => staffApi.soulFor(name, role),
+  // A new Agent, not a copy of the first one: the engine gives it the first Agent's model and
+  // keys, and none of its notes. `no_alias`: no command named after the Agent is left on the PC.
+  create: async (id, soul, role) => {
+    const answer = await host.request<{ ok?: boolean }>('profiles.create', { name: id, description: role, soul, no_alias: true })
+
+    if (answer?.ok !== true) {
+      throw new Error(`${id} was not created`)
+    }
+  },
+  record: async (id, own) => {
+    const answer = await host.request<{ ok?: boolean; applied?: { ui_meta?: boolean } }>('profiles.configure', {
+      name: id,
+      ui_meta: { gwizabot: own }
+    })
+
+    if (!answer?.ok || answer.applied?.ui_meta !== true) {
+      throw new Error(`the record of ${id} was not written`)
+    }
+  },
+  dropInheritedKey: async id => {
+    if (await keysApi.agentMail(id)) {
+      await keysApi.removeAgentMail(id)
+    }
+  },
+  attach: async () => {
+    const report = await brainApi.attachAgents()
+
+    noteAttach(report)
+
+    return report.failed.map(failed => failed.agent)
+  },
+  joinWorkspace: async (workspaceId, id) => {
+    const summary = await brainApi.summary(new Date().toISOString())
+    const workspace = summary.reachable ? summary.workspaces.find(candidate => candidate.id === workspaceId) : undefined
+
+    if (!workspace) {
+      throw new Error(`Workspace ${workspaceId} could not be read`)
+    }
+
+    if (!workspace.memberIds.includes(id)) {
+      await brainApi.saveWorkspace(workspaceId, { memberIds: [...workspace.memberIds, id] })
+    }
+  },
+  canAnswer: async id => (await host.request<{ ok?: boolean }>('setup.runtime_check', { profile: id }))?.ok === true,
+  // Nothing is said when the hello does not go out: the words are left in the Agent's message box.
+  hello: id =>
+    senderTo(id, () => {})(t.hiring.hello).then(
+      () => true,
+      () => false
+    )
+}
+
+/** Hires an Agent, or finishes a hire that broke off (`from: 'record'`). Never rejects. */
+export function hireAgent(
+  request: HireRequest,
+  options: { from?: 'record' | 'text'; onStep?: (step: Step) => void } = {}
+): Promise<Hired> {
+  return hire(request, hireDeps, options)
 }
 
 /** Hermes's own roster, running where nobody can see, focus or click it. GwizaBot's sidebar
