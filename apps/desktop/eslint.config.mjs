@@ -73,6 +73,24 @@ export default [
     }
   },
   {
+    // GWIZABOT: Hermes's roster plugin draws every Agent's face through one
+    // function; it reaches GwizaBot's mascot so an Agent looks the same everywhere.
+    files: ['src/plugins/hermes-bots/avatar.tsx'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@/*', '../*', '!../gwizabot', '!../gwizabot/face', '@hermes/shared'],
+              message: "avatar.tsx may reach @hermes/plugin-sdk and GwizaBot's face, nothing else."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
     files: ['src/plugins/gwizabot/*/*/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [

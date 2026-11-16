@@ -39,6 +39,9 @@ export interface GwizaAgent {
   chatSessionId: string | null
 }
 
+/** The engine's first profile, which GwizaBot presents as the Chief of Staff. */
+export const CHIEF_OF_STAFF_ID = 'default'
+
 /** Where the roster plugin keeps a profile's title and folder. */
 const ROSTER_KEY = 'hermes-bots'
 /** Where GwizaBot keeps an Agent's mascot and Workspace. */
@@ -76,6 +79,15 @@ export function mascotFor(id: string): MascotName {
   return ASSIGNABLE[sum % ASSIGNABLE.length]
 }
 
+/** The one mascot an Agent wears on every screen. `saved` is what the Owner chose, if anything. */
+export function faceOf(id: string, saved?: unknown): MascotName {
+  if (id === CHIEF_OF_STAFF_ID) {
+    return 'gwiza'
+  }
+
+  return isMascot(saved) ? saved : mascotFor(id)
+}
+
 export function relativeAge(lastActiveAt: number | null | undefined, now: number): string {
   if (lastActiveAt == null || lastActiveAt > now) {
     return ''
@@ -111,7 +123,7 @@ export function toAgent(row: ProfileRow, ctx: { now: number; waiting: ReadonlySe
     id: row.name,
     name: text(row.display_name) || row.name,
     role: text(roster.title),
-    mascot: isMascot(own.mascot) ? own.mascot : mascotFor(row.name),
+    mascot: faceOf(row.name, own.mascot),
     workspace: text(own.workspace) || text(roster.sectionName) || null,
     status: text(row.lastMessagePreview).split('\n')[0].trim(),
     state: ctx.waiting.has(row.name) ? 'needs-owner' : working ? 'working' : 'idle',

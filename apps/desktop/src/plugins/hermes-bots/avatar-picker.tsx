@@ -53,8 +53,15 @@ interface AvatarPickerProps {
   shape: string
 }
 
+// GWIZABOT: an Agent's face is its mascot, so there is no shape, colour or
+// picture to pick. The two dialogs that mount this get nothing; Hermes's own
+// picker below is kept for merging updates and is never drawn.
+export function AvatarPicker(_props: AvatarPickerProps) {
+  return null
+}
+
 /** Shape grid + color swatches, shared by Edit Profile and New Bot. */
-export function AvatarPicker({ shape, color, image, onShape, onColor, onImage, generateSeed }: AvatarPickerProps) {
+export function HermesAvatarPicker({ shape, color, image, onShape, onColor, onImage, generateSeed }: AvatarPickerProps) {
   const b = useBots()
   const pickerName = generateSeed?.name || 'agent'
   const imagen = useValue($imagenAvailable)

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import {
   asChiefOfStaff,
+  CHIEF_OF_STAFF_ID,
+  faceOf,
   groupByWorkspace,
   type GwizaAgent,
   mascotFor,
@@ -148,6 +150,25 @@ describe('mascotFor', () => {
 
   it('spreads ids over several mascots', () => {
     expect(new Set('abcdefghijklmnopqrstuvwxyz'.split('').map(mascotFor)).size).toBeGreaterThanOrEqual(4)
+  })
+})
+
+describe('faceOf', () => {
+  it('gives the first Agent the Chief of Staff mascot, whatever is saved', () => {
+    expect(faceOf(CHIEF_OF_STAFF_ID)).toBe('gwiza')
+    expect(faceOf(CHIEF_OF_STAFF_ID, 'teta')).toBe('gwiza')
+  })
+
+  it('uses the saved mascot when it is one of ours, else the stable default', () => {
+    expect(faceOf('keza', 'shema')).toBe('shema')
+    expect(faceOf('keza', 'unicorn')).toBe(mascotFor('keza'))
+    expect(faceOf('keza')).toBe(mascotFor('keza'))
+  })
+
+  it('is the mascot the sidebar shows for that Agent', () => {
+    for (const id of ['keza', 'teta', 'a-very-long-agent-name', 'x']) {
+      expect(toAgent({ name: id }, { now: 0, waiting: new Set() }).mascot).toBe(faceOf(id))
+    }
   })
 })
 

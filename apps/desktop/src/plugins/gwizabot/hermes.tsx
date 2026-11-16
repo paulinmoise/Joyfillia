@@ -11,7 +11,7 @@ import { CreateAgentDialog } from '../hermes-bots/create-dialog'
 import { cachedUnionRoster, useRoster } from '../hermes-bots/data'
 import { BotsPane } from '../hermes-bots/roster-pane'
 
-import { asChiefOfStaff, type GwizaAgent, toAgent } from './agents'
+import { asChiefOfStaff, CHIEF_OF_STAFF_ID, type GwizaAgent, toAgent } from './agents'
 import { useNow } from './clock'
 import { type EngineLiveSession, type EngineProfile, toProfileRows } from './engine'
 import { t } from './i18n'
@@ -20,8 +20,6 @@ import { createSender } from './send'
 
 export type { Reach } from './reach'
 
-/** The engine's first profile, which GwizaBot presents as the Chief of Staff. */
-const CHIEF_OF_STAFF_ID = 'default'
 const REFRESH_MS = 5_000
 /** Long enough for a busy engine, short enough that a stuck one is noticed. */
 const LIVE_TIMEOUT_MS = 10_000

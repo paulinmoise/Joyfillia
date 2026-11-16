@@ -107,7 +107,8 @@ describe('rendering a blob face', () => {
   it('tags the markup data-bot-face so the roster PNG backfill can find it', async () => {
     // pushLocalAvatars → rasterizeSvgToPng queries `svg[data-bot-face=…]`;
     // without the tag a vector face never reaches the inter-agent notices.
-    const { BotFace } = await import('./avatar')
+    // GWIZABOT: Hermes's own face is kept under this name; BotFace draws GwizaBot's mascot.
+    const { HermesBotFace: BotFace } = await import('./avatar')
     const { container } = render(<BotFace color="#38bdf8" name="inbox-triage" shape="blobatar" size={56} />)
 
     expect(container.querySelector('svg[data-bot-face="inbox-triage"]')).toBeTruthy()
@@ -124,7 +125,8 @@ describe('rendering a blob face', () => {
     // A name is text, not markup: quotes and angle brackets in it close neither the attribute nor
     // the svg tag, and replacement patterns such as `$&` stay literal. The roster PNG backfill
     // still finds the face by the exact name.
-    const { BotFace } = await import('./avatar')
+    // GWIZABOT: Hermes's own face is kept under this name; BotFace draws GwizaBot's mascot.
+    const { HermesBotFace: BotFace } = await import('./avatar')
 
     for (const name of ['x"><img src=x onerror="globalThis.botFaceRan=1"><b title="', 'a$&b$\'c']) {
       const { container, unmount } = render(<BotFace color="#38bdf8" name={name} shape="blobatar" size={56} />)
@@ -138,7 +140,7 @@ describe('rendering a blob face', () => {
   })
 
   it('puts every silhouette inside its own frozen band', async () => {
-    const { BLOB_KINDS, BotFace } = await import('./avatar')
+    const { BLOB_KINDS, HermesBotFace: BotFace } = await import('./avatar')
 
     for (const kind of BLOB_KINDS) {
       render(<BotFace color="#38bdf8" name="agent" shape={`blobatar::${kind}`} size={32} />)
@@ -156,7 +158,8 @@ describe('rendering a blob face', () => {
       throw new Error('boom')
     })
 
-    const { BotFace } = await import('./avatar')
+    // GWIZABOT: Hermes's own face is kept under this name; BotFace draws GwizaBot's mascot.
+    const { HermesBotFace: BotFace } = await import('./avatar')
     const { container } = render(<BotFace color="#38bdf8" name="agent" shape="blobatar" size={32} />)
 
     expect(container.querySelector('svg[data-hb-math]')).toBeTruthy()
@@ -184,7 +187,7 @@ describe('an SDK that predates blobatarSvg', () => {
       }
     })
 
-    const { BotFace, defaultShapeFor } = await import('./avatar')
+    const { HermesBotFace: BotFace, defaultShapeFor } = await import('./avatar')
     const { container } = render(<BotFace color="#38bdf8" name="agent" shape="blobatar" size={32} />)
 
     expect(container.querySelector('svg[data-hb-math]')?.getAttribute('data-hb-shape')).toBe(defaultShapeFor('agent'))

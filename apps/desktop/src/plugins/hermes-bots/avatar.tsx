@@ -9,6 +9,9 @@
 import * as sdk from '@hermes/plugin-sdk'
 import { profileColor } from '@hermes/plugin-sdk'
 
+// GWIZABOT: the one import from GwizaBot's plugin; see BotFace below.
+import { AgentFace } from '../gwizabot/face'
+
 import type { AvatarAppearance, AvatarShape, BotMeta, FaceMood } from './types'
 
 // Deterministic blob avatars (name → face). Feature-detected: older SDKs
@@ -999,7 +1002,22 @@ interface BotFaceProps {
  * Live math face. Photos still use <img>. Shape avatars stay SVG so
  * the clock can move them (a baked PNG cannot).
  */
-export function BotFace({ shape, color, image, size = 36, name = 'agent', mood = 'idle' }: BotFaceProps) {
+export function BotFace(props: BotFaceProps) {
+  // GWIZABOT: an Agent wears its GwizaBot mascot on every screen. Hermes's own
+  // faces (shape, colour, uploaded picture) below are kept for merging updates
+  // and are never drawn.
+  // The two data attributes are what Hermes's own code and tests find a face by.
+  const name = props.name ?? 'agent'
+
+  return (
+    <span data-bot-face={name} data-hb-mood={props.mood ?? 'idle'} style={{ display: 'block', lineHeight: 0 }}>
+      <AgentFace id={name} size={props.size ?? 36} />
+    </span>
+  )
+}
+
+/** Hermes's own face. Not drawn in GwizaBot: see `BotFace` above. */
+export function HermesBotFace({ shape, color, image, size = 36, name = 'agent', mood = 'idle' }: BotFaceProps) {
   startFaceClock()
 
   if (image) {
