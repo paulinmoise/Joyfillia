@@ -83,6 +83,8 @@ import { $touchPointer } from '@/lib/touch-interaction'
 import { useEnterAnimation } from '@/lib/use-enter-animation'
 import { cn } from '@/lib/utils'
 import { playSpeechText, stopVoicePlayback } from '@/lib/voice-playback'
+// GWIZABOT: the one import from GwizaBot's plugin; see where ReplyHeading is used below.
+import { ReplyHeading } from '@/plugins/gwizabot/chat/ReplyHeading'
 import { $billingBlock, requestBillingSettings, runBillingRecovery } from '@/store/billing-block'
 import { DESKTOP_BUTTON_ACTIONS, recordAction } from '@/store/desktop-metrics'
 import { openFreeTierSignIn } from '@/store/free-tier-sign-in'
@@ -246,6 +248,8 @@ const AssistantMessageBody: FC<AssistantMessageProps & { collapsedNotice?: null 
   // preview block, or this root.
   const hasVisibleText = useAuiState(s => contentHasVisibleText(s.message.content))
   const sessionId = useStore(useSessionView().$runtimeId)
+  // GWIZABOT: the stored id is how GwizaBot knows whose standing conversation this is; see ReplyHeading below.
+  const storedId = useStore(useSessionView().$storedId)
   const approval = useStore(useMemo(() => sessionApprovalRequest(sessionId), [sessionId]))
 
   const activityOnly = useAuiState(
@@ -320,6 +324,8 @@ const AssistantMessageBody: FC<AssistantMessageProps & { collapsedNotice?: null 
     >
       {collapsedNotice ?? (
         <>
+          {/* GWIZABOT: a reply opens with its Agent's mascot and name. Once per reply, not once per part of it. */}
+          {(responseIds.length === 0 || responseIds[0] === messageId) && <ReplyHeading conversationId={storedId} />}
           <div
             className="wrap-anywhere min-w-0 max-w-full overflow-hidden text-pretty text-[length:var(--conversation-text-font-size)] leading-(--dt-line-height) text-foreground"
             data-slot="aui_assistant-message-content"

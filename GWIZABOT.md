@@ -49,6 +49,14 @@ GwizaBot's screens sit on the dotted cream paper with the six blurred glows, as 
 - **Hermes's own screens, its title strip and its status bar stay flat**, in the skin's colours. The skin (`src/themes/presets.ts`) was re-drawn round the lighter paper.
 - **The glass tokens were not changed.** They matched the drawing; they looked flat because there was nothing behind them to frost.
 
+## A conversation in GwizaBot's look (17 November 2026)
+
+Hermes's conversation screen wears GwizaBot's look while GwizaBot's skin is on, after the Room drawing: one sheet of hero glass on the paper, what the Owner said as an ink bubble on the right, a white field to type in, round corners, and the Approval card with pill buttons.
+
+- **It is one stylesheet**, `apps/desktop/src/plugins/gwizabot/ui/chat.css`, loaded from `src/styles.css`. It changes no Hermes component: every rule hangs on Hermes's own `data-slot` names and on `html[data-hermes-theme='gwizabot']`, so any other skin shows Hermes's own look. After a Hermes update, check those names still exist (the command is at the top of the file).
+- **Each reply opens with its Agent's mascot and name** (`plugins/gwizabot/chat/ReplyHeading.tsx`). This is the one marked edit to a Hermes component: `components/assistant-ui/thread/assistant-message.tsx`. It shows only in an Agent's standing conversation, which GwizaBot's sidebar tells it about through `plugins/gwizabot/conversations.ts`; a side conversation has no heading.
+- **Left as Hermes's:** the message box's one-row layout and its controls, tool and thinking rows, code blocks, the title strip and the status bar. A reply still streaming was not seen, because the Company's Budget was used up.
+
 ## Stage 4: Stage A is built (17 November 2026)
 
 The plan is `..\gwizabot\docs\superpowers\plans\2026-11-16-plan-4-setup-and-missions.md`; its ledger, with every decision as a `Ruling:` line, is `..\gwizabot\.superpowers\sdd\2026-11-16-plan-4-setup-and-missions\progress.md`; what was run on the real app is in `..\gwizabot\docs\research\2026-11-17-plan-4-checks.md`. Stage A (a Company that works from nothing) is built. It is **done** only when the Owner has started GwizaBot on a new data folder with his own key, hired an Agent and approved a test email. Stage B (Missions) is not started.

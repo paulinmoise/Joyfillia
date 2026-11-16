@@ -1,6 +1,8 @@
 @import 'tailwindcss';
 /* GWIZABOT: GwizaBot's design tokens (colours, type, radius, glass). They add to the tokens below and replace none. */
 @import './plugins/gwizabot/ui/tokens.css';
+/* GWIZABOT: how a conversation looks under GwizaBot's skin (the glass sheet, the ink bubbles, the white field). */
+@import './plugins/gwizabot/ui/chat.css';
 @plugin '@tailwindcss/typography';
 @import 'tw-shimmer';
 @import 'katex/dist/katex.min.css';

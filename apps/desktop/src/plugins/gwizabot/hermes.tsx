@@ -14,6 +14,7 @@ import { asChiefOfStaff, CHIEF_OF_STAFF_ID, type GwizaAgent, lookFrom, ownRecord
 import { brainApi } from './brain/api'
 import { noteAttach } from './brain/useBrain'
 import { useNow } from './clock'
+import { setSpeakers } from './conversations'
 import { type EngineLiveSession, type EngineProfile, toProfileRows } from './engine'
 import { hire, type Hired, type HireDeps, type HireRequest, type Step } from './hiring/hire'
 import { t } from './i18n'
@@ -112,6 +113,15 @@ export function useAgents(): { agents: GwizaAgent[]; reach: Reach } {
       return agent.id === CHIEF_OF_STAFF_ID ? asChiefOfStaff(agent, t.shell.roster.chiefOfStaff) : agent
     })
   }, [profiles, sessions, now, looks])
+
+  // Hermes's conversation screen is told whose each standing conversation is, to head a reply with its Agent.
+  useEffect(() => {
+    setSpeakers(
+      Object.fromEntries(
+        agents.flatMap(agent => (agent.chatSessionId ? [[agent.chatSessionId, { id: agent.id, name: agent.name }]] : []))
+      )
+    )
+  }, [agents])
 
   return { agents, reach }
 }

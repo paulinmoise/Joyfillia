@@ -163,18 +163,21 @@
 /* The paper: cream, a dot every 22px, and the six blurred glows over the dots,
    so a strong glow hides them and they show where the paper is bare.
 
-   Every GwizaBot surface paints it for itself (the sidebar, each page), so it
-   is there whatever skin or window setting Hermes is in. It is pinned to the
-   window, not to the surface, so the sidebar and the page show two parts of
-   one picture and it stays put while a page scrolls. */
+   Every GwizaBot surface paints it for itself (the sidebar, each page, a
+   conversation), so it is there whatever skin or window setting Hermes is in.
+   It is pinned to the window, not to the surface, so the sidebar and the page
+   show two parts of one picture and it stays put while a page scrolls. */
+:root {
+  --canvas-paper-image:
+    url('./canvas-glows.svg'), radial-gradient(circle, var(--color-canvas-dot) 1px, transparent 1.4px);
+  --canvas-paper-size:
+    100% 100%, 22px 22px;
+}
+
 @utility canvas-paper {
   background-color: var(--color-canvas);
-  background-image:
-    url('./canvas-glows.svg'),
-    radial-gradient(circle, var(--color-canvas-dot) 1px, transparent 1.4px);
-  background-size:
-    100% 100%,
-    22px 22px;
+  background-image: var(--canvas-paper-image);
+  background-size: var(--canvas-paper-size);
   background-repeat: no-repeat, repeat;
   background-attachment: fixed;
 }
