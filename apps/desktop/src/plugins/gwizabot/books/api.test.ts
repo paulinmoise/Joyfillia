@@ -16,10 +16,12 @@ const WIRE_REQUEST = {
   detail: { to: 'anna@example.com', subject: 'Quote', body: 'Dear Anna', command: 'agentmail send' },
   asked_at: '2026-11-16T00:10:00Z',
   outcome: null,
-  decided_at: null
+  decided_at: null,
+  id: 7
 }
 
 const REQUEST = {
+  id: '7',
   callId: 't1',
   agentId: 'keza',
   sessionId: 's1',
@@ -48,6 +50,7 @@ describe('booksApi', () => {
       by_agent: { keza: 0.3, default: 0.12 },
       unpriced_calls: 2,
       unpriced_models: ['x/unknown'],
+      unpriced_by_agent: { keza: 2 },
       budgets: { company_per_day: 2, agent_per_day: null },
       reached: { which: 'company', budget: 2, spent: 2.03 },
       paused_agents: ['keza']
@@ -61,6 +64,7 @@ describe('booksApi', () => {
       byAgent: { keza: 0.3, default: 0.12 },
       unpricedCalls: 2,
       unpricedModels: ['x/unknown'],
+      unpricedByAgent: { keza: 2 },
       budgets: { companyPerDay: 2, agentPerDay: null },
       reached: { which: 'company', budget: 2, spent: 2.03 },
       pausedAgents: ['keza']
@@ -117,5 +121,30 @@ describe('booksApi', () => {
     const [request] = (await booksApi.approvals(DAY)).waiting
 
     expect([request.to, request.subject, request.body, request.command]).toEqual(['', '', '', ''])
+  })
+})
+
+describe('an add-on installed before requests had a number of their own', () => {
+  it('still tells two requests apart, by conversation and tool call', async () => {
+    const { id: _id, ...old } = WIRE_REQUEST
+    rest.mockResolvedValue({ waiting: [old, { ...old, session_id: 's2' }], decided: [] })
+
+    const list = await booksApi.approvals(DAY)
+
+    expect(list.waiting.map(request => request.id)).toEqual(['s1:t1', 's2:t1'])
+  })
+
+  it('reads spending that names no unpriced calls per Agent', async () => {
+    rest.mockResolvedValue({
+      company: 0,
+      by_agent: {},
+      unpriced_calls: 1,
+      unpriced_models: ['x/unknown'],
+      budgets: { company_per_day: 2, agent_per_day: 1 },
+      reached: null,
+      paused_agents: []
+    })
+
+    expect((await booksApi.spend(DAY)).unpricedByAgent).toEqual({})
   })
 })

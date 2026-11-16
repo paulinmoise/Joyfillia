@@ -19,9 +19,13 @@ export const settings = {
     nothingYet: 'Nothing spent yet today.',
     unpriced: (n: number, models: string[]) =>
       `${n} ${n === 1 ? 'call' : 'calls'} today could not be priced (${models.join(', ')}). ${n === 1 ? 'It is' : 'They are'} not counted.`,
+    notPriced: (n: number) => `${n} ${n === 1 ? 'call' : 'calls'} not priced`,
+    plusNotPriced: (spent: string, n: number) => `${spent} + ${n} not priced`,
     reached: {
       company: "Today's Company Budget is used up.",
-      agent: (name: string) => `${name} has used up today's Budget.`
+      agent: (name: string) => `${name} has used up today's Budget.`,
+      unpriced: (n: number) =>
+        `${n} ${n === 1 ? 'call today has' : 'calls today have'} no known price, so no Budget counts ${n === 1 ? 'it' : 'them'}.`
     },
     failed: "That didn't save. Try again.",
     unknown: 'Spending cannot be read right now.',

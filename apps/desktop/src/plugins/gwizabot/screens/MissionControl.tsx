@@ -2,7 +2,7 @@ import { type FormEvent, type ReactNode, useState } from 'react'
 
 import { faceOf, type GwizaAgent } from '../agents'
 import type { ApprovalRequest, Spend } from '../books/api'
-import { budgetReasons, dollars } from '../books/model'
+import { budgetReasons, dollars, spentLabel, unpricedReason } from '../books/model'
 import { type Answers, useAnswers } from '../books/useAnswers'
 import { useApprovals, useSpend } from '../books/useBooks'
 import { useNow } from '../clock'
@@ -26,7 +26,9 @@ const SETTINGS = '/gwizabot-settings'
 function spentLine(spend: Spend): string {
   const budget = spend.budgets.companyPerDay
 
-  return budget === null ? text.status.spentOnly(dollars(spend.company)) : text.status.spent(dollars(spend.company), dollars(budget))
+  const spent = spentLabel(spend.company, spend.unpricedCalls)
+
+  return budget === null ? text.status.spentOnly(spent) : text.status.spent(spent, dollars(budget))
 }
 
 /** The Owner's home page: what needs them, what is moving, and a box to tell the Chief of Staff what they need. */
@@ -38,11 +40,13 @@ export function MissionControl() {
   const { spend } = useSpend()
   const answers = useAnswers(refresh)
   // A request answered here leaves at once; the engine's list catches up at its next refresh.
-  const requests = asked.filter(request => !answers.isAnswered(request.callId))
+  const requests = asked.filter(request => !answers.isAnswered(request.id))
   // An Agent is not listed a second time for the request already shown.
   const waiting = waitingBesides(agents, requests)
   const names = Object.fromEntries(agents.map(agent => [agent.id, agent.name]))
-  const paused = spend ? budgetReasons(spend, names) : []
+  // A used-up Budget, and calls no Budget can count: both are the Owner's to settle in Settings.
+  const unpriced = spend ? unpricedReason(spend) : null
+  const paused = spend ? [...budgetReasons(spend, names), ...(unpriced ? [unpriced] : [])] : []
   const needing = requests.length + waiting.length + paused.length
   const working = liveNow(agents)
   const chief = agents.find(agent => agent.mascot === 'gwiza')
@@ -158,7 +162,7 @@ function NeedsYou({
             <WaitingRequest
               answers={answers}
               from={agents.find(agent => agent.id === request.agentId)}
-              key={request.callId}
+              key={request.id}
               request={request}
             />
           ))}
@@ -173,7 +177,7 @@ function NeedsYou({
 
 /** Something an Agent wants to send outside the Company: answer it here, or read it in full first. */
 function WaitingRequest({ answers, from, request }: { answers: Answers; from: GwizaAgent | undefined; request: ApprovalRequest }) {
-  const busy = answers.isBusy(request.callId)
+  const busy = answers.isBusy(request.id)
 
   return (
     <li className="flex items-start gap-3 border-t border-line py-3.5 last:pb-0">
@@ -194,7 +198,7 @@ function WaitingRequest({ answers, from, request }: { answers: Answers; from: Gw
             {text.needsYou.read}
           </button>
         </div>
-        {answers.hasFailed(request.callId) && (
+        {answers.hasFailed(request.id) && (
           <p className="text-small font-semibold text-stop-ink" role="alert">
             {t.approvals.detail.failed}
           </p>

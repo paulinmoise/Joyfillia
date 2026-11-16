@@ -38,6 +38,7 @@ const spend = (over: Partial<Spend> = {}): Spend => ({
   byAgent: { keza: 0.3, default: 0.12 },
   unpricedCalls: 0,
   unpricedModels: [],
+  unpricedByAgent: {},
   budgets: { companyPerDay: 2, agentPerDay: 1 },
   reached: null,
   pausedAgents: [],
@@ -164,6 +165,15 @@ describe('Budgets', () => {
     show(spend({ unpricedCalls: 3, unpricedModels: ['x/unknown', 'y/new'] }))
 
     expect(budgets().getByText('3 calls today could not be priced (x/unknown, y/new). They are not counted.')).toBeTruthy()
+  })
+
+  it('never shows $0.00 for an Agent whose calls could not be priced', () => {
+    show(spend({ company: 0.3, byAgent: { keza: 0.3 }, unpricedCalls: 3, unpricedModels: ['x/unknown'], unpricedByAgent: { teta: 2, keza: 1 } }))
+
+    expect(within(budgets().getByRole('listitem', { name: 'Teta' })).getByText('2 calls not priced of $1.00')).toBeTruthy()
+    expect(within(budgets().getByRole('listitem', { name: 'Keza' })).getByText('$0.30 + 1 not priced of $1.00')).toBeTruthy()
+    expect(within(budgets().getByRole('listitem', { name: 'Gwiza' })).getByText('$0.00 of $1.00')).toBeTruthy()
+    expect(budgets().getByText('$0.30 + 3 not priced of $2.00')).toBeTruthy()
   })
 
   it('says which Budget is used up', () => {

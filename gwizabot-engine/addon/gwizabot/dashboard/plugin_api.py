@@ -275,6 +275,7 @@ def spend(today_from: str = Query(...)) -> dict:
         "by_agent": spent.by_agent,
         "unpriced_calls": spent.unpriced_calls,
         "unpriced_models": list(spent.unpriced_models),
+        "unpriced_by_agent": spent.unpriced_by_agent,
         "budgets": _budgets(budgets),
         "reached": None if company is None else asdict(company),
         "paused_agents": [agent for agent, found in paused.items() if found],

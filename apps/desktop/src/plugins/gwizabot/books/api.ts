@@ -3,11 +3,14 @@
 import { call, withQuery } from '../brain/api'
 
 export type RequestKind = 'email' | 'message' | 'tool' | 'web'
-export type Outcome = 'approved' | 'cancelled' | 'declined' | 'lost' | 'timed_out' | 'unattended'
+export type Outcome = 'approved' | 'cancelled' | 'declined' | 'lost' | 'timed_out' | 'unasked' | 'unattended'
 
 /** One thing an Agent asked to send outside the Company. */
 export interface ApprovalRequest {
-  /** The tool call it belongs to. */
+  /** The request's own number. What tells two requests apart: a tool call's id is unique only
+   *  inside one conversation, and some models reuse it for the same command. */
+  id: string
+  /** The tool call it belongs to. The engine's card for it carries this id. */
   callId: string
   agentId: string
   /** The conversation it waits in. */
@@ -41,6 +44,8 @@ export interface Spend {
   /** Calls today whose price is not known. They are in no total. */
   unpricedCalls: number
   unpricedModels: string[]
+  /** The same calls, by the Agent that made them. */
+  unpricedByAgent: Record<string, number>
   budgets: Budgets
   /** The Company's Budget, when it is reached. */
   reached: null | { which: 'agent' | 'company'; budget: number; spent: number }
@@ -58,12 +63,16 @@ interface WireSpend {
   by_agent: Record<string, number>
   unpriced_calls: number
   unpriced_models: string[]
+  /** Not sent by an add-on installed before it was counted. */
+  unpriced_by_agent?: Record<string, number>
   budgets: WireBudgets
   reached: Spend['reached']
   paused_agents: string[]
 }
 
 interface WireRequest {
+  /** Not sent by an add-on installed before requests had a number of their own. */
+  id?: number
   call_id: string
   agent: string
   session_id: string
@@ -83,6 +92,7 @@ function toRequest(wire: WireRequest): ApprovalRequest {
   const detail = wire.detail ?? {}
 
   return {
+    id: wire.id === undefined ? `${wire.session_id}:${wire.call_id}` : String(wire.id),
     callId: wire.call_id,
     agentId: wire.agent,
     sessionId: wire.session_id,
@@ -108,6 +118,7 @@ export const booksApi = {
       byAgent: wire.by_agent,
       unpricedCalls: wire.unpriced_calls,
       unpricedModels: wire.unpriced_models,
+      unpricedByAgent: wire.unpriced_by_agent ?? {},
       budgets: toBudgets(wire.budgets),
       reached: wire.reached,
       pausedAgents: wire.paused_agents

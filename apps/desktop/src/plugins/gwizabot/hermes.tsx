@@ -175,26 +175,28 @@ interface PendingPrompt {
   description?: string
 }
 
-/** The question in that conversation that belongs to `request`. Hermes's own questions (a
- *  dangerous command) wait in the same place and are never answered from here. */
-function promptFor(request: { summary: string }, pending: PendingPrompt[]): PendingPrompt | undefined {
-  const mine = pending.filter(prompt => (prompt.description ?? '').startsWith(SEND_CARD_MARK))
+/** The last line of the engine's card names the request it is for (`REQUEST_LINE` in
+ *  gwizabot-engine/addon/gwizabot/outside.py). Hermes lists a waiting card by its text alone. */
+const REQUEST_LINE = 'Request '
 
-  // The card's second line says what goes where, which is how the request's summary starts.
-  const same = mine.find(prompt => {
-    const where = (prompt.description ?? '').split('\n')[1]?.trim() ?? ''
+/** The question in that conversation that belongs to `request`, found by the request's own
+ *  number on the card's last line. Never by its wording, and never "the only one waiting":
+ *  another send's card would then be answered with a yes meant for this one. The engine writes
+ *  that line after everything an Agent wrote, so only the last line counts. Hermes's own
+ *  questions (a dangerous command) wait in the same place and are never answered from here. */
+function promptFor(request: { id: string }, pending: PendingPrompt[]): PendingPrompt | undefined {
+  return pending.find(prompt => {
+    const card = prompt.description ?? ''
 
-    return where !== '' && request.summary.startsWith(where)
+    return card.startsWith(SEND_CARD_MARK) && card.trimEnd().split('\n').at(-1) === REQUEST_LINE + request.id
   })
-
-  return same ?? (mine.length === 1 ? mine[0] : undefined)
 }
 
 /** Gives the Owner's yes ('once') or no ('deny') to a request an Agent is waiting on, from any
  *  screen. Resolves false when the engine took no answer: the request was answered or lost
  *  meanwhile, or this window never saw it arrive. The conversation is then the place to answer. */
 export async function answerApproval(
-  request: { agentId: string; sessionId: string; summary: string },
+  request: { agentId: string; id: string; sessionId: string },
   choice: 'deny' | 'once'
 ): Promise<boolean> {
   // Hermes reads a missing profile as the first Agent.

@@ -30,7 +30,8 @@ export const approvals = {
     timed_out: 'Nobody answered within a day',
     cancelled: 'Cancelled before you answered',
     lost: 'Lost when the engine restarted. Press Discard in the conversation, then ask again',
-    unattended: 'Refused: asked from a schedule, where nobody could answer'
+    unattended: 'Refused: asked from a schedule, where nobody could answer',
+    unasked: 'Ran without asking you: approvals were switched off at that moment'
   },
   detail: {
     asks: (agent: string) => `${agent} wants to send this`,

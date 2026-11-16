@@ -156,7 +156,7 @@ def test_a_request_is_opened_once_per_tool_call(books, clock):
     first = ask(books, "t1")
     clock.at = "2026-11-16T10:00:00Z"
     again = books.open_request(
-        call_id="t1", agent="shema", session_id="s9", tool="terminal", kind="web", summary="Something else", detail={},
+        call_id="t1", agent="shema", session_id="s1", tool="terminal", kind="web", summary="Something else", detail={},
     )
 
     assert again == first

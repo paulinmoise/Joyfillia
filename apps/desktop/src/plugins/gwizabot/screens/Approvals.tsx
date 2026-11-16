@@ -43,9 +43,9 @@ export function Approvals() {
   }
 
   // A request answered here leaves at once; the engine's list catches up at its next refresh.
-  const open = waiting.filter(request => !answers.isAnswered(request.callId))
+  const open = waiting.filter(request => !answers.isAnswered(request.id))
   // The one the Owner picked while it still waits, else the oldest.
-  const selected = open.find(request => request.callId === selectedId) ?? open[0]
+  const selected = open.find(request => request.id === selectedId) ?? open[0]
 
   return (
     <Frame>
@@ -71,13 +71,13 @@ export function Approvals() {
           ) : (
             <ul aria-label={text.waiting.listLabel} className="flex flex-col gap-2.5">
               {open.map(request => (
-                <li key={request.callId}>
+                <li key={request.id}>
                   <WaitingCard
                     from={asker(request, agents)}
                     now={now}
-                    onSelect={() => setSelectedId(request.callId)}
+                    onSelect={() => setSelectedId(request.id)}
                     request={request}
-                    selected={request.callId === selected?.callId}
+                    selected={request.id === selected?.id}
                   />
                 </li>
               ))}
@@ -91,7 +91,7 @@ export function Approvals() {
             ) : (
               <ul aria-label={text.earlier.title} className="flex flex-col">
                 {decided.map(request => (
-                  <li className="flex items-center gap-2.5 border-ink/12 py-2.5 not-first:border-t" key={request.callId}>
+                  <li className="flex items-center gap-2.5 border-ink/12 py-2.5 not-first:border-t" key={request.id}>
                     <OutcomeMark outcome={request.outcome} />
                     <div className="flex min-w-0 flex-1 flex-col">
                       <div className="truncate text-body font-semibold">{request.summary}</div>
@@ -104,7 +104,7 @@ export function Approvals() {
           </Glass>
         </div>
 
-        {selected && <Detail answers={answers} from={asker(selected, agents)} key={selected.callId} request={selected} />}
+        {selected && <Detail answers={answers} from={asker(selected, agents)} key={selected.id} request={selected} />}
       </div>
     </Frame>
   )
@@ -191,7 +191,7 @@ function Detail({
 }) {
   const headingId = useId()
   const [openFailed, setOpenFailed] = useState(false)
-  const busy = answers.isBusy(request.callId)
+  const busy = answers.isBusy(request.id)
 
   const openConversation = () => {
     setOpenFailed(false)
@@ -251,7 +251,7 @@ function Detail({
             {text.detail.answering}
           </p>
         )}
-        {answers.hasFailed(request.callId) && (
+        {answers.hasFailed(request.id) && (
           <p className="text-small font-semibold text-stop-ink" role="alert">
             {text.detail.failed}
           </p>

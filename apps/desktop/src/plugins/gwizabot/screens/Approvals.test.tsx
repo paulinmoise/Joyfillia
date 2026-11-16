@@ -35,6 +35,7 @@ const agent = (id: string, name: string, mascot: GwizaAgent['mascot'] = 'keza'):
 const STAFF = [agent('default', 'Gwiza', 'gwiza'), agent('keza', 'Keza'), agent('teta', 'Teta', 'teta')]
 
 const request = (over: Partial<ApprovalRequest> & { callId: string }): ApprovalRequest => ({
+  id: over.callId,
   agentId: 'keza',
   sessionId: 's1',
   kind: 'email',

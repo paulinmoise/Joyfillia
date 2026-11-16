@@ -10,11 +10,11 @@ const without = (set: Set<string>, id: string) => new Set([...set].filter(other 
 export interface Answers {
   /** Sends the Owner's yes or no. A request that takes the answer leaves the list at once. */
   answer: (request: ApprovalRequest, choice: 'deny' | 'once') => void
-  isBusy: (callId: string) => boolean
+  isBusy: (id: string) => boolean
   /** The engine did not take the answer: the Owner has to answer in the conversation. */
-  hasFailed: (callId: string) => boolean
+  hasFailed: (id: string) => boolean
   /** Answered here a moment ago. The engine's own list drops it at its next refresh. */
-  isAnswered: (callId: string) => boolean
+  isAnswered: (id: string) => boolean
 }
 
 export function useAnswers(onAnswered: () => void): Answers {
@@ -23,7 +23,7 @@ export function useAnswers(onAnswered: () => void): Answers {
   const [answered, setAnswered] = useState<Set<string>>(new Set())
 
   const answer = (request: ApprovalRequest, choice: 'deny' | 'once') => {
-    const id = request.callId
+    const id = request.id
 
     if (busy.has(id)) {
       return

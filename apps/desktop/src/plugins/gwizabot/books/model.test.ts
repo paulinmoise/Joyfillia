@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ApprovalRequest } from './api'
-import { agoLabel, budgetReasons, dollars, kindLabel, outcomeLabel, parseBudget, share } from './model'
+import { agoLabel, budgetReasons, dollars, kindLabel, outcomeLabel, parseBudget, share, spentLabel, unpricedReason } from './model'
 
 const NOW = new Date('2026-11-16T10:00:00Z').getTime()
 
 const request = (over: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
+  id: '1',
   callId: 't1',
   agentId: 'keza',
   sessionId: 's1',
@@ -101,7 +102,7 @@ describe('share', () => {
 
 describe('budgetReasons', () => {
   const names = { keza: 'Keza', default: 'Gwiza' }
-  const spend = { company: 1, byAgent: {}, unpricedCalls: 0, unpricedModels: [], budgets: { companyPerDay: 2, agentPerDay: 1 } }
+  const spend = { company: 1, byAgent: {}, unpricedCalls: 0, unpricedModels: [], unpricedByAgent: {}, budgets: { companyPerDay: 2, agentPerDay: 1 } }
 
   it('says nothing while nobody is paused', () => {
     expect(budgetReasons({ ...spend, reached: null, pausedAgents: [] }, names)).toEqual([])
@@ -118,5 +119,53 @@ describe('budgetReasons', () => {
       "Keza has used up today's Budget.",
       "gone has used up today's Budget."
     ])
+  })
+})
+
+describe('spentLabel', () => {
+  it('is the amount when every call had a price', () => {
+    expect(spentLabel(0.42, 0)).toBe('$0.42')
+    expect(spentLabel(0, 0)).toBe('$0.00')
+  })
+
+  it('never shows $0.00 for calls whose price is not known', () => {
+    expect(spentLabel(0, 3)).toBe('3 calls not priced')
+    expect(spentLabel(0, 1)).toBe('1 call not priced')
+  })
+
+  it('says what was counted and what could not be', () => {
+    expect(spentLabel(0.42, 2)).toBe('$0.42 + 2 not priced')
+  })
+})
+
+describe('unpricedReason', () => {
+  const spend = {
+    company: 0,
+    byAgent: {},
+    unpricedCalls: 0,
+    unpricedModels: [],
+    unpricedByAgent: {},
+    budgets: { companyPerDay: 2, agentPerDay: 1 },
+    reached: null,
+    pausedAgents: []
+  }
+
+  it('says nothing while every call has a price', () => {
+    expect(unpricedReason(spend)).toBeNull()
+  })
+
+  it('tells the Owner that no Budget counts calls without a price', () => {
+    expect(unpricedReason({ ...spend, unpricedCalls: 3 })).toBe(
+      '3 calls today have no known price, so no Budget counts them.'
+    )
+    expect(unpricedReason({ ...spend, unpricedCalls: 1 })).toBe('1 call today has no known price, so no Budget counts it.')
+  })
+})
+
+describe('a send that ran without the Owner being asked', () => {
+  it('is said plainly, not shown as waiting', () => {
+    expect(outcomeLabel(request({ outcome: 'unasked', decidedAt: '2026-11-16T09:58:00Z' }), NOW)).toBe(
+      'Ran without asking you: approvals were switched off at that moment'
+    )
   })
 })

@@ -39,6 +39,7 @@ const STAFF: GwizaAgent[] = [
 ]
 
 const request = (over: Partial<ApprovalRequest> & { callId: string }): ApprovalRequest => ({
+  id: over.callId,
   agentId: 'teta',
   sessionId: 's1',
   kind: 'email',
@@ -58,6 +59,7 @@ const spend = (over: Partial<Spend> = {}): Spend => ({
   byAgent: { keza: 0.42 },
   unpricedCalls: 0,
   unpricedModels: [],
+  unpricedByAgent: {},
   budgets: { companyPerDay: 2, agentPerDay: 1 },
   reached: null,
   pausedAgents: [],
@@ -251,6 +253,32 @@ describe('MissionControl', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Read it first' }))
 
     expect(hermes.goTo).toHaveBeenCalledWith('/approvals')
+  })
+
+  it('never shows $0.00 when what was spent could not be priced, and says no Budget counts it', () => {
+    spent(spend({ company: 0, byAgent: {}, unpricedCalls: 3, unpricedModels: ['x/unknown'], unpricedByAgent: { keza: 3 } }))
+    requests([])
+    render(<MissionControl />)
+
+    expect(screen.queryByText(/\$0\.00/)).toBeNull()
+    expect(screen.getByText('3 calls not priced of $2.00 today')).toBeTruthy()
+    expect(screen.getByText('3 calls today have no known price, so no Budget counts them.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Change Budgets' })).toBeTruthy()
+  })
+
+  it('lists two requests whose tool calls share an id, and answers the one that was pressed', async () => {
+    hermes.answerApproval.mockResolvedValue(true)
+    const first = request({ id: '1', callId: 'call_0', summary: 'Web request to a.example', kind: 'web' })
+    const second = request({ id: '2', callId: 'call_0', sessionId: 's2', agentId: 'keza', summary: 'Web request to b.example', kind: 'web' })
+    requests([first, second])
+    render(<MissionControl />)
+
+    expect(screen.getByText('Web request to a.example')).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[1])
+
+    await waitFor(() => expect(screen.queryByText('Web request to b.example')).toBeNull())
+    expect(hermes.answerApproval).toHaveBeenCalledWith(second, 'once')
+    expect(screen.getByText('Web request to a.example')).toBeTruthy()
   })
 
   it('sends what the Owner types to the Chief of Staff', async () => {

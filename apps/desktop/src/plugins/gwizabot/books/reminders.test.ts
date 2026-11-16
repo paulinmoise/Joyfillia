@@ -7,6 +7,7 @@ const HOUR = 60 * 60 * 1000
 const ASKED = new Date('2026-11-16T09:00:00Z').getTime()
 
 const request = (callId: string, over: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
+  id: callId,
   callId,
   agentId: 'keza',
   sessionId: 's1',
@@ -114,5 +115,17 @@ describe('remind', () => {
     }
 
     expect(remind([request('t1')], {}, deps)).toBe(1)
+  })
+})
+
+describe('two requests whose tool calls share an id', () => {
+  it('are each reminded on their own time', () => {
+    const first = request('call_0', { id: '1' })
+    const second = request('call_0', { id: '2', sessionId: 's2', askedAt: '2026-11-16T11:00:00Z' })
+
+    // The first was reminded a moment ago; the second has now waited three hours.
+    const due = dueReminders([first, second], { '1': ASKED + 5 * HOUR }, ASKED + 5 * HOUR)
+
+    expect(due.map(r => r.id)).toEqual(['2'])
   })
 })

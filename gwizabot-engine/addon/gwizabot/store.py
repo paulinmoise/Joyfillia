@@ -245,6 +245,35 @@ _SCHEMA = (
         "CREATE INDEX approvals_by_outcome ON approvals (outcome, asked_at)",
         "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
     ),
+    (
+        # A tool call's id is unique only inside one conversation, and some models reuse it for the
+        # same command. A request gets a number of its own; its conversation and call id find it.
+        "ALTER TABLE approvals RENAME TO approvals_keyed_by_call",
+        "DROP INDEX approvals_by_outcome",
+        """
+        CREATE TABLE approvals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            call_id TEXT NOT NULL,
+            agent TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            tool TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            detail TEXT NOT NULL,
+            asked_at TEXT NOT NULL,
+            outcome TEXT,
+            decided_at TEXT
+        )
+        """,
+        """
+        INSERT INTO approvals (call_id, agent, session_id, tool, kind, summary, detail, asked_at, outcome, decided_at)
+        SELECT call_id, agent, session_id, tool, kind, summary, detail, asked_at, outcome, decided_at
+        FROM approvals_keyed_by_call ORDER BY asked_at, rowid
+        """,
+        "DROP TABLE approvals_keyed_by_call",
+        "CREATE INDEX approvals_by_outcome ON approvals (outcome, asked_at)",
+        "CREATE INDEX approvals_by_conversation ON approvals (session_id, call_id)",
+    ),
 )
 
 _COLUMNS = (

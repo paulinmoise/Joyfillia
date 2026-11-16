@@ -17,7 +17,8 @@ from conftest import part
 
 guard = part("guard")
 
-HOOK_NAMES = {"post_api_request", "post_auxiliary_call", "pre_llm_call", "pre_tool_call", "post_approval_response"}
+HOOK_NAMES = {"post_api_request", "post_auxiliary_call", "pre_llm_call", "pre_tool_call", "post_approval_response",
+              "post_tool_call"}
 
 
 class FakeCtx:
@@ -53,7 +54,7 @@ def problems(root: Path) -> list[dict]:
     return [json.loads(line) for line in file.read_text(encoding="utf-8").splitlines()] if file.exists() else []
 
 
-def test_the_add_on_registers_its_five_hooks(fake_ctx):
+def test_the_add_on_registers_its_six_hooks(fake_ctx):
     guard.register_hooks(fake_ctx)
 
     assert {name for name, _ in fake_ctx.hooks} == HOOK_NAMES
@@ -625,7 +626,7 @@ def test_secrets_cannot_be_shown_when_the_redactor_is_missing(root, agent_home, 
     answer = send_mail()
 
     assert answer["action"] == "approve"
-    assert answer["message"] == "GwizaBot: sending outside\n[could not be checked for secrets]"
+    assert answer["message"] == "GwizaBot: sending outside\n[could not be checked for secrets]\nRequest 1"
     [request] = waiting(root)
     assert request.detail["body"] == request.detail["command"] == "[could not be checked for secrets]"
     assert "Dear Anna" not in json.dumps(request.detail) + request.summary

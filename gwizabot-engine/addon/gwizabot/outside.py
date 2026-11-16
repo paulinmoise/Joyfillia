@@ -37,9 +37,31 @@ _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _URL = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://\S+$")
 _HOSTLIKE = re.compile(r"^(localhost|[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(:\d+)?(/\S*)?$")
 _REMOTE_PATH = re.compile(r"^(?:[^@/\\:\s]+@)?([A-Za-z0-9][A-Za-z0-9.-]+):")
-_PREFIXES = {"sudo", "env", "time", "nohup", "call", "exec", "command"}
+# Programs that only run another program: their flags that take a value, and how many words of
+# their own stand before the program they run.
+_WRAPPERS: dict[str, tuple[frozenset[str], int]] = {
+    "sudo": (frozenset({"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "--user", "--group"}), 0),
+    "env": (frozenset({"-u", "-C", "-S", "--unset", "--chdir"}), 0),
+    "time": (frozenset({"-f", "-o", "--format", "--output"}), 0),
+    "timeout": (frozenset({"-k", "-s", "--kill-after", "--signal"}), 1),
+    "nice": (frozenset({"-n", "--adjustment"}), 0),
+    "ionice": (frozenset({"-c", "-n", "-p"}), 0),
+    "stdbuf": (frozenset({"-i", "-o", "-e"}), 0),
+    "xargs": (frozenset({"-I", "-n", "-P", "-L", "-d", "-E", "-s", "-a", "--max-args", "--max-procs", "--replace",
+                         "--delimiter", "--arg-file", "--max-lines", "--max-chars", "--eof"}), 0),
+    "exec": (frozenset({"-a"}), 0),
+    "start": (frozenset({"/d"}), 0),
+    "nohup": (frozenset(), 0), "call": (frozenset(), 0), "command": (frozenset(), 0), "winpty": (frozenset(), 0),
+    "setsid": (frozenset(), 0),
+}
+_FIND_RUNS = {"-exec", "-execdir", "-ok", "-okdir"}
+_PROXY_NAMES = {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"}
 _RUNNERS = {"npx", "pnpx", "bunx", "uvx"}
-_SHELLS = {"bash", "sh", "zsh", "dash", "powershell", "pwsh", "cmd"}
+_POWERSHELLS = {"powershell", "pwsh"}
+_SHELLS = {"bash", "sh", "zsh", "dash", "cmd"} | _POWERSHELLS
+_SHELL_VALUE_FLAGS = {"--rcfile", "--init-file", "-executionpolicy", "-ex", "-ep", "-windowstyle", "-w",
+                      "-workingdirectory", "-wd", "-configurationname", "-inputformat", "-outputformat", "-version",
+                      "-psconsolefile", "-settingsfile", "-custompipename"}
 _EXTENSIONS = (".exe", ".cmd", ".bat", ".ps1")
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 _SENDING = {"POST", "PUT", "PATCH", "DELETE"}
@@ -82,8 +104,10 @@ def _commands(text: str) -> list[list[str]]:
                 word.append(ch)
         elif ch in "'\"":
             quote, started = ch, True
-        elif ch == "\\" and i + 1 < len(text) and text[i + 1] == "\n":
-            i += 1  # a line continued
+        elif ch in "\\`" and text[i + 1: i + 3] == "\r\n":
+            i += 2  # a line continued, the shell's way or PowerShell's
+        elif ch in "\\`" and text[i + 1: i + 2] == "\n":
+            i += 1
         elif ch in " \t\r":
             end_word()
         elif ch in _SEPARATORS:
@@ -104,16 +128,65 @@ def _program(word: str) -> str:
     return name
 
 
-def _unwrapped(words: list[str]) -> list[str]:
-    """The words from the program on: without `NAME=value`, `sudo` and the like, or an `npx` in front."""
-    rest = list(words)
-    while rest and (_ASSIGNMENT.match(rest[0]) or _program(rest[0]) in _PREFIXES):
+def _unwrapped(words: list[str]) -> tuple[list[str], bool]:
+    """The words from the program on: without `NAME=value`, `sudo`, `timeout 30` and the like, or an
+    `npx` in front. And whether a proxy was named on the way, which sends a "local" request elsewhere."""
+    rest, proxied = list(words), False
+    while rest:
+        if _ASSIGNMENT.match(rest[0]):
+            proxied = proxied or rest[0].split("=", 1)[0].upper() in _PROXY_NAMES
+            rest = rest[1:]
+            continue
+        program = _program(rest[0])
+        if program == "find":
+            runs = next((index for index, word in enumerate(rest) if word in _FIND_RUNS), None)
+            if runs is None:
+                break
+            rest = rest[runs + 1:]
+            continue
+        if program not in _WRAPPERS:
+            break
+        value_flags, own_words = _WRAPPERS[program]
         rest = rest[1:]
+        while rest and (rest[0].startswith("-") or (program == "start" and re.match(r"^/[A-Za-z]+$", rest[0]))):
+            takes_value = rest[0] in value_flags or rest[0].lower() in value_flags
+            rest = rest[2:] if takes_value else rest[1:]
+        rest = rest[own_words:]
+        if program == "start" and rest and rest[0] == "":
+            rest = rest[1:]  # the window's title, given empty
     if rest and _program(rest[0]) in _RUNNERS:
         rest = rest[1:]
         while rest and rest[0].startswith("-"):
             rest = rest[1:]
-    return rest
+    return rest, proxied
+
+
+def _shell_command(program: str, words: list[str]) -> str | None:
+    """The command line a shell is handed to run. '': none that can be judged here, such as a script
+    file. None: it is there but cannot be read (PowerShell's encoded form)."""
+    given = words[1:]
+    if program == "cmd":
+        at = next((index for index, word in enumerate(given) if word.lower() in ("/c", "/k")), None)
+        return "" if at is None else " ".join(given[at + 1:])
+    index = 0
+    while index < len(given):
+        word = given[index]
+        flag = word.lower()
+        if not word.startswith(("-", "+")):
+            # PowerShell runs loose words as a command; the other shells take them as a script file.
+            return " ".join(given[index:]) if program in _POWERSHELLS else ""
+        if program in _POWERSHELLS:
+            if flag == "-ec" or (len(flag) >= 2 and "-encodedcommand".startswith(flag)):
+                return None
+            if len(flag) >= 2 and "-command".startswith(flag):
+                return " ".join(given[index + 1:])
+            if len(flag) >= 2 and "-file".startswith(flag):
+                return ""
+        elif re.match(r"^-[A-Za-z]*c$", word):
+            return " ".join(given[index + 1:])
+        takes_value = flag in _SHELL_VALUE_FLAGS or (program not in _POWERSHELLS and re.match(r"^[-+][A-Za-z]*[oO]$", word))
+        index += 2 if takes_value else 1
+    return ""
 
 
 def _option(words: list[str], *names: str) -> str:
@@ -163,6 +236,8 @@ class _Request:
     data: list[str] | None = None
     urls: list[str] | None = None
     loose: list[str] | None = None      # words that are neither a flag nor a flag's value
+    unread: bool = False                # what it sends is written where this cannot read it
+    through: bool = False               # it goes through a proxy, or to another address than its URL names
 
     def __post_init__(self) -> None:
         self.data, self.urls, self.loose = [], [], []
@@ -172,14 +247,27 @@ _CURL_DATA_LONG = ("--data", "--data-raw", "--data-binary", "--data-urlencode", 
                    "--form-string", "--upload-file")
 _CURL_VALUE_LONG = ("--header", "--output", "--user", "--user-agent", "--referer", "--cookie", "--cookie-jar",
                     "--max-time", "--connect-timeout", "--proxy", "--retry", "--cacert", "--cert", "--key",
-                    "--write-out", "--dump-header", "--range", "--config", "--resolve", "--oauth2-bearer")
-_CURL_VALUE_SHORT = "oHuAebcwxmKEDrCYyzQtP"
+                    "--write-out", "--dump-header", "--range", "--config", "--resolve", "--oauth2-bearer",
+                    "--connect-to", "--proxy-user", "--preproxy", "--socks4", "--socks4a", "--socks5",
+                    "--socks5-hostname")
+_CURL_THROUGH = ("--proxy", "--resolve", "--connect-to", "--preproxy", "--socks4", "--socks4a", "--socks5",
+                 "--socks5-hostname")
+_CURL_VALUE_SHORT = "oHuAebcwxmKEDrCYyzQtPU"
 _WGET_DATA = ("--post-data", "--post-file", "--body-data", "--body-file")
 _WGET_VALUE = ("--header", "--output-document", "--output-file", "--user", "--password", "--user-agent", "--tries",
                "--timeout", "-O", "-o", "-U", "-t", "-T", "-P")
 _POWERSHELL_DATA = ("-body", "-infile", "-form")
 _POWERSHELL_VALUE = ("-headers", "-contenttype", "-outfile", "-useragent", "-credential", "-timeoutsec",
                      "-sessionvariable", "-websession", "-proxy", "-authentication", "-token")
+# PowerShell takes a parameter's name cut short. The names that make a request a send come first.
+_POWERSHELL_NAMES = ("-method", "-uri", *_POWERSHELL_DATA, *_POWERSHELL_VALUE)
+_SPLAT = re.compile(r"^@[A-Za-z_]\w*$")
+
+
+def _powershell_name(typed: str) -> str:
+    if typed in _POWERSHELL_NAMES or len(typed) < 2:
+        return typed
+    return next((name for name in _POWERSHELL_NAMES if name.startswith(typed)), typed)
 
 
 def _curl(words: list[str]) -> _Request:
@@ -199,8 +287,10 @@ def _curl(words: list[str]) -> _Request:
             elif name == "--url":
                 request.urls.append(attached if "=" in word else following)
                 index += "=" not in word
-            elif name in _CURL_VALUE_LONG and "=" not in word:
-                index += 1
+            elif name in _CURL_VALUE_LONG:
+                request.unread = request.unread or name == "--config"
+                request.through = request.through or name in _CURL_THROUGH
+                index += "=" not in word
         elif word.startswith("-") and len(word) > 1:
             for position, letter in enumerate(word[1:], start=1):
                 rest = word[position + 1:]
@@ -208,6 +298,10 @@ def _curl(words: list[str]) -> _Request:
                     request.method = rest or following
                 elif letter in "dFT":
                     request.data.append(rest or following)
+                elif letter == "K":
+                    request.unread = True
+                elif letter == "x":
+                    request.through = True
                 elif letter not in _CURL_VALUE_SHORT:
                     continue
                 index += not rest
@@ -245,9 +339,11 @@ def _powershell_request(words: list[str]) -> _Request:
     while index < len(words):
         word = words[index]
         following = words[index + 1] if index + 1 < len(words) else ""
-        name, colon, _ = word.lower().partition(":")
+        typed, colon, _ = word.lower().partition(":")
         if word.startswith("-"):
-            value = word[len(name) + 1:] if colon else following
+            name = _powershell_name(typed)
+            value = word[len(typed) + 1:] if colon else following
+            request.through = request.through or name == "-proxy"
             if name == "-method":
                 request.method = value
             elif name == "-uri":
@@ -259,6 +355,7 @@ def _powershell_request(words: list[str]) -> _Request:
                 continue
             index += not colon
         else:
+            request.unread = request.unread or bool(_SPLAT.match(word))  # `irm @p`: the request is in a variable
             request.loose.append(word)
         index += 1
     return request
@@ -297,18 +394,19 @@ def _mail_fields(data: list[str]) -> tuple[str, str, str]:
     return "", "", ""
 
 
-def _web(words: list[str]) -> Send | None:
+def _web(words: list[str], proxied: bool = False) -> Send | None:
     reader = _REQUESTERS.get(_program(words[0]))
     if reader is None:
         return None
     request = reader(words)
     method = request.method.upper()
-    if not (method in _SENDING or (not method and request.data)):
+    if not (method in _SENDING or (not method and request.data) or request.unread):
         return None
     urls = request.urls + [word for word in request.loose if _URL.match(word)]
     if not urls:
         urls = [word for word in request.loose if _HOSTLIKE.match(word)][:1]
-    outside_urls = [url for url in urls if not _is_local(_host(url))]
+    detour = proxied or request.through
+    outside_urls = [url for url in urls if detour or not _is_local(_host(url))]
     if urls and not outside_urls:
         return None  # a request to this PC
     url = outside_urls[0] if outside_urls else ""
@@ -322,8 +420,15 @@ def _web(words: list[str]) -> Send | None:
 
 
 _GIT_VALUE_FLAGS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
-_GH_ACTIONS = {"create", "comment", "merge", "close", "reopen", "edit", "delete", "upload", "review"}
+_GH_ACTIONS = {"create", "comment", "merge", "close", "reopen", "edit", "delete", "upload", "review", "set", "run",
+               "rerun", "cancel", "enable", "disable", "sync", "fork"}
+_GH_API_FIELDS = ("-f", "-F", "--field", "--raw-field", "--input")
 _MAILERS = {"mail", "mailx", "sendmail", "mutt", "send-mailmessage"}
+_SSH_VALUE_FLAGS = set("-b -c -D -E -e -F -I -i -J -L -l -m -O -o -p -Q -R -S -W -w -B".split())
+_PUBLISHERS = {"npm": "publish", "pnpm": "publish", "yarn": "publish", "bun": "publish", "cargo": "publish",
+               "twine": "upload", "docker": "push", "podman": "push", "gem": "push"}
+_RCLONE_SENDS = {"copy", "sync", "move", "copyto", "moveto", "bisync"}
+_RCLONE_REMOTE = re.compile(r"^([A-Za-z0-9_-]{2,}):")  # two letters at least: `C:` is a drive
 
 
 def _plain(words: list[str]) -> list[str]:
@@ -344,11 +449,44 @@ def _other(words: list[str]) -> Send | None:
             index += 1
         if rest and rest[0] == "push":
             return Send(kind="web", to=(_plain(rest[1:]) or [""])[0], subject="", body="", command="")
+        if rest and rest[0] == "send-email":
+            return Send(kind="email", to=_option(rest, "--to"), subject=_option(rest, "--subject"), body="", command="")
         return None
     if program == "gh":
         actions = [word.lower() for word in _plain(words[1:])[:2]]
-        sends = len(actions) == 2 and actions[1] in _GH_ACTIONS
+        if actions[:1] == ["api"]:
+            method = _option(words, "-X", "--method").upper()
+            fields = any(word.split("=", 1)[0] in _GH_API_FIELDS for word in words)
+            sends = method in _SENDING or (not method and fields)
+        else:
+            sends = len(actions) == 2 and actions[1] in _GH_ACTIONS
         return Send(kind="web", to="github.com", subject="", body="", command="") if sends else None
+    if program in ("nc", "ncat", "netcat"):
+        if any(word == "--listen" or re.match(r"^-[A-Za-z]*l", word) for word in words[1:]):
+            return None
+        host = next((word.lower() for word in _plain(words[1:]) if not word.isdigit()), "")
+        return None if _is_local(host) else Send(kind="web", to=host, subject="", body="", command="")
+    if program in ("ssh", "plink", "ssh-copy-id"):
+        index = 1
+        while index < len(words) and words[index].startswith("-"):
+            index += 2 if words[index] in _SSH_VALUE_FLAGS else 1
+        if index >= len(words):
+            return None
+        host = words[index].rsplit("@", 1)[-1].lower()
+        return None if _is_local(host) else Send(kind="web", to=host, subject="", body="", command="")
+    if program in ("ftp", "lftp", "tftp"):
+        host = _host(next((word for word in _plain(words[1:]) if _URL.match(word) or _HOSTLIKE.match(word)), ""))
+        return None if host and _is_local(host) else Send(kind="web", to=host, subject="", body="", command="")
+    if program == "aws":
+        plain = _plain(words[1:])
+        to_bucket = plain[:1] == ["s3"] and len(plain) >= 4 and plain[1] in ("cp", "mv", "sync") and plain[-1].startswith("s3://")
+        return Send(kind="web", to=_host(plain[-1]), subject="", body="", command="") if to_bucket else None
+    if program == "rclone":
+        plain = _plain(words[1:])
+        remote = _RCLONE_REMOTE.match(plain[-1]) if len(plain) >= 3 and plain[0] in _RCLONE_SENDS else None
+        return Send(kind="web", to=remote.group(1), subject="", body="", command="") if remote else None
+    if _PUBLISHERS.get(program) and _plain(words[1:])[:1] == [_PUBLISHERS[program]]:
+        return Send(kind="web", to="", subject="", body="", command="")
     if program in ("scp", "rsync", "sftp"):
         for word in _plain(words[1:]):
             found = _REMOTE_PATH.match(word)
@@ -365,20 +503,23 @@ def _other(words: list[str]) -> Send | None:
 
 def _terminal(command: str, depth: int = 0) -> Send | None:
     for words in _commands(command):
-        words = _unwrapped(words)
+        words, proxied = _unwrapped(words)
         if not words:
             continue
         program = _program(words[0])
-        if program in _SHELLS and depth < _MAX_DEPTH:
-            # The words after the shell's own flags are a command line of their own.
-            inner = words[1:]
-            while inner and re.match(r"^[-/][A-Za-z]+$", inner[0]):
-                inner = inner[1:]
-            found = _terminal(" ".join(inner), depth + 1)
+        if program == "eval" and depth < _MAX_DEPTH:
+            found = _terminal(" ".join(words[1:]), depth + 1)
+        elif program in _SHELLS and depth < _MAX_DEPTH:
+            # What the shell is handed to run is a command line of its own.
+            inner = _shell_command(program, words)
+            if inner is None:
+                found = Send(kind="tool", to="", subject="", body=UNREADABLE, command="")
+            else:
+                found = _terminal(inner, depth + 1) if inner else None
         elif program == "agentmail":
             found = _agentmail(words)
         else:
-            found = _web(words) or _other(words)
+            found = _web(words, proxied) or _other(words)
         if found is not None:
             return replace(found, command=command)
     return None
@@ -434,6 +575,10 @@ def _classify(tool_name: object, args: object) -> Send | None:
     if tool_name == "terminal":
         command = readable.get("command")
         return _terminal(command) if isinstance(command, str) else None
+    if tool_name == "process_manage":
+        # Typed into a program that is already running: a shell there runs it like any command.
+        typed = readable.get("data")
+        return _terminal(typed) if readable.get("action") in ("write", "submit") and isinstance(typed, str) else None
 
     shown = _shown(tool_name, readable)
     to, body = _field(readable, _TO_KEYS), _field(readable, _BODY_KEYS)
@@ -481,11 +626,25 @@ def _where(send: Send) -> str:
     return f"{what} to {to}" if to else what
 
 
-def summary(send: Send) -> str:
-    """One line saying what goes where: "Email to anna@example.com: Quote for 40 boxes"."""
+def summary(send: Send, redact: Callable[[str], str] | None = None) -> str:
+    """One line saying what goes where: "Email to anna@example.com: Quote for 40 boxes".
+    Secrets are hidden before the line is cut, so no part of one is left at the cut."""
     subject = _one_line(send.subject)
     line = f"{_where(send)}: {subject}" if subject else _where(send)
+    if redact is not None:
+        line = _checked(line, redact)
     return line if len(line) <= SUMMARY_MAX else line[: SUMMARY_MAX - 1] + "…"
+
+
+HIDDEN = "[hidden]"
+# A sign-in written on the command line, which a hider of keys does not know as a secret.
+_SIGN_INS = (
+    (re.compile(r"""(?<![\w-])(--user|--proxy-user|-u|-U)(\s+|=)(["'])([^:"']+):[^"']*\3"""), r"\1\2\3\4:" + HIDDEN + r"\3"),
+    (re.compile(r"""(?<![\w-])(--user|--proxy-user|-u|-U)(\s+|=)([^\s:"']+):\S+"""), r"\1\2\3:" + HIDDEN),
+    (re.compile(r"""(?<![\w-])(--password)(\s+|=)(["'])[^"']*\3"""), r"\1\2\3" + HIDDEN + r"\3"),
+    (re.compile(r"""(?<![\w-])(--password)(\s+|=)[^\s"']\S*"""), r"\1\2" + HIDDEN),
+    (re.compile(r"""(://[^/\s:@"']+):[^@\s/"']+@"""), r"\1:" + HIDDEN + "@"),
+)
 
 
 def _checked(text: str, redact: Callable[[str], str]) -> str:
@@ -493,22 +652,37 @@ def _checked(text: str, redact: Callable[[str], str]) -> str:
     if not text:
         return ""
     try:
+        for sign_in, shown in _SIGN_INS:
+            text = sign_in.sub(shown, text)
         hidden = redact(text)
     except Exception:
         return UNCHECKED
     return hidden if isinstance(hidden, str) else UNCHECKED
 
 
-def card_text(send: Send, redact: Callable[[str], str]) -> str:
-    """What Hermes's approval card shows: who, the subject, and the start of what is sent."""
-    lines = [_where(send)]
-    if send.subject.strip():
-        lines.append("Subject: " + _one_line(send.subject))
-    if send.body.strip():
-        lines.append(_cut(send.body.strip(), CARD_BODY_MAX))
-    elif not send.subject.strip():
-        lines.append(_cut(send.command.strip(), CARD_BODY_MAX))
-    return CARD_MARK + "\n" + _checked("\n".join(lines), redact)
+REQUEST_LINE = "Request "
+
+
+def card_text(send: Send, redact: Callable[[str], str], request_number: int | None = None) -> str:
+    """What Hermes's approval card shows: who, the subject, and the start of what is sent.
+    Each part has its secrets hidden before it is cut.
+
+    The last line names the request on the list, when there is one. Hermes lists a waiting card by
+    its text alone, so that line is how another screen answers this card and no other. It comes
+    last, after everything the Agent wrote, so nothing an Agent sends can pass for it."""
+    lines = [_checked(_where(send), redact)]
+    if lines == [UNCHECKED]:
+        lines = [UNCHECKED]  # nothing can be checked, so it is said once
+    else:
+        if send.subject.strip():
+            lines.append("Subject: " + _checked(_one_line(send.subject), redact))
+        if send.body.strip():
+            lines.append(_cut(_checked(send.body.strip(), redact), CARD_BODY_MAX))
+        elif not send.subject.strip():
+            lines.append(_cut(_checked(send.command.strip(), redact), CARD_BODY_MAX))
+    if request_number is not None:
+        lines.append(f"{REQUEST_LINE}{request_number}")
+    return CARD_MARK + "\n" + "\n".join(lines)
 
 
 def detail(send: Send, redact: Callable[[str], str]) -> dict[str, str]:

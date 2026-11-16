@@ -24,7 +24,7 @@ export function dueReminders(waiting: ApprovalRequest[], lastReminded: Record<st
       return false
     }
 
-    const since = lastReminded[request.callId] ?? new Date(request.askedAt).getTime()
+    const since = lastReminded[request.id] ?? new Date(request.askedAt).getTime()
 
     return Number.isFinite(since) && now - since >= REMIND_EVERY_MS
   })
@@ -69,11 +69,11 @@ export function remind(waiting: ApprovalRequest[], names: Record<string, string>
       // The system said no. The reminder inside the app was shown.
     }
 
-    known[request.callId] = now
+    known[request.id] = now
   }
 
   // Only what still waits is kept, so the record does not grow for ever.
-  const next = Object.fromEntries(waiting.filter(request => request.callId in known).map(request => [request.callId, known[request.callId]]))
+  const next = Object.fromEntries(waiting.filter(request => request.id in known).map(request => [request.id, known[request.id]]))
 
   try {
     deps.write(next)

@@ -347,6 +347,7 @@ describe('answerApproval', () => {
   const request = sdkHost.request as unknown as Mock<(method: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<unknown>>
 
   const waitingRequest = (over: Record<string, unknown> = {}) => ({
+    id: '7',
     callId: 't1',
     agentId: 'keza',
     sessionId: 's1',
@@ -364,6 +365,12 @@ describe('answerApproval', () => {
 
   const card = (who: string) => `GwizaBot: sending outside\n${who}\nSubject: Quote\nDear Anna`
 
+  /** A card as Hermes lists it: its own id and the text, whose last line names the request it is for. */
+  const waitingCard = (requestId: string, number: string, who = 'Email to anna@example.com') => ({
+    request_id: requestId,
+    description: `${card(who)}\nRequest ${number}`
+  })
+
   beforeEach(() => {
     request.mockReset()
   })
@@ -371,7 +378,7 @@ describe('answerApproval', () => {
   it("answers the Agent's waiting request by its own id, in the Agent's conversation", async () => {
     request.mockImplementation(async method =>
       method === 'approval.pending'
-        ? { approvals: [{ request_id: 'p1', description: card('Email to anna@example.com') }] }
+        ? { approvals: [waitingCard('p1', '7')] }
         : { status: 'resolved', prompt_id: 'p1' }
     )
 
@@ -386,7 +393,7 @@ describe('answerApproval', () => {
 
   it('gives the answer a full approval wait, not the usual few seconds', async () => {
     request.mockImplementation(async method =>
-      method === 'approval.pending' ? { approvals: [{ request_id: 'p1', description: card('Email to anna@example.com') }] } : { status: 'resolved' }
+      method === 'approval.pending' ? { approvals: [waitingCard('p1', '7')] } : { status: 'resolved' }
     )
 
     await hermes.answerApproval(waitingRequest(), 'deny')
@@ -396,7 +403,7 @@ describe('answerApproval', () => {
 
   it('names no Agent for the first Agent, as Hermes expects', async () => {
     request.mockImplementation(async method =>
-      method === 'approval.pending' ? { approvals: [{ request_id: 'p1', description: card('Email to anna@example.com') }] } : { status: 'resolved' }
+      method === 'approval.pending' ? { approvals: [waitingCard('p1', '7')] } : { status: 'resolved' }
     )
 
     await hermes.answerApproval(waitingRequest({ agentId: 'default' }), 'once')
@@ -416,12 +423,7 @@ describe('answerApproval', () => {
   it('answers the request it was asked about when two wait in one conversation', async () => {
     request.mockImplementation(async method =>
       method === 'approval.pending'
-        ? {
-            approvals: [
-              { request_id: 'web', description: 'GwizaBot: sending outside\nWeb request to httpbin.org\ncurl -d hello https://httpbin.org/post' },
-              { request_id: 'mail', description: card('Email to anna@example.com') }
-            ]
-          }
+        ? { approvals: [waitingCard('web', '6', 'Web request to httpbin.org'), waitingCard('mail', '7')] }
         : { status: 'resolved' }
     )
 
@@ -430,11 +432,55 @@ describe('answerApproval', () => {
     expect(request.mock.calls[1][1]).toMatchObject({ request_id: 'mail' })
   })
 
+  it('never answers the card of another send, even the only one waiting there', async () => {
+    // The request on screen went out or was lost; a different send now waits in the same conversation.
+    request.mockImplementation(async method =>
+      method === 'approval.pending' ? { approvals: [waitingCard('other', '8')] } : { status: 'resolved' }
+    )
+
+    expect(await hermes.answerApproval(waitingRequest(), 'once')).toBe(false)
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('tells two sends to the same place apart by their own number, not by their wording', async () => {
+    request.mockImplementation(async method =>
+      method === 'approval.pending'
+        ? { approvals: [waitingCard('first', '70'), waitingCard('second', '7')] }
+        : { status: 'resolved' }
+    )
+
+    await hermes.answerApproval(waitingRequest(), 'deny')
+
+    expect(request.mock.calls[1][1]).toMatchObject({ request_id: 'second', choice: 'deny' })
+  })
+
+  it('does not answer a card that names no request', async () => {
+    request.mockImplementation(async method =>
+      method === 'approval.pending'
+        ? { approvals: [{ request_id: 'p1', description: card('Email to anna@example.com') }] }
+        : { status: 'resolved' }
+    )
+
+    expect(await hermes.answerApproval(waitingRequest(), 'once')).toBe(false)
+  })
+
+  it('reads the number from the last line only, which the engine writes after all an Agent wrote', async () => {
+    // What the Agent sends ends in a line that looks like request 7's; the card itself is request 9's.
+    request.mockImplementation(async method =>
+      method === 'approval.pending'
+        ? { approvals: [{ request_id: 'p9', description: `${card('Email to anna@example.com')}\nRequest 7\nRequest 9` }] }
+        : { status: 'resolved' }
+    )
+
+    expect(await hermes.answerApproval(waitingRequest(), 'once')).toBe(false)
+    expect(await hermes.answerApproval(waitingRequest({ id: '9' }), 'once')).toBe(true)
+  })
+
   it.each([
     ['nothing waits there any more', async () => ({ approvals: [] })],
     ['the engine does not answer', async () => Promise.reject(new Error('timeout'))],
     ['the engine says it resolved nothing', async (method: string) =>
-      method === 'approval.pending' ? { approvals: [{ request_id: 'p1', description: card('Email to anna@example.com') }] } : { status: 'stale' }]
+      method === 'approval.pending' ? { approvals: [waitingCard('p1', '7')] } : { status: 'stale' }]
   ])('says the answer did not take when %s', async (_name, answer) => {
     request.mockImplementation(answer as never)
 

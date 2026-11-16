@@ -2,7 +2,7 @@ import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'reac
 
 import type { GwizaAgent } from '../agents'
 import { booksApi, type Spend } from '../books/api'
-import { budgetReasons, dollars, parseBudget } from '../books/model'
+import { budgetReasons, dollars, parseBudget, spentLabel } from '../books/model'
 import { useSpend } from '../books/useBooks'
 import { refusal } from '../brain/api'
 import { goTo, useAgents } from '../hermes'
@@ -109,7 +109,13 @@ function BudgetsCard({
 
       <div className="flex flex-col gap-2.5 border-t border-ink/12 pt-3.5">
         <div className="text-label font-bold tracking-label text-ink-quiet uppercase">{text.budgets.today}</div>
-        <SpendRow budget={spend.budgets.companyPerDay} label={text.budgets.companyRow} spent={spend.company} strong />
+        <SpendRow
+          budget={spend.budgets.companyPerDay}
+          label={text.budgets.companyRow}
+          spent={spend.company}
+          strong
+          unpriced={spend.unpricedCalls}
+        />
         <ul className="flex flex-col gap-2.5">
           {rows.map(id => (
             <li aria-label={names[id] ?? id} key={id}>
@@ -118,6 +124,7 @@ function BudgetsCard({
                 fill={mascots[id] ? AGENT_BG[mascots[id]] : undefined}
                 label={names[id] ?? id}
                 spent={spend.byAgent[id] ?? 0}
+                unpriced={spend.unpricedByAgent[id] ?? 0}
               />
             </li>
           ))}
@@ -239,20 +246,25 @@ function SpendRow({
   fill,
   label,
   spent,
-  strong
+  strong,
+  unpriced
 }: {
   budget: null | number
   fill?: string
   label: string
   spent: number
   strong?: boolean
+  /** Calls whose price is not known. They are in no amount, and are never shown as $0.00. */
+  unpriced: number
 }) {
+  const amount = spentLabel(spent, unpriced)
+
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-baseline justify-between gap-3">
         <span className={cn('min-w-0 truncate text-body', strong ? 'font-bold' : 'font-semibold')}>{label}</span>
         <span className="shrink-0 text-body tabular-nums text-ink-soft">
-          {budget === null ? text.budgets.spentOnly(dollars(spent)) : text.budgets.of(dollars(spent), dollars(budget))}
+          {budget === null ? text.budgets.spentOnly(amount) : text.budgets.of(amount, dollars(budget))}
         </span>
       </div>
       {budget !== null && <Meter fillClassName={fill} label={label} max={budget} value={spent} />}

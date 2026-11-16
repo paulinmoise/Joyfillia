@@ -41,12 +41,14 @@ const SPEND: Spend = {
   byAgent: { keza: 0.42 },
   unpricedCalls: 0,
   unpricedModels: [],
+  unpricedByAgent: {},
   budgets: { companyPerDay: 2, agentPerDay: 1 },
   reached: null,
   pausedAgents: []
 }
 
 const REQUEST: ApprovalRequest = {
+  id: '1',
   callId: 't1',
   agentId: 'keza',
   sessionId: 's1',

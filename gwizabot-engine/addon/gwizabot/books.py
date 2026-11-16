@@ -8,17 +8,17 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .store import BrainStore, utc_now
 
 # "unattended": asked from a schedule or another run nobody watches, so it was refused without asking.
-OUTCOMES = ("approved", "declined", "timed_out", "cancelled", "lost", "unattended")
+OUTCOMES = ("approved", "declined", "timed_out", "cancelled", "lost", "unattended", "unasked")
 SPEND_KINDS = ("turn", "helper")
 
 _TOKENS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")
-_REQUEST_COLUMNS = "call_id, agent, session_id, tool, kind, summary, detail, asked_at, outcome, decided_at"
-_BAD_OUTCOME = "A request ends approved, declined, timed out, cancelled, lost or unattended."
+_REQUEST_COLUMNS = "id, call_id, agent, session_id, tool, kind, summary, detail, asked_at, outcome, decided_at"
+_BAD_OUTCOME = "A request ends approved, declined, timed out, cancelled, lost, unattended or unasked."
 
 
 @dataclass(frozen=True)
@@ -27,10 +27,12 @@ class Spent:
     by_agent: dict[str, float]
     unpriced_calls: int                 # calls since `since` whose price is not known
     unpriced_models: tuple[str, ...]
+    unpriced_by_agent: dict[str, int] = field(default_factory=dict)  # the same calls, by the Agent that made them
 
 
 @dataclass(frozen=True)
 class Request:
+    id: int                             # the request's own number: a call id repeats across conversations
     call_id: str
     agent: str
     session_id: str
@@ -56,12 +58,12 @@ def _count(value: object) -> int:
 
 def _request(row: tuple) -> Request:
     try:
-        detail = json.loads(row[6])
+        detail = json.loads(row[7])
     except ValueError:
         detail = {}
     return Request(
-        call_id=row[0], agent=row[1], session_id=row[2], tool=row[3], kind=row[4], summary=row[5],
-        detail=detail if isinstance(detail, dict) else {}, asked_at=row[7], outcome=row[8], decided_at=row[9],
+        id=row[0], call_id=row[1], agent=row[2], session_id=row[3], tool=row[4], kind=row[5], summary=row[6],
+        detail=detail if isinstance(detail, dict) else {}, asked_at=row[8], outcome=row[9], decided_at=row[10],
     )
 
 
@@ -103,12 +105,17 @@ class Books:
             "SELECT model, count(*) FROM spend WHERE at >= ? AND cost_usd IS NULL GROUP BY model ORDER BY model",
             (since,),
         )
+        unpriced_by_agent = self._store.read(
+            "SELECT agent, count(*) FROM spend WHERE at >= ? AND cost_usd IS NULL GROUP BY agent ORDER BY agent",
+            (since,),
+        )
         by_agent = {agent: float(amount) for agent, amount in priced}
         return Spent(
             company=float(sum(by_agent.values())),
             by_agent=by_agent,
             unpriced_calls=sum(count for _, count in unpriced),
             unpriced_models=tuple(model for model, _ in unpriced),
+            unpriced_by_agent=dict(unpriced_by_agent),
         )
 
     # ── settings ─────────────────────────────────────────────────────────────
@@ -135,43 +142,57 @@ class Books:
         self, *, call_id: str, agent: str, session_id: str, tool: str, kind: str, summary: str,
         detail: Mapping[str, str],
     ) -> Request:
-        """Put a request on the list. Asked again for the same tool call, it gives back the first one."""
+        """Put a request on the list. Asked again while the same tool call of the same conversation
+        still waits, it gives back that one. A call id seen in another conversation, or again after
+        an answer, is a new request: ids are unique only inside a conversation, and not always there."""
         call_id = _checked_id(call_id)
-        values = (call_id, agent, session_id or "", tool, kind, summary, json.dumps(dict(detail)), self._now())
+        session_id = session_id or ""
+        values = (call_id, agent, session_id, tool, kind, summary, json.dumps(dict(detail)), self._now())
+        waiting = f"SELECT {_REQUEST_COLUMNS} FROM approvals WHERE session_id = ? AND call_id = ? AND outcome IS NULL"
 
         def work(db):
-            db.execute(
-                "INSERT OR IGNORE INTO approvals (call_id, agent, session_id, tool, kind, summary, detail, asked_at)"
+            found = db.execute(waiting + " ORDER BY id DESC LIMIT 1", (session_id, call_id)).fetchone()
+            if found is not None:
+                return found
+            made = db.execute(
+                "INSERT INTO approvals (call_id, agent, session_id, tool, kind, summary, detail, asked_at)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 values,
-            )
-            return db.execute(f"SELECT {_REQUEST_COLUMNS} FROM approvals WHERE call_id = ?", (call_id,)).fetchone()
+            ).lastrowid
+            return db.execute(f"SELECT {_REQUEST_COLUMNS} FROM approvals WHERE id = ?", (made,)).fetchone()
 
         return _request(self._store.write(work))
 
-    def close_request(self, call_id: str, outcome: str) -> bool:
-        """Record what became of a request. False when it is unknown or already closed."""
+    def close_request(self, call_id: str, outcome: str, *, session_id: str | None = None) -> bool:
+        """Record what became of the newest waiting request of that tool call, in that conversation
+        when one is named. False when there is none."""
         if outcome not in OUTCOMES:
             raise ValueError(_BAD_OUTCOME)
         at = self._now()
-        return self._store.write(
-            lambda db: db.execute(
-                "UPDATE approvals SET outcome = ?, decided_at = ? WHERE call_id = ? AND outcome IS NULL",
-                (outcome, at, call_id),
-            ).rowcount > 0
-        )
+        where, values = "call_id = ? AND outcome IS NULL", [call_id]
+        if session_id:
+            where, values = where + " AND session_id = ?", [call_id, session_id]
+
+        def work(db):
+            found = db.execute(f"SELECT id FROM approvals WHERE {where} ORDER BY id DESC LIMIT 1", values).fetchone()
+            if found is None:
+                return False
+            db.execute("UPDATE approvals SET outcome = ?, decided_at = ? WHERE id = ?", (outcome, at, found[0]))
+            return True
+
+        return self._store.write(work)
 
     def requests(self, *, waiting: bool, since: str | None = None, limit: int = 100) -> list[Request]:
         """What waits, oldest first; or what was decided (since `since`, when given), newest first."""
         if waiting:
             rows = self._store.read(
-                f"SELECT {_REQUEST_COLUMNS} FROM approvals WHERE outcome IS NULL ORDER BY asked_at, rowid LIMIT ?",
+                f"SELECT {_REQUEST_COLUMNS} FROM approvals WHERE outcome IS NULL ORDER BY asked_at, id LIMIT ?",
                 (limit,),
             )
         else:
             rows = self._store.read(
                 f"SELECT {_REQUEST_COLUMNS} FROM approvals WHERE outcome IS NOT NULL AND decided_at >= ?"
-                " ORDER BY decided_at DESC, rowid DESC LIMIT ?",
+                " ORDER BY decided_at DESC, id DESC LIMIT ?",
                 (since or "", limit),
             )
         return [_request(row) for row in rows]

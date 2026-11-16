@@ -12,6 +12,23 @@ export function dollars(amount: number): string {
   return amount > 0 && amount < 0.005 ? `under ${MONEY.format(0.01)}` : MONEY.format(amount)
 }
 
+/** What was spent, for a line that may also hold calls with no known price: "$0.42",
+ *  "$0.42 + 2 not priced", "3 calls not priced". An unknown amount is never shown as "$0.00". */
+export function spentLabel(spent: number, unpriced: number): string {
+  const money = t.settings.budgets
+
+  if (unpriced <= 0) {
+    return dollars(spent)
+  }
+
+  return spent > 0 ? money.plusNotPriced(dollars(spent), unpriced) : money.notPriced(unpriced)
+}
+
+/** The warning that calls without a price slip past every Budget. Null when every call has one. */
+export function unpricedReason(spend: Spend): null | string {
+  return spend.unpricedCalls > 0 ? t.settings.budgets.reached.unpriced(spend.unpricedCalls) : null
+}
+
 /** "just now", "4 min ago", "2 h ago". */
 export function agoLabel(at: string, now: number): string {
   const minutes = Math.floor((now - new Date(at).getTime()) / 60_000)
@@ -49,6 +66,9 @@ export function outcomeLabel(request: ApprovalRequest, now: number): string {
 
     case 'unattended':
       return text.outcome.unattended
+
+    case 'unasked':
+      return text.outcome.unasked
 
     default:
       return text.outcome.waiting

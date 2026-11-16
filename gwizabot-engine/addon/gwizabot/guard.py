@@ -17,7 +17,7 @@ from uuid import uuid4
 from .attach import ADDON_NAME, brain_root
 from .books import Books
 from .budget import Reached, pause_message, reached, read_budgets, start_of_day, tool_refusal
-from .outside import UNCHECKED, card_text, classify, detail, rule_key, summary
+from .outside import CARD_MARK, UNCHECKED, UNREADABLE, card_text, classify, detail, rule_key, summary
 from .store import BrainStore, note_problem, utc_now
 
 _MARK = "_gwizabot_hooks_registered"
@@ -27,6 +27,9 @@ _TOKENS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_to
 # reached Budget reached when the books stop opening.
 _REACHED: dict[str, tuple[str, Reached]] = {}
 _OPEN_FAILURE_NOTED = False
+# The requests this program has put on the list: (conversation, tool call). It is what lets the
+# hook after every tool call do nothing at all for a call that was never a request.
+_ASKED: set[tuple[str, str]] = set()
 
 
 
@@ -267,13 +270,6 @@ def _redactor() -> Callable[[str], str]:
     return lambda text: redact_sensitive_text(text, force=True)
 
 
-def _hidden(text: str, redact: Callable[[str], str]) -> str:
-    try:
-        return redact(text)
-    except Exception:
-        return UNCHECKED
-
-
 NOBODY_THERE = (
     "GwizaBot: nothing is sent outside the Company from a schedule or any other run nobody is watching, because "
     "nobody is there to approve it. Do not try another way. Finish the work, keep the result here, and say what "
@@ -317,23 +313,29 @@ def before_tool(**kwargs: Any) -> dict | None:
             return None
         redact = _redactor()
         call_id = str(kwargs.get("tool_call_id") or "").strip()
+        session_id = str(kwargs.get("session_id") or "")
         # Nobody can answer a card raised from a schedule. It is refused here, in GwizaBot's own
         # words, and kept for the Owner to see: never left on the waiting list.
         nobody_there = _unattended()
+        number = None
         if call_id and books is not None:
             try:
-                books.open_request(
-                    call_id=call_id, agent=agent, session_id=str(kwargs.get("session_id") or ""),
-                    tool=str(tool_name), kind=send.kind, summary=_hidden(summary(send), redact),
+                number = books.open_request(
+                    call_id=call_id, agent=agent, session_id=session_id,
+                    tool=str(tool_name), kind=send.kind, summary=summary(send, redact),
                     detail=detail(send, redact),
-                )
+                ).id
                 if nobody_there:
-                    books.close_request(call_id, "unattended")
+                    books.close_request(call_id, "unattended", session_id=session_id or None)
+                else:
+                    _ASKED.add((session_id, call_id))
             except Exception as error:
                 _note("record a request", error)
     if nobody_there:
         return {"action": "block", "message": NOBODY_THERE}
-    return {"action": "approve", "message": card_text(send, redact), "rule_key": rule_key(call_id or uuid4().hex)}
+    return {
+        "action": "approve", "message": card_text(send, redact, number), "rule_key": rule_key(call_id or uuid4().hex),
+    }
 
 
 def after_answer(**kwargs: Any) -> None:
@@ -345,9 +347,30 @@ def after_answer(**kwargs: Any) -> None:
     if not call_id:
         return
     outcome = _OUTCOMES.get(str(kwargs.get("choice") or ""), "cancelled")
+    session_id = str(kwargs.get("session_id") or "")
     with _books() as books:
         if books is not None:
-            books.close_request(call_id, outcome)
+            books.close_request(call_id, outcome, session_id=session_id or None)
+    _ASKED.discard((session_id, call_id))
+
+
+def after_tool(**kwargs: Any) -> None:
+    """After a tool call ran, or was refused (`post_tool_call`).
+
+    A request that still waits at this point was never answered: Hermes did not ask. With its
+    "approve everything" mode on, or its approvals switched off, it runs the call at once. The
+    list then says so, instead of offering the Owner an answer to something that has gone out.
+    """
+    key = (str(kwargs.get("session_id") or ""), str(kwargs.get("tool_call_id") or "").strip())
+    if key not in _ASKED:
+        return
+    _ASKED.discard(key)
+    said = str(kwargs.get("error_message") or kwargs.get("result") or "")[:400]
+    # Hermes's own refusals all start this way; a refused call did not go out.
+    refused = str(kwargs.get("status") or "") == "error" and "BLOCKED" in said
+    with _books() as books:
+        if books is not None:
+            books.close_request(key[1], "cancelled" if refused else "unasked", session_id=key[0] or None)
 
 
 def lose_stale_requests(books: Books, agent: str | None, started_at: str) -> int:
@@ -370,18 +393,63 @@ CALLBACKS: dict[str, Callable[..., Any]] = {
     "pre_llm_call": before_turn,
     "pre_tool_call": before_tool,
     "post_approval_response": after_answer,
+    "post_tool_call": after_tool,
 }
 
 
+def _remembered() -> Reached | None:
+    """The Budget this program last saw reached today for the calling Agent, without reading anything."""
+    day = start_of_day(_now())
+    try:
+        seen = _REACHED.get(_agent())
+    except Exception:
+        # The Agent cannot be told: a Company Budget reached today stops everyone.
+        return next((found for at, found in _REACHED.values() if at == day and found.which == "company"), None)
+    return seen[1] if seen and seen[0] == day else None
+
+
+def _turn_fallback(**_kwargs: Any) -> dict | None:
+    """When `before_turn` itself failed: a Budget reached today stays reached."""
+    found = _remembered()
+    return {"action": "block", "message": pause_message(found)} if found else None
+
+
+def _tool_fallback(**kwargs: Any) -> dict | None:
+    """When `before_tool` itself failed: a reached Budget still refuses, and a send still waits for
+    the Owner. It is asked about in the conversation only: nothing could be put on the list."""
+    found = _remembered()
+    if found:
+        return {"action": "block", "message": tool_refusal(found)}
+    send = classify(kwargs.get("tool_name"), kwargs.get("args"))
+    if send is None:
+        return None
+    return {"action": "approve", "message": card_text(send, _redactor()), "rule_key": rule_key(uuid4().hex)}
+
+
+# What a hook that can stop something answers when it fails. Hermes reads no answer as "go ahead".
+_FALLBACKS: dict[str, Callable[..., Any]] = {"pre_llm_call": _turn_fallback, "pre_tool_call": _tool_fallback}
+
+
 def _guarded(hook: str) -> Callable[..., Any]:
-    """The callback for `hook`, looked up at call time, with any failure noted instead of raised."""
+    """The callback for `hook`, looked up at call time, with any failure noted instead of raised.
+    A failure never opens what the hook is there to hold: see `_FALLBACKS`."""
 
     def run(**kwargs: Any) -> Any:
         try:
             return CALLBACKS[hook](**kwargs)
         except Exception as error:
             _note(hook, error)
+        fallback = _FALLBACKS.get(hook)
+        if fallback is None:
             return None
+        try:
+            return fallback(**kwargs)
+        except Exception as error:
+            _note(hook, error)
+        if hook != "pre_tool_call":
+            return None
+        # Nothing about the call can be judged any more: it waits for the Owner rather than run unseen.
+        return {"action": "approve", "message": f"{CARD_MARK}\n{UNREADABLE}", "rule_key": rule_key(uuid4().hex)}
 
     return run
 
