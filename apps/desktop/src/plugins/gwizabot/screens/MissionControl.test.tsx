@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { GwizaAgent } from '../agents'
 import type { ApprovalRequest, Spend } from '../books/api'
+import type { MissionLine, MissionState } from '../missions/api'
 
 const hermes = vi.hoisted(() => ({
   useAgents: vi.fn(),
@@ -10,13 +11,25 @@ const hermes = vi.hoisted(() => ({
   openHireAgent: vi.fn(),
   sendToChiefOfStaff: vi.fn(),
   answerApproval: vi.fn(),
-  goTo: vi.fn()
+  goTo: vi.fn(),
+  missionPath: (id: number) => `/mission?id=${id}`
 }))
 
 const books = vi.hoisted(() => ({ useApprovals: vi.fn(), useSpend: vi.fn(), refresh: vi.fn() }))
+const missionsHook = vi.hoisted(() => ({ useMissions: vi.fn(), refresh: vi.fn() }))
 
 vi.mock('../hermes', () => hermes)
 vi.mock('../books/useBooks', () => books)
+vi.mock('../missions/useMissions', () => missionsHook)
+vi.mock('./NewMissionDialog', () => ({
+  NewMissionDialog: ({ onClose }: { onClose: () => void }) => (
+    <div role="dialog">
+      <button onClick={onClose} type="button">
+        close the dialog
+      </button>
+    </div>
+  )
+}))
 
 import { MissionControl } from './MissionControl'
 
@@ -75,6 +88,37 @@ const spent = (current: null | Spend) => books.useSpend.mockReturnValue({ spend:
 
 const field = () => screen.getByRole('textbox')
 
+const mission = (id: number, state: MissionState, over: Partial<MissionLine> = {}, planRefusals = 0): MissionLine => ({
+  mission: {
+    id,
+    sentence: `Sentence of Mission ${id}`,
+    workspaceId: 1,
+    lead: 'default',
+    model: '',
+    state,
+    finishLine: '',
+    reviewer: 'teta',
+    startedAt: '2026-11-17T09:00:00Z',
+    plannedAt: null,
+    endedAt: null,
+    ownersCall: null,
+    planRefusal: '',
+    planRefusals
+  },
+  board: true,
+  waitingReason: null,
+  tasksTotal: 3,
+  tasksDone: 2,
+  working: [],
+  reviewer: 'teta',
+  ...over
+})
+
+const listed = (lines: MissionLine[], over: Record<string, unknown> = {}) =>
+  missionsHook.useMissions.mockReturnValue({ lines, known: true, board: true, unreachable: false, refresh: missionsHook.refresh, ...over })
+
+const missionsCard = () => screen.getByRole('heading', { name: 'Missions' }).closest('section') as HTMLElement
+
 beforeEach(() => {
   hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'ready' })
   hermes.openAgentChat.mockResolvedValue(undefined)
@@ -82,6 +126,7 @@ beforeEach(() => {
   hermes.answerApproval.mockResolvedValue(true)
   requests([])
   spent(null)
+  listed([])
 })
 
 afterEach(() => {
@@ -130,13 +175,107 @@ describe('MissionControl', () => {
     expect(screen.queryByRole('button', { name: 'Open conversation' })).toBeNull()
   })
 
-  it('is honest that Missions are not here yet and shows no numbers for them', () => {
+  it('says so when there is no Mission yet, and offers to start one', () => {
     render(<MissionControl />)
 
-    const card = screen.getByRole('heading', { name: 'Missions' }).closest('section')
+    expect(missionsCard().textContent).toContain('No Missions yet.')
+    expect(within(missionsCard()).getByRole('button', { name: 'New Mission' })).toBeTruthy()
+  })
 
-    expect(card?.textContent).toContain('Missions arrive in a later version.')
-    expect(card?.textContent).not.toMatch(/\d/)
+  it('lists each Mission in one line, and opens its page', () => {
+    listed([
+      mission(4, 'working', { working: ['keza'] }),
+      mission(3, 'in_review'),
+      mission(2, 'working', { waitingReason: 'budget' }),
+      mission(1, 'stopped')
+    ])
+    render(<MissionControl />)
+
+    const rows = within(missionsCard()).getAllByRole('button', { name: /^Open Mission/ })
+
+    expect(rows.map(row => row.textContent)).toEqual([
+      'Sentence of Mission 42 of 3 Tasks done · Keza is working',
+      'Sentence of Mission 3In Review with Teta',
+      'Sentence of Mission 2Waiting for a Budget',
+      'Sentence of Mission 1Stopped'
+    ])
+    fireEvent.click(rows[1])
+
+    expect(hermes.goTo).toHaveBeenCalledWith('/mission?id=3')
+  })
+
+  it('never shows a Mission as working when one of its Tasks failed', () => {
+    listed([mission(5, 'failed', { working: ['keza'] })])
+    render(<MissionControl />)
+
+    const row = within(missionsCard()).getByRole('button', { name: 'Open Mission 5' })
+
+    expect(row.textContent).toBe('Sentence of Mission 5A Task failed')
+  })
+
+  it("counts a Mission that is the Owner's to decide, or cannot go on, among what needs the Owner", () => {
+    hermes.useAgents.mockReturnValue({ agents: STAFF.slice(0, 2), reach: 'ready' })
+    listed([mission(3, 'for_owner'), mission(2, 'failed'), mission(1, 'planning', {}, 5), mission(6, 'working')])
+    render(<MissionControl />)
+
+    const needs = screen.getByRole('heading', { name: 'Needs you' }).closest('section') as HTMLElement
+
+    expect(screen.getByText('3 things need you. Everything else is moving.')).toBeTruthy()
+    expect(within(needs).getByText('Mission 3 is yours to decide')).toBeTruthy()
+    expect(within(needs).getByText('Mission 2 cannot go on: a Task failed')).toBeTruthy()
+    expect(within(needs).getByText('Mission 1 could not be planned')).toBeTruthy()
+    expect(within(needs).queryByText(/Mission 6/)).toBeNull()
+    fireEvent.click(within(needs).getAllByRole('button', { name: 'Open the Mission' })[0])
+
+    expect(hermes.goTo).toHaveBeenCalledWith('/mission?id=3')
+  })
+
+  it('shows no list at all until Missions are known, and says so when they cannot be read', () => {
+    listed([], { known: false })
+    render(<MissionControl />)
+    expect(missionsCard().textContent).not.toContain('No Missions yet.')
+    cleanup()
+
+    listed([], { known: false, unreachable: true })
+    render(<MissionControl />)
+
+    expect(missionsCard().textContent).toContain('Missions cannot be read right now.')
+  })
+
+  it('keeps the list on screen and says it may be old when the engine or the task board stops answering', () => {
+    listed([mission(3, 'in_review', { board: false })], { board: false })
+    render(<MissionControl />)
+
+    expect(missionsCard().textContent).toContain('The task board cannot be reached.')
+    expect(within(missionsCard()).getByRole('button', { name: 'Open Mission 3' }).textContent).toContain('In Review with Teta (as last seen)')
+    cleanup()
+
+    listed([mission(3, 'in_review')], { unreachable: true })
+    render(<MissionControl />)
+
+    expect(missionsCard().textContent).toContain('The engine is not answering.')
+  })
+
+  it('opens the dialog that starts a Mission, and reads the list again when it closes', () => {
+    render(<MissionControl />)
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'New Mission' }))
+    expect(screen.getByRole('dialog')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'close the dialog' }))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(missionsHook.refresh).toHaveBeenCalled()
+  })
+
+  it('still sends what is typed in the box to the Chief of Staff as a message, not as a Mission', async () => {
+    render(<MissionControl />)
+    fireEvent.change(field(), { target: { value: 'What did Keza find?' } })
+    fireEvent.submit(field().closest('form')!)
+
+    await waitFor(() => expect(hermes.sendToChiefOfStaff).toHaveBeenCalledWith('What did Keza find?'))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('shows what each working Agent is doing, with no picture of a screen', () => {

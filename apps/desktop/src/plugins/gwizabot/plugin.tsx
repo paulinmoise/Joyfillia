@@ -10,6 +10,7 @@ import { type HermesPlugin, host, type RouteContribution, ROUTES_AREA } from '@h
 import { bindBrainApi } from './brain/api'
 import { Approvals } from './screens/Approvals'
 import { Brain } from './screens/Brain'
+import { Mission } from './screens/Mission'
 import { MissionControl } from './screens/MissionControl'
 import { Settings } from './screens/Settings'
 import { bindKeysApi } from './settings/keys'
@@ -22,6 +23,8 @@ const APPROVALS = '/approvals'
 const SETTINGS = '/gwizabot-settings'
 /** The first run. The sidebar sends a new Owner here from Mission Control. */
 const WELCOME = '/welcome'
+/** One Mission. Hermes's routes are one fixed word each, so its number follows as `?id=` (see `missionPath`). */
+const MISSION = '/mission'
 
 const plugin: HermesPlugin = {
   id: 'gwizabot',
@@ -63,6 +66,12 @@ const plugin: HermesPlugin = {
         area: ROUTES_AREA,
         data: { path: WELCOME } satisfies RouteContribution,
         render: () => <Welcome />
+      },
+      {
+        id: 'mission',
+        area: ROUTES_AREA,
+        data: { path: MISSION } satisfies RouteContribution,
+        render: () => <Mission />
       }
     ])
 
