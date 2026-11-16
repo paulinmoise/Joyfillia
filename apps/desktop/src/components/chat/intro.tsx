@@ -178,7 +178,9 @@ export function Intro({ personality, seed }: IntroProps) {
       data-slot="aui_intro"
     >
       <div className="w-full min-w-0">
-        <Wordmark className="mb-1" text={WORDMARK} />
+        {/* GWIZABOT: the lettering fills whatever width it is given. Four letters get a third of the
+            room the twelve of "HERMES AGENT" had, so they come out the same height. */}
+        <Wordmark className="mb-1" text={WORDMARK} width="calc(36% - 1rem)" />
 
         <p className="m-0 text-center leading-normal tracking-tight">{body}</p>
       </div>

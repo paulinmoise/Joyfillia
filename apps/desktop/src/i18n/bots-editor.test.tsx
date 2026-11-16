@@ -79,10 +79,12 @@ it('localizes Edit Profile and image controls without losing user content', asyn
   expect(screen.getByText(zh('editor.title'))).toBeTruthy()
   expect(screen.getByText(zh('editor.description'))).toBeTruthy()
   expect(screen.getByText(zh('editor.editDescription', 'Fixture Bot', 'fixture-bot'))).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: zh('avatar.upload') }))
-  expect(screen.getByRole('button', { name: zh('editor.chooseImage') })).toBeTruthy()
+  // GWIZABOT: an Agent's face is its mascot on every screen, so this dialog offers no picture
+  // controls (hermes-bots/avatar-picker.tsx). The rest of the dialog still follows the language.
+  expect(screen.queryByRole('button', { name: zh('avatar.upload') })).toBeNull()
+  expect(screen.queryByRole('button', { name: zh('editor.chooseImage') })).toBeNull()
   await act(() => i18n.setLocale('zh-hant'))
   const hant = translateBotsIn('zh-hant')
-  expect(screen.getByRole('button', { name: hant('editor.chooseImage') })).toBeTruthy()
+  expect(screen.getByText(hant('editor.title'))).toBeTruthy()
   expect(screen.getByDisplayValue('user authored description')).toBeTruthy()
 })
