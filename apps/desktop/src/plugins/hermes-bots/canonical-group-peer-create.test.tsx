@@ -120,7 +120,7 @@ it('seats a Bot from another connection: the room on this gateway, the invitatio
   expect(create.members).toEqual([
     // GWIZABOT: the first Agent joins a room as @gbot.
     { member_id: 'default', profile: 'default', handle: 'gbot', target: { kind: 'local', profile: 'default' } },
-    { member_id: 'gbot-mac-mini', profile: 'default', handle: 'gbot-mac-mini', display_name: 'Gbot · Mac Mini',
+    { member_id: 'gbot-mac-mini', profile: 'default', handle: 'gbot-mac-mini', display_name: 'GwizaBot · Mac Mini',
       target: { kind: 'peer', peer_id: 'install:3f2a0000000000000000000000000000', installation_id: 'install:3f2a0000000000000000000000000000', profile: 'default',
         capability_digest: MINI.room_link.catalog.catalog_digest } }])
   expect(calls.find(call => call[1] === 'groups.peer.invite')![2]).toEqual({
@@ -146,9 +146,9 @@ it.each([
   gateways(local, peer)
   await createWithMini(await openDialog())
   // The opened group chat's row says why; one notice names who is missing, so a failed seat is never silent.
-  expect(notify.mock.calls).toEqual([[{ kind: 'warning', message: words.createdNotJoined.replace('{names}', 'Gbot · Mac Mini') }]])
+  expect(notify.mock.calls).toEqual([[{ kind: 'warning', message: words.createdNotJoined.replace('{names}', 'GwizaBot · Mac Mini') }]])
   const [binding] = Object.values($canonicalGroupBindings.get())
-  expect(peerJoinText($peerJoinErrors.get()[peerJoinKey(binding, 'gbot-mac-mini')], 'Gbot · Mac Mini', words)).toBe(why.replace('{name}', 'Gbot · Mac Mini'))
+  expect(peerJoinText($peerJoinErrors.get()[peerJoinKey(binding, 'gbot-mac-mini')], 'GwizaBot · Mac Mini', words)).toBe(why.replace('{name}', 'GwizaBot · Mac Mini'))
   expect(request.mock.calls.some(call => call[1] === 'groups.peer.register')).toBe(registers)
   expect(Object.values($canonicalGroupBindings.get())).toHaveLength(1)
   expect(request.mock.calls.filter(call => call[1] === 'groups.create')).toHaveLength(1)
@@ -443,7 +443,7 @@ it('describes one membership storage for every selection', async () => {
 
 
 it.each([
-  ['mixed', 'default-this-device', undefined, 'Gbot'],
+  ['mixed', 'default-this-device', undefined, 'GwizaBot'],
   ['mixed', 'default-this-device', 'Custom name', 'Custom name'],
   ['mixed', 'hermes', undefined, undefined],
   ['local', 'default-this-device', undefined, undefined]
