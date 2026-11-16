@@ -40,6 +40,19 @@ pnpm run test:desktop:platforms
 
 The results on the untouched release are recorded in `..\gwizabot\docs\research\2026-11-16-fork-first-run.md`. A failure listed there is not a GwizaBot regression.
 
+## Stage 4, in progress (16 November 2026)
+
+The plan is `..\gwizabot\docs\superpowers\plans6-11-16-plan-4-setup-and-missions.md`; its ledger is `..\gwizabot\docsesearch6-11-16-plan-4-ledger.md`. Built so far:
+
+- **Customise an Agent.** The Owner gives any Agent a name (any script) and one of the eight characters; both live in the Agent's own record, `ui_meta.gwizabot`, written with `profiles.configure`. GwizaBot's screens read them through `agents.ts` and `looks.ts`; Hermes's kept screens through `hermes-bots/first-agent.ts` (`ownerGivenName`) and `gwizabot/face.tsx`. The first Agent is "Gwiza" until renamed; its tag is `@gbot` until then.
+- **Settings.** `attach.py` now also writes, for every Agent, `auth.adopt_external_logins: false` (no borrowed Claude Code or Codex sign-ins), an answered "no" to the usage-statistics question and `onboarding.profile_build: off`; and for the Company, in the first Agent's folder, `onboarding.run: false` and `kanban.max_in_progress` from the PC's memory.
+
+Known gaps of what is built so far:
+
+1. **A renamed Agent still introduces itself with its old name.** Its instructions (`SOUL.md`) are written in the plan's Task 3. A standing conversation keeps old instructions until `hermes -p <agent> sessions refresh-prompts` is run.
+2. **Colours cannot be chosen apart from characters**, and there are no pets: the drawings carry their own colours.
+3. **Two test files stop at their 60-second start-up limit in a full run on the development PC** (`hermes-bots/bot-delete.test.ts`, `hidden-bots.test.ts`); alone they pass.
+
 ## State after stage 3 (16 November 2026)
 
 Added: Approval and Budgets. The Brain add-on now also registers six hooks with Hermes (`gwizabot-engine/addon/gwizabot/guard.py`). Every model call is recorded with Hermes's price estimate in the shared store. A reached Budget (whole Company, each Agent; per day of the PC's clock) refuses the next turn and every tool call. A tool call that sends something outside the Company (`outside.py` has the rules) waits on Hermes's approval card and is listed on the Approvals screen (`/approvals`); the Owner answers there, on Mission Control or in the conversation. Each request has a number of its own, written on the card's last line ("Request 9"): Hermes lists a waiting card by its text alone, and that line is how another screen answers exactly that card. GwizaBot's Settings (`/gwizabot-settings`) holds the Budgets and one AgentMail key field per Agent. The interface says "Gbot" where it said "Hermes", the first Agent is tagged `@gbot` (`hermes-bots/data.ts`, `DEFAULT_HANDLE`) and named "GwizaBot" on Hermes's kept screens (`hermes-bots/first-agent.ts`); GwizaBot's own sidebar calls it "Gwiza". What was run and seen: `..\gwizabot\docs\research\2026-11-16-approval-and-budgets-first-run.md`.
