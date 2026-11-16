@@ -1,15 +1,15 @@
-import { type CSSProperties, useId } from 'react'
+import { type CSSProperties, useEffect, useId, useRef } from 'react'
 
 import { cn } from '../cn'
 
+import { join, type MascotMood } from './antics'
 import { FULL, SMALL } from './art'
 import type { MascotName } from './names'
 
 /** Below this width the shadow and fine shine turn to mud, so the small drawing is used. */
 const FULL_FROM = 60
 
-/** What the mascot is doing, shown as how it moves (mascot.css). Without one it stays still. */
-export type MascotMood = 'idle' | 'working' | 'waiting'
+export type { MascotMood }
 
 /** Seconds into its loop a mascot starts at: any point of the first 3.6s, fixed by its id.
  *  Ids next to each other differ by one letter, so the sum is scattered before it is used. */
@@ -22,7 +22,8 @@ function startOf(id: string): number {
 
 type MascotProps = {
   name: MascotName
-  /** `idle` breathes, `working` bops, `waiting` hops now and then: the Agent needs the Owner. */
+  /** `idle` breathes, `working` bops, `waiting` tries to be seen: the Agent needs the Owner. Each
+   *  also makes a move of its own every few seconds (antics.ts). Without a mood it stays still. */
   mood?: MascotMood
   /** Width in px. Height follows the 120 x 128 drawing box. */
   size?: number
@@ -39,6 +40,10 @@ export function Mascot({ name, mood, size = 38, detail, label, className }: Masc
   const art = (detail ?? (size >= FULL_FROM ? 'full' : 'small')) === 'full' ? FULL : SMALL
   // Each mascot starts its loop somewhere else, so a column of them does not move in step.
   const phase = mood ? -startOf(prefix) : 0
+  const drawing = useRef<SVGSVGElement>(null)
+
+  // Every mascot answers a click; one with a mood also makes moves of its own.
+  useEffect(() => (drawing.current ? join(drawing.current) : undefined), [])
 
   return (
     <svg
@@ -47,8 +52,10 @@ export function Mascot({ name, mood, size = 38, detail, label, className }: Masc
       className={cn('mascot inline-block shrink-0', className)}
       data-mood={mood}
       height={Math.round((size * 128) / 120)}
+      ref={drawing}
       role={label ? 'img' : undefined}
-      style={mood ? ({ '--mascot-phase': `${phase}s` } as CSSProperties) : undefined}
+      // The side it leans to is fixed by where its loop starts, so half of them lean each way.
+      style={mood ? ({ '--mascot-phase': `${phase}s`, '--mascot-side': Math.round(phase * 10) % 2 === 0 ? 1 : -1 } as CSSProperties) : undefined}
       viewBox="0 0 120 128"
       width={size}
     >

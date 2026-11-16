@@ -51,14 +51,15 @@ GwizaBot's screens sit on the dotted cream paper with the six blurred glows, as 
 
 ## The mascots move (17 November 2026)
 
-A mascot moves only to say something, and every move is a jelly squash or stretch from the feet up. The rules are in `apps/desktop/src/plugins/gwizabot/ui/mascots/mascot.css`; `<Mascot mood>` picks one.
+A mascot moves to say something. The rules are in `apps/desktop/src/plugins/gwizabot/ui/mascots/`: `mascot.css` holds every movement, `antics.ts` decides which move is made and when, and `<Mascot mood>` picks the mood.
 
-- **`idle`** breathes, **`working`** bops, **`waiting`** hops every few seconds (the Agent needs the Owner). The sidebar gives each Agent the mood of its real state; Mission Control and the Approvals screen do the same for the request on show. A mascot given no mood stays still: long lists, and the lines of a conversation.
-- **Under the pointer** a mascot wobbles, and it squashes while the button it sits in is pressed.
+- **A mood goes on all the time.** `idle` breathes, `working` bops, `waiting` breathes faster (the Agent needs the Owner). The sidebar gives each Agent the mood of its real state; Mission Control and the Approvals screen do the same for the request on show. A mascot given no mood stays still: long lists, and the lines of a conversation.
+- **On top of it, a move of its own every few seconds**, picked by chance from what suits the mood: turn round, spin, somersault, dance, look down, look about, nod, shake its head, stretch, wiggle, lean, hop, jump twice. An idle mascot looks about and stretches; a working one keeps its head down and nods, and dances now and then; a waiting one hops, wiggles and shakes its head to be seen. One clock (`antics.ts`) serves every mascot: it writes `data-act` on the drawing while a move lasts and the stylesheet does the rest, so nothing is rendered again. To add a move: a name in `ACTS`, a place in `REPERTOIRE`, and a `mascot-act-<name>` animation; a test holds the three together.
+- **A click makes it show off** (a spin, a somersault, a dance), on the mascot or on the button it sits in, mood or no mood. Under the pointer it wobbles, and it squashes while pressed.
+- **What a mascot looks with moves when it looks.** Eyes drawn open are grouped as `mascot-eyes` in `art.tsx` and also blink (Keza, Shema, Ganza, Kagabo, the Helper); Gwiza's glasses and Teta's and Mutoni's shut eyes are grouped as `mascot-face`. With its back turned a mascot's eyes are hidden.
 - **In a conversation** the Agent's mascot pops in as its reply starts and bops while the reply is being written. This is CSS alone, hung on the `data-status="running"` Hermes's own text block carries. It was checked by setting that mark by hand: no reply could be made to stream, the Company's Budget being used up.
-- **Eyes drawn open blink** (Keza, Shema, Ganza, Kagabo, the Helper): they are grouped as `mascot-eyes` in `art.tsx`. Gwiza's are behind glasses; Teta's and Mutoni's are drawn shut.
-- **Nothing loops while the window is hidden or minimised** (Hermes's `data-renderer-animations-paused`), and people who ask Windows for less motion get still mascots.
-- **Not done:** the other three moods on the character sheet (thinking, blocked, done), and eyes that follow the pointer.
+- **Nothing moves while the window is hidden or minimised** (Hermes's `data-renderer-animations-paused`), and people who ask Windows for less motion get still mascots.
+- **Not done:** the other three moods on the character sheet (thinking, blocked, done), eyes that follow the pointer, and limbs: the drawings are one piece, so a mascot cannot wave or point.
 
 ## A conversation in GwizaBot's look (17 November 2026)
 

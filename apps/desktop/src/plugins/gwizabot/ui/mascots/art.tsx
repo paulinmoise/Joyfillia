@@ -3,7 +3,8 @@
 // ids never collide when the same mascot appears twice on a page.
 //
 // Eyes drawn open are grouped as `mascot-eyes`, so they can blink (mascot.css).
-// Gwiza's are behind glasses and Teta's and Mutoni's are drawn shut.
+// Gwiza's are behind glasses and Teta's and Mutoni's are drawn shut: those are grouped as
+// `mascot-face`. Both kinds move when a mascot looks down or around.
 //
 // FULL carries the ground shadow, rim light and prop shading and is for 60px
 // and up. SMALL drops them and draws the props in solid ink, for the sidebar,
@@ -31,15 +32,17 @@ export const FULL: Record<MascotName, Art> = {
       <path d="M45,35 C47,27 52,20 58,18 C55,23.5 52.5,30.5 51.5,39 C48,39.5 45.5,38 45,35 Z" fill={`url(#${p}5)`} filter={`url(#${p}4)`} />
       <circle cx="62" cy="15.5" fill="#FFFFFF" opacity={0.9} r="1.6" />
       <ellipse cx="18" cy="77" fill="#FFFFFF" opacity={0.8} rx="1.6" ry="2.4" />
-      <rect fill="#4A1000" filter={`url(#${p}2)`} height="16" opacity={0.3} rx="8" width="25" x="34.4" y="66.6" />
-      <rect fill="#4A1000" filter={`url(#${p}2)`} height="16" opacity={0.3} rx="8" width="25" x="63.4" y="66.6" />
-      <rect fill={`url(#${p}6)`} height="16" rx="8" width="25" x="33" y="64" />
-      <rect fill={`url(#${p}6)`} height="16" rx="8" width="25" x="62" y="64" />
-      <path d="M57,70 Q60,67.4 63,70" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3" />
-      <path d="M38,75 L44,68 M42.5,76 L46,72" fill="none" opacity={0.6} stroke="#FFFFFF" strokeLinecap="round" strokeWidth="1.3" />
-      <path d="M67,75 L73,68 M71.5,76 L75,72" fill="none" opacity={0.6} stroke="#FFFFFF" strokeLinecap="round" strokeWidth="1.3" />
-      <path d="M38,65.4 Q45.5,64 53,65.4" fill="none" opacity={0.45} stroke="#FFFFFF" strokeLinecap="round" strokeWidth="0.9" />
-      <path d="M67,65.4 Q74.5,64 82,65.4" fill="none" opacity={0.45} stroke="#FFFFFF" strokeLinecap="round" strokeWidth="0.9" />
+      <g className="mascot-face">
+        <rect fill="#4A1000" filter={`url(#${p}2)`} height="16" opacity={0.3} rx="8" width="25" x="34.4" y="66.6" />
+        <rect fill="#4A1000" filter={`url(#${p}2)`} height="16" opacity={0.3} rx="8" width="25" x="63.4" y="66.6" />
+        <rect fill={`url(#${p}6)`} height="16" rx="8" width="25" x="33" y="64" />
+        <rect fill={`url(#${p}6)`} height="16" rx="8" width="25" x="62" y="64" />
+        <path d="M57,70 Q60,67.4 63,70" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3" />
+        <path d="M38,75 L44,68 M42.5,76 L46,72" fill="none" opacity={0.6} stroke="#FFFFFF" strokeLinecap="round" strokeWidth="1.3" />
+        <path d="M67,75 L73,68 M71.5,76 L75,72" fill="none" opacity={0.6} stroke="#FFFFFF" strokeLinecap="round" strokeWidth="1.3" />
+        <path d="M38,65.4 Q45.5,64 53,65.4" fill="none" opacity={0.45} stroke="#FFFFFF" strokeLinecap="round" strokeWidth="0.9" />
+        <path d="M67,65.4 Q74.5,64 82,65.4" fill="none" opacity={0.45} stroke="#FFFFFF" strokeLinecap="round" strokeWidth="0.9" />
+      </g>
     </>
   ),
   keza: p => (
@@ -130,8 +133,10 @@ export const FULL: Record<MascotName, Art> = {
       <path d="M22,66 C25,58 33,53.5 41,54 C35,58 31,64 29.5,72 C25,72 22,70 22,66 Z" fill={`url(#${p}5)`} filter={`url(#${p}4)`} />
       <circle cx="46.5" cy="52.5" fill="#FFFFFF" opacity={0.9} r="1.7" />
       <ellipse cx="11" cy="73" fill="#FFFFFF" opacity={0.8} rx="1.6" ry="2.4" />
-      <path d="M39,75 Q46,67.5 53,75" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3" />
-      <path d="M67,75 Q74,67.5 81,75" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3" />
+      <g className="mascot-face">
+        <path d="M39,75 Q46,67.5 53,75" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3" />
+        <path d="M67,75 Q74,67.5 81,75" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3" />
+      </g>
       <ellipse cx="57" cy="45.5" fill="#3D003A" filter={`url(#${p}2)`} opacity={0.42} rx="30" ry="5" />
       <ellipse cx="55" cy="36" fill={`url(#${p}6)`} rx="32" ry="12" transform="rotate(-9 55 36)" />
       <path d="M27,35 C34,29 46,26 58,26.5" fill="none" filter={`url(#${p}4)`} opacity={0.55} stroke="#FFFFFF" strokeLinecap="round" strokeWidth="1.4" />
@@ -202,9 +207,11 @@ export const FULL: Record<MascotName, Art> = {
       <circle cx="55.5" cy="35.5" fill="#FFFFFF" opacity={0.9} r="1.7" />
       <ellipse cx="37" cy="80" fill="#FF4C82" filter={`url(#${p}2)`} opacity={0.4} rx="5.5" ry="3.2" />
       <ellipse cx="83" cy="80" fill="#FF4C82" filter={`url(#${p}2)`} opacity={0.4} rx="5.5" ry="3.2" />
-      <path d="M39,68 Q46,74.5 53,68" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3" />
-      <path d="M67,68 Q74,74.5 81,68" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3" />
-      <path d="M39,68 L36.4,66.2 M81,68 L83.6,66.2" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="2.2" />
+      <g className="mascot-face">
+        <path d="M39,68 Q46,74.5 53,68" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3" />
+        <path d="M67,68 Q74,74.5 81,68" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3" />
+        <path d="M39,68 L36.4,66.2 M81,68 L83.6,66.2" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="2.2" />
+      </g>
       <path d="M18.4,64.5 C18.4,17 104.4,17 104.4,64.5" fill="none" filter={`url(#${p}2)`} opacity={0.28} stroke="#5A0A28" strokeLinecap="round" strokeWidth="4.6" />
       <path d="M17,62 C17,14 103,14 103,62" fill="none" stroke="#211D2B" strokeLinecap="round" strokeWidth="4.8" />
       <path d="M31,34 C39,27.5 48,24.5 58,24" fill="none" filter={`url(#${p}4)`} opacity={0.5} stroke="#FFFFFF" strokeLinecap="round" strokeWidth="1.1" />
@@ -286,9 +293,11 @@ export const SMALL: Record<MascotName, Art> = {
       <circle cx="99" cy="80" fill={`url(#${p}0)`} r="9" />
       <path d="M60,10 C68,10 74,17 80,30 L104,84 C112,102 100,114 82,114 L38,114 C20,114 8,102 16,84 L40,30 C46,17 52,10 60,10 Z" fill={`url(#${p}0)`} />
       <path d="M45,35 C47,27 52,20 58,18 C55,23.5 52.5,30.5 51.5,39 C48,39.5 45.5,38 45,35 Z" fill="#FFFFFF" opacity={0.85} />
-      <rect fill="#17141F" height="16" rx="8" width="25" x="33" y="64" />
-      <rect fill="#17141F" height="16" rx="8" width="25" x="62" y="64" />
-      <path d="M57,70 Q60,67.4 63,70" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3" />
+      <g className="mascot-face">
+        <rect fill="#17141F" height="16" rx="8" width="25" x="33" y="64" />
+        <rect fill="#17141F" height="16" rx="8" width="25" x="62" y="64" />
+        <path d="M57,70 Q60,67.4 63,70" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3" />
+      </g>
     </>
   ),
   keza: p => (
@@ -334,8 +343,10 @@ export const SMALL: Record<MascotName, Art> = {
       <circle cx="106" cy="76" fill={`url(#${p}0)`} r="9.5" />
       <ellipse cx="60" cy="76" fill={`url(#${p}0)`} rx="46" ry="36" />
       <path d="M22,66 C25,58 33,53.5 41,54 C35,58 31,64 29.5,72 C25,72 22,70 22,66 Z" fill="#FFFFFF" opacity={0.85} />
-      <path d="M39,75 Q46,67.5 53,75" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3.4" />
-      <path d="M67,75 Q74,67.5 81,75" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3.4" />
+      <g className="mascot-face">
+        <path d="M39,75 Q46,67.5 53,75" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3.4" />
+        <path d="M67,75 Q74,67.5 81,75" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3.4" />
+      </g>
       <ellipse cx="55" cy="36" fill="#17141F" rx="32" ry="12" transform="rotate(-9 55 36)" />
       <path d="M61,25 L64.5,17.5" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3" />
     </>
@@ -365,8 +376,10 @@ export const SMALL: Record<MascotName, Art> = {
       <circle cx="73" cy="31" fill={`url(#${p}0)`} r="12" />
       <circle cx="60" cy="70" fill={`url(#${p}0)`} r="42" />
       <path d="M31,51 C34,42 42,36.5 50,37 C44.5,41.5 40.5,48 39,56 C34.5,56 31,54.5 31,51 Z" fill="#FFFFFF" opacity={0.85} />
-      <path d="M39,68 Q46,74.5 53,68" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3.4" />
-      <path d="M67,68 Q74,74.5 81,68" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3.4" />
+      <g className="mascot-face">
+        <path d="M39,68 Q46,74.5 53,68" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3.4" />
+        <path d="M67,68 Q74,74.5 81,68" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3.4" />
+      </g>
       <path d="M17,62 C17,14 103,14 103,62" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="5" />
       <rect fill="#17141F" height="32" rx="9.5" width="19" x="7" y="54" />
       <rect fill="#17141F" height="32" rx="9.5" width="19" x="94" y="54" />

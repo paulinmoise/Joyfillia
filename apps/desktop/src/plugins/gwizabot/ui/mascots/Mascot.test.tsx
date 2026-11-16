@@ -45,6 +45,15 @@ describe('how a mascot moves', () => {
     expect(new Set(phases).size).toBeGreaterThan(1)
   })
 
+  it.each(['small', 'full'] as const)('has something to look down and about with in the %s drawing', detail => {
+    for (const name of MASCOT_NAMES) {
+      const { container, unmount } = render(<Mascot detail={detail} name={name} />)
+
+      expect(container.querySelectorAll('.mascot-eyes, .mascot-face').length, name).toBeGreaterThan(0)
+      unmount()
+    }
+  })
+
   it.each(['small', 'full'] as const)('can blink in the %s drawing, where its eyes are drawn open', detail => {
     const open = ['keza', 'shema', 'ganza', 'kagabo', 'helper']
 
