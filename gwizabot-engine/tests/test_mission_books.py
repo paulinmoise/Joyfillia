@@ -37,12 +37,13 @@ class FakeBoard:
         self.created: list[dict] = []
         self.stopped: list[list[str]] = []
 
-    def create(self, plan, *, mission_id, lead, lead_session, model):
+    def create(self, plan, *, mission_id, lead, lead_session, model, earlier=()):
         if not self.reachable:
             return None
         ids = [f"t_{mission_id}_{len(self.created)}_{n}" for n in range(1, len(plan.tasks) + 2)]
         self.created.append(
-            {"plan": plan, "mission_id": mission_id, "lead": lead, "lead_session": lead_session, "model": model, "ids": ids}
+            {"plan": plan, "mission_id": mission_id, "lead": lead, "lead_session": lead_session, "model": model,
+             "ids": ids, "earlier": list(earlier)}
         )
         return ids
 
@@ -672,5 +673,135 @@ def test_a_mission_from_before_refusals_were_counted_starts_at_none(root: Path):
     store = store_part.BrainStore(folder)
     try:
         assert MissionBooks(store).get(1).plan_refusals == 0
+    finally:
+        store.close()
+
+
+# ── sent back: a new Plan, with the earlier Tasks kept as history ────────────
+
+SECOND = raw(tasks=[task("Find the missing sources", "keza"), task("Rewrite the page", "shema", after=[1])])
+
+
+def sent_back(books, bakery, board):
+    """Mission 1, planned, done, reviewed, and sent back by the Owner."""
+    mission = opened(books, bakery)
+    assert hand_over(books, mission.id, raw(), board).ok
+    books.set_state(mission.id, "for_owner")
+    return books.owners_call(mission.id, "sent_back")
+
+
+def test_a_mission_that_was_sent_back_takes_a_new_plan_and_keeps_its_earlier_tasks_as_history(books, bakery, clock):
+    board = FakeBoard()
+    mission = sent_back(books, bakery, board)
+    first_round = [t.board_id for t in books.tasks(mission.id)]
+    assert (mission.state, mission.round) == ("sent_back", 1)
+    clock.at = "2026-11-17T11:00:00Z"
+
+    answer = hand_over(books, mission.id, SECOND, board)
+
+    assert (answer.ok, answer.words) == (True, mission_books.ACCEPTED)
+    again = books.get(mission.id)
+    assert (again.state, again.round, again.owners_call, again.planned_at) == ("working", 2, None, "2026-11-17T11:00:00Z")
+    assert [(t.position, t.title, t.kind) for t in books.tasks(mission.id)] == [
+        (1, "Find the missing sources", "task"), (2, "Rewrite the page", "task"), (3, "Review", "review"),
+    ]
+    assert set(t.board_id for t in books.tasks(mission.id)).isdisjoint(first_round)
+    # The earlier round is kept, whole, as history.
+    [(number, earlier)] = books.history(mission.id)
+    assert number == 1 and [t.board_id for t in earlier] == first_round
+    assert [t.title for t in earlier] == ["Find three suppliers", "Compare the prices", "Review"]
+    assert books.mission_of(first_round[0]).id == mission.id
+
+
+def test_the_new_round_is_handed_the_earlier_tasks_to_build_on(books, bakery):
+    board = FakeBoard()
+    mission = sent_back(books, bakery, board)
+    first_round = [t.board_id for t in books.tasks(mission.id)]
+
+    hand_over(books, mission.id, SECOND, board)
+
+    assert (board.created[0]["earlier"], board.created[1]["earlier"]) == ([], first_round)
+
+
+def test_a_mission_with_one_round_has_no_history(books, bakery):
+    mission, board = opened(books, bakery), FakeBoard()
+    assert books.history(mission.id) == []
+    hand_over(books, mission.id, raw(), board)
+
+    assert books.history(mission.id) == [] and books.get(mission.id).round == 1
+
+
+def test_a_new_round_gets_five_tries_of_its_own(books, bakery):
+    board = FakeBoard()
+    mission = opened(books, bakery)
+    for _ in range(4):
+        hand_over(books, mission.id, BAD, board)
+    assert hand_over(books, mission.id, raw(), board).ok
+    books.set_state(mission.id, "for_owner")
+    books.owners_call(mission.id, "sent_back")
+    assert books.get(mission.id).plan_refusals == 0
+
+    refused = [hand_over(books, mission.id, BAD, board).words for _ in range(5)]
+
+    assert refused[:4] == [REASON] * 4 and refused[4] == REASON + LAST_TRY
+    assert (books.get(mission.id).state, books.get(mission.id).plan_refusals) == ("sent_back", 5)
+    assert hand_over(books, mission.id, SECOND, board).words == NO_MORE and len(board.created) == 1
+    assert len(books.tasks(mission.id)) == 3 and books.get(mission.id).round == 1      # still the first round's
+
+
+def test_a_mission_can_be_sent_back_more_than_once(books, bakery):
+    board = FakeBoard()
+    mission = sent_back(books, bakery, board)
+    hand_over(books, mission.id, SECOND, board)
+    books.set_state(mission.id, "for_owner")
+    books.owners_call(mission.id, "sent_back")
+
+    assert hand_over(books, mission.id, raw(), board).ok
+    assert books.get(mission.id).round == 3
+    assert [number for number, _ in books.history(mission.id)] == [1, 2]
+
+
+def test_a_mission_costs_what_all_its_rounds_cost(books, bakery, store):
+    board = FakeBoard()
+    mission = sent_back(books, bakery, board)
+    first = books.tasks(mission.id)[0].board_id
+    hand_over(books, mission.id, SECOND, board)
+    second = books.tasks(mission.id)[0].board_id
+    spend(store, "round-1", cost=0.10, task=first)
+    spend(store, "round-2", cost=0.05, task=second)
+
+    assert books.cost(mission.id).company == pytest.approx(0.15)
+
+
+def test_a_store_from_before_rounds_keeps_its_tasks_as_the_first_round(root: Path):
+    folder = root / "gwizabot"
+    folder.mkdir()
+    old = sqlite3.connect(folder / "brain.db")
+    for step in store_part._SCHEMA[:8]:
+        for statement in step:
+            old.execute(statement)
+    old.execute("PRAGMA user_version = 8")
+    old.execute("INSERT INTO workspaces (name, created_at) VALUES ('Bakery', '2026-11-16T09:00:00Z')")
+    old.execute(
+        "INSERT INTO missions (sentence, workspace_id, lead, state, started_at) VALUES ('Do it', 1, 'default', 'working', '2026-11-16T09:00:00Z')"
+    )
+    old.executemany(
+        "INSERT INTO mission_tasks (mission_id, position, board_id, title, agent, kind, paused_for, paused_at)"
+        " VALUES (1, ?, ?, ?, 'keza', ?, ?, ?)",
+        [(1, "t_a", "First", "task", "budget", "2026-11-16T09:30:00Z"), (2, "t_r", "Review", "review", None, None)],
+    )
+    old.commit()
+    old.close()
+
+    store = store_part.BrainStore(folder)
+    try:
+        kept = MissionBooks(store)
+        assert kept.get(1).round == 1 and kept.history(1) == []
+        assert [(t.board_id, t.title, t.paused_for) for t in kept.tasks(1)] == [("t_a", "First", "budget"), ("t_r", "Review", None)]
+        assert kept.mission_of("t_r").id == 1
+        with pytest.raises(sqlite3.IntegrityError):
+            store.write(lambda db: db.execute(
+                "INSERT INTO mission_tasks (mission_id, round, position, board_id, title, agent, kind) VALUES (1, 2, 1, 't_a', 'x', 'keza', 'task')"
+            ))
     finally:
         store.close()

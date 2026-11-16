@@ -33,6 +33,7 @@ const mission = (over: Partial<Mission> = {}): Mission => ({
   ownersCall: null,
   planRefusal: '',
   planRefusals: 0,
+  round: 1,
   ...over
 })
 
@@ -89,6 +90,7 @@ const page = (state: MissionState, over: Partial<MissionPage> = {}, of: Partial<
   review: null,
   verdict: null,
   cost: cost(),
+  earlier: [],
   ...over
 })
 
@@ -135,6 +137,9 @@ describe('lineLabel', () => {
     expect(lineLabel(line('planning', {}, { planRefusals: REFUSALS_MOST }), NAMES)).toBe('Planning stopped')
     expect(lineLabel(line('planning', {}, { planRefusals: REFUSALS_MOST - 1 }), NAMES)).toBe('Planning')
     expect(planningStopped(mission({ state: 'working', planRefusals: REFUSALS_MOST }))).toBe(false)
+    // A Mission that was sent back is planned again, and that can stop the same way.
+    expect(lineLabel(line('sent_back', {}, { planRefusals: REFUSALS_MOST }), NAMES)).toBe('Planning stopped')
+    expect(needsOwner(line('sent_back', {}, { planRefusals: REFUSALS_MOST }))).toBe(true)
   })
 })
 

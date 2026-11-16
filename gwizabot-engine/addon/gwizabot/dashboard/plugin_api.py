@@ -520,6 +520,16 @@ def _page(seen: Any, books: Any) -> dict:
         "review": None if seen.review is None else _task_fields(*seen.review),
         "verdict": None if seen.verdict is None else asdict(seen.verdict),
         "cost": _spent_fields(books.cost(seen.mission.id)),
+        # The rounds before this one, when the Owner sent the Mission back: kept as history.
+        "earlier": [
+            {
+                "round": number,
+                "tasks": [_task_fields(kept, state) for kept, state in before.tasks],
+                "review": None if before.review is None else _task_fields(*before.review),
+                "verdict": None if before.verdict is None else asdict(before.verdict),
+            }
+            for number, before in books.look_back(seen.mission.id, _board())
+        ],
     }
 
 
@@ -658,15 +668,17 @@ def accept_mission(mission_id: int) -> dict:
 
 
 @router.post("/missions/{mission_id}/send-back")
-def send_mission_back(mission_id: int) -> dict:
-    """The Owner sends a Mission back to its Lead. The answer carries the brief for the Lead, with
-    the reviewer's verdict and reasons."""
+def send_mission_back(mission_id: int, plan_as_text: bool = False) -> dict:
+    """The Owner sends a Mission back to its Lead. The answer carries the brief for the Lead: the
+    reviewer's verdict and reasons, and the request for a new Plan that puts them right. The Tasks
+    of the Plan before it are kept as history. A new Plan means new Tasks, which are paid for."""
     with _store() as store:
         books = _mission_books(store)
         seen = _freshly_seen(books, mission_id, store)
         sent_back = _called(books, mission_id, "sent_back")
         brief = _part("missions").send_back_brief(
-            mission=mission_id, sentence=sent_back.sentence, reviewer=sent_back.reviewer, verdict=seen.verdict
+            mission=mission_id, sentence=sent_back.sentence, reviewer=sent_back.reviewer, verdict=seen.verdict,
+            as_text=plan_as_text,
         )
         return {"mission": _mission_fields(sent_back), "brief": brief}
 

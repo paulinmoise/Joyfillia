@@ -439,17 +439,27 @@ def accept_brief(*, mission: int, sentence: str, owner_email: str, files: Sequen
     return "\n".join(lines)
 
 
-def send_back_brief(*, mission: int, sentence: str, reviewer: str, verdict: Verdict | None) -> str:
-    """What the Lead is sent when the Owner sends the Mission back: the reviewer's verdict and reasons."""
+def send_back_brief(
+    *, mission: int, sentence: str, reviewer: str, verdict: Verdict | None, as_text: bool = False
+) -> str:
+    """What the Lead is sent when the Owner sends the Mission back: the reviewer's verdict and
+    reasons, and the request for a new Plan that puts right what they name."""
     passes = None if verdict is None else verdict.passes
     said = "it passes" if passes else "it needs changes" if passes is False else "and gave no clear verdict"
     reasons = "" if verdict is None else verdict.reasons.strip()
+    how = (
+        f"Hand over a new Plan for Mission {mission} in exactly this layout and nothing else. Add TASK 2 and so on, "
+        "the same way:\n" + TEXT_LAYOUT
+        if as_text
+        else f"Hand over a new Plan for Mission {mission} by calling mission_plan."
+    )
     return "\n".join(
         [
             f'The Owner sent Mission {mission} back: "{sentence.strip()}".',
             f"The reviewer, {reviewer}, said {said}." if passes is not None else f"The reviewer, {reviewer}, did the Review {said}.",
             f"The reviewer's reasons:\n{reasons}" if reasons else "The reviewer gave no reasons.",
-            "Tell the Owner, in a few sentences, what you would change. Do not start any work and do not hand over "
-            "a new Plan until the Owner asks.",
+            "Plan only the Tasks that are needed to put this right, again with a reviewer who has no Task. The new "
+            "Tasks are given what the earlier ones handed over. Do not do the work yourself.",
+            how,
         ]
     )

@@ -789,3 +789,74 @@ def test_sending_the_same_text_twice_makes_one_set_of_tasks(client, home, kb, co
 
     assert (again["accepted"], again["words"]) == (True, "This Mission already has its Plan.")
     assert len(kb.list_tasks(conn)) == 3
+
+
+# ── sent back: the Lead plans again, and the earlier round is kept ───────────
+
+SECOND = {
+    "finish_line": "Every price has a source that opens.",
+    "tasks": [task("Find the missing sources", "keza"), task("Rewrite the page", "shema", after=[1])],
+    "reviewer": "teta",
+}
+
+
+def test_after_send_back_the_lead_is_asked_for_a_new_plan_and_the_page_keeps_the_first_as_history(client, home, kb, conn):
+    reviewed(client, home, kb, conn, verdict="changes", reasons="Two prices have no source.")
+
+    brief = client.post("/missions/1/send-back").json()["brief"]
+    assert "Hand over a new Plan for Mission 1 by calling mission_plan" in brief
+    waiting = shown(client)
+    assert (waiting["mission"]["state"], waiting["mission"]["round"], waiting["earlier"]) == ("sent_back", 1, [])
+
+    in_store(home, lambda store: MissionBooks(store).hand_over(1, SECOND, agent="default", session="lead-1", board=board))
+    view = shown(client)
+
+    assert (view["mission"]["state"], view["mission"]["round"], view["mission"]["owners_call"]) == ("working", 2, None)
+    assert [one["title"] for one in view["tasks"]] == ["Find the missing sources", "Rewrite the page"]
+    assert statuses(view) == ["ready", "waiting", "waiting"] and view["verdict"] is None
+    [earlier] = view["earlier"]
+    assert earlier["round"] == 1
+    assert [(one["title"], one["state"]["status"]) for one in earlier["tasks"]] == [
+        ("Find three suppliers", "done"), ("Compare the prices", "done"),
+    ]
+    assert earlier["tasks"][1]["state"]["summary"] == "Supplier B is cheaper."
+    assert (earlier["review"]["agent"], earlier["verdict"]) == ("teta", {"passes": False, "reasons": "Two prices have no source."})
+
+
+def test_a_second_round_goes_to_the_owner_again_and_can_then_be_accepted(client, home, kb, conn):
+    reviewed(client, home, kb, conn, verdict="changes")
+    client.post("/missions/1/send-back")
+    ids = in_store(home, lambda store: (
+        MissionBooks(store).hand_over(1, SECOND, agent="default", session="lead-1", board=board),
+        [one.board_id for one in MissionBooks(store).tasks(1)],
+    )[1])
+    finish(kb, conn, ids[0], summary="Sources found.")
+    finish(kb, conn, ids[1], summary="The page, with every price sourced.")
+    finish(kb, conn, ids[2], summary="Every claim has a source.", metadata={"verdict": "pass"})
+
+    view = shown(client)
+    assert (view["mission"]["state"], view["verdict"]) == ("for_owner", {"passes": True, "reasons": "Every claim has a source."})
+
+    accepted = client.post("/missions/1/accept").json()
+
+    assert accepted["mission"]["state"] == "accepted" and "The page, with every price sourced." in accepted["brief"]
+
+
+def test_a_pass_goes_to_the_owner_just_as_a_needs_changes_does(client, home, kb, conn):
+    reviewed(client, home, kb, conn, verdict="pass", reasons="Every claim has a source.")
+
+    view = shown(client)
+
+    assert (view["mission"]["state"], view["verdict"]["passes"]) == ("for_owner", True)
+    assert view["mission"]["owners_call"] is None          # a pass decides nothing by itself
+
+
+def test_when_the_board_cannot_be_read_the_earlier_round_is_listed_without_states(client, home, kb, conn, monkeypatch):
+    reviewed(client, home, kb, conn, verdict="changes")
+    client.post("/missions/1/send-back")
+    in_store(home, lambda store: MissionBooks(store).hand_over(1, SECOND, agent="default", session="lead-1", board=board))
+    monkeypatch.setattr(sys.modules["gwizabot_owner_api.board"], "_hermes", lambda: (_ for _ in ()).throw(ImportError()))
+
+    [earlier] = shown(client)["earlier"]
+
+    assert [one["state"] for one in earlier["tasks"]] == [None, None] and earlier["verdict"] is None

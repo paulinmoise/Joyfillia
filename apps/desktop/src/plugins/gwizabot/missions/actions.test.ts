@@ -18,6 +18,7 @@ const mission = (over: Partial<Mission> = {}): Mission => ({
   ownersCall: null,
   planRefusal: '',
   planRefusals: 0,
+  round: 1,
   ...over
 })
 

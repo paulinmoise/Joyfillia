@@ -326,6 +326,36 @@ _SCHEMA = (
     # 8: how many Plans of a Mission were refused. Every refusal is a model call the Owner pays
     # for, so a Lead that cannot get its Plan right is stopped after a few.
     ("ALTER TABLE missions ADD COLUMN plan_refusals INTEGER NOT NULL DEFAULT 0",),
+    # 9: rounds. A Mission the Owner sent back takes a new Plan, and the Tasks of the Plan before
+    # it are kept as history. A Task is now told apart by its Mission, its round and its number.
+    (
+        "ALTER TABLE missions ADD COLUMN round INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE mission_tasks RENAME TO mission_tasks_of_one_round",
+        """
+        CREATE TABLE mission_tasks (
+            mission_id INTEGER NOT NULL,
+            round INTEGER NOT NULL DEFAULT 1,
+            position INTEGER NOT NULL,
+            board_id TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            agent TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('task', 'review')),
+            what TEXT NOT NULL DEFAULT '',
+            finish_line TEXT NOT NULL DEFAULT '',
+            after TEXT NOT NULL DEFAULT '[]',
+            paused_for TEXT,
+            paused_at TEXT,
+            PRIMARY KEY (mission_id, round, position)
+        )
+        """,
+        """
+        INSERT INTO mission_tasks (mission_id, round, position, board_id, title, agent, kind, what, finish_line,
+            after, paused_for, paused_at)
+        SELECT mission_id, 1, position, board_id, title, agent, kind, what, finish_line, after, paused_for, paused_at
+        FROM mission_tasks_of_one_round
+        """,
+        "DROP TABLE mission_tasks_of_one_round",
+    ),
 )
 
 _COLUMNS = (

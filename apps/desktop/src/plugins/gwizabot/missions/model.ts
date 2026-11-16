@@ -16,7 +16,7 @@ export function isFinished(state: MissionState): boolean {
 
 /** The Lead's Plans were refused so often that the Mission takes no more. */
 export function planningStopped(mission: Mission): boolean {
-  return mission.state === 'planning' && mission.planRefusals >= REFUSALS_MOST
+  return (mission.state === 'planning' || mission.state === 'sent_back') && mission.planRefusals >= REFUSALS_MOST
 }
 
 /** A Mission that only the Owner can move on. */
@@ -50,7 +50,7 @@ function howFar(line: MissionLine, names: Record<string, string>): string {
       return text.line.accepted
 
     case 'sent_back':
-      return text.line.sentBack(name(line.mission.lead))
+      return planningStopped(line.mission) ? text.line.planningStopped : text.line.sentBack(name(line.mission.lead))
 
     case 'stopped':
       return text.line.stopped

@@ -13,6 +13,7 @@ ignores the limit on how many Tasks run at once.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -94,10 +95,16 @@ def review_brief(plan: Plan) -> str:
 # ── a Plan becomes Tasks ─────────────────────────────────────────────────────
 
 
-def create(plan: Plan, *, mission_id: int, lead: str, lead_session: str, model: str) -> list[str] | None:
+def create(
+    plan: Plan, *, mission_id: int, lead: str, lead_session: str, model: str, earlier: Sequence[str] = ()
+) -> list[str] | None:
     """Put the Plan on the board: one Task for each of its Tasks, each waiting for the ones it
     comes after, then the Review, waiting for all of them. All in one write. The ids of the
-    board's Tasks in that order, or None when the board cannot be reached or written."""
+    board's Tasks in that order, or None when the board cannot be reached or written.
+
+    `earlier` are the finished Tasks of the Plan before this one, when the Owner sent the Mission
+    back: a Task that waits for nothing in this Plan comes after them, so Hermes hands it what
+    they handed over, the reviewer's reasons among it."""
     try:
         kb, connect_closing = _hermes()
         label = tenant(mission_id)
@@ -115,7 +122,7 @@ def create(plan: Plan, *, mission_id: int, lead: str, lead_session: str, model: 
                     ids.append(
                         kb.create_task(
                             conn, title=task.title, body=task_body(plan, task, number, mission_id), assignee=task.agent,
-                            parents=[ids[earlier - 1] for earlier in task.after], **shared,
+                            parents=[ids[waits_for - 1] for waits_for in task.after] or list(earlier), **shared,
                         )
                     )
                 ids.append(

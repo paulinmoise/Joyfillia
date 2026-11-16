@@ -571,7 +571,16 @@ def test_after_send_back_the_lead_is_given_the_reviewers_reasons():
 
     assert brief.startswith('The Owner sent Mission 4 back: "Compare two cake-box suppliers".')
     assert "teta" in brief and "needs changes" in brief and "Two prices have no source." in brief
-    assert "Do not start any work" in brief and "Hermes" not in brief
+    assert "Hand over a new Plan for Mission 4 by calling mission_plan" in brief
+    assert "Do not do the work yourself" in brief and "Hermes" not in brief
+
+
+def test_a_lead_whose_model_cannot_fill_in_the_tool_is_asked_for_the_new_plan_as_text():
+    brief = missions.send_back_brief(
+        mission=4, sentence="Compare", reviewer="teta", verdict=missions.Verdict(False, "No sources."), as_text=True,
+    )
+
+    assert "mission_plan" not in brief and missions.TEXT_LAYOUT in brief
 
 
 @pytest.mark.parametrize(

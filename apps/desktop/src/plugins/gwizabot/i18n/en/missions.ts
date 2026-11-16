@@ -70,7 +70,8 @@ export const missions = {
     budget: 'A Budget is used up, so its Tasks are paused. They carry on when you raise it, or tomorrow.',
     changeBudgets: 'Change Budgets',
     failed: 'A Task failed, so this Mission cannot go on. You can stop it.',
-    sentBack: (name: string) => `You sent this back to ${name}.`
+    sentBack: (name: string) => `You sent this back to ${name}. ${name} is writing a new Plan.`,
+    earlier: (round: number) => `Earlier work, round ${round}`
   },
   actions: {
     accept: 'Accept',
@@ -80,6 +81,10 @@ export const missions = {
     confirmStop: 'Stop this Mission? Tasks that have not started are cancelled, and Tasks that are running are ended.',
     stopNow: 'Stop the Mission',
     keep: 'Keep it going',
+    confirmSendBack: (name: string) =>
+      `Send this back to ${name}? ${name} writes a new Plan and your Agents do its Tasks, which costs more.`,
+    sendBackNow: 'Send it back',
+    notNow: 'Not now',
     failed: "That didn't work. Try again.",
     notDelivered: (name: string) =>
       `Done, but the message did not reach ${name}. It is in ${name}'s message box: open the conversation and send it.`

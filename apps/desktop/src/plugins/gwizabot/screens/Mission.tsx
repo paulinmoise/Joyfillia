@@ -3,7 +3,7 @@ import { type ReactNode, useState } from 'react'
 import { faceOf, type GwizaAgent } from '../agents'
 import { decideMission, goTo, useAgents, useMissionId } from '../hermes'
 import { t } from '../i18n'
-import { type MissionPage, missionsApi, type MissionTask, saidWhy } from '../missions/api'
+import { type MissionPage, missionsApi, type MissionTask, saidWhy, type Verdict } from '../missions/api'
 import { canDecide, canStop, costLabel, handedBack, lineLabel, pageLine, planningStopped, taskLabel, verdictLabel } from '../missions/model'
 import { useMission } from '../missions/useMissions'
 import { cn } from '../ui/cn'
@@ -132,7 +132,20 @@ export function Mission() {
         )}
       </div>
 
-      {page.review && <Review by={who(page.review.agent, agents)} page={page} review={page.review} />}
+      {page.review && <Review by={who(page.review.agent, agents)} review={page.review} verdict={page.verdict} />}
+
+      {/* What a Mission that was sent back did before: kept, and never counted as the work going on now. */}
+      {page.earlier.map(before => (
+        <section aria-label={text.page.earlier(before.round)} className="flex flex-col gap-2.5 opacity-80" key={before.round} role="region">
+          <SectionLabel className="px-1 text-ink-soft">{text.page.earlier(before.round)}</SectionLabel>
+          <ul className="flex flex-col gap-2.5">
+            {before.tasks.map(task => (
+              <TaskRow by={who(task.agent, agents)} key={task.position} task={task} />
+            ))}
+          </ul>
+          {before.review && <Review by={who(before.review.agent, agents)} review={before.review} verdict={before.verdict} />}
+        </section>
+      ))}
     </Frame>
   )
 }
@@ -183,7 +196,7 @@ function Actions({
   reviewerName: string
 }) {
   const [busy, setBusy] = useState<'accept' | 'send-back' | 'stop' | null>(null)
-  const [confirming, setConfirming] = useState(false)
+  const [confirming, setConfirming] = useState<'send-back' | 'stop' | null>(null)
   const [error, setError] = useState<null | string>(null)
   const decidable = canDecide(page)
   const stoppable = canStop(page)
@@ -211,6 +224,7 @@ function Actions({
       // Whatever happened, the page is read again: another window may have decided meanwhile.
       .finally(() => {
         setBusy(null)
+        setConfirming(null)
         onChanged()
       })
   }
@@ -228,21 +242,34 @@ function Actions({
       .catch(failure => setError(saidWhy(failure) ?? text.actions.failed))
       .finally(() => {
         setBusy(null)
-        setConfirming(false)
+        setConfirming(null)
       })
   }
 
   return (
     <div className="flex flex-col gap-2.5 border-t border-ink/12 pt-3.5">
-      {confirming ? (
+      {confirming === 'stop' ? (
         <div className="flex flex-col gap-2.5">
           <p className="text-body font-semibold">{text.actions.confirmStop}</p>
           <div className="flex flex-wrap items-center gap-2.5">
             <Button disabled={busy !== null} onClick={stop} size="md">
               {busy === 'stop' ? text.actions.working : text.actions.stopNow}
             </Button>
-            <Button disabled={busy !== null} onClick={() => setConfirming(false)} size="md" variant="outline">
+            <Button disabled={busy !== null} onClick={() => setConfirming(null)} size="md" variant="outline">
               {text.actions.keep}
+            </Button>
+          </div>
+        </div>
+      ) : confirming === 'send-back' ? (
+        // Asked first: a new Plan means new Tasks, and those are paid for.
+        <div className="flex flex-col gap-2.5">
+          <p className="text-body font-semibold">{text.actions.confirmSendBack(leadName)}</p>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button disabled={busy !== null} onClick={() => decide('send-back')} size="md">
+              {busy === 'send-back' ? text.actions.working : text.actions.sendBackNow}
+            </Button>
+            <Button disabled={busy !== null} onClick={() => setConfirming(null)} size="md" variant="outline">
+              {text.actions.notNow}
             </Button>
           </div>
         </div>
@@ -266,13 +293,13 @@ function Actions({
                 <Button disabled={busy !== null} onClick={() => decide('accept')} size="lg">
                   {busy === 'accept' ? text.actions.working : text.actions.accept}
                 </Button>
-                <Button disabled={busy !== null} onClick={() => decide('send-back')} size="lg" variant="outline">
-                  {busy === 'send-back' ? text.actions.working : text.actions.sendBack}
+                <Button disabled={busy !== null} onClick={() => setConfirming('send-back')} size="lg" variant="outline">
+                  {text.actions.sendBack}
                 </Button>
               </>
             )}
             {stoppable && (
-              <Button className="ml-auto" disabled={busy !== null} onClick={() => setConfirming(true)} size="md" variant="outline">
+              <Button className="ml-auto" disabled={busy !== null} onClick={() => setConfirming('stop')} size="md" variant="outline">
                 {text.actions.stop}
               </Button>
             )}
@@ -346,8 +373,7 @@ function TaskRow({ by, task }: { by: Who; task: MissionTask }) {
 
 /** The Review: who does it, and once it has ended, the verdict and the reasons. A verdict
  *  nobody can read is said to be that, never shown as a pass. */
-function Review({ by, page, review }: { by: Who; page: MissionPage; review: MissionTask }) {
-  const verdict = page.verdict
+function Review({ by, review, verdict }: { by: Who; review: MissionTask; verdict: null | Verdict }) {
 
   return (
     <section aria-label={text.page.reviewBy(by.name)} className="flex flex-col gap-2.5" role="region">

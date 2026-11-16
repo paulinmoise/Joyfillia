@@ -31,6 +31,9 @@ NO_BOARD = (
 )
 WHICH = "Say which Mission the Plan is for, with the number GwizaBot gave you."
 
+PLANNABLE = ("planning", "sent_back")
+"""The states in which a Mission waits for a Plan from its Lead: its first, or its next after Send back."""
+
 REFUSALS_MOST = 5
 """How many Plans of one Mission may be refused. Each refusal is a model call the Owner pays for,
 and a Lead that has not got it right by then will not by trying again."""
@@ -51,7 +54,7 @@ _CLOSING_WORDS_S = 120
 
 _MISSION = (
     "id, sentence, workspace_id, lead, lead_session, model, state, finish_line, reviewer, started_at, planned_at,"
-    " ended_at, owners_call, plan_refusal, plan_refusals"
+    " ended_at, owners_call, plan_refusal, plan_refusals, round"
 )
 _TASK = "position, board_id, title, agent, kind, what, finish_line, after, paused_for, paused_at"
 
@@ -78,7 +81,9 @@ class Mission:
     plan_refusal: str
     """Why the last Plan handed over was refused, in the words the Lead was given. '' when none was."""
     plan_refusals: int = 0
-    """How many Plans were refused. At `REFUSALS_MOST` the Mission takes no more."""
+    """How many Plans were refused in this round. At `REFUSALS_MOST` the Mission takes no more."""
+    round: int = 1
+    """Which Plan of the Mission this is. A Mission the Owner sent back takes a new one."""
 
 
 @dataclass(frozen=True)
@@ -211,11 +216,26 @@ class MissionBooks:
         return [_mission(row) for row in found]
 
     def tasks(self, mission_id: int) -> list[MissionTask]:
-        """The Tasks of the Mission's Plan in order, the Review last. [] while it has no Plan."""
+        """The Tasks of the Mission's Plan in order, the Review last: of the Plan it has now.
+        [] while it has no Plan."""
         rows = self._store.read(
-            f"SELECT {_TASK} FROM mission_tasks WHERE mission_id = ? ORDER BY position", (mission_id,)
+            f"SELECT {_TASK} FROM mission_tasks WHERE mission_id = ?"
+            " AND round = (SELECT round FROM missions WHERE id = ?) ORDER BY position",
+            (mission_id, mission_id),
         )
         return [_task(row) for row in rows]
+
+    def history(self, mission_id: int) -> list[tuple[int, list[MissionTask]]]:
+        """The Tasks of each earlier Plan of a Mission that was sent back, oldest round first."""
+        rows = self._store.read(
+            f"SELECT round, {_TASK} FROM mission_tasks WHERE mission_id = ?"
+            " AND round < (SELECT round FROM missions WHERE id = ?) ORDER BY round, position",
+            (mission_id, mission_id),
+        )
+        rounds: dict[int, list[MissionTask]] = {}
+        for number, *row in rows:
+            rounds.setdefault(number, []).append(_task(tuple(row)))
+        return list(rounds.items())
 
     def mission_of(self, board_id: str) -> Mission | None:
         """The Mission that Task of the task board belongs to, if it is a Mission's."""
@@ -262,6 +282,9 @@ class MissionBooks:
                 "UPDATE missions SET state = ?, owners_call = ?, ended_at = ? WHERE id = ?",
                 (call, call, ended, mission_id),
             )
+            if call == "sent_back":
+                # The Lead plans again, and that Plan gets tries of its own.
+                db.execute("UPDATE missions SET plan_refusals = 0, plan_refusal = '' WHERE id = ?", (mission_id,))
 
         self._store.write(work)
         return self._existing(mission_id)
@@ -274,17 +297,20 @@ class MissionBooks:
         self._store.write(lambda db: self._keep_plan(db, mission_id, plan, board_ids, lead_session))
         return self._existing(mission_id)
 
-    def _must_be_planning(self, db: sqlite3.Connection, mission_id: int) -> None:
-        found = db.execute("SELECT state FROM missions WHERE id = ?", (mission_id,)).fetchone()
+    def _must_be_planning(self, db: sqlite3.Connection, mission_id: int) -> int:
+        """The round a Plan handed over now would be: the Mission must be waiting for one. A Mission
+        that was sent back waits for its next."""
+        found = db.execute("SELECT state, round FROM missions WHERE id = ?", (mission_id,)).fetchone()
         if found is None:
             raise LookupError(f"There is no Mission {mission_id}.")
-        if found[0] != "planning":
+        if found[0] not in PLANNABLE:
             raise AlreadyPlanned(found[0])
+        return found[1] + 1 if found[0] == "sent_back" else found[1]
 
     def _keep_plan(
         self, db: sqlite3.Connection, mission_id: int, plan: Plan, board_ids: list[str], lead_session: str
     ) -> None:
-        self._must_be_planning(db, mission_id)
+        this_round = self._must_be_planning(db, mission_id)
         ids = _board_ids(board_ids, plan)
         if ids is None:
             raise ValueError("The task board did not make one Task for each Task of the Plan and one for the Review.")
@@ -296,14 +322,15 @@ class MissionBooks:
         rows.append((len(ids), ids[-1], REVIEW_TITLE, plan.reviewer, "review", "", plan.finish_line, everything))
         for position, board_id, title, agent, kind, what, finish_line, after in rows:
             db.execute(
-                "INSERT INTO mission_tasks (mission_id, position, board_id, title, agent, kind, what, finish_line, after)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (mission_id, position, board_id, title, agent, kind, what, finish_line, json.dumps(after)),
+                "INSERT INTO mission_tasks (mission_id, round, position, board_id, title, agent, kind, what,"
+                " finish_line, after) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (mission_id, this_round, position, board_id, title, agent, kind, what, finish_line, json.dumps(after)),
             )
         db.execute(
-            "UPDATE missions SET state = 'working', finish_line = ?, reviewer = ?, planned_at = ?, plan_refusal = '',"
+            "UPDATE missions SET state = 'working', round = ?, owners_call = NULL, finish_line = ?, reviewer = ?,"
+            " planned_at = ?, plan_refusal = '',"
             " lead_session = CASE WHEN ? != '' THEN ? ELSE lead_session END WHERE id = ?",
-            (plan.finish_line, plan.reviewer, self._now(), lead_session, lead_session, mission_id),
+            (this_round, plan.finish_line, plan.reviewer, self._now(), lead_session, lead_session, mission_id),
         )
 
     def note_refusal(self, mission_id: int, reason: str, *, lead_session: str = "") -> int:
@@ -313,7 +340,8 @@ class MissionBooks:
         def work(db: sqlite3.Connection) -> int:
             db.execute(
                 "UPDATE missions SET plan_refusal = ?, plan_refusals = plan_refusals + 1,"
-                " lead_session = CASE WHEN ? != '' THEN ? ELSE lead_session END WHERE id = ? AND state = 'planning'",
+                " lead_session = CASE WHEN ? != '' THEN ? ELSE lead_session END"
+                " WHERE id = ? AND state IN ('planning', 'sent_back')",
                 (reason, lead_session, lead_session, mission_id),
             )
             found = db.execute("SELECT plan_refusals FROM missions WHERE id = ?", (mission_id,)).fetchone()
@@ -337,7 +365,7 @@ class MissionBooks:
             return Answer(False, f"Only the Lead of Mission {mission.id} hands over its Plan. You are not its Lead.")
         if mission.state == "stopped":
             return Answer(False, f"Mission {mission.id} was stopped by the Owner. It takes no Plan.")
-        if mission.state != "planning":
+        if mission.state not in PLANNABLE:
             return Answer(True, ALREADY)
         if mission.plan_refusals >= REFUSALS_MOST:
             return Answer(False, no_more(mission.id))
@@ -354,12 +382,15 @@ class MissionBooks:
         if board is None:
             return Answer(False, NO_BOARD)
 
+        # A new Plan after Send back builds on what the round before it handed over.
+        earlier = [task.board_id for task in self.tasks(mission.id)] if mission.state == "sent_back" else []
         made: list[str] = []
 
         def work(db: sqlite3.Connection) -> None:
             self._must_be_planning(db, mission.id)
             ids = board.create(
-                plan, mission_id=mission.id, lead=mission.lead, lead_session=session, model=mission.model
+                plan, mission_id=mission.id, lead=mission.lead, lead_session=session, model=mission.model,
+                earlier=earlier,
             )
             if isinstance(ids, (list, tuple)):
                 made.extend(i for i in ids if isinstance(i, str) and i)
@@ -421,6 +452,19 @@ class MissionBooks:
             if state != mission.state:
                 mission = self.set_state(mission_id, state)
         return _seen(mission, kept, seen)
+
+    def look_back(self, mission_id: int, board: object) -> list[tuple[int, Seen]]:
+        """Each earlier round of a Mission that was sent back, oldest first, as its Tasks ended:
+        what they handed over and what the reviewer said. Their states are None when the board
+        cannot be read."""
+        mission = self.get(mission_id)
+        if mission is None:
+            return []
+        rounds = []
+        for number, kept in self.history(mission_id):
+            states = _states(board, [task.board_id for task in kept])
+            rounds.append((number, _seen(mission, kept, states)))
+        return rounds
 
     def _release(
         self, board: object, kept: list[MissionTask], states: dict[str, TaskState], may_run: Callable[[str], bool]
@@ -484,7 +528,8 @@ class MissionBooks:
         Lead's calls in its own conversation from the moment the Mission started until its Plan was
         accepted. What the Lead says about the Mission later cannot be told from its other talk."""
         mission = self._existing(mission_id)
-        board_ids = [task.board_id for task in self.tasks(mission_id)]
+        # Every round's Tasks: a Mission that was sent back cost what all its Plans cost.
+        board_ids = [row[0] for row in self._store.read("SELECT board_id FROM mission_tasks WHERE mission_id = ?", (mission_id,))]
         parts: list[str] = []
         values: list[object] = []
         if board_ids:

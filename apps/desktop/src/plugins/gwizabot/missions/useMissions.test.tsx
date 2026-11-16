@@ -62,7 +62,8 @@ const mission = (state: MissionState, id = 3) => ({
   endedAt: null,
   ownersCall: null,
   planRefusal: '',
-  planRefusals: 0
+  planRefusals: 0,
+  round: 1
 })
 
 const line = (state: MissionState, id = 3): MissionLine => ({
@@ -82,7 +83,8 @@ const page = (state: MissionState): MissionPage => ({
   tasks: [],
   review: null,
   verdict: null,
-  cost: { company: 0, byAgent: {}, unpricedCalls: 0, unpricedModels: [], unpricedByAgent: {}, onPlanCalls: 0, onPlanByAgent: {} }
+  cost: { company: 0, byAgent: {}, unpricedCalls: 0, unpricedModels: [], unpricedByAgent: {}, onPlanCalls: 0, onPlanByAgent: {} },
+  earlier: []
 })
 
 beforeEach(() => {

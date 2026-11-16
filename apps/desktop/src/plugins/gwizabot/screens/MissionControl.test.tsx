@@ -103,7 +103,8 @@ const mission = (id: number, state: MissionState, over: Partial<MissionLine> = {
     endedAt: null,
     ownersCall: null,
     planRefusal: '',
-    planRefusals
+    planRefusals,
+    round: 1
   },
   board: true,
   waitingReason: null,

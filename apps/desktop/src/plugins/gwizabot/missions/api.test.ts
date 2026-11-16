@@ -18,7 +18,8 @@ const WIRE_MISSION = {
   ended_at: null,
   owners_call: null,
   plan_refusal: '',
-  plan_refusals: 2
+  plan_refusals: 2,
+  round: 2
 }
 
 const MISSION = {
@@ -35,7 +36,8 @@ const MISSION = {
   endedAt: null,
   ownersCall: null,
   planRefusal: '',
-  planRefusals: 2
+  planRefusals: 2,
+  round: 2
 }
 
 const WIRE_STATE = {
@@ -78,7 +80,15 @@ const WIRE_PAGE = {
   tasks: [wireTask(), wireTask({ position: 2, title: 'Compare the prices', agent: 'shema', after: [1], state: null })],
   review: wireTask({ position: 3, title: 'Review', agent: 'teta', kind: 'review', what: '', after: [1, 2], state: null }),
   verdict: { passes: false, reasons: 'Two prices have no source.' },
-  cost: WIRE_COST
+  cost: WIRE_COST,
+  earlier: [
+    {
+      round: 1,
+      tasks: [wireTask()],
+      review: wireTask({ position: 2, title: 'Review', agent: 'teta', kind: 'review', what: '', after: [1] }),
+      verdict: { passes: false, reasons: 'No sources at all.' }
+    }
+  ]
 }
 
 let rest: ReturnType<typeof vi.fn>
@@ -130,6 +140,18 @@ describe('missionsApi', () => {
       onPlanCalls: 2,
       onPlanByAgent: { shema: 2 }
     })
+  })
+
+  it('reads the rounds before this one of a Mission that was sent back', async () => {
+    rest.mockResolvedValue(WIRE_PAGE)
+
+    const page = await missionsApi.page(3)
+
+    expect(page.mission.round).toBe(2)
+    expect(page.earlier).toHaveLength(1)
+    expect(page.earlier[0]).toMatchObject({ round: 1, verdict: { passes: false, reasons: 'No sources at all.' } })
+    expect(page.earlier[0].tasks[0]).toMatchObject({ title: 'Find three suppliers', now: { status: 'done' } })
+    expect(page.earlier[0].review).toMatchObject({ kind: 'review', agent: 'teta' })
   })
 
   it('reads a Mission that has no Plan yet', async () => {
@@ -211,11 +233,14 @@ describe('missionsApi', () => {
   })
 
   it('reads a Mission from an add-on that did not count refused Plans yet', async () => {
-    const { plan_refusals: _left_out, ...older } = WIRE_MISSION
+    const { plan_refusals: _left_out, round: _nor_this, ...older } = WIRE_MISSION
+    const { earlier: _nor_these, ...olderPage } = WIRE_PAGE
 
-    rest.mockResolvedValue({ ...WIRE_PAGE, mission: older })
+    rest.mockResolvedValue({ ...olderPage, mission: older })
 
-    expect((await missionsApi.page(3)).mission.planRefusals).toBe(0)
+    const page = await missionsApi.page(3)
+
+    expect([page.mission.planRefusals, page.mission.round, page.earlier]).toEqual([0, 1, []])
   })
 })
 

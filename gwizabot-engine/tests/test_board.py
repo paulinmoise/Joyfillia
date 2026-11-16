@@ -650,3 +650,55 @@ def test_a_mission_that_was_accepted_is_not_stopped_afterwards(books, kb, conn):
 
     assert books.stop(1, board).mission.state == "accepted"
     assert statuses(ids) == ["done", "done", "done"]
+
+
+# ── sent back: a second Plan builds on the first ─────────────────────────────
+
+
+def test_a_second_plan_after_send_back_is_handed_what_the_first_one_did_and_what_the_reviewer_said(books, kb, conn):
+    first = planned(books)
+    finish(kb, conn, first[0], summary="Three suppliers found.")
+    finish(kb, conn, first[1], summary="Supplier B is cheaper.")
+    finish(kb, conn, first[2], summary="Two prices have no source.", metadata={"verdict": "changes"})
+    assert books.look(1, board).mission.state == "for_owner"
+    books.owners_call(1, "sent_back")
+
+    answer = books.hand_over(1, {
+        "finish_line": "Every price has a source that opens.",
+        "tasks": [task("Find the missing sources", "keza"), task("Rewrite the page", "shema", after=[1])],
+        "reviewer": "teta",
+    }, agent="default", session=LEAD_SESSION, board=board)
+
+    assert answer.ok, answer.words
+    second = [one.board_id for one in books.tasks(1)]
+    assert set(second).isdisjoint(first) and statuses(second) == ["ready", "waiting", "waiting"]
+    # The Task that waits for nothing in the new Plan comes after everything of the old one...
+    assert sorted(kb.parent_ids(conn, second[0])) == sorted(first)
+    assert kb.parent_ids(conn, second[1]) == [second[0]] and sorted(kb.parent_ids(conn, second[2])) == sorted(second[:2])
+    # ...so Hermes itself hands its Agent what was done and what the reviewer found wrong.
+    told = kb.build_worker_context(conn, second[0])
+    assert "Two prices have no source." in told and "Supplier B is cheaper." in told
+    # The first Plan's Tasks stay as they ended, as history.
+    assert statuses(first) == ["done", "done", "done"]
+    seen = books.look(1, board)
+    assert (seen.mission.state, seen.mission.round, seen.verdict) == ("working", 2, None)
+    assert [kept.title for kept, _ in seen.tasks] == ["Find the missing sources", "Rewrite the page"]
+
+
+def test_a_mission_in_its_second_round_is_seen_and_stopped_like_any_other(books, kb, conn):
+    first = planned(books)
+    for one in first:
+        finish(kb, conn, one, summary="changes")
+    books.look(1, board)
+    books.owners_call(1, "sent_back")
+    assert books.look(1, board).mission.state == "sent_back"          # nothing on the board moves it on by itself
+    books.hand_over(1, {
+        "finish_line": "A page.", "tasks": [task("Find the missing sources", "keza"), task("Rewrite the page", "shema")],
+        "reviewer": "teta",
+    }, agent="default", session=LEAD_SESSION, board=board)
+    second = [one.board_id for one in books.tasks(1)]
+
+    stopped = books.stop(1, board)
+
+    assert stopped.mission.state == "stopped"
+    assert statuses(second) == ["stopped", "stopped", "stopped"] and statuses(first) == ["done", "done", "done"]

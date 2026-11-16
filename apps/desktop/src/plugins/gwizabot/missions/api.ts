@@ -36,7 +36,10 @@ export interface Mission {
   ownersCall: 'accepted' | 'sent_back' | null
   /** Why the Lead's last Plan was refused, in the words the Lead was given. Empty when none was. */
   planRefusal: string
+  /** How many Plans were refused in this round. */
   planRefusals: number
+  /** Which Plan of the Mission this is. A Mission the Owner sent back takes a new one. */
+  round: number
 }
 
 /** What the task board says of one Task now. */
@@ -94,6 +97,16 @@ export interface MissionPage {
   review: MissionTask | null
   verdict: null | Verdict
   cost: MissionCost
+  /** The rounds before this one, oldest first, when the Owner sent the Mission back. */
+  earlier: EarlierRound[]
+}
+
+/** One earlier Plan of a Mission, as its Tasks ended. */
+export interface EarlierRound {
+  round: number
+  tasks: MissionTask[]
+  review: MissionTask | null
+  verdict: null | Verdict
 }
 
 /** One Mission as one line of the list. */
@@ -124,6 +137,8 @@ interface WireMission {
   plan_refusal: string
   /** Not sent by an add-on installed before refused Plans were counted. */
   plan_refusals?: number
+  /** Not sent by an add-on installed before a Mission could be planned again. */
+  round?: number
 }
 
 interface WireTaskState {
@@ -166,6 +181,7 @@ interface WirePage {
   review: null | WireTask
   verdict: null | Verdict
   cost: WireCost
+  earlier?: { round: number; tasks: WireTask[]; review: null | WireTask; verdict: null | Verdict }[]
 }
 
 interface WireLine {
@@ -193,7 +209,8 @@ function toMission(wire: WireMission): Mission {
     endedAt: wire.ended_at,
     ownersCall: wire.owners_call,
     planRefusal: wire.plan_refusal,
-    planRefusals: wire.plan_refusals ?? 0
+    planRefusals: wire.plan_refusals ?? 0,
+    round: wire.round ?? 1
   }
 }
 
@@ -237,7 +254,13 @@ function toPage(wire: WirePage): MissionPage {
       unpricedByAgent: wire.cost.unpriced_by_agent,
       onPlanCalls: wire.cost.on_plan_calls,
       onPlanByAgent: wire.cost.on_plan_by_agent
-    }
+    },
+    earlier: (wire.earlier ?? []).map(before => ({
+      round: before.round,
+      tasks: before.tasks.map(toTask),
+      review: before.review && toTask(before.review),
+      verdict: before.verdict
+    }))
   }
 }
 

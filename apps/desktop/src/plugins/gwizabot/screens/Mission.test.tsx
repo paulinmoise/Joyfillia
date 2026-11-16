@@ -50,6 +50,7 @@ const record = (state: MissionState, over: Partial<MissionRecord> = {}): Mission
   ownersCall: null,
   planRefusal: '',
   planRefusals: 0,
+  round: 1,
   ...over
 })
 
@@ -91,6 +92,7 @@ const page = (state: MissionState, over: Partial<MissionPage> = {}, of: Partial<
   review: review({ status: 'waiting' }),
   verdict: null,
   cost: { company: 0.42, byAgent: { keza: 0.42 }, unpricedCalls: 0, unpricedModels: [], unpricedByAgent: {}, onPlanCalls: 0, onPlanByAgent: {} },
+  earlier: [],
   ...over
 })
 
@@ -279,12 +281,66 @@ describe('Mission', () => {
     )
   })
 
-  it('sends back with the same care', async () => {
+  it('sending back asks first, and says it means new work that costs more', async () => {
     shows(page('for_owner', REVIEWED))
     render(<Mission />)
     fireEvent.click(button('Send back')!)
 
+    // Asked first: a new Plan means new Tasks, which are paid for.
+    expect(hermes.decideMission).not.toHaveBeenCalled()
+    expect(
+      screen.getByText('Send this back to Gwiza? Gwiza writes a new Plan and your Agents do its Tasks, which costs more.')
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Send it back' }))
+
     await waitFor(() => expect(hermes.decideMission).toHaveBeenCalledWith(record('for_owner'), 'send-back', 'Gwiza'))
+    expect(hermes.decideMission).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the Mission as it is when the Owner does not send it back after all', () => {
+    shows(page('for_owner', REVIEWED))
+    render(<Mission />)
+    fireEvent.click(button('Send back')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }))
+
+    expect(hermes.decideMission).not.toHaveBeenCalled()
+    expect(button('Accept')).not.toBeNull()
+  })
+
+  it('shows the earlier round of a Mission that was sent back, with what the reviewer said then', () => {
+    const earlier = [
+      {
+        round: 1,
+        tasks: [task(1, 'Find three suppliers', 'keza', { status: 'done', summary: 'Three suppliers found.' })],
+        review: review({ status: 'done', summary: 'Two prices have no source.' }),
+        verdict: { passes: false, reasons: 'Two prices have no source.' }
+      }
+    ]
+
+    const tasks = [task(1, 'Find the missing sources', 'keza', { status: 'running' })]
+
+    shows(page('working', { tasks, earlier }, { round: 2 }))
+    render(<Mission />)
+
+    const before = screen.getByRole('region', { name: 'Earlier work, round 1' })
+
+    expect(within(before).getByText('Find three suppliers')).toBeTruthy()
+    expect(within(before).getByText('Three suppliers found.')).toBeTruthy()
+    expect(within(before).getByText('Needs changes')).toBeTruthy()
+    expect(within(before).getByText('Two prices have no source.')).toBeTruthy()
+    // The round that is going on is the one counted at the top.
+    expect(screen.getByTestId('mission-state').textContent).toBe('0 of 1 Tasks done · Keza is working')
+    expect(within(screen.getByRole('list', { name: 'Tasks' })).getAllByRole('listitem')).toHaveLength(1)
+  })
+
+  it('says the Lead is writing a new Plan while a Mission that was sent back waits for it', () => {
+    shows(page('sent_back', REVIEWED))
+    render(<Mission />)
+
+    expect(screen.getByText('You sent this back to Gwiza. Gwiza is writing a new Plan.')).toBeTruthy()
+    expect(screen.getByTestId('mission-state').textContent).toBe('Sent back to Gwiza')
+    expect([button('Accept'), button('Send back')]).toEqual([null, null])
+    expect(button('Stop')).not.toBeNull()
   })
 
   it("shows the engine's own sentence when the Owner's call is refused", async () => {

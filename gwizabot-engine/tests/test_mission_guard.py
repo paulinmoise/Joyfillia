@@ -295,3 +295,19 @@ def test_a_hook_never_sets_a_parked_task_going(root, mission, monkeypatch):
     guard.on_task_moved(task_id="t_1")
 
     assert released == [] and notes(root)["t_1"] == "budget"
+
+
+def test_the_leads_email_after_accept_waits_for_the_owner_like_any_other(root, mission, monkeypatch):
+    """After Accept the Lead is asked, in its own conversation, to email the result. That is not a
+    Task: somebody is watching, so the send is put to the Owner on a card and nothing goes before."""
+    monkeypatch.setattr(guard, "_unattended", lambda: False)
+    monkeypatch.setattr(guard, "_approvals_off", lambda: False)
+
+    asked = guard.before_tool(
+        tool_name="mcp__agentmail__send_message", tool_call_id="c7", session_id="lead-1",
+        args={"to": "owner@example.com", "subject": "Mission 1: the recommendation", "text": "Supplier B."},
+    )
+
+    assert asked["action"] == "approve" and "owner@example.com" in asked["message"]
+    waiting = kept(root, lambda books: books_part.Books(books._store).requests(waiting=True))
+    assert [(r.agent, r.kind, r.outcome) for r in waiting] == [("keza", "email", None)]
