@@ -43,7 +43,9 @@ export function WorkspaceDialog({
   // An Agent that no longer exists keeps the place it had: this dialog cannot show it, so it must not drop it.
   const shown = new Set(staff.map(agent => agent.id))
   const hidden = (ids: string[] = []) => ids.filter(id => !shown.has(id))
-  const chosen = (place: Place) => staff.filter(agent => places[agent.id] === place).map(agent => agent.id)
+  // An Agent that showed up after the dialog opened has no choice made for it yet: it keeps the place it has.
+  const placeNow = (agentId: string) => places[agentId] ?? placeOf(agentId, workspace)
+  const chosen = (place: Place) => staff.filter(agent => placeNow(agent.id) === place).map(agent => agent.id)
 
   const save = (event: FormEvent) => {
     event.preventDefault()
@@ -102,7 +104,7 @@ export function WorkspaceDialog({
                     aria-label={text.roleFor(agent.name)}
                     className="glass-field h-9 rounded-chip px-2.5 text-body font-semibold outline-none focus-visible:border-ink"
                     onChange={event => setPlaces(current => ({ ...current, [agent.id]: event.target.value as Place }))}
-                    value={places[agent.id] ?? 'none'}
+                    value={placeNow(agent.id)}
                   >
                     <option value="none">{text.role.none}</option>
                     <option value="member">{text.role.member}</option>

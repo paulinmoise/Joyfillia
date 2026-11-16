@@ -59,8 +59,8 @@ def _store() -> Iterator[Any]:
     """The store, for one call. A store that will not open is a 503, never an empty Brain."""
     try:
         store = _part("store").BrainStore(_folder(), attempts=3, wait_s=0.1)
-    except Exception as error:
-        _part("store").note_problem(_folder(), agent="owner", operation="open", error=error)
+    except Exception:
+        # Not noted as a problem: the screen that asked shows "cannot be reached" itself.
         raise HTTPException(status_code=503, detail=_UNREACHABLE) from None
     try:
         yield store
@@ -112,16 +112,21 @@ def summary(today_from: str = Query(..., description="Local midnight, as a UTC t
     store_part = _part("store")
     try:
         store = store_part.BrainStore(_folder(), attempts=3, wait_s=0.1)
-    except Exception as error:
-        store_part.note_problem(_folder(), agent="owner", operation="open", error=error)
+    except Exception:
+        # Not noted as a problem: this is asked every few seconds, and the screen says so itself.
         return {"reachable": False}
     try:
         problem = store_part.last_problem(_folder())
+        version = _version()
+        current = {agent for agent, loaded in store.seen_versions().items() if loaded == version}
         return {
             "reachable": True,
+            "version": version,
             **store.counts(today_from=today_from),
             "workspaces": [_workspace(workspace) for workspace in store.workspaces()],
-            "connected": store.seen(),
+            # Only Agents running this version of the add-on: one that loaded the Brain last week
+            # and has since been left on an old or broken copy is not connected.
+            "connected": {agent: at for agent, at in store.seen().items() if agent in current},
             # Only when and who: never the error's own words.
             "problem": problem and {key: problem.get(key, "") for key in ("at", "agent", "operation")},
         }

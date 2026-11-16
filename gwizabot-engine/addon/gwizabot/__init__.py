@@ -17,7 +17,7 @@ from typing import Any
 from agent.memory_provider import MemoryProvider
 
 from . import recall
-from .access import home_for, scope_for, target_for
+from .access import home_for, scope_for, target_for, writable_for
 from .attach import ADDON_NAME, brain_root
 from .store import MAX_TEXT, BrainStore, Workspace, note_problem
 
@@ -63,6 +63,7 @@ class BrainProvider(MemoryProvider):
         self._helper = False
         self._folder: Path | None = None
         self._store: BrainStore | None = None
+        self._open_failure_noted = False
 
     @property
     def name(self) -> str:
@@ -73,8 +74,7 @@ class BrainProvider(MemoryProvider):
 
     def identity_signature(self) -> dict:
         """Hermes keeps an Agent it has started and rebuilds it only when this answer changes.
-        Without one, an Agent that was started before it had the Brain would go on without it
-        until the engine restarted. Asked on every message, of a provider not yet initialized."""
+        Asked on every message, of a provider that has not been initialized, so it is a constant."""
         return {"brain": ADDON_NAME, "version": _VERSION}
 
     def initialize(self, session_id: str, **kwargs: Any) -> None:
@@ -85,17 +85,32 @@ class BrainProvider(MemoryProvider):
         # one today; this holds if that changes.
         self._helper = kwargs.get("agent_context") == "subagent"
         self._folder = brain_root(home) / ADDON_NAME
-        try:
-            self._store = BrainStore(self._folder)
-            self._store.note_seen(self._agent)
-        except Exception as error:
-            self._store = None
-            self._problem("open", error)
+        store = self._opened()
+        if store is not None:
+            try:
+                store.note_seen(self._agent, _VERSION)
+            except Exception as error:
+                # Only the "is connected" mark failed. The Agent keeps the Brain.
+                self._problem("seen", error)
 
     def shutdown(self) -> None:
         if self._store is not None:
             self._store.close()
             self._store = None
+
+    def _opened(self) -> BrainStore | None:
+        """The store, opened now if an earlier try failed: a file that was locked or damaged at
+        the start of a session must not cost the Agent the Brain for the rest of it."""
+        if self._store is None and self._folder is not None:
+            try:
+                self._store = BrainStore(self._folder)
+                self._open_failure_noted = False
+            except Exception as error:
+                # Asked again on every question while it lasts; noted once.
+                if not self._open_failure_noted:
+                    self._open_failure_noted = True
+                    self._problem("open", error)
+        return self._store
 
     def _problem(self, operation: str, error: BaseException) -> None:
         if self._folder is not None:
@@ -104,21 +119,25 @@ class BrainProvider(MemoryProvider):
     # ── what the Agent is given ──────────────────────────────────────────────
 
     def system_prompt_block(self) -> str:
-        if self._store is None:
+        store = self._opened()
+        if store is None:
             return ""
         try:
-            return recall.briefing(self._agent, self._store.workspaces())
+            return recall.briefing(self._agent, store.workspaces())
         except Exception as error:
             self._problem("briefing", error)
             return ""
 
     def prefetch(self, query: str, *, session_id: str = "") -> str:
-        if self._store is None:
+        store = self._opened()
+        if store is None:
             return ""
         try:
             # Read on every question, so a change of Members takes effect at once.
-            workspaces = self._store.workspaces()
-            found = self._store.search(query or "", scope_for(self._agent, workspaces), limit=recall.RECALL_LIMIT)
+            workspaces = store.workspaces()
+            found = store.search(
+                query or "", scope_for(self._agent, workspaces), limit=recall.RECALL_LIMIT, drop_common=True
+            )
             return recall.recall_block(found, _names(workspaces))
         except Exception as error:
             self._problem("recall", error)
@@ -144,7 +163,8 @@ class BrainProvider(MemoryProvider):
     def _remember(self, args: dict[str, Any]) -> str:
         if self._helper:
             return _refusal("A Helper cannot record into the Brain. Give what you found to the Agent you work for.")
-        if self._store is None:
+        store = self._opened()
+        if store is None:
             return _refusal(_UNREACHABLE)
         text = args.get("text")
         if not isinstance(text, str) or not text.strip():
@@ -152,7 +172,7 @@ class BrainProvider(MemoryProvider):
         if len(text.strip()) > MAX_TEXT:
             return _refusal(f"That is too long for one Memory. Record one piece of knowledge, at most {MAX_TEXT} characters.")
 
-        workspaces = self._store.workspaces()
+        workspaces = store.workspaces()
         named = args.get("workspace")
         try:
             layer, workspace_id = target_for(self._agent, workspaces, named if isinstance(named, str) else None)
@@ -160,35 +180,38 @@ class BrainProvider(MemoryProvider):
             return _refusal(str(refused))
         where = _names(workspaces).get(workspace_id, recall.COMPANY)
 
-        known = self._store.same(text, layer=layer, workspace_id=workspace_id)
+        known = store.same(text, layer=layer, workspace_id=workspace_id)
         if known is not None:
             return _answer(ok=True, id=known.id, where=where, already_known=True)
 
-        memory = self._store.record(
+        memory = store.record(
             text=text,
             layer=layer,
             workspace_id=workspace_id,
             recorded_by=self._agent,
-            stated_by_owner=args.get("stated_by_owner") is True,
+            # The Agent's word for it, kept as a report: only the Owner's own hand is "stated by the Owner".
+            stated_by_owner=False,
+            owner_reported=args.get("stated_by_owner") is True,
             source_kind="conversation",
             source_ref=self._session,
         )
         return _answer(ok=True, id=memory.id, where=where)
 
     def _search(self, args: dict[str, Any]) -> str:
-        if self._store is None:
+        store = self._opened()
+        if store is None:
             return _refusal(_UNREACHABLE)
         query = args.get("query")
         if not isinstance(query, str) or not query.strip():
             return _refusal("Say what to search for.")
-        workspaces = self._store.workspaces()
+        workspaces = store.workspaces()
         names = _names(workspaces)
-        found = self._store.search(query, scope_for(self._agent, workspaces), limit=_SEARCH_LIMIT)
+        found = store.search(query, scope_for(self._agent, workspaces), limit=_SEARCH_LIMIT)
         return _answer(
             ok=True,
             memories=[
                 {
-                    "text": memory.text,
+                    "text": " ".join(memory.text.split()),
                     "where": recall.where_label(memory, names),
                     "who": recall.who_label(memory),
                     "date": recall.date_label(memory),
@@ -203,21 +226,28 @@ class BrainProvider(MemoryProvider):
         """Hermes calls this after the Agent writes to its built-in notes, so business
         knowledge jotted there still reaches the Workspace. A removed note stays in the
         Brain: Agents prune their notes for room, not because the knowledge stopped being true."""
-        if self._store is None or self._helper or action not in ("add", "replace"):
+        if self._helper or action not in ("add", "replace"):
+            return
+        store = self._opened()
+        if store is None:
             return
         try:
             text = fit(content if isinstance(content, str) else "")
             if not text:
                 return
+            workspaces = store.workspaces()
+            try:
+                layer, workspace_id = home_for(self._agent, workspaces)
+            except PermissionError:
+                return  # an Agent in no Workspace keeps its notes to itself
             if action == "replace":
                 old = (metadata or {}).get("old_text")
-                if isinstance(old, str) and self._store.replace_note(
-                    recorded_by=self._agent, old_text=old, new_text=text
+                if isinstance(old, str) and store.replace_note(
+                    recorded_by=self._agent, old_text=old, new_text=text, within=writable_for(self._agent, workspaces)
                 ):
                     return
-            layer, workspace_id = home_for(self._agent, self._store.workspaces())
-            if self._store.same(text, layer=layer, workspace_id=workspace_id) is None:
-                self._store.record(
+            if store.same(text, layer=layer, workspace_id=workspace_id) is None:
+                store.record(
                     text=text,
                     layer=layer,
                     workspace_id=workspace_id,

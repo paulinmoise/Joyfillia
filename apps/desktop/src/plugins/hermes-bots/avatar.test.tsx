@@ -140,6 +140,7 @@ describe('rendering a blob face', () => {
   })
 
   it('puts every silhouette inside its own frozen band', async () => {
+    // GWIZABOT: see the note on the first test above.
     const { BLOB_KINDS, HermesBotFace: BotFace } = await import('./avatar')
 
     for (const kind of BLOB_KINDS) {
@@ -187,6 +188,7 @@ describe('an SDK that predates blobatarSvg', () => {
       }
     })
 
+    // GWIZABOT: see the note on the first test above.
     const { HermesBotFace: BotFace, defaultShapeFor } = await import('./avatar')
     const { container } = render(<BotFace color="#38bdf8" name="agent" shape="blobatar" size={32} />)
 

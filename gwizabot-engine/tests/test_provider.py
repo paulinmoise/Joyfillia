@@ -76,11 +76,10 @@ def test_the_chief_of_staff_records_into_company_memory_and_everyone_is_given_it
     assert answer["where"] == "Company memory"
     for agent in ("keza", "teta"):
         given = provider(root, agent).prefetch("how long should a report be?")
-        assert "one page (Company memory, the Owner said" in given
+        assert "one page (Company memory, the Chief of Staff noted, as said by the Owner" in given
     [kept] = everything(root)
-    assert (kept.layer, kept.recorded_by, kept.stated_by_owner, kept.source_kind, kept.source_ref) == (
-        "company", "default", True, "conversation", "s1",
-    )
+    assert (kept.layer, kept.recorded_by, kept.stated_by_owner, kept.owner_reported) == ("company", "default", False, True)
+    assert (kept.source_kind, kept.source_ref) == ("conversation", "s1")
 
 
 def test_remembering_into_a_workspace_it_does_not_belong_to_is_refused_in_words(root, bakery):
@@ -88,7 +87,7 @@ def test_remembering_into_a_workspace_it_does_not_belong_to_is_refused_in_words(
 
     answer = remember(teta, "Sneaking this in", workspace="Bakery")
 
-    assert answer["ok"] is False and "Bakery" in answer["error"] and "Company memory" in answer["error"]
+    assert answer["ok"] is False and "Bakery" in answer["error"] and "cannot record" in answer["error"]
     assert everything(root) == []
 
 
@@ -183,6 +182,7 @@ def test_the_agent_is_known_from_its_folder_when_hermes_does_not_name_it(root, b
 
     assert {m.recorded_by for m in everything(root)} == {"keza"}
     assert remember(provider(root, "default", identity="custom"), "From the first Agent")["where"] == "Company memory"
+    assert remember(provider(root, "default", identity=""), "Also from the first Agent")["where"] == "Company memory"
 
 
 def test_loading_the_brain_marks_the_agent_as_connected(root, bakery):
@@ -246,15 +246,15 @@ def test_nothing_the_agent_said_is_written_to_the_problems_file(root, bakery):
 
 
 def test_two_providers_in_one_program_keep_their_own_agent(root, bakery):
-    keza, teta = provider(root, "keza"), provider(root, "teta")
+    keza, chief = provider(root, "keza"), provider(root, "default")
 
     remember(keza, "Known to the bakery only")
-    remember(teta, "Known to the whole Company")
+    remember(chief, "Known to the whole Company")
 
-    assert "Bakery" in keza.system_prompt_block() and "Bakery" not in teta.system_prompt_block()
+    assert "Bakery" in keza.system_prompt_block() and "Bakery" not in chief.system_prompt_block()
     assert {m.text: m.recorded_by for m in everything(root)} == {
         "Known to the bakery only": "keza",
-        "Known to the whole Company": "teta",
+        "Known to the whole Company": "default",
     }
 
 

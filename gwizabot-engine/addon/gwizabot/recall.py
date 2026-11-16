@@ -3,12 +3,17 @@ holds on the question in front of it, and the descriptions of its two tools.
 
 Pure text-building, kept apart from the provider so the wording can be read, tested and
 changed in one place. Every character here is paid for on every message, so it is short.
+
+What an Agent is given here is read by a model as fact. So a line says "the Owner said"
+only for what the Owner typed or corrected with their own hand, and a Memory can never
+break out of its one line.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from .access import CHIEF_OF_STAFF
 from .store import Memory, Workspace
 
 RECALL_LIMIT = 6
@@ -67,10 +72,12 @@ def where_label(memory: Memory, names: Mapping[int, str]) -> str:
 
 
 def who_label(memory: Memory) -> str:
-    if memory.stated_by_owner and memory.edited_at:
+    """Who stands behind a Memory. "The Owner" only for the Owner's own hand."""
+    if memory.stated_by_owner:
         # An Agent that met the old version earlier must see that this one replaces it.
-        return "the Owner corrected this"
-    return "the Owner said" if memory.stated_by_owner else f"{memory.recorded_by} noted"
+        return "the Owner corrected this" if memory.edited_at else "the Owner said"
+    recorder = "the Chief of Staff" if memory.recorded_by == CHIEF_OF_STAFF else memory.recorded_by
+    return f"{recorder} noted, as said by the Owner" if memory.owner_reported else f"{recorder} noted"
 
 
 def date_label(memory: Memory) -> str:
@@ -79,7 +86,10 @@ def date_label(memory: Memory) -> str:
 
 
 def recall_line(memory: Memory, names: Mapping[int, str]) -> str:
-    text = memory.text if len(memory.text) <= _MAX_LINE_TEXT else memory.text[:_MAX_LINE_TEXT].rstrip() + "…"
+    # One line, whatever the Memory contains: a line break inside it would read as a second Memory.
+    text = " ".join(memory.text.split())
+    if len(text) > _MAX_LINE_TEXT:
+        text = text[:_MAX_LINE_TEXT].rstrip() + "…"
     return f"- {text} ({where_label(memory, names)}, {who_label(memory)}, {date_label(memory)})"
 
 
@@ -105,8 +115,10 @@ def briefing(agent_id: str, workspaces: Sequence[Workspace]) -> str:
         place = f"You record into {mine[0]}, which its Members share."
         if len(mine) > 1:
             place += f" You are also a Member of {_listed(mine[1:])}: name the Workspace to record there."
-    else:
+    elif agent_id == CHIEF_OF_STAFF:
         place = f"You record into {COMPANY}, which every Agent reads."
+    else:
+        place = f"You are not a Member of a Workspace yet, so you cannot record into the Brain. You can read {COMPANY}."
     if read_only:
         place += f" You can also read {_listed(read_only)}."
 
@@ -115,8 +127,8 @@ def briefing(agent_id: str, workspaces: Sequence[Workspace]) -> str:
             "# The Brain",
             "You share a Brain with the other Agents of this Company. It outlives every conversation.",
             "- What the Brain holds on a question is given to you with the question. Use brain_search to look further.",
-            "- The Brain is the Company's record. Where it differs from something said earlier in this conversation, "
-            "the Brain is right, above all a line the Owner said or corrected. Do not ask which one is correct.",
+            "- The Brain is the Company's record. Where a line the Owner said or corrected differs from something "
+            "said earlier in this conversation, the Brain is right. Do not ask which one is correct.",
             "- When you learn a fact, decision, preference or finding that the Owner or another Agent will need "
             "later, record it with brain_remember: one piece of knowledge per call, as a sentence that makes "
             "sense on its own.",

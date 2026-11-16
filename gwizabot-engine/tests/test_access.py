@@ -26,12 +26,19 @@ def test_an_agent_outside_the_workspace_sees_only_company_memory():
 
 def test_a_reader_sees_the_workspace_but_cannot_record_there():
     assert scope_for("ganza", [BAKERY, LENDING]) == Scope(company=True, workspace_ids=frozenset({1}))
-    assert home_for("ganza", [BAKERY, LENDING]) == ("company", None)
+    with pytest.raises(PermissionError):
+        home_for("ganza", [BAKERY, LENDING])
     with pytest.raises(PermissionError):
         target_for("ganza", [BAKERY, LENDING], "Bakery")
+    with pytest.raises(PermissionError):
+        target_for("ganza", [BAKERY, LENDING], None)
 
 
-def test_an_agent_with_no_workspace_records_into_company_memory():
+def test_only_the_chief_of_staff_records_into_company_memory_without_a_workspace():
+    with pytest.raises(PermissionError, match="not a Member of any Workspace"):
+        home_for("teta", [BAKERY, LENDING])
+    with pytest.raises(PermissionError):
+        target_for("teta", [BAKERY, LENDING], "Company memory")
     assert home_for("default", [BAKERY, LENDING]) == ("company", None)
     assert target_for("default", [BAKERY, LENDING], None) == ("company", None)
     assert target_for("default", [BAKERY, LENDING], "Company memory") == ("company", None)

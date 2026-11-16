@@ -63,7 +63,7 @@ def test_a_memory_comes_back_with_everything_it_carries(store):
 
     found = store.get(recorded.id)
 
-    assert found == recorded
+    assert found == recorded and found.owner_reported is False
     assert (found.text, found.layer, found.workspace_id) == ("The cake supplier delivers on Fridays", "workspace", 1)
     assert (found.recorded_by, found.stated_by_owner) == ("keza", False)
     assert (found.source_kind, found.source_ref) == ("conversation", "c-1")
@@ -88,12 +88,15 @@ def test_search_finds_a_memory_by_one_of_its_words(store):
     assert texts(store.search("supplier", EVERYTHING)) == ["The cake supplier delivers on Fridays"]
 
 
-def test_what_the_owner_stated_comes_before_what_an_agent_inferred(store):
-    by_agent(store, "Delivery day is probably Friday, delivery delivery")
-    by_agent(store, "Delivery day is Thursday", stated_by_owner=True)
-    by_agent(store, "Delivery day might move, delivery delivery delivery")
+def test_what_the_owner_stated_comes_before_what_an_agent_inferred_when_both_match_alike(store):
+    by_agent(store, "Delivery day is probably Friday")
+    store.record(
+        text="Delivery day is surely Thursday", layer="workspace", workspace_id=1, recorded_by="owner",
+        stated_by_owner=True, source_kind="owner",
+    )
+    by_agent(store, "Delivery day might soon move")
 
-    assert texts(store.search("delivery", EVERYTHING))[0] == "Delivery day is Thursday"
+    assert texts(store.search("delivery day", EVERYTHING))[0] == "Delivery day is surely Thursday"
 
 
 def test_newer_comes_before_older_when_both_match_alike(store):
@@ -120,6 +123,9 @@ def test_correcting_a_memory_that_is_not_there_says_so(store):
 
 
 def test_a_deleted_memory_is_gone_from_search_and_from_the_file(folder):
+    # A second program keeps the store open throughout, as every running Agent does: closing the
+    # last connection empties the write-ahead file by itself, which would hide a missing wipe.
+    other = BrainStore(folder)
     store = with_two_workspaces(BrainStore(folder))
     kept = by_agent(store, "The landlord is called Mugisha")
     gone = by_agent(store, "The safe code word is zanzibar")
@@ -135,6 +141,7 @@ def test_a_deleted_memory_is_gone_from_search_and_from_the_file(folder):
 
     on_disk = b"".join(path.read_bytes() for path in folder.iterdir() if path.name.startswith("brain.db"))
     assert b"zanzibar" not in on_disk and b"Mugisha" in on_disk
+    other.close()
 
 
 def test_a_reader_sees_only_its_scope(store):
@@ -209,7 +216,8 @@ def test_prefix_search_finds_a_word_being_typed(store):
 
 def test_a_query_is_made_of_plain_quoted_words():
     assert fts_query("Who is our oven-supplier?") == '"Who" OR "is" OR "our" OR "oven" OR "supplier"'
-    assert fts_query("a b cd", prefix=True) == '"cd"*'
+    assert fts_query("a b cd") == '"cd"'
+    assert fts_query("a b cd", prefix=True) == '"a"* OR "b"* OR "cd"*'
     assert fts_query("snake_case") == '"snake" OR "case"'
     assert fts_query("  ") == "" and fts_query("\U0001f642 !") == ""
     assert len(fts_query(" ".join(f"word{n}" for n in range(40))).split(" OR ")) == 12
@@ -260,11 +268,13 @@ def test_an_agents_note_that_changes_updates_its_memory(store):
     by_agent(store, "Flour price rose 8%", agent="shema", source_kind="notes", source_ref="")
     by_agent(store, "Flour price rose 8%", source_kind="conversation")
 
-    changed = store.replace_note(recorded_by="keza", old_text="Flour price rose 8%", new_text="Flour price rose 11%")
+    changed = store.replace_note(
+        recorded_by="keza", old_text="Flour price rose 8%", new_text="Flour price rose 11%", within=EVERYTHING
+    )
 
     assert changed.id == note.id and changed.text == "Flour price rose 11%" and changed.edited_at is not None
     assert sorted(texts(store.search("flour", EVERYTHING))) == ["Flour price rose 11%", "Flour price rose 8%", "Flour price rose 8%"]
-    assert store.replace_note(recorded_by="keza", old_text="never written", new_text="x y") is None
+    assert store.replace_note(recorded_by="keza", old_text="never written", new_text="x y", within=EVERYTHING) is None
 
 
 def test_finding_a_memory_that_already_says_the_same_in_the_same_place(store):

@@ -7,6 +7,7 @@ import type { Memory, Summary, Workspace } from '../brain/api'
 const data = vi.hoisted(() => ({
   useSummary: vi.fn(),
   useMemories: vi.fn(),
+  useAttachFailed: vi.fn((): string[] => []),
   refreshSummary: vi.fn(),
   refreshMemories: vi.fn()
 }))
@@ -22,7 +23,11 @@ const api = vi.hoisted(() => ({
 
 const hermes = vi.hoisted(() => ({ useAgents: vi.fn() }))
 
-vi.mock('../brain/useBrain', () => ({ useSummary: data.useSummary, useMemories: data.useMemories }))
+vi.mock('../brain/useBrain', () => ({
+  useSummary: data.useSummary,
+  useMemories: data.useMemories,
+  useAttachFailed: data.useAttachFailed
+}))
 vi.mock('../brain/api', () => ({
   brainApi: api,
   // The engine's sentence rides on the error in these tests.
@@ -65,6 +70,7 @@ const memory = (over: Partial<Memory> & { id: number; text: string }): Memory =>
   sourceKind: 'conversation',
   recordedAt: today(9, 5),
   editedAt: null,
+  ownerReported: false,
   ...over
 })
 
@@ -80,8 +86,11 @@ const REPORTS = memory({
   sourceKind: 'owner'
 })
 
-const reachable = (over: Partial<Extract<Summary, { reachable: true }>> = {}): Summary => ({
+type Reachable = Extract<Summary, { reachable: true }>
+
+const reachable = (over: Partial<Reachable> = {}): Reachable => ({
   reachable: true,
+  version: 6,
   company: 1,
   workspace: 2,
   newToday: 2,
@@ -91,9 +100,14 @@ const reachable = (over: Partial<Extract<Summary, { reachable: true }>> = {}): S
   ...over
 })
 
-function show(summary: null | Summary = reachable(), memories: Memory[] = [REPORTS, SUPPLIER], failed = false) {
-  data.useSummary.mockReturnValue({ summary, refresh: data.refreshSummary })
-  data.useMemories.mockReturnValue({ memories, loading: false, failed, refresh: data.refreshMemories })
+/** What the hooks hand the screen. `summary` is the last good answer; `unreachable` says it may be old. */
+function given(summary: null | Reachable, memories: Memory[], unreachable = false, loading = false) {
+  data.useSummary.mockReturnValue({ summary, unreachable, refresh: data.refreshSummary })
+  data.useMemories.mockReturnValue({ memories, loading, failed: false, refresh: data.refreshMemories })
+}
+
+function show(summary: null | Reachable = reachable(), memories: Memory[] = [REPORTS, SUPPLIER], unreachable = false) {
+  given(summary, memories, unreachable)
 
   return render(<Brain />)
 }
@@ -103,6 +117,7 @@ const lastFilter = () => data.useMemories.mock.calls.at(-1)?.[0]
 
 beforeEach(() => {
   hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'ready' })
+  data.useAttachFailed.mockReturnValue([])
 
   for (const call of Object.values(api)) {
     call.mockResolvedValue(undefined)
@@ -178,21 +193,53 @@ describe('Brain', () => {
   })
 
   it('says the Brain is not reachable instead of showing zero', () => {
-    const { container } = show({ reachable: false }, [])
+    const { container } = show(null, [], true)
 
     expect(screen.getByRole('status').textContent).toBe("The Brain can't be reached. Trying again…")
     expect(container.textContent ?? '').not.toMatch(/\d+ Memor|new today|Nothing in the Brain/)
     expect(screen.queryByRole('button', { name: 'Add a Memory' })).toBeNull()
   })
 
-  it('says the Brain is not reachable when the Memories will not load, too', () => {
-    show(reachable(), [], true)
+  // The review's finding: one failed refresh used to swap the whole screen out, closing an
+  // open dialog and losing what the Owner had typed into it.
+  it('keeps the screen and what the Owner is typing when the Brain drops out, and says so', () => {
+    const view = show()
 
+    fireEvent.click(screen.getByRole('button', { name: 'Add a Memory' }))
+    fireEvent.change(screen.getByLabelText('What should your Company know?'), { target: { value: 'Half a sentence' } })
+
+    given(reachable(), [REPORTS, SUPPLIER], true)
+    view.rerender(<Brain />)
+
+    expect((screen.getByLabelText('What should your Company know?') as HTMLTextAreaElement).value).toBe('Half a sentence')
     expect(screen.getByRole('status').textContent).toBe("The Brain can't be reached. Trying again…")
+    expect(screen.getByText('The oven supplier is Kigali Steel')).toBeTruthy()
+    expect(view.container.querySelector('[data-stale="true"]')).toBeTruthy()
+  })
+
+  it('does not say "nothing here" while the list is still on its way', () => {
+    given(reachable(), [], false, true)
+    const { container } = render(<Brain />)
+
+    expect(container.textContent ?? '').not.toMatch(/Nothing here yet|Nothing in the Brain yet/)
+  })
+
+  it('says when an Agent only reports that the Owner said something', () => {
+    show(reachable(), [memory({ id: 6, text: 'Delivery is on Thursday', ownerReported: true })])
+
+    expect(within(row('Delivery is on Thursday')).getByText(/Keza says you said this/)).toBeTruthy()
+    expect(within(row('Delivery is on Thursday')).queryByText('You said this')).toBeNull()
+  })
+
+  it('names an Agent the last attempt to connect failed for, even if it loaded the Brain before', () => {
+    data.useAttachFailed.mockReturnValue(['keza'])
+    show()
+
+    expect(screen.getByText('Keza is not connected to the Brain yet.')).toBeTruthy()
   })
 
   it('says it is opening while nothing is known yet', () => {
-    show(null, [])
+    show(null, [], false)
 
     expect(screen.getByRole('status').textContent).toBe('Opening the Brain…')
   })

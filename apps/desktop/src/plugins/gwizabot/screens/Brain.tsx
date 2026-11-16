@@ -3,7 +3,7 @@ import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useState
 import type { GwizaAgent } from '../agents'
 import { brainApi, type Layer, type Memory, refusal, type Workspace } from '../brain/api'
 import { dayLabel, notConnected, problemToday, whereLabel, whoRecorded } from '../brain/model'
-import { useMemories, useSummary } from '../brain/useBrain'
+import { useAttachFailed, useMemories, useSummary } from '../brain/useBrain'
 import { useAgents } from '../hermes'
 import { t } from '../i18n'
 import { cn } from '../ui/cn'
@@ -35,11 +35,12 @@ type Change = (work: () => Promise<unknown>) => Promise<void>
 /** Everything the Company knows: search it, add to it, correct it, move it, delete it. */
 export function Brain() {
   const { agents, reach } = useAgents()
-  const { summary, refresh: refreshSummary } = useSummary()
+  const { summary, unreachable, refresh: refreshSummary } = useSummary()
+  const attachFailed = useAttachFailed()
   const [typed, setTyped] = useState('')
   const [query, setQuery] = useState('')
   const [place, setPlace] = useState<Place>(EVERYWHERE)
-  const { memories, failed, refresh: refreshMemories } = useMemories({ query, ...place })
+  const { memories, loading, failed, refresh: refreshMemories } = useMemories({ query, ...place })
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<'new' | null | Workspace>(null)
 
@@ -56,11 +57,14 @@ export function Brain() {
     refreshSummary()
   }
 
-  if (summary === null || !summary.reachable || failed) {
+  // What is on screen may be old while the Brain cannot be reached.
+  const stale = unreachable || failed
+
+  if (summary === null) {
     return (
       <Frame>
         <Glass className="self-start px-6 py-5" role="status">
-          <p className="text-body-lg text-ink-soft">{summary === null ? text.states.loading : text.states.unreachable}</p>
+          <p className="text-body-lg text-ink-soft">{stale ? text.states.unreachable : text.states.loading}</p>
         </Glass>
       </Frame>
     )
@@ -70,12 +74,19 @@ export function Brain() {
   const names = Object.fromEntries(agents.map(agent => [agent.id, agent.name]))
   const total = summary.company + summary.workspace
   const problemAt = problemToday(summary.problem, new Date())
-  const unconnected = reach === 'ready' ? notConnected(agents, summary.connected) : []
+  const unconnected = reach === 'ready' ? notConnected(agents, summary.connected, attachFailed) : []
   const narrowed = place.layer !== undefined || place.workspaceId !== undefined
 
   return (
     <Frame>
-      <div className="flex shrink-0 items-center gap-2.5">
+      {/* The screen stays, with what the Owner has open or half typed. It is dimmed and says why. */}
+      {stale && (
+        <p className="shrink-0 px-2 text-body font-semibold text-ink-soft" role="status">
+          {text.states.unreachable}
+        </p>
+      )}
+
+      <div className={cn('flex shrink-0 items-center gap-2.5', stale && 'opacity-60')} data-stale={stale}>
         <label className="glass-field flex h-12 min-w-0 flex-1 items-center gap-2.5 rounded-sheet pr-[18px] pl-4">
           <IconSearch strokeWidth={2} />
           <input
@@ -95,19 +106,18 @@ export function Brain() {
         </Button>
       </div>
 
-      {problemAt && (
-        <p className="shrink-0 px-2 text-small font-semibold text-stop-ink" role="status">
-          {text.states.problem(problemAt)}
-        </p>
+      {problemAt && !stale && (
+        <p className="shrink-0 px-2 text-small font-semibold text-stop-ink">{text.states.problem(problemAt)}</p>
       )}
 
-      <div className="flex min-h-0 flex-1 gap-3.5">
+      <div className={cn('flex min-h-0 flex-1 gap-3.5', stale && 'opacity-60')}>
         <Glass className="flex min-h-0 min-w-0 flex-1 basis-0 flex-col px-[22px] pt-[18px] pb-2.5">
           <div className="flex shrink-0 items-baseline justify-between gap-3 pb-2">
             <h2 className="font-display text-title font-semibold">{query ? text.list.found(memories.length) : text.list.newest}</h2>
           </div>
           {memories.length === 0 ? (
-            <Empty narrowed={narrowed} query={query} total={total} />
+            // Nothing is said about an empty list until there is a list.
+            !loading && <Empty narrowed={narrowed} query={query} total={total} />
           ) : (
             <ul className="min-h-0 overflow-y-auto">
               {memories.map(memory => (
@@ -234,9 +244,12 @@ function MemoryRow({
       .map(workspace => ({ label: workspace.name, to: { layer: 'workspace' as const, workspaceId: workspace.id } }))
   ]
 
+  const who = whoRecorded(memory, names)
+
   const meta = [
-    text.memory.meta(whoRecorded(memory, names), dayLabel(memory.recordedAt, new Date())),
+    text.memory.meta(who, dayLabel(memory.recordedAt, new Date())),
     text.memory.source[memory.sourceKind],
+    ...(memory.ownerReported ? [text.memory.reported(who)] : []),
     ...(memory.editedAt ? [text.memory.corrected] : [])
   ].join(' · ')
 

@@ -13,6 +13,7 @@ import { BotsPane } from '../hermes-bots/roster-pane'
 
 import { asChiefOfStaff, CHIEF_OF_STAFF_ID, type GwizaAgent, toAgent } from './agents'
 import { brainApi } from './brain/api'
+import { noteAttach } from './brain/useBrain'
 import { useNow } from './clock'
 import { type EngineLiveSession, type EngineProfile, toProfileRows } from './engine'
 import { t } from './i18n'
@@ -32,9 +33,13 @@ const $reachedBefore = atom(false)
 let connectedToBrain = false
 
 /** Gives every Agent the Brain add-on and its setting. An Agent hired a moment ago has
- *  neither. A Brain that cannot be reached is not a reason to stop: its screen says so. */
+ *  neither. What the engine says about each Agent is kept, so the Brain screen can name one
+ *  it failed for. A Brain that cannot be reached is not a reason to stop: its screen says so. */
 function connectAgentsToBrain(): void {
-  void brainApi.attachAgents().catch(() => {})
+  void brainApi
+    .attachAgents()
+    .then(noteAttach)
+    .catch(() => {})
 }
 
 /** Rows the engine serves on this PC. Agents served from another computer are a later feature. */

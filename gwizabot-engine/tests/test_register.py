@@ -131,11 +131,12 @@ def test_an_agent_that_loaded_the_brain_is_remembered_as_seen(root):
     times = iter(["2026-11-16T09:00:00Z", "2026-11-16T09:05:00Z", "2026-11-16T09:10:00Z"])
     store = BrainStore(root / "gwizabot", now=lambda: next(times))
 
-    store.note_seen("keza")
-    store.note_seen("default")
-    store.note_seen("keza")
+    store.note_seen("keza", 3)
+    store.note_seen("default", 4)
+    store.note_seen("keza", 4)
 
     assert store.seen() == {"default": "2026-11-16T09:05:00Z", "keza": "2026-11-16T09:10:00Z"}
+    assert store.seen_versions() == {"default": 4, "keza": 4}
     store.close()
 
 

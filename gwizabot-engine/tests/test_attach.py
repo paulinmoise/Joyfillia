@@ -18,8 +18,16 @@ def test_a_folder_that_only_happens_to_be_called_profiles_is_not_mistaken_for_on
     assert attach.brain_root(Path("profiles")) == Path("profiles")
 
 
+def agent_folder(root, name):
+    """A folder Hermes would count as an Agent: a valid id and one of its own files inside."""
+    home = root / "profiles" / name
+    home.mkdir(parents=True)
+    (home / "config.yaml").write_text("")
+    return home
+
+
 def test_every_agent_is_listed_and_hermess_own_folders_are_not(root):
-    (root / "profiles" / "keza").mkdir(parents=True)
+    agent_folder(root, "keza")
     (root / "profiles" / ".deleted").mkdir()
     (root / "profiles" / "notes.txt").write_text("not an Agent")
 
@@ -27,7 +35,7 @@ def test_every_agent_is_listed_and_hermess_own_folders_are_not(root):
 
 
 def test_every_agent_gets_a_copy_and_the_setting(root, source):
-    (root / "profiles" / "keza").mkdir(parents=True)
+    agent_folder(root, "keza")
     (root / "profiles" / ".deleted").mkdir()
     asked = []
 
@@ -41,7 +49,7 @@ def test_every_agent_gets_a_copy_and_the_setting(root, source):
 
 
 def test_a_second_run_changes_nothing(root, source):
-    (root / "profiles" / "keza").mkdir(parents=True)
+    agent_folder(root, "keza")
     attach.attach_all(root, source, write_setting=lambda home: True)
 
     report = attach.attach_all(root, source, write_setting=lambda home: False)
@@ -79,7 +87,7 @@ def test_the_installed_copy_is_never_copied_onto_itself(root, source):
 
 
 def test_one_agent_failing_does_not_stop_the_others(root, source):
-    (root / "profiles" / "keza").mkdir(parents=True)
+    agent_folder(root, "keza")
 
     def write(home):
         if home.name == "keza":

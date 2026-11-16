@@ -8,7 +8,8 @@ const world = vi.hoisted(() => ({
   open: null as unknown as Mock<(...args: unknown[]) => Promise<null | { openedId: string; registryId: string }>>,
   /** What Hermes's hire dialog was last given. */
   dialog: null as null | { onClose: () => void; open: boolean },
-  attachAgents: null as unknown as Mock<() => Promise<unknown>>
+  attachAgents: null as unknown as Mock<() => Promise<unknown>>,
+  noteAttach: null as unknown as Mock<(report: unknown) => void>
 }))
 
 vi.mock('@hermes/plugin-sdk', async () => {
@@ -46,6 +47,7 @@ vi.mock('../hermes-bots/create-dialog', () => ({
   }
 }))
 vi.mock('./brain/api', () => ({ brainApi: { attachAgents: () => world.attachAgents() } }))
+vi.mock('./brain/useBrain', () => ({ noteAttach: (report: unknown) => world.noteAttach(report) }))
 vi.mock('../hermes-bots/roster-pane', () => ({ BotsPane: () => <button data-bots-pane type="button" /> }))
 vi.mock('react-router', () => ({ useLocation: () => ({ pathname: '/mission-control' }) }))
 
@@ -87,6 +89,7 @@ beforeEach(() => {
   world.live = { data: [], isError: false }
   world.open = vi.fn(async () => ({ openedId: 'c-1', registryId: 'c-1' }))
   world.attachAgents = vi.fn(async () => ({ attached: [], unchanged: [], failed: [] }))
+  world.noteAttach = vi.fn()
   world.dialog = null
   host.state.gateway.set('open')
   host.state.focusedStoredSessionId.set(null)
@@ -196,6 +199,16 @@ describe('connecting Agents to the Brain', () => {
     act(() => world.dialog?.onClose())
 
     expect(world.attachAgents).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps what the engine said about each Agent, so a failed one can be named', async () => {
+    const report = { attached: ['teta'], unchanged: ['default'], failed: [{ agent: 'keza', reason: 'OSError' }] }
+
+    world.attachAgents = vi.fn(async () => report)
+    render(<hermes.HireAgentHost />)
+
+    act(() => world.dialog?.onClose())
+    await vi.waitFor(() => expect(world.noteAttach).toHaveBeenCalledWith(report))
   })
 
   it('is not stopped by a Brain that cannot be reached', async () => {

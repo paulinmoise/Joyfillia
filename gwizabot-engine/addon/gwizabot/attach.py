@@ -28,14 +28,22 @@ def brain_root(hermes_home: str | Path) -> Path:
     return home
 
 
+def _is_agent(home: Path) -> bool:
+    """Hermes's own rule for which folder under `profiles` is a live profile: a valid id, one of
+    its identity files inside, and no deletion marker. Writing settings into any other folder
+    would turn a half-made or half-deleted one into an Agent that shows in the roster."""
+    from hermes_constants import PROFILE_ID_RE, named_profile_is_live
+
+    return home.name != "default" and bool(PROFILE_ID_RE.match(home.name)) and named_profile_is_live(home)
+
+
 def agent_homes(root: Path) -> dict[str, Path]:
     """Every Agent's own folder by its id. The first Agent lives in the data folder itself."""
     homes = {"default": root}
     profiles = root / "profiles"
     if profiles.is_dir():
         for child in sorted(profiles.iterdir()):
-            # Hermes keeps its own bookkeeping here too, in folders that start with a dot.
-            if child.is_dir() and not child.name.startswith("."):
+            if _is_agent(child):
                 homes[child.name] = child
     return homes
 
@@ -64,14 +72,33 @@ def fingerprint(folder: Path) -> str:
 
 
 def place_copy(source: Path, target: Path) -> bool:
-    """Make `target` an exact copy of the add-on in `source`. True when anything changed."""
+    """Make `target` an exact copy of the add-on in `source`. True when anything changed.
+
+    The new copy is made beside the old one and swapped in when it is whole, so a copy that
+    fails half-way (a full disk, a file held by a virus scanner) leaves the Agent on the copy
+    it had. The names in between start with a dot, which Hermes never loads as an add-on.
+    """
     if target.resolve() == source.resolve():
         return False
+    fresh = target.with_name(f".{target.name}.new")
+    stale = target.with_name(f".{target.name}.old")
+    _remove(fresh)
+    _remove(stale)
     if target.is_dir() and not _is_link(target) and fingerprint(target) == fingerprint(source):
         return False
-    _remove(target)
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(source, target, ignore=shutil.ignore_patterns(*_NOT_PART_OF_THE_ADDON))
+    try:
+        shutil.copytree(source, fresh, ignore=shutil.ignore_patterns(*_NOT_PART_OF_THE_ADDON))
+    except BaseException:
+        _remove(fresh)
+        raise
+    if target.exists() or _is_link(target):
+        if _is_link(target):
+            _remove(target)
+        else:
+            target.rename(stale)
+    fresh.rename(target)
+    _remove(stale)
     return True
 
 

@@ -17,6 +17,7 @@ const memory = (over: Partial<Memory> = {}): Memory => ({
   sourceKind: 'conversation',
   recordedAt: '2026-11-16T05:02:00Z',
   editedAt: null,
+  ownerReported: false,
   ...over
 })
 
@@ -84,6 +85,16 @@ describe('notConnected', () => {
 
     expect(notConnected(agents, { default: '2026-11-16T05:00:00Z', keza: '2026-11-16T05:00:00Z' })).toEqual(['Teta'])
     expect(notConnected(agents, { default: 'x', keza: 'x', teta: 'x', gone: 'x' })).toEqual([])
+  })
+
+  it('also names an Agent the last attempt to connect failed for', () => {
+    const agents = [
+      { id: 'keza', name: 'Keza' },
+      { id: 'teta', name: 'Teta' }
+    ]
+
+    expect(notConnected(agents, { keza: 'x', teta: 'x' }, ['teta', 'someone-gone'])).toEqual(['Teta'])
+    expect(notConnected(agents, { keza: 'x' }, ['teta'])).toEqual(['Teta'])
   })
 })
 

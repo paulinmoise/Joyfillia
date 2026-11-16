@@ -11,6 +11,7 @@ store_part = part("store")
 BrainStore = store_part.BrainStore
 
 TODAY_FROM = "2026-11-16T15:00:00Z"
+VERSION = int((ADDON_DIR / "VERSION").read_text())
 
 
 def load_api():
@@ -44,7 +45,8 @@ def bakery(root):
         text="The oven supplier is Kigali Steel", layer="workspace", workspace_id=workspace.id,
         recorded_by="keza", stated_by_owner=False, source_kind="conversation", source_ref="c-1",
     )
-    store.note_seen("keza")
+    store.note_seen("keza", VERSION)
+    store.note_seen("old-copy", VERSION - 1)
     store.close()
     return workspace
 
@@ -77,9 +79,11 @@ def test_the_summary_counts_what_is_new_today(client, bakery):
 
 
 def test_the_summary_says_who_is_connected(client, bakery):
-    connected = client.get("/summary", params={"today_from": TODAY_FROM}).json()["connected"]
+    body = client.get("/summary", params={"today_from": TODAY_FROM}).json()
 
-    assert list(connected) == ["keza"] and connected["keza"].endswith("Z")
+    # An Agent still running an older copy of the add-on does not count: see "old-copy" in the fixture.
+    assert list(body["connected"]) == ["keza"] and body["connected"]["keza"].endswith("Z")
+    assert body["version"] == VERSION
 
 
 def test_the_summary_passes_on_a_noted_problem_without_its_details(client, bakery, root):
@@ -115,6 +119,7 @@ def test_the_owner_adds_a_memory_and_it_is_marked_as_stated_by_the_owner(client,
     memory = made.json()["memory"]
     assert (memory["text"], memory["layer"], memory["workspace_id"]) == ("Delivery day is Thursday", "workspace", bakery.id)
     assert (memory["recorded_by"], memory["stated_by_owner"], memory["source_kind"]) == ("owner", True, "owner")
+    assert memory["owner_reported"] is False
     assert memory["recorded_at"].endswith("Z") and memory["edited_at"] is None
 
 
@@ -216,8 +221,9 @@ def test_a_second_workspace_with_the_same_name_is_refused(client, bakery):
 
 def test_attaching_reports_each_agent(client, root, monkeypatch):
     shutil.copytree(ADDON_DIR, root / "plugins" / "gwizabot", ignore=shutil.ignore_patterns("__pycache__"))
-    (root / "profiles" / "keza").mkdir(parents=True)
-    (root / "profiles" / "teta").mkdir()
+    for agent in ("keza", "teta"):
+        (root / "profiles" / agent).mkdir(parents=True)
+        (root / "profiles" / agent / "config.yaml").write_text("")
     settings_written = []
 
     def write(home):

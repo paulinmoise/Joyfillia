@@ -5,7 +5,7 @@ This repository is a fork of Hermes Agent at release `v0.23.1` (remote `upstream
 ## Rules
 
 1. **The engine is not edited.** Nothing under the Python folders (`agent/`, `gateway/`, `tui_gateway/`, `hermes_cli/`, `tools/`, `plugins/`, `cron/`, and the `.py` files at the root) is changed. Check with:
-   `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(glob)*.py"` (must print nothing; `:(glob)` keeps the match to the root, so `gwizabot-engine/` is not counted).
+   `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` (must print nothing; `:(top,glob)` keeps the match to the fork's root, so `gwizabot-engine/` is not counted).
 2. **GwizaBot's own code lives in `apps/desktop/src/plugins/gwizabot/`.** It is found automatically as a bundled plugin.
 3. **GwizaBot's code for the engine lives in `gwizabot-engine/`**, which is not an engine folder. It is installed by copying it into the data folder: `python gwizabot-engine/install.py`, then `python -m hermes_cli.main gateway restart --detach`. Run both again after changing it. See `gwizabot-engine/README.md`.
 4. **Every edit to a Hermes desktop file carries a comment starting `GWIZABOT:`** saying why, so Hermes updates can be merged later. List them with `git grep -n "GWIZABOT:"`.

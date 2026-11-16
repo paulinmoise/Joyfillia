@@ -54,9 +54,14 @@ export function dayLabel(recordedAt: string, now: Date): string {
   return date.getFullYear() === now.getFullYear() ? short : `${short} ${date.getFullYear()}`
 }
 
-/** The shown names of Agents that have never loaded the Brain. */
-export function notConnected(agents: { id: string; name: string }[], connected: Record<string, string>): string[] {
-  return agents.filter(agent => !(agent.id in connected)).map(agent => agent.name)
+/** The shown names of Agents that are not running the Brain: never loaded it, still on an
+ *  older copy of it, or `failed` at the last attempt to connect them. */
+export function notConnected(
+  agents: { id: string; name: string }[],
+  connected: Record<string, string>,
+  failed: string[] = []
+): string[] {
+  return agents.filter(agent => !(agent.id in connected) || failed.includes(agent.id)).map(agent => agent.name)
 }
 
 /** The local time of a problem the Brain noted today, or null. Yesterday's is not kept on screen. */

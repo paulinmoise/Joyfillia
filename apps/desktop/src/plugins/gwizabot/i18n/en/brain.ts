@@ -46,6 +46,8 @@ export const brain = {
       owner: 'added here'
     },
     youSaid: 'You said this',
+    /** An Agent's word that the Owner said it. Not the same as the Owner's own hand. */
+    reported: (agent: string) => `${agent} says you said this`,
     corrected: 'corrected',
     edit: 'Edit',
     editLabel: 'The corrected Memory',

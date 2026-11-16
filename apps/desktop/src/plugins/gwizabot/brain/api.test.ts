@@ -12,7 +12,8 @@ const WIRE_MEMORY = {
   source_kind: 'conversation',
   source_ref: 'c-1',
   recorded_at: '2026-11-16T09:00:00Z',
-  edited_at: null
+  edited_at: null,
+  owner_reported: true
 }
 
 const MEMORY = {
@@ -24,7 +25,8 @@ const MEMORY = {
   statedByOwner: false,
   sourceKind: 'conversation',
   recordedAt: '2026-11-16T09:00:00Z',
-  editedAt: null
+  editedAt: null,
+  ownerReported: true
 }
 
 const WIRE_WORKSPACE = { id: 2, name: 'Bakery', member_ids: ['keza', 'shema'], reader_ids: ['teta'], memory_count: 3 }
@@ -57,6 +59,7 @@ describe('brainApi', () => {
   it('reads the summary into screen shapes', async () => {
     rest.mockResolvedValue({
       reachable: true,
+      version: 6,
       company: 4,
       workspace: 9,
       new_today: 2,
@@ -70,6 +73,7 @@ describe('brainApi', () => {
     expect(rest).toHaveBeenCalledWith('/summary?today_from=2026-11-15T15%3A00%3A00Z&profile=default', undefined)
     expect(summary).toEqual({
       reachable: true,
+      version: 6,
       company: 4,
       workspace: 9,
       newToday: 2,

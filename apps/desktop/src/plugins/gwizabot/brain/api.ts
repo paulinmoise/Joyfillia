@@ -11,8 +11,10 @@ export interface Memory {
   workspaceId: null | number
   /** 'owner', or the id of the Agent that recorded it. */
   recordedBy: string
-  /** False means an Agent worked it out. */
+  /** True only for what the Owner typed or corrected on the Brain screen. */
   statedByOwner: boolean
+  /** The Agent that recorded it says the Owner said it. Its report, not the Owner's own hand. */
+  ownerReported: boolean
   sourceKind: 'conversation' | 'notes' | 'owner'
   /** UTC. */
   recordedAt: string
@@ -38,11 +40,13 @@ export interface BrainProblem {
 export type Summary =
   | {
       reachable: true
+      /** The version of the Brain add-on the engine has installed. */
+      version: number
       company: number
       workspace: number
       newToday: number
       workspaces: Workspace[]
-      /** Agent id to the last time it loaded the Brain. */
+      /** Agent id to the last time it loaded the Brain, for Agents running that version. */
       connected: Record<string, string>
       problem: BrainProblem | null
     }
@@ -67,6 +71,7 @@ interface WireMemory {
   source_kind: Memory['sourceKind']
   recorded_at: string
   edited_at: null | string
+  owner_reported?: boolean
 }
 
 interface WireWorkspace {
@@ -80,6 +85,7 @@ interface WireWorkspace {
 type WireSummary =
   | {
       reachable: true
+      version: number
       company: number
       workspace: number
       new_today: number
@@ -119,7 +125,8 @@ function toMemory(wire: WireMemory): Memory {
     statedByOwner: wire.stated_by_owner,
     sourceKind: wire.source_kind,
     recordedAt: wire.recorded_at,
-    editedAt: wire.edited_at
+    editedAt: wire.edited_at,
+    ownerReported: wire.owner_reported === true
   }
 }
 
@@ -158,6 +165,7 @@ export const brainApi = {
 
     return {
       reachable: true,
+      version: wire.version,
       company: wire.company,
       workspace: wire.workspace,
       newToday: wire.new_today,

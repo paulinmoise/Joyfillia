@@ -29,9 +29,20 @@ SOURCE_KINDS = ("conversation", "notes", "owner")
 
 _WRITE_ATTEMPTS = 8
 _WRITE_WAIT_S = 0.05
+_WIPE_ATTEMPTS = 12
+_WIPE_WAIT_S = 0.05
 _MAX_QUERY_WORDS = 12
 _MAX_WORD_CHARS = 64
 _WORD = re.compile(r"[^\W_]+")
+_OWNER_BOOST = 0.5
+"""How much better a match must be to come before a similar one the Owner stated."""
+_COMMON_WORDS = frozenset(
+    "a an and are as at be but by do does for from had has have how i if in is it its me my of on or our so than"
+    " that the their them then there these they this to us was we were what when where which who whom why will with"
+    " you your".split()
+)
+"""English words that say nothing about the subject. Left out of what an Agent is given for, so a
+question's "who is our" does not pull in every Memory that happens to contain them."""
 
 
 def utc_now() -> str:
@@ -51,13 +62,16 @@ class Memory:
     recorded_by: str
     """'owner', or the id of the Agent that recorded it."""
     stated_by_owner: bool
-    """False means an Agent inferred it."""
+    """True only for what the Owner typed or corrected on the Brain screen: their own hand."""
     source_kind: str
     """'conversation', 'notes' (the Agent's own notes) or 'owner' (typed on the Brain screen)."""
     source_ref: str
     """The conversation it came from, or ''."""
     recorded_at: str
     edited_at: str | None
+    owner_reported: bool = False
+    """The Agent that recorded it says the Owner said it. A report, not the Owner's own hand:
+    an Agent can be told anything by a web page or an email."""
 
 
 @dataclass(frozen=True)
@@ -86,9 +100,17 @@ class Workspace:
     memory_count: int
 
 
-def fts_query(text: str, *, prefix: bool = False) -> str:
-    """Turn anything a person or a model typed into a safe keyword query. '' means nothing to search for."""
-    words = [word[:_MAX_WORD_CHARS] for word in _WORD.findall(text) if len(word) > 1][:_MAX_QUERY_WORDS]
+def fts_query(text: str, *, prefix: bool = False, drop_common: bool = False) -> str:
+    """Turn anything a person or a model typed into a safe keyword query. '' means nothing to search for.
+
+    A single ASCII letter or digit is noise, unless it is the start of a word being typed (`prefix`).
+    A single character of another script can be a whole word (빵, bread) and is kept.
+    """
+    words = [word for word in _WORD.findall(text) if len(word) > 1 or prefix or not word.isascii()]
+    if drop_common:
+        # Unless nothing else was asked: then the common words are all there is to go on.
+        words = [word for word in words if word.lower() not in _COMMON_WORDS] or words
+    words = [word[:_MAX_WORD_CHARS] for word in words][:_MAX_QUERY_WORDS]
     return " OR ".join(f'"{word}"*' if prefix else f'"{word}"' for word in words)
 
 
@@ -177,9 +199,23 @@ _SCHEMA = (
         """,
         "CREATE TABLE agents_seen (agent_id TEXT PRIMARY KEY, at TEXT NOT NULL)",
     ),
+    # 3: an Agent's report that the Owner said something is kept apart from the Owner's own hand,
+    # and an Agent is remembered with the version of the add-on it loaded.
+    (
+        "ALTER TABLE memories ADD COLUMN owner_reported INTEGER NOT NULL DEFAULT 0",
+        # Until now an Agent could set stated_by_owner itself. What the Owner later corrected stays theirs.
+        """
+        UPDATE memories SET owner_reported = 1, stated_by_owner = 0
+        WHERE stated_by_owner = 1 AND recorded_by != 'owner' AND edited_at IS NULL
+        """,
+        "ALTER TABLE agents_seen ADD COLUMN version INTEGER NOT NULL DEFAULT 0",
+    ),
 )
 
-_COLUMNS = "id, text, layer, workspace_id, recorded_by, stated_by_owner, source_kind, source_ref, recorded_at, edited_at"
+_COLUMNS = (
+    "id, text, layer, workspace_id, recorded_by, stated_by_owner, source_kind, source_ref, recorded_at, edited_at,"
+    " owner_reported"
+)
 
 
 def _is_busy(error: sqlite3.OperationalError) -> bool:
@@ -191,6 +227,7 @@ def _memory(row: tuple) -> Memory:
     return Memory(
         id=row[0], text=row[1], layer=row[2], workspace_id=row[3], recorded_by=row[4],
         stated_by_owner=bool(row[5]), source_kind=row[6], source_ref=row[7], recorded_at=row[8], edited_at=row[9],
+        owner_reported=bool(row[10]),
     )
 
 
@@ -326,6 +363,7 @@ class BrainStore:
         stated_by_owner: bool,
         source_kind: str,
         source_ref: str = "",
+        owner_reported: bool = False,
     ) -> Memory:
         text = _checked_text(text)
         _checked_place(layer, workspace_id)
@@ -333,13 +371,18 @@ class BrainStore:
             raise ValueError("A Memory comes from a conversation, an Agent's notes or the Owner.")
         if not recorded_by:
             raise ValueError("A Memory names who recorded it.")
+        if stated_by_owner and recorded_by != OWNER:
+            raise ValueError("Only what the Owner typed or corrected counts as stated by the Owner.")
 
         def work(db: sqlite3.Connection) -> int:
             _must_exist(db, workspace_id)
             return db.execute(
                 "INSERT INTO memories (text, layer, workspace_id, recorded_by, stated_by_owner, source_kind,"
-                " source_ref, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (text, layer, workspace_id, recorded_by, int(stated_by_owner), source_kind, source_ref, self._now()),
+                " source_ref, recorded_at, owner_reported) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    text, layer, workspace_id, recorded_by, int(stated_by_owner), source_kind, source_ref,
+                    self._now(), int(owner_reported and not stated_by_owner),
+                ),
             ).lastrowid
 
         return self._existing(self._write(work))
@@ -347,7 +390,10 @@ class BrainStore:
     def correct(self, memory_id: int, text: str) -> Memory:
         """The Owner's correction: the new words replace the old, and count as stated by the Owner."""
         text = _checked_text(text)
-        self._change(memory_id, "text = ?, stated_by_owner = 1, edited_at = ?", (text, self._now()))
+        self._change(
+            memory_id, "text = ?, stated_by_owner = 1, owner_reported = 0, edited_at = ?", (text, self._now())
+        )
+        self._wipe_log()
         return self._existing(memory_id)
 
     def move(self, memory_id: int, *, layer: str, workspace_id: int | None) -> Memory:
@@ -355,15 +401,21 @@ class BrainStore:
         self._change(memory_id, "layer = ?, workspace_id = ?", (layer, workspace_id), workspace_id=workspace_id)
         return self._existing(memory_id)
 
-    def replace_note(self, *, recorded_by: str, old_text: str, new_text: str) -> Memory | None:
-        """An Agent rewrote one of its own notes: reword the Memory that came from it. None when there is none."""
+    def replace_note(self, *, recorded_by: str, old_text: str, new_text: str, within: Scope) -> Memory | None:
+        """An Agent rewrote one of its own notes: reword the Memory that came from it.
+
+        Only where that Agent may write now (`within`). A note the Owner moved elsewhere, or one
+        left in a Workspace the Agent no longer belongs to, is no longer the Agent's to change.
+        None when there is no such Memory.
+        """
         new_text = _checked_text(new_text)
+        where, values = self._within(within)
 
         def work(db: sqlite3.Connection) -> int | None:
             row = db.execute(
-                "SELECT id FROM memories WHERE source_kind = 'notes' AND recorded_by = ? AND text = ?"
-                " ORDER BY id DESC LIMIT 1",
-                (recorded_by, old_text.strip()),
+                "SELECT m.id FROM memories m WHERE m.source_kind = 'notes' AND m.recorded_by = ? AND m.text = ?"
+                f" AND m.stated_by_owner = 0 AND {where} ORDER BY m.id DESC LIMIT 1",
+                (recorded_by, old_text.strip(), *values),
             ).fetchone()
             if row is None:
                 return None
@@ -371,19 +423,32 @@ class BrainStore:
             return row[0]
 
         memory_id = self._write(work)
-        return None if memory_id is None else self._existing(memory_id)
+        if memory_id is None:
+            return None
+        self._wipe_log()
+        return self._existing(memory_id)
 
     def delete(self, memory_id: int) -> bool:
         """Remove a Memory for real: its row, its index entry, and the bytes they occupied."""
         removed = self._write(lambda db: db.execute("DELETE FROM memories WHERE id = ?", (memory_id,)).rowcount > 0)
         if removed:
-            with self._lock:
-                # The old words also sit in the write-ahead file until it is folded in.
-                try:
-                    self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-                except sqlite3.OperationalError:
-                    pass  # another program is reading; its own next checkpoint clears it
+            self._wipe_log()
         return removed
+
+    def _wipe_log(self) -> bool:
+        """Fold the write-ahead file into the store and empty it, so replaced or deleted words do not
+        linger there. Another program in the middle of a read holds it up; that lasts milliseconds,
+        so ask again a few times. False when it never got through (the next wipe takes it along)."""
+        with self._lock:
+            for _ in range(_WIPE_ATTEMPTS):
+                try:
+                    busy = self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+                except sqlite3.OperationalError:
+                    busy = 1
+                if not busy:
+                    return True
+                time.sleep(_WIPE_WAIT_S)
+        return False
 
     def _change(self, memory_id: int, assignments: str, values: tuple, *, workspace_id: int | None = None) -> None:
         def work(db: sqlite3.Connection) -> None:
@@ -419,9 +484,16 @@ class BrainStore:
             parts.append(f"(m.layer = 'workspace' AND m.workspace_id IN ({', '.join('?' * len(ids))}))")
         return (f"({' OR '.join(parts)})", ids) if parts else ("1 = 0", [])
 
-    def search(self, query: str, scope: Scope, *, limit: int = 20, prefix: bool = False) -> list[Memory]:
-        """Memories with any of the words in `query`. What the Owner stated first, then best match, then newest."""
-        match = fts_query(query, prefix=prefix)
+    def search(
+        self, query: str, scope: Scope, *, limit: int = 20, prefix: bool = False, drop_common: bool = False
+    ) -> list[Memory]:
+        """Memories with any of the words in `query`, best match first.
+
+        What the Owner stated comes before a similar match an Agent recorded (spec 7.4), but
+        never before a clearly better one: a question must find its answer, not whatever the
+        Owner once said that shares a word with it. Then the newest.
+        """
+        match = fts_query(query, prefix=prefix, drop_common=drop_common)
         if not match:
             return []
         where, values = self._within(scope)
@@ -430,7 +502,9 @@ class BrainStore:
             rows = self._db.execute(
                 f"SELECT {columns} FROM memories_fts JOIN memories m ON m.id = memories_fts.rowid"
                 f" WHERE memories_fts MATCH ? AND {where}"
-                " ORDER BY m.stated_by_owner DESC, bm25(memories_fts), m.recorded_at DESC, m.id DESC LIMIT ?",
+                # bm25 is negative, and more negative is better.
+                f" ORDER BY bm25(memories_fts) * (1.0 + {_OWNER_BOOST} * m.stated_by_owner), m.recorded_at DESC,"
+                " m.id DESC LIMIT ?",
                 (match, *values, int(limit)),
             ).fetchall()
         return [_memory(row) for row in rows]
@@ -559,15 +633,20 @@ class BrainStore:
 
     # ── which Agents are connected ───────────────────────────────────────────
 
-    def note_seen(self, agent_id: str) -> None:
-        """That Agent has just loaded the Brain."""
+    def note_seen(self, agent_id: str, version: int = 0) -> None:
+        """That Agent has just loaded the Brain, at that version of the add-on."""
         self._write(
             lambda db: db.execute(
-                "INSERT INTO agents_seen (agent_id, at) VALUES (?, ?)"
-                " ON CONFLICT (agent_id) DO UPDATE SET at = excluded.at",
-                (agent_id, self._now()),
+                "INSERT INTO agents_seen (agent_id, at, version) VALUES (?, ?, ?)"
+                " ON CONFLICT (agent_id) DO UPDATE SET at = excluded.at, version = excluded.version",
+                (agent_id, self._now(), int(version)),
             )
         )
+
+    def seen_versions(self) -> dict[str, int]:
+        """The version of the add-on each Agent last loaded, by Agent id."""
+        with self._lock:
+            return dict(self._db.execute("SELECT agent_id, version FROM agents_seen ORDER BY agent_id").fetchall())
 
     def seen(self) -> dict[str, str]:
         """When each Agent last loaded the Brain, by Agent id."""

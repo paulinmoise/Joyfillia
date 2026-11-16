@@ -97,6 +97,21 @@ describe('WorkspaceDialog', () => {
     )
   })
 
+  // The review's finding: an Agent that showed up after the dialog opened (the list of Agents was
+  // still loading) read as "Not in it", and Save removed it from the Workspace.
+  it('keeps a Member whose Agent appears after the dialog opened', async () => {
+    const view = render(<WorkspaceDialog agents={[STAFF[0]]} onClose={onClose} onSaved={onSaved} workspace={BAKERY} />)
+
+    view.rerender(<WorkspaceDialog agents={STAFF} onClose={onClose} onSaved={onSaved} workspace={BAKERY} />)
+
+    expect([place('Keza').value, place('Teta').value]).toEqual(['member', 'reader'])
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(api.saveWorkspace).toHaveBeenCalledWith(2, { name: 'Bakery', memberIds: ['keza'], readerIds: ['teta'] })
+    )
+  })
+
   it('never offers the Chief of Staff, who belongs to the whole Company', () => {
     render(<WorkspaceDialog agents={STAFF} onClose={onClose} onSaved={onSaved} />)
 
