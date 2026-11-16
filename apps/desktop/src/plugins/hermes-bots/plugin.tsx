@@ -48,6 +48,7 @@ import {
   botSelectionKey,
   cachedUnionRoster,
   claimDefaultHandles,
+  defaultAliasForms,
   isActiveRosterBot,
   migrateBotMeta,
   primeRoster,
@@ -201,7 +202,15 @@ export default {
               // by raw name; claim ours so the popover drops that twin row.
               // Remote rows are NOT ours to claim — the local gateway's
               // same-named row resolves locally, not to the remote bot.
-              ...(profile.remoteSource ? {} : { handles: [`@${profile.name}`] })
+              // GWIZABOT: the gateway lists the first Agent as "@hermes"; that row is ours too.
+              ...(profile.remoteSource
+                ? {}
+                : {
+                    handles: [
+                      `@${profile.name}`,
+                      ...defaultAliasForms(profile.name, profile).map(form => `@${form}`)
+                    ]
+                  })
             })
           }
 
@@ -829,7 +838,10 @@ export default {
             const target =
               bot.remoteSource && bot.connectionId
                 ? `${bot.name}@${bot.connectionId}`
-                : botHandle(bot.name, { hermesHandleTaken: bot.hermesHandleTaken })
+                : // GWIZABOT: the tag reads @gbot, which message_agent does not know. It does take a
+                  // profile's folder id, and the Owner sees this note under their own message, so
+                  // the first Agent is named by its folder id here and never as 'hermes'.
+                  bot.name
 
             // Local rows get the same annotation whenever their UI alias
             // ('default-this-device') differs from the resolvable handle —

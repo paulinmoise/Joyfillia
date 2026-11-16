@@ -39,15 +39,16 @@ function roster(names: string[]): RosterRow[] {
 }
 
 describe('the @hermes handle', () => {
+  // GWIZABOT: the first Agent is tagged @gbot; 'hermes' stays the engine's word and an accepted form.
   it.each([
-    [['default', 'researcher'], 'default'],
-    [['default', 'hermes', 'researcher'], 'hermes']
-  ])('roster %j shows one @hermes and a typed @hermes reaches %s', (names, owner) => {
+    [['default', 'researcher'], 'default', 'gbot'],
+    [['default', 'hermes', 'researcher'], 'hermes', 'hermes']
+  ])('roster %j: a typed @hermes reaches %s, shown once as @%s', (names, owner, shown) => {
     const rows = roster(names)
     const handles = rows.map(row => botHandle(row.name, row))
 
-    expect(handles.filter(handle => handle === 'hermes')).toHaveLength(1)
-    expect(rows.map(row => botMentionTag(row)).filter(tag => tag === 'hermes')).toHaveLength(1)
+    expect(handles.filter(handle => handle === shown)).toHaveLength(1)
+    expect(rows.map(row => botMentionTag(row)).filter(tag => tag === shown)).toHaveLength(1)
     expect(resolveRosterMentions('@hermes ping', rows, { name: 'researcher' }).map(row => row.name)).toEqual([owner])
   })
 
@@ -66,7 +67,7 @@ describe('the @hermes handle', () => {
       { connectionId: 'mini', name: 'hermes' }
     ])
 
-    expect(rows.map(row => botHandle(String(row.name), row))).toEqual(['hermes', 'default', 'hermes'])
+    expect(rows.map(row => botHandle(String(row.name), row))).toEqual(['gbot', 'default', 'hermes'])
   })
 
   it("never lets a source's stale 'hermes' handle on its default answer @hermes", () => {
@@ -89,9 +90,9 @@ describe('the @hermes handle', () => {
       previewKind(`Message from 🤖 ${name} (@x): hi`, list, 'local').fromBot
 
     expect([sender('default', rows), sender('hermes', rows)]).toEqual(['default', 'hermes'])
-    // No real hermes profile: the default is still @hermes (#89484).
+    // No real hermes profile: the default is never @default (#89484). GWIZABOT: it is @gbot.
     expect(sender('default', claimDefaultHandles<RosterRow>([{ connectionId: 'local', name: 'default' }]))).toBe(
-      'hermes'
+      'gbot'
     )
   })
 })

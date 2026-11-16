@@ -9,7 +9,7 @@
 
 import { host, LruCache } from '@hermes/plugin-sdk'
 
-import { botHandle, clearBotAttention, noteBotAttention } from './data'
+import { clearBotAttention, engineBotHandle, noteBotAttention } from './data'
 import { RELAY_DELIVER_TIMEOUT_MS } from './relay-budget'
 import { ID } from './shared'
 import type { ProfileRoute, RosterRow } from './types'
@@ -341,7 +341,8 @@ async function relayAgentsOn(
     const rows = profiles
       .map(profile => ({
         profile: String(profile?.name || ''),
-        handle: botHandle(
+        // GWIZABOT: this roster is read by the engine's relay, which knows the first Agent as 'hermes'.
+        handle: engineBotHandle(
           profile?.name,
           hermesTaken && profile?.name === 'default' ? { ...profile, hermesHandleTaken: true } : profile
         ),

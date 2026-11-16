@@ -1240,28 +1240,54 @@ export function mergeMultiSourceRoster(
  *  callable alias is 'hermes' — the mention middleware resolves it back to
  *  'default' — so the word 'default' never surfaces in the UI, unless a real
  *  `hermes` profile on the same source holds that handle (`claimDefaultHandles`). */
+// GWIZABOT: the first Agent is tagged @gbot, not @hermes. The engine's own word
+// for it is still 'hermes': it tells Agents so, and its relay resolves only
+// that. So 'hermes' stays an accepted form of the tag (`defaultAliasForms`),
+// and the roster handed to the engine's relay goes through `engineBotHandle`.
+export const DEFAULT_HANDLE = 'gbot'
+export const ENGINE_DEFAULT_HANDLE = 'hermes'
+
+const isDefaultName = (name: unknown) => String(name || '').trim().toLowerCase() === 'default'
+const isDefaultAlias = (handle: unknown) => handle === DEFAULT_HANDLE || handle === ENGINE_DEFAULT_HANDLE
+
 export function botHandle(name: string, bot?: Partial<RosterRow> | null): string {
-  if (bot?.handle && bot.handle !== name && !(bot.hermesHandleTaken && bot.handle === 'hermes')) {
+  // A default row's stored 'hermes' or 'gbot' is the alias, re-derived below.
+  if (bot?.handle && bot.handle !== name && !(isDefaultName(name) && isDefaultAlias(bot.handle))) {
     return bot.handle
   }
 
-  return (name || '').trim().toLowerCase() === 'default' && !bot?.hermesHandleTaken ? 'hermes' : name
+  return isDefaultName(name) && !bot?.hermesHandleTaken ? DEFAULT_HANDLE : name
+}
+
+/** GWIZABOT: the handle as the engine's relay knows it: its own word for the
+ *  first Agent, every other handle as is. */
+export function engineBotHandle(name: string, bot?: Partial<RosterRow> | null): string {
+  const handle = botHandle(name, bot)
+
+  return handle === DEFAULT_HANDLE && isDefaultName(name) ? ENGINE_DEFAULT_HANDLE : handle
+}
+
+/** GWIZABOT: the other forms the first Agent's tag is accepted under: the
+ *  engine's word, which Agents write because the engine teaches it to them. */
+export function defaultAliasForms(name: string, bot?: Partial<RosterRow> | null): string[] {
+  return botHandle(name, bot) === DEFAULT_HANDLE && isDefaultName(name) ? [ENGINE_DEFAULT_HANDLE] : []
 }
 
 /** The row's own `handle` as a mention form, lowercased. A stale 'hermes'
  *  handle on a default row whose source has a real 'hermes' profile is that
  *  profile's tag, not this row's (same rule as `botHandle`). */
 function claimableRowHandle(bot: Partial<RosterRow>): string {
-  return bot.handle && !(bot.hermesHandleTaken && bot.handle === 'hermes') ? String(bot.handle).toLowerCase() : ''
+  return bot.handle && !(bot.hermesHandleTaken && isDefaultAlias(bot.handle)) ? String(bot.handle).toLowerCase() : ''
 }
 
 /** Mark each default row whose source also lists a real `hermes` profile, so
  *  that profile keeps @hermes and the roster never shows two (the backend's
  *  `tools/bot_mode_probe._handle` applies the same rule). Rows group by
- *  connection; rows without one are the active source. */
+ *  connection; rows without one are the active source.
+ *  GWIZABOT: a real `gbot` profile holds the first Agent's tag the same way. */
 export function claimDefaultHandles<T extends Partial<RosterRow>>(rows: T[]): T[] {
   const taken = new Set(
-    rows.filter(row => String(row?.name || '').trim() === 'hermes').map(row => String(row?.connectionId || ''))
+    rows.filter(row => isDefaultAlias(String(row?.name || '').trim())).map(row => String(row?.connectionId || ''))
   )
 
   return rows.map(row =>
@@ -1290,7 +1316,9 @@ export function mentionNameForms(value: null | string | undefined): string[] {
   const collapsed = name.replace(/[^a-z0-9_-]+/g, '')
 
   return [...new Set([slug, collapsed])].filter(
-    form => /^[a-z0-9][a-z0-9_-]*$/.test(form) && !['all', 'everyone', 'user', 'default', 'hermes'].includes(form)
+    form =>
+      /^[a-z0-9][a-z0-9_-]*$/.test(form) &&
+      !['all', 'everyone', 'user', 'default', ENGINE_DEFAULT_HANDLE, DEFAULT_HANDLE].includes(form)
   )
 }
 
@@ -1445,7 +1473,7 @@ export function resolveRosterMentions(
 
     const handle = String(botHandle(bot.name, bot) || '').toLowerCase()
     const name = String(bot.name || '').toLowerCase()
-    const forms = new Set([handle, name])
+    const forms = new Set([handle, name, ...defaultAliasForms(bot.name, bot)])
 
     const rowHandle = claimableRowHandle(bot)
 

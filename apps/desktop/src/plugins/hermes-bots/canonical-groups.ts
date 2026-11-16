@@ -220,7 +220,9 @@ function rosterEntry(member: GroupMember, members: GroupMember[], pin: Canonical
   if (!pin) {
     const profile = member.route?.targetProfile ?? member.targetProfile ?? member.name
     // Saved on the gateway and read from any computer: "This device" would be wrong elsewhere.
-    const display = member.display_name || (mixed && profile === 'default' && base !== 'hermes' ? botLabel(member) : undefined)
+    // GWIZABOT: the first Agent's bare tag is @gbot ('hermes' in rooms saved before that).
+    const bare = base === 'gbot' || base === 'hermes'
+    const display = member.display_name || (mixed && profile === 'default' && !bare ? botLabel(member) : undefined)
 
     return { member_id: profile, profile, handle: base, target: { kind: 'local', profile },
       ...(display ? { display_name: display } : {}) }
