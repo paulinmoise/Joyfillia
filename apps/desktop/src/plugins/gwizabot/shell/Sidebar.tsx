@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from 'react'
 
-import { groupByWorkspace, type GwizaAgent } from '../agents'
+import { groupByWorkspace, type GwizaAgent, placeInWorkspaces } from '../agents'
+import { useWorkspaces } from '../brain/useBrain'
 import {
   goTo,
   HireAgentHost,
@@ -17,22 +18,25 @@ import { AGENT_BG, AGENT_ON } from '../ui/components/agentColor'
 import { AlertBadge, SectionLabel, StatusDot } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Glass } from '../ui/components/Glass'
-import { IconGrid, IconHome, IconPlus } from '../ui/components/icons'
+import { IconBrain, IconGrid, IconHome, IconPlus } from '../ui/components/icons'
 import { Mascot } from '../ui/mascots/Mascot'
 
 const text = t.shell
 const HOME = '/mission-control'
+const BRAIN = '/brain'
+/** GwizaBot's own pages. Anything else in the main area is a conversation. */
+const PAGES = [HOME, BRAIN]
 
 /** GwizaBot's left side of the window: the logo, the main destinations, and every Agent by Workspace. */
 export default function GwizaSidebar() {
   const { agents, reach } = useAgents()
   const path = useCurrentPath()
   const conversationId = useOpenConversationId()
-  const groups = groupByWorkspace(agents)
+  const groups = groupByWorkspace(placeInWorkspaces(agents, useWorkspaces()))
   // Anything short of a live answer from the engine is an old list and must look like one.
   const stale = reach !== 'ready'
-  // A conversation keeps its focus behind Mission Control, so only mark a row while a conversation is the page.
-  const openId = path === HOME ? null : conversationId
+  // A conversation keeps its focus behind GwizaBot's own pages, so only mark a row while a conversation is the page.
+  const openId = PAGES.includes(path) ? null : conversationId
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col bg-canvas p-3 pr-1.5 text-ink">
@@ -50,6 +54,7 @@ export default function GwizaSidebar() {
         <Glass className="rounded-dock p-1.5" level="group">
           <nav aria-label={text.nav.label} className="flex flex-col gap-0.5">
             <NavItem active={path === HOME} icon={<IconGrid size={16} />} label={text.nav.missionControl} onClick={() => goTo(HOME)} />
+            <NavItem active={path === BRAIN} icon={<IconBrain size={16} />} label={text.nav.brain} onClick={() => goTo(BRAIN)} />
           </nav>
         </Glass>
 
@@ -134,7 +139,7 @@ function WorkspaceGroup({
   const badge = [...agents].sort((a, b) => a.name.localeCompare(b.name))[0]?.mascot
 
   return (
-    <Glass className="flex shrink-0 flex-col gap-0.5 px-1 pt-1 pb-1.5" level="group">
+    <Glass className="flex shrink-0 flex-col gap-0.5 px-1 pt-1 pb-1.5" data-workspace={workspace ?? ''} level="group">
       <div className={cn('flex items-center gap-2 pr-3.5 pb-1 pl-2.5', workspace === null ? 'pt-1.5' : 'pt-2')}>
         <span
           aria-hidden

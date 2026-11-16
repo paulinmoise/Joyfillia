@@ -7,6 +7,7 @@
  */
 import { type HermesPlugin, host, type RouteContribution, ROUTES_AREA } from '@hermes/plugin-sdk'
 
+import { bindBrainApi } from './brain/api'
 import { MissionControl } from './screens/MissionControl'
 
 const HOME = '/mission-control'
@@ -16,6 +17,9 @@ const plugin: HermesPlugin = {
   name: 'GwizaBot',
   description: "GwizaBot's own screens: Mission Control and the pages that follow it.",
   register(ctx) {
+    // The Brain's web API lives under this plugin's own name in the engine.
+    bindBrainApi(ctx.rest)
+
     ctx.registerMany([
       {
         id: 'mission-control',

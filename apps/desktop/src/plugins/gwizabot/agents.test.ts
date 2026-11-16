@@ -7,6 +7,7 @@ import {
   groupByWorkspace,
   type GwizaAgent,
   mascotFor,
+  placeInWorkspaces,
   type ProfileRow,
   relativeAge,
   toAgent,
@@ -56,18 +57,13 @@ describe('toAgent', () => {
     expect(agent({ name: 'keza', ui_meta: { gwizabot: { mascot: 42 } } }).mascot).toBe(fallback)
   })
 
-  it("reads the Workspace from GwizaBot's own record first", () => {
+  it('ignores a Workspace saved in ui_meta: the Brain\'s register is the one record of who is where', () => {
     const row: ProfileRow = {
       name: 'keza',
       ui_meta: { gwizabot: { workspace: 'MenyaAI' }, 'hermes-bots': { sectionName: 'Old folder' } }
     }
 
-    expect(agent(row).workspace).toBe('MenyaAI')
-  })
-
-  it('falls back to the roster section, then to no Workspace', () => {
-    expect(agent({ name: 'keza', ui_meta: { 'hermes-bots': { sectionName: 'MenyaAI' } } }).workspace).toBe('MenyaAI')
-    expect(agent({ name: 'keza', ui_meta: { gwizabot: { workspace: '   ' } } }).workspace).toBeNull()
+    expect(agent(row).workspace).toBeNull()
     expect(agent({ name: 'keza' }).workspace).toBeNull()
   })
 
@@ -228,6 +224,46 @@ describe('groupByWorkspace', () => {
 
   it('returns no groups for no Agents', () => {
     expect(groupByWorkspace([])).toEqual([])
+  })
+})
+
+describe('placeInWorkspaces', () => {
+  const staff = (id: string, workspace: null | string = null): GwizaAgent => ({
+    id,
+    name: id,
+    role: '',
+    mascot: 'keza',
+    workspace,
+    status: '',
+    state: 'idle',
+    lastActive: '',
+    chatSessionId: null
+  })
+
+  const BAKERY = { name: 'Bakery', memberIds: ['keza', 'shema'] }
+  const LENDING = { name: 'Lending', memberIds: ['keza', 'mutoni'] }
+
+  it('puts each Agent under the first Workspace that lists it', () => {
+    const placed = placeInWorkspaces([staff('keza'), staff('shema'), staff('mutoni')], [BAKERY, LENDING])
+
+    expect(placed.map(agent => agent.workspace)).toEqual(['Bakery', 'Bakery', 'Lending'])
+  })
+
+  it('leaves an Agent in no Workspace ungrouped', () => {
+    expect(placeInWorkspaces([staff('teta', 'Stale')], [BAKERY])[0].workspace).toBeNull()
+    expect(placeInWorkspaces([staff('teta')], [])[0].workspace).toBeNull()
+  })
+
+  it('never moves the Chief of Staff', () => {
+    const placed = placeInWorkspaces([staff(CHIEF_OF_STAFF_ID)], [{ name: 'Bakery', memberIds: [CHIEF_OF_STAFF_ID] }])
+
+    expect(placed[0].workspace).toBeNull()
+  })
+
+  it('changes nothing else about an Agent', () => {
+    const keza = { ...staff('keza'), name: 'Keza', role: 'Researcher', state: 'working' as const }
+
+    expect(placeInWorkspaces([keza], [BAKERY])[0]).toEqual({ ...keza, workspace: 'Bakery' })
   })
 })
 

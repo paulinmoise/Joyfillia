@@ -1,0 +1,243 @@
+// Calls to the Brain's web API (gwizabot-engine/addon/gwizabot/dashboard/plugin_api.py),
+// and the one place its snake_case shapes become the shapes the screens use.
+
+export type Layer = 'company' | 'workspace'
+
+export interface Memory {
+  id: number
+  text: string
+  layer: Layer
+  /** Set exactly when the layer is 'workspace'. */
+  workspaceId: null | number
+  /** 'owner', or the id of the Agent that recorded it. */
+  recordedBy: string
+  /** False means an Agent worked it out. */
+  statedByOwner: boolean
+  sourceKind: 'conversation' | 'notes' | 'owner'
+  /** UTC. */
+  recordedAt: string
+  editedAt: null | string
+}
+
+export interface Workspace {
+  id: number
+  name: string
+  /** Agents that read and write this Workspace's memory. */
+  memberIds: string[]
+  /** Agents that only read it. */
+  readerIds: string[]
+  memoryCount: number
+}
+
+export interface BrainProblem {
+  at: string
+  agent: string
+  operation: string
+}
+
+export type Summary =
+  | {
+      reachable: true
+      company: number
+      workspace: number
+      newToday: number
+      workspaces: Workspace[]
+      /** Agent id to the last time it loaded the Brain. */
+      connected: Record<string, string>
+      problem: BrainProblem | null
+    }
+  | { reachable: false }
+
+export interface AttachReport {
+  attached: string[]
+  unchanged: string[]
+  failed: { agent: string; reason: string }[]
+}
+
+/** The plugin SDK's `ctx.rest`: paths are relative to `/api/plugins/gwizabot`. */
+export type Rest = <T>(path: string, opts?: { method?: string; body?: unknown }) => Promise<T>
+
+interface WireMemory {
+  id: number
+  text: string
+  layer: Layer
+  workspace_id: null | number
+  recorded_by: string
+  stated_by_owner: boolean
+  source_kind: Memory['sourceKind']
+  recorded_at: string
+  edited_at: null | string
+}
+
+interface WireWorkspace {
+  id: number
+  name: string
+  member_ids: string[]
+  reader_ids: string[]
+  memory_count: number
+}
+
+type WireSummary =
+  | {
+      reachable: true
+      company: number
+      workspace: number
+      new_today: number
+      workspaces: WireWorkspace[]
+      connected: Record<string, string>
+      problem: BrainProblem | null
+    }
+  | { reachable: false }
+
+let rest: null | Rest = null
+
+/** Called once, from the plugin's `register`, with `ctx.rest`. */
+export function bindBrainApi(next: null | Rest): void {
+  rest = next
+}
+
+async function call<T>(path: string, opts?: { method?: string; body?: unknown }): Promise<T> {
+  if (!rest) {
+    throw new Error("the Brain's web API was used before the plugin had started")
+  }
+
+  return rest<T>(path, opts)
+}
+
+function toMemory(wire: WireMemory): Memory {
+  return {
+    id: wire.id,
+    text: wire.text,
+    layer: wire.layer,
+    workspaceId: wire.workspace_id,
+    recordedBy: wire.recorded_by,
+    statedByOwner: wire.stated_by_owner,
+    sourceKind: wire.source_kind,
+    recordedAt: wire.recorded_at,
+    editedAt: wire.edited_at
+  }
+}
+
+function toWorkspace(wire: WireWorkspace): Workspace {
+  return {
+    id: wire.id,
+    name: wire.name,
+    memberIds: wire.member_ids,
+    readerIds: wire.reader_ids,
+    memoryCount: wire.memory_count
+  }
+}
+
+function withQuery(path: string, params: Record<string, number | string | undefined>): string {
+  const query = new URLSearchParams()
+
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') {
+      query.set(key, String(value))
+    }
+  }
+
+  const text = query.toString()
+
+  return text ? `${path}?${text}` : path
+}
+
+export const brainApi = {
+  /** `todayFrom` is local midnight as a UTC time, so "new today" follows the Owner's own day. */
+  async summary(todayFrom: string): Promise<Summary> {
+    const wire = await call<WireSummary>(withQuery('/summary', { today_from: todayFrom }))
+
+    if (!wire.reachable) {
+      return { reachable: false }
+    }
+
+    return {
+      reachable: true,
+      company: wire.company,
+      workspace: wire.workspace,
+      newToday: wire.new_today,
+      workspaces: wire.workspaces.map(toWorkspace),
+      connected: wire.connected,
+      problem: wire.problem
+    }
+  },
+
+  /** With `query`, a search as the Owner types; without, the newest first. */
+  async memories(filter: { query?: string; layer?: Layer; workspaceId?: number }): Promise<Memory[]> {
+    const path = withQuery('/memories', {
+      query: filter.query?.trim(),
+      layer: filter.layer,
+      workspace_id: filter.workspaceId
+    })
+
+    return (await call<{ memories: WireMemory[] }>(path)).memories.map(toMemory)
+  },
+
+  async add(input: { text: string; layer: Layer; workspaceId: null | number }): Promise<Memory> {
+    const body = { text: input.text, layer: input.layer, workspace_id: input.workspaceId }
+
+    return toMemory((await call<{ memory: WireMemory }>('/memories', { method: 'POST', body })).memory)
+  },
+
+  /** The Owner's correction: the new words replace the old and count as stated by the Owner. */
+  async correct(id: number, text: string): Promise<Memory> {
+    return toMemory((await call<{ memory: WireMemory }>(`/memories/${id}`, { method: 'PATCH', body: { text } })).memory)
+  },
+
+  async move(id: number, to: { layer: Layer; workspaceId: null | number }): Promise<Memory> {
+    const body = { layer: to.layer, workspace_id: to.workspaceId }
+
+    return toMemory((await call<{ memory: WireMemory }>(`/memories/${id}`, { method: 'PATCH', body })).memory)
+  },
+
+  /** For good: the engine wipes it from the store. */
+  async remove(id: number): Promise<void> {
+    await call(`/memories/${id}`, { method: 'DELETE' })
+  },
+
+  async createWorkspace(name: string): Promise<Workspace> {
+    return toWorkspace((await call<{ workspace: WireWorkspace }>('/workspaces', { method: 'POST', body: { name } })).workspace)
+  },
+
+  async saveWorkspace(id: number, change: { name?: string; memberIds?: string[]; readerIds?: string[] }): Promise<Workspace> {
+    const body: Record<string, unknown> = {}
+
+    if (change.name !== undefined) {
+      body.name = change.name
+    }
+
+    if (change.memberIds !== undefined) {
+      body.member_ids = change.memberIds
+    }
+
+    if (change.readerIds !== undefined) {
+      body.reader_ids = change.readerIds
+    }
+
+    return toWorkspace((await call<{ workspace: WireWorkspace }>(`/workspaces/${id}`, { method: 'PATCH', body })).workspace)
+  },
+
+  /** Gives every Agent the Brain add-on and the setting that selects it. Safe at any time. */
+  attachAgents(): Promise<AttachReport> {
+    return call<AttachReport>('/agents/attach', { method: 'POST' })
+  }
+}
+
+/** The engine's own sentence for a refused value (an empty Memory, a name already used), else null.
+ *  The desktop bridge reports a failed call as an Error whose message ends `422: {"detail":"…"}`. */
+export function refusal(error: unknown): null | string {
+  const message = error instanceof Error ? error.message : ''
+  const body = /(?:^|\s)422: (\{.*\})\s*$/s.exec(message)?.[1]
+
+  if (!body) {
+    return null
+  }
+
+  try {
+    const detail: unknown = (JSON.parse(body) as { detail?: unknown }).detail
+
+    return typeof detail === 'string' && detail ? detail : null
+  } catch {
+    return null
+  }
+}

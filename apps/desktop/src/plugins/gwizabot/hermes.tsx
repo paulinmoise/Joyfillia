@@ -12,6 +12,7 @@ import { cachedUnionRoster, useRoster } from '../hermes-bots/data'
 import { BotsPane } from '../hermes-bots/roster-pane'
 
 import { asChiefOfStaff, CHIEF_OF_STAFF_ID, type GwizaAgent, toAgent } from './agents'
+import { brainApi } from './brain/api'
 import { useNow } from './clock'
 import { type EngineLiveSession, type EngineProfile, toProfileRows } from './engine'
 import { t } from './i18n'
@@ -26,6 +27,15 @@ const LIVE_TIMEOUT_MS = 10_000
 
 /** Set once the engine has answered, so a later reconnect reads as lost, not as starting. */
 const $reachedBefore = atom(false)
+
+/** True once the Agents have been connected to the Brain for the engine now running. */
+let connectedToBrain = false
+
+/** Gives every Agent the Brain add-on and its setting. An Agent hired a moment ago has
+ *  neither. A Brain that cannot be reached is not a reason to stop: its screen says so. */
+function connectAgentsToBrain(): void {
+  void brainApi.attachAgents().catch(() => {})
+}
 
 /** Rows the engine serves on this PC. Agents served from another computer are a later feature. */
 type RosterRows = NonNullable<NonNullable<ReturnType<typeof useRoster>['data']>['profiles']>
@@ -62,6 +72,14 @@ export function useAgents(): { agents: GwizaAgent[]; reach: Reach } {
   useEffect(() => {
     if (reach === 'ready') {
       $reachedBefore.set(true)
+    }
+
+    // Once per time the engine comes up, however many screens are listening.
+    if (reach !== 'ready') {
+      connectedToBrain = false
+    } else if (!connectedToBrain) {
+      connectedToBrain = true
+      connectAgentsToBrain()
     }
   }, [reach])
 
@@ -158,7 +176,12 @@ export function HireAgentHost() {
   const open = useValue($hiring)
   const roster = useRoster()
 
-  return <CreateAgentDialog onClose={() => $hiring.set(false)} open={open} roster={roster.data?.profiles ?? []} />
+  const close = () => {
+    $hiring.set(false)
+    connectAgentsToBrain()
+  }
+
+  return <CreateAgentDialog onClose={close} open={open} roster={roster.data?.profiles ?? []} />
 }
 
 /** Hermes's own roster, running where nobody can see, focus or click it. GwizaBot's sidebar

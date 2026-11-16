@@ -14,7 +14,12 @@ const hermes = vi.hoisted(() => ({
   goTo: vi.fn()
 }))
 
+const brain = vi.hoisted(() => ({
+  useWorkspaces: vi.fn((): { id: number; name: string; memberIds: string[]; readerIds: string[]; memoryCount: number }[] => [])
+}))
+
 vi.mock('../hermes', () => hermes)
+vi.mock('../brain/useBrain', () => brain)
 
 import GwizaSidebar from './Sidebar'
 
@@ -31,9 +36,15 @@ const agent = (over: Partial<GwizaAgent> & { id: string }): GwizaAgent => ({
 })
 
 const STAFF: GwizaAgent[] = [
-  agent({ id: 'keza', name: 'Keza', role: 'Researcher', workspace: 'MenyaAI', state: 'working', status: 'Reading seller pages' }),
-  agent({ id: 'teta', name: 'Teta', role: 'Writer', workspace: 'MenyaAI', state: 'needs-owner', status: 'Waiting for your OK' }),
-  agent({ id: 'mutoni', name: 'Mutoni', role: 'Support', workspace: 'GwizaLender', lastActive: '2h' })
+  agent({ id: 'keza', name: 'Keza', role: 'Researcher', state: 'working', status: 'Reading seller pages' }),
+  agent({ id: 'teta', name: 'Teta', role: 'Writer', state: 'needs-owner', status: 'Waiting for your OK' }),
+  agent({ id: 'mutoni', name: 'Mutoni', role: 'Support', lastActive: '2h' })
+]
+
+/** The Brain's register: who is a Member of which Workspace. */
+const REGISTER = [
+  { id: 1, name: 'MenyaAI', memberIds: ['keza', 'teta'], readerIds: [], memoryCount: 0 },
+  { id: 2, name: 'GwizaLender', memberIds: ['mutoni'], readerIds: [], memoryCount: 0 }
 ]
 
 beforeEach(() => {
@@ -41,6 +52,7 @@ beforeEach(() => {
   hermes.useCurrentPath.mockReturnValue('/mission-control')
   hermes.useOpenConversationId.mockReturnValue(null)
   hermes.openAgentChat.mockResolvedValue(undefined)
+  brain.useWorkspaces.mockReturnValue(REGISTER)
 })
 
 afterEach(() => {
@@ -68,6 +80,35 @@ describe('GwizaSidebar', () => {
     expect(screen.getByText('Researcher')).toBeTruthy()
     expect(screen.getByText('Reading seller pages')).toBeTruthy()
     expect(screen.getByText('2h')).toBeTruthy()
+  })
+
+  it("groups Agents by the Brain's Workspaces, and leaves the rest with the Company", () => {
+    brain.useWorkspaces.mockReturnValue([REGISTER[0]])
+    render(<GwizaSidebar />)
+
+    const groupOf = (name: string) => screen.getByText(name).closest('[data-workspace]')?.getAttribute('data-workspace')
+
+    expect(groupOf('Keza')).toBe('MenyaAI')
+    expect(groupOf('Teta')).toBe('MenyaAI')
+    expect(groupOf('Mutoni')).toBe('')
+    expect(screen.queryByText('GwizaLender')).toBeNull()
+  })
+
+  it('shows a Brain link that is marked when the Brain screen is open', () => {
+    render(<GwizaSidebar />)
+
+    const link = screen.getByRole('button', { name: 'Brain' })
+
+    expect(link.getAttribute('aria-current')).toBeNull()
+    fireEvent.click(link)
+    expect(hermes.goTo).toHaveBeenCalledWith('/brain')
+
+    cleanup()
+    hermes.useCurrentPath.mockReturnValue('/brain')
+    render(<GwizaSidebar />)
+
+    expect(screen.getByRole('button', { name: 'Brain' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('button', { name: 'Mission Control' }).getAttribute('aria-current')).toBeNull()
   })
 
   it('never calls an Agent a bot or a profile', () => {

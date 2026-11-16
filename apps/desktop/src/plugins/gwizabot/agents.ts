@@ -44,7 +44,7 @@ export const CHIEF_OF_STAFF_ID = 'default'
 
 /** Where the roster plugin keeps a profile's title and folder. */
 const ROSTER_KEY = 'hermes-bots'
-/** Where GwizaBot keeps an Agent's mascot and Workspace. */
+/** Where GwizaBot keeps an Agent's mascot. Its Workspaces are in the Brain's register. */
 const GWIZABOT_KEY = 'gwizabot'
 
 /** The Chief of Staff's and the Helper's drawings are never handed out by default. */
@@ -124,12 +124,25 @@ export function toAgent(row: ProfileRow, ctx: { now: number; waiting: ReadonlySe
     name: text(row.display_name) || row.name,
     role: text(roster.title),
     mascot: faceOf(row.name, own.mascot),
-    workspace: text(own.workspace) || text(roster.sectionName) || null,
+    // Set by `placeInWorkspaces` from the Brain's register, the one record of who is where.
+    workspace: null,
     status: text(row.lastMessagePreview).split('\n')[0].trim(),
     state: ctx.waiting.has(row.name) ? 'needs-owner' : working ? 'working' : 'idle',
     lastActive: relativeAge(lastActiveAt, ctx.now),
     chatSessionId: row.chatSessionId ?? null
   }
+}
+
+/** Puts each Agent under the first listed Workspace it is a Member of (the list comes oldest
+ *  first), or under none. The Chief of Staff belongs to the whole Company and is never moved. */
+export function placeInWorkspaces(agents: GwizaAgent[], workspaces: { name: string; memberIds: string[] }[]): GwizaAgent[] {
+  return agents.map(agent => {
+    if (agent.id === CHIEF_OF_STAFF_ID) {
+      return agent
+    }
+
+    return { ...agent, workspace: workspaces.find(workspace => workspace.memberIds.includes(agent.id))?.name ?? null }
+  })
 }
 
 /** Agents with no Workspace first, then Workspaces by name. Inside a group:

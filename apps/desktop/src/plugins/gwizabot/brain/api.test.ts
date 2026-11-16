@@ -1,0 +1,167 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { bindBrainApi, brainApi, refusal, type Rest } from './api'
+
+const WIRE_MEMORY = {
+  id: 7,
+  text: 'The oven supplier is Kigali Steel',
+  layer: 'workspace',
+  workspace_id: 2,
+  recorded_by: 'keza',
+  stated_by_owner: false,
+  source_kind: 'conversation',
+  source_ref: 'c-1',
+  recorded_at: '2026-11-16T09:00:00Z',
+  edited_at: null
+}
+
+const MEMORY = {
+  id: 7,
+  text: 'The oven supplier is Kigali Steel',
+  layer: 'workspace',
+  workspaceId: 2,
+  recordedBy: 'keza',
+  statedByOwner: false,
+  sourceKind: 'conversation',
+  recordedAt: '2026-11-16T09:00:00Z',
+  editedAt: null
+}
+
+const WIRE_WORKSPACE = { id: 2, name: 'Bakery', member_ids: ['keza', 'shema'], reader_ids: ['teta'], memory_count: 3 }
+const WORKSPACE = { id: 2, name: 'Bakery', memberIds: ['keza', 'shema'], readerIds: ['teta'], memoryCount: 3 }
+
+let rest: ReturnType<typeof vi.fn>
+
+beforeEach(() => {
+  rest = vi.fn()
+  bindBrainApi(rest as unknown as Rest)
+})
+
+describe('brainApi', () => {
+  it('asks for Memories with the filter as a query string and returns screen shapes', async () => {
+    rest.mockResolvedValue({ memories: [WIRE_MEMORY] })
+
+    const found = await brainApi.memories({ query: 'oven & steel', layer: 'workspace', workspaceId: 2 })
+
+    expect(rest).toHaveBeenCalledWith('/memories?query=oven+%26+steel&layer=workspace&workspace_id=2', undefined)
+    expect(found).toEqual([MEMORY])
+  })
+
+  it('asks for the newest Memories when no filter is given', async () => {
+    rest.mockResolvedValue({ memories: [] })
+
+    expect(await brainApi.memories({})).toEqual([])
+    expect(rest).toHaveBeenCalledWith('/memories', undefined)
+  })
+
+  it('reads the summary into screen shapes', async () => {
+    rest.mockResolvedValue({
+      reachable: true,
+      company: 4,
+      workspace: 9,
+      new_today: 2,
+      workspaces: [WIRE_WORKSPACE],
+      connected: { keza: '2026-11-16T09:00:00Z' },
+      problem: { at: '2026-11-16T05:02:00Z', agent: 'keza', operation: 'record' }
+    })
+
+    const summary = await brainApi.summary('2026-11-15T15:00:00Z')
+
+    expect(rest).toHaveBeenCalledWith('/summary?today_from=2026-11-15T15%3A00%3A00Z', undefined)
+    expect(summary).toEqual({
+      reachable: true,
+      company: 4,
+      workspace: 9,
+      newToday: 2,
+      workspaces: [WORKSPACE],
+      connected: { keza: '2026-11-16T09:00:00Z' },
+      problem: { at: '2026-11-16T05:02:00Z', agent: 'keza', operation: 'record' }
+    })
+  })
+
+  it('reports an unreachable Brain as { reachable: false }', async () => {
+    rest.mockResolvedValue({ reachable: false })
+
+    expect(await brainApi.summary('2026-11-15T15:00:00Z')).toEqual({ reachable: false })
+  })
+
+  it('adds a Memory in the layer the Owner picked', async () => {
+    rest.mockResolvedValue({ memory: WIRE_MEMORY })
+
+    expect(await brainApi.add({ text: 'x y', layer: 'workspace', workspaceId: 2 })).toEqual(MEMORY)
+    expect(rest).toHaveBeenCalledWith('/memories', { method: 'POST', body: { text: 'x y', layer: 'workspace', workspace_id: 2 } })
+  })
+
+  it('sends a correction as PATCH with the text', async () => {
+    rest.mockResolvedValue({ memory: WIRE_MEMORY })
+
+    await brainApi.correct(7, 'The oven supplier is Rwanda Steel')
+
+    expect(rest).toHaveBeenCalledWith('/memories/7', { method: 'PATCH', body: { text: 'The oven supplier is Rwanda Steel' } })
+  })
+
+  it('moves a Memory by naming its new layer', async () => {
+    rest.mockResolvedValue({ memory: WIRE_MEMORY })
+
+    await brainApi.move(7, { layer: 'company', workspaceId: null })
+
+    expect(rest).toHaveBeenCalledWith('/memories/7', { method: 'PATCH', body: { layer: 'company', workspace_id: null } })
+  })
+
+  it('deletes a Memory', async () => {
+    rest.mockResolvedValue({ deleted: true })
+
+    await brainApi.remove(7)
+
+    expect(rest).toHaveBeenCalledWith('/memories/7', { method: 'DELETE' })
+  })
+
+  it('creates and changes a Workspace', async () => {
+    rest.mockResolvedValue({ workspace: WIRE_WORKSPACE })
+
+    expect(await brainApi.createWorkspace('Bakery')).toEqual(WORKSPACE)
+    expect(rest).toHaveBeenLastCalledWith('/workspaces', { method: 'POST', body: { name: 'Bakery' } })
+
+    await brainApi.saveWorkspace(2, { name: 'Kigali Bakery', memberIds: ['keza'], readerIds: [] })
+    expect(rest).toHaveBeenLastCalledWith('/workspaces/2', {
+      method: 'PATCH',
+      body: { name: 'Kigali Bakery', member_ids: ['keza'], reader_ids: [] }
+    })
+
+    await brainApi.saveWorkspace(2, { memberIds: ['keza'] })
+    expect(rest).toHaveBeenLastCalledWith('/workspaces/2', { method: 'PATCH', body: { member_ids: ['keza'] } })
+  })
+
+  it('asks the engine to connect every Agent', async () => {
+    const report = { attached: ['teta'], unchanged: ['default'], failed: [] }
+
+    rest.mockResolvedValue(report)
+
+    expect(await brainApi.attachAgents()).toEqual(report)
+    expect(rest).toHaveBeenCalledWith('/agents/attach', { method: 'POST' })
+  })
+
+  it('fails loudly when used before it is bound', async () => {
+    bindBrainApi(null)
+
+    await expect(brainApi.memories({})).rejects.toThrow(/before/)
+  })
+})
+
+describe('refusal', () => {
+  it("gives the server's sentence for a refusal", () => {
+    expect(refusal(new Error('422: {"detail":"A Workspace needs a name."}'))).toBe('A Workspace needs a name.')
+    expect(
+      refusal(new Error(`Error invoking remote method 'hermes:api': Error: 422: {"detail":"A Memory cannot be empty."}`))
+    ).toBe('A Memory cannot be empty.')
+  })
+
+  it('gives null for anything else', () => {
+    expect(refusal(new Error('404: {"detail":"There is no Memory 9."}'))).toBeNull()
+    expect(refusal(new Error('503: {"detail":"The Brain could not be reached."}'))).toBeNull()
+    expect(refusal(new Error('422: not json'))).toBeNull()
+    expect(refusal(new Error('422: {"detail":[{"msg":"field required"}]}'))).toBeNull()
+    expect(refusal('422')).toBeNull()
+    expect(refusal(null)).toBeNull()
+  })
+})

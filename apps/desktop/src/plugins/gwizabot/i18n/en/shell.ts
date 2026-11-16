@@ -2,7 +2,8 @@ export const shell = {
   product: 'GwizaBot',
   nav: {
     label: 'Main',
-    missionControl: 'Mission Control'
+    missionControl: 'Mission Control',
+    brain: 'Brain'
   },
   roster: {
     label: 'Agents by Workspace',

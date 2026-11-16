@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vite
 const world = vi.hoisted(() => ({
   roster: { data: { profiles: [] as Record<string, unknown>[] }, isError: false, isPending: false },
   live: { data: [] as { session_key: string; status: string }[] | undefined, isError: false },
-  open: null as unknown as Mock<(...args: unknown[]) => Promise<null | { openedId: string; registryId: string }>>
+  open: null as unknown as Mock<(...args: unknown[]) => Promise<null | { openedId: string; registryId: string }>>,
+  /** What Hermes's hire dialog was last given. */
+  dialog: null as null | { onClose: () => void; open: boolean },
+  attachAgents: null as unknown as Mock<() => Promise<unknown>>
 }))
 
 vi.mock('@hermes/plugin-sdk', async () => {
@@ -35,7 +38,14 @@ vi.mock('@hermes/plugin-sdk', async () => {
 
 vi.mock('../hermes-bots/data', () => ({ useRoster: () => world.roster, cachedUnionRoster: () => world.roster.data }))
 vi.mock('../hermes-bots/canonical-chat', () => ({ openBotCanonicalChat: (...args: unknown[]) => world.open(...args) }))
-vi.mock('../hermes-bots/create-dialog', () => ({ CreateAgentDialog: () => null }))
+vi.mock('../hermes-bots/create-dialog', () => ({
+  CreateAgentDialog: (props: { onClose: () => void; open: boolean }) => {
+    world.dialog = props
+
+    return null
+  }
+}))
+vi.mock('./brain/api', () => ({ brainApi: { attachAgents: () => world.attachAgents() } }))
 vi.mock('../hermes-bots/roster-pane', () => ({ BotsPane: () => <button data-bots-pane type="button" /> }))
 vi.mock('react-router', () => ({ useLocation: () => ({ pathname: '/mission-control' }) }))
 
@@ -76,6 +86,8 @@ beforeEach(() => {
   world.roster = { data: { profiles: [] }, isError: false, isPending: false }
   world.live = { data: [], isError: false }
   world.open = vi.fn(async () => ({ openedId: 'c-1', registryId: 'c-1' }))
+  world.attachAgents = vi.fn(async () => ({ attached: [], unchanged: [], failed: [] }))
+  world.dialog = null
   host.state.gateway.set('open')
   host.state.focusedStoredSessionId.set(null)
   host.state.focusedSessionId.set(null)
@@ -154,6 +166,48 @@ describe('useAgents', () => {
     const [chief] = renderHook(() => hermes.useAgents()).result.current.agents
 
     expect(chief).toMatchObject({ name: 'Gwiza', role: 'Chief of Staff', mascot: 'gwiza' })
+  })
+})
+
+describe('connecting Agents to the Brain', () => {
+  it('connects every Agent once each time the engine becomes reachable', () => {
+    world.roster.data = { profiles: [{ name: 'keza' }] }
+    // Start from "not reachable", whatever earlier tests left behind.
+    host.state.gateway.set('connecting')
+    const first = renderHook(() => hermes.useAgents())
+
+    world.attachAgents.mockClear()
+    act(() => host.state.gateway.set('open'))
+    renderHook(() => hermes.useAgents())
+    first.rerender()
+
+    expect(world.attachAgents).toHaveBeenCalledTimes(1)
+
+    act(() => host.state.gateway.set('connecting'))
+    act(() => host.state.gateway.set('open'))
+
+    expect(world.attachAgents).toHaveBeenCalledTimes(2)
+  })
+
+  it('connects a newly hired Agent when the hire dialog closes', () => {
+    render(<hermes.HireAgentHost />)
+    world.attachAgents.mockClear()
+
+    act(() => world.dialog?.onClose())
+
+    expect(world.attachAgents).toHaveBeenCalledTimes(1)
+  })
+
+  it('is not stopped by a Brain that cannot be reached', async () => {
+    world.attachAgents = vi.fn(async () => {
+      throw new Error('503')
+    })
+    render(<hermes.HireAgentHost />)
+
+    act(() => world.dialog?.onClose())
+    await Promise.resolve()
+
+    expect(world.attachAgents).toHaveBeenCalledTimes(1)
   })
 })
 
