@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 
 from . import missions
 from .books import Books, Spent
-from .missions import Plan, PlanRefused
+from .missions import Plan, PlanRefused, TaskState, Verdict
 from .store import BrainStore, utc_now
 
 SENTENCE_MAX = 2000
@@ -87,6 +87,21 @@ class Answer:
 
     ok: bool
     words: str
+
+
+@dataclass(frozen=True)
+class Seen:
+    """A Mission as it is now: what the store keeps of it, and what the task board says of its Tasks."""
+
+    mission: Mission
+    tasks: tuple[tuple[MissionTask, TaskState | None], ...]
+    """The Plan's Tasks in order, each with its state. The state is None when the board could not be read."""
+    review: tuple[MissionTask, TaskState | None] | None
+    board: bool
+    """Whether the task board could be reached. When not, `mission.state` is the state last seen."""
+    waiting_reason: str | None
+    verdict: Verdict | None
+    """The reviewer's verdict, once the Review has ended."""
 
 
 class AlreadyPlanned(Exception):
@@ -342,6 +357,76 @@ class MissionBooks:
             return Answer(False, NO_BOARD)
         return Answer(True, ACCEPTED)
 
+    # ── as it is now ─────────────────────────────────────────────────────────
+
+    def look(self, mission_id: int, board: object, *, may_run: Callable[[str], bool] | None = None) -> Seen | None:
+        """The Mission as it is now, read from the store and the task board, with the state it is
+        in kept for the next reader. None when there is no such Mission.
+
+        Nothing about a Mission is held in memory, so this is right after any restart of the app or
+        the engine. `board` is whatever touches the task board (`states`, `stop`, `release`), or
+        None. With `may_run` (whether that Agent's Budget is no longer reached), a Task that was
+        held back for a Budget is set going again once it may run; a Task that failed for any
+        other reason is left as it is.
+        """
+        mission = self.get(mission_id)
+        if mission is None:
+            return None
+        kept = self.tasks(mission_id)
+        ids = [task.board_id for task in kept]
+        states = _states(board, ids)
+        if states is not None and may_run is not None and not missions.finished(mission.state):
+            if self._release(board, kept, states, may_run):
+                kept, states = self.tasks(mission_id), _states(board, ids)
+        if states is not None and mission.state == "stopped" and _still_on_the_board(states):
+            # Stopped while the board could not be reached: its Tasks are taken off now.
+            _quietly(lambda: board.stop(ids))
+            states = _states(board, ids)
+        if states is None:
+            return _seen(mission, kept, None)
+        seen = {task.board_id: missions.paused(states[task.board_id], task.paused_for) for task in kept}
+        if kept and not missions.finished(mission.state):
+            plan, review = _split([seen[task.board_id] for task in kept], kept)
+            state = missions.state_of(
+                plan, review, stopped=False, owners_call=mission.owners_call
+            )
+            if state != mission.state:
+                mission = self.set_state(mission_id, state)
+        return _seen(mission, kept, seen)
+
+    def _release(
+        self, board: object, kept: list[MissionTask], states: dict[str, TaskState], may_run: Callable[[str], bool]
+    ) -> bool:
+        """Set going the Tasks held back for a Budget whose Agent may run again. True when any note was taken away."""
+        changed = False
+        for task in kept:
+            state = states.get(task.board_id)
+            if task.paused_for != "budget" or state is None or state.status in ("done", "stopped"):
+                continue
+            try:
+                if not may_run(task.agent):
+                    continue
+            except Exception:
+                continue  # a Budget that cannot be judged releases nothing
+            if state.status == "failed" and not _quietly(lambda task=task: board.release([task.board_id])):
+                continue  # still parked: the note stays, and the next look tries again
+            changed = self.clear_pause(task.board_id) or changed
+        return changed
+
+    def stop(self, mission_id: int, board: object) -> Seen | None:
+        """The Owner stops the Mission: it is stopped in the store first, so no Task of it is let
+        through from then on, and its Tasks are then taken off the board. A Mission that has
+        ended is left as it ended. None when there is no such Mission."""
+        mission = self.get(mission_id)
+        if mission is None:
+            return None
+        if not missions.finished(mission.state):
+            self.set_state(mission_id, "stopped")
+            ids = [task.board_id for task in self.tasks(mission_id)]
+            if board is not None and ids:
+                _quietly(lambda: board.stop(ids))
+        return self.look(mission_id, board)
+
     # ── a Task held back ─────────────────────────────────────────────────────
 
     def note_pause(self, board_id: str, reason: str) -> bool:
@@ -393,3 +478,49 @@ def _board_ids(ids: object, plan: Plan) -> list[str] | None:
     if not all(isinstance(i, str) and i for i in ids) or len(set(ids)) != len(ids):
         return None
     return list(ids)
+
+
+def _quietly(work: Callable[[], object]) -> object:
+    """What `work` answers, or None when it breaks: the board is Hermes's, and may have moved."""
+    try:
+        return work()
+    except Exception:
+        return None
+
+
+def _states(board: object, ids: list[str]) -> dict[str, TaskState] | None:
+    """What the board says of those Tasks, or None when it cannot be reached or did not answer for all of them."""
+    if board is None:
+        return None
+    states = _quietly(lambda: board.states(ids))
+    if not isinstance(states, dict) or any(task_id not in states for task_id in ids):
+        return None
+    return states
+
+
+def _still_on_the_board(states: dict[str, TaskState]) -> bool:
+    return any(state.status not in ("done", "stopped") and state.failed_reason != "missing" for state in states.values())
+
+
+def _split(states: list[TaskState | None], kept: list[MissionTask]) -> tuple[list, TaskState | None]:
+    """The states of the Plan's Tasks, and the Review's."""
+    plan = [state for state, task in zip(states, kept, strict=True) if task.kind == "task"]
+    review = next((state for state, task in zip(states, kept, strict=True) if task.kind == "review"), None)
+    return plan, review
+
+
+def _seen(mission: Mission, kept: list[MissionTask], states: dict[str, TaskState] | None) -> Seen:
+    pairs = [(task, None if states is None else states[task.board_id]) for task in kept]
+    tasks = tuple(pair for pair in pairs if pair[0].kind == "task")
+    review = next((pair for pair in pairs if pair[0].kind == "review"), None)
+    known = [state for _, state in tasks if state is not None]
+    review_state = review[1] if review else None
+    ended = review_state is not None and review_state.status == "done"
+    return Seen(
+        mission=mission,
+        tasks=tasks,
+        review=review,
+        board=states is not None,
+        waiting_reason=None if missions.finished(mission.state) else missions.waiting_reason(known, review_state),
+        verdict=missions.verdict(review_state.summary or review_state.result, review_state.metadata) if ended else None,
+    )

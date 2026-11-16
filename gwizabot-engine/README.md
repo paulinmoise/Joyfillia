@@ -29,4 +29,4 @@ They never touch the real data folder: each test gets an empty temporary one.
 
 - `store.py`, `access.py`, `recall.py` and `missions.py` import the standard library only.
 - The add-on never writes the text of a Memory, a message or a tool argument to a log.
-- The add-on imports from Hermes only what Hermes publishes for add-ons (`hermes_cli/data/plugin_api.json`).
+- The add-on imports from Hermes only what Hermes publishes for add-ons (`hermes_cli/data/plugin_api.json`), with four exceptions, each inside a `try`: the price estimate, the "nobody is watching" test and the "approvals are off" test (`guard.py`), and the task-board functions (`board.py`, the only file that touches the board).

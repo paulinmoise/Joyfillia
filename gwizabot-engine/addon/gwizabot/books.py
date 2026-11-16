@@ -77,6 +77,11 @@ class Books:
         self._store = store
         self._now = now
 
+    @property
+    def store(self) -> BrainStore:
+        """The store these books are kept in, for the parts of the add-on that keep their own tables there."""
+        return self._store
+
     # ── spending ─────────────────────────────────────────────────────────────
 
     def record_spend(

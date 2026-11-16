@@ -18,6 +18,7 @@ from uuid import uuid4
 from .attach import ADDON_NAME, brain_root
 from .books import Books
 from .budget import Reached, pause_message, reached, read_budgets, start_of_day, tool_refusal
+from .mission_books import MissionBooks
 from .outside import CARD_MARK, UNCHECKED, UNREADABLE, card_text, classify, detail, rule_key, summary
 from .store import BrainStore, note_problem, utc_now
 
@@ -269,16 +270,66 @@ def _ask_again_note(agent: str, session_id: str, books: Books | None) -> str:
     return note
 
 
+MISSION_STOPPED = (
+    "GwizaBot: the Owner stopped this Mission. Do not call any more tools and do not carry on with this Task. "
+    "End your turn now."
+)
+
+# The Tasks this program has seen to be a stopped Mission's. A stopped Mission never starts again,
+# so this is what keeps its Tasks refused when the books stop opening.
+_STOPPED: set[str] = set()
+
+
+def _stopped_mission(task: str, books: Books | None) -> bool:
+    """Whether the Task this program runs is a Task of a Mission the Owner stopped. Hermes ends
+    the program of a Task that is taken off the board; this refuses whatever of it is still going."""
+    if not task:
+        return False
+    if task in _STOPPED:
+        return True
+    if books is None:
+        return False
+    try:
+        mission = MissionBooks(books.store).mission_of(task)
+    except Exception as error:
+        _note("read the Missions", error)
+        return False
+    if mission is None or mission.state != "stopped":
+        return False
+    _STOPPED.add(task)
+    return True
+
+
+def _note_held_back(task: str, books: Books | None, *, held: bool) -> None:
+    """Inside a Task: note against it that a Budget held it back, or take that note away once it is
+    let through again. It is what tells a Task parked by a Budget from one that failed. A Task that
+    is no Mission's has no note."""
+    if not task or books is None:
+        return
+    try:
+        kept = MissionBooks(books.store, now=_stamp)
+        if held:
+            kept.note_pause(task, "budget")
+        else:
+            kept.clear_pause(task)
+    except Exception as error:
+        _note("note a Task held back", error)
+
+
 def before_turn(**kwargs: Any) -> dict | None:
-    """Before a turn's first model call (`pre_llm_call`). Refuses the turn when a Budget is reached.
+    """Before a turn's first model call (`pre_llm_call`). Refuses the turn when a Budget is reached,
+    and, inside a Task, when the Owner stopped its Mission.
 
     The first turn after a pause ends, or after a Decline, carries a note saying so: the Agent's own
     conversation still says it has stopped or must not retry, and it would go on refusing by itself.
     """
-    agent = _agent()
+    agent, task = _agent(), _task()
     was_stopped = agent in _REACHED
     with _books() as books:
+        if _stopped_mission(task, books):
+            return {"action": "block", "message": MISSION_STOPPED}
         found = _reached_now(agent, books, _now())
+        _note_held_back(task, books, held=found is not None)
         if found:
             return {"action": "block", "message": pause_message(found)}
         notes = [CARRY_ON] if was_stopped and agent not in _REACHED else []
@@ -353,6 +404,8 @@ def before_tool(**kwargs: Any) -> dict | None:
     """
     agent = _agent()
     with _books() as books:
+        if _stopped_mission(_task(), books):
+            return {"action": "block", "message": MISSION_STOPPED}
         try:
             blocked = budget_block(agent, books, _now())
         except Exception as error:
@@ -443,6 +496,29 @@ def on_agent_loaded(store: BrainStore, agent: str) -> None:
         _note("mark lost requests", error)
 
 
+def on_task_moved(**kwargs: Any) -> None:
+    """A Task of the task board was started, finished or parked (`kanban_task_claimed`,
+    `kanban_task_completed`, `kanban_task_blocked`). If it is a Mission's, the state the Mission
+    is in is worked out again and kept, so it is right before any screen asks.
+
+    Only a shortcut: every screen that shows a Mission reads the board itself, so a Mission is
+    shown right where these hooks never fire. A hook reads; it never sets a parked Task going.
+    """
+    task_id = str(kwargs.get("task_id") or "").strip()
+    if not task_id:
+        return
+    with _books() as books:
+        if books is None:
+            return
+        kept = MissionBooks(books.store, now=_stamp)
+        mission = kept.mission_of(task_id)
+        if mission is None:
+            return
+        from . import board
+
+        kept.look(mission.id, board)
+
+
 CALLBACKS: dict[str, Callable[..., Any]] = {
     "post_api_request": on_api_request,
     "post_auxiliary_call": on_auxiliary_call,
@@ -450,6 +526,9 @@ CALLBACKS: dict[str, Callable[..., Any]] = {
     "pre_tool_call": before_tool,
     "post_approval_response": after_answer,
     "post_tool_call": after_tool,
+    "kanban_task_claimed": on_task_moved,
+    "kanban_task_completed": on_task_moved,
+    "kanban_task_blocked": on_task_moved,
 }
 
 
@@ -465,7 +544,10 @@ def _remembered() -> Reached | None:
 
 
 def _turn_fallback(**_kwargs: Any) -> dict | None:
-    """When `before_turn` itself failed: a Budget reached today stays reached."""
+    """When `before_turn` itself failed: a Budget reached today stays reached, and a Task of a
+    stopped Mission stays refused."""
+    if _task() in _STOPPED:
+        return {"action": "block", "message": MISSION_STOPPED}
     found = _remembered()
     return {"action": "block", "message": pause_message(found)} if found else None
 
@@ -473,6 +555,8 @@ def _turn_fallback(**_kwargs: Any) -> dict | None:
 def _tool_fallback(**kwargs: Any) -> dict | None:
     """When `before_tool` itself failed: a reached Budget still refuses, and a send still waits for
     the Owner. It is asked about in the conversation only: nothing could be put on the list."""
+    if _task() in _STOPPED:
+        return {"action": "block", "message": MISSION_STOPPED}
     found = _remembered()
     if found:
         return {"action": "block", "message": tool_refusal(found)}
