@@ -70,6 +70,9 @@ export function outcomeLabel(request: ApprovalRequest, now: number): string {
     case 'unasked':
       return text.outcome.unasked
 
+    case 'approvals_off':
+      return text.outcome.approvals_off
+
     default:
       return text.outcome.waiting
   }

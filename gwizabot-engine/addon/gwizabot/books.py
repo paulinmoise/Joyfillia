@@ -13,12 +13,14 @@ from dataclasses import dataclass, field
 from .store import BrainStore, utc_now
 
 # "unattended": asked from a schedule or another run nobody watches, so it was refused without asking.
-OUTCOMES = ("approved", "declined", "timed_out", "cancelled", "lost", "unattended", "unasked")
+OUTCOMES = ("approved", "declined", "timed_out", "cancelled", "lost", "unattended", "unasked", "approvals_off")
 SPEND_KINDS = ("turn", "helper")
 
 _TOKENS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")
 _REQUEST_COLUMNS = "id, call_id, agent, session_id, tool, kind, summary, detail, asked_at, outcome, decided_at"
-_BAD_OUTCOME = "A request ends approved, declined, timed out, cancelled, lost, unattended or unasked."
+_BAD_OUTCOME = (
+    "A request ends approved, declined, timed out, cancelled, lost, unattended, unasked or refused with approvals off."
+)
 
 
 @dataclass(frozen=True)

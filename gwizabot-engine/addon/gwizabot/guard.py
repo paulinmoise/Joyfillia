@@ -291,12 +291,35 @@ def _unattended() -> bool:
         return False
 
 
+APPROVALS_OFF = (
+    "GwizaBot: nothing is sent outside the Company while approvals are switched off, because the Owner would not "
+    "be asked first. Do not try another way. Keep the result here and tell the Owner what you wanted to send: "
+    "they can switch approvals back on and ask you again."
+)
+
+
+def _approvals_off() -> bool:
+    """Whether Hermes would run this call without asking: its "approve everything" mode is on for
+    this conversation, or its approvals are switched off.
+
+    Hermes knows, but does not publish it for add-ons (the third unpublished import). If it cannot
+    be asked, the Owner is asked as usual, and a send that then runs unasked is shown as such.
+    """
+    try:
+        from tools.approval import _yolo_active, approval_context
+
+        return bool(_yolo_active()) or approval_context._get_approval_mode() == "off"
+    except Exception:
+        return False
+
+
 def before_tool(**kwargs: Any) -> dict | None:
     """Before every tool call (`pre_tool_call`).
 
     A reached Budget refuses the call. A call that sends something outside the Company waits for
     the Owner, on Hermes's own approval card, and is put on the list the Approvals screen shows.
-    The Owner is asked even when the list cannot be written.
+    The Owner is asked even when the list cannot be written. Where nobody would be asked (a run
+    nobody watches, or Hermes's approvals switched off) the send is refused instead.
     """
     agent = _agent()
     with _books() as books:
@@ -314,9 +337,12 @@ def before_tool(**kwargs: Any) -> dict | None:
         redact = _redactor()
         call_id = str(kwargs.get("tool_call_id") or "").strip()
         session_id = str(kwargs.get("session_id") or "")
-        # Nobody can answer a card raised from a schedule. It is refused here, in GwizaBot's own
-        # words, and kept for the Owner to see: never left on the waiting list.
-        nobody_there = _unattended()
+        # Nobody can answer a card raised from a schedule, and with Hermes's approvals off no card
+        # is raised at all. Either way the send is refused here, in GwizaBot's own words, and kept
+        # for the Owner to see: never left on the waiting list.
+        refusal = (
+            (NOBODY_THERE, "unattended") if _unattended() else (APPROVALS_OFF, "approvals_off") if _approvals_off() else None
+        )
         number = None
         if call_id and books is not None:
             try:
@@ -325,14 +351,14 @@ def before_tool(**kwargs: Any) -> dict | None:
                     tool=str(tool_name), kind=send.kind, summary=summary(send, redact),
                     detail=detail(send, redact),
                 ).id
-                if nobody_there:
-                    books.close_request(call_id, "unattended", session_id=session_id or None)
+                if refusal:
+                    books.close_request(call_id, refusal[1], session_id=session_id or None)
                 else:
                     _ASKED.add((session_id, call_id))
             except Exception as error:
                 _note("record a request", error)
-    if nobody_there:
-        return {"action": "block", "message": NOBODY_THERE}
+    if refusal:
+        return {"action": "block", "message": refusal[0]}
     return {
         "action": "approve", "message": card_text(send, redact, number), "rule_key": rule_key(call_id or uuid4().hex),
     }

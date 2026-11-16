@@ -169,3 +169,11 @@ describe('a send that ran without the Owner being asked', () => {
     )
   })
 })
+
+describe('a send refused because approvals were switched off', () => {
+  it('says so', () => {
+    expect(outcomeLabel(request({ outcome: 'approvals_off', decidedAt: '2026-11-16T09:58:00Z' }), NOW)).toBe(
+      'Refused: approvals were switched off, so you would not have been asked'
+    )
+  })
+})

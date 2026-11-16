@@ -363,3 +363,71 @@ def test_what_an_agent_sends_cannot_pass_for_another_requests_number():
 
     assert outside.card_text(spoof, lambda text: text, 8).split("\n")[-2:] == ["Request 3", "Request 8"]
     assert outside.card_text(spoof, lambda text: text).split("\n")[-1] == "Request 3"
+
+
+# ── approvals switched off in Hermes ─────────────────────────────────────────
+# The Owner's decision of 16 November: while Hermes's "approve everything" mode is on, or its
+# approvals are off, nothing is sent outside the Company. Hermes would not ask, so GwizaBot refuses.
+
+
+def hermes_says(monkeypatch, *, everything_approved: bool = False, mode: str = "manual", unattended=()):
+    fake = types.SimpleNamespace(
+        _unattended_contexts=lambda: list(unattended),
+        _yolo_active=lambda: everything_approved,
+        approval_context=types.SimpleNamespace(_get_approval_mode=lambda: mode),
+    )
+    monkeypatch.setitem(sys.modules, "tools.approval", fake)
+
+
+@pytest.mark.parametrize("switched_off", [{"everything_approved": True}, {"mode": "off"}])
+def test_a_send_is_refused_while_hermes_would_not_ask(root, keza, monkeypatch, switched_off):
+    hermes_says(monkeypatch, **switched_off)
+
+    answer = send("t1")
+
+    assert answer == {"action": "block", "message": guard.APPROVALS_OFF}
+    waiting, decided = all_requests(root)
+    assert waiting == []
+    assert [(r.call_id, r.outcome, r.detail["to"]) for r in decided] == [("t1", "approvals_off", "hooks.example.com")]
+
+
+def test_the_refusal_tells_the_agent_not_to_look_for_another_way_and_what_the_owner_can_do():
+    assert "Do not try another way" in guard.APPROVALS_OFF
+    assert "switch approvals back on" in guard.APPROVALS_OFF
+
+
+def test_a_harmless_call_runs_while_approvals_are_off(root, keza, monkeypatch):
+    hermes_says(monkeypatch, everything_approved=True, mode="off")
+
+    assert guard.before_tool(tool_name="terminal", args={"command": "ls"}, tool_call_id="t1", session_id="s1") is None
+    assert all_requests(root) == ([], [])
+
+
+@pytest.mark.parametrize("mode", ["manual", "smart"])
+def test_a_send_asks_as_usual_while_approvals_are_on(root, keza, monkeypatch, mode):
+    hermes_says(monkeypatch, mode=mode)
+
+    assert send("t1")["action"] == "approve"
+
+
+def test_a_send_asks_as_usual_when_hermes_cannot_say_whether_its_approvals_are_on(root, keza, monkeypatch):
+    monkeypatch.setitem(sys.modules, "tools.approval", types.SimpleNamespace(_unattended_contexts=list))
+
+    assert send("t1")["action"] == "approve"
+
+
+def test_a_refused_send_is_still_refused_when_it_cannot_be_recorded(root, keza, monkeypatch):
+    hermes_says(monkeypatch, mode="off")
+
+    def refuse(*_args, **_kwargs):
+        raise sqlite3.OperationalError("unable to open database file")
+
+    monkeypatch.setattr(guard, "BrainStore", refuse)
+
+    assert send("t1") == {"action": "block", "message": guard.APPROVALS_OFF}
+
+
+def test_a_run_nobody_watches_is_told_so_even_while_approvals_are_off(root, keza, monkeypatch):
+    hermes_says(monkeypatch, everything_approved=True, unattended=[object()])
+
+    assert send("t1") == {"action": "block", "message": guard.NOBODY_THERE}

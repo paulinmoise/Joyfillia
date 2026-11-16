@@ -24,6 +24,8 @@ import { triggerHaptic } from '@/lib/haptics'
 import { ChevronDown, Loader2 } from '@/lib/icons'
 import { releaseApprovalKey } from '@/lib/keybinds/approval-keys'
 import { cn } from '@/lib/utils'
+// GWIZABOT: the words on the card for a send are kept with GwizaBot's own wording.
+import { t as gwizabot } from '@/plugins/gwizabot/i18n'
 import { $gateway } from '@/store/gateway'
 import { reconnectAction } from '@/store/gateway-reconnect'
 import { notifyError } from '@/store/notifications'
@@ -358,7 +360,7 @@ const ApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, stack }
       <div className="flex items-center justify-end gap-1.5 px-2 pb-2 pt-1" data-slot="tool-approval-actions">
         <Button data-approval-deny="" disabled={busy} onClick={() => void respond('deny')} size="sm" variant="text">
           {/* GWIZABOT: the Owner approves or declines a send; "Run" and "Reject" are for commands. */}
-          {submitting === 'deny' ? <Loader2 className="size-3 animate-spin" /> : gwizabotSend ? 'Decline' : copy.reject}
+          {submitting === 'deny' ? <Loader2 className="size-3 animate-spin" /> : gwizabotSend ? gwizabot.approvals.detail.decline : copy.reject}
         </Button>
         {hasMoreOptions && (
           <DropdownMenu>
@@ -391,7 +393,7 @@ const ApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, stack }
           </DropdownMenu>
         )}
         <Button data-approval-run="" disabled={busy} onClick={() => void respond('once')} size="sm">
-          {submitting === 'once' ? <Loader2 className="size-3 animate-spin" /> : gwizabotSend ? 'Approve' : copy.run}
+          {submitting === 'once' ? <Loader2 className="size-3 animate-spin" /> : gwizabotSend ? gwizabot.approvals.detail.approve : copy.run}
           <span className="opacity-60">↵</span>
         </Button>
       </div>
