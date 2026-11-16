@@ -1,0 +1,134 @@
+import { type FormEvent, useState } from 'react'
+
+import { CHIEF_OF_STAFF_ID, type GwizaAgent } from '../agents'
+import { brainApi, refusal, type Workspace } from '../brain/api'
+import { t } from '../i18n'
+import { Button } from '../ui/components/Button'
+import { Dialog } from '../ui/components/Dialog'
+import { Mascot } from '../ui/mascots/Mascot'
+
+const text = t.brain.workspaceDialog
+
+type Place = 'member' | 'none' | 'reader'
+
+function placeOf(agentId: string, workspace: undefined | Workspace): Place {
+  return workspace?.memberIds.includes(agentId) ? 'member' : workspace?.readerIds.includes(agentId) ? 'reader' : 'none'
+}
+
+/** Create a Workspace, or rename one, and choose which Agents are its Members and Readers. */
+export function WorkspaceDialog({
+  workspace,
+  agents,
+  onClose,
+  onSaved
+}: {
+  /** Leave out to create a new one. */
+  workspace?: Workspace
+  agents: GwizaAgent[]
+  onClose: () => void
+  onSaved: () => void
+}) {
+  // The Chief of Staff belongs to the whole Company and records into Company memory.
+  const staff = agents.filter(agent => agent.id !== CHIEF_OF_STAFF_ID)
+  const [name, setName] = useState(workspace?.name ?? '')
+
+  const [places, setPlaces] = useState<Record<string, Place>>(() =>
+    Object.fromEntries(staff.map(agent => [agent.id, placeOf(agent.id, workspace)]))
+  )
+
+  const [error, setError] = useState<null | string>(null)
+  const [saving, setSaving] = useState(false)
+  const ready = name.trim().length > 0 && !saving
+
+  // An Agent that no longer exists keeps the place it had: this dialog cannot show it, so it must not drop it.
+  const shown = new Set(staff.map(agent => agent.id))
+  const hidden = (ids: string[] = []) => ids.filter(id => !shown.has(id))
+  const chosen = (place: Place) => staff.filter(agent => places[agent.id] === place).map(agent => agent.id)
+
+  const save = (event: FormEvent) => {
+    event.preventDefault()
+
+    if (!ready) {
+      return
+    }
+
+    const memberIds = [...chosen('member'), ...hidden(workspace?.memberIds)]
+    const readerIds = [...chosen('reader'), ...hidden(workspace?.readerIds)]
+
+    const work = workspace
+      ? brainApi.saveWorkspace(workspace.id, { name: name.trim(), memberIds, readerIds })
+      : brainApi.createWorkspace(name.trim()).then(made =>
+          memberIds.length + readerIds.length > 0 ? brainApi.saveWorkspace(made.id, { memberIds, readerIds }) : made
+        )
+
+    setError(null)
+    setSaving(true)
+    work
+      .then(() => {
+        onSaved()
+        onClose()
+      })
+      .catch((failure: unknown) => setError(refusal(failure) ?? t.brain.states.failed))
+      .finally(() => setSaving(false))
+  }
+
+  return (
+    <Dialog onClose={onClose} title={workspace ? text.editTitle(workspace.name) : text.newTitle}>
+      <form className="flex flex-col gap-4" onSubmit={save}>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-small font-bold">{text.name}</span>
+          <input
+            autoFocus
+            className="glass-field h-11 rounded-field px-3.5 text-body-lg outline-none placeholder:text-placeholder focus-visible:border-ink"
+            maxLength={60}
+            onChange={event => setName(event.target.value)}
+            placeholder={text.namePlaceholder}
+            value={name}
+          />
+        </label>
+
+        <div className="flex flex-col gap-1.5">
+          <span className="text-small font-bold">{text.agents}</span>
+          <p className="text-small text-ink-soft">{text.agentsHint}</p>
+          {staff.length === 0 ? (
+            <p className="rounded-field bg-ink/6 px-3.5 py-3 text-body text-ink-soft">{text.noAgents}</p>
+          ) : (
+            <ul className="flex max-h-[264px] flex-col overflow-y-auto">
+              {staff.map(agent => (
+                <li className="flex items-center gap-2.5 border-t border-ink/12 py-2 first:border-t-0" key={agent.id}>
+                  <Mascot name={agent.mascot} size={30} />
+                  <span className="min-w-0 flex-1 truncate text-body-lg font-semibold">{agent.name}</span>
+                  <select
+                    aria-label={text.roleFor(agent.name)}
+                    className="glass-field h-9 rounded-chip px-2.5 text-body font-semibold outline-none focus-visible:border-ink"
+                    onChange={event => setPlaces(current => ({ ...current, [agent.id]: event.target.value as Place }))}
+                    value={places[agent.id] ?? 'none'}
+                  >
+                    <option value="none">{text.role.none}</option>
+                    <option value="member">{text.role.member}</option>
+                    <option value="reader">{text.role.reader}</option>
+                  </select>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {error && (
+          <p className="text-small font-semibold text-stop-ink" role="alert">
+            {error}
+          </p>
+        )}
+
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose} size="md" variant="outline">
+            {text.cancel}
+          </Button>
+          <Button disabled={!ready} size="md" type="submit">
+            {workspace ? text.save : text.create}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
