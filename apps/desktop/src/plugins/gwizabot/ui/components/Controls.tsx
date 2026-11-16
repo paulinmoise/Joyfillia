@@ -120,3 +120,61 @@ export function PillTabs<T extends string>({
     </div>
   )
 }
+
+export interface Choice<T extends string> {
+  id: T
+  label: string
+  /** Its picture: an Agent's mascot, a Workspace's badge. */
+  icon?: ReactNode
+}
+
+/** One of a few things that each have a face: the Workspace of a Mission, the Agent that leads it.
+ *  Radio buttons underneath, so the arrow keys move between them. */
+export function ChoiceChips<T extends string>({
+  items,
+  value,
+  onChange,
+  label,
+  name,
+  disabled,
+  className
+}: {
+  items: Choice<T>[]
+  value: T
+  onChange: (id: T) => void
+  label: string
+  /** The name the radio buttons share. */
+  name: string
+  disabled?: boolean
+  className?: string
+}) {
+  return (
+    <fieldset className={cn('flex min-w-0 flex-col', className)} disabled={disabled}>
+      <legend className="mb-1.5 text-small font-bold">{label}</legend>
+      <div className="-m-0.5 flex max-h-[140px] flex-wrap gap-2 overflow-y-auto p-0.5">
+        {items.map(item => (
+          <label
+            className={cn(
+              'flex h-10 max-w-full cursor-pointer items-center gap-2 rounded-full border-[1.5px] pr-4 pl-2 text-body font-semibold transition-colors',
+              'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink',
+              item.id === value ? 'border-ink bg-white/70' : 'border-ink/15 hover:bg-ink/6',
+              disabled && 'cursor-not-allowed opacity-60'
+            )}
+            key={item.id}
+          >
+            <input
+              checked={item.id === value}
+              className="sr-only"
+              name={name}
+              onChange={() => onChange(item.id)}
+              type="radio"
+              value={item.id}
+            />
+            {item.icon}
+            <span className="truncate">{item.label}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}

@@ -10,15 +10,17 @@ import { goTo, missionPath, openAgentChat, openHireAgent, sendToChiefOfStaff, us
 import { t } from '../i18n'
 import { greeting, liveNow, summaryLine, todayLine, waitingBesides } from '../missionControl'
 import type { MissionLine } from '../missions/api'
-import { lineLabel, needsOwner, planningStopped } from '../missions/model'
+import { isFinished, lineLabel, needsOwner, planningStopped } from '../missions/model'
 import { useMissions } from '../missions/useMissions'
 import { cn } from '../ui/cn'
 import { AGENT_BG } from '../ui/components/agentColor'
-import { CountBadge, StatusDot } from '../ui/components/Badge'
+import { AlertBadge, CountBadge, StatusDot } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Glass } from '../ui/components/Glass'
-import { IconArrowUp } from '../ui/components/icons'
+import { IconArrowUp, IconCheck } from '../ui/components/icons'
+import { type Segment, SegmentBar } from '../ui/components/Progress'
 import { Mascot } from '../ui/mascots/Mascot'
+import type { MascotName } from '../ui/mascots/names'
 
 import { NewMissionDialog } from './NewMissionDialog'
 
@@ -123,7 +125,7 @@ export function MissionControl() {
                 requests={requests}
                 waiting={waiting}
               />
-              <Missions missions={missions} names={names} now={now.getTime()} />
+              <Missions agents={agents} missions={missions} names={names} now={now.getTime()} />
               <Live working={working} />
             </div>
             <Composer chief={chief} />
@@ -148,9 +150,70 @@ function Card({ children, hero, title, trailing }: { children: ReactNode; hero?:
   )
 }
 
+/** One Mission in the list: its Lead's face, the sentence, how far it is, and a mark for what it
+ *  wants from the Owner. A finished one steps back, so the ones still moving are read first. */
+function MissionRow({ agents, line, names, now }: { agents: GwizaAgent[]; line: MissionLine; names: Record<string, string>; now: number }) {
+  const { mission } = line
+  const face = (id: string) => agents.find(agent => agent.id === id)?.mascot ?? faceOf(id)
+  const finished = isFinished(mission.state)
+  const needs = needsOwner(line, now)
+  const planning = (mission.state === 'planning' || mission.state === 'sent_back') && !needs
+
+  // One segment per Task: the done ones, then one in the colour of each Agent at work, then the rest.
+  const segments: Segment[] = Array.from({ length: line.tasksTotal }, (_, index) => {
+    if (index < line.tasksDone) {
+      return 'done'
+    }
+
+    // A Mission with a failed Task is not at work, whatever else of it is still running.
+    const working = mission.state === 'working' ? line.working[index - line.tasksDone] : undefined
+
+    return working ? { active: AGENT_BG[face(working)] } : 'todo'
+  })
+
+  return (
+    <li className="border-t border-ink/12 py-0.5">
+      <button
+        aria-label={missionText.open(mission.id)}
+        className="-mx-2 flex w-[calc(100%+1rem)] items-start gap-3 rounded-row px-2 py-2 text-left transition-colors hover:bg-ink/6"
+        onClick={() => goTo(missionPath(mission.id))}
+        type="button"
+      >
+        <Mascot mood={needs ? 'waiting' : planning || line.working.includes(mission.lead) ? 'working' : undefined} name={face(mission.lead)} size={32} />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className={cn('line-clamp-2 text-body break-words', finished ? 'font-semibold text-ink-soft' : 'font-bold')}>{mission.sentence}</span>
+          <span className={cn('text-small', needs || line.waitingReason ? 'font-bold text-ink' : 'text-ink-soft')}>
+            {missionText.line.numbered(mission.id, lineLabel(line, names, now))}
+          </span>
+          {!finished && segments.length > 0 && (
+            <SegmentBar className="mt-1.5 mb-0.5" label={missionText.line.tasksDone(line.tasksDone, line.tasksTotal)} segments={segments} />
+          )}
+        </span>
+        {needs ? (
+          <AlertBadge className="mt-0.5" />
+        ) : mission.state !== 'failed' && line.working.length > 0 ? (
+          <StatusDot className={cn('mt-1.5', AGENT_BG[face(line.working[0])])} />
+        ) : (
+          mission.state === 'accepted' && <IconCheck className="mt-0.5 text-ok-ink" size={16} strokeWidth={2.6} />
+        )}
+      </button>
+    </li>
+  )
+}
+
 /** The Missions that are not finished, then today's finished ones, each in one line, and the
  *  button that starts a new one. A list that could not be read is never shown as "no Missions". */
-function Missions({ missions, names, now }: { missions: ReturnType<typeof useMissions>; names: Record<string, string>; now: number }) {
+function Missions({
+  agents,
+  missions,
+  names,
+  now
+}: {
+  agents: GwizaAgent[]
+  missions: ReturnType<typeof useMissions>
+  names: Record<string, string>
+  now: number
+}) {
   const [starting, setStarting] = useState(false)
 
   const closeDialog = () => {
@@ -168,21 +231,16 @@ function Missions({ missions, names, now }: { missions: ReturnType<typeof useMis
       ) : missions.lines.length === 0 ? (
         <p className="border-t border-ink/12 pt-3 text-body text-ink-soft">{missionText.none}</p>
       ) : (
-        <ul className={cn('flex max-h-[320px] flex-col overflow-y-auto', missions.unreachable && 'opacity-60')}>
+        // The rows reach a little past the lines between them, so a row under the pointer is a pill.
+        // A row cut off by the card's foot fades out: there is more to scroll to.
+        <ul
+          className={cn(
+            '-mx-2 -mb-3 flex max-h-[340px] flex-col overflow-y-auto px-2 pb-5 [mask-image:linear-gradient(to_bottom,black_calc(100%-22px),transparent)]',
+            missions.unreachable && 'opacity-60'
+          )}
+        >
           {missions.lines.map(line => (
-            <li className="border-t border-ink/12" key={line.mission.id}>
-              <button
-                aria-label={missionText.open(line.mission.id)}
-                className="flex w-full flex-col gap-0.5 py-3 text-left hover:bg-ink/6"
-                onClick={() => goTo(missionPath(line.mission.id))}
-                type="button"
-              >
-                <span className="line-clamp-2 text-body font-bold break-words">{line.mission.sentence}</span>
-                <span className={cn('text-small', needsOwner(line, now) || line.waitingReason ? 'font-bold text-ink' : 'text-ink-soft')}>
-                  {missionText.line.numbered(line.mission.id, lineLabel(line, names, now))}
-                </span>
-              </button>
-            </li>
+            <MissionRow agents={agents} key={line.mission.id} line={line} names={names} now={now} />
           ))}
         </ul>
       )}
@@ -238,7 +296,11 @@ function NeedsYou({
             <WaitingAgent agent={agent} key={agent.id} />
           ))}
           {missions.map(line => (
-            <WaitingMission key={line.mission.id} line={line} />
+            <WaitingMission
+              key={line.mission.id}
+              lead={agents.find(agent => agent.id === line.mission.lead)?.mascot ?? faceOf(line.mission.lead)}
+              line={line}
+            />
           ))}
         </ul>
       )}
@@ -280,25 +342,28 @@ function WaitingRequest({ answers, from, request }: { answers: Answers; from: Gw
 }
 
 /** A Mission that is the Owner's to decide, or that cannot go on by itself. Its page is where the Owner acts. */
-function WaitingMission({ line }: { line: MissionLine }) {
+function WaitingMission({ lead, line }: { lead: MascotName; line: MissionLine }) {
   const { mission } = line
   const words = missionText.needsYou
 
   return (
-    <li className="flex flex-col items-start gap-2 border-t border-line py-3.5 last:pb-0">
-      <div className="flex flex-col gap-0.5">
-        <div className="text-body-lg leading-[21px] font-bold">
-          {mission.state === 'for_owner'
-            ? words.forOwner(mission.id)
-            : planningStopped(mission)
-              ? words.planningStopped(mission.id)
-              : mission.state === 'failed'
-                ? words.failed(mission.id)
-                : words.noPlanYet(mission.id)}
+    <li className="flex items-start gap-3 border-t border-line py-3.5 last:pb-0">
+      <Mascot mood="waiting" name={lead} size={44} />
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
+        <div className="flex flex-col gap-0.5">
+          <div className="text-body-lg leading-[21px] font-bold">
+            {mission.state === 'for_owner'
+              ? words.forOwner(mission.id)
+              : planningStopped(mission)
+                ? words.planningStopped(mission.id)
+                : mission.state === 'failed'
+                  ? words.failed(mission.id)
+                  : words.noPlanYet(mission.id)}
+          </div>
+          <div className="line-clamp-2 text-small break-words text-ink-quiet">{mission.sentence}</div>
         </div>
-        <div className="line-clamp-2 text-small break-words text-ink-quiet">{mission.sentence}</div>
+        <Button onClick={() => goTo(missionPath(mission.id))}>{words.open}</Button>
       </div>
-      <Button onClick={() => goTo(missionPath(mission.id))}>{words.open}</Button>
     </li>
   )
 }

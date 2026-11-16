@@ -212,7 +212,9 @@ describe('MissionControl', () => {
 
     const row = within(missionsCard()).getByRole('button', { name: 'Open Mission 5' })
 
-    expect(row.textContent).toBe('Sentence of Mission 5Mission 5 · A Task failed')
+    // The "!" is the mark of something that waits on the Owner. No Agent's colour is on the row.
+    expect(row.textContent).toBe('Sentence of Mission 5Mission 5 · A Task failed!')
+    expect(row.querySelector('[class*="bg-agent-"]')).toBeNull()
   })
 
   it("counts a Mission that is the Owner's to decide, or cannot go on, among what needs the Owner", () => {

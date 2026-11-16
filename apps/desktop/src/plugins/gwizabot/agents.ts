@@ -94,6 +94,12 @@ export function faceOf(id: string, saved?: unknown): MascotName {
   return id === CHIEF_OF_STAFF_ID ? 'gwiza' : mascotFor(id)
 }
 
+/** The colour a Workspace's badge borrows: that of its first Agent in name order, so it stays put
+ *  as states change. None while the Workspace has no Agent. */
+export function workspaceTint(agents: Pick<GwizaAgent, 'mascot' | 'name'>[]): MascotName | undefined {
+  return [...agents].sort((a, b) => a.name.localeCompare(b.name))[0]?.mascot
+}
+
 /** The longest name an Agent can be given. */
 export const NAME_MAX = 40
 

@@ -19,10 +19,13 @@ import {
 } from '../missions/model'
 import { useMission } from '../missions/useMissions'
 import { cn } from '../ui/cn'
+import { AGENT_BG } from '../ui/components/agentColor'
 import { SectionLabel, Tag, type TagTone } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Glass } from '../ui/components/Glass'
-import { Mascot } from '../ui/mascots/Mascot'
+import { IconArrowUp, IconDoc } from '../ui/components/icons'
+import { type Segment, SegmentBar } from '../ui/components/Progress'
+import { Mascot, type MascotMood } from '../ui/mascots/Mascot'
 
 const text = t.missions
 const HOME = '/mission-control'
@@ -61,6 +64,34 @@ function taskTone(task: MissionTask): TagTone {
   }
 }
 
+/** How the Agent of a Task carries itself: at work, held up, or at rest. */
+function taskMood(task: MissionTask): MascotMood {
+  return task.now?.status === 'running' ? 'working' : task.now?.status === 'paused' ? 'waiting' : 'idle'
+}
+
+/** One segment per Task: ink when done, the Agent's colour while it works, yellow while it waits
+ *  for a Budget, and the colour of a stop when it failed. */
+function segmentsOf(tasks: MissionTask[], agents: GwizaAgent[]): Segment[] {
+  return tasks.map(task => {
+    switch (task.now?.status) {
+      case 'done':
+        return 'done'
+
+      case 'running':
+        return { active: AGENT_BG[who(task.agent, agents).mascot] }
+
+      case 'paused':
+        return { active: 'bg-signal' }
+
+      case 'failed':
+        return { active: 'bg-stop-ink' }
+
+      default:
+        return 'todo'
+    }
+  })
+}
+
 /** One Mission: what was asked, its Plan, each Task with what it handed back, the Review, the
  *  Owner's call, and what it cost so far. */
 export function Mission() {
@@ -85,100 +116,124 @@ export function Mission() {
   const lead = who(mission.lead, agents)
   const stoppedPlanning = planningStopped(mission)
   const overdue = planOverdue(mission, now)
+  // The Lead is at work while a Plan is being written, and waits once the next move is the Owner's.
+  const writingPlan = (mission.state === 'planning' || mission.state === 'sent_back') && !stoppedPlanning && !overdue
+  const leadMood: MascotMood = writingPlan ? 'working' : mission.state === 'for_owner' || stoppedPlanning || overdue ? 'waiting' : 'idle'
+  const tasksDone = page.tasks.filter(task => task.now?.status === 'done').length
 
   return (
     <Frame>
       {unreachable && <Notice>{text.stale}</Notice>}
       {!page.board && <Notice>{text.boardAway}</Notice>}
 
-      <Glass className={cn('flex flex-col gap-3.5 px-6 pt-[22px] pb-5', unreachable && 'opacity-60')} level="hero">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <SectionLabel className="text-ink-soft">{text.number(mission.id)}</SectionLabel>
-          <Tag data-testid="mission-state" tone={mission.state === 'for_owner' || page.waitingReason ? 'signal' : 'ink'}>
-            {lineLabel(pageLine(page), names, now)}
-          </Tag>
+      <Glass className={cn('flex flex-col gap-5 px-7 pt-6 pb-6', unreachable && 'opacity-60')} level="hero">
+        <div className="flex flex-col gap-5 @[860px]:flex-row @[860px]:gap-7">
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <SectionLabel className="text-ink-soft">{text.number(mission.id)}</SectionLabel>
+              <Tag data-testid="mission-state" tone={mission.state === 'for_owner' || page.waitingReason ? 'signal' : 'ink'}>
+                {lineLabel(pageLine(page), names, now)}
+              </Tag>
+            </div>
+            <h1 className="font-display text-heading font-semibold tracking-title text-balance break-words">{mission.sentence}</h1>
+            {mission.finishLine && (
+              <dl className="flex flex-col gap-0.5">
+                <dt className="text-small font-bold text-ink-quiet">{text.page.finishLine}</dt>
+                <dd className="max-w-[68ch] text-body-lg leading-[22px] break-words text-ink-soft">{mission.finishLine}</dd>
+              </dl>
+            )}
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-start gap-x-9 gap-y-4 border-t border-ink/12 pt-4 @[860px]:w-[232px] @[860px]:flex-col @[860px]:flex-nowrap @[860px]:border-t-0 @[860px]:border-l @[860px]:pt-0 @[860px]:pl-7">
+            <p className="flex items-center gap-2.5 text-body font-semibold">
+              <Mascot mood={leadMood} name={lead.mascot} size={36} />
+              {text.page.lead(lead.name)}
+            </p>
+            {page.tasks.length > 0 && (
+              <div className="flex min-w-[168px] flex-col gap-1.5 @[860px]:w-full">
+                <p className="text-small text-ink-quiet">{text.line.tasksDone(tasksDone, page.tasks.length)}</p>
+                <SegmentBar label={text.page.tasks} segments={segmentsOf(page.tasks, agents)} />
+              </div>
+            )}
+            <dl className="flex flex-col gap-0.5">
+              <dt className="text-small text-ink-quiet">{text.page.cost}</dt>
+              {/* Only what was counted. A call with no amount is named, never shown as $0.00. */}
+              <dd className="text-strong font-bold tabular-nums" data-testid="mission-cost">
+                {costLabel(page.cost, mission.state)}
+              </dd>
+            </dl>
+          </div>
         </div>
-        <h1 className="font-display text-heading font-semibold tracking-title break-words">{mission.sentence}</h1>
-        <dl className="flex flex-col">
-          {mission.finishLine && <Fact label={text.page.finishLine}>{mission.finishLine}</Fact>}
-          <Fact label={text.page.cost}>
-            {/* Only what was counted. A call with no amount is named, never shown as $0.00. */}
-            <span className="tabular-nums" data-testid="mission-cost">
-              {costLabel(page.cost, mission.state)}
-            </span>
-          </Fact>
-        </dl>
-        <p className="flex items-center gap-2 text-body text-ink-soft">
-          <Mascot name={lead.mascot} size={24} />
-          {text.page.lead(lead.name)}
-        </p>
 
         {page.waitingReason === 'budget' && (
-          <div className="flex flex-wrap items-center gap-3 rounded-row bg-signal/40 px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center gap-3 rounded-row bg-signal/40 px-4 py-3">
             <p className="min-w-0 flex-1 text-body font-semibold">{text.page.budget}</p>
             <Button onClick={() => goTo(SETTINGS)}>{text.page.changeBudgets}</Button>
           </div>
         )}
         {mission.state === 'failed' && <p className="text-body font-semibold">{text.page.failed}</p>}
-        {mission.state === 'accepted' && <p className="text-body font-semibold">{text.page.accepted(lead.name)}</p>}
+        {mission.state === 'accepted' && <p className="max-w-[76ch] text-body font-semibold">{text.page.accepted(lead.name)}</p>}
         {/* A Mission that was sent back still shows its earlier Tasks below, so what its new Plan is doing is said here. */}
         {mission.state === 'sent_back' && (
-          <div className="flex flex-col gap-1.5">
+          <div className="flex max-w-[76ch] flex-col gap-1.5">
             <p className="text-body font-semibold">{stoppedPlanning ? text.page.planningStopped(lead.name) : text.page.sentBack(lead.name)}</p>
             {mission.planRefusal && <p className="text-body break-words">{text.page.refused(mission.planRefusal)}</p>}
           </div>
         )}
 
-        <Actions
-          leadName={lead.name}
-          onChanged={refresh}
-          onStopped={show}
-          page={page}
-          reviewerName={who(mission.reviewer, agents).name}
-        />
+        <Actions leadName={lead.name} onChanged={refresh} onStopped={show} page={page} reviewer={who(mission.reviewer, agents)} />
       </Glass>
 
-      <div className={cn('flex flex-col gap-2.5', unreachable && 'opacity-60')}>
-        <SectionLabel className="px-1 text-ink-soft">{text.page.tasks}</SectionLabel>
+      <Glass className={cn('flex flex-col px-7 pt-5 pb-1.5', unreachable && 'opacity-60')}>
+        <h2 className="pb-4 font-display text-title font-semibold">{text.page.tasks}</h2>
         {page.tasks.length === 0 ? (
-          <Glass className="flex flex-col gap-2 px-5 py-4">
-            {/* Only a Mission that is being planned has a Lead writing its Plan: never one that was stopped. */}
-            <p className="text-body-lg text-ink-soft">
-              {mission.state !== 'planning'
-                ? text.page.neverPlanned
-                : stoppedPlanning
-                  ? text.page.planningStopped(lead.name)
-                  : overdue
-                    ? text.page.noPlanYet(lead.name)
-                    : text.page.noPlan(lead.name)}
-            </p>
-            {mission.planRefusal && <p className="text-body font-semibold break-words">{text.page.refused(mission.planRefusal)}</p>}
-            {overdue && (
-              <Button className="self-start" onClick={() => void openAgentChat(mission.lead).catch(() => {})} variant="outline">
-                {text.page.openConversation(lead.name)}
-              </Button>
-            )}
-          </Glass>
+          <div className="flex items-center gap-4 border-t border-ink/12 pt-4 pb-4">
+            <Mascot mood={leadMood} name={lead.mascot} size={40} />
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              {/* Only a Mission that is being planned has a Lead writing its Plan: never one that was stopped. */}
+              <p className="max-w-[72ch] text-body-lg leading-[22px] text-ink-soft">
+                {mission.state !== 'planning'
+                  ? text.page.neverPlanned
+                  : stoppedPlanning
+                    ? text.page.planningStopped(lead.name)
+                    : overdue
+                      ? text.page.noPlanYet(lead.name)
+                      : text.page.noPlan(lead.name)}
+              </p>
+              {mission.planRefusal && <p className="max-w-[72ch] text-body font-semibold break-words">{text.page.refused(mission.planRefusal)}</p>}
+              {overdue && (
+                <Button className="mt-1 self-start" onClick={() => void openAgentChat(mission.lead).catch(() => {})} variant="outline">
+                  {text.page.openConversation(lead.name)}
+                </Button>
+              )}
+            </div>
+          </div>
         ) : (
-          <ul aria-label={text.page.tasks} className="flex flex-col gap-2.5">
+          <ul aria-label={text.page.tasks} className="flex flex-col">
             {page.tasks.map(task => (
               <TaskRow by={who(task.agent, agents)} key={task.position} task={task} />
             ))}
           </ul>
         )}
-      </div>
+      </Glass>
 
-      {page.review && <Review by={who(page.review.agent, agents)} review={page.review} verdict={page.verdict} />}
+      {page.review && (
+        <div className={cn(unreachable && 'opacity-60')}>
+          <Review by={who(page.review.agent, agents)} review={page.review} verdict={page.verdict} />
+        </div>
+      )}
 
       {/* What a Mission that was sent back did before: kept, and never counted as the work going on now. */}
       {page.earlier.map(before => (
-        <section aria-label={text.page.earlier(before.round)} className="flex flex-col gap-2.5 opacity-80" key={before.round} role="region">
-          <SectionLabel className="px-1 text-ink-soft">{text.page.earlier(before.round)}</SectionLabel>
-          <ul className="flex flex-col gap-2.5">
-            {before.tasks.map(task => (
-              <TaskRow by={who(task.agent, agents)} key={task.position} task={task} />
-            ))}
-          </ul>
+        <section aria-label={text.page.earlier(before.round)} className="flex flex-col gap-2.5 pt-2 opacity-80" key={before.round} role="region">
+          <SectionLabel className="px-2 text-ink-soft">{text.page.earlier(before.round)}</SectionLabel>
+          <Glass className="flex flex-col px-7 py-1.5">
+            <ul className="flex flex-col">
+              {before.tasks.map((task, index) => (
+                <TaskRow by={who(task.agent, agents)} first={index === 0} key={task.position} task={task} />
+              ))}
+            </ul>
+          </Glass>
           {before.review && <Review by={who(before.review.agent, agents)} review={before.review} verdict={before.verdict} />}
         </section>
       ))}
@@ -186,33 +241,54 @@ export function Mission() {
   )
 }
 
+/** The page: the way back on the paper, as on Mission Control, then a column that stays readable
+ *  however wide the window is. */
 function Frame({ children }: { children: ReactNode }) {
   return (
-    <div className="canvas-paper flex h-full min-h-0 flex-col gap-3.5 overflow-y-auto p-3 pl-1.5 text-ink">
-      <div className="shrink-0 px-1 pt-1">
-        <button className="text-body font-bold underline decoration-1" onClick={() => goTo(HOME)} type="button">
+    <div className="canvas-paper @container flex h-full min-h-0 flex-col overflow-y-auto p-3 pl-1.5 text-ink">
+      <header className="flex w-full shrink-0 items-center pt-1 pr-1 pl-2">
+        <button
+          className="glass flex h-[42px] items-center gap-2 rounded-field pr-4 pl-3 text-body font-semibold text-ink-mid transition-colors hover:bg-white/45 hover:text-ink"
+          onClick={() => goTo(HOME)}
+          type="button"
+        >
+          <IconArrowUp className="-rotate-90" size={16} strokeWidth={2.4} />
           {text.back}
         </button>
-      </div>
-      {children}
+      </header>
+      <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-3.5 pt-4 pr-1 pb-3 pl-3">{children}</div>
     </div>
   )
 }
 
 function Notice({ children }: { children: ReactNode }) {
   return (
-    <p className="shrink-0 px-2 text-body font-semibold text-ink-soft" role="status">
+    <p className="shrink-0 self-start rounded-field border border-white/70 bg-white/50 px-4 py-2.5 text-body font-semibold text-ink-soft" role="status">
       {children}
     </p>
   )
 }
 
-function Fact({ children, label }: { children: ReactNode; label: string }) {
+/** One line of what a Task was asked: a quiet name and what was said. */
+function Asked({ children, label }: { children: ReactNode; label: string }) {
   return (
-    <div className="flex gap-3 border-t border-ink/12 py-[9px] last:pb-0">
-      <dt className="w-24 shrink-0 text-body text-ink-soft">{label}</dt>
-      <dd className="min-w-0 flex-1 text-body break-words">{children}</dd>
+    <div className="flex flex-col gap-0.5">
+      <dt className="text-small font-semibold text-ink-quiet">{label}</dt>
+      <dd className="max-w-[72ch] text-body break-words text-ink-soft">{children}</dd>
     </div>
+  )
+}
+
+function Files({ paths }: { paths: string[] }) {
+  return (
+    <span className="flex flex-wrap gap-1.5">
+      {paths.map(path => (
+        <span className="inline-flex items-center gap-1.5 rounded-chip bg-ink/6 px-2 py-1 text-small font-semibold break-all" key={path} title={path}>
+          <IconDoc className="text-ink-quiet" size={14} />
+          {fileName(path)}
+        </span>
+      ))}
+    </span>
   )
 }
 
@@ -223,13 +299,13 @@ function Actions({
   onChanged,
   onStopped,
   page,
-  reviewerName
+  reviewer
 }: {
   leadName: string
   onChanged: () => void
   onStopped: (page: MissionPage) => void
   page: MissionPage
-  reviewerName: string
+  reviewer: Who
 }) {
   const [busy, setBusy] = useState<'accept' | 'send-back' | 'stop' | null>(null)
   const [confirming, setConfirming] = useState<'send-back' | 'stop' | null>(null)
@@ -283,7 +359,7 @@ function Actions({
   }
 
   return (
-    <div className="flex flex-col gap-2.5 border-t border-ink/12 pt-3.5">
+    <div className="flex flex-col gap-2.5 border-t border-ink/12 pt-4">
       {confirming === 'stop' ? (
         <div className="flex flex-col gap-2.5">
           <p className="text-body font-semibold">{text.actions.confirmStop}</p>
@@ -311,16 +387,19 @@ function Actions({
         </div>
       ) : (
         // What the reviewer said sits right above the Owner's call: it is what the call is about.
-        <div aria-label={decidable ? text.page.reviewOf(reviewerName) : undefined} className="flex flex-col gap-3" role={decidable ? 'group' : undefined}>
+        <div aria-label={decidable ? text.page.reviewOf(reviewer.name) : undefined} className="flex flex-col gap-4" role={decidable ? 'group' : undefined}>
           {decidable && page.verdict && (
-            <div className="flex flex-col gap-1.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <SectionLabel>{text.page.reviewOf(reviewerName)}</SectionLabel>
-                <Tag tone={page.verdict.passes ? 'ok' : page.verdict.passes === false ? 'signal' : 'quiet'}>{verdictLabel(page.verdict)}</Tag>
+            <div className="flex items-start gap-3.5">
+              <Mascot mood="waiting" name={reviewer.mascot} size={40} />
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <SectionLabel>{text.page.reviewOf(reviewer.name)}</SectionLabel>
+                  <Tag tone={page.verdict.passes ? 'ok' : page.verdict.passes === false ? 'signal' : 'quiet'}>{verdictLabel(page.verdict)}</Tag>
+                </div>
+                <p className={cn('max-h-[132px] max-w-[76ch] overflow-y-auto text-body break-words whitespace-pre-wrap', !page.verdict.reasons && 'text-ink-soft')}>
+                  {page.verdict.reasons || text.page.noReasons}
+                </p>
               </div>
-              <p className={cn('max-h-[110px] overflow-y-auto text-body break-words whitespace-pre-wrap', !page.verdict.reasons && 'text-ink-soft')}>
-                {page.verdict.reasons || text.page.noReasons}
-              </p>
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2.5">
@@ -351,58 +430,84 @@ function Actions({
   )
 }
 
-function TaskRow({ by, task }: { by: Who; task: MissionTask }) {
+function TaskRow({ by, first, task }: { by: Who; first?: boolean; task: MissionTask }) {
   const handed = handedBack(task)
   const files = task.now?.files ?? []
+  const done = task.now?.status === 'done'
+  // A finished Task always says what it handed back; a failed or paused one only if it said anything.
+  const said = done || (Boolean(task.now) && handed !== '')
 
   return (
-    <li aria-label={task.title}>
-      <Glass className="flex items-start gap-3.5 px-5 py-4">
-        <Mascot name={by.mascot} size={42} />
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+    <li aria-label={task.title} className={cn('flex items-start gap-4 py-5', !first && 'border-t border-ink/12')}>
+      <Mascot mood={taskMood(task)} name={by.mascot} size={40} />
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
+        <div className="flex flex-col gap-1">
+          <div className="flex items-start gap-3">
+            <h3 className="min-w-0 flex-1 text-strong font-bold break-words">{task.title}</h3>
+            <Tag className="mt-px" tone={taskTone(task)}>
+              {taskLabel(task)}
+            </Tag>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-small text-ink-soft">
             <SectionLabel>{text.page.task(task.position)}</SectionLabel>
-            <Tag tone={taskTone(task)}>{taskLabel(task)}</Tag>
-            {task.after.length > 0 && <span className="text-small text-ink-quiet">{text.page.after(task.after)}</span>}
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <h3 className="text-body-lg leading-[21px] font-bold break-words">{task.title}</h3>
-            <p className="text-small text-ink-soft">{by.name}</p>
-          </div>
-          <dl className="flex flex-col">
-            <Fact label={text.page.what}>
-              <span className="block max-h-[120px] overflow-y-auto whitespace-pre-wrap">{task.what}</span>
-            </Fact>
-            <Fact label={text.page.finishLine}>{task.finishLine}</Fact>
-            {task.now?.status === 'done' && (
-              <Fact label={text.page.handedBack}>
-                {handed ? (
-                  <span className="block max-h-[220px] overflow-y-auto whitespace-pre-wrap">{handed}</span>
-                ) : (
-                  <span className="text-ink-soft">{text.page.nothingHandedBack}</span>
-                )}
-              </Fact>
-            )}
-            {/* What a failed or paused Task said for itself, when it said anything. */}
-            {task.now && task.now.status !== 'done' && handed && (
-              <Fact label={text.page.handedBack}>
-                <span className="block max-h-[120px] overflow-y-auto whitespace-pre-wrap">{handed}</span>
-              </Fact>
-            )}
-            {files.length > 0 && (
-              <Fact label={text.page.files}>
-                <span className="flex flex-col gap-0.5">
-                  {files.map(path => (
-                    <span className="font-semibold break-all" key={path} title={path}>
-                      {fileName(path)}
-                    </span>
-                  ))}
+            <span aria-hidden className="text-ink-quiet">
+              ·
+            </span>
+            <span className="font-semibold">{by.name}</span>
+            {task.after.length > 0 && (
+              <>
+                <span aria-hidden className="text-ink-quiet">
+                  ·
                 </span>
-              </Fact>
+                <span className="text-ink-quiet">{text.page.after(task.after)}</span>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Wide enough, and what was asked sits beside what came back. */}
+        <div className={cn('grid gap-x-7 gap-y-3', said && '@[900px]:grid-cols-2')}>
+          <dl className="flex flex-col gap-2.5">
+            <Asked label={text.page.what}>
+              <span className="block max-h-[120px] overflow-y-auto whitespace-pre-wrap">{task.what}</span>
+            </Asked>
+            <Asked label={text.page.finishLine}>{task.finishLine}</Asked>
+            {!said && files.length > 0 && (
+              <Asked label={text.page.files}>
+                <Files paths={files} />
+              </Asked>
             )}
           </dl>
+
+          {/* What came back is the part the Owner reads, so it is set apart from what was asked. */}
+          {said && (
+            <dl className="glass-group flex flex-col gap-2.5 self-start rounded-row px-4 py-3">
+              <div className="flex flex-col gap-1">
+                <dt>
+                  <SectionLabel>{text.page.handedBack}</SectionLabel>
+                </dt>
+                <dd className="max-w-[72ch] text-body break-words">
+                  {handed ? (
+                    <span className={cn('block overflow-y-auto whitespace-pre-wrap', done ? 'max-h-[220px]' : 'max-h-[120px]')}>{handed}</span>
+                  ) : (
+                    <span className="text-ink-soft">{text.page.nothingHandedBack}</span>
+                  )}
+                </dd>
+              </div>
+              {files.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <dt>
+                    <SectionLabel>{text.page.files}</SectionLabel>
+                  </dt>
+                  <dd>
+                    <Files paths={files} />
+                  </dd>
+                </div>
+              )}
+            </dl>
+          )}
         </div>
-      </Glass>
+      </div>
     </li>
   )
 }
@@ -410,23 +515,25 @@ function TaskRow({ by, task }: { by: Who; task: MissionTask }) {
 /** The Review: who does it, and once it has ended, the verdict and the reasons. A verdict
  *  nobody can read is said to be that, never shown as a pass. */
 function Review({ by, review, verdict }: { by: Who; review: MissionTask; verdict: null | Verdict }) {
-
   return (
-    <section aria-label={text.page.reviewBy(by.name)} className="flex flex-col gap-2.5" role="region">
-      <SectionLabel className="px-1 text-ink-soft">{text.page.review}</SectionLabel>
-      <Glass className="flex items-start gap-3.5 px-5 py-4">
-        <Mascot name={by.mascot} size={42} />
+    <section aria-label={text.page.reviewBy(by.name)} role="region">
+      <Glass className="flex items-start gap-4 px-7 py-5">
+        <Mascot mood={verdict ? 'idle' : taskMood(review)} name={by.mascot} size={40} />
         <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-body-lg leading-[21px] font-bold">{text.page.reviewBy(by.name)}</h3>
+          <div className="flex items-start gap-3">
+            <h2 className="min-w-0 flex-1 font-display text-title font-semibold">{text.page.reviewBy(by.name)}</h2>
             {verdict ? (
-              <Tag tone={verdict.passes ? 'ok' : verdict.passes === false ? 'signal' : 'quiet'}>{verdictLabel(verdict)}</Tag>
+              <Tag className="mt-1" tone={verdict.passes ? 'ok' : verdict.passes === false ? 'signal' : 'quiet'}>
+                {verdictLabel(verdict)}
+              </Tag>
             ) : (
-              <Tag tone={taskTone(review)}>{taskLabel(review)}</Tag>
+              <Tag className="mt-1" tone={taskTone(review)}>
+                {taskLabel(review)}
+              </Tag>
             )}
           </div>
           {verdict && (
-            <p className={cn('max-h-[260px] overflow-y-auto text-body break-words whitespace-pre-wrap', !verdict.reasons && 'text-ink-soft')}>
+            <p className={cn('max-h-[260px] max-w-[76ch] overflow-y-auto text-body break-words whitespace-pre-wrap', !verdict.reasons && 'text-ink-soft')}>
               {verdict.reasons || text.page.noReasons}
             </p>
           )}

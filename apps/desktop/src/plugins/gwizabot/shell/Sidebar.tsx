@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react'
 
-import { groupByWorkspace, type GwizaAgent, placeInWorkspaces } from '../agents'
+import { groupByWorkspace, type GwizaAgent, placeInWorkspaces, workspaceTint } from '../agents'
 import { useApprovalReminders } from '../books/reminders'
 import { useApprovals } from '../books/useBooks'
 import { useWorkspaces } from '../brain/useBrain'
@@ -21,11 +21,11 @@ import { t } from '../i18n'
 import { AgentLookDialog } from '../screens/AgentLookDialog'
 import { useSetupDone } from '../setup/useSetup'
 import { cn } from '../ui/cn'
-import { AGENT_BG, AGENT_ON } from '../ui/components/agentColor'
-import { AlertBadge, CountBadge, SectionLabel, StatusDot } from '../ui/components/Badge'
+import { AGENT_BG } from '../ui/components/agentColor'
+import { AlertBadge, CountBadge, SectionLabel, StatusDot, WorkspaceBadge } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Glass } from '../ui/components/Glass'
-import { IconApprovals, IconBrain, IconGrid, IconHome, IconPencil, IconPlus, IconSettings } from '../ui/components/icons'
+import { IconApprovals, IconBrain, IconGrid, IconPencil, IconPlus, IconSettings } from '../ui/components/icons'
 import { Mascot } from '../ui/mascots/Mascot'
 
 const text = t.shell
@@ -209,21 +209,11 @@ function WorkspaceGroup({
   workspace: null | string
 }) {
   const working = agents.filter(agent => agent.state === 'working').length
-  // A Workspace's badge borrows the colour of its first Agent in name order, so it stays put as states change.
-  const badge = [...agents].sort((a, b) => a.name.localeCompare(b.name))[0]?.mascot
 
   return (
     <Glass className="flex shrink-0 flex-col gap-0.5 px-1 pt-1 pb-1.5" data-workspace={workspace ?? ''} level="group">
       <div className={cn('flex items-center gap-2 pr-3.5 pb-1 pl-2.5', workspace === null ? 'pt-1.5' : 'pt-2')}>
-        <span
-          aria-hidden
-          className={cn(
-            'flex size-[18px] shrink-0 items-center justify-center rounded-tag text-micro leading-3 font-extrabold',
-            workspace === null || !badge ? 'bg-ink text-signal' : cn(AGENT_BG[badge], AGENT_ON[badge])
-          )}
-        >
-          {workspace === null ? <IconHome size={11} /> : workspace.charAt(0).toUpperCase()}
-        </span>
+        <WorkspaceBadge name={workspace} tint={workspaceTint(agents)} />
         <SectionLabel className="min-w-0 flex-1 truncate">{workspace ?? text.roster.company}</SectionLabel>
         {working > 0 && <span className="text-caption text-ink-quiet">{text.roster.working(working)}</span>}
       </div>

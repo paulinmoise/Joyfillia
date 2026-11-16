@@ -1,13 +1,14 @@
 import { type FormEvent, useState } from 'react'
 
-import { CHIEF_OF_STAFF_ID } from '../agents'
+import { CHIEF_OF_STAFF_ID, workspaceTint } from '../agents'
 import { useWorkspaces } from '../brain/useBrain'
 import { goTo, missionPath, startMission, useAgents } from '../hermes'
 import { t } from '../i18n'
+import { WorkspaceBadge } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
+import { ChoiceChips } from '../ui/components/Controls'
 import { Dialog } from '../ui/components/Dialog'
-
-import { AGENT_FIELD } from './CharacterPicker'
+import { Mascot } from '../ui/mascots/Mascot'
 
 const text = t.missions.create
 const BRAIN = '/brain'
@@ -93,7 +94,7 @@ export function NewMissionDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog className="w-[560px]" onClose={onClose} title={text.title}>
-      <form className="flex flex-col gap-3.5" onSubmit={submit}>
+      <form className="flex flex-col gap-4" onSubmit={submit}>
         <label className="flex flex-col gap-1.5">
           <span className="text-small font-bold">{text.sentence}</span>
           <textarea
@@ -107,38 +108,34 @@ export function NewMissionDialog({ onClose }: { onClose: () => void }) {
           />
         </label>
 
-        <div className="flex flex-col gap-3.5 sm:flex-row">
-          <label className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <span className="text-small font-bold">{text.workspace}</span>
-            <select
-              className={AGENT_FIELD}
-              disabled={locked}
-              onChange={event => setWorkspace(event.target.value)}
-              value={workspace || String(workspaces[0].id)}
-            >
-              {workspaces.map(option => (
-                <option key={option.id} value={String(option.id)}>
-                  {option.name}
-                </option>
-              ))}
-            </select>
-          </label>
+        <ChoiceChips
+          disabled={locked}
+          items={workspaces.map(option => ({
+            id: String(option.id),
+            label: option.name,
+            // The badge the sidebar gives this Workspace.
+            icon: <WorkspaceBadge className="ml-1" name={option.name} tint={workspaceTint(agents.filter(agent => option.memberIds.includes(agent.id)))} />
+          }))}
+          label={text.workspace}
+          name="mission-workspace"
+          onChange={setWorkspace}
+          value={workspace || String(workspaces[0].id)}
+        />
 
-          <label className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <span className="text-small font-bold">{text.lead}</span>
-            <select className={AGENT_FIELD} disabled={locked} onChange={event => setLead(event.target.value)} value={lead}>
-              {leads.map(option => (
-                <option key={option.id} value={option.id}>
-                  {option.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
+        <ChoiceChips
+          disabled={locked}
+          items={leads.map(option => ({ id: option.id, label: option.name, icon: <Mascot name={option.mascot} size={26} /> }))}
+          label={text.lead}
+          name="mission-lead"
+          onChange={setLead}
+          value={lead}
+        />
 
         {/* Said before the button, not after: starting is the first thing that costs anything. */}
-        <p className="text-small leading-[19px] text-ink-soft">{text.note}</p>
-        {becomesReader && <p className="text-small leading-[19px] text-ink-soft">{text.leadReads(leadName, chosen.name)}</p>}
+        <div className="flex flex-col gap-2 rounded-row bg-ink/6 px-4 py-3 text-small leading-[19px] text-ink-soft">
+          <p>{text.note}</p>
+          {becomesReader && <p>{text.leadReads(leadName, chosen.name)}</p>}
+        </div>
 
         {error && (
           <p className="text-small font-semibold text-stop-ink" role="alert">

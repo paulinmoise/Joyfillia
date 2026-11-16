@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { GwizaAgent } from '../agents'
@@ -41,8 +41,8 @@ const WORKSPACES = [
 const onClose = vi.fn()
 const show = () => render(<NewMissionDialog onClose={onClose} />)
 const sentence = () => screen.getByRole('textbox', { name: 'The Mission' }) as HTMLTextAreaElement
-const workspace = () => screen.getByRole('combobox', { name: 'Workspace' }) as HTMLSelectElement
-const lead = () => screen.getByRole('combobox', { name: 'Lead' }) as HTMLSelectElement
+const choices = (group: string) => within(screen.getByRole('group', { name: group })).getAllByRole('radio') as HTMLInputElement[]
+const choice = (group: string, name: string) => within(screen.getByRole('group', { name: group })).getByRole('radio', { name }) as HTMLInputElement
 const startButton = () => screen.getByRole('button', { name: 'Start' }) as HTMLButtonElement
 const type = (words: string) => fireEvent.change(sentence(), { target: { value: words } })
 
@@ -62,10 +62,12 @@ describe('NewMissionDialog', () => {
     show()
 
     expect(sentence().value).toBe('')
-    expect([...workspace().options].map(option => option.text)).toEqual(['Bakery', 'Lending'])
+    expect(choices('Workspace').map(option => option.value)).toEqual(['3', '4'])
+    expect(choice('Workspace', 'Bakery').checked).toBe(true)
+    expect(choice('Workspace', 'Lending').checked).toBe(false)
     // The Chief of Staff leads unless the Owner picks another. An Agent whose hiring is not finished cannot.
-    expect([...lead().options].map(option => option.text)).toEqual(['Gwiza', 'Keza'])
-    expect(lead().value).toBe('default')
+    expect(choices('Lead').map(option => option.value)).toEqual(['default', 'keza'])
+    expect(choice('Lead', 'Gwiza').checked).toBe(true)
     expect(screen.getByText(/costs more than one message/)).toBeTruthy()
     expect(screen.getByText(/Your Budgets still apply/)).toBeTruthy()
   })
@@ -77,7 +79,7 @@ describe('NewMissionDialog', () => {
     expect(screen.getByText(/Gwiza becomes a Reader of Bakery/)).toBeTruthy()
 
     // Keza is a Member of Bakery: nothing changes for it, so nothing is said.
-    fireEvent.change(lead(), { target: { value: 'keza' } })
+    fireEvent.click(choice('Lead', 'Keza'))
     expect(screen.queryByText(/becomes a Reader/)).toBeNull()
   })
 
@@ -102,8 +104,8 @@ describe('NewMissionDialog', () => {
   it('starts the Mission with what was typed and picked, then closes', async () => {
     show()
     type('Compare two cake-box suppliers and recommend one')
-    fireEvent.change(workspace(), { target: { value: '4' } })
-    fireEvent.change(lead(), { target: { value: 'keza' } })
+    fireEvent.click(choice('Workspace', 'Lending'))
+    fireEvent.click(choice('Lead', 'Keza'))
     fireEvent.click(startButton())
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))

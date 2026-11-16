@@ -1,6 +1,10 @@
 import type { ComponentProps, ReactNode } from 'react'
 
 import { cn } from '../cn'
+import type { MascotName } from '../mascots/names'
+
+import { AGENT_BG, AGENT_ON } from './agentColor'
+import { IconHome } from './icons'
 
 /** A number in a circle. Yellow (`signal`) is only for things waiting on the Owner. */
 export function CountBadge({
@@ -40,6 +44,23 @@ export function AlertBadge({ className, label }: { className?: string; label?: s
       role={label ? 'img' : undefined}
     >
       !
+    </span>
+  )
+}
+
+/** The small tile that stands for a Workspace: its first letter on the colour of one of its Agents.
+ *  The Company, which is no Workspace, is a house on ink. */
+export function WorkspaceBadge({ name, tint, className }: { name: null | string; tint?: MascotName; className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        'flex size-[18px] shrink-0 items-center justify-center rounded-tag text-micro leading-3 font-extrabold',
+        name === null || !tint ? 'bg-ink text-signal' : cn(AGENT_BG[tint], AGENT_ON[tint]),
+        className
+      )}
+    >
+      {name === null ? <IconHome size={11} /> : name.charAt(0).toUpperCase()}
     </span>
   )
 }
