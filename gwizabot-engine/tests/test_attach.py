@@ -285,3 +285,76 @@ def test_a_no_that_hermes_keeps_as_just_the_question_s_version_is_not_written_ag
 
     assert attach._agent_settings(settings) is False
     assert settings["telemetry"] == {"shared_metrics": {"offer_version": 2}}
+
+
+# ── an Agent's email ──────────────────────────────────────────────────────────
+
+
+def test_an_agent_gets_agentmail_as_a_connected_app():
+    settings = {}
+
+    assert attach._email_settings(settings, connected=True) is True
+    assert settings["mcp_servers"]["agentmail"]["url"] == "https://mcp.agentmail.to/mcp"
+    assert attach.email_connected(settings) is True
+
+
+def test_the_key_is_never_written_into_the_agents_settings():
+    settings = {}
+    attach._email_settings(settings, connected=True)
+
+    # Only the key's name: Hermes fills in the value from the Agent's own key file when it connects,
+    # so the key is in no settings file and never in the Agent's terminal.
+    assert settings["mcp_servers"]["agentmail"]["headers"] == {"x-api-key": "${AGENTMAIL_API_KEY}"}
+    assert "am_" not in repr(settings)
+
+
+def test_an_agent_can_read_and_send_email_and_nothing_else():
+    settings = {}
+    attach._email_settings(settings, connected=True)
+    tools = settings["mcp_servers"]["agentmail"]["tools"]["include"]
+
+    assert {"send_message", "reply_to_message", "list_inboxes", "list_messages", "get_message", "get_thread"} <= set(tools)
+    # Nothing that deletes, sends later by itself, invites, or signs the inbox up elsewhere.
+    for word in ("delete", "draft", "event", "calendar", "app", "organization", "labs", "forward", "upload", "create", "update"):
+        assert not any(word in tool for tool in tools), word
+
+
+def test_connecting_twice_changes_nothing():
+    settings = {}
+    attach._email_settings(settings, connected=True)
+    before = repr(settings)
+
+    assert attach._email_settings(settings, connected=True) is False
+    assert repr(settings) == before
+
+
+def test_taking_the_email_away_leaves_the_owners_other_connected_apps():
+    settings = {"mcp_servers": {"notion": {"url": "https://mcp.notion.com/mcp"}}}
+    attach._email_settings(settings, connected=True)
+
+    assert attach._email_settings(settings, connected=False) is True
+    assert settings["mcp_servers"] == {"notion": {"url": "https://mcp.notion.com/mcp"}}
+    assert attach.email_connected(settings) is False
+
+
+def test_taking_the_email_away_from_an_agent_that_has_none_changes_nothing():
+    settings = {"model": {"default": "m"}}
+
+    assert attach._email_settings(settings, connected=False) is False
+    assert settings == {"model": {"default": "m"}}
+
+
+def test_a_connection_the_owner_changed_by_hand_is_put_back_to_read_and_send():
+    settings = {"mcp_servers": {"agentmail": {"url": "https://mcp.agentmail.to/mcp", "headers": {"x-api-key": "${AGENTMAIL_API_KEY}"}}}}
+
+    # All 54 tools, deleting included: not what an Agent is meant to have.
+    assert attach.email_connected(settings) is False
+    assert attach._email_settings(settings, connected=True) is True
+    assert "delete_inbox" not in settings["mcp_servers"]["agentmail"]["tools"]["include"]
+
+
+def test_connected_apps_that_are_not_a_table_are_replaced_not_crashed_on():
+    settings = {"mcp_servers": "none"}
+
+    assert attach._email_settings(settings, connected=True) is True
+    assert attach.email_connected(settings) is True

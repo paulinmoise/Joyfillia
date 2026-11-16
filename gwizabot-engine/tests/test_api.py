@@ -603,3 +603,91 @@ def test_the_owner_can_ask_for_the_first_run_again(client, root):
 def test_setup_takes_yes_or_no_only(client):
     assert client.put("/setup", json={"done": "yes"}).status_code == 422
     assert client.put("/setup", json={}).status_code == 422
+
+
+# ── an Agent's email ──────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def email(monkeypatch):
+    """Each Agent's settings, kept here instead of in files written through Hermes."""
+    kept: dict[str, dict] = {}
+    attach = api._part("attach")
+
+    def write(home, *, connected):
+        return attach._email_settings(kept.setdefault(home.name, {}), connected=connected)
+
+    monkeypatch.setattr(attach, "write_email", write)
+    monkeypatch.setattr(attach, "read_email", lambda home: attach.email_connected(kept.get(home.name, {})))
+    return kept
+
+
+def test_no_agent_has_email_until_it_is_connected(client, root, email):
+    hired(root, "keza")
+
+    assert client.get("/agents/email").json() == {"connected": []}
+
+
+def test_connecting_an_agents_email_gives_that_agent_the_tools(client, root, email):
+    hired(root, "keza")
+    hired(root, "shema")
+
+    assert client.put("/agents/keza/email", json={"connected": True}).json() == {"agent": "keza", "connected": True, "changed": True}
+    assert client.get("/agents/email").json() == {"connected": ["keza"]}
+    assert "shema" not in email
+    assert email["keza"]["mcp_servers"]["agentmail"]["headers"] == {"x-api-key": "${AGENTMAIL_API_KEY}"}
+
+
+def test_connecting_twice_says_nothing_changed(client, root, email):
+    hired(root, "keza")
+    client.put("/agents/keza/email", json={"connected": True})
+
+    assert client.put("/agents/keza/email", json={"connected": True}).json() == {"agent": "keza", "connected": True, "changed": False}
+
+
+def test_taking_an_agents_email_away(client, root, email):
+    hired(root, "keza")
+    client.put("/agents/keza/email", json={"connected": True})
+
+    assert client.put("/agents/keza/email", json={"connected": False}).json() == {"agent": "keza", "connected": False, "changed": True}
+    assert client.get("/agents/email").json() == {"connected": []}
+
+
+def test_the_first_agent_has_email_like_any_other(client, root, email):
+    assert client.put("/agents/default/email", json={"connected": True}).json()["changed"] is True
+    assert client.get("/agents/email").json() == {"connected": ["default"]}
+
+
+def test_an_agent_that_does_not_exist_gets_no_email(client, email):
+    assert client.put("/agents/nobody/email", json={"connected": True}).status_code == 404
+    assert client.put("/agents/..%2Fkeza/email", json={"connected": True}).status_code == 404
+    assert email == {}
+
+
+def test_email_is_connected_or_it_is_not(client, root, email):
+    hired(root, "keza")
+
+    assert client.put("/agents/keza/email", json={"connected": "yes"}).status_code == 422
+    assert client.put("/agents/keza/email", json={}).status_code == 422
+
+
+def test_settings_that_cannot_be_written_are_reported_not_hidden(client, root, monkeypatch):
+    hired(root, "keza")
+
+    def write(home, *, connected):
+        raise OSError("read-only")
+
+    monkeypatch.setattr(api._part("attach"), "write_email", write)
+
+    assert client.put("/agents/keza/email", json={"connected": True}).status_code == 503
+
+
+def test_an_agent_whose_settings_cannot_be_read_counts_as_not_connected(client, root, monkeypatch):
+    hired(root, "keza")
+
+    def read(home):
+        raise OSError("locked")
+
+    monkeypatch.setattr(api._part("attach"), "read_email", read)
+
+    assert client.get("/agents/email").json() == {"connected": []}

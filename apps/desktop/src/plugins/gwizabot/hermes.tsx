@@ -246,6 +246,15 @@ export const sendToChiefOfStaff = senderTo(CHIEF_OF_STAFF_ID, () =>
   host.notify({ kind: 'error', message: t.missionControl.composer.failed })
 )
 
+/** Asks one Agent, in its own conversation, to send a test email to its own inbox. The Agent
+ *  finds the address itself, and the send waits for the Owner's Approval like any other.
+ *  Rejects when the request did not go out; the Owner has been told by then. */
+export function sendTestEmail(agentId: string): Promise<void> {
+  return senderTo(agentId, () => host.notify({ kind: 'error', message: t.settings.email.testFailed }))(
+    t.settings.email.testRequest
+  )
+}
+
 /** The first line the engine puts on an approval card for a send outside the Company
  *  (`CARD_MARK` in gwizabot-engine/addon/gwizabot/outside.py). */
 export const SEND_CARD_MARK = 'GwizaBot: sending outside'

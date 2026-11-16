@@ -7,6 +7,7 @@ one. Copies, not links: deleting an Agent must never be able to reach the origin
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import os
 import shutil
@@ -251,6 +252,65 @@ def _allow_web_api(settings: dict) -> bool:
         return False
     settings["plugins"] = {**plugins, "enabled": [*enabled, ADDON_NAME]}
     return True
+
+
+# ── an Agent's email ──────────────────────────────────────────────────────────
+
+EMAIL_APP = "agentmail"
+# What an Agent may do with its inbox: read it, send, and reply. AgentMail offers some fifty tools
+# more (deleting, drafts that send themselves later, a calendar that sends invitations, accounts at
+# other services as the inbox); each of those is a send or a deletion nobody asked for.
+_EMAIL_TOOLS = (
+    "list_inboxes", "get_inbox", "list_threads", "get_thread", "search_threads", "list_messages",
+    "get_message", "search_messages", "get_attachment", "send_message", "reply_to_message",
+)
+# Only the key's NAME is written. Hermes fills in the value from the Agent's own key file when it
+# connects, so the key is in no settings file and is never in the Agent's terminal.
+_EMAIL_CONNECTION = {
+    "url": "https://mcp.agentmail.to/mcp",
+    "headers": {"x-api-key": "${AGENTMAIL_API_KEY}"},
+    "tools": {"include": list(_EMAIL_TOOLS)},
+}
+
+
+def email_connected(settings: dict) -> bool:
+    """Whether these settings give the Agent its email, exactly as GwizaBot gives it."""
+    return _section(settings, "mcp_servers").get(EMAIL_APP) == _EMAIL_CONNECTION
+
+
+def _email_settings(settings: dict, *, connected: bool) -> bool:
+    """Give the Agent AgentMail as a connected app, or take it away. The Owner's other connected
+    apps are left as they are. True when something changed."""
+    apps = _section(settings, "mcp_servers")
+    before = apps.get(EMAIL_APP)
+    wanted = copy.deepcopy(_EMAIL_CONNECTION) if connected else None
+    if before == wanted:
+        return False
+    if wanted is None:
+        apps.pop(EMAIL_APP, None)
+    else:
+        apps[EMAIL_APP] = wanted
+    if apps:
+        settings["mcp_servers"] = apps
+    else:
+        settings.pop("mcp_servers", None)
+    return True
+
+
+def write_email(home: Path, *, connected: bool) -> bool:
+    return _edit_settings(home, lambda settings: _email_settings(settings, connected=connected))
+
+
+def read_email(home: Path) -> bool:
+    """Whether that Agent's own settings give it its email."""
+    found: list[bool] = []
+
+    def look(settings: dict) -> bool:
+        found.append(email_connected(settings))
+        return False  # nothing is written
+
+    _edit_settings(home, look)
+    return bool(found and found[0])
 
 
 def _edit_settings(home: Path, edit: Callable[[dict], bool]) -> bool:

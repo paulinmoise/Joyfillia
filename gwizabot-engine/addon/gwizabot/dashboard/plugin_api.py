@@ -403,3 +403,35 @@ def attach_agents() -> dict:
     except Exception:
         pass  # the Agents are attached all the same; the installer writes these too
     return {"attached": report.attached, "unchanged": report.unchanged, "failed": report.failed}
+
+
+@router.get("/agents/email")
+def agents_email() -> dict:
+    """The Agents whose own settings give them their email (AgentMail as a connected app)."""
+    attach = _part("attach")
+    connected = []
+    for agent, home in sorted(attach.agent_homes(_root()).items()):
+        try:
+            if attach.read_email(home):
+                connected.append(agent)
+        except Exception:
+            continue  # settings that cannot be read give no email
+    return {"connected": connected}
+
+
+@router.put("/agents/{agent_id}/email")
+def set_agent_email(agent_id: str, change: dict = Body(...)) -> dict:
+    """Give one Agent its email tools, or take them away. The key itself is not GwizaBot's to see:
+    the settings name it, and Hermes reads it from that Agent's own key file."""
+    connected = change.get("connected")
+    if not isinstance(connected, bool):
+        raise HTTPException(status_code=422, detail="Email is connected or it is not.")
+    attach = _part("attach")
+    home = attach.agent_homes(_root()).get(agent_id)
+    if home is None:
+        raise HTTPException(status_code=404, detail="There is no such Agent.")
+    try:
+        changed = attach.write_email(home, connected=connected)
+    except Exception:
+        raise HTTPException(status_code=503, detail="That Agent's settings could not be written.") from None
+    return {"agent": agent_id, "connected": connected, "changed": changed}

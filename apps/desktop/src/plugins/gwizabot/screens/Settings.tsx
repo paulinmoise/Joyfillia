@@ -5,8 +5,9 @@ import { booksApi, type Spend } from '../books/api'
 import { budgetReasons, dollars, parseBudget, spentLabel } from '../books/model'
 import { useSpend } from '../books/useBooks'
 import { refusal } from '../brain/api'
-import { goTo, tellEveryAgent, useAgents } from '../hermes'
+import { goTo, sendTestEmail, tellEveryAgent, useAgents } from '../hermes'
 import { t } from '../i18n'
+import { emailApi } from '../settings/email'
 import { keysApi } from '../settings/keys'
 import { type Company, staffApi } from '../staff/api'
 import { cn } from '../ui/cn'
@@ -404,6 +405,26 @@ function AgentEmail({ agents }: { agents: GwizaAgent[] }) {
     }
   }, [ids])
 
+  // An Agent that holds a key from before GwizaBot gave email tools gets them now. Asked once per
+  // list of Agents, and never while it cannot be told who has them already.
+  const keyed = agents
+    .filter(agent => has[agent.id] === true)
+    .map(agent => agent.id)
+    .join(' ')
+
+  const settled = agents.every(agent => has[agent.id] !== undefined)
+
+  useEffect(() => {
+    if (!settled || !keyed) {
+      return
+    }
+
+    void emailApi
+      .connected()
+      .then(connected => Promise.all(keyed.split(' ').filter(id => !connected.includes(id)).map(id => emailApi.setConnected(id, true))))
+      .catch(() => {})
+  }, [keyed, settled])
+
   return (
     <Card title={text.email.title}>
       <p className="text-body text-ink-soft">{text.email.note}</p>
@@ -427,15 +448,33 @@ function KeyRow({ agent, has, onChange }: { agent: GwizaAgent; has: KeyState; on
 
     try {
       await work()
-      // The key is gone from this screen the moment the engine has it.
-      setTyped('')
-      onChange(done.has)
-      setNote({ failed: false, words: done.words })
     } catch {
       setNote({ failed: true, words: failed })
+      setBusy(false)
+
+      return
+    }
+
+    // The key is gone from this screen the moment the engine has it.
+    setTyped('')
+    onChange(done.has)
+
+    // The Agent's email tools follow its key. A key that is saved stays saved if they cannot be given.
+    try {
+      const changed = await emailApi.setConnected(agent.id, done.has)
+
+      setNote({ failed: false, words: done.has && changed ? text.email.savedRestart(agent.name) : done.words })
+    } catch {
+      setNote(done.has ? { failed: true, words: text.email.notConnected(agent.name) } : { failed: false, words: done.words })
     } finally {
       setBusy(false)
     }
+  }
+
+  const test = () => {
+    setNote(null)
+    // The Agent's conversation opens with the request in it; a failure is told there.
+    sendTestEmail(agent.id).catch(() => setNote({ failed: true, words: text.email.testFailed }))
   }
 
   const save = (event: FormEvent) => {
@@ -492,6 +531,11 @@ function KeyRow({ agent, has, onChange }: { agent: GwizaAgent; has: KeyState; on
             </Button>
           )}
         </form>
+        {has && (
+          <Button disabled={busy} onClick={test} size="md" variant="outline">
+            {text.email.test}
+          </Button>
+        )}
       </div>
       {note && (
         <p className={cn('pl-[50px] text-small font-semibold', note.failed ? 'text-stop-ink' : 'text-ink-soft')} role={note.failed ? 'alert' : 'status'}>

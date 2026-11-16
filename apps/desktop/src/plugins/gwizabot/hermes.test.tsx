@@ -743,6 +743,24 @@ describe('connectStarterModel', () => {
   })
 })
 
+describe('sendTestEmail', () => {
+  it("asks that Agent, in its own conversation, to write to its own inbox and to nobody else", async () => {
+    conversationConnected()
+
+    await hermes.sendTestEmail('keza')
+
+    expect(world.open).toHaveBeenCalledWith('keza')
+
+    const [conversation, words] = host.composer.submit.mock.calls[0] as [string, string]
+
+    expect(conversation).toBe('c-1')
+    expect(words).toContain('your own inbox')
+    expect(words).toContain('to nobody else')
+    // No address is written for it: the Agent looks its own inbox up, and the card shows it.
+    expect(words).not.toMatch(/@/)
+  })
+})
+
 describe('stillOn', () => {
   afterEach(() => {
     window.location.hash = ''

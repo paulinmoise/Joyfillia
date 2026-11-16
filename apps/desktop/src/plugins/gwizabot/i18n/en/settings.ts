@@ -51,7 +51,7 @@ export const settings = {
   },
   email: {
     title: 'Agent email',
-    note: 'An Agent sends email through AgentMail with its own key. The key goes straight to the engine and is never shown again.',
+    note: 'An Agent reads and sends email through AgentMail with its own key. The key goes straight to the engine and is never shown again. Every email an Agent wants to send waits for your Approval.',
     has: 'Has a key',
     none: 'No key yet',
     unknown: "Can't tell right now",
@@ -64,7 +64,14 @@ export const settings = {
     removed: 'Removed',
     empty: 'Paste a key first.',
     failed: "The engine didn't take that key. Try again.",
-    removeFailed: "That key couldn't be removed. Try again."
+    removeFailed: "That key couldn't be removed. Try again.",
+    savedRestart: (name: string) => `Saved. ${name} can use email after you restart GwizaBot.`,
+    notConnected: (name: string) => `The key is saved, but ${name} couldn't be given its email tools. Save the key again to retry.`,
+    test: 'Send a test email',
+    testFailed: "That request didn't go out. Try again.",
+    /** Sent to the Agent's own conversation, as if the Owner had typed it. It names no address. */
+    testRequest:
+      'Please test your email. Look up your own inbox with your AgentMail tools, then send one short test email from your own inbox to that same address and to nobody else, with the subject "GwizaBot test". I will be asked to approve it. Tell me in one line when it has gone.'
   },
   hermes: {
     title: 'Models and other keys',

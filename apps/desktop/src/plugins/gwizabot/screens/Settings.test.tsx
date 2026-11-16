@@ -6,7 +6,8 @@ import type { Spend } from '../books/api'
 
 const books = vi.hoisted(() => ({ useSpend: vi.fn(), refresh: vi.fn(), setBudgets: vi.fn() }))
 const keys = vi.hoisted(() => ({ agentMail: vi.fn(), setAgentMail: vi.fn(), removeAgentMail: vi.fn() }))
-const hermes = vi.hoisted(() => ({ useAgents: vi.fn(), goTo: vi.fn(), tellEveryAgent: vi.fn() }))
+const hermes = vi.hoisted(() => ({ useAgents: vi.fn(), goTo: vi.fn(), tellEveryAgent: vi.fn(), sendTestEmail: vi.fn() }))
+const tools = vi.hoisted(() => ({ connected: vi.fn(), setConnected: vi.fn() }))
 const staff = vi.hoisted(() => ({ company: vi.fn(), setCompany: vi.fn() }))
 
 vi.mock('../books/useBooks', () => ({ useSpend: books.useSpend }))
@@ -16,6 +17,7 @@ vi.mock('../brain/api', () => ({
   refusal: (error: unknown) => (error as { refusal?: string } | null)?.refusal ?? null
 }))
 vi.mock('../settings/keys', () => ({ keysApi: keys }))
+vi.mock('../settings/email', () => ({ emailApi: tools }))
 vi.mock('../hermes', () => hermes)
 vi.mock('../staff/api', () => ({ staffApi: staff }))
 
@@ -68,6 +70,10 @@ beforeEach(() => {
   keys.agentMail.mockImplementation(async (id: string) => id === 'keza')
   keys.setAgentMail.mockResolvedValue(undefined)
   keys.removeAgentMail.mockResolvedValue(undefined)
+  // Every Agent that has a key already has its email tools, unless a test says otherwise.
+  tools.connected.mockResolvedValue(['default', 'keza', 'teta'])
+  tools.setConnected.mockResolvedValue(false)
+  hermes.sendTestEmail.mockResolvedValue(undefined)
   books.setBudgets.mockResolvedValue({ companyPerDay: 2, agentPerDay: 1 })
   staff.company.mockResolvedValue({ name: 'Kigali Bakes', owner: 'Moses', ownerEmail: '' })
   staff.setCompany.mockImplementation(async (change: object) => ({ name: 'Kigali Bakes', owner: 'Moses', ownerEmail: '', ...change }))
@@ -381,5 +387,104 @@ describe('calls on a plan', () => {
     show()
 
     expect(budgets().queryByText(/on your plan/)).toBeNull()
+  })
+})
+
+describe("an Agent's email tools", () => {
+  it('gives an Agent its email tools once its key is saved', async () => {
+    const order: string[] = []
+
+    keys.setAgentMail.mockImplementation(async () => void order.push('key'))
+    tools.setConnected.mockImplementation(async () => (order.push('tools'), true))
+    show()
+    await row('Gwiza').findByText('No key yet')
+
+    fireEvent.change(keyField('Gwiza'), { target: { value: 'am_live_abc' } })
+    fireEvent.click(row('Gwiza').getByRole('button', { name: 'Save' }))
+
+    await row('Gwiza').findByText('Has a key')
+    expect(order).toEqual(['key', 'tools'])
+    expect(tools.setConnected).toHaveBeenCalledWith('default', true)
+  })
+
+  it('says the tools arrive after a restart when they were only just given', async () => {
+    tools.setConnected.mockResolvedValue(true)
+    show()
+    await row('Gwiza').findByText('No key yet')
+
+    fireEvent.change(keyField('Gwiza'), { target: { value: 'am_live_abc' } })
+    fireEvent.click(row('Gwiza').getByRole('button', { name: 'Save' }))
+
+    expect((await row('Gwiza').findByRole('status')).textContent).toBe('Saved. Gwiza can use email after you restart GwizaBot.')
+  })
+
+  it('says only Saved when the Agent had its tools already', async () => {
+    show()
+    await row('Keza').findByText('Has a key')
+
+    fireEvent.change(keyField('Keza'), { target: { value: 'am_live_new' } })
+    fireEvent.click(row('Keza').getByRole('button', { name: 'Replace' }))
+
+    expect((await row('Keza').findByRole('status')).textContent).toBe('Saved')
+  })
+
+  it('says so when the key was saved and the email tools could not be given', async () => {
+    tools.setConnected.mockRejectedValue(new Error('the settings could not be written'))
+    show()
+    await row('Gwiza').findByText('No key yet')
+
+    fireEvent.change(keyField('Gwiza'), { target: { value: 'am_live_abc' } })
+    fireEvent.click(row('Gwiza').getByRole('button', { name: 'Save' }))
+
+    expect((await row('Gwiza').findByRole('alert')).textContent).toBe(
+      "The key is saved, but Gwiza couldn't be given its email tools. Save the key again to retry."
+    )
+    // The key is with the engine all the same, and the field is empty.
+    expect(await row('Gwiza').findByText('Has a key')).toBeTruthy()
+    expect(keyField('Gwiza').value).toBe('')
+  })
+
+  it('takes the email tools away when the key is removed', async () => {
+    show()
+    await row('Keza').findByText('Has a key')
+
+    fireEvent.click(row('Keza').getByRole('button', { name: 'Remove' }))
+
+    await row('Keza').findByText('No key yet')
+    expect(tools.setConnected).toHaveBeenCalledWith('keza', false)
+  })
+
+  it('gives the tools to an Agent that has a key and no tools yet, and to nobody else', async () => {
+    keys.agentMail.mockImplementation(async (id: string) => id !== 'default')
+    tools.connected.mockResolvedValue(['teta'])
+    show()
+
+    await waitFor(() => expect(tools.setConnected).toHaveBeenCalledWith('keza', true))
+    expect(tools.setConnected).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives nobody tools while it cannot tell who has them', async () => {
+    tools.connected.mockRejectedValue(new Error('the engine did not answer'))
+    show()
+    await row('Keza').findByText('Has a key')
+
+    expect(tools.setConnected).not.toHaveBeenCalled()
+  })
+
+  it('asks an Agent to send a test email to its own inbox', async () => {
+    show()
+    await row('Keza').findByText('Has a key')
+
+    fireEvent.click(row('Keza').getByRole('button', { name: 'Send a test email' }))
+
+    await waitFor(() => expect(hermes.sendTestEmail).toHaveBeenCalledWith('keza'))
+  })
+
+  it('offers the test only where there is a key', async () => {
+    show()
+    await row('Gwiza').findByText('No key yet')
+
+    expect(row('Gwiza').queryByRole('button', { name: 'Send a test email' })).toBeNull()
+    expect(row('Keza').getByRole('button', { name: 'Send a test email' })).toBeTruthy()
   })
 })
