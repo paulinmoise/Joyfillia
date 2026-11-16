@@ -246,7 +246,8 @@ describe('MissionControl', () => {
     const needs = screen.getByRole('heading', { name: 'Needs you' }).closest('section') as HTMLElement
 
     expect(within(needs).getByText('Mission 8 has no Plan yet')).toBeTruthy()
-    expect(within(missionsCard()).getByRole('button', { name: 'Open Mission 8' }).textContent).toBe('Sentence of Mission 8Mission 8 · No Plan yet')
+    // In the list it carries the "!" of everything that waits on the Owner.
+    expect(within(missionsCard()).getByRole('button', { name: 'Open Mission 8' }).textContent).toBe('Sentence of Mission 8Mission 8 · No Plan yet!')
   })
 
   it('shows no list at all until Missions are known, and says so when they cannot be read', () => {

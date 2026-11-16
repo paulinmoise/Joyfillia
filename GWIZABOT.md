@@ -70,6 +70,17 @@ Hermes's conversation screen wears GwizaBot's look while GwizaBot's skin is on, 
 - **Each reply opens with its Agent's mascot and name** (`plugins/gwizabot/chat/ReplyHeading.tsx`). This is the one marked edit to a Hermes component: `components/assistant-ui/thread/assistant-message.tsx`. It shows only in an Agent's standing conversation, which GwizaBot's sidebar tells it about through `plugins/gwizabot/conversations.ts`; a side conversation has no heading.
 - **Left as Hermes's:** the message box's one-row layout and its controls, tool and thinking rows, code blocks, the title strip and the status bar. A reply still streaming was not seen, because the Company's Budget was used up.
 
+## The Mission screens (17 November 2026)
+
+The Missions card, the "New Mission" dialog and a Mission's page have no drawing in Paper. They were put together from existing parts in the cloud and then given Mission Control's look on the PC, with nothing changed in what they say or do.
+
+- **A Mission's page** (`screens/Mission.tsx`): the way back is a glass chip on the paper. One hero glass holds the sentence and the finish line and, beside them, the Lead, one segment per Task (`SegmentBar`: ink when done, the Agent's colour while it works, yellow while it waits for a Budget) and the cost; under 860px of page width that column moves below. The Tasks are one glass panel with a line between them, not a blurred panel each. From 900px, what a Task was asked sits beside what it handed back, which is in a `glass-group` box because it is the part the Owner reads. Running text is held to about 72 characters a line.
+- **The Missions card** (`MissionRow` in `screens/MissionControl.tsx`): the Lead's face, the sentence, the line of state, a `SegmentBar` while the Mission is not finished, and the sidebar's marks: "!" for what waits on the Owner, a dot in the colour of the Agent at work, a tick for an accepted one. A failed Mission's row never carries an Agent's colour (there is a test). A row cut off by the card's foot fades out.
+- **The dialog** (`screens/NewMissionDialog.tsx`): the Workspace and the Lead are picked from chips (`ChoiceChips` in `ui/components/Controls.tsx`, radio buttons underneath) with the Workspace's badge and the Agent's mascot.
+- Shared, so nothing is drawn twice: `WorkspaceBadge` (`ui/components/Badge.tsx`, used by the sidebar too) and `workspaceTint` (`agents.ts`).
+
+Seen on the real app at 1440 x 900 and 1080 x 700 with one Mission (Mission 11) taken through planning, working, review, "Yours to decide" and Stop, and with the note after Accept on Mission 10.
+
 ## Stage 4: Stage A is built (17 November 2026)
 
 The plan is `..\gwizabot\docs\superpowers\plans\2026-11-16-plan-4-setup-and-missions.md`; its ledger, with every decision as a `Ruling:` line, is `..\gwizabot\.superpowers\sdd\2026-11-16-plan-4-setup-and-missions\progress.md`; what was run on the real app is in `..\gwizabot\docs\research\2026-11-17-plan-4-checks.md`. Stage A (a Company that works from nothing) is built. It is **done** only when the Owner has started GwizaBot on a new data folder with his own key, hired an Agent and approved a test email. Stage B (Missions) is built and has run on the real app; see the next section, which has the state of the whole stage.
@@ -120,7 +131,7 @@ Known gaps, first:
 5. **What a Mission "cost so far" counts of its Lead is rough.** It counts the Lead's calls in its conversation from Start until the Plan is accepted. After Send back that takes in whatever was said there between the two rounds; two Missions planned in one conversation count the same calls twice; a Mission with no Plan goes on counting. Hermes's own "self-improvement review" after a planning turn is in the day's spending and in no Mission. Budgets are not touched by any of this: they count every call.
 6. **A Lead on GLM can use up its five tries at a Plan.** One Plan in four took four calls on the real run. Since then a refusal names everything wrong at once and an Agent may be named by its name; whether that is enough is not measured.
 7. **A Mission is started from a dialog, not from the box** at the bottom of Mission Control, which still sends a message to the Chief of Staff. The plan had the box. No model can be chosen for a Mission on screen; the web API takes one.
-8. **The Mission screens follow no drawing.** They were put together from GwizaBot's existing parts.
+8. **The Mission screens follow no drawing of the Owner's.** They were given Mission Control's look on the PC ("The Mission screens" above) and seen on the real app, but there is no Paper drawing to hold them to, and the Owner has not said yes to them.
 9. **The Lead is told "You will be told when they are done", and nothing tells it.** It next hears of its Mission when the Owner accepts it or sends it back.
 10. **A Task that cannot run for want of a model reads "Failed: it broke off and was not finished"**: the board records it as a run that died. The dialog does not start a Mission whose Lead has no model; an Agent of a Task is not checked.
 11. **A Mission's first Task starts up to a minute after its Plan is accepted**: GwizaBot never asks Hermes to "dispatch now". Seen: 13 to 51 seconds.
