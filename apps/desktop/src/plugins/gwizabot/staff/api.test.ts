@@ -33,6 +33,26 @@ describe('staffApi', () => {
     expect(rest).toHaveBeenCalledWith('/staff/keza/soul?profile=default', undefined)
   })
 
+  it('asks whether the Owner has been through the first run', async () => {
+    rest.mockResolvedValue({ done: false })
+
+    expect(await staffApi.setup()).toBe(false)
+    expect(rest).toHaveBeenCalledWith('/setup?profile=default', undefined)
+  })
+
+  it('takes only a plain yes for a first run that is done', async () => {
+    rest.mockResolvedValue({})
+
+    expect(await staffApi.setup()).toBe(false)
+  })
+
+  it('marks the first run done', async () => {
+    rest.mockResolvedValue({ done: true })
+
+    expect(await staffApi.setSetupDone(true)).toBe(true)
+    expect(rest).toHaveBeenCalledWith('/setup?profile=default', { method: 'PUT', body: { done: true } })
+  })
+
   it('never lets an Agent id reach into another path', async () => {
     rest.mockResolvedValue({ text: '', replace: false, current: false })
     await staffApi.soul('../budgets')

@@ -47,6 +47,11 @@ import { StatusItemRow } from './status-row'
 import { SubagentSection } from './subagent-section'
 import { useSubagentSnapshot } from './use-subagent-snapshot'
 
+// GWIZABOT: the question "Share usage stats? … Share with Nous" is never put to the Owner. GwizaBot
+// answers it "no" for them (Plan 4, decision 6); the engine drops a stored "no" whenever its
+// settings are saved and would ask again. Usage statistics stay in the engine's own settings page.
+const GWIZABOT_ASKS_ABOUT_USAGE_STATISTICS: boolean = false
+
 // Slow safety-net poll for silent exits (processes without notify_on_complete
 // emit no event when they die). Only armed while a running row is on screen.
 const BACKGROUND_POLL_MS = 5_000
@@ -146,7 +151,10 @@ export function ComposerStatusStack({ onSubmit, queue, sessionId }: ComposerStat
   const freeTierNotice = ownsFreeTierNotice && freeTierStripPending(freeTierStatus, freeTierRoute)
   // Same single owner, one offer at a time: the metrics question waits for the free-tier notice.
   const sharedMetricsConsent = useStore($sharedMetricsConsent)
-  const sharedMetricsOffer = ownsFreeTierNotice && !freeTierNotice && sharedMetricsOfferPending(sharedMetricsConsent)
+
+  // GWIZABOT: `GWIZABOT_ASKS_ABOUT_USAGE_STATISTICS`, at the top of this file.
+  const sharedMetricsOffer =
+    GWIZABOT_ASKS_ABOUT_USAGE_STATISTICS && ownsFreeTierNotice && !freeTierNotice && sharedMetricsOfferPending(sharedMetricsConsent)
 
   const isStructuredSupported = controlEntry?.capability === 'supported'
 

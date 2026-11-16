@@ -39,6 +39,8 @@ import { type ChatMessage, chatMessageText } from '@/lib/chat-messages'
 import { isMessagingSource } from '@/lib/session-source'
 import { activateWakeIndicator } from '@/lib/wake-indicator'
 import { playWakeSound } from '@/lib/wake-sound'
+// GWIZABOT: see the provider picker (`DesktopOnboardingOverlay`) below.
+import { useHermesPickerAllowed } from '@/plugins/gwizabot/setup/useSetup'
 import { $billingSettingsRequest } from '@/store/billing-block'
 import { $desktopBoot } from '@/store/boot'
 import { requestVoiceConversationStart } from '@/store/composer'
@@ -48,6 +50,8 @@ import { reconnectGateway } from '@/store/gateway-reconnect'
 import { $interfaceMode, shownInMode } from '@/store/interface-mode'
 import { $pinnedSessionIds, pinSession, restoreWorktree, unpinSession } from '@/store/layout'
 import { notifyError } from '@/store/notifications'
+// GWIZABOT: read for the provider picker below.
+import { $desktopOnboarding } from '@/store/onboarding'
 import { markOnboardingDecided } from '@/store/onboarding-presence'
 import {
   $onboardingChatOpener,
@@ -322,6 +326,10 @@ function useTitlebarControlsVars(controlsPos: { left: number; top: number }): CS
 
 export function ContribWiring({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
+  // GWIZABOT: Hermes's provider picker covers the whole window from the first frame. It stays out
+  // until GwizaBot's own first run is done, unless it was asked for (opened by hand, or a send
+  // that found no model).
+  const providerPickerAllowed = useHermesPickerAllowed(useStore($desktopOnboarding).requested)
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -1281,7 +1289,8 @@ export function ContribWiring({ children }: { children: ReactNode }) {
       {/* The full real overlay set (mirrors DesktopController's `overlays`). */}
       <RemoteDisplayBanner />
       {!isAuxiliaryWindow() && <DesktopInstallOverlay />}
-      {!isAuxiliaryWindow() && (
+      {/* GWIZABOT: `providerPickerAllowed`, see where it is read above. */}
+      {!isAuxiliaryWindow() && providerPickerAllowed && (
         <DesktopOnboardingOverlay
           enabled={gatewayState === 'open'}
           onCompleted={() => {

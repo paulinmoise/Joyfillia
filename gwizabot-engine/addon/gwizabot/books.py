@@ -143,6 +143,10 @@ class Books:
             on_plan_by_agent=dict(on_plan),
         )
 
+    def has_spend(self) -> bool:
+        """Whether any model call was ever counted: a Company that has been used."""
+        return bool(self._store.read("SELECT 1 FROM spend LIMIT 1"))
+
     # ── settings ─────────────────────────────────────────────────────────────
 
     def setting(self, key: str) -> str | None:

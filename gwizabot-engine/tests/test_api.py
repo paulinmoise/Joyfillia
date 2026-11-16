@@ -566,3 +566,40 @@ def test_a_hired_agents_text_is_the_one_it_would_be_given_again(client, root):
     home = hired(root, "ganza", name="Ganza", role="Writer")
     (home / "SOUL.md").write_text(text, encoding="utf-8")
     assert client.get("/staff/ganza/soul").json() == {"text": text, "replace": True, "current": True}
+
+
+# ── the first run ─────────────────────────────────────────────────────────────
+
+
+def test_a_new_company_has_not_been_set_up(client):
+    assert client.get("/setup").json() == {"done": False}
+
+
+def test_setup_is_done_once_the_owner_has_been_through_it(client):
+    assert client.put("/setup", json={"done": True}).json() == {"done": True}
+    assert client.get("/setup").json() == {"done": True}
+
+
+def test_a_company_already_in_use_never_needs_setting_up(client, root):
+    hired(root, "keza")
+    assert client.get("/setup").json() == {"done": True}
+
+
+def test_a_company_that_has_made_a_model_call_never_needs_setting_up(client, root):
+    store = BrainStore(root / "gwizabot")
+    part("books").Books(store).record_spend(
+        call_id="c1", agent="default", kind="turn", model="m", provider="p", tokens={}, cost_usd=None
+    )
+    store.close()
+    assert client.get("/setup").json() == {"done": True}
+
+
+def test_the_owner_can_ask_for_the_first_run_again(client, root):
+    hired(root, "keza")
+    assert client.put("/setup", json={"done": False}).json() == {"done": False}
+    assert client.get("/setup").json() == {"done": False}
+
+
+def test_setup_takes_yes_or_no_only(client):
+    assert client.put("/setup", json={"done": "yes"}).status_code == 422
+    assert client.put("/setup", json={}).status_code == 422

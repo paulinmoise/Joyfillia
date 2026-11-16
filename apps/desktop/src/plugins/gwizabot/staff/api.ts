@@ -50,5 +50,14 @@ export const staffApi = {
 
   soul(agentId: string): Promise<Soul> {
     return call<Soul>(`/staff/${encodeURIComponent(agentId)}/soul`)
+  },
+
+  /** Whether the Owner has been through the first run. A Company in use before it existed counts as through it. */
+  async setup(): Promise<boolean> {
+    return (await call<{ done?: boolean }>('/setup')).done === true
+  },
+
+  async setSetupDone(done: boolean): Promise<boolean> {
+    return (await call<{ done?: boolean }>('/setup', { method: 'PUT', body: { done } })).done === true
   }
 }

@@ -341,6 +341,22 @@ def set_company(change: dict = Body(...)) -> dict:
         return {"company": asdict(_staff(store).set_company(**names))}
 
 
+@router.get("/setup")
+def setup() -> dict:
+    """Whether the Owner has been through GwizaBot's first run."""
+    with _store() as store:
+        return {"done": _staff(store).setup_done()}
+
+
+@router.put("/setup")
+def set_setup(change: dict = Body(...)) -> dict:
+    done = change.get("done")
+    if not isinstance(done, bool):
+        raise HTTPException(status_code=422, detail="Setup is done or it is not.")
+    with _store() as store:
+        return {"done": _staff(store).set_setup_done(done)}
+
+
 @router.get("/staff")
 def staff() -> dict:
     """Every Agent with the name, role and character the Owner gave it."""

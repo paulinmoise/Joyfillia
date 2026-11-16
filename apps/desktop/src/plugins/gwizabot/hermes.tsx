@@ -311,6 +311,22 @@ export function useOpenConversationId(): null | string {
   return useValue(host.state.focusedStoredSessionId)
 }
 
+/** Whether a model is connected that this Agent can use: the engine's own check before a first message. */
+export async function agentCanAnswer(agentId: string): Promise<boolean> {
+  return (await host.request<{ ok?: boolean }>('setup.runtime_check', { profile: agentId }))?.ok === true
+}
+
+/** The first run's "connect a model": the Owner's key goes to the engine's own key store, the
+ *  Company starts on the low-cost starter model, and the answer is whether the Chief of Staff can
+ *  now answer. Rejects when the key or the model was not taken. */
+export async function connectStarterModel(key: string): Promise<boolean> {
+  await keysApi.connectStarterModel(key)
+  // The first Agent's conversations run in the engine's own process, which read its keys at start.
+  await host.request('reload.env').catch(() => undefined)
+
+  return agentCanAnswer(CHIEF_OF_STAFF_ID)
+}
+
 const $hiring = atom(false)
 
 /** Opens the dialog for adding an Agent. `HireAgentHost` must be mounted somewhere. */
@@ -372,7 +388,7 @@ const hireDeps: HireDeps = {
       await brainApi.saveWorkspace(workspaceId, { memberIds: [...workspace.memberIds, id] })
     }
   },
-  canAnswer: async id => (await host.request<{ ok?: boolean }>('setup.runtime_check', { profile: id }))?.ok === true,
+  canAnswer: agentCanAnswer,
   // Nothing is said when the hello does not go out: the words are left in the Agent's message box.
   hello: id =>
     senderTo(id, () => {})(t.hiring.hello).then(
@@ -407,4 +423,9 @@ export function useCurrentPath(): string {
 
 export function goTo(path: string): void {
   host.navigate(path)
+}
+
+/** True while `path` is the page in the window. Asked after something slow, when the Owner may have moved on. */
+export function stillOn(path: string): boolean {
+  return window.location.hash.replace(/^#/, '').split(/[?#]/)[0] === path
 }

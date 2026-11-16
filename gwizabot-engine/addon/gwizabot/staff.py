@@ -28,6 +28,7 @@ _EMAIL_MAX = 254
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 COMPANY_KEY, OWNER_KEY, OWNER_EMAIL_KEY = "company.name", "owner.name", "owner.email"
+SETUP_KEY = "setup.done"
 
 
 @dataclass(frozen=True)
@@ -147,6 +148,18 @@ class Staff:
         for key, value in kept.items():
             self._books.set_setting(key, value or None)
         return self.company()
+
+    def setup_done(self) -> bool:
+        """Whether the Owner has been through the first run. A Company that was in use before the
+        first run existed (more than one Agent, or a model call on the books) counts as through it."""
+        said = self._books.setting(SETUP_KEY)
+        if said is not None:
+            return said == "1"
+        return len(self._homes) > 1 or self._books.has_spend()
+
+    def set_setup_done(self, done: bool) -> bool:
+        self._books.set_setting(SETUP_KEY, "1" if done else "0")
+        return done
 
     def soul_for(self, name: object, role: object) -> str:
         """What an Agent about to be hired under that name and role is told about itself."""

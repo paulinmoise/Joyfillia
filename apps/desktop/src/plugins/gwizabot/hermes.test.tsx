@@ -9,7 +9,11 @@ const world = vi.hoisted(() => ({
   soulFor: null as unknown as Mock<(name: string, role: string) => Promise<string>>,
   workspaces: [] as { id: number; memberIds: string[] }[],
   saveWorkspace: null as unknown as Mock<(id: number, change: { memberIds: string[] }) => Promise<unknown>>,
-  keys: { agentMail: null as unknown as Mock<(id: string) => Promise<boolean>>, removeAgentMail: null as unknown as Mock<(id: string) => Promise<void>> },
+  keys: {
+    agentMail: null as unknown as Mock<(id: string) => Promise<boolean>>,
+    removeAgentMail: null as unknown as Mock<(id: string) => Promise<void>>,
+    connectStarterModel: null as unknown as Mock<(key: string) => Promise<void>>
+  },
   attachAgents: null as unknown as Mock<() => Promise<unknown>>,
   noteAttach: null as unknown as Mock<(report: unknown) => void>,
   soul: null as unknown as Mock<(agentId: string) => Promise<{ text: string; replace: boolean; current: boolean }>>
@@ -58,7 +62,8 @@ vi.mock('./staff/api', () => ({
 vi.mock('./settings/keys', () => ({
   keysApi: {
     agentMail: (id: string) => world.keys.agentMail(id),
-    removeAgentMail: (id: string) => world.keys.removeAgentMail(id)
+    removeAgentMail: (id: string) => world.keys.removeAgentMail(id),
+    connectStarterModel: (key: string) => world.keys.connectStarterModel(key)
   }
 }))
 vi.mock('./brain/useBrain', () => ({ noteAttach: (report: unknown) => world.noteAttach(report) }))
@@ -668,5 +673,92 @@ describe('the hire dialog', () => {
     expect(result.current).toBe(true)
     act(() => hermes.closeHireAgent())
     expect(result.current).toBe(false)
+  })
+})
+
+describe('agentCanAnswer', () => {
+  const request = sdkHost.request as unknown as Mock<(method: string, params: Record<string, unknown>) => Promise<unknown>>
+
+  beforeEach(() => {
+    vi.useRealTimers()
+    request.mockReset()
+  })
+
+  it('asks the engine whether that Agent has a model it can use', async () => {
+    request.mockResolvedValue({ ok: true })
+
+    expect(await hermes.agentCanAnswer('default')).toBe(true)
+    expect(request).toHaveBeenCalledWith('setup.runtime_check', { profile: 'default' })
+  })
+
+  it('takes anything but a plain yes for no', async () => {
+    request.mockResolvedValue({ ok: false, error: 'No inference provider is configured.' })
+    expect(await hermes.agentCanAnswer('default')).toBe(false)
+
+    request.mockResolvedValue(undefined)
+    expect(await hermes.agentCanAnswer('default')).toBe(false)
+  })
+})
+
+describe('connectStarterModel', () => {
+  const request = sdkHost.request as unknown as Mock<(method: string, params?: Record<string, unknown>) => Promise<unknown>>
+
+  beforeEach(() => {
+    vi.useRealTimers()
+    request.mockReset()
+    world.keys.connectStarterModel = vi.fn(async () => {})
+  })
+
+  it('saves the key and the model, has the engine read its keys again, then asks whether the Chief of Staff can answer', async () => {
+    const order: string[] = []
+
+    world.keys.connectStarterModel = vi.fn(async () => void order.push('save'))
+    request.mockImplementation(async method => (order.push(method), method === 'setup.runtime_check' ? { ok: true } : {}))
+
+    expect(await hermes.connectStarterModel('sk-or-v1-abc')).toBe(true)
+    expect(world.keys.connectStarterModel).toHaveBeenCalledWith('sk-or-v1-abc')
+    expect(order).toEqual(['save', 'reload.env', 'setup.runtime_check'])
+    expect(request).toHaveBeenLastCalledWith('setup.runtime_check', { profile: 'default' })
+  })
+
+  it('still asks when the engine could not be told to read its keys again', async () => {
+    request.mockImplementation(async method => {
+      if (method === 'reload.env') {
+        throw new Error('not now')
+      }
+
+      return { ok: false }
+    })
+
+    expect(await hermes.connectStarterModel('sk-or-v1-abc')).toBe(false)
+  })
+
+  it('rejects, and asks nothing more, when the key was not saved', async () => {
+    world.keys.connectStarterModel = vi.fn(async () => {
+      throw new Error('the engine did not save the key')
+    })
+
+    await expect(hermes.connectStarterModel('sk-or-v1-abc')).rejects.toThrow()
+    expect(request).not.toHaveBeenCalled()
+  })
+})
+
+describe('stillOn', () => {
+  afterEach(() => {
+    window.location.hash = ''
+  })
+
+  it('says whether that page is the one in the window, whatever follows its path', () => {
+    window.location.hash = '#/welcome'
+    expect(hermes.stillOn('/welcome')).toBe(true)
+
+    window.location.hash = '#/welcome?from=start'
+    expect(hermes.stillOn('/welcome')).toBe(true)
+
+    window.location.hash = '#/welcome-back'
+    expect(hermes.stillOn('/welcome')).toBe(false)
+
+    window.location.hash = '#/c-1'
+    expect(hermes.stillOn('/welcome')).toBe(false)
   })
 })

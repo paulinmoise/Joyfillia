@@ -13,12 +13,15 @@ import { Brain } from './screens/Brain'
 import { MissionControl } from './screens/MissionControl'
 import { Settings } from './screens/Settings'
 import { bindKeysApi } from './settings/keys'
+import { Welcome } from './setup/Welcome'
 
 const HOME = '/mission-control'
 const BRAIN = '/brain'
 const APPROVALS = '/approvals'
 /** Not `/settings`: that is Hermes's own settings page, which stays where it is. */
 const SETTINGS = '/gwizabot-settings'
+/** The first run. The sidebar sends a new Owner here from Mission Control. */
+const WELCOME = '/welcome'
 
 const plugin: HermesPlugin = {
   id: 'gwizabot',
@@ -54,6 +57,12 @@ const plugin: HermesPlugin = {
         area: ROUTES_AREA,
         data: { path: SETTINGS } satisfies RouteContribution,
         render: () => <Settings />
+      },
+      {
+        id: 'welcome',
+        area: ROUTES_AREA,
+        data: { path: WELCOME } satisfies RouteContribution,
+        render: () => <Welcome />
       }
     ])
 

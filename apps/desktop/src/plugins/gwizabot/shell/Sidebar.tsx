@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 
 import { groupByWorkspace, type GwizaAgent, placeInWorkspaces } from '../agents'
 import { useApprovalReminders } from '../books/reminders'
@@ -19,6 +19,7 @@ import {
 import { HireDialog } from '../hiring/HireDialog'
 import { t } from '../i18n'
 import { AgentLookDialog } from '../screens/AgentLookDialog'
+import { useSetupDone } from '../setup/useSetup'
 import { cn } from '../ui/cn'
 import { AGENT_BG, AGENT_ON } from '../ui/components/agentColor'
 import { AlertBadge, CountBadge, SectionLabel, StatusDot } from '../ui/components/Badge'
@@ -32,8 +33,9 @@ const HOME = '/mission-control'
 const BRAIN = '/brain'
 const APPROVALS = '/approvals'
 const SETTINGS = '/gwizabot-settings'
+const WELCOME = '/welcome'
 /** GwizaBot's own pages. Anything else in the main area is a conversation. */
-const PAGES = [HOME, BRAIN, APPROVALS, SETTINGS]
+const PAGES = [HOME, BRAIN, APPROVALS, SETTINGS, WELCOME]
 
 /** GwizaBot's left side of the window: the logo, the main destinations, and every Agent by Workspace. */
 export default function GwizaSidebar() {
@@ -55,6 +57,17 @@ export default function GwizaSidebar() {
 
   // Lives here because the sidebar is on screen whichever page is open.
   useApprovalReminders()
+
+  // An Owner who has not been through the first run starts there, not on an empty Mission Control.
+  // Only from Mission Control: the first run itself sends them to the engine's page for keys.
+  const setUp = useSetupDone()
+
+  useEffect(() => {
+    if (setUp === false && path === HOME) {
+      goTo(WELCOME)
+    }
+  }, [setUp, path])
+
   // Anything short of a live answer from the engine is an old list and must look like one.
   const stale = reach !== 'ready'
   // A conversation keeps its focus behind GwizaBot's own pages, so only mark a row while a conversation is the page.

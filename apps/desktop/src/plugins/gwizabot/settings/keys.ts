@@ -42,11 +42,44 @@ async function change(request: Parameters<EngineApi>[0], what: string): Promise<
   }
 
   if (!saved) {
-    throw new Error(`the engine did not ${what} the email key`)
+    throw new Error(`the engine did not ${what}`)
   }
 }
 
+/** The provider GwizaBot's first run connects by itself, and the low-cost model every Agent starts
+ *  on. One key, pay as you go; the Owner changes the model later in the engine's own settings. */
+export const STARTER_MODEL = {
+  provider: 'openrouter',
+  keyName: 'OPENROUTER_API_KEY',
+  model: 'z-ai/glm-5.3-flash',
+  keysPage: 'https://openrouter.ai/keys'
+} as const
+
+/** The first Agent, as the engine names it: new Agents get its model and keys. */
+const FIRST_AGENT = 'default'
+
 export const keysApi = {
+  /** Hands the Owner's model key to the engine and starts the Company on the starter model.
+   *  Rejects, without ever repeating the key, when either was not taken. */
+  async connectStarterModel(key: string): Promise<void> {
+    const value = key.trim()
+
+    if (!value) {
+      throw new Error('the model key is empty')
+    }
+
+    const { keyName, model, provider } = STARTER_MODEL
+
+    await change(
+      { path: KEYS_PATH, method: 'PUT', body: { key: keyName, value }, profile: FIRST_AGENT, priority: 'foreground' },
+      'save the model key'
+    )
+    await change(
+      { path: '/api/model/set', method: 'POST', body: { scope: 'main', provider, model }, profile: FIRST_AGENT, priority: 'foreground' },
+      'take the starter model'
+    )
+  },
+
   /** Whether that Agent has an AgentMail key. The key itself never comes back. */
   async agentMail(agentId: string): Promise<boolean> {
     const listed = await engine()<null | Record<string, { is_set?: boolean }>>({ path: KEYS_PATH, profile: agentId })
@@ -64,14 +97,14 @@ export const keysApi = {
 
     await change(
       { path: KEYS_PATH, method: 'PUT', body: { key: AGENTMAIL_KEY, value }, profile: agentId, priority: 'foreground' },
-      'save'
+      'save the email key'
     )
   },
 
   async removeAgentMail(agentId: string): Promise<void> {
     await change(
       { path: KEYS_PATH, method: 'DELETE', body: { key: AGENTMAIL_KEY }, profile: agentId, priority: 'foreground' },
-      'remove'
+      'remove the email key'
     )
   }
 }

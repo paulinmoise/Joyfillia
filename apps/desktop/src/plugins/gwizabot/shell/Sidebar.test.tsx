@@ -26,7 +26,10 @@ const books = vi.hoisted(() => ({
   useApprovalReminders: vi.fn()
 }))
 
+const setup = vi.hoisted(() => ({ useSetupDone: vi.fn((): boolean | null => true) }))
+
 vi.mock('../hermes', () => hermes)
+vi.mock('../setup/useSetup', () => setup)
 vi.mock('../hiring/HireDialog', () => ({
   HireDialog: ({ onClose }: { onClose: () => void }) => (
     <button data-testid="hire-dialog" onClick={onClose} type="button">
@@ -70,6 +73,7 @@ beforeEach(() => {
   hermes.useOpenConversationId.mockReturnValue(null)
   hermes.openAgentChat.mockResolvedValue(undefined)
   brain.useWorkspaces.mockReturnValue(REGISTER)
+  setup.useSetupDone.mockReturnValue(true)
   books.useApprovals.mockReturnValue({ waiting: [], decided: [], known: true, unreachable: false, refresh: () => {} })
 })
 
@@ -384,6 +388,47 @@ describe('hiring from the sidebar', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: /^Ganza/ }).textContent).toContain("That didn't finish. Try again."))
     expect(screen.getByRole('button', { name: 'Finish hiring Ganza' })).toBeTruthy()
+  })
+
+  it('sends an Owner who has not been through the first run from Mission Control to the welcome', () => {
+    setup.useSetupDone.mockReturnValue(false)
+    render(<GwizaSidebar />)
+
+    expect(hermes.goTo).toHaveBeenCalledWith('/welcome')
+  })
+
+  it('sends nobody to the welcome before the engine has said whether the first run is done', () => {
+    setup.useSetupDone.mockReturnValue(null)
+    render(<GwizaSidebar />)
+
+    expect(hermes.goTo).not.toHaveBeenCalled()
+  })
+
+  it('leaves an Owner who has a Company on Mission Control', () => {
+    render(<GwizaSidebar />)
+
+    expect(hermes.goTo).not.toHaveBeenCalled()
+  })
+
+  it("lets a new Owner open the engine's key page and the other pages during the first run", () => {
+    setup.useSetupDone.mockReturnValue(false)
+
+    for (const path of ['/settings', '/brain', '/approvals', '/gwizabot-settings', '/welcome']) {
+      hermes.useCurrentPath.mockReturnValue(path)
+      render(<GwizaSidebar />)
+      cleanup()
+    }
+
+    expect(hermes.goTo).not.toHaveBeenCalled()
+  })
+
+  it('marks no Agent as open while the welcome is the page', () => {
+    hermes.useCurrentPath.mockReturnValue('/welcome')
+    hermes.useOpenConversationId.mockReturnValue('c-keza')
+    hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'keza', name: 'Keza', chatSessionId: 'c-keza' })], reach: 'ready' })
+    render(<GwizaSidebar />)
+
+    expect(screen.getByRole('button', { name: /^Keza/ }).getAttribute('aria-current')).toBeNull()
   })
 
   it('offers no finishing for an Agent that is ready', () => {
