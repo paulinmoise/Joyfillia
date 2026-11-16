@@ -40,6 +40,25 @@ pnpm run test:desktop:platforms
 
 The results on the untouched release are recorded in `..\gwizabot\docs\research\2026-11-16-fork-first-run.md`. A failure listed there is not a GwizaBot regression.
 
+## State after stage 3 (16 November 2026)
+
+Added: Approval and Budgets. The Brain add-on now also registers six hooks with Hermes (`gwizabot-engine/addon/gwizabot/guard.py`). Every model call is recorded with Hermes's price estimate in the shared store. A reached Budget (whole Company, each Agent; per day of the PC's clock) refuses the next turn and every tool call. A tool call that sends something outside the Company (`outside.py` has the rules) waits on Hermes's approval card and is listed on the Approvals screen (`/approvals`); the Owner answers there, on Mission Control or in the conversation. Each request has a number of its own, written on the card's last line ("Request 9"): Hermes lists a waiting card by its text alone, and that line is how another screen answers exactly that card. GwizaBot's Settings (`/gwizabot-settings`) holds the Budgets and one AgentMail key field per Agent. The interface says "Gbot" where it said "Hermes", and the first Agent is tagged `@gbot` (`hermes-bots/data.ts`, `DEFAULT_HANDLE`). What was run and seen: `..\gwizabot\docs\research\2026-11-16-approval-and-budgets-first-run.md`.
+
+The add-on writes each Agent's settings (`attach.py`, `_agent_settings`) at install, when the engine comes up and after a hire: the Brain as memory add-on, a 24-hour approval wait, approvals never off, schedules never self-approving, Nous's free tier off, the wake phrase "hey gbot".
+
+Known gaps of this stage, above all what Approval does not catch:
+
+1. **Approval is a rule Agents are held to, not a wall.** Not recognised: something sent by clicking or typing in the browser, by code the Agent writes and runs (`python -c`, `node -e`, a script file handed to a shell), by a command put together from variables, or by a program `outside.py` does not know. Recognised since the review: a send behind `timeout`, `xargs`, `find -exec`, `eval` and the like, PowerShell in the forms an Agent really writes, `gh api`, `ssh`, `nc`, uploads and publishes.
+2. **Hermes's "approve everything" mode (YOLO), and "Approvals: off", let every send through.** Nothing of GwizaBot's turns them off. Such a send is recorded and shown as "Ran without asking you". Whether GwizaBot should refuse sends in that state is the Owner's decision.
+3. **Two Hermes functions are used that Hermes does not publish for add-ons**, each inside a `try`: `agent.usage_pricing.estimate_usage_cost` (if it moves, spending reads "not priced" and no Budget is ever reached) and `tools.approval._unattended_contexts` (if it moves, a schedule's send is still refused by Hermes but its request waits until a restart or 24 hours). Check both after every Hermes update.
+4. **The money is an estimate** from list prices, not the provider's bill. A model with no known price counts for nothing and is named on the Settings screen. The call that crosses a Budget, and one closing call, are still paid for.
+5. **A new data folder, and an Agent hired through Hermes's dialog, run for a moment before the add-on has written their settings**: Hermes can create a Nous free-tier identity in that moment, and the first message of a hired Agent has neither the Brain nor the hooks. GwizaBot's own first-run and hiring flows (stage 4) must write the settings and attach before the engine starts that Agent.
+6. **After an engine restart, a request that was waiting is lost**, and that conversation holds new messages until the Owner presses Discard on "Turn lost during restart". The Approvals screen says so.
+7. **The reminders come from the app**, so they stop while it is closed.
+8. **Not run:** an email through AgentMail (needs the Owner's key), a reminder after three real hours and the Windows notification, the two new screens by keyboard only, the wake word in either wording.
+9. **Still Hermes's:** the Agent's own name for itself ("I'm Hermes Agent"), "Hermes Cloud" and Nous account texts, non-English wording, and Hermes's own Settings screen. The engine itself still calls the first Agent `hermes` where it speaks (its Bot Mode prompt, its `message_agent` tool, its signature on Agent-to-Agent messages); the desktop accepts that word as a form of `@gbot`. None of the three is active yet: **Agents cannot message each other in GwizaBot today** (no `message_agent` tool; tried on the real app).
+10. **Left from the review as minor:** listed at the end of the first-run note.
+
 ## State after stage 2 (16 November 2026)
 
 Added: the Brain. `gwizabot-engine/addon/gwizabot` is a Hermes memory add-on that every Agent loads; all copies share one store, `<data folder>\gwizabot\brain.db`, which also holds the Workspace register. The same folder serves the web API behind the Brain screen (`/brain`). Agents record with `brain_remember`, search with `brain_search`, and are given matching Memories with each question. An Agent wears its GwizaBot mascot on Hermes's own screens too. What was run and seen: `..\gwizabot\docs\research\2026-11-16-brain-first-run.md`.
