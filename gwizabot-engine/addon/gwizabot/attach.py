@@ -1,0 +1,152 @@
+"""Puts the Brain add-on, and the setting that selects it, into each Agent's folder.
+
+Hermes looks for a memory add-on inside the data folder of the Agent that is starting,
+and every named Agent has a data folder of its own. So the add-on is copied into each
+one. Copies, not links: deleting an Agent must never be able to reach the original.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+ADDON_NAME = "gwizabot"
+"""The add-on's folder name, the name Hermes selects it by, and the name of its web API."""
+
+_NOT_PART_OF_THE_ADDON = ("__pycache__",)
+
+
+def brain_root(hermes_home: str | Path) -> Path:
+    """The data folder all Agents share, given any one Agent's own folder."""
+    home = Path(hermes_home)
+    if home.parent.name == "profiles" and home.parent.parent != home.parent:
+        return home.parent.parent
+    return home
+
+
+def agent_homes(root: Path) -> dict[str, Path]:
+    """Every Agent's own folder by its id. The first Agent lives in the data folder itself."""
+    homes = {"default": root}
+    profiles = root / "profiles"
+    if profiles.is_dir():
+        for child in sorted(profiles.iterdir()):
+            # Hermes keeps its own bookkeeping here too, in folders that start with a dot.
+            if child.is_dir() and not child.name.startswith("."):
+                homes[child.name] = child
+    return homes
+
+
+@dataclass
+class AttachReport:
+    """What happened to each Agent, by its id."""
+
+    attached: list[str] = field(default_factory=list)
+    unchanged: list[str] = field(default_factory=list)
+    failed: list[dict[str, str]] = field(default_factory=list)
+
+
+def fingerprint(folder: Path) -> str:
+    """Changes whenever any file of the add-on in `folder` is added, removed or edited."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in folder.rglob("*") if p.is_file()):
+        relative = path.relative_to(folder)
+        if any(part in _NOT_PART_OF_THE_ADDON for part in relative.parts):
+            continue
+        digest.update(relative.as_posix().encode())
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def place_copy(source: Path, target: Path) -> bool:
+    """Make `target` an exact copy of the add-on in `source`. True when anything changed."""
+    if target.resolve() == source.resolve():
+        return False
+    if target.is_dir() and not _is_link(target) and fingerprint(target) == fingerprint(source):
+        return False
+    _remove(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(source, target, ignore=shutil.ignore_patterns(*_NOT_PART_OF_THE_ADDON))
+    return True
+
+
+def _is_link(path: Path) -> bool:
+    return path.is_symlink() or os.path.isjunction(path)
+
+
+def _remove(path: Path) -> None:
+    if path.is_symlink():
+        # Never follow a link someone put here: remove the link, not what it points at.
+        path.unlink()
+    elif os.path.isjunction(path):
+        os.rmdir(path)
+    elif path.is_dir():
+        shutil.rmtree(path)
+    elif path.exists():
+        path.unlink()
+
+
+def attach_all(root: Path, source: Path, *, write_setting: Callable[[Path], bool]) -> AttachReport:
+    """Give every Agent an up-to-date copy of the add-on and the setting that selects it.
+
+    `write_setting(home)` returns True when it had to change that Agent's settings. One
+    Agent failing is reported and does not stop the others.
+    """
+    report = AttachReport()
+    for agent, home in agent_homes(root).items():
+        try:
+            copied = place_copy(source, home / "plugins" / ADDON_NAME)
+            changed = write_setting(home) or copied
+        except Exception as error:  # reported, so one bad folder cannot hide the rest
+            report.failed.append({"agent": agent, "reason": type(error).__name__})
+            continue
+        (report.attached if changed else report.unchanged).append(agent)
+    return report
+
+
+def write_brain_setting(home: Path) -> bool:
+    """Select the Brain as that Agent's memory add-on. False when it already is."""
+    return _edit_settings(home, _select_brain)
+
+
+def enable_web_api(root: Path) -> bool:
+    """Allow Hermes to load the add-on's web API. False when it already may."""
+    return _edit_settings(root, _allow_web_api)
+
+
+def _select_brain(settings: dict) -> bool:
+    memory = settings.get("memory") if isinstance(settings.get("memory"), dict) else {}
+    if memory.get("provider") == ADDON_NAME:
+        return False
+    settings["memory"] = {**memory, "provider": ADDON_NAME}
+    return True
+
+
+def _allow_web_api(settings: dict) -> bool:
+    plugins = settings.get("plugins") if isinstance(settings.get("plugins"), dict) else {}
+    enabled = plugins.get("enabled") if isinstance(plugins.get("enabled"), list) else []
+    if ADDON_NAME in enabled:
+        return False
+    settings["plugins"] = {**plugins, "enabled": [*enabled, ADDON_NAME]}
+    return True
+
+
+def _edit_settings(home: Path, edit: Callable[[dict], bool]) -> bool:
+    """Apply `edit` to that folder's config.yaml through Hermes's own reader and writer."""
+    from hermes_cli.config import read_user_config_raw, save_config
+    from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+
+    token = set_hermes_home_override(str(home))
+    try:
+        settings = read_user_config_raw() or {}
+        if not edit(settings):
+            return False
+        save_config(settings)
+        return True
+    finally:
+        reset_hermes_home_override(token)

@@ -1,0 +1,32 @@
+# gwizabot-engine
+
+GwizaBot's own code for the Hermes engine. Nothing here is inside an engine folder, and the engine itself is not edited.
+
+`addon/gwizabot/` is the Brain: a Hermes memory add-on that every Agent loads, plus the web API the Brain screen calls. Hermes loads a memory add-on from each Agent's own data folder, so the add-on is installed by copying it there. The design is in the docs repository: `docs/adr/0005-one-copied-add-on-one-shared-store.md`.
+
+## Install into the data folder
+
+With Hermes's pinned tools active (see `GWIZABOT.md`), from the fork's root:
+
+```powershell
+python gwizabot-engine/install.py
+python -m hermes_cli.main gateway restart --detach
+```
+
+Run both again after any change to `addon/gwizabot/`. The installer compares content, so it only reports an Agent as `attached` when something changed. Raise `addon/gwizabot/VERSION` when the add-on changes; the web API reports it.
+
+## Tests
+
+The tests run on the Python of Hermes's test environment, which activation provides:
+
+```powershell
+& $env:__HERMES_TEST_PYTHON -m pytest gwizabot-engine/tests -q -p no:cacheprovider
+```
+
+They never touch the real data folder: each test gets an empty temporary one.
+
+## Rules
+
+- `store.py`, `access.py` and `recall.py` import the standard library only.
+- The add-on never writes the text of a Memory, a message or a tool argument to a log.
+- The add-on imports from Hermes only what Hermes publishes for add-ons (`hermes_cli/data/plugin_api.json`).
