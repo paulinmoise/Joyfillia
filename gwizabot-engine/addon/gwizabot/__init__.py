@@ -2,26 +2,66 @@
 
 Every Agent loads its own copy of this folder. All copies read and write one store in
 the data folder the Agents share, which is what lets one Agent find what another recorded.
+
+Hermes catches and logs anything an add-on raises, where the Owner never looks. So
+nothing here raises into a turn: a failure is noted for the Brain screen and the Agent
+carries on without the Brain.
 """
 
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from agent.memory_provider import MemoryProvider
 
+from . import recall
+from .access import home_for, scope_for, target_for
 from .attach import ADDON_NAME, brain_root
+from .store import MAX_TEXT, BrainStore, Workspace, note_problem
+
+_SEARCH_LIMIT = 10
+_UNREACHABLE = "The Brain could not be reached."
+_SENTENCE_ENDS = (". ", "! ", "? ", ".\n", "!\n", "?\n")
+
+
+def agent_id_for(identity: str, hermes_home: str | Path) -> str:
+    """The Agent's id. Hermes names it, except for a data folder in an unusual place ('custom')."""
+    if identity and identity != "custom":
+        return identity
+    home = Path(hermes_home)
+    return home.name if home.parent.name == "profiles" else "default"
+
+
+def fit(text: str) -> str:
+    """`text`, cut at the last whole sentence that fits in one Memory."""
+    text = text.strip()
+    if len(text) <= MAX_TEXT:
+        return text
+    head = text[:MAX_TEXT]
+    cut = max(head.rfind(end) for end in _SENTENCE_ENDS)
+    return head[: cut + 1].strip() if cut > 0 else head.strip()
+
+
+def _answer(**fields: Any) -> str:
+    return json.dumps(fields, ensure_ascii=False)
+
+
+def _refusal(error: str) -> str:
+    return _answer(ok=False, error=error)
 
 
 class BrainProvider(MemoryProvider):
     """One Agent's connection to the Brain. Hermes makes a new one for every Agent it starts."""
 
     def __init__(self) -> None:
+        # Everything is bound per instance: one engine process serves several Agents.
         self._agent = ""
+        self._session = ""
+        self._helper = False
         self._folder: Path | None = None
+        self._store: BrainStore | None = None
 
     @property
     def name(self) -> str:
@@ -32,29 +72,158 @@ class BrainProvider(MemoryProvider):
 
     def initialize(self, session_id: str, **kwargs: Any) -> None:
         home = kwargs.get("hermes_home") or ""
-        self._agent = str(kwargs.get("agent_identity") or "")
+        self._agent = agent_id_for(str(kwargs.get("agent_identity") or ""), home)
+        self._session = session_id or ""
+        # A Helper has no memory of its own (spec 7.6). Hermes does not load the add-on for
+        # one today; this holds if that changes.
+        self._helper = kwargs.get("agent_context") == "subagent"
         self._folder = brain_root(home) / ADDON_NAME
-        self._folder.mkdir(parents=True, exist_ok=True)
-        seen = {
-            "agent": self._agent,
-            "context": str(kwargs.get("agent_context") or ""),
-            "home": Path(home).name,
-            "at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        }
-        with (self._folder / "seen.jsonl").open("a", encoding="utf-8") as out:
-            out.write(json.dumps(seen) + "\n")
+        try:
+            self._store = BrainStore(self._folder)
+            self._store.note_seen(self._agent)
+        except Exception as error:
+            self._store = None
+            self._problem("open", error)
+
+    def shutdown(self) -> None:
+        if self._store is not None:
+            self._store.close()
+            self._store = None
+
+    def _problem(self, operation: str, error: BaseException) -> None:
+        if self._folder is not None:
+            note_problem(self._folder, agent=self._agent, operation=operation, error=error)
+
+    # ── what the Agent is given ──────────────────────────────────────────────
+
+    def system_prompt_block(self) -> str:
+        if self._store is None:
+            return ""
+        try:
+            return recall.briefing(self._agent, self._store.workspaces())
+        except Exception as error:
+            self._problem("briefing", error)
+            return ""
+
+    def prefetch(self, query: str, *, session_id: str = "") -> str:
+        if self._store is None:
+            return ""
+        try:
+            # Read on every question, so a change of Members takes effect at once.
+            workspaces = self._store.workspaces()
+            found = self._store.search(query or "", scope_for(self._agent, workspaces), limit=recall.RECALL_LIMIT)
+            return recall.recall_block(found, _names(workspaces))
+        except Exception as error:
+            self._problem("recall", error)
+            return ""
+
+    # ── the Agent's tools ────────────────────────────────────────────────────
 
     def get_tool_schemas(self) -> list[dict[str, Any]]:
-        return [
-            {
-                "name": "brain_ping",
-                "description": "Check that the Brain is connected. Use it only when the Owner asks you to ping the Brain.",
-                "parameters": {"type": "object", "properties": {}},
-            }
-        ]
+        return [recall.REMEMBER_TOOL, recall.SEARCH_TOOL]
 
     def handle_tool_call(self, tool_name: str, args: dict[str, Any], **kwargs: Any) -> str:
-        return json.dumps({"ok": True, "agent": self._agent})
+        args = args if isinstance(args, dict) else {}
+        try:
+            if tool_name == "brain_remember":
+                return self._remember(args)
+            if tool_name == "brain_search":
+                return self._search(args)
+            return _refusal(f"The Brain has no tool called {tool_name}.")
+        except Exception as error:
+            self._problem(tool_name, error)
+            return _refusal(_UNREACHABLE)
+
+    def _remember(self, args: dict[str, Any]) -> str:
+        if self._helper:
+            return _refusal("A Helper cannot record into the Brain. Give what you found to the Agent you work for.")
+        if self._store is None:
+            return _refusal(_UNREACHABLE)
+        text = args.get("text")
+        if not isinstance(text, str) or not text.strip():
+            return _refusal("Say what to remember, as one sentence.")
+        if len(text.strip()) > MAX_TEXT:
+            return _refusal(f"That is too long for one Memory. Record one piece of knowledge, at most {MAX_TEXT} characters.")
+
+        workspaces = self._store.workspaces()
+        named = args.get("workspace")
+        try:
+            layer, workspace_id = target_for(self._agent, workspaces, named if isinstance(named, str) else None)
+        except PermissionError as refused:
+            return _refusal(str(refused))
+        where = _names(workspaces).get(workspace_id, recall.COMPANY)
+
+        known = self._store.same(text, layer=layer, workspace_id=workspace_id)
+        if known is not None:
+            return _answer(ok=True, id=known.id, where=where, already_known=True)
+
+        memory = self._store.record(
+            text=text,
+            layer=layer,
+            workspace_id=workspace_id,
+            recorded_by=self._agent,
+            stated_by_owner=args.get("stated_by_owner") is True,
+            source_kind="conversation",
+            source_ref=self._session,
+        )
+        return _answer(ok=True, id=memory.id, where=where)
+
+    def _search(self, args: dict[str, Any]) -> str:
+        if self._store is None:
+            return _refusal(_UNREACHABLE)
+        query = args.get("query")
+        if not isinstance(query, str) or not query.strip():
+            return _refusal("Say what to search for.")
+        workspaces = self._store.workspaces()
+        names = _names(workspaces)
+        found = self._store.search(query, scope_for(self._agent, workspaces), limit=_SEARCH_LIMIT)
+        return _answer(
+            ok=True,
+            memories=[
+                {
+                    "text": memory.text,
+                    "where": recall.where_label(memory, names),
+                    "who": recall.who_label(memory),
+                    "date": memory.recorded_at[:10],
+                }
+                for memory in found
+            ],
+        )
+
+    # ── the Agent's own notes, mirrored by Hermes ────────────────────────────
+
+    def on_memory_write(self, action: str, target: str, content: str, metadata: dict | None = None) -> None:
+        """Hermes calls this after the Agent writes to its built-in notes, so business
+        knowledge jotted there still reaches the Workspace. A removed note stays in the
+        Brain: Agents prune their notes for room, not because the knowledge stopped being true."""
+        if self._store is None or self._helper or action not in ("add", "replace"):
+            return
+        try:
+            text = fit(content if isinstance(content, str) else "")
+            if not text:
+                return
+            if action == "replace":
+                old = (metadata or {}).get("old_text")
+                if isinstance(old, str) and self._store.replace_note(
+                    recorded_by=self._agent, old_text=old, new_text=text
+                ):
+                    return
+            layer, workspace_id = home_for(self._agent, self._store.workspaces())
+            if self._store.same(text, layer=layer, workspace_id=workspace_id) is None:
+                self._store.record(
+                    text=text,
+                    layer=layer,
+                    workspace_id=workspace_id,
+                    recorded_by=self._agent,
+                    stated_by_owner=False,
+                    source_kind="notes",
+                )
+        except Exception as error:
+            self._problem("notes", error)
+
+
+def _names(workspaces: list[Workspace]) -> dict[int, str]:
+    return {workspace.id: workspace.name for workspace in workspaces}
 
 
 def register(ctx) -> None:

@@ -136,7 +136,7 @@ _SCHEMA = (
         "CREATE INDEX memories_by_place ON memories (layer, workspace_id, recorded_at)",
         """
         CREATE VIRTUAL TABLE memories_fts USING fts5(
-            text, content='memories', content_rowid='id', tokenize="unicode61 remove_diacritics 2"
+            text, content='memories', content_rowid='id', tokenize="porter unicode61 remove_diacritics 2"
         )
         """,
         # Deleted words are wiped from the index, not just unlinked (spec 7.4: deleting is for real).
@@ -444,6 +444,16 @@ class BrainStore:
                 (*values, int(limit)),
             ).fetchall()
         return [_memory(row) for row in rows]
+
+    def same(self, text: str, *, layer: str, workspace_id: int | None) -> Memory | None:
+        """The Memory in that place that already says exactly this (letter case and outer spaces aside), if any."""
+        with self._lock:
+            row = self._db.execute(
+                f"SELECT {_COLUMNS} FROM memories WHERE layer = ? AND workspace_id IS ? AND lower(text) = lower(?)"
+                " ORDER BY id LIMIT 1",
+                (layer, workspace_id, text.strip()),
+            ).fetchone()
+        return None if row is None else _memory(row)
 
     def health(self) -> dict:
         with self._lock:

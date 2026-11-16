@@ -1,0 +1,119 @@
+"""The words an Agent is given about the Brain: its standing briefing, what the Brain
+holds on the question in front of it, and the descriptions of its two tools.
+
+Pure text-building, kept apart from the provider so the wording can be read, tested and
+changed in one place. Every character here is paid for on every message, so it is short.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+
+from .store import Memory, Workspace
+
+RECALL_LIMIT = 6
+"""How many Memories an Agent is given before a turn."""
+RECALL_MAX_CHARS = 1200
+"""The most the whole block may take."""
+_MAX_LINE_TEXT = 300
+_HEADER = "What the Brain holds on this (shared knowledge of the Company):"
+
+COMPANY = "Company memory"
+
+REMEMBER_TOOL = {
+    "name": "brain_remember",
+    "description": (
+        "Record one piece of knowledge in the Brain so that you, the other Agents and the Owner have it later. "
+        "Use it for a fact, decision, preference or finding that will still matter after this conversation. "
+        "Write one full sentence that makes sense on its own. Never record a password, key or token."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "text": {"type": "string", "description": "The knowledge, as one self-contained sentence."},
+            "stated_by_owner": {
+                "type": "boolean",
+                "description": "True only when the Owner said this in so many words. False when you worked it out.",
+            },
+            "workspace": {
+                "type": "string",
+                "description": "Only if you are a Member of several Workspaces: the name of the one this belongs to.",
+            },
+        },
+        "required": ["text"],
+    },
+}
+
+SEARCH_TOOL = {
+    "name": "brain_search",
+    "description": (
+        "Search the Brain by keywords for what the Company already knows. Use it before asking the Owner "
+        "something they may have said before, and before redoing work another Agent may have done."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {"query": {"type": "string", "description": "A few keywords."}},
+        "required": ["query"],
+    },
+}
+
+
+def where_label(memory: Memory, names: Mapping[int, str]) -> str:
+    """The layer a Memory lives in, in the Owner's words."""
+    if memory.layer == "company":
+        return COMPANY
+    return names.get(memory.workspace_id, "a Workspace")
+
+
+def who_label(memory: Memory) -> str:
+    return "the Owner said" if memory.stated_by_owner else f"{memory.recorded_by} noted"
+
+
+def recall_line(memory: Memory, names: Mapping[int, str]) -> str:
+    text = memory.text if len(memory.text) <= _MAX_LINE_TEXT else memory.text[:_MAX_LINE_TEXT].rstrip() + "…"
+    return f"- {text} ({where_label(memory, names)}, {who_label(memory)}, {memory.recorded_at[:10]})"
+
+
+def recall_block(memories: Sequence[Memory], names: Mapping[int, str]) -> str:
+    """What an Agent is given before a turn. '' when the Brain holds nothing on it."""
+    lines = [_HEADER]
+    size = len(_HEADER)
+    for memory in memories:
+        line = recall_line(memory, names)
+        if size + 1 + len(line) > RECALL_MAX_CHARS:
+            break
+        lines.append(line)
+        size += 1 + len(line)
+    return "\n".join(lines) if len(lines) > 1 else ""
+
+
+def briefing(agent_id: str, workspaces: Sequence[Workspace]) -> str:
+    """The standing text in an Agent's instructions about the Brain."""
+    mine = [w.name for w in workspaces if agent_id in w.member_ids]
+    read_only = [w.name for w in workspaces if agent_id in w.reader_ids and agent_id not in w.member_ids]
+
+    if mine:
+        place = f"You record into {mine[0]}, which its Members share."
+        if len(mine) > 1:
+            place += f" You are also a Member of {_listed(mine[1:])}: name the Workspace to record there."
+    else:
+        place = f"You record into {COMPANY}, which every Agent reads."
+    if read_only:
+        place += f" You can also read {_listed(read_only)}."
+
+    return "\n".join(
+        [
+            "# The Brain",
+            "You share a Brain with the other Agents of this Company. It outlives every conversation.",
+            "- What the Brain holds on a question is given to you with the question. Use brain_search to look further.",
+            "- When you learn a fact, decision, preference or finding that the Owner or another Agent will need "
+            "later, record it with brain_remember: one piece of knowledge per call, as a sentence that makes "
+            "sense on its own.",
+            "- Never record a password, key or token.",
+            f"- {place}",
+        ]
+    )
+
+
+def _listed(names: Sequence[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]

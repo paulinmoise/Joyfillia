@@ -193,6 +193,13 @@ def test_a_memory_is_found_by_its_own_words_in_any_language(store, text, word):
     assert texts(store.search(word, EVERYTHING)) == [text]
 
 
+def test_search_matches_other_forms_of_an_english_word(store):
+    by_agent(store, "The Owner wants reports no longer than one page")
+
+    assert len(store.search("how long should a report be", EVERYTHING)) == 1
+    assert len(store.search("reporting", EVERYTHING)) == 1
+
+
 def test_prefix_search_finds_a_word_being_typed(store):
     by_agent(store, "The cake supplier delivers on Fridays")
 
@@ -258,6 +265,15 @@ def test_an_agents_note_that_changes_updates_its_memory(store):
     assert changed.id == note.id and changed.text == "Flour price rose 11%" and changed.edited_at is not None
     assert sorted(texts(store.search("flour", EVERYTHING))) == ["Flour price rose 11%", "Flour price rose 8%", "Flour price rose 8%"]
     assert store.replace_note(recorded_by="keza", old_text="never written", new_text="x y") is None
+
+
+def test_finding_a_memory_that_already_says_the_same_in_the_same_place(store):
+    known = by_agent(store, "The oven supplier is Kigali Steel", workspace_id=1)
+
+    assert store.same("  the OVEN supplier is kigali steel ", layer="workspace", workspace_id=1) == known
+    assert store.same("The oven supplier is Kigali Steel", layer="workspace", workspace_id=2) is None
+    assert store.same("The oven supplier is Kigali Steel", layer="company", workspace_id=None) is None
+    assert store.same("The oven supplier", layer="workspace", workspace_id=1) is None
 
 
 def test_health_names_the_sqlite_in_use_and_counts(store):
