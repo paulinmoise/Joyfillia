@@ -356,6 +356,22 @@ _SCHEMA = (
         """,
         "DROP TABLE mission_tasks_of_one_round",
     ),
+    # 10: hand-offs to the Owner's own Claude Code or Codex program that are running now. They all
+    # draw on one subscription, so only so many may run at once, for the whole Company.
+    (
+        """
+        CREATE TABLE handoffs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            call_id TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            agent TEXT NOT NULL,
+            program TEXT NOT NULL,
+            started_at TEXT NOT NULL,
+            ended_at TEXT
+        )
+        """,
+        "CREATE INDEX handoffs_running ON handoffs (ended_at, started_at)",
+    ),
 )
 
 _COLUMNS = (

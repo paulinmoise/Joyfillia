@@ -15,7 +15,8 @@ export const approvals = {
     email: 'Email',
     message: 'Message',
     web: 'Web request',
-    tool: 'Connected app'
+    tool: 'Connected app',
+    handoff: 'Hand-off'
   },
   ago: {
     now: 'just now',

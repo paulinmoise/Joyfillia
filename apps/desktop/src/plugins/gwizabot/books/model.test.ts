@@ -54,7 +54,13 @@ describe('agoLabel', () => {
 
 describe('labels', () => {
   it('names every kind of send', () => {
-    expect((['email', 'message', 'web', 'tool'] as const).map(kindLabel)).toEqual(['Email', 'Message', 'Web request', 'Connected app'])
+    expect((['email', 'message', 'web', 'tool', 'handoff'] as const).map(kindLabel)).toEqual([
+      'Email',
+      'Message',
+      'Web request',
+      'Connected app',
+      'Hand-off'
+    ])
   })
 
   it('says what became of every request', () => {

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 
 from .store import BrainStore, utc_now
 
@@ -237,6 +238,45 @@ class Books:
                 (since or "", limit),
             )
         return [_request(row) for row in rows]
+
+    # ── hand-offs ────────────────────────────────────────────────────────────
+
+    def open_handoff(
+        self, *, call_id: str, session_id: str, agent: str, program: str, most: int = 2, counts_for_s: int = 7200
+    ) -> bool:
+        """Count a hand-off as running, if fewer than `most` are. False when it may not start.
+
+        One that was never seen to finish stops counting after `counts_for_s` seconds: the program
+        that would have reported it may have died. The same tool call asked about twice is one."""
+        call_id = _checked_id(call_id)
+        now = self._now()
+        since = (datetime.strptime(now, "%Y-%m-%dT%H:%M:%SZ") - timedelta(seconds=counts_for_s)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        def work(db) -> bool:
+            running = "ended_at IS NULL AND started_at > ?"
+            if db.execute(
+                f"SELECT 1 FROM handoffs WHERE {running} AND session_id = ? AND call_id = ?", (since, session_id, call_id)
+            ).fetchone():
+                return True
+            if db.execute(f"SELECT count(*) FROM handoffs WHERE {running}", (since,)).fetchone()[0] >= most:
+                return False
+            db.execute(
+                "INSERT INTO handoffs (call_id, session_id, agent, program, started_at) VALUES (?, ?, ?, ?, ?)",
+                (call_id, session_id or "", agent, program, now),
+            )
+            return True
+
+        return self._store.write(work)
+
+    def close_handoff(self, call_id: str, *, session_id: str = "") -> bool:
+        """That hand-off has finished. False when none was running under that tool call."""
+        at = self._now()
+        return self._store.write(
+            lambda db: db.execute(
+                "UPDATE handoffs SET ended_at = ? WHERE ended_at IS NULL AND session_id = ? AND call_id = ?",
+                (at, session_id or "", call_id),
+            ).rowcount > 0
+        )
 
     def lose_waiting(self, *, agent: str | None = None, asked_before: str, outcome: str = "lost") -> int:
         """Close the waiting requests asked before `asked_before`: nobody can answer them any more.

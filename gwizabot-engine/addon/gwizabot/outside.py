@@ -13,6 +13,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from urllib.parse import urlsplit
 
+from . import handoff as handoff_part
+from .handoff import Handoff
+
 SUMMARY_MAX = 140
 BODY_MAX = 4000
 CARD_BODY_MAX = 600
@@ -519,10 +522,65 @@ def _terminal(command: str, depth: int = 0) -> Send | None:
         elif program == "agentmail":
             found = _agentmail(words)
         else:
-            found = _web(words, proxied) or _other(words)
+            found = _handoff_send(words) or _web(words, proxied) or _other(words)
         if found is not None:
             return replace(found, command=command)
     return None
+
+
+# ── hand-offs to the Owner's own Claude Code or Codex program ────────────────
+
+HANDOFF_NOTE = (
+    "This hands the work to another program with more than file tools. What that program then does is not "
+    "put to you again, and is in no Budget."
+)
+
+
+def handoff_send(handed: Handoff, command: str = "") -> Send:
+    """A hand-off as something the Owner is asked about, the way a send is."""
+    return Send(kind="handoff", to=handoff_part.NAMES.get(handed.program, handed.program), subject="", body=HANDOFF_NOTE,
+                command=command)
+
+
+def _handoff_send(words: list[str]) -> Send | None:
+    """A hand-off that may do more than read and write files is treated as sending outside."""
+    handed = handoff_part.read(words)
+    return handoff_send(handed) if handed is not None and not handed.file_tools_only else None
+
+
+def _handoffs(command: str, depth: int = 0) -> list[Handoff]:
+    found: list[Handoff] = []
+    for words in _commands(command):
+        words, _ = _unwrapped(words)
+        if not words:
+            continue
+        program = _program(words[0])
+        if program == "eval" and depth < _MAX_DEPTH:
+            found += _handoffs(" ".join(words[1:]), depth + 1)
+        elif program in _SHELLS and depth < _MAX_DEPTH:
+            inner = _shell_command(program, words)
+            found += _handoffs(inner, depth + 1) if inner else []
+        else:
+            handed = handoff_part.read(words)
+            found += [handed] if handed is not None else []
+    return found
+
+
+def handoff(tool_name: object, args: object) -> Handoff | None:
+    """The hand-off that call starts, if it starts one: one that may do more than file tools
+    before one that may not. None for any other call, and for anything that cannot be read."""
+    try:
+        readable: Mapping = args if isinstance(args, Mapping) else {}
+        if tool_name == "terminal":
+            command = readable.get("command")
+        elif tool_name == "process_manage" and readable.get("action") in ("write", "submit"):
+            command = readable.get("data")
+        else:
+            return None
+        found = _handoffs(command) if isinstance(command, str) else []
+    except Exception:
+        return None
+    return next((handed for handed in found if not handed.file_tools_only), found[0] if found else None)
 
 
 # ── tools that are a send by their name ──────────────────────────────────────
@@ -620,7 +678,7 @@ def _classify(tool_name: object, args: object) -> Send | None:
 
 # ── what the Owner is shown ──────────────────────────────────────────────────
 
-_KINDS = {"email": "Email", "message": "Message", "web": "Web request"}
+_KINDS = {"email": "Email", "message": "Message", "web": "Web request", "handoff": "Hand-off"}
 
 
 def rule_key(tool_call_id: str) -> str:

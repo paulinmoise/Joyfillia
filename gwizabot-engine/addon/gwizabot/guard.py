@@ -17,9 +17,10 @@ from uuid import uuid4
 
 from .attach import ADDON_NAME, brain_root
 from .books import Books
+from . import handoff as handoff_rules
 from .budget import Reached, pause_message, reached, read_budgets, start_of_day, tool_refusal
 from .mission_books import MissionBooks
-from .outside import CARD_MARK, UNCHECKED, UNREADABLE, card_text, classify, detail, rule_key, summary
+from .outside import CARD_MARK, UNCHECKED, UNREADABLE, card_text, classify, detail, handoff, handoff_send, rule_key, summary
 from .store import BrainStore, note_problem, utc_now
 
 _MARK = "_gwizabot_hooks_registered"
@@ -32,6 +33,9 @@ _OPEN_FAILURE_NOTED = False
 # The requests this program has put on the list: (conversation, tool call). It is what lets the
 # hook after every tool call do nothing at all for a call that was never a request.
 _ASKED: set[tuple[str, str]] = set()
+# The hand-offs this program has started: (conversation, tool call). The hook after every tool
+# call marks one as finished, so the next may start.
+_HANDED: set[tuple[str, str]] = set()
 
 
 
@@ -414,12 +418,21 @@ def before_tool(**kwargs: Any) -> dict | None:
         if blocked is not None:
             return blocked
         tool_name = kwargs.get("tool_name")
-        send = classify(tool_name, kwargs.get("args"))
-        if send is None:
-            return None
-        redact = _redactor()
         call_id = str(kwargs.get("tool_call_id") or "").strip()
         session_id = str(kwargs.get("session_id") or "")
+        send = classify(tool_name, kwargs.get("args"))
+        if send is None:
+            # Not a send. It may still hand work to Claude Code or Codex with file tools only:
+            # that needs no Approval, but only two such programs may run at once.
+            handed = handoff(tool_name, kwargs.get("args"))
+            if handed is None:
+                return None
+            started = _start_handoff(books, agent, session_id, call_id, handed.program)
+            if started is not None:
+                return {"action": "block", "message": handoff_rules.TWO_RUNNING} if started is False else None
+            # It could not be counted, so it cannot be judged: it waits for the Owner.
+            send = handoff_send(handed, str((kwargs.get("args") or {}).get("command") or ""))
+        redact = _redactor()
         # Nobody can answer a card raised from a schedule, and with Hermes's approvals off no card
         # is raised at all. Either way the send is refused here, in GwizaBot's own words, and kept
         # for the Owner to see: never left on the waiting list.
@@ -447,6 +460,24 @@ def before_tool(**kwargs: Any) -> dict | None:
     }
 
 
+def _start_handoff(books: Books | None, agent: str, session_id: str, call_id: str, program: str) -> bool | None:
+    """Count a hand-off with file tools only as running. True: it may start. False: two run already.
+    None: it could not be counted, because the books will not open or the call has no id."""
+    if books is None or not call_id:
+        return None
+    try:
+        started = books.open_handoff(
+            call_id=call_id, session_id=session_id, agent=agent, program=program,
+            most=handoff_rules.AT_ONCE, counts_for_s=handoff_rules.COUNTS_FOR_S,
+        )
+    except Exception as error:
+        _note("count a hand-off", error)
+        return None
+    if started:
+        _HANDED.add((session_id, call_id))
+    return started
+
+
 def after_answer(**kwargs: Any) -> None:
     """After the Owner answered an approval card, or it ran out (`post_approval_response`).
 
@@ -471,6 +502,11 @@ def after_tool(**kwargs: Any) -> None:
     list then says so, instead of offering the Owner an answer to something that has gone out.
     """
     key = (str(kwargs.get("session_id") or ""), str(kwargs.get("tool_call_id") or "").strip())
+    if key in _HANDED:
+        _HANDED.discard(key)
+        with _books() as books:
+            if books is not None:
+                books.close_handoff(key[1], session_id=key[0])
     if key not in _ASKED:
         return
     _ASKED.discard(key)
