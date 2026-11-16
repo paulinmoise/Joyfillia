@@ -152,7 +152,7 @@ export function Mission() {
 
 function Frame({ children }: { children: ReactNode }) {
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3.5 overflow-y-auto bg-canvas p-3 pl-1.5 text-ink">
+    <div className="canvas-paper flex h-full min-h-0 flex-col gap-3.5 overflow-y-auto p-3 pl-1.5 text-ink">
       <div className="shrink-0 px-1 pt-1">
         <button className="text-body font-bold underline decoration-1" onClick={() => goTo(HOME)} type="button">
           {text.back}
