@@ -78,7 +78,7 @@ describe('startMission', () => {
 
     expect(started).toEqual({ ok: true, mission: mission(), delivered: false })
     expect(deps.tell).toHaveBeenCalledWith(
-      "Mission 3 was created, but its brief did not reach Keza. It is in Keza's message box: open the conversation and send it, or stop the Mission."
+      "Mission 3 was created, but the request to plan it may not have reached Keza. Look in Keza's conversation first: if it is not there, it is waiting in the message box for you to send. Or stop the Mission."
     )
     expect(deps.send).toHaveBeenCalledTimes(1) // never sent a second time: that would be a second paid call
   })
@@ -138,7 +138,7 @@ describe('decideMission', () => {
 
     expect(decided).toMatchObject({ ok: true, delivered: false })
     expect(deps.tell).toHaveBeenCalledWith(
-      "Done, but the message did not reach Keza. It is in Keza's message box: open the conversation and send it."
+      "Done, but the message may not have reached Keza. Look in Keza's conversation first: if it is not there, it is waiting in the message box for you to send."
     )
   })
 })

@@ -55,7 +55,7 @@ export function MissionControl() {
   const paused = spend ? [...budgetReasons(spend, names), ...(unpriced ? [unpriced] : [])] : []
   const missions = useMissions()
   // A Mission only the Owner can move on: theirs to decide, failed, or one nobody could plan.
-  const missionsNeeding = missions.lines.filter(needsOwner)
+  const missionsNeeding = missions.lines.filter(line => needsOwner(line, now.getTime()))
   const needing = requests.length + waiting.length + paused.length + missionsNeeding.length
   const working = liveNow(agents)
   const chief = agents.find(agent => agent.mascot === 'gwiza')
@@ -123,7 +123,7 @@ export function MissionControl() {
                 requests={requests}
                 waiting={waiting}
               />
-              <Missions missions={missions} names={names} />
+              <Missions missions={missions} names={names} now={now.getTime()} />
               <Live working={working} />
             </div>
             <Composer chief={chief} />
@@ -150,7 +150,7 @@ function Card({ children, hero, title, trailing }: { children: ReactNode; hero?:
 
 /** The Missions that are not finished, then today's finished ones, each in one line, and the
  *  button that starts a new one. A list that could not be read is never shown as "no Missions". */
-function Missions({ missions, names }: { missions: ReturnType<typeof useMissions>; names: Record<string, string> }) {
+function Missions({ missions, names, now }: { missions: ReturnType<typeof useMissions>; names: Record<string, string>; now: number }) {
   const [starting, setStarting] = useState(false)
 
   const closeDialog = () => {
@@ -178,8 +178,8 @@ function Missions({ missions, names }: { missions: ReturnType<typeof useMissions
                 type="button"
               >
                 <span className="line-clamp-2 text-body font-bold break-words">{line.mission.sentence}</span>
-                <span className={cn('text-small', needsOwner(line) || line.waitingReason ? 'font-bold text-ink' : 'text-ink-soft')}>
-                  {missionText.line.numbered(line.mission.id, lineLabel(line, names))}
+                <span className={cn('text-small', needsOwner(line, now) || line.waitingReason ? 'font-bold text-ink' : 'text-ink-soft')}>
+                  {missionText.line.numbered(line.mission.id, lineLabel(line, names, now))}
                 </span>
               </button>
             </li>
@@ -288,7 +288,13 @@ function WaitingMission({ line }: { line: MissionLine }) {
     <li className="flex flex-col items-start gap-2 border-t border-line py-3.5 last:pb-0">
       <div className="flex flex-col gap-0.5">
         <div className="text-body-lg leading-[21px] font-bold">
-          {mission.state === 'for_owner' ? words.forOwner(mission.id) : planningStopped(mission) ? words.planningStopped(mission.id) : words.failed(mission.id)}
+          {mission.state === 'for_owner'
+            ? words.forOwner(mission.id)
+            : planningStopped(mission)
+              ? words.planningStopped(mission.id)
+              : mission.state === 'failed'
+                ? words.failed(mission.id)
+                : words.noPlanYet(mission.id)}
         </div>
         <div className="line-clamp-2 text-small break-words text-ink-quiet">{mission.sentence}</div>
       </div>

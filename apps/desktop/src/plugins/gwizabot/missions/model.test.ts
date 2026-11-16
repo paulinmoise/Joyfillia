@@ -11,6 +11,7 @@ import {
   needsOwner,
   pageLine,
   planningStopped,
+  planOverdue,
   REFUSALS_MOST,
   taskLabel,
   verdictLabel
@@ -259,5 +260,44 @@ describe('pageLine', () => {
 
     expect(shown).toMatchObject({ tasksTotal: 2, tasksDone: 0, working: [], board: false })
     expect(lineLabel(shown, NAMES)).toBe('In Review with Teta (as last seen)')
+  })
+})
+
+describe('a Mission that has no Plan after five minutes', () => {
+  const STATED = Date.parse('2026-11-17T09:00:00Z')
+
+  it('needs the Owner, and says so in its line', () => {
+    const late = STATED + 5 * 60_000 + 1
+
+    expect(planOverdue(mission({ state: 'planning' }), late)).toBe(true)
+    expect(needsOwner(line('planning'), late)).toBe(true)
+    expect(lineLabel(line('planning'), NAMES, late)).toBe('No Plan yet')
+  })
+
+  it('is given its first five minutes', () => {
+    const soon = STATED + 5 * 60_000 - 1
+
+    expect(planOverdue(mission({ state: 'planning' }), soon)).toBe(false)
+    expect(needsOwner(line('planning'), soon)).toBe(false)
+    expect(lineLabel(line('planning'), NAMES, soon)).toBe('Planning')
+  })
+
+  it('is only said of a Mission that is being planned for the first time, and never without a clock', () => {
+    const late = STATED + 60 * 60_000
+
+    for (const state of ['working', 'in_review', 'for_owner', 'accepted', 'sent_back', 'stopped', 'failed'] as const) {
+      expect(planOverdue(mission({ state }), late)).toBe(false)
+    }
+
+    expect(planOverdue(mission({ state: 'planning', planRefusals: REFUSALS_MOST }), late)).toBe(false)
+    expect(planOverdue(mission({ state: 'planning', startedAt: 'not a date' }), late)).toBe(false)
+    expect(needsOwner(line('planning'))).toBe(false)
+    expect(lineLabel(line('planning'), NAMES)).toBe('Planning')
+  })
+
+  it('reads its cost as not counted yet, since the calls of a Lead that has not answered are not known', () => {
+    expect(costLabel(cost(), 'planning')).toBe('Not counted yet')
+    expect(costLabel(cost({ company: 0.02 }), 'planning')).toBe('$0.02')
+    expect(costLabel(cost(), 'working')).toBe('Nothing spent yet')
   })
 })

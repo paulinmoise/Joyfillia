@@ -164,7 +164,7 @@ describe('NewMissionDialog', () => {
     fireEvent.click(startButton())
 
     expect((await screen.findByRole('alert')).textContent).toBe(
-      "Mission 7 was created, but its brief did not reach Gwiza. It is in Gwiza's message box: open the conversation and send it, or stop the Mission."
+      "Mission 7 was created, but the request to plan it may not have reached Gwiza. Look in Gwiza's conversation first: if it is not there, it is waiting in the message box for you to send. Or stop the Mission."
     )
     // Not started a second time from here: the Mission exists.
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()

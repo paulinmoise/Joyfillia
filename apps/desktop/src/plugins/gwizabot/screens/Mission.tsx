@@ -1,10 +1,22 @@
 import { type ReactNode, useState } from 'react'
 
 import { faceOf, type GwizaAgent } from '../agents'
-import { decideMission, goTo, useAgents, useMissionId } from '../hermes'
+import { useNow } from '../clock'
+import { decideMission, goTo, openAgentChat, useAgents, useMissionId } from '../hermes'
 import { t } from '../i18n'
 import { type MissionPage, missionsApi, type MissionTask, saidWhy, type Verdict } from '../missions/api'
-import { canDecide, canStop, costLabel, handedBack, lineLabel, pageLine, planningStopped, taskLabel, verdictLabel } from '../missions/model'
+import {
+  canDecide,
+  canStop,
+  costLabel,
+  handedBack,
+  lineLabel,
+  pageLine,
+  planningStopped,
+  planOverdue,
+  taskLabel,
+  verdictLabel
+} from '../missions/model'
 import { useMission } from '../missions/useMissions'
 import { cn } from '../ui/cn'
 import { SectionLabel, Tag, type TagTone } from '../ui/components/Badge'
@@ -55,6 +67,8 @@ export function Mission() {
   const id = useMissionId()
   const { page, missing, unreachable, refresh, show } = useMission(id)
   const { agents } = useAgents()
+  // Ticks, so a Mission left open says by itself when its Plan is taking too long.
+  const now = useNow()
 
   if (!page) {
     return (
@@ -70,6 +84,7 @@ export function Mission() {
   const names = Object.fromEntries(agents.map(agent => [agent.id, agent.name]))
   const lead = who(mission.lead, agents)
   const stoppedPlanning = planningStopped(mission)
+  const overdue = planOverdue(mission, now)
 
   return (
     <Frame>
@@ -80,7 +95,7 @@ export function Mission() {
         <div className="flex flex-wrap items-center gap-2.5">
           <SectionLabel className="text-ink-soft">{text.number(mission.id)}</SectionLabel>
           <Tag data-testid="mission-state" tone={mission.state === 'for_owner' || page.waitingReason ? 'signal' : 'ink'}>
-            {lineLabel(pageLine(page), names)}
+            {lineLabel(pageLine(page), names, now)}
           </Tag>
         </div>
         <h1 className="font-display text-heading font-semibold tracking-title break-words">{mission.sentence}</h1>
@@ -89,7 +104,7 @@ export function Mission() {
           <Fact label={text.page.cost}>
             {/* Only what was counted. A call with no amount is named, never shown as $0.00. */}
             <span className="tabular-nums" data-testid="mission-cost">
-              {costLabel(page.cost)}
+              {costLabel(page.cost, mission.state)}
             </span>
           </Fact>
         </dl>
@@ -105,7 +120,14 @@ export function Mission() {
           </div>
         )}
         {mission.state === 'failed' && <p className="text-body font-semibold">{text.page.failed}</p>}
-        {mission.state === 'sent_back' && <p className="text-body font-semibold">{text.page.sentBack(lead.name)}</p>}
+        {mission.state === 'accepted' && <p className="text-body font-semibold">{text.page.accepted(lead.name)}</p>}
+        {/* A Mission that was sent back still shows its earlier Tasks below, so what its new Plan is doing is said here. */}
+        {mission.state === 'sent_back' && (
+          <div className="flex flex-col gap-1.5">
+            <p className="text-body font-semibold">{stoppedPlanning ? text.page.planningStopped(lead.name) : text.page.sentBack(lead.name)}</p>
+            {mission.planRefusal && <p className="text-body break-words">{text.page.refused(mission.planRefusal)}</p>}
+          </div>
+        )}
 
         <Actions
           leadName={lead.name}
@@ -120,8 +142,22 @@ export function Mission() {
         <SectionLabel className="px-1 text-ink-soft">{text.page.tasks}</SectionLabel>
         {page.tasks.length === 0 ? (
           <Glass className="flex flex-col gap-2 px-5 py-4">
-            <p className="text-body-lg text-ink-soft">{stoppedPlanning ? text.page.planningStopped(lead.name) : text.page.noPlan(lead.name)}</p>
+            {/* Only a Mission that is being planned has a Lead writing its Plan: never one that was stopped. */}
+            <p className="text-body-lg text-ink-soft">
+              {mission.state !== 'planning'
+                ? text.page.neverPlanned
+                : stoppedPlanning
+                  ? text.page.planningStopped(lead.name)
+                  : overdue
+                    ? text.page.noPlanYet(lead.name)
+                    : text.page.noPlan(lead.name)}
+            </p>
             {mission.planRefusal && <p className="text-body font-semibold break-words">{text.page.refused(mission.planRefusal)}</p>}
+            {overdue && (
+              <Button className="self-start" onClick={() => void openAgentChat(mission.lead).catch(() => {})} variant="outline">
+                {text.page.openConversation(lead.name)}
+              </Button>
+            )}
           </Glass>
         ) : (
           <ul aria-label={text.page.tasks} className="flex flex-col gap-2.5">

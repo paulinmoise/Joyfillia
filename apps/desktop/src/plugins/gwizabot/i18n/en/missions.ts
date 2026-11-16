@@ -14,6 +14,7 @@ export const missions = {
   line: {
     planning: 'Planning',
     planningStopped: 'Planning stopped',
+    noPlanYet: 'No Plan yet',
     tasksDone: (done: number, total: number) => `${done} of ${total} Tasks done`,
     oneWorking: (name: string) => `${name} is working`,
     manyWorking: (n: number) => `${n} Agents are working`,
@@ -51,6 +52,11 @@ export const missions = {
     lead: (name: string) => `Lead: ${name}`,
     tasks: 'Tasks',
     noPlan: (name: string) => `${name} is writing the Plan.`,
+    noPlanYet: (name: string) => `No Plan has come from ${name} yet. Open ${name}'s conversation to see why, or stop the Mission.`,
+    openConversation: (name: string) => `Open ${name}'s conversation`,
+    neverPlanned: 'It was stopped before it had a Plan.',
+    accepted: (name: string) =>
+      `You accepted this. ${name} was asked to email you the result, and that email waits for your Approval. If no address is set for you in Settings, the result is in ${name}'s conversation.`,
     refused: (reason: string) => `The last Plan was refused: ${reason}`,
     planningStopped: (name: string) =>
       `${name} handed over five Plans and all were refused, so this Mission takes no more. Stop it, then state it again in other words.`,
@@ -67,6 +73,7 @@ export const missions = {
     noReasons: 'The reviewer gave no reasons.',
     cost: 'Cost so far',
     costNone: 'Nothing spent yet',
+    costPlanning: 'Not counted yet',
     budget: 'A Budget is used up, so its Tasks are paused. They carry on when you raise it, or tomorrow.',
     changeBudgets: 'Change Budgets',
     failed: 'A Task failed, so this Mission cannot go on. You can stop it.',
@@ -87,7 +94,7 @@ export const missions = {
     notNow: 'Not now',
     failed: "That didn't work. Try again.",
     notDelivered: (name: string) =>
-      `Done, but the message did not reach ${name}. It is in ${name}'s message box: open the conversation and send it.`
+      `Done, but the message may not have reached ${name}. Look in ${name}'s conversation first: if it is not there, it is waiting in the message box for you to send.`
   },
   /** The dialog that starts a Mission. */
   create: {
@@ -110,13 +117,14 @@ export const missions = {
     noModel: (name: string) => `${name} cannot answer yet: no model is connected. No Mission was started.`,
     connectModel: 'Connect a model',
     notDelivered: (n: number, name: string) =>
-      `Mission ${n} was created, but its brief did not reach ${name}. It is in ${name}'s message box: open the conversation and send it, or stop the Mission.`,
+      `Mission ${n} was created, but the request to plan it may not have reached ${name}. Look in ${name}'s conversation first: if it is not there, it is waiting in the message box for you to send. Or stop the Mission.`,
     openMission: 'Open the Mission'
   },
   needsYou: {
     forOwner: (n: number) => `Mission ${n} is yours to decide`,
     failed: (n: number) => `Mission ${n} cannot go on: a Task failed`,
     planningStopped: (n: number) => `Mission ${n} could not be planned`,
+    noPlanYet: (n: number) => `Mission ${n} has no Plan yet`,
     open: 'Open the Mission'
   }
 } as const

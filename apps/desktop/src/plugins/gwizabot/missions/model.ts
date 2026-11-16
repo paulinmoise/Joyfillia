@@ -19,17 +19,41 @@ export function planningStopped(mission: Mission): boolean {
   return (mission.state === 'planning' || mission.state === 'sent_back') && mission.planRefusals >= REFUSALS_MOST
 }
 
-/** A Mission that only the Owner can move on. */
-export function needsOwner(line: Pick<MissionLine, 'mission'>): boolean {
-  return line.mission.state === 'for_owner' || line.mission.state === 'failed' || planningStopped(line.mission)
+/** How long a Lead is given to hand over its first Plan before the Mission is said to have none.
+ *  On the real app a Plan came 6 to 20 seconds after Start, and within a few minutes when refused first. */
+export const PLAN_WAIT_MS = 5 * 60_000
+
+/** No Plan has come in the time a Plan takes: the request never reached the Lead, the Lead
+ *  answered in words, or the engine was restarted in the middle. Nothing will move it but the Owner. */
+export function planOverdue(mission: Mission, now: number): boolean {
+  const stated = Date.parse(mission.startedAt)
+
+  return mission.state === 'planning' && !planningStopped(mission) && Number.isFinite(stated) && now - stated > PLAN_WAIT_MS
 }
 
-function howFar(line: MissionLine, names: Record<string, string>): string {
+/** A Mission that only the Owner can move on. `now` is the time in milliseconds; without it a
+ *  Mission that waits too long for its Plan is not counted. */
+export function needsOwner(line: Pick<MissionLine, 'mission'>, now?: number): boolean {
+  const { mission } = line
+
+  return (
+    mission.state === 'for_owner' ||
+    mission.state === 'failed' ||
+    planningStopped(mission) ||
+    (now !== undefined && planOverdue(mission, now))
+  )
+}
+
+function howFar(line: MissionLine, names: Record<string, string>, now?: number): string {
   const name = (agent: string) => names[agent] ?? agent
 
   switch (line.mission.state) {
     case 'planning':
-      return planningStopped(line.mission) ? text.line.planningStopped : text.line.planning
+      return planningStopped(line.mission)
+        ? text.line.planningStopped
+        : now !== undefined && planOverdue(line.mission, now)
+          ? text.line.noPlanYet
+          : text.line.planning
     case 'working': {
       const done = text.line.tasksDone(line.tasksDone, line.tasksTotal)
 
@@ -63,7 +87,7 @@ function howFar(line: MissionLine, names: Record<string, string>): string {
 
 /** One Mission in one line: "2 of 3 Tasks done · Keza is working", "In Review with Teta",
  *  "Yours to decide", "Waiting for a Budget". `names` are the Agents' shown names by id. */
-export function lineLabel(line: MissionLine, names: Record<string, string>): string {
+export function lineLabel(line: MissionLine, names: Record<string, string>, now?: number): string {
   const state = line.mission.state
   const moving = state === 'working' || state === 'in_review'
 
@@ -72,7 +96,7 @@ export function lineLabel(line: MissionLine, names: Record<string, string>): str
   }
 
   // What is on the task board was not read: the line is how the Mission last was.
-  return !line.board && (moving || state === 'for_owner' || state === 'failed') ? text.line.lastSeen(howFar(line, names)) : howFar(line, names)
+  return !line.board && (moving || state === 'for_owner' || state === 'failed') ? text.line.lastSeen(howFar(line, names, now)) : howFar(line, names, now)
 }
 
 /** One Task's state. A Task the task board could not be read for has none. */
@@ -102,10 +126,13 @@ export function handedBack(task: MissionTask): string {
 
 /** "$0.42", "$0.42 + 12 on your plan", "12 calls on your plan". Never "$0.00" beside calls that
  *  have no amount, and "Nothing spent yet" while no call was made at all. */
-export function costLabel(cost: MissionCost): string {
-  return cost.company > 0 || cost.unpricedCalls > 0 || cost.onPlanCalls > 0
-    ? spentLabel(cost.company, cost.unpricedCalls, cost.onPlanCalls)
-    : text.page.costNone
+export function costLabel(cost: MissionCost, state?: MissionState): string {
+  if (cost.company > 0 || cost.unpricedCalls > 0 || cost.onPlanCalls > 0) {
+    return spentLabel(cost.company, cost.unpricedCalls, cost.onPlanCalls)
+  }
+
+  // While the Lead plans, its calls are not known to belong to the Mission until it answers.
+  return state === 'planning' ? text.page.costPlanning : text.page.costNone
 }
 
 export function verdictLabel(verdict: Verdict): string {

@@ -232,6 +232,21 @@ describe('MissionControl', () => {
     expect(hermes.goTo).toHaveBeenCalledWith('/mission?id=3')
   })
 
+  it('lists a Mission that has had no Plan for five minutes among what needs the Owner', () => {
+    hermes.useAgents.mockReturnValue({ agents: STAFF.slice(0, 2), reach: 'ready' })
+    const unplanned = mission(8, 'planning')
+
+    // Stated long before these tests run: the screen reads the real clock.
+    unplanned.mission.startedAt = '2020-01-01T00:00:00Z'
+    listed([unplanned, mission(9, 'working')])
+    render(<MissionControl />)
+
+    const needs = screen.getByRole('heading', { name: 'Needs you' }).closest('section') as HTMLElement
+
+    expect(within(needs).getByText('Mission 8 has no Plan yet')).toBeTruthy()
+    expect(within(missionsCard()).getByRole('button', { name: 'Open Mission 8' }).textContent).toBe('Sentence of Mission 8Mission 8 · No Plan yet')
+  })
+
   it('shows no list at all until Missions are known, and says so when they cannot be read', () => {
     listed([], { known: false })
     render(<MissionControl />)

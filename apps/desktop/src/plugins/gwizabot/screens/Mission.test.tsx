@@ -8,13 +8,18 @@ const hermes = vi.hoisted(() => ({
   useAgents: vi.fn(),
   useMissionId: vi.fn(),
   decideMission: vi.fn(),
+  openAgentChat: vi.fn(),
   goTo: vi.fn()
 }))
+
+// The Mission of these tests was stated at 09:00:00 UTC. Two minutes later, unless a test says otherwise.
+const clock = vi.hoisted(() => ({ now: Date.parse('2026-11-17T09:02:00Z') }))
 
 const missions = vi.hoisted(() => ({ useMission: vi.fn(), refresh: vi.fn(), show: vi.fn() }))
 const api = vi.hoisted(() => ({ stop: vi.fn() }))
 
 vi.mock('../hermes', () => hermes)
+vi.mock('../clock', () => ({ useNow: () => clock.now }))
 vi.mock('../missions/useMissions', () => missions)
 vi.mock('../missions/api', async original => ({ ...(await original<Record<string, unknown>>()), missionsApi: api }))
 vi.mock('../ui/mascots/Mascot', () => ({ Mascot: ({ name }: { name: string }) => <span data-mascot={name} /> }))
@@ -120,6 +125,8 @@ const row = (title: string) => screen.getByRole('listitem', { name: new RegExp(t
 
 beforeEach(() => {
   vi.clearAllMocks()
+  clock.now = Date.parse('2026-11-17T09:02:00Z')
+  hermes.openAgentChat.mockResolvedValue(undefined)
   hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'ready' })
   hermes.useMissionId.mockReturnValue(3)
   hermes.decideMission.mockResolvedValue({ ok: true, mission: record('accepted'), delivered: true })
@@ -277,7 +284,7 @@ describe('Mission', () => {
     fireEvent.click(button('Accept')!)
 
     expect((await screen.findByRole('alert')).textContent).toBe(
-      "Done, but the message did not reach Gwiza. It is in Gwiza's message box: open the conversation and send it."
+      "Done, but the message may not have reached Gwiza. Look in Gwiza's conversation first: if it is not there, it is waiting in the message box for you to send."
     )
   })
 
@@ -468,5 +475,82 @@ describe('Mission', () => {
     render(<Mission />)
 
     expect(screen.getByText('Lead: ganza')).toBeTruthy()
+  })
+
+  // ── from the fresh review of Stage B: nothing says "is writing the Plan" when nobody is ──
+
+  const UNPLANNED = { tasks: [], review: null }
+
+  it('never says the Lead is writing a Plan for a Mission that was stopped before it had one', () => {
+    shows(page('stopped', UNPLANNED, { finishLine: '', reviewer: '', endedAt: '2026-11-17T09:01:00Z' }))
+    render(<Mission />)
+
+    expect(screen.queryByText(/is writing/)).toBeNull()
+    expect(screen.getByText('It was stopped before it had a Plan.')).toBeTruthy()
+  })
+
+  it('says so, and leads to the conversation, when no Plan has come after five minutes', async () => {
+    clock.now = Date.parse('2026-11-17T09:05:01Z')
+    shows(page('planning', UNPLANNED, { finishLine: '', reviewer: '' }))
+    render(<Mission />)
+
+    expect(screen.queryByText('Gwiza is writing the Plan.')).toBeNull()
+    expect(screen.getByText("No Plan has come from Gwiza yet. Open Gwiza's conversation to see why, or stop the Mission.")).toBeTruthy()
+    expect(screen.getByTestId('mission-state').textContent).toBe('No Plan yet')
+    fireEvent.click(screen.getByRole('button', { name: "Open Gwiza's conversation" }))
+
+    await waitFor(() => expect(hermes.openAgentChat).toHaveBeenCalledWith('default'))
+    expect(button('Stop')).not.toBeNull()
+  })
+
+  it('still says the Lead is writing the Plan in the first minutes', () => {
+    clock.now = Date.parse('2026-11-17T09:04:59Z')
+    shows(page('planning', UNPLANNED))
+    render(<Mission />)
+
+    expect(screen.getByText('Gwiza is writing the Plan.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: "Open Gwiza's conversation" })).toBeNull()
+  })
+
+  it('says why, and what to do, when the new Plan of a Mission that was sent back was refused five times', () => {
+    shows(page('sent_back', REVIEWED, { planRefusals: 5, planRefusal: 'A Plan has 2 to 6 Tasks. This one has 1.' }))
+    render(<Mission />)
+
+    expect(screen.getByTestId('mission-state').textContent).toBe('Planning stopped')
+    expect(screen.getByText(/Gwiza handed over five Plans and all were refused/)).toBeTruthy()
+    expect(screen.getByText('The last Plan was refused: A Plan has 2 to 6 Tasks. This one has 1.')).toBeTruthy()
+    expect(screen.queryByText(/is writing a new Plan/)).toBeNull()
+  })
+
+  it('shows why a new Plan was refused while the Lead still has tries left', () => {
+    shows(page('sent_back', REVIEWED, { planRefusals: 1, planRefusal: 'A Plan has 2 to 6 Tasks. This one has 1.' }))
+    render(<Mission />)
+
+    expect(screen.getByText('You sent this back to Gwiza. Gwiza is writing a new Plan.')).toBeTruthy()
+    expect(screen.getByText('The last Plan was refused: A Plan has 2 to 6 Tasks. This one has 1.')).toBeTruthy()
+  })
+
+  it('says what happens next once a Mission was accepted', () => {
+    shows(page('accepted', REVIEWED, { ownersCall: 'accepted', endedAt: '2026-11-17T09:30:00Z' }))
+    render(<Mission />)
+
+    expect(
+      screen.getByText(
+        "You accepted this. Gwiza was asked to email you the result, and that email waits for your Approval. If no address is set for you in Settings, the result is in Gwiza's conversation."
+      )
+    ).toBeTruthy()
+  })
+
+  it('does not say nothing was spent while the Lead is planning and its calls are not counted yet', () => {
+    const nothing = { company: 0, byAgent: {}, unpricedCalls: 0, unpricedModels: [], unpricedByAgent: {}, onPlanCalls: 0, onPlanByAgent: {} }
+
+    shows(page('planning', { ...UNPLANNED, cost: nothing }))
+    render(<Mission />)
+    expect(screen.getByTestId('mission-cost').textContent).toBe('Not counted yet')
+    cleanup()
+
+    shows(page('working', { cost: nothing }))
+    render(<Mission />)
+    expect(screen.getByTestId('mission-cost').textContent).toBe('Nothing spent yet')
   })
 })
