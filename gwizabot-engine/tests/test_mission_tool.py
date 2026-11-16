@@ -169,3 +169,25 @@ def test_books_that_break_never_raise_into_the_leads_turn(root, bakery, board, m
     assert plan(lead, mission=number, **raw()) == {"ok": False, "error": "The Brain could not be reached."}
     assert board.created == []
     assert store_part.last_problem(root / "gwizabot")["operation"] == "mission_plan"
+
+
+def test_a_lead_that_names_itself_by_its_name_and_not_its_id_does_not_lose_a_try(root, bakery, board):
+    """Seen on the real app: the Chief of Staff named itself "gwiza" as reviewer, where its id is `default`."""
+    number = mission(root, bakery)
+
+    answer = plan(provider(root, "default"), mission=number, **raw(reviewer="gwiza"))
+
+    assert answer == {"ok": True, "message": ACCEPTED}
+    kept, tasks = read(root, number)
+    assert (kept.reviewer, kept.plan_refusals) == ("default", 0) and tasks[-1].agent == "default"
+
+
+def test_names_that_cannot_be_read_never_stop_a_plan_given_by_id(root, bakery, board, monkeypatch):
+    number = mission(root, bakery)
+
+    def broken(*_args, **_kwargs):
+        raise OSError("an Agent's record could not be read")
+
+    monkeypatch.setattr(part("staff").Staff, "all", broken)
+
+    assert plan(provider(root, "default"), mission=number, **raw()) == {"ok": True, "message": ACCEPTED}

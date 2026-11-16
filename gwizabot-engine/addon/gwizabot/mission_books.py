@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -349,8 +349,12 @@ class MissionBooks:
 
         return self._store.write(work)
 
-    def hand_over(self, mission_id: object, raw: object, *, agent: str, session: str = "", board: object) -> Answer:
+    def hand_over(
+        self, mission_id: object, raw: object, *, agent: str, session: str = "", board: object,
+        names: Mapping[str, str] | None = None,
+    ) -> Answer:
         """The Lead `agent` hands over `raw` as the Plan of that Mission, from the conversation `session`.
+        `names` are the names the Owner gave the Agents, by id: the Lead may name an Agent by either.
 
         The Plan is checked, the board makes its Tasks, and the Mission is set to work: all of it or
         none of it. `board` is whatever touches the task board (`create`, `stop`), or None when it
@@ -374,7 +378,7 @@ class MissionBooks:
             return Answer(False, f"The Workspace of Mission {mission.id} is gone, so it cannot be planned. Tell the Owner.")
         try:
             plan = missions.checked_plan(
-                raw, members=set(workspace.member_ids), lead=mission.lead, workspace=workspace.name
+                raw, members=set(workspace.member_ids), lead=mission.lead, workspace=workspace.name, names=names
             )
         except PlanRefused as refused:
             refused_so_far = self.note_refusal(mission.id, refused.reason, lead_session=session)

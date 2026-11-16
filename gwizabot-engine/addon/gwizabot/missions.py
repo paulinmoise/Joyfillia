@@ -9,7 +9,7 @@ is one sentence the Lead can act on.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 MIN_TASKS, MAX_TASKS = 2, 6
@@ -72,12 +72,33 @@ class Verdict:
     reasons: str
 
 
-class PlanRefused(ValueError):
-    """A Plan that breaks a rule. `reason` is what the Lead is told."""
+REASONS_MOST = 6
+"""How many broken rules one refusal names. More than that is no longer something to act on."""
 
-    def __init__(self, reason: str) -> None:
+
+class PlanRefused(ValueError):
+    """A Plan that breaks a rule. `reason` is what the Lead is told, in one line; `reasons` are
+    the rules it broke, one sentence each, as far as they are named."""
+
+    def __init__(self, reason: str, reasons: tuple[str, ...] = ()) -> None:
         super().__init__(reason)
         self.reason = reason
+        self.reasons = reasons or (reason,)
+
+    @classmethod
+    def of(cls, problems: list[str]) -> PlanRefused:
+        """One broken rule is said in its one sentence. Several are said together, numbered, so
+        the Lead can put all of them right in its next try."""
+        if len(problems) == 1:
+            return cls(problems[0])
+        named = tuple(problems[:REASONS_MOST])
+        more = len(problems) - len(named)
+        listed = " ".join(f"({number}) {problem}" for number, problem in enumerate(named, start=1))
+        return cls(
+            f"This Plan breaks {len(problems)} rules. Put all of them right, then hand it over again. {listed}"
+            + (f" And {more} more." if more else ""),
+            named,
+        )
 
 
 # ── a Plan's rules ───────────────────────────────────────────────────────────
@@ -119,11 +140,24 @@ def _after(value: object) -> tuple[int, ...] | None:
     return tuple(sorted(set(value)))
 
 
-def checked_plan(raw: object, *, members: set[str], lead: str, workspace: str = "") -> Plan:
-    """The Plan in `raw`, or `PlanRefused` with the first rule it breaks.
+_STRANGERS = "<the Agents named that are not Members>"
+
+
+def _name_key(value: object) -> str:
+    """A name as it is compared: whatever its capitals, its spaces or an @ before it."""
+    return " ".join(value.split()).lstrip("@").strip().casefold() if isinstance(value, str) else ""
+
+
+def checked_plan(
+    raw: object, *, members: set[str], lead: str, workspace: str = "", names: Mapping[str, str] | None = None
+) -> Plan:
+    """The Plan in `raw`, or `PlanRefused` with every rule it breaks, so that one more try can
+    put all of it right: a Lead has few tries, and each one is a call the Owner pays for.
 
     `members` are the Agents of the Mission's Workspace. The Lead may take a Task or the Review
-    of its own Mission without being one of them. `workspace` is the Workspace's name, for the reasons.
+    of its own Mission without being one of them. `workspace` is the Workspace's name, for the
+    reasons. `names` are the names the Owner gave the Agents, by id: an Agent may be named by its
+    id or by that name, when no other Agent that may be named has the same one.
     """
     place = workspace.strip() or "this Mission's Workspace"
     if not isinstance(raw, dict) or not isinstance(raw.get("tasks"), (list, tuple)):
@@ -131,65 +165,101 @@ def checked_plan(raw: object, *, members: set[str], lead: str, workspace: str = 
             "A Plan is a finish line for the Mission, a list of 2 to 6 Tasks and a reviewer. "
             "Hand it over again in that form."
         )
+    problems: list[str] = []
+
+    def wrong(problem: str) -> None:
+        if problem not in problems:
+            problems.append(problem)
+
     given = list(raw["tasks"])
-    if not MIN_TASKS <= len(given) <= MAX_TASKS:
-        raise PlanRefused(f"A Plan has {MIN_TASKS} to {MAX_TASKS} Tasks. This one has {len(given) or 'none'}.")
+    counted = MIN_TASKS <= len(given) <= MAX_TASKS
+    if not counted:
+        wrong(f"A Plan has {MIN_TASKS} to {MAX_TASKS} Tasks. This one has {len(given) or 'none'}.")
     finish_line = _text(raw.get("finish_line"), TEXT_MAX)
     if finish_line is None:
-        raise PlanRefused("The Mission needs a finish line: 1 to 2,000 characters that say when it is done.")
+        wrong("The Mission needs a finish line: 1 to 2,000 characters that say when it is done.")
 
     allowed = {_agent_id(member) for member in members} | {_agent_id(lead)}
     allowed.discard("")
     known = f"Members: {_listed(members)}." if members else f"{place} has no Members yet."
+    shown_names = names if isinstance(names, Mapping) else {}
+    by_name: dict[str, list[str]] = {}
+    for agent_id, name in shown_names.items():
+        if _agent_id(agent_id) in allowed and _name_key(name):
+            by_name.setdefault(_name_key(name), []).append(_agent_id(agent_id))
 
-    def member(named: object) -> str:
+    def member(named: object) -> str | None:
+        """The id of the Agent named, by its id first, else by the one name that is only its own."""
         agent = _agent_id(named)
-        if agent not in allowed:
-            raise PlanRefused(f"{_shown(named)} is not a Member of {place}. {known}")
-        return agent
+        if agent in allowed:
+            return agent
+        called = by_name.get(_name_key(named), [])
+        if len(called) == 1:
+            return called[0]
+        if _shown(named) not in strangers:
+            strangers.append(_shown(named))
+        wrong(_STRANGERS)  # said once, for all of them, where the first one was met
+        return None
 
-    tasks: list[PlannedTask] = []
+    strangers: list[str] = []
+    tasks: list[PlannedTask | None] = []
     titles: set[str] = set()
-    for number, item in enumerate(given, start=1):
+    # A Plan of forty Tasks is told that, not forty other things as well.
+    for number, item in enumerate(given if len(given) <= MAX_TASKS else [], start=1):
         if not isinstance(item, dict):
-            raise PlanRefused(f"Task {number} cannot be read. Give it a title, what to do, an Agent and a finish line.")
+            wrong(f"Task {number} cannot be read. Give it a title, what to do, an Agent and a finish line.")
+            tasks.append(None)
+            continue
         title = _text(item.get("title"), TITLE_MAX, one_line=True)
+        this = f"Task {number}" if title is None else f'Task {number} ("{_shown(title)}")'
         if title is None:
-            raise PlanRefused(f"Task {number} needs a title of 1 to {TITLE_MAX} characters.")
-        this = f'Task {number} ("{_shown(title)}")'
-        if title.lower() in titles:
-            raise PlanRefused(f'Two Tasks are called "{_shown(title)}". Give every Task a title of its own.')
-        titles.add(title.lower())
+            wrong(f"Task {number} needs a title of 1 to {TITLE_MAX} characters.")
+        elif title.lower() in titles:
+            wrong(f'Two Tasks are called "{_shown(title)}". Give every Task a title of its own.')
+        else:
+            titles.add(title.lower())
         what = _text(item.get("what"), TEXT_MAX)
         if what is None:
-            raise PlanRefused(f"{this} must say what to do, in 1 to 2,000 characters.")
+            wrong(f"{this} must say what to do, in 1 to 2,000 characters.")
         task_line = _text(item.get("finish_line"), TEXT_MAX)
         if task_line is None:
-            raise PlanRefused(f"{this} needs a finish line of 1 to 2,000 characters.")
+            wrong(f"{this} needs a finish line of 1 to 2,000 characters.")
+        agent = None
         if not _agent_id(item.get("agent")):
-            raise PlanRefused(f"{this} names no Agent. {known.replace('Members:', f'Members of {place}:', 1)}")
-        agent = member(item["agent"])
+            wrong(f"{this} names no Agent. {known.replace('Members:', f'Members of {place}:', 1)}")
+        else:
+            agent = member(item["agent"])
         after = _after(item.get("after"))
         if after is None:
-            raise PlanRefused(f'{this}: "after" is a list of the numbers of earlier Tasks, like [1].')
-        for earlier in after:
+            wrong(f'{this}: "after" is a list of the numbers of earlier Tasks, like [1].')
+        for earlier in after or ():
             if earlier == number:
-                raise PlanRefused(f"{this} waits for itself. A Task can only come after earlier Tasks.")
-            if earlier > number:
+                wrong(f"{this} waits for itself. A Task can only come after earlier Tasks.")
+            elif earlier > number:
                 # Only earlier Tasks: so no Task can wait in a circle, and none for a Task that is not there.
-                raise PlanRefused(f"{this} cannot come after Task {earlier}. A Task can only come after earlier Tasks.")
-        tasks.append(PlannedTask(title=title, what=what, agent=agent, finish_line=task_line, after=after))
+                wrong(f"{this} cannot come after Task {earlier}. A Task can only come after earlier Tasks.")
+        whole = None not in (title, what, task_line, agent, after)
+        tasks.append(PlannedTask(title=title, what=what, agent=agent, finish_line=task_line, after=after) if whole else None)
 
+    reviewer = None
     if not _agent_id(raw.get("reviewer")):
-        raise PlanRefused(
+        wrong(
             "The Plan names no reviewer. Name an Agent that has no Task in it. "
             + known.replace("Members:", f"Members of {place}:", 1)
         )
-    reviewer = member(raw["reviewer"])
-    if any(task.agent == reviewer for task in tasks):
-        raise PlanRefused(
-            f"{_shown(reviewer)} has a Task in this Plan, so it cannot do the Review. Name a reviewer that has no Task."
-        )
+    else:
+        reviewer = member(raw["reviewer"])
+        if reviewer is not None and any(task is not None and task.agent == reviewer for task in tasks):
+            wrong(
+                f"{_shown(raw['reviewer'])} has a Task in this Plan, so it cannot do the Review. "
+                "Name a reviewer that has no Task."
+            )
+    if strangers:
+        who = strangers[0] if len(strangers) == 1 else ", ".join(strangers[:-1]) + " and " + strangers[-1]
+        outside = f"{who} {'is not a Member' if len(strangers) == 1 else 'are not Members'} of {place}. {known}"
+        problems[problems.index(_STRANGERS)] = outside
+    if problems:
+        raise PlanRefused.of(problems)
     return Plan(finish_line=finish_line, tasks=tuple(tasks), reviewer=reviewer)
 
 

@@ -163,7 +163,9 @@ def test_a_task_given_to_nobody_is_refused(agent):
 
 
 def test_a_workspace_with_no_members_says_so():
-    assert refusal(raw(), members=set(), lead="default") == "keza is not a Member of Bakery. Bakery has no Members yet."
+    assert refusal(raw(), members=set(), lead="default") == (
+        "keza, shema and teta are not Members of Bakery. Bakery has no Members yet."
+    )
 
 
 @pytest.mark.parametrize("reviewer", [None, "", 9])
@@ -617,3 +619,143 @@ def test_a_lead_whose_model_cannot_fill_in_the_tool_is_asked_for_the_new_plan_as
 )
 def test_the_owner_may_send_back_whatever_the_reviewer_said(verdict, said):
     assert said in missions.send_back_brief(mission=4, sentence="Compare", reviewer="teta", verdict=verdict)
+
+
+# ── a Lead's tries are not wasted (seen on the real app, 17 November) ────────
+#
+# Mission 2 took four calls of mission_plan: a Task with no title; then the reviewer named
+# "gwiza", where its id is `default`; then the reviewer given a Task. Each refusal named one
+# thing, and the Lead has five tries.
+
+NAMES = {"default": "Gwiza", "keza": "셀린 / Celine", "shema": "Shema", "teta": "Teta"}
+
+
+def named(plan, **where):
+    return missions.checked_plan(plan, members=set(MEMBERS), lead="default", workspace="Bakery", names=NAMES, **where)
+
+
+def test_an_agent_named_by_the_name_the_owner_gave_it_is_taken_for_that_agent():
+    plan = named(raw(tasks=[task(agent="셀린 / Celine"), task("Compare the prices", " SHEMA ")], reviewer="gwiza"))
+
+    assert [t.agent for t in plan.tasks] == ["keza", "shema"] and plan.reviewer == "default"
+
+
+def test_the_lead_may_name_itself_by_its_own_name():
+    assert named(raw(reviewer="Gwiza")).reviewer == "default"
+    assert named(raw(tasks=[task(agent="@gwiza"), task("Compare", "shema")])).tasks[0].agent == "default"
+
+
+def test_an_id_is_never_taken_for_another_agents_name():
+    # keza was renamed "Shema" by mistake while shema exists: the id still means shema.
+    crossed = {**NAMES, "keza": "Shema"}
+    plan = missions.checked_plan(raw(tasks=[task(agent="shema"), task("Compare", "teta")], reviewer="default"),
+                                 members=set(MEMBERS), lead="default", workspace="Bakery", names=crossed)
+
+    assert plan.tasks[0].agent == "shema"
+
+
+def test_a_name_two_agents_share_or_nobody_has_names_nobody():
+    twins = {**NAMES, "keza": "Ganza", "shema": "Ganza"}
+
+    with pytest.raises(PlanRefused) as twice:
+        missions.checked_plan(raw(tasks=[task(agent="Ganza"), task("Compare", "teta")], reviewer="default"),
+                              members=set(MEMBERS), lead="default", workspace="Bakery", names=twins)
+    assert twice.value.reason == "Ganza is not a Member of Bakery. Members: keza, shema, teta."
+    with pytest.raises(PlanRefused):
+        named(raw(reviewer="Mutoni"))
+
+
+def test_the_name_of_an_agent_outside_the_workspace_does_not_let_it_in():
+    outside = {**NAMES, "ganza": "Ganza"}
+
+    with pytest.raises(PlanRefused) as refused:
+        missions.checked_plan(raw(reviewer="Ganza"), members=set(MEMBERS), lead="default", workspace="Bakery", names=outside)
+
+    assert refused.value.reason == "Ganza is not a Member of Bakery. Members: keza, shema, teta."
+
+
+def test_names_that_cannot_be_read_change_nothing():
+    for unreadable in (None, {}, {"keza": 7, 3: "x"}):
+        plan = missions.checked_plan(raw(), members=set(MEMBERS), lead="default", workspace="Bakery", names=unreadable)
+        assert plan.reviewer == "teta"
+
+
+def test_everything_wrong_with_a_plan_is_said_at_once_so_one_try_puts_it_right():
+    """The three refusals of Mission 2, handed over as one Plan."""
+    plan = raw(tasks=[task(title=""), task("Compare the prices", "gwiza")], reviewer="gwiza")
+
+    with pytest.raises(PlanRefused) as refused:
+        named(plan)
+
+    assert refused.value.reasons == (
+        "Task 1 needs a title of 1 to 120 characters.",
+        "gwiza has a Task in this Plan, so it cannot do the Review. Name a reviewer that has no Task.",
+    )
+    assert refused.value.reason == (
+        "This Plan breaks 2 rules. Put all of them right, then hand it over again. "
+        "(1) Task 1 needs a title of 1 to 120 characters. "
+        "(2) gwiza has a Task in this Plan, so it cannot do the Review. Name a reviewer that has no Task."
+    )
+    assert "\n" not in refused.value.reason
+
+
+def test_one_broken_rule_is_still_said_in_its_one_sentence():
+    with pytest.raises(PlanRefused) as refused:
+        named(raw(reviewer="shema"))
+
+    assert refused.value.reasons == (refused.value.reason,)
+    assert refused.value.reason == "shema has a Task in this Plan, so it cannot do the Review. Name a reviewer that has no Task."
+
+
+def test_every_part_of_every_task_is_checked_in_one_go():
+    plan = raw(
+        finish_line="",
+        tasks=[
+            task(what="", finish_line=" ", agent="nobody", after=[1]),
+            "not a task",
+            task("Find three suppliers", "shema", after="first"),
+        ],
+        reviewer="",
+    )
+
+    assert refusal_list(plan) == [
+        "The Mission needs a finish line: 1 to 2,000 characters that say when it is done.",
+        'Task 1 ("Find three suppliers") must say what to do, in 1 to 2,000 characters.',
+        'Task 1 ("Find three suppliers") needs a finish line of 1 to 2,000 characters.',
+        "nobody is not a Member of Bakery. Members: keza, shema, teta.",
+        'Task 1 ("Find three suppliers") waits for itself. A Task can only come after earlier Tasks.',
+        "Task 2 cannot be read. Give it a title, what to do, an Agent and a finish line.",
+    ]
+
+
+def refusal_list(plan) -> list[str]:
+    with pytest.raises(PlanRefused) as refused:
+        named(plan)
+    return list(refused.value.reasons)
+
+
+def test_a_long_list_of_faults_is_cut_and_says_how_many_more():
+    plan = raw(tasks=[task(title="", what="", finish_line="", agent="") for _ in range(6)], reviewer="")
+
+    with pytest.raises(PlanRefused) as refused:
+        named(plan)
+
+    assert len(refused.value.reasons) == 6
+    assert refused.value.reason.startswith("This Plan breaks 25 rules.")
+    assert refused.value.reason.endswith("(6) Task 2 must say what to do, in 1 to 2,000 characters. And 19 more.")
+    assert len(refused.value.reason) < 1200
+
+
+def test_a_plan_with_too_many_tasks_is_told_that_and_not_forty_other_things():
+    plan = raw(tasks=[task(title="") for _ in range(40)], reviewer="")
+
+    assert refusal_list(plan) == [
+        "A Plan has 2 to 6 Tasks. This one has 40.",
+        "The Plan names no reviewer. Name an Agent that has no Task in it. Members of Bakery: keza, shema, teta.",
+    ]
+
+
+def test_the_same_agent_named_wrongly_twice_is_said_once():
+    plan = raw(tasks=[task(agent="ganza"), task("Compare the prices", "ganza")])
+
+    assert refusal_list(plan) == ["ganza is not a Member of Bakery. Members: keza, shema, teta."]

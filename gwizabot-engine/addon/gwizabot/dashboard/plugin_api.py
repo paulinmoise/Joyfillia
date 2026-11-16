@@ -702,7 +702,12 @@ def plan_from_the_leads_reply(mission_id: int, reply: dict = Body(...)) -> dict:
         kept = books.get(mission_id)
         if kept is None:
             raise HTTPException(status_code=404, detail=f"There is no Mission {mission_id}.")
+        try:
+            names = {member.agent_id: member.name for member in _staff(store).all()}
+        except Exception:
+            names = None  # the Plan is then checked by ids alone
         answer = books.hand_over(
-            mission_id, _part("missions").plan_from_text(text), agent=kept.lead, session=session, board=_board()
+            mission_id, _part("missions").plan_from_text(text), agent=kept.lead, session=session, board=_board(),
+            names=names,
         )
         return {"accepted": answer.ok, "words": answer.words, "mission": _mission_fields(books.get(mission_id))}

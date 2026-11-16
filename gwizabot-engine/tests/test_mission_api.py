@@ -887,3 +887,11 @@ def test_when_the_board_cannot_be_read_the_earlier_round_is_listed_without_state
     [earlier] = shown(client)["earlier"]
 
     assert [one["state"] for one in earlier["tasks"]] == [None, None] and earlier["verdict"] is None
+
+
+def test_a_plan_as_text_may_name_an_agent_by_the_name_the_owner_gave_it(client, home, kb, conn):
+    stated(client, plan_as_text=True)
+
+    answer = client.post("/missions/1/plan", json={"text": AS_TEXT.replace("REVIEWER: teta", "REVIEWER: Gwiza")}).json()
+
+    assert (answer["accepted"], answer["mission"]["reviewer"]) == (True, "default")

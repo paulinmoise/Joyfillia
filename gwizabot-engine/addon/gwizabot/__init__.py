@@ -246,6 +246,15 @@ class BrainProvider(MemoryProvider):
             ],
         )
 
+    def _names(self, store: BrainStore) -> dict[str, str] | None:
+        """The name the Owner gave each Agent, by id, so a Lead may name an Agent by it. None when
+        that cannot be read: a Plan is then checked by ids alone."""
+        try:
+            return {member.agent_id: member.name for member in Staff(attach.agent_homes(self._folder.parent), Books(store)).all()}
+        except Exception as error:
+            self._problem("names", error)
+            return None
+
     def _plan(self, args: dict[str, Any]) -> str:
         """The Lead hands over a Mission's Plan. Only words come back: the Plan is accepted, or why not."""
         if self._helper:
@@ -262,7 +271,9 @@ class BrainProvider(MemoryProvider):
                 raw["tasks"] = json.loads(raw["tasks"])
             except ValueError:
                 pass  # refused below as a Plan that cannot be read
-        answer = MissionBooks(store).hand_over(number, raw, agent=self._agent, session=self._session, board=_board())
+        answer = MissionBooks(store).hand_over(
+            number, raw, agent=self._agent, session=self._session, board=_board(), names=self._names(store)
+        )
         return _answer(ok=True, message=answer.words) if answer.ok else _refusal(answer.words)
 
     # ── the Agent's own notes, mirrored by Hermes ────────────────────────────
