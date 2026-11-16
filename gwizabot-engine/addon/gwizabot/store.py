@@ -210,6 +210,41 @@ _SCHEMA = (
         """,
         "ALTER TABLE agents_seen ADD COLUMN version INTEGER NOT NULL DEFAULT 0",
     ),
+    # 4: the books. What each model call cost, what Agents asked to send outside, and GwizaBot's settings.
+    (
+        """
+        CREATE TABLE spend (
+            call_id TEXT PRIMARY KEY,
+            agent TEXT NOT NULL,
+            at TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('turn', 'helper')),
+            model TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            input_tokens INTEGER NOT NULL,
+            output_tokens INTEGER NOT NULL,
+            cache_read_tokens INTEGER NOT NULL,
+            cache_write_tokens INTEGER NOT NULL,
+            cost_usd REAL
+        )
+        """,
+        "CREATE INDEX spend_by_time ON spend (at)",
+        """
+        CREATE TABLE approvals (
+            call_id TEXT PRIMARY KEY,
+            agent TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            tool TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            detail TEXT NOT NULL,
+            asked_at TEXT NOT NULL,
+            outcome TEXT,
+            decided_at TEXT
+        )
+        """,
+        "CREATE INDEX approvals_by_outcome ON approvals (outcome, asked_at)",
+        "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+    ),
 )
 
 _COLUMNS = (
@@ -331,7 +366,12 @@ class BrainStore:
 
     # ── writing ──────────────────────────────────────────────────────────────
 
-    def _write(self, work: Callable[[sqlite3.Connection], object]):
+    def read(self, sql: str, values: tuple = ()) -> list[tuple]:
+        """The rows one question gives, for the parts of the add-on that keep their own tables."""
+        with self._lock:
+            return self._db.execute(sql, values).fetchall()
+
+    def write(self, work: Callable[[sqlite3.Connection], object]):
         """Run `work` as one transaction. Nothing of it is kept unless all of it is."""
         with self._lock:
             for attempt in range(1, _WRITE_ATTEMPTS + 1):
@@ -385,7 +425,7 @@ class BrainStore:
                 ),
             ).lastrowid
 
-        return self._existing(self._write(work))
+        return self._existing(self.write(work))
 
     def correct(self, memory_id: int, text: str) -> Memory:
         """The Owner's correction: the new words replace the old, and count as stated by the Owner."""
@@ -422,7 +462,7 @@ class BrainStore:
             db.execute("UPDATE memories SET text = ?, edited_at = ? WHERE id = ?", (new_text, self._now(), row[0]))
             return row[0]
 
-        memory_id = self._write(work)
+        memory_id = self.write(work)
         if memory_id is None:
             return None
         self._wipe_log()
@@ -430,7 +470,7 @@ class BrainStore:
 
     def delete(self, memory_id: int) -> bool:
         """Remove a Memory for real: its row, its index entry, and the bytes they occupied."""
-        removed = self._write(lambda db: db.execute("DELETE FROM memories WHERE id = ?", (memory_id,)).rowcount > 0)
+        removed = self.write(lambda db: db.execute("DELETE FROM memories WHERE id = ?", (memory_id,)).rowcount > 0)
         if removed:
             self._wipe_log()
         return removed
@@ -456,7 +496,7 @@ class BrainStore:
             if db.execute(f"UPDATE memories SET {assignments} WHERE id = ?", (*values, memory_id)).rowcount == 0:
                 raise LookupError(f"There is no Memory {memory_id}.")
 
-        self._write(work)
+        self.write(work)
 
     # ── reading ──────────────────────────────────────────────────────────────
 
@@ -587,7 +627,7 @@ class BrainStore:
             except sqlite3.IntegrityError:
                 raise ValueError(f'There is already a Workspace called "{name}".') from None
 
-        return self._workspace(self._write(work))
+        return self._workspace(self.write(work))
 
     def rename_workspace(self, workspace_id: int, name: str) -> Workspace:
         name = _checked_name(name)
@@ -600,7 +640,7 @@ class BrainStore:
             if changed == 0:
                 raise LookupError(f"There is no Workspace {workspace_id}.")
 
-        self._write(work)
+        self.write(work)
         return self._workspace(workspace_id)
 
     def set_members(self, workspace_id: int, agent_ids: Iterable[str]) -> Workspace:
@@ -628,14 +668,14 @@ class BrainStore:
                         (workspace_id, agent),
                     )
 
-        self._write(work)
+        self.write(work)
         return self._workspace(workspace_id)
 
     # ── which Agents are connected ───────────────────────────────────────────
 
     def note_seen(self, agent_id: str, version: int = 0) -> None:
         """That Agent has just loaded the Brain, at that version of the add-on."""
-        self._write(
+        self.write(
             lambda db: db.execute(
                 "INSERT INTO agents_seen (agent_id, at, version) VALUES (?, ?, ?)"
                 " ON CONFLICT (agent_id) DO UPDATE SET at = excluded.at, version = excluded.version",
