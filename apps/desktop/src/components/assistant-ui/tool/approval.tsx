@@ -279,8 +279,15 @@ const ApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, stack }
   // false when the backend won't honor a permanent allow → hide "Always allow".
   const allowPermanent = request.allowPermanent !== false
   const choices = request.choices ?? (request.smartDenied ? ['once', 'deny'] : undefined)
-  const allowSession = choices ? choices.includes('session') : true
-  const allowAlways = choices ? choices.includes('always') : allowPermanent
+
+  // GWIZABOT: a send outside the Company gets one answer per send, yes or no. The engine marks
+  // such a request with this first line (gwizabot-engine/addon/gwizabot/outside.py, CARD_MARK)
+  // and raises it through the plugin gate, whose command is always the synthetic `<tool> (...)`.
+  const gwizabotSend =
+    /^<[^>]+> \(/.test(request.command.trim()) && request.description.trimStart().startsWith('GwizaBot: sending outside')
+
+  const allowSession = !gwizabotSend && (choices ? choices.includes('session') : true)
+  const allowAlways = !gwizabotSend && (choices ? choices.includes('always') : allowPermanent)
   const hasMoreOptions = allowSession || allowAlways
   const hasCommand = request.command.trim().length > 0
   // A plugin `approve` rule escalates through the same gate with a synthetic
@@ -350,7 +357,8 @@ const ApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, stack }
       )}
       <div className="flex items-center justify-end gap-1.5 px-2 pb-2 pt-1" data-slot="tool-approval-actions">
         <Button data-approval-deny="" disabled={busy} onClick={() => void respond('deny')} size="sm" variant="text">
-          {submitting === 'deny' ? <Loader2 className="size-3 animate-spin" /> : copy.reject}
+          {/* GWIZABOT: the Owner approves or declines a send; "Run" and "Reject" are for commands. */}
+          {submitting === 'deny' ? <Loader2 className="size-3 animate-spin" /> : gwizabotSend ? 'Decline' : copy.reject}
         </Button>
         {hasMoreOptions && (
           <DropdownMenu>
@@ -383,7 +391,7 @@ const ApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, stack }
           </DropdownMenu>
         )}
         <Button data-approval-run="" disabled={busy} onClick={() => void respond('once')} size="sm">
-          {submitting === 'once' ? <Loader2 className="size-3 animate-spin" /> : copy.run}
+          {submitting === 'once' ? <Loader2 className="size-3 animate-spin" /> : gwizabotSend ? 'Approve' : copy.run}
           <span className="opacity-60">↵</span>
         </Button>
       </div>

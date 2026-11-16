@@ -3,7 +3,10 @@ export const shell = {
   nav: {
     label: 'Main',
     missionControl: 'Mission Control',
-    brain: 'Brain'
+    approvals: 'Approvals',
+    waiting: (n: number) => `${n} waiting for you`,
+    brain: 'Brain',
+    settings: 'Settings'
   },
   roster: {
     label: 'Agents by Workspace',
@@ -11,6 +14,8 @@ export const shell = {
     company: 'Company',
     working: (n: number) => `${n} working`,
     needsYou: 'Needs you',
+    /** Under the name of an Agent that wants to send something outside the Company. */
+    asking: 'Waiting for your Approval',
     chiefOfStaff: { name: 'Gwiza', role: 'Chief of Staff' },
     starting: 'Starting your Agents…',
     lost: "Can't reach your Agents. Trying again…",

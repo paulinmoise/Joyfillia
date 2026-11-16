@@ -105,7 +105,8 @@ export function bindBrainApi(next: null | Rest): void {
 /** The engine's first profile. Its data folder holds the one Brain and the add-on's web API. */
 const BRAIN_KEEPER = 'default'
 
-async function call<T>(path: string, opts?: { method?: string; body?: unknown }): Promise<T> {
+/** One call to GwizaBot's web API in the engine. The books use it too. */
+export async function call<T>(path: string, opts?: { method?: string; body?: unknown }): Promise<T> {
   if (!rest) {
     throw new Error("the Brain's web API was used before the plugin had started")
   }
@@ -140,7 +141,7 @@ function toWorkspace(wire: WireWorkspace): Workspace {
   }
 }
 
-function withQuery(path: string, params: Record<string, number | string | undefined>): string {
+export function withQuery(path: string, params: Record<string, number | string | undefined>): string {
   const query = new URLSearchParams()
 
   for (const [key, value] of Object.entries(params)) {

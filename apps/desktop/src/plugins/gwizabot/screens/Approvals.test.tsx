@@ -1,0 +1,271 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { GwizaAgent } from '../agents'
+import type { ApprovalRequest } from '../books/api'
+
+const NOW = new Date('2026-11-16T10:00:00Z').getTime()
+
+const books = vi.hoisted(() => ({ useApprovals: vi.fn(), refresh: vi.fn() }))
+
+const hermes = vi.hoisted(() => ({
+  useAgents: vi.fn(),
+  answerApproval: vi.fn(),
+  openAgentChat: vi.fn()
+}))
+
+vi.mock('../books/useBooks', () => ({ useApprovals: books.useApprovals }))
+vi.mock('../hermes', () => hermes)
+vi.mock('../clock', () => ({ useNow: () => NOW }))
+
+import { Approvals } from './Approvals'
+
+const agent = (id: string, name: string, mascot: GwizaAgent['mascot'] = 'keza'): GwizaAgent => ({
+  id,
+  name,
+  role: '',
+  mascot,
+  workspace: null,
+  status: '',
+  state: 'idle',
+  lastActive: '',
+  chatSessionId: null
+})
+
+const STAFF = [agent('default', 'Gwiza', 'gwiza'), agent('keza', 'Keza'), agent('teta', 'Teta', 'teta')]
+
+const request = (over: Partial<ApprovalRequest> & { callId: string }): ApprovalRequest => ({
+  agentId: 'keza',
+  sessionId: 's1',
+  kind: 'email',
+  summary: 'Email to anna@example.com: Quote for 40 boxes',
+  to: 'anna@example.com',
+  subject: 'Quote for 40 boxes',
+  body: 'Dear Anna,\nhere is the quote.',
+  command: 'agentmail inboxes:messages send --to anna@example.com',
+  askedAt: '2026-11-16T09:56:00Z',
+  outcome: null,
+  decidedAt: null,
+  ...over
+})
+
+const MAIL = request({ callId: 't1' })
+
+const POST = request({
+  callId: 't2',
+  agentId: 'teta',
+  sessionId: 's2',
+  kind: 'web',
+  summary: 'Web request to httpbin.org',
+  to: 'httpbin.org',
+  subject: '',
+  body: '',
+  command: 'curl -d hello https://httpbin.org/post',
+  askedAt: '2026-11-16T08:00:00Z'
+})
+
+function show(over: Partial<{ waiting: ApprovalRequest[]; decided: ApprovalRequest[]; known: boolean; unreachable: boolean }> = {}) {
+  books.useApprovals.mockReturnValue({ waiting: [MAIL, POST], decided: [], known: true, unreachable: false, refresh: books.refresh, ...over })
+
+  return render(<Approvals />)
+}
+
+const waitingList = () => within(screen.getByRole('list', { name: 'Requests waiting for you' }))
+const detail = () => within(screen.getByRole('region', { name: /wants to send this$/ }))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'ready' })
+  hermes.answerApproval.mockResolvedValue(true)
+  hermes.openAgentChat.mockResolvedValue(undefined)
+})
+
+afterEach(cleanup)
+
+describe('Approvals', () => {
+  it('lists what waits with who asks, what kind it is, and how long ago', () => {
+    show()
+
+    const [first, second] = waitingList().getAllByRole('button')
+
+    expect(within(first).getByText('Email to anna@example.com: Quote for 40 boxes')).toBeTruthy()
+    expect(within(first).getByText('Email')).toBeTruthy()
+    expect(within(first).getByText('Keza · 4 min ago')).toBeTruthy()
+    expect(within(second).getByText('Web request')).toBeTruthy()
+    expect(within(second).getByText('Teta · 2 h ago')).toBeTruthy()
+    expect(screen.getByLabelText('2 waiting')).toBeTruthy()
+  })
+
+  it('shows who it goes to, the subject and the text before the Owner answers', () => {
+    show()
+
+    expect(detail().getByRole('heading', { name: 'Keza wants to send this' })).toBeTruthy()
+    expect(detail().getByText('anna@example.com')).toBeTruthy()
+    expect(detail().getByText('Quote for 40 boxes')).toBeTruthy()
+    expect(detail().getByText(/Dear Anna,\s+here is the quote\./)).toBeTruthy()
+    expect(detail().getByText('What exactly will run')).toBeTruthy()
+    expect(detail().getByText('agentmail inboxes:messages send --to anna@example.com')).toBeTruthy()
+  })
+
+  it('shows another request when the Owner picks it', () => {
+    show()
+
+    fireEvent.click(waitingList().getAllByRole('button')[1])
+
+    expect(detail().getByRole('heading', { name: 'Teta wants to send this' })).toBeTruthy()
+    expect(detail().getByText('httpbin.org')).toBeTruthy()
+    expect(detail().getByText('curl -d hello https://httpbin.org/post')).toBeTruthy()
+    expect(detail().queryByText('Subject')).toBeNull()
+  })
+
+  it('approves a request and takes it off the list', async () => {
+    show()
+
+    fireEvent.click(detail().getByRole('button', { name: 'Approve' }))
+
+    await waitFor(() => expect(hermes.answerApproval).toHaveBeenCalledWith(MAIL, 'once'))
+    await waitFor(() => expect(waitingList().getAllByRole('button')).toHaveLength(1))
+    expect(books.refresh).toHaveBeenCalled()
+    expect(detail().getByRole('heading', { name: 'Teta wants to send this' })).toBeTruthy()
+  })
+
+  it('declines a request and takes it off the list', async () => {
+    show()
+
+    fireEvent.click(detail().getByRole('button', { name: 'Decline' }))
+
+    await waitFor(() => expect(hermes.answerApproval).toHaveBeenCalledWith(MAIL, 'deny'))
+    await waitFor(() => expect(waitingList().getAllByRole('button')).toHaveLength(1))
+  })
+
+  it('cannot be answered twice while the first answer is on its way', () => {
+    hermes.answerApproval.mockReturnValue(new Promise(() => {}))
+    show()
+
+    fireEvent.click(detail().getByRole('button', { name: 'Approve' }))
+
+    expect((detail().getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((detail().getByRole('button', { name: 'Decline' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('says so and offers the conversation when the answer does not take', async () => {
+    hermes.answerApproval.mockResolvedValue(false)
+    show()
+
+    fireEvent.click(detail().getByRole('button', { name: 'Approve' }))
+
+    expect(await detail().findByText("That didn't work. Open the conversation to answer there.")).toBeTruthy()
+    expect(waitingList().getAllByRole('button')).toHaveLength(2)
+    expect((detail().getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it("opens the Agent's conversation on request", async () => {
+    show()
+
+    fireEvent.click(detail().getByRole('button', { name: 'Open conversation' }))
+
+    await waitFor(() => expect(hermes.openAgentChat).toHaveBeenCalledWith('keza'))
+  })
+
+  it('says so when the conversation will not open', async () => {
+    hermes.openAgentChat.mockRejectedValue(new Error('no'))
+    show()
+
+    fireEvent.click(detail().getByRole('button', { name: 'Open conversation' }))
+
+    expect(await detail().findByText("Couldn't open this conversation")).toBeTruthy()
+  })
+
+  it('shows what became of earlier requests: approved, declined, timed out, lost', () => {
+    const at = { decidedAt: '2026-11-16T09:58:00Z' }
+
+    show({
+      decided: [
+        request({ callId: 'a', outcome: 'approved', summary: 'Email to a@x.co', ...at }),
+        request({ callId: 'b', outcome: 'declined', summary: 'Email to b@x.co', ...at }),
+        request({ callId: 'c', outcome: 'timed_out', summary: 'Email to c@x.co', ...at }),
+        request({ callId: 'd', outcome: 'lost', summary: 'Email to d@x.co', ...at })
+      ]
+    })
+
+    const earlier = within(screen.getByRole('list', { name: 'Earlier today' }))
+
+    expect(within(earlier.getByText('Email to a@x.co').closest('li') as HTMLElement).getByText('You approved it 2 min ago')).toBeTruthy()
+    expect(within(earlier.getByText('Email to b@x.co').closest('li') as HTMLElement).getByText('You declined it 2 min ago')).toBeTruthy()
+    expect(within(earlier.getByText('Email to c@x.co').closest('li') as HTMLElement).getByText('Nobody answered within a day')).toBeTruthy()
+    expect(within(earlier.getByText('Email to d@x.co').closest('li') as HTMLElement).getByText('Lost when the engine restarted. Ask again')).toBeTruthy()
+  })
+
+  it('says nothing is waiting when nothing is', () => {
+    show({ waiting: [] })
+
+    expect(screen.getByText('Nothing is waiting for you.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+    expect(screen.queryByLabelText(/waiting$/)).toBeNull()
+  })
+
+  it('says it is looking while the first answer has not come', () => {
+    show({ waiting: [], known: false })
+
+    expect(screen.getByText('Looking for requests…')).toBeTruthy()
+    expect(screen.queryByText('Nothing is waiting for you.')).toBeNull()
+  })
+
+  it('says it cannot be reached instead of showing an empty list', () => {
+    show({ waiting: [], known: false, unreachable: true })
+
+    expect(screen.getByText("Can't reach your Agents' requests. Trying again…")).toBeTruthy()
+    expect(screen.queryByText('Nothing is waiting for you.')).toBeNull()
+  })
+
+  it('keeps the last list, marked as possibly old, when the engine stops answering', () => {
+    show({ unreachable: true })
+
+    expect(screen.getByText('This list may be out of date. Trying again…')).toBeTruthy()
+    expect(waitingList().getAllByRole('button')).toHaveLength(2)
+  })
+
+  it('keeps an opened request open when the list refreshes', () => {
+    const view = show()
+
+    fireEvent.click(waitingList().getAllByRole('button')[1])
+    books.useApprovals.mockReturnValue({
+      waiting: [MAIL, { ...POST }, request({ callId: 't3', summary: 'Email to new@x.co' })],
+      decided: [],
+      known: true,
+      unreachable: false,
+      refresh: books.refresh
+    })
+    view.rerender(<Approvals />)
+
+    expect(detail().getByRole('heading', { name: 'Teta wants to send this' })).toBeTruthy()
+  })
+
+  it('moves to the next request when the opened one is answered somewhere else', () => {
+    const view = show()
+
+    books.useApprovals.mockReturnValue({ waiting: [POST], decided: [], known: true, unreachable: false, refresh: books.refresh })
+    view.rerender(<Approvals />)
+
+    expect(detail().getByRole('heading', { name: 'Teta wants to send this' })).toBeTruthy()
+  })
+
+  it('never shows a secret the engine hid', () => {
+    show({ waiting: [request({ callId: 't9', body: 'key=[hidden]', command: 'curl -H "Authorization: Bearer [hidden]"' })] })
+
+    expect(detail().getByText('key=[hidden]')).toBeTruthy()
+    expect(detail().getByText('curl -H "Authorization: Bearer [hidden]"')).toBeTruthy()
+  })
+
+  it('names an Agent that is no longer there by its id', () => {
+    show({ waiting: [request({ callId: 't9', agentId: 'gone' })] })
+
+    expect(detail().getByRole('heading', { name: 'gone wants to send this' })).toBeTruthy()
+  })
+
+  it('says when the request does not show who it goes to', () => {
+    show({ waiting: [request({ callId: 't9', to: '', subject: '', body: '' })] })
+
+    expect(detail().getByText('Not shown by the request')).toBeTruthy()
+  })
+})

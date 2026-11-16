@@ -1,0 +1,121 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { bindBrainApi, type Rest } from '../brain/api'
+
+import { booksApi } from './api'
+
+const DAY = '2026-11-15T15:00:00Z'
+
+const WIRE_REQUEST = {
+  call_id: 't1',
+  agent: 'keza',
+  session_id: 's1',
+  tool: 'terminal',
+  kind: 'email',
+  summary: 'Email to anna@example.com: Quote',
+  detail: { to: 'anna@example.com', subject: 'Quote', body: 'Dear Anna', command: 'agentmail send' },
+  asked_at: '2026-11-16T00:10:00Z',
+  outcome: null,
+  decided_at: null
+}
+
+const REQUEST = {
+  callId: 't1',
+  agentId: 'keza',
+  sessionId: 's1',
+  kind: 'email',
+  summary: 'Email to anna@example.com: Quote',
+  to: 'anna@example.com',
+  subject: 'Quote',
+  body: 'Dear Anna',
+  command: 'agentmail send',
+  askedAt: '2026-11-16T00:10:00Z',
+  outcome: null,
+  decidedAt: null
+}
+
+let rest: ReturnType<typeof vi.fn>
+
+beforeEach(() => {
+  rest = vi.fn()
+  bindBrainApi(rest as unknown as Rest)
+})
+
+describe('booksApi', () => {
+  it("asks for the day's spending and returns it in the screen's shape", async () => {
+    rest.mockResolvedValue({
+      company: 0.42,
+      by_agent: { keza: 0.3, default: 0.12 },
+      unpriced_calls: 2,
+      unpriced_models: ['x/unknown'],
+      budgets: { company_per_day: 2, agent_per_day: null },
+      reached: { which: 'company', budget: 2, spent: 2.03 },
+      paused_agents: ['keza']
+    })
+
+    const spend = await booksApi.spend(DAY)
+
+    expect(rest).toHaveBeenCalledWith('/spend?today_from=2026-11-15T15%3A00%3A00Z&profile=default', undefined)
+    expect(spend).toEqual({
+      company: 0.42,
+      byAgent: { keza: 0.3, default: 0.12 },
+      unpricedCalls: 2,
+      unpricedModels: ['x/unknown'],
+      budgets: { companyPerDay: 2, agentPerDay: null },
+      reached: { which: 'company', budget: 2, spent: 2.03 },
+      pausedAgents: ['keza']
+    })
+  })
+
+  it('keeps "nobody has reached a Budget" as null', async () => {
+    rest.mockResolvedValue({
+      company: 0,
+      by_agent: {},
+      unpriced_calls: 0,
+      unpriced_models: [],
+      budgets: { company_per_day: 2, agent_per_day: 1 },
+      reached: null,
+      paused_agents: []
+    })
+
+    expect((await booksApi.spend(DAY)).reached).toBeNull()
+  })
+
+  it('sends only the Budgets that were changed', async () => {
+    rest.mockResolvedValue({ budgets: { company_per_day: 2.5, agent_per_day: 1 } })
+
+    const budgets = await booksApi.setBudgets({ companyPerDay: 2.5 })
+
+    expect(rest).toHaveBeenCalledWith('/budgets?profile=default', { method: 'PUT', body: { company_per_day: 2.5 } })
+    expect(budgets).toEqual({ companyPerDay: 2.5, agentPerDay: 1 })
+  })
+
+  it('sends null for "no limit", which is not the same as leaving a Budget out', async () => {
+    rest.mockResolvedValue({ budgets: { company_per_day: 2, agent_per_day: null } })
+
+    await booksApi.setBudgets({ agentPerDay: null })
+
+    expect(rest).toHaveBeenCalledWith('/budgets?profile=default', { method: 'PUT', body: { agent_per_day: null } })
+  })
+
+  it("asks for what waits and what was decided today, in the screen's shape", async () => {
+    rest.mockResolvedValue({
+      waiting: [WIRE_REQUEST],
+      decided: [{ ...WIRE_REQUEST, call_id: 't0', outcome: 'declined', decided_at: '2026-11-16T00:05:00Z' }]
+    })
+
+    const list = await booksApi.approvals(DAY)
+
+    expect(rest).toHaveBeenCalledWith('/approvals?today_from=2026-11-15T15%3A00%3A00Z&profile=default', undefined)
+    expect(list.waiting).toEqual([REQUEST])
+    expect(list.decided).toEqual([{ ...REQUEST, callId: 't0', outcome: 'declined', decidedAt: '2026-11-16T00:05:00Z' }])
+  })
+
+  it('reads a request whose details are missing as empty text, not as an error', async () => {
+    rest.mockResolvedValue({ waiting: [{ ...WIRE_REQUEST, detail: {} }], decided: [] })
+
+    const [request] = (await booksApi.approvals(DAY)).waiting
+
+    expect([request.to, request.subject, request.body, request.command]).toEqual(['', '', '', ''])
+  })
+})

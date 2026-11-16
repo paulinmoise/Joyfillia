@@ -2,15 +2,21 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { GwizaAgent } from '../agents'
+import type { ApprovalRequest, Spend } from '../books/api'
 
 const hermes = vi.hoisted(() => ({
   useAgents: vi.fn(),
   openAgentChat: vi.fn(),
   openHireAgent: vi.fn(),
-  sendToChiefOfStaff: vi.fn()
+  sendToChiefOfStaff: vi.fn(),
+  answerApproval: vi.fn(),
+  goTo: vi.fn()
 }))
 
+const books = vi.hoisted(() => ({ useApprovals: vi.fn(), useSpend: vi.fn(), refresh: vi.fn() }))
+
 vi.mock('../hermes', () => hermes)
+vi.mock('../books/useBooks', () => books)
 
 import { MissionControl } from './MissionControl'
 
@@ -32,12 +38,46 @@ const STAFF: GwizaAgent[] = [
   agent({ id: 'teta', name: 'Teta', state: 'needs-owner', status: 'May I send the report?' })
 ]
 
+const request = (over: Partial<ApprovalRequest> & { callId: string }): ApprovalRequest => ({
+  agentId: 'teta',
+  sessionId: 's1',
+  kind: 'email',
+  summary: 'Email to anna@example.com: Quote for 40 boxes',
+  to: 'anna@example.com',
+  subject: 'Quote for 40 boxes',
+  body: 'Dear Anna',
+  command: 'agentmail send',
+  askedAt: '2026-11-16T09:56:00Z',
+  outcome: null,
+  decidedAt: null,
+  ...over
+})
+
+const spend = (over: Partial<Spend> = {}): Spend => ({
+  company: 0.42,
+  byAgent: { keza: 0.42 },
+  unpricedCalls: 0,
+  unpricedModels: [],
+  budgets: { companyPerDay: 2, agentPerDay: 1 },
+  reached: null,
+  pausedAgents: [],
+  ...over
+})
+
+const requests = (waiting: ApprovalRequest[]) =>
+  books.useApprovals.mockReturnValue({ waiting, decided: [], known: true, unreachable: false, refresh: books.refresh })
+
+const spent = (current: null | Spend) => books.useSpend.mockReturnValue({ spend: current, unreachable: false, refresh: books.refresh })
+
 const field = () => screen.getByRole('textbox')
 
 beforeEach(() => {
   hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'ready' })
   hermes.openAgentChat.mockResolvedValue(undefined)
   hermes.sendToChiefOfStaff.mockResolvedValue(undefined)
+  hermes.answerApproval.mockResolvedValue(true)
+  requests([])
+  spent(null)
 })
 
 afterEach(() => {
@@ -111,10 +151,106 @@ describe('MissionControl', () => {
     expect(screen.getByText('Nothing is happening right now.')).toBeTruthy()
   })
 
-  it('shows no spending figure, since Budgets are not built yet', () => {
+  it('shows no spending figure while it is not known', () => {
     const { container } = render(<MissionControl />)
 
     expect(container.textContent ?? '').not.toMatch(/\$\d/)
+  })
+
+  it('shows what was spent today against the Company Budget', () => {
+    spent(spend())
+    render(<MissionControl />)
+
+    expect(screen.getByText('$0.42 of $2.00 today')).toBeTruthy()
+  })
+
+  it('shows what was spent with no Budget set', () => {
+    spent(spend({ budgets: { companyPerDay: null, agentPerDay: null } }))
+    render(<MissionControl />)
+
+    expect(screen.getByText('$0.42 today')).toBeTruthy()
+  })
+
+  it('says which Budget is used up and offers to change it', () => {
+    spent(spend({ company: 2.03, reached: { which: 'company', budget: 2, spent: 2.03 }, pausedAgents: ['default', 'keza', 'teta'] }))
+    render(<MissionControl />)
+
+    expect(screen.getByText("Today's Company Budget is used up.")).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change Budgets' }))
+
+    expect(hermes.goTo).toHaveBeenCalledWith('/gwizabot-settings')
+  })
+
+  it('names the Agent that used up its own Budget', () => {
+    spent(spend({ pausedAgents: ['keza'] }))
+    render(<MissionControl />)
+
+    expect(screen.getByText("Keza has used up today's Budget.")).toBeTruthy()
+    expect(screen.getByText('Two things need you. Everything else is moving.')).toBeTruthy()
+  })
+
+  it('lists each waiting request once, by what it asks', () => {
+    requests([request({ callId: 't1' }), request({ callId: 't2', agentId: 'keza', summary: 'Web request to httpbin.org', kind: 'web' })])
+    render(<MissionControl />)
+
+    expect(screen.getAllByText('Email to anna@example.com: Quote for 40 boxes')).toHaveLength(1)
+    expect(screen.getByText('Web request to httpbin.org')).toBeTruthy()
+    expect(screen.getByText('Teta wants to send this')).toBeTruthy()
+    expect(screen.getByText('Keza wants to send this')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Approve' })).toHaveLength(2)
+  })
+
+  it('does not list an Agent twice for the request already shown', () => {
+    requests([request({ callId: 't1' })])
+    render(<MissionControl />)
+
+    expect(screen.queryByText('Teta is waiting for you')).toBeNull()
+    expect(screen.getByText('One thing needs you. Everything else is moving.')).toBeTruthy()
+  })
+
+  it('still lists an Agent that waits for something other than a listed request', () => {
+    requests([request({ callId: 't1', agentId: 'keza' })])
+    render(<MissionControl />)
+
+    expect(screen.getByText('Teta is waiting for you')).toBeTruthy()
+    expect(screen.getByText('Two things need you. Everything else is moving.')).toBeTruthy()
+  })
+
+  it('approves a request from the card and takes it off', async () => {
+    const waiting = request({ callId: 't1' })
+    requests([waiting])
+    render(<MissionControl />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+
+    await waitFor(() => expect(hermes.answerApproval).toHaveBeenCalledWith(waiting, 'once'))
+    await waitFor(() => expect(screen.queryByText('Email to anna@example.com: Quote for 40 boxes')).toBeNull())
+    expect(books.refresh).toHaveBeenCalled()
+  })
+
+  it('declines a request from the card', async () => {
+    const waiting = request({ callId: 't1' })
+    requests([waiting])
+    render(<MissionControl />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Decline' }))
+
+    await waitFor(() => expect(hermes.answerApproval).toHaveBeenCalledWith(waiting, 'deny'))
+  })
+
+  it('sends the Owner to the Approvals screen to read a request in full, or when an answer does not take', async () => {
+    hermes.answerApproval.mockResolvedValue(false)
+    requests([request({ callId: 't1' })])
+    render(<MissionControl />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+
+    expect(await screen.findByText("That didn't work. Open the conversation to answer there.")).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Read it first' }))
+
+    expect(hermes.goTo).toHaveBeenCalledWith('/approvals')
   })
 
   it('sends what the Owner types to the Chief of Staff', async () => {

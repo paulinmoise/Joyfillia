@@ -163,6 +163,64 @@ export const sendToChiefOfStaff = createSender({
   sleep: ms => new Promise(resolve => setTimeout(resolve, ms))
 })
 
+/** The first line the engine puts on an approval card for a send outside the Company
+ *  (`CARD_MARK` in gwizabot-engine/addon/gwizabot/outside.py). */
+export const SEND_CARD_MARK = 'GwizaBot: sending outside'
+
+/** How long an answer may take to reach the engine: Hermes's own wait for the same call. */
+const ANSWER_TIMEOUT_MS = 300_000
+
+interface PendingPrompt {
+  request_id: string
+  description?: string
+}
+
+/** The question in that conversation that belongs to `request`. Hermes's own questions (a
+ *  dangerous command) wait in the same place and are never answered from here. */
+function promptFor(request: { summary: string }, pending: PendingPrompt[]): PendingPrompt | undefined {
+  const mine = pending.filter(prompt => (prompt.description ?? '').startsWith(SEND_CARD_MARK))
+
+  // The card's second line says what goes where, which is how the request's summary starts.
+  const same = mine.find(prompt => {
+    const where = (prompt.description ?? '').split('\n')[1]?.trim() ?? ''
+
+    return where !== '' && request.summary.startsWith(where)
+  })
+
+  return same ?? (mine.length === 1 ? mine[0] : undefined)
+}
+
+/** Gives the Owner's yes ('once') or no ('deny') to a request an Agent is waiting on, from any
+ *  screen. Resolves false when the engine took no answer: the request was answered or lost
+ *  meanwhile, or this window never saw it arrive. The conversation is then the place to answer. */
+export async function answerApproval(
+  request: { agentId: string; sessionId: string; summary: string },
+  choice: 'deny' | 'once'
+): Promise<boolean> {
+  // Hermes reads a missing profile as the first Agent.
+  const profile = request.agentId === CHIEF_OF_STAFF_ID ? undefined : request.agentId
+  const where = { session_id: request.sessionId, profile }
+
+  try {
+    const pending = await host.request<{ approvals?: PendingPrompt[] }>('approval.pending', where)
+    const prompt = promptFor(request, pending.approvals ?? [])
+
+    if (!prompt) {
+      return false
+    }
+
+    const answer = await host.request<{ status?: string }>(
+      'approval.respond',
+      { session_id: request.sessionId, request_id: prompt.request_id, choice, profile },
+      ANSWER_TIMEOUT_MS
+    )
+
+    return answer?.status === 'resolved'
+  } catch {
+    return false
+  }
+}
+
 /** The stored id of the conversation on screen, or null. */
 export function useOpenConversationId(): null | string {
   return useValue(host.state.focusedStoredSessionId)

@@ -1,6 +1,8 @@
 import { type ReactNode, useState } from 'react'
 
 import { groupByWorkspace, type GwizaAgent, placeInWorkspaces } from '../agents'
+import { useApprovalReminders } from '../books/reminders'
+import { useApprovals } from '../books/useBooks'
 import { useWorkspaces } from '../brain/useBrain'
 import {
   goTo,
@@ -15,24 +17,39 @@ import {
 import { t } from '../i18n'
 import { cn } from '../ui/cn'
 import { AGENT_BG, AGENT_ON } from '../ui/components/agentColor'
-import { AlertBadge, SectionLabel, StatusDot } from '../ui/components/Badge'
+import { AlertBadge, CountBadge, SectionLabel, StatusDot } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Glass } from '../ui/components/Glass'
-import { IconBrain, IconGrid, IconHome, IconPlus } from '../ui/components/icons'
+import { IconApprovals, IconBrain, IconGrid, IconHome, IconPlus, IconSettings } from '../ui/components/icons'
 import { Mascot } from '../ui/mascots/Mascot'
 
 const text = t.shell
 const HOME = '/mission-control'
 const BRAIN = '/brain'
+const APPROVALS = '/approvals'
+const SETTINGS = '/gwizabot-settings'
 /** GwizaBot's own pages. Anything else in the main area is a conversation. */
-const PAGES = [HOME, BRAIN]
+const PAGES = [HOME, BRAIN, APPROVALS, SETTINGS]
 
 /** GwizaBot's left side of the window: the logo, the main destinations, and every Agent by Workspace. */
 export default function GwizaSidebar() {
   const { agents, reach } = useAgents()
   const path = useCurrentPath()
   const conversationId = useOpenConversationId()
-  const groups = groupByWorkspace(placeInWorkspaces(agents, useWorkspaces()))
+  const requests = useApprovals().waiting
+  const waiting = requests.length
+  // An Agent with a request on the list is waiting for the Owner, whatever the engine reports
+  // about its conversation: it lists only the first Agent's conversations as waiting.
+  const asking = new Set(requests.map(request => request.agentId))
+
+  const staff = agents.map(agent =>
+    asking.has(agent.id) ? { ...agent, state: 'needs-owner' as const, status: text.roster.asking } : agent
+  )
+
+  const groups = groupByWorkspace(placeInWorkspaces(staff, useWorkspaces()))
+
+  // Lives here because the sidebar is on screen whichever page is open.
+  useApprovalReminders()
   // Anything short of a live answer from the engine is an old list and must look like one.
   const stale = reach !== 'ready'
   // A conversation keeps its focus behind GwizaBot's own pages, so only mark a row while a conversation is the page.
@@ -54,6 +71,19 @@ export default function GwizaSidebar() {
         <Glass className="rounded-dock p-1.5" level="group">
           <nav aria-label={text.nav.label} className="flex flex-col gap-0.5">
             <NavItem active={path === HOME} icon={<IconGrid size={16} />} label={text.nav.missionControl} onClick={() => goTo(HOME)} />
+            <NavItem
+              active={path === APPROVALS}
+              icon={<IconApprovals size={16} />}
+              label={text.nav.approvals}
+              onClick={() => goTo(APPROVALS)}
+              trailing={
+                waiting > 0 && (
+                  <span aria-label={text.nav.waiting(waiting)} role="img">
+                    <CountBadge size={20}>{waiting}</CountBadge>
+                  </span>
+                )
+              }
+            />
             <NavItem active={path === BRAIN} icon={<IconBrain size={16} />} label={text.nav.brain} onClick={() => goTo(BRAIN)} />
           </nav>
         </Glass>
@@ -94,6 +124,19 @@ export default function GwizaSidebar() {
             {text.roster.hire}
           </button>
         )}
+
+        <button
+          aria-current={path === SETTINGS ? 'page' : undefined}
+          className={cn(
+            'flex h-9 shrink-0 items-center gap-2 rounded-full px-3 text-small font-bold',
+            path === SETTINGS ? 'bg-ink text-on-ink' : 'hover:bg-ink/6'
+          )}
+          onClick={() => goTo(SETTINGS)}
+          type="button"
+        >
+          <IconSettings size={16} />
+          {text.nav.settings}
+        </button>
       </Glass>
       <HireAgentHost />
       <RosterKeeper />
@@ -101,7 +144,19 @@ export default function GwizaSidebar() {
   )
 }
 
-function NavItem({ active, icon, label, onClick }: { active: boolean; icon: ReactNode; label: string; onClick: () => void }) {
+function NavItem({
+  active,
+  icon,
+  label,
+  onClick,
+  trailing
+}: {
+  active: boolean
+  icon: ReactNode
+  label: string
+  onClick: () => void
+  trailing?: ReactNode
+}) {
   return (
     <button
       aria-current={active ? 'page' : undefined}
@@ -121,6 +176,7 @@ function NavItem({ active, icon, label, onClick }: { active: boolean; icon: Reac
         {icon}
       </span>
       <span className={cn('flex-1 text-body-lg', active ? 'font-bold' : 'font-semibold')}>{label}</span>
+      {trailing}
     </button>
   )
 }

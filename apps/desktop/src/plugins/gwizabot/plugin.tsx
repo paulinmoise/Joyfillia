@@ -8,11 +8,17 @@
 import { type HermesPlugin, host, type RouteContribution, ROUTES_AREA } from '@hermes/plugin-sdk'
 
 import { bindBrainApi } from './brain/api'
+import { Approvals } from './screens/Approvals'
 import { Brain } from './screens/Brain'
 import { MissionControl } from './screens/MissionControl'
+import { Settings } from './screens/Settings'
+import { bindKeysApi } from './settings/keys'
 
 const HOME = '/mission-control'
 const BRAIN = '/brain'
+const APPROVALS = '/approvals'
+/** Not `/settings`: that is Hermes's own settings page, which stays where it is. */
+const SETTINGS = '/gwizabot-settings'
 
 const plugin: HermesPlugin = {
   id: 'gwizabot',
@@ -21,6 +27,8 @@ const plugin: HermesPlugin = {
   register(ctx) {
     // The Brain's web API lives under this plugin's own name in the engine.
     bindBrainApi(ctx.rest)
+    // An Agent's key goes to Hermes's own key store, through Hermes's own bridge.
+    bindKeysApi(request => window.hermesDesktop.api(request))
 
     ctx.registerMany([
       {
@@ -34,6 +42,18 @@ const plugin: HermesPlugin = {
         area: ROUTES_AREA,
         data: { path: BRAIN } satisfies RouteContribution,
         render: () => <Brain />
+      },
+      {
+        id: 'approvals',
+        area: ROUTES_AREA,
+        data: { path: APPROVALS } satisfies RouteContribution,
+        render: () => <Approvals />
+      },
+      {
+        id: 'gwizabot-settings',
+        area: ROUTES_AREA,
+        data: { path: SETTINGS } satisfies RouteContribution,
+        render: () => <Settings />
       }
     ])
 

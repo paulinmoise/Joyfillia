@@ -18,8 +18,15 @@ const brain = vi.hoisted(() => ({
   useWorkspaces: vi.fn((): { id: number; name: string; memberIds: string[]; readerIds: string[]; memoryCount: number }[] => [])
 }))
 
+const books = vi.hoisted(() => ({
+  useApprovals: vi.fn(() => ({ waiting: [] as { callId: string }[], decided: [], known: true, unreachable: false, refresh: () => {} })),
+  useApprovalReminders: vi.fn()
+}))
+
 vi.mock('../hermes', () => hermes)
 vi.mock('../brain/useBrain', () => brain)
+vi.mock('../books/useBooks', () => ({ useApprovals: books.useApprovals }))
+vi.mock('../books/reminders', () => ({ useApprovalReminders: books.useApprovalReminders }))
 
 import GwizaSidebar from './Sidebar'
 
@@ -53,6 +60,7 @@ beforeEach(() => {
   hermes.useOpenConversationId.mockReturnValue(null)
   hermes.openAgentChat.mockResolvedValue(undefined)
   brain.useWorkspaces.mockReturnValue(REGISTER)
+  books.useApprovals.mockReturnValue({ waiting: [], decided: [], known: true, unreachable: false, refresh: () => {} })
 })
 
 afterEach(() => {
@@ -220,5 +228,81 @@ describe('GwizaSidebar', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Mission Control' }))
     expect(hermes.goTo).toHaveBeenCalledWith('/mission-control')
+  })
+
+  it('shows how many Approvals wait, and no number at zero', () => {
+    const view = render(<GwizaSidebar />)
+    const link = () => screen.getByRole('button', { name: /^Approvals/ })
+
+    expect(link().textContent).toBe('Approvals')
+
+    books.useApprovals.mockReturnValue({
+      waiting: [{ callId: 't1' }, { callId: 't2' }],
+      decided: [],
+      known: true,
+      unreachable: false,
+      refresh: () => {}
+    })
+    view.rerender(<GwizaSidebar />)
+
+    expect(link().textContent).toBe('Approvals2')
+    expect(screen.getByLabelText('2 waiting for you')).toBeTruthy()
+  })
+
+  it('opens Approvals and Settings, and marks the one that is open', () => {
+    hermes.useCurrentPath.mockReturnValue('/approvals')
+    const view = render(<GwizaSidebar />)
+
+    expect(screen.getByRole('button', { name: /^Approvals/ }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('button', { name: 'Settings' }).getAttribute('aria-current')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(hermes.goTo).toHaveBeenCalledWith('/gwizabot-settings')
+
+    fireEvent.click(screen.getByRole('button', { name: /^Approvals/ }))
+    expect(hermes.goTo).toHaveBeenCalledWith('/approvals')
+
+    hermes.useCurrentPath.mockReturnValue('/gwizabot-settings')
+    view.rerender(<GwizaSidebar />)
+
+    expect(screen.getByRole('button', { name: 'Settings' }).getAttribute('aria-current')).toBe('page')
+  })
+
+  it('marks no Agent while Approvals or Settings is on screen', () => {
+    hermes.useOpenConversationId.mockReturnValue('c-keza')
+    hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'keza', name: 'Keza', chatSessionId: 'c-keza' })], reach: 'ready' })
+    hermes.useCurrentPath.mockReturnValue('/approvals')
+
+    render(<GwizaSidebar />)
+
+    expect(screen.getByText('Keza').closest('button')?.getAttribute('aria-current')).toBeNull()
+  })
+
+  it('reminds the Owner of waiting requests whichever page is open', () => {
+    render(<GwizaSidebar />)
+
+    expect(books.useApprovalReminders).toHaveBeenCalled()
+  })
+
+  it('marks an Agent that has a request waiting, whatever the engine says about its conversation', () => {
+    hermes.useAgents.mockReturnValue({
+      agents: [agent({ id: 'keza', name: 'Keza', status: 'Please post the word hello' }), agent({ id: 'mutoni', name: 'Mutoni' })],
+      reach: 'ready'
+    })
+    books.useApprovals.mockReturnValue({
+      waiting: [{ callId: 't1', agentId: 'keza' }] as never,
+      decided: [],
+      known: true,
+      unreachable: false,
+      refresh: () => {}
+    })
+
+    render(<GwizaSidebar />)
+
+    const row = screen.getByText('Keza').closest('button') as HTMLElement
+
+    expect(row.textContent).toContain('Waiting for your Approval')
+    expect(row.querySelector('[aria-label="Needs you"]')).toBeTruthy()
+    expect((screen.getByText('Mutoni').closest('button') as HTMLElement).querySelector('[aria-label="Needs you"]')).toBeNull()
   })
 })

@@ -9,11 +9,18 @@ export const missionControl = {
   },
   status: {
     working: (n: number) => `${n} working`,
-    needsYou: 'Needs you'
+    needsYou: 'Needs you',
+    spent: (spent: string, budget: string) => `${spent} of ${budget} today`,
+    spentOnly: (spent: string) => `${spent} today`
   },
   needsYou: {
     title: 'Needs you',
     waiting: (name: string) => `${name} is waiting for you`,
+    asks: (name: string) => `${name} wants to send this`,
+    approve: 'Approve',
+    decline: 'Decline',
+    read: 'Read it first',
+    changeBudgets: 'Change Budgets',
     open: 'Open conversation',
     none: 'Nothing is waiting for you.'
   },

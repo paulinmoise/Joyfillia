@@ -1,0 +1,57 @@
+export const approvals = {
+  title: 'Approvals',
+  subtitle: 'Nothing leaves your Company until you say yes.',
+  waiting: {
+    title: 'Waiting for you',
+    listLabel: 'Requests waiting for you',
+    count: (n: number) => `${n} waiting`,
+    none: 'Nothing is waiting for you.'
+  },
+  earlier: {
+    title: 'Earlier today',
+    none: 'Nothing was decided today.'
+  },
+  kinds: {
+    email: 'Email',
+    message: 'Message',
+    web: 'Web request',
+    tool: 'Connected app'
+  },
+  ago: {
+    now: 'just now',
+    minutes: (n: number) => `${n} min ago`,
+    hours: (n: number) => `${n} h ago`
+  },
+  meta: (agent: string, ago: string) => `${agent} · ${ago}`,
+  outcome: {
+    waiting: 'Waiting for you',
+    approved: (ago: string) => `You approved it ${ago}`,
+    declined: (ago: string) => `You declined it ${ago}`,
+    timed_out: 'Nobody answered within a day',
+    cancelled: 'Cancelled before you answered',
+    lost: 'Lost when the engine restarted. Ask again'
+  },
+  detail: {
+    asks: (agent: string) => `${agent} wants to send this`,
+    to: 'To',
+    subject: 'Subject',
+    text: 'Text',
+    notKnown: 'Not shown by the request',
+    command: 'What exactly will run',
+    approve: 'Approve',
+    decline: 'Decline',
+    open: 'Open conversation',
+    answering: 'Sending your answer…',
+    failed: "That didn't work. Open the conversation to answer there.",
+    openFailed: "Couldn't open this conversation"
+  },
+  states: {
+    loading: 'Looking for requests…',
+    unreachable: "Can't reach your Agents' requests. Trying again…",
+    stale: 'This list may be out of date. Trying again…'
+  },
+  reminder: {
+    title: (agent: string) => `${agent} is still waiting for your answer`,
+    open: 'Open Approvals'
+  }
+} as const

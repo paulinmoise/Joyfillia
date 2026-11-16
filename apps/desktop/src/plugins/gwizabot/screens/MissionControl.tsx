@@ -1,10 +1,14 @@
 import { type FormEvent, type ReactNode, useState } from 'react'
 
-import type { GwizaAgent } from '../agents'
+import { faceOf, type GwizaAgent } from '../agents'
+import type { ApprovalRequest, Spend } from '../books/api'
+import { budgetReasons, dollars } from '../books/model'
+import { type Answers, useAnswers } from '../books/useAnswers'
+import { useApprovals, useSpend } from '../books/useBooks'
 import { useNow } from '../clock'
-import { openAgentChat, openHireAgent, sendToChiefOfStaff, useAgents } from '../hermes'
+import { goTo, openAgentChat, openHireAgent, sendToChiefOfStaff, useAgents } from '../hermes'
 import { t } from '../i18n'
-import { greeting, liveNow, needsYou, summaryLine, todayLine } from '../missionControl'
+import { greeting, liveNow, summaryLine, todayLine, waitingBesides } from '../missionControl'
 import { cn } from '../ui/cn'
 import { AGENT_BG } from '../ui/components/agentColor'
 import { CountBadge, StatusDot } from '../ui/components/Badge'
@@ -15,13 +19,31 @@ import { Mascot } from '../ui/mascots/Mascot'
 
 const text = t.missionControl
 const shell = t.shell
+const APPROVALS = '/approvals'
+const SETTINGS = '/gwizabot-settings'
+
+/** "$0.42 of $2.00 today", or "$0.42 today" when the Company has no Budget. */
+function spentLine(spend: Spend): string {
+  const budget = spend.budgets.companyPerDay
+
+  return budget === null ? text.status.spentOnly(dollars(spend.company)) : text.status.spent(dollars(spend.company), dollars(budget))
+}
 
 /** The Owner's home page: what needs them, what is moving, and a box to tell the Chief of Staff what they need. */
 export function MissionControl() {
   const { agents, reach } = useAgents()
   // Ticks, so a window left open overnight greets the Owner with the right day.
   const now = new Date(useNow())
-  const waiting = needsYou(agents)
+  const { waiting: asked, refresh } = useApprovals()
+  const { spend } = useSpend()
+  const answers = useAnswers(refresh)
+  // A request answered here leaves at once; the engine's list catches up at its next refresh.
+  const requests = asked.filter(request => !answers.isAnswered(request.callId))
+  // An Agent is not listed a second time for the request already shown.
+  const waiting = waitingBesides(agents, requests)
+  const names = Object.fromEntries(agents.map(agent => [agent.id, agent.name]))
+  const paused = spend ? budgetReasons(spend, names) : []
+  const needing = requests.length + waiting.length + paused.length
   const working = liveNow(agents)
   const chief = agents.find(agent => agent.mascot === 'gwiza')
 
@@ -34,11 +56,17 @@ export function MissionControl() {
         {reach === 'ready' && agents.length > 0 && (
           <Glass className="flex h-[42px] items-center gap-2 rounded-field pr-1.5 pl-3.5">
             <span className="pr-1 text-small font-semibold whitespace-nowrap text-ink-mid">{text.status.working(working.length)}</span>
-            {waiting.length > 0 && (
+            {/* Only an amount that was counted is shown. Until then there is no figure at all. */}
+            {spend && (
+              <span className="border-l border-ink/12 pr-1 pl-2.5 text-small font-semibold whitespace-nowrap text-ink-mid tabular-nums">
+                {spentLine(spend)}
+              </span>
+            )}
+            {needing > 0 && (
               <span className="flex items-center gap-1.5 rounded-tile bg-signal py-[5px] pr-2.5 pl-3 text-small font-bold">
                 {text.status.needsYou}
                 <CountBadge size={18} tone="ink">
-                  {waiting.length}
+                  {needing}
                 </CountBadge>
               </span>
             )}
@@ -49,7 +77,7 @@ export function MissionControl() {
       <div className="flex shrink-0 flex-col items-center gap-1 pt-2 text-center">
         {/* The Owner's name joins the greeting once setup has asked for it. */}
         <h1 className="font-display text-display font-semibold tracking-display">{greeting(now.getHours(), '')}</h1>
-        {reach === 'ready' && <p className="text-lead text-ink-soft">{summaryLine(agents)}</p>}
+        {reach === 'ready' && <p className="text-lead text-ink-soft">{summaryLine(agents, needing)}</p>}
       </div>
 
       {reach !== 'ready' ? (
@@ -66,7 +94,7 @@ export function MissionControl() {
       ) : (
         <>
           <div className="flex w-full shrink-0 gap-3.5">
-            <NeedsYou waiting={waiting} />
+            <NeedsYou agents={agents} answers={answers} paused={paused} requests={requests} waiting={waiting} />
             <Card title={text.missions.title}>
               <p className="border-t border-ink/12 pt-3 text-body text-ink-soft">{text.missions.later}</p>
             </Card>
@@ -94,19 +122,85 @@ function Card({ children, hero, title, trailing }: { children: ReactNode; hero?:
   )
 }
 
-function NeedsYou({ waiting }: { waiting: GwizaAgent[] }) {
+function NeedsYou({
+  agents,
+  answers,
+  paused,
+  requests,
+  waiting
+}: {
+  agents: GwizaAgent[]
+  answers: Answers
+  /** One line per Budget that is used up. */
+  paused: string[]
+  requests: ApprovalRequest[]
+  waiting: GwizaAgent[]
+}) {
+  const count = paused.length + requests.length + waiting.length
+
   return (
-    <Card hero title={text.needsYou.title} trailing={waiting.length > 0 && <CountBadge>{waiting.length}</CountBadge>}>
-      {waiting.length === 0 ? (
+    <Card hero title={text.needsYou.title} trailing={count > 0 && <CountBadge>{count}</CountBadge>}>
+      {count === 0 ? (
         <p className="border-t border-line pt-3 text-body text-ink-soft">{text.needsYou.none}</p>
       ) : (
         <ul className="flex flex-col">
+          {paused.length > 0 && (
+            <li className="flex flex-col items-start gap-2 border-t border-line py-3.5 last:pb-0">
+              {paused.map(reason => (
+                <p className="text-body-lg leading-[21px] font-bold" key={reason}>
+                  {reason}
+                </p>
+              ))}
+              <Button onClick={() => goTo(SETTINGS)}>{text.needsYou.changeBudgets}</Button>
+            </li>
+          )}
+          {requests.map(request => (
+            <WaitingRequest
+              answers={answers}
+              from={agents.find(agent => agent.id === request.agentId)}
+              key={request.callId}
+              request={request}
+            />
+          ))}
           {waiting.map(agent => (
             <WaitingAgent agent={agent} key={agent.id} />
           ))}
         </ul>
       )}
     </Card>
+  )
+}
+
+/** Something an Agent wants to send outside the Company: answer it here, or read it in full first. */
+function WaitingRequest({ answers, from, request }: { answers: Answers; from: GwizaAgent | undefined; request: ApprovalRequest }) {
+  const busy = answers.isBusy(request.callId)
+
+  return (
+    <li className="flex items-start gap-3 border-t border-line py-3.5 last:pb-0">
+      <Mascot name={from?.mascot ?? faceOf(request.agentId)} size={44} />
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex flex-col gap-0.5">
+          <div className="text-body-lg leading-[21px] font-bold">{text.needsYou.asks(from?.name ?? request.agentId)}</div>
+          <div className="line-clamp-2 text-small break-words text-ink-quiet">{request.summary}</div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button disabled={busy} onClick={() => answers.answer(request, 'once')}>
+            {text.needsYou.approve}
+          </Button>
+          <Button disabled={busy} onClick={() => answers.answer(request, 'deny')} variant="outline">
+            {text.needsYou.decline}
+          </Button>
+          <button className="px-1 text-small font-bold underline decoration-1" onClick={() => goTo(APPROVALS)} type="button">
+            {text.needsYou.read}
+          </button>
+        </div>
+        {answers.hasFailed(request.callId) && (
+          <p className="text-small font-semibold text-stop-ink" role="alert">
+            {t.approvals.detail.failed}
+          </p>
+        )}
+      </div>
+    </li>
   )
 }
 

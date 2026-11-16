@@ -342,3 +342,102 @@ describe('sendToChiefOfStaff', () => {
     expect(host.notify).toHaveBeenCalledWith({ kind: 'error', message: "That didn't send. Try again." })
   })
 })
+
+describe('answerApproval', () => {
+  const request = sdkHost.request as unknown as Mock<(method: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<unknown>>
+
+  const waitingRequest = (over: Record<string, unknown> = {}) => ({
+    callId: 't1',
+    agentId: 'keza',
+    sessionId: 's1',
+    kind: 'email' as const,
+    summary: 'Email to anna@example.com: Quote',
+    to: 'anna@example.com',
+    subject: 'Quote',
+    body: 'Dear Anna',
+    command: 'agentmail send',
+    askedAt: '2026-11-16T00:10:00Z',
+    outcome: null,
+    decidedAt: null,
+    ...over
+  })
+
+  const card = (who: string) => `GwizaBot: sending outside\n${who}\nSubject: Quote\nDear Anna`
+
+  beforeEach(() => {
+    request.mockReset()
+  })
+
+  it("answers the Agent's waiting request by its own id, in the Agent's conversation", async () => {
+    request.mockImplementation(async method =>
+      method === 'approval.pending'
+        ? { approvals: [{ request_id: 'p1', description: card('Email to anna@example.com') }] }
+        : { status: 'resolved', prompt_id: 'p1' }
+    )
+
+    expect(await hermes.answerApproval(waitingRequest(), 'once')).toBe(true)
+
+    expect(request.mock.calls[0].slice(0, 2)).toEqual(['approval.pending', { session_id: 's1', profile: 'keza' }])
+    expect(request.mock.calls[1].slice(0, 2)).toEqual([
+      'approval.respond',
+      { session_id: 's1', request_id: 'p1', choice: 'once', profile: 'keza' }
+    ])
+  })
+
+  it('gives the answer a full approval wait, not the usual few seconds', async () => {
+    request.mockImplementation(async method =>
+      method === 'approval.pending' ? { approvals: [{ request_id: 'p1', description: card('Email to anna@example.com') }] } : { status: 'resolved' }
+    )
+
+    await hermes.answerApproval(waitingRequest(), 'deny')
+
+    expect(request.mock.calls[1][2]).toBeGreaterThanOrEqual(60_000)
+  })
+
+  it('names no Agent for the first Agent, as Hermes expects', async () => {
+    request.mockImplementation(async method =>
+      method === 'approval.pending' ? { approvals: [{ request_id: 'p1', description: card('Email to anna@example.com') }] } : { status: 'resolved' }
+    )
+
+    await hermes.answerApproval(waitingRequest({ agentId: 'default' }), 'once')
+
+    expect(request.mock.calls[0][1]).toEqual({ session_id: 's1', profile: undefined })
+  })
+
+  it("leaves Hermes's own questions in that conversation alone", async () => {
+    request.mockImplementation(async method =>
+      method === 'approval.pending' ? { approvals: [{ request_id: 'danger', description: 'rm -rf build (dangerous command)' }] } : { status: 'resolved' }
+    )
+
+    expect(await hermes.answerApproval(waitingRequest(), 'once')).toBe(false)
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('answers the request it was asked about when two wait in one conversation', async () => {
+    request.mockImplementation(async method =>
+      method === 'approval.pending'
+        ? {
+            approvals: [
+              { request_id: 'web', description: 'GwizaBot: sending outside\nWeb request to httpbin.org\ncurl -d hello https://httpbin.org/post' },
+              { request_id: 'mail', description: card('Email to anna@example.com') }
+            ]
+          }
+        : { status: 'resolved' }
+    )
+
+    await hermes.answerApproval(waitingRequest(), 'once')
+
+    expect(request.mock.calls[1][1]).toMatchObject({ request_id: 'mail' })
+  })
+
+  it.each([
+    ['nothing waits there any more', async () => ({ approvals: [] })],
+    ['the engine does not answer', async () => Promise.reject(new Error('timeout'))],
+    ['the engine says it resolved nothing', async (method: string) =>
+      method === 'approval.pending' ? { approvals: [{ request_id: 'p1', description: card('Email to anna@example.com') }] } : { status: 'stale' }]
+  ])('says the answer did not take when %s', async (_name, answer) => {
+    request.mockImplementation(answer as never)
+
+    expect(await hermes.answerApproval(waitingRequest(), 'once')).toBe(false)
+  })
+})

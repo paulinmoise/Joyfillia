@@ -28,13 +28,19 @@ export function liveNow(agents: GwizaAgent[]): GwizaAgent[] {
   return agents.filter(agent => agent.state === 'working')
 }
 
-/** The one line under the greeting. */
-export function summaryLine(agents: GwizaAgent[]): string {
+/** The Agents waiting for the Owner for a reason that is not already listed as a request of theirs. */
+export function waitingBesides(agents: GwizaAgent[], requests: { agentId: string }[]): GwizaAgent[] {
+  const askers = new Set(requests.map(request => request.agentId))
+
+  return needsYou(agents).filter(agent => !askers.has(agent.id))
+}
+
+/** The one line under the greeting. `waiting` is how many things need the Owner, when the caller
+ *  has counted more than Agents: requests to send something, a Budget that is used up. */
+export function summaryLine(agents: GwizaAgent[], waiting = needsYou(agents).length): string {
   if (agents.length === 0) {
     return text.summary.noAgents
   }
-
-  const waiting = needsYou(agents).length
 
   if (waiting > 0) {
     return text.summary.needsYou(waiting)
