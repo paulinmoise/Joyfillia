@@ -40,6 +40,18 @@ pnpm run test:desktop:platforms
 
 The results on the untouched release are recorded in `..\gwizabot\docs\research\2026-11-16-fork-first-run.md`. A failure listed there is not a GwizaBot regression.
 
+## State after stage 2 (16 November 2026)
+
+Added: the Brain. `gwizabot-engine/addon/gwizabot` is a Hermes memory add-on that every Agent loads; all copies share one store, `<data folder>\gwizabot\brain.db`, which also holds the Workspace register. The same folder serves the web API behind the Brain screen (`/brain`). Agents record with `brain_remember`, search with `brain_search`, and are given matching Memories with each question. An Agent wears its GwizaBot mascot on Hermes's own screens too. What was run and seen: `..\gwizabot\docs\research\2026-11-16-brain-first-run.md`.
+
+Known gaps of this stage:
+
+1. **A hired Agent joins the Brain only after the engine restarts**, when Hermes's hire dialog has already sent it a first message. GwizaBot's own hiring flow must create the Agent, attach it (`POST /api/plugins/gwizabot/agents/attach`), and only then speak to it.
+2. **The Brain's access rules are not a sandbox.** An Agent with Hermes's file tools can read the data folder.
+3. **Not shown yet:** conflicts between Memories, AutoWiki, the Vault card, a count of Private notes.
+4. **Smaller faults left from the review** are listed at the end of the first-run note.
+5. **Not checked:** the Brain screen at 1280 x 640 and by keyboard only.
+
 ## State after stage 1 (16 November 2026)
 
 What GwizaBot adds so far: the name and icon, the design tokens and shared parts, the default skin, the sidebar on real Agents, and Mission Control as the start page. The plan, its results and every decision are in the docs repository: `..\gwizabot\docs\superpowers\plans\`, `..\gwizabot\docs\research\2026-11-16-plan-1-ledger.md`.
