@@ -20,6 +20,10 @@ sys.modules["brain_store"] = store_part
 spec.loader.exec_module(store_part)
 
 store = store_part.BrainStore(folder)
+try:
+    store.create_workspace("Bakery")
+except ValueError:
+    pass  # another writer made it first
 for n in range(count):
     store.record(text=f"writer {tag} fact {n}", layer="workspace", workspace_id=1, recorded_by=f"agent-{tag}",
                  stated_by_owner=False, source_kind="conversation")

@@ -25,9 +25,18 @@ def folder(root):
     return root / "gwizabot"
 
 
+def with_two_workspaces(store):
+    """Workspaces 1 and 2, which the Memories in these tests live in."""
+    store.create_workspace("Bakery")
+    store.create_workspace("Lending")
+    return store
+
+
 @pytest.fixture
 def store(folder):
-    opened = BrainStore(folder, now=Clock())
+    clock = Clock()
+    opened = with_two_workspaces(BrainStore(folder, now=clock))
+    clock.second = 0
     yield opened
     opened.close()
 
@@ -62,7 +71,7 @@ def test_a_memory_comes_back_with_everything_it_carries(store):
 
 
 def test_it_is_still_there_after_closing_and_reopening(folder):
-    first = BrainStore(folder)
+    first = with_two_workspaces(BrainStore(folder))
     recorded = by_agent(first, "Rent is due on the 5th")
     first.close()
 
@@ -111,7 +120,7 @@ def test_correcting_a_memory_that_is_not_there_says_so(store):
 
 
 def test_a_deleted_memory_is_gone_from_search_and_from_the_file(folder):
-    store = BrainStore(folder)
+    store = with_two_workspaces(BrainStore(folder))
     kept = by_agent(store, "The landlord is called Mugisha")
     gone = by_agent(store, "The safe code word is zanzibar")
 
@@ -298,7 +307,7 @@ def test_opening_retries_while_the_file_is_locked(folder):
     store = BrainStore(folder, attempts=20, wait_s=0.05, busy_ms=10)
     release.join()
 
-    assert by_agent(store, "Written after the wait").id == 1
+    assert by_agent(with_two_workspaces(store), "Written after the wait").id == 1
     store.close()
 
 

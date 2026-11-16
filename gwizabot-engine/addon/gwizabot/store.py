@@ -12,7 +12,7 @@ import re
 import sqlite3
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,6 +21,7 @@ STORE_FILE = "brain.db"
 PROBLEMS_FILE = "problems.jsonl"
 MAX_TEXT = 2000
 """Longest Memory, in characters. A Memory is one piece of knowledge, not a document."""
+MAX_WORKSPACE_NAME = 60
 
 OWNER = "owner"
 LAYERS = ("company", "workspace")
@@ -70,6 +71,19 @@ class Scope:
 
 EVERYTHING = Scope(company=True, workspace_ids=frozenset(), everything=True)
 """The Owner's view."""
+
+
+@dataclass(frozen=True)
+class Workspace:
+    """One business or venture inside the Company, and the Agents assigned to it."""
+
+    id: int
+    name: str
+    member_ids: tuple[str, ...]
+    """Agents that read and write this Workspace's memory."""
+    reader_ids: tuple[str, ...]
+    """Agents that only read it."""
+    memory_count: int
 
 
 def fts_query(text: str, *, prefix: bool = False) -> str:
@@ -144,6 +158,25 @@ _SCHEMA = (
         END
         """,
     ),
+    # 2: the Workspace register, and which Agents have loaded the Brain.
+    (
+        """
+        CREATE TABLE workspaces (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+            created_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE workspace_agents (
+            workspace_id INTEGER NOT NULL,
+            agent_id TEXT NOT NULL,
+            role TEXT NOT NULL CHECK (role IN ('member', 'reader')),
+            PRIMARY KEY (workspace_id, agent_id)
+        )
+        """,
+        "CREATE TABLE agents_seen (agent_id TEXT PRIMARY KEY, at TEXT NOT NULL)",
+    ),
 )
 
 _COLUMNS = "id, text, layer, workspace_id, recorded_by, stated_by_owner, source_kind, source_ref, recorded_at, edited_at"
@@ -175,6 +208,24 @@ def _checked_place(layer: str, workspace_id: int | None) -> None:
         raise ValueError("A Memory lives in Company memory or in a Workspace.")
     if (layer == "workspace") != (workspace_id is not None):
         raise ValueError("A Workspace Memory names its Workspace, and a Company Memory names none.")
+
+
+def _checked_name(name: str) -> str:
+    name = name.strip() if isinstance(name, str) else ""
+    if not name:
+        raise ValueError("A Workspace needs a name.")
+    if len(name) > MAX_WORKSPACE_NAME:
+        raise ValueError(f"A Workspace name can be at most {MAX_WORKSPACE_NAME} characters.")
+    return name
+
+
+def _agent_ids(agent_ids: Iterable[str]) -> list[str]:
+    return sorted({agent.strip() for agent in agent_ids if isinstance(agent, str) and agent.strip()})
+
+
+def _must_exist(db: sqlite3.Connection, workspace_id: int | None) -> None:
+    if workspace_id is not None and db.execute("SELECT 1 FROM workspaces WHERE id = ?", (workspace_id,)).fetchone() is None:
+        raise ValueError("There is no such Workspace.")
 
 
 class BrainStore:
@@ -284,6 +335,7 @@ class BrainStore:
             raise ValueError("A Memory names who recorded it.")
 
         def work(db: sqlite3.Connection) -> int:
+            _must_exist(db, workspace_id)
             return db.execute(
                 "INSERT INTO memories (text, layer, workspace_id, recorded_by, stated_by_owner, source_kind,"
                 " source_ref, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -300,7 +352,7 @@ class BrainStore:
 
     def move(self, memory_id: int, *, layer: str, workspace_id: int | None) -> Memory:
         _checked_place(layer, workspace_id)
-        self._change(memory_id, "layer = ?, workspace_id = ?", (layer, workspace_id))
+        self._change(memory_id, "layer = ?, workspace_id = ?", (layer, workspace_id), workspace_id=workspace_id)
         return self._existing(memory_id)
 
     def replace_note(self, *, recorded_by: str, old_text: str, new_text: str) -> Memory | None:
@@ -333,8 +385,9 @@ class BrainStore:
                     pass  # another program is reading; its own next checkpoint clears it
         return removed
 
-    def _change(self, memory_id: int, assignments: str, values: tuple) -> None:
+    def _change(self, memory_id: int, assignments: str, values: tuple, *, workspace_id: int | None = None) -> None:
         def work(db: sqlite3.Connection) -> None:
+            _must_exist(db, workspace_id)
             if db.execute(f"UPDATE memories SET {assignments} WHERE id = ?", (*values, memory_id)).rowcount == 0:
                 raise LookupError(f"There is no Memory {memory_id}.")
 
@@ -399,3 +452,114 @@ class BrainStore:
                 "journal": self._db.execute("PRAGMA journal_mode").fetchone()[0],
                 "memories": self._db.execute("SELECT count(*) FROM memories").fetchone()[0],
             }
+
+    def counts(self, *, today_from: str) -> dict:
+        """How many Memories each layer holds, and how many were recorded since `today_from` (UTC)."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT coalesce(sum(layer = 'company'), 0), coalesce(sum(layer = 'workspace'), 0),"
+                " coalesce(sum(recorded_at >= ?), 0) FROM memories",
+                (today_from,),
+            ).fetchone()
+        return {"company": row[0], "workspace": row[1], "new_today": row[2]}
+
+    # ── the Workspace register ───────────────────────────────────────────────
+
+    def workspaces(self) -> list[Workspace]:
+        """Every Workspace, oldest first."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT w.id, w.name, (SELECT count(*) FROM memories m WHERE m.workspace_id = w.id)"
+                " FROM workspaces w ORDER BY w.id"
+            ).fetchall()
+            agents = self._db.execute(
+                "SELECT workspace_id, agent_id, role FROM workspace_agents ORDER BY agent_id"
+            ).fetchall()
+        return [
+            Workspace(
+                id=ident,
+                name=name,
+                member_ids=tuple(a for w, a, role in agents if w == ident and role == "member"),
+                reader_ids=tuple(a for w, a, role in agents if w == ident and role == "reader"),
+                memory_count=count,
+            )
+            for ident, name, count in rows
+        ]
+
+    def _workspace(self, workspace_id: int) -> Workspace:
+        for workspace in self.workspaces():
+            if workspace.id == workspace_id:
+                return workspace
+        raise LookupError(f"There is no Workspace {workspace_id}.")
+
+    def create_workspace(self, name: str) -> Workspace:
+        name = _checked_name(name)
+
+        def work(db: sqlite3.Connection) -> int:
+            try:
+                return db.execute(
+                    "INSERT INTO workspaces (name, created_at) VALUES (?, ?)", (name, self._now())
+                ).lastrowid
+            except sqlite3.IntegrityError:
+                raise ValueError(f'There is already a Workspace called "{name}".') from None
+
+        return self._workspace(self._write(work))
+
+    def rename_workspace(self, workspace_id: int, name: str) -> Workspace:
+        name = _checked_name(name)
+
+        def work(db: sqlite3.Connection) -> None:
+            try:
+                changed = db.execute("UPDATE workspaces SET name = ? WHERE id = ?", (name, workspace_id)).rowcount
+            except sqlite3.IntegrityError:
+                raise ValueError(f'There is already a Workspace called "{name}".') from None
+            if changed == 0:
+                raise LookupError(f"There is no Workspace {workspace_id}.")
+
+        self._write(work)
+        return self._workspace(workspace_id)
+
+    def set_members(self, workspace_id: int, agent_ids: Iterable[str]) -> Workspace:
+        """Make exactly these Agents the Members. A Reader who becomes a Member stops being a Reader."""
+        return self._set_role(workspace_id, "member", _agent_ids(agent_ids))
+
+    def set_readers(self, workspace_id: int, agent_ids: Iterable[str]) -> Workspace:
+        """Make exactly these Agents the Readers. An Agent that is a Member is left as a Member."""
+        return self._set_role(workspace_id, "reader", _agent_ids(agent_ids))
+
+    def _set_role(self, workspace_id: int, role: str, agents: list[str]) -> Workspace:
+        def work(db: sqlite3.Connection) -> None:
+            if db.execute("SELECT 1 FROM workspaces WHERE id = ?", (workspace_id,)).fetchone() is None:
+                raise LookupError(f"There is no Workspace {workspace_id}.")
+            db.execute("DELETE FROM workspace_agents WHERE workspace_id = ? AND role = ?", (workspace_id, role))
+            for agent in agents:
+                if role == "member":
+                    db.execute(
+                        "INSERT OR REPLACE INTO workspace_agents (workspace_id, agent_id, role) VALUES (?, ?, 'member')",
+                        (workspace_id, agent),
+                    )
+                else:
+                    db.execute(
+                        "INSERT OR IGNORE INTO workspace_agents (workspace_id, agent_id, role) VALUES (?, ?, 'reader')",
+                        (workspace_id, agent),
+                    )
+
+        self._write(work)
+        return self._workspace(workspace_id)
+
+    # ── which Agents are connected ───────────────────────────────────────────
+
+    def note_seen(self, agent_id: str) -> None:
+        """That Agent has just loaded the Brain."""
+        self._write(
+            lambda db: db.execute(
+                "INSERT INTO agents_seen (agent_id, at) VALUES (?, ?)"
+                " ON CONFLICT (agent_id) DO UPDATE SET at = excluded.at",
+                (agent_id, self._now()),
+            )
+        )
+
+    def seen(self) -> dict[str, str]:
+        """When each Agent last loaded the Brain, by Agent id."""
+        with self._lock:
+            return dict(self._db.execute("SELECT agent_id, at FROM agents_seen ORDER BY agent_id").fetchall())
