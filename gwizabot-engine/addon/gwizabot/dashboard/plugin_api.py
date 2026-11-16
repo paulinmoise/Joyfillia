@@ -1,6 +1,7 @@
-"""The Owner's web API for the Brain. Hermes mounts `router` at /api/plugins/gwizabot/.
+"""The Owner's web API for the Brain and the books. Hermes mounts `router` at /api/plugins/gwizabot/.
 
-This is the Owner's view: it sees every Memory and every Workspace. Hermes's gateway
+This is the Owner's view: it sees every Memory and every Workspace, what every Agent spent,
+and what every Agent asked to send outside. Hermes's gateway
 already refuses any call that does not carry the desktop app's own credentials.
 
 Hermes imports this file by itself, under a name of its own, so the rest of the add-on
@@ -234,6 +235,67 @@ def change_workspace(workspace_id: int, payload: dict = Body(...)) -> dict:
         raise LookupError(f"There is no Workspace {workspace_id}.")
 
 
+# ── spending, Budgets and Approval requests ──────────────────────────────────
+
+
+def _budgets(budgets: Any) -> dict:
+    return {"company_per_day": budgets.company_per_day, "agent_per_day": budgets.agent_per_day}
+
+
+@router.get("/spend")
+def spend(today_from: str = Query(...)) -> dict:
+    """What was spent since `today_from` (the Owner's local midnight, as UTC), against the Budgets."""
+    budget = _part("budget")
+    with _store() as store:
+        books = _part("books").Books(store)
+        spent, budgets = books.spent(since=today_from), budget.read_budgets(books.setting)
+    agents = sorted(set(_part("attach").agent_homes(_root())) | set(spent.by_agent))
+    paused = {agent: budget.reached(agent, spent, budgets) for agent in agents}
+    company = next((found for found in paused.values() if found and found.which == "company"), None)
+    if company is None and budgets.company_per_day is not None and spent.company >= budgets.company_per_day:
+        company = budget.Reached("company", budgets.company_per_day, spent.company)
+    return {
+        "company": spent.company,
+        "by_agent": spent.by_agent,
+        "unpriced_calls": spent.unpriced_calls,
+        "unpriced_models": list(spent.unpriced_models),
+        "budgets": _budgets(budgets),
+        "reached": None if company is None else asdict(company),
+        "paused_agents": [agent for agent, found in paused.items() if found],
+    }
+
+
+@router.put("/budgets")
+def set_budgets(change: dict = Body(...)) -> dict:
+    """Change one Budget or both. A key left out is not changed; null means no limit."""
+    budget = _part("budget")
+    keys = {"company_per_day": budget.COMPANY_KEY, "agent_per_day": budget.AGENT_KEY}
+    with _refusals():
+        # Every amount is checked before any is kept: one refused amount changes neither Budget.
+        kept = {key: budget.store_value(budget.checked_amount(change[name])) for name, key in keys.items() if name in change}
+    with _store() as store:
+        books = _part("books").Books(store)
+        for key, value in kept.items():
+            books.set_setting(key, value)
+        return {"budgets": _budgets(budget.read_budgets(books.setting))}
+
+
+@router.get("/approvals")
+def approvals(today_from: str = Query(...)) -> dict:
+    """Everything that waits for the Owner, oldest first, and what was decided or lost since `today_from`."""
+    guard = _part("guard")
+    with _store() as store:
+        books = _part("books").Books(store)
+        try:
+            # Whatever was asked before this engine started can no longer be answered.
+            guard.lose_stale_requests(books, None, guard.STARTED_AT)
+        except Exception:
+            pass  # the list is still worth showing; the next call tries again
+        waiting = books.requests(waiting=True, limit=_MAX_LIST)
+        decided = books.requests(waiting=False, since=today_from, limit=_MAX_LIST)
+    return {"waiting": [asdict(request) for request in waiting], "decided": [asdict(request) for request in decided]}
+
+
 @router.post("/agents/attach")
 def attach_agents() -> dict:
     """Give every Agent the add-on and the setting that selects it. Safe to call at any time."""
@@ -241,5 +303,5 @@ def attach_agents() -> dict:
     installed = _root() / "plugins" / attach.ADDON_NAME
     if not (installed / "__init__.py").is_file():
         raise HTTPException(status_code=503, detail="The Brain add-on is not installed in the data folder.")
-    report = attach.attach_all(_root(), installed, write_setting=lambda home: attach.write_brain_setting(home))
+    report = attach.attach_all(_root(), installed, write_setting=lambda home: attach.write_agent_settings(home))
     return {"attached": report.attached, "unchanged": report.unchanged, "failed": report.failed}

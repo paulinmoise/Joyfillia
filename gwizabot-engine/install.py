@@ -10,10 +10,12 @@ again changes nothing. Restart the engine afterwards:
 
     python -m hermes_cli.main gateway restart --detach
 
-Two read-only flags look into the store instead of installing:
+Read-only flags look into the store instead of installing:
 
     python gwizabot-engine/install.py --list             each Memory's id, place and first words
     python gwizabot-engine/install.py --contains TEXT    yes or no: do those bytes occur anywhere in the store's files
+    python gwizabot-engine/install.py --spend            what was spent today, per Agent, against the Budgets
+    python gwizabot-engine/install.py --requests         what Agents asked to send outside: waiting, then decided
 """
 
 from __future__ import annotations
@@ -66,12 +68,57 @@ def contains(folder: Path, text: str) -> int:
     return 0
 
 
+def show_spend(folder: Path) -> int:
+    """Today's spending as the Budget hooks see it: the PC's own day, priced calls only."""
+    from datetime import datetime
+
+    store_part, budget = part("store"), part("budget")
+    store = store_part.BrainStore(folder)
+    try:
+        books = part("books").Books(store)
+        since = budget.start_of_day(datetime.now().astimezone())
+        spent, budgets = books.spent(since=since), budget.read_budgets(books.setting)
+        calls = store.read("SELECT count(*) FROM spend WHERE at >= ?", (since,))[0][0]
+    finally:
+        store.close()
+
+    def limit(amount: float | None) -> str:
+        return "no limit" if amount is None else f"${amount:,.2f}"
+
+    print(f"today since {since}: {calls} calls")
+    print(f"Company: ${spent.company:.4f} of {limit(budgets.company_per_day)}")
+    for agent, amount in spent.by_agent.items():
+        print(f"  {agent}: ${amount:.4f} of {limit(budgets.agent_per_day)}")
+    if spent.unpriced_calls:
+        print(f"not priced: {spent.unpriced_calls} calls ({', '.join(spent.unpriced_models)})")
+    return 0
+
+
+def show_requests(folder: Path) -> int:
+    """What Agents asked to send outside the Company. One line each; never the text that would be sent."""
+    store = part("store").BrainStore(folder)
+    try:
+        books = part("books").Books(store)
+        waiting, decided = books.requests(waiting=True), books.requests(waiting=False, limit=20)
+    finally:
+        store.close()
+    print(f"waiting: {len(waiting)}")
+    for request in waiting:
+        print(f"  {request.asked_at}  {request.agent:<10}  {request.kind:<8}  {request.summary}")
+    print(f"decided (latest {len(decided)}):")
+    for request in decided:
+        print(f"  {request.decided_at}  {request.agent:<10}  {request.outcome:<10}  {request.summary}")
+    return 0
+
+
 def main() -> int:
     from hermes_constants import get_default_hermes_root
 
     parser = argparse.ArgumentParser(description="Install the Brain add-on, or look into its store.")
     parser.add_argument("--list", action="store_true", help="print the Memories instead of installing")
     parser.add_argument("--contains", metavar="TEXT", help="print yes or no: do these bytes occur in the store's files")
+    parser.add_argument("--spend", action="store_true", help="print today's spending against the Budgets")
+    parser.add_argument("--requests", action="store_true", help="print what Agents asked to send outside")
     options = parser.parse_args()
 
     attach = part("attach")
@@ -81,12 +128,16 @@ def main() -> int:
         return list_memories(root / attach.ADDON_NAME)
     if options.contains is not None:
         return contains(root / attach.ADDON_NAME, options.contains)
+    if options.spend:
+        return show_spend(root / attach.ADDON_NAME)
+    if options.requests:
+        return show_requests(root / attach.ADDON_NAME)
 
     print(f"data folder: {root}")
     print("add-on: " + ("installed" if attach.place_copy(SOURCE, installed) else "already up to date"))
     print("web API: " + ("allowed" if attach.enable_web_api(root) else "already allowed"))
 
-    report = attach.attach_all(root, installed, write_setting=attach.write_brain_setting)
+    report = attach.attach_all(root, installed, write_setting=attach.write_agent_settings)
     for agent in report.attached:
         print(f"{agent}: attached")
     for agent in report.unchanged:

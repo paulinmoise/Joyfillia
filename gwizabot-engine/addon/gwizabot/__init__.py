@@ -19,6 +19,7 @@ from agent.memory_provider import MemoryProvider
 from . import recall
 from .access import home_for, scope_for, target_for, writable_for
 from .attach import ADDON_NAME, brain_root
+from .guard import on_agent_loaded, register_hooks
 from .store import MAX_TEXT, BrainStore, Workspace, note_problem
 
 _VERSION = int((Path(__file__).resolve().parent / "VERSION").read_text(encoding="utf-8").strip())
@@ -92,6 +93,7 @@ class BrainProvider(MemoryProvider):
             except Exception as error:
                 # Only the "is connected" mark failed. The Agent keeps the Brain.
                 self._problem("seen", error)
+            on_agent_loaded(store, self._agent)
 
     def shutdown(self) -> None:
         if self._store is not None:
@@ -265,3 +267,4 @@ def _names(workspaces: list[Workspace]) -> dict[int, str]:
 
 def register(ctx) -> None:
     ctx.register_memory_provider(BrainProvider())
+    register_hooks(ctx)

@@ -232,7 +232,7 @@ def test_attaching_reports_each_agent(client, root, monkeypatch):
         settings_written.append(home.name)
         return True
 
-    monkeypatch.setattr(api._part("attach"), "write_brain_setting", write)
+    monkeypatch.setattr(api._part("attach"), "write_agent_settings", write)
 
     report = client.post("/agents/attach").json()
 
@@ -244,3 +244,194 @@ def test_attaching_before_the_add_on_is_installed_says_so(client):
     refused = client.post("/agents/attach")
 
     assert refused.status_code == 503 and "installed" in refused.json()["detail"]
+
+
+# ── spending, Budgets and Approval requests ──────────────────────────────────
+
+books_part = part("books")
+budget = part("budget")
+DAY_FROM = "2026-11-15T15:00:00Z"
+DETAIL = {"to": "anna@example.com", "subject": "Quote", "body": "Dear Anna", "command": "agentmail send"}
+
+
+class At:
+    """A clock the test sets."""
+
+    def __init__(self, at: str = "2026-11-16T00:10:00Z") -> None:
+        self.at = at
+
+    def __call__(self) -> str:
+        return self.at
+
+
+@pytest.fixture
+def at() -> At:
+    return At()
+
+
+@pytest.fixture
+def books(root, at):
+    store = BrainStore(root / "gwizabot")
+    yield books_part.Books(store, now=at)
+    store.close()
+
+
+@pytest.fixture(autouse=True)
+def engine_started_long_ago(monkeypatch):
+    """The engine has been running since before anything in these tests was asked."""
+    monkeypatch.setattr(api._part("guard"), "STARTED_AT", "2026-11-01T00:00:00Z")
+
+
+def spend(books, call_id, agent, cost, model="m"):
+    books.record_spend(call_id=call_id, agent=agent, kind="turn", model=model, provider="p", tokens={}, cost_usd=cost)
+
+
+def ask(books, call_id, agent="keza"):
+    return books.open_request(call_id=call_id, agent=agent, session_id="s1", tool="terminal", kind="email",
+                              summary="Email to anna@example.com: Quote", detail=DETAIL)
+
+
+def test_spend_gives_todays_total_per_agent_the_budgets_and_who_is_paused(client, root, books, at):
+    (root / "profiles" / "teta").mkdir(parents=True)
+    (root / "profiles" / "teta" / "config.yaml").write_text("")
+    at.at = "2026-11-15T14:59:59Z"
+    spend(books, "yesterday", "keza", 5.0)
+    at.at = "2026-11-16T00:10:00Z"
+    spend(books, "r1", "keza", 1.25)
+    spend(books, "r2", "shema", 0.25)
+
+    answer = client.get("/spend", params={"today_from": DAY_FROM}).json()
+
+    assert answer == {
+        "company": 1.5, "by_agent": {"keza": 1.25, "shema": 0.25}, "unpriced_calls": 0, "unpriced_models": [],
+        "budgets": {"company_per_day": 2.0, "agent_per_day": 1.0}, "reached": None, "paused_agents": ["keza"],
+    }
+
+
+def test_spend_names_the_company_budget_when_it_is_reached_and_pauses_everyone(client, root, books):
+    (root / "profiles" / "teta").mkdir(parents=True)
+    (root / "profiles" / "teta" / "config.yaml").write_text("")
+    spend(books, "r1", "keza", 0.75)
+    spend(books, "r2", "shema", 1.5)
+
+    answer = client.get("/spend", params={"today_from": DAY_FROM}).json()
+
+    assert answer["reached"] == {"which": "company", "budget": 2.0, "spent": 2.25}
+    assert answer["paused_agents"] == ["default", "keza", "shema", "teta"]
+
+
+def test_spend_says_which_calls_could_not_be_priced(client, books):
+    spend(books, "r1", "keza", None, model="x/unknown")
+    spend(books, "r2", "keza", 0.5)
+
+    answer = client.get("/spend", params={"today_from": DAY_FROM}).json()
+
+    assert (answer["company"], answer["unpriced_calls"], answer["unpriced_models"]) == (0.5, 1, ["x/unknown"])
+
+
+def test_spend_with_no_limit_reports_no_budget_and_nobody_paused(client, books):
+    books.set_setting(budget.COMPANY_KEY, "")
+    books.set_setting(budget.AGENT_KEY, "")
+    spend(books, "r1", "keza", 50.0)
+
+    answer = client.get("/spend", params={"today_from": DAY_FROM}).json()
+
+    assert answer["budgets"] == {"company_per_day": None, "agent_per_day": None}
+    assert (answer["reached"], answer["paused_agents"]) == (None, [])
+
+
+def test_spend_on_a_day_with_nothing_spent_is_zero_with_the_starting_budgets(client):
+    assert client.get("/spend", params={"today_from": DAY_FROM}).json() == {
+        "company": 0.0, "by_agent": {}, "unpriced_calls": 0, "unpriced_models": [],
+        "budgets": {"company_per_day": 2.0, "agent_per_day": 1.0}, "reached": None, "paused_agents": [],
+    }
+
+
+def test_changing_one_budget_leaves_the_other(client):
+    changed = client.put("/budgets", json={"company_per_day": 2.5})
+
+    assert changed.status_code == 200
+    assert changed.json() == {"budgets": {"company_per_day": 2.5, "agent_per_day": 1.0}}
+    assert client.get("/spend", params={"today_from": DAY_FROM}).json()["budgets"] == {"company_per_day": 2.5, "agent_per_day": 1.0}
+
+
+def test_emptying_a_budget_removes_the_limit(client):
+    changed = client.put("/budgets", json={"agent_per_day": None}).json()
+
+    assert changed == {"budgets": {"company_per_day": 2.0, "agent_per_day": None}}
+
+
+def test_an_amount_is_kept_to_the_cent(client):
+    assert client.put("/budgets", json={"company_per_day": "3.456"}).json()["budgets"]["company_per_day"] == 3.46
+
+
+@pytest.mark.parametrize("amount", [0, -3, "lots", 10001, True, [2]])
+def test_an_amount_that_makes_no_sense_is_refused_in_words(client, amount):
+    refused = client.put("/budgets", json={"company_per_day": amount})
+
+    assert refused.status_code == 422
+    assert refused.json()["detail"] == "A Budget is an amount in dollars from $0.01 to $10,000, or empty for no limit."
+
+
+def test_one_refused_amount_changes_neither_budget(client):
+    refused = client.put("/budgets", json={"company_per_day": 5, "agent_per_day": "lots"})
+
+    assert refused.status_code == 422
+    assert client.get("/spend", params={"today_from": DAY_FROM}).json()["budgets"] == {"company_per_day": 2.0, "agent_per_day": 1.0}
+
+
+def test_approvals_lists_what_waits_and_what_was_decided_today(client, books, at):
+    at.at = "2026-11-15T10:00:00Z"
+    ask(books, "old")
+    books.close_request("old", "approved")
+    at.at = "2026-11-16T00:10:00Z"
+    ask(books, "first")
+    at.at = "2026-11-16T00:20:00Z"
+    ask(books, "second", "shema")
+    ask(books, "third")
+    at.at = "2026-11-16T00:30:00Z"
+    books.close_request("third", "declined")
+
+    answer = client.get("/approvals", params={"today_from": DAY_FROM}).json()
+
+    assert [request["call_id"] for request in answer["waiting"]] == ["first", "second"]
+    assert [(request["call_id"], request["outcome"]) for request in answer["decided"]] == [("third", "declined")]
+
+
+def test_a_request_shows_who_asks_what_and_to_whom(client, books):
+    ask(books, "t1")
+
+    [request] = client.get("/approvals", params={"today_from": DAY_FROM}).json()["waiting"]
+
+    assert request == {
+        "call_id": "t1", "agent": "keza", "session_id": "s1", "tool": "terminal", "kind": "email",
+        "summary": "Email to anna@example.com: Quote", "detail": DETAIL, "asked_at": "2026-11-16T00:10:00Z",
+        "outcome": None, "decided_at": None,
+    }
+
+
+def test_requests_asked_before_the_engine_started_are_shown_as_lost(client, books, at, monkeypatch):
+    ask(books, "before-the-restart")
+    at.at = "2026-11-16T00:20:00Z"
+    ask(books, "after-the-restart")
+    monkeypatch.setattr(api._part("guard"), "STARTED_AT", "2026-11-16T00:15:00Z")
+
+    answer = client.get("/approvals", params={"today_from": DAY_FROM}).json()
+
+    assert [request["call_id"] for request in answer["waiting"]] == ["after-the-restart"]
+    assert [(request["call_id"], request["outcome"]) for request in answer["decided"]] == [("before-the-restart", "lost")]
+
+
+def test_spend_and_approvals_need_the_day(client):
+    assert client.get("/spend").status_code == 422
+    assert client.get("/approvals").status_code == 422
+
+
+def test_an_unreadable_store_is_a_503_for_spend_and_approvals(client, root):
+    (root / "gwizabot").mkdir()
+    (root / "gwizabot" / "brain.db").write_bytes(b"this is not a database at all " * 200)
+
+    for call in (client.get("/spend", params={"today_from": DAY_FROM}), client.get("/approvals", params={"today_from": DAY_FROM}),
+                 client.put("/budgets", json={"company_per_day": 3})):
+        assert call.status_code == 503
+        assert call.json()["detail"] == "The Brain could not be reached."

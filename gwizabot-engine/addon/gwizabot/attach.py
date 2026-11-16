@@ -136,9 +136,9 @@ def attach_all(root: Path, source: Path, *, write_setting: Callable[[Path], bool
     return report
 
 
-def write_brain_setting(home: Path) -> bool:
-    """Select the Brain as that Agent's memory add-on. False when it already is."""
-    return _edit_settings(home, _select_brain)
+def write_agent_settings(home: Path) -> bool:
+    """Write the settings GwizaBot needs an Agent to have. False when they are all there already."""
+    return _edit_settings(home, _agent_settings)
 
 
 def enable_web_api(root: Path) -> bool:
@@ -146,12 +146,38 @@ def enable_web_api(root: Path) -> bool:
     return _edit_settings(root, _allow_web_api)
 
 
-def _select_brain(settings: dict) -> bool:
-    memory = settings.get("memory") if isinstance(settings.get("memory"), dict) else {}
-    if memory.get("provider") == ADDON_NAME:
-        return False
-    settings["memory"] = {**memory, "provider": ADDON_NAME}
-    return True
+APPROVAL_WAIT_S = 86400
+WAKE_PHRASE = "hey gbot"
+_HERMES_WAKE_PHRASE = "hey hermes"
+
+
+def _section(settings: dict, name: str) -> dict:
+    return dict(settings[name]) if isinstance(settings.get(name), dict) else {}
+
+
+def _agent_settings(settings: dict) -> bool:
+    """Bring an Agent's settings to what GwizaBot needs. True when anything had to change."""
+    wanted = {
+        # The Brain is the Agent's memory add-on.
+        "memory": {**_section(settings, "memory"), "provider": ADDON_NAME},
+        # An Agent waits a day for the Owner's answer, and approvals cannot be switched off:
+        # with them off, Hermes lets a send through without asking.
+        "approvals": {**_section(settings, "approvals"), "timeout": APPROVAL_WAIT_S},
+        # Hermes signs a new install up for Nous's free model service by itself. The Owner decided
+        # GwizaBot starts with it off (16 November 2026).
+        "nous": {**_section(settings, "nous"), "guest": False},
+        "wake_word": _section(settings, "wake_word"),
+    }
+    if wanted["approvals"].get("mode") == "off":
+        wanted["approvals"]["mode"] = "manual"
+    # Only the sherpa engine listens for the phrase that is written; the others listen for a
+    # trained "hey hermes" whatever the label says. A phrase the Owner chose is left alone.
+    phrase = wanted["wake_word"].get("phrase")
+    if not isinstance(phrase, str) or phrase.strip().lower() in ("", _HERMES_WAKE_PHRASE):
+        wanted["wake_word"].update(phrase=WAKE_PHRASE, provider="sherpa")
+    changed = any(settings.get(name) != section for name, section in wanted.items())
+    settings.update(wanted)
+    return changed
 
 
 def _allow_web_api(settings: dict) -> bool:

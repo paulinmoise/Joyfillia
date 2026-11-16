@@ -98,3 +98,89 @@ def test_one_agent_failing_does_not_stop_the_others(root, source):
 
     assert report.attached == ["default"]
     assert report.failed == [{"agent": "keza", "reason": "OSError"}]
+
+
+# ── the settings GwizaBot writes for every Agent ─────────────────────────────
+
+RIGHT = {
+    "memory": {"provider": "gwizabot"},
+    "approvals": {"timeout": 86400},
+    "nous": {"guest": False},
+    "wake_word": {"phrase": "hey gbot", "provider": "sherpa"},
+}
+
+
+def test_a_new_agent_is_given_all_of_gwizabots_settings():
+    settings = {}
+
+    assert attach._agent_settings(settings) is True
+    assert settings == RIGHT
+
+
+def test_an_agent_is_given_a_days_wait_for_approvals_and_approvals_are_never_off():
+    settings = {"approvals": {"mode": "off", "timeout": 300, "cron_mode": "deny"}}
+
+    assert attach._agent_settings(settings) is True
+    assert settings["approvals"] == {"mode": "manual", "timeout": 86400, "cron_mode": "deny"}
+
+
+def test_an_approval_mode_the_owner_chose_is_kept_unless_it_is_off():
+    for mode in ("smart", "manual"):
+        settings = {"approvals": {"mode": mode}}
+        attach._agent_settings(settings)
+        assert settings["approvals"]["mode"] == mode
+
+
+def test_the_nous_free_tier_is_switched_off_and_nothing_else_about_nous_is_touched():
+    settings = {"nous": {"guest": True, "portal": "https://portal.example"}}
+
+    assert attach._agent_settings(settings) is True
+    assert settings["nous"] == {"guest": False, "portal": "https://portal.example"}
+
+
+def test_hermess_own_wake_phrase_becomes_gbots_on_the_engine_that_listens_for_what_is_written():
+    for before in ({}, {"wake_word": {"phrase": "hey hermes", "provider": "auto", "enabled": True}}, {"wake_word": {"phrase": " Hey Hermes "}}):
+        settings = dict(before)
+        attach._agent_settings(settings)
+        assert (settings["wake_word"]["phrase"], settings["wake_word"]["provider"]) == ("hey gbot", "sherpa")
+    assert settings["wake_word"] == {"phrase": "hey gbot", "provider": "sherpa"}
+
+
+def test_a_wake_phrase_the_owner_chose_is_left_alone():
+    settings = {**RIGHT, "wake_word": {"phrase": "hey gwiza", "provider": "openwakeword"}}
+
+    assert attach._agent_settings(settings) is False
+    assert settings["wake_word"] == {"phrase": "hey gwiza", "provider": "openwakeword"}
+
+
+def test_settings_already_right_are_not_rewritten():
+    settings = {key: dict(value) for key, value in RIGHT.items()}
+
+    assert attach._agent_settings(settings) is False
+    assert settings == RIGHT
+
+
+def test_other_settings_are_kept_as_they_were():
+    settings = {"model": {"default": "z-ai/glm-5.3-flash"}, "memory": {"provider": "builtin", "max_notes": 5}}
+
+    attach._agent_settings(settings)
+
+    assert settings["model"] == {"default": "z-ai/glm-5.3-flash"}
+    assert settings["memory"] == {"provider": "gwizabot", "max_notes": 5}
+
+
+def test_a_section_that_is_not_a_table_is_replaced_not_crashed_on():
+    settings = {"approvals": "manual", "nous": None, "wake_word": 7, "memory": []}
+
+    assert attach._agent_settings(settings) is True
+    assert settings == RIGHT
+
+
+def test_attaching_writes_the_settings_through_the_writer_it_is_given(root, source):
+    agent_folder(root, "keza")
+    written = []
+
+    report = attach.attach_all(root, source, write_setting=lambda home: written.append(home.name) or True)
+
+    assert sorted(written) == sorted([root.name, "keza"])
+    assert report.attached == ["default", "keza"]
