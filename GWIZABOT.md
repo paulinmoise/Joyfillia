@@ -124,7 +124,7 @@ Where things are written down, all in the docs repository: what was run and seen
 
 Known gaps, first:
 
-1. **Nothing changed in add-on versions 27 to 29 has run on the real app.** The list is under "For the PC to check" below.
+1. **Almost nothing changed in add-on versions 27 to 29 has been tried on the real app.** They are installed on the PC with version 30 (17 November) and the app runs on them; of the list under "For the PC to check" below, only check 1 was done.
 2. **The test workflow has not been run on either model**, so GLM's quality on a real Mission is not measured, and "install to a first Mission in under 15 minutes" has not been timed. A new Company cannot run a Mission until a second Agent is hired.
 3. **After Stop, a Task that is still running can make a few more paid calls.** The guard refuses every tool call, but a refused tool call goes back to the model as that tool's answer, which is one more call, until the turn ends or Hermes ends the Task's program. Hermes's hook before a model call can only watch. On the real run no call was recorded after Stop; a call in flight was not tried.
 4. **No hand-off has started on the real app.** Only the card for a hand-off with a web tool was seen, and declined. Hand-offs are judged by the command the Agent writes: one written so that `outside.py` cannot read it is not seen, and Claude Code's own settings on the PC can allow commands or web tools for every run, whatever a hand-off's list says. Every hand-off to Codex waits for the Owner. **Nothing switches hand-offs off for a user other than the Owner**, which the plan's decision 4 and the design (section 12, item 5) ask for until Anthropic confirms: on any PC where Claude Code is installed and signed in, an Agent can start a file-only hand-off unasked.
@@ -166,9 +166,13 @@ Add-on versions 27 to 29 and the screens. None of this has run on the real app.
   - After Accept the page says what happens next. While the Lead plans, the cost reads "Not counted yet", not "Nothing spent yet". A failed Start says the message "may not have reached" the Lead.
 - Left, with a `Ruling:` or `Final: minor (deferred)` line each in the ledger: gaps 3, 5 and 12 above.
 
+### Found on the PC after that: a Task took its Agent's waiting request off the Owner's list
+
+Fixed in add-on version 30 and run again on the real app (docs repository, `2026-11-17-plan-4-checks.md`, "A Task took its Agent's waiting request off the Owner's list"). Hermes runs a Task in a program of its own, which loads the add-on for the same Agent. `on_agent_loaded` (`guard.py`) took that young program for an engine that had restarted and marked every waiting request of the Agent "lost", while the engine still held it: the Owner could no longer answer it from GwizaBot. A Task's program now leaves waiting requests alone. **Not looked into:** any other program that loads the add-on and is not the engine (an Agent started from a terminal; a Loop, if Hermes runs one apart) would do the same. Check it when Stage C is built.
+
 ### For the PC to check
 
-All of it is tests only until then.
+All of it is tests only until then. **Check 1 was done on 17 November, on version 30, and holds.** Of check 9, the note after Accept was seen in a window; the other three states were not.
 
 1. Install: `GET /api/plugins/gwizabot/health` answers version 29; the store stays at step 10; spending, Budgets and Approvals read as before.
 2. Check C again: a send from a Task is refused, and Approvals lists it as "Refused: asked from inside a Task".

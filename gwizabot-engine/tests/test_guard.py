@@ -610,6 +610,24 @@ def test_loading_the_add_on_marks_that_agents_stale_requests_lost(root, agent_ho
     assert [request.outcome for request in decided(root)] == ["lost"]
 
 
+def test_a_tasks_program_leaves_the_engines_waiting_requests_alone(root, agent_home, day, monkeypatch):
+    # Seen on the real app, 17 November: Keza's email waited for the Owner in the engine. A Mission
+    # gave Keza a Task; Hermes ran it in a program of its own, which started later than the request
+    # was asked, and loading the add-on there took the request off the Owner's list as "lost" while
+    # the engine still held it.
+    send_mail("waits-in-the-engine")
+    monkeypatch.setattr(guard, "STARTED_AT", "2026-11-16T00:01:00Z")
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_1")
+    from conftest import load_addon
+
+    provider = load_addon().BrainProvider()
+    provider.initialize("task-session", hermes_home=str(agent_home), agent_identity="keza")
+    provider.shutdown()
+
+    assert [request.call_id for request in waiting(root)] == ["waits-in-the-engine"]
+    assert decided(root) == []
+
+
 def test_the_program_start_is_taken_once_however_often_the_add_on_is_loaded():
     import importlib
 

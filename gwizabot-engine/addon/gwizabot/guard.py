@@ -571,6 +571,10 @@ def lose_stale_requests(books: Books, agent: str | None, started_at: str) -> int
 
 def on_agent_loaded(store: BrainStore, agent: str) -> None:
     """Called when the add-on starts a session for an Agent."""
+    if _task():
+        # A Task runs in a program of its own, started after the engine. What waits for the Owner
+        # waits in the engine, which still holds it: this program has nothing to say about it.
+        return
     try:
         lose_stale_requests(Books(store, now=_stamp), agent, STARTED_AT)
     except Exception as error:
