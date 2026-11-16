@@ -72,6 +72,9 @@ describe('labels', () => {
     expect(outcomeLabel(request({ outcome: 'cancelled', ...at }), NOW)).toBe('Cancelled before you answered')
     expect(outcomeLabel(request({ outcome: 'lost', ...at }), NOW)).toBe('Lost when the engine restarted. Press Discard in the conversation, then ask again')
     expect(outcomeLabel(request({ outcome: 'unattended', ...at }), NOW)).toBe('Refused: asked from a schedule, where nobody could answer')
+    expect(outcomeLabel(request({ outcome: 'in_task', ...at }), NOW)).toBe(
+      'Refused: asked from inside a Task. Nothing leaves your Company from a Task'
+    )
     expect(outcomeLabel(request(), NOW)).toBe('Waiting for you')
   })
 })

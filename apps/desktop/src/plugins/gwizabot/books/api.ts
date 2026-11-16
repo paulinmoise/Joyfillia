@@ -9,6 +9,7 @@ export type Outcome =
   | 'approved'
   | 'cancelled'
   | 'declined'
+  | 'in_task'
   | 'lost'
   | 'timed_out'
   | 'unasked'

@@ -14,14 +14,16 @@ from datetime import datetime, timedelta
 from .store import BrainStore, utc_now
 
 # "unattended": asked from a schedule or another run nobody watches, so it was refused without asking.
-OUTCOMES = ("approved", "declined", "timed_out", "cancelled", "lost", "unattended", "unasked", "approvals_off")
+# "in_task": asked from inside a Task of the task board, which never sends anything outside.
+OUTCOMES = ("approved", "declined", "timed_out", "cancelled", "lost", "unattended", "in_task", "unasked", "approvals_off")
 SPEND_KINDS = ("turn", "helper")
 BILLING = ("priced", "on_plan", "unknown")
 
 _TOKENS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")
 _REQUEST_COLUMNS = "id, call_id, agent, session_id, tool, kind, summary, detail, asked_at, outcome, decided_at"
 _BAD_OUTCOME = (
-    "A request ends approved, declined, timed out, cancelled, lost, unattended, unasked or refused with approvals off."
+    "A request ends approved, declined, timed out, cancelled, lost, unattended, refused inside a Task, unasked or "
+    "refused with approvals off."
 )
 
 

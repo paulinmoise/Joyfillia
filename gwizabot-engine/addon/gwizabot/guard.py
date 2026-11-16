@@ -362,6 +362,13 @@ NOBODY_THERE = (
 )
 
 
+IN_A_TASK = (
+    "GwizaBot: nothing is sent outside the Company from a Task, because nobody watches a Task to approve it. Do "
+    "not try another way. Finish the Task, keep the result here, and say in your summary what you wanted to send "
+    "and to whom: the Mission's Lead sends it from its own conversation, where the Owner is asked."
+)
+
+
 def _unattended() -> bool:
     """Whether this call comes from a run nobody is watching: a schedule, a one-shot run, a webhook.
 
@@ -433,11 +440,15 @@ def before_tool(**kwargs: Any) -> dict | None:
             # It could not be counted, so it cannot be judged: it waits for the Owner.
             send = handoff_send(handed, str((kwargs.get("args") or {}).get("command") or ""))
         redact = _redactor()
-        # Nobody can answer a card raised from a schedule, and with Hermes's approvals off no card
-        # is raised at all. Either way the send is refused here, in GwizaBot's own words, and kept
-        # for the Owner to see: never left on the waiting list.
+        # Nobody can answer a card raised from a Task or a schedule, and with Hermes's approvals off
+        # no card is raised at all. Each way the send is refused here, in GwizaBot's own words, and
+        # kept for the Owner to see: never left on the waiting list. A Task is known by itself, so
+        # that it cannot send does not hang on what Hermes says of who is watching.
         refusal = (
-            (NOBODY_THERE, "unattended") if _unattended() else (APPROVALS_OFF, "approvals_off") if _approvals_off() else None
+            (IN_A_TASK, "in_task") if _task()
+            else (NOBODY_THERE, "unattended") if _unattended()
+            else (APPROVALS_OFF, "approvals_off") if _approvals_off()
+            else None
         )
         number = None
         if call_id and books is not None:

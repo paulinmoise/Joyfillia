@@ -73,6 +73,9 @@ export function outcomeLabel(request: ApprovalRequest, now: number): string {
     case 'unattended':
       return text.outcome.unattended
 
+    case 'in_task':
+      return text.outcome.in_task
+
     case 'unasked':
       return text.outcome.unasked
 

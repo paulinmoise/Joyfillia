@@ -32,6 +32,7 @@ export const approvals = {
     cancelled: 'Cancelled before you answered',
     lost: 'Lost when the engine restarted. Press Discard in the conversation, then ask again',
     unattended: 'Refused: asked from a schedule, where nobody could answer',
+    in_task: 'Refused: asked from inside a Task. Nothing leaves your Company from a Task',
     unasked: 'Ran without asking you: approvals were switched off at that moment',
     approvals_off: 'Refused: approvals were switched off, so you would not have been asked'
   },

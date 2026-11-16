@@ -242,7 +242,7 @@ def test_inside_a_task_a_hand_off_with_more_than_file_tools_is_refused_and_one_w
 
     refused = ask('claude -p "Run the tests" --dangerously-skip-permissions', "c1")
 
-    assert refused == {"action": "block", "message": guard.NOBODY_THERE}
+    assert refused == {"action": "block", "message": guard.IN_A_TASK}
     assert ask(FILE_ONLY, "c2") is None and [row[0] for row in rows(root)] == ["c2"]
 
 

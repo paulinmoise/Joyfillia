@@ -218,17 +218,48 @@ def test_a_mission_seen_stopped_stays_stopped_when_the_books_stop_opening(root, 
     assert guard.before_tool(tool_name="read_file", args={}, tool_call_id="c2", session_id="w1")["action"] == "block"
 
 
-def test_a_send_from_a_task_is_still_refused_as_nobody_is_watching(root, mission, monkeypatch):
-    """Decision 13: nothing leaves the Company from a Task. A run on the board counts as unattended."""
-    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_1")
-    monkeypatch.setattr(guard, "_unattended", lambda: True)
-
-    refused = guard.before_tool(
-        tool_name="mcp__agentmail__send_message", tool_call_id="c9", session_id="w1",
+def send_from(session: str, call_id: str = "c9"):
+    return guard.before_tool(
+        tool_name="mcp__agentmail__send_message", tool_call_id=call_id, session_id=session,
         args={"to": "someone@example.com", "subject": "Quote", "text": "Hello"},
     )
 
-    assert refused == {"action": "block", "message": guard.NOBODY_THERE}
+
+def decided(root: Path) -> list[tuple]:
+    return kept(root, lambda books: [
+        (r.call_id, r.outcome) for r in books_part.Books(books._store).requests(waiting=False, since="2000-01-01T00:00:00Z")
+    ])
+
+
+def test_a_send_from_a_task_is_refused_and_listed_as_asked_from_a_task_not_from_a_schedule(root, mission, monkeypatch):
+    """Decision 13: nothing leaves the Company from a Task. Seen on the real app on 17 November:
+    the refusal was right and was listed as "asked from a schedule", which a Mission's Task is not."""
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_1")
+    monkeypatch.setattr(guard, "_unattended", lambda: True)
+
+    refused = send_from("w1")
+
+    assert refused == {"action": "block", "message": guard.IN_A_TASK}
+    assert "from a Task" in guard.IN_A_TASK and "schedule" not in guard.IN_A_TASK and "Lead" in guard.IN_A_TASK
+    assert decided(root) == [("c9", "in_task")]
+    assert kept(root, lambda books: books_part.Books(books._store).requests(waiting=True)) == []
+
+
+def test_a_send_from_a_task_is_refused_even_if_hermes_were_to_say_somebody_is_watching(root, mission, monkeypatch):
+    """That a Task cannot send does not hang on a function Hermes does not publish for add-ons."""
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_1")
+    monkeypatch.setattr(guard, "_unattended", lambda: False)
+    monkeypatch.setattr(guard, "_approvals_off", lambda: False)
+
+    assert send_from("w1") == {"action": "block", "message": guard.IN_A_TASK}
+    assert decided(root) == [("c9", "in_task")]
+
+
+def test_a_send_from_a_schedule_is_still_listed_as_that(root, mission, monkeypatch):
+    monkeypatch.setattr(guard, "_unattended", lambda: True)
+
+    assert send_from("cron-1") == {"action": "block", "message": guard.NOBODY_THERE}
+    assert decided(root) == [("c9", "unattended")]
 
 
 # ── the task board's own hooks ───────────────────────────────────────────────
