@@ -1,0 +1,266 @@
+"""What a Mission and a Plan are: the rules a Plan must keep, the states a Mission can be in,
+and how a reviewer's verdict is read.
+
+Rules only, standard library only: no store, no task board, no Hermes. A Plan comes from a
+model, so everything about it is checked here before anything is created, and every refusal
+is one sentence the Lead can act on.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+
+MIN_TASKS, MAX_TASKS = 2, 6
+TITLE_MAX = 120
+TEXT_MAX = 2000
+
+STATES = ("planning", "working", "in_review", "for_owner", "accepted", "sent_back", "stopped", "failed")
+"""Every state a Mission can be in. `for_owner`: the Review has ended and the Owner decides."""
+OWNERS_CALLS = ("accepted", "sent_back")
+
+TASK_STATUSES = ("waiting", "ready", "running", "done", "failed", "paused", "stopped")
+"""What one Task is doing, in GwizaBot's words. `waiting`: for the Tasks it comes after.
+`paused`: held back by GwizaBot (see `paused_for`), not failed. `stopped`: taken off the board."""
+FAILURES = ("crashed", "timed_out", "could_not_start", "asked_for_help", "parked", "missing")
+"""Why a Task failed: the run died, ran too long or never started and Hermes gave up on it; the
+Agent itself stopped and asked for help; it was parked for another reason; it is not on the board."""
+PAUSES = ("budget", "approvals_off")
+
+_SHOWN_MAX = 60
+_LISTED_MAX = 12
+
+
+@dataclass(frozen=True)
+class PlannedTask:
+    title: str
+    what: str
+    agent: str
+    finish_line: str
+    after: tuple[int, ...] = ()
+    """The numbers of the Tasks this one waits for. The first Task of a Plan is number 1."""
+
+
+@dataclass(frozen=True)
+class Plan:
+    finish_line: str
+    tasks: tuple[PlannedTask, ...]
+    reviewer: str
+
+
+@dataclass(frozen=True)
+class TaskState:
+    """What the task board says of one Task, as the rest of the add-on reads it."""
+
+    status: str
+    agent: str
+    started_at: str | None
+    ended_at: str | None
+    result: str
+    summary: str
+    metadata: dict
+    files: tuple[str, ...]
+    failed_reason: str | None
+    paused_for: str | None = None
+
+
+@dataclass(frozen=True)
+class Verdict:
+    passes: bool | None
+    """None: the reviewer gave no verdict anyone can read. That is never a pass."""
+    reasons: str
+
+
+class PlanRefused(ValueError):
+    """A Plan that breaks a rule. `reason` is what the Lead is told."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+# ── a Plan's rules ───────────────────────────────────────────────────────────
+
+
+def _shown(value: object) -> str:
+    """Something the Lead wrote, safe to say back in one line."""
+    text = " ".join(str(value).split())
+    return text if len(text) <= _SHOWN_MAX else text[: _SHOWN_MAX - 1] + "…"
+
+
+def _text(value: object, most: int, *, one_line: bool = False) -> str | None:
+    """The text, or None when it is missing, empty or longer than `most`."""
+    if not isinstance(value, str):
+        return None
+    text = " ".join(value.split()) if one_line else value.strip()
+    return text if 0 < len(text) <= most else None
+
+
+def _agent_id(value: object) -> str:
+    return value.strip().lstrip("@").strip().lower() if isinstance(value, str) else ""
+
+
+def _listed(members: Sequence[str]) -> str:
+    names = sorted(members)
+    if len(names) > _LISTED_MAX:
+        return ", ".join(names[:_LISTED_MAX]) + f" and {len(names) - _LISTED_MAX} more"
+    return ", ".join(names)
+
+
+def _after(value: object) -> tuple[int, ...] | None:
+    """The Task numbers in `value`, each once, in order. None when it is not a list of numbers."""
+    if value is None:
+        return ()
+    if not isinstance(value, (list, tuple)):
+        return None
+    if not all(isinstance(number, int) and not isinstance(number, bool) and number >= 1 for number in value):
+        return None
+    return tuple(sorted(set(value)))
+
+
+def checked_plan(raw: object, *, members: set[str], lead: str, workspace: str = "") -> Plan:
+    """The Plan in `raw`, or `PlanRefused` with the first rule it breaks.
+
+    `members` are the Agents of the Mission's Workspace. The Lead may take a Task or the Review
+    of its own Mission without being one of them. `workspace` is the Workspace's name, for the reasons.
+    """
+    place = workspace.strip() or "this Mission's Workspace"
+    if not isinstance(raw, dict) or not isinstance(raw.get("tasks"), (list, tuple)):
+        raise PlanRefused(
+            "A Plan is a finish line for the Mission, a list of 2 to 6 Tasks and a reviewer. "
+            "Hand it over again in that form."
+        )
+    given = list(raw["tasks"])
+    if not MIN_TASKS <= len(given) <= MAX_TASKS:
+        raise PlanRefused(f"A Plan has {MIN_TASKS} to {MAX_TASKS} Tasks. This one has {len(given) or 'none'}.")
+    finish_line = _text(raw.get("finish_line"), TEXT_MAX)
+    if finish_line is None:
+        raise PlanRefused("The Mission needs a finish line: 1 to 2,000 characters that say when it is done.")
+
+    allowed = {_agent_id(member) for member in members} | {_agent_id(lead)}
+    allowed.discard("")
+    known = f"Members: {_listed(members)}." if members else f"{place} has no Members yet."
+
+    def member(named: object) -> str:
+        agent = _agent_id(named)
+        if agent not in allowed:
+            raise PlanRefused(f"{_shown(named)} is not a Member of {place}. {known}")
+        return agent
+
+    tasks: list[PlannedTask] = []
+    titles: set[str] = set()
+    for number, item in enumerate(given, start=1):
+        if not isinstance(item, dict):
+            raise PlanRefused(f"Task {number} cannot be read. Give it a title, what to do, an Agent and a finish line.")
+        title = _text(item.get("title"), TITLE_MAX, one_line=True)
+        if title is None:
+            raise PlanRefused(f"Task {number} needs a title of 1 to {TITLE_MAX} characters.")
+        this = f'Task {number} ("{_shown(title)}")'
+        if title.lower() in titles:
+            raise PlanRefused(f'Two Tasks are called "{_shown(title)}". Give every Task a title of its own.')
+        titles.add(title.lower())
+        what = _text(item.get("what"), TEXT_MAX)
+        if what is None:
+            raise PlanRefused(f"{this} must say what to do, in 1 to 2,000 characters.")
+        task_line = _text(item.get("finish_line"), TEXT_MAX)
+        if task_line is None:
+            raise PlanRefused(f"{this} needs a finish line of 1 to 2,000 characters.")
+        if not _agent_id(item.get("agent")):
+            raise PlanRefused(f"{this} names no Agent. {known.replace('Members:', f'Members of {place}:', 1)}")
+        agent = member(item["agent"])
+        after = _after(item.get("after"))
+        if after is None:
+            raise PlanRefused(f'{this}: "after" is a list of the numbers of earlier Tasks, like [1].')
+        for earlier in after:
+            if earlier == number:
+                raise PlanRefused(f"{this} waits for itself. A Task can only come after earlier Tasks.")
+            if earlier > number:
+                # Only earlier Tasks: so no Task can wait in a circle, and none for a Task that is not there.
+                raise PlanRefused(f"{this} cannot come after Task {earlier}. A Task can only come after earlier Tasks.")
+        tasks.append(PlannedTask(title=title, what=what, agent=agent, finish_line=task_line, after=after))
+
+    if not _agent_id(raw.get("reviewer")):
+        raise PlanRefused(
+            "The Plan names no reviewer. Name an Agent that has no Task in it. "
+            + known.replace("Members:", f"Members of {place}:", 1)
+        )
+    reviewer = member(raw["reviewer"])
+    if any(task.agent == reviewer for task in tasks):
+        raise PlanRefused(
+            f"{_shown(reviewer)} has a Task in this Plan, so it cannot do the Review. Name a reviewer that has no Task."
+        )
+    return Plan(finish_line=finish_line, tasks=tuple(tasks), reviewer=reviewer)
+
+
+# ── a Mission's state ────────────────────────────────────────────────────────
+
+
+def paused(state: TaskState, reason: str | None) -> TaskState:
+    """`state` as it reads when GwizaBot held that Task back for `reason`: paused, and not failed.
+    A Task that is done or was stopped is never paused, and an unknown reason changes nothing."""
+    if reason not in PAUSES or state.status in ("done", "stopped"):
+        return state
+    return replace(state, status="paused", failed_reason=None, paused_for=reason)
+
+
+def state_of(
+    tasks: Sequence[TaskState], review: TaskState | None, *, stopped: bool, owners_call: str | None
+) -> str:
+    """The state of a Mission, from its Tasks, its Review, and what the Owner did.
+
+    A Mission with a failed Task is failed, never "working": nothing would move it on. So is one
+    with a Task that left the board while the Mission was not stopped, because Hermes lets the
+    Tasks that waited for it start without its result.
+    """
+    if owners_call == "accepted":
+        return "accepted"
+    if stopped:
+        return "stopped"
+    if owners_call == "sent_back":
+        return "sent_back"
+    if not tasks:
+        return "planning"
+    everything = [*tasks, review] if review is not None else list(tasks)
+    if any(task.status in ("failed", "stopped") for task in everything):
+        return "failed"
+    if any(task.status != "done" for task in tasks):
+        return "working"
+    return "for_owner" if review is None or review.status == "done" else "in_review"
+
+
+def waiting_reason(tasks: Sequence[TaskState], review: TaskState | None) -> str | None:
+    """What holds the Mission's Tasks back, if anything does. A Budget is named first: raising it
+    is something the Owner can do at once."""
+    everything = [*tasks, review] if review is not None else list(tasks)
+    held = {task.paused_for for task in everything if task.status == "paused"}
+    return next((reason for reason in PAUSES if reason in held), None)
+
+
+def finished(state: str) -> bool:
+    """Whether nothing more will happen in a Mission in that state. A failed Mission is not
+    finished: it waits for the Owner to stop it."""
+    return state in ("accepted", "stopped")
+
+
+# ── the reviewer's verdict ───────────────────────────────────────────────────
+
+_VERDICTS = {"pass": True, "changes": False}
+_FIRST_WORDS = (
+    (re.compile(r"[^A-Za-z]*pass(?:es|ed)?\b", re.IGNORECASE), True),
+    (re.compile(r"[^A-Za-z]*(?:needs\s+)?changes\b", re.IGNORECASE), False),
+)
+
+
+def verdict(result: object, metadata: object) -> Verdict:
+    """What the reviewer decided: `metadata['verdict']` when it is "pass" or "changes", else the
+    first word of the result. Anything else is no verdict."""
+    reasons = result.strip() if isinstance(result, str) else ""
+    said = metadata.get("verdict") if isinstance(metadata, dict) else None
+    word = said.strip().lower() if isinstance(said, str) else ""
+    if word in _VERDICTS:
+        return Verdict(_VERDICTS[word], reasons)
+    for opening, passes in _FIRST_WORDS:
+        if opening.match(reasons):
+            return Verdict(passes, reasons)
+    return Verdict(None, reasons)
