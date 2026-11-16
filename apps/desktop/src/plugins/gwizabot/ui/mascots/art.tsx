@@ -2,6 +2,9 @@
 // the same 120 x 128 box. `p` is a per-instance prefix so gradient and filter
 // ids never collide when the same mascot appears twice on a page.
 //
+// Eyes drawn open are grouped as `mascot-eyes`, so they can blink (mascot.css).
+// Gwiza's are behind glasses and Teta's and Mutoni's are drawn shut.
+//
 // FULL carries the ground shadow, rim light and prop shading and is for 60px
 // and up. SMALL drops them and draws the props in solid ink, for the sidebar,
 // lists and chips.
@@ -60,16 +63,18 @@ export const FULL: Record<MascotName, Art> = {
       <ellipse cx="24" cy="61" fill="#FFFFFF" opacity={0.8} rx="1.6" ry="2.4" />
       <ellipse cx="49" cy="58.6" fill="#06165A" filter={`url(#${p}2)`} opacity={0.35} rx="10" ry="9.6" />
       <ellipse cx="73" cy="58.6" fill="#06165A" filter={`url(#${p}2)`} opacity={0.35} rx="10" ry="9.6" />
-      <circle cx="48" cy="56" fill="#FFFFFF" r="9.5" />
-      <circle cx="72" cy="56" fill="#FFFFFF" r="9.5" />
-      <path d="M40,60 A9.5,9.5 0 0 0 56,60" fill="none" opacity={0.7} stroke="#B8D4F5" strokeLinecap="round" strokeWidth="1.6" />
-      <path d="M64,60 A9.5,9.5 0 0 0 80,60" fill="none" opacity={0.7} stroke="#B8D4F5" strokeLinecap="round" strokeWidth="1.6" />
-      <circle cx="49.5" cy="54.5" fill="#17141F" r="4.4" />
-      <circle cx="73.5" cy="54.5" fill="#17141F" r="4.4" />
-      <circle cx="51.1" cy="52.9" fill="#FFFFFF" r="1.5" />
-      <circle cx="75.1" cy="52.9" fill="#FFFFFF" r="1.5" />
-      <circle cx="48" cy="56.4" fill="#FFFFFF" opacity={0.7} r="0.7" />
-      <circle cx="72" cy="56.4" fill="#FFFFFF" opacity={0.7} r="0.7" />
+      <g className="mascot-eyes">
+        <circle cx="48" cy="56" fill="#FFFFFF" r="9.5" />
+        <circle cx="72" cy="56" fill="#FFFFFF" r="9.5" />
+        <path d="M40,60 A9.5,9.5 0 0 0 56,60" fill="none" opacity={0.7} stroke="#B8D4F5" strokeLinecap="round" strokeWidth="1.6" />
+        <path d="M64,60 A9.5,9.5 0 0 0 80,60" fill="none" opacity={0.7} stroke="#B8D4F5" strokeLinecap="round" strokeWidth="1.6" />
+        <circle cx="49.5" cy="54.5" fill="#17141F" r="4.4" />
+        <circle cx="73.5" cy="54.5" fill="#17141F" r="4.4" />
+        <circle cx="51.1" cy="52.9" fill="#FFFFFF" r="1.5" />
+        <circle cx="75.1" cy="52.9" fill="#FFFFFF" r="1.5" />
+        <circle cx="48" cy="56.4" fill="#FFFFFF" opacity={0.7} r="0.7" />
+        <circle cx="72" cy="56.4" fill="#FFFFFF" opacity={0.7} r="0.7" />
+      </g>
     </>
   ),
   shema: p => (
@@ -91,13 +96,17 @@ export const FULL: Record<MascotName, Art> = {
       <ellipse cx="57.5" cy="16.5" fill="#FFFFFF" opacity={0.85} rx="2.2" ry="1.3" transform="rotate(-30 57.5 16.5)" />
       <ellipse cx="14" cy="65" fill="#FFFFFF" opacity={0.8} rx="1.6" ry="2.4" />
       <circle cx="75.4" cy="63.6" fill="none" filter={`url(#${p}2)`} opacity={0.3} r="10.5" stroke="#1F3A00" strokeWidth="3.2" />
-      <circle cx="46" cy="62" fill="#17141F" r="3.3" />
-      <circle cx="47.1" cy="60.8" fill="#FFFFFF" r="1" />
+      <g className="mascot-eyes">
+        <circle cx="46" cy="62" fill="#17141F" r="3.3" />
+        <circle cx="47.1" cy="60.8" fill="#FFFFFF" r="1" />
+      </g>
       <circle cx="74" cy="61" fill="#FFFFFF61" r="10.5" stroke={`url(#${p}6)`} strokeWidth="3.3" />
       <path d="M66.2,56 A9.6,9.6 0 0 1 73.5,51.2" fill="none" opacity={0.95} stroke="#FFFFFF" strokeLinecap="round" strokeWidth="1.3" />
       <path d="M76.5,55.5 L79.5,58.5 M78.4,54.6 L80.4,56.6" fill="none" opacity={0.7} stroke="#FFFFFF" strokeLinecap="round" strokeWidth="0.9" />
-      <circle cx="74" cy="62" fill="#17141F" r="3.1" />
-      <circle cx="75.1" cy="60.8" fill="#FFFFFF" r="1.05" />
+      <g className="mascot-eyes">
+        <circle cx="74" cy="62" fill="#17141F" r="3.1" />
+        <circle cx="75.1" cy="60.8" fill="#FFFFFF" r="1.05" />
+      </g>
       <path d="M84,65 C90,76 90,92 86,104" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="1.5" />
       <circle cx="86" cy="104.5" fill="#211D2B" r="1.8" />
       <path d="M61,86 C56,81 47,83 44,90 C50,88 56,92 61,86 C66,92 72,88 78,90 C75,83 66,81 61,86 Z" fill="#1F3A00" filter={`url(#${p}2)`} opacity={0.3} />
@@ -161,10 +170,12 @@ export const FULL: Record<MascotName, Art> = {
       <path d="M65.6,61.5 A8.6,8.6 0 0 1 72.5,57.2" fill="none" opacity={0.95} stroke="#FFFFFF" strokeLinecap="round" strokeWidth="1.3" />
       <path d="M49.5,60.5 L52.5,63.5 M51.4,59.6 L53.4,61.6" fill="none" opacity={0.7} stroke="#FFFFFF" strokeLinecap="round" strokeWidth="0.9" />
       <path d="M75.5,60.5 L78.5,63.5 M77.4,59.6 L79.4,61.6" fill="none" opacity={0.7} stroke="#FFFFFF" strokeLinecap="round" strokeWidth="0.9" />
-      <circle cx="47" cy="67" fill="#17141F" r="3.1" />
-      <circle cx="73" cy="67" fill="#17141F" r="3.1" />
-      <circle cx="48.1" cy="65.8" fill="#FFFFFF" r="1.05" />
-      <circle cx="74.1" cy="65.8" fill="#FFFFFF" r="1.05" />
+      <g className="mascot-eyes">
+        <circle cx="47" cy="67" fill="#17141F" r="3.1" />
+        <circle cx="73" cy="67" fill="#17141F" r="3.1" />
+        <circle cx="48.1" cy="65.8" fill="#FFFFFF" r="1.05" />
+        <circle cx="74.1" cy="65.8" fill="#FFFFFF" r="1.05" />
+      </g>
       <ellipse cx="61" cy="108.6" fill="#6A3A00" filter={`url(#${p}3)`} opacity={0.3} rx="14" ry="2.4" />
       <path d="M60,103 L46,95.6 Q44.6,103 46,110.4 Z" fill={`url(#${p}6)`} />
       <path d="M60,103 L74,95.6 Q75.4,103 74,110.4 Z" fill={`url(#${p}6)`} />
@@ -221,12 +232,14 @@ export const FULL: Record<MascotName, Art> = {
       <path d="M40,54 C41,46.5 45.5,41.5 51,39.5 C48.5,44 47.2,49.5 47,56 C43.5,57 40.5,56.5 40,54 Z" fill={`url(#${p}5)`} filter={`url(#${p}4)`} />
       <circle cx="36" cy="62.5" fill="#FFFFFF" opacity={0.9} r="1.6" />
       <ellipse cx="16" cy="81" fill="#FFFFFF" opacity={0.8} rx="1.6" ry="2.4" />
-      <circle cx="48" cy="76" fill="#17141F" r="4.1" />
-      <circle cx="72" cy="76" fill="#17141F" r="4.1" />
-      <circle cx="49.5" cy="74.4" fill="#FFFFFF" r="1.4" />
-      <circle cx="73.5" cy="74.4" fill="#FFFFFF" r="1.4" />
-      <circle cx="46.8" cy="77.6" fill="#FFFFFF" opacity={0.6} r="0.7" />
-      <circle cx="70.8" cy="77.6" fill="#FFFFFF" opacity={0.6} r="0.7" />
+      <g className="mascot-eyes">
+        <circle cx="48" cy="76" fill="#17141F" r="4.1" />
+        <circle cx="72" cy="76" fill="#17141F" r="4.1" />
+        <circle cx="49.5" cy="74.4" fill="#FFFFFF" r="1.4" />
+        <circle cx="73.5" cy="74.4" fill="#FFFFFF" r="1.4" />
+        <circle cx="46.8" cy="77.6" fill="#FFFFFF" opacity={0.6} r="0.7" />
+        <circle cx="70.8" cy="77.6" fill="#FFFFFF" opacity={0.6} r="0.7" />
+      </g>
       <ellipse cx="62" cy="39.5" fill="#003A36" filter={`url(#${p}2)`} opacity={0.38} rx="14" ry="3" />
       <g transform="rotate(12 60 35)">
         <path d="M46.5,34.5 Q60,40.5 73.5,34.5 L61.2,9 Q60,7.4 58.8,9 Z" fill={`url(#${p}6)`} />
@@ -254,10 +267,12 @@ export const FULL: Record<MascotName, Art> = {
         <path d="M32,33 C36,24 46,19.5 55,21 C49,25.5 43.5,33 41,43 C36,42 32,38.5 32,33 Z" fill={`url(#${p}5)`} filter={`url(#${p}4)`} />
         <circle cx="60.5" cy="20.5" fill="#FFFFFF" opacity={0.95} r="2" />
         <ellipse cx="17.5" cy="68.5" fill="#FFFFFF" opacity={0.9} rx="1.8" ry="2.8" />
-        <circle cx="47" cy="68" fill="#17141F" r="4.6" />
-        <circle cx="73" cy="68" fill="#17141F" r="4.6" />
-        <circle cx="48.7" cy="66.2" fill="#FFFFFF" r="1.6" />
-        <circle cx="74.7" cy="66.2" fill="#FFFFFF" r="1.6" />
+        <g className="mascot-eyes">
+          <circle cx="47" cy="68" fill="#17141F" r="4.6" />
+          <circle cx="73" cy="68" fill="#17141F" r="4.6" />
+          <circle cx="48.7" cy="66.2" fill="#FFFFFF" r="1.6" />
+          <circle cx="74.7" cy="66.2" fill="#FFFFFF" r="1.6" />
+        </g>
       </g>
     </>
   ),
@@ -285,10 +300,12 @@ export const SMALL: Record<MascotName, Art> = {
       <circle cx="66" cy="9" fill={`url(#${p}0)`} r="6.5" />
       <rect fill={`url(#${p}0)`} height="98" rx="33" width="66" x="27" y="14" />
       <path d="M36,30 C39,23 46,19.5 52,21 C47.5,25 44,31 42.5,39 C38.5,38 36,35 36,30 Z" fill="#FFFFFF" opacity={0.85} />
-      <circle cx="48" cy="56" fill="#FFFFFF" r="9.5" />
-      <circle cx="72" cy="56" fill="#FFFFFF" r="9.5" />
-      <circle cx="49.5" cy="54.5" fill="#17141F" r="4.6" />
-      <circle cx="73.5" cy="54.5" fill="#17141F" r="4.6" />
+      <g className="mascot-eyes">
+        <circle cx="48" cy="56" fill="#FFFFFF" r="9.5" />
+        <circle cx="72" cy="56" fill="#FFFFFF" r="9.5" />
+        <circle cx="49.5" cy="54.5" fill="#17141F" r="4.6" />
+        <circle cx="73.5" cy="54.5" fill="#17141F" r="4.6" />
+      </g>
     </>
   ),
   shema: p => (
@@ -299,9 +316,13 @@ export const SMALL: Record<MascotName, Art> = {
       <path d="M47,32 C49,19 55,13 60,13 C65,13 71,19 73,32 Z" fill={`url(#${p}0)`} />
       <rect fill={`url(#${p}0)`} height="88" rx="32" width="86" x="17" y="24" />
       <path d="M27,40 C30,33 38,29.5 46,31 C40,35 36,41 34.5,49 C30,48 27,45 27,40 Z" fill="#FFFFFF" opacity={0.85} />
-      <circle cx="46" cy="62" fill="#17141F" r="3.6" />
+      <g className="mascot-eyes">
+        <circle cx="46" cy="62" fill="#17141F" r="3.6" />
+      </g>
       <circle cx="74" cy="61" fill="#FFFFFF66" r="10.5" stroke="#17141F" strokeWidth="3.6" />
-      <circle cx="74" cy="62" fill="#17141F" r="3.4" />
+      <g className="mascot-eyes">
+        <circle cx="74" cy="62" fill="#17141F" r="3.4" />
+      </g>
       <path d="M84,65 C90,76 90,92 86,104" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="1.8" />
       <path d="M60,84 C55,79 46,81 43,88 C49,86 55,90 60,84 C65,90 71,86 77,88 C74,81 65,79 60,84 Z" fill="#17141F" />
     </>
@@ -330,8 +351,10 @@ export const SMALL: Record<MascotName, Art> = {
       <circle cx="47" cy="66" fill="#FFFFFF66" r="9.5" stroke="#17141F" strokeWidth="3.6" />
       <circle cx="73" cy="66" fill="#FFFFFF66" r="9.5" stroke="#17141F" strokeWidth="3.6" />
       <path d="M56.4,64.6 Q60,61.4 63.6,64.6" fill="none" stroke="#17141F" strokeLinecap="round" strokeWidth="3" />
-      <circle cx="47" cy="67" fill="#17141F" r="3.4" />
-      <circle cx="73" cy="67" fill="#17141F" r="3.4" />
+      <g className="mascot-eyes">
+        <circle cx="47" cy="67" fill="#17141F" r="3.4" />
+        <circle cx="73" cy="67" fill="#17141F" r="3.4" />
+      </g>
       <path d="M60,103 L46,95.6 Q44.6,103 46,110.4 Z M60,103 L74,95.6 Q75.4,103 74,110.4 Z" fill="#17141F" />
     </>
   ),
@@ -356,8 +379,10 @@ export const SMALL: Record<MascotName, Art> = {
       <circle cx="101" cy="84" fill={`url(#${p}0)`} r="9" />
       <path d="M60,28 C73,28 81,39 85,54 C94,62 102,75 102,89 C102,105 86,113 60,113 C34,113 18,105 18,89 C18,75 26,62 35,54 C39,39 47,28 60,28 Z" fill={`url(#${p}0)`} />
       <path d="M40,54 C41,46.5 45.5,41.5 51,39.5 C48.5,44 47.2,49.5 47,56 C43.5,57 40.5,56.5 40,54 Z" fill="#FFFFFF" opacity={0.85} />
-      <circle cx="48" cy="76" fill="#17141F" r="4.4" />
-      <circle cx="72" cy="76" fill="#17141F" r="4.4" />
+      <g className="mascot-eyes">
+        <circle cx="48" cy="76" fill="#17141F" r="4.4" />
+        <circle cx="72" cy="76" fill="#17141F" r="4.4" />
+      </g>
       <g transform="rotate(12 60 35)">
         <path d="M46.5,34.5 Q60,40.5 73.5,34.5 L61.2,9 Q60,7.4 58.8,9 Z" fill="#17141F" />
         <circle cx="60" cy="8" fill="#3A3548" r="3.8" />
@@ -373,8 +398,10 @@ export const SMALL: Record<MascotName, Art> = {
         <path d="M47,24 C49,12 54,6 60,6 C66,6 71,12 73,24 Z" fill={`url(#${p}0)`} />
         <path d="M60,16 C84,16 100,40 100,70 C100,96 84,112 60,112 C36,112 20,96 20,70 C20,40 36,16 60,16 Z" fill={`url(#${p}0)`} />
         <path d="M32,33 C36,24 46,19.5 55,21 C49,25.5 43.5,33 41,43 C36,42 32,38.5 32,33 Z" fill="#FFFFFF" opacity={0.85} />
-        <circle cx="47" cy="68" fill="#17141F" r="4.6" />
-        <circle cx="73" cy="68" fill="#17141F" r="4.6" />
+        <g className="mascot-eyes">
+          <circle cx="47" cy="68" fill="#17141F" r="4.6" />
+          <circle cx="73" cy="68" fill="#17141F" r="4.6" />
+        </g>
       </g>
     </>
   ),

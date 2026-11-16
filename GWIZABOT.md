@@ -49,6 +49,17 @@ GwizaBot's screens sit on the dotted cream paper with the six blurred glows, as 
 - **Hermes's own screens, its title strip and its status bar stay flat**, in the skin's colours. The skin (`src/themes/presets.ts`) was re-drawn round the lighter paper.
 - **The glass tokens were not changed.** They matched the drawing; they looked flat because there was nothing behind them to frost.
 
+## The mascots move (17 November 2026)
+
+A mascot moves only to say something, and every move is a jelly squash or stretch from the feet up. The rules are in `apps/desktop/src/plugins/gwizabot/ui/mascots/mascot.css`; `<Mascot mood>` picks one.
+
+- **`idle`** breathes, **`working`** bops, **`waiting`** hops every few seconds (the Agent needs the Owner). The sidebar gives each Agent the mood of its real state; Mission Control and the Approvals screen do the same for the request on show. A mascot given no mood stays still: long lists, and the lines of a conversation.
+- **Under the pointer** a mascot wobbles, and it squashes while the button it sits in is pressed.
+- **In a conversation** the Agent's mascot pops in as its reply starts and bops while the reply is being written. This is CSS alone, hung on the `data-status="running"` Hermes's own text block carries. It was checked by setting that mark by hand: no reply could be made to stream, the Company's Budget being used up.
+- **Eyes drawn open blink** (Keza, Shema, Ganza, Kagabo, the Helper): they are grouped as `mascot-eyes` in `art.tsx`. Gwiza's are behind glasses; Teta's and Mutoni's are drawn shut.
+- **Nothing loops while the window is hidden or minimised** (Hermes's `data-renderer-animations-paused`), and people who ask Windows for less motion get still mascots.
+- **Not done:** the other three moods on the character sheet (thinking, blocked, done), and eyes that follow the pointer.
+
 ## A conversation in GwizaBot's look (17 November 2026)
 
 Hermes's conversation screen wears GwizaBot's look while GwizaBot's skin is on, after the Room drawing: one sheet of hero glass on the paper, what the Owner said as an ink bubble on the right, a white field to type in, round corners, and the Approval card with pill buttons.

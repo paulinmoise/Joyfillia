@@ -206,7 +206,7 @@ function Detail({
       role="region"
     >
       <div className="flex items-center gap-3.5">
-        <Mascot name={from.mascot} size={66} />
+        <Mascot mood="waiting" name={from.mascot} size={66} />
         <div className="flex min-w-0 flex-col gap-[3px]">
           <h2 className="font-display text-heading font-semibold tracking-title" id={headingId}>
             {text.detail.asks(from.name)}

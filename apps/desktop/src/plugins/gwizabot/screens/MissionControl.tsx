@@ -98,7 +98,7 @@ export function MissionControl() {
           </Glass>
         ) : agents.length === 0 ? (
           <Glass className="flex flex-col items-center gap-3 px-8 py-6" level="hero">
-            <Mascot name="gwiza" size={72} />
+            <Mascot mood="idle" name="gwiza" size={72} />
             <Button onClick={openHireAgent} size="md">
               {text.hireFirst}
             </Button>
@@ -189,7 +189,7 @@ function WaitingRequest({ answers, from, request }: { answers: Answers; from: Gw
 
   return (
     <li className="flex items-start gap-3 border-t border-line py-3.5 last:pb-0">
-      <Mascot name={from?.mascot ?? faceOf(request.agentId)} size={44} />
+      <Mascot mood="waiting" name={from?.mascot ?? faceOf(request.agentId)} size={44} />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div className="flex flex-col gap-0.5">
           <div className="text-body-lg leading-[21px] font-bold">{text.needsYou.asks(from?.name ?? request.agentId)}</div>
@@ -226,7 +226,7 @@ function WaitingAgent({ agent }: { agent: GwizaAgent }) {
 
   return (
     <li className="flex items-start gap-3 border-t border-line py-3.5 last:pb-0">
-      <Mascot name={agent.mascot} size={44} />
+      <Mascot mood="waiting" name={agent.mascot} size={44} />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div className="flex flex-col gap-0.5">
           <div className="text-body-lg leading-[21px] font-bold">{text.needsYou.waiting(agent.name)}</div>
@@ -254,7 +254,7 @@ function Live({ working }: { working: GwizaAgent[] }) {
         <ul className="flex flex-col">
           {working.map(agent => (
             <li className="flex items-start gap-2.5 border-t border-ink/12 py-3 last:pb-0" key={agent.id}>
-              <Mascot name={agent.mascot} size={32} />
+              <Mascot mood="working" name={agent.mascot} size={32} />
               <p className="min-w-0 flex-1 text-body">
                 <span className="font-bold">{agent.name}</span>{' '}
                 <span className="text-ink-soft">{agent.status || text.live.working}</span>

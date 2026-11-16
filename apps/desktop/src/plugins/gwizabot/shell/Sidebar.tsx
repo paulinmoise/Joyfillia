@@ -282,7 +282,7 @@ function AgentRow({ agent, open: isOpen }: { agent: GwizaAgent; open: boolean })
       onClick={open}
       type="button"
     >
-      <Mascot name={agent.mascot} size={38} />
+      <Mascot mood={needsOwner ? 'waiting' : working ? 'working' : 'idle'} name={agent.mascot} size={38} />
       <span className="flex min-w-0 flex-1 flex-col gap-px">
         <span className="flex items-baseline gap-1.5">
           <span className="min-w-0 truncate text-body leading-[19px] font-bold">{agent.name}</span>

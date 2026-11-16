@@ -1,0 +1,172 @@
+/* How the mascots move. They are jelly, so every move is a squash or a
+   stretch from the feet up. A mascot moves only to say something:
+
+   - `idle`: it breathes. The Agent is there and has nothing to do.
+   - `working`: it bops. The Agent is in the middle of something.
+   - `waiting`: a small hop now and then. The Agent needs the Owner.
+   - under the pointer it wobbles, and squashes while pressed: it can be clicked.
+
+   A mascot with no mood stays still (long lists, the lines of a conversation).
+   The whole drawing moves as one layer, which costs nothing to keep running;
+   only the blink redraws, for a few frames every few seconds.
+
+   Each mascot starts its loop at its own point (`--mascot-phase`, set by
+   Mascot.tsx), so a column of them does not move in step. */
+
+.mascot {
+  transform-origin: 50% 100%;
+  transition: transform 120ms ease-out;
+}
+
+.mascot[data-mood='idle'] {
+  animation: mascot-breathe 3.6s ease-in-out var(--mascot-phase, 0s) infinite alternate;
+}
+
+.mascot[data-mood='working'] {
+  animation: mascot-bop 0.9s ease-in-out var(--mascot-phase, 0s) infinite alternate;
+}
+
+.mascot[data-mood='waiting'] {
+  animation: mascot-hop 4.2s ease-in-out var(--mascot-phase, 0s) infinite;
+}
+
+/* Eyes drawn open blink, on a mascot that has a mood. */
+.mascot[data-mood] .mascot-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mascot-blink 5.6s linear var(--mascot-phase, 0s) infinite;
+}
+
+/* In a conversation: the Agent's mascot pops in as its reply starts, and bops for as long as it is writing. */
+[data-slot='aui_response-group']:has([data-status='running']) [data-slot='gwizabot-reply-heading'] .mascot {
+  animation:
+    mascot-arrive 520ms cubic-bezier(0.16, 1, 0.3, 1) both,
+    mascot-bop 0.9s ease-in-out 520ms infinite alternate;
+}
+
+/* Under the pointer, on its own or inside something that can be clicked. */
+.mascot:hover,
+:is(button, a, [role='button']):hover .mascot {
+  animation: mascot-wobble 620ms ease-out;
+}
+
+:is(button, a, [role='button']):active .mascot {
+  transform: scale(1.1, 0.88);
+  animation: none;
+}
+
+@keyframes mascot-breathe {
+  from {
+    transform: scale(1.012, 0.982);
+  }
+
+  to {
+    transform: scale(0.988, 1.026);
+  }
+}
+
+@keyframes mascot-bop {
+  from {
+    transform: translateY(0) rotate(-3.5deg) scale(1.03, 0.97);
+  }
+
+  to {
+    transform: translateY(-7%) rotate(3.5deg) scale(0.98, 1.03);
+  }
+}
+
+/* Mostly waiting; then crouch, jump, land, settle. */
+@keyframes mascot-hop {
+  0%,
+  62% {
+    transform: none;
+  }
+
+  70% {
+    transform: scale(1.1, 0.88);
+  }
+
+  80% {
+    transform: translateY(-18%) scale(0.94, 1.08);
+  }
+
+  89% {
+    transform: scale(1.08, 0.91);
+  }
+
+  95% {
+    transform: scale(0.98, 1.03);
+  }
+
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes mascot-wobble {
+  0% {
+    transform: scale(1.1, 0.9);
+  }
+
+  30% {
+    transform: scale(0.93, 1.09);
+  }
+
+  55% {
+    transform: scale(1.04, 0.96);
+  }
+
+  78% {
+    transform: scale(0.985, 1.02);
+  }
+
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes mascot-arrive {
+  0% {
+    transform: scale(0.4, 0.3);
+    opacity: 0;
+  }
+
+  55% {
+    transform: scale(0.94, 1.12);
+    opacity: 1;
+  }
+
+  78% {
+    transform: scale(1.05, 0.95);
+  }
+
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes mascot-blink {
+  0%,
+  94.5%,
+  99%,
+  100% {
+    transform: none;
+  }
+
+  96.5% {
+    transform: scaleY(0.1);
+  }
+}
+
+/* Nothing loops while the window is hidden or minimised. */
+:root[data-renderer-animations-paused] :is(.mascot, .mascot-eyes) {
+  animation-play-state: paused !important;
+}
+
+/* People who ask for less motion get still mascots. A press still squashes: it answers the click. */
+@media (prefers-reduced-motion: reduce) {
+  .mascot,
+  .mascot .mascot-eyes {
+    animation: none !important;
+  }
+}

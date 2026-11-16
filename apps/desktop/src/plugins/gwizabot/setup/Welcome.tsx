@@ -128,7 +128,7 @@ function Page({ children, mascot, step }: { children: ReactNode; mascot: MascotN
       <div className="min-h-6 flex-1" />
       <Glass className="flex w-full max-w-[560px] shrink-0 flex-col items-start gap-4 px-9 pt-8 pb-7" level="hero">
         <div className="flex w-full items-end justify-between">
-          <Mascot detail="full" name={mascot} size={84} />
+          <Mascot detail="full" mood="idle" name={mascot} size={84} />
           {step !== undefined && <span className="text-small font-bold text-ink-quiet">{text.step(step, STEPS.length)}</span>}
         </div>
         {children}

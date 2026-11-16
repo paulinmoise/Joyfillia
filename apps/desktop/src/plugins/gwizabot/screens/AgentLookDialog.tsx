@@ -82,7 +82,7 @@ export function AgentLookDialog({ agent, onClose }: { agent: GwizaAgent; onClose
             className="flex flex-1 flex-col items-center justify-center gap-3 rounded-card bg-ink/6 px-4 py-6"
             data-testid="look-preview"
           >
-            <Mascot detail="full" name={mascot} size={132} />
+            <Mascot detail="full" mood="idle" name={mascot} size={132} />
             <span className="max-w-full truncate font-display text-title font-semibold">{name.trim()}</span>
             {role.trim() && <span className="line-clamp-2 max-w-full text-center text-small text-ink-soft">{role.trim()}</span>}
           </div>

@@ -141,7 +141,7 @@ export function HireDialog({ onClose }: { onClose: () => void }) {
           <span className="-mt-2 text-caption text-ink-quiet">{text.workspaceNote}</span>
 
           <div className="flex items-center gap-3 rounded-card bg-ink/6 px-3.5 py-3" data-testid="hire-preview">
-            <Mascot detail="full" name={mascot} size={56} />
+            <Mascot detail="full" mood="idle" name={mascot} size={56} />
             <span className="flex min-w-0 flex-col">
               <span className="truncate font-display text-title font-semibold">{name.trim() || text.name}</span>
               <span className="line-clamp-2 text-small text-ink-soft">{role.trim()}</span>
