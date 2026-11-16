@@ -72,7 +72,7 @@ Hermes's conversation screen wears GwizaBot's look while GwizaBot's skin is on, 
 
 ## Stage 4: Stage A is built (17 November 2026)
 
-The plan is `..\gwizabot\docs\superpowers\plans\2026-11-16-plan-4-setup-and-missions.md`; its ledger, with every decision as a `Ruling:` line, is `..\gwizabot\.superpowers\sdd\2026-11-16-plan-4-setup-and-missions\progress.md`; what was run on the real app is in `..\gwizabot\docs\research\2026-11-17-plan-4-checks.md`. Stage A (a Company that works from nothing) is built. It is **done** only when the Owner has started GwizaBot on a new data folder with his own key, hired an Agent and approved a test email. Stage B (Missions) is built, tests only; see the next section.
+The plan is `..\gwizabot\docs\superpowers\plans\2026-11-16-plan-4-setup-and-missions.md`; its ledger, with every decision as a `Ruling:` line, is `..\gwizabot\.superpowers\sdd\2026-11-16-plan-4-setup-and-missions\progress.md`; what was run on the real app is in `..\gwizabot\docs\research\2026-11-17-plan-4-checks.md`. Stage A (a Company that works from nothing) is built. It is **done** only when the Owner has started GwizaBot on a new data folder with his own key, hired an Agent and approved a test email. Stage B (Missions) is built and has run on the real app; see the next section, which has the state of the whole stage.
 
 Known gaps, first:
 
@@ -105,7 +105,31 @@ Marked edits to Hermes's desktop files added in this stage (`git grep -n "GWIZAB
 
 To try a first run: prepare a new data folder with `python gwizabot-engine/install.py` (with `HERMES_HOME` pointing at it) **before** the first start, and give the app new storage of its own with `HERMES_DESKTOP_USER_DATA_DIR`, or Hermes's browser storage from earlier use is seen.
 
-## Stage 4: Stage B, built in the cloud and run on the real app (17 November 2026)
+## State after stage 4 (17 November 2026)
+
+Stages A and B of the plan are built. **Stage A is done only when the Owner has walked the first run himself** (previous section). **Stage B has run on the real app; what was changed after that run is proved by tests only** and is listed below for the PC to check. Not started, and not to be started without the Owner's word: Stage C (Loops) and Stage D (an Agent on the Owner's Claude or ChatGPT plan). Not run: Task 15, the test workflow on two models, which needs the real app and a second key.
+
+Where things are written down, all in the docs repository: what was run and seen, in one place, `docs/research/2026-11-17-missions-first-run.md`; each check, `docs/research/2026-11-17-plan-4-checks.md`; every `Ruling:`, `docs/research/2026-11-16-plan-4-ledger.md`; the fresh review of Stage B, `docs/research/2026-11-17-stage-b-review.md`; two letters for the Owner to send, not sent, `docs/letters/`.
+
+Known gaps, first:
+
+1. **Nothing changed in add-on versions 27 to 29 has run on the real app.** The list is under "For the PC to check" below.
+2. **The test workflow has not been run on either model**, so GLM's quality on a real Mission is not measured, and "install to a first Mission in under 15 minutes" has not been timed. A new Company cannot run a Mission until a second Agent is hired.
+3. **After Stop, a Task that is still running can make a few more paid calls.** The guard refuses every tool call, but a refused tool call goes back to the model as that tool's answer, which is one more call, until the turn ends or Hermes ends the Task's program. Hermes's hook before a model call can only watch. On the real run no call was recorded after Stop; a call in flight was not tried.
+4. **No hand-off has started on the real app.** Only the card for a hand-off with a web tool was seen, and declined. Hand-offs are judged by the command the Agent writes: one written so that `outside.py` cannot read it is not seen, and Claude Code's own settings on the PC can allow commands or web tools for every run, whatever a hand-off's list says. Every hand-off to Codex waits for the Owner.
+5. **What a Mission "cost so far" counts of its Lead is rough.** It counts the Lead's calls in its conversation from Start until the Plan is accepted. After Send back that takes in whatever was said there between the two rounds; two Missions planned in one conversation count the same calls twice; a Mission with no Plan goes on counting. Hermes's own "self-improvement review" after a planning turn is in the day's spending and in no Mission. Budgets are not touched by any of this: they count every call.
+6. **A Lead on GLM can use up its five tries at a Plan.** One Plan in four took four calls on the real run. Since then a refusal names everything wrong at once and an Agent may be named by its name; whether that is enough is not measured.
+7. **A Mission is started from a dialog, not from the box** at the bottom of Mission Control, which still sends a message to the Chief of Staff. The plan had the box. No model can be chosen for a Mission on screen; the web API takes one.
+8. **The Mission screens follow no drawing.** They were put together from GwizaBot's existing parts.
+9. **The Lead is told "You will be told when they are done", and nothing tells it.** It next hears of its Mission when the Owner accepts it or sends it back.
+10. **A Task that cannot run for want of a model reads "Failed: it broke off and was not finished"**: the board records it as a run that died. The dialog does not start a Mission whose Lead has no model; an Agent of a Task is not checked.
+11. **A Mission's first Task starts up to a minute after its Plan is accepted**: GwizaBot never asks Hermes to "dispatch now". Seen: 13 to 51 seconds.
+12. **The reason a Plan was refused is shown to the Owner in the words written for the Lead**, with ids in it ("default has a Task…" where the Owner knows "Gwiza"). "Task board" and "engine" are in what the Owner reads and not in the glossary. A file a Task handed back is shown by name and cannot be opened from the page.
+13. **Not looked into:** whether an Agent can call GwizaBot's web API from its own terminal and so start a Mission unasked; whether Hermes ending a Task's program ends its run on Windows in every case; closing the app in the middle of a Mission.
+14. **One more Hermes part is used that Hermes does not publish for add-ons**: its task-board functions, in `board.py` only. Check it after every Hermes update.
+
+### Stage B on the real app
+
 
 **It has now run on the Owner's PC** (17 November, Windows, his key, `z-ai/glm-5.3-flash`, the add-on at version 25): nine Missions, 148 model calls, $0.22. What was done and seen for each check is in the docs repository, `docs/research/2026-11-17-plan-4-checks.md`, under "Stage B on the real app". In short: the install, checks A, B, C and D, a Mission from the screens, Send back, Stop, and an engine restart in the middle all pass. Four things were found, **fixed the same day in add-on version 26, and run again on the real app** (same note, "The four findings, fixed and run again"):
 
@@ -116,9 +140,40 @@ To try a first run: prepare a new data folder with `python gwizabot-engine/insta
 
 Also seen: one Plan in four took four calls of `mission_plan` to be accepted (five refusals stop the planning). Not run: a hand-off that would start Claude Code or Codex on the PC (only the card for a hand-off with a web tool was seen, and declined), and closing the app in the middle of a Mission.
 
-Built by a cloud session that cannot run the Owner's app: the plan's Tasks 8 to 14. It was merged into `gwizabot` on 16 November at the Owner's word, before any check on the real app, so that a second thread working on the design starts from it. **None of it has run on the real app** (the Owner's PC, Windows, his key). It is proved by tests, the board's against a temporary `kanban.db` made by Hermes's own functions. It was also looked at once in a development build on Linux with **no model connected**: `docs/research/2026-11-16-missions-in-a-sandbox-build.md` in the docs repository, with pictures. The ledger there (`docs/research/2026-11-16-plan-4-ledger.md`, same branch name) has every `Ruling:`. Not started: Task 15 (the test workflow on two models), Task 16 (the record and the two letters), Stage C, Stage D.
+### Changed since the real run, in the cloud, tests only
 
-The list the cloud session left for the PC, kept as the record of what each check is. Items 1 to 11 and 13 were run on 17 November (see above); 12 in part:
+Add-on versions 27 to 29 and the screens. None of this has run on the real app.
+
+- **A send refused inside a Task is listed as "asked from inside a Task"**, not "asked from a schedule" (`guard.py`, outcome `in_task`), and the Agent is told to name in its summary what it wanted to send. (27)
+- **A Lead's five tries are not wasted** (`missions.py`): a refused Plan is told everything wrong with it at once, up to six things; an Agent may be named by its id or by the name the Owner gave it, when only one Agent has that name; the Agents that are not Members are all named in one sentence. The Lead is told when its next try is its last. (28)
+- **A fresh review of Stage B** (a second session, reading only) found eleven things. Fixed (29, and the screens):
+  - An Agent in a Mission's Task cannot make, schedule, link or send for review a Task of its own on Hermes's board (`guard.py`), and Stop also ends every unfinished Task under the Mission's label (`board.py`). Before, such a Task was outside Stop.
+  - A hand-off started in the background still counts towards "two at once", for two hours (`guard.py`, `handoff.py`).
+  - Only `-p`, `--print`, `--output-format`, `--model`, `--max-turns`, `--permission-mode default|plan` and the list of allowed tools may be on a hand-off that starts unasked. Any other flag makes it wait for the Owner.
+  - A Task its Agent put off reads "Failed", never "Waiting". A Member whose Agent no longer exists cannot be given a Task and does not count as somebody to do the work.
+  - A Mission with no Plan after five minutes reads "No Plan yet", is listed under "Needs you", and offers the Lead's conversation and Stop. A Mission stopped before it had a Plan says so. A Plan refused after Send back shows on the page.
+  - After Accept the page says what happens next. While the Lead plans, the cost reads "Not counted yet", not "Nothing spent yet". A failed Start says the message "may not have reached" the Lead.
+- Left, with a `Ruling:` or `Final: minor (deferred)` line each in the ledger: gaps 3, 5 and 12 above.
+
+### For the PC to check
+
+All of it is tests only until then.
+
+1. Install: `GET /api/plugins/gwizabot/health` answers version 29; the store stays at step 10; spending, Budgets and Approvals read as before.
+2. Check C again: a send from a Task is refused, and Approvals lists it as "Refused: asked from inside a Task".
+3. Start three Missions from the dialog and count the Lead's calls of `mission_plan` for each. Before: one in four took four.
+4. A Plan that names an Agent by its name ("Keza") is accepted.
+5. Stop a Mission after a Task's second model call; then count the rows in `spend` for that Task after the moment of Stop. This measures gap 3.
+6. In a Mission's Task, ask the Agent to make a Task of its own on the board: it is refused in GwizaBot's words. Stop then leaves nothing of the Mission running.
+7. From an Agent's terminal, `curl` `POST /api/plugins/gwizabot/missions`. If it is answered, an Agent can start a Mission unasked: say so in the ledger.
+8. Hand-offs (the plan's check I): `claude -p "…" --allowedTools "Read,Edit"` from an Agent's terminal starts without a card; a third at once is refused; one with any other flag, with `WebFetch`, or with no list waits on a card. Then which of Codex's flags hold it to file tools.
+9. The new states in a window, at 1440 x 900 and 1280 x 640: "No Plan yet" (stop the Lead's turn before it plans, wait five minutes), "It was stopped before it had a Plan", the note after Accept, "Not counted yet".
+10. Close the app in the middle of a Mission and open it again.
+
+### The checks of the first real run
+
+The list the cloud session left for the PC before the real run, kept as the record of what each check is. Items 1 to 11 and 13 were run on 17 November (above); 12 in part. The version in item 1 was 25 then.
+
 
 1. Install the add-on (`python gwizabot-engine/install.py`, then restart the engine) and open the app. `GET /api/plugins/gwizabot/health` answers version 25; the store moves to step 10 by itself; spending, Budgets and Approvals read as before.
 2. The plan's check A: a Task made for keza on the board is started by the engine with no window opened, runs as keza, and finds `brain_search`. (Seen on Linux as far as "started as keza, 14 seconds after the Plan"; with no model the run then ended.) **If it is not started, stop: nothing below can work.**
@@ -134,22 +189,10 @@ The list the cloud session left for the PC, kept as the record of what each chec
 12. Check I and hand-offs: `claude -p "…" --allowedTools "Read,Edit"` from keza's terminal runs without a card; a third at once is refused; one asked for with `WebFetch`, or with no list, waits on a card that says "Hand-off to Claude Code". Then fix which of Codex's flags hold it to file tools (`handoff.py`): until then every hand-off to Codex waits on a card.
 13. Both screens against the designs, at 1440 x 900 and 1280 x 640. They follow no drawing.
 
-Known gaps of this part, first:
+### What is built
 
-1. **Nothing here has met a model.** Each item above is something the tests, and the look on Linux, could not show.
-2. **The screens follow no drawing.** Mission Control's Missions panel, the "New Mission" dialog and the Mission's page were put together from GwizaBot's existing parts.
-3. **A Mission is started from a dialog, not from the box** at the bottom of Mission Control, which still sends a message to the Chief of Staff. The plan had the box.
-4. **The Lead is told "You will be told when they are done", and nothing tells it.** It next hears of its Mission when the Owner accepts it or sends it back.
-5. **A Mission whose Lead never hands over a Plan stays "Planning"** until the Owner stops it. One whose Plan was refused five times says so and takes no more.
-6. **A Task that cannot run for want of a model reads "Failed: it broke off and was not finished"**: the board records it as a run that died. The dialog does not start a Mission whose Lead has no model; an Agent of a Task is not checked.
-7. **A Mission's cost leaves out what its Lead says after planning.** Those calls are in the day's spending and the Budgets as always.
-8. **A Mission's first Task starts up to a minute after its Plan is accepted**: GwizaBot never asks Hermes to "dispatch now".
-9. **No model can be chosen for a Mission on screen**; the web API takes one. A file a Task handed back is shown by name and cannot be opened from the page.
-10. **Hand-offs are judged by the command the Agent writes.** A hand-off written so that `outside.py` cannot read it is not seen, as with any send (stage 3, gap 1). Every hand-off to Codex waits for the Owner.
-11. **One more Hermes part is used that Hermes does not publish for add-ons**: its task-board functions, in `board.py` only. Check it after every Hermes update.
-12. **Seen in the Linux build, Stage A's:** when the first run is done and no model is connected, Hermes's own panel covers the window ("Nous Portal, RECOMMENDED … the recommended way to run Hermes").
+The plan's Tasks 8 to 14, built by a cloud session that cannot run the Owner's app, and merged into `gwizabot` on 16 November at the Owner's word, before any check on the real app. The cloud session also looked at it once in a development build on Linux with **no model connected**: `docs/research/2026-11-16-missions-in-a-sandbox-build.md` in the docs repository, with pictures. Seen there and Stage A's: when the first run is done and no model is connected, Hermes's own panel covers the window ("Nous Portal, RECOMMENDED … the recommended way to run Hermes").
 
-What is built:
 
 - **What a Plan must be** (`missions.py`, rules only), the states of a Mission, the reading of a reviewer's verdict, and the three briefs a Lead is sent.
 - **Missions in the shared store** (`mission_books.py`; store steps 7 to 10: `missions`, `mission_tasks` by round, `spend.task`, `handoffs`), and the tool `mission_plan` every Agent is offered. A Plan is checked, its Tasks made and the Mission set to work, all or nothing; five refused Plans stop the planning; a Mission that was sent back takes a new Plan as its next round.
@@ -158,7 +201,7 @@ What is built:
 - **Web API** (`dashboard/plugin_api.py`): `POST /missions`, `GET /missions?today_from=`, `GET /missions/{id}`, `POST /missions/{id}/stop`, `/accept`, `/send-back`, `/plan`.
 - **Screens** (`missions/`, `screens/Mission.tsx`, `screens/NewMissionDialog.tsx`, `screens/MissionControl.tsx`): the Missions panel and "Needs you" rows on Mission Control, the dialog that starts a Mission, and a page for each Mission at `/mission?id=N`.
 
-Checks in the cloud at `f7aeecf804`: 1,071 add-on tests pass (669 before Stage B); 686 desktop tests pass in 44 files (577 in 38 before); type-check and both lints clean; the engine diff is empty; the add-on's version file says 25. In the cloud sandbox the type-check needs `NODE_OPTIONS=--max-old-space-size=6144`.
+Checks in the cloud at `e57478292d` (Linux; tests only): 1,133 add-on tests pass (669 before Stage B); 738 desktop tests pass in 47 files (577 in 38 before); type-check and both lints clean; the engine diff is empty; the add-on's version file says 29. In the cloud sandbox the type-check needs `NODE_OPTIONS=--max-old-space-size=6144`.
 
 ## State after stage 3 (16 November 2026)
 
