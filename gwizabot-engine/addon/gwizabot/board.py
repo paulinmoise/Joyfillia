@@ -31,7 +31,9 @@ REMEMBER = "Record what you learn with brain_remember, with its source."
 
 # What Hermes calls a Task's place on the board, in GwizaBot's words.
 _STATUS = {
-    "todo": "waiting", "scheduled": "waiting", "ready": "ready", "running": "running", "review": "running",
+    "todo": "waiting", "ready": "ready", "running": "running", "review": "running",
+    # Put off by its Agent: Hermes starts it again only when somebody sets it going by hand.
+    "scheduled": "failed",
     "done": "done", "archived": "stopped", "blocked": "failed", "triage": "failed",
 }
 # Why Hermes gave up on a Task after its tries, by how the last try ended.
@@ -255,16 +257,22 @@ def _archive(kb: Any, conn: Any, board_ids: list[str]) -> int:
     return sum(1 for task_id in reversed(board_ids) if kb.archive_task(conn, task_id))
 
 
-def stop(board_ids: list[str]) -> int | None:
+def stop(board_ids: list[str], *, mission_id: int | None = None) -> int | None:
     """Take off the board every one of those Tasks that is not done: what has not started is
     archived, and what runs is ended by Hermes and archived. Nothing of them can start afterwards.
-    How many were taken off, or None when the board cannot be reached."""
+    How many were taken off, or None when the board cannot be reached.
+
+    With `mission_id`, every unfinished Task that carries that Mission's label goes too: one an
+    Agent made by itself with Hermes's own tool, or one left by a hand-over that broke off, is in
+    no Plan, and Hermes would start it the moment the Task it waited for is archived."""
     try:
         kb, connect_closing = _hermes()
-        if not board_ids:
+        if not board_ids and mission_id is None:
             return 0
         with connect_closing(board=BOARD) as conn:
-            live = [task_id for task_id in board_ids if getattr(kb.get_task(conn, task_id), "status", "done") != "done"]
+            labelled = [] if mission_id is None else [task.id for task in kb.list_tasks(conn, tenant=tenant(mission_id))]
+            every = [*board_ids, *(task_id for task_id in labelled if task_id not in board_ids)]
+            live = [task_id for task_id in every if getattr(kb.get_task(conn, task_id), "status", "done") != "done"]
             return _archive(kb, conn, live)
     except Exception:
         return None

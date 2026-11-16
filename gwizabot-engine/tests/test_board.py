@@ -724,3 +724,40 @@ def test_a_mission_in_its_second_round_is_seen_and_stopped_like_any_other(books,
 
     assert stopped.mission.state == "stopped"
     assert statuses(second) == ["stopped", "stopped", "stopped"] and statuses(first) == ["done", "done", "done"]
+
+
+# ── from the fresh review of Stage B ─────────────────────────────────────────
+
+
+def test_stopping_a_mission_takes_off_tasks_an_agent_made_by_itself_too(kb, conn):
+    """Hermes gives a Task's Agent a tool to make more Tasks. One made that way carries the
+    Mission's label and is in no Plan; Hermes starts it once the Task it waited for is archived."""
+    ids = made()
+    start(kb, conn, ids[0])
+    extra = kb.create_task(conn, title="Something else", assignee="shema", parents=[ids[0]], tenant="mission-1")
+    other = kb.create_task(conn, title="Another Mission's", assignee="shema", tenant="mission-2")
+
+    assert board.stop(ids, mission_id=1) == 4
+
+    assert kb.get_task(conn, extra).status == "archived"
+    assert kb.recompute_ready(conn) == 0 and kb.claim_task(conn, extra) is None
+    assert kb.get_task(conn, other).status == "ready"                # another Mission's Tasks are not touched
+
+
+def test_stopping_by_its_tasks_alone_still_works_and_touches_nothing_else(kb, conn):
+    ids = made()
+    extra = kb.create_task(conn, title="Something else", assignee="shema", tenant="mission-1")
+
+    assert board.stop(ids) == 3 and kb.get_task(conn, extra).status == "ready"
+
+
+def test_a_task_its_agent_put_off_reads_as_failed_never_as_waiting(kb, conn):
+    """Hermes parks a Task that was put off until somebody sets it going by hand."""
+    ids = made()
+    running, _ = start(kb, conn, ids[0])
+
+    assert kb.schedule_task(conn, ids[0], reason="I will do this tomorrow", expected_run_id=running.current_run_id)
+    parked = board.states(ids)[ids[0]]
+
+    assert (parked.status, parked.failed_reason) == ("failed", "parked")
+    assert kb.recompute_ready(conn) == 0

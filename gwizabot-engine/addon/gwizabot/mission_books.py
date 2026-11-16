@@ -376,9 +376,11 @@ class MissionBooks:
         workspace = next((w for w in self._store.workspaces() if w.id == mission.workspace_id), None)
         if workspace is None:
             return Answer(False, f"The Workspace of Mission {mission.id} is gone, so it cannot be planned. Tell the Owner.")
+        # A Member whose Agent is gone is nobody to give a Task: Hermes would never start it.
+        members = set(workspace.member_ids) if names is None else set(workspace.member_ids) & set(names)
         try:
             plan = missions.checked_plan(
-                raw, members=set(workspace.member_ids), lead=mission.lead, workspace=workspace.name, names=names
+                raw, members=members, lead=mission.lead, workspace=workspace.name, names=names
             )
         except PlanRefused as refused:
             refused_so_far = self.note_refusal(mission.id, refused.reason, lead_session=session)
@@ -445,7 +447,7 @@ class MissionBooks:
                 kept, states = self.tasks(mission_id), _states(board, ids)
         if states is not None and mission.state == "stopped" and _still_on_the_board(states):
             # Stopped while the board could not be reached: its Tasks are taken off now.
-            _quietly(lambda: board.stop(ids))
+            _quietly(lambda: board.stop(ids, mission_id=mission_id))
             states = _states(board, ids)
         if states is None:
             return _seen(mission, kept, None)
@@ -521,8 +523,9 @@ class MissionBooks:
         if not missions.finished(mission.state):
             self.set_state(mission_id, "stopped")
             ids = [task.board_id for task in self.tasks(mission_id)]
-            if board is not None and ids:
-                _quietly(lambda: board.stop(ids))
+            if board is not None:
+                # By its label too: a Mission may have Tasks on the board that are in no Plan.
+                _quietly(lambda: board.stop(ids, mission_id=mission_id))
         return self.look(mission_id, board)
 
     # ── a Task held back ─────────────────────────────────────────────────────

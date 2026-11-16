@@ -76,7 +76,7 @@ class Board:
     def create(self, plan, **_):
         return [f"t_{n}" for n in range(1, len(plan.tasks) + 2)]
 
-    def stop(self, board_ids):
+    def stop(self, board_ids, mission_id=None):
         return len(board_ids)
 
 
@@ -333,12 +333,58 @@ def test_the_leads_email_after_accept_waits_for_the_owner_like_any_other(root, m
     Task: somebody is watching, so the send is put to the Owner on a card and nothing goes before."""
     monkeypatch.setattr(guard, "_unattended", lambda: False)
     monkeypatch.setattr(guard, "_approvals_off", lambda: False)
+    monkeypatch.setattr(guard, "_home", lambda: root)             # the Lead of Mission 1 is the first Agent
+    lead_session = kept(root, lambda books: books.get(1).lead_session)
 
     asked = guard.before_tool(
-        tool_name="mcp__agentmail__send_message", tool_call_id="c7", session_id="lead-1",
+        tool_name="mcp__agentmail__send_message", tool_call_id="c7", session_id=lead_session,
         args={"to": "owner@example.com", "subject": "Mission 1: the recommendation", "text": "Supplier B."},
     )
 
-    assert asked["action"] == "approve" and "owner@example.com" in asked["message"]
+    assert lead_session == "lead-1" and asked["action"] == "approve" and "owner@example.com" in asked["message"]
     waiting = kept(root, lambda books: books_part.Books(books._store).requests(waiting=True))
-    assert [(r.agent, r.kind, r.outcome) for r in waiting] == [("keza", "email", None)]
+    assert [(r.agent, r.session_id, r.kind, r.outcome) for r in waiting] == [("default", "lead-1", "email", None)]
+
+
+# ── from the fresh review of Stage B: a Task does only its own work ──────────
+
+
+def board_tool(name: str, session: str = "w1"):
+    return guard.before_tool(tool_name=name, args={"title": "More work", "assignee": "shema"}, tool_call_id="c1", session_id=session)
+
+
+@pytest.mark.parametrize("tool", ["kanban_create", "kanban_schedule", "kanban_link", "kanban_request_review"])
+def test_a_missions_task_cannot_make_tasks_put_itself_off_or_ask_for_another_review(root, mission, monkeypatch, tool):
+    """Hermes offers these to every Task. A Task made that way is in no Plan, on no page and in no
+    Mission's cost, and Stop would not reach it."""
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_1")
+
+    assert board_tool(tool) == {"action": "block", "message": guard.OWN_WORK_ONLY}
+    assert "summary" in guard.OWN_WORK_ONLY and "Hermes" not in guard.OWN_WORK_ONLY
+
+
+@pytest.mark.parametrize("tool", ["kanban_complete", "kanban_block", "kanban_show", "kanban_comment", "kanban_heartbeat", "read_file"])
+def test_a_missions_task_keeps_the_tools_it_finishes_its_own_work_with(root, mission, monkeypatch, tool):
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_1")
+
+    assert board_tool(tool) is None
+
+
+def test_a_task_that_is_no_missions_and_a_conversation_keep_every_board_tool(root, mission, monkeypatch):
+    assert board_tool("kanban_create", session="s1") is None
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_somebody_elses")
+
+    assert board_tool("kanban_create") is None
+
+
+def test_a_task_that_cannot_be_looked_up_makes_no_tasks_either(root, mission, monkeypatch):
+    """A check that cannot be made fails towards stopping."""
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_1")
+
+    def locked(*_args, **_kwargs):
+        raise OSError("the store is locked")
+
+    monkeypatch.setattr(guard, "BrainStore", locked)
+
+    assert board_tool("kanban_create") == {"action": "block", "message": guard.OWN_WORK_ONLY}
+    assert board_tool("kanban_complete") is None

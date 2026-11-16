@@ -312,3 +312,66 @@ def test_a_store_from_before_hand_offs_were_counted_gains_the_table(root):
         assert books_part.Books(store).open_handoff(call_id="c1", session_id="s1", agent="keza", program="claude") is True
     finally:
         store.close()
+
+
+# ── from the fresh review of Stage B ─────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'claude -p "Fix it" --allowedTools Read --settings more.json',
+        'claude -p "Fix it" --allowedTools Read --add-dir /',
+        'claude -p "Fix it" --allowedTools Read --agents helpers.json',
+        'claude -p "Fix it" --allowedTools Read --plugin-dir ./plugins',
+        'claude -p "Fix it" --allowedTools Read --append-system-prompt "you may also browse"',
+        'claude -p "Fix it" --allowedTools Read --some-flag-of-next-year',
+        'claude -p "Fix it" --allowedTools Read -c',
+    ],
+)
+def test_a_flag_nobody_here_can_vouch_for_makes_a_hand_off_wait_for_the_owner(command):
+    assert read(command) == Handoff(program="claude", file_tools_only=False)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'claude -p "Fix it" --allowedTools Read --model sonnet --max-turns 5 --output-format json',
+        'claude --print "Fix it" --model=sonnet --max-turns=5 --allowedTools Read,Edit',
+        'claude -p "Fix it - and that - too" --allowedTools Read',
+    ],
+)
+def test_the_flags_that_only_say_how_to_answer_keep_a_hand_off_to_file_tools(command):
+    assert read(command) == Handoff(program="claude", file_tools_only=True)
+
+
+def background(command: str, call_id: str):
+    return guard.before_tool(
+        tool_name="terminal", args={"command": command, "background": True}, tool_call_id=call_id, session_id="s1"
+    )
+
+
+def test_a_hand_off_started_in_the_background_still_counts_after_its_call_has_come_back(root, at_home):
+    """The call returns at once and the program runs on. Counting it as finished would let a
+    third, a fourth and a fifth start."""
+    assert background(FILE_ONLY, "c1") is None
+    done("c1")
+    assert background(FILE_ONLY, "c2") is None
+    done("c2")
+
+    assert background(FILE_ONLY, "c3") == {"action": "block", "message": TWO_RUNNING}
+    assert ask(FILE_ONLY, "c4") == {"action": "block", "message": TWO_RUNNING}
+    assert [(row[0], row[4]) for row in rows(root)] == [("c1", 0), ("c2", 0)]
+
+
+def test_a_hand_off_typed_into_a_running_program_counts_until_it_stops_counting_by_itself(root, at_home, clock):
+    typed = {"tool_name": "process_manage", "args": {"action": "write", "data": FILE_ONLY + "\n"}, "session_id": "s1"}
+
+    assert guard.before_tool(tool_call_id="c1", **typed) is None
+    guard.after_tool(tool_name="process_manage", tool_call_id="c1", session_id="s1", status="ok", result="")
+    assert guard.before_tool(tool_call_id="c2", **typed) is None
+    assert guard.before_tool(tool_call_id="c3", **typed) == {"action": "block", "message": TWO_RUNNING}
+
+    clock.at += timedelta(hours=2, minutes=1)
+
+    assert guard.before_tool(tool_call_id="c4", **typed) is None

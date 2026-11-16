@@ -895,3 +895,13 @@ def test_a_plan_as_text_may_name_an_agent_by_the_name_the_owner_gave_it(client, 
     answer = client.post("/missions/1/plan", json={"text": AS_TEXT.replace("REVIEWER: teta", "REVIEWER: Gwiza")}).json()
 
     assert (answer["accepted"], answer["mission"]["reviewer"]) == (True, "default")
+
+
+def test_a_member_whose_agent_is_gone_does_not_count_as_somebody_to_do_the_work(client, home):
+    in_store(home, lambda store: store.set_members(store.create_workspace("Farm").id, ["ganza"]))   # no such Agent
+
+    answer = client.post("/missions", json={"sentence": "Do it", "workspace_id": 2})
+
+    assert (answer.status_code, answer.json()["detail"]) == (
+        422, "A Mission needs its Lead and at least one other Agent. Add a Member to Farm on the Brain screen first.",
+    )

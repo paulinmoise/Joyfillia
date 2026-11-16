@@ -572,7 +572,8 @@ def state_mission(asked: dict = Body(...)) -> dict:
         workspace = next((w for w in store.workspaces() if w.id == workspace_id), None)
         if workspace is None:
             raise LookupError(f"There is no Workspace {workspace_id}.")
-        if not set(workspace.member_ids) - {lead}:
+        # Only Agents that exist count: a Member whose Agent is gone can do no Task.
+        if not (set(workspace.member_ids) & set(attach.agent_homes(_root()))) - {lead}:
             # A Plan needs a reviewer that has no Task: with nobody but the Lead, none could ever be accepted.
             raise ValueError(
                 "A Mission needs its Lead and at least one other Agent. "

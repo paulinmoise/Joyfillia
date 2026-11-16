@@ -25,8 +25,10 @@ FILE_TOOLS = frozenset({"Read", "Edit", "Write", "Glob", "Grep"})
 _EXTENSIONS = (".exe", ".cmd", ".bat", ".ps1")
 _PRINT = {"-p", "--print"}
 _ALLOWED = {"--allowedtools", "--allowed-tools"}
-# Flags that let Claude Code do more than its list of tools says.
-_OPENS_MORE = {"--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--mcp-config"}
+# The only other flags a hand-off may carry: they say how to answer, and open nothing. Any flag
+# that is not here (a settings file, more folders, agents, plug-ins, one that does not exist yet)
+# makes the hand-off wait for the Owner: nobody here can vouch for what it lets the program do.
+_TAKES_A_VALUE = {"--output-format", "--model", "--max-turns", "--permission-mode"}
 _SAFE_MODES = {"default", "plan"}
 _CODEX_RUNS = {"exec", "e"}
 
@@ -58,14 +60,13 @@ def _claude_file_tools_only(words: list[str]) -> bool:
     listed = False
     index = 1
     while index < len(words):
-        name, value = _flag(words[index])
+        word = words[index]
         index += 1
-        if name in _OPENS_MORE:
-            return False
-        if name == "--permission-mode":
-            mode = value if value is not None else (words[index] if index < len(words) else "")
-            if mode not in _SAFE_MODES:
-                return False
+        if not word.startswith("-"):
+            continue  # what the program is asked to do
+        name, value = _flag(word)
+        if name in _PRINT:
+            continue
         if name in _ALLOWED:
             listed = True
             values = [value] if value is not None else []
@@ -74,6 +75,14 @@ def _claude_file_tools_only(words: list[str]) -> bool:
                 values.append(words[index])
                 index += 1
             tools += [tool for part in values for tool in re.split(r"[,\s]+", part) if tool]
+            continue
+        if name not in _TAKES_A_VALUE:
+            return False
+        if value is None:
+            value = words[index] if index < len(words) else ""
+            index += 1
+        if name == "--permission-mode" and value not in _SAFE_MODES:
+            return False
     # No list at all leaves the program to its own defaults, which nobody here can vouch for.
     return listed and bool(tools) and all(tool in FILE_TOOLS for tool in tools)
 

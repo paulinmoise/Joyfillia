@@ -36,6 +36,7 @@ class FakeBoard:
         self.reachable = reachable
         self.created: list[dict] = []
         self.stopped: list[list[str]] = []
+        self.stopped_missions: list[int | None] = []
 
     def create(self, plan, *, mission_id, lead, lead_session, model, earlier=()):
         if not self.reachable:
@@ -47,8 +48,9 @@ class FakeBoard:
         )
         return ids
 
-    def stop(self, board_ids):
+    def stop(self, board_ids, mission_id=None):
         self.stopped.append(list(board_ids))
+        self.stopped_missions.append(mission_id)
         return len(self.stopped[-1])
 
 
@@ -805,3 +807,26 @@ def test_a_store_from_before_rounds_keeps_its_tasks_as_the_first_round(root: Pat
             ))
     finally:
         store.close()
+
+
+# ── from the fresh review of Stage B ─────────────────────────────────────────
+
+
+def test_a_member_whose_agent_is_gone_cannot_be_given_a_task(books, bakery):
+    """A Task for an Agent that no longer exists is never started by Hermes, and would read "Ready" for ever."""
+    mission, board = opened(books, bakery), FakeBoard()
+    existing = {"default": "Gwiza", "keza": "Keza", "teta": "Teta"}             # shema was removed; its membership was not
+
+    answer = books.hand_over(mission.id, raw(), agent="default", session="s", board=board, names=existing)
+
+    assert (answer.ok, answer.words) == (False, "shema is not a Member of Bakery. Members: keza, teta.")
+    assert board.created == []
+
+
+def test_stopping_a_mission_that_has_no_plan_yet_still_clears_its_label_off_the_board(books, bakery):
+    """A hand-over that broke between the board and the store leaves Tasks the store does not know."""
+    mission, board = opened(books, bakery), FakeBoard()
+
+    books.stop(mission.id, board)
+
+    assert (board.stopped, board.stopped_missions) == ([[]], [mission.id])

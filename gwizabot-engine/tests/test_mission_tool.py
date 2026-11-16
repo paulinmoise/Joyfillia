@@ -18,6 +18,10 @@ ACCEPTED = "The Plan is accepted and its Tasks are on the board. You will be tol
 
 @pytest.fixture
 def bakery(root):
+    # Members that exist: a Member whose Agent is gone can be given no Task.
+    for agent in ("keza", "shema", "teta"):
+        (root / "profiles" / agent).mkdir(parents=True, exist_ok=True)
+        (root / "profiles" / agent / "config.yaml").write_text("")
     store = store_part.BrainStore(root / "gwizabot")
     workspace = store.create_workspace("Bakery")
     store.set_members(workspace.id, ["keza", "shema", "teta"])

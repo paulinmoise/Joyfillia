@@ -304,6 +304,31 @@ def _stopped_mission(task: str, books: Books | None) -> bool:
     return True
 
 
+OWN_WORK_ONLY = (
+    "GwizaBot: a Task of a Mission does its own work and no more. It makes no new Tasks, does not put itself "
+    "off, and asks for no other review: the Mission has its own Review. If more work is needed, finish with "
+    "kanban_complete and say so in your summary. If you cannot go on, use kanban_block and say why."
+)
+# The task-board tools Hermes gives every Task that would add to a Mission behind its Plan. A Task
+# made that way is in no Plan, on no page and in no Mission's cost, and one that put itself off
+# never starts again by itself.
+_NOT_IN_A_MISSION = frozenset({"kanban_create", "kanban_schedule", "kanban_link", "kanban_request_review"})
+
+
+def _missions_task(task: str, books: Books | None) -> bool:
+    """Whether the Task this program runs is a Mission's. When that cannot be looked up it is
+    taken as one: a check that cannot be made fails towards stopping."""
+    if not task:
+        return False
+    if books is None:
+        return True
+    try:
+        return MissionBooks(books.store).mission_of(task) is not None
+    except Exception as error:
+        _note("read the Missions", error)
+        return True
+
+
 def _note_held_back(task: str, books: Books | None, *, held: bool) -> None:
     """Inside a Task: note against it that a Budget held it back, or take that note away once it is
     let through again. It is what tells a Task parked by a Budget from one that failed. A Task that
@@ -417,6 +442,8 @@ def before_tool(**kwargs: Any) -> dict | None:
     with _books() as books:
         if _stopped_mission(_task(), books):
             return {"action": "block", "message": MISSION_STOPPED}
+        if kwargs.get("tool_name") in _NOT_IN_A_MISSION and _missions_task(_task(), books):
+            return {"action": "block", "message": OWN_WORK_ONLY}
         try:
             blocked = budget_block(agent, books, _now())
         except Exception as error:
@@ -434,7 +461,10 @@ def before_tool(**kwargs: Any) -> dict | None:
             handed = handoff(tool_name, kwargs.get("args"))
             if handed is None:
                 return None
-            started = _start_handoff(books, agent, session_id, call_id, handed.program)
+            # A call that comes back while the program runs on (started in the background, or typed
+            # into a program that is already running) is not finished when it comes back.
+            runs_on = tool_name != "terminal" or bool((kwargs.get("args") or {}).get("background"))
+            started = _start_handoff(books, agent, session_id, call_id, handed.program, runs_on=runs_on)
             if started is not None:
                 return {"action": "block", "message": handoff_rules.TWO_RUNNING} if started is False else None
             # It could not be counted, so it cannot be judged: it waits for the Owner.
@@ -471,9 +501,13 @@ def before_tool(**kwargs: Any) -> dict | None:
     }
 
 
-def _start_handoff(books: Books | None, agent: str, session_id: str, call_id: str, program: str) -> bool | None:
+def _start_handoff(
+    books: Books | None, agent: str, session_id: str, call_id: str, program: str, *, runs_on: bool = False
+) -> bool | None:
     """Count a hand-off with file tools only as running. True: it may start. False: two run already.
-    None: it could not be counted, because the books will not open or the call has no id."""
+    None: it could not be counted, because the books will not open or the call has no id.
+    With `runs_on` the hand-off is not marked finished when its tool call comes back: nothing tells
+    GwizaBot when such a program ends, so it counts for as long as any hand-off may."""
     if books is None or not call_id:
         return None
     try:
@@ -484,7 +518,7 @@ def _start_handoff(books: Books | None, agent: str, session_id: str, call_id: st
     except Exception as error:
         _note("count a hand-off", error)
         return None
-    if started:
+    if started and not runs_on:
         _HANDED.add((session_id, call_id))
     return started
 
