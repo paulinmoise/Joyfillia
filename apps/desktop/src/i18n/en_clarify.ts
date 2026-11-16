@@ -1,8 +1,10 @@
 import type { ClarifyCopy } from './types_clarify'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 export const enClarify: ClarifyCopy = {
   notReady: 'Clarify request is not ready yet',
-  gatewayDisconnected: 'Hermes is offline right now. Reconnect, then send it again.',
+  gatewayDisconnected: 'Gbot is offline right now. Reconnect, then send it again.',
   sendFailed: 'Could not send clarify response',
   loadingQuestion: 'Loading question…',
   other: 'Other (type your answer)',

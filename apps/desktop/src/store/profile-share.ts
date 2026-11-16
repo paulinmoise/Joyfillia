@@ -34,6 +34,8 @@ import {
   setProfileColor
 } from './profile'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 /** Filename of the overlay inside the archive (profile root). */
 export const DESKTOP_OVERLAY_FILENAME = 'desktop.json'
 
@@ -156,7 +158,7 @@ export function activeProfileKey(): string {
 // item all funnel here). Toasts via the shared notification store; strings via
 // translateNow so the flows stay callable from non-React surfaces.
 
-const ARCHIVE_FILTERS = [{ extensions: ['tar.gz', 'tgz'], name: 'Hermes profile' }]
+const ARCHIVE_FILTERS = [{ extensions: ['tar.gz', 'tgz'], name: 'Gbot profile' }]
 
 /** Pick a save location and export `profile` (default: the active one).
  *  Returns the archive path, or null when the user cancelled. */

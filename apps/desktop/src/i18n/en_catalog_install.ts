@@ -1,5 +1,7 @@
 import type { CatalogInstallTranslations } from './types_catalog_install'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 export const enCatalogInstall: CatalogInstallTranslations = {
   preparing: 'Preparing the install…',
   install: 'Install',
@@ -21,7 +23,7 @@ export const enCatalogInstall: CatalogInstallTranslations = {
   securityHeading: 'Security',
   scan: { passed: 'Scan passed', warnings: 'Scan found warnings', failed: 'Scan failed' },
   requirementsLabel: 'Requires',
-  requiresHermes: range => `Hermes ${range}`,
+  requiresHermes: range => `Gbot ${range}`,
   envVar: name => `${name} environment variable`,
   credentialsHeading: 'Credentials',
   phase: {

@@ -7,6 +7,8 @@ import { $activeSessionId } from './session'
 import { ambientRequestFor } from './session-gone-latch'
 import { requestForOwnedSession } from './session-states'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 // Blocking interactive prompts the gateway raises mid-turn. Each is a
 // server→client JSON-RPC request (`tui_gateway/server_requests.py`) the Python
 // side blocks on; `requestId` is that request's id and the card answers through
@@ -371,7 +373,7 @@ export async function answerApproval(
   }
 
   if (!gateway) {
-    throw new Error('Hermes gateway is not connected')
+    throw new Error('Gbot gateway is not connected')
   }
 
   const params = {

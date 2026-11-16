@@ -3,6 +3,8 @@ import { fileUrlToNativePath } from '../../shared/src/file-url'
 import { httpStatusError, readStatusCode } from './api-transport'
 import { requestWithOauthFallback } from './oauth-rest-request'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 const STREAMABLE_MEDIA_EXTENSIONS = [
   '.avi',
   '.flac',
@@ -139,7 +141,7 @@ export function remoteMediaEndpoint(baseUrl: string, filePath: string, profile?:
   const url = new URL(`${normalizedBase}/api/files/stream`)
 
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error(`Unsupported Hermes backend URL protocol: ${url.protocol}`)
+    throw new Error(`Unsupported Gbot backend URL protocol: ${url.protocol}`)
   }
 
   if (/^file:/i.test(filePath)) {

@@ -1,5 +1,7 @@
 import type { CANONICAL_GROUP_LOCALES } from './canonical-group-locales'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 export interface GroupChatErrorMessages {
   sendRouteRequired: string
   savedMessagesUnreadable: string
@@ -15,7 +17,7 @@ export const GROUP_CHAT_ERRORS = {
     sendRouteRequired: "Sending to this group chat requires its connection, profile and group chat ID",
     savedMessagesUnreadable: "Saved group chat messages could not be read",
     savedMessageUnreadable: "A saved group chat message could not be read",
-    sendNeedsUpdate: "Sending to this group chat needs an updated Desktop; restart Hermes Desktop",
+    sendNeedsUpdate: "Sending to this group chat needs an updated Desktop; restart Gbot",
     attachmentTooLarge: name => `${name}: too large (max 15MB).`,
     attachmentFallback: "attachment",
     pastedImage: "pasted image"

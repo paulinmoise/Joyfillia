@@ -1,5 +1,7 @@
 // The sidebar's projects-section copy, composed by en.ts.
 import type { Translations } from './types'
+
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
 export const enProjects: Translations['sidebar']['projects'] = {
   showAllSessions: 'Show all sessions',
   sectionLabel: 'Projects',
@@ -44,8 +46,8 @@ export const enProjects: Translations['sidebar']['projects'] = {
   undoHide: 'Undo',
   createFailed: 'Could not create project',
   staleBackend:
-    'Update the Hermes backend to create projects — your backend is older than this desktop app (Settings → Updates → Backend).',
-  deleteConfirm: 'This removes the saved project from Hermes. Files, git repos, and worktrees stay untouched.',
+    'Update the Gbot backend to create projects — your backend is older than this desktop app (Settings → Updates → Backend).',
+  deleteConfirm: 'This removes the saved project from Gbot. Files, git repos, and worktrees stay untouched.',
   startWork: 'New worktree',
   newWorktreeTitle: 'New worktree',
   newWorktreeDesc: 'Name the branch for this worktree.',
@@ -55,7 +57,7 @@ export const enProjects: Translations['sidebar']['projects'] = {
   baseBranchNone: 'No branches found',
   startWorkFailed: 'Could not create worktree',
   worktreeStaleBackend:
-    'Update the Hermes backend to create worktrees over this remote connection — it predates the git worktree API.',
+    'Update the Gbot backend to create worktrees over this remote connection — it predates the git worktree API.',
   worktreeProjectLabel: 'Project',
   worktreeProjectPlaceholder: 'Search projects…',
   worktreeProjectNone: 'No projects with a folder',

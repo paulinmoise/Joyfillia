@@ -16,6 +16,8 @@ import {
 } from '@/store/gateway'
 import { $gatewayState, setConnection } from '@/store/session'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 export function useGatewayRequest() {
   const gatewayState = useStore($gatewayState)
   // Reactive companion to `gatewayRef`. The ref exists so `requestGateway`
@@ -108,7 +110,7 @@ export function useGatewayRequest() {
         const conn = await withTimeout(
           desktop.getConnection(),
           RECONNECT_ATTEMPT_TIMEOUT_MS,
-          'Timed out reconnecting to Hermes backend'
+          'Timed out reconnecting to Gbot backend'
         )
 
         if (!ownsForeground()) {
@@ -161,7 +163,7 @@ export function useGatewayRequest() {
       const gateway = gatewayRef.current ?? activeGateway()
 
       if (!gateway) {
-        throw new Error('Hermes gateway unavailable')
+        throw new Error('Gbot gateway unavailable')
       }
 
       // Bind retries to the dispatch owner, not whichever source is focused

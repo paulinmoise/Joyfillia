@@ -28,6 +28,8 @@ import { segmentStamp } from '../segment-identity'
 
 import type { GatewayEventContext } from './types'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 function firstBillingLine(text: string): string {
   return (text || '').split('\n')[0]?.trim() ?? ''
 }
@@ -88,7 +90,7 @@ function turnFailure(payload: GatewayEventPayload | undefined, finalText: string
   }
 
   return {
-    error: coerceGatewayText(payload.error).trim() || finalText || 'Hermes reported an error',
+    error: coerceGatewayText(payload.error).trim() || finalText || 'Gbot reported an error',
     partial: Boolean(payload.partial),
     surface: parseErrorSurface(payload.error_surface)
   }

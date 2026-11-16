@@ -24,6 +24,8 @@
 import { normalizeSshConfig } from './connection-config'
 import type { RegistryConnection } from './connection-registry'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 export interface SharedSshProfileScope {
   connectionId: string
   profile: string
@@ -90,7 +92,7 @@ function profileNames(body: unknown): string[] {
 // Same shape remote-lifecycle gives a remote `--profile X serve` that refuses a missing profile.
 function remoteProfileMissing(profile: string): Error & { kind: string; profile: string } {
   return Object.assign(
-    new Error(`The remote Hermes profile '${profile}' does not exist. Select an existing remote profile.`),
+    new Error(`The remote Gbot profile '${profile}' does not exist. Select an existing remote profile.`),
     { kind: 'remote-profile-missing', profile }
   )
 }

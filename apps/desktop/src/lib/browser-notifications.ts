@@ -11,6 +11,8 @@
 
 import { flagTabAttention } from '@/store/browser-tab-attention'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 export type BrowserNotificationPermission = 'default' | 'denied' | 'granted' | 'insecure' | 'unsupported'
 
 export function browserNotificationPermission(): BrowserNotificationPermission {
@@ -56,7 +58,7 @@ export interface BrowserNotifyPayload {
 
 /** Flash the tab, then show a browser notification when the user allowed it. */
 export function showBrowserNotification(payload: BrowserNotifyPayload): boolean {
-  const title = payload.title || 'Hermes'
+  const title = payload.title || 'Gbot'
 
   flagTabAttention(title)
 

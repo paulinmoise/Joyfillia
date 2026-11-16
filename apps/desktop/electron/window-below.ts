@@ -20,6 +20,8 @@ import { app } from 'electron'
 
 import { readHyprlandWindows } from './hyprland'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 export interface EnumeratedWindow {
   app: string
   bounds: { x: number; y: number; width: number; height: number }
@@ -77,7 +79,7 @@ export function enumerationFailureNote(platform: string, env: NodeJS.ProcessEnv,
   if (env.HYPRLAND_INSTANCE_SIGNATURE) {
     return (
       'Could not enumerate windows: Hyprland did not answer on its IPC socket. ' +
-      'Check that `hyprctl clients` works from the same session Hermes is ' +
+      'Check that `hyprctl clients` works from the same session Gbot is ' +
       'running in.'
     )
   }
@@ -88,7 +90,7 @@ export function enumerationFailureNote(platform: string, env: NodeJS.ProcessEnv,
     return (
       'Could not enumerate windows: this is a Wayland session, and Wayland does ' +
       'not let an application see other applications\u2019 windows. Log in to an ' +
-      'X11/Xorg session, or run Hermes under XWayland with DISPLAY set.'
+      'X11/Xorg session, or run Gbot under XWayland with DISPLAY set.'
     )
   }
 
@@ -328,7 +330,7 @@ export async function readWindowBelow(
   if (process.platform === 'darwin' && !titlesAvailable) {
     result.note =
       'Window titles are hidden: macOS reveals other apps\u2019 titles only with the ' +
-      'Screen Recording permission, which Hermes does not request for this.'
+      'Screen Recording permission, which Gbot does not request for this.'
   }
 
   return result

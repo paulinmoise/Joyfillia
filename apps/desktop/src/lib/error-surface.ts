@@ -1,3 +1,4 @@
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
 // Structured turn-error descriptor forwarded by the gateway (see
 // agent/error_surface.py). Names WHICH layer of the stack failed and the
 // classifier's failure code so the error card can say what happened in plain
@@ -318,7 +319,7 @@ export function formatErrorDiagnostics(input: {
   const model = input.surface?.model || input.model
 
   const lines = [
-    '── Hermes error details ──',
+    '── Gbot error details ──',
     input.failedAt ? `time: ${new Date(input.failedAt * 1000).toISOString()}` : null,
     input.surface ? `layer: ${input.surface.layer}` : null,
     input.surface ? `code: ${input.surface.code}` : null,

@@ -6,6 +6,8 @@ import { StatusbarControls } from '../shell/statusbar-controls'
 
 import type { WiringApi } from './types'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 /** The controller publishes its wired surfaces here; every registered pane
  *  / chrome slot reads one back through `WiredPane`. */
 export const ContribWiringContext = createContext<WiringApi | null>(null)
@@ -27,7 +29,7 @@ export const WiredPane = memo(function WiredPane({ part }: { part: keyof WiringA
 
     return (
       <div className="grid h-full place-items-center">
-        <DecodeText className="text-(--ui-text-quaternary)" cursor prefix={1} text="HERMES" />
+        <DecodeText className="text-(--ui-text-quaternary)" cursor prefix={1} text="GBOT" />
       </div>
     )
   }

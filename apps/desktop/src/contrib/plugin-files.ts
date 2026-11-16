@@ -14,6 +14,8 @@ import { notify } from '@/store/notifications'
 
 import { $pluginRecords } from './plugins-store'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 export const PLUGIN_FOLDER_GRANTS_KEY = ['plugin-folder-grants'] as const
 
 export interface PluginFolder {
@@ -70,7 +72,7 @@ export interface PluginFiles {
   trash: (folder: string, path: string) => Promise<PluginFilesResult>
 }
 
-const unavailable = { ok: false as const, error: 'unavailable', message: 'This Hermes Desktop build has no plugin file access.' }
+const unavailable = { ok: false as const, error: 'unavailable', message: 'This Gbot build has no plugin file access.' }
 
 const bridge = () => (typeof window === 'undefined' ? undefined : window.hermesDesktop?.pluginFiles)
 

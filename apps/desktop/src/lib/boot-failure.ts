@@ -2,6 +2,8 @@ import collapseBold from '@nous-research/ui/fonts/Collapse-Bold.woff2?url'
 
 import { isTransparentWindow } from './transparent-windows'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 type BootPalette = Record<'accent' | 'accentForeground' | 'background' | 'foreground', string>
 
 /** The theme's snapshot that themes/boot-palette.ts writes, or null. Kept here rather than
@@ -76,7 +78,7 @@ export function showBootFailure(error: unknown, reload: () => void = () => locat
   })
 
   const wordmark = document.createElement('p')
-  wordmark.textContent = 'HERMES AGENT'
+  wordmark.textContent = 'GBOT'
   wordmark.setAttribute('aria-hidden', 'true')
   Object.assign(wordmark.style, {
     color: palette?.accent ?? 'currentColor',
@@ -91,7 +93,7 @@ export function showBootFailure(error: unknown, reload: () => void = () => locat
 
   // English is intentional: i18n lives in the app graph that failed to load.
   const heading = document.createElement('h1')
-  heading.textContent = 'Hermes couldn’t load'
+  heading.textContent = 'Gbot couldn’t load'
   heading.style.cssText = 'color: inherit; font-size: 1.125rem; font-weight: 600; margin: 0'
 
   const message = document.createElement('p')

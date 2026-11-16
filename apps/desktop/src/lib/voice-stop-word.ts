@@ -19,6 +19,8 @@
 
 import { $voiceStopPhraseConfig, type VoiceStopPhraseConfig } from '@/store/voice-prefs'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 // Canonical English stop commands used while `voice.stop_phrases` is unset or
 // still the backend default (see `applyVoiceStopPhraseFromConfig`).
 const STOP_PHRASES: readonly string[] = [
@@ -42,7 +44,7 @@ const STOP_PHRASES: readonly string[] = [
 
 // Optional address prefixes so "hermes stop" / "ok stop" / "hey hermes, stop"
 // still count. Stripped before matching the core phrase.
-const ADDRESS_PREFIXES: readonly string[] = ['hey hermes', 'hey hermes,', 'hermes', 'hermes,', 'ok', 'okay', 'hey']
+const ADDRESS_PREFIXES: readonly string[] = ['hey gbot', 'hey gbot,', 'gbot', 'gbot,', 'ok', 'okay', 'hey']
 
 // Normalise: Unicode-compose (so an NFD "отбой" from STT equals the NFC phrase
 // in config.yaml), lowercase, turn punctuation from ANY script into spaces

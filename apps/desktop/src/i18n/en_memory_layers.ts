@@ -1,5 +1,7 @@
 import type { MemoryLayersTranslations } from './types_memory_layers'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 // Settings > Memory & Context and Command Center > Maintenance (#145175).
 export const enMemoryLayers: MemoryLayersTranslations = {
   activeProvider: 'Active memory provider',
@@ -8,11 +10,11 @@ export const enMemoryLayers: MemoryLayersTranslations = {
   builtinMemory: 'built-in memory only',
   noProvider: 'None — built-in memory only',
   noProviderDesc:
-    'Hermes uses only the built-in layer below. Choose an external provider under Settings › Memory & Context to add one.',
+    'Gbot uses only the built-in layer below. Choose an external provider under Settings › Memory & Context to add one.',
   providerDesc: name => `${name} adds its own recall to every session, on top of the built-in layer.`,
   providerNotReadyDesc: name =>
     `${name} is the saved provider but adds no recall until it is ready. The built-in layer works either way.`,
-  providerUnknownDesc: name => `${name} is the saved provider; Hermes couldn't read whether it is ready.`,
+  providerUnknownDesc: name => `${name} is the saved provider; Gbot couldn't read whether it is ready.`,
   statusUnavailable: 'Memory status unavailable',
   statusUnavailableDesc: "Couldn't read which memory provider is active or whether it is ready.",
   retry: 'Retry',
@@ -28,5 +30,5 @@ export const enMemoryLayers: MemoryLayersTranslations = {
   off: 'Off',
   onlyFile: file => `${file} only`,
   builtinDesc:
-    'MEMORY.md and USER.md are Hermes’s own memory, separate from any external provider. Both load into sessions by default; the memory and user profile toggles in Settings › Memory & Context turn each off. A provider adds to this layer; it never replaces it.'
+    'MEMORY.md and USER.md are Gbot’s own memory, separate from any external provider. Both load into sessions by default; the memory and user profile toggles in Settings › Memory & Context turn each off. A provider adds to this layer; it never replaces it.'
 }

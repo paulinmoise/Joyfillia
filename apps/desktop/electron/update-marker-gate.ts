@@ -51,6 +51,8 @@ import { type CreateTimeProbe, inspectUpdateMarker, type MarkerInspection, marke
 import type { UpdateMarker } from './update-marker-judge'
 import type { MarkerHelperVerdict } from './updater/marker-helper'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 export const HELD_REPROBE_MS = 5_000
 
 /**
@@ -489,16 +491,16 @@ export function liveMarkerProbe({
 /** Boot-progress text while a dead marker's checkout is still held. */
 export function heldWaitMessage(state: HeldState): string {
   if (state.verdict === 'busy' || state.verdict === 'error') {
-    return 'Hermes could not verify update ownership yet — startup is paused while it retries. Details are in logs/update.log.'
+    return 'Gbot could not verify update ownership yet — startup is paused while it retries. Details are in logs/update.log.'
   }
 
   if (state.livePid !== null) {
-    return `An update is still finishing (process ${state.livePid}) — Hermes will start automatically when it completes…`
+    return `An update is still finishing (process ${state.livePid}) — Gbot will start automatically when it completes…`
   }
 
   const who = state.ownerPid ? `the update (process ${state.ownerPid}) exited, but a process` : 'a process'
 
-  return `An update is still finishing: ${who} it started still holds the Hermes install. Hermes will start when it lets go.`
+  return `An update is still finishing: ${who} it started still holds the Gbot install. Gbot will start when it lets go.`
 }
 
 /** The log line for a confirmed "Start anyway" (R8 D3). */

@@ -1,3 +1,4 @@
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
 /**
  * Helpers for local dashboard session-token discovery.
  *
@@ -13,14 +14,14 @@ async function fetchPublicText(url, options: any = {}) {
   const { protocol } = new URL(url)
 
   if (protocol !== 'http:' && protocol !== 'https:') {
-    throw new Error(`Unsupported Hermes backend URL protocol: ${protocol}`)
+    throw new Error(`Unsupported Gbot backend URL protocol: ${protocol}`)
   }
 
   const timeoutMs = options.timeoutMs ?? DEFAULT_TOKEN_FETCH_TIMEOUT_MS
 
   const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) }).catch(error => {
     if (error.name === 'TimeoutError') {
-      throw new Error(`Timed out connecting to Hermes backend after ${timeoutMs}ms`)
+      throw new Error(`Timed out connecting to Gbot backend after ${timeoutMs}ms`)
     }
 
     throw error

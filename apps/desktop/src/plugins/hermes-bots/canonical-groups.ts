@@ -4,6 +4,8 @@ import { canonicalApprovalPreview } from './canonical-group-approval'
 import type { CanonicalGroupMessages } from './canonical-group-locales'
 import type { GroupMember } from './types'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 export interface CanonicalGroupRoute {
   connectionId: string
   profile: string
@@ -198,7 +200,7 @@ function connectionSuffix(member: GroupMember, rivals: GroupMember[]) {
 
 /** A Bot's own name: its title, else its name (a default profile reads "Hermes"). */
 const botLabel = (member: GroupMember) => String(member.title || member.display_name || '').trim() ||
-  (member.name.trim().toLowerCase() === 'default' ? 'Hermes' : member.name)
+  (member.name.trim().toLowerCase() === 'default' ? 'Gbot' : member.name)
 
 /** A peer's name in the room: its own, then the connection it runs on, so two computers' default
  *  Bots never read alike. */

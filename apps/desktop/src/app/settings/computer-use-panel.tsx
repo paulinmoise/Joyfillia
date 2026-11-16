@@ -10,6 +10,8 @@ import type { ComputerUseStatus } from '@/types/hermes'
 
 import { Pill } from './primitives'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 interface ComputerUsePanelProps {
   /** Re-read the parent toolset list after a permission/install change so the
    *  "Configured / Needs keys" pill stays in sync. */
@@ -173,7 +175,7 @@ export function ComputerUsePanel({ onConfiguredChange }: ComputerUsePanelProps) 
         <div className="min-w-0">
           {status.can_grant ? (
             <p className="text-[0.72rem] text-muted-foreground">
-              Grants attach to CuaDriver&apos;s own identity (com.trycua.driver), not Hermes — so the dialog is
+              Grants attach to CuaDriver&apos;s own identity (com.trycua.driver), not Gbot — so the dialog is
               attributed to the process that drives your Mac.
             </p>
           ) : (

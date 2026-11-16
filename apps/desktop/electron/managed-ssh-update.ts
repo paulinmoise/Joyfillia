@@ -18,6 +18,8 @@ import { expandRemotePath, shq } from './remote-lifecycle'
 import { REMOTE_MARKER_JUDGE_PY } from './remote-update-marker-programs'
 import { encodedPowerShell, powerShellCommand, psLiteral } from './windows-remote-lifecycle'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 const UPDATE_EXIT_INDEPENDENT_HANDOFF = 75
 const DEFAULT_REMOTE_UPDATE_TIMEOUT_MS = 60 * 60 * 1000
 const DEFAULT_REMOTE_CLEARANCE_TIMEOUT_MS = 5 * 60 * 1000
@@ -517,7 +519,7 @@ function managedUpdateMessage(
 
   const status =
     outcome === 'updated'
-      ? 'Remote Hermes updated'
+      ? 'Remote Gbot updated'
       : restoreOk
         ? 'The remote update failed, but every managed SSH profile was restored.'
         : 'The remote update transaction could not restore every managed SSH profile.'
@@ -1043,7 +1045,7 @@ function managedSshDrainBlocker(
   return {
     reason: DARWIN_DRAIN_UNSUPPORTED,
     message:
-      `Skipped: Desktop cannot safely stop its running Hermes serve on this macOS remote (${blocked.join(', ')}). ` +
+      `Skipped: Desktop cannot safely stop its running Gbot serve on this macOS remote (${blocked.join(', ')}). ` +
       'Disconnect it, or run `hermes update` on the remote, then retry.'
   }
 }

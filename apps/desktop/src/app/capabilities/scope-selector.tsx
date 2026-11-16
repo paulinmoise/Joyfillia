@@ -12,6 +12,8 @@ import { $activeGatewayProfile, normalizeProfileKey } from '@/store/profile'
 
 import { useOnProfileSwitch } from '../hooks/use-on-profile-switch'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 interface ScopeOption {
   key: string
   label: string
@@ -126,7 +128,7 @@ export function useCapabilityScope({
 
     return (profilesData?.profiles ?? []).map(p => ({
       key: p.name,
-      label: p.is_default ? 'Hermes (default)' : p.name,
+      label: p.is_default ? 'Gbot (default)' : p.name,
       value: p.name
     }))
   }, [multiConnection, profilesData, rosterData])

@@ -1,6 +1,8 @@
 import { createBackendShutdownCoordinator } from './backend-ownership'
 import { markExpectedTransition } from './crash-forensics'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 /** Observe every branch, but never leave quit parked on a lost exit/SSH callback. */
 export async function waitForTeardown(tasks: readonly Promise<unknown>[], timeoutMs: number): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -75,7 +77,7 @@ export function createLocalBackendLifecycle<Child>(
   }
 
   const shutdown = createBackendShutdownCoordinator((): Promise<void> => {
-    controller.abort(markExpectedTransition(new Error('Hermes Desktop is quitting.')))
+    controller.abort(markExpectedTransition(new Error('Gbot is quitting.')))
     deps.cancelSetup()
 
     return waitForTeardown([...starts, ...[...children].map(stop), ...stops.values()], deps.timeoutMs ?? 7_000)

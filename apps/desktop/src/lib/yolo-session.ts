@@ -2,6 +2,8 @@ import { $gateway } from '@/store/gateway'
 import { $activeSessionId, setYoloActive } from '@/store/session'
 import { requestForOwnedSession } from '@/store/session-states'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 export type GatewayRequester = <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>
 
 /**
@@ -74,7 +76,7 @@ export async function setYoloEnabled(enabled: boolean): Promise<boolean> {
   const gateway = $gateway.get()
 
   if (!gateway) {
-    throw new Error('Hermes gateway unavailable')
+    throw new Error('Gbot gateway unavailable')
   }
 
   return setSessionYolo((method, params) => gateway.request(method, params), sessionId, enabled)

@@ -19,6 +19,8 @@ import type { RpcErrorLike } from './routing'
 import { getPluginCtx } from './shared'
 import type { BotMeta, CanonicalSession, RosterRow } from './types'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 // ── canonical bot chat ───────────────────────────────────────────────────────
 // Each bot has ONE forever chat, identified by NAME, never by pointer: the
 // session titled exactly "Bot Chat" on that bot's profile. The core
@@ -129,7 +131,7 @@ async function openStoredBotChat(
   { background = false, intent = 'in-place' }: OpenStoredBotChatOptions = {}
 ): Promise<string> {
   if (!storedId || typeof host.openSession !== 'function') {
-    throw new Error('This Hermes Desktop version cannot open stored sessions')
+    throw new Error('This Gbot version cannot open stored sessions')
   }
 
   const { bot, name, route } = botOwner(owner)
@@ -278,7 +280,7 @@ export function notifyBotOpenFailure(error: unknown, bot: RosterRow, step: BotOp
   const detail = errorDetail(error)
 
   if (botModeGatewayNeedsUpdate(error)) {
-    const connectionLabel = bot.connectionLabel || bot.connectionId || 'Hermes'
+    const connectionLabel = bot.connectionLabel || bot.connectionId || 'Gbot'
     host.notify?.({
       kind: 'error',
       title: b.openNeedsUpdateTitle,
@@ -734,7 +736,7 @@ export async function prepareBotSource(bot: RosterRow) {
   if (route && typeof host.requestProfile !== 'function') {
     throw new Error(
       getPluginCtx()?.i18n?.t('bot.remoteConnectionsUnsupported') ??
-        'Update Hermes Desktop to chat with bots on other connections.'
+        'Update Gbot to chat with bots on other connections.'
     )
   }
 

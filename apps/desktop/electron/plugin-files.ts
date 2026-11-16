@@ -56,6 +56,8 @@ import {
   sensitiveReason
 } from './plugin-files-ops'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 export const PLUGIN_DATA_FOLDER = 'data'
 
 const GRANT_ID_RE = /^[a-f0-9]{16}$/
@@ -244,7 +246,7 @@ export function createPluginFiles(deps: PluginFilesDeps): PluginFiles {
     const avoid = await protectedRoots()
 
     if (overlapsProtected(real, avoid)) {
-      return refuse('protected', 'That folder overlaps Hermes data and cannot be used by a plugin.')
+      return refuse('protected', 'That folder overlaps Gbot data and cannot be used by a plugin.')
     }
 
     await refusePseudo(real)
@@ -262,7 +264,7 @@ export function createPluginFiles(deps: PluginFilesDeps): PluginFiles {
       }
 
       if (avoid.some(protectedRoot => insideLoose(real, protectedRoot)) || secondPath(real)) {
-        refuse('protected', 'That path is Hermes data and cannot be used by a plugin.')
+        refuse('protected', 'That path is Gbot data and cannot be used by a plugin.')
       }
     }
 
@@ -270,7 +272,7 @@ export function createPluginFiles(deps: PluginFilesDeps): PluginFiles {
     // filesystem identity gives it away.
     const refuseMounted = async (real: string) => {
       if (await protectedIdentityWithin(real, root, avoid)) {
-        refuse('protected', 'That path is Hermes data mounted inside the folder and cannot be used by a plugin.')
+        refuse('protected', 'That path is Gbot data mounted inside the folder and cannot be used by a plugin.')
       }
     }
 
@@ -361,7 +363,7 @@ export function createPluginFiles(deps: PluginFilesDeps): PluginFiles {
         const roots = await protectedRoots()
 
         if (overlapsProtected(real, roots) || (await overlapsByIdentity(real, roots))) {
-          return fail('protected', 'That folder holds Hermes data and cannot be shared with a plugin.')
+          return fail('protected', 'That folder holds Gbot data and cannot be shared with a plugin.')
         }
 
         await refusePseudo(real)

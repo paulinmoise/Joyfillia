@@ -12,6 +12,8 @@ import { $wakeWord, toggleWakeWord } from '@/store/wake-word'
 import { ACTIVE_ICON_BTN, GHOST_ICON_BTN } from './control-classes'
 import type { ChatBarState, VoiceStatus } from './types'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 export interface VoiceFanProps {
   autoSpeak: boolean
   disabled: boolean
@@ -37,7 +39,7 @@ export function VoiceFan({ autoSpeak, disabled, state, voiceStatus, onDictate, o
   const c = t.composer
   const wake = useStore($wakeWord)
 
-  const phrase = wake.phrase || 'hey hermes'
+  const phrase = wake.phrase || 'hey gbot'
   const dictating = state.voice.active || voiceStatus !== 'idle'
   const wakeListening = wake.listening
   const wakePending = wake.pending

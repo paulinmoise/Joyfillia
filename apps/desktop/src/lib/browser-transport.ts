@@ -4,6 +4,8 @@ import type { HermesApiRequest } from '@/global'
 import { readWebappSession, webappSignInRequired } from '@/lib/browser-launch-session'
 import { type BrowserHostGlobals, hasBrowserHostBootstrap } from '@/lib/platform'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 export interface BrowserBootstrap {
   authRequired: boolean
   basePath: string
@@ -213,7 +215,7 @@ export async function browserApi<T>(bootstrap: BrowserBootstrap, request: Hermes
   if (!text) {return null as T}
 
   if (/^\s*<(?:!doctype|html)/i.test(text)) {
-    throw new Error(`Hermes API returned HTML for ${request.path}`)
+    throw new Error(`Gbot API returned HTML for ${request.path}`)
   }
 
   return JSON.parse(text) as T
@@ -258,7 +260,7 @@ export async function fileEndpointUrl(
 
     const ticket = String(result?.ticket || '')
 
-    if (!ticket) {throw new Error('Hermes did not return a file ticket')}
+    if (!ticket) {throw new Error('Gbot did not return a file ticket')}
     url.searchParams.set('ticket', ticket)
   }
 
@@ -301,7 +303,7 @@ export async function ticketedWebsocketUrl(
 
   const ticket = String(result?.ticket || '').trim()
 
-  if (!ticket) {throw new Error(`Hermes did not return a ticket for ${path}`)}
+  if (!ticket) {throw new Error(`Gbot did not return a ticket for ${path}`)}
 
   if (!gateway) {return websocketUrl(bootstrap.basePath, path, { ticket }, profile)}
 

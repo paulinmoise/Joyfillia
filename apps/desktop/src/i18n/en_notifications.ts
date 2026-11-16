@@ -1,10 +1,11 @@
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
 // Notification settings copy used when the desktop locale loads.
 export const enNotifications = {
   title: 'Notifications',
   intro: 'OS notifications (not in-app toasts). Per device.',
   enableAll: 'Enable notifications',
   enableAllDesc: 'Off silences every notification below.',
-  focusedHint: 'Completion alerts only fire while Hermes is in the background.',
+  focusedHint: 'Completion alerts only fire while Gbot is in the background.',
   kinds: {
     approval: {
       label: 'Approval needed',
@@ -12,11 +13,11 @@ export const enNotifications = {
     },
     input: {
       label: 'Input needed',
-      description: 'Hermes asked a question or needs a password or secret.'
+      description: 'Gbot asked a question or needs a password or secret.'
     },
     turnDone: {
       label: 'Response ready',
-      description: 'A turn finished while Hermes was in the background.'
+      description: 'A turn finished while Gbot was in the background.'
     },
     turnError: {
       label: 'Turn failed',
@@ -32,7 +33,7 @@ export const enNotifications = {
     },
     plugin: {
       label: 'Plugin notifications',
-      description: 'A desktop plugin sent a notification while Hermes was in the background.'
+      description: 'A desktop plugin sent a notification while Gbot was in the background.'
     }
   },
   browserPermission: {
@@ -48,7 +49,7 @@ export const enNotifications = {
     }
   },
   test: 'Send test notification',
-  testTitle: 'Hermes',
+  testTitle: 'Gbot',
   testBody: 'Notifications are working.',
   testSent: 'Test sent. If nothing appears, check your OS notification permissions and Focus/Do Not Disturb.',
   testUnsupported: 'This system does not support native notifications.',

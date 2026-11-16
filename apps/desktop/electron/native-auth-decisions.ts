@@ -48,6 +48,8 @@
  */
 import { readStatusCode } from './api-transport'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 export function resolveJsonBody<T>(body: T): T {
   return body
 }
@@ -144,7 +146,7 @@ export interface AdvertisedAuthProvider {
 const PASSWORD_PROVIDER_NAMES = new Set(['basic'])
 
 const OAUTH_NOT_SIGNED_IN_MESSAGE =
-  'Remote Hermes gateway uses OAuth, but you are not signed in. ' +
+  'Remote Gbot gateway uses OAuth, but you are not signed in. ' +
   'Open Settings → Gateway and click "Sign in", or switch back to Local.'
 
 const OAUTH_SESSION_EXPIRED_MESSAGE =

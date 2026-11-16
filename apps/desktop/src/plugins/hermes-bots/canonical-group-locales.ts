@@ -1,5 +1,7 @@
 import { GROUP_REASON_LOCALES, type GroupReasonMessages } from './group-reason-locales'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 export interface CanonicalGroupMessages extends GroupReasonMessages {
   members: string
   roomStopped: string
@@ -185,7 +187,7 @@ export const CANONICAL_GROUP_LOCALES = {
     discardStopPending: '{name} has not confirmed that its turn has stopped. The turn has been kept. Try Discard again when its computer is answering.',
     retryBusy: '{name} may still be working on this turn. Try again once it has finished.',
     discardPeerUnreachable: '{name}’s computer isn’t answering. The turn has been kept. Reconnect that computer, then try Discard again.',
-    discardPeerUpdateRequired: 'Hermes on {name}’s computer is too old to confirm that this turn never started. The turn has been kept. Update Hermes on that computer, then try Discard again.',
+    discardPeerUpdateRequired: 'Gbot on {name}’s computer is too old to confirm that this turn never started. The turn has been kept. Update Gbot on that computer, then try Discard again.',
     confirmDiscard: 'Confirm discard',
     unconfirmedSend: 'The previous send is unconfirmed. Retry its original text before sending another message.',
     restoredPendingSend: 'An unconfirmed send was restored. Retry it before sending another message.',
@@ -278,19 +280,19 @@ export const CANONICAL_GROUP_LOCALES = {
     legacyRoomElsewhere: 'This group chat can’t continue here: it has bots on other computers, and a group chat hosted on this gateway seats bots from one connection only. Switch to the connection where those bots run and start a group there, or start a new group chat with bots from this connection. Earlier messages aren’t copied into a new group.',
     otherConnections: 'Bots on other connections: {connections}',
     legacyRoomBlocked: 'Desktop ran this group chat itself, so it can’t continue on this gateway, and these bots can’t form a group chat hosted on this gateway as they are (the reason is below). Start a new group chat and choose its bots. Earlier messages aren’t copied into it.',
-    groupsUnsupported: 'Group chats can’t open here: Hermes on this connection’s computer is too old for them. Update Hermes on that computer and reconnect, then try again. Nothing is lost: earlier messages stay where they are.',
-    groupDriverStopped: 'Group chats can’t open here right now: group chats aren’t running on this connection’s gateway. Restart or update Hermes on that computer, then try again. Nothing is lost: earlier messages stay where they are.',
-    groupsUnreachable: 'Couldn’t reach this connection’s gateway to open this group chat. Check that Hermes is running there and that you’re connected, then try again. Nothing is lost: earlier messages stay where they are.',
+    groupsUnsupported: 'Group chats can’t open here: Gbot on this connection’s computer is too old for them. Update Gbot on that computer and reconnect, then try again. Nothing is lost: earlier messages stay where they are.',
+    groupDriverStopped: 'Group chats can’t open here right now: group chats aren’t running on this connection’s gateway. Restart or update Gbot on that computer, then try again. Nothing is lost: earlier messages stay where they are.',
+    groupsUnreachable: 'Couldn’t reach this connection’s gateway to open this group chat. Check that Gbot is running there and that you’re connected, then try again. Nothing is lost: earlier messages stay where they are.',
     earlierMessages: 'Earlier messages, read only. They stay on this Desktop and aren’t copied into a new group.',
     peerTargetSetup: '{connection} can’t host a bot for a group chat on another computer yet. {reason}',
-    peerSetupUpdate: 'Hermes there is too old for it. Update Hermes on that computer, then check again.',
-    peerSetupApiServer: 'Its API server is off. Turn on the API server there (gateway.platforms.api_server), restart Hermes on that computer, then check again.',
-    peerSetupRunStorage: 'Its API server can’t save its run records, so a message could run twice. Make sure Hermes can write to its data folder on that computer, restart Hermes there, then check again.',
-    peerSetupRoomKey: 'Hermes there can’t create the key that protects access to group chats. Make sure Hermes can write to its data folder on that computer, restart Hermes there, then check again.',
+    peerSetupUpdate: 'Gbot there is too old for it. Update Gbot on that computer, then check again.',
+    peerSetupApiServer: 'Its API server is off. Turn on the API server there (gateway.platforms.api_server), restart Gbot on that computer, then check again.',
+    peerSetupRunStorage: 'Its API server can’t save its run records, so a message could run twice. Make sure Gbot can write to its data folder on that computer, restart Gbot there, then check again.',
+    peerSetupRoomKey: 'Gbot there can’t create the key that protects access to group chats. Make sure Gbot can write to its data folder on that computer, restart Gbot there, then check again.',
     peerSetupApprovals: 'Command approvals are off there, or its settings can’t be read. Set approvals to manual or smart on that computer (approvals.mode), then check again.',
-    peerSetupAddress: 'It has no address that the computer running this group chat can reach. Set gateway.room_link_url on that computer, restart Hermes there, then check again.',
-    peerSetupBackground: 'Hermes there stops when its Desktop closes. Run its gateway on its own there (hermes gateway run, or install it as a service), then check again.',
-    peerSetupGeneric: 'Update Hermes there, turn on its API server with an address the computer running this group chat can reach (gateway.room_link_url), and keep approvals on.',
+    peerSetupAddress: 'It has no address that the computer running this group chat can reach. Set gateway.room_link_url on that computer, restart Gbot there, then check again.',
+    peerSetupBackground: 'Gbot there stops when its Desktop closes. Run its gateway on its own there (hermes gateway run, or install it as a service), then check again.',
+    peerSetupGeneric: 'Update Gbot there, turn on its API server with an address the computer running this group chat can reach (gateway.room_link_url), and keep approvals on.',
     peerJoinFailed: '{name} hasn’t joined: {reason}',
     peerJoinUnconfirmed: 'Could not confirm whether {name} joined. Check the group chat when its computer is reachable.',
     peerJoinUnreachable: '{name} hasn’t joined: the computer running this group chat couldn’t reach its computer. Check that its computer can be reached from there without Desktop, then try again.',
@@ -302,8 +304,8 @@ export const CANONICAL_GROUP_LOCALES = {
     disbandStopPending: 'The bots in this group chat haven’t all confirmed they’ve stopped. Try Disband again once they have. For a waiting turn, use Retry or Discard if offered in the group chat.',
     disbandMemberHomeUnknown: 'The group chat may still be working, but one of its bot profiles is no longer configured on the computer running the group chat. Add that profile back to hosted_rooms.profiles so its Stop can be confirmed, then try Disband again.',
     disbandInProgress: 'Disband could not finish. Wait a moment, check the group chat, then try Disband again if needed.',
-    disbandRevokeUnsupported: 'Its work was stopped. A member cannot remove its access to this group chat. Update Hermes on that member’s computer, then try Disband again.',
-    disbandServiceRequired: 'Hermes must be running on the computer that runs this group chat to stop its bots and remove their access. Start or reconnect Hermes there, then try Disband again.',
+    disbandRevokeUnsupported: 'Its work was stopped. A member cannot remove its access to this group chat. Update Gbot on that member’s computer, then try Disband again.',
+    disbandServiceRequired: 'Gbot must be running on the computer that runs this group chat to stop its bots and remove their access. Start or reconnect Gbot there, then try Disband again.',
     peerStartWithoutRetry: 'Use Retry for these bots in the new group chat.',
     peerStartWithoutKept: 'The new group chat was created and the original group chat has been kept. {reason} Disband the original when you’re ready.',
     createdNotJoined: 'The group chat was created, but {names} hasn’t joined yet. The group chat says why; use Retry there.',
@@ -313,7 +315,7 @@ export const CANONICAL_GROUP_LOCALES = {
     peerNotJoined: '{name} hasn’t joined this group chat yet.',
     peerRejoin: '{name}’s access to this group chat ended. To invite it again, use Retry from a Desktop connected to its computer.',
     peerAway: '{name}’s computer could not be reached. The next message to it will try again.',
-    peerRetryFailed: 'We couldn’t reconnect {name}. Check that Hermes is running on its computer, then try again.',
+    peerRetryFailed: 'We couldn’t reconnect {name}. Check that Gbot is running on its computer, then try again.',
     peerJoinConnect: '{name} hasn’t joined: connect to the computer it runs on, then choose Retry.',
     peerStartWithout: 'Start new group chat without {name}',
     peerStartWithoutConfirm: 'A new group chat starts with the other bots. The original ends only after they all join and every original member confirms Stop and access revocation. If either step fails, both group chats stay. Earlier messages aren’t copied. Using this action again after creation makes another group chat.'

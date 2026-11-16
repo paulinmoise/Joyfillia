@@ -12,6 +12,8 @@
 
 import { capitalize } from '@/lib/text'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 export type CommitGroupId = 'new' | 'fixed' | 'faster' | 'improved' | 'other'
 
 export interface CommitGroup {
@@ -203,7 +205,7 @@ export function formatFullChangelogText(
   behind: number,
   branch?: string
 ): string {
-  const lines: string[] = ['=== Hermes Update Changelog ===']
+  const lines: string[] = ['=== Gbot Update Changelog ===']
 
   if (behind > 0) {
     lines.push(`Behind by ${behind} commit${behind === 1 ? '' : 's'}${branch ? ` on branch ${branch}` : ''}`)

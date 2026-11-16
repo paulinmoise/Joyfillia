@@ -22,6 +22,8 @@ import { type CookiesSetDetails, ipcMain, type Session, session } from 'electron
 import { previewPartitionForProfile } from './preview-guest-throttle'
 import { hiddenWindowsChildOptions, windowsShellCommand } from './windows-child-options'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 const EXPORT_TIMEOUT_MS = 90_000
 const EXPORT_STDOUT_LIMIT = 32 * 1024 * 1024
 export const PREVIEW_SIGNINS_RECORD_FILE = 'preview-signins.json'
@@ -87,7 +89,7 @@ export function runSigninExport(
 ): Promise<ExportVerdict> {
   return new Promise(resolve => {
     if (!backend.command) {
-      resolve({ status: 'error', error: 'Hermes runtime is not available' })
+      resolve({ status: 'error', error: 'Gbot runtime is not available' })
 
       return
     }
@@ -121,7 +123,7 @@ export function runSigninExport(
     })
     child.on('error', () => {
       clearTimeout(timer)
-      resolve({ status: 'error', error: 'could not run the Hermes sign-in export' })
+      resolve({ status: 'error', error: 'could not run the Gbot sign-in export' })
     })
     child.on('close', code => {
       clearTimeout(timer)

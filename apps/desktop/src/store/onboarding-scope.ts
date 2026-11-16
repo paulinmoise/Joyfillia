@@ -2,6 +2,8 @@ import { getApiRequestConnection, getApiRequestProfile, type ProfileScope } from
 import { RECONNECT_ATTEMPT_TIMEOUT_MS, withTimeout } from '@/lib/with-timeout'
 import { requestGatewayForAgent } from '@/store/gateway'
 
+// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+
 export interface OnboardingScope {
   connectionId?: null | string
   profile?: null | string
@@ -32,7 +34,7 @@ export async function requestOnboardingGateway<T>(
   const desktop = window.hermesDesktop
 
   if (scope.connectionId && !desktop.getConnectionFor) {
-    throw new Error('This Desktop build cannot dial registry connections. Update Hermes Desktop.')
+    throw new Error('This Desktop build cannot dial registry connections. Update Gbot.')
   }
 
   const connection = await withTimeout(
