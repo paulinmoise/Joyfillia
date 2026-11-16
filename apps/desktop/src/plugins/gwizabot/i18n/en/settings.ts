@@ -34,7 +34,11 @@ export const settings = {
     unpriced: (n: number, models: string[]) =>
       `${n} ${n === 1 ? 'call' : 'calls'} today could not be priced (${models.join(', ')}). ${n === 1 ? 'It is' : 'They are'} not counted.`,
     notPriced: (n: number) => `${n} ${n === 1 ? 'call' : 'calls'} not priced`,
-    plusNotPriced: (spent: string, n: number) => `${spent} + ${n} not priced`,
+    notPricedShort: (n: number) => `${n} not priced`,
+    onPlan: (n: number) => `${n} ${n === 1 ? 'call' : 'calls'} on your plan`,
+    onPlanShort: (n: number) => `${n} on your plan`,
+    onPlanNote: (n: number) =>
+      `${n} ${n === 1 ? 'call today was' : 'calls today were'} made on your plan. ${n === 1 ? 'It is' : 'They are'} in no Budget: the plan has its own limits.`,
     reached: {
       company: "Today's Company Budget is used up.",
       agent: (name: string) => `${name} has used up today's Budget.`,

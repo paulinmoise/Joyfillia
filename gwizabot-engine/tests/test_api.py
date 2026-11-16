@@ -330,6 +330,8 @@ def test_spend_gives_todays_total_per_agent_the_budgets_and_who_is_paused(client
     assert answer == {
         "company": 1.5, "by_agent": {"keza": 1.25, "shema": 0.25}, "unpriced_calls": 0, "unpriced_models": [],
         "unpriced_by_agent": {},
+        "on_plan_calls": 0,
+        "on_plan_by_agent": {},
         "budgets": {"company_per_day": 2.0, "agent_per_day": 1.0}, "reached": None, "paused_agents": ["keza"],
     }
 
@@ -369,6 +371,7 @@ def test_spend_with_no_limit_reports_no_budget_and_nobody_paused(client, books):
 def test_spend_on_a_day_with_nothing_spent_is_zero_with_the_starting_budgets(client):
     assert client.get("/spend", params={"today_from": DAY_FROM}).json() == {
         "company": 0.0, "by_agent": {}, "unpriced_calls": 0, "unpriced_models": [], "unpriced_by_agent": {},
+        "on_plan_calls": 0, "on_plan_by_agent": {},
         "budgets": {"company_per_day": 2.0, "agent_per_day": 1.0}, "reached": None, "paused_agents": [],
     }
 

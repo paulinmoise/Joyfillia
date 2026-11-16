@@ -54,6 +54,9 @@ export interface Spend {
   unpricedModels: string[]
   /** The same calls, by the Agent that made them. */
   unpricedByAgent: Record<string, number>
+  /** Calls today made on a subscription plan. They have no amount and are in no Budget. */
+  onPlanCalls: number
+  onPlanByAgent: Record<string, number>
   budgets: Budgets
   /** The Company's Budget, when it is reached. */
   reached: null | { which: 'agent' | 'company'; budget: number; spent: number }
@@ -73,6 +76,8 @@ interface WireSpend {
   unpriced_models: string[]
   /** Not sent by an add-on installed before it was counted. */
   unpriced_by_agent?: Record<string, number>
+  on_plan_calls?: number
+  on_plan_by_agent?: Record<string, number>
   budgets: WireBudgets
   reached: Spend['reached']
   paused_agents: string[]
@@ -127,6 +132,8 @@ export const booksApi = {
       unpricedCalls: wire.unpriced_calls,
       unpricedModels: wire.unpriced_models,
       unpricedByAgent: wire.unpriced_by_agent ?? {},
+      onPlanCalls: wire.on_plan_calls ?? 0,
+      onPlanByAgent: wire.on_plan_by_agent ?? {},
       budgets: toBudgets(wire.budgets),
       reached: wire.reached,
       pausedAgents: wire.paused_agents

@@ -102,7 +102,10 @@ describe('share', () => {
 
 describe('budgetReasons', () => {
   const names = { keza: 'Keza', default: 'Gwiza' }
-  const spend = { company: 1, byAgent: {}, unpricedCalls: 0, unpricedModels: [], unpricedByAgent: {}, budgets: { companyPerDay: 2, agentPerDay: 1 } }
+
+  const spend = { company: 1, byAgent: {}, unpricedCalls: 0, unpricedModels: [], unpricedByAgent: {},
+  onPlanCalls: 0,
+  onPlanByAgent: {}, budgets: { companyPerDay: 2, agentPerDay: 1 } }
 
   it('says nothing while nobody is paused', () => {
     expect(budgetReasons({ ...spend, reached: null, pausedAgents: [] }, names)).toEqual([])
@@ -136,6 +139,14 @@ describe('spentLabel', () => {
   it('says what was counted and what could not be', () => {
     expect(spentLabel(0.42, 2)).toBe('$0.42 + 2 not priced')
   })
+
+  it('names calls made on a plan, and never shows $0.00 beside them', () => {
+    expect(spentLabel(0.42, 0, 12)).toBe('$0.42 + 12 on your plan')
+    expect(spentLabel(0, 0, 12)).toBe('12 calls on your plan')
+    expect(spentLabel(0, 0, 1)).toBe('1 call on your plan')
+    expect(spentLabel(0.42, 2, 12)).toBe('$0.42 + 12 on your plan + 2 not priced')
+    expect(spentLabel(0, 2, 12)).toBe('12 calls on your plan + 2 not priced')
+  })
 })
 
 describe('unpricedReason', () => {
@@ -145,6 +156,8 @@ describe('unpricedReason', () => {
     unpricedCalls: 0,
     unpricedModels: [],
     unpricedByAgent: {},
+  onPlanCalls: 0,
+  onPlanByAgent: {},
     budgets: { companyPerDay: 2, agentPerDay: 1 },
     reached: null,
     pausedAgents: []

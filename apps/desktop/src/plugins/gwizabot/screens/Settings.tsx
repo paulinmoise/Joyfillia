@@ -214,6 +214,7 @@ function BudgetsCard({
         <SpendRow
           budget={spend.budgets.companyPerDay}
           label={text.budgets.companyRow}
+          onPlan={spend.onPlanCalls}
           spent={spend.company}
           strong
           unpriced={spend.unpricedCalls}
@@ -225,6 +226,7 @@ function BudgetsCard({
                 budget={spend.budgets.agentPerDay}
                 fill={mascots[id] ? AGENT_BG[mascots[id]] : undefined}
                 label={names[id] ?? id}
+                onPlan={spend.onPlanByAgent[id] ?? 0}
                 spent={spend.byAgent[id] ?? 0}
                 unpriced={spend.unpricedByAgent[id] ?? 0}
               />
@@ -233,6 +235,7 @@ function BudgetsCard({
         </ul>
       </div>
 
+      {spend.onPlanCalls > 0 && <p className="text-small font-semibold text-ink">{text.budgets.onPlanNote(spend.onPlanCalls)}</p>}
       {spend.unpricedCalls > 0 && (
         <p className="text-small font-semibold text-ink">{text.budgets.unpriced(spend.unpricedCalls, spend.unpricedModels)}</p>
       )}
@@ -347,6 +350,7 @@ function SpendRow({
   budget,
   fill,
   label,
+  onPlan,
   spent,
   strong,
   unpriced
@@ -354,12 +358,14 @@ function SpendRow({
   budget: null | number
   fill?: string
   label: string
+  /** Calls made on a subscription plan. They have no amount and are in no Budget. */
+  onPlan: number
   spent: number
   strong?: boolean
   /** Calls whose price is not known. They are in no amount, and are never shown as $0.00. */
   unpriced: number
 }) {
-  const amount = spentLabel(spent, unpriced)
+  const amount = spentLabel(spent, unpriced, onPlan)
 
   return (
     <div className="flex flex-col gap-1.5">

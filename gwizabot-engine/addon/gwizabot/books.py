@@ -7,7 +7,7 @@ across every Agent. Every Agent's copy of the add-on writes here.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from .store import BrainStore, utc_now
@@ -15,6 +15,7 @@ from .store import BrainStore, utc_now
 # "unattended": asked from a schedule or another run nobody watches, so it was refused without asking.
 OUTCOMES = ("approved", "declined", "timed_out", "cancelled", "lost", "unattended", "unasked", "approvals_off")
 SPEND_KINDS = ("turn", "helper")
+BILLING = ("priced", "on_plan", "unknown")
 
 _TOKENS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")
 _REQUEST_COLUMNS = "id, call_id, agent, session_id, tool, kind, summary, detail, asked_at, outcome, decided_at"
@@ -30,6 +31,8 @@ class Spent:
     unpriced_calls: int                 # calls since `since` whose price is not known
     unpriced_models: tuple[str, ...]
     unpriced_by_agent: dict[str, int] = field(default_factory=dict)  # the same calls, by the Agent that made them
+    on_plan_calls: int = 0              # calls since `since` made on a subscription plan: no amount, in no Budget
+    on_plan_by_agent: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -78,39 +81,57 @@ class Books:
 
     def record_spend(
         self, *, call_id: str, agent: str, kind: str, model: str, provider: str,
-        tokens: Mapping[str, int], cost_usd: float | None,
+        tokens: Mapping[str, int], cost_usd: float | None, billing: str | None = None, session_id: str = "",
     ) -> bool:
-        """Count one model call. False when that call was already counted."""
+        """Count one model call. False when that call was already counted.
+
+        `billing` says what kind of call it was: 'priced' (an amount is known), 'on_plan' (made on
+        a subscription plan: it has no amount of its own) or 'unknown'. Left out, it follows the amount."""
         call_id = _checked_id(call_id)
         if kind not in SPEND_KINDS:
             raise ValueError("A call is a turn's or a helper's.")
+        if billing is None:
+            billing = "unknown" if cost_usd is None else "priced"
+        if billing not in BILLING:
+            raise ValueError("A call is priced, on a plan, or of unknown price.")
+        # Only a priced call carries an amount: "$0.00" for a plan call would read as "it was free".
+        amount = float(cost_usd) if billing == "priced" and cost_usd is not None else None
+        if billing == "priced" and amount is None:
+            billing = "unknown"
         values = (
             call_id, agent, self._now(), kind, model or "", provider or "",
             *(_count(tokens.get(name)) for name in _TOKENS),
-            None if cost_usd is None else float(cost_usd),
+            amount, billing, session_id or "",
         )
         return self._store.write(
             lambda db: db.execute(
                 "INSERT OR IGNORE INTO spend (call_id, agent, at, kind, model, provider, input_tokens,"
-                " output_tokens, cache_read_tokens, cache_write_tokens, cost_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, billing, session_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 values,
             ).rowcount > 0
         )
 
-    def spent(self, *, since: str) -> Spent:
-        """What was spent since `since` (UTC). A call with no known price is counted apart, never as $0."""
-        priced = self._store.read(
-            "SELECT agent, sum(cost_usd) FROM spend WHERE at >= ? AND cost_usd IS NOT NULL GROUP BY agent ORDER BY agent",
-            (since,),
-        )
-        unpriced = self._store.read(
-            "SELECT model, count(*) FROM spend WHERE at >= ? AND cost_usd IS NULL GROUP BY model ORDER BY model",
-            (since,),
-        )
-        unpriced_by_agent = self._store.read(
-            "SELECT agent, count(*) FROM spend WHERE at >= ? AND cost_usd IS NULL GROUP BY agent ORDER BY agent",
-            (since,),
-        )
+    def spent(self, *, since: str, sessions: Sequence[str] | None = None) -> Spent:
+        """What was spent since `since` (UTC). A call with no known price is counted apart, never
+        as $0, and so is a call made on a plan. With `sessions`, only the calls of those conversations."""
+        where, values = "at >= ?", [since]
+        if sessions is not None:
+            if not sessions:
+                return Spent(company=0.0, by_agent={}, unpriced_calls=0, unpriced_models=())
+            where += f" AND session_id IN ({', '.join('?' * len(sessions))})"
+            values += list(sessions)
+
+        def grouped(column: str, what: str, condition: str) -> list[tuple]:
+            return self._store.read(
+                f"SELECT {column}, {what} FROM spend WHERE {where} AND {condition} GROUP BY {column} ORDER BY {column}",
+                tuple(values),
+            )
+
+        priced = grouped("agent", "sum(cost_usd)", "cost_usd IS NOT NULL")
+        unpriced = grouped("model", "count(*)", "cost_usd IS NULL AND billing != 'on_plan'")
+        unpriced_by_agent = grouped("agent", "count(*)", "cost_usd IS NULL AND billing != 'on_plan'")
+        on_plan = grouped("agent", "count(*)", "billing = 'on_plan'")
         by_agent = {agent: float(amount) for agent, amount in priced}
         return Spent(
             company=float(sum(by_agent.values())),
@@ -118,6 +139,8 @@ class Books:
             unpriced_calls=sum(count for _, count in unpriced),
             unpriced_models=tuple(model for model, _ in unpriced),
             unpriced_by_agent=dict(unpriced_by_agent),
+            on_plan_calls=sum(count for _, count in on_plan),
+            on_plan_by_agent=dict(on_plan),
         )
 
     # ── settings ─────────────────────────────────────────────────────────────

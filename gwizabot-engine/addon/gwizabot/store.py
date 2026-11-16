@@ -274,6 +274,14 @@ _SCHEMA = (
         "CREATE INDEX approvals_by_outcome ON approvals (outcome, asked_at)",
         "CREATE INDEX approvals_by_conversation ON approvals (session_id, call_id)",
     ),
+    # 6: a call made on a subscription plan is told apart from one with no known price, and every
+    # call keeps the conversation it was made in (a Mission's cost is added up from its conversations).
+    (
+        "ALTER TABLE spend ADD COLUMN billing TEXT NOT NULL DEFAULT 'unknown'",
+        "UPDATE spend SET billing = 'priced' WHERE cost_usd IS NOT NULL",
+        "ALTER TABLE spend ADD COLUMN session_id TEXT NOT NULL DEFAULT ''",
+        "CREATE INDEX spend_by_conversation ON spend (session_id)",
+    ),
 )
 
 _COLUMNS = (

@@ -121,10 +121,30 @@ def price(model: str, provider: str, base_url: str, usage: Mapping | None) -> fl
         from agent.usage_pricing import CanonicalUsage, estimate_usage_cost
 
         tokens = {name: usage.get(name) if isinstance(usage.get(name), int) else 0 for name in _TOKENS}
-        amount = estimate_usage_cost(model, CanonicalUsage(**tokens), provider=provider, base_url=base_url).amount_usd
-        return None if amount is None else float(amount)
+        estimate = estimate_usage_cost(model, CanonicalUsage(**tokens), provider=provider, base_url=base_url)
+        # A call on a subscription plan comes back as "$0, included". It has no amount of its own.
+        if estimate.amount_usd is None or getattr(estimate, "status", "") == _ON_PLAN:
+            return None
+        return float(estimate.amount_usd)
     except Exception:
         return None
+
+
+_ON_PLAN = "included"
+
+
+def on_plan(model: str, provider: str, base_url: str, usage: Mapping | None) -> bool:
+    """Whether Hermes counts that call as made on a subscription plan. False when it cannot be known."""
+    if not isinstance(usage, Mapping):
+        return False
+    try:
+        from agent.usage_pricing import CanonicalUsage, estimate_usage_cost
+
+        tokens = {name: usage.get(name) if isinstance(usage.get(name), int) else 0 for name in _TOKENS}
+        estimate = estimate_usage_cost(model, CanonicalUsage(**tokens), provider=provider, base_url=base_url)
+        return getattr(estimate, "status", "") == _ON_PLAN
+    except Exception:
+        return False
 
 
 def _call_id(kind: str, kwargs: dict[str, Any]) -> str:
@@ -149,12 +169,15 @@ def _record(kind: str, kwargs: dict[str, Any]) -> None:
         return
     usage = kwargs.get("usage")
     model, provider = str(kwargs.get("model") or ""), str(kwargs.get("provider") or "")
-    cost = price(model, provider, str(kwargs.get("base_url") or ""), usage)
+    base_url = str(kwargs.get("base_url") or "")
+    cost = price(model, provider, base_url, usage)
+    billing = "priced" if cost is not None else "on_plan" if on_plan(model, provider, base_url, usage) else "unknown"
     with _books() as books:
         if books is not None:
             books.record_spend(
                 call_id=call_id, agent=_agent(), kind=kind, model=model, provider=provider,
                 tokens=usage if isinstance(usage, Mapping) else {}, cost_usd=cost,
+                billing=billing, session_id=str(kwargs.get("session_id") or ""),
             )
 
 

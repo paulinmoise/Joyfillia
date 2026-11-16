@@ -14,14 +14,20 @@ export function dollars(amount: number): string {
 
 /** What was spent, for a line that may also hold calls with no known price: "$0.42",
  *  "$0.42 + 2 not priced", "3 calls not priced". An unknown amount is never shown as "$0.00". */
-export function spentLabel(spent: number, unpriced: number): string {
+export function spentLabel(spent: number, unpriced: number, onPlan = 0): string {
   const money = t.settings.budgets
+  const parts: string[] = spent > 0 ? [dollars(spent)] : []
 
-  if (unpriced <= 0) {
-    return dollars(spent)
+  // A call on a plan has no amount of its own: "$0.00" beside it would read as "it was free".
+  if (onPlan > 0) {
+    parts.push(parts.length ? money.onPlanShort(onPlan) : money.onPlan(onPlan))
   }
 
-  return spent > 0 ? money.plusNotPriced(dollars(spent), unpriced) : money.notPriced(unpriced)
+  if (unpriced > 0) {
+    parts.push(parts.length ? money.notPricedShort(unpriced) : money.notPriced(unpriced))
+  }
+
+  return parts.length ? parts.join(' + ') : dollars(spent)
 }
 
 /** The warning that calls without a price slip past every Budget. Null when every call has one. */

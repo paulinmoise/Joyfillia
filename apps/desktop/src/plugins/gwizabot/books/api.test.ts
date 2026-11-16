@@ -65,6 +65,8 @@ describe('booksApi', () => {
       unpricedCalls: 2,
       unpricedModels: ['x/unknown'],
       unpricedByAgent: { keza: 2 },
+      onPlanCalls: 0,
+      onPlanByAgent: {},
       budgets: { companyPerDay: 2, agentPerDay: null },
       reached: { which: 'company', budget: 2, spent: 2.03 },
       pausedAgents: ['keza']

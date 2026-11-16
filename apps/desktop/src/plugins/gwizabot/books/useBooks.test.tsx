@@ -42,6 +42,8 @@ const SPEND: Spend = {
   unpricedCalls: 0,
   unpricedModels: [],
   unpricedByAgent: {},
+  onPlanCalls: 0,
+  onPlanByAgent: {},
   budgets: { companyPerDay: 2, agentPerDay: 1 },
   reached: null,
   pausedAgents: []

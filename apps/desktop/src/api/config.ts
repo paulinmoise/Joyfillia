@@ -313,11 +313,18 @@ export function deleteCustomEndpoint(id: string, profile?: null | string): Promi
   })
 }
 
-export function listOAuthProviders(profile?: ProfileScope): Promise<OAuthProvidersResponse> {
-  return window.hermesDesktop.api<OAuthProvidersResponse>({
+// GWIZABOT: a Claude plan is not offered as an Agent's model. Anthropic does not let another app
+// route requests through a plan's sign-in, so the rows that lead to one are left out of every
+// screen that lists sign-ins. A Claude model is used with an Anthropic key.
+const CLAUDE_PLAN_ROW = /^(anthropic|claude)/
+
+export async function listOAuthProviders(profile?: ProfileScope): Promise<OAuthProvidersResponse> {
+  const listed = await window.hermesDesktop.api<OAuthProvidersResponse>({
     ...capabilityScoped(profile),
     path: '/api/providers/oauth'
   })
+
+  return { ...listed, providers: (listed?.providers ?? []).filter(row => !CLAUDE_PLAN_ROW.test(row.id)) }
 }
 
 export function disconnectOAuthProvider(

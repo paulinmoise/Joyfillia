@@ -26,7 +26,7 @@ const SETTINGS = '/gwizabot-settings'
 function spentLine(spend: Spend): string {
   const budget = spend.budgets.companyPerDay
 
-  const spent = spentLabel(spend.company, spend.unpricedCalls)
+  const spent = spentLabel(spend.company, spend.unpricedCalls, spend.onPlanCalls)
 
   return budget === null ? text.status.spentOnly(spent) : text.status.spent(spent, dollars(budget))
 }

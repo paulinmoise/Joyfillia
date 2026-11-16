@@ -41,6 +41,8 @@ const spend = (over: Partial<Spend> = {}): Spend => ({
   unpricedCalls: 0,
   unpricedModels: [],
   unpricedByAgent: {},
+  onPlanCalls: 0,
+  onPlanByAgent: {},
   budgets: { companyPerDay: 2, agentPerDay: 1 },
   reached: null,
   pausedAgents: [],
@@ -364,5 +366,20 @@ describe('Settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open engine settings' }))
 
     expect(hermes.goTo).toHaveBeenCalledWith('/settings?tab=keys')
+  })
+})
+
+describe('calls on a plan', () => {
+  it('says in one line that a Budget does not count plan calls', () => {
+    show(spend({ onPlanCalls: 12, onPlanByAgent: { keza: 12 } }))
+
+    expect(budgets().getByText('12 calls today were made on your plan. They are in no Budget: the plan has its own limits.')).toBeTruthy()
+    expect(budgets().getByText('$0.30 + 12 on your plan of $1.00')).toBeTruthy()
+  })
+
+  it('says nothing about plans when no call was made on one', () => {
+    show()
+
+    expect(budgets().queryByText(/on your plan/)).toBeNull()
   })
 })
