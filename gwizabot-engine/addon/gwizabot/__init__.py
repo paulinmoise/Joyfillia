@@ -21,6 +21,7 @@ from .access import home_for, scope_for, target_for
 from .attach import ADDON_NAME, brain_root
 from .store import MAX_TEXT, BrainStore, Workspace, note_problem
 
+_VERSION = int((Path(__file__).resolve().parent / "VERSION").read_text(encoding="utf-8").strip())
 _SEARCH_LIMIT = 10
 _UNREACHABLE = "The Brain could not be reached."
 _SENTENCE_ENDS = (". ", "! ", "? ", ".\n", "!\n", "?\n")
@@ -69,6 +70,12 @@ class BrainProvider(MemoryProvider):
 
     def is_available(self) -> bool:
         return True
+
+    def identity_signature(self) -> dict:
+        """Hermes keeps an Agent it has started and rebuilds it only when this answer changes.
+        Without one, an Agent that was started before it had the Brain would go on without it
+        until the engine restarted. Asked on every message, of a provider not yet initialized."""
+        return {"brain": ADDON_NAME, "version": _VERSION}
 
     def initialize(self, session_id: str, **kwargs: Any) -> None:
         home = kwargs.get("hermes_home") or ""
@@ -184,7 +191,7 @@ class BrainProvider(MemoryProvider):
                     "text": memory.text,
                     "where": recall.where_label(memory, names),
                     "who": recall.who_label(memory),
-                    "date": memory.recorded_at[:10],
+                    "date": recall.date_label(memory),
                 }
                 for memory in found
             ],

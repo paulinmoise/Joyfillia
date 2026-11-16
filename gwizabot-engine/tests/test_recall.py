@@ -4,10 +4,10 @@ store_part, recall = part("store"), part("recall")
 Memory, Workspace = store_part.Memory, store_part.Workspace
 
 
-def memory(text, *, ident=1, workspace_id=1, by="keza", owner=False, at="2026-11-16T09:00:00Z"):
+def memory(text, *, ident=1, workspace_id=1, by="keza", owner=False, at="2026-11-16T09:00:00Z", edited=None):
     return Memory(
         id=ident, text=text, layer="workspace" if workspace_id else "company", workspace_id=workspace_id,
-        recorded_by=by, stated_by_owner=owner, source_kind="conversation", source_ref="", recorded_at=at, edited_at=None,
+        recorded_by=by, stated_by_owner=owner, source_kind="conversation", source_ref="", recorded_at=at, edited_at=edited,
     )
 
 
@@ -34,6 +34,24 @@ def test_each_memory_is_one_line_with_where_who_and_when():
         "- The Owner wants one-page reports (Company memory, the Owner said, 2026-11-16)",
     ]
     assert "Brain" in block.splitlines()[0]
+
+
+# Found on the first real run: an Agent that had answered with the old version earlier in its own
+# conversation treated the Owner's correction as a second, conflicting record and asked which was right.
+def test_a_memory_the_owner_corrected_says_so_with_the_day_it_was_corrected():
+    corrected = memory("The supplier is Kivu Boxes", owner=True, at="2026-11-10T09:00:00Z", edited="2026-11-16T03:10:00Z")
+
+    assert recall.recall_line(corrected, NAMES) == "- The supplier is Kivu Boxes (Bakery, the Owner corrected this, 2026-11-16)"
+
+
+def test_the_briefing_says_the_brain_outranks_what_was_said_earlier_in_the_conversation():
+    text = recall.briefing("keza", [])
+
+    assert "corrected" in text and "earlier in this conversation" in text
+
+
+def test_the_remember_tool_tells_the_agent_not_to_add_who_or_when():
+    assert "who said it" in recall.REMEMBER_TOOL["description"]
 
 
 def test_no_memories_gives_no_block():

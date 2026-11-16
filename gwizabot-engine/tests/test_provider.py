@@ -258,6 +258,17 @@ def test_two_providers_in_one_program_keep_their_own_agent(root, bakery):
     }
 
 
+# Found on the first real run: an Agent hired and spoken to before it had the Brain stayed without
+# it until the engine restarted. Hermes rebuilds a started Agent only when this answer changes, and
+# asks it of a provider that has not been initialized.
+def test_it_tells_the_engine_it_is_there_so_a_started_agent_is_rebuilt_with_the_brain():
+    from conftest import ADDON_DIR
+
+    signature = addon.BrainProvider().identity_signature()
+
+    assert signature == {"brain": "gwizabot", "version": int((ADDON_DIR / "VERSION").read_text())}
+
+
 def test_it_offers_its_two_tools_and_its_name(root, bakery):
     keza = provider(root, "keza")
 

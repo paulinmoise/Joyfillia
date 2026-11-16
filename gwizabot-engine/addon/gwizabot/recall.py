@@ -25,7 +25,8 @@ REMEMBER_TOOL = {
     "description": (
         "Record one piece of knowledge in the Brain so that you, the other Agents and the Owner have it later. "
         "Use it for a fact, decision, preference or finding that will still matter after this conversation. "
-        "Write one full sentence that makes sense on its own. Never record a password, key or token."
+        "Write one full sentence that makes sense on its own. Do not add who said it or the date: the Brain "
+        "records both. Never record a password, key or token."
     ),
     "parameters": {
         "type": "object",
@@ -66,12 +67,20 @@ def where_label(memory: Memory, names: Mapping[int, str]) -> str:
 
 
 def who_label(memory: Memory) -> str:
+    if memory.stated_by_owner and memory.edited_at:
+        # An Agent that met the old version earlier must see that this one replaces it.
+        return "the Owner corrected this"
     return "the Owner said" if memory.stated_by_owner else f"{memory.recorded_by} noted"
+
+
+def date_label(memory: Memory) -> str:
+    """The day the Memory took the words it has now."""
+    return (memory.edited_at or memory.recorded_at)[:10]
 
 
 def recall_line(memory: Memory, names: Mapping[int, str]) -> str:
     text = memory.text if len(memory.text) <= _MAX_LINE_TEXT else memory.text[:_MAX_LINE_TEXT].rstrip() + "…"
-    return f"- {text} ({where_label(memory, names)}, {who_label(memory)}, {memory.recorded_at[:10]})"
+    return f"- {text} ({where_label(memory, names)}, {who_label(memory)}, {date_label(memory)})"
 
 
 def recall_block(memories: Sequence[Memory], names: Mapping[int, str]) -> str:
@@ -106,6 +115,8 @@ def briefing(agent_id: str, workspaces: Sequence[Workspace]) -> str:
             "# The Brain",
             "You share a Brain with the other Agents of this Company. It outlives every conversation.",
             "- What the Brain holds on a question is given to you with the question. Use brain_search to look further.",
+            "- The Brain is the Company's record. Where it differs from something said earlier in this conversation, "
+            "the Brain is right, above all a line the Owner said or corrected. Do not ask which one is correct.",
             "- When you learn a fact, decision, preference or finding that the Owner or another Agent will need "
             "later, record it with brain_remember: one piece of knowledge per call, as a sentence that makes "
             "sense on its own.",
