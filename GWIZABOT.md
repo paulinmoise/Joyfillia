@@ -105,11 +105,20 @@ Marked edits to Hermes's desktop files added in this stage (`git grep -n "GWIZAB
 
 To try a first run: prepare a new data folder with `python gwizabot-engine/install.py` (with `HERMES_HOME` pointing at it) **before** the first start, and give the app new storage of its own with `HERMES_DESKTOP_USER_DATA_DIR`, or Hermes's browser storage from earlier use is seen.
 
-## Stage 4: Stage B is built in the cloud (16 November 2026). TESTS ONLY
+## Stage 4: Stage B, built in the cloud and run on the real app (17 November 2026)
+
+**It has now run on the Owner's PC** (17 November, Windows, his key, `z-ai/glm-5.3-flash`, the add-on at version 25): nine Missions, 148 model calls, $0.22. What was done and seen for each check is in the docs repository, `docs/research/2026-11-17-plan-4-checks.md`, under "Stage B on the real app". In short: the install, checks A, B, C and D, a Mission from the screens, Send back, Stop, and an engine restart in the middle all pass. Four things were found and are **not fixed**:
+
+1. **A Budget raised in the minute before Hermes parks a refused Task leaves that Task "Failed"**, with nothing to set it going: GwizaBot takes the pause mark off while the last refused try is still open (`_release` in `mission_books.py` clears the mark of a Task that is not parked yet, and Hermes parks it afterwards). Raised after the parking, the Task goes on as meant.
+2. **After Accept the Lead does not send the result.** It asks the Owner itself through Hermes's own question, which runs out, and no GwizaBot card is raised. `accept_brief` (`missions.py`) should tell it to call the send tool and that GwizaBot holds the email for the Owner.
+3. **The Chief of Staff, as Lead or reviewer, cannot see the Workspace's Memories**, and called a right result "changes".
+4. **Two reviews in eight gave no verdict that could be read**, though their words said pass. The page then says "The reviewer gave no clear verdict".
+
+Also seen: one Plan in four took four calls of `mission_plan` to be accepted (five refusals stop the planning). Not run: a hand-off that would start Claude Code or Codex on the PC (only the card for a hand-off with a web tool was seen, and declined), and closing the app in the middle of a Mission.
 
 Built by a cloud session that cannot run the Owner's app: the plan's Tasks 8 to 14. It was merged into `gwizabot` on 16 November at the Owner's word, before any check on the real app, so that a second thread working on the design starts from it. **None of it has run on the real app** (the Owner's PC, Windows, his key). It is proved by tests, the board's against a temporary `kanban.db` made by Hermes's own functions. It was also looked at once in a development build on Linux with **no model connected**: `docs/research/2026-11-16-missions-in-a-sandbox-build.md` in the docs repository, with pictures. The ledger there (`docs/research/2026-11-16-plan-4-ledger.md`, same branch name) has every `Ruling:`. Not started: Task 15 (the test workflow on two models), Task 16 (the record and the two letters), Stage C, Stage D.
 
-It is merged but not checked. Before any of it is relied on, on the PC, in this order:
+The list the cloud session left for the PC, kept as the record of what each check is. Items 1 to 11 and 13 were run on 17 November (see above); 12 in part:
 
 1. Install the add-on (`python gwizabot-engine/install.py`, then restart the engine) and open the app. `GET /api/plugins/gwizabot/health` answers version 25; the store moves to step 10 by itself; spending, Budgets and Approvals read as before.
 2. The plan's check A: a Task made for keza on the board is started by the engine with no window opened, runs as keza, and finds `brain_search`. (Seen on Linux as far as "started as keza, 14 seconds after the Plan"; with no model the run then ended.) **If it is not started, stop: nothing below can work.**
