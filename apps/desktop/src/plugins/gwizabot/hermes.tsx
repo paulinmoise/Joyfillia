@@ -11,12 +11,13 @@ import { CreateAgentDialog } from '../hermes-bots/create-dialog'
 import { cachedUnionRoster, useRoster } from '../hermes-bots/data'
 import { BotsPane } from '../hermes-bots/roster-pane'
 
-import { asChiefOfStaff, CHIEF_OF_STAFF_ID, type GwizaAgent, toAgent } from './agents'
+import { asChiefOfStaff, CHIEF_OF_STAFF_ID, type GwizaAgent, lookFrom, ownRecord, toAgent } from './agents'
 import { brainApi } from './brain/api'
 import { noteAttach } from './brain/useBrain'
 import { useNow } from './clock'
 import { type EngineLiveSession, type EngineProfile, toProfileRows } from './engine'
 import { t } from './i18n'
+import { type Look, noteSavedLook, syncLooks, useLooks } from './looks'
 import { type Reach, resolveReach } from './reach'
 import { createSender } from './send'
 
@@ -90,18 +91,45 @@ export function useAgents(): { agents: GwizaAgent[]; reach: Reach } {
 
   const profiles = roster.data?.profiles
   const sessions = live.data
+  const looks = useLooks()
+
+  // The looks go where Hermes's own screens can read them too. One saved a moment ago stays
+  // on screen until the engine's list, read every few seconds, agrees with it.
+  useEffect(() => {
+    syncLooks(Object.fromEntries(localRows(profiles).map(row => [row.name, lookFrom(row.ui_meta)])), Date.now())
+  }, [profiles])
 
   const agents = useMemo(() => {
     const { rows, waiting } = toProfileRows(localRows(profiles) as EngineProfile[], sessions ?? [])
 
-    return rows.map(row => {
+    return rows.map(shown => {
+      const row = { ...shown, ui_meta: { ...shown.ui_meta, gwizabot: { ...ownRecord(shown.ui_meta), ...looks[shown.name] } } }
       const agent = toAgent(row, { now, waiting })
 
       return agent.id === CHIEF_OF_STAFF_ID ? asChiefOfStaff(agent, t.shell.roster.chiefOfStaff) : agent
     })
-  }, [profiles, sessions, now])
+  }, [profiles, sessions, now, looks])
 
   return { agents, reach }
+}
+
+/** Gives an Agent the name and character the Owner chose. They are kept in the Agent's own
+ *  record in the engine, so every screen and every restart shows the same. Rejects when the
+ *  engine did not take them. */
+export async function saveAgentLook(agentId: string, look: Required<Look>): Promise<void> {
+  const row = localRows(cachedUnionRoster()?.profiles).find(candidate => candidate.name === agentId)
+
+  // The engine replaces GwizaBot's part of the record as a whole, so what else is in it goes along.
+  const answer = await host.request<{ ok?: boolean; applied?: { ui_meta?: boolean } }>('profiles.configure', {
+    name: agentId,
+    ui_meta: { gwizabot: { ...ownRecord(row?.ui_meta), name: look.name, mascot: look.mascot } }
+  })
+
+  if (!answer?.ok || answer.applied?.ui_meta !== true) {
+    throw new Error(`the look of ${agentId} was not saved`)
+  }
+
+  noteSavedLook(agentId, look, Date.now())
 }
 
 /** Opens one Agent's standing conversation and gives its id. Null when it would not open. */

@@ -24,6 +24,33 @@ export const shell = {
     hire: 'Hire an Agent',
     openFailed: "Couldn't open this conversation"
   },
+  look: {
+    title: (name: string) => `Customise ${name}`,
+    open: (name: string) => `Customise ${name}`,
+    name: 'Name',
+    namePlaceholder: 'What you call this Agent',
+    characters: 'Characters',
+    /** What each drawing is called, for the picker. They are the mascots' own names. */
+    mascots: {
+      gwiza: 'Gwiza',
+      keza: 'Keza',
+      shema: 'Shema',
+      teta: 'Teta',
+      ganza: 'Ganza',
+      mutoni: 'Mutoni',
+      kagabo: 'Kagabo',
+      helper: 'Helper'
+    },
+    save: 'Save',
+    cancel: 'Cancel',
+    failed: "That didn't save. Try again.",
+    refused: {
+      noName: 'An Agent needs a name.',
+      oneLine: 'A name is one line.',
+      tooLong: (most: number) => `A name is at most ${most} characters.`,
+      noMascot: 'Pick one of the characters.'
+    }
+  },
   foot: {
     owner: 'You'
   }

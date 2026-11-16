@@ -88,3 +88,21 @@ describe('@gbot in a group chat', () => {
     expect(String([...mentioned][0])).toContain('default')
   })
 })
+
+describe('an Agent the Owner renamed in GwizaBot', () => {
+  const renamed = [
+    { name: 'default' },
+    { name: 'keza', ui_meta: { gwizabot: { name: '셀린 / Celine' } } },
+    { name: 'teta', ui_meta: { gwizabot: { name: '셀린' } } }
+  ] as RosterRow[]
+
+  it('is tagged by the part of its name a tag can hold, and still by its id', () => {
+    expect(botMentionTag(renamed[1])).toBe('celine')
+    expect(resolveRosterMentions('@celine ping', renamed, { name: 'default' }).map(row => row.name)).toEqual(['keza'])
+    expect(resolveRosterMentions('@keza ping', renamed, { name: 'default' }).map(row => row.name)).toEqual(['keza'])
+  })
+
+  it('keeps its id as its tag when the name has nothing a tag can hold', () => {
+    expect(botMentionTag(renamed[2])).toBe('teta')
+  })
+})

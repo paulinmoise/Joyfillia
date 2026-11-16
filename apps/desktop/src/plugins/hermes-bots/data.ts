@@ -8,6 +8,7 @@
 
 import { atom, host, queryClient, useQuery, useValue } from '@hermes/plugin-sdk'
 
+import { ownerGivenName } from './first-agent'
 import { botsText } from './i18n'
 import { displayName } from './labels'
 import {
@@ -1343,7 +1344,8 @@ export function botFriendlyNames(bot: Partial<RosterRow> | null | undefined): Ar
       alias.name
     : null
 
-  return [bot?.ui_meta?.['hermes-bots']?.title, localTitle, aliasTitle, bot?.title, bot?.display_name]
+  // GWIZABOT: the name the Owner gave the Agent comes first, so its tag follows that name.
+  return [ownerGivenName(bot), bot?.ui_meta?.['hermes-bots']?.title, localTitle, aliasTitle, bot?.title, bot?.display_name]
 }
 
 /** The tag autocomplete inserts for a bot: the renamed (friendly) slug when

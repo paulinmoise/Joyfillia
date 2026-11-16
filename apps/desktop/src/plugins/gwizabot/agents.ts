@@ -1,5 +1,7 @@
 // Turns what the engine knows about a profile into what GwizaBot shows as an
 // Agent. Pure functions only: no engine calls, no clock, no React.
+import { t } from './i18n'
+import type { Look } from './looks'
 import { MASCOT_NAMES, type MascotName } from './ui/mascots/names'
 
 /** A background worker counts as alive while its last report is younger than this.
@@ -79,13 +81,50 @@ export function mascotFor(id: string): MascotName {
   return ASSIGNABLE[sum % ASSIGNABLE.length]
 }
 
-/** The one mascot an Agent wears on every screen. `saved` is what the Owner chose, if anything. */
+/** The one mascot an Agent wears on every screen. `saved` is what the Owner chose, if anything.
+ *  Until the Owner chooses, the Chief of Staff wears Gwiza and every other Agent a stable default. */
 export function faceOf(id: string, saved?: unknown): MascotName {
-  if (id === CHIEF_OF_STAFF_ID) {
-    return 'gwiza'
+  if (isMascot(saved)) {
+    return saved
   }
 
-  return isMascot(saved) ? saved : mascotFor(id)
+  return id === CHIEF_OF_STAFF_ID ? 'gwiza' : mascotFor(id)
+}
+
+/** The longest name an Agent can be given. */
+export const NAME_MAX = 40
+
+/** What the Owner typed and picked for an Agent, checked. The name may be in any script. */
+export function checkedLook(typed: { name: string; mascot: unknown }): { name: string; mascot: MascotName } | { refused: string } {
+  const refusals = t.shell.look.refused
+  const name = typed.name.trim()
+
+  if (!name) {
+    return { refused: refusals.noName }
+  }
+
+  if (/[\r\n]/.test(name)) {
+    return { refused: refusals.oneLine }
+  }
+
+  if ([...name].length > NAME_MAX) {
+    return { refused: refusals.tooLong(NAME_MAX) }
+  }
+
+  return isMascot(typed.mascot) ? { name, mascot: typed.mascot } : { refused: refusals.noMascot }
+}
+
+/** The look in an Agent's own record: only a real name and a real character count. */
+export function lookFrom(uiMeta: unknown): Look {
+  const own = ownRecord(uiMeta)
+  const name = text(own.name)
+
+  return { ...(name ? { name } : {}), ...(isMascot(own.mascot) ? { mascot: own.mascot } : {}) }
+}
+
+/** What GwizaBot keeps about an Agent in the Agent's own record: the look the Owner gave it. */
+export function ownRecord(uiMeta: unknown): Record<string, unknown> {
+  return record(record(uiMeta)[GWIZABOT_KEY])
 }
 
 export function relativeAge(lastActiveAt: number | null | undefined, now: number): string {
@@ -121,8 +160,9 @@ export function toAgent(row: ProfileRow, ctx: { now: number; waiting: ReadonlySe
 
   return {
     id: row.name,
-    name: text(row.display_name) || row.name,
-    role: text(roster.title),
+    // The name and role the Owner gave it in GwizaBot come first; older ones are kept as fallbacks.
+    name: text(own.name) || text(row.display_name) || row.name,
+    role: text(own.role) || text(roster.title),
     mascot: faceOf(row.name, own.mascot),
     // Set by `placeInWorkspaces` from the Brain's register, the one record of who is where.
     workspace: null,
@@ -168,15 +208,14 @@ export function groupByWorkspace(agents: GwizaAgent[]): { workspace: string | nu
     }))
 }
 
-/** The Company's first Agent is its Chief of Staff: it wears the Gwiza mascot,
- *  belongs to no single Workspace, and takes the given name and role until the
- *  Owner chooses others. */
+/** The Company's first Agent is its Chief of Staff: it belongs to no single Workspace, and
+ *  takes the given name and role until the Owner chooses others. Its mascot is Gwiza unless
+ *  the Owner picked another (`faceOf`). */
 export function asChiefOfStaff(agent: GwizaAgent, labels: { name: string; role: string }): GwizaAgent {
   return {
     ...agent,
     name: agent.name === agent.id ? labels.name : agent.name,
     role: agent.role || labels.role,
-    mascot: 'gwiza',
     workspace: null
   }
 }

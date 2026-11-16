@@ -4,3 +4,12 @@
 // shows; until the Owner can rename an Agent (stage 4) it is written here. Its tag stays @gbot (`DEFAULT_HANDLE` in ./data).
 // This file imports nothing, so every file of the plugin can read it.
 export const FIRST_AGENT_NAME = 'Gwiza'
+
+/** GWIZABOT: the name the Owner gave an Agent in GwizaBot (`ui_meta.gwizabot.name` in the
+ *  Agent's own record). '' when none was given. It comes before every name Hermes keeps. */
+export function ownerGivenName(bot: { ui_meta?: Record<string, unknown> } | null | undefined): string {
+  const own = bot?.ui_meta?.gwizabot
+  const name = own && typeof own === 'object' ? (own as { name?: unknown }).name : undefined
+
+  return typeof name === 'string' ? name.trim() : ''
+}

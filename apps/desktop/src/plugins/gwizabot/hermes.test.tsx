@@ -487,3 +487,54 @@ describe('answerApproval', () => {
     expect(await hermes.answerApproval(waitingRequest(), 'once')).toBe(false)
   })
 })
+
+describe('saveAgentLook', () => {
+  const request = sdkHost.request as unknown as Mock<(method: string, params: Record<string, unknown>) => Promise<unknown>>
+
+  beforeEach(() => {
+    request.mockReset()
+    request.mockResolvedValue({ ok: true, applied: { ui_meta: true } })
+  })
+
+  it("writes the name and character into the Agent's own record, keeping what else GwizaBot holds there", async () => {
+    world.roster.data = {
+      profiles: [{ name: 'keza', ui_meta: { gwizabot: { role: 'Researcher', mascot: 'shema' }, 'hermes-bots': { title: 'x' } } }]
+    }
+
+    await hermes.saveAgentLook('keza', { name: '셀린 / Celine', mascot: 'teta' })
+
+    expect(request).toHaveBeenCalledWith('profiles.configure', {
+      name: 'keza',
+      ui_meta: { gwizabot: { role: 'Researcher', name: '셀린 / Celine', mascot: 'teta' } }
+    })
+  })
+
+  it('works for an Agent the list has not shown yet, and for the first Agent', async () => {
+    await hermes.saveAgentLook('default', { name: 'Imena', mascot: 'kagabo' })
+
+    expect(request).toHaveBeenCalledWith('profiles.configure', {
+      name: 'default',
+      ui_meta: { gwizabot: { name: 'Imena', mascot: 'kagabo' } }
+    })
+  })
+
+  it.each([
+    ['the engine refuses', async () => ({ ok: true, applied: { ui_meta: false } })],
+    ['the engine does not answer', async () => Promise.reject(new Error('timeout'))]
+  ])('rejects when %s, so the dialog can say so', async (_name, answer) => {
+    request.mockImplementation(answer as never)
+
+    await expect(hermes.saveAgentLook('keza', { name: 'Celine', mascot: 'teta' })).rejects.toBeTruthy()
+  })
+
+  it('shows the new look at once, before the list of Agents is read again', async () => {
+    world.roster.data = { profiles: [{ name: 'keza' }] }
+    const { result } = renderHook(() => hermes.useAgents())
+
+    await act(async () => {
+      await hermes.saveAgentLook('keza', { name: 'Celine', mascot: 'teta' })
+    })
+
+    expect(result.current.agents.find(agent => agent.id === 'keza')).toMatchObject({ name: 'Celine', mascot: 'teta' })
+  })
+})

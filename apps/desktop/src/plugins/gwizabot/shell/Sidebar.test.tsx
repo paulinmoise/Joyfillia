@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GwizaAgent } from '../agents'
 
 const hermes = vi.hoisted(() => ({
+  saveAgentLook: vi.fn(),
   useAgents: vi.fn(),
   openAgentChat: vi.fn(),
   openHireAgent: vi.fn(),
@@ -170,8 +171,8 @@ describe('GwizaSidebar', () => {
     })
     render(<GwizaSidebar />)
 
-    expect(screen.getByRole('button', { name: /Keza/ }).getAttribute('aria-current')).toBe('true')
-    expect(screen.getByRole('button', { name: /Teta/ }).getAttribute('aria-current')).toBeNull()
+    expect(screen.getByRole('button', { name: /^Keza/ }).getAttribute('aria-current')).toBe('true')
+    expect(screen.getByRole('button', { name: /^Teta/ }).getAttribute('aria-current')).toBeNull()
   })
 
   it('marks no Agent while Mission Control is on screen, even if a conversation still holds focus behind it', () => {
@@ -179,7 +180,7 @@ describe('GwizaSidebar', () => {
     hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'keza', name: 'Keza', chatSessionId: 'c-keza' })], reach: 'ready' })
     render(<GwizaSidebar />)
 
-    expect(screen.getByRole('button', { name: /Keza/ }).getAttribute('aria-current')).toBeNull()
+    expect(screen.getByRole('button', { name: /^Keza/ }).getAttribute('aria-current')).toBeNull()
   })
 
   it('paints its own paper, so it stays readable whatever skin the rest of the app is in', () => {
@@ -200,7 +201,7 @@ describe('GwizaSidebar', () => {
   it("opens an Agent's conversation when its row is clicked", () => {
     render(<GwizaSidebar />)
 
-    fireEvent.click(screen.getByRole('button', { name: /Keza/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Keza/ }))
     expect(hermes.openAgentChat).toHaveBeenCalledWith('keza')
   })
 
@@ -208,7 +209,7 @@ describe('GwizaSidebar', () => {
     hermes.openAgentChat.mockRejectedValue(new Error('engine said no'))
     render(<GwizaSidebar />)
 
-    fireEvent.click(screen.getByRole('button', { name: /Mutoni/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Mutoni/ }))
 
     await waitFor(() => expect(screen.getByText("Couldn't open this conversation")).toBeTruthy())
     expect(screen.getByText('Keza')).toBeTruthy()
@@ -304,5 +305,23 @@ describe('GwizaSidebar', () => {
     expect(row.textContent).toContain('Waiting for your Approval')
     expect(row.querySelector('[aria-label="Needs you"]')).toBeTruthy()
     expect((screen.getByText('Mutoni').closest('button') as HTMLElement).querySelector('[aria-label="Needs you"]')).toBeNull()
+  })
+})
+
+describe('customising an Agent from the sidebar', () => {
+  it('offers it on every Agent, by the name the Owner knows', () => {
+    render(<GwizaSidebar />)
+
+    expect(screen.getByRole('button', { name: 'Customise Keza' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Customise Mutoni' })).toBeTruthy()
+  })
+
+  it('opens the dialog for that Agent without opening its conversation', () => {
+    render(<GwizaSidebar />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Customise Keza' }))
+
+    expect(screen.getByRole('dialog', { name: 'Customise Keza' })).toBeTruthy()
+    expect(hermes.openAgentChat).not.toHaveBeenCalled()
   })
 })

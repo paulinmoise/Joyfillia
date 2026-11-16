@@ -150,9 +150,9 @@ describe('mascotFor', () => {
 })
 
 describe('faceOf', () => {
-  it('gives the first Agent the Chief of Staff mascot, whatever is saved', () => {
+  it('gives the first Agent the Chief of Staff mascot until the Owner picks another', () => {
     expect(faceOf(CHIEF_OF_STAFF_ID)).toBe('gwiza')
-    expect(faceOf(CHIEF_OF_STAFF_ID, 'teta')).toBe('gwiza')
+    expect(faceOf(CHIEF_OF_STAFF_ID, 'teta')).toBe('teta')
   })
 
   it('uses the saved mascot when it is one of ours, else the stable default', () => {
@@ -283,7 +283,13 @@ describe('asChiefOfStaff', () => {
   const labels = { name: 'Gwiza', role: 'Chief of Staff' }
 
   it("gives the Company's first Agent its name, role and mascot, in no Workspace", () => {
-    expect(asChiefOfStaff(base, labels)).toEqual({ ...base, name: 'Gwiza', role: 'Chief of Staff', mascot: 'gwiza', workspace: null })
+    expect(asChiefOfStaff({ ...base, mascot: 'gwiza' }, labels)).toEqual({
+      ...base,
+      name: 'Gwiza',
+      role: 'Chief of Staff',
+      mascot: 'gwiza',
+      workspace: null
+    })
   })
 
   it('keeps a name and role the Owner has chosen', () => {
@@ -291,6 +297,7 @@ describe('asChiefOfStaff', () => {
 
     expect(renamed.name).toBe('Imena')
     expect(renamed.role).toBe('Right hand')
-    expect(renamed.mascot).toBe('gwiza')
+    // The mascot is whatever `faceOf` gave: Gwiza by default, or the Owner's pick.
+    expect(renamed.mascot).toBe('keza')
   })
 })

@@ -8,13 +8,20 @@
  * of them can own it without the others importing a sibling surface.
  */
 
-import { FIRST_AGENT_NAME } from './first-agent'
+import { FIRST_AGENT_NAME, ownerGivenName } from './first-agent'
 import { aliasIdentityFor } from './routing'
 import type { BotMeta, RosterRow } from './types'
 
 // GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
 
 export function displayName(bot: Partial<RosterRow>, meta?: BotMeta | null): string {
+  // GWIZABOT: an Agent has one name on every screen: the one the Owner gave it.
+  const given = ownerGivenName(bot)
+
+  if (given) {
+    return given
+  }
+
   // A configured alias route claiming this row overrides source-derived
   // identity: the friendly alias name must survive hosted-session
   // activation and Cloud-only rosters (#89131).

@@ -112,6 +112,10 @@ describe('alias identity survives the hosted handoff (#89131)', () => {
     // Local default while the ACTIVE gateway is local: untouched "Hermes".
     // GWIZABOT: the first Agent is named Gwiza on Hermes's kept screens.
     expect(displayName({ name: 'default' }, null)).toBe('Gwiza')
+    // GWIZABOT: the name the Owner gave an Agent in GwizaBot is its name on these screens too.
+    expect(displayName({ name: 'default', ui_meta: { gwizabot: { name: 'Imena' } } }, null)).toBe('Imena')
+    expect(displayName({ name: 'keza', display_name: 'Keza', ui_meta: { gwizabot: { name: '셀린 / Celine' } } }, null)).toBe('셀린 / Celine')
+    expect(displayName({ name: 'keza', ui_meta: { gwizabot: { name: '  ' } } }, null)).toBe('Keza')
   })
 
   it('fails closed when two aliases claim one backend row', () => {

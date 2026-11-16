@@ -15,12 +15,13 @@ import {
   useOpenConversationId
 } from '../hermes'
 import { t } from '../i18n'
+import { AgentLookDialog } from '../screens/AgentLookDialog'
 import { cn } from '../ui/cn'
 import { AGENT_BG, AGENT_ON } from '../ui/components/agentColor'
 import { AlertBadge, CountBadge, SectionLabel, StatusDot } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Glass } from '../ui/components/Glass'
-import { IconApprovals, IconBrain, IconGrid, IconHome, IconPlus, IconSettings } from '../ui/components/icons'
+import { IconApprovals, IconBrain, IconGrid, IconHome, IconPencil, IconPlus, IconSettings } from '../ui/components/icons'
 import { Mascot } from '../ui/mascots/Mascot'
 
 const text = t.shell
@@ -218,6 +219,7 @@ function WorkspaceGroup({
 
 function AgentRow({ agent, open: isOpen }: { agent: GwizaAgent; open: boolean }) {
   const [failed, setFailed] = useState(false)
+  const [customising, setCustomising] = useState(false)
   const needsOwner = agent.state === 'needs-owner'
   const working = agent.state === 'working'
 
@@ -227,13 +229,15 @@ function AgentRow({ agent, open: isOpen }: { agent: GwizaAgent; open: boolean })
   }
 
   return (
-    <button
-      aria-current={isOpen ? 'true' : undefined}
+    <div
       className={cn(
-        'flex h-11 shrink-0 items-center gap-2.5 rounded-row pl-2 text-left',
-        working ? 'pr-3.5' : 'pr-2.5',
+        'group/agent relative flex h-11 shrink-0 rounded-row',
         needsOwner ? 'bg-signal/26 hover:bg-signal/36' : isOpen ? 'bg-ink/6' : 'hover:bg-ink/6'
       )}
+    >
+    <button
+      aria-current={isOpen ? 'true' : undefined}
+      className={cn('flex min-w-0 flex-1 items-center gap-2.5 rounded-row pl-2 text-left', working ? 'pr-3.5' : 'pr-2.5')}
       onClick={open}
       type="button"
     >
@@ -255,5 +259,16 @@ function AgentRow({ agent, open: isOpen }: { agent: GwizaAgent; open: boolean })
       </span>
       {needsOwner ? <AlertBadge label={text.roster.needsYou} /> : working && <StatusDot className={AGENT_BG[agent.mascot]} />}
     </button>
+      {/* Shown on hover and to the keyboard; it sits over the row's right end, not inside the row's button. */}
+      <button
+        aria-label={text.look.open(agent.name)}
+        className="absolute top-1/2 right-1.5 flex size-7 -translate-y-1/2 items-center justify-center rounded-chip bg-canvas text-ink opacity-0 shadow-sm group-hover/agent:opacity-100 focus-visible:opacity-100"
+        onClick={() => setCustomising(true)}
+        type="button"
+      >
+        <IconPencil size={15} />
+      </button>
+      {customising && <AgentLookDialog agent={agent} onClose={() => setCustomising(false)} />}
+    </div>
   )
 }
