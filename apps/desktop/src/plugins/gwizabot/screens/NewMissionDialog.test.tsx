@@ -70,6 +70,24 @@ describe('NewMissionDialog', () => {
     expect(screen.getByText(/Your Budgets still apply/)).toBeTruthy()
   })
 
+  it('says before Start that a Lead from outside the Workspace becomes a Reader of it', () => {
+    show()
+
+    // Gwiza is neither a Member nor a Reader of Bakery.
+    expect(screen.getByText(/Gwiza becomes a Reader of Bakery/)).toBeTruthy()
+
+    // Keza is a Member of Bakery: nothing changes for it, so nothing is said.
+    fireEvent.change(lead(), { target: { value: 'keza' } })
+    expect(screen.queryByText(/becomes a Reader/)).toBeNull()
+  })
+
+  it('says nothing of it for a Lead that reads the Workspace already', () => {
+    brain.useWorkspaces.mockReturnValue([{ id: 3, name: 'Bakery', memberIds: ['keza'], readerIds: ['default'], memoryCount: 0 }])
+    show()
+
+    expect(screen.queryByText(/becomes a Reader/)).toBeNull()
+  })
+
   it('cannot be started with nothing typed', () => {
     show()
 

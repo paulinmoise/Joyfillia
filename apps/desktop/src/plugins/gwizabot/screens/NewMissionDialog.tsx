@@ -37,6 +37,11 @@ export function NewMissionDialog({ onClose }: { onClose: () => void }) {
   // The Workspace picked, else the first: the list may arrive after the dialog opened.
   const workspaceId = Number(workspace || workspaces[0]?.id)
   const ready = sentence.trim().length > 0 && phase.kind === 'form' && Number.isFinite(workspaceId)
+  const leadName = leads.find(agent => agent.id === lead)?.name ?? lead
+  const chosen = workspaces.find(option => option.id === workspaceId)
+  // A Lead from outside the Workspace could not look its work up in the Brain, so the engine makes
+  // it a Reader when the Mission is opened. Said before the button, not found out afterwards.
+  const becomesReader = chosen !== undefined && !chosen.memberIds.includes(lead) && !chosen.readerIds.includes(lead)
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -44,8 +49,6 @@ export function NewMissionDialog({ onClose }: { onClose: () => void }) {
     if (!ready) {
       return
     }
-
-    const leadName = leads.find(agent => agent.id === lead)?.name ?? lead
 
     setError(null)
     setPhase({ kind: 'starting' })
@@ -135,6 +138,7 @@ export function NewMissionDialog({ onClose }: { onClose: () => void }) {
 
         {/* Said before the button, not after: starting is the first thing that costs anything. */}
         <p className="text-small leading-[19px] text-ink-soft">{text.note}</p>
+        {becomesReader && <p className="text-small leading-[19px] text-ink-soft">{text.leadReads(leadName, chosen.name)}</p>}
 
         {error && (
           <p className="text-small font-semibold text-stop-ink" role="alert">

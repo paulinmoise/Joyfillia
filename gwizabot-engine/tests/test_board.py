@@ -181,10 +181,8 @@ def test_the_reviewer_is_told_every_finish_line_and_how_to_give_its_verdict():
     assert 'Task 1, "Find three suppliers" (keza), is done when: Three suppliers with prices and a source for each.' in brief
     assert 'Task 2, "Compare the prices" (shema), is done when:' in brief
     assert "Name every claim that has no source." in brief
-    assert (
-        'Finish with kanban_complete, metadata {"verdict": "pass"} or {"verdict": "changes"}, '
-        "and your reasons as the summary." in brief
-    )
+    assert 'Put your verdict in its metadata, {"verdict": "pass"} or {"verdict": "changes"}' in brief
+    assert "begin the summary with the same word, PASS or CHANGES" in brief
     assert "You did none of this work" in brief and "Hermes" not in brief
 
 
@@ -580,7 +578,31 @@ def test_a_task_between_two_tries_reads_as_it_is_again_once_the_budget_is_raised
 
     seen = books.look(1, board, may_run=lambda agent: True)
 
-    assert seen.tasks[0][1].status == "ready" and books.tasks(1)[0].paused_for is None
+    # It reads as it is, and its note stays: Hermes may still park the try that was refused.
+    assert seen.tasks[0][1].status == "ready" and books.tasks(1)[0].paused_for == "budget"
+
+
+def test_a_budget_raised_before_hermes_parks_the_task_does_not_lose_it(books, kb, conn):
+    # Mission 4 on the real app, 17 November 2026: the Budget was raised while Hermes was still on
+    # its last refused try. The note was taken away, Hermes parked the Task ten seconds later, and
+    # from then on it read "failed" and nothing set it going.
+    ids = planned(books)
+    books.note_pause(ids[0], "budget")
+    run_dies(kb, conn, ids[0])                      # a refused try has ended; Hermes will try again
+
+    early = books.look(1, board, may_run=lambda agent: True)    # the Owner raises the Budget now
+
+    assert early.tasks[0][1].status != "paused" and early.tasks[0][1].failed_reason is None
+    assert books.tasks(1)[0].paused_for == "budget"
+
+    run_dies(kb, conn, ids[0])                      # Hermes closes the last refused try and parks the Task
+    assert kb.get_task(conn, ids[0]).status == "blocked"
+
+    later = books.look(1, board, may_run=lambda agent: True)
+
+    assert later.tasks[0][1].status == "ready" and kb.get_task(conn, ids[0]).status == "ready"
+    assert books.tasks(1)[0].paused_for is None
+    assert (later.mission.state, later.waiting_reason) == ("working", None)
 
 
 def test_nothing_is_released_by_a_look_that_was_not_told_who_may_run(books, kb, conn):

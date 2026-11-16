@@ -97,6 +97,9 @@ export const missions = {
     workspace: 'Workspace',
     lead: 'Lead',
     note: 'The Lead writes a Plan, other Agents do its Tasks, and one more does the Review. That is several Agents at work, so it costs more than one message. Your Budgets still apply.',
+    /** Shown when the Lead is neither a Member nor a Reader of the Workspace: the engine makes it a Reader. */
+    leadReads: (lead: string, workspace: string) =>
+      `${lead} is not in ${workspace}. To lead this, ${lead} becomes a Reader of ${workspace}: it can read what ${workspace} knows, and records nothing there. You can change that on the Brain screen.`,
     noWorkspace: 'A Mission belongs to a Workspace with at least one Agent in it. Create one on the Brain screen first.',
     toBrain: 'Open the Brain',
     start: 'Start',

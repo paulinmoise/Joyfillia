@@ -424,9 +424,9 @@ class MissionBooks:
         held back for a Budget is set going again once it may run; a Task that failed for any
         other reason is left as it is.
 
-        The release rests on the plan's check K, which has not been run on the real app: that
-        Hermes tries a Task whose turn GwizaBot refused once more and then parks it, and that a
-        parked Task starts again when it is unblocked.
+        As seen on the real app (check K, 17 November 2026): Hermes tries a Task whose turn
+        GwizaBot refused three times, a minute apart, and then parks it; a parked Task starts
+        again when it is unblocked.
         """
         mission = self.get(mission_id)
         if mission is None:
@@ -434,8 +434,10 @@ class MissionBooks:
         kept = self.tasks(mission_id)
         ids = [task.board_id for task in kept]
         states = _states(board, ids)
+        as_it_is: frozenset[str] = frozenset()
         if states is not None and may_run is not None and not missions.finished(mission.state):
-            if self._release(board, kept, states, may_run):
+            released, as_it_is = self._release(board, kept, states, may_run)
+            if released:
                 kept, states = self.tasks(mission_id), _states(board, ids)
         if states is not None and mission.state == "stopped" and _still_on_the_board(states):
             # Stopped while the board could not be reached: its Tasks are taken off now.
@@ -443,7 +445,12 @@ class MissionBooks:
             states = _states(board, ids)
         if states is None:
             return _seen(mission, kept, None)
-        seen = {task.board_id: missions.paused(states[task.board_id], task.paused_for) for task in kept}
+        seen = {
+            task.board_id: states[task.board_id]
+            if task.board_id in as_it_is
+            else missions.paused(states[task.board_id], task.paused_for)
+            for task in kept
+        }
         if kept and not missions.finished(mission.state):
             plan, review = _split([seen[task.board_id] for task in kept], kept)
             state = missions.state_of(
@@ -468,9 +475,21 @@ class MissionBooks:
 
     def _release(
         self, board: object, kept: list[MissionTask], states: dict[str, TaskState], may_run: Callable[[str], bool]
-    ) -> bool:
-        """Set going the Tasks held back for a Budget whose Agent may run again. True when any note was taken away."""
-        changed = False
+    ) -> tuple[bool, frozenset[str]]:
+        """Set going the Tasks held back for a Budget whose Agent may run again.
+
+        Answers whether any Task was set going, and which Tasks are to be read as they are in this
+        look though their note stays.
+
+        Only a Task that Hermes has parked is set going here, and only then is its note taken
+        away. A Task that is not parked yet may still be on a try that was refused: Hermes closes
+        that try up to a minute later and may park the Task then. Its note is what tells that
+        parking from a failure, so it stays, and the look after the parking sets the Task going.
+        When a turn of the Task is let through, the guard takes the note away (`_note_held_back`).
+        Taking it away here lost the Task for good: Mission 4, 17 November 2026.
+        """
+        released = False
+        as_it_is: set[str] = set()
         for task in kept:
             state = states.get(task.board_id)
             if task.paused_for != "budget" or state is None or state.status in ("done", "stopped"):
@@ -480,10 +499,13 @@ class MissionBooks:
                     continue
             except Exception:
                 continue  # a Budget that cannot be judged releases nothing
-            if state.status == "failed" and not _quietly(lambda task=task: board.release([task.board_id])):
+            if state.status != "failed":
+                as_it_is.add(task.board_id)  # not parked: nothing to set going, and the note stays
+                continue
+            if not _quietly(lambda task=task: board.release([task.board_id])):
                 continue  # still parked: the note stays, and the next look tries again
-            changed = self.clear_pause(task.board_id) or changed
-        return changed
+            released = self.clear_pause(task.board_id) or released
+        return released, frozenset(as_it_is)
 
     def stop(self, mission_id: int, board: object) -> Seen | None:
         """The Owner stops the Mission: it is stopped in the store first, so no Task of it is let

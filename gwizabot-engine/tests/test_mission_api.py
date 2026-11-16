@@ -137,6 +137,33 @@ def spend(home: Path, call_id: str, cost: float, *, agent="keza", task_id="") ->
 # ── the Owner states a Mission ───────────────────────────────────────────────
 
 
+def readers_and_members(client) -> tuple[list[str], list[str]]:
+    bakery = client.get("/summary", params={"today_from": TODAY_FROM}).json()["workspaces"][0]
+
+    return bakery["reader_ids"], bakery["member_ids"]
+
+
+def test_a_lead_from_outside_the_workspace_becomes_a_reader_of_it(client):
+    # The Chief of Staff led and reviewed Missions of a Workspace whose Memories it could not see,
+    # and called a right result wrong (the real app, 17 November 2026).
+    assert client.post("/missions", json={"sentence": "", "workspace_id": 1}).status_code == 422
+    assert readers_and_members(client) == ([], ["keza", "shema", "teta"])       # a Mission that was not opened changes nothing
+
+    assert client.post("/missions", json={"sentence": SENTENCE, "workspace_id": 1}).status_code == 200
+
+    assert readers_and_members(client) == (["default"], ["keza", "shema", "teta"])
+
+
+def test_a_lead_that_is_a_member_stays_a_member_and_a_reader_is_not_added_twice(client):
+    client.post("/missions", json={"sentence": SENTENCE, "workspace_id": 1, "lead": "keza"})
+    assert readers_and_members(client) == ([], ["keza", "shema", "teta"])
+
+    client.post("/missions", json={"sentence": SENTENCE, "workspace_id": 1})
+    client.post("/missions", json={"sentence": SENTENCE, "workspace_id": 1})
+
+    assert readers_and_members(client) == (["default"], ["keza", "shema", "teta"])
+
+
 def test_stating_a_mission_opens_it_and_gives_the_brief_for_its_lead(client):
     body = stated(client, model="strong/model")
 

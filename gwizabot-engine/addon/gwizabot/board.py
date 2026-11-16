@@ -86,8 +86,9 @@ def review_brief(plan: Plan) -> str:
         "",
         "What each Task handed over is given to you with this Task.",
         "Name every claim that has no source.",
-        'Finish with kanban_complete, metadata {"verdict": "pass"} or {"verdict": "changes"}, '
-        "and your reasons as the summary.",
+        'Finish with kanban_complete. Put your verdict in its metadata, {"verdict": "pass"} or '
+        '{"verdict": "changes"}, and begin the summary with the same word, PASS or CHANGES, '
+        "followed by your reasons.",
     ]
     return "\n".join(lines)
 

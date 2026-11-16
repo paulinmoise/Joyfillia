@@ -579,6 +579,12 @@ def state_mission(asked: dict = Body(...)) -> dict:
                 f"Add a Member to {workspace.name} on the Brain screen first."
             )
         mission = _mission_books(store).open(asked.get("sentence"), workspace_id, lead, asked.get("model") or "")
+        if lead not in workspace.member_ids and lead not in workspace.reader_ids:
+            # A Lead from outside the Workspace plans its work, may review it, and tells the Owner
+            # the result, so it becomes a Reader of it: without that it could not look any of it
+            # up in the Brain, and called a right result wrong (17 November 2026). A Reader records
+            # nothing there, and the Owner can take it off again on the Brain screen.
+            store.set_readers(workspace_id, [*workspace.reader_ids, lead])
         named = {member.agent_id: member for member in _staff(store).all()}
         members = [
             (agent, named[agent].name if agent in named else agent, named[agent].role if agent in named else "")

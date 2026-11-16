@@ -330,9 +330,17 @@ def test_a_mission_is_finished_when_it_was_accepted_or_stopped():
         ("Changes: the second price has no source.", {}, False),
         ("Needs changes. The plan is two pages.", {}, False),
         ("changes", {"verdict": "maybe"}, False),
+        ("Looks right.", {"verdict": "passed"}, True),
+        # What reviewers wrote on the real app, 17 November 2026, with no verdict in the metadata.
+        ("Review of Mission 1: pass — verified independently.", {"worker_session_id": "local-9fc2"}, True),
+        ('Mission 5 passes: Task 2\'s line "Warm, crusty bread, straight from the oven." is eight words.', {}, True),
+        ("Review passed: re-searched the Brain and confirmed the entry.", {}, True),
+        ("Both Tasks name Rwanda Steel, but the Brain returns nothing — verdict: changes.", {"findings": []}, False),
+        ("Mission 3 does not pass: two prices have no source.", {}, False),
+        ("The review fails. Nothing was handed back.", {}, False),
     ],
 )
-def test_a_verdict_is_read_from_the_metadata_and_else_from_the_first_word(result, metadata, passes):
+def test_a_verdict_is_read_from_the_metadata_and_else_from_what_the_reasons_say(result, metadata, passes):
     found = missions.verdict(result, metadata)
 
     assert found.passes is passes and found.reasons == result.strip()
@@ -347,6 +355,11 @@ def test_a_verdict_is_read_from_the_metadata_and_else_from_the_first_word(result
         ("Passable work, but two sources are dead.", None),
         ("Not a pass.", {"verdict": 1}),
         (None, "pass"),
+        # A pass taken back in the same sentence, a pass of one Task only, and two verdicts at once.
+        ("Mission 4 passes, but two prices have no source.", {}),
+        ("Review passed, although the second source is dead.", {}),
+        ("Task 1 passes and Task 2 does not.", {}),
+        ("Verdict: pass for Task 1. Verdict: changes for Task 2.", {}),
     ],
 )
 def test_a_verdict_nobody_can_read_is_not_a_pass(result, metadata):
@@ -539,6 +552,16 @@ def test_after_accept_the_lead_is_asked_to_email_the_files_to_the_owner():
     assert "/data/kanban/attachments/t_2/report.md" in brief and "/data/kanban/attachments/t_2/prices.csv" in brief
     assert "approve" in brief and "A table." not in brief
     assert "Hermes" not in brief
+
+
+def test_after_accept_the_lead_is_told_to_send_and_not_to_ask_the_owner_itself():
+    # On the real app a Lead told only that "the Owner is asked to approve" asked the Owner itself and sent nothing.
+    brief = missions.accept_brief(
+        mission=4, sentence="Compare", owner_email="moses@example.com", files=[], result="Supplier B is cheaper.",
+    )
+
+    assert "now, by calling your tool for sending email" in brief
+    assert "Do not ask the Owner first" in brief and "GwizaBot holds the email until the Owner has approved it" in brief
 
 
 def test_with_no_file_the_result_itself_goes_into_the_email():

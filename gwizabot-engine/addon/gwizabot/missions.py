@@ -245,24 +245,44 @@ def finished(state: str) -> bool:
 
 # ── the reviewer's verdict ───────────────────────────────────────────────────
 
-_VERDICTS = {"pass": True, "changes": False}
-_FIRST_WORDS = (
-    (re.compile(r"[^A-Za-z]*pass(?:es|ed)?\b", re.IGNORECASE), True),
-    (re.compile(r"[^A-Za-z]*(?:needs\s+)?changes\b", re.IGNORECASE), False),
+_VERDICTS = {"pass": True, "passes": True, "passed": True, "changes": False, "needs changes": False}
+# What a reviewer's first words may be about before they come to the verdict: "Review of Mission
+# 4: pass", "Mission 4 passes", "Review passed".
+_ABOUT = r"(?:(?:the\s+)?(?:review(?:\s+of\s+(?:the\s+)?mission(?:\s+\d+)?)?|mission(?:\s+\d+)?|verdict|result)\W+)?"
+_OPENS_WITH_PASS = re.compile(rf"[^A-Za-z]*{_ABOUT}(?:is\s+(?:a\s+)?)?pass(?:es|ed)?\b", re.IGNORECASE)
+_OPENS_WITH_CHANGES = re.compile(
+    rf"[^A-Za-z]*{_ABOUT}"
+    r"(?:(?:needs\s+)?changes\b|(?:does\s+not|did\s+not|doesn't|didn't|cannot|can't)\s+pass\b|fail(?:s|ed)?\b)",
+    re.IGNORECASE,
 )
+# A pass taken back in the same sentence is no pass: "Mission 4 passes, but two prices have no source."
+_TAKEN_BACK = re.compile(r"\b(?:but|except|however|although|unless|not)\b|n't", re.IGNORECASE)
+# The verdict named as one anywhere in the reasons: "… cannot be verified — verdict: changes."
+_NAMED = re.compile(r"\bverdict\W{1,4}(?:is\W{1,4})?(pass(?:es|ed)?|(?:needs\s+)?changes)\b", re.IGNORECASE)
 
 
 def verdict(result: object, metadata: object) -> Verdict:
-    """What the reviewer decided: `metadata['verdict']` when it is "pass" or "changes", else the
-    first word of the result. Anything else is no verdict."""
+    """What the reviewer decided. Read, in this order, from: `metadata['verdict']`, when it is
+    "pass" or "changes"; the verdict where the reasons name it ("verdict: changes"); the words the
+    reasons open with ("Pass.", "Mission 4 passes", "Review of Mission 4: pass", "Needs changes").
+
+    A reviewer does not always fill in the verdict the tool asks for: two in eight wrote "pass"
+    in their reasons and nothing else (17 November 2026). Anything that is not plainly one or the
+    other is no verdict, and so is a pass taken back in the same sentence."""
     reasons = result.strip() if isinstance(result, str) else ""
     said = metadata.get("verdict") if isinstance(metadata, dict) else None
     word = said.strip().lower() if isinstance(said, str) else ""
     if word in _VERDICTS:
         return Verdict(_VERDICTS[word], reasons)
-    for opening, passes in _FIRST_WORDS:
-        if opening.match(reasons):
-            return Verdict(passes, reasons)
+    named = {found.group(1).lower().startswith("pass") for found in _NAMED.finditer(reasons)}
+    if named:
+        # Named once, that is the verdict. Named both ways, nobody can say which was meant.
+        return Verdict(named.pop() if len(named) == 1 else None, reasons)
+    if _OPENS_WITH_CHANGES.match(reasons):
+        return Verdict(False, reasons)
+    opening = _OPENS_WITH_PASS.match(reasons)
+    if opening and not _TAKEN_BACK.search(re.split(r"[.;\n]", reasons[opening.end():], maxsplit=1)[0]):
+        return Verdict(True, reasons)
     return Verdict(None, reasons)
 
 
@@ -428,9 +448,12 @@ def accept_brief(*, mission: int, sentence: str, owner_email: str, files: Sequen
         )
         lines.append(where or f"What the last Task handed back:\n{result}")
     else:
+        # Told that the Owner is "asked to approve", a Lead asked the Owner itself, waited, and
+        # sent nothing (17 November 2026). So it is told to send, and who does the asking.
         lines.append(
-            f"Email the result to {owner_email.strip()}. The Owner is asked to approve the email before it goes, "
-            "like any other."
+            f"Email the result to {owner_email.strip()} now, by calling your tool for sending email. "
+            "Do not ask the Owner first and do not wait for a go-ahead: GwizaBot holds the email until the Owner "
+            "has approved it, like any other, and tells you if it was declined."
         )
         if files:
             lines.append("Attach these files, or put what they say into the email:\n" + "\n".join(f"- {n}" for n in files))
