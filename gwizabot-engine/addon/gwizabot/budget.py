@@ -1,0 +1,117 @@
+"""The two daily Budgets: the whole Company's and each Agent's. Rules only; nothing here opens the store."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from .books import Spent
+
+COMPANY_KEY = "budget.company_per_day"
+AGENT_KEY = "budget.agent_per_day"
+DEFAULT_COMPANY = 2.00
+DEFAULT_AGENT = 1.00
+
+_LOWEST = 0.01
+_HIGHEST = 10000.0
+_REFUSAL = "A Budget is an amount in dollars from $0.01 to $10,000, or empty for no limit."
+
+
+@dataclass(frozen=True)
+class Budgets:
+    company_per_day: float | None       # None: no limit
+    agent_per_day: float | None
+
+
+@dataclass(frozen=True)
+class Reached:
+    which: str                          # 'company' | 'agent'
+    budget: float
+    spent: float
+
+
+def checked_amount(value: object) -> float | None:
+    """An amount the Owner gave, to the cent. None and '' mean no limit; nonsense is refused in words."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValueError(_REFUSAL)
+    try:
+        amount = float(value)
+    except ValueError:
+        raise ValueError(_REFUSAL) from None
+    if not math.isfinite(amount):
+        raise ValueError(_REFUSAL)
+    amount = round(amount, 2)
+    if not _LOWEST <= amount <= _HIGHEST:
+        raise ValueError(_REFUSAL)
+    return amount
+
+
+def store_value(amount: float | None) -> str:
+    return "" if amount is None else f"{amount:.2f}"
+
+
+def _read(setting: Callable[[str], str | None], key: str, default: float) -> float | None:
+    """A Budget that cannot be read is the default, never "no limit": unreadable must not mean unlimited."""
+    try:
+        kept = setting(key)
+    except Exception:
+        return default
+    if kept is None:
+        return default
+    if kept == "":
+        return None
+    try:
+        amount = checked_amount(kept)
+    except ValueError:
+        return default
+    return default if amount is None else amount
+
+
+def read_budgets(setting: Callable[[str], str | None]) -> Budgets:
+    return Budgets(
+        company_per_day=_read(setting, COMPANY_KEY, DEFAULT_COMPANY),
+        agent_per_day=_read(setting, AGENT_KEY, DEFAULT_AGENT),
+    )
+
+
+def start_of_day(now: datetime) -> str:
+    """Local midnight of `now`'s day, as UTC. A day is the PC's own day."""
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("The day needs a clock that knows its time zone.")
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return midnight.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def reached(agent: str, spent: Spent, budgets: Budgets) -> Reached | None:
+    """The Budget that stops `agent` now, the Company's first. Spending equal to a Budget has reached it."""
+    if budgets.company_per_day is not None and spent.company >= budgets.company_per_day:
+        return Reached("company", budgets.company_per_day, spent.company)
+    own = spent.by_agent.get(agent, 0.0)
+    if budgets.agent_per_day is not None and own >= budgets.agent_per_day:
+        return Reached("agent", budgets.agent_per_day, own)
+    return None
+
+
+def _dollars(amount: float) -> str:
+    return f"${amount:,.2f}"
+
+
+def pause_message(reached: Reached) -> str:
+    """What the Agent says to the Owner when it stops."""
+    if reached.which == "company":
+        stopped = f"Today's Company Budget of {_dollars(reached.budget)} is used up"
+    else:
+        stopped = f"My Budget for today, {_dollars(reached.budget)}, is used up"
+    return (
+        f"I have stopped. {stopped} ({_dollars(reached.spent)} spent). "
+        "You can raise it in Settings, under Budgets, or I carry on tomorrow."
+    )
+
+
+def tool_refusal(reached: Reached) -> str:
+    """What a refused tool call gives back to the model, so the turn ends with the Owner told."""
+    return pause_message(reached) + " Do not call any more tools. Tell the Owner this now."
