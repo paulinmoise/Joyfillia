@@ -282,6 +282,47 @@ _SCHEMA = (
         "ALTER TABLE spend ADD COLUMN session_id TEXT NOT NULL DEFAULT ''",
         "CREATE INDEX spend_by_conversation ON spend (session_id)",
     ),
+    # 7: Missions. A Mission, the Tasks of its Plan as they are on Hermes's task board, and, for
+    # every model call made inside a Task, which Task that was.
+    (
+        """
+        CREATE TABLE missions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sentence TEXT NOT NULL,
+            workspace_id INTEGER NOT NULL,
+            lead TEXT NOT NULL,
+            lead_session TEXT NOT NULL DEFAULT '',
+            model TEXT NOT NULL DEFAULT '',
+            state TEXT NOT NULL,
+            finish_line TEXT NOT NULL DEFAULT '',
+            reviewer TEXT NOT NULL DEFAULT '',
+            started_at TEXT NOT NULL,
+            planned_at TEXT,
+            ended_at TEXT,
+            owners_call TEXT,
+            plan_refusal TEXT NOT NULL DEFAULT ''
+        )
+        """,
+        "CREATE INDEX missions_by_end ON missions (ended_at)",
+        """
+        CREATE TABLE mission_tasks (
+            mission_id INTEGER NOT NULL,
+            position INTEGER NOT NULL,
+            board_id TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            agent TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('task', 'review')),
+            what TEXT NOT NULL DEFAULT '',
+            finish_line TEXT NOT NULL DEFAULT '',
+            after TEXT NOT NULL DEFAULT '[]',
+            paused_for TEXT,
+            paused_at TEXT,
+            PRIMARY KEY (mission_id, position)
+        )
+        """,
+        "ALTER TABLE spend ADD COLUMN task TEXT NOT NULL DEFAULT ''",
+        "CREATE INDEX spend_by_task ON spend (task)",
+    ),
 )
 
 _COLUMNS = (

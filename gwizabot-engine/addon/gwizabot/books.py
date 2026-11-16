@@ -82,11 +82,13 @@ class Books:
     def record_spend(
         self, *, call_id: str, agent: str, kind: str, model: str, provider: str,
         tokens: Mapping[str, int], cost_usd: float | None, billing: str | None = None, session_id: str = "",
+        task: str = "",
     ) -> bool:
         """Count one model call. False when that call was already counted.
 
         `billing` says what kind of call it was: 'priced' (an amount is known), 'on_plan' (made on
-        a subscription plan: it has no amount of its own) or 'unknown'. Left out, it follows the amount."""
+        a subscription plan: it has no amount of its own) or 'unknown'. Left out, it follows the amount.
+        `task` is the Task on the task board the call was made inside, when it was made inside one."""
         call_id = _checked_id(call_id)
         if kind not in SPEND_KINDS:
             raise ValueError("A call is a turn's or a helper's.")
@@ -101,13 +103,13 @@ class Books:
         values = (
             call_id, agent, self._now(), kind, model or "", provider or "",
             *(_count(tokens.get(name)) for name in _TOKENS),
-            amount, billing, session_id or "",
+            amount, billing, session_id or "", task or "",
         )
         return self._store.write(
             lambda db: db.execute(
                 "INSERT OR IGNORE INTO spend (call_id, agent, at, kind, model, provider, input_tokens,"
-                " output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, billing, session_id)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, billing, session_id, task)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 values,
             ).rowcount > 0
         )
@@ -121,10 +123,15 @@ class Books:
                 return Spent(company=0.0, by_agent={}, unpriced_calls=0, unpriced_models=())
             where += f" AND session_id IN ({', '.join('?' * len(sessions))})"
             values += list(sessions)
+        return self.spent_where(where, values)
+
+    def spent_where(self, where: str, values: Sequence[object]) -> Spent:
+        """What the calls that meet `where` (a condition on the `spend` table) cost, added up the
+        same way: for the parts of the add-on that pick calls by something other than the day."""
 
         def grouped(column: str, what: str, condition: str) -> list[tuple]:
             return self._store.read(
-                f"SELECT {column}, {what} FROM spend WHERE {where} AND {condition} GROUP BY {column} ORDER BY {column}",
+                f"SELECT {column}, {what} FROM spend WHERE ({where}) AND {condition} GROUP BY {column} ORDER BY {column}",
                 tuple(values),
             )
 

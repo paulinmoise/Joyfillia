@@ -6,6 +6,7 @@ Nothing here raises into a turn: a hook that cannot do its job says so in the pr
 
 from __future__ import annotations
 
+import os
 import sys
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -71,6 +72,12 @@ def _agent() -> str:
     from . import agent_id_for
 
     return agent_id_for("", _home())
+
+
+def _task() -> str:
+    """The Task on Hermes's task board this program is running, or ''. Hermes names it to the
+    program that runs a Task, in this variable, before any tool or hook is loaded."""
+    return (os.environ.get("HERMES_KANBAN_TASK") or "").strip()
 
 
 def _now() -> datetime:
@@ -177,7 +184,7 @@ def _record(kind: str, kwargs: dict[str, Any]) -> None:
             books.record_spend(
                 call_id=call_id, agent=_agent(), kind=kind, model=model, provider=provider,
                 tokens=usage if isinstance(usage, Mapping) else {}, cost_usd=cost,
-                billing=billing, session_id=str(kwargs.get("session_id") or ""),
+                billing=billing, session_id=str(kwargs.get("session_id") or ""), task=_task(),
             )
 
 

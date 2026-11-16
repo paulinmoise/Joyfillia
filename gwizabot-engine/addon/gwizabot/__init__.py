@@ -16,11 +16,12 @@ from typing import Any
 
 from agent.memory_provider import MemoryProvider
 
-from . import attach, recall
+from . import attach, missions, recall
 from .access import home_for, scope_for, target_for, writable_for
 from .attach import ADDON_NAME, brain_root
 from .books import Books
 from .guard import on_agent_loaded, register_hooks
+from .mission_books import MissionBooks
 from .staff import Staff
 from .store import MAX_TEXT, BrainStore, Workspace, note_problem
 
@@ -46,6 +47,17 @@ def fit(text: str) -> str:
     head = text[:MAX_TEXT]
     cut = max(head.rfind(end) for end in _SENTENCE_ENDS)
     return head[: cut + 1].strip() if cut > 0 else head.strip()
+
+
+def _board() -> Any:
+    """The one file of the add-on that touches Hermes's task board. None when it cannot be loaded:
+    a Mission then says the task board cannot be reached, and nothing else of the add-on breaks."""
+    try:
+        from . import board
+
+        return board
+    except Exception:
+        return None
 
 
 def _answer(**fields: Any) -> str:
@@ -158,7 +170,7 @@ class BrainProvider(MemoryProvider):
     # ── the Agent's tools ────────────────────────────────────────────────────
 
     def get_tool_schemas(self) -> list[dict[str, Any]]:
-        return [recall.REMEMBER_TOOL, recall.SEARCH_TOOL]
+        return [recall.REMEMBER_TOOL, recall.SEARCH_TOOL, missions.PLAN_TOOL]
 
     def handle_tool_call(self, tool_name: str, args: dict[str, Any], **kwargs: Any) -> str:
         args = args if isinstance(args, dict) else {}
@@ -167,6 +179,8 @@ class BrainProvider(MemoryProvider):
                 return self._remember(args)
             if tool_name == "brain_search":
                 return self._search(args)
+            if tool_name == "mission_plan":
+                return self._plan(args)
             return _refusal(f"The Brain has no tool called {tool_name}.")
         except Exception as error:
             self._problem(tool_name, error)
@@ -231,6 +245,25 @@ class BrainProvider(MemoryProvider):
                 for memory in found
             ],
         )
+
+    def _plan(self, args: dict[str, Any]) -> str:
+        """The Lead hands over a Mission's Plan. Only words come back: the Plan is accepted, or why not."""
+        if self._helper:
+            return _refusal("A Helper cannot plan a Mission. Give what you found to the Agent you work for.")
+        store = self._opened()
+        if store is None:
+            return _refusal(_UNREACHABLE)
+        # Some models write a number in quotes and a list as text. Both are read as what they mean.
+        number, raw = args.get("mission"), dict(args)
+        if isinstance(number, str) and number.strip().isdecimal():
+            number = int(number.strip())
+        if isinstance(raw.get("tasks"), str):
+            try:
+                raw["tasks"] = json.loads(raw["tasks"])
+            except ValueError:
+                pass  # refused below as a Plan that cannot be read
+        answer = MissionBooks(store).hand_over(number, raw, agent=self._agent, session=self._session, board=_board())
+        return _answer(ok=True, message=answer.words) if answer.ok else _refusal(answer.words)
 
     # ── the Agent's own notes, mirrored by Hermes ────────────────────────────
 

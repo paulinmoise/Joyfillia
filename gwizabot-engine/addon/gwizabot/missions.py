@@ -264,3 +264,106 @@ def verdict(result: object, metadata: object) -> Verdict:
         if opening.match(reasons):
             return Verdict(passes, reasons)
     return Verdict(None, reasons)
+
+
+# ── how the Lead hands a Plan over ───────────────────────────────────────────
+
+PLAN_TOOL = {
+    "name": "mission_plan",
+    "description": (
+        "Hand over the Plan for a Mission you were asked to plan. Give 2 to 6 Tasks, each for one Member of the "
+        "Mission's Workspace, and a reviewer that has no Task. GwizaBot checks the Plan and puts the Tasks on the "
+        "task board itself: do not create them, and do not start the work. If the Plan is refused you are told "
+        "why: correct that and call again."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "mission": {"type": "integer", "description": "The Mission's number, as GwizaBot gave it to you."},
+            "finish_line": {"type": "string", "description": "When the whole Mission is done, in one or two sentences."},
+            "tasks": {
+                "type": "array",
+                "minItems": MIN_TASKS,
+                "maxItems": MAX_TASKS,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string", "description": "A short title, unlike the other Tasks' titles."},
+                        "what": {"type": "string", "description": "What to do, written for the Agent that does it."},
+                        "agent": {"type": "string", "description": "The id of the Agent that does it."},
+                        "finish_line": {"type": "string", "description": "When this Task is done."},
+                        "after": {
+                            "type": "array",
+                            "items": {"type": "integer"},
+                            "description": "The numbers of the earlier Tasks this one waits for. The first Task is 1.",
+                        },
+                    },
+                    "required": ["title", "what", "agent", "finish_line"],
+                },
+            },
+            "reviewer": {"type": "string", "description": "The id of the Agent that does the Review. It has no Task."},
+        },
+        "required": ["mission", "finish_line", "tasks", "reviewer"],
+    },
+}
+
+TEXT_LAYOUT = """\
+MISSION FINISH LINE: <when the whole Mission is done>
+REVIEWER: <the id of an Agent that has no Task>
+TASK 1: <a short title>
+AGENT: <the id of the Agent that does it>
+WHAT: <what to do>
+FINISH LINE: <when this Task is done>
+AFTER: <the numbers of the earlier Tasks it waits for, or none>"""
+"""The layout a Lead writes a Plan in when its model cannot fill in the tool. `plan_from_text` reads it."""
+
+_READ_MOST = 20_000
+_DRESSING = re.compile(r"^[\s>*#\-`_•]+")
+_LABEL = re.compile(
+    r"(mission finish line|finish line|reviewer|task\s*(\d+)|agent|what|after)\s*[*_`]*\s*[:：]\s*[*_`]*\s*(.*)",
+    re.IGNORECASE,
+)
+_MANY_LINES = ("what", "finish_line")
+
+
+def plan_from_text(text: object) -> object:
+    """The Plan a Lead wrote as text in `TEXT_LAYOUT`, in the shape `checked_plan` takes.
+
+    Nothing is judged here: what is missing or wrong is refused by `checked_plan`, with the same
+    reasons as a Plan handed over through the tool. {} when the text has nothing of the layout.
+    """
+    if not isinstance(text, str):
+        return {}
+    plan: dict = {}
+    tasks: list[dict] = []
+    into: dict | None = None  # where a line with no label of its own carries on
+    field = ""
+    for line in text[:_READ_MOST].splitlines():
+        found = _LABEL.fullmatch(_DRESSING.sub("", line).rstrip())
+        if found is None:
+            if into is not None and field in _MANY_LINES and line.strip():
+                into[field] += "\n" + line.strip()
+            else:
+                into = None  # an empty line, or words after a one-line answer, end what came before
+            continue
+        label, value = " ".join(found.group(1).lower().split()), found.group(3).strip()
+        one_line = value.strip("*_`").strip()
+        if found.group(2) is not None:
+            tasks.append({"title": one_line})
+            into, field = tasks[-1], "title"
+        elif label == "mission finish line" or (label == "finish line" and not tasks):
+            plan["finish_line"] = value
+            into, field = plan, "finish_line"
+        elif label == "reviewer":
+            plan["reviewer"] = one_line
+            into, field = plan, "reviewer"
+        elif tasks:
+            name = label.replace(" ", "_")
+            tasks[-1][name] = (
+                [int(number) for number in re.findall(r"\d+", value)] if name == "after"
+                else value if name in _MANY_LINES else one_line
+            )
+            into, field = tasks[-1], name
+    if not plan and not tasks:
+        return {}
+    return {**plan, "tasks": tasks}

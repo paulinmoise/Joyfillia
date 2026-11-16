@@ -1,0 +1,395 @@
+"""Missions on the shared store: each Mission, the Tasks of its Plan, and what it cost.
+
+The Tasks themselves live on Hermes's task board. Here is kept which Tasks of the board are
+which Mission's, in which order, with the Plan they came from, so a Mission can be shown,
+stopped and added up after any restart. This file never touches the board: it is handed
+whatever does (`board.py`), or a stand-in.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from . import missions
+from .books import Books, Spent
+from .missions import Plan, PlanRefused
+from .store import BrainStore, utc_now
+
+SENTENCE_MAX = 2000
+MODEL_MAX = 200
+REVIEW_TITLE = "Review"
+
+ACCEPTED = "The Plan is accepted and its Tasks are on the board. You will be told when they are done."
+ALREADY = "This Mission already has its Plan."
+NO_BOARD = (
+    "The task board cannot be reached, so the Plan was not started and nothing was created. "
+    "Tell the Owner. Do not do the Tasks yourself."
+)
+WHICH = "Say which Mission the Plan is for, with the number GwizaBot gave you."
+
+# The Lead's last call of the turn it planned in is made just after the Plan was accepted.
+_CLOSING_WORDS_S = 120
+
+_MISSION = (
+    "id, sentence, workspace_id, lead, lead_session, model, state, finish_line, reviewer, started_at, planned_at,"
+    " ended_at, owners_call, plan_refusal"
+)
+_TASK = "position, board_id, title, agent, kind, what, finish_line, after, paused_for, paused_at"
+
+
+@dataclass(frozen=True)
+class Mission:
+    id: int
+    """The Mission's number, which the Owner and the Lead know it by."""
+    sentence: str
+    workspace_id: int
+    lead: str
+    lead_session: str
+    """The conversation the Lead planned it in. '' until the Lead has answered."""
+    model: str
+    """The one model every Task runs on. '': each Agent's own."""
+    state: str
+    """One of `missions.STATES`, as last worked out. The task board is the truth while it can be read."""
+    finish_line: str
+    reviewer: str
+    started_at: str
+    planned_at: str | None
+    ended_at: str | None
+    owners_call: str | None
+    plan_refusal: str
+    """Why the last Plan handed over was refused, in the words the Lead was given. '' when none was."""
+
+
+@dataclass(frozen=True)
+class MissionTask:
+    position: int
+    """Its number in the Plan, from 1. The Review comes last."""
+    board_id: str
+    title: str
+    agent: str
+    kind: str
+    """'task' or 'review'."""
+    what: str
+    finish_line: str
+    after: tuple[int, ...]
+    paused_for: str | None
+    """Why GwizaBot held it back, when it did: see `missions.PAUSES`."""
+    paused_at: str | None
+
+
+@dataclass(frozen=True)
+class Answer:
+    """What the Lead is told about the Plan it handed over."""
+
+    ok: bool
+    words: str
+
+
+class AlreadyPlanned(Exception):
+    """The Mission is not waiting for a Plan: it has one, or it has ended."""
+
+
+class NotYours(Exception):
+    """The Owner cannot decide a Mission that is not theirs to decide. `state` is where it is instead."""
+
+    def __init__(self, state: str) -> None:
+        super().__init__(state)
+        self.state = state
+
+
+class _NoBoard(Exception):
+    """The task board made no Tasks, or not the Tasks of the Plan."""
+
+
+def _mission(row: tuple) -> Mission:
+    return Mission(*row)
+
+
+def _task(row: tuple) -> MissionTask:
+    try:
+        after = tuple(number for number in json.loads(row[7]) if isinstance(number, int))
+    except (TypeError, ValueError):
+        after = ()
+    return MissionTask(*row[:7], after, *row[8:])
+
+
+def _later(moment: str, seconds: int) -> str:
+    at = datetime.strptime(moment, "%Y-%m-%dT%H:%M:%SZ") + timedelta(seconds=seconds)
+    return at.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _number(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+
+class MissionBooks:
+    def __init__(self, store: BrainStore, *, now: Callable[[], str] = utc_now) -> None:
+        self._store = store
+        self._now = now
+
+    # ── a Mission ────────────────────────────────────────────────────────────
+
+    def open(self, sentence: object, workspace_id: int, lead: str, model: object = "") -> Mission:
+        """Start a Mission from what the Owner said. It is `planning` until its Lead hands over a Plan."""
+        sentence = sentence.strip() if isinstance(sentence, str) else ""
+        if not 0 < len(sentence) <= SENTENCE_MAX:
+            raise ValueError("A Mission is stated in 1 to 2,000 characters.")
+        if not isinstance(model, str) or len(model.strip()) > MODEL_MAX or "\n" in model.strip() or "\r" in model:
+            raise ValueError(f"A model is named in one line of at most {MODEL_MAX} characters.")
+        lead = lead.strip() if isinstance(lead, str) else ""
+        if not lead:
+            raise ValueError("A Mission needs a Lead.")
+
+        def work(db: sqlite3.Connection) -> int:
+            if db.execute("SELECT 1 FROM workspaces WHERE id = ?", (workspace_id,)).fetchone() is None:
+                raise LookupError(f"There is no Workspace {workspace_id}.")
+            return db.execute(
+                "INSERT INTO missions (sentence, workspace_id, lead, model, state, started_at)"
+                " VALUES (?, ?, ?, ?, 'planning', ?)",
+                (sentence, workspace_id, lead, model.strip(), self._now()),
+            ).lastrowid
+
+        return self._existing(self._store.write(work))
+
+    def get(self, mission_id: int) -> Mission | None:
+        rows = self._store.read(f"SELECT {_MISSION} FROM missions WHERE id = ?", (mission_id,))
+        return _mission(rows[0]) if rows else None
+
+    def _existing(self, mission_id: int) -> Mission:
+        mission = self.get(mission_id)
+        if mission is None:
+            raise LookupError(f"There is no Mission {mission_id}.")
+        return mission
+
+    def list(self, limit: int = 50, *, finished_since: str | None = None) -> list[Mission]:
+        """The Missions that are not finished, newest first, whatever day they started on; then,
+        with `finished_since`, the ones that finished since that moment, newest first."""
+        found = self._store.read(
+            f"SELECT {_MISSION} FROM missions WHERE ended_at IS NULL ORDER BY id DESC LIMIT ?", (limit,)
+        )
+        if finished_since is not None and len(found) < limit:
+            found += self._store.read(
+                f"SELECT {_MISSION} FROM missions WHERE ended_at >= ? ORDER BY ended_at DESC, id DESC LIMIT ?",
+                (finished_since, limit - len(found)),
+            )
+        return [_mission(row) for row in found]
+
+    def tasks(self, mission_id: int) -> list[MissionTask]:
+        """The Tasks of the Mission's Plan in order, the Review last. [] while it has no Plan."""
+        rows = self._store.read(
+            f"SELECT {_TASK} FROM mission_tasks WHERE mission_id = ? ORDER BY position", (mission_id,)
+        )
+        return [_task(row) for row in rows]
+
+    def mission_of(self, board_id: str) -> Mission | None:
+        """The Mission that Task of the task board belongs to, if it is a Mission's."""
+        if not board_id:
+            return None
+        rows = self._store.read(
+            f"SELECT {_MISSION} FROM missions WHERE id = (SELECT mission_id FROM mission_tasks WHERE board_id = ?)",
+            (board_id,),
+        )
+        return _mission(rows[0]) if rows else None
+
+    # ── its state ────────────────────────────────────────────────────────────
+
+    def set_state(self, mission_id: int, state: str) -> Mission:
+        """Keep the state the Mission was last seen in. A finished Mission keeps its state and its
+        end: nothing read from the board later brings it back."""
+        if state not in missions.STATES:
+            raise ValueError("That is not a state a Mission can be in.")
+
+        def work(db: sqlite3.Connection) -> None:
+            found = db.execute("SELECT ended_at FROM missions WHERE id = ?", (mission_id,)).fetchone()
+            if found is None:
+                raise LookupError(f"There is no Mission {mission_id}.")
+            if found[0] is None:
+                ended = self._now() if missions.finished(state) else None
+                db.execute("UPDATE missions SET state = ?, ended_at = ? WHERE id = ?", (state, ended, mission_id))
+
+        self._store.write(work)
+        return self._existing(mission_id)
+
+    def owners_call(self, mission_id: int, call: str) -> Mission:
+        """The Owner's final word on a Mission whose Review has ended: 'accepted' or 'sent_back'."""
+        if call not in missions.OWNERS_CALLS:
+            raise ValueError("The Owner accepts a Mission or sends it back.")
+
+        def work(db: sqlite3.Connection) -> None:
+            found = db.execute("SELECT state FROM missions WHERE id = ?", (mission_id,)).fetchone()
+            if found is None:
+                raise LookupError(f"There is no Mission {mission_id}.")
+            if found[0] != "for_owner":
+                raise NotYours(found[0])
+            ended = self._now() if missions.finished(call) else None
+            db.execute(
+                "UPDATE missions SET state = ?, owners_call = ?, ended_at = ? WHERE id = ?",
+                (call, call, ended, mission_id),
+            )
+
+        self._store.write(work)
+        return self._existing(mission_id)
+
+    # ── its Plan ─────────────────────────────────────────────────────────────
+
+    def accept_plan(self, mission_id: int, plan: Plan, board_ids: list[str], *, lead_session: str = "") -> Mission:
+        """Keep the Plan with the Tasks the board made for it, and set the Mission to work.
+        `board_ids` are the Plan's Tasks in order, then the Review. All of it is kept, or none."""
+        self._store.write(lambda db: self._keep_plan(db, mission_id, plan, board_ids, lead_session))
+        return self._existing(mission_id)
+
+    def _must_be_planning(self, db: sqlite3.Connection, mission_id: int) -> None:
+        found = db.execute("SELECT state FROM missions WHERE id = ?", (mission_id,)).fetchone()
+        if found is None:
+            raise LookupError(f"There is no Mission {mission_id}.")
+        if found[0] != "planning":
+            raise AlreadyPlanned(found[0])
+
+    def _keep_plan(
+        self, db: sqlite3.Connection, mission_id: int, plan: Plan, board_ids: list[str], lead_session: str
+    ) -> None:
+        self._must_be_planning(db, mission_id)
+        ids = _board_ids(board_ids, plan)
+        if ids is None:
+            raise ValueError("The task board did not make one Task for each Task of the Plan and one for the Review.")
+        rows = [
+            (number, ids[number - 1], task.title, task.agent, "task", task.what, task.finish_line, list(task.after))
+            for number, task in enumerate(plan.tasks, start=1)
+        ]
+        everything = list(range(1, len(plan.tasks) + 1))
+        rows.append((len(ids), ids[-1], REVIEW_TITLE, plan.reviewer, "review", "", plan.finish_line, everything))
+        for position, board_id, title, agent, kind, what, finish_line, after in rows:
+            db.execute(
+                "INSERT INTO mission_tasks (mission_id, position, board_id, title, agent, kind, what, finish_line, after)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (mission_id, position, board_id, title, agent, kind, what, finish_line, json.dumps(after)),
+            )
+        db.execute(
+            "UPDATE missions SET state = 'working', finish_line = ?, reviewer = ?, planned_at = ?, plan_refusal = '',"
+            " lead_session = CASE WHEN ? != '' THEN ? ELSE lead_session END WHERE id = ?",
+            (plan.finish_line, plan.reviewer, self._now(), lead_session, lead_session, mission_id),
+        )
+
+    def note_refusal(self, mission_id: int, reason: str, *, lead_session: str = "") -> None:
+        """Keep why the Plan was refused, for the Mission's page, and the conversation the Lead plans in."""
+        self._store.write(
+            lambda db: db.execute(
+                "UPDATE missions SET plan_refusal = ?, lead_session = CASE WHEN ? != '' THEN ? ELSE lead_session END"
+                " WHERE id = ? AND state = 'planning'",
+                (reason, lead_session, lead_session, mission_id),
+            )
+        )
+
+    def hand_over(self, mission_id: object, raw: object, *, agent: str, session: str = "", board: object) -> Answer:
+        """The Lead `agent` hands over `raw` as the Plan of that Mission, from the conversation `session`.
+
+        The Plan is checked, the board makes its Tasks, and the Mission is set to work: all of it or
+        none of it. `board` is whatever touches the task board (`create`, `stop`), or None when it
+        cannot be loaded. Two hand-overs at the same moment make one set of Tasks: the store lets
+        one writer through at a time, and the Tasks are made while it is held.
+        """
+        number = _number(mission_id)
+        mission = None if number is None else self.get(number)
+        if mission is None:
+            return Answer(False, WHICH if number is None else f"There is no Mission {number}.")
+        if agent != mission.lead:
+            return Answer(False, f"Only the Lead of Mission {mission.id} hands over its Plan. You are not its Lead.")
+        if mission.state == "stopped":
+            return Answer(False, f"Mission {mission.id} was stopped by the Owner. It takes no Plan.")
+        if mission.state != "planning":
+            return Answer(True, ALREADY)
+        workspace = next((w for w in self._store.workspaces() if w.id == mission.workspace_id), None)
+        if workspace is None:
+            return Answer(False, f"The Workspace of Mission {mission.id} is gone, so it cannot be planned. Tell the Owner.")
+        try:
+            plan = missions.checked_plan(
+                raw, members=set(workspace.member_ids), lead=mission.lead, workspace=workspace.name
+            )
+        except PlanRefused as refused:
+            self.note_refusal(mission.id, refused.reason, lead_session=session)
+            return Answer(False, refused.reason)
+        if board is None:
+            return Answer(False, NO_BOARD)
+
+        made: list[str] = []
+
+        def work(db: sqlite3.Connection) -> None:
+            self._must_be_planning(db, mission.id)
+            ids = board.create(
+                plan, mission_id=mission.id, lead=mission.lead, lead_session=session, model=mission.model
+            )
+            if isinstance(ids, (list, tuple)):
+                made.extend(i for i in ids if isinstance(i, str) and i)
+            if _board_ids(ids, plan) is None:
+                raise _NoBoard
+            self._keep_plan(db, mission.id, plan, ids, session)
+
+        try:
+            self._store.write(work)
+        except AlreadyPlanned:
+            return Answer(True, ALREADY)
+        except Exception:
+            # A Plan that could not be kept must leave no Task behind that would run and be paid for.
+            if made:
+                try:
+                    board.stop(made)
+                except Exception:
+                    pass  # the board went away in between: nothing more can be done from here
+            return Answer(False, NO_BOARD)
+        return Answer(True, ACCEPTED)
+
+    # ── a Task held back ─────────────────────────────────────────────────────
+
+    def note_pause(self, board_id: str, reason: str) -> bool:
+        """Note that GwizaBot held that Task back, and why. False when it is no Mission's Task."""
+        if reason not in missions.PAUSES:
+            raise ValueError("A Task is held back for a Budget, or because approvals are off.")
+        at = self._now()
+        return self._store.write(
+            lambda db: db.execute(
+                "UPDATE mission_tasks SET paused_for = ?, paused_at = ? WHERE board_id = ?", (reason, at, board_id)
+            ).rowcount > 0
+        )
+
+    def clear_pause(self, board_id: str) -> bool:
+        """Take the note away: the Task may run again. False when there was none."""
+        return self._store.write(
+            lambda db: db.execute(
+                "UPDATE mission_tasks SET paused_for = NULL, paused_at = NULL WHERE board_id = ? AND paused_for IS NOT NULL",
+                (board_id,),
+            ).rowcount > 0
+        )
+
+    # ── what it cost ─────────────────────────────────────────────────────────
+
+    def cost(self, mission_id: int) -> Spent:
+        """What the Mission cost so far: every model call made inside one of its Tasks, and the
+        Lead's calls in its own conversation from the moment the Mission started until its Plan was
+        accepted. What the Lead says about the Mission later cannot be told from its other talk."""
+        mission = self._existing(mission_id)
+        board_ids = [task.board_id for task in self.tasks(mission_id)]
+        parts: list[str] = []
+        values: list[object] = []
+        if board_ids:
+            parts.append(f"task IN ({', '.join('?' * len(board_ids))})")
+            values += board_ids
+        if mission.lead_session:
+            until = _later(mission.planned_at, _CLOSING_WORDS_S) if mission.planned_at else "9999"
+            parts.append("(task = '' AND session_id = ? AND agent = ? AND at >= ? AND at <= ?)")
+            values += [mission.lead_session, mission.lead, mission.started_at, until]
+        if not parts:
+            return Spent(company=0.0, by_agent={}, unpriced_calls=0, unpriced_models=())
+        return Books(self._store).spent_where(" OR ".join(parts), values)
+
+
+def _board_ids(ids: object, plan: Plan) -> list[str] | None:
+    """`ids` when they are one Task of the board for each Task of the Plan, then one for the Review."""
+    if not isinstance(ids, (list, tuple)) or len(ids) != len(plan.tasks) + 1:
+        return None
+    if not all(isinstance(i, str) and i for i in ids) or len(set(ids)) != len(ids):
+        return None
+    return list(ids)

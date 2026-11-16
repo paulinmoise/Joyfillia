@@ -351,3 +351,139 @@ def test_a_verdict_is_read_from_the_metadata_and_else_from_the_first_word(result
 )
 def test_a_verdict_nobody_can_read_is_not_a_pass(result, metadata):
     assert missions.verdict(result, metadata).passes is None
+
+
+# ── the Plan as text, for a model that cannot fill in the tool ───────────────
+
+AS_TEXT = """
+Here is my Plan.
+
+MISSION FINISH LINE: A one-page recommendation with sources.
+REVIEWER: teta
+
+TASK 1: Find three suppliers
+AGENT: keza
+WHAT: Search for cake-box suppliers in Kigali.
+Ask each for a price per 100 boxes.
+FINISH LINE: Three suppliers with prices and a source for each.
+
+TASK 2: Compare the prices
+AGENT: shema
+WHAT: Put the three offers side by side.
+FINISH LINE: A table and one recommendation.
+AFTER: 1
+"""
+
+
+def test_a_plan_written_as_text_in_the_fixed_layout_is_read():
+    plan = checked(missions.plan_from_text(AS_TEXT))
+
+    assert plan.finish_line == "A one-page recommendation with sources." and plan.reviewer == "teta"
+    assert [(t.title, t.agent, t.after) for t in plan.tasks] == [
+        ("Find three suppliers", "keza", ()),
+        ("Compare the prices", "shema", (1,)),
+    ]
+    assert plan.tasks[0].what == "Search for cake-box suppliers in Kigali.\nAsk each for a price per 100 boxes."
+    assert plan.tasks[1].finish_line == "A table and one recommendation."
+
+
+def test_the_layout_is_read_however_a_model_dresses_it():
+    dressed = """
+    ## **Mission finish line:** A one-page recommendation.
+    - **Reviewer**: @Teta
+    ### Task 1 : Find three suppliers
+    * agent: Keza
+    * what: Search for suppliers.
+    * finish line: Three suppliers.
+    * after: none
+    ### Task 2: Compare the prices
+    > Agent: shema
+    > What: Compare them.
+    > Finish line: A table.
+    > After: Task 1
+    """
+
+    plan = checked(missions.plan_from_text(dressed))
+
+    assert (plan.finish_line, plan.reviewer) == ("A one-page recommendation.", "teta")
+    assert [(t.title, t.agent, t.after) for t in plan.tasks] == [
+        ("Find three suppliers", "keza", ()), ("Compare the prices", "shema", (1,)),
+    ]
+
+
+def test_a_finish_line_before_the_first_task_is_the_missions():
+    text = AS_TEXT.replace("MISSION FINISH LINE:", "FINISH LINE:")
+
+    assert checked(missions.plan_from_text(text)).finish_line == "A one-page recommendation with sources."
+
+
+def test_after_takes_several_numbers_however_they_are_joined():
+    third = "\nTASK 3: Write the page\nAGENT: keza\nWHAT: Write it.\nFINISH LINE: One page.\nAFTER: 1 and 2\n"
+
+    assert checked(missions.plan_from_text(AS_TEXT + third)).tasks[2].after == (1, 2)
+
+
+@pytest.mark.parametrize("text", ["", "   ", "I will get to it tomorrow.", None, 7, "TASK: no number\nAGENT keza"])
+def test_text_that_is_no_plan_is_refused_like_any_plan_that_is_none(text):
+    assert missions.plan_from_text(text) == {}
+    assert refusal(missions.plan_from_text(text)).startswith("A Plan is a finish line for the Mission")
+
+
+def test_a_plan_as_text_that_breaks_a_rule_is_refused_with_the_same_reason():
+    assert refusal(missions.plan_from_text(AS_TEXT.replace("REVIEWER: teta", "REVIEWER: shema"))) == (
+        "shema has a Task in this Plan, so it cannot do the Review. Name a reviewer that has no Task."
+    )
+    assert refusal(missions.plan_from_text(AS_TEXT.replace("AGENT: keza", ""))) == (
+        'Task 1 ("Find three suppliers") names no Agent. Members of Bakery: keza, shema, teta.'
+    )
+    assert refusal(missions.plan_from_text(AS_TEXT.replace("AFTER: 1", "AFTER: 2"))) == (
+        'Task 2 ("Compare the prices") waits for itself. A Task can only come after earlier Tasks.'
+    )
+
+
+def test_a_very_long_reply_is_read_only_so_far():
+    assert missions.plan_from_text("filler line\n" * 5000 + AS_TEXT) == {}
+
+
+def test_the_layout_the_lead_is_shown_is_the_layout_that_is_read():
+    filled = (
+        missions.TEXT_LAYOUT.replace("<when the whole Mission is done>", "A page.")
+        .replace("<the id of an Agent that has no Task>", "teta")
+        .replace("<a short title>", "Find suppliers")
+        .replace("<the id of the Agent that does it>", "keza")
+        .replace("<what to do>", "Search.")
+        .replace("<when this Task is done>", "Three found.")
+        .replace("<the numbers of the earlier Tasks it waits for, or none>", "none")
+    )
+    second = "TASK 2: Compare\nAGENT: shema\nWHAT: Compare.\nFINISH LINE: A table.\nAFTER: 1"
+
+    plan = checked(missions.plan_from_text(filled + "\n" + second))
+
+    assert [(t.title, t.agent, t.after) for t in plan.tasks] == [("Find suppliers", "keza", ()), ("Compare", "shema", (1,))]
+    assert "<" not in filled
+
+
+# ── the tool the Lead hands a Plan over with ─────────────────────────────────
+
+
+def test_the_tool_asks_for_what_a_plan_is():
+    tool = missions.PLAN_TOOL
+    asked = tool["parameters"]
+
+    assert tool["name"] == "mission_plan"
+    assert asked["required"] == ["mission", "finish_line", "tasks", "reviewer"]
+    assert asked["properties"]["mission"]["type"] == "integer"
+    each = asked["properties"]["tasks"]["items"]
+    assert each["required"] == ["title", "what", "agent", "finish_line"]
+    assert set(each["properties"]) == {"title", "what", "agent", "finish_line", "after"}
+    assert each["properties"]["after"] == {
+        "type": "array", "items": {"type": "integer"},
+        "description": "The numbers of the earlier Tasks this one waits for. The first Task is 1.",
+    }
+    assert (asked["properties"]["tasks"]["minItems"], asked["properties"]["tasks"]["maxItems"]) == (2, 6)
+
+
+def test_what_the_tool_says_of_itself_names_no_engine_and_stays_short():
+    said = str(missions.PLAN_TOOL)
+
+    assert "Hermes" not in said and "kanban" not in said.lower() and len(said) < 1600
