@@ -370,7 +370,7 @@ def test_a_store_from_before_missions_gains_them_and_keeps_its_books(root: Path)
 
     store = store_part.BrainStore(folder)
     try:
-        assert store.read("PRAGMA user_version") == [(7,)]
+        assert store.read("PRAGMA user_version") == [(len(store_part._SCHEMA),)] and len(store_part._SCHEMA) >= 7
         assert books_part.Books(store).spent(since=EVER).company == 0.04
         assert store.read("SELECT task FROM spend") == [("",)]
         workspace = store.create_workspace("Bakery")
@@ -599,3 +599,78 @@ def test_two_plans_at_the_same_moment_make_one_set_of_tasks(root: Path, bakery, 
         "This Mission already has its Plan.",
     ]
     assert len(board.created) == 1 and len(MissionBooks(store).tasks(mission.id)) == 3
+
+
+# ── a Lead whose Plan keeps being refused ────────────────────────────────────
+
+BAD = raw(reviewer="shema")
+REASON = "shema has a Task in this Plan, so it cannot do the Review. Name a reviewer that has no Task."
+LAST_TRY = " That was the fifth Plan refused for this Mission. Stop now: hand over no other Plan, and tell the Owner what is unclear."
+NO_MORE = "Five Plans for Mission 1 were refused, so it takes no more. Do not try again. Tell the Owner what is unclear."
+
+
+def test_a_lead_whose_plan_keeps_being_refused_is_stopped_at_the_fifth(books, bakery):
+    mission, board = opened(books, bakery), FakeBoard()
+
+    first_four = [hand_over(books, mission.id, BAD, board).words for _ in range(4)]
+    fifth = hand_over(books, mission.id, BAD, board)
+
+    assert first_four == [REASON] * 4
+    assert (fifth.ok, fifth.words) == (False, REASON + LAST_TRY)
+    kept = books.get(mission.id)
+    assert (kept.state, kept.plan_refusals, kept.plan_refusal) == ("planning", 5, REASON)
+
+
+def test_after_five_refusals_not_even_a_good_plan_is_taken_and_nothing_more_is_checked(books, bakery):
+    mission, board = opened(books, bakery), FakeBoard()
+    for _ in range(5):
+        hand_over(books, mission.id, BAD, board)
+
+    again = hand_over(books, mission.id, raw(), board)
+    and_again = hand_over(books, mission.id, {"tasks": "nonsense"}, board)
+
+    assert (again.ok, again.words) == (False, NO_MORE) and and_again.words == NO_MORE
+    assert board.created == [] and books.get(mission.id).plan_refusals == 5
+    assert books.get(mission.id).plan_refusal == REASON           # the page keeps the last real reason
+
+
+def test_a_plan_corrected_before_the_fifth_refusal_is_accepted(books, bakery):
+    mission, board = opened(books, bakery), FakeBoard()
+    for _ in range(4):
+        hand_over(books, mission.id, BAD, board)
+
+    assert hand_over(books, mission.id, raw(), board).ok is True
+    assert (books.get(mission.id).state, books.get(mission.id).plan_refusals) == ("working", 4)
+
+
+def test_only_a_plan_that_broke_a_rule_counts_as_refused(books, bakery):
+    mission = opened(books, bakery)
+    for _ in range(6):
+        hand_over(books, mission.id, raw(), FakeBoard(reachable=False))      # the board was away: not the Lead's doing
+        hand_over(books, mission.id, raw(), FakeBoard(), agent="keza")       # not the Lead
+
+    assert books.get(mission.id).plan_refusals == 0
+    assert hand_over(books, mission.id, raw(), FakeBoard()).ok is True
+
+
+def test_a_mission_from_before_refusals_were_counted_starts_at_none(root: Path):
+    folder = root / "gwizabot"
+    folder.mkdir()
+    old = sqlite3.connect(folder / "brain.db")
+    for step in store_part._SCHEMA[:7]:
+        for statement in step:
+            old.execute(statement)
+    old.execute("PRAGMA user_version = 7")
+    old.execute("INSERT INTO workspaces (name, created_at) VALUES ('Bakery', '2026-11-16T09:00:00Z')")
+    old.execute(
+        "INSERT INTO missions (sentence, workspace_id, lead, state, started_at)"
+        " VALUES ('Do the thing', 1, 'default', 'planning', '2026-11-16T09:00:00Z')"
+    )
+    old.commit()
+    old.close()
+
+    store = store_part.BrainStore(folder)
+    try:
+        assert MissionBooks(store).get(1).plan_refusals == 0
+    finally:
+        store.close()

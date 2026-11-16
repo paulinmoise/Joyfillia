@@ -31,12 +31,27 @@ NO_BOARD = (
 )
 WHICH = "Say which Mission the Plan is for, with the number GwizaBot gave you."
 
+REFUSALS_MOST = 5
+"""How many Plans of one Mission may be refused. Each refusal is a model call the Owner pays for,
+and a Lead that has not got it right by then will not by trying again."""
+LAST_TRY = (
+    " That was the fifth Plan refused for this Mission. Stop now: hand over no other Plan, and tell the Owner "
+    "what is unclear."
+)
+
+
+def no_more(mission_id: int) -> str:
+    return (
+        f"Five Plans for Mission {mission_id} were refused, so it takes no more. Do not try again. "
+        "Tell the Owner what is unclear."
+    )
+
 # The Lead's last call of the turn it planned in is made just after the Plan was accepted.
 _CLOSING_WORDS_S = 120
 
 _MISSION = (
     "id, sentence, workspace_id, lead, lead_session, model, state, finish_line, reviewer, started_at, planned_at,"
-    " ended_at, owners_call, plan_refusal"
+    " ended_at, owners_call, plan_refusal, plan_refusals"
 )
 _TASK = "position, board_id, title, agent, kind, what, finish_line, after, paused_for, paused_at"
 
@@ -62,6 +77,8 @@ class Mission:
     owners_call: str | None
     plan_refusal: str
     """Why the last Plan handed over was refused, in the words the Lead was given. '' when none was."""
+    plan_refusals: int = 0
+    """How many Plans were refused. At `REFUSALS_MOST` the Mission takes no more."""
 
 
 @dataclass(frozen=True)
@@ -289,15 +306,20 @@ class MissionBooks:
             (plan.finish_line, plan.reviewer, self._now(), lead_session, lead_session, mission_id),
         )
 
-    def note_refusal(self, mission_id: int, reason: str, *, lead_session: str = "") -> None:
-        """Keep why the Plan was refused, for the Mission's page, and the conversation the Lead plans in."""
-        self._store.write(
-            lambda db: db.execute(
-                "UPDATE missions SET plan_refusal = ?, lead_session = CASE WHEN ? != '' THEN ? ELSE lead_session END"
-                " WHERE id = ? AND state = 'planning'",
+    def note_refusal(self, mission_id: int, reason: str, *, lead_session: str = "") -> int:
+        """Keep why the Plan was refused, for the Mission's page, and the conversation the Lead plans
+        in. How many Plans of the Mission have been refused by now."""
+
+        def work(db: sqlite3.Connection) -> int:
+            db.execute(
+                "UPDATE missions SET plan_refusal = ?, plan_refusals = plan_refusals + 1,"
+                " lead_session = CASE WHEN ? != '' THEN ? ELSE lead_session END WHERE id = ? AND state = 'planning'",
                 (reason, lead_session, lead_session, mission_id),
             )
-        )
+            found = db.execute("SELECT plan_refusals FROM missions WHERE id = ?", (mission_id,)).fetchone()
+            return found[0] if found else 0
+
+        return self._store.write(work)
 
     def hand_over(self, mission_id: object, raw: object, *, agent: str, session: str = "", board: object) -> Answer:
         """The Lead `agent` hands over `raw` as the Plan of that Mission, from the conversation `session`.
@@ -317,6 +339,8 @@ class MissionBooks:
             return Answer(False, f"Mission {mission.id} was stopped by the Owner. It takes no Plan.")
         if mission.state != "planning":
             return Answer(True, ALREADY)
+        if mission.plan_refusals >= REFUSALS_MOST:
+            return Answer(False, no_more(mission.id))
         workspace = next((w for w in self._store.workspaces() if w.id == mission.workspace_id), None)
         if workspace is None:
             return Answer(False, f"The Workspace of Mission {mission.id} is gone, so it cannot be planned. Tell the Owner.")
@@ -325,8 +349,8 @@ class MissionBooks:
                 raw, members=set(workspace.member_ids), lead=mission.lead, workspace=workspace.name
             )
         except PlanRefused as refused:
-            self.note_refusal(mission.id, refused.reason, lead_session=session)
-            return Answer(False, refused.reason)
+            refused_so_far = self.note_refusal(mission.id, refused.reason, lead_session=session)
+            return Answer(False, refused.reason + (LAST_TRY if refused_so_far >= REFUSALS_MOST else ""))
         if board is None:
             return Answer(False, NO_BOARD)
 

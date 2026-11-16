@@ -323,6 +323,9 @@ _SCHEMA = (
         "ALTER TABLE spend ADD COLUMN task TEXT NOT NULL DEFAULT ''",
         "CREATE INDEX spend_by_task ON spend (task)",
     ),
+    # 8: how many Plans of a Mission were refused. Every refusal is a model call the Owner pays
+    # for, so a Lead that cannot get its Plan right is stopped after a few.
+    ("ALTER TABLE missions ADD COLUMN plan_refusals INTEGER NOT NULL DEFAULT 0",),
 )
 
 _COLUMNS = (

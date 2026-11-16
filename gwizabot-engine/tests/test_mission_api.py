@@ -142,7 +142,9 @@ def test_stating_a_mission_opens_it_and_gives_the_brief_for_its_lead(client):
 
     mission = body["mission"]
     assert (mission["id"], mission["sentence"], mission["workspace_id"], mission["lead"]) == (1, SENTENCE, 1, "default")
-    assert (mission["state"], mission["model"], mission["plan_refusal"]) == ("planning", "strong/model", "")
+    assert (mission["state"], mission["model"], mission["plan_refusal"], mission["plan_refusals"]) == (
+        "planning", "strong/model", "", 0,
+    )
     assert mission["started_at"].endswith("Z") and mission["ended_at"] is None
     brief = body["brief"]
     assert "Mission 1" in brief and f'"{SENTENCE}"' in brief and "Members of Bakery" in brief
