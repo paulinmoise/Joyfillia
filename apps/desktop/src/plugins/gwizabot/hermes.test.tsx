@@ -1,4 +1,4 @@
-import { act, cleanup, renderHook } from '@testing-library/react'
+import { act, cleanup, render, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 
 // What the engine and Hermes's own parts answer, set per test.
@@ -36,6 +36,7 @@ vi.mock('@hermes/plugin-sdk', async () => {
 vi.mock('../hermes-bots/data', () => ({ useRoster: () => world.roster, cachedUnionRoster: () => world.roster.data }))
 vi.mock('../hermes-bots/canonical-chat', () => ({ openBotCanonicalChat: (...args: unknown[]) => world.open(...args) }))
 vi.mock('../hermes-bots/create-dialog', () => ({ CreateAgentDialog: () => null }))
+vi.mock('../hermes-bots/roster-pane', () => ({ BotsPane: () => <button data-bots-pane type="button" /> }))
 vi.mock('react-router', () => ({ useLocation: () => ({ pathname: '/mission-control' }) }))
 
 import { host as sdkHost } from '@hermes/plugin-sdk'
@@ -153,6 +154,19 @@ describe('useAgents', () => {
     const [chief] = renderHook(() => hermes.useAgents()).result.current.agents
 
     expect(chief).toMatchObject({ name: 'Gwiza', role: 'Chief of Staff', mascot: 'gwiza' })
+  })
+})
+
+describe('RosterKeeper', () => {
+  // Hermes's roster pane also keeps conversation state up to date. It runs here, unseen.
+  it('hides the roster from sight, focus and clicks', () => {
+    const { container } = render(<hermes.RosterKeeper />)
+    const keeper = container.firstElementChild as HTMLElement
+
+    expect(keeper.querySelector('[data-bots-pane]')).toBeTruthy()
+    expect(keeper.hidden).toBe(true)
+    expect(keeper.getAttribute('aria-hidden')).toBe('true')
+    expect(keeper.hasAttribute('inert')).toBe(true)
   })
 })
 

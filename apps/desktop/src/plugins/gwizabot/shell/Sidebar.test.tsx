@@ -8,6 +8,7 @@ const hermes = vi.hoisted(() => ({
   openAgentChat: vi.fn(),
   openHireAgent: vi.fn(),
   HireAgentHost: () => null,
+  RosterKeeper: vi.fn(() => null),
   useCurrentPath: vi.fn(() => '/mission-control'),
   useOpenConversationId: vi.fn((): null | string => null),
   goTo: vi.fn()
@@ -48,6 +49,12 @@ afterEach(() => {
 })
 
 describe('GwizaSidebar', () => {
+  it("keeps Hermes's roster running out of sight", () => {
+    render(<GwizaSidebar />)
+
+    expect(hermes.RosterKeeper).toHaveBeenCalled()
+  })
+
   it('lists every Agent under its Workspace', () => {
     render(<GwizaSidebar />)
 

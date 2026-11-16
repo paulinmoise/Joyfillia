@@ -9,6 +9,7 @@ import { useLocation } from 'react-router'
 import { openBotCanonicalChat } from '../hermes-bots/canonical-chat'
 import { CreateAgentDialog } from '../hermes-bots/create-dialog'
 import { cachedUnionRoster, useRoster } from '../hermes-bots/data'
+import { BotsPane } from '../hermes-bots/roster-pane'
 
 import { asChiefOfStaff, type GwizaAgent, toAgent } from './agents'
 import { useNow } from './clock'
@@ -160,6 +161,17 @@ export function HireAgentHost() {
   const roster = useRoster()
 
   return <CreateAgentDialog onClose={() => $hiring.set(false)} open={open} roster={roster.data?.profiles ?? []} />
+}
+
+/** Hermes's own roster, running where nobody can see, focus or click it. GwizaBot's sidebar
+ *  replaces what it shows, but it also keeps Hermes's record of the roster up to date, which
+ *  the conversation screen reads for an Agent's name and face. */
+export function RosterKeeper() {
+  return (
+    <div aria-hidden hidden inert>
+      <BotsPane />
+    </div>
+  )
 }
 
 /** The page the window is on, such as `/mission-control`. */

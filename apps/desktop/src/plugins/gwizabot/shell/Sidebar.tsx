@@ -6,6 +6,7 @@ import {
   HireAgentHost,
   openAgentChat,
   openHireAgent,
+  RosterKeeper,
   useAgents,
   useCurrentPath,
   useOpenConversationId
@@ -90,6 +91,7 @@ export default function GwizaSidebar() {
         )}
       </Glass>
       <HireAgentHost />
+      <RosterKeeper />
     </div>
   )
 }
