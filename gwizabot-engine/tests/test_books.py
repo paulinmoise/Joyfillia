@@ -323,3 +323,25 @@ def test_two_programs_recording_spend_at_once_lose_nothing(root, tmp_path):
     assert books_part.Books(store).spent(since="2000-01-01T00:00:00Z").company == (shared + own) * 0.25
     assert store.read("PRAGMA integrity_check") == [("ok",)]
     store.close()
+
+
+def test_a_request_from_a_run_nobody_watches_can_be_closed_as_such(books):
+    ask(books, "t1")
+
+    assert books.close_request("t1", "unattended") is True
+    assert [r.outcome for r in books.requests(waiting=False)] == ["unattended"]
+
+
+def test_requests_that_outlived_the_longest_wait_are_closed_as_timed_out(books, clock):
+    clock.at = "2026-11-15T08:00:00Z"
+    ask(books, "yesterday")
+    clock.at = "2026-11-16T08:30:00Z"
+    ask(books, "this-morning")
+    clock.at = "2026-11-16T09:00:00Z"
+
+    assert books.lose_waiting(asked_before="2026-11-15T08:55:00Z", outcome="timed_out") == 1
+
+    assert [(r.call_id, r.outcome) for r in books.requests(waiting=False)] == [("yesterday", "timed_out")]
+    assert [r.call_id for r in books.requests(waiting=True)] == ["this-morning"]
+    with pytest.raises(ValueError):
+        books.lose_waiting(asked_before="2026-11-16T09:00:00Z", outcome="maybe")

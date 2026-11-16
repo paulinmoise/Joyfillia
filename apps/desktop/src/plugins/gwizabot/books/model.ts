@@ -47,6 +47,9 @@ export function outcomeLabel(request: ApprovalRequest, now: number): string {
     case 'lost':
       return text.outcome.lost
 
+    case 'unattended':
+      return text.outcome.unattended
+
     default:
       return text.outcome.waiting
   }

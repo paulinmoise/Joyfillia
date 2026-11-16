@@ -184,3 +184,19 @@ def test_attaching_writes_the_settings_through_the_writer_it_is_given(root, sour
 
     assert sorted(written) == sorted([root.name, "keza"])
     assert report.attached == ["default", "keza"]
+
+
+def test_a_run_nobody_watches_can_never_be_set_to_approve_by_itself():
+    settings = {"approvals": {"cron_mode": "approve", "single_query_mode": "approve", "unattended_mode": "approve"}}
+
+    assert attach._agent_settings(settings) is True
+    assert settings["approvals"] == {
+        "cron_mode": "deny", "single_query_mode": "deny", "unattended_mode": "deny", "timeout": 86400,
+    }
+
+
+def test_unattended_modes_that_already_deny_are_not_written():
+    settings = {key: dict(value) for key, value in RIGHT.items()}
+    settings["approvals"]["cron_mode"] = "deny"
+
+    assert attach._agent_settings(settings) is False

@@ -204,29 +204,36 @@ ASK_AGAIN = (
     "one send. If the Owner now asks you to send it, call the tool again: the Owner will be asked again and can approve."
 )
 
-# The declined requests an Agent has already been told it may ask again about.
+RAN_OUT = (
+    "Note from GwizaBot: your last request to send something outside ran out before the Owner answered. If the "
+    "Owner now asks you to send it, call the tool again: the Owner will be asked again and can approve."
+)
+_ASK_AGAIN = {"declined": ASK_AGAIN, "timed_out": RAN_OUT}
+
+# The refused requests an Agent has already been told it may ask again about.
 _DECLINES_TOLD: set[str] = set()
 
 
-def _declined_last(agent: str, session_id: str, books: Books | None) -> bool:
-    """Whether the newest request of this conversation was declined, and the Agent has not been told
-    yet that it may ask again. Hermes tells a declined Agent "do NOT retry it", which would hold
-    even against the Owner's own second request."""
+def _ask_again_note(agent: str, session_id: str, books: Books | None) -> str:
+    """The note for a conversation whose newest request was declined or ran out, once per request.
+    Hermes tells the Agent "do NOT retry it" in both cases, which would hold even against the
+    Owner's own second request. '' when there is nothing to say."""
     if books is None or not session_id:
-        return False
+        return ""
     try:
         mine = [r for r in books.requests(waiting=True) + books.requests(waiting=False, limit=20)
                 if r.agent == agent and r.session_id == session_id]
     except Exception as error:
         _note("read the requests", error)
-        return False
+        return ""
     if not mine:
-        return False
+        return ""
     newest = max(mine, key=lambda request: request.asked_at)
-    if newest.outcome != "declined" or newest.call_id in _DECLINES_TOLD:
-        return False
+    note = _ASK_AGAIN.get(newest.outcome or "", "")
+    if not note or newest.call_id in _DECLINES_TOLD:
+        return ""
     _DECLINES_TOLD.add(newest.call_id)
-    return True
+    return note
 
 
 def before_turn(**kwargs: Any) -> dict | None:
@@ -242,8 +249,9 @@ def before_turn(**kwargs: Any) -> dict | None:
         if found:
             return {"action": "block", "message": pause_message(found)}
         notes = [CARRY_ON] if was_stopped and agent not in _REACHED else []
-        if _declined_last(agent, str(kwargs.get("session_id") or ""), books):
-            notes.append(ASK_AGAIN)
+        ask_again = _ask_again_note(agent, str(kwargs.get("session_id") or ""), books)
+        if ask_again:
+            notes.append(ask_again)
     return {"context": "\n".join(notes)} if notes else None
 
 
@@ -264,6 +272,27 @@ def _hidden(text: str, redact: Callable[[str], str]) -> str:
         return redact(text)
     except Exception:
         return UNCHECKED
+
+
+NOBODY_THERE = (
+    "GwizaBot: nothing is sent outside the Company from a schedule or any other run nobody is watching, because "
+    "nobody is there to approve it. Do not try another way. Finish the work, keep the result here, and say what "
+    "you wanted to send so the Owner can decide."
+)
+
+
+def _unattended() -> bool:
+    """Whether this call comes from a run nobody is watching: a schedule, a one-shot run, a webhook.
+
+    Hermes knows, but does not publish it for add-ons (the second unpublished import, beside the
+    price). If it cannot be asked, the Owner is asked as usual and Hermes's own gate decides.
+    """
+    try:
+        from tools.approval import _unattended_contexts
+
+        return bool(_unattended_contexts())
+    except Exception:
+        return False
 
 
 def before_tool(**kwargs: Any) -> dict | None:
@@ -288,6 +317,9 @@ def before_tool(**kwargs: Any) -> dict | None:
             return None
         redact = _redactor()
         call_id = str(kwargs.get("tool_call_id") or "").strip()
+        # Nobody can answer a card raised from a schedule. It is refused here, in GwizaBot's own
+        # words, and kept for the Owner to see: never left on the waiting list.
+        nobody_there = _unattended()
         if call_id and books is not None:
             try:
                 books.open_request(
@@ -295,8 +327,12 @@ def before_tool(**kwargs: Any) -> dict | None:
                     tool=str(tool_name), kind=send.kind, summary=_hidden(summary(send), redact),
                     detail=detail(send, redact),
                 )
+                if nobody_there:
+                    books.close_request(call_id, "unattended")
             except Exception as error:
                 _note("record a request", error)
+    if nobody_there:
+        return {"action": "block", "message": NOBODY_THERE}
     return {"action": "approve", "message": card_text(send, redact), "rule_key": rule_key(call_id or uuid4().hex)}
 
 

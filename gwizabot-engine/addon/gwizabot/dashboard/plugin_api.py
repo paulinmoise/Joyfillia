@@ -238,6 +238,22 @@ def change_workspace(workspace_id: int, payload: dict = Body(...)) -> dict:
 # ── spending, Budgets and Approval requests ──────────────────────────────────
 
 
+def _now() -> str:
+    return _part("store").utc_now()
+
+
+def _before(moment: str, seconds: int) -> str:
+    """The UTC time `seconds` before `moment`."""
+    from datetime import datetime, timedelta
+
+    at = datetime.strptime(moment, "%Y-%m-%dT%H:%M:%SZ") - timedelta(seconds=seconds)
+    return at.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# A request cannot wait longer than the day an Agent is given, plus a little for clocks.
+_LONGEST_WAIT_S = 86400 + 300
+
+
 def _budgets(budgets: Any) -> dict:
     return {"company_per_day": budgets.company_per_day, "agent_per_day": budgets.agent_per_day}
 
@@ -289,6 +305,8 @@ def approvals(today_from: str = Query(...)) -> dict:
         try:
             # Whatever was asked before this engine started can no longer be answered.
             guard.lose_stale_requests(books, None, guard.STARTED_AT)
+            # And nothing waits longer than the longest wait: whatever did was never answerable.
+            books.lose_waiting(asked_before=_before(_now(), _LONGEST_WAIT_S), outcome="timed_out")
         except Exception:
             pass  # the list is still worth showing; the next call tries again
         waiting = books.requests(waiting=True, limit=_MAX_LIST)

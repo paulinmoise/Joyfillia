@@ -12,11 +12,13 @@ from dataclasses import dataclass
 
 from .store import BrainStore, utc_now
 
-OUTCOMES = ("approved", "declined", "timed_out", "cancelled", "lost")
+# "unattended": asked from a schedule or another run nobody watches, so it was refused without asking.
+OUTCOMES = ("approved", "declined", "timed_out", "cancelled", "lost", "unattended")
 SPEND_KINDS = ("turn", "helper")
 
 _TOKENS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")
 _REQUEST_COLUMNS = "call_id, agent, session_id, tool, kind, summary, detail, asked_at, outcome, decided_at"
+_BAD_OUTCOME = "A request ends approved, declined, timed out, cancelled, lost or unattended."
 
 
 @dataclass(frozen=True)
@@ -150,7 +152,7 @@ class Books:
     def close_request(self, call_id: str, outcome: str) -> bool:
         """Record what became of a request. False when it is unknown or already closed."""
         if outcome not in OUTCOMES:
-            raise ValueError("A request ends approved, declined, timed out, cancelled or lost.")
+            raise ValueError(_BAD_OUTCOME)
         at = self._now()
         return self._store.write(
             lambda db: db.execute(
@@ -174,14 +176,17 @@ class Books:
             )
         return [_request(row) for row in rows]
 
-    def lose_waiting(self, *, agent: str | None = None, asked_before: str) -> int:
-        """Mark as lost the waiting requests asked before `asked_before`: nobody can answer them any more."""
+    def lose_waiting(self, *, agent: str | None = None, asked_before: str, outcome: str = "lost") -> int:
+        """Close the waiting requests asked before `asked_before`: nobody can answer them any more.
+        They end as `outcome`: lost with the engine that held them, or timed out."""
+        if outcome not in OUTCOMES:
+            raise ValueError(_BAD_OUTCOME)
         at = self._now()
         only = "" if agent is None else " AND agent = ?"
-        values = (at, asked_before) if agent is None else (at, asked_before, agent)
+        values = (outcome, at, asked_before) if agent is None else (outcome, at, asked_before, agent)
         return self._store.write(
             lambda db: db.execute(
-                "UPDATE approvals SET outcome = 'lost', decided_at = ? WHERE outcome IS NULL AND asked_at < ?" + only,
+                "UPDATE approvals SET outcome = ?, decided_at = ? WHERE outcome IS NULL AND asked_at < ?" + only,
                 values,
             ).rowcount
         )

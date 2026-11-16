@@ -435,3 +435,16 @@ def test_an_unreadable_store_is_a_503_for_spend_and_approvals(client, root):
                  client.put("/budgets", json={"company_per_day": 3})):
         assert call.status_code == 503
         assert call.json()["detail"] == "The Brain could not be reached."
+
+
+def test_a_request_older_than_the_longest_wait_is_shown_as_timed_out_not_as_waiting(client, books, at, monkeypatch):
+    at.at = "2026-11-14T00:00:00Z"
+    ask(books, "two-days-old")
+    at.at = "2026-11-16T00:10:00Z"
+    ask(books, "fresh")
+    monkeypatch.setattr(api, "_now", lambda: "2026-11-16T00:20:00Z")
+
+    answer = client.get("/approvals", params={"today_from": DAY_FROM}).json()
+
+    assert [request["call_id"] for request in answer["waiting"]] == ["fresh"]
+    assert [(request["call_id"], request["outcome"]) for request in answer["decided"]] == [("two-days-old", "timed_out")]

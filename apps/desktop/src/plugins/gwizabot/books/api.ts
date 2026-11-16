@@ -3,7 +3,7 @@
 import { call, withQuery } from '../brain/api'
 
 export type RequestKind = 'email' | 'message' | 'tool' | 'web'
-export type Outcome = 'approved' | 'cancelled' | 'declined' | 'lost' | 'timed_out'
+export type Outcome = 'approved' | 'cancelled' | 'declined' | 'lost' | 'timed_out' | 'unattended'
 
 /** One thing an Agent asked to send outside the Company. */
 export interface ApprovalRequest {

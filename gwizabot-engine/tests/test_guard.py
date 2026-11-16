@@ -707,8 +707,21 @@ def test_a_decline_in_another_conversation_or_by_another_agent_says_nothing_here
     assert guard.before_turn(session_id="s1", user_message="hello") is None
 
 
-@pytest.mark.parametrize("choice", ["once", "timeout", "cancelled"])
-def test_only_a_decline_brings_the_note(root, agent_home, day, choice):
+def test_after_nobody_answered_in_time_the_agent_is_told_once_that_it_may_ask_again(root, agent_home, day):
+    # Seen on 16 November: Hermes's words for a request that ran out also say "do NOT retry it".
+    send_mail("t1")
+    guard.after_answer(tool_call_id="t1", choice="timeout", session_id="s1")
+
+    note = guard.before_turn(session_id="s1", user_message="I am back, please send it")
+
+    assert note == {"context": "Note from GwizaBot: your last request to send something outside ran out before the Owner "
+                               "answered. If the Owner now asks you to send it, call the tool again: the Owner will be "
+                               "asked again and can approve."}
+    assert guard.before_turn(session_id="s1", user_message="and again") is None
+
+
+@pytest.mark.parametrize("choice", ["once", "cancelled"])
+def test_only_a_decline_or_a_wait_that_ran_out_brings_a_note(root, agent_home, day, choice):
     send_mail("t1")
     guard.after_answer(tool_call_id="t1", choice=choice, session_id="s1")
 
@@ -748,3 +761,57 @@ def test_the_note_is_skipped_when_the_books_cannot_be_read(root, agent_home, day
     monkeypatch.setattr(books_part.Books, "requests", broken)
 
     assert guard.before_turn(session_id="s1", user_message="hello") is None
+
+
+# ── a send from a run nobody is watching ─────────────────────────────────────
+# Seen on 16 November: a scheduled job's send was refused by Hermes, but the request stayed on the
+# waiting list, and Hermes's refusal told the Agent to switch `approvals.cron_mode` to approve.
+
+NOBODY_THERE = (
+    "GwizaBot: nothing is sent outside the Company from a schedule or any other run nobody is watching, because "
+    "nobody is there to approve it. Do not try another way. Finish the work, keep the result here, and say what "
+    "you wanted to send so the Owner can decide."
+)
+
+
+def hermes_says_unattended(monkeypatch, contexts):
+    fake = types.SimpleNamespace(_unattended_contexts=lambda: contexts)
+    monkeypatch.setitem(sys.modules, "tools.approval", fake)
+
+
+def test_a_send_from_a_schedule_is_refused_without_asking_and_shown_as_such(root, agent_home, day, monkeypatch):
+    hermes_says_unattended(monkeypatch, [object()])
+
+    answer = send_mail("t1")
+
+    assert answer == {"action": "block", "message": NOBODY_THERE}
+    assert waiting(root) == []
+    [request] = decided(root)
+    assert (request.call_id, request.outcome, request.detail["to"]) == ("t1", "unattended", "anna@example.com")
+
+
+def test_a_harmless_call_from_a_schedule_is_left_alone(root, agent_home, day, monkeypatch):
+    hermes_says_unattended(monkeypatch, [object()])
+
+    assert guard.before_tool(tool_name="terminal", args={"command": "ls"}, tool_call_id="t1", session_id="s1") is None
+
+
+def test_a_send_with_the_owner_there_still_asks(root, agent_home, day, monkeypatch):
+    hermes_says_unattended(monkeypatch, [])
+
+    assert send_mail("t1")["action"] == "approve"
+    assert len(waiting(root)) == 1
+
+
+def test_when_hermes_cannot_say_whether_anyone_is_there_the_owner_is_asked(root, agent_home, day, monkeypatch):
+    monkeypatch.setitem(sys.modules, "tools.approval", None)
+
+    assert send_mail("t1")["action"] == "approve"
+    assert len(waiting(root)) == 1
+
+
+def test_a_send_from_a_schedule_is_refused_even_when_it_cannot_be_recorded(root, agent_home, day, monkeypatch):
+    hermes_says_unattended(monkeypatch, [object()])
+    break_the_store(monkeypatch)
+
+    assert send_mail("t1") == {"action": "block", "message": NOBODY_THERE}

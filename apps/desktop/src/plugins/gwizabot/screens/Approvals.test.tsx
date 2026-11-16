@@ -193,7 +193,7 @@ describe('Approvals', () => {
     expect(within(earlier.getByText('Email to a@x.co').closest('li') as HTMLElement).getByText('You approved it 2 min ago')).toBeTruthy()
     expect(within(earlier.getByText('Email to b@x.co').closest('li') as HTMLElement).getByText('You declined it 2 min ago')).toBeTruthy()
     expect(within(earlier.getByText('Email to c@x.co').closest('li') as HTMLElement).getByText('Nobody answered within a day')).toBeTruthy()
-    expect(within(earlier.getByText('Email to d@x.co').closest('li') as HTMLElement).getByText('Lost when the engine restarted. Ask again')).toBeTruthy()
+    expect(within(earlier.getByText('Email to d@x.co').closest('li') as HTMLElement).getByText('Lost when the engine restarted. Press Discard in the conversation, then ask again')).toBeTruthy()
   })
 
   it('says nothing is waiting when nothing is', () => {

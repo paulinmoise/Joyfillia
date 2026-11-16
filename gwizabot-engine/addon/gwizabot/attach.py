@@ -170,6 +170,11 @@ def _agent_settings(settings: dict) -> bool:
     }
     if wanted["approvals"].get("mode") == "off":
         wanted["approvals"]["mode"] = "manual"
+    # A schedule or any other run nobody watches must never approve its own sends. "deny" is
+    # Hermes's default; only a setting that was switched to "approve" is put back.
+    for unattended in ("cron_mode", "single_query_mode", "unattended_mode"):
+        if wanted["approvals"].get(unattended) == "approve":
+            wanted["approvals"][unattended] = "deny"
     # Only the sherpa engine listens for the phrase that is written; the others listen for a
     # trained "hey hermes" whatever the label says. A phrase the Owner chose is left alone.
     phrase = wanted["wake_word"].get("phrase")
