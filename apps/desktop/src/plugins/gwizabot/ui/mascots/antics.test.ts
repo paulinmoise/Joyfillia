@@ -49,6 +49,16 @@ describe("the mascots' moves", () => {
     }
   })
 
+  it('keeps every move facing the front: nothing turns round, spins, goes head over heels or tips in depth', () => {
+    // The drawings are flat, with no back, so a turn shows a mirror image and a tilt shows a card.
+    expect(STYLES).not.toMatch(/rotate[XY3]|perspective|scale[XY]?\(\s*-/)
+
+    const leans = [...STYLES.matchAll(/rotate\((-?[\d.]+)deg\)/g)].map(found => Math.abs(Number(found[1])))
+
+    expect(leans.length).toBeGreaterThan(0)
+    expect(Math.max(...leans)).toBeLessThanOrEqual(20)
+  })
+
   it('picks from the whole list and never past its end', () => {
     expect(pick(['a', 'b', 'c'], () => 0)).toBe('a')
     expect(pick(['a', 'b', 'c'], () => 0.5)).toBe('b')
@@ -60,10 +70,10 @@ describe('one move', () => {
   it('marks the drawing while it lasts and takes the mark off when it ends', () => {
     const mascot = drawing('idle')
 
-    perform(mascot, 'spin')
-    expect(mascot.getAttribute('data-act')).toBe('spin')
+    perform(mascot, 'dance')
+    expect(mascot.getAttribute('data-act')).toBe('dance')
 
-    mascot.dispatchEvent(ended('mascot-act-spin'))
+    mascot.dispatchEvent(ended('mascot-act-dance'))
     expect(mascot.hasAttribute('data-act')).toBe(false)
   })
 
@@ -82,16 +92,16 @@ describe('one move', () => {
   it('finishes before another begins', () => {
     const mascot = drawing('idle')
 
-    perform(mascot, 'spin')
     perform(mascot, 'dance')
+    perform(mascot, 'jump')
 
-    expect(mascot.getAttribute('data-act')).toBe('spin')
+    expect(mascot.getAttribute('data-act')).toBe('dance')
   })
 
   it('does not leave its mark for ever on a drawing that never moved', () => {
     const mascot = drawing('idle')
 
-    perform(mascot, 'flip')
+    perform(mascot, 'jump')
     vi.advanceTimersByTime(5_000)
 
     expect(mascot.hasAttribute('data-act')).toBe(false)
@@ -101,7 +111,7 @@ describe('one move', () => {
     const mascot = drawing('idle')
 
     document.documentElement.setAttribute('data-renderer-animations-paused', '')
-    perform(mascot, 'spin')
+    perform(mascot, 'dance')
 
     expect(mascot.hasAttribute('data-act')).toBe(false)
   })

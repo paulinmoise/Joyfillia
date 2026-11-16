@@ -8,10 +8,15 @@
 
    That is its mood, and it goes on all the time. On top of it, every few
    seconds, a mascot makes one move of its own, picked by chance from what
-   suits its mood: it turns round, spins, somersaults, dances, looks down or
-   about, nods, shakes its head, stretches, wiggles, leans, hops. antics.ts
-   decides which and when, and marks the drawing with `data-act` while the
-   move lasts; the moves themselves are the `mascot-act-*` animations below.
+   suits its mood: it dances, looks down or about, nods, shakes its head,
+   stretches, wiggles, leans, hops. antics.ts decides which and when, and
+   marks the drawing with `data-act` while the move lasts; the moves
+   themselves are the `mascot-act-*` animations below.
+
+   Every move faces the front. The drawings are flat, with no back and no
+   depth, so a mascot never turns round, spins, goes head over heels or
+   tips towards the viewer (the Owner's ruling, 17 November 2026): a move is
+   a slide, a lean of a few degrees, a squash or a stretch. A test holds this.
 
    A mascot with no mood stays still (long lists, the lines of a conversation)
    until it is clicked. The whole drawing moves as one layer, which costs
@@ -84,8 +89,7 @@
 
 /* ── Moves of its own ─────────────────────────────────────────────────────
    The doubled class lets a move win over the wobble under the pointer, so a
-   click on a mascot shows its move. Every keyframe of a move lists the same
-   functions in the same order, or the turns would not go all the way round. */
+   click on a mascot shows its move. */
 
 .mascot.mascot[data-act='hop'] {
   animation: mascot-act-hop 900ms ease-in-out;
@@ -93,20 +97,6 @@
 
 .mascot.mascot[data-act='jump'] {
   animation: mascot-act-jump 1300ms ease-in-out;
-}
-
-.mascot.mascot[data-act='turn'] {
-  animation: mascot-act-turn 1600ms ease-in-out;
-}
-
-.mascot.mascot[data-act='spin'] {
-  animation: mascot-act-spin 1000ms cubic-bezier(0.45, 0, 0.2, 1);
-}
-
-/* A somersault turns about its middle, not its feet. */
-.mascot.mascot[data-act='flip'] {
-  transform-origin: 50% 56%;
-  animation: mascot-act-flip 1100ms ease-in-out;
 }
 
 .mascot.mascot[data-act='dance'] {
@@ -157,11 +147,6 @@
 
 .mascot.mascot[data-act='shake'] :is(.mascot-eyes, .mascot-face) {
   animation: mascot-gaze-shake 900ms ease-in-out;
-}
-
-/* With its back turned, its eyes are on the far side. They go and come as it passes edge-on. */
-.mascot.mascot[data-act='turn'] :is(.mascot-eyes, .mascot-face) {
-  animation: mascot-face-away 1600ms linear;
 }
 
 @keyframes mascot-act-hop {
@@ -219,77 +204,6 @@
   }
 }
 
-/* Turns its back, waits a moment, turns round again. */
-@keyframes mascot-act-turn {
-  0% {
-    transform: perspective(320px) rotateY(0deg);
-  }
-
-  35%,
-  62% {
-    transform: perspective(320px) rotateY(180deg);
-  }
-
-  100% {
-    transform: perspective(320px) rotateY(360deg);
-  }
-}
-
-@keyframes mascot-face-away {
-  0%,
-  17%,
-  81.5%,
-  100% {
-    opacity: 1;
-  }
-
-  17.5%,
-  81% {
-    opacity: 0;
-  }
-}
-
-/* Twice round on the spot, lifting off a little. */
-@keyframes mascot-act-spin {
-  0% {
-    transform: perspective(320px) translateY(0) rotateY(0deg);
-  }
-
-  50% {
-    transform: perspective(320px) translateY(-9%) rotateY(360deg);
-  }
-
-  100% {
-    transform: perspective(320px) translateY(0) rotateY(720deg);
-  }
-}
-
-@keyframes mascot-act-flip {
-  0% {
-    transform: translateY(0) rotate(0deg) scale(1, 1);
-  }
-
-  15% {
-    transform: translateY(5%) rotate(0deg) scale(1.1, 0.86);
-  }
-
-  50% {
-    transform: translateY(-40%) rotate(180deg) scale(1, 1);
-  }
-
-  80% {
-    transform: translateY(0) rotate(360deg) scale(1, 1);
-  }
-
-  88% {
-    transform: translateY(5%) rotate(360deg) scale(1.1, 0.88);
-  }
-
-  100% {
-    transform: translateY(0) rotate(360deg) scale(1, 1);
-  }
-}
-
 /* Side, up, other side, up: four beats, twice. */
 @keyframes mascot-act-dance {
   0%,
@@ -314,16 +228,16 @@
   }
 }
 
-/* Its head comes forward and down, and stays there a while. */
+/* It sinks a little, its eyes go down, and it stays there a while. */
 @keyframes mascot-act-look-down {
   0%,
   100% {
-    transform: perspective(300px) rotateX(0deg) scale(1, 1);
+    transform: scale(1, 1);
   }
 
   25%,
   70% {
-    transform: perspective(300px) rotateX(-24deg) scale(1.02, 0.95);
+    transform: scale(1.04, 0.93);
   }
 }
 

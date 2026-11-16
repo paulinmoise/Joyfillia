@@ -10,13 +10,11 @@
 /** What the mascot is doing, shown as how it moves. Without one it stays still. */
 export type MascotMood = 'idle' | 'working' | 'waiting'
 
-/** Every move there is. Each has an animation of the same name in mascot.css. */
+/** Every move there is. Each has an animation of the same name in mascot.css.
+ *  All of them face the front: the drawings are flat, so nothing turns round, spins or goes head over heels. */
 export const ACTS = [
   'hop',
   'jump',
-  'turn',
-  'spin',
-  'flip',
   'dance',
   'look-down',
   'look-around',
@@ -32,15 +30,15 @@ export type MascotAct = (typeof ACTS)[number]
 /** What a mascot in each mood may do. A move listed twice is twice as likely. */
 export const REPERTOIRE: Record<MascotMood, readonly MascotAct[]> = {
   // Nothing to do: it looks about, stretches, and now and then amuses itself.
-  idle: ['look-around', 'look-around', 'look-down', 'stretch', 'lean', 'nod', 'wiggle', 'turn', 'spin', 'dance'],
-  // Busy: head down over the work, nodding along, a spin or a dance when it goes well.
-  working: ['look-down', 'look-down', 'nod', 'nod', 'dance', 'dance', 'spin', 'turn', 'flip', 'wiggle'],
+  idle: ['look-around', 'look-around', 'look-down', 'stretch', 'lean', 'nod', 'wiggle', 'dance'],
+  // Busy: head down over the work, nodding along, a dance when it goes well.
+  working: ['look-down', 'look-down', 'nod', 'nod', 'dance', 'dance', 'wiggle', 'stretch'],
   // Needs the Owner: it tries to be seen.
-  waiting: ['hop', 'hop', 'jump', 'wiggle', 'wiggle', 'look-around', 'shake', 'spin']
+  waiting: ['hop', 'hop', 'jump', 'wiggle', 'wiggle', 'look-around', 'shake']
 }
 
 /** What it does when clicked: the showy ones. */
-export const ON_CLICK: readonly MascotAct[] = ['spin', 'flip', 'dance', 'jump', 'turn', 'wiggle']
+export const ON_CLICK: readonly MascotAct[] = ['dance', 'jump', 'wiggle', 'hop']
 
 /** Seconds a mascot rests between two moves: the shortest and the longest. */
 const REST: Record<MascotMood, readonly [number, number]> = { idle: [5, 11], working: [3, 7], waiting: [2.5, 5] }
