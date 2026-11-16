@@ -49,11 +49,11 @@ Known gaps, first:
 1. **A first run with a real key has not been seen.** On a new data folder the three steps were walked with a made-up key: everything up to the model's first answer is real, the answer is not.
 2. **A key is not tested when it is typed.** Hermes's readiness check does not try a key. A wrong one shows as Hermes's own card "… rejected your API key" in the Chief of Staff's conversation, one screen after the step.
 3. **An engine restart while a request waits for Approval loses the request**, and that conversation holds every new message behind "Turn lost during restart" until Discard is pressed. Seen again on 17 November.
-4. **An Agent given its email tools can use them only after GwizaBot is restarted.** Hermes's own reload works on one running conversation and throws away what it had cached.
-5. **A reply by email names no recipient on its card** (`mcp__agentmail__reply_to_message` has none in its arguments). Not seen on the real app.
+4. **An Agent's email tools follow its conversation, not the save.** A conversation that is awake keeps the tools it started with; it has new ones (or loses removed ones) when it next wakes. Closing the app does not restart the engine. Seen on 17 November.
+5. **The Approval card's lines for copies of an email and for a reply are proved by tests only.** AgentMail's own names for those arguments (`cc`, `bcc`, `replyAll`) were not read from its tools.
 6. **An Agent that called itself "Hermes Agent" many times in one conversation may keep saying so there** (keza, on the development data folder). Its instructions carry its name. A new install's Agents are told who they are before their first message.
 7. **Colours cannot be chosen apart from characters**, and there are no pets: the drawings carry their own colours.
-8. **Mission Control greets without the Owner's name**, which the first run now knows.
+8. **Mission Control greets without the Owner's name**, which the first run now knows. More small things the review of 17 November found and left are in the ledger as `Final: minor (deferred)`.
 9. **Hermes's Providers settings page still says "the recommended way to run Hermes"** beside Nous Portal. GwizaBot's first run no longer sends anyone there first.
 10. **In a full run on the development PC two test files stop at their 60-second start-up limit** (`hermes-bots/bot-delete.test.ts`, `hidden-bots.test.ts`), and on 17 November one test of Hermes's task-board plugin timed out as well (`kanban/drawer.test.tsx`). Alone, all three pass. The full run of 17 November: 2,291 passed, 19 skipped.
 
