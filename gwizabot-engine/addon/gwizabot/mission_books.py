@@ -368,6 +368,10 @@ class MissionBooks:
         None. With `may_run` (whether that Agent's Budget is no longer reached), a Task that was
         held back for a Budget is set going again once it may run; a Task that failed for any
         other reason is left as it is.
+
+        The release rests on the plan's check K, which has not been run on the real app: that
+        Hermes tries a Task whose turn GwizaBot refused once more and then parks it, and that a
+        parked Task starts again when it is unblocked.
         """
         mission = self.get(mission_id)
         if mission is None:

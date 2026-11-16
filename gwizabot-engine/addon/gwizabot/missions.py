@@ -367,3 +367,89 @@ def plan_from_text(text: object) -> object:
     if not plan and not tasks:
         return {}
     return {**plan, "tasks": tasks}
+
+
+# ── what the Lead is told ────────────────────────────────────────────────────
+
+_NAME_MAX, _ROLE_MAX = 40, 200
+_FILES_MAX = 10
+
+
+def _one_line(value: object, most: int) -> str:
+    return " ".join(value.split())[:most].rstrip() if isinstance(value, str) else ""
+
+
+def plan_brief(
+    *, mission: int, sentence: str, workspace: str, lead: str, members: Sequence[tuple[str, str, str]],
+    as_text: bool = False,
+) -> str:
+    """What the Lead is sent when the Owner states a Mission. `members` are the Workspace's
+    Members as (id, name, role). With `as_text` the Lead answers in `TEXT_LAYOUT` instead of
+    calling the tool."""
+    listed = []
+    for agent_id, name, role in members:
+        label = ", ".join(part for part in (_one_line(name, _NAME_MAX), _one_line(role, _ROLE_MAX)) if part)
+        listed.append(f"- {agent_id}: {label or agent_id}")
+    how = (
+        "Answer with the Plan in exactly this layout and nothing else. Add TASK 2 and so on, the same way:\n"
+        + TEXT_LAYOUT
+        if as_text
+        else "Answer by calling mission_plan."
+    )
+    return "\n".join(
+        [
+            f"GwizaBot: the Owner gives you Mission {mission} to lead, for the Workspace {workspace}.",
+            "",
+            f'The Mission: "{sentence.strip()}"',
+            "",
+            "Plan it, and do not do the work yourself. Split it into 2 to 6 Tasks, each for one Agent, with a "
+            "finish line for each Task and one for the whole Mission. Name a reviewer who has no Task.",
+            f"Members of {workspace}, by id:",
+            *listed,
+            f"You may also give a Task, or the Review, to yourself ({lead}). Name every Agent by its id.",
+            how,
+        ]
+    )
+
+
+def accept_brief(*, mission: int, sentence: str, owner_email: str, files: Sequence[str], result: str) -> str:
+    """What the Lead is sent once the Owner has accepted the Mission. `files` are the files its
+    Tasks handed back; `result` is what the last Task said, for when there is no file."""
+    files = [name for name in files if isinstance(name, str) and name.strip()][:_FILES_MAX]
+    result = result.strip() if isinstance(result, str) else ""
+    lines = [f'The Owner accepted Mission {mission}: "{sentence.strip()}".']
+    where = "Its files:\n" + "\n".join(f"- {name}" for name in files) if files else ""
+    if not files and not result:
+        lines.append("No Task handed back a result, so there is nothing to send. Tell the Owner so in one sentence.")
+    elif not owner_email.strip():
+        lines.append(
+            "No address is set for emailing the Owner, so send nothing. Tell the Owner here, in a few sentences, "
+            "what the result is."
+        )
+        lines.append(where or f"What the last Task handed back:\n{result}")
+    else:
+        lines.append(
+            f"Email the result to {owner_email.strip()}. The Owner is asked to approve the email before it goes, "
+            "like any other."
+        )
+        if files:
+            lines.append("Attach these files, or put what they say into the email:\n" + "\n".join(f"- {n}" for n in files))
+        else:
+            lines.append(f"No Task handed back a file, so put this result into the email itself:\n{result}")
+    return "\n".join(lines)
+
+
+def send_back_brief(*, mission: int, sentence: str, reviewer: str, verdict: Verdict | None) -> str:
+    """What the Lead is sent when the Owner sends the Mission back: the reviewer's verdict and reasons."""
+    passes = None if verdict is None else verdict.passes
+    said = "it passes" if passes else "it needs changes" if passes is False else "and gave no clear verdict"
+    reasons = "" if verdict is None else verdict.reasons.strip()
+    return "\n".join(
+        [
+            f'The Owner sent Mission {mission} back: "{sentence.strip()}".',
+            f"The reviewer, {reviewer}, said {said}." if passes is not None else f"The reviewer, {reviewer}, did the Review {said}.",
+            f"The reviewer's reasons:\n{reasons}" if reasons else "The reviewer gave no reasons.",
+            "Tell the Owner, in a few sentences, what you would change. Do not start any work and do not hand over "
+            "a new Plan until the Owner asks.",
+        ]
+    )

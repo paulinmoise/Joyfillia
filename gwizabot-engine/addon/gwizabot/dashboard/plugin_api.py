@@ -435,3 +435,256 @@ def set_agent_email(agent_id: str, change: dict = Body(...)) -> dict:
     except Exception:
         raise HTTPException(status_code=503, detail="That Agent's settings could not be written.") from None
     return {"agent": agent_id, "connected": connected, "changed": changed}
+
+
+# ── Missions ─────────────────────────────────────────────────────────────────
+
+_TEXT_PLAN_MAX = 20_000
+
+# Why the Owner cannot decide a Mission that is in that state.
+_NOT_YOURS = {
+    "planning": "Mission {n} is not yours to decide yet: its Lead has not planned it.",
+    "working": "Mission {n} is not yours to decide yet: its Tasks are not all done.",
+    "in_review": "Mission {n} is not yours to decide yet: its Review has not ended.",
+    "failed": "Mission {n} is not yours to decide: one of its Tasks failed. You can stop it.",
+    "stopped": "Mission {n} was stopped. There is nothing to decide.",
+    "accepted": "Mission {n} was already accepted.",
+    "sent_back": "Mission {n} was already sent back to its Lead.",
+}
+
+
+def _board() -> Any:
+    """The one file of the add-on that touches Hermes's task board, or None when it cannot be loaded."""
+    try:
+        return _part("board")
+    except Exception:
+        return None
+
+
+def _mission_books(store: Any) -> Any:
+    return _part("mission_books").MissionBooks(store)
+
+
+def _may_run(store: Any) -> Any:
+    """Whether an Agent's Budget for today is no longer reached: what sets a Task going again that
+    was held back for one. Today is the PC's own day, as it is for the hook that held the Task back.
+    The books are read once for the request, and only when a Task was held back."""
+    from datetime import datetime
+
+    budget, books, read = _part("budget"), _part("books").Books(store), {}
+
+    def may_run(agent: str) -> bool:
+        if not read:
+            read["spent"] = books.spent(since=budget.start_of_day(datetime.now().astimezone()))
+            read["budgets"] = budget.read_budgets(books.setting)
+        return budget.reached(agent, read["spent"], read["budgets"]) is None
+
+    return may_run
+
+
+def _mission_fields(mission: Any) -> dict:
+    kept = asdict(mission)
+    kept.pop("lead_session", None)  # which conversation the Lead planned in is the add-on's own business
+    return kept
+
+
+def _task_fields(kept: Any, state: Any) -> dict:
+    return {
+        "position": kept.position, "title": kept.title, "agent": kept.agent, "kind": kept.kind, "what": kept.what,
+        "finish_line": kept.finish_line, "after": list(kept.after),
+        # None: the task board could not be read. Never a guess.
+        "state": None if state is None else {
+            "status": state.status, "started_at": state.started_at, "ended_at": state.ended_at, "result": state.result,
+            "summary": state.summary, "files": list(state.files), "failed_reason": state.failed_reason,
+            "paused_for": state.paused_for,
+        },
+    }
+
+
+def _spent_fields(spent: Any) -> dict:
+    return {
+        "company": spent.company, "by_agent": spent.by_agent, "unpriced_calls": spent.unpriced_calls,
+        "unpriced_models": list(spent.unpriced_models), "unpriced_by_agent": spent.unpriced_by_agent,
+        "on_plan_calls": spent.on_plan_calls, "on_plan_by_agent": spent.on_plan_by_agent,
+    }
+
+
+def _page(seen: Any, books: Any) -> dict:
+    """One Mission as its page shows it: its Plan, each Task with its state, the Review's verdict,
+    what it waits for, and what it cost."""
+    return {
+        "mission": _mission_fields(seen.mission),
+        "board": seen.board,
+        "waiting_reason": seen.waiting_reason,
+        "tasks": [_task_fields(kept, state) for kept, state in seen.tasks],
+        "review": None if seen.review is None else _task_fields(*seen.review),
+        "verdict": None if seen.verdict is None else asdict(seen.verdict),
+        "cost": _spent_fields(books.cost(seen.mission.id)),
+    }
+
+
+def _line(seen: Any) -> dict:
+    """One Mission as one line of the list: no Task's own words, only how far it is."""
+    states = [state for _, state in [*seen.tasks, *([seen.review] if seen.review else [])] if state is not None]
+    return {
+        "mission": _mission_fields(seen.mission),
+        "board": seen.board,
+        "waiting_reason": seen.waiting_reason,
+        "tasks_total": len(seen.tasks),
+        "tasks_done": sum(1 for _, state in seen.tasks if state is not None and state.status == "done"),
+        "working": sorted({state.agent for state in states if state.status == "running"}),
+        "reviewer": seen.mission.reviewer,
+    }
+
+
+def _looked(books: Any, mission_id: int, store: Any) -> Any:
+    seen = books.look(mission_id, _board(), may_run=_may_run(store))
+    if seen is None:
+        raise HTTPException(status_code=404, detail=f"There is no Mission {mission_id}.")
+    return seen
+
+
+@router.post("/missions")
+def state_mission(asked: dict = Body(...)) -> dict:
+    """The Owner states a Mission in one sentence. It is opened, and the answer carries the brief
+    the desktop sends to its Lead. Nothing is spent here: the brief is the first paid call."""
+    attach, access = _part("attach"), _part("access")
+    as_text = asked.get("plan_as_text", False)
+    if not isinstance(as_text, bool):
+        raise HTTPException(status_code=422, detail="The Plan is asked for as text or it is not.")
+    workspace_id = asked.get("workspace_id")
+    if not isinstance(workspace_id, int) or isinstance(workspace_id, bool):
+        raise HTTPException(status_code=422, detail="A Mission belongs to a Workspace.")
+    lead = asked.get("lead") or access.CHIEF_OF_STAFF
+    if not isinstance(lead, str) or lead not in attach.agent_homes(_root()):
+        raise HTTPException(status_code=422, detail=f"There is no Agent {lead} to lead it.")
+    with _store() as store, _refusals():
+        workspace = next((w for w in store.workspaces() if w.id == workspace_id), None)
+        if workspace is None:
+            raise LookupError(f"There is no Workspace {workspace_id}.")
+        if not set(workspace.member_ids) - {lead}:
+            # A Plan needs a reviewer that has no Task: with nobody but the Lead, none could ever be accepted.
+            raise ValueError(
+                "A Mission needs its Lead and at least one other Agent. "
+                f"Add a Member to {workspace.name} on the Brain screen first."
+            )
+        mission = _mission_books(store).open(asked.get("sentence"), workspace_id, lead, asked.get("model") or "")
+        named = {member.agent_id: member for member in _staff(store).all()}
+        members = [
+            (agent, named[agent].name if agent in named else agent, named[agent].role if agent in named else "")
+            for agent in workspace.member_ids
+        ]
+        brief = _part("missions").plan_brief(
+            mission=mission.id, sentence=mission.sentence, workspace=workspace.name, lead=lead, members=members,
+            as_text=as_text,
+        )
+        return {"mission": _mission_fields(mission), "brief": brief}
+
+
+@router.get("/missions")
+def list_missions(today_from: str = Query(..., description="Local midnight, as a UTC time.")) -> dict:
+    """Every Mission that is not finished, whatever day it started on, then the ones that finished
+    since `today_from`. A Task held back for a Budget is set going again here too, once it may run."""
+    with _store() as store:
+        books, board, may_run = _mission_books(store), _board(), _may_run(store)
+        lines = [
+            _line(books.look(mission.id, board, may_run=may_run))
+            for mission in books.list(limit=_MAX_LIST, finished_since=today_from)
+        ]
+    try:
+        reachable = board is not None and board.states([]) is not None
+    except Exception:
+        reachable = False
+    return {"missions": lines, "board": reachable and all(line["board"] for line in lines)}
+
+
+@router.get("/missions/{mission_id}")
+def mission(mission_id: int) -> dict:
+    """One Mission as it is now, read from the store and the task board. A Task that was held back
+    for a Budget is set going again when that Budget is no longer reached."""
+    with _store() as store:
+        books = _mission_books(store)
+        return _page(_looked(books, mission_id, store), books)
+
+
+@router.post("/missions/{mission_id}/stop")
+def stop_mission(mission_id: int) -> dict:
+    """The Owner stops a Mission: no Task of it starts afterwards, and what runs is ended. Stopping
+    twice is stopping once. A Mission that was accepted is left as it is."""
+    with _store() as store:
+        books = _mission_books(store)
+        if books.stop(mission_id, _board()) is None:
+            raise HTTPException(status_code=404, detail=f"There is no Mission {mission_id}.")
+        return _page(_looked(books, mission_id, store), books)
+
+
+def _freshly_seen(books: Any, mission_id: int, store: Any) -> Any:
+    """The Mission as the task board has it now, for the Owner's call. Whether it is the Owner's to
+    decide is the store's to say (`_called`); a Mission the board cannot vouch for is not decided."""
+    seen = _looked(books, mission_id, store)
+    if not seen.board and seen.mission.state not in ("accepted", "sent_back", "stopped"):
+        raise HTTPException(
+            status_code=409, detail=f"The task board cannot be reached, so Mission {mission_id} cannot be decided now."
+        )
+    return seen
+
+
+def _called(books: Any, mission_id: int, call: str) -> Any:
+    """Keep the Owner's call, or answer 409 with why the Mission is not theirs to decide: its
+    Review has not ended, it failed or was stopped, or it was decided already."""
+    try:
+        return books.owners_call(mission_id, call)
+    except _part("mission_books").NotYours as elsewhere:
+        raise HTTPException(status_code=409, detail=_NOT_YOURS[elsewhere.state].format(n=mission_id)) from None
+
+
+@router.post("/missions/{mission_id}/accept")
+def accept_mission(mission_id: int) -> dict:
+    """The Owner accepts a Mission whose Review has ended. The answer carries the brief for its
+    Lead: email the result to the Owner. That email waits for Approval like any other. The Lead is
+    asked once: a second accept answers 409 and gives no brief."""
+    with _store() as store:
+        books = _mission_books(store)
+        seen = _freshly_seen(books, mission_id, store)
+        handed = [state for _, state in seen.tasks if state is not None]
+        files = list(dict.fromkeys(name for state in handed for name in state.files))
+        result = next((state.summary or state.result for state in reversed(handed) if state.summary or state.result), "")
+        owner_email = _staff(store).company().owner_email
+        accepted = _called(books, mission_id, "accepted")
+        brief = _part("missions").accept_brief(
+            mission=mission_id, sentence=accepted.sentence, owner_email=owner_email, files=files, result=result
+        )
+        return {"mission": _mission_fields(accepted), "brief": brief}
+
+
+@router.post("/missions/{mission_id}/send-back")
+def send_mission_back(mission_id: int) -> dict:
+    """The Owner sends a Mission back to its Lead. The answer carries the brief for the Lead, with
+    the reviewer's verdict and reasons."""
+    with _store() as store:
+        books = _mission_books(store)
+        seen = _freshly_seen(books, mission_id, store)
+        sent_back = _called(books, mission_id, "sent_back")
+        brief = _part("missions").send_back_brief(
+            mission=mission_id, sentence=sent_back.sentence, reviewer=sent_back.reviewer, verdict=seen.verdict
+        )
+        return {"mission": _mission_fields(sent_back), "brief": brief}
+
+
+@router.post("/missions/{mission_id}/plan")
+def plan_from_the_leads_reply(mission_id: int, reply: dict = Body(...)) -> dict:
+    """The Plan as the Lead wrote it in a reply, in the fixed layout: the way in for a model that
+    cannot fill in the tool. It is checked and started exactly as a Plan handed over through the
+    tool is. `words` is what the Lead is to be told."""
+    text, session = reply.get("text"), reply.get("session_id", "")
+    if not isinstance(text, str) or len(text) > _TEXT_PLAN_MAX or not isinstance(session, str):
+        raise HTTPException(status_code=422, detail="The Lead's reply is text of at most 20,000 characters.")
+    with _store() as store:
+        books = _mission_books(store)
+        kept = books.get(mission_id)
+        if kept is None:
+            raise HTTPException(status_code=404, detail=f"There is no Mission {mission_id}.")
+        answer = books.hand_over(
+            mission_id, _part("missions").plan_from_text(text), agent=kept.lead, session=session, board=_board()
+        )
+        return {"accepted": answer.ok, "words": answer.words, "mission": _mission_fields(books.get(mission_id))}
