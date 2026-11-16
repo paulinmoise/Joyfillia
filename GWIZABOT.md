@@ -40,18 +40,40 @@ pnpm run test:desktop:platforms
 
 The results on the untouched release are recorded in `..\gwizabot\docs\research\2026-11-16-fork-first-run.md`. A failure listed there is not a GwizaBot regression.
 
-## Stage 4, in progress (16 November 2026)
+## Stage 4: Stage A is built (17 November 2026)
 
-The plan is `..\gwizabot\docs\superpowers\plans\2026-11-16-plan-4-setup-and-missions.md`; its ledger is `..\gwizabot\docs\research\2026-11-16-plan-4-ledger.md`. Built so far:
+The plan is `..\gwizabot\docs\superpowers\plans\2026-11-16-plan-4-setup-and-missions.md`; its ledger, with every decision as a `Ruling:` line, is `..\gwizabot\.superpowers\sdd\2026-11-16-plan-4-setup-and-missions\progress.md`; what was run on the real app is in `..\gwizabot\docs\research\2026-11-17-plan-4-checks.md`. Stage A (a Company that works from nothing) is built. It is **done** only when the Owner has started GwizaBot on a new data folder with his own key, hired an Agent and approved a test email. Stage B (Missions) is not started.
 
-- **Customise an Agent.** The Owner gives any Agent a name (any script) and one of the eight characters; both live in the Agent's own record, `ui_meta.gwizabot`, written with `profiles.configure`. GwizaBot's screens read them through `agents.ts` and `looks.ts`; Hermes's kept screens through `hermes-bots/first-agent.ts` (`ownerGivenName`) and `gwizabot/face.tsx`. The first Agent is "Gwiza" until renamed; its tag is `@gbot` until then.
-- **Settings.** `attach.py` now also writes, for every Agent, `auth.adopt_external_logins: false` (no borrowed Claude Code or Codex sign-ins), an answered "no" to the usage-statistics question and `onboarding.profile_build: off`; and for the Company, in the first Agent's folder, `onboarding.run: false` and `kanban.max_in_progress` from the PC's memory.
+Known gaps, first:
 
-Known gaps of what is built so far:
+1. **A first run with a real key has not been seen.** On a new data folder the three steps were walked with a made-up key: everything up to the model's first answer is real, the answer is not.
+2. **A key is not tested when it is typed.** Hermes's readiness check does not try a key. A wrong one shows as Hermes's own card "… rejected your API key" in the Chief of Staff's conversation, one screen after the step.
+3. **An engine restart while a request waits for Approval loses the request**, and that conversation holds every new message behind "Turn lost during restart" until Discard is pressed. Seen again on 17 November.
+4. **An Agent given its email tools can use them only after GwizaBot is restarted.** Hermes's own reload works on one running conversation and throws away what it had cached.
+5. **A reply by email names no recipient on its card** (`mcp__agentmail__reply_to_message` has none in its arguments). Not seen on the real app.
+6. **An Agent that called itself "Hermes Agent" many times in one conversation may keep saying so there** (keza, on the development data folder). Its instructions carry its name. A new install's Agents are told who they are before their first message.
+7. **Colours cannot be chosen apart from characters**, and there are no pets: the drawings carry their own colours.
+8. **Mission Control greets without the Owner's name**, which the first run now knows.
+9. **Hermes's Providers settings page still says "the recommended way to run Hermes"** beside Nous Portal. GwizaBot's first run no longer sends anyone there first.
+10. **In a full run on the development PC two test files stop at their 60-second start-up limit** (`hermes-bots/bot-delete.test.ts`, `hidden-bots.test.ts`), and on 17 November one test of Hermes's task-board plugin timed out as well (`kanban/drawer.test.tsx`). Alone, all three pass. The full run of 17 November: 2,291 passed, 19 skipped.
 
-1. **A renamed Agent still introduces itself with its old name.** Its instructions (`SOUL.md`) are written in the plan's Task 3. A standing conversation keeps old instructions until `hermes -p <agent> sessions refresh-prompts` is run.
-2. **Colours cannot be chosen apart from characters**, and there are no pets: the drawings carry their own colours.
-3. **Two test files stop at their 60-second start-up limit in a full run on the development PC** (`hermes-bots/bot-delete.test.ts`, `hidden-bots.test.ts`); alone they pass.
+What is built:
+
+- **Settings every Agent and the Company get** (`attach.py`): no borrowed Claude Code or Codex sign-ins (`auth.adopt_external_logins: false`), no Nous free tier, no Hermes setup chat (`onboarding.run: false`), no offer to build a profile of the user, and a limit on Tasks at once from the PC's memory.
+- **Customise an Agent.** A name in any script, a role and one of the eight characters, kept in the Agent's own record (`ui_meta.gwizabot`, written with `profiles.configure`). GwizaBot's screens read them through `agents.ts` and `looks.ts`; Hermes's kept screens through `hermes-bots/first-agent.ts` and `gwizabot/face.tsx`.
+- **Who an Agent is.** `identity.py` writes each Agent's text about itself (name, role, Company, Owner); the desktop hands it to Hermes (`staff/identity.ts`) and asks standing conversations to take it up. A text the Owner wrote is never replaced. Settings has "Your Company".
+- **Hire an Agent** (`hiring/`): GwizaBot's own dialog. A new Agent is created already told who it is, joins the Brain and its Workspace, and says hello once. A hire that breaks off shows as "Not finished" with one button.
+- **Plan usage.** A call on a subscription plan reads "on your plan", never `$0.00`, and is in no Budget. The Claude plan sign-in rows are not offered.
+- **The first run** (`setup/`): `/welcome`, three steps worked out from what the engine holds (`steps.ts`): your name and your Company's name; one OpenRouter key, handed to Hermes's own key store, with the Company started on `STARTER_MODEL` (`settings/keys.ts`); meet the Chief of Staff. The sidebar sends an Owner who is not set up from Mission Control to it (`useSetup.ts`). Web API: `GET /setup`, `PUT /setup {done}`. A Company in use before the first run existed counts as through it; `PUT /setup {"done": false}` asks for it again.
+- **An Agent's email** (`attach.py`, `settings/email.ts`): AgentMail as a connected app in the Agent's own settings (`mcp_servers.agentmail`), the key named as `${AGENTMAIL_API_KEY}` and never written; eleven tools, reading and sending. Settings gives the tools when a key is saved and has "Send a test email". Web API: `GET /agents/email`, `PUT /agents/{id}/email {connected}`.
+
+Marked edits to Hermes's desktop files added in this stage (`git grep -n "GWIZABOT:"` lists all):
+
+- `app/contrib/wiring.tsx`: Hermes's provider picker is not put on screen until GwizaBot's first run is done, unless it is asked for. On a new data folder it covered the whole window.
+- `app/chat/composer/status-stack/index.tsx`: the question "Share usage stats? … Share with Nous" is never put to the Owner. Hermes drops a stored "no" whenever its settings are saved and asked again.
+- `api/config.ts`: the Claude plan sign-in rows are left out of the lists both of Hermes's screens read.
+
+To try a first run: prepare a new data folder with `python gwizabot-engine/install.py` (with `HERMES_HOME` pointing at it) **before** the first start, and give the app new storage of its own with `HERMES_DESKTOP_USER_DATA_DIR`, or Hermes's browser storage from earlier use is seen.
 
 ## State after stage 3 (16 November 2026)
 
