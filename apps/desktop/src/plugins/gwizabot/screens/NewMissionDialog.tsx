@@ -11,10 +11,16 @@ import { AGENT_FIELD } from './CharacterPicker'
 
 const text = t.missions.create
 const BRAIN = '/brain'
+/** The engine's own page for the keys of model providers. (`?tab=keys` is its page for tool keys.) */
+const ENGINE_KEYS = '/settings?tab=providers&pview=keys'
 /** The engine takes a sentence of up to 2,000 characters (`SENTENCE_MAX` in mission_books.py). */
 const SENTENCE_MAX = 2000
 
-type Phase = { kind: 'form' } | { kind: 'not-delivered'; missionId: number; leadName: string } | { kind: 'starting' }
+type Phase =
+  | { kind: 'form' }
+  | { kind: 'no-model'; leadName: string }
+  | { kind: 'not-delivered'; missionId: number; leadName: string }
+  | { kind: 'starting' }
 
 /** Start a Mission: what should be done in one sentence, the Workspace it belongs to, and the
  *  Agent that leads it. Starting is said plainly to cost more than a message, and happens once. */
@@ -44,7 +50,9 @@ export function NewMissionDialog({ onClose }: { onClose: () => void }) {
     setError(null)
     setPhase({ kind: 'starting' })
     void startMission({ sentence: sentence.trim(), workspaceId, lead, leadName }).then(done => {
-      if (!done.ok) {
+      if (!done.ok && done.noModel) {
+        setPhase({ kind: 'no-model', leadName })
+      } else if (!done.ok) {
         setError(done.refused ?? text.failed)
         setPhase({ kind: 'form' })
       } else if (done.delivered) {
@@ -138,12 +146,27 @@ export function NewMissionDialog({ onClose }: { onClose: () => void }) {
             {text.notDelivered(phase.missionId, phase.leadName)}
           </p>
         )}
+        {phase.kind === 'no-model' && (
+          <p className="text-small font-semibold text-stop-ink" role="alert">
+            {text.noModel(phase.leadName)}
+          </p>
+        )}
 
         <div className="flex justify-end gap-2">
           <Button onClick={onClose} size="md" variant="outline">
-            {phase.kind === 'not-delivered' ? text.close : text.cancel}
+            {phase.kind === 'not-delivered' || phase.kind === 'no-model' ? text.close : text.cancel}
           </Button>
-          {phase.kind === 'not-delivered' ? (
+          {phase.kind === 'no-model' ? (
+            <Button
+              onClick={() => {
+                goTo(ENGINE_KEYS)
+                onClose()
+              }}
+              size="md"
+            >
+              {text.connectModel}
+            </Button>
+          ) : phase.kind === 'not-delivered' ? (
             <Button
               onClick={() => {
                 goTo(missionPath(phase.missionId))

@@ -97,6 +97,8 @@ export const missions = {
     cancel: 'Cancel',
     close: 'Close',
     failed: 'The Mission could not be started. Try again.',
+    noModel: (name: string) => `${name} cannot answer yet: no model is connected. No Mission was started.`,
+    connectModel: 'Connect a model',
     notDelivered: (n: number, name: string) =>
       `Mission ${n} was created, but its brief did not reach ${name}. It is in ${name}'s message box: open the conversation and send it, or stop the Mission.`,
     openMission: 'Open the Mission'

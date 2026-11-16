@@ -156,6 +156,21 @@ describe('NewMissionDialog', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it('says so when the Lead has no model to answer with, and leads to connecting one', async () => {
+    hermes.startMission.mockResolvedValue({ ok: false, refused: null, noModel: true })
+    show()
+    type('Compare two suppliers')
+    fireEvent.click(startButton())
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Gwiza cannot answer yet: no model is connected. No Mission was started.'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Connect a model' }))
+
+    expect(hermes.goTo).toHaveBeenCalledWith('/settings?tab=providers&pview=keys')
+    expect(onClose).toHaveBeenCalled()
+  })
+
   it('with no Workspace says what to do first, and starts nothing', () => {
     brain.useWorkspaces.mockReturnValue([])
     show()

@@ -152,7 +152,7 @@ function Missions({ missions, names }: { missions: ReturnType<typeof useMissions
   }
 
   return (
-    <Card title={missionText.title} trailing={<Button className="ml-auto" onClick={() => setStarting(true)}>{missionText.start}</Button>}>
+    <Card title={missionText.title} trailing={<Button className="-my-1 ml-auto" onClick={() => setStarting(true)}>{missionText.start}</Button>}>
       {missions.unreachable && missions.known && <p className="text-small font-semibold text-ink-soft">{missionText.stale}</p>}
       {!missions.board && <p className="text-small font-semibold text-ink-soft">{missionText.boardAway}</p>}
       {!missions.known ? (

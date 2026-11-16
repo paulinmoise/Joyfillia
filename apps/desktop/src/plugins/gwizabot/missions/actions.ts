@@ -12,13 +12,18 @@ export interface MissionDeps {
   /** Sends `text` into that Agent's own conversation, as if the Owner had typed it there.
    *  Rejects when it did not go out; the words are then left in that Agent's message box. */
   send: (agentId: string, text: string) => Promise<void>
+  /** Whether a model is connected that this Agent can answer with: the engine's own check. */
+  canAnswer: (agentId: string) => Promise<boolean>
   /** Tells the Owner something went wrong. The screen that asked may be gone by then: sending
    *  to an Agent opens that Agent's conversation. */
   tell: (message: string) => void
 }
 
-/** `refused` is the engine's own sentence, or null when it gave none (it could not be reached). */
-export type Done = { ok: false; refused: null | string } | { ok: true; mission: Mission; delivered: boolean }
+/** `refused` is the engine's own sentence, or null when it gave none (it could not be reached).
+ *  `noModel`: nothing was started, because the Lead has no model to answer with. */
+export type Done =
+  | { ok: false; refused: null | string; noModel?: true }
+  | { ok: true; mission: Mission; delivered: boolean }
 
 async function brief(
   asked: () => Promise<Briefed>,
@@ -47,12 +52,22 @@ async function brief(
 }
 
 /** Starts a Mission: the engine opens it, and its brief then goes to the Lead's conversation,
- *  which is the first thing that costs anything. Never rejects. */
-export function startMission(
+ *  which is the first thing that costs anything. A Lead that cannot answer is asked nothing and
+ *  gets no Mission: it would sit in "Planning" with nobody to plan it. Never rejects. */
+export async function startMission(
   asked: { sentence: string; workspaceId: number; lead: string; leadName: string; model?: string },
   deps: MissionDeps
 ): Promise<Done> {
   const model = asked.model?.trim()
+
+  try {
+    if (!(await deps.canAnswer(asked.lead))) {
+      return { ok: false, refused: null, noModel: true }
+    }
+  } catch {
+    // Whether the Lead can answer could not be told. Nothing is started on a guess.
+    return { ok: false, refused: null }
+  }
 
   return brief(
     () => deps.start({ sentence: asked.sentence.trim(), workspaceId: asked.workspaceId, lead: asked.lead, ...(model ? { model } : {}) }),

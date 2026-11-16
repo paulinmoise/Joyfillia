@@ -105,6 +105,7 @@ interface MockHost {
   }
   composer: { submit: ReturnType<typeof vi.fn>; setDraft: ReturnType<typeof vi.fn> }
   notify: ReturnType<typeof vi.fn>
+  request: ReturnType<typeof vi.fn>
 }
 
 const host = sdkHost as unknown as MockHost
@@ -780,6 +781,11 @@ describe('sendTestEmail', () => {
 })
 
 describe('a Mission', () => {
+  beforeEach(() => {
+    // The engine says the Lead can answer.
+    host.request.mockResolvedValue({ ok: true })
+  })
+
   const ASKED = { sentence: 'Compare two suppliers', workspaceId: 1, lead: 'keza', leadName: 'Keza' }
   const MISSION = { id: 3, lead: 'keza' } as never
 
@@ -803,6 +809,32 @@ describe('a Mission', () => {
     expect(started).toMatchObject({ ok: true, delivered: false })
     expect(host.notify).toHaveBeenCalledTimes(1)
     expect(host.notify.mock.calls[0][0]).toMatchObject({ kind: 'error', message: expect.stringContaining('Mission 3 was created') })
+  })
+
+  it('says it once: no notice while the screen that says it is still the one in the window', async () => {
+    world.open = vi.fn(async () => null)
+    window.location.hash = '#/mission-control'
+
+    await hermes.startMission(ASKED)
+    expect(host.notify).not.toHaveBeenCalled()
+
+    window.location.hash = '#/mission?id=3'
+    await hermes.decideMission(MISSION, 'accept', 'Keza')
+    expect(host.notify).not.toHaveBeenCalled()
+
+    // The Lead's conversation opened and the send then failed: the screen that asked is gone.
+    window.location.hash = '#/chat-somewhere'
+    await hermes.decideMission(MISSION, 'send-back', 'Keza')
+    expect(host.notify).toHaveBeenCalledTimes(1)
+    window.location.hash = ''
+  })
+
+  it('starts no Mission for a Lead that has no model to answer with', async () => {
+    host.request.mockResolvedValue({ ok: false })
+
+    expect(await hermes.startMission(ASKED)).toEqual({ ok: false, refused: null, noModel: true })
+    expect(host.request).toHaveBeenCalledWith('setup.runtime_check', { profile: 'keza' })
+    expect(world.missions.start).not.toHaveBeenCalled()
   })
 
   it("gives the Lead the Owner's call in the Lead's own conversation", async () => {

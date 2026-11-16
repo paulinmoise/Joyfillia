@@ -257,13 +257,22 @@ export function sendTestEmail(agentId: string): Promise<void> {
   )
 }
 
-const missionDeps: MissionDeps = {
-  start: asked => missionsApi.start(asked),
-  accept: id => missionsApi.accept(id),
-  sendBack: id => missionsApi.sendBack(id),
-  // Nothing is said here when it does not go out: the action says it, with the Mission's number.
-  send: (agentId, text) => senderTo(agentId, () => {})(text),
-  tell: message => host.notify({ kind: 'error', message })
+/** What a Mission's actions need. `from` is the page that asks: while it is still the one in the
+ *  window it says what went wrong itself, so the Owner is told once, not twice. */
+function missionDeps(from: string): MissionDeps {
+  return {
+    start: asked => missionsApi.start(asked),
+    accept: id => missionsApi.accept(id),
+    sendBack: id => missionsApi.sendBack(id),
+    // Nothing is said here when it does not go out: the action says it, with the Mission's number.
+    send: (agentId, text) => senderTo(agentId, () => {})(text),
+    canAnswer: agentCanAnswer,
+    tell: message => {
+      if (!stillOn(from)) {
+        host.notify({ kind: 'error', message })
+      }
+    }
+  }
 }
 
 /** Starts a Mission and sends its brief into the Lead's own conversation, which then opens.
@@ -275,18 +284,20 @@ export function startMission(asked: {
   leadName: string
   model?: string
 }): Promise<Done> {
-  return start(asked, missionDeps)
+  return start(asked, missionDeps(MISSION_CONTROL))
 }
 
 /** The Owner's call on a Mission, then the word of it to the Lead, in the Lead's own
  *  conversation: after Accept, that is where the email waits for Approval. Never rejects. */
 export function decideMission(mission: Mission, call: 'accept' | 'send-back', leadName: string): Promise<Done> {
-  return decide(mission, call, leadName, missionDeps)
+  return decide(mission, call, leadName, missionDeps(MISSION_PAGE))
 }
 
 /** One page shows any Mission: Hermes's routes are one fixed word each, so the Mission's number
  *  follows as `?id=`. */
 export const MISSION_PAGE = '/mission'
+/** Where a Mission is started from. */
+const MISSION_CONTROL = '/mission-control'
 
 export function missionPath(id: number): string {
   return `${MISSION_PAGE}?id=${id}`

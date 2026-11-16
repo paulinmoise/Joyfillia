@@ -33,6 +33,7 @@ beforeEach(() => {
     accept: vi.fn(async () => (order.push('accept'), { mission: mission({ state: 'accepted' }), brief: 'The Owner accepted Mission 3…' })),
     sendBack: vi.fn(async () => (order.push('sendBack'), { mission: mission({ state: 'sent_back' }), brief: 'The Owner sent Mission 3 back…' })),
     send: vi.fn(async () => void order.push('send')),
+    canAnswer: vi.fn(async () => (order.push('canAnswer'), true)),
     tell: vi.fn()
   }
 })
@@ -41,7 +42,8 @@ describe('startMission', () => {
   it('opens the Mission, then sends its brief to the Lead, once', async () => {
     const started = await startMission(ASKED, deps)
 
-    expect(order).toEqual(['start', 'send'])
+    expect(order).toEqual(['canAnswer', 'start', 'send'])
+    expect(deps.canAnswer).toHaveBeenCalledWith('keza')
     expect(deps.start).toHaveBeenCalledWith({ sentence: 'Compare two suppliers', workspaceId: 1, lead: 'keza' })
     expect(deps.send).toHaveBeenCalledTimes(1)
     expect(deps.send).toHaveBeenCalledWith('keza', 'GwizaBot: the Owner gives you Mission 3…')
@@ -80,6 +82,21 @@ describe('startMission', () => {
     expect(deps.send).toHaveBeenCalledTimes(1) // never sent a second time: that would be a second paid call
   })
 
+  it('opens no Mission while its Lead cannot answer: no model is connected', async () => {
+    deps.canAnswer.mockResolvedValue(false)
+
+    expect(await startMission(ASKED, deps)).toEqual({ ok: false, refused: null, noModel: true })
+    expect(deps.start).not.toHaveBeenCalled()
+    expect(deps.send).not.toHaveBeenCalled()
+  })
+
+  it('opens no Mission when it cannot be told whether the Lead can answer', async () => {
+    deps.canAnswer.mockRejectedValue(new Error('the engine did not answer'))
+
+    expect(await startMission(ASKED, deps)).toEqual({ ok: false, refused: null })
+    expect(deps.start).not.toHaveBeenCalled()
+  })
+
   it('names a model for every Task only when one was chosen', async () => {
     await startMission({ ...ASKED, model: ' strong/model ' }, deps)
 
@@ -91,7 +108,7 @@ describe('decideMission', () => {
   it('accepts, then asks the Lead once to email the result', async () => {
     const decided = await decideMission(mission({ state: 'for_owner' }), 'accept', 'Keza', deps)
 
-    expect(order).toEqual(['accept', 'send'])
+    expect(order).toEqual(['accept', 'send']) // the Lead planned this Mission: it is not asked again whether it can answer
     expect(deps.accept).toHaveBeenCalledWith(3)
     expect(deps.send).toHaveBeenCalledWith('keza', 'The Owner accepted Mission 3…')
     expect(decided).toEqual({ ok: true, mission: mission({ state: 'accepted' }), delivered: true })

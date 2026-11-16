@@ -250,6 +250,17 @@ describe('Mission', () => {
     expect(hermes.decideMission).toHaveBeenCalledWith(record('for_owner'), 'accept', 'Gwiza')
   })
 
+  it('says on the page when the decision was kept but the Lead was not reached', async () => {
+    hermes.decideMission.mockResolvedValue({ ok: true, mission: record('accepted'), delivered: false })
+    shows(page('for_owner', REVIEWED))
+    render(<Mission />)
+    fireEvent.click(button('Accept')!)
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      "Done, but the message did not reach Gwiza. It is in Gwiza's message box: open the conversation and send it."
+    )
+  })
+
   it('sends back with the same care', async () => {
     shows(page('for_owner', REVIEWED))
     render(<Mission />)

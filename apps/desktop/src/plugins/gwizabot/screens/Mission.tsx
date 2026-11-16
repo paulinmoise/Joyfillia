@@ -195,6 +195,9 @@ function Actions({
       .then(done => {
         if (!done.ok) {
           setError(done.refused ?? text.actions.failed)
+        } else if (!done.delivered) {
+          // The decision is kept. Still on this page means the Lead's conversation never opened.
+          setError(text.actions.notDelivered(leadName))
         }
       })
       // Whatever happened, the page is read again: another window may have decided meanwhile.
