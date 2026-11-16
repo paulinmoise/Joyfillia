@@ -1,7 +1,7 @@
 // The name and the character the Owner gives an Agent. Nothing about an Agent's look is fixed.
 import { describe, expect, it } from 'vitest'
 
-import { asChiefOfStaff, checkedLook, CHIEF_OF_STAFF_ID, faceOf, type ProfileRow, toAgent } from './agents'
+import { asChiefOfStaff, checkedLook, checkedRole, CHIEF_OF_STAFF_ID, faceOf, type ProfileRow, toAgent } from './agents'
 import { t } from './i18n'
 
 const agent = (row: ProfileRow) => toAgent(row, { now: 0, waiting: new Set() })
@@ -14,7 +14,7 @@ describe('the name the Owner gave an Agent', () => {
 
   it('gives way to the older names when it is blank or not text', () => {
     expect(agent({ name: 'keza', display_name: 'Keza', ui_meta: own({ name: '  ' }) }).name).toBe('Keza')
-    expect(agent({ name: 'keza', ui_meta: own({ name: 7 }) }).name).toBe('keza')
+    expect(agent({ name: 'keza', ui_meta: own({ name: 7 }) }).name).toBe('Keza')
   })
 
   it('is kept for the Chief of Staff too', () => {
@@ -59,5 +59,22 @@ describe('checkedLook', () => {
 
   it('refuses a character that is not one of ours', () => {
     expect(checkedLook({ name: 'Celine', mascot: 'unicorn' })).toEqual({ refused: 'Pick one of the characters.' })
+  })
+})
+
+describe('checkedRole', () => {
+  it('takes one sentence, trimmed', () => {
+    expect(checkedRole('  Researcher for the bakery ')).toBe('Researcher for the bakery')
+  })
+
+  it('may be left empty', () => {
+    expect(checkedRole('   ')).toBe('')
+  })
+
+  it.each([
+    ['Researcher\nand more', 'A role is one line.'],
+    ['x'.repeat(201), 'A role is at most 200 characters.']
+  ])('refuses the role %j', (role, reason) => {
+    expect(checkedRole(role)).toEqual({ refused: reason })
   })
 })

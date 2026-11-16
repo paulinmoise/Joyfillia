@@ -114,6 +114,21 @@ export function checkedLook(typed: { name: string; mascot: unknown }): { name: s
   return isMascot(typed.mascot) ? { name, mascot: typed.mascot } : { refused: refusals.noMascot }
 }
 
+/** The longest role an Agent can be given: one sentence. */
+export const ROLE_MAX = 200
+
+/** The role the Owner typed for an Agent, checked. It may be left empty. */
+export function checkedRole(typed: string): string | { refused: string } {
+  const refusals = t.shell.look.refused
+  const role = typed.trim()
+
+  if (/[\r\n]/.test(role)) {
+    return { refused: refusals.roleOneLine }
+  }
+
+  return [...role].length > ROLE_MAX ? { refused: refusals.roleTooLong(ROLE_MAX) } : role
+}
+
 /** The look in an Agent's own record: only a real name and a real character count. */
 export function lookFrom(uiMeta: unknown): Look {
   const own = ownRecord(uiMeta)
@@ -149,6 +164,12 @@ export function relativeAge(lastActiveAt: number | null | undefined, now: number
   return `${Math.floor(age / DAY)}d`
 }
 
+/** An Agent nobody named goes by its id, written as a name: "keza" as "Keza". The engine tells
+ *  the Agent the same (`member` in gwizabot-engine/addon/gwizabot/staff.py). */
+function asName(id: string): string {
+  return id.replace(/\b\w/g, letter => letter.toUpperCase())
+}
+
 export function toAgent(row: ProfileRow, ctx: { now: number; waiting: ReadonlySet<string> }): GwizaAgent {
   const meta = record(row.ui_meta)
   const roster = record(meta[ROSTER_KEY])
@@ -161,7 +182,7 @@ export function toAgent(row: ProfileRow, ctx: { now: number; waiting: ReadonlySe
   return {
     id: row.name,
     // The name and role the Owner gave it in GwizaBot come first; older ones are kept as fallbacks.
-    name: text(own.name) || text(row.display_name) || row.name,
+    name: text(own.name) || text(row.display_name) || asName(row.name),
     role: text(own.role) || text(roster.title),
     mascot: faceOf(row.name, own.mascot),
     // Set by `placeInWorkspaces` from the Brain's register, the one record of who is where.
@@ -214,7 +235,7 @@ export function groupByWorkspace(agents: GwizaAgent[]): { workspace: string | nu
 export function asChiefOfStaff(agent: GwizaAgent, labels: { name: string; role: string }): GwizaAgent {
   return {
     ...agent,
-    name: agent.name === agent.id ? labels.name : agent.name,
+    name: [agent.id, asName(agent.id)].includes(agent.name) ? labels.name : agent.name,
     role: agent.role || labels.role,
     workspace: null
   }

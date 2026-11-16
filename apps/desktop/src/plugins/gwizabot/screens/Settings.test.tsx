@@ -6,7 +6,8 @@ import type { Spend } from '../books/api'
 
 const books = vi.hoisted(() => ({ useSpend: vi.fn(), refresh: vi.fn(), setBudgets: vi.fn() }))
 const keys = vi.hoisted(() => ({ agentMail: vi.fn(), setAgentMail: vi.fn(), removeAgentMail: vi.fn() }))
-const hermes = vi.hoisted(() => ({ useAgents: vi.fn(), goTo: vi.fn() }))
+const hermes = vi.hoisted(() => ({ useAgents: vi.fn(), goTo: vi.fn(), tellEveryAgent: vi.fn() }))
+const staff = vi.hoisted(() => ({ company: vi.fn(), setCompany: vi.fn() }))
 
 vi.mock('../books/useBooks', () => ({ useSpend: books.useSpend }))
 vi.mock('../books/api', () => ({ booksApi: { setBudgets: books.setBudgets } }))
@@ -16,6 +17,7 @@ vi.mock('../brain/api', () => ({
 }))
 vi.mock('../settings/keys', () => ({ keysApi: keys }))
 vi.mock('../hermes', () => hermes)
+vi.mock('../staff/api', () => ({ staffApi: staff }))
 
 import { Settings } from './Settings'
 
@@ -65,6 +67,81 @@ beforeEach(() => {
   keys.setAgentMail.mockResolvedValue(undefined)
   keys.removeAgentMail.mockResolvedValue(undefined)
   books.setBudgets.mockResolvedValue({ companyPerDay: 2, agentPerDay: 1 })
+  staff.company.mockResolvedValue({ name: 'Kigali Bakes', owner: 'Moses', ownerEmail: '' })
+  staff.setCompany.mockImplementation(async (change: object) => ({ name: 'Kigali Bakes', owner: 'Moses', ownerEmail: '', ...change }))
+  hermes.tellEveryAgent.mockResolvedValue({ default: 'told', keza: 'told', teta: 'told' })
+})
+
+const company = () => within(screen.getByRole('region', { name: 'Your Company' }))
+const companyName = () => company().getByLabelText("Your Company's name") as HTMLInputElement
+const ownerName = () => company().getByLabelText('Your name') as HTMLInputElement
+const ownerEmail = () => company().getByLabelText('Where your Agents email you') as HTMLInputElement
+const saveCompany = () => company().getByRole('button', { name: 'Save' }) as HTMLButtonElement
+
+describe('Your Company', () => {
+  it('shows the names the Company has', async () => {
+    show()
+
+    await waitFor(() => expect(companyName().value).toBe('Kigali Bakes'))
+    expect(ownerName().value).toBe('Moses')
+    expect(ownerEmail().value).toBe('')
+  })
+
+  it('saves what was typed, then tells every Agent', async () => {
+    show()
+    await waitFor(() => expect(companyName().value).toBe('Kigali Bakes'))
+
+    fireEvent.change(companyName(), { target: { value: 'Kigali Bakes Ltd' } })
+    fireEvent.change(ownerEmail(), { target: { value: 'moses@example.com' } })
+    fireEvent.click(saveCompany())
+
+    await waitFor(() => expect(company().getByRole('status').textContent).toBe('Saved'))
+    expect(staff.setCompany).toHaveBeenCalledWith({ name: 'Kigali Bakes Ltd', owner: 'Moses', ownerEmail: 'moses@example.com' })
+    expect(hermes.tellEveryAgent).toHaveBeenCalledWith(['default', 'keza', 'teta'])
+  })
+
+  it("shows the engine's reason for a refused address, and tells no Agent", async () => {
+    staff.setCompany.mockRejectedValue({ refusal: 'That does not look like an email address.' })
+    show()
+    await waitFor(() => expect(companyName().value).toBe('Kigali Bakes'))
+
+    fireEvent.change(ownerEmail(), { target: { value: 'moses' } })
+    fireEvent.click(saveCompany())
+
+    await waitFor(() => expect(company().getByRole('alert').textContent).toBe('That does not look like an email address.'))
+    expect(hermes.tellEveryAgent).not.toHaveBeenCalled()
+  })
+
+  it('names the Agents that could not be told', async () => {
+    hermes.tellEveryAgent.mockResolvedValue({ default: 'told', keza: 'failed', teta: 'owners-own' })
+    show()
+    await waitFor(() => expect(companyName().value).toBe('Kigali Bakes'))
+
+    fireEvent.click(saveCompany())
+
+    await waitFor(() =>
+      expect(company().getByRole('status').textContent).toBe('Saved, but Keza could not be told yet. Save again to retry.')
+    )
+  })
+
+  it('says so when the names cannot be read, and offers nothing to save', async () => {
+    staff.company.mockRejectedValue(new Error('offline'))
+    show()
+
+    await waitFor(() => expect(company().getByRole('status').textContent).toBe("Your Company's names cannot be read right now."))
+    expect(company().queryByRole('button', { name: 'Save' })).toBeNull()
+  })
+
+  it('does not save twice while a save is under way', async () => {
+    staff.setCompany.mockReturnValue(new Promise(() => {}))
+    show()
+    await waitFor(() => expect(companyName().value).toBe('Kigali Bakes'))
+
+    fireEvent.click(saveCompany())
+    fireEvent.click(saveCompany())
+
+    expect(staff.setCompany).toHaveBeenCalledTimes(1)
+  })
 })
 
 afterEach(cleanup)

@@ -51,7 +51,7 @@ def test_a_line_break_in_a_name_cannot_start_a_new_instruction():
 
 
 def test_hermes_seed_and_hire_texts_may_be_replaced():
-    for current in ("", "   \n", HERMES_SEED, HERMES_SCAFFOLD, HERMES_HIRE, "﻿" + HERMES_SEED.replace("\n", "\r\n")):
+    for current in ("", "   \n", HERMES_SEED, HERMES_SCAFFOLD, HERMES_HIRE, "\ufeff" + HERMES_SEED.replace("\n", "\r\n")):
         assert identity.may_replace(current), current[:40]
 
 
@@ -69,3 +69,12 @@ def test_a_text_gwizabot_wrote_and_the_owner_then_changed_is_the_owners():
     written = identity.soul_text(**KEZA)
     assert not identity.may_replace(written.replace("You are Keza", "You are Keza, and you love puns"))
     assert not identity.may_replace("Speak French.\n" + written)
+
+
+def test_an_agent_is_told_that_the_softwares_name_is_not_its_own():
+    # Found on the real app: the engine's own instructions name the software, and an Agent that was
+    # told only "You are Keza" still answered "I'm Hermes Agent" in a conversation where it had said so before.
+    text = identity.soul_text(**KEZA)
+    assert "That name is not yours" in text
+    assert "whatever you called yourself earlier" in text
+    assert text.count("Keza") >= 3

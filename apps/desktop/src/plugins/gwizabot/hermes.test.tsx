@@ -9,7 +9,8 @@ const world = vi.hoisted(() => ({
   /** What Hermes's hire dialog was last given. */
   dialog: null as null | { onClose: () => void; open: boolean },
   attachAgents: null as unknown as Mock<() => Promise<unknown>>,
-  noteAttach: null as unknown as Mock<(report: unknown) => void>
+  noteAttach: null as unknown as Mock<(report: unknown) => void>,
+  soul: null as unknown as Mock<(agentId: string) => Promise<{ text: string; replace: boolean; current: boolean }>>
 }))
 
 vi.mock('@hermes/plugin-sdk', async () => {
@@ -47,6 +48,7 @@ vi.mock('../hermes-bots/create-dialog', () => ({
   }
 }))
 vi.mock('./brain/api', () => ({ brainApi: { attachAgents: () => world.attachAgents() } }))
+vi.mock('./staff/api', () => ({ staffApi: { soul: (agentId: string) => world.soul(agentId) } }))
 vi.mock('./brain/useBrain', () => ({ noteAttach: (report: unknown) => world.noteAttach(report) }))
 vi.mock('../hermes-bots/roster-pane', () => ({ BotsPane: () => <button data-bots-pane type="button" /> }))
 vi.mock('react-router', () => ({ useLocation: () => ({ pathname: '/mission-control' }) }))
@@ -90,6 +92,8 @@ beforeEach(() => {
   world.open = vi.fn(async () => ({ openedId: 'c-1', registryId: 'c-1' }))
   world.attachAgents = vi.fn(async () => ({ attached: [], unchanged: [], failed: [] }))
   world.noteAttach = vi.fn()
+  // An Agent whose own text is the Owner's writing: nothing more happens after a save.
+  world.soul = vi.fn(async () => ({ text: '', replace: false, current: false }))
   world.dialog = null
   host.state.gateway.set('open')
   host.state.focusedStoredSessionId.set(null)
@@ -494,6 +498,8 @@ describe('saveAgentLook', () => {
   beforeEach(() => {
     request.mockReset()
     request.mockResolvedValue({ ok: true, applied: { ui_meta: true } })
+    ;(sdkHost.notify as Mock).mockClear()
+    vi.useRealTimers()
   })
 
   it("writes the name and character into the Agent's own record, keeping what else GwizaBot holds there", async () => {
@@ -525,6 +531,61 @@ describe('saveAgentLook', () => {
     request.mockImplementation(answer as never)
 
     await expect(hermes.saveAgentLook('keza', { name: 'Celine', mascot: 'teta' })).rejects.toBeTruthy()
+  })
+
+  it('keeps the role the Owner typed with the name and character', async () => {
+    await hermes.saveAgentLook('keza', { name: 'Celine', mascot: 'teta', role: 'Researcher for the bakery' })
+
+    expect(request).toHaveBeenCalledWith('profiles.configure', {
+      name: 'keza',
+      ui_meta: { gwizabot: { name: 'Celine', mascot: 'teta', role: 'Researcher for the bakery' } }
+    })
+  })
+
+  it('then tells the Agent who it now is, and asks its standing conversation to take that up', async () => {
+    world.soul.mockResolvedValue({ text: '# Celine', replace: true, current: false })
+    request.mockImplementation(async method =>
+      method === 'cli.exec' ? { blocked: false, code: 0, output: '{}' } : { ok: true, applied: { ui_meta: true, soul: true } }
+    )
+
+    await hermes.saveAgentLook('keza', { name: 'Celine', mascot: 'teta' })
+
+    await vi.waitFor(() => expect(request).toHaveBeenCalledWith('profiles.configure', { name: 'keza', soul: '# Celine' }))
+    expect(request).toHaveBeenCalledWith('cli.exec', { argv: ['-p', 'keza', 'sessions', 'refresh-prompts', '--json'] })
+    expect(world.soul).toHaveBeenCalledWith('keza')
+    expect(sdkHost.notify).not.toHaveBeenCalled()
+  })
+
+  it('says so when the look was saved and the Agent could not be told', async () => {
+    world.soul.mockRejectedValue(new Error('offline'))
+
+    await hermes.saveAgentLook('keza', { name: 'Celine', mascot: 'teta' })
+
+    await vi.waitFor(() =>
+      expect(sdkHost.notify).toHaveBeenCalledWith({
+        kind: 'error',
+        message: 'Saved, but Celine could not be told who it now is. Save again to retry.'
+      })
+    )
+  })
+
+  it.each([
+    ['the command was blocked', { blocked: true, code: -1, output: '' }],
+    ['the command failed', { blocked: false, code: 1, output: 'No session' }]
+  ])('does not write the text when %s', async (_name, answer) => {
+    world.soul.mockResolvedValue({ text: '# Celine', replace: true, current: false })
+    request.mockImplementation(async method => (method === 'cli.exec' ? answer : { ok: true, applied: { ui_meta: true, soul: true } }))
+
+    expect(await hermes.tellAgentWhoItIs('keza')).toBe('failed')
+    expect(request).not.toHaveBeenCalledWith('profiles.configure', { name: 'keza', soul: '# Celine' })
+  })
+
+  it("leaves the Owner's own text alone and says nothing", async () => {
+    await hermes.saveAgentLook('keza', { name: 'Celine', mascot: 'teta' })
+    await vi.waitFor(() => expect(world.soul).toHaveBeenCalled())
+
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(sdkHost.notify).not.toHaveBeenCalled()
   })
 
   it('shows the new look at once, before the list of Agents is read again', async () => {

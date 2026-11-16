@@ -29,6 +29,8 @@ export const shell = {
     open: (name: string) => `Customise ${name}`,
     name: 'Name',
     namePlaceholder: 'What you call this Agent',
+    role: 'Role',
+    rolePlaceholder: 'What this Agent does, in one sentence',
     characters: 'Characters',
     /** What each drawing is called, for the picker. They are the mascots' own names. */
     mascots: {
@@ -44,7 +46,10 @@ export const shell = {
     save: 'Save',
     cancel: 'Cancel',
     failed: "That didn't save. Try again.",
+    notTold: (name: string) => `Saved, but ${name} could not be told who it now is. Save again to retry.`,
     refused: {
+      roleOneLine: 'A role is one line.',
+      roleTooLong: (most: number) => `A role is at most ${most} characters.`,
       noName: 'An Agent needs a name.',
       oneLine: 'A name is one line.',
       tooLong: (most: number) => `A name is at most ${most} characters.`,

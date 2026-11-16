@@ -20,6 +20,8 @@ import { t } from './i18n'
 import { type Look, noteSavedLook, syncLooks, useLooks } from './looks'
 import { type Reach, resolveReach } from './reach'
 import { createSender } from './send'
+import { staffApi } from './staff/api'
+import { type IdentityDeps, tellAgent, tellEveryAgent as tellEach, type Told } from './staff/identity'
 
 export type { Reach } from './reach'
 
@@ -113,23 +115,67 @@ export function useAgents(): { agents: GwizaAgent[]; reach: Reach } {
   return { agents, reach }
 }
 
-/** Gives an Agent the name and character the Owner chose. They are kept in the Agent's own
- *  record in the engine, so every screen and every restart shows the same. Rejects when the
- *  engine did not take them. */
-export async function saveAgentLook(agentId: string, look: Required<Look>): Promise<void> {
+const identityDeps: IdentityDeps = {
+  soul: agentId => staffApi.soul(agentId),
+  // Hermes's own command for it. A standing conversation keeps its first instructions otherwise.
+  refresh: async agentId => {
+    const answer = await host.request<{ blocked?: boolean; code?: number }>('cli.exec', {
+      argv: ['-p', agentId, 'sessions', 'refresh-prompts', '--json']
+    })
+
+    return answer?.blocked === false && answer.code === 0
+  },
+  write: async (agentId, text) => {
+    const answer = await host.request<{ ok?: boolean; applied?: { soul?: boolean } }>('profiles.configure', {
+      name: agentId,
+      soul: text
+    })
+
+    return answer?.ok === true && answer.applied?.soul === true
+  }
+}
+
+/** Tells an Agent its name, its role and whose Company it works in. A text the Owner wrote
+ *  for the Agent is left as it is. Never rejects. */
+export function tellAgentWhoItIs(agentId: string): Promise<Told> {
+  return tellAgent(agentId, identityDeps)
+}
+
+/** The same for several Agents, after the Company's or the Owner's name changed. */
+export function tellEveryAgent(agentIds: string[]): Promise<Record<string, Told>> {
+  return tellEach(agentIds, identityDeps)
+}
+
+/** Gives an Agent the name, character and role the Owner chose. They are kept in the Agent's
+ *  own record in the engine, so every screen and every restart shows the same. Rejects when
+ *  the engine did not take them. The Agent is then told who it now is; if that fails the
+ *  Owner is told, and saving again tries it again. */
+export async function saveAgentLook(agentId: string, look: Required<Look> & { role?: string }): Promise<void> {
   const row = localRows(cachedUnionRoster()?.profiles).find(candidate => candidate.name === agentId)
 
   // The engine replaces GwizaBot's part of the record as a whole, so what else is in it goes along.
   const answer = await host.request<{ ok?: boolean; applied?: { ui_meta?: boolean } }>('profiles.configure', {
     name: agentId,
-    ui_meta: { gwizabot: { ...ownRecord(row?.ui_meta), name: look.name, mascot: look.mascot } }
+    ui_meta: {
+      gwizabot: {
+        ...ownRecord(row?.ui_meta),
+        name: look.name,
+        mascot: look.mascot,
+        ...(look.role === undefined ? {} : { role: look.role })
+      }
+    }
   })
 
   if (!answer?.ok || answer.applied?.ui_meta !== true) {
     throw new Error(`the look of ${agentId} was not saved`)
   }
 
-  noteSavedLook(agentId, look, Date.now())
+  noteSavedLook(agentId, { name: look.name, mascot: look.mascot }, Date.now())
+  void tellAgentWhoItIs(agentId).then(told => {
+    if (told === 'failed') {
+      host.notify({ kind: 'error', message: t.shell.look.notTold(look.name) })
+    }
+  })
 }
 
 /** Opens one Agent's standing conversation and gives its id. Null when it would not open. */

@@ -39,8 +39,8 @@ def test_the_first_agent_is_gwiza_the_chief_of_staff_until_the_owner_says_otherw
     assert (staff.get("default").name, staff.get("default").role) == ("Mutoni", "My right hand")
 
 
-def test_an_agent_nobody_named_goes_by_its_id(staff):
-    assert staff.get("shema") == staff_part.Member("shema", "shema", "", "", True)
+def test_an_agent_nobody_named_goes_by_its_id_written_as_a_name(staff):
+    assert staff.get("shema") == staff_part.Member("shema", "Shema", "", "", True)
 
 
 def test_a_half_hired_agent_is_not_finished(staff, homes):
@@ -50,9 +50,9 @@ def test_a_half_hired_agent_is_not_finished(staff, homes):
 
 def test_a_record_that_cannot_be_read_gives_the_defaults(staff, homes):
     (homes["keza"] / "profile.yaml").write_text("ui_meta: [not, a, mapping\n", encoding="utf-8")
-    assert staff.get("keza").name == "keza"
+    assert staff.get("keza").name == "Keza"
     (homes["keza"] / "profile.yaml").write_text(yaml.safe_dump({"ui_meta": {"gwizabot": {"name": 7, "role": ["x"]}}}), encoding="utf-8")
-    assert staff.get("keza") == staff_part.Member("keza", "keza", "", "", True)
+    assert staff.get("keza") == staff_part.Member("keza", "Keza", "", "", True)
 
 
 def test_everyone_is_listed_with_the_first_agent_first(staff):
@@ -102,4 +102,4 @@ def test_what_an_agent_is_told_uses_the_company_and_its_own_record(staff):
 
 
 def test_colleagues_are_named_with_their_roles(staff):
-    assert staff.labels() == {"default": "Gwiza (Chief of Staff)", "keza": "셀린 / Celine (Researcher)", "shema": "shema"}
+    assert staff.labels() == {"default": "Gwiza (Chief of Staff)", "keza": "셀린 / Celine (Researcher)", "shema": "Shema"}

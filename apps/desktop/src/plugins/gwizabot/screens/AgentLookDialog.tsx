@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from 'react'
 
-import { checkedLook, type GwizaAgent, NAME_MAX } from '../agents'
+import { checkedLook, checkedRole, type GwizaAgent, NAME_MAX, ROLE_MAX } from '../agents'
 import { saveAgentLook } from '../hermes'
 import { t } from '../i18n'
 import { cn } from '../ui/cn'
@@ -11,11 +11,15 @@ import { MASCOT_NAMES, type MascotName } from '../ui/mascots/names'
 
 const text = t.shell.look
 
-/** Give an Agent the name and the character the Owner wants. Nothing about an Agent's look
+const FIELD =
+  'glass-field h-11 rounded-field px-3.5 text-body-lg font-semibold outline-none placeholder:font-normal placeholder:text-placeholder focus-visible:border-ink'
+
+/** Give an Agent the name, the role and the character the Owner wants. Nothing about an Agent
  *  is fixed: the Chief of Staff can be renamed and re-dressed like any other. The pick is
  *  shown on the right before it is saved. */
 export function AgentLookDialog({ agent, onClose }: { agent: GwizaAgent; onClose: () => void }) {
   const [name, setName] = useState(agent.name)
+  const [role, setRole] = useState(agent.role)
   const [mascot, setMascot] = useState<MascotName>(agent.mascot)
   const [error, setError] = useState<null | string>(null)
   const [saving, setSaving] = useState(false)
@@ -28,16 +32,18 @@ export function AgentLookDialog({ agent, onClose }: { agent: GwizaAgent; onClose
     }
 
     const look = checkedLook({ name, mascot })
+    const checked = checkedRole(role)
+    const refused = 'refused' in look ? look.refused : typeof checked === 'string' ? null : checked.refused
 
-    if ('refused' in look) {
-      setError(look.refused)
+    if ('refused' in look || typeof checked !== 'string' || refused) {
+      setError(refused)
 
       return
     }
 
     setError(null)
     setSaving(true)
-    saveAgentLook(agent.id, look)
+    saveAgentLook(agent.id, { ...look, role: checked })
       .then(onClose)
       .catch(() => {
         setError(text.failed)
@@ -80,11 +86,22 @@ export function AgentLookDialog({ agent, onClose }: { agent: GwizaAgent; onClose
             <span className="text-small font-bold">{text.name}</span>
             <input
               autoFocus
-              className="glass-field h-11 rounded-field px-3.5 text-body-lg font-semibold outline-none placeholder:text-placeholder focus-visible:border-ink"
+              className={FIELD}
               maxLength={NAME_MAX * 2}
               onChange={event => setName(event.target.value)}
               placeholder={text.namePlaceholder}
               value={name}
+            />
+          </label>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="text-small font-bold">{text.role}</span>
+            <input
+              className={FIELD}
+              maxLength={ROLE_MAX * 2}
+              onChange={event => setRole(event.target.value)}
+              placeholder={text.rolePlaceholder}
+              value={role}
             />
           </label>
 
@@ -94,6 +111,7 @@ export function AgentLookDialog({ agent, onClose }: { agent: GwizaAgent; onClose
           >
             <Mascot detail="full" name={mascot} size={132} />
             <span className="max-w-full truncate font-display text-title font-semibold">{name.trim()}</span>
+            {role.trim() && <span className="line-clamp-2 max-w-full text-center text-small text-ink-soft">{role.trim()}</span>}
           </div>
 
           {error && (

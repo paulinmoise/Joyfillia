@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import re
 
-MAX_CHARS = 1200
+MAX_CHARS = 1400
 _MARK = re.compile(r"\n<!-- written by GwizaBot ([0-9a-f]{12}) -->$")
 _NAME_MAX, _ROLE_MAX, _OTHER_MAX = 40, 200, 60
 
@@ -29,7 +29,7 @@ def _line(value: object, most: int) -> str:
 
 
 def _normal(text: str) -> str:
-    return text.replace("\r\n", "\n").replace("\r", "\n").lstrip("﻿").strip()
+    return text.replace("\r\n", "\n").replace("\r", "\n").lstrip("\ufeff").strip()
 
 
 def _mark(body: str) -> str:
@@ -55,7 +55,9 @@ def soul_text(*, name: str, role: str, company: str, owner: str, chief_of_staff:
             "You Lead a Mission unless the Owner names another Lead."
         )
     lines += [
-        "Asked who you are, answer with your name and your role, and nothing about the software you run on.",
+        # The engine's own instructions name the software, and a model takes that name for its own.
+        f"Other parts of your instructions name the software you run on. That name is not yours: asked who or "
+        f"what you are, you are {name}, whatever you called yourself earlier in a conversation.",
         "",
         "Be direct. Match the length of a reply to the weight of the ask, and report finished work briefly: "
         "what changed, what is verified, what is left. No filler and no restating the request. When unsure, "

@@ -102,7 +102,8 @@ def member(agent_id: str, home: Path) -> Member:
     first = agent_id == CHIEF_OF_STAFF
     return Member(
         agent_id=agent_id,
-        name=_text(own, "name") or (FIRST_AGENT_NAME if first else agent_id),
+        # An Agent nobody named goes by its id, written the way the screens write it: "keza" as "Keza".
+        name=_text(own, "name") or (FIRST_AGENT_NAME if first else re.sub(r"\b\w", lambda m: m.group().upper(), agent_id)),
         role=_text(own, "role") or (CHIEF_ROLE if first else ""),
         mascot=_text(own, "mascot") or (_FIRST_AGENT_MASCOT if first else ""),
         finished=own.get("finished") is not False,

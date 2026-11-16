@@ -5,9 +5,10 @@ import { booksApi, type Spend } from '../books/api'
 import { budgetReasons, dollars, parseBudget, spentLabel } from '../books/model'
 import { useSpend } from '../books/useBooks'
 import { refusal } from '../brain/api'
-import { goTo, useAgents } from '../hermes'
+import { goTo, tellEveryAgent, useAgents } from '../hermes'
 import { t } from '../i18n'
 import { keysApi } from '../settings/keys'
+import { type Company, staffApi } from '../staff/api'
 import { cn } from '../ui/cn'
 import { AGENT_BG } from '../ui/components/agentColor'
 import { Tag } from '../ui/components/Badge'
@@ -37,6 +38,7 @@ export function Settings() {
       </header>
       <div className="flex min-h-0 flex-1 flex-wrap items-start gap-3.5">
         <div className="flex min-w-[340px] flex-1 basis-0 flex-col gap-3.5">
+          <CompanyCard agents={agents} />
           <AgentEmail agents={agents} />
           <Card title={text.hermes.title}>
             <p className="text-body text-ink-soft">{text.hermes.note}</p>
@@ -63,6 +65,106 @@ function Card({ children, hero, title }: { children: ReactNode; hero?: boolean; 
       </h2>
       {children}
     </Glass>
+  )
+}
+
+// ── the Company's names ──────────────────────────────────────────────────────
+
+type CompanySave = { kind: 'error'; message: string } | { kind: 'idle' } | { kind: 'saved'; note: string } | { kind: 'saving' }
+
+/** The Company's name, the Owner's name and where the Agents email the Owner. Every Agent is
+ *  told the names after a save. */
+function CompanyCard({ agents }: { agents: GwizaAgent[] }) {
+  const [names, setNames] = useState<Company | null>(null)
+  const [unreadable, setUnreadable] = useState(false)
+  const [save, setSave] = useState<CompanySave>({ kind: 'idle' })
+
+  useEffect(() => {
+    let alive = true
+
+    staffApi
+      .company()
+      .then(company => alive && setNames(company))
+      .catch(() => alive && setUnreadable(true))
+
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  if (names === null) {
+    return (
+      <Card title={text.company.title}>
+        <p className="text-body text-ink-soft" role="status">
+          {unreadable ? text.company.unknown : text.company.loading}
+        </p>
+      </Card>
+    )
+  }
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+
+    if (save.kind === 'saving') {
+      return
+    }
+
+    setSave({ kind: 'saving' })
+    staffApi
+      .setCompany(names)
+      .then(async saved => {
+        setNames(saved)
+
+        const told = await tellEveryAgent(agents.map(agent => agent.id))
+        const missed = agents.filter(agent => told[agent.id] === 'failed').map(agent => agent.name)
+
+        setSave({ kind: 'saved', note: missed.length ? text.company.notTold(missed) : text.company.saved })
+      })
+      .catch((error: unknown) => setSave({ kind: 'error', message: refusal(error) ?? text.company.failed }))
+  }
+
+  const field = (key: keyof Company, label: string, extra: { placeholder?: string; type?: string } = {}) => (
+    <label className="flex flex-col gap-1.5">
+      <span className="text-small font-bold">{label}</span>
+      <input
+        className={FIELD}
+        maxLength={key === 'ownerEmail' ? 254 : 80}
+        onChange={event => {
+          setNames({ ...names, [key]: event.target.value })
+          setSave({ kind: 'idle' })
+        }}
+        value={names[key]}
+        {...extra}
+      />
+    </label>
+  )
+
+  return (
+    <Card title={text.company.title}>
+      <p className="text-body text-ink-soft">{text.company.note}</p>
+      <form className="flex flex-col gap-3" noValidate onSubmit={submit}>
+        <div className="flex flex-wrap gap-3 *:min-w-[200px] *:flex-1">
+          {field('name', text.company.name)}
+          {field('owner', text.company.owner)}
+        </div>
+        {field('ownerEmail', text.company.email, { placeholder: text.company.emailPlaceholder, type: 'email' })}
+        <div className="flex items-center gap-3">
+          <Button disabled={save.kind === 'saving'} type="submit">
+            {text.company.save}
+          </Button>
+          {save.kind === 'saved' && (
+            <span className="text-small font-semibold text-ink-soft" role="status">
+              {save.note}
+            </span>
+          )}
+          {save.kind === 'error' && (
+            <span className="text-small font-semibold text-stop-ink" role="alert">
+              {save.message}
+            </span>
+          )}
+        </div>
+      </form>
+    </Card>
   )
 }
 

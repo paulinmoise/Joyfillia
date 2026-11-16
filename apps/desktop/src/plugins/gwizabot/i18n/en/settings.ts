@@ -1,6 +1,20 @@
 export const settings = {
   title: 'Settings',
-  subtitle: 'What your Company may spend, and the keys your Agents use.',
+  subtitle: 'Who your Company is, what it may spend, and the keys your Agents use.',
+  company: {
+    title: 'Your Company',
+    note: 'Your Agents are told these names. They email you at the address you give here.',
+    name: "Your Company's name",
+    owner: 'Your name',
+    email: 'Where your Agents email you',
+    emailPlaceholder: 'you@example.com',
+    save: 'Save',
+    saved: 'Saved',
+    notTold: (names: string[]) => `Saved, but ${names.join(', ')} could not be told yet. Save again to retry.`,
+    failed: "That didn't save. Try again.",
+    unknown: "Your Company's names cannot be read right now.",
+    loading: 'Reading…'
+  },
   budgets: {
     title: 'Budgets',
     company: 'Whole Company, per day',

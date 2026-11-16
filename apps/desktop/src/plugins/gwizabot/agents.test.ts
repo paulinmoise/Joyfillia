@@ -24,10 +24,10 @@ describe('toAgent', () => {
     expect(agent({ name: 'keza', display_name: 'Keza' }).name).toBe('Keza')
   })
 
-  it('falls back to the profile name when the display name is missing or blank', () => {
-    expect(agent({ name: 'keza' }).name).toBe('keza')
-    expect(agent({ name: 'keza', display_name: null }).name).toBe('keza')
-    expect(agent({ name: 'keza', display_name: '  ' }).name).toBe('keza')
+  it('goes by its id, written as a name, when nobody named it', () => {
+    expect(agent({ name: 'keza' }).name).toBe('Keza')
+    expect(agent({ name: 'keza', display_name: null }).name).toBe('Keza')
+    expect(agent({ name: 'keza', display_name: '  ' }).name).toBe('Keza')
   })
 
   it('keeps the profile name as the id', () => {
@@ -110,7 +110,7 @@ describe('toAgent', () => {
   it('returns a complete Agent from a row with only a name', () => {
     expect(agent({ name: 'x' })).toEqual({
       id: 'x',
-      name: 'x',
+      name: 'X',
       role: '',
       mascot: mascotFor('x'),
       workspace: null,

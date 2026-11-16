@@ -28,6 +28,7 @@ const onClose = vi.fn()
 
 const show = (agent: GwizaAgent = KEZA) => render(<AgentLookDialog agent={agent} onClose={onClose} />)
 const nameField = () => screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement
+const roleField = () => screen.getByRole('textbox', { name: 'Role' }) as HTMLInputElement
 const character = (name: string) => screen.getByRole('radio', { name })
 const preview = () => screen.getByTestId('look-preview').querySelector('[data-mascot]')?.getAttribute('data-mascot')
 
@@ -72,7 +73,7 @@ describe('AgentLookDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => expect(onClose).toHaveBeenCalled())
-    expect(hermes.saveAgentLook).toHaveBeenCalledWith('keza', { name: '셀린 / Celine', mascot: 'teta' })
+    expect(hermes.saveAgentLook).toHaveBeenCalledWith('keza', { name: '셀린 / Celine', mascot: 'teta', role: 'Researcher' })
   })
 
   it('says why a name is refused and saves nothing', () => {
@@ -104,5 +105,26 @@ describe('AgentLookDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(hermes.saveAgentLook).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens on the role the Agent has now, and saves a new one', async () => {
+    show()
+    expect(roleField().value).toBe('Researcher')
+
+    fireEvent.change(roleField(), { target: { value: ' Analyst for the bakery ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(hermes.saveAgentLook).toHaveBeenCalledWith('keza', { name: 'keza', mascot: 'shema', role: 'Analyst for the bakery' })
+  })
+
+  it('refuses a role that is longer than a sentence, and saves nothing', () => {
+    show()
+
+    fireEvent.change(roleField(), { target: { value: 'x'.repeat(201) } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(screen.getByRole('alert').textContent).toBe('A role is at most 200 characters.')
+    expect(hermes.saveAgentLook).not.toHaveBeenCalled()
   })
 })
