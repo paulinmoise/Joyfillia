@@ -163,6 +163,11 @@ export function NewWorkspaceDialog({
           </div>
         )}
 
+        <div className="rounded-group border border-white/70 bg-white/40 px-4 py-3">
+          <p className="text-body-lg font-bold">{text.hold}</p>
+          <p className="text-small text-ink-soft">{text.holdNote}</p>
+        </div>
+
         {error && (
           <p className="text-small font-semibold text-stop-ink" role="alert">
             {error}

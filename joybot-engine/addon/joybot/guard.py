@@ -17,6 +17,7 @@ from uuid import uuid4
 
 from .attach import ADDON_NAME, brain_root
 from .books import Books
+from . import folder as folder_rules
 from . import handoff as handoff_rules
 from .budget import Reached, pause_message, reached, read_budgets, start_of_day, tool_refusal
 from .mission_books import MissionBooks
@@ -430,10 +431,35 @@ def _approvals_off() -> bool:
         return False
 
 
+def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> str | None:
+    """What to tell the Agent when a file tool would change a file outside its Workspace's folder.
+
+    None when the call may go ahead. It leans on two functions of Hermes's file tools that are not
+    promised to stay; if they are gone, or the store cannot be read, the call is not held and the
+    problem is noted: a rule that cannot be checked must not stop all work.
+    """
+    tool_name = kwargs.get("tool_name")
+    if tool_name not in folder_rules.WRITERS or books is None:
+        return None
+    try:
+        workspaces = [(workspace.name, workspace.folder) for workspace in books.store.workspaces() if workspace.folder]
+        if not workspaces:
+            return None
+        task_id = str(kwargs.get("task_id") or "")
+        return folder_rules.refusal(
+            tool_name, kwargs.get("args"), base=folder_rules.hermes_base(task_id),
+            resolve=folder_rules.hermes_resolve(task_id), workspaces=workspaces,
+        )
+    except Exception as error:
+        _note("hold the Workspace's folder", error)
+        return None
+
+
 def before_tool(**kwargs: Any) -> dict | None:
     """Before every tool call (`pre_tool_call`).
 
-    A reached Budget refuses the call. A call that sends something outside the Company waits for
+    A reached Budget refuses the call. A file tool that would change a file outside the folder of
+    the Workspace the work is in is refused. A call that sends something outside the Company waits for
     the Owner, on Hermes's own approval card, and is put on the list the Approvals screen shows.
     The Owner is asked even when the list cannot be written. Where nobody would be asked (a run
     nobody watches, or Hermes's approvals switched off) the send is refused instead.
@@ -451,6 +477,9 @@ def before_tool(**kwargs: Any) -> dict | None:
             blocked = None
         if blocked is not None:
             return blocked
+        held = _outside_workspace(kwargs, books)
+        if held is not None:
+            return {"action": "block", "message": held}
         tool_name = kwargs.get("tool_name")
         call_id = str(kwargs.get("tool_call_id") or "").strip()
         session_id = str(kwargs.get("session_id") or "")

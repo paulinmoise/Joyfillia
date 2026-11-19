@@ -120,6 +120,9 @@ export const brain = {
     namePlaceholder: 'For example, Kigali Cakes',
     colours: 'Colour of its tile',
     colour: (n: number) => `Colour ${n}`,
+    /** The hold on the folder. It says only what the app holds: its file tools, not every command. */
+    hold: 'Agents change files in this folder only',
+    holdNote: 'A change outside it by an Agent’s file tools is refused. A command an Agent runs is not held to the folder.',
     create: 'Create Workspace',
     save: 'Use this folder',
     cancel: 'Cancel',

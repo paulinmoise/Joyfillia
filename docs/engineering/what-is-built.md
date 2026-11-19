@@ -19,7 +19,7 @@ In this page "the engine" is the engine named in [foundations](foundations.md).
 | Its tests | beside each screen (`*.test.ts`, `*.test.tsx`); `joybot-engine/tests/` |
 | The marked edits to the engine app's desktop files | `git grep -n "JOYBOT:"` |
 
-The add-on is at version 34.
+The add-on is at version 35.
 
 ## The app and its look
 
@@ -293,3 +293,13 @@ Built: a small menu on each Session's row, shown when the pointer is on the row 
 - **Checks.** 1,034 tests pass. On the real app: a Session was renamed and another closed, in a temporary Workspace that was removed again; the three test conversations of this stage are now closed.
 - **Not built.** Reordering Sessions by hand: they are listed with the newest work first. A list of closed Sessions to read again: closed Sessions are kept by the engine but not shown yet.
 
+## Stage 1, step 5, sixth part: the hold on a Workspace's folder (19 November 2026)
+
+Built: work done in a Workspace changes files in its folder only, for the file tools JoyBot knows.
+
+- **The rule** (`joybot-engine/addon/joybot/folder.py`). Before the tool that writes a file, or the one that patches files, runs, the guard asks the engine's own file tools where the work runs and where each named path leads. If the work runs in a Workspace's folder and a named file is outside that folder, the call is refused, and the Agent is told which Workspace it is in, which file was outside, and to tell the Owner and not try another way.
+- **What is not held.** Reading. A command the Agent runs in the terminal, and any program it starts. Work that runs outside every Workspace's folder, such as an Agent's standing conversation. New Workspace says so in plain words: "A change outside it by an Agent's file tools is refused. A command an Agent runs is not held to the folder."
+- **If it cannot be checked** (the engine's two functions it leans on have moved, or the store will not open), nothing is held and the problem is noted for the Owner.
+- **Measured on the real app.** In a Session of a temporary Workspace, an Agent was told to write one file in its folder and one outside it, with the file tool. The first was written. The second was refused in JoyBot's words and was not created.
+- **Checks.** The add-on: 1,182 tests pass (version 35). Our own screens: 1,035 pass.
+- **Different from the drawing.** The drawing says an Agent "asks you before" it touches anything outside the folder. It is refused, not asked: an Approval card for a file is not built, and a refusal is the safer of the two.

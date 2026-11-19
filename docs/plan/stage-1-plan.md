@@ -91,6 +91,8 @@ Already known from the code, to be confirmed: a limit to one folder exists only 
 
 ## Step 5. Sessions, the conversation and the message box
 
+**Built on 19 November 2026**, with the hold on the folder that step 4 named. Not built: reordering Sessions by hand, a list of closed Sessions, a third level of "Asks first", the drawn look of the queue and of the lines under a reply. What was done is in [what is built](../engineering/what-is-built.md).
+
 **Built.**
 - Sessions in the list, each showing New, Working, Needs you or Ready. New, rename, reorder, close. Closed ones kept to read. All back after a restart.
 - The new Session as drawn: the conversation alone, the Agent's character, the question, the starting points. A starting point puts a plain first message in the box.

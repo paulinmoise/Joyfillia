@@ -156,7 +156,9 @@ Ruling (made for the Owner): what is typed while an Agent works waits its turn, 
 
 Ruling (made for the Owner): Sessions are listed with the newest work first and cannot be put in another order by hand in stage 1; closed Sessions are kept by the engine and a list to read them again is not shown yet. Both were in the design's line "rename, reorder, close; closed ones are kept to read". Cost if wrong: the two are built before stage 1 is called finished.
 
+Ruling (made for the Owner): a file tool's change outside the folder of the Workspace the work is in is refused, not put to the Owner as a question. New Workspace says "Agents change files in this folder only", and under it that a command an Agent runs is not held to the folder. This replaces the drawing's "They ask you before they touch anything outside it". Cost if wrong: an Approval card for a file is built, and the line is changed back.
+
 ## Open
 
 - The folders on the Owner's computer still carry the earlier names; he renames them when no other agent is running in them.
-- Stage 1 is being built by [its plan](../plan/stage-1-plan.md). Step 1, the name, is built. Steps 1 to 4 are built, and the first part of step 5 (Sessions in the list, the new Session). Next: the conversation, the message box and the hold on the folder.
+- Stage 1 is being built by [its plan](../plan/stage-1-plan.md). Step 1, the name, is built. Steps 1 to 5 are built. Next: step 6, the tool panel.

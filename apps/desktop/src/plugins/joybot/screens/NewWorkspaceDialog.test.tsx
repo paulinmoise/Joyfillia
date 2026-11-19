@@ -48,6 +48,13 @@ describe('folderName', () => {
 })
 
 describe('the New Workspace dialog', () => {
+  it('says what holds an Agent to the folder, and what does not', () => {
+    show()
+
+    expect(screen.getByText('Agents change files in this folder only')).toBeTruthy()
+    expect(screen.getByText(/file tools is refused\. A command an Agent runs is not held/)).toBeTruthy()
+  })
+
   it('cannot create anything before a folder is chosen', () => {
     show()
 
