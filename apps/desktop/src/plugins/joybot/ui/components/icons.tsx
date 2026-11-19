@@ -251,3 +251,32 @@ export function IconTerminal(props: IconProps) {
     </Svg>
   )
 }
+
+/** Four corners pulled out: fill the window. */
+export function IconFill(props: IconProps) {
+  return (
+    <Svg defaultStroke={2.2} {...props}>
+      <path d="M9 4.5H4.5V9M15 4.5h4.5V9M9 19.5H4.5V15M15 19.5h4.5V15" />
+    </Svg>
+  )
+}
+
+/** A page with a folded corner: a file. */
+export function IconFile(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M7 3.5h7l4 4v12a1.5 1.5 0 0 1-1.5 1.5h-9.5A1.5 1.5 0 0 1 5.5 19.5V5A1.5 1.5 0 0 1 7 3.5z" />
+      <path d="M14 3.5v4h4" />
+    </Svg>
+  )
+}
+
+/** A frame with a hill in it: a picture. */
+export function IconPicture(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect height="15" rx="2.5" width="18" x="3" y="4.5" />
+      <path d="M3.5 16l4.5-4.5 4 4 3-3 5 5" />
+    </Svg>
+  )
+}

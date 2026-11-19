@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest'
+
+import { agentCommands, changedFiles, fileName } from './work'
+
+const call = (toolName: string, args: unknown, result?: unknown, more: Record<string, unknown> = {}) => ({
+  type: 'tool-call',
+  toolCallId: `${toolName}-${JSON.stringify(args).length}`,
+  toolName,
+  args,
+  result,
+  ...more
+})
+
+const reply = (...parts: unknown[]) => ({ role: 'assistant', parts })
+
+describe('agentCommands', () => {
+  it('lists the commands an Agent ran, oldest first, with what each printed', () => {
+    const messages = [
+      { role: 'user', parts: [{ type: 'text', text: 'build it' }] },
+      reply(call('terminal', { command: ' npm install ' }, { output: 'added 3 packages\n', exit_code: 0, error: null }), { type: 'text', text: 'done' }),
+      reply(call('write_file', { path: 'a.txt' }, {}), call('terminal', { command: 'npm test' }, { output: '1 failed', exit_code: 1 }))
+    ]
+
+    expect(agentCommands(messages).map(found => [found.command, found.output, found.running, found.failed])).toEqual([
+      ['npm install', 'added 3 packages', false, false],
+      ['npm test', '1 failed', false, true]
+    ])
+  })
+
+  it('shows a command that has not come back yet as running', () => {
+    const [running] = agentCommands([reply(call('terminal', { command: 'npm run dev' }))])
+
+    expect([running.running, running.failed, running.output]).toEqual([true, false, ''])
+  })
+
+  it('shows a command that was not let through as failed, with why', () => {
+    const [refused] = agentCommands([reply(call('terminal', { command: 'rm -rf /' }, { error: 'BLOCKED: Action denied by user.' }))])
+
+    expect([refused.failed, refused.output]).toEqual([true, 'BLOCKED: Action denied by user.'])
+  })
+
+  it('keeps only the last ones, and reads nothing from what is not a conversation', () => {
+    const many = [reply(...Array.from({ length: 5 }, (_, index) => call('terminal', { command: `echo ${index}` }, { output: '' })))]
+
+    expect(agentCommands(many, 2).map(found => found.command)).toEqual(['echo 3', 'echo 4'])
+    expect(agentCommands([null, 'x', { parts: 'no' }, reply(call('terminal', { command: '  ' }, {}))])).toEqual([])
+  })
+})
+
+describe('changedFiles', () => {
+  it('lists each file an Agent changed once, and leaves out a change that was refused', () => {
+    const messages = [
+      reply(
+        call('write_file', { path: 'a.txt' }, { resolved_path: 'D:\\cakes\\a.txt', files_modified: ['D:\\cakes\\a.txt'] }),
+        call('patch', { path: 'b.txt' }, { files_modified: ['D:\\cakes\\b.txt', 'D:\\cakes\\a.txt'] }),
+        call('write_file', { path: 'c.txt' }, { resolved_path: 'D:\\cakes\\c.txt' }),
+        call('write_file', { path: 'no.txt' }, { error: 'JoyBot: the Owner has set you to read only.' }),
+        call('write_file', { path: 'bad.txt' }, { resolved_path: 'D:\\cakes\\bad.txt' }, { isError: true }),
+        call('terminal', { command: 'echo x > d.txt' }, { output: '' })
+      )
+    ]
+
+    expect(changedFiles(messages)).toEqual(['D:\\cakes\\a.txt', 'D:\\cakes\\b.txt', 'D:\\cakes\\c.txt'])
+  })
+})
+
+describe('fileName', () => {
+  it("is the last part of a path, whichever way its slashes lean", () => {
+    expect(['D:\\cakes\\site\\index.html', 'site/index.html', 'notes.md'].map(fileName)).toEqual(['index.html', 'index.html', 'notes.md'])
+  })
+})

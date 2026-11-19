@@ -25,6 +25,7 @@ import {
   useOpenConversationId,
   useRunningConversationId,
   useToolPanel,
+  useWorkspaceFiles,
   waitYourTurn
 } from '../hermes'
 import { HireDialog } from '../hiring/HireDialog'
@@ -43,6 +44,7 @@ import {
   IconApprovals,
   IconBrain,
   IconChevronDown,
+  IconFile,
   IconFolder,
   IconHome,
   IconPencil,
@@ -58,6 +60,7 @@ import { useNarrow } from './narrow'
 import { type Place, setPlace, usePlace } from './place'
 import { type QuickAction, QuickActions } from './QuickActions'
 import { Sessions } from './Sessions'
+import { type Tool, ToolPanel } from './ToolPanel'
 import { noteSavedWorkspace, useAllWorkspaces } from './workspaces'
 
 const text = t.shell
@@ -188,16 +191,22 @@ export default function JoySidebar() {
   // while a conversation is the page, and fold away on JoyBot's own pages.
   const panel = useToolPanel()
   const [previewSize, setPreviewSize] = useState<PreviewSize>('desktop')
+  // The tool the panel shows, if any, and whether the panel fills the place of the work.
+  const [tool, setTool] = useState<null | Tool>(null)
+  const [filled, setFilled] = useState(false)
   const conversing = speaking !== null
+  // The Workspace the conversation on screen works in: its folder holds the conversation's folder.
+  const workingIn = workspaceOfFolder(path === '/' && draft ? draft.folder : openRow?.cwd, workspaces)
 
   const tools: BarTools | undefined = conversing
     ? {
-        open: panel.open,
+        shown: tool,
         previews: panel.previews,
-        size: previewSize,
-        onClose: () => showToolPanel(false),
-        onShow: tool => showToolPanel(true, tool === 'terminal' ? 'terminal' : undefined),
-        onSize: setPreviewSize
+        files: Boolean(workingIn?.folder),
+        onShow: next => {
+          setTool(now => (now === next ? null : next))
+          setFilled(false)
+        }
       }
     : undefined
 
@@ -207,7 +216,7 @@ export default function JoySidebar() {
 
   useEffect(() => {
     if (somethingToShow) {
-      showToolPanel(true)
+      setTool('preview')
     }
   }, [somethingToShow])
 
@@ -215,9 +224,56 @@ export default function JoySidebar() {
 
   useEffect(() => {
     if (fresh) {
-      showToolPanel(false)
+      setTool(null)
+      setFilled(false)
     }
   }, [fresh])
+
+  // Files are shown for a Session in a Workspace only: another conversation has none to show.
+  const noFiles = tool === 'files' && !workingIn?.folder
+
+  useEffect(() => {
+    if (noFiles) {
+      setTool(null)
+    }
+  }, [noFiles])
+
+  // The tools are drawn in JoyBot's own panel, so the side the engine's app keeps for them stays folded.
+  useEffect(() => {
+    if (panel.open) {
+      showToolPanel(false)
+    }
+  }, [panel.open])
+
+  // A file the Owner went to from quick actions: the Files tool shows it once a conversation in
+  // its Workspace is on screen.
+  const [goingTo, setGoingTo] = useState<null | { path: string; workspaceId: number }>(null)
+  const [shownFile, setShownFile] = useState<null | string>(null)
+  const arrived = goingTo !== null && conversing && workingIn?.id === goingTo.workspaceId
+
+  useEffect(() => {
+    if (arrived && goingTo) {
+      setShownFile(goingTo.path)
+      setTool('files')
+      setGoingTo(null)
+    }
+  }, [arrived, goingTo])
+
+  // The conversation leaves the panel its room (ui/shell.css reads this).
+  const beside = conversing && tool !== null
+
+  useEffect(() => {
+    const root = document.documentElement
+
+    if (beside) {
+      root.style.setProperty('--joy-right', 'clamp(420px, 40vw, 720px)')
+    } else {
+      root.style.removeProperty('--joy-right')
+    }
+
+    // A panel that fills the place of the work is glass: the conversation must not show through it.
+    root.toggleAttribute('data-joy-filled', beside && filled)
+  }, [beside, filled])
 
   // Quick actions: Ctrl K from anywhere, and the Search button in the bar.
   const [quick, setQuick] = useState(false)
@@ -237,6 +293,11 @@ export default function JoySidebar() {
 
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])
+
+  // The files quick actions can go to: those of the Workspace the conversation on screen works in,
+  // else of the one the list shows. Asked for only while quick actions are open.
+  const filesPlace = workingIn?.folder ? workingIn : workspace?.folder ? workspace : undefined
+  const placeFiles = useWorkspaceFiles(filesPlace?.id, quick)
 
   // The Workspace a new Session would start in: the one the list shows, else the first that has a folder.
   const sessionPlace = workspace?.folder ? workspace : workspaces.find(candidate => candidate.folder)
@@ -266,7 +327,7 @@ export default function JoySidebar() {
       : []),
     { id: 'new-workspace', kind: 'do', icon: <IconFolder size={17} />, label: text.quick.newWorkspace, hint: text.quick.newWorkspaceHint, run: () => setMaking('new') },
     ...(conversing
-      ? [{ id: 'terminal', kind: 'do' as const, icon: <IconTerminal size={17} />, label: text.quick.terminal, hint: text.quick.terminalHint, run: () => showToolPanel(true, 'terminal') }]
+      ? [{ id: 'terminal', kind: 'do' as const, icon: <IconTerminal size={17} />, label: text.quick.terminal, hint: text.quick.terminalHint, run: () => setTool('terminal') }]
       : []),
     { id: 'hire', kind: 'do', icon: <IconPlus size={17} />, label: text.quick.hire, hint: text.quick.hireHint, run: openHireAgent },
     ...workspaces.flatMap(place =>
@@ -301,6 +362,33 @@ export default function JoySidebar() {
     { id: 'brain', kind: 'goto', icon: <IconBrain size={17} />, label: text.quick.brain, run: () => goTo(BRAIN) },
     { id: 'settings', kind: 'goto', icon: <IconSettings size={17} />, label: text.quick.settings, run: () => goTo(SETTINGS) }
   ]
+
+  // A file is shown in the Files tool, beside a conversation in its Workspace: the one on screen,
+  // else the Workspace's first Session. A Workspace with no Session yet has nowhere to show one.
+  const fileHome = filesPlace
+    ? workingIn?.id === filesPlace.id && conversing
+      ? 'here'
+      : sessionsIn(filesPlace.folder, rows, { live, standing })[0]
+    : undefined
+
+  const fileActions: QuickAction[] =
+    filesPlace && fileHome
+      ? placeFiles.map(found => ({
+          id: `file-${found.path}`,
+          kind: 'goto' as const,
+          icon: <IconFile size={17} />,
+          label: found.path,
+          hint: text.quick.file(filesPlace.name),
+          run: () => {
+            setPlace(filesPlace.id)
+            setGoingTo({ path: found.path, workspaceId: filesPlace.id })
+
+            if (fileHome !== 'here') {
+              openSession(fileHome.id, fileHome.agentId).catch(() => setGoingTo(null))
+            }
+          }
+        }))
+      : []
 
   // How wide the preview shows the page (ui/shell.css reads this).
   useEffect(() => {
@@ -418,6 +506,27 @@ export default function JoySidebar() {
         tools={tools}
         waiting={requests.length}
       />
+      {conversing && tool && speaking && (
+        <ToolPanel
+          agent={{
+            name: nameOf(speaking),
+            working,
+            dot: AGENT_BG[staff.find(agent => agent.id === speaking)?.mascot ?? 'frank']
+          }}
+          file={shownFile}
+          filled={filled}
+          onClose={() => {
+            setTool(null)
+            setFilled(false)
+          }}
+          onFill={setFilled}
+          onSize={setPreviewSize}
+          onTool={setTool}
+          size={previewSize}
+          tool={tool}
+          workspace={workingIn}
+        />
+      )}
       <Glass className="flex min-h-0 flex-1 flex-col overflow-hidden" level="hero">
         <div className="flex min-h-0 flex-1">
           <nav
@@ -514,7 +623,7 @@ export default function JoySidebar() {
           </Glass>
         </>
       )}
-      {quick && <QuickActions actions={actions} onClose={() => setQuick(false)} />}
+      {quick && <QuickActions actions={actions} files={fileActions} onClose={() => setQuick(false)} />}
       {making && (
         <NewWorkspaceDialog
           onClose={() => setMaking(null)}

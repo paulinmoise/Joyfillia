@@ -49,17 +49,57 @@
   }
 }
 
-/* The tool panel: the preview, the files and the terminal, which Hermes keeps on the right.
-   They sit on the same paper as everything else. */
-:root[data-hermes-theme='joybot'] [data-tree-group='grp-files'],
-:root[data-hermes-theme='joybot'] [data-tree-group='grp-terminal'],
-:root[data-hermes-theme='joybot'] [data-pane-host^='preview-tile'],
-:root[data-hermes-theme='joybot'] [data-tree-group]:has(> [data-zone-body] [data-preview-browser]) {
-  background-color: var(--color-canvas);
-  background-image: var(--canvas-paper-image);
-  background-size: var(--canvas-paper-size);
-  background-repeat: no-repeat, repeat;
-  background-attachment: fixed;
+/* The tool panel (shell/ToolPanel.tsx) is fixed to the right of the window. The work beside it
+   gives it room: JoyBot's sidebar sets `--joy-right` while a tool is showing. */
+:root[data-hermes-theme='joybot'] [data-tree-group='grp-main'] {
+  padding-right: var(--joy-right, 0px);
+}
+
+/* While the panel fills the place of the work, the conversation behind it is not drawn. */
+:root[data-hermes-theme='joybot'][data-joy-filled] [data-tree-group='grp-main'] [data-slot='composer-bounds'] {
+  visibility: hidden;
+}
+
+/* Inside the panel, Hermes's own preview and terminal sit on the panel's white card, not on
+   surfaces of their own. */
+:root[data-hermes-theme='joybot'] [data-joy-tool-panel] [data-joy-preview] > * {
+  min-height: 0;
+  flex: 1 1 0;
+  background: transparent;
+}
+
+/* The window has two sides of Hermes's own: the left side and the work. Anything else Hermes
+   puts beside them is not shown, because JoyBot's panel shows it: the side Hermes keeps for its
+   files and terminal (its terminal is "open" whenever JoyBot's panel shows one), and the column
+   it makes for a page to preview. */
+:root[data-hermes-theme='joybot']
+  [data-tree-split='spl-root']
+  > div:not(:has(> [data-tree-group='grp-sessions'])):not(:has(> [data-tree-group='grp-main'])) {
+  display: none !important;
+}
+
+/* Hermes draws what is in those sides in layers of their own, over the window: they go too. */
+:root[data-hermes-theme='joybot'] [data-contrib-shell] [data-pane-host='terminal'],
+:root[data-hermes-theme='joybot'] [data-contrib-shell] [data-pane-host='files'],
+:root[data-hermes-theme='joybot'] [data-contrib-shell] [data-pane-host='review'],
+:root[data-hermes-theme='joybot'] [data-contrib-shell] [data-pane-host^='preview-tile'] {
+  display: none !important;
+}
+
+/* In the panel's preview, Hermes's own row for looking at a page's code, and its buttons for people
+   who write pages by hand, are not shown: the Files tool shows a file's text. The buttons hang on
+   their English labels. */
+:root[data-hermes-theme='joybot'] [data-joy-tool-panel] [data-preview-browser] > div > div:first-child:not(:has(input)),
+:root[data-hermes-theme='joybot'] [data-joy-tool-panel] [data-preview-browser] button[aria-label='Annotate'],
+:root[data-hermes-theme='joybot'] [data-joy-tool-panel] [data-preview-browser] button[aria-label='Copy URL'],
+:root[data-hermes-theme='joybot'] [data-joy-tool-panel] [data-preview-browser] button[aria-label$='preview console'],
+:root[data-hermes-theme='joybot'] [data-joy-tool-panel] [data-preview-browser] button[aria-label='Open preview DevTools'] {
+  display: none;
+}
+
+/* The work then has all the room that side would have had. */
+:root[data-hermes-theme='joybot'] [data-tree-split='spl-root'] > div:has(> [data-tree-group='grp-main']) {
+  flex-grow: 1 !important;
 }
 
 /* The preview at the width of a tablet or a phone: the page keeps to the middle of the panel.

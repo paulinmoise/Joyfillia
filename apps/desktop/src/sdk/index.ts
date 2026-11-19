@@ -19,7 +19,8 @@
  */
 
 import { computed, type ReadableAtom } from 'nanostores'
-import type { ReactNode } from 'react'
+// JOYBOT: `lazy` is for `PreviewTab` and `TerminalPanel` below.
+import { lazy, type ReactNode } from 'react'
 
 import { capabilityScoped, getApiRequestConnection } from '@/api/client'
 import { mutateSessionFenced } from '@/api/sessions'
@@ -148,6 +149,13 @@ import { spellcheckHost } from './spellcheck'
 import { $viewport, type ViewportRect } from './viewport'
 
 // JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
+
+/** JOYBOT: the app's own view of one preview tab (`host.toolPanel.tabs`), and its terminal with
+ *  its tabs, for Joyfillia's tool panel. Loaded when first drawn. */
+export const PreviewTab = lazy(() => import('@/app/chat/right-rail/preview').then(found => ({ default: found.PreviewTilePane })))
+export const TerminalPanel = lazy(() =>
+  import('@/app/right-sidebar/terminal/chrome').then(found => ({ default: found.TerminalPaneChrome }))
+)
 
 /** Pane, status bar and titlebar slots; see `./areas` for the mount rules. */
 export * from './areas'
@@ -627,6 +635,9 @@ export const host = {
      *  profile. Joyfillia lists a Workspace's Sessions from them: the ones in the Workspace's folder.
      *  Read-only, and the same rows the app's own list is drawn from. */
     sessions: readonlyAtom<SessionInfo[]>($sessions),
+    /** JOYBOT: the messages of the chat on screen, as the app holds them, with each tool call and
+     *  its result. Joyfillia reads an Agent's commands and changed files from them. Read-only. */
+    messages: readonlyAtom<readonly unknown[]>($messages),
     /** Gateway socket state: 'idle' | 'connecting' | 'open' | …. Not turn-busy. */
     gateway: readonlyAtom<string>($gatewayState),
     /** Current main model slug. */
@@ -1462,7 +1473,40 @@ export const host = {
   toolPanel: {
     open: readonlyAtom<boolean>($fileBrowserOpen),
     previews: readonlyAtom<number>(computed($dockedVisiblePreviewTabs, tabs => tabs.length)),
-    setOpen: (open: boolean): void => setFileBrowserOpen(open)
+    setOpen: (open: boolean): void => setFileBrowserOpen(open),
+    /** JOYBOT: what the chat on screen has open to look at, each drawn by `PreviewTab`. `web` is
+     *  true for a page (an address, or an HTML file shown as a page). */
+    tabs: readonlyAtom<{ id: string; label: string; url: string; web: boolean }[]>(
+      computed($dockedVisiblePreviewTabs, tabs =>
+        tabs.map(tab => ({
+          id: tab.id,
+          label: tab.target.label,
+          url: tab.target.url,
+          web: tab.target.kind === 'url' || (tab.target.kind === 'file' && tab.target.previewKind === 'html')
+        }))
+      )
+    ),
+    /** JOYBOT: open a file of the computer as a tab to look at, the way the app's own file list
+     *  does. Resolves false when it is not something the app can show. */
+    openFile: async (path: string, cwd?: string): Promise<boolean> => {
+      const { normalizeOrLocalPreviewTarget } = await import('@/lib/local-preview')
+      const { openPreview } = await import('@/store/preview')
+      const target = await normalizeOrLocalPreviewTarget(path, cwd)
+
+      if (!target) {
+        return false
+      }
+
+      openPreview(target)
+
+      return true
+    },
+    /** JOYBOT: whether the app's terminal is wanted. It draws itself over `TerminalPanel` once it is. */
+    setTerminal: async (wanted: boolean): Promise<void> => {
+      const { setTerminalTakeover } = await import('@/app/right-sidebar/store')
+
+      setTerminalTakeover(wanted)
+    }
   },
 
   /** Reveal a contributed pane and its zone from an explicit user action. */

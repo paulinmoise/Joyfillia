@@ -31,14 +31,26 @@ export function matching(actions: readonly QuickAction[], typed: string): QuickA
   })
 }
 
+/** How many files are offered at most: a folder can hold thousands. */
+export const MOST_FILES = 8
+
 /**
  * Quick actions: one field over two short lists, "Do" and "Go to", laid over whatever screen is open.
- * The first row is chosen; the arrow keys move, Enter opens, Escape closes.
+ * The first row is chosen; the arrow keys move, Enter opens, Escape closes. `files` are places to go
+ * that are offered only once something is typed, the first few that match: there are too many to list.
  */
-export function QuickActions({ actions, onClose }: { actions: readonly QuickAction[]; onClose: () => void }) {
+export function QuickActions({
+  actions,
+  files = [],
+  onClose
+}: {
+  actions: readonly QuickAction[]
+  files?: readonly QuickAction[]
+  onClose: () => void
+}) {
   const [typed, setTyped] = useState('')
   const [at, setAt] = useState(0)
-  const shown = matching(actions, typed)
+  const shown = [...matching(actions, typed), ...(typed.trim() ? matching(files, typed).slice(0, MOST_FILES) : [])]
   const chosen = shown[Math.min(at, shown.length - 1)]
 
   const run = (action: QuickAction | undefined) => {

@@ -11,7 +11,7 @@ import { cachedUnionRoster, useRoster } from '../hermes-bots/data'
 import { BotsPane } from '../hermes-bots/roster-pane'
 
 import { asChiefOfStaff, CHIEF_OF_STAFF_ID, type JoyAgent, lookFrom, ownRecord, toAgent } from './agents'
-import { brainApi } from './brain/api'
+import { brainApi, type WorkspaceFile } from './brain/api'
 import { noteAttach } from './brain/useBrain'
 import { useNow } from './clock'
 import { setSpeakers } from './conversations'
@@ -28,6 +28,7 @@ import type { ConversationRow } from './sessions'
 import { keysApi } from './settings/keys'
 import { staffApi } from './staff/api'
 import { type IdentityDeps, tellAgent, tellEveryAgent as tellEach, type Told } from './staff/identity'
+import { type AgentCommand, agentCommands, changedFiles } from './work'
 
 export type { Reach } from './reach'
 
@@ -444,12 +445,79 @@ export function useToolPanel(): { open: boolean; previews: number } {
   return { open: useValue(host.toolPanel.open), previews: useValue(host.toolPanel.previews) }
 }
 
-/** Show the tools, or fold them away. `terminal` brings the terminal to the front as well. */
-export function showToolPanel(open: boolean, front?: 'terminal'): void {
+/** Show or fold the side the engine's app keeps for its own tools. JoyBot keeps it folded: its own panel shows them. */
+export function showToolPanel(open: boolean): void {
   host.toolPanel.setOpen(open)
+}
 
-  if (open && front === 'terminal') {
-    host.revealPane('terminal')
+const NO_FILES: WorkspaceFile[] = []
+
+/** The files of a Workspace's folder, asked for only while they are wanted. Empty until known. */
+export function useWorkspaceFiles(workspaceId: number | undefined, wanted: boolean): WorkspaceFile[] {
+  const listed = useQuery({
+    queryKey: ['joybot', 'files', workspaceId],
+    queryFn: () => brainApi.files(workspaceId as number),
+    enabled: wanted && workspaceId !== undefined
+  })
+
+  return listed.data?.files ?? NO_FILES
+}
+
+/** What the conversation on screen has open to look at: pages, and files opened as a page. */
+export function useToolTabs(): { id: string; label: string; url: string; web: boolean }[] {
+  return useValue(host.toolPanel.tabs)
+}
+
+/** What the Agent did in the conversation on screen: its commands, and the files it changed. */
+export function useAgentWork(): { changed: string[]; commands: AgentCommand[] } {
+  const messages = useValue(host.state.messages)
+
+  return useMemo(() => ({ changed: changedFiles(messages), commands: agentCommands(messages) }), [messages])
+}
+
+/** Say whether the Owner's own terminal is wanted: the engine's app then draws it in the panel. */
+export function wantTerminal(wanted: boolean): void {
+  void host.toolPanel.setTerminal(wanted).catch(() => {
+    // The panel then shows the Agent's commands alone.
+  })
+}
+
+/** Open a file of the computer as a page to preview. Resolves false when it cannot be shown. */
+export function openAsPage(path: string, folder?: string): Promise<boolean> {
+  return host.toolPanel.openFile(path, folder).catch(() => false)
+}
+
+/** Put words in the message box of the conversation on screen, after what is there. */
+export function putInMessageBox(words: string): Promise<boolean> {
+  return host.composer.insertText(null, words, { mode: 'inline' })
+}
+
+/**
+ * Take a picture of the page the preview in `panel` shows and put it in the message box, as if
+ * the Owner had pasted it there: he then sends it with his own words. Resolves false when there
+ * is no page to take, or the picture could not be taken or given to the box.
+ */
+export async function sendPicture(panel: HTMLElement): Promise<boolean> {
+  const view = panel.querySelector('webview') as (HTMLElement & { getWebContentsId?: () => number }) | null
+  const viewId = view?.getWebContentsId?.()
+  const capture = window.hermesDesktop.capturePreview
+  const box = document.querySelector<HTMLElement>("[data-slot='composer-rich-input']")
+
+  if (typeof viewId !== 'number' || !capture || !box) {
+    return false
+  }
+
+  try {
+    const picture = await (await fetch(await capture({ webContentsId: viewId }))).blob()
+    const carried = new DataTransfer()
+
+    carried.items.add(new File([picture], 'preview.png', { type: 'image/png' }))
+    box.focus()
+    box.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: carried }))
+
+    return true
+  } catch {
+    return false
   }
 }
 

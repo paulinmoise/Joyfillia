@@ -126,3 +126,33 @@ describe('quick actions', () => {
     expect(actions.every(one => (one.run as ReturnType<typeof vi.fn>).mock.calls.length === 0)).toBe(true)
   })
 })
+
+describe('files in quick actions', () => {
+  const files = () => [action('f-1', 'goto', 'site/index.html', 'File · Kigali Cakes'), action('f-2', 'goto', 'notes/prices.md', 'File · Kigali Cakes')]
+
+  it('are not listed until something is typed', () => {
+    render(<QuickActions actions={make()} files={files()} onClose={onClose} />)
+
+    expect(screen.getAllByRole('option')).toHaveLength(5)
+  })
+
+  it('are found by a part of their path, and open with Enter', () => {
+    const found = files()
+
+    render(<QuickActions actions={make()} files={found} onClose={onClose} />)
+    fireEvent.change(field(), { target: { value: 'index' } })
+
+    expect(screen.getAllByRole('option').map(row => row.textContent)).toEqual(['site/index.htmlFile · Kigali Cakes'])
+    fireEvent.keyDown(field(), { key: 'Enter' })
+    expect(found[0].run).toHaveBeenCalled()
+  })
+
+  it('are cut to the first few that match', () => {
+    const many = Array.from({ length: 30 }, (_, index) => action(`f-${index}`, 'goto', `pages/page-${index}.html`, 'File · Kigali Cakes'))
+
+    render(<QuickActions actions={[]} files={many} onClose={onClose} />)
+    fireEvent.change(field(), { target: { value: 'page' } })
+
+    expect(screen.getAllByRole('option')).toHaveLength(8)
+  })
+})

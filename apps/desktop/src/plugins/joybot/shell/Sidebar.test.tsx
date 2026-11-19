@@ -19,6 +19,7 @@ const hermes = vi.hoisted(() => ({
   openSession: vi.fn(async () => undefined),
   startSession: vi.fn(),
   useToolPanel: vi.fn(() => ({ open: false, previews: 0 })),
+  useWorkspaceFiles: vi.fn((): { path: string; size: number; changedAt: string }[] => []),
   showToolPanel: vi.fn(),
   waitYourTurn: vi.fn(async () => false),
   useConversationRows: vi.fn((): { id: string; title?: string; profile?: string; cwd?: string }[] => []),
@@ -106,24 +107,18 @@ vi.mock('./Bar', () => ({
     onSearch?: () => void
     path: string
     session?: { title: string; agentId: string; note?: string }
-    tools?: { open: boolean; previews: number; size: string; onClose: () => void; onShow: (tool: 'files' | 'preview' | 'terminal') => void; onSize: (size: 'desktop' | 'phone' | 'tablet') => void }
+    tools?: { shown: null | string; previews: number; files: boolean; onShow: (tool: 'files' | 'preview' | 'terminal') => void }
     waiting: number
   }) => (
     <div>
       {tools && (
         <div data-testid="bar-tools">
-          {`${tools.open} ${tools.previews} ${tools.size}`}
+          {`${tools.shown} ${tools.previews} ${tools.files}`}
           <button onClick={() => tools.onShow('files')} type="button">
             bar: files
           </button>
           <button onClick={() => tools.onShow('terminal')} type="button">
             bar: terminal
-          </button>
-          <button onClick={tools.onClose} type="button">
-            bar: close tools
-          </button>
-          <button onClick={() => tools.onSize('phone')} type="button">
-            bar: phone
           </button>
         </div>
       )}
@@ -137,6 +132,47 @@ vi.mock('./Bar', () => ({
           bar: list
         </button>
       )}
+    </div>
+  )
+}))
+vi.mock('./ToolPanel', () => ({
+  ToolPanel: ({
+    agent,
+    file,
+    filled,
+    onClose,
+    onFill,
+    onSize,
+    onTool,
+    size,
+    tool,
+    workspace
+  }: {
+    agent: { name: string; working: boolean }
+    file?: null | string
+    filled: boolean
+    onClose: () => void
+    onFill: (filled: boolean) => void
+    onSize: (size: 'desktop' | 'phone' | 'tablet') => void
+    onTool: (tool: 'files' | 'preview' | 'terminal') => void
+    size: string
+    tool: string
+    workspace?: { name: string }
+  }) => (
+    <div data-testid="panel">
+      {`${tool} | ${agent.name} | ${workspace?.name ?? 'no Workspace'} | ${size} | ${filled ? 'filled' : 'beside'} | ${file ?? 'no file'}`}
+      <button onClick={onClose} type="button">
+        panel: close
+      </button>
+      <button onClick={() => onFill(!filled)} type="button">
+        panel: fill
+      </button>
+      <button onClick={() => onSize('phone')} type="button">
+        panel: phone
+      </button>
+      <button onClick={() => onTool('preview')} type="button">
+        panel: preview
+      </button>
     </div>
   )
 }))
@@ -181,6 +217,7 @@ beforeEach(() => {
   hermes.useOpenConversationId.mockReturnValue(null)
   hermes.useRunningConversationId.mockReturnValue(null)
   hermes.useToolPanel.mockReturnValue({ open: false, previews: 0 })
+  hermes.useWorkspaceFiles.mockReturnValue([])
   hermes.waitYourTurn.mockResolvedValue(false)
   hermes.useConversationRows.mockReturnValue([])
   setDraftSession(null)
@@ -493,6 +530,15 @@ describe('JoySidebar', () => {
       hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'frank', name: 'Frank', chatSessionId: 'c-frank' })], reach: 'ready' })
     }
 
+    /** A Session of MenyaAI with Frank is the page. */
+    const inASession = () => {
+      hermes.useCurrentPath.mockReturnValue('/s-1')
+      hermes.useOpenConversationId.mockReturnValue('s-1')
+      hermes.useConversationRows.mockReturnValue([{ id: 's-1', title: 'Landing page', profile: 'frank', cwd: 'D:\\menya\\site' }])
+    }
+
+    const root = () => window.document.documentElement
+
     it("are offered while a conversation is the page, and not on JoyBot's own pages", () => {
       const view = render(<JoySidebar />)
 
@@ -501,54 +547,111 @@ describe('JoySidebar', () => {
       inFranksConversation()
       view.rerender(<JoySidebar />)
 
-      expect(screen.getByTestId('bar-tools').textContent).toContain('false 0 desktop')
+      expect(screen.getByTestId('bar-tools').textContent).toContain('null 0 false')
+      expect(screen.queryByTestId('panel')).toBeNull()
     })
 
-    it('show the files, bring the terminal to the front, and fold away', () => {
+    it('offer the files of the Workspace a Session works in', () => {
+      inASession()
+      render(<JoySidebar />)
+
+      expect(screen.getByTestId('bar-tools').textContent).toContain('null 0 true')
+      fireEvent.click(screen.getByRole('button', { name: 'bar: files' }))
+      expect(screen.getByTestId('panel').textContent).toContain('files | Frank | MenyaAI | desktop | beside')
+    })
+
+    it('show one tool at a time in the panel, and fold it away when that tool is pressed again', () => {
       inFranksConversation()
       render(<JoySidebar />)
 
-      fireEvent.click(screen.getByRole('button', { name: 'bar: files' }))
-      expect(hermes.showToolPanel).toHaveBeenLastCalledWith(true, undefined)
+      fireEvent.click(screen.getByRole('button', { name: 'bar: terminal' }))
+      expect(screen.getByTestId('panel').textContent).toContain('terminal | Frank | no Workspace')
+      expect(screen.getByTestId('bar-tools').textContent).toContain('terminal 0')
+      expect(root().style.getPropertyValue('--joy-right')).not.toBe('')
 
       fireEvent.click(screen.getByRole('button', { name: 'bar: terminal' }))
-      expect(hermes.showToolPanel).toHaveBeenLastCalledWith(true, 'terminal')
-
-      fireEvent.click(screen.getByRole('button', { name: 'bar: close tools' }))
-      expect(hermes.showToolPanel).toHaveBeenLastCalledWith(false)
+      expect(screen.queryByTestId('panel')).toBeNull()
+      expect(root().style.getPropertyValue('--joy-right')).toBe('')
     })
 
-    it('open by themselves when the Agent first makes a page, and not again for the same page', () => {
+    it('fold away from the panel itself', () => {
+      inFranksConversation()
+      render(<JoySidebar />)
+      fireEvent.click(screen.getByRole('button', { name: 'bar: terminal' }))
+      fireEvent.click(screen.getByRole('button', { name: 'panel: close' }))
+
+      expect(screen.queryByTestId('panel')).toBeNull()
+    })
+
+    it('show no files for a conversation that is in no Workspace', () => {
+      inFranksConversation()
+      render(<JoySidebar />)
+      fireEvent.click(screen.getByRole('button', { name: 'bar: files' }))
+
+      expect(screen.queryByTestId('panel')).toBeNull()
+    })
+
+    it('open the preview by themselves when the Agent first makes a page, and not again for the same page', () => {
       inFranksConversation()
       const view = render(<JoySidebar />)
 
-      expect(hermes.showToolPanel).not.toHaveBeenCalled()
+      expect(screen.queryByTestId('panel')).toBeNull()
 
       hermes.useToolPanel.mockReturnValue({ open: false, previews: 1 })
       view.rerender(<JoySidebar />)
-      view.rerender(<JoySidebar />)
+      expect(screen.getByTestId('panel').textContent).toContain('preview | Frank')
 
-      expect(hermes.showToolPanel).toHaveBeenCalledTimes(1)
-      expect(hermes.showToolPanel).toHaveBeenCalledWith(true)
+      fireEvent.click(screen.getByRole('button', { name: 'panel: close' }))
+      view.rerender(<JoySidebar />)
+      expect(screen.queryByTestId('panel')).toBeNull()
     })
 
     it('are folded away for a Session that was just started: it begins with the conversation alone', () => {
+      inFranksConversation()
+      const view = render(<JoySidebar />)
+
+      fireEvent.click(screen.getByRole('button', { name: 'bar: terminal' }))
+      expect(screen.getByTestId('panel')).toBeTruthy()
+
       hermes.useCurrentPath.mockReturnValue('/')
+      hermes.useOpenConversationId.mockReturnValue(null)
       setDraftSession({ agentId: 'frank', folder: 'D:\\menya' })
+      view.rerender(<JoySidebar />)
+
+      expect(screen.queryByTestId('panel')).toBeNull()
+    })
+
+    it("keep the side the engine's app has for its own tools folded", () => {
+      hermes.useToolPanel.mockReturnValue({ open: true, previews: 0 })
       render(<JoySidebar />)
 
       expect(hermes.showToolPanel).toHaveBeenCalledWith(false)
     })
 
+    it('fill the place of the work and come back, hiding the conversation meanwhile', () => {
+      inFranksConversation()
+      render(<JoySidebar />)
+      fireEvent.click(screen.getByRole('button', { name: 'bar: terminal' }))
+      fireEvent.click(screen.getByRole('button', { name: 'panel: fill' }))
+
+      expect(screen.getByTestId('panel').textContent).toContain('filled')
+      expect(root().hasAttribute('data-joy-filled')).toBe(true)
+
+      fireEvent.click(screen.getByRole('button', { name: 'panel: fill' }))
+      expect(root().hasAttribute('data-joy-filled')).toBe(false)
+    })
+
     it('set how wide the preview shows the page', () => {
-      const width = () => window.document.documentElement.style.getPropertyValue('--joy-preview-width')
+      const width = () => root().style.getPropertyValue('--joy-preview-width')
 
       inFranksConversation()
       render(<JoySidebar />)
+      fireEvent.click(screen.getByRole('button', { name: 'bar: terminal' }))
       expect(width()).toBe('')
 
-      fireEvent.click(screen.getByRole('button', { name: 'bar: phone' }))
+      fireEvent.click(screen.getByRole('button', { name: 'panel: phone' }))
       expect(width()).toBe('390px')
+      expect(screen.getByTestId('panel').textContent).toContain('phone')
     })
   })
 
@@ -614,6 +717,69 @@ describe('JoySidebar', () => {
       expect(rowNames().some(row => row?.startsWith('New Session'))).toBe(false)
     })
 
+    describe('files', () => {
+      const FILES = [
+        { path: 'site/index.html', size: 10, changedAt: '2026-11-20T08:00:00Z' },
+        { path: 'notes/prices.md', size: 10, changedAt: '2026-11-20T08:00:00Z' }
+      ]
+
+      const find = (typed: string) => {
+        fireEvent.click(screen.getByRole('button', { name: 'bar: search' }))
+        fireEvent.change(screen.getByRole('textbox', { name: 'What do you want to do?' }), { target: { value: typed } })
+      }
+
+      beforeEach(() => {
+        hermes.useWorkspaceFiles.mockReturnValue(FILES)
+        hermes.useConversationRows.mockReturnValue([{ id: 's-1', title: 'Landing page', profile: 'frank', cwd: 'D:\\menya' }])
+      })
+
+      it("are those of the Workspace the conversation on screen works in, and show in the Files tool", () => {
+        hermes.useCurrentPath.mockReturnValue('/s-1')
+        hermes.useOpenConversationId.mockReturnValue('s-1')
+        render(<JoySidebar />)
+        find('prices')
+        fireEvent.click(screen.getByRole('option', { name: /notes\/prices\.md/ }))
+
+        expect(screen.getByTestId('panel').textContent).toContain('files | Frank | MenyaAI | desktop | beside | notes/prices.md')
+        expect(hermes.openSession).not.toHaveBeenCalled()
+      })
+
+      it("open the Workspace's first Session when none of its conversations is on screen, then show the file", () => {
+        const view = render(<JoySidebar />)
+
+        fireEvent.click(screen.getByRole('button', { name: 'MenyaAI' }))
+        find('index')
+        expect(screen.getByRole('option', { name: /site\/index\.html/ }).textContent).toContain('File · MenyaAI')
+        fireEvent.click(screen.getByRole('option', { name: /site\/index\.html/ }))
+
+        expect(hermes.openSession).toHaveBeenCalledWith('s-1', 'frank')
+        expect(screen.queryByTestId('panel')).toBeNull()
+
+        hermes.useCurrentPath.mockReturnValue('/s-1')
+        hermes.useOpenConversationId.mockReturnValue('s-1')
+        view.rerender(<JoySidebar />)
+        expect(screen.getByTestId('panel').textContent).toContain('files | Frank | MenyaAI | desktop | beside | site/index.html')
+      })
+
+      it('are asked for only while quick actions are open', () => {
+        render(<JoySidebar />)
+        fireEvent.click(screen.getByRole('button', { name: 'MenyaAI' }))
+        expect((hermes.useWorkspaceFiles.mock.lastCall as unknown[] | undefined)?.[1]).toBe(false)
+
+        fireEvent.click(screen.getByRole('button', { name: 'bar: search' }))
+        expect((hermes.useWorkspaceFiles.mock.lastCall as unknown[] | undefined)?.[1]).toBe(true)
+      })
+
+      it('are not offered for a Workspace that has no Session to show them beside', () => {
+        hermes.useConversationRows.mockReturnValue([])
+        render(<JoySidebar />)
+        fireEvent.click(screen.getByRole('button', { name: 'MenyaAI' }))
+        find('index')
+
+        expect(screen.queryByRole('option', { name: /site\/index\.html/ })).toBeNull()
+      })
+    })
+
     it('open the terminal beside a conversation, hire, and go to a page', () => {
       hermes.useCurrentPath.mockReturnValue('/c-frank')
       hermes.useOpenConversationId.mockReturnValue('c-frank')
@@ -622,7 +788,7 @@ describe('JoySidebar', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'bar: search' }))
       fireEvent.click(screen.getByRole('option', { name: /Open the terminal/ }))
-      expect(hermes.showToolPanel).toHaveBeenLastCalledWith(true, 'terminal')
+      expect(screen.getByTestId('panel').textContent).toContain('terminal | Frank')
 
       fireEvent.click(screen.getByRole('button', { name: 'bar: search' }))
       fireEvent.click(screen.getByRole('option', { name: /Hire an Agent/ }))

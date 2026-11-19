@@ -9,7 +9,6 @@ import { cn } from '../ui/cn'
 import {
   IconApprovals,
   IconBrain,
-  IconClose,
   IconFolder,
   IconGrid,
   IconHome,
@@ -30,19 +29,17 @@ const MISSION = '/mission'
 /** How wide the preview shows the page: the whole panel, or the width of a tablet or a phone. */
 export type PreviewSize = 'desktop' | 'phone' | 'tablet'
 
-/** The tools beside the conversation on screen, as the bar offers them. */
+/** The tools beside the conversation on screen, as the bar offers them. One is shown at a time. */
 export interface BarTools {
-  /** Whether the tools are showing. */
-  open: boolean
+  /** The tool the panel shows now, if it shows one. */
+  shown: 'files' | 'preview' | 'terminal' | null
   /** How many pages there are to preview. The Preview button is shown only when there is one. */
   previews: number
-  size: PreviewSize
-  onClose: () => void
+  /** Whether the conversation is in a Workspace: only then are there files to show. */
+  files: boolean
+  /** Show that tool, or fold the panel away when it is the one showing. */
   onShow: (tool: 'files' | 'preview' | 'terminal') => void
-  onSize: (size: PreviewSize) => void
 }
-
-const SIZES: readonly PreviewSize[] = ['desktop', 'tablet', 'phone']
 
 /** The Session on screen, as the bar names it. */
 export interface BarSession {
@@ -138,37 +135,23 @@ export function Bar({
       )}
       {icon}
       <h1 className="min-w-0 truncate font-display text-title-lg font-semibold tracking-title">{name}</h1>
-      {note && (
+      {note ? (
         <>
           <span aria-hidden className="h-6 w-px shrink-0 bg-ink/12" />
           <span className="min-w-0 flex-1 truncate text-small text-ink-soft">{note}</span>
         </>
+      ) : (
+        <span className="min-w-0 flex-1" />
       )}
-      <span className="min-w-0 flex-1" />
       {tools && (
         <div aria-label={text.tools.label} className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]" role="group">
-          {tools.open && tools.previews > 0 && (
-            <div aria-label={text.tools.sizes} className="mr-1 flex h-9 items-center rounded-field bg-ink/6 p-0.5" role="radiogroup">
-              {SIZES.map(size => (
-                <button
-                  aria-checked={tools.size === size}
-                  className={cn('h-8 rounded-[11px] px-2.5 text-small font-bold', tools.size === size ? 'bg-white shadow-sm' : 'text-ink-soft')}
-                  key={size}
-                  onClick={() => tools.onSize(size)}
-                  role="radio"
-                  type="button"
-                >
-                  {text.tools.size[size]}
-                </button>
-              ))}
-            </div>
-          )}
           {tools.previews > 0 && (
-            <Tool icon={<IconPreview size={17} />} label={text.tools.preview} on={tools.open} onClick={() => tools.onShow('preview')} wide />
+            <Tool icon={<IconPreview size={17} />} label={text.tools.preview} on={tools.shown === 'preview'} onClick={() => tools.onShow('preview')} />
           )}
-          <Tool icon={<IconFolder size={17} />} label={text.tools.files} on={tools.open} onClick={() => tools.onShow('files')} />
-          <Tool icon={<IconTerminal size={17} />} label={text.tools.terminal} on={tools.open} onClick={() => tools.onShow('terminal')} />
-          {tools.open && <Tool icon={<IconClose size={16} />} label={text.tools.close} on={false} onClick={tools.onClose} />}
+          {tools.files && (
+            <Tool icon={<IconFolder size={17} />} label={text.tools.files} on={tools.shown === 'files'} onClick={() => tools.onShow('files')} />
+          )}
+          <Tool icon={<IconTerminal size={17} />} label={text.tools.terminal} on={tools.shown === 'terminal'} onClick={() => tools.onShow('terminal')} />
         </div>
       )}
       {onSearch && (
@@ -205,22 +188,21 @@ export function Bar({
   )
 }
 
-/** One tool in the bar. `wide` shows its name beside its picture, as the drawing does for the open one. */
-function Tool({ icon, label, on, onClick, wide }: { icon: ReactNode; label: string; on: boolean; onClick: () => void; wide?: boolean }) {
+/** One tool in the bar. The one that is showing is dark and carries its name, as the drawing has it. */
+function Tool({ icon, label, on, onClick }: { icon: ReactNode; label: string; on: boolean; onClick: () => void }) {
   return (
     <button
       aria-label={label}
       aria-pressed={on}
       className={cn(
         'flex h-10 shrink-0 items-center justify-center gap-2 rounded-field text-body font-bold',
-        wide ? 'px-3.5' : 'w-10',
-        on ? 'bg-ink text-on-ink' : 'bg-ink/6 text-ink hover:bg-ink/10'
+        on ? 'bg-ink px-3.5 text-on-ink' : 'w-10 bg-ink/6 text-ink hover:bg-ink/10'
       )}
       onClick={onClick}
       type="button"
     >
       {icon}
-      {wide && label}
+      {on && label}
     </button>
   )
 }

@@ -1,0 +1,344 @@
+import { useQuery } from '@hermes/plugin-sdk'
+import { type FormEvent, useEffect, useState } from 'react'
+
+import { brainApi, type FileRead, type Workspace } from '../brain/api'
+import { changedToday, fileRows, matchingFiles, newFilePath, sizeLabel } from '../files'
+import { openAsPage, putInMessageBox } from '../hermes'
+import { t } from '../i18n'
+import { cn } from '../ui/cn'
+import { Button } from '../ui/components/Button'
+import { IconChevronDown, IconFile, IconFolder, IconPicture, IconSearch } from '../ui/components/icons'
+import { fileName } from '../work'
+
+const text = t.shell.panel.files
+const REFRESH_MS = 4_000
+
+/** One spelling of a path, to compare a file of the list with one an Agent's tool named. */
+const spelled = (path: string) => path.replace(/\\/g, '/').toLowerCase()
+
+/** A time of today as "14:05", and an earlier day as "19 Nov". */
+function whenLabel(stamp: string, now: Date): string {
+  const at = new Date(stamp)
+
+  return at.toDateString() === now.toDateString()
+    ? at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : at.toLocaleDateString([], { day: 'numeric', month: 'short' })
+}
+
+/**
+ * The files of a Workspace's folder: the list on the left, one file to read on the right.
+ * The Owner can find a file, see what changed today, read a file, change it or make a new one,
+ * and hand a file to the conversation. A file an Agent changed in this conversation carries a dot.
+ */
+export function FilesPanel({
+  changed,
+  onPage,
+  open,
+  workspace
+}: {
+  /** The whole paths of the files the Agent changed in the conversation on screen. */
+  changed: string[]
+  /** A file to show at once, by its path from the folder: one the Owner went to from quick actions. */
+  open?: null | string
+  /** Called when a file was opened as a page: the preview is then the tool to show. */
+  onPage: () => void
+  workspace: Workspace
+}) {
+  const [typed, setTyped] = useState('')
+  const [only, setOnly] = useState<'all' | 'today'>('all')
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
+  const [chosen, setChosen] = useState<null | string>(null)
+  const [naming, setNaming] = useState<null | string>(null)
+  const [nameFailed, setNameFailed] = useState<null | string>(null)
+
+  const listed = useQuery({
+    queryKey: ['joybot', 'files', workspace.id],
+    queryFn: () => brainApi.files(workspace.id),
+    refetchInterval: REFRESH_MS
+  })
+
+  const now = new Date()
+  const folder = spelled(listed.data?.folder ?? workspace.folder ?? '')
+  const mine = new Set(changed.map(spelled))
+  const all = listed.data?.files ?? []
+  const shownFiles = matchingFiles(only === 'today' ? all.filter(file => changedToday(file, now)) : all, typed)
+  // While a name is typed the folders are all open: a file found must not hide in a folded one.
+  const rows = fileRows(shownFiles, typed.trim() ? new Set() : folded)
+
+  // Another Workspace has other files: nothing of the last one stays chosen.
+  useEffect(() => {
+    setChosen(null)
+    setNaming(null)
+    setTyped('')
+  }, [workspace.id])
+
+  useEffect(() => {
+    if (open) {
+      setChosen(open)
+    }
+  }, [open, workspace.id])
+
+  const create = (event: FormEvent) => {
+    event.preventDefault()
+
+    const path = newFilePath(naming ?? '')
+
+    if (!path) {
+      setNameFailed(text.badName)
+
+      return
+    }
+
+    setNameFailed(null)
+    brainApi
+      .writeFile(workspace.id, path, '', true)
+      .then(() => {
+        setNaming(null)
+        setChosen(path)
+        void listed.refetch()
+      })
+      .catch((error: unknown) => setNameFailed(error instanceof Error && error.message ? error.message : text.saveFailed))
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-2 border-b border-ink/8 p-2">
+        <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-field bg-ink/6 px-3">
+          <IconSearch className="text-ink-quiet" size={15} />
+          <input
+            aria-label={text.find}
+            className="min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-placeholder"
+            onChange={event => setTyped(event.target.value)}
+            placeholder={text.find}
+            value={typed}
+          />
+        </label>
+        <div aria-label={text.show} className="flex h-9 shrink-0 items-center rounded-field bg-ink/6 p-0.5" role="radiogroup">
+          {(['all', 'today'] as const).map(option => (
+            <button
+              aria-checked={only === option}
+              className={cn('h-8 rounded-[11px] px-2.5 text-small font-bold', only === option ? 'bg-white shadow-sm' : 'text-ink-soft')}
+              key={option}
+              onClick={() => setOnly(option)}
+              role="radio"
+              type="button"
+            >
+              {text[option]}
+            </button>
+          ))}
+        </div>
+        <Button onClick={() => setNaming('')} variant="outline">
+          {text.newFile}
+        </Button>
+      </div>
+
+      {naming !== null && (
+        <form className="flex shrink-0 flex-wrap items-center gap-2 border-b border-ink/8 p-2" onSubmit={create}>
+          <input
+            aria-label={text.newName}
+            autoFocus
+            className="h-9 min-w-0 flex-1 rounded-field bg-white px-3 text-body outline-none placeholder:text-placeholder"
+            onChange={event => setNaming(event.target.value)}
+            onKeyDown={event => event.key === 'Escape' && setNaming(null)}
+            placeholder={text.newHint}
+            value={naming}
+          />
+          <Button type="submit">{text.create}</Button>
+          <Button onClick={() => setNaming(null)} variant="outline">
+            {text.cancel}
+          </Button>
+          {nameFailed && (
+            <p className="w-full px-1 text-small font-semibold text-stop-ink" role="alert">
+              {nameFailed}
+            </p>
+          )}
+        </form>
+      )}
+
+      <div className="flex min-h-0 flex-1">
+        <div className="flex w-[42%] max-w-[300px] min-w-[190px] shrink-0 flex-col overflow-y-auto border-r border-ink/8 p-1.5">
+          {listed.isError && !listed.data && <p className="px-2 py-3 text-small text-ink-soft">{text.unreachable}</p>}
+          {listed.data && rows.length === 0 && (
+            <p className="px-2 py-3 text-small text-ink-soft">{typed.trim() ? text.noneFound : only === 'today' ? text.noneToday : text.empty}</p>
+          )}
+          <ul className="flex flex-col gap-px">
+            {rows.map(row =>
+              row.kind === 'folder' ? (
+                <li key={row.path}>
+                  <button
+                    aria-expanded={!folded.has(row.path)}
+                    aria-label={text.folder(row.name, row.count)}
+                    className="flex h-9 w-full items-center gap-2 rounded-row pr-2 text-left text-body font-bold hover:bg-ink/6"
+                    onClick={() => setFolded(now => new Set(now.has(row.path) ? [...now].filter(path => path !== row.path) : [...now, row.path]))}
+                    style={{ paddingLeft: 8 + row.depth * 16 }}
+                    type="button"
+                  >
+                    <IconChevronDown className={cn('shrink-0 text-ink-quiet', folded.has(row.path) && !typed.trim() && '-rotate-90')} size={12} />
+                    <IconFolder className="shrink-0" size={15} />
+                    <span className="min-w-0 flex-1 truncate">{row.name}</span>
+                    <span className="shrink-0 text-small font-semibold text-ink-quiet">{row.count}</span>
+                  </button>
+                </li>
+              ) : (
+                <li key={row.path}>
+                  <button
+                    aria-current={chosen === row.path ? 'true' : undefined}
+                    aria-label={mine.has(`${folder}/${spelled(row.path)}`) ? text.changedNow(row.name) : row.name}
+                    className={cn(
+                      'flex h-9 w-full items-center gap-2 rounded-row pr-2.5 text-left text-body',
+                      chosen === row.path ? 'bg-ink/8 font-bold' : 'font-semibold hover:bg-ink/6'
+                    )}
+                    onClick={() => setChosen(row.path)}
+                    style={{ paddingLeft: 28 + row.depth * 16 }}
+                    type="button"
+                  >
+                    {/\.(png|jpe?g|gif|webp|svg|bmp|ico)$/i.test(row.name) ? <IconPicture className="shrink-0" size={15} /> : <IconFile className="shrink-0" size={15} />}
+                    <span className="min-w-0 flex-1 truncate">{row.name}</span>
+                    {mine.has(`${folder}/${spelled(row.path)}`) && <span aria-hidden className="size-2 shrink-0 rounded-full bg-info" />}
+                  </button>
+                </li>
+              )
+            )}
+          </ul>
+          {listed.data?.more && <p className="px-2 py-2 text-caption text-ink-quiet">{text.more}</p>}
+        </div>
+
+        {chosen ? (
+          <FileView key={chosen} onPage={onPage} path={chosen} workspace={workspace} />
+        ) : (
+          <p className="m-auto max-w-[260px] px-5 text-center text-body text-ink-soft">{text.pick}</p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** One file, to read, change, hand to the conversation, or open as a page. */
+function FileView({ onPage, path, workspace }: { onPage: () => void; path: string; workspace: Workspace }) {
+  const [file, setFile] = useState<FileRead | null>(null)
+  const [failed, setFailed] = useState<null | string>(null)
+  const [draft, setDraft] = useState<null | string>(null)
+  const [saving, setSaving] = useState(false)
+  const now = new Date()
+
+  useEffect(() => {
+    let current = true
+
+    brainApi
+      .readFile(workspace.id, path)
+      .then(read => {
+        if (current) {
+          setFile(read)
+
+          // A file with nothing in it yet, such as one just made, opens ready to be typed in.
+          if (read.kind === 'text' && read.text === '') {
+            setDraft('')
+          }
+        }
+      })
+      .catch(() => current && setFailed(text.readFailed))
+
+    return () => {
+      current = false
+    }
+  }, [workspace.id, path])
+
+  const save = () => {
+    if (draft === null) {
+      return
+    }
+
+    setSaving(true)
+    setFailed(null)
+    brainApi
+      .writeFile(workspace.id, path, draft)
+      .then(written => {
+        setFile(written)
+        setDraft(null)
+      })
+      .catch(() => setFailed(text.saveFailed))
+      .finally(() => setSaving(false))
+  }
+
+  const name = fileName(path)
+  const whole = `${(workspace.folder ?? '').replace(/[\\/]+$/, '')}/${path}`
+  const page = /\.(html?|svg|png|jpe?g|gif|webp|pdf)$/i.test(name)
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-2 border-b border-ink/8 py-2 pr-2.5 pl-4">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <h3 className="truncate font-display text-title font-semibold tracking-title">{name}</h3>
+          {file && (
+            <p className="flex items-center gap-2 text-small text-ink-soft">
+              <span className="min-w-0 truncate">{text.changedAt(whenLabel(file.changedAt, now), sizeLabel(file.size))}</span>
+              {changedToday(file, now) && (
+                <span className="shrink-0 rounded-tag bg-ok/16 px-1.5 text-caption font-bold text-ok-ink">{text.changedMark}</span>
+              )}
+            </p>
+          )}
+        </div>
+        {file?.kind === 'text' &&
+          (draft === null ? (
+            <Button onClick={() => setDraft(file.text ?? '')} variant="outline">
+              {text.edit}
+            </Button>
+          ) : (
+            <>
+              <Button disabled={saving} onClick={save}>
+                {saving ? text.saving : text.save}
+              </Button>
+              <Button disabled={saving} onClick={() => setDraft(null)} variant="outline">
+                {text.cancel}
+              </Button>
+            </>
+          ))}
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {failed && (
+          <p className="px-4 pt-3 text-small font-semibold text-stop-ink" role="alert">
+            {failed}
+          </p>
+        )}
+        {file?.kind === 'text' &&
+          (draft === null ? (
+            <pre className="px-4 py-3 font-mono text-small leading-[20px] break-words whitespace-pre-wrap text-ink">{file.text}</pre>
+          ) : (
+            <textarea
+              aria-label={text.text(name)}
+              autoFocus
+              className="min-h-0 flex-1 resize-none bg-white px-4 py-3 font-mono text-small leading-[20px] text-ink outline-none"
+              onChange={event => setDraft(event.target.value)}
+              spellCheck={false}
+              value={draft}
+            />
+          ))}
+        {file && file.kind !== 'text' && <p className="px-4 py-4 text-body text-ink-soft">{text[file.kind]}</p>}
+      </div>
+
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-ink/8 p-2.5">
+        <Button onClick={() => void putInMessageBox(path)}>{text.add}</Button>
+        <Button onClick={() => void putInMessageBox(text.suggestWords(path))} variant="outline">
+          {text.suggest}
+        </Button>
+        {page && (
+          <Button
+            onClick={() =>
+              void openAsPage(whole, workspace.folder ?? undefined).then(opened => {
+                if (opened) {
+                  onPage()
+                } else {
+                  setFailed(text.readFailed)
+                }
+              })
+            }
+            variant="outline"
+          >
+            {text.asPage}
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
