@@ -88,7 +88,10 @@ Owner: shown quick actions and asked whether he approves the screen, "yes". Ruli
 
 Ruling (made for the Owner; he has not yet said yes to it): the layout for a small laptop is drawn at 1280 x 720, on a copy of the first screen. Nothing is made smaller. The list folds away and only the rail stays, with the Owner as a round picture at its foot; a button at the start of the bar brings the list back over the work. The conversation and the tool panel keep their sizes, and what does not fit scrolls inside its own panel. In a window narrower than the full layout needs, the app folds the list by itself. Its picture is `design/screens/GA-09-small-laptop.png`, committed when he approves it. Cost if wrong: a screen is drawn again.
 
+Owner: shown the layout for a small laptop and asked whether he approves the screen, "yes". Ruling: the layout for a small laptop is approved as drawn, and its artboard is locked. Its picture is `design/screens/GA-09-small-laptop.png`. The nine screens of stage 1 are approved. Cost if wrong: a screen is drawn again.
+
+Ruling (made for the Owner; he has not yet said yes to it): the design of stage 1 is written as one page, [stage 1, the workbench](../plan/stage-1-design.md): what is built, in what order, and what is drawn on the screens but belongs to a later stage. A part that is not built is not shown; it appears in the stage that builds it. Five small features of stage 1 (extra folders for one conversation, saved prompts, a short-answer mode, reading a reply aloud, tabs that sleep) are left out of its first building. Cost if wrong: a part moves between stages.
+
 ## Open
 
-- The Owner's yes to the small-laptop layout. It is the last screen of stage 1.
-- The design of stage 1, with any screen it still needs, for the Owner's yes. Then its plan.
+- The Owner's yes to [the design of stage 1](../plan/stage-1-design.md). Then its plan, then the building.
