@@ -72,7 +72,9 @@ Ruling (made for the Owner; he has not yet said yes to it): besides the four app
 
 Owner: shown the New Workspace screen and asked whether he approves it, "yes". Ruling: New Workspace is approved as drawn, a dialog over Home, and its artboard is locked. Its picture is `design/screens/GA-05-new-workspace.png`. Cost if wrong: a screen is drawn again.
 
+Ruling (made for the Owner; he has not yet said yes to it): the files panel is drawn, on a copy of the first screen. It is the tool panel with Files open: a box to find a file and three views (All, Changed today, Starred); the folder as a list, with a dot on the file an Agent is writing; and the open file read as a page, not as code, with who changed it, its earlier versions, Edit, "Add to the conversation" and "Suggest a change". Its picture is `design/screens/GA-06-session-files.png`, committed when he approves it. Cost if wrong: a screen is drawn again.
+
 ## Open
 
-- The four other screens of stage 1: the files panel, a new and empty Session, quick actions, the layout for a small laptop.
+- The Owner's yes to the files panel. Then the three other screens of stage 1: a new and empty Session, quick actions, the layout for a small laptop.
 - The design of stage 1, with any screen it still needs, for the Owner's yes. Then its plan.
