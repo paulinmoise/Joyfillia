@@ -617,10 +617,27 @@ export async function agentCanAnswer(agentId: string): Promise<boolean> {
   return (await host.request<{ ok?: boolean }>('setup.runtime_check', { profile: agentId }))?.ok === true
 }
 
-/** The first run's "connect a model": the Owner's key goes to the engine's own key store, the
+/** Why a model key was not kept: the provider does not know it ('refused'), or the provider could
+ *  not be asked ('unchecked'). It never carries the key. */
+export class KeyNotTaken extends Error {
+  constructor(readonly why: 'refused' | 'unchecked') {
+    super(`the model key was ${why}`)
+    this.name = 'KeyNotTaken'
+  }
+}
+
+/** The first run's "connect a model": the Owner's key is checked with its provider, goes to the engine's own key store, the
  *  Company starts on the low-cost starter model, and the answer is whether the Chief of Staff can
  *  now answer. Rejects when the key or the model was not taken. */
 export async function connectStarterModel(key: string): Promise<boolean> {
+  // A key the provider does not know is not kept: a typing mistake would otherwise only show as an
+  // error in the Owner's first conversation.
+  const checked = await keysApi.checkStarterKey(key)
+
+  if (checked !== 'ok') {
+    throw new KeyNotTaken(checked)
+  }
+
   await keysApi.connectStarterModel(key)
   // The first Agent's conversations run in the engine's own process, which read its keys at start.
   await host.request('reload.env').catch(() => undefined)

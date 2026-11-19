@@ -12,7 +12,8 @@ const world = vi.hoisted(() => ({
   keys: {
     agentMail: null as unknown as Mock<(id: string) => Promise<boolean>>,
     removeAgentMail: null as unknown as Mock<(id: string) => Promise<void>>,
-    connectStarterModel: null as unknown as Mock<(key: string) => Promise<void>>
+    connectStarterModel: null as unknown as Mock<(key: string) => Promise<void>>,
+    checkStarterKey: null as unknown as Mock<(key: string) => Promise<string>>
   },
   attachAgents: null as unknown as Mock<() => Promise<unknown>>,
   noteAttach: null as unknown as Mock<(report: unknown) => void>,
@@ -69,7 +70,8 @@ vi.mock('./settings/keys', () => ({
   keysApi: {
     agentMail: (id: string) => world.keys.agentMail(id),
     removeAgentMail: (id: string) => world.keys.removeAgentMail(id),
-    connectStarterModel: (key: string) => world.keys.connectStarterModel(key)
+    connectStarterModel: (key: string) => world.keys.connectStarterModel(key),
+    checkStarterKey: (key: string) => world.keys.checkStarterKey(key)
   }
 }))
 vi.mock('./brain/useBrain', () => ({ noteAttach: (report: unknown) => world.noteAttach(report) }))
@@ -737,6 +739,7 @@ describe('connectStarterModel', () => {
     vi.useRealTimers()
     request.mockReset()
     world.keys.connectStarterModel = vi.fn(async () => {})
+    world.keys.checkStarterKey = vi.fn(async () => 'ok')
   })
 
   it('saves the key and the model, has the engine read its keys again, then asks whether the Chief of Staff can answer', async () => {
@@ -749,6 +752,17 @@ describe('connectStarterModel', () => {
     expect(world.keys.connectStarterModel).toHaveBeenCalledWith('sk-or-v1-abc')
     expect(order).toEqual(['save', 'reload.env', 'setup.runtime_check'])
     expect(request).toHaveBeenLastCalledWith('setup.runtime_check', { profile: 'default' })
+  })
+
+  it('keeps no key the provider does not know, or could not be asked about, and says which', async () => {
+    for (const why of ['refused', 'unchecked'] as const) {
+      world.keys.checkStarterKey = vi.fn(async () => why)
+
+      await expect(hermes.connectStarterModel('sk-or-v1-wrong')).rejects.toMatchObject({ name: 'KeyNotTaken', why })
+    }
+
+    expect(world.keys.connectStarterModel).not.toHaveBeenCalled()
+    expect(request).not.toHaveBeenCalled()
   })
 
   it('still asks when the engine could not be told to read its keys again', async () => {

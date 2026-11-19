@@ -55,10 +55,33 @@ export const STARTER_MODEL = {
   keysPage: 'https://openrouter.ai/keys'
 } as const
 
+/** What the provider said of a key: it knows it, it does not, or it could not be asked. */
+export type KeyCheck = 'ok' | 'refused' | 'unchecked'
+
+/** Asks JoyBot's own web API to ask the provider. Set once, from the plugin's `register`. */
+let checker: ((key: string) => Promise<KeyCheck>) | null = null
+
+export function bindKeyCheck(next: ((key: string) => Promise<KeyCheck>) | null): void {
+  checker = next
+}
+
 /** The first Agent, as the engine names it: new Agents get its model and keys. */
 const FIRST_AGENT = 'default'
 
 export const keysApi = {
+  /** Whether the starter provider knows this key. 'unchecked' when it could not be asked. */
+  async checkStarterKey(key: string): Promise<KeyCheck> {
+    if (!checker) {
+      return 'unchecked'
+    }
+
+    try {
+      return await checker(key.trim())
+    } catch {
+      return 'unchecked'
+    }
+  },
+
   /** Hands the Owner's model key to the engine and starts the Company on the starter model.
    *  Rejects, without ever repeating the key, when either was not taken. */
   async connectStarterModel(key: string): Promise<void> {

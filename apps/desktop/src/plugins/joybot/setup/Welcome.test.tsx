@@ -193,6 +193,23 @@ describe('the first run', () => {
     expect((screen.getByRole('button', { name: 'Connect' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
+  it('says so in plain words when the provider does not know the key, or could not be asked', async () => {
+    const notTaken = (why: string) => Object.assign(new Error('not taken'), { name: 'KeyNotTaken', why })
+
+    staff.company.mockResolvedValue(NAMES)
+    hermes.connectStarterModel.mockRejectedValueOnce(notTaken('refused')).mockRejectedValueOnce(notTaken('unchecked'))
+    render(<Welcome />)
+    await waitFor(() => expect(heading()).toBe('Connect a model'))
+
+    fireEvent.change(screen.getByLabelText('Your OpenRouter key'), { target: { value: 'sk-or-v1-wrong' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/OpenRouter does not know this key/))
+    expect(heading()).toBe('Connect a model')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/could not be checked with OpenRouter/))
+  })
+
   it('asks nothing of the engine while the key field is empty', async () => {
     staff.company.mockResolvedValue(NAMES)
     render(<Welcome />)

@@ -245,8 +245,10 @@ function Model({ check, checking, onConnected }: { check: () => void; checking: 
         }
       })
       // Whatever went wrong is not shown: the engine's own words could repeat the key.
-      .catch(() => {
-        setError(text.model.notSaved)
+      .catch((refused: unknown) => {
+        const why = refused instanceof Error && refused.name === 'KeyNotTaken' ? (refused as { why?: string }).why : undefined
+
+        setError(why === 'refused' ? text.model.refused : why === 'unchecked' ? text.model.unchecked : text.model.notSaved)
         setConnecting(false)
       })
   }

@@ -28,6 +28,8 @@ export const setup = {
     connect: 'Connect',
     connecting: 'Connecting…',
     notSaved: "That key couldn't be saved. Try again.",
+    refused: 'OpenRouter does not know this key. Check that you copied all of it, and paste it again.',
+    unchecked: 'The key could not be checked with OpenRouter. Is this computer online? Try again in a moment.',
     noAnswer: 'The key is saved, but the model does not answer with it. Check the key and try again.',
     other: 'Have a key from another provider? Add it there, pick a model, then come back and check again.',
     openOther: 'Use another provider',

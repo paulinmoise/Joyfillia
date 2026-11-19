@@ -570,6 +570,15 @@ def set_agent_email(agent_id: str, change: dict = Body(...)) -> dict:
     return {"agent": agent_id, "connected": connected, "changed": changed}
 
 
+@router.post("/keys/check")
+def check_a_key(payload: dict = Body(...)) -> dict:
+    """Ask the provider whether it knows a model key, before the key is kept. The key goes to that
+    provider and nowhere else: it is not written down, and not put in any answer or note."""
+    if payload.get("provider") != "openrouter":
+        raise HTTPException(status_code=422, detail="That provider's keys cannot be checked from here.")
+    return {"result": _part("keycheck").check_openrouter(payload.get("key"))}
+
+
 @router.get("/agents/{agent_id}/reads-only")
 def reads_only(agent_id: str) -> dict:
     """Whether the Owner set this Agent to read only: it then changes nothing (see the guard)."""

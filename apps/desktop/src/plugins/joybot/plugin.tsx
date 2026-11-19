@@ -7,14 +7,14 @@
  */
 import { COMPOSER_AREAS, type HermesPlugin, host, type RouteContribution, ROUTES_AREA } from '@hermes/plugin-sdk'
 
-import { bindBrainApi } from './brain/api'
+import { bindBrainApi, call } from './brain/api'
 import { AsksFirst } from './chat/AsksFirst'
 import { Approvals } from './screens/Approvals'
 import { Brain } from './screens/Brain'
 import { Mission } from './screens/Mission'
 import { MissionControl } from './screens/MissionControl'
 import { Settings } from './screens/Settings'
-import { bindKeysApi } from './settings/keys'
+import { bindKeyCheck, bindKeysApi, type KeyCheck } from './settings/keys'
 import { Welcome } from './setup/Welcome'
 
 const HOME = '/mission-control'
@@ -36,6 +36,8 @@ const plugin: HermesPlugin = {
     bindBrainApi(ctx.rest)
     // An Agent's key goes to Hermes's own key store, through Hermes's own bridge.
     bindKeysApi(request => window.hermesDesktop.api(request))
+    // Before a model key is kept, JoyBot's own web API asks the provider whether it knows it.
+    bindKeyCheck(async key => (await call<{ result: KeyCheck }>('/keys/check', { method: 'POST', body: { provider: 'openrouter', key } })).result)
 
     ctx.registerMany([
       {

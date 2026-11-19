@@ -909,3 +909,15 @@ def test_the_files_of_a_workspace_are_listed_read_and_written_inside_its_folder_
 def test_a_workspace_without_a_folder_has_no_files_to_show(client, bakery):
     assert client.post("/folders/files", json={"workspace_id": bakery.id}).status_code == 422
     assert client.post("/folders/files", json={"workspace_id": 999}).status_code == 404
+
+
+def test_a_model_key_is_checked_with_its_provider_and_never_echoed(client, monkeypatch):
+    keycheck = api._part("keycheck")
+    seen = []
+    monkeypatch.setattr(keycheck, "_status", lambda url, key, timeout_s: (seen.append(key), 401)[1])
+
+    answer = client.post("/keys/check", json={"provider": "openrouter", "key": "sk-or-v1-wrong"})
+
+    assert answer.json() == {"result": "refused"}
+    assert seen == ["sk-or-v1-wrong"] and "sk-or-v1-wrong" not in answer.text
+    assert client.post("/keys/check", json={"provider": "someone-else", "key": "x"}).status_code == 422
