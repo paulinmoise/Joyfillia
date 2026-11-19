@@ -3,6 +3,8 @@
 @import './plugins/joybot/ui/tokens.css';
 /* JOYBOT: how a conversation looks under JoyBot's skin (the glass sheet, the ink bubbles, the white field). */
 @import './plugins/joybot/ui/chat.css';
+/* JOYBOT: the window's frame in JoyBot's skin: the one bar over the work in place of the top strip. */
+@import './plugins/joybot/ui/shell.css';
 @plugin '@tailwindcss/typography';
 @import 'tw-shimmer';
 @import 'katex/dist/katex.min.css';

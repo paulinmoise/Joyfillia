@@ -132,7 +132,9 @@ Owner: asked whether the new names may be put on the nine approved drawings, "ye
 
 Owner: on the folder on his computer, "I will change the name of the folder later they are other agents running right now". Ruling: the working folder and the two data folders keep their earlier names until he renames them. Cost if wrong: none.
 
+Ruling (made for the Owner): the bar over the work keeps 150 px free at its right end for the three window buttons Windows draws there, which the drawings do not show. The list folds below 1360 px of window width. The conversations' tabs of the engine's app are not shown; until Sessions are in the list (step 5), a conversation that is nobody's standing one is reached only from where it was started. Cost if wrong: a number in one stylesheet, or the tabs shown again for a while.
+
 ## Open
 
 - The folders on the Owner's computer still carry the earlier names; he renames them when no other agent is running in them.
-- Stage 1 is being built by [its plan](../plan/stage-1-plan.md). Step 1, the name, is built. Step 2, the window in four parts, has its left side; next its bar, the tool panel's frame and the narrow window, then the rest of the measuring.
+- Stage 1 is being built by [its plan](../plan/stage-1-plan.md). Step 1, the name, is built. Step 2, the window in four parts, is built except for the long test runs' result. Next: the rest of the measuring, then step 3, Home.

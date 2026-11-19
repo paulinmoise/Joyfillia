@@ -17,12 +17,26 @@ export const shell = {
     needsYou: (name: string) => `${name}: something needs you`,
     working: (name: string) => `${name}: an Agent is at work`
   },
+  /** The one bar over the work. */
+  bar: {
+    home: 'Home',
+    approvals: 'Approvals',
+    brain: 'Brain',
+    settings: 'Settings',
+    mission: 'Mission',
+    /** A conversation that is nobody's standing one. */
+    session: 'Session',
+    /** The button that brings the folded list back over the work. */
+    list: 'Show the list',
+    waiting: (n: number) => `Approvals: ${n} waiting for you`
+  },
   list: {
     /** The list's own name for the screen reader, after the place it shows. */
     label: (place: string) => `In ${place}`,
     spentToday: 'Spent today',
     of: (budget: string) => `of ${budget}`,
     staff: 'JoyBot staff',
+    close: 'Close the list',
     fold: (section: string) => `Hide ${section}`,
     unfold: (section: string) => `Show ${section}`
   },

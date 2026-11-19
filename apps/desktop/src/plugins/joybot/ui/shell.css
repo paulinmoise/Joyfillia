@@ -1,0 +1,51 @@
+/* The window's frame in JoyBot's skin: Hermes's own top strip, its tools and its status line
+   give way to the one bar that JoyBot draws over the work (shell/Bar.tsx).
+
+   Like chat.css, this hangs on names in Hermes's app that are not promised to stay
+   (docs/engineering/foundations.md). If one moves, the frame falls back to Hermes's own. */
+
+/* The tools Hermes pins to the top of the window, and the status line at its foot. */
+:root[data-hermes-theme='joybot'] [data-titlebar-cluster],
+:root[data-hermes-theme='joybot'] [data-contrib-shell] > [data-slot='statusbar'] {
+  display: none;
+}
+
+/* The left side starts at the top of the window: its panel brings its own margin. */
+:root[data-hermes-theme='joybot'] [data-tree-group='grp-sessions'] > [data-panel-header] {
+  display: none;
+}
+
+/* Every other part that touches the top of the window leaves room for the bar:
+   12px of paper, the bar's 54px, 12px of paper. Its tabs are not shown; the paper is. */
+:root[data-hermes-theme='joybot'] [data-tree-group][data-window-top]:not([data-tree-group='grp-sessions']) > [data-panel-header] {
+  height: 78px !important;
+  background-color: var(--color-canvas);
+  background-image: var(--canvas-paper-image);
+  background-size: var(--canvas-paper-size);
+  background-repeat: no-repeat, repeat;
+  background-attachment: fixed;
+}
+
+:root[data-hermes-theme='joybot'] [data-tree-group][data-window-top]:not([data-tree-group='grp-sessions']) > [data-panel-header] > * {
+  display: none;
+}
+
+/* How wide the left side is; the bar starts 24px after it. */
+:root {
+  --joy-left: 348px;
+}
+
+/* A window too narrow for the full layout: the list folds away and only the rail stays
+   (shell/narrow.ts holds the same number). Nothing is made smaller. */
+@media (max-width: 1359px) {
+  :root {
+    --joy-left: 102px;
+  }
+
+  :root[data-hermes-theme='joybot'] [data-tree-split='spl-root'] > div:has(> [data-tree-group='grp-sessions']) {
+    flex-basis: 102px !important;
+    min-width: 102px !important;
+    max-width: 102px !important;
+  }
+}
+

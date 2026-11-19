@@ -49,6 +49,32 @@ vi.mock('../hiring/HireDialog', () => ({
 vi.mock('../brain/useBrain', () => brain)
 vi.mock('../books/useBooks', () => ({ useApprovals: books.useApprovals, useSpend: books.useSpend }))
 vi.mock('../staff/useCompany', () => staffNames)
+const size = vi.hoisted(() => ({ useNarrow: vi.fn(() => false) }))
+
+vi.mock('./narrow', () => size)
+// The bar has its own tests; here it only shows what the sidebar hands it.
+vi.mock('./Bar', () => ({
+  Bar: ({
+    conversationId,
+    onList,
+    path,
+    waiting
+  }: {
+    conversationId: null | string
+    onList?: () => void
+    path: string
+    waiting: number
+  }) => (
+    <div>
+      <div data-testid="bar">{`${path} ${conversationId ?? 'none'} ${waiting}`}</div>
+      {onList && (
+        <button onClick={onList} type="button">
+          bar: list
+        </button>
+      )}
+    </div>
+  )
+}))
 vi.mock('../books/reminders', () => ({ useApprovalReminders: books.useApprovalReminders }))
 
 import { setPlace } from './place'
@@ -80,6 +106,7 @@ const REGISTER = [
 
 beforeEach(() => {
   setPlace('home')
+  size.useNarrow.mockReturnValue(false)
   hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'ready' })
   hermes.useCurrentPath.mockReturnValue('/mission-control')
   hermes.useOpenConversationId.mockReturnValue(null)
@@ -191,6 +218,62 @@ describe('JoySidebar', () => {
     expect(screen.getByText('Spent today')).toBeTruthy()
     expect(screen.getByText('$1.84')).toBeTruthy()
     expect(screen.getByText(/of \$5\.00/)).toBeTruthy()
+  })
+
+  it('draws the bar over the work, and tells it the page, the open conversation and how much waits', () => {
+    render(<JoySidebar />)
+
+    expect(screen.getByTestId('bar').textContent).toBe('/mission-control none 0')
+
+    cleanup()
+    hermes.useCurrentPath.mockReturnValue('/c-frank')
+    hermes.useOpenConversationId.mockReturnValue('c-frank')
+    books.useApprovals.mockReturnValue({
+      waiting: [{ callId: 'a' }, { callId: 'b' }],
+      decided: [],
+      known: true,
+      unreachable: false,
+      refresh: () => {}
+    })
+    render(<JoySidebar />)
+
+    expect(screen.getByTestId('bar').textContent).toBe('/c-frank c-frank 2')
+  })
+
+  it('keeps only the rail in a narrow window, with the Owner as a round picture that opens Settings', () => {
+    size.useNarrow.mockReturnValue(true)
+    staffNames.useCompany.mockReturnValue({ name: 'Moses & Co.', owner: 'Moses', ownerEmail: '' })
+    render(<JoySidebar />)
+
+    expect(screen.getByRole('button', { name: 'Home, your whole Company' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'MenyaAI' })).toBeTruthy()
+    expect(screen.queryByText('Frank')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Brain' })).toBeNull()
+
+    const owner = screen.getByRole('button', { name: 'Settings' })
+
+    expect(owner.textContent).toBe('M')
+    fireEvent.click(owner)
+    expect(hermes.goTo).toHaveBeenCalledWith('/joybot-settings')
+  })
+
+  it('lays the list over the work from the bar in a narrow window, and takes it away again', () => {
+    size.useNarrow.mockReturnValue(true)
+    render(<JoySidebar />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'bar: list' }))
+    expect(screen.getByText('Frank')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Brain' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close the list' }))
+    expect(screen.queryByText('Frank')).toBeNull()
+  })
+
+  it('offers no list button in the bar while the window is wide', () => {
+    render(<JoySidebar />)
+
+    expect(screen.queryByRole('button', { name: 'bar: list' })).toBeNull()
+    expect(screen.getByText('Frank')).toBeTruthy()
   })
 
   it('folds the staff away and brings it back', () => {

@@ -212,7 +212,7 @@ registry.registerMany([
       hideOnly: true,
       tabTitle: () => <LocalizedTabTitle select={t => t.sidebar.sessions} />,
       tabTitleText: () => translateNow('sidebar.sessions'),
-      // JOYBOT: the left side is a 330px glass panel (the rail and the list), with 12px of canvas before it and 6px after.
+      // JOYBOT: the left side is a 336px glass panel (the rail and the list) after 12px of canvas.
       width: '348px',
       minWidth: '348px',
       maxWidth: `${SIDEBAR_MAX_WIDTH}px`

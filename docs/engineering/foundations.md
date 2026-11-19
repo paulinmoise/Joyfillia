@@ -65,6 +65,7 @@ Joyfillia uses a few parts of the engine that it does not publish for add-ons. E
 | Knowing "approve everything" is on (`tools.approval._yolo_active`, `approval_context._get_approval_mode`) | `guard.py` | A send goes out and is shown as "Ran without asking you" |
 | The task board's functions | `board.py` only | Missions say the task board cannot be reached; nothing else breaks |
 | The names in the engine app's conversation screen that Joyfillia's stylesheet hangs on | `ui/chat.css` | The conversation falls back to the engine's own look |
+| The names in the engine app's window frame that Joyfillia's stylesheet hangs on (`data-titlebar-cluster`, `data-slot='statusbar'`, `data-tree-group`, `data-panel-header`, `data-tree-split`) | `ui/shell.css` | The engine app's own top strip and status line come back, beside Joyfillia's bar |
 
 ## Limits that are rules, not walls
 

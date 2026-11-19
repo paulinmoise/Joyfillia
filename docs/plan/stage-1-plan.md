@@ -57,6 +57,8 @@ Already known from the code, to be confirmed: a limit to one folder exists only 
 
 ## Step 2. The window in four parts
 
+**Built on 19 November 2026**, but for the tool panel's own look, which moved to step 6. What was done is in [what is built](../engineering/what-is-built.md).
+
 **Built.** The rail (Home, one tile for each Workspace, the "!" and the dot). The list, with its sections that fold. One bar over the work, with the title, the tools, the search and the yellow button. The Owner at the bottom left. The tool panel's frame, empty and hidden. Approvals, the Brain, Settings and a Mission's page open in the place of the work, as they are. In a narrow window the list folds by itself and a button in the bar brings it back over the work.
 
 **Reused.** The engine app's panes, their folding and their sizes.

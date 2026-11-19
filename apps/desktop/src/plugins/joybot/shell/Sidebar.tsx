@@ -32,6 +32,8 @@ import { IconApprovals, IconBrain, IconChevronDown, IconHome, IconPencil, IconPl
 import { Mascot } from '../ui/mascots/Mascot'
 import { MASCOT_NAMES, type MascotName } from '../ui/mascots/names'
 
+import { Bar } from './Bar'
+import { useNarrow } from './narrow'
 import { type Place, setPlace, usePlace } from './place'
 
 const text = t.shell
@@ -56,6 +58,9 @@ export default function JoySidebar() {
   const company = useCompany()
   const { spend } = useSpend()
   const chosen = usePlace()
+  // In a narrow window the list folds away; the bar's button lays it over the work until something is chosen.
+  const narrow = useNarrow()
+  const [listOpen, setListOpen] = useState(false)
   // An Agent with a request on the list is waiting for the Owner, whatever the engine reports
   // about its conversation: it lists only the first Agent's conversations as waiting.
   const asking = new Set(requests.map(request => request.agentId))
@@ -78,6 +83,10 @@ export default function JoySidebar() {
   const setUp = useSetupDone()
 
   useEffect(() => {
+    setListOpen(false)
+  }, [narrow, path, conversationId])
+
+  useEffect(() => {
     if (setUp === false && path === HOME) {
       goTo(WELCOME)
     }
@@ -91,8 +100,69 @@ export default function JoySidebar() {
   const placeName = workspace?.name || company?.name || text.product
   const budget = spend?.budgets.companyPerDay ?? null
 
+  const list = (
+    <div className="flex min-w-0 flex-1 flex-col">
+      <h2 className="truncate px-4 pt-[18px] pb-3 font-display text-[20px] leading-7 font-semibold tracking-title">{placeName}</h2>
+
+      {place === 'home' && spend && (
+        <div className="mx-4 flex flex-col gap-2 border-t border-ink/8 py-3">
+          <div className="flex items-baseline justify-between gap-2 text-small">
+            <span className="font-bold">{text.list.spentToday}</span>
+            <span className="min-w-0 truncate text-ink-soft">
+              <span className="font-bold text-ink">{spentLabel(spend.company, spend.unpricedCalls, spend.onPlanCalls)}</span>
+              {budget !== null && ` ${text.list.of(dollars(budget))}`}
+            </span>
+          </div>
+          {budget !== null && budget > 0 && (
+            <span aria-hidden className="h-1 overflow-hidden rounded-full bg-ink/8">
+              <span className="block h-full rounded-full bg-ink" style={{ width: `${Math.min(100, (spend.company / budget) * 100)}%` }} />
+            </span>
+          )}
+        </div>
+      )}
+
+      <nav aria-label={text.nav.label} className="mx-2 flex flex-col gap-0.5 border-t border-ink/8 py-2">
+        {place === 'home' && (
+          <>
+            <NavItem active={path === HOME} icon={<IconHome size={16} />} label={text.nav.home} onClick={() => goTo(HOME)} />
+            <NavItem
+              active={path === APPROVALS}
+              icon={<IconApprovals size={16} />}
+              label={text.nav.approvals}
+              onClick={() => goTo(APPROVALS)}
+              trailing={
+                requests.length > 0 && (
+                  <span aria-label={text.nav.waiting(requests.length)} role="img">
+                    <CountBadge size={22}>{requests.length}</CountBadge>
+                  </span>
+                )
+              }
+            />
+          </>
+        )}
+        <NavItem active={path === BRAIN} icon={<IconBrain size={16} />} label={text.nav.brain} onClick={() => goTo(BRAIN)} />
+      </nav>
+
+      {reach !== 'ready' && (
+        <p className="px-4 pb-1 text-small text-ink-soft" role="status">
+          {reach === 'connecting' ? text.roster.starting : text.roster.lost}
+        </p>
+      )}
+
+      <Staff
+        agents={shown}
+        empty={reach === 'ready' && agents.length === 0}
+        label={text.list.label(placeName)}
+        openId={openId}
+        stale={stale}
+      />
+    </div>
+  )
+
   return (
-    <div className="canvas-paper flex h-full min-h-0 w-full flex-col p-3 pr-1.5 text-ink">
+    <div className="canvas-paper flex h-full min-h-0 w-full flex-col p-3 pr-0 text-ink">
+      {/* Drawn from here because this side is on screen whichever page is open; it is fixed to the window. */}
+      <Bar conversationId={openId} onList={narrow ? () => setListOpen(open => !open) : undefined} path={path} waiting={requests.length} />
       <Glass className="flex min-h-0 flex-1 flex-col overflow-hidden" level="hero">
         <div className="flex min-h-0 flex-1">
           <nav
@@ -123,86 +193,56 @@ export default function JoySidebar() {
             ))}
           </nav>
 
-          <div className="flex min-w-0 flex-1 flex-col">
-            <h2 className="truncate px-4 pt-[18px] pb-3 font-display text-[20px] leading-7 font-semibold tracking-title">{placeName}</h2>
-
-            {place === 'home' && spend && (
-              <div className="mx-4 flex flex-col gap-2 border-t border-ink/8 py-3">
-                <div className="flex items-baseline justify-between gap-2 text-small">
-                  <span className="font-bold">{text.list.spentToday}</span>
-                  <span className="min-w-0 truncate text-ink-soft">
-                    <span className="font-bold text-ink">{spentLabel(spend.company, spend.unpricedCalls, spend.onPlanCalls)}</span>
-                    {budget !== null && ` ${text.list.of(dollars(budget))}`}
-                  </span>
-                </div>
-                {budget !== null && budget > 0 && (
-                  <span aria-hidden className="h-1 overflow-hidden rounded-full bg-ink/8">
-                    <span className="block h-full rounded-full bg-ink" style={{ width: `${Math.min(100, (spend.company / budget) * 100)}%` }} />
-                  </span>
-                )}
-              </div>
-            )}
-
-            <nav aria-label={text.nav.label} className="mx-2 flex flex-col gap-0.5 border-t border-ink/8 py-2">
-              {place === 'home' && (
-                <>
-                  <NavItem active={path === HOME} icon={<IconHome size={16} />} label={text.nav.home} onClick={() => goTo(HOME)} />
-                  <NavItem
-                    active={path === APPROVALS}
-                    icon={<IconApprovals size={16} />}
-                    label={text.nav.approvals}
-                    onClick={() => goTo(APPROVALS)}
-                    trailing={
-                      requests.length > 0 && (
-                        <span aria-label={text.nav.waiting(requests.length)} role="img">
-                          <CountBadge size={22}>{requests.length}</CountBadge>
-                        </span>
-                      )
-                    }
-                  />
-                </>
-              )}
-              <NavItem active={path === BRAIN} icon={<IconBrain size={16} />} label={text.nav.brain} onClick={() => goTo(BRAIN)} />
-            </nav>
-
-            {reach !== 'ready' && (
-              <p className="px-4 pb-1 text-small text-ink-soft" role="status">
-                {reach === 'connecting' ? text.roster.starting : text.roster.lost}
-              </p>
-            )}
-
-            <Staff
-              agents={shown}
-              empty={reach === 'ready' && agents.length === 0}
-              label={text.list.label(placeName)}
-              openId={openId}
-              stale={stale}
-            />
-          </div>
+          {!narrow && list}
         </div>
 
-        <div className="m-2 mt-0 flex shrink-0 items-center gap-2.5 rounded-group bg-white/45 px-2.5 py-2">
-          <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink text-small font-bold text-on-ink">
-            {(company?.owner || text.foot.owner).charAt(0).toUpperCase()}
-          </span>
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-body leading-[19px] font-bold">{company?.owner || text.foot.owner}</span>
-            {company?.name && <span className="truncate text-caption text-ink-quiet">{company.name}</span>}
-          </span>
+        {narrow ? (
           <button
             aria-current={path === SETTINGS ? 'page' : undefined}
             aria-label={text.nav.settings}
-            className={cn(
-              'flex size-9 shrink-0 items-center justify-center rounded-tile',
-              path === SETTINGS ? 'bg-ink text-on-ink' : 'bg-ink/6 hover:bg-ink/10'
-            )}
+            className="mx-auto mb-3 flex size-10 shrink-0 items-center justify-center rounded-full bg-ink text-small font-bold text-on-ink"
             onClick={() => goTo(SETTINGS)}
             type="button"
           >
-            <IconSettings size={16} />
+            {(company?.owner || text.foot.owner).charAt(0).toUpperCase()}
           </button>
-        </div>
+        ) : (
+          <div className="m-2 mt-0 flex shrink-0 items-center gap-2.5 rounded-group bg-white/45 px-2.5 py-2">
+            <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink text-small font-bold text-on-ink">
+              {(company?.owner || text.foot.owner).charAt(0).toUpperCase()}
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-body leading-[19px] font-bold">{company?.owner || text.foot.owner}</span>
+              {company?.name && <span className="truncate text-caption text-ink-quiet">{company.name}</span>}
+            </span>
+            <button
+              aria-current={path === SETTINGS ? 'page' : undefined}
+              aria-label={text.nav.settings}
+              className={cn(
+                'flex size-9 shrink-0 items-center justify-center rounded-tile',
+                path === SETTINGS ? 'bg-ink text-on-ink' : 'bg-ink/6 hover:bg-ink/10'
+              )}
+              onClick={() => goTo(SETTINGS)}
+              type="button"
+            >
+              <IconSettings size={16} />
+            </button>
+          </div>
+        )}
       </Glass>
+      {narrow && listOpen && (
+        <>
+          <button
+            aria-label={text.list.close}
+            className="fixed inset-0 z-40 cursor-default"
+            onClick={() => setListOpen(false)}
+            type="button"
+          />
+          <Glass className="fixed top-3 bottom-3 left-[96px] z-50 flex w-[272px] flex-col overflow-hidden" level="hero">
+            {list}
+          </Glass>
+        </>
+      )}
       {hiring && <HireDialog onClose={closeHireAgent} />}
       <RosterKeeper />
     </div>
