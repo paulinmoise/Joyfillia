@@ -424,3 +424,17 @@ The Owner asked for the four things that had been carried forward, and for one w
 - **The dial** (`HowFull` in `chat/AsksFirst.tsx`). Seen on the real app at "1% full".
 - **Stars and earlier versions** (`versions.py`, three doors under `/folders/file/`, `shell/FilesPanel.tsx`). On the real app: an Agent wrote a page twice; the first writing was listed as "1 earlier version", was read, and could be brought back; the file was starred and carried its star in the list. The add-on is version 39.
 - **Checks.** The add-on's tests for versions, stars, the folder, the guard and the doors pass. Our own screens and the engine app's queue and status tests: 1,026 pass. Types and lint pass.
+
+## Stage 1: the full checks after the last four (20 November 2026)
+
+Run with the app closed, one after another, while other work kept the computer at about 90% load.
+
+| Check | Result |
+|---|---|
+| The engine's folders against release `v0.23.1` | Unchanged |
+| Types and lint | Pass |
+| The add-on's tests | 1,247 pass |
+| Every screen test (`test:ui`) | 14,784 tests: 14,753 pass, 27 are skipped, 4 failed, and three more files of the engine's app did not load. One failure is the known test that starts `sh`. The rest are tests of the engine's app that ran out of time: run again by themselves, four of the five files pass; the fifth (`browser-hints`) passes when given 90 seconds where it is allowed 15, and took 24 |
+| The platform tests (`test:desktop:platforms`) | 4,207 tests: 39 fail in 24 files of the engine's app, the same count as the run before |
+
+None of the failures is in Joyfillia's own parts. A full run on a quiet computer was not made.
