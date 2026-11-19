@@ -57,7 +57,6 @@ export const shell = {
       none: 'Nothing to preview yet. A page shows here when an Agent makes one.',
       pages: 'Pages to preview',
       picture: 'Send a picture',
-      pictureHint: 'Put a picture of this page in the message box',
       sent: 'The picture is in the message box.',
       failed: 'The picture could not be taken.'
     },

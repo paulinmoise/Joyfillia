@@ -132,7 +132,7 @@ export function ToolPanel({
                 </button>
               ))}
             </div>
-            <Button className="gap-1.5" onClick={picture} title={text.preview.pictureHint} variant="outline">
+            <Button className="gap-1.5" onClick={picture} variant="outline">
               <IconPicture size={15} />
               {text.preview.picture}
             </Button>
@@ -227,7 +227,6 @@ function HeadButton({ children, label, onClick, pressed }: { children: ReactNode
         pressed ? 'bg-ink text-on-ink' : 'bg-ink/6 text-ink hover:bg-ink/10'
       )}
       onClick={onClick}
-      title={label}
       type="button"
     >
       {children}

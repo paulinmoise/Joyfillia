@@ -401,3 +401,15 @@ Done by the builder, with made-up names and no real key, before the Owner's own 
 Not measured: one unbroken timing of the whole path with a real key. The parts that were timed add up to well under 15 minutes: about one minute to the Welcome screen, seconds for a Workspace and a Session, about one minute for a page.
 
 Left behind and removed again: two test Workspaces and their folders, their Sessions (closed), a skill an Agent wrote for itself during the test, and four test requests in Frank's own conversation (taken back with the engine's own undo). The Bakery was not touched. The fresh data folder now holds the made-up names and must be made new before the Owner's run.
+
+## Stage 1: the full checks after the work of 20 November 2026
+
+Run with the app closed, one after another.
+
+| Check | Result |
+|---|---|
+| The engine's folders against release `v0.23.1` | Unchanged |
+| Types and lint | Pass |
+| Every screen test (`test:ui`) | 14,774 tests: 14,770 pass, 2 are skipped by the engine's app, 2 failed. One is the known test of the engine's app that starts `sh`, which this computer does not have. The other was ours: two buttons of the tool panel carried a tooltip of a kind the engine app's rules forbid. The tooltips were taken out and that test passes |
+| The add-on's tests | 1,228 pass |
+| The platform tests (`test:desktop:platforms`) | 4,207 tests: 39 fail, in 24 files of the engine's app, the same kinds as before (Linux and Mac, packaging and signing, SSH, the computer's own Python). None is in Joyfillia's own parts, the plugin kit, or the reworded question before closing |
