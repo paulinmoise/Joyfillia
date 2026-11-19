@@ -2,6 +2,16 @@
 
 This repository is a fork of Hermes Agent at release `v0.23.1` (remote `upstream`), on branch `gwizabot`. GwizaBot is built on top of it. The design, plans and research notes live in the sibling repository `..\gwizabot` (`docs/`).
 
+## 19 November 2026: GwizaBot grows into GwizaApp, and the lean build is stopped
+
+Read this before the sections below. The Owner decided that this app becomes **GwizaApp**: one app that also does what Granular does, made for the public, with an online service of its own, and with a user's Claude or ChatGPT plan connected through the vendor's own program. The same day he stopped the lean build that was due on 29 November ("stop and let's fold everything in GwizaApp").
+
+- **What to build is no longer in Plan 4 or the roadmap.** It is in `..\gwizabot\docs\superpowers\specs\2026-11-19-gwizaapp-features-and-requirements.md` (features, eight stages, requirements), with every decision in `..\gwizabot\docs\research\2026-11-19-gwizaapp-ledger.md`. Nothing of GwizaApp is built: no code is written until the Owner has approved that document and stage 1 has its own design.
+- **What is built stays.** Stages A and B are the ground GwizaApp stands on, and the rules below (the engine is not edited, nothing runs on sample data, no key is printed) hold for GwizaApp too.
+- **Where the open work went.** The nine open checks under "For the PC to check": the start of stage 1. Task 15: stage 3. Stage C (Loops): stage 5. Stage D: stage 2. "Not to be started without the Owner's word" below is answered for Stage D's direction; its four checks still come first.
+- **The name.** The app is GwizaApp everywhere; GwizaBot is the name of the standing staff of Agents inside it. Nothing is renamed in this repository yet: that is the first work of stage 1.
+- **Nothing of Granular's is copied**: no code, file, wording, drawing or name.
+
 ## Rules
 
 1. **The engine is not edited.** Nothing under the Python folders (`agent/`, `gateway/`, `tui_gateway/`, `hermes_cli/`, `tools/`, `plugins/`, `cron/`, and the `.py` files at the root) is changed. Check with:
