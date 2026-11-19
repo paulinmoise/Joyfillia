@@ -51,7 +51,7 @@ describe('persistAccent', () => {
     expect(theme.themeName).toBe(saved)
 
     act(() => persistAccent(null))
-    // GWIZABOT: clearing an accent returns to the fork's default skin.
+    // JOYBOT: clearing an accent returns to the fork's default skin.
     expect(theme.themeName).toBe(DEFAULT_SKIN_NAME)
     expect(skinPref.resolve('default')).toBe(DEFAULT_SKIN_NAME)
   })
@@ -123,7 +123,7 @@ describe('persistAccent', () => {
 
     expect(skinPref.resolve('work')).not.toBe(violet)
     expect(skinPref.resolve('home')).toBe(violet)
-    // GWIZABOT: with no pick of its own, a profile's accent is a retint of the fork's default skin.
+    // JOYBOT: with no pick of its own, a profile's accent is a retint of the fork's default skin.
     expect(resolveTheme(violet)!.accentOf).toBe(DEFAULT_SKIN_NAME)
     expect(resolveTheme(skinPref.resolve('work'))!.label).toContain('#e0218a')
     expect(resolveTheme(violet)!.label).toContain('#8a2be2')

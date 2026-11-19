@@ -12,7 +12,7 @@ import { existsSync, realpathSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 /** Historical layouts still matter when uninstalling or migrating a source install. */
 export function resolveVenvDir(updateRoot: string): string {
@@ -758,7 +758,7 @@ export interface ObserveUpdaterHandoffDeps {
  */
 export function describeUpdaterHandoffFailure(outcome: Pick<UpdaterHandoffOutcome, 'message'>): string {
   const lead =
-    "The updater couldn't start, so nothing was changed and GwizaApp keeps running as before. " +
+    "The updater couldn't start, so nothing was changed and Joyfillia keeps running as before. " +
     'Try again; if it keeps failing, open the logs and send them to support.'
 
   return outcome.message ? `${lead}\n\nDetails: ${outcome.message}` : lead

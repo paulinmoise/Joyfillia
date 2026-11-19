@@ -11,7 +11,7 @@ import type {
 import { destroyStalledBody, finalizeGatewayDownload, type StallWatchableBody } from './gateway-file-download'
 import { DEFAULT_FETCH_TIMEOUT_MS, resolveTimeoutMs } from './hardening'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 export interface GatewayDownloadOptions {
   bearer?: string
@@ -34,7 +34,7 @@ function downloadUrl(url: string): URL {
   }
 
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error(`Unsupported GwizaApp backend URL protocol: ${parsed.protocol}`)
+    throw new Error(`Unsupported Joyfillia backend URL protocol: ${parsed.protocol}`)
   }
 
   return parsed
@@ -79,7 +79,7 @@ export function downloadViaTokenToFile(
 
     request.on('error', reject)
     request.setTimeout(timeoutMs, (): void => {
-      request.destroy(new Error(`Timed out connecting to GwizaApp backend after ${timeoutMs}ms`))
+      request.destroy(new Error(`Timed out connecting to Joyfillia backend after ${timeoutMs}ms`))
     })
     request.end()
   })
@@ -138,7 +138,7 @@ export function downloadViaOauthSessionToFile<S>(
 
       settled = true
       request.abort()
-      reject(new Error(`Timed out connecting to GwizaApp backend after ${timeoutMs}ms`))
+      reject(new Error(`Timed out connecting to Joyfillia backend after ${timeoutMs}ms`))
     }, timeoutMs)
 
     request.on('response', (response: GatewayDownloadResponse): void => {

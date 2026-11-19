@@ -54,7 +54,7 @@ import {
   publishPlugin
 } from './plugins-store'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 interface LoadOptions {
   /** Root-level default-enable CAP: `false` ships the plugin opt-in (inventory
@@ -744,7 +744,7 @@ async function readPluginSourceText(file: string): Promise<string> {
 
   if (result.truncated) {
     throw new PluginSourceOversizeError(
-      "plugin.js exceeds this shell's 512 KiB read limit — update GwizaApp to load larger plugins"
+      "plugin.js exceeds this shell's 512 KiB read limit — update Joyfillia to load larger plugins"
     )
   }
 
@@ -1072,7 +1072,7 @@ export async function uninstallDiskPlugin(
   const remove = removeDesktop ?? window.hermesDesktop?.removeDesktopPlugin
 
   if (!remove) {
-    return { ok: false, error: 'this GwizaApp build cannot remove desktop plugins — delete the folder by hand' }
+    return { ok: false, error: 'this Joyfillia build cannot remove desktop plugins — delete the folder by hand' }
   }
 
   const result = await remove({ name: record.origin })

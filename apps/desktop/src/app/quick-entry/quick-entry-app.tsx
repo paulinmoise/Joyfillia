@@ -11,7 +11,7 @@ import {
   quickEntryResultEvent
 } from '@/store/quick-entry'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 // Native select popups do not reliably inherit the closed control's colors.
 // Paint both sides of the contrast pair on every option so Chromium cannot
@@ -85,7 +85,7 @@ export function QuickEntryApp() {
 
     const offLateResult = api?.onLateResult(payload => {
       dispatch({
-        message: payload?.result?.message ?? 'GwizaApp could not deliver the prompt.',
+        message: payload?.result?.message ?? 'Joyfillia could not deliver the prompt.',
         ok: payload?.result?.ok === true,
         type: 'late-result'
       })
@@ -164,7 +164,7 @@ export function QuickEntryApp() {
                 dispatch({ type: 'dismiss' })
               }
             }}
-            placeholder={state.connected ? 'Ask GwizaApp…' : 'Not connected — open GwizaApp to reconnect'}
+            placeholder={state.connected ? 'Ask Joyfillia…' : 'Not connected — open Joyfillia to reconnect'}
             ref={inputRef}
             spellCheck={false}
             style={{

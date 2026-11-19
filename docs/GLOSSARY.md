@@ -1,25 +1,25 @@
-# GwizaApp glossary
+# Joyfillia glossary
 
-The words GwizaApp uses, on its screens and in these documents. One word for one thing. Under each word is what to avoid saying instead.
+The words Joyfillia uses, on its screens and in these documents. One word for one thing. Under each word is what to avoid saying instead.
 
 ## The app
 
-**GwizaApp**:
+**Joyfillia**:
 The whole product: the desktop app, its website and its online service. The name used everywhere.
-_Avoid_: GwizaBot (for the app), the terminal
+_Avoid_: JoyBot (for the app), the terminal
 
-**GwizaBot**:
-The standing staff of Agents inside GwizaApp. The name appears only in the bot features.
+**JoyBot**:
+The standing staff of Agents inside Joyfillia. The name appears only in the bot features.
 _Avoid_: using it for the app, the installer or the website
 
 **Engine**:
 The background program on the computer that runs every Agent. It keeps running when the window is closed.
-_Avoid_: backend, server (GwizaApp's online service is a different thing)
+_Avoid_: backend, server (Joyfillia's online service is a different thing)
 
 ## Organisation
 
 **Company**:
-Everything one install of GwizaApp manages: a single Owner's Workspaces, Agents and shared knowledge.
+Everything one install of Joyfillia manages: a single Owner's Workspaces, Agents and shared knowledge.
 _Avoid_: Account, organisation, tenant
 
 **Owner**:
@@ -142,7 +142,7 @@ _Avoid_: Integration, MCP
 
 **Plugin**:
 A small app that opens in a tab beside a Session, shut in a box of its own, with actions an Agent can use.
-_Avoid_: Extension, widget, add-on (an add-on is a part GwizaApp adds to the engine)
+_Avoid_: Extension, widget, add-on (an add-on is a part Joyfillia adds to the engine)
 
 **Library**:
 Ready-made material added to a Workspace: skills, starter kits, guided Sessions and prompts.
@@ -155,7 +155,7 @@ _Avoid_: Marketplace
 ## Money
 
 **Free**:
-GwizaApp with every feature, and with limits on how many Workspaces, Sessions, workers and Agents there can be.
+Joyfillia with every feature, and with limits on how many Workspaces, Sessions, workers and Agents there can be.
 _Avoid_: Trial, free plan
 
 **Pro**:
@@ -167,5 +167,5 @@ A person's own subscription to an AI vendor, such as a Claude or ChatGPT plan. W
 _Avoid_: Subscription sign-in
 
 **Credits**:
-What a person buys to use GwizaApp's own hosted models.
+What a person buys to use Joyfillia's own hosted models.
 _Avoid_: Tokens, points

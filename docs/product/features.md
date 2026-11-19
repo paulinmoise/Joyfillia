@@ -1,17 +1,17 @@
-# GwizaApp: the features
+# Joyfillia: the features
 
 Status: approved by the Owner as the final list on 19 November 2026 ("yes I approve"). The order of the stages is approved. A feature is added or removed only by a ruling in the [ledger](../decisions/ledger.md).
 
-Every feature of GwizaApp, by area. Each has a status and the stage it belongs to. The stages are in the [roadmap](../plan/roadmap.md); limits and prices are in [Free and Pro](free-and-pro.md); the words are in the [glossary](../GLOSSARY.md).
+Every feature of Joyfillia, by area. Each has a status and the stage it belongs to. The stages are in the [roadmap](../plan/roadmap.md); limits and prices are in [Free and Pro](free-and-pro.md); the words are in the [glossary](../GLOSSARY.md).
 
 **How to read the Status column**
 
 | Status | Meaning |
 |---|---|
 | **Built** | Works in the app today and was run on the real app |
-| **In the engine** | The engine GwizaApp is built on can already do it. GwizaApp's screens do not show it yet, and it has not been checked there |
+| **In the engine** | The engine Joyfillia is built on can already do it. Joyfillia's screens do not show it yet, and it has not been checked there |
 | **To build** | New work on the computer |
-| **Online** | Needs GwizaApp's online service |
+| **Online** | Needs Joyfillia's online service |
 | **After release** | Comes after the first public release, with the reason |
 
 The number after a status is the stage.
@@ -24,7 +24,7 @@ The number after a status is the stage.
 | Sessions: several conversations in one Workspace, each with its own terminal. Each shows New, Working, Needs you or Ready. Rename, reorder, close. Closed ones are kept to read. All come back after a restart | In the engine, to be shown (1) |
 | Type while the Agent works: a queue you can reorder, pause or send | To build (1) |
 | Quick actions: one search over every command (Ctrl+K) | In the engine (1) |
-| Commands typed with `/`: GwizaApp's own and the vendor program's | In the engine, to be extended (1, 2) |
+| Commands typed with `/`: Joyfillia's own and the vendor program's | In the engine, to be extended (1, 2) |
 | Long conversations summarise themselves; a "short answer first" mode that folds the full answer away | In the engine (summarising); To build (short answer) (1) |
 | On each reply: reply to it, copy it, read it aloud; the time and tokens of the turn; a dial for how full the conversation is | In the engine, to be extended (1) |
 | Extra folders for one conversation, each "Can edit" or "Read only"; folders pinned to a Workspace; places an Agent never changes | To build (1). Today folder limits are rules, not barriers |
@@ -45,7 +45,7 @@ The number after a status is the stage.
 | One page for every AI account: how it connects, what it costs, whether it works; a default per Workspace | To build (2) |
 | A model picker with search and pinned favourites; effort from low to highest | In the engine, to be extended (2) |
 | Work on a plan is shown as "on your plan", stays outside the Budgets, and has a limit in runs per day | Built, proved by tests only |
-| GwizaApp's own hosted models, paid with credits, for a person with no plan and no key; a small starter credit for a new account | Online (7) |
+| Joyfillia's own hosted models, paid with credits, for a person with no plan and no key; a small starter credit for a new account | Online (7) |
 
 ## 3. Tools beside the conversation
 
@@ -59,7 +59,7 @@ The number after a status is the stage.
 | A board that shows every preview tab side by side, at three sizes | To build (6) |
 | Comments pinned on a page and sent to the Agent in one go, each with a picture of its spot | To build (6) |
 
-## 4. GwizaBot: the staff, and teams
+## 4. JoyBot: the staff, and teams
 
 | Feature | Status |
 |---|---|
@@ -121,7 +121,7 @@ The number after a status is the stage.
 | Plugins: small apps in tabs beside the conversation, each shut in a box of its own, with actions an Agent can use. What a plugin may reach is shown before it is installed. The Owner sets what an Agent may do with each | To build (6) |
 | An Agent builds a plugin: it asks once, shows a drawing first, builds, checks, and installs with the Owner's yes. Four starting points: simple, talks to one service, own account, paid | To build (6) |
 | Copy a plugin to change it; install one from a link to its source | To build (6) |
-| A first set of GwizaApp's own: a board, colours, icons, a data table, pictures, QR codes, a timer, a notepad, a timeline | To build, a few at a time (6) |
+| A first set of Joyfillia's own: a board, colours, icons, a data table, pictures, QR codes, a timer, a notepad, a timeline | To build, a few at a time (6) |
 | A maker charges for a plugin through the maker's own checkout | To build (6) |
 | The Library: skills, starter kits and design packs, guided Sessions, prompts; added per Workspace | In the engine (skills); To build (the rest) (4) |
 | The store: things made by other people, checked by a person before they appear; a page for each maker; report a plugin | Online (7) |
@@ -147,7 +147,7 @@ All of it is new, and all of it is **Online**, stage 7.
 |---|---|
 | Account | Sign in with a code sent by email. Optional: the app works without it |
 | Free and Pro | The limits and prices in [Free and Pro](free-and-pro.md); a code that unlocks Pro on two computers; payment, receipts, refunds |
-| Credits | GwizaApp's hosted models: the monthly sizes, top-up packs, the starter credit, what each model costs per turn |
+| Credits | Joyfillia's hosted models: the monthly sizes, top-up packs, the starter credit, what each model costs per turn |
 | Links | Holds published copies and passes live links through |
 | Store | The shelf, the queue of things waiting to be checked, makers' pages |
 | Sync | A person's plugins on their other computers. Never keys, sign-ins or the Brain |

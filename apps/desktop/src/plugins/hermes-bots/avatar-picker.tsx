@@ -53,7 +53,7 @@ interface AvatarPickerProps {
   shape: string
 }
 
-// GWIZABOT: an Agent's face is its mascot, so there is no shape, colour or
+// JOYBOT: an Agent's face is its mascot, so there is no shape, colour or
 // picture to pick. The two dialogs that mount this get nothing; Hermes's own
 // picker below is kept for merging updates and is never drawn.
 export function AvatarPicker(_props: AvatarPickerProps) {

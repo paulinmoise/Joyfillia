@@ -1,0 +1,8 @@
+{
+  "name": "joybot",
+  "label": "JoyBot",
+  "description": "The web API the Owner uses for the Brain. It has no page of its own.",
+  "version": "1",
+  "tab": { "path": "/joybot", "hidden": true },
+  "api": "plugin_api.py"
+}

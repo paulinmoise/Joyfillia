@@ -2,7 +2,7 @@
 
 Two drafts. **Neither has been sent.** Each is for the Owner to read, change and send in his own name. Nothing in them was sent or signed by an Agent or a session.
 
-The Owner decided on 19 November 2026 that building does not wait for these letters, and that they are sent before GwizaApp's first public release ([decision 0004](../decisions/0004-a-persons-plan-works-through-the-vendors-own-program.md)).
+The Owner decided on 19 November 2026 that building does not wait for these letters, and that they are sent before Joyfillia's first public release ([decision 0004](../decisions/0004-a-persons-plan-works-through-the-vendors-own-program.md)).
 
 - [To Anthropic: an app that starts a person's own Claude Code](to-anthropic.md)
 - [To OpenAI: an app that starts a person's own Codex](to-openai.md)

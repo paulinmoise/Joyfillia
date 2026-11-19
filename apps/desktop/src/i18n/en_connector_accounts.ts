@@ -1,6 +1,6 @@
 import type { Translations } from './types'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 export const enConnectorAccounts: Translations['connectorsPage']['accounts'] = {
   heading: 'Accounts',
@@ -16,7 +16,7 @@ export const enConnectorAccounts: Translations['connectorsPage']['accounts'] = {
   renameGone: 'That account is no longer there. It was removed or replaced by a reconnect.',
   remove: 'Remove',
   removeTitle: (app: string, name: string) => `Remove the ${name} ${app} account?`,
-  removeBody: 'GwizaApp stops acting as this account. Your other accounts stay connected.',
+  removeBody: 'Joyfillia stops acting as this account. Your other accounts stay connected.',
   retiredCount: (count: number) => `${count} retired`,
   status: {
     expired: 'Access expired',

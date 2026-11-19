@@ -1,4 +1,4 @@
-// A living reference for people building GwizaApp screens: every token and
+// A living reference for people building Joyfillia screens: every token and
 // shared component on one page, at /#/design-system. It is not part of the
 // product, so its wording is written here and not in src/i18n.
 import { type ReactNode, useEffect, useState } from 'react'

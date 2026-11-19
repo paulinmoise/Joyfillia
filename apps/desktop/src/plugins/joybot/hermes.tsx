@@ -1,0 +1,505 @@
+// The one JoyBot file that reaches past the plugin SDK into Hermes's own
+// parts: its roster query and its "open this profile's conversation" routine.
+// Everything else in this plugin goes through here, so a Hermes update that
+// moves those parts is fixed in one place.
+import { atom, host, useQuery, useValue } from '@hermes/plugin-sdk'
+import { useEffect, useMemo } from 'react'
+import { useLocation } from 'react-router'
+
+import { openBotCanonicalChat } from '../hermes-bots/canonical-chat'
+import { cachedUnionRoster, useRoster } from '../hermes-bots/data'
+import { BotsPane } from '../hermes-bots/roster-pane'
+
+import { asChiefOfStaff, CHIEF_OF_STAFF_ID, type GwizaAgent, lookFrom, ownRecord, toAgent } from './agents'
+import { brainApi } from './brain/api'
+import { noteAttach } from './brain/useBrain'
+import { useNow } from './clock'
+import { setSpeakers } from './conversations'
+import { type EngineLiveSession, type EngineProfile, toProfileRows } from './engine'
+import { hire, type Hired, type HireDeps, type HireRequest, type Step } from './hiring/hire'
+import { t } from './i18n'
+import { type Look, noteSavedLook, syncLooks, useLooks } from './looks'
+import { decideMission as decide, type Done, type MissionDeps, startMission as start } from './missions/actions'
+import { type Mission, missionsApi } from './missions/api'
+import { type Reach, resolveReach } from './reach'
+import { createSender } from './send'
+import { keysApi } from './settings/keys'
+import { staffApi } from './staff/api'
+import { type IdentityDeps, tellAgent, tellEveryAgent as tellEach, type Told } from './staff/identity'
+
+export type { Reach } from './reach'
+
+const REFRESH_MS = 5_000
+/** Long enough for a busy engine, short enough that a stuck one is noticed. */
+const LIVE_TIMEOUT_MS = 10_000
+
+/** Set once the engine has answered, so a later reconnect reads as lost, not as starting. */
+const $reachedBefore = atom(false)
+
+/** True once the Agents have been connected to the Brain for the engine now running. */
+let connectedToBrain = false
+
+/** Gives every Agent the Brain add-on and its setting. An Agent hired a moment ago has
+ *  neither. What the engine says about each Agent is kept, so the Brain screen can name one
+ *  it failed for. A Brain that cannot be reached is not a reason to stop: its screen says so. */
+function connectAgentsToBrain(): void {
+  void brainApi
+    .attachAgents()
+    .then(noteAttach)
+    .catch(() => {})
+}
+
+/** Rows the engine serves on this PC. Agents served from another computer are a later feature. */
+type RosterRows = NonNullable<NonNullable<ReturnType<typeof useRoster>['data']>['profiles']>
+
+function localRows(rows: RosterRows | undefined): RosterRows {
+  return (rows ?? []).filter(row => !row.remoteSource && !row.ghost && !row.unserved)
+}
+
+/** Every Agent on this PC, refreshed every few seconds, with how far that list can be trusted. */
+export function useAgents(): { agents: GwizaAgent[]; reach: Reach } {
+  const socket = useValue(host.state.gateway)
+  const connectionId = useValue(host.state.connectionId)
+  const reachedBefore = useValue($reachedBefore)
+  const roster = useRoster()
+  // Ages "working" and "2h" even while the engine's answers stay the same.
+  const now = useNow()
+
+  const live = useQuery({
+    queryKey: ['joybot', 'live-sessions', connectionId],
+    queryFn: async () =>
+      (await host.request<{ sessions?: EngineLiveSession[] }>('session.active_list', {}, LIVE_TIMEOUT_MS)).sessions ?? [],
+    enabled: socket === 'open',
+    refetchInterval: REFRESH_MS
+  })
+
+  const reach = resolveReach({
+    socket,
+    reachedBefore,
+    rosterError: roster.isError,
+    rosterPending: roster.isPending,
+    liveError: live.isError
+  })
+
+  useEffect(() => {
+    if (reach === 'ready') {
+      $reachedBefore.set(true)
+    }
+
+    // Once per time the engine comes up, however many screens are listening.
+    if (reach !== 'ready') {
+      connectedToBrain = false
+    } else if (!connectedToBrain) {
+      connectedToBrain = true
+      connectAgentsToBrain()
+    }
+  }, [reach])
+
+  const profiles = roster.data?.profiles
+  const sessions = live.data
+  const looks = useLooks()
+
+  // The looks go where Hermes's own screens can read them too. One saved a moment ago stays
+  // on screen until the engine's list, read every few seconds, agrees with it.
+  useEffect(() => {
+    syncLooks(Object.fromEntries(localRows(profiles).map(row => [row.name, lookFrom(row.ui_meta)])), Date.now())
+  }, [profiles])
+
+  const agents = useMemo(() => {
+    const { rows, waiting } = toProfileRows(localRows(profiles) as EngineProfile[], sessions ?? [])
+
+    return rows.map(shown => {
+      const row = { ...shown, ui_meta: { ...shown.ui_meta, joybot: { ...ownRecord(shown.ui_meta), ...looks[shown.name] } } }
+      const agent = toAgent(row, { now, waiting })
+
+      return agent.id === CHIEF_OF_STAFF_ID ? asChiefOfStaff(agent, t.shell.roster.chiefOfStaff) : agent
+    })
+  }, [profiles, sessions, now, looks])
+
+  // Hermes's conversation screen is told whose each standing conversation is, to head a reply with its Agent.
+  useEffect(() => {
+    setSpeakers(
+      Object.fromEntries(
+        agents.flatMap(agent => (agent.chatSessionId ? [[agent.chatSessionId, { id: agent.id, name: agent.name }]] : []))
+      )
+    )
+  }, [agents])
+
+  return { agents, reach }
+}
+
+const identityDeps: IdentityDeps = {
+  soul: agentId => staffApi.soul(agentId),
+  // Hermes's own command for it. A standing conversation keeps its first instructions otherwise.
+  refresh: async agentId => {
+    const answer = await host.request<{ blocked?: boolean; code?: number }>('cli.exec', {
+      argv: ['-p', agentId, 'sessions', 'refresh-prompts', '--json']
+    })
+
+    return answer?.blocked === false && answer.code === 0
+  },
+  write: async (agentId, text) => {
+    const answer = await host.request<{ ok?: boolean; applied?: { soul?: boolean } }>('profiles.configure', {
+      name: agentId,
+      soul: text
+    })
+
+    return answer?.ok === true && answer.applied?.soul === true
+  }
+}
+
+/** Tells an Agent its name, its role and whose Company it works in. A text the Owner wrote
+ *  for the Agent is left as it is. Never rejects. */
+export function tellAgentWhoItIs(agentId: string): Promise<Told> {
+  return tellAgent(agentId, identityDeps)
+}
+
+/** The same for several Agents, after the Company's or the Owner's name changed. */
+export function tellEveryAgent(agentIds: string[]): Promise<Record<string, Told>> {
+  return tellEach(agentIds, identityDeps)
+}
+
+/** Gives an Agent the name, character and role the Owner chose. They are kept in the Agent's
+ *  own record in the engine, so every screen and every restart shows the same. Rejects when
+ *  the engine did not take them. The Agent is then told who it now is; if that fails the
+ *  Owner is told, and saving again tries it again. */
+export async function saveAgentLook(agentId: string, look: Required<Look> & { role?: string }): Promise<void> {
+  const row = localRows(cachedUnionRoster()?.profiles).find(candidate => candidate.name === agentId)
+
+  // The engine replaces JoyBot's part of the record as a whole, so what else is in it goes along.
+  const answer = await host.request<{ ok?: boolean; applied?: { ui_meta?: boolean } }>('profiles.configure', {
+    name: agentId,
+    ui_meta: {
+      joybot: {
+        ...ownRecord(row?.ui_meta),
+        name: look.name,
+        mascot: look.mascot,
+        ...(look.role === undefined ? {} : { role: look.role })
+      }
+    }
+  })
+
+  if (!answer?.ok || answer.applied?.ui_meta !== true) {
+    throw new Error(`the look of ${agentId} was not saved`)
+  }
+
+  noteSavedLook(agentId, { name: look.name, mascot: look.mascot }, Date.now())
+  void tellAgentWhoItIs(agentId).then(told => {
+    if (told === 'failed') {
+      host.notify({ kind: 'error', message: t.shell.look.notTold(look.name) })
+    }
+  })
+}
+
+/** Opens one Agent's standing conversation and gives its id. Null when it would not open. */
+async function openConversation(agentId: string): Promise<{ openedId: string } | null> {
+  // Hermes guards against starting a second conversation while the engine is
+  // restarting by looking at the roster row, so hand it the row, not just the name.
+  const row = localRows(cachedUnionRoster()?.profiles).find(candidate => candidate.name === agentId)
+
+  return openBotCanonicalChat(row ?? agentId)
+}
+
+/** Finds or creates the Agent's one standing conversation and shows it. Rejects when it does not open. */
+export async function openAgentChat(agentId: string): Promise<void> {
+  if (!(await openConversation(agentId))) {
+    throw new Error(`the conversation with ${agentId} did not open`)
+  }
+}
+
+/** True when that conversation is the one on screen. */
+function onScreen(conversationId: string): boolean {
+  return host.state.focusedStoredSessionId.get() === conversationId
+}
+
+/** True once that conversation is on screen and the engine is running it. Hermes shows a
+ *  conversation it has just created a few seconds before that. */
+function connected(conversationId: string): boolean {
+  return onScreen(conversationId) && Boolean(host.state.focusedSessionId.get())
+}
+
+/** Watches that conversation for a message going out: Hermes marks it as working the
+ *  moment one does. Listening, not looking now and then, so a short turn is not missed. */
+function watchForSend(conversationId: string): { taken: () => boolean; stop: () => void } {
+  let taken = false
+
+  const check = () => {
+    if (onScreen(conversationId) && (host.state.busy.get() || host.state.awaitingResponse.get())) {
+      taken = true
+    }
+  }
+
+  const stops = [host.state.busy.listen(check), host.state.awaitingResponse.listen(check)]
+
+  // Already working on something else: Hermes queues the new message behind it.
+  check()
+
+  return { taken: () => taken, stop: () => stops.forEach(stop => stop()) }
+}
+
+/** A `send(text)` into one Agent's standing conversation, as if the Owner had typed it there.
+ *  If it cannot be sent, the words are left in that conversation's message box. */
+function senderTo(agentId: string, notifyFailure: () => void): (text: string) => Promise<void> {
+  return createSender({
+    open: () => openConversation(agentId),
+    ready: connected,
+    submit: (conversationId, text) => host.composer.submit(conversationId, text),
+    watch: watchForSend,
+    saveDraft: (conversationId, text) => host.composer.setDraft(conversationId, text),
+    notifyFailure,
+    now: () => Date.now(),
+    sleep: ms => new Promise(resolve => setTimeout(resolve, ms))
+  })
+}
+
+/** Sends `text` to the Chief of Staff's conversation as if the Owner had typed it there.
+ *  If it cannot be sent, the words are left in that conversation's message box and the Owner is told. */
+export const sendToChiefOfStaff = senderTo(CHIEF_OF_STAFF_ID, () =>
+  host.notify({ kind: 'error', message: t.missionControl.composer.failed })
+)
+
+/** Asks one Agent, in its own conversation, to send a test email to its own inbox. The Agent
+ *  finds the address itself, and the send waits for the Owner's Approval like any other.
+ *  Rejects when the request did not go out; the Owner has been told by then. */
+export function sendTestEmail(agentId: string): Promise<void> {
+  return senderTo(agentId, () => host.notify({ kind: 'error', message: t.settings.email.testFailed }))(
+    t.settings.email.testRequest
+  )
+}
+
+/** What a Mission's actions need. `from` is the page that asks: while it is still the one in the
+ *  window it says what went wrong itself, so the Owner is told once, not twice. */
+function missionDeps(from: string): MissionDeps {
+  return {
+    start: asked => missionsApi.start(asked),
+    accept: id => missionsApi.accept(id),
+    sendBack: id => missionsApi.sendBack(id),
+    // Nothing is said here when it does not go out: the action says it, with the Mission's number.
+    send: (agentId, text) => senderTo(agentId, () => {})(text),
+    canAnswer: agentCanAnswer,
+    tell: message => {
+      if (!stillOn(from)) {
+        host.notify({ kind: 'error', message })
+      }
+    }
+  }
+}
+
+/** Starts a Mission and sends its brief into the Lead's own conversation, which then opens.
+ *  That send is the first thing that costs anything. Never rejects. */
+export function startMission(asked: {
+  sentence: string
+  workspaceId: number
+  lead: string
+  leadName: string
+  model?: string
+}): Promise<Done> {
+  return start(asked, missionDeps(MISSION_CONTROL))
+}
+
+/** The Owner's call on a Mission, then the word of it to the Lead, in the Lead's own
+ *  conversation: after Accept, that is where the email waits for Approval. Never rejects. */
+export function decideMission(mission: Mission, call: 'accept' | 'send-back', leadName: string): Promise<Done> {
+  return decide(mission, call, leadName, missionDeps(MISSION_PAGE))
+}
+
+/** One page shows any Mission: Hermes's routes are one fixed word each, so the Mission's number
+ *  follows as `?id=`. */
+export const MISSION_PAGE = '/mission'
+/** Where a Mission is started from. */
+const MISSION_CONTROL = '/mission-control'
+
+export function missionPath(id: number): string {
+  return `${MISSION_PAGE}?id=${id}`
+}
+
+/** The number of the Mission the page in the window is about. Null when it names none. */
+export function useMissionId(): null | number {
+  const typed = new URLSearchParams(useLocation().search).get('id') ?? ''
+
+  return /^[1-9]\d*$/.test(typed) ? Number(typed) : null
+}
+
+/** The first line the engine puts on an approval card for a send outside the Company
+ *  (`CARD_MARK` in joybot-engine/addon/joybot/outside.py). */
+export const SEND_CARD_MARK = 'JoyBot: sending outside'
+
+/** How long an answer may take to reach the engine: Hermes's own wait for the same call. */
+const ANSWER_TIMEOUT_MS = 300_000
+
+interface PendingPrompt {
+  request_id: string
+  description?: string
+}
+
+/** The last line of the engine's card names the request it is for (`REQUEST_LINE` in
+ *  joybot-engine/addon/joybot/outside.py). Hermes lists a waiting card by its text alone. */
+const REQUEST_LINE = 'Request '
+
+/** The question in that conversation that belongs to `request`, found by the request's own
+ *  number on the card's last line. Never by its wording, and never "the only one waiting":
+ *  another send's card would then be answered with a yes meant for this one. The engine writes
+ *  that line after everything an Agent wrote, so only the last line counts. Hermes's own
+ *  questions (a dangerous command) wait in the same place and are never answered from here. */
+function promptFor(request: { id: string }, pending: PendingPrompt[]): PendingPrompt | undefined {
+  return pending.find(prompt => {
+    const card = prompt.description ?? ''
+
+    return card.startsWith(SEND_CARD_MARK) && card.trimEnd().split('\n').at(-1) === REQUEST_LINE + request.id
+  })
+}
+
+/** Gives the Owner's yes ('once') or no ('deny') to a request an Agent is waiting on, from any
+ *  screen. Resolves false when the engine took no answer: the request was answered or lost
+ *  meanwhile, or this window never saw it arrive. The conversation is then the place to answer. */
+export async function answerApproval(
+  request: { agentId: string; id: string; sessionId: string },
+  choice: 'deny' | 'once'
+): Promise<boolean> {
+  // Hermes reads a missing profile as the first Agent.
+  const profile = request.agentId === CHIEF_OF_STAFF_ID ? undefined : request.agentId
+  const where = { session_id: request.sessionId, profile }
+
+  try {
+    const pending = await host.request<{ approvals?: PendingPrompt[] }>('approval.pending', where)
+    const prompt = promptFor(request, pending.approvals ?? [])
+
+    if (!prompt) {
+      return false
+    }
+
+    const answer = await host.request<{ status?: string }>(
+      'approval.respond',
+      { session_id: request.sessionId, request_id: prompt.request_id, choice, profile },
+      ANSWER_TIMEOUT_MS
+    )
+
+    return answer?.status === 'resolved'
+  } catch {
+    return false
+  }
+}
+
+/** The stored id of the conversation on screen, or null. */
+export function useOpenConversationId(): null | string {
+  return useValue(host.state.focusedStoredSessionId)
+}
+
+/** Whether a model is connected that this Agent can use: the engine's own check before a first message. */
+export async function agentCanAnswer(agentId: string): Promise<boolean> {
+  return (await host.request<{ ok?: boolean }>('setup.runtime_check', { profile: agentId }))?.ok === true
+}
+
+/** The first run's "connect a model": the Owner's key goes to the engine's own key store, the
+ *  Company starts on the low-cost starter model, and the answer is whether the Chief of Staff can
+ *  now answer. Rejects when the key or the model was not taken. */
+export async function connectStarterModel(key: string): Promise<boolean> {
+  await keysApi.connectStarterModel(key)
+  // The first Agent's conversations run in the engine's own process, which read its keys at start.
+  await host.request('reload.env').catch(() => undefined)
+
+  return agentCanAnswer(CHIEF_OF_STAFF_ID)
+}
+
+const $hiring = atom(false)
+
+/** Opens the dialog for adding an Agent. `HireAgentHost` must be mounted somewhere. */
+export function openHireAgent(): void {
+  $hiring.set(true)
+}
+
+export function closeHireAgent(): void {
+  $hiring.set(false)
+}
+
+/** True while the Owner is hiring an Agent. The sidebar shows JoyBot's hire dialog then. */
+export function useHiring(): boolean {
+  return useValue($hiring)
+}
+
+const hireDeps: HireDeps = {
+  soulFor: (name, role) => staffApi.soulFor(name, role),
+  // A new Agent, not a copy of the first one: the engine gives it the first Agent's model and
+  // keys, and none of its notes. `no_alias`: no command named after the Agent is left on the PC.
+  create: async (id, soul, role) => {
+    const answer = await host.request<{ ok?: boolean }>('profiles.create', { name: id, description: role, soul, no_alias: true })
+
+    if (answer?.ok !== true) {
+      throw new Error(`${id} was not created`)
+    }
+  },
+  record: async (id, own) => {
+    const answer = await host.request<{ ok?: boolean; applied?: { ui_meta?: boolean } }>('profiles.configure', {
+      name: id,
+      ui_meta: { joybot: own }
+    })
+
+    if (!answer?.ok || answer.applied?.ui_meta !== true) {
+      throw new Error(`the record of ${id} was not written`)
+    }
+  },
+  dropInheritedKey: async id => {
+    if (await keysApi.agentMail(id)) {
+      await keysApi.removeAgentMail(id)
+    }
+  },
+  attach: async () => {
+    const report = await brainApi.attachAgents()
+
+    noteAttach(report)
+
+    return report.failed.map(failed => failed.agent)
+  },
+  joinWorkspace: async (workspaceId, id) => {
+    const summary = await brainApi.summary(new Date().toISOString())
+    const workspace = summary.reachable ? summary.workspaces.find(candidate => candidate.id === workspaceId) : undefined
+
+    if (!workspace) {
+      throw new Error(`Workspace ${workspaceId} could not be read`)
+    }
+
+    if (!workspace.memberIds.includes(id)) {
+      await brainApi.saveWorkspace(workspaceId, { memberIds: [...workspace.memberIds, id] })
+    }
+  },
+  canAnswer: agentCanAnswer,
+  // Nothing is said when the hello does not go out: the words are left in the Agent's message box.
+  hello: id =>
+    senderTo(id, () => {})(t.hiring.hello).then(
+      () => true,
+      () => false
+    )
+}
+
+/** Hires an Agent, or finishes a hire that broke off (`from: 'record'`). Never rejects. */
+export function hireAgent(
+  request: HireRequest,
+  options: { from?: 'record' | 'text'; onStep?: (step: Step) => void } = {}
+): Promise<Hired> {
+  return hire(request, hireDeps, options)
+}
+
+/** Hermes's own roster, running where nobody can see, focus or click it. JoyBot's sidebar
+ *  replaces what it shows, but it also keeps Hermes's record of the roster up to date, which
+ *  the conversation screen reads for an Agent's name and face. */
+export function RosterKeeper() {
+  return (
+    <div aria-hidden hidden inert>
+      <BotsPane />
+    </div>
+  )
+}
+
+/** The page the window is on, such as `/mission-control`. */
+export function useCurrentPath(): string {
+  return useLocation().pathname
+}
+
+export function goTo(path: string): void {
+  host.navigate(path)
+}
+
+/** True while `path` is the page in the window. Asked after something slow, when the Owner may have moved on. */
+export function stillOn(path: string): boolean {
+  return window.location.hash.replace(/^#/, '').split(/[?#]/)[0] === path
+}

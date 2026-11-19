@@ -16,7 +16,7 @@ import {
 } from '@/store/gateway'
 import { $gatewayState, setConnection } from '@/store/session'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 export function useGatewayRequest() {
   const gatewayState = useStore($gatewayState)
@@ -110,7 +110,7 @@ export function useGatewayRequest() {
         const conn = await withTimeout(
           desktop.getConnection(),
           RECONNECT_ATTEMPT_TIMEOUT_MS,
-          'Timed out reconnecting to GwizaApp backend'
+          'Timed out reconnecting to Joyfillia backend'
         )
 
         if (!ownsForeground()) {
@@ -163,7 +163,7 @@ export function useGatewayRequest() {
       const gateway = gatewayRef.current ?? activeGateway()
 
       if (!gateway) {
-        throw new Error('GwizaApp gateway unavailable')
+        throw new Error('Joyfillia gateway unavailable')
       }
 
       // Bind retries to the dispatch owner, not whichever source is focused

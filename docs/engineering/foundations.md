@@ -1,19 +1,19 @@
-# GwizaApp: how it is put together
+# Joyfillia: how it is put together
 
-For the people and agents who build GwizaApp. The product itself is described in [docs/product](../product/). The working rules and how to start the app are in [GWIZAAPP.md](../../GWIZAAPP.md) at the root.
+For the people and agents who build Joyfillia. The product itself is described in [docs/product](../product/). The working rules and how to start the app are in [JOYFILLIA.md](../../JOYFILLIA.md) at the root.
 
-This page names the engine GwizaApp is built on. The product documents do not.
+This page names the engine Joyfillia is built on. The product documents do not.
 
 ## The parts
 
 ```
- GwizaApp desktop app  (a window; GwizaApp's own screens are one bundled plugin)
+ Joyfillia desktop app  (a window; Joyfillia's own screens are one bundled plugin)
         |   talks over a local connection, on this computer only
         v
  The engine  (one background program that runs every Agent; never edited)
         |
         +-- Agent 1  --+
-        +-- Agent 2  --+--  each loads GwizaApp's add-on  -->  one local store
+        +-- Agent 2  --+--  each loads Joyfillia's add-on  -->  one local store
         +-- Agent n  --+                                      (the Brain, the Workspace
         |                                                      register, spending,
         |                                                      Approvals, Missions)
@@ -23,16 +23,16 @@ This page names the engine GwizaApp is built on. The product documents do not.
 
 - **The engine** is Hermes Agent, an open-source agent engine under the MIT licence, taken at release `v0.23.1` ([licences](licences.md)). One background program runs every Agent and keeps running when the window is closed. The app talks to it over a local connection.
 - **An Agent** is one of the engine's profiles: its own model, tools, skills, keys and text about itself.
-- **GwizaApp's screens** are one bundled plugin, `apps/desktop/src/plugins/gwizabot/`. The engine's app finds it automatically.
-- **GwizaApp's add-on** for the engine is `gwizabot-engine/addon/gwizabot/`. It is the Brain, the guard that holds Approval and the Budgets, Missions, and the web address the screens call (`/api/plugins/gwizabot/`).
-- **The store** is one database file, `<data folder>\gwizabot\brain.db`, shared by every Agent.
+- **Joyfillia's screens** are one bundled plugin, `apps/desktop/src/plugins/joybot/`. The engine's app finds it automatically.
+- **Joyfillia's add-on** for the engine is `joybot-engine/addon/joybot/`. It is the Brain, the guard that holds Approval and the Budgets, Missions, and the web address the screens call (`/api/plugins/joybot/`).
+- **The store** is one database file, `<data folder>\joybot\brain.db`, shared by every Agent.
 - **The data folder** holds everything of one Company: each Agent's settings and keys, the store, the engine's own records. It is not in this repository.
 
-The two folders named `gwizabot` hold the staff's features, which is where that name belongs ([decision 0007](../decisions/0007-the-name-gwizaapp-and-gwizabot.md)).
+The two folders named `joybot` hold the staff's features, which is where that name belongs ([decision 0007](../decisions/0007-the-name-joyfillia-and-joybot.md)).
 
-## What the engine gives, and what GwizaApp adds
+## What the engine gives, and what Joyfillia adds
 
-| The engine gives | GwizaApp adds |
+| The engine gives | Joyfillia adds |
 |---|---|
 | The loop that runs an agent, its tools, the model providers | The Brain, in three layers, in one shared store |
 | A profile for each agent, with its own model, tools and skills | Agents with a name, a role and a character; hiring; the Chief of Staff |
@@ -40,23 +40,23 @@ The two folders named `gwizabot` hold the staff's features, which is where that 
 | A task board shared by all profiles, which starts each task as its own program | Missions: a Lead, a Plan, Tasks, a Review, on top of that board |
 | A record of usage and cost, with no cap | Budgets that stop spending |
 | A question before a dangerous command | Approval before anything is sent outside the Company, and the Approvals screen |
-| A terminal, an editor, a preview, a browser tool, copies of a folder, a catalogue of connectors, voice, messaging adapters | The screens that show them as GwizaApp's own: stage 1 onwards |
+| A terminal, an editor, a preview, a browser tool, copies of a folder, a catalogue of connectors, voice, messaging adapters | The screens that show them as Joyfillia's own: stage 1 onwards |
 
 ## The three rules of the fork
 
-1. **The engine is not edited.** Nothing under the engine's Python folders (`agent/`, `gateway/`, `tui_gateway/`, `hermes_cli/`, `tools/`, `plugins/`, `cron/`, and the `.py` files at the root) is changed. The check is in [GWIZAAPP.md](../../GWIZAAPP.md).
-2. **GwizaApp's code lives in its own two places**: the bundled plugin and the add-on.
-3. **Every edit to one of the engine app's desktop files carries a comment starting `GWIZABOT:`** that says why, so they can be listed with `git grep -n "GWIZABOT:"` and carried across an engine update. That marker is searched for by name, so it stays as it is.
+1. **The engine is not edited.** Nothing under the engine's Python folders (`agent/`, `gateway/`, `tui_gateway/`, `hermes_cli/`, `tools/`, `plugins/`, `cron/`, and the `.py` files at the root) is changed. The check is in [JOYFILLIA.md](../../JOYFILLIA.md).
+2. **Joyfillia's code lives in its own two places**: the bundled plugin and the add-on.
+3. **Every edit to one of the engine app's desktop files carries a comment starting `JOYBOT:`** that says why, so they can be listed with `git grep -n "JOYBOT:"` and carried across an engine update. That marker is searched for by name, so it stays as it is.
 
 ### How the add-on reaches every Agent
 
-The engine finds a memory add-on in the data folder of the Agent that is starting, and each Agent has its own folder. So `gwizabot-engine/install.py` copies the add-on to `<data folder>\plugins\gwizabot` and to `<data folder>\profiles\<Agent>\plugins\gwizabot`, and sets it as each Agent's memory add-on. Copies are compared by content. After the add-on changes: run the installer, then restart the engine. Raise `addon/gwizabot/VERSION` with every change; the web address reports it.
+The engine finds a memory add-on in the data folder of the Agent that is starting, and each Agent has its own folder. So `joybot-engine/install.py` copies the add-on to `<data folder>\plugins\joybot` and to `<data folder>\profiles\<Agent>\plugins\joybot`, and sets it as each Agent's memory add-on. Copies are compared by content. After the add-on changes: run the installer, then restart the engine. Raise `addon/joybot/VERSION` with every change; the web address reports it.
 
 The add-on also writes each Agent's settings (`attach.py`) at install, when the engine comes up and after a hire: the Brain as memory add-on, a 24-hour wait for an Approval, approvals never off, schedules never approving themselves, no sign-in picked up from the computer (`auth.adopt_external_logins: false`), no free tier of the engine's maker, no setup chat of the engine's own, and a limit on Tasks at once from the computer's memory.
 
 ## Engine functions that are not promised to stay
 
-GwizaApp uses a few parts of the engine that it does not publish for add-ons. Each is used inside a `try`. **Check all of them after every engine update.**
+Joyfillia uses a few parts of the engine that it does not publish for add-ons. Each is used inside a `try`. **Check all of them after every engine update.**
 
 | Used for | Where | If it moves |
 |---|---|---|
@@ -64,13 +64,13 @@ GwizaApp uses a few parts of the engine that it does not publish for add-ons. Ea
 | Knowing a run nobody watches (`tools.approval._unattended_contexts`) | `guard.py` | A schedule's send is still refused, but its request waits until a restart or 24 hours |
 | Knowing "approve everything" is on (`tools.approval._yolo_active`, `approval_context._get_approval_mode`) | `guard.py` | A send goes out and is shown as "Ran without asking you" |
 | The task board's functions | `board.py` only | Missions say the task board cannot be reached; nothing else breaks |
-| The names in the engine app's conversation screen that GwizaApp's stylesheet hangs on | `ui/chat.css` | The conversation falls back to the engine's own look |
+| The names in the engine app's conversation screen that Joyfillia's stylesheet hangs on | `ui/chat.css` | The conversation falls back to the engine's own look |
 
 ## Limits that are rules, not walls
 
-- **No sandbox on Windows.** Without containers, an Agent that may run commands runs them with the person's own permissions. Folder limits are applied in GwizaApp's tools.
+- **No sandbox on Windows.** Without containers, an Agent that may run commands runs them with the person's own permissions. Folder limits are applied in Joyfillia's tools.
 - **The Brain's access rules** hold for the Brain's own tools. An Agent with file tools can read the data folder.
-- **Approval** recognises a send made with the tools and commands GwizaApp knows. It does not see something sent by clicking in the browser, by code the Agent writes and runs, or by a program it does not know.
+- **Approval** recognises a send made with the tools and commands Joyfillia knows. It does not see something sent by clicking in the browser, by code the Agent writes and runs, or by a program it does not know.
 - **The money is an estimate** from list prices, not the provider's bill. The call that crosses a Budget, and one closing call, are still paid for.
 
 ## What costs time when forgotten
@@ -81,14 +81,14 @@ GwizaApp uses a few parts of the engine that it does not publish for add-ons. Ea
 - **A page added to the plugin exists only after the app is reloaded.** Hot reload does not register it.
 - **A first run is tried on a new data folder with storage of its own** (`HERMES_DESKTOP_USER_DATA_DIR`), with the add-on installed before the first start. Never on the development data folder.
 - **A test Mission leaves Memories behind and can touch what waits on the Owner.** Look at Approvals and Memories before and after every test run, and delete what the run made.
-- **The engine ships its own Python.** GwizaApp must use it and never the computer's own: an older database library there loses writes.
+- **The engine ships its own Python.** Joyfillia must use it and never the computer's own: an older database library there loses writes.
 - **On Windows, write a script file** when a command holds apostrophes or backslashes. A path that starts with `/` is rewritten by Git Bash: set `MSYS_NO_PATHCONV=1`.
 - **Run the checks one after another**, never two test runs at once: they share one log.
 
 ## Taking an engine update
 
 1. Fetch the engine's source (`upstream`) and merge the new release into `main`.
-2. Conflicts can only be at the marked edits. Keep GwizaApp's side and re-apply the reason in the comment.
+2. Conflicts can only be at the marked edits. Keep Joyfillia's side and re-apply the reason in the comment.
 3. Run the engine check: the diff of the engine's folders against the new release must be empty.
 4. Check every row of "Engine functions that are not promised to stay".
-5. Run GwizaApp's tests, then start the app and walk one Mission.
+5. Run Joyfillia's tests, then start the app and walk one Mission.

@@ -1,5 +1,5 @@
 export const shell = {
-  product: 'GwizaApp',
+  product: 'Joyfillia',
   nav: {
     label: 'Main',
     missionControl: 'Mission Control',
@@ -25,7 +25,7 @@ export const shell = {
     approvals: 'Approvals'
   },
   sample: {
-    windowTitle: 'GwizaApp · sample data',
+    windowTitle: 'Joyfillia · sample data',
     notice: 'These screens run on sample data. Nothing here is connected to real Agents yet.',
     notConnected: (action: string) => `Not connected yet: this would ${action}.`,
     dismiss: 'Got it'

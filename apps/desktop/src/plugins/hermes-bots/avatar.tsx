@@ -9,8 +9,8 @@
 import * as sdk from '@hermes/plugin-sdk'
 import { profileColor } from '@hermes/plugin-sdk'
 
-// GWIZABOT: the one import from GwizaBot's plugin; see BotFace below.
-import { AgentFace } from '../gwizabot/face'
+// JOYBOT: the one import from JoyBot's plugin; see BotFace below.
+import { AgentFace } from '../joybot/face'
 
 import type { AvatarAppearance, AvatarShape, BotMeta, FaceMood } from './types'
 
@@ -1003,7 +1003,7 @@ interface BotFaceProps {
  * the clock can move them (a baked PNG cannot).
  */
 export function BotFace(props: BotFaceProps) {
-  // GWIZABOT: an Agent wears its GwizaBot mascot on every screen. Hermes's own
+  // JOYBOT: an Agent wears its JoyBot mascot on every screen. Hermes's own
   // faces (shape, colour, uploaded picture) below are kept for merging updates
   // and are never drawn.
   // The two data attributes are what Hermes's own code and tests find a face by.
@@ -1016,7 +1016,7 @@ export function BotFace(props: BotFaceProps) {
   )
 }
 
-/** Hermes's own face. Not drawn in GwizaBot: see `BotFace` above. */
+/** Hermes's own face. Not drawn in JoyBot: see `BotFace` above. */
 export function HermesBotFace({ shape, color, image, size = 36, name = 'agent', mood = 'idle' }: BotFaceProps) {
   startFaceClock()
 

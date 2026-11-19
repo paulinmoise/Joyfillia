@@ -1,8 +1,8 @@
-# GwizaApp: the roadmap
+# Joyfillia: the roadmap
 
 Status: the order of the stages is approved by the Owner (19 November 2026). There is no date yet for the first public release; one is set after stage 1, when the pace is known.
 
-GwizaApp is built in eight stages. Each ends with something the Owner uses himself. Each gets its own design and its own plan when the one before it has finished, because what is learned changes the details. The features of every stage are in [the features](../product/features.md).
+Joyfillia is built in eight stages. Each ends with something the Owner uses himself. Each gets its own design and its own plan when the one before it has finished, because what is learned changes the details. The features of every stage are in [the features](../product/features.md).
 
 ## How it is built
 
@@ -10,16 +10,16 @@ GwizaApp is built in eight stages. Each ends with something the Owner uses himse
 - **Three ways for an Agent to think.**
   - *On your plan:* the vendor's own program does the turn (Claude Code, Codex, then the others). This is the main way, because it costs the person nothing extra.
   - *On a key:* the engine calls a model with the person's key, a sign-in to a model marketplace, or a model on the computer.
-  - *On credits:* GwizaApp's own hosted models, for a person with no plan and no key.
+  - *On credits:* Joyfillia's own hosted models, for a person with no plan and no key.
 - **Local first.** Everything that works without the online service is built before the service.
 - **Nothing runs on sample data.** A stage is finished when its parts work on the real app.
 
 ## What exists today
 
-The ground GwizaApp stands on is built and has run on the real app ([what is built](../engineering/what-is-built.md)):
+The ground Joyfillia stands on is built and has run on the real app ([what is built](../engineering/what-is-built.md)):
 
 - The app starts on Windows with its own look: the paper, the glass, the eight characters.
-- **GwizaBot, the staff:** Agents with a name, a role and a character; hiring; the Chief of Staff; a first run in three steps.
+- **JoyBot, the staff:** Agents with a name, a role and a character; hiring; the Chief of Staff; a first run in three steps.
 - **The Brain:** Company memory and Workspace memory in one store, keyword search, the Owner's corrections and deleting.
 - **Approval** before anything is sent outside the Company, and **Budgets** for the Company and for each Agent.
 - **Missions:** a Lead, a Plan, Tasks, a Review by an Agent that did not do the work, Accept, Send back and Stop.
@@ -29,7 +29,7 @@ The ground GwizaApp stands on is built and has run on the real app ([what is bui
 
 | Stage | What is built | The Owner can then |
 |---|---|---|
-| **1. The workbench** | The app carries the name GwizaApp. A Workspace is a folder. Sessions in it, each with a conversation, a terminal, files and a preview beside it. The queue, quick actions | Ask for a landing page in a folder and watch it appear in the preview |
+| **1. The workbench** | The app carries the name Joyfillia. A Workspace is a folder. Sessions in it, each with a conversation, a terminal, files and a preview beside it. The queue, quick actions | Ask for a landing page in a folder and watch it appear in the preview |
 | **2. Your own plan** | Claude Code and Codex through their own programs; one page for every AI account; a model picker. Then the other vendor programs | Work a whole day on his Claude plan with no key |
 | **3. Teams** | A Lead with workers side by side, each in its own copy of the folder, merged back. Saving and sharing in plain words. The roadmap board | Split one job between three Agents and see one merged result |
 | **4. The Brain as notes, and the Library** | Readable linked notes and a map on top of the Brain. Skills, starter kits, guided Sessions, saved prompts | Read and edit what his Agents know as pages; install a starter kit |
@@ -53,10 +53,10 @@ Work already known, placed in the stage it belongs to.
 
 ### The four checks before stage 2 is built
 
-1. **Approval and the Budgets still hold.** A send made inside a vendor's program raises GwizaApp's card. If it cannot, an Agent on a plan is limited to reading and writing files.
+1. **Approval and the Budgets still hold.** A send made inside a vendor's program raises Joyfillia's card. If it cannot, an Agent on a plan is limited to reading and writing files.
 2. **The engine can run a vendor's program without being edited.**
 3. **It works on Windows**, with the programs installed the usual way.
-4. **The vendor's conditions are met:** the program is not modified, the person signs in inside it, and GwizaApp never sees the sign-in.
+4. **The vendor's conditions are met:** the program is not modified, the person signs in inside it, and Joyfillia never sees the sign-in.
 
 ### The proof workflow
 

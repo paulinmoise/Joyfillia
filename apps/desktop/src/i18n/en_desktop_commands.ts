@@ -1,6 +1,6 @@
 import type { DesktopCommandNotices } from './types_desktop_commands'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 // Desktop-side /rollback /agents /config /history /save /export /import /timestamps lines.
 export const enDesktopCommands: DesktopCommandNotices = {
@@ -29,7 +29,7 @@ export const enDesktopCommands: DesktopCommandNotices = {
   historyHeader: count => `Conversation history (${count} messages):`,
   historyEmpty: 'No messages yet.',
   historyYou: 'You',
-  historyHermes: 'GwizaApp',
+  historyHermes: 'Joyfillia',
   saveUsage: 'usage: /save [json|md|html] [filename] [redact]',
   saveLegacyRefused:
     'Not saved: this gateway cannot export a redacted, named or non-JSON copy. Update the gateway, or run /save with no options to write raw JSON on the gateway host.',

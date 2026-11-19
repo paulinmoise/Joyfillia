@@ -12,10 +12,10 @@ import { FIRST_AGENT_NAME, ownerGivenName } from './first-agent'
 import { aliasIdentityFor } from './routing'
 import type { BotMeta, RosterRow } from './types'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 export function displayName(bot: Partial<RosterRow>, meta?: BotMeta | null): string {
-  // GWIZABOT: an Agent has one name on every screen: the one the Owner gave it.
+  // JOYBOT: an Agent has one name on every screen: the one the Owner gave it.
   const given = ownerGivenName(bot)
 
   if (given) {

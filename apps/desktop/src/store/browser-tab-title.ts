@@ -28,9 +28,9 @@ import { $unreadSessionCount } from './session-dot-state'
 import { $focusedStoredSessionId } from './session-focus'
 import { $attentionSessionIds, $sessionTiles, $workingSessionIds } from './session-states'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
-const APP_NAME = 'GwizaApp'
+const APP_NAME = 'Joyfillia'
 
 export interface BrowserTabStatus {
   /** The focused session's name, or empty when it has none yet. */

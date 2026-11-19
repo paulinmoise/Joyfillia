@@ -1,4 +1,4 @@
-// GwizaApp's own icon set, drawn for these screens on a 24 x 24 grid.
+// Joyfillia's own icon set, drawn for these screens on a 24 x 24 grid.
 // Icons take their colour from the text colour (`currentColor`).
 import type { ReactNode, SVGProps } from 'react'
 

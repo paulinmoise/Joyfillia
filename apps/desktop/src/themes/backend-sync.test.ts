@@ -110,7 +110,7 @@ describe('ingestBackendSkin', () => {
     expect($backendThemes.get().default).toBeUndefined()
     // setTheme normalizes `default` → DEFAULT_SKIN_NAME ('nous'), so the CSS
     // must be findable under that name when the theme is derived.
-    // GWIZABOT: the resolved desktop default is GwizaBot's skin in this fork.
+    // JOYBOT: the resolved desktop default is JoyBot's skin in this fork.
     expect($backendCustomCSS.get()[DEFAULT_SKIN_NAME]).toBe('body { background: red; }')
   })
 

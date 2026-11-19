@@ -9,7 +9,7 @@ import {
 import type { ConnectionRegistry } from './connection-registry'
 import { matchingConnectionId, type StoredRoute } from './connection-route-identity'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 type RouteSource = 'env' | 'profile' | 'registry' | 'settings'
 
@@ -128,7 +128,7 @@ export function resolveDesktopRemoteRoute({
     if (!envToken) {
       throw new Error(
         'HERMES_DESKTOP_REMOTE_URL is set but HERMES_DESKTOP_REMOTE_TOKEN is not. ' +
-          'Both must be provided to connect to a remote GwizaApp backend.'
+          'Both must be provided to connect to a remote Joyfillia backend.'
       )
     }
 

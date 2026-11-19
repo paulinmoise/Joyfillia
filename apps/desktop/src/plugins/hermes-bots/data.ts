@@ -36,7 +36,7 @@ import type {
   SessionPreview
 } from './types'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 export const ROSTER_KEY = [ID, 'roster']
 // Bounded retries. `retry: true` keeps React Query in isLoading until the
@@ -1241,7 +1241,7 @@ export function mergeMultiSourceRoster(
  *  callable alias is 'hermes' — the mention middleware resolves it back to
  *  'default' — so the word 'default' never surfaces in the UI, unless a real
  *  `hermes` profile on the same source holds that handle (`claimDefaultHandles`). */
-// GWIZABOT: the first Agent is tagged @gbot, not @hermes. The engine's own word
+// JOYBOT: the first Agent is tagged @gbot, not @hermes. The engine's own word
 // for it is still 'hermes': it tells Agents so, and its relay resolves only
 // that. So 'hermes' stays an accepted form of the tag (`defaultAliasForms`),
 // and the roster handed to the engine's relay goes through `engineBotHandle`.
@@ -1260,7 +1260,7 @@ export function botHandle(name: string, bot?: Partial<RosterRow> | null): string
   return isDefaultName(name) && !bot?.hermesHandleTaken ? DEFAULT_HANDLE : name
 }
 
-/** GWIZABOT: the handle as the engine's relay knows it: its own word for the
+/** JOYBOT: the handle as the engine's relay knows it: its own word for the
  *  first Agent, every other handle as is. */
 export function engineBotHandle(name: string, bot?: Partial<RosterRow> | null): string {
   const handle = botHandle(name, bot)
@@ -1268,7 +1268,7 @@ export function engineBotHandle(name: string, bot?: Partial<RosterRow> | null): 
   return handle === DEFAULT_HANDLE && isDefaultName(name) ? ENGINE_DEFAULT_HANDLE : handle
 }
 
-/** GWIZABOT: the other forms the first Agent's tag is accepted under: the
+/** JOYBOT: the other forms the first Agent's tag is accepted under: the
  *  engine's word, which Agents write because the engine teaches it to them. */
 export function defaultAliasForms(name: string, bot?: Partial<RosterRow> | null): string[] {
   return botHandle(name, bot) === DEFAULT_HANDLE && isDefaultName(name) ? [ENGINE_DEFAULT_HANDLE] : []
@@ -1285,7 +1285,7 @@ function claimableRowHandle(bot: Partial<RosterRow>): string {
  *  that profile keeps @hermes and the roster never shows two (the backend's
  *  `tools/bot_mode_probe._handle` applies the same rule). Rows group by
  *  connection; rows without one are the active source.
- *  GWIZABOT: a real `gbot` profile holds the first Agent's tag the same way. */
+ *  JOYBOT: a real `gbot` profile holds the first Agent's tag the same way. */
 export function claimDefaultHandles<T extends Partial<RosterRow>>(rows: T[]): T[] {
   const taken = new Set(
     rows.filter(row => isDefaultAlias(String(row?.name || '').trim())).map(row => String(row?.connectionId || ''))
@@ -1344,7 +1344,7 @@ export function botFriendlyNames(bot: Partial<RosterRow> | null | undefined): Ar
       alias.name
     : null
 
-  // GWIZABOT: the name the Owner gave the Agent comes first, so its tag follows that name.
+  // JOYBOT: the name the Owner gave the Agent comes first, so its tag follows that name.
   return [ownerGivenName(bot), bot?.ui_meta?.['hermes-bots']?.title, localTitle, aliasTitle, bot?.title, bot?.display_name]
 }
 
@@ -1425,7 +1425,7 @@ export function newBotChat(bot: RosterRow) {
     host.notify?.({
       kind: 'error',
       message:
-        getPluginCtx()?.i18n?.t('bot.openAnotherChatUnsupported') ?? 'Update GwizaApp to open another bot chat.'
+        getPluginCtx()?.i18n?.t('bot.openAnotherChatUnsupported') ?? 'Update Joyfillia to open another bot chat.'
     })
 
     return
@@ -1437,7 +1437,7 @@ export function newBotChat(bot: RosterRow) {
     host.notify?.({
       kind: 'error',
       message:
-        getPluginCtx()?.i18n?.t('bot.openAnotherChatUnsupported') ?? 'Update GwizaApp to open another bot chat.'
+        getPluginCtx()?.i18n?.t('bot.openAnotherChatUnsupported') ?? 'Update Joyfillia to open another bot chat.'
     })
 
     return

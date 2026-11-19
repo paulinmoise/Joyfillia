@@ -1,8 +1,8 @@
 {
-  "name": "gwizaapp-design-kit",
+  "name": "joyfillia-design-kit",
   "private": true,
   "version": "0.1.0",
-  "description": "GwizaApp design system and screens. Sample data only; not connected to the engine.",
+  "description": "Joyfillia design system and screens. Sample data only; not connected to the engine.",
   "type": "module",
   "scripts": {
     "dev": "vite",

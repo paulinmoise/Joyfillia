@@ -13,7 +13,7 @@
 
 import { resolveGatewayWsUrl } from '@hermes/shared'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 const RESOLVE_TIMEOUT_MS = 15_000
 
@@ -57,7 +57,7 @@ export async function resolveSiblingWsUrl(
   const desktop = window.hermesDesktop
 
   if (!desktop?.getConnection) {
-    throw new Error('GwizaApp connection bridge unavailable')
+    throw new Error('Joyfillia connection bridge unavailable')
   }
 
   const connectionId = route.connectionId?.trim() || null

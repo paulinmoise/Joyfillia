@@ -1,4 +1,4 @@
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 /** Creating group chats whose bots may run on other computers: every new one is run by a gateway. Every Bot Mode locale. */
 export interface CrossGatewayGroupMessages {
   gatewayPeer: (owner: string, local?: boolean) => string
@@ -31,11 +31,11 @@ export const CROSS_GATEWAY_GROUP_LOCALES = {
     pickBots: max => `Pick 2–${max} bots.`,
     gatewayMembership: 'Membership is saved with this group chat on its computer.',
     checkingPeers: 'Checking that every computer in this group chat is ready…',
-    peerCheckFailed: (connection, local = false) => `Could not check ${local ? 'this device' : connection}. Make sure GwizaApp is running there, then retry.`,
-    ownerUpdateRequired: place => `GwizaApp on ${place} is too old to run group chats. Update GwizaApp there, then retry.`,
-    ownerCannotSeatPeers: place => `GwizaApp on ${place} can’t seat bots from other computers yet. Update GwizaApp there and run its gateway (hermes gateway run), then retry.`,
+    peerCheckFailed: (connection, local = false) => `Could not check ${local ? 'this device' : connection}. Make sure Joyfillia is running there, then retry.`,
+    ownerUpdateRequired: place => `Joyfillia on ${place} is too old to run group chats. Update Joyfillia there, then retry.`,
+    ownerCannotSeatPeers: place => `Joyfillia on ${place} can’t seat bots from other computers yet. Update Joyfillia there and run its gateway (hermes gateway run), then retry.`,
     peerRouteMissing: 'A selected bot’s computer isn’t connected. Reconnect it, then retry.',
-    peerGatewayChanged: place => `${place} now runs a different GwizaApp installation than this bot came from. Reconnect it, then retry.`,
+    peerGatewayChanged: place => `${place} now runs a different Joyfillia installation than this bot came from. Reconnect it, then retry.`,
     groupsOffline: (connection, bot) => `${connection} is offline — reconnect to change ${bot}’s groups.`,
     memberOffline: (connection, bot) => `${connection} is offline — reconnect to remove ${bot}.`,
     memberSaveFailed: (connection, bot) => `Members not saved: ${connection} did not take the change for ${bot}. Nothing was changed; try again once it is reachable.`,

@@ -1,6 +1,6 @@
-# GwizaApp design kit
+# Joyfillia design kit
 
-The GwizaApp design system and its first six screens, as real React code.
+The Joyfillia design system and its first six screens, as real React code.
 
 **These screens run on sample data. Nothing here is connected to a real Agent, model or account yet.** Controls that would act on the outside world say "Not connected yet" when used.
 
@@ -43,7 +43,7 @@ DESIGN.md             the design system, explained
 
 ## Why these tools
 
-React 19, Vite 8, Tailwind CSS 4, TypeScript 6 and react-router 8 are the same versions the desktop app uses, so these screens can move into GwizaApp without being rewritten. Fonts (Outfit, Figtree, JetBrains Mono; SIL Open Font License) are bundled, so the app does not need the internet to look right.
+React 19, Vite 8, Tailwind CSS 4, TypeScript 6 and react-router 8 are the same versions the desktop app uses, so these screens can move into Joyfillia without being rewritten. Fonts (Outfit, Figtree, JetBrains Mono; SIL Open Font License) are bundled, so the app does not need the internet to look right.
 
 ## Connecting it later
 

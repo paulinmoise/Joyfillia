@@ -1,14 +1,14 @@
 import type { Translations } from './types'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 export const enOnboarding: Translations['onboarding'] = {
-  headerTitle: "Let's get you setup with GwizaApp",
+  headerTitle: "Let's get you setup with Joyfillia",
   headerDesc: 'Connect a model provider to start chatting. Most options take one click.',
-  preparingInstall: 'GwizaApp is finishing install. This usually takes under a minute on first run.',
-  starting: 'Starting GwizaApp…',
+  preparingInstall: 'Joyfillia is finishing install. This usually takes under a minute on first run.',
+  starting: 'Starting Joyfillia…',
   setupSlowTitle: 'Setup is taking longer than usual.',
-  setupSlowBody: 'GwizaApp is still starting in the background.',
+  setupSlowBody: 'Joyfillia is still starting in the background.',
   continueWithoutSetup: 'Continue without setup',
   lookingUpProviders: 'Looking up providers...',
   collapse: 'Collapse',
@@ -36,7 +36,7 @@ export const enOnboarding: Translations['onboarding'] = {
     xai: { short: 'Grok models', description: 'Direct access to xAI Grok models.' },
     local: {
       short: 'self-hosted',
-      description: 'Point GwizaApp at a local or self-hosted OpenAI-compatible endpoint (vLLM, llama.cpp, Ollama, etc).'
+      description: 'Point Joyfillia at a local or self-hosted OpenAI-compatible endpoint (vLLM, llama.cpp, Ollama, etc).'
     }
   },
   backToSignIn: 'Back to sign in',
@@ -50,7 +50,7 @@ export const enOnboarding: Translations['onboarding'] = {
   update: 'Update',
   flowSubtitles: {
     pkce: 'Opens your browser to sign in, then continues here',
-    device_code: 'Opens a verification page in your browser — GwizaApp connects automatically',
+    device_code: 'Opens a verification page in your browser — Joyfillia connects automatically',
     external: 'Sign in once in your terminal, then come back to chat'
   },
   startingSignIn: provider => `Starting sign-in for ${provider}...`,
@@ -68,7 +68,7 @@ export const enOnboarding: Translations['onboarding'] = {
   pickDifferentProvider: 'Pick a different provider',
   signInWith: provider => `Sign in with ${provider}`,
   openedBrowser: provider => `We opened ${provider} in your browser.`,
-  authorizeThere: 'Authorize GwizaApp there.',
+  authorizeThere: 'Authorize Joyfillia there.',
   copyAuthCode: 'Copy the authorization code and paste it below.',
   pasteAuthCode: 'Paste authorization code',
   reopenAuthPage: 'Re-open authorization page',

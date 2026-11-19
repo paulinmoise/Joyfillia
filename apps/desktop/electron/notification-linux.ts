@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 
 import { createClient, type Message, Variant } from 'dbus-native'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 const SERVICE = 'org.freedesktop.Notifications'
 const PATH = '/org/freedesktop/Notifications'
@@ -252,7 +252,7 @@ export function createLinuxNotifications() {
               member: 'Notify',
               signature: 'susssasa{sv}i',
               body: [
-                'GwizaApp',
+                'Joyfillia',
                 0,
                 options.icon || '',
                 options.title,

@@ -5,7 +5,7 @@ import type { CanonicalGroupMessages } from './canonical-group-locales'
 import { FIRST_AGENT_NAME } from './first-agent'
 import type { GroupMember } from './types'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 export interface CanonicalGroupRoute {
   connectionId: string
@@ -221,7 +221,7 @@ function rosterEntry(member: GroupMember, members: GroupMember[], pin: Canonical
   if (!pin) {
     const profile = member.route?.targetProfile ?? member.targetProfile ?? member.name
     // Saved on the gateway and read from any computer: "This device" would be wrong elsewhere.
-    // GWIZABOT: the first Agent's bare tag is @gbot ('hermes' in rooms saved before that).
+    // JOYBOT: the first Agent's bare tag is @gbot ('hermes' in rooms saved before that).
     const bare = base === 'gbot' || base === 'hermes'
     const display = member.display_name || (mixed && profile === 'default' && !bare ? botLabel(member) : undefined)
 

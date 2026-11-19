@@ -964,7 +964,7 @@ describe('threads', () => {
 })
 
 describe('turn prompt', () => {
-  // GWIZABOT: the first Agent is tagged @gbot.
+  // JOYBOT: the first Agent is tagged @gbot.
   it('addresses the default profile as @gbot', async () => {
     const { rounds } = await loadRoom()
     const { buildGroupChatTurnPrompt } = await import('./group-round-prompt')

@@ -74,7 +74,7 @@ describe('Classic Hermes is an explicit Desktop pick, never inferred from stock 
     ['display.skin unset', null]
   ])('a stock user (%s) with no Desktop pick paints Nous on boot, connect and relaunch', async (_label, local) => {
     let run = await launch(local)
-    // GWIZABOT: a stock user gets the fork's default skin, which is GwizaBot's, not Nous.
+    // JOYBOT: a stock user gets the fork's default skin, which is JoyBot's, not Nous.
     expect(run.bootPaint).toBe(DEFAULT_SKIN_NAME)
     run.connect()
     run.connect() // reconnect re-seed
@@ -89,7 +89,7 @@ describe('Classic Hermes is an explicit Desktop pick, never inferred from stock 
 
   it('a Classic pick paints gold/navy (dark mode) and survives connect, reconnect and relaunch; a later Nous pick sticks', async () => {
     let run = await launch(stockDefaultSkin)
-    expect(run.api.theme?.availableThemes.find(t => t.name === 'classic')?.label).toBe('Classic GwizaApp')
+    expect(run.api.theme?.availableThemes.find(t => t.name === 'classic')?.label).toBe('Classic Joyfillia')
 
     act(() => run.api.theme?.setMode('dark'))
     act(() => run.api.theme?.setTheme('classic'))
@@ -145,9 +145,9 @@ describe('Classic Hermes is an explicit Desktop pick, never inferred from stock 
     run.connect()
 
     const themes = run.api.theme?.availableThemes ?? []
-    expect(themes.filter(t => t.label === 'Classic GwizaApp').map(t => t.name)).toEqual(['classic'])
+    expect(themes.filter(t => t.label === 'Classic Joyfillia').map(t => t.name)).toEqual(['classic'])
     expect(themes.some(t => t.name === 'default')).toBe(false)
-    expect(run.api.skin?.('list').match(/Classic GwizaApp/g)).toHaveLength(1)
+    expect(run.api.skin?.('list').match(/Classic Joyfillia/g)).toHaveLength(1)
     expect(JSON.parse(window.localStorage.getItem(BACKEND_THEMES_KEY) ?? '{}')).not.toHaveProperty('default')
   })
 

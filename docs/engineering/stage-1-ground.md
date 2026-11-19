@@ -4,18 +4,18 @@ For the people and agents who build stage 1. Read from the code on 19 November 2
 
 This page names the engine, as [foundations](foundations.md) does.
 
-## How GwizaApp is mounted today
+## How Joyfillia is mounted today
 
 | What | Where |
 |---|---|
-| GwizaApp's pages (Mission Control, Brain, Approvals, Settings, Welcome, a Mission) are registered as routes | `plugins/gwizabot/plugin.tsx` |
-| The left pane (`sessions`) renders GwizaApp's sidebar in place of Hermes's session list; its width is fixed at 302px | `app/contrib/controller.tsx`, `plugins/gwizabot/shell/Sidebar.tsx` |
-| The bridge to Hermes's app: Agents, opening an Agent's standing conversation, sending into it, the current path | `plugins/gwizabot/hermes.tsx` |
-| Whose standing conversation a conversation is, for the heading of a reply | `plugins/gwizabot/conversations.ts`, `plugins/gwizabot/chat/ReplyHeading.tsx` |
-| The look of Hermes's conversation screen in GwizaApp's colours | `plugins/gwizabot/ui/chat.css` |
-| The name on screen | `plugins/gwizabot/i18n/en/shell.ts` (`product`), `apps/desktop/product-identity.cjs`, `apps/desktop/index.html`, and 147 files whose marker says the engine's name was replaced in their wording |
+| Joyfillia's pages (Mission Control, Brain, Approvals, Settings, Welcome, a Mission) are registered as routes | `plugins/joybot/plugin.tsx` |
+| The left pane (`sessions`) renders Joyfillia's sidebar in place of Hermes's session list; its width is fixed at 302px | `app/contrib/controller.tsx`, `plugins/joybot/shell/Sidebar.tsx` |
+| The bridge to Hermes's app: Agents, opening an Agent's standing conversation, sending into it, the current path | `plugins/joybot/hermes.tsx` |
+| Whose standing conversation a conversation is, for the heading of a reply | `plugins/joybot/conversations.ts`, `plugins/joybot/chat/ReplyHeading.tsx` |
+| The look of Hermes's conversation screen in Joyfillia's colours | `plugins/joybot/ui/chat.css` |
+| The name on screen | `plugins/joybot/i18n/en/shell.ts` (`product`), `apps/desktop/product-identity.cjs`, `apps/desktop/index.html`, and 147 files whose marker says the engine's name was replaced in their wording |
 
-There are 232 marked edits (`git grep -n "GWIZABOT:"`). Before step 1 the interface used a short name in 821 places in 186 files; step 1 made them GwizaApp. The first Agent's tag `@gbot` stays.
+There are 232 marked edits (`git grep -n "JOYBOT:"`). Before step 1 the interface used a short name in 821 places in 186 files; step 1 made them Joyfillia. The first Agent's tag `@gbot` stays.
 
 ## What Hermes's app already has
 
@@ -36,14 +36,14 @@ There are 232 marked edits (`git grep -n "GWIZABOT:"`). Before step 1 the interf
 | Commands with `/` | Slash references in the composer | `app/chat/composer/slash-refs.ts` |
 | A banner and a sound | Notifications in the app, native notifications, a completion sound | `store/notifications.ts`, `store/native-notifications.ts`, `store/completion-sound.ts` |
 
-## What GwizaApp's add-on has
+## What Joyfillia's add-on has
 
-- A Workspace is a row with a name (`workspaces`), with its Members and Readers (`workspace_agents`), in `gwizabot-engine/addon/gwizabot/store.py`. It has no folder yet. The screens reach it at `/api/plugins/gwizabot/workspaces` (`dashboard/`).
+- A Workspace is a row with a name (`workspaces`), with its Members and Readers (`workspace_agents`), in `joybot-engine/addon/joybot/store.py`. It has no folder yet. The screens reach it at `/api/plugins/joybot/workspaces` (`dashboard/`).
 - The guard (`guard.py`) holds Approval and the Budgets. It is where a hold on a Workspace's folder belongs.
 
 ## Limits found in the reading
 
-- **A limit to one folder.** `agent/file_safety.py` refuses a write outside `HERMES_WRITE_SAFE_ROOT`. That is one setting for the whole engine process, not one for each conversation, and its own first lines say it is not a wall: the terminal tool runs with the person's permissions. A hold for one Workspace has to be GwizaApp's own, in the guard, for the tools it knows.
+- **A limit to one folder.** `agent/file_safety.py` refuses a write outside `HERMES_WRITE_SAFE_ROOT`. That is one setting for the whole engine process, not one for each conversation, and its own first lines say it is not a wall: the terminal tool runs with the person's permissions. A hold for one Workspace has to be Joyfillia's own, in the guard, for the tools it knows.
 - **"Asks first" is the profile's.** Setting it for one Session changes it for every conversation of that Agent, unless the measurement finds a setting for one conversation.
-- **The engine's projects belong to one profile.** A Workspace belongs to the Company and has several Agents. So the Workspace's folder is kept in GwizaApp's store, and a Session is started in that folder; the engine's projects are not used as the Workspace.
+- **The engine's projects belong to one profile.** A Workspace belongs to the Company and has several Agents. So the Workspace's folder is kept in Joyfillia's store, and a Session is started in that folder; the engine's projects are not used as the Workspace.
 - **Four tests in `scripts/smoke-browser-host-screens.test.mjs`** fail since the earlier edit of the name. They are put right in step 1.

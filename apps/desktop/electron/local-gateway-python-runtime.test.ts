@@ -72,6 +72,6 @@ test('backends with no interpreter to name stay refused', async () => {
     { command: 'hermes', kind: 'command', shell: false },
     { command: '"python.cmd"', kind: 'python', shell: true }
   ]) {
-    await expect(ticketRuntimeFor(backend)).rejects.toThrow('requires the installed GwizaApp Python runtime')
+    await expect(ticketRuntimeFor(backend)).rejects.toThrow('requires the installed Joyfillia Python runtime')
   }
 })

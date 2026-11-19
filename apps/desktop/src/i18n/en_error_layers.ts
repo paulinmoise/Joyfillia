@@ -1,6 +1,6 @@
 import type { Translations } from './types'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 type ThreadCopy = Translations['assistant']['thread']
 
@@ -12,22 +12,22 @@ export const enErrorLayers: Pick<ThreadCopy, 'errorLayerBodies' | 'errorLayers'>
     disk: 'Disk full',
     endpoint: "Can't reach your model server",
     gateway: "Couldn't send your message",
-    generic: "GwizaApp couldn't finish this reply",
+    generic: "Joyfillia couldn't finish this reply",
     provider: 'The AI service returned an error',
-    runtime: 'GwizaApp hit a problem',
+    runtime: 'Joyfillia hit a problem',
     streaming: 'The reply was cut off'
   },
   errorLayerBodies: {
     auth: 'The AI service rejected your sign-in. Check the credentials for this provider, then send your message again.',
     billing: 'Your account has no credits left for this provider. Top up or switch provider, then send again.',
-    disk: 'Your disk is full, so GwizaApp could not save this conversation. Free some space, then retry.',
-    endpoint: "GwizaApp can't reach your custom model server. Check that it is running, then send your message again.",
+    disk: 'Your disk is full, so Joyfillia could not save this conversation. Free some space, then retry.',
+    endpoint: "Joyfillia can't reach your custom model server. Check that it is running, then send your message again.",
     gateway:
-      'GwizaApp hit an internal problem starting this reply. Send your message again; if it keeps happening, send diagnostics.',
-    generic: 'Something went wrong while GwizaApp was replying. Retry, or copy the details if it keeps happening.',
+      'Joyfillia hit an internal problem starting this reply. Send your message again; if it keeps happening, send diagnostics.',
+    generic: 'Something went wrong while Joyfillia was replying. Retry, or copy the details if it keeps happening.',
     provider: 'The AI service could not complete this request. Retry in a moment or switch provider.',
     runtime:
-      'GwizaApp hit an internal problem starting this reply. Send your message again; if it keeps happening, send diagnostics.',
+      'Joyfillia hit an internal problem starting this reply. Send your message again; if it keeps happening, send diagnostics.',
     streaming: 'The connection dropped before the reply finished. Retry to send it again.'
   }
 }

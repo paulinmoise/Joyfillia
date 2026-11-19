@@ -72,7 +72,7 @@ beforeEach(() => {
 })
 
 describe('the @handle a bot answers to', () => {
-  // GWIZABOT: the first Agent is tagged @gbot.
+  // JOYBOT: the first Agent is tagged @gbot.
   it('presents the primary profile as @gbot — "default" never surfaces in the UI', () => {
     expect(botHandle('default')).toBe('gbot')
     expect(botHandle('ops')).toBe('ops')

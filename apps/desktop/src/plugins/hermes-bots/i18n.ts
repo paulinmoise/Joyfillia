@@ -45,13 +45,13 @@ import { type BotsMessages } from './i18n-messages'
 import { ROSTER_CHROME } from './roster-chrome-locales'
 import { getPluginCtx } from './shared'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 const en: BotsMessages = {
   canonical: CANONICAL_GROUP_LOCALES.en,
   crossGateway: CROSS_GATEWAY_GROUP_LOCALES.en,
   editor: {
-    fullConfigHint: 'Full configuration needs a newer gateway (restart it after updating GwizaApp).',
+    fullConfigHint: 'Full configuration needs a newer gateway (restart it after updating Joyfillia).',
     liveCapabilities: 'Capabilities (applies immediately — skills, tools, MCP)',
     editSoul: 'SOUL.md (persona + agent-messaging protocol)',
     remoteCapabilitiesHint:
@@ -90,8 +90,8 @@ const en: BotsMessages = {
     createEmpty: 'Create empty (skip bundled skills)',
     nameTakenHint: 'That name is taken — pick another before configuring capabilities.',
     nameFirstHint: 'Name the bot first — a draft profile is created when you open this tab (discarded if you cancel).',
-    newerDesktop: 'Skills need a newer GwizaApp.',
-    newerGateway: 'Capability catalog needs a newer gateway (restart it after updating GwizaApp).',
+    newerDesktop: 'Skills need a newer Joyfillia.',
+    newerGateway: 'Capability catalog needs a newer gateway (restart it after updating Joyfillia).',
     emptySkillsHint: '“Create empty” is checked — no bundled skills will be installed.',
     defaultToolsHint: 'Leaving all (or none) checked keeps the default toolset behavior.',
     catalog: 'catalog',
@@ -107,7 +107,7 @@ const en: BotsMessages = {
     lockedHint: 'Face locked — renaming won’t change it.',
     unlockedHint: 'Face follows the name.',
     noImageModel:
-      'No image model available. If you just enabled one (or updated GwizaApp), restart the gateway: Ctrl+K → "Restart gateway".',
+      'No image model available. If you just enabled one (or updated Joyfillia), restart the gateway: Ctrl+K → "Restart gateway".',
     checkingImage: 'Checking image backend…',
     chooseImage: 'Choose an image…',
     editDescription: (name, profile) => `Appearance and role for ${name} (${profile}).`,
@@ -158,7 +158,7 @@ const en: BotsMessages = {
     unavailable: 'Unavailable',
     retryNow: 'Retry now',
     rosterUnavailable: reason =>
-      `Roster unavailable: ${reason}. If your gateway predates profiles.list, update GwizaApp and restart the gateway.`,
+      `Roster unavailable: ${reason}. If your gateway predates profiles.list, update Joyfillia and restart the gateway.`,
     waitingForGateway:
       'Waiting for the gateway connection… (remote gateways can take a few seconds; retries automatically)'
   },
@@ -223,11 +223,11 @@ const en: BotsMessages = {
     advanced: 'Advanced',
     advancedHint: 'Advanced — model, skills, toolsets, SOUL.md',
     advancedFailed: 'Advanced configuration failed',
-    openAnotherChatUnsupported: 'Update GwizaApp to open another bot chat.',
-    remoteConnectionsUnsupported: 'Update GwizaApp to chat with bots on other connections.',
-    openNeedsUpdateTitle: 'This bot lives on an older GwizaApp',
+    openAnotherChatUnsupported: 'Update Joyfillia to open another bot chat.',
+    remoteConnectionsUnsupported: 'Update Joyfillia to chat with bots on other connections.',
+    openNeedsUpdateTitle: 'This bot lives on an older Joyfillia',
     openNeedsUpdateMessage: connectionLabel => `Update ${connectionLabel}, then try again.`,
-    openUnreachableTitle: 'GwizaApp couldn’t reach the computer this bot runs on',
+    openUnreachableTitle: 'Joyfillia couldn’t reach the computer this bot runs on',
     openUnreachableMessage: 'Check it is online and try again.',
     openChatFailedTitle: botName => `Could not open ${botName}’s chat`,
     openChatFailedMessage: 'Try again.',
@@ -354,7 +354,7 @@ const en: BotsMessages = {
     setupFailed: 'Setup failed',
     signIn: 'Sign in…',
     setUp: 'Set up…',
-    skillsHub: 'GwizaApp Skills Hub',
+    skillsHub: 'Joyfillia Skills Hub',
     filterSkills: 'Filter skills…',
     searchHub: 'Search the hub (community + well-known sources)…',
     noMcpServers: 'No MCP servers configured or in the catalog.'
@@ -366,7 +366,7 @@ const en: BotsMessages = {
     unsupportedBody: 'Bot screens run on Linux gateway hosts. This bot uses the host\u2019s own display.',
     notInstalledTitle: 'Screen packages missing',
     notInstalledBody: 'The gateway host needs TigerVNC and the Xfce core to give this bot a screen. Run on the host:',
-    installHint: 'Runs on the gateway host as the user GwizaApp runs as; sudo is asked for once, through GwizaApp.',
+    installHint: 'Runs on the gateway host as the user Joyfillia runs as; sudo is asked for once, through Joyfillia.',
     install: 'Install on host',
     installing: 'Installing…',
     installCancelled: 'Install cancelled: no sudo password was provided.',
@@ -388,12 +388,12 @@ const en: BotsMessages = {
     portalStopped: 'Stopped',
     portalNotInstalled: 'Not installed on host',
     portalUnsupported: 'Not available on this host',
-    portalUnavailable: 'Update the bot\u2019s GwizaApp to use Screen',
-    portalUnavailableManaged: 'Screen is not available on this managed GwizaApp release yet',
+    portalUnavailable: 'Update the bot\u2019s Joyfillia to use Screen',
+    portalUnavailableManaged: 'Screen is not available on this managed Joyfillia release yet',
     managedNotIncludedTitle: 'Screen isn’t included on this bot',
     managedNotIncludedBody:
       'Hermes Cloud includes Screen on bots with 8 GB of memory or more. It can’t be installed on a smaller bot.',
-    unavailableTitle: 'Screen needs a newer GwizaApp',
+    unavailableTitle: 'Screen needs a newer Joyfillia',
     autoOpenMenu: 'Open Screen when the bot uses it',
     autoOpenOnToast: name => `${name}’s Screen opens when it starts using its desktop`,
     autoOpenOffToast: name => `${name}’s Screen stays closed until you open it`,
@@ -413,7 +413,7 @@ const en: BotsMessages = {
     handBack: 'Hand back',
     handBackForce: 'Hand back (force)',
     handBackForceHint: 'Release a lease held by a viewer that is no longer here, e.g. after a reload.',
-    openNeedsUpdate: 'Update GwizaApp to open bot screens.',
+    openNeedsUpdate: 'Update Joyfillia to open bot screens.',
     youControl: 'You are in control',
     otherControls: 'Another viewer is in control',
     agentControls: 'Bot is in control',

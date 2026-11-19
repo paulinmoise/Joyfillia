@@ -1,5 +1,5 @@
 /**
- * GWIZABOT: the first Agent is tagged @gbot. The engine's own word for it is
+ * JOYBOT: the first Agent is tagged @gbot. The engine's own word for it is
  * still 'hermes' (it tells Agents so, and resolves only that), so a typed or
  * Agent-written @hermes keeps reaching the first Agent, and what goes to the
  * engine's own resolvers stays the engine's word.
@@ -64,8 +64,8 @@ describe('the @gbot handle', () => {
     expect(resolveRosterMentions('@default ping', roster, { name: 'keza' }).map(row => row.name)).toEqual(['default'])
   })
 
-  it('an Agent renamed "GwizaApp" cannot take the first Agent its tag', () => {
-    expect(mentionNameForms('GwizaApp')).toEqual([])
+  it('an Agent renamed "Joyfillia" cannot take the first Agent its tag', () => {
+    expect(mentionNameForms('Joyfillia')).toEqual([])
   })
 
   it('gives the engine its own word for the first Agent', () => {
@@ -89,11 +89,11 @@ describe('@gbot in a group chat', () => {
   })
 })
 
-describe('an Agent the Owner renamed in GwizaBot', () => {
+describe('an Agent the Owner renamed in JoyBot', () => {
   const renamed = [
     { name: 'default' },
-    { name: 'keza', ui_meta: { gwizabot: { name: '셀린 / Celine' } } },
-    { name: 'teta', ui_meta: { gwizabot: { name: '셀린' } } }
+    { name: 'keza', ui_meta: { joybot: { name: '셀린 / Celine' } } },
+    { name: 'teta', ui_meta: { joybot: { name: '셀린' } } }
   ] as RosterRow[]
 
   it('is tagged by the part of its name a tag can hold, and still by its id', () => {

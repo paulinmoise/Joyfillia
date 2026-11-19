@@ -146,7 +146,7 @@ it('invites every Bot of another computer at once, so a slow computer holds up n
   await waitFor(() => expect(registered()).toEqual(['gbot-studio']))
   await act(async () => { release() })
   await waitFor(() => expect(onCreated).toHaveBeenCalledOnce())
-  // GWIZABOT: the first Agent joins a room as @gbot.
+  // JOYBOT: the first Agent joins a room as @gbot.
   expect(registered()).toEqual(['gbot-studio', 'gbot-mac-mini'])
   expect(notify).not.toHaveBeenCalled()
 })

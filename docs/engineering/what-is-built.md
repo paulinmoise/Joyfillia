@@ -1,6 +1,6 @@
-# GwizaApp: what is built
+# Joyfillia: what is built
 
-The state of the app on 19 November 2026, for builders. Everything here was built before GwizaApp had its name, as the staff side of the app. It is the ground the [roadmap](../plan/roadmap.md) starts from.
+The state of the app on 19 November 2026, for builders. Everything here was built before Joyfillia had its name, as the staff side of the app. It is the ground the [roadmap](../plan/roadmap.md) starts from.
 
 Three words are used with care on this page:
 
@@ -14,23 +14,23 @@ In this page "the engine" is the engine named in [foundations](foundations.md).
 
 | What | Where |
 |---|---|
-| GwizaApp's screens (the bundled plugin) | `apps/desktop/src/plugins/gwizabot/` |
-| GwizaApp's add-on for the engine | `gwizabot-engine/addon/gwizabot/`, installed with `gwizabot-engine/install.py` |
-| Its tests | beside each screen (`*.test.ts`, `*.test.tsx`); `gwizabot-engine/tests/` |
-| The marked edits to the engine app's desktop files | `git grep -n "GWIZABOT:"` |
+| Joyfillia's screens (the bundled plugin) | `apps/desktop/src/plugins/joybot/` |
+| Joyfillia's add-on for the engine | `joybot-engine/addon/joybot/`, installed with `joybot-engine/install.py` |
+| Its tests | beside each screen (`*.test.ts`, `*.test.tsx`); `joybot-engine/tests/` |
+| The marked edits to the engine app's desktop files | `git grep -n "JOYBOT:"` |
 
 The add-on is at version 31.
 
 ## The app and its look
 
-- **The app opens under its own name and icon**, on its own skin, with Mission Control as the start page. Its name on screen is still GwizaBot: the change to GwizaApp is the first work of stage 1.
+- **The app opens under its own name and icon**, on its own skin, with Mission Control as the start page. Its name on screen is still JoyBot: the change to Joyfillia is the first work of stage 1.
 - **The paper.** Every screen of ours paints the dotted cream paper with six blurred glows itself (class `canvas-paper`, pinned to the window so the sidebar and the page show two parts of one picture). Values are in `ui/tokens.css`; the glows are `ui/canvas-glows.svg`. The engine app's own screens, its title strip and its status bar stay flat in the skin's colours.
 - **The sidebar** lists the real Agents with their character, role and last message. With the engine gone it says so, keeps the last list dimmed, and recovers.
 - **The characters move** (`ui/mascots/`): a mood all the time (idle breathes, working bops, waiting breathes faster), and a move of its own every few seconds. Every move faces the front: the drawings are flat, so nothing turns, spins or leans past 20 degrees, and a test refuses it. A click makes a character show off. Nothing moves while the window is hidden, and people who ask Windows for less motion get still characters. Not done: three more moods (thinking, blocked, done), eyes that follow the pointer, limbs.
 - **A conversation wears our look** through one stylesheet (`ui/chat.css`) that changes no component of the engine's app: one sheet of glass on the paper, what the Owner said as an ink bubble on the right, a white field to type in. Each reply opens with its Agent's character and name; that is the one marked edit to a component of the engine's app.
 - **The Mission screens** (a Mission's page, the Missions card, the "New Mission" dialog) follow no drawing. They were given Mission Control's look and seen at 1440 x 900 and 1080 x 700. The Owner has not said yes to them.
 
-## GwizaBot, the staff
+## JoyBot, the staff
 
 - **An Agent has a name in any script, a role and one of eight characters**, kept in the Agent's own record. Renaming shows on every screen within a second.
 - **Who an Agent is.** Each Agent is given a text about itself (its name, role, Company and Owner). A text the Owner wrote is never replaced.
@@ -67,13 +67,13 @@ The add-on is at version 31.
 | What | Number |
 |---|---|
 | Add-on tests | 1,134 pass |
-| Tests of our own screens (`src/plugins/gwizabot`) | 733 pass, in 45 files |
+| Tests of our own screens (`src/plugins/joybot`) | 733 pass, in 45 files |
 | The engine's folders against release `v0.23.1` | no difference |
 | Memory with the app open and one Agent, in a development build | about 1.6 GB |
 
 ### The checks, run from this repository's folder (19 November 2026)
 
-The first run of every check in [GWIZAAPP.md](../../GWIZAAPP.md) from this folder, on the Owner's computer, from PowerShell with the tools active.
+The first run of every check in [JOYFILLIA.md](../../JOYFILLIA.md) from this folder, on the Owner's computer, from PowerShell with the tools active.
 
 | Check | Result |
 |---|---|
@@ -86,7 +86,7 @@ The first run of every check in [GWIZAAPP.md](../../GWIZAAPP.md) from this folde
 
 - **The add-on's tests** first failed in three places, all in the Approvals list. The tests asked their requests on 16 November and the list measured the longest wait on the computer's clock, so from 17 November on every request in them had timed out. The test now uses its own clock. The add-on was not changed.
 - **`test:ui`:** the one failure is a test of the engine's app (`hermes-bots/cron-prompt.test.ts`) that starts `sh`, which PowerShell does not have. Every test of our own screens passes.
-- **`test:desktop:platforms`:** all 42 failures are tests of the engine's app, none of ours. Four were caused by us: `scripts/smoke-browser-host-screens.test.mjs` looked for the engine's name in the start-up screens. They pass since the name became GwizaApp (below), which leaves 38. The others are not about this computer's work: tests for Linux and Mac (the tray, signing, crash files), tests that start `python3` from the computer and not the engine's own Python (it lacks a library the engine needs), packaging and signing of an installer, an SSH connection, and Git's line endings and links on Windows. Whether they pass on the engine's own release on Windows has not been checked.
+- **`test:desktop:platforms`:** all 42 failures are tests of the engine's app, none of ours. Four were caused by us: `scripts/smoke-browser-host-screens.test.mjs` looked for the engine's name in the start-up screens. They pass since the name became Joyfillia (below), which leaves 38. The others are not about this computer's work: tests for Linux and Mac (the tray, signing, crash files), tests that start `python3` from the computer and not the engine's own Python (it lacks a library the engine needs), packaging and signing of an installer, an SSH connection, and Git's line endings and links on Windows. Whether they pass on the engine's own release on Windows has not been checked.
 - An earlier count on this page, "a full desktop run: 2,291 passed, 19 skipped" on 17 November, was made in the earlier folder. How it was run is not recorded, and it is not the same as the runs above.
 
 ## Known gaps
@@ -160,13 +160,13 @@ Still open, for the Owner himself: a first run on a new data folder with his own
 
 ## Stage 1, step 1: the name (19 November 2026)
 
-The app is GwizaApp: the window's title, the first run, the About box, the app's id for Windows (`com.gwizaapp.desktop`), the name an installer would carry, and the wording of the engine app's kept screens (821 places in 186 files). An Agent is told the Owner runs the Company "with an app called GwizaApp".
+The app is Joyfillia: the window's title, the first run, the About box, the app's id for Windows (`com.joyfillia.desktop`), the name an installer would carry, and the wording of the engine app's kept screens (821 places in 186 files). An Agent is told the Owner runs the Company "with an app called Joyfillia".
 
 - **Checks.** The engine's folders unchanged. Types and lint pass. Our own screens: 733 tests pass. The add-on: 1,134 pass. `test:desktop:platforms`: 40 failed in the full run, all in the 24 files of the engine's app that failed before, less the start-up screens' file, which now passes; two tests of `plugin-files-spellings.test.ts` failed in that run, while the app and a measurement were running beside it, and pass when run alone. The full `test:ui` was not run again after the name; it is run at the end of step 2.
-- **On the real app.** The window says GwizaApp, with the Company as it was.
-- **The app's own storage** follows the app's name: it moved from `%APPDATA%\GwizaBot` to `%APPDATA%\GwizaApp`. On the Owner's computer the old folder was copied to the new name by hand, and is left where it was. The data folder did not move.
-- **Not changed, on purpose.** The first Agent's tag `@gbot`. The notes the guard writes to an Agent, signed "GwizaBot:", and the mark on a send's card: Approval finds its cards by that mark. The folder and plugin names.
-- **Still open.** About 30 lines of the engine app's wording still carry the engine's name, on screens about its maker's hosted service and free allowance, which GwizaApp does not lead to. A line the engine itself writes into a conversation when it shuts down names the engine; it cannot be changed without editing the engine. A first start on the fresh data folder has not been tried since the name; it is tried in step 8.
+- **On the real app.** The window says Joyfillia, with the Company as it was.
+- **The app's own storage** follows the app's name, in a folder of that name under `%APPDATA%`. On the Owner's computer the earlier folder was copied to the new name by hand, and is left where it was. The data folder did not move.
+- **Not changed, on purpose.** The first Agent's tag `@gbot`. The notes the guard writes to an Agent, signed "JoyBot:", and the mark on a send's card: Approval finds its cards by that mark. The folder and plugin names.
+- **Still open.** About 30 lines of the engine app's wording still carry the engine's name, on screens about its maker's hosted service and free allowance, which Joyfillia does not lead to. A line the engine itself writes into a conversation when it shuts down names the engine; it cannot be changed without editing the engine. A first start on the fresh data folder has not been tried since the name; it is tried in step 8.
 
 ## Stage 1, step 0: what the measuring has given so far (19 November 2026)
 
@@ -183,4 +183,15 @@ Tried on the real app, on the development data folder. Not finished.
 | The rest of the plan's list | Not tried yet |
 
 The test left one conversation ("Build index.html for Kigali") in the first Agent's list. Its page was deleted from the home folder. It cost less than one cent.
+
+## The names became Joyfillia and JoyBot (19 November 2026)
+
+The earlier names belong to another company, so the Owner renamed the app Joyfillia and its staff JoyBot, everywhere.
+
+- **In the repository.** Every text file (about 2,000 places in 353 files), the plugin's folder (`apps/desktop/src/plugins/joybot/`), the add-on's folders (`joybot-engine/addon/joybot/`), the working guide (`JOYFILLIA.md`), the marker on edits to the engine app (`JOYBOT:`), the app's id (`com.joyfillia.desktop`), the address the screens call (`/api/plugins/joybot/`), the mark on a send's card and the signature on what an Agent is told. A search of the repository for the earlier names finds nothing.
+- **In the data folder.** The add-on's name decides where the store is kept, which add-on an Agent loads, and the signature under each Agent's text. The Owner's two data folders were moved by a script run once, by hand, with the engine stopped and no request waiting: the store copied to `<data folder>\joybot`, the old copies of the add-on removed, nine settings files and four Agents' texts edited. What was there before is in `<data folder>ackupsefore-the-rename-2026-11-19`. The script is not in the repository.
+- **Checks.** The engine's folders unchanged. Types and lint pass. Our own screens: 733 tests pass. The add-on: 1,134 pass. The identity and start-up tests pass. The full `test:ui` and the full platform run were not run again; they are run at the end of step 2.
+- **On the real app.** The window says Joyfillia. The Agents, the Workspace, the Missions, the three Memories and today's spending are as they were.
+- **Not renamed, waiting for the Owner's word.** The first Agent's own name and its tag, and the code names built on that name. The nine pictures in `design/screens/` and the design file, which show the earlier names. The folders on the Owner's computer and the repository's address.
+- **Known and left.** An Agent's earlier replies in old conversations still say the earlier names. A card for a send made before the renaming reads as a plain card in its old conversation.
 

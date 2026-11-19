@@ -1,0 +1,196 @@
+/* JoyBot design tokens inside the Hermes desktop app: colour, type, radius,
+   shadow and glass. Documented in design/kit/DESIGN.md.
+
+   Unlike the standalone preview, this file adds to Hermes's and Tailwind's
+   tokens and never switches a group off: Hermes's own screens depend on them.
+   Three names differ from the preview because Hermes already uses them:
+   `muted` is `ink-quiet` here, and `white`, `font-sans` and `font-mono` are
+   left to Hermes and Tailwind. The page base (fonts, background, focus) is
+   Hermes's, set through the JoyBot skin in src/themes/presets.ts. */
+
+@import '@fontsource-variable/outfit';
+@import '@fontsource-variable/figtree';
+@import './mascots/mascot.css';
+
+@theme {
+
+  /* Headings are set in Outfit. Body text is Figtree, which the JoyBot skin sets for the whole app. */
+  --font-display: 'Outfit Variable', 'Outfit', system-ui, sans-serif;
+
+  /* Canvas: the warm paper everything floats on. The glows are painted from
+     canvas-glows.svg, which repeats their three colours. */
+  --color-canvas: #eae4da;
+  --color-canvas-dot: #b9b1a2;
+  --color-glow-peach: #ffb98e;
+  --color-glow-lilac: #d9b6ff;
+  --color-glow-sun: #ffd95a;
+
+  /* Ink: text and anything solid. */
+  --color-ink: #17141f;
+  --color-ink-soft: #2e2b44;
+  --color-ink-mid: #3b3654;
+  --color-ink-quiet: #5e587a;
+  --color-placeholder: #6e6888;
+  --color-on-ink: #ffffff;
+  --color-on-ink-muted: #cfc9e6;
+
+  /* Signal: yellow means "this needs the Owner". Never decoration. */
+  --color-signal: #ffc400;
+  --color-signal-deep: #d69e00;
+
+  /* Status. */
+  --color-ok: #2fbf71;
+  --color-ok-ink: #0e6b3a;
+  --color-info: #3d8bff;
+  --color-info-deep: #1a55e0;
+  --color-info-ink: #0f3cb4;
+  --color-stop-ink: #8a1e44;
+
+  /* Quiet surfaces and rules. */
+  --color-line: #e6e1d8;
+  --color-line-strong: #e0dad0;
+  --color-track: #e2deec;
+  --color-track-soft: #e6e3ee;
+  --color-screen: #eceaf2;
+  --color-screen-bar: #f1f0f5;
+  /* The brushed metal of the live-view display's stand. */
+  --color-metal-light: #f3f3f6;
+  --color-metal: #dcdce2;
+  --color-metal-shade: #b4b4be;
+
+  /* One colour per Agent, used for its dot, its Task segment and its cursor. */
+  --color-agent-gwiza: #ff6a3d;
+  --color-agent-keza: #3d8bff;
+  --color-agent-shema: #7ed321;
+  --color-agent-teta: #ee4fdc;
+  /* Ganza's body is the signal yellow, so its marker is a step deeper to stay apart from "needs the Owner". */
+  --color-agent-ganza: #f09400;
+  --color-agent-mutoni: #ff8fb0;
+  --color-agent-kagabo: #22cfc0;
+  --color-agent-helper: #c2bed0;
+
+  /* Type scale: size / line height. Weight is set at the call site. */
+  --text-micro: 10px;
+  --text-micro--line-height: 14px;
+  --text-label: 11px;
+  --text-label--line-height: 16px;
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-small: 13px;
+  --text-small--line-height: 18px;
+  --text-body: 14px;
+  --text-body--line-height: 20px;
+  --text-body-lg: 15px;
+  --text-body-lg--line-height: 20px;
+  --text-strong: 16px;
+  --text-strong--line-height: 22px;
+  --text-lead: 17px;
+  --text-lead--line-height: 24px;
+  --text-title: 20px;
+  --text-title--line-height: 26px;
+  --text-title-lg: 22px;
+  --text-title-lg--line-height: 28px;
+  --text-heading: 26px;
+  --text-heading--line-height: 32px;
+  --text-page: 38px;
+  --text-page--line-height: 44px;
+  --text-hero: 42px;
+  --text-hero--line-height: 46px;
+  --text-display: 46px;
+  --text-display--line-height: 54px;
+
+  --tracking-display: -0.025em;
+  --tracking-title: -0.01em;
+  --tracking-label: 0.08em;
+
+  /* Radius, named by what it rounds. Circles and pills use `rounded-full`. */
+  --radius-bar: 3px;
+  --radius-tag: 6px;
+  --radius-key: 8px;
+  --radius-tile: 9px;
+  --radius-chip: 10px;
+  --radius-field: 14px;
+  --radius-row: 16px;
+  --radius-group: 18px;
+  --radius-card: 20px;
+  --radius-sheet: 24px;
+  --radius-dock: 26px;
+
+  /* Elevation. Only the hero glass, the monitor and floating bits cast one. */
+  --shadow-hero: 0 24px 56px rgb(25 30 90 / 0.2);
+  --shadow-float: 0 10px 24px rgb(25 30 90 / 0.16);
+  --shadow-screen: 0 12px 26px rgb(20 20 60 / 0.28);
+  --shadow-window: 0 2px 8px rgb(20 20 60 / 0.22);
+
+  /* Backdrop blur behind each glass level. */
+  --blur-field: 28px;
+  --blur-chip: 30px;
+  --blur-glass: 34px;
+  --blur-hero: 38px;
+}
+
+/* Glass. Five levels, from the quiet panel to the one hero per screen.
+   `glass-group` and `glass-inset` sit inside another glass, so they do not blur. */
+@utility glass {
+  background-color: rgb(255 255 255 / 0.22);
+  border: 1.5px solid rgb(255 255 255 / 0.6);
+  backdrop-filter: blur(var(--blur-glass));
+}
+
+@utility glass-hero {
+  background-color: rgb(255 255 255 / 0.44);
+  border: 1.5px solid rgb(255 255 255 / 0.95);
+  backdrop-filter: blur(var(--blur-hero));
+  box-shadow: var(--shadow-hero);
+}
+
+@utility glass-group {
+  background-color: rgb(255 255 255 / 0.34);
+  border: 1px solid rgb(255 255 255 / 0.7);
+}
+
+@utility glass-field {
+  background-color: rgb(255 255 255 / 0.7);
+  border: 1px solid rgb(255 255 255 / 0.95);
+  backdrop-filter: blur(var(--blur-field));
+}
+
+@utility glass-chip {
+  background-color: rgb(255 255 255 / 0.28);
+  border: 1.5px solid rgb(255 255 255);
+  backdrop-filter: blur(var(--blur-chip));
+}
+
+/* The paper: cream, a dot every 22px, and the six blurred glows over the dots,
+   so a strong glow hides them and they show where the paper is bare.
+
+   Every JoyBot surface paints it for itself (the sidebar, each page, a
+   conversation), so it is there whatever skin or window setting Hermes is in.
+   It is pinned to the window, not to the surface, so the sidebar and the page
+   show two parts of one picture and it stays put while a page scrolls. */
+:root {
+  --canvas-paper-image:
+    url('./canvas-glows.svg'), radial-gradient(circle, var(--color-canvas-dot) 1px, transparent 1.4px);
+  --canvas-paper-size:
+    100% 100%, 22px 22px;
+}
+
+@utility canvas-paper {
+  background-color: var(--color-canvas);
+  background-image: var(--canvas-paper-image);
+  background-size: var(--canvas-paper-size);
+  background-repeat: no-repeat, repeat;
+  background-attachment: fixed;
+}
+
+/* People who ask for less transparency get solid panels instead of glass. */
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  .glass-hero,
+  .glass-group,
+  .glass-field,
+  .glass-chip {
+    background-color: rgb(250 247 242 / 0.96);
+    backdrop-filter: none;
+  }
+}

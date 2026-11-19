@@ -107,7 +107,7 @@ describe('rendering a blob face', () => {
   it('tags the markup data-bot-face so the roster PNG backfill can find it', async () => {
     // pushLocalAvatars → rasterizeSvgToPng queries `svg[data-bot-face=…]`;
     // without the tag a vector face never reaches the inter-agent notices.
-    // GWIZABOT: Hermes's own face is kept under this name; BotFace draws GwizaBot's mascot.
+    // JOYBOT: Hermes's own face is kept under this name; BotFace draws JoyBot's mascot.
     const { HermesBotFace: BotFace } = await import('./avatar')
     const { container } = render(<BotFace color="#38bdf8" name="inbox-triage" shape="blobatar" size={56} />)
 
@@ -125,7 +125,7 @@ describe('rendering a blob face', () => {
     // A name is text, not markup: quotes and angle brackets in it close neither the attribute nor
     // the svg tag, and replacement patterns such as `$&` stay literal. The roster PNG backfill
     // still finds the face by the exact name.
-    // GWIZABOT: Hermes's own face is kept under this name; BotFace draws GwizaBot's mascot.
+    // JOYBOT: Hermes's own face is kept under this name; BotFace draws JoyBot's mascot.
     const { HermesBotFace: BotFace } = await import('./avatar')
 
     for (const name of ['x"><img src=x onerror="globalThis.botFaceRan=1"><b title="', 'a$&b$\'c']) {
@@ -140,7 +140,7 @@ describe('rendering a blob face', () => {
   })
 
   it('puts every silhouette inside its own frozen band', async () => {
-    // GWIZABOT: see the note on the first test above.
+    // JOYBOT: see the note on the first test above.
     const { BLOB_KINDS, HermesBotFace: BotFace } = await import('./avatar')
 
     for (const kind of BLOB_KINDS) {
@@ -159,7 +159,7 @@ describe('rendering a blob face', () => {
       throw new Error('boom')
     })
 
-    // GWIZABOT: Hermes's own face is kept under this name; BotFace draws GwizaBot's mascot.
+    // JOYBOT: Hermes's own face is kept under this name; BotFace draws JoyBot's mascot.
     const { HermesBotFace: BotFace } = await import('./avatar')
     const { container } = render(<BotFace color="#38bdf8" name="agent" shape="blobatar" size={32} />)
 
@@ -188,7 +188,7 @@ describe('an SDK that predates blobatarSvg', () => {
       }
     })
 
-    // GWIZABOT: see the note on the first test above.
+    // JOYBOT: see the note on the first test above.
     const { HermesBotFace: BotFace, defaultShapeFor } = await import('./avatar')
     const { container } = render(<BotFace color="#38bdf8" name="agent" shape="blobatar" size={32} />)
 

@@ -124,7 +124,7 @@ import { desktopSettings } from './settings'
 import { spellcheckHost } from './spellcheck'
 import { $viewport, type ViewportRect } from './viewport'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 /** Pane, status bar and titlebar slots; see `./areas` for the mount rules. */
 export * from './areas'
@@ -768,7 +768,7 @@ export const host = {
     const bridge = window.hermesDesktop?.connections
 
     if (!bridge) {
-      throw new Error('This Desktop build has no connection registry. Update GwizaApp.')
+      throw new Error('This Desktop build has no connection registry. Update Joyfillia.')
     }
 
     const registryPayload = await bridge.list()
@@ -785,7 +785,7 @@ export const host = {
     const roster = window.hermesDesktop?.getAgentRoster
 
     if (!roster) {
-      throw new Error('This Desktop build cannot enumerate multi-source agents. Update GwizaApp.')
+      throw new Error('This Desktop build cannot enumerate multi-source agents. Update Joyfillia.')
     }
 
     return roster()
@@ -1255,7 +1255,7 @@ export const host = {
       const openTab = $newSessionTabAction.get()
 
       if (!openTab) {
-        notify({ kind: 'error', message: 'Update GwizaApp to open another bot chat.' })
+        notify({ kind: 'error', message: 'Update Joyfillia to open another bot chat.' })
 
         return
       }
@@ -1352,7 +1352,7 @@ export const host = {
     const getProfileRoutes = desktop?.getProfileRoutes
 
     if (!getProfileRoutes) {
-      throw new Error('GwizaApp connection routing unavailable')
+      throw new Error('Joyfillia connection routing unavailable')
     }
 
     let profiles = $profiles.get()
@@ -1510,7 +1510,7 @@ export const host = {
     const gateway = $gateway.get()
 
     if (!gateway) {
-      throw new Error('GwizaApp gateway unavailable')
+      throw new Error('Joyfillia gateway unavailable')
     }
 
     return timeoutMs === undefined ? gateway.request<T>(method, params) : gateway.request<T>(method, params, timeoutMs)

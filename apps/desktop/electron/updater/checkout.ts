@@ -33,7 +33,7 @@ import { type MarkerHelperOp, type MarkerHelperVerdict, readHandoffProtocol, run
 
 import type { UpdaterApplyResultWire, UpdaterMechanism, UpdaterStatusWire, UpdaterStrategy } from './index'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 /**
  * Everything the checkout flow needs from the app shell. These are the
@@ -258,7 +258,7 @@ export function createCheckoutStrategy(deps: CheckoutStrategyDeps): CheckoutStra
     }
 
     return refuse(
-      'The updater could not take the update lock, so nothing was changed. GwizaApp keeps running on the previous version — try the update again.',
+      'The updater could not take the update lock, so nothing was changed. Joyfillia keeps running on the previous version — try the update again.',
       'updater-spawn-failed'
     )
   }
@@ -286,7 +286,7 @@ export function createCheckoutStrategy(deps: CheckoutStrategyDeps): CheckoutStra
       }
 
       failure =
-        'The updater did not start, so nothing was changed. GwizaApp keeps running on the previous version — try the update again.\n\n' +
+        'The updater did not start, so nothing was changed. Joyfillia keeps running on the previous version — try the update again.\n\n' +
         `Details: the hand-off script never took the update lock within ${Math.round((deps.handoffClaimTimeoutMs ?? HANDOFF_CLAIM_TIMEOUT_MS) / 1000)} s.`
     }
 
@@ -526,7 +526,7 @@ export function createCheckoutStrategy(deps: CheckoutStrategyDeps): CheckoutStra
     deps.emitUpdateProgress({
       stage: 'restart',
       message:
-        'Updating GwizaApp — this window will close and the updater will open. Don’t reopen GwizaApp yourself; it restarts automatically when the update finishes.',
+        'Updating Joyfillia — this window will close and the updater will open. Don’t reopen Joyfillia yourself; it restarts automatically when the update finishes.',
       percent: 100
     })
     deps.repairMacUpdaterHelper(updater)
@@ -766,7 +766,7 @@ export function createCheckoutStrategy(deps: CheckoutStrategyDeps): CheckoutStra
     deps.emitUpdateProgress({
       stage: 'restart',
       message:
-        'Updating GwizaApp — this window will close. Don’t reopen GwizaApp yourself; it restarts automatically when the update finishes.',
+        'Updating Joyfillia — this window will close. Don’t reopen Joyfillia yourself; it restarts automatically when the update finishes.',
       percent: 100
     })
 

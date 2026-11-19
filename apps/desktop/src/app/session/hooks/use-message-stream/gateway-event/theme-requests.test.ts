@@ -50,8 +50,8 @@ describe('set_theme requests', () => {
 
     expect(pickTheme('session-a', { accent: 'pink' })).toBe(true)
     expect(respond).toHaveBeenCalledWith({ picked: { accent: 'pink' } })
-    // GWIZABOT: the theme an accent is saved on is GwizaBot's own, not Hermes's "nous".
-    expect($pendingSkinApply.get()).toBe('gwizabot-accent-e0218a')
+    // JOYBOT: the theme an accent is saved on is JoyBot's own, not Hermes's "nous".
+    expect($pendingSkinApply.get()).toBe('joybot-accent-e0218a')
     expect($themePicks.get()['session-a']).toBeUndefined()
   })
 

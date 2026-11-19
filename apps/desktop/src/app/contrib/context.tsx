@@ -6,7 +6,7 @@ import { StatusbarControls } from '../shell/statusbar-controls'
 
 import type { WiringApi } from './types'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 /** The controller publishes its wired surfaces here; every registered pane
  *  / chrome slot reads one back through `WiredPane`. */

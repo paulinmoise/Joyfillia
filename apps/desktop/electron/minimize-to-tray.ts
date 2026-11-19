@@ -3,7 +3,7 @@ import path from 'node:path'
 
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, Tray } from 'electron'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 export interface MinimizeToTrayStatus {
   enabled: boolean
@@ -185,13 +185,13 @@ export function createMinimizeToTray(options: Options) {
             height: process.platform === 'darwin' ? 18 : 24
           })
         )
-        tray.setToolTip('GwizaApp')
+        tray.setToolTip('Joyfillia')
         tray.setContextMenu(
           Menu.buildFromTemplate([
-            { label: 'Show GwizaApp', click: restore },
+            { label: 'Show Joyfillia', click: restore },
             { type: 'separator' },
             // Do not bypass the ordinary active-work confirmation or teardown.
-            { label: 'Quit GwizaApp', click: () => app.quit() }
+            { label: 'Quit Joyfillia', click: () => app.quit() }
           ])
         )
 

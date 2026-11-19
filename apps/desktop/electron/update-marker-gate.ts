@@ -51,7 +51,7 @@ import { type CreateTimeProbe, inspectUpdateMarker, type MarkerInspection, marke
 import type { UpdateMarker } from './update-marker-judge'
 import type { MarkerHelperVerdict } from './updater/marker-helper'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 export const HELD_REPROBE_MS = 5_000
 
@@ -491,16 +491,16 @@ export function liveMarkerProbe({
 /** Boot-progress text while a dead marker's checkout is still held. */
 export function heldWaitMessage(state: HeldState): string {
   if (state.verdict === 'busy' || state.verdict === 'error') {
-    return 'GwizaApp could not verify update ownership yet — startup is paused while it retries. Details are in logs/update.log.'
+    return 'Joyfillia could not verify update ownership yet — startup is paused while it retries. Details are in logs/update.log.'
   }
 
   if (state.livePid !== null) {
-    return `An update is still finishing (process ${state.livePid}) — GwizaApp will start automatically when it completes…`
+    return `An update is still finishing (process ${state.livePid}) — Joyfillia will start automatically when it completes…`
   }
 
   const who = state.ownerPid ? `the update (process ${state.ownerPid}) exited, but a process` : 'a process'
 
-  return `An update is still finishing: ${who} it started still holds the GwizaApp install. GwizaApp will start when it lets go.`
+  return `An update is still finishing: ${who} it started still holds the Joyfillia install. Joyfillia will start when it lets go.`
 }
 
 /** The log line for a confirmed "Start anyway" (R8 D3). */

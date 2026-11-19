@@ -9,9 +9,9 @@
 'use strict'
 
 const variants = {
-  // GWIZABOT: the default build of this fork is GwizaApp. The other variants
+  // JOYBOT: the default build of this fork is Joyfillia. The other variants
   // are Hermes's own release shapes and are not built from this fork.
-  '': { display: 'GwizaApp', kebab: 'gwizaapp', pascal: 'GwizaApp' },
+  '': { display: 'Joyfillia', kebab: 'joyfillia', pascal: 'Joyfillia' },
   light: {
     display: 'Hermes Light',
     kebab: 'hermes-light',
@@ -36,9 +36,9 @@ if (!['', 'light', 'bundled', 'store'].includes(variant)) {
 const store = variant === 'store'
 const light = variant === 'light'
 const name = variants[store ? 'bundled' : (variant || '')]
-// GWIZABOT: GwizaApp installs under its own publisher names, so it never
+// JOYBOT: Joyfillia installs under its own publisher names, so it never
 // shares an app id, data folder or package family with a Hermes install.
-const gwizabot = name === variants['']
+const joybot = name === variants['']
 
 // The electron-updater feed channel this build PUBLISHES to. A canary
 // tag (vX.Y.Z+canary.YYYYMMDDTHHMMSSZ) writes canary.yml / light-canary.yml;
@@ -71,14 +71,14 @@ const identity = {
   store,
   light,
   displayName,
-  appId: gwizabot ? `com.gwizaapp.desktop${kebabSuffix}` : `com.nousresearch.${name.kebab}${kebabSuffix}`,
+  appId: joybot ? `com.joyfillia.desktop${kebabSuffix}` : `com.nousresearch.${name.kebab}${kebabSuffix}`,
   // Store and commit builds do not publish a release feed.
   channel: store || buildCommit ? null : light ? (canary ? 'light-canary' : 'light') : (canary ? 'canary' : 'latest'),
   appNamePascal: `${name.pascal}${pascalSuffix}`,
   artifactNamePascal: name.pascal,
   windowsExecutableName: kebabSuffix ? cliName : displayName,
   cliName,
-  msixAppIdWithOrg: `${gwizabot ? 'GwizaApp' : 'NousResearch'}.${name.pascal}${pascalSuffix}`,
+  msixAppIdWithOrg: `${joybot ? 'Joyfillia' : 'NousResearch'}.${name.pascal}${pascalSuffix}`,
   ...(store
     ? {
         storeMsix: {

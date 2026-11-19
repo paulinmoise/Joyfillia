@@ -202,7 +202,7 @@ export default {
               // by raw name; claim ours so the popover drops that twin row.
               // Remote rows are NOT ours to claim — the local gateway's
               // same-named row resolves locally, not to the remote bot.
-              // GWIZABOT: the gateway lists the first Agent as "@hermes"; that row is ours too.
+              // JOYBOT: the gateway lists the first Agent as "@hermes"; that row is ours too.
               ...(profile.remoteSource
                 ? {}
                 : {
@@ -450,8 +450,8 @@ export default {
       area: SIDEBAR_PROFILE_GROUP_HEADER_AREA,
       data: { render: (route: ProfileGroupRoute) => <ProfileGroupScreenPortal route={route} /> }
     })
-    // GWIZABOT: the roster pane (the BOTS tab beside SESSIONS) is not registered.
-    // GwizaBot's own sidebar lists the Agents; this plugin still supplies the
+    // JOYBOT: the roster pane (the BOTS tab beside SESSIONS) is not registered.
+    // JoyBot's own sidebar lists the Agents; this plugin still supplies the
     // roster data, the standing conversation and the new-profile dialog behind it.
 
     // Routines — its OWN tiling pane splitting the workspace's right edge
@@ -838,7 +838,7 @@ export default {
             const target =
               bot.remoteSource && bot.connectionId
                 ? `${bot.name}@${bot.connectionId}`
-                : // GWIZABOT: the tag reads @gbot, which message_agent does not know. It does take a
+                : // JOYBOT: the tag reads @gbot, which message_agent does not know. It does take a
                   // profile's folder id, and the Owner sees this note under their own message, so
                   // the first Agent is named by its folder id here and never as 'hermes'.
                   bot.name

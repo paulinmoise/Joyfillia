@@ -12,7 +12,7 @@ import { $activeGatewayProfile, normalizeProfileKey } from '@/store/profile'
 
 import { useOnProfileSwitch } from '../hooks/use-on-profile-switch'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 interface ScopeOption {
   key: string
@@ -128,7 +128,7 @@ export function useCapabilityScope({
 
     return (profilesData?.profiles ?? []).map(p => ({
       key: p.name,
-      label: p.is_default ? 'GwizaApp (default)' : p.name,
+      label: p.is_default ? 'Joyfillia (default)' : p.name,
       value: p.name
     }))
   }, [multiConnection, profilesData, rosterData])

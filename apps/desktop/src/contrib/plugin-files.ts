@@ -14,7 +14,7 @@ import { notify } from '@/store/notifications'
 
 import { $pluginRecords } from './plugins-store'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 export const PLUGIN_FOLDER_GRANTS_KEY = ['plugin-folder-grants'] as const
 
@@ -72,7 +72,7 @@ export interface PluginFiles {
   trash: (folder: string, path: string) => Promise<PluginFilesResult>
 }
 
-const unavailable = { ok: false as const, error: 'unavailable', message: 'This GwizaApp build has no plugin file access.' }
+const unavailable = { ok: false as const, error: 'unavailable', message: 'This Joyfillia build has no plugin file access.' }
 
 const bridge = () => (typeof window === 'undefined' ? undefined : window.hermesDesktop?.pluginFiles)
 

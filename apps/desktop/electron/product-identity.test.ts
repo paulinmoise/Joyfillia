@@ -118,8 +118,8 @@ test('nonstable runtime pins userData before the app name can change', async ():
 })
 
 test.each([
-  // GWIZABOT: the default build is named GwizaApp; the engine command is still `hermes`.
-  [undefined, 'GwizaApp', 'hermes', 'latest', 'canary'],
+  // JOYBOT: the default build is named Joyfillia; the engine command is still `hermes`.
+  [undefined, 'Joyfillia', 'hermes', 'latest', 'canary'],
   ['bundled', 'Hermes Agent', 'hermes', 'latest', 'canary'],
   ['light', 'Hermes Light', 'hermes-light', 'light', 'light-canary']
 ] as const)(

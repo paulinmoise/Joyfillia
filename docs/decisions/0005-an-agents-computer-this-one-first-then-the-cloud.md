@@ -10,7 +10,7 @@ An Agent that works a computer does it on the Owner's own computer first, throug
 
 1. **This computer comes first.** The engine's own computer-use tools drive Windows without taking the pointer or the keyboard. The engine is not edited and no second driver is added.
 2. **It is off for every Agent** until the Owner switches it on for that Agent. One Agent at a time holds the computer: there is one real desktop.
-3. **Each click, typing, drag, scroll and key asks first**, and GwizaApp shows the request as its own Approval card. How often the Owner is asked is settled after the cards have been seen on the real app.
+3. **Each click, typing, drag, scroll and key asks first**, and Joyfillia shows the request as its own Approval card. How often the Owner is asked is settled after the cards have been seen on the real app.
 4. **Never in a run nobody watches.** A Loop does not control the computer.
 5. **No containers on the computer.** A private desktop for an Agent is a desktop in the cloud.
 6. **The cloud comes second**, after the first public release: a rented machine that runs the engine with a screen for each Agent, shown live in the app. Its models are paid by key or credits. No sign-in is copied to that machine.
@@ -22,9 +22,9 @@ An Agent that works a computer does it on the Owner's own computer first, throug
 
 ## Consequences
 
-- **A click is not a send that GwizaApp can read.** An Agent that controls the computer can press Send in any app. The safeguard is the card for the action itself, so the card must say what is being clicked, and in which app, in words the Owner can judge.
+- **A click is not a send that Joyfillia can read.** An Agent that controls the computer can press Send in any app. The safeguard is the card for the action itself, so the card must say what is being clicked, and in which app, in words the Owner can judge.
 - Windows that run as administrator cannot be driven. An Agent never types a password or clicks a permission dialog; saved logins in the Vault are how it signs in.
-- The cloud computer costs money while it is on. It stays a choice: GwizaApp works without it.
+- The cloud computer costs money while it is on. It stays a choice: Joyfillia works without it.
 
 ## What has to be seen first
 

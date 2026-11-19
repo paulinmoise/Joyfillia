@@ -341,7 +341,7 @@ async function relayAgentsOn(
     const rows = profiles
       .map(profile => ({
         profile: String(profile?.name || ''),
-        // GWIZABOT: this roster is read by the engine's relay, which knows the first Agent as 'hermes'.
+        // JOYBOT: this roster is read by the engine's relay, which knows the first Agent as 'hermes'.
         handle: engineBotHandle(
           profile?.name,
           hermesTaken && profile?.name === 'default' ? { ...profile, hermesHandleTaken: true } : profile

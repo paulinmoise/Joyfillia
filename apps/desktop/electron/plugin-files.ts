@@ -56,7 +56,7 @@ import {
   sensitiveReason
 } from './plugin-files-ops'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 export const PLUGIN_DATA_FOLDER = 'data'
 
@@ -246,7 +246,7 @@ export function createPluginFiles(deps: PluginFilesDeps): PluginFiles {
     const avoid = await protectedRoots()
 
     if (overlapsProtected(real, avoid)) {
-      return refuse('protected', 'That folder overlaps GwizaApp data and cannot be used by a plugin.')
+      return refuse('protected', 'That folder overlaps Joyfillia data and cannot be used by a plugin.')
     }
 
     await refusePseudo(real)
@@ -264,7 +264,7 @@ export function createPluginFiles(deps: PluginFilesDeps): PluginFiles {
       }
 
       if (avoid.some(protectedRoot => insideLoose(real, protectedRoot)) || secondPath(real)) {
-        refuse('protected', 'That path is GwizaApp data and cannot be used by a plugin.')
+        refuse('protected', 'That path is Joyfillia data and cannot be used by a plugin.')
       }
     }
 
@@ -272,7 +272,7 @@ export function createPluginFiles(deps: PluginFilesDeps): PluginFiles {
     // filesystem identity gives it away.
     const refuseMounted = async (real: string) => {
       if (await protectedIdentityWithin(real, root, avoid)) {
-        refuse('protected', 'That path is GwizaApp data mounted inside the folder and cannot be used by a plugin.')
+        refuse('protected', 'That path is Joyfillia data mounted inside the folder and cannot be used by a plugin.')
       }
     }
 
@@ -363,7 +363,7 @@ export function createPluginFiles(deps: PluginFilesDeps): PluginFiles {
         const roots = await protectedRoots()
 
         if (overlapsProtected(real, roots) || (await overlapsByIdentity(real, roots))) {
-          return fail('protected', 'That folder holds GwizaApp data and cannot be shared with a plugin.')
+          return fail('protected', 'That folder holds Joyfillia data and cannot be shared with a plugin.')
         }
 
         await refusePseudo(real)

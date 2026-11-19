@@ -2,7 +2,7 @@ import type { BrowserWindow, BrowserWindowConstructorOptions, Session } from 'el
 
 import { createWindowOpenHandler } from './window-open-policy'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 /**
  * The free tier's browser challenge, desktop half.
@@ -117,7 +117,7 @@ export function challengeWindowOptions(session: Session): BrowserWindowConstruct
     width: 520,
     height: 720,
     show: false,
-    title: 'GwizaApp — quick check',
+    title: 'Joyfillia — quick check',
     autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,

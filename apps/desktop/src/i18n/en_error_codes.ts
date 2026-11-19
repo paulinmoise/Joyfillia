@@ -1,6 +1,6 @@
 import type { Translations } from './types'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 type ThreadCopy = Translations['assistant']['thread']
 
@@ -37,7 +37,7 @@ export const enErrorCodes: ThreadCopy['errorCodes'] = {
   },
   timeout: {
     title: provider => `Can't reach ${provider}`,
-    body: provider => `GwizaApp couldn't reach ${provider}. Check your connection, then retry.`
+    body: provider => `Joyfillia couldn't reach ${provider}. Check your connection, then retry.`
   },
   stream_drop: {
     title: 'The reply was cut off',
@@ -45,7 +45,7 @@ export const enErrorCodes: ThreadCopy['errorCodes'] = {
   },
   no_reply: {
     title: "The reply didn't arrive",
-    body: 'GwizaApp finished this turn, but no reply reached this window. Retry to send it again.'
+    body: 'Joyfillia finished this turn, but no reply reached this window. Retry to send it again.'
   },
   upstream_blocked: {
     title: provider => `${provider} blocked this request`,
@@ -100,11 +100,11 @@ export const enErrorCodes: ThreadCopy['errorCodes'] = {
     body: provider => `${provider} returned nothing for this message. Retry in a moment.`
   },
   loop_error: {
-    title: "GwizaApp couldn't finish this step",
+    title: "Joyfillia couldn't finish this step",
     body: 'Something went wrong handling the reply. Retry; if it happens again, send diagnostics from the details.'
   },
   SESSION_OWNER_BUSY: {
-    title: 'GwizaApp is busy in this chat',
+    title: 'Joyfillia is busy in this chat',
     body: 'Another turn is running here and your message could not join its queue. Nothing was sent. Retry once that turn ends.'
   },
   cron_session_read_only: {
@@ -113,7 +113,7 @@ export const enErrorCodes: ThreadCopy['errorCodes'] = {
   },
   session_read_only: {
     title: 'This chat is read-only',
-    body: 'It is stored history GwizaApp can show but not continue, so your message was not run. Start a new chat to send it.'
+    body: 'It is stored history Joyfillia can show but not continue, so your message was not run. Start a new chat to send it.'
   },
   workspace_unavailable: {
     title: "This chat's folder is gone",
@@ -127,7 +127,7 @@ export const enErrorCodes: ThreadCopy['errorCodes'] = {
     title: "Can't reach the local model server",
     body: "The local model server isn't serving yet: it may still be starting. Retry in a moment, or switch to another model.",
     bodyNoRetry:
-      'The local model server is turned off. Start it from the GwizaApp desktop app or `hermes model` in a terminal, or switch to another model.'
+      'The local model server is turned off. Start it from the Joyfillia desktop app or `hermes model` in a terminal, or switch to another model.'
   },
   SESSION_OWNER_UNCONFIRMED: {
     title: 'Your message may already be queued',
@@ -136,15 +136,15 @@ export const enErrorCodes: ThreadCopy['errorCodes'] = {
   agent_init_failed: {
     title: "Couldn't start this chat",
     body: provider =>
-      `GwizaApp couldn't connect to ${provider} for this chat. Retry; if it keeps failing, check the provider in Settings.`
+      `Joyfillia couldn't connect to ${provider} for this chat. Retry; if it keeps failing, check the provider in Settings.`
   },
   SESSION_NOT_OWNED: {
     title: 'Chat open somewhere else',
-    body: 'This chat is open in another GwizaApp window or terminal. Start a new chat here, or close it there first.'
+    body: 'This chat is open in another Joyfillia window or terminal. Start a new chat here, or close it there first.'
   },
   disk_full: {
     title: 'Your disk is full',
-    body: "GwizaApp couldn't save this conversation. Free up space, then retry."
+    body: "Joyfillia couldn't save this conversation. Free up space, then retry."
   },
   // Nous free tier. The body is normally the backend's own sentence (it names the wait
   // and the way forward); these bodies stand in for an older backend that sent none.

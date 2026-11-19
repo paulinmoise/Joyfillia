@@ -23,7 +23,7 @@ import { THEME_PRESET_PALETTES } from '@hermes/shared'
 import { skinToDesktopTheme } from './skin'
 import type { DesktopTheme, DesktopThemeTypography } from './types'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 // Color-emoji fonts to append to every stack as a last resort. None of the UI
 // text/mono fonts carry emoji glyphs, so without this emoji render as tofu
@@ -380,7 +380,7 @@ const classicPalette = (colors: Record<string, string>) => skinToDesktopTheme({ 
  */
 export const classicTheme: DesktopTheme = {
   name: 'classic',
-  label: 'Classic GwizaApp',
+  label: 'Classic Joyfillia',
   description: "Gold on navy, the CLI's original look",
   colors: classicPalette(CLASSIC_LIGHT_SKIN_COLORS),
   darkColors: classicPalette(CLASSIC_DARK_SKIN_COLORS)
@@ -443,12 +443,12 @@ export const slateTheme: DesktopTheme = {
   }
 }
 
-// GWIZABOT: GwizaBot's own skin and the app's default. Warm cream paper, near-black
+// JOYBOT: JoyBot's own skin and the app's default. Warm cream paper, near-black
 // ink, Figtree for text. It is light only: the dark palette is the same as the
 // light one, and a background this bright never takes the `.dark` class, so the
 // app looks the same on a PC set to dark mode. Values mirror the design tokens
-// in src/plugins/gwizabot/ui/tokens.css.
-const GWIZABOT_COLORS: DesktopTheme['colors'] = {
+// in src/plugins/joybot/ui/tokens.css.
+const JOYBOT_COLORS: DesktopTheme['colors'] = {
   background: '#eae4da',
   foreground: '#17141f',
   card: '#f4f0ea',
@@ -474,12 +474,12 @@ const GWIZABOT_COLORS: DesktopTheme['colors'] = {
   sidebarBorder: '#cdc5b7'
 }
 
-export const gwizabotTheme: DesktopTheme = {
-  name: 'gwizabot',
-  label: 'GwizaBot',
+export const joybotTheme: DesktopTheme = {
+  name: 'joybot',
+  label: 'JoyBot',
   description: 'Warm paper, near-black ink',
-  colors: GWIZABOT_COLORS,
-  darkColors: GWIZABOT_COLORS,
+  colors: JOYBOT_COLORS,
+  darkColors: JOYBOT_COLORS,
   typography: {
     fontSans: `"Figtree Variable", "Figtree", ${SYSTEM_SANS}`,
     fontMono: SYSTEM_MONO
@@ -487,7 +487,7 @@ export const gwizabotTheme: DesktopTheme = {
 }
 
 export const BUILTIN_THEMES: Record<string, DesktopTheme> = {
-  gwizabot: gwizabotTheme,
+  joybot: joybotTheme,
   nous: nousTheme,
   github: githubTheme,
   catppuccin: catppuccinTheme,
@@ -505,8 +505,8 @@ export const BUILTIN_THEMES: Record<string, DesktopTheme> = {
 export const BUILTIN_THEME_LIST = Object.values(BUILTIN_THEMES)
 
 /** Skin used when nothing is persisted or the persisted name is retired. */
-// GWIZABOT: the app opens in GwizaBot's skin.
-export const DEFAULT_SKIN_NAME = 'gwizabot'
+// JOYBOT: the app opens in JoyBot's skin.
+export const DEFAULT_SKIN_NAME = 'joybot'
 
 /** Names that no longer resolve to a skin of their own. A stored pick of one
  *  falls back to DEFAULT_SKIN_NAME, and a cached backend theme under one is

@@ -1,4 +1,4 @@
-# GwizaApp design system
+# Joyfillia design system
 
 The rules behind the six approved screens (Mission Control, Agent workspace, Room, Approvals, Brain, Settings), written down so every later screen looks like it belongs.
 
@@ -138,14 +138,14 @@ People who turn on "reduce transparency" in Windows get solid panels in place of
 | `SegmentBar` | `components/Progress.tsx` | One segment per Task: ink when done, the Agent's colour when in progress |
 | `Monitor`, `AgentCursor` | `components/Monitor.tsx` | The display that frames a live view: a thin dark bezel round a 16:9 screen, on a metal stand. The cursor's arrow takes the Agent's colour |
 | `SampleScreen` | `components/SampleScreen.tsx` | The drawn stand-in for a real picture of an Agent's screen, used while the app runs on sample data |
-| Icons | `components/icons.tsx` | GwizaApp's own set, 24 x 24, coloured by the text around them |
+| Icons | `components/icons.tsx` | Joyfillia's own set, 24 x 24, coloured by the text around them |
 | `Mascot` | `mascots/Mascot.tsx` | An Agent's face |
 | `Page`, `PageTitle`, `StatusPill` | `shell/Page.tsx` | The frame every screen sits in |
 | `Sidebar`, `Backdrop`, `AppShell` | `shell/` | The window itself |
 
 ### Patterns
 
-The window and the sidebar below are those of the six earlier screens, as the kit's code has them. GwizaApp's new screens use the window in four parts (the rail, the list, the work under one bar, the tool panel), described in [the design README](../README.md). Everything else on this page holds for both.
+The window and the sidebar below are those of the six earlier screens, as the kit's code has them. Joyfillia's new screens use the window in four parts (the rail, the list, the work under one bar, the tool panel), described in [the design README](../README.md). Everything else on this page holds for both.
 
 - **The window.** Dotted canvas with glows, a 284px sidebar on the left, the screen on the right, 12px all round.
 - **The sidebar.** Logo and Company name; the five destinations in one group (the current one is an ink pill with a yellow icon tile); then one group per Workspace listing its Agents; spending and the Owner at the foot.

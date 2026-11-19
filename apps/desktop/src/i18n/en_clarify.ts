@@ -1,10 +1,10 @@
 import type { ClarifyCopy } from './types_clarify'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 export const enClarify: ClarifyCopy = {
   notReady: 'Clarify request is not ready yet',
-  gatewayDisconnected: 'GwizaApp is offline right now. Reconnect, then send it again.',
+  gatewayDisconnected: 'Joyfillia is offline right now. Reconnect, then send it again.',
   sendFailed: 'Could not send clarify response',
   loadingQuestion: 'Loading question…',
   other: 'Other (type your answer)',

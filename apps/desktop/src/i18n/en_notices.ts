@@ -2,7 +2,7 @@ import { enDesktopCommands } from './en_desktop_commands'
 import { enSessionCommands } from './en_session_commands'
 import type { Translations } from './types'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 // Shell notices (remote-display toast, butterbar, keep-awake offer), spread into en.ts.
 export const enNotices = {
@@ -35,9 +35,9 @@ export const enNotices = {
     desktopCommands: enDesktopCommands
   },
   keepAwakeOffer: {
-    title: 'Your computer slept while GwizaApp was working',
+    title: 'Your computer slept while Joyfillia was working',
     message:
-      'GwizaApp can keep your computer awake while a task runs. The screen still turns off, and on battery your computer may still sleep.',
+      'Joyfillia can keep your computer awake while a task runs. The screen still turns off, and on battery your computer may still sleep.',
     action: 'Keep awake while working'
   },
   connectorOffer: {

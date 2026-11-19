@@ -1,0 +1,360 @@
+from pathlib import Path
+
+import pytest
+
+from conftest import part
+
+attach = part("attach")
+
+
+def copy_of(home: Path) -> Path:
+    return home / "plugins" / "joybot"
+
+
+def test_brain_root_of_a_named_agent_is_the_data_folder():
+    assert attach.brain_root(Path("X") / "profiles" / "keza") == Path("X")
+    assert attach.brain_root("X") == Path("X")
+
+
+def test_a_folder_that_only_happens_to_be_called_profiles_is_not_mistaken_for_one():
+    assert attach.brain_root(Path("profiles")) == Path("profiles")
+
+
+def agent_folder(root, name):
+    """A folder Hermes would count as an Agent: a valid id and one of its own files inside."""
+    home = root / "profiles" / name
+    home.mkdir(parents=True)
+    (home / "config.yaml").write_text("")
+    return home
+
+
+def test_every_agent_is_listed_and_hermess_own_folders_are_not(root):
+    agent_folder(root, "keza")
+    (root / "profiles" / ".deleted").mkdir()
+    (root / "profiles" / "notes.txt").write_text("not an Agent")
+
+    assert attach.agent_homes(root) == {"default": root, "keza": root / "profiles" / "keza"}
+
+
+def test_every_agent_gets_a_copy_and_the_setting(root, source):
+    agent_folder(root, "keza")
+    (root / "profiles" / ".deleted").mkdir()
+    asked = []
+
+    report = attach.attach_all(root, source, write_setting=lambda home: asked.append(home) or True)
+
+    assert (copy_of(root / "profiles" / "keza") / "VERSION").read_text() == (source / "VERSION").read_text()
+    assert (copy_of(root) / "__init__.py").is_file()
+    assert sorted(report.attached) == ["default", "keza"]
+    assert report.unchanged == [] and report.failed == []
+    assert root / "profiles" / ".deleted" not in asked
+
+
+def test_a_second_run_changes_nothing(root, source):
+    agent_folder(root, "keza")
+    attach.attach_all(root, source, write_setting=lambda home: True)
+
+    report = attach.attach_all(root, source, write_setting=lambda home: False)
+
+    assert report.attached == [] and sorted(report.unchanged) == ["default", "keza"]
+
+
+def test_a_copy_that_differs_is_replaced_even_when_its_version_matches(root, source):
+    attach.attach_all(root, source, write_setting=lambda home: False)
+    (copy_of(root) / "__init__.py").write_text("# an older build")
+    (copy_of(root) / "left_over.py").write_text("# a file the add-on no longer has")
+
+    report = attach.attach_all(root, source, write_setting=lambda home: False)
+
+    assert report.attached == ["default"]
+    assert (copy_of(root) / "__init__.py").read_text() == (source / "__init__.py").read_text()
+    assert not (copy_of(root) / "left_over.py").exists()
+
+
+def test_compiled_leftovers_do_not_count_as_a_difference(root, source):
+    attach.attach_all(root, source, write_setting=lambda home: False)
+    (copy_of(root) / "__pycache__").mkdir()
+    (copy_of(root) / "__pycache__" / "store.cpython-314.pyc").write_bytes(b"\0")
+
+    assert attach.attach_all(root, source, write_setting=lambda home: False).attached == []
+
+
+def test_the_installed_copy_is_never_copied_onto_itself(root, source):
+    attach.attach_all(root, source, write_setting=lambda home: False)
+    installed = copy_of(root)
+
+    report = attach.attach_all(root, installed, write_setting=lambda home: False)
+
+    assert report.unchanged == ["default"] and (installed / "__init__.py").is_file()
+
+
+def test_one_agent_failing_does_not_stop_the_others(root, source):
+    agent_folder(root, "keza")
+
+    def write(home):
+        if home.name == "keza":
+            raise OSError("config.yaml is read-only")
+        return True
+
+    report = attach.attach_all(root, source, write_setting=write)
+
+    assert report.attached == ["default"]
+    assert report.failed == [{"agent": "keza", "reason": "OSError"}]
+
+
+# ── the settings JoyBot writes for every Agent ─────────────────────────────
+
+RIGHT = {
+    "memory": {"provider": "joybot"},
+    "approvals": {"timeout": 86400},
+    "nous": {"guest": False},
+    "wake_word": {"phrase": "hey gbot", "provider": "sherpa"},
+    "auth": {"adopt_external_logins": False},
+    "telemetry": {"shared_metrics": {"enabled": False, "send": False, "offer_version": 2}},
+    "onboarding": {"profile_build": "off"},
+}
+
+
+def test_a_new_agent_is_given_all_of_joybots_settings():
+    settings = {}
+
+    assert attach._agent_settings(settings) is True
+    assert settings == RIGHT
+
+
+def test_an_agent_is_given_a_days_wait_for_approvals_and_approvals_are_never_off():
+    settings = {"approvals": {"mode": "off", "timeout": 300, "cron_mode": "deny"}}
+
+    assert attach._agent_settings(settings) is True
+    assert settings["approvals"] == {"mode": "manual", "timeout": 86400, "cron_mode": "deny"}
+
+
+def test_an_approval_mode_the_owner_chose_is_kept_unless_it_is_off():
+    for mode in ("smart", "manual"):
+        settings = {"approvals": {"mode": mode}}
+        attach._agent_settings(settings)
+        assert settings["approvals"]["mode"] == mode
+
+
+def test_the_nous_free_tier_is_switched_off_and_nothing_else_about_nous_is_touched():
+    settings = {"nous": {"guest": True, "portal": "https://portal.example"}}
+
+    assert attach._agent_settings(settings) is True
+    assert settings["nous"] == {"guest": False, "portal": "https://portal.example"}
+
+
+def test_hermess_own_wake_phrase_becomes_gbots_on_the_engine_that_listens_for_what_is_written():
+    for before in ({}, {"wake_word": {"phrase": "hey hermes", "provider": "auto", "enabled": True}}, {"wake_word": {"phrase": " Hey Hermes "}}):
+        settings = dict(before)
+        attach._agent_settings(settings)
+        assert (settings["wake_word"]["phrase"], settings["wake_word"]["provider"]) == ("hey gbot", "sherpa")
+    assert settings["wake_word"] == {"phrase": "hey gbot", "provider": "sherpa"}
+
+
+def test_a_wake_phrase_the_owner_chose_is_left_alone():
+    settings = {**RIGHT, "wake_word": {"phrase": "hey gwiza", "provider": "openwakeword"}}
+
+    assert attach._agent_settings(settings) is False
+    assert settings["wake_word"] == {"phrase": "hey gwiza", "provider": "openwakeword"}
+
+
+def test_settings_already_right_are_not_rewritten():
+    settings = {key: dict(value) for key, value in RIGHT.items()}
+
+    assert attach._agent_settings(settings) is False
+    assert settings == RIGHT
+
+
+def test_other_settings_are_kept_as_they_were():
+    settings = {"model": {"default": "z-ai/glm-5.3-flash"}, "memory": {"provider": "builtin", "max_notes": 5}}
+
+    attach._agent_settings(settings)
+
+    assert settings["model"] == {"default": "z-ai/glm-5.3-flash"}
+    assert settings["memory"] == {"provider": "joybot", "max_notes": 5}
+
+
+def test_a_section_that_is_not_a_table_is_replaced_not_crashed_on():
+    settings = {"approvals": "manual", "nous": None, "wake_word": 7, "memory": []}
+
+    assert attach._agent_settings(settings) is True
+    assert settings == RIGHT
+
+
+def test_attaching_writes_the_settings_through_the_writer_it_is_given(root, source):
+    agent_folder(root, "keza")
+    written = []
+
+    report = attach.attach_all(root, source, write_setting=lambda home: written.append(home.name) or True)
+
+    assert sorted(written) == sorted([root.name, "keza"])
+    assert report.attached == ["default", "keza"]
+
+
+def test_a_run_nobody_watches_can_never_be_set_to_approve_by_itself():
+    settings = {"approvals": {"cron_mode": "approve", "single_query_mode": "approve", "unattended_mode": "approve"}}
+
+    assert attach._agent_settings(settings) is True
+    assert settings["approvals"] == {
+        "cron_mode": "deny", "single_query_mode": "deny", "unattended_mode": "deny", "timeout": 86400,
+    }
+
+
+def test_unattended_modes_that_already_deny_are_not_written():
+    settings = {key: dict(value) for key, value in RIGHT.items()}
+    settings["approvals"]["cron_mode"] = "deny"
+
+    assert attach._agent_settings(settings) is False
+
+
+# ── Plan 4, Task 2: no borrowed sign-ins, no questions from Hermes's own first run ──
+
+
+def test_borrowed_sign_ins_are_switched_off_for_every_agent():
+    settings = {"auth": {"codex_login": "device_code"}}
+
+    assert attach._agent_settings(settings) is True
+    assert settings["auth"] == {"codex_login": "device_code", "adopt_external_logins": False}
+
+
+def test_the_usage_statistics_question_is_answered_no():
+    settings = {}
+    attach._agent_settings(settings)
+
+    assert settings["telemetry"]["shared_metrics"] == {"enabled": False, "send": False, "offer_version": 2}
+
+
+def test_an_owner_who_chose_to_share_usage_statistics_keeps_that_choice():
+    settings = {"telemetry": {"shared_metrics": {"enabled": True, "send": True, "offer_version": 2}, "other": 1}}
+    attach._agent_settings(settings)
+
+    assert settings["telemetry"] == {"shared_metrics": {"enabled": True, "send": True, "offer_version": 2}, "other": 1}
+
+
+def test_hermes_does_not_offer_to_build_a_profile_of_the_user():
+    settings = {"onboarding": {"seen": {"x": True}}}
+    attach._agent_settings(settings)
+
+    assert settings["onboarding"] == {"seen": {"x": True}, "profile_build": "off"}
+
+
+@pytest.mark.parametrize("memory_gb,tasks", [(7.8, 2), (11.9, 2), (15.9, 4), (23.9, 4), (31.9, 8), (64, 8), (0, 2), (-1, 2)])
+def test_tasks_at_once_follows_the_pcs_memory(memory_gb, tasks):
+    assert attach.tasks_at_once(memory_gb) == tasks
+
+
+def test_the_company_gets_its_own_first_run_and_a_limit_on_tasks_at_once():
+    settings = {}
+
+    assert attach._company_settings(settings, memory_gb=15.9) is True
+    assert settings == {"onboarding": {"run": False}, "kanban": {"max_in_progress": 4, "auto_decompose": False}}
+    assert attach._company_settings(settings, memory_gb=15.9) is False
+
+
+def test_a_task_limit_the_owner_set_by_hand_is_left_alone():
+    settings = {"kanban": {"max_in_progress": 6, "auto_decompose": True, "failure_limit": 3}}
+    attach._company_settings(settings, memory_gb=7.8)
+
+    assert settings["kanban"] == {"max_in_progress": 6, "auto_decompose": True, "failure_limit": 3}
+
+
+def test_hermess_own_first_run_is_switched_off_even_when_it_was_on():
+    settings = {"onboarding": {"run": True, "seen": {}}}
+    attach._company_settings(settings, memory_gb=8)
+
+    assert settings["onboarding"] == {"run": False, "seen": {}}
+
+
+def test_the_company_settings_are_written_to_the_first_agents_folder_only(root, monkeypatch):
+    written = []
+    monkeypatch.setattr(attach, "_edit_settings", lambda home, edit: written.append(home) or True)
+
+    assert attach.write_company_settings(root, memory_gb=16) is True
+    assert written == [root]
+
+
+def test_a_usage_statistics_question_hermes_left_open_is_answered_no_too():
+    settings = {"telemetry": {"shared_metrics": {"enabled": None, "offer_version": 1}}}
+    attach._agent_settings(settings)
+
+    assert settings["telemetry"]["shared_metrics"] == {"enabled": False, "send": False, "offer_version": 2}
+
+
+def test_a_no_that_hermes_keeps_as_just_the_question_s_version_is_not_written_again():
+    settings = {**RIGHT, "telemetry": {"shared_metrics": {"offer_version": 2}}}
+
+    assert attach._agent_settings(settings) is False
+    assert settings["telemetry"] == {"shared_metrics": {"offer_version": 2}}
+
+
+# ── an Agent's email ──────────────────────────────────────────────────────────
+
+
+def test_an_agent_gets_agentmail_as_a_connected_app():
+    settings = {}
+
+    assert attach._email_settings(settings, connected=True) is True
+    assert settings["mcp_servers"]["agentmail"]["url"] == "https://mcp.agentmail.to/mcp"
+    assert attach.email_connected(settings) is True
+
+
+def test_the_key_is_never_written_into_the_agents_settings():
+    settings = {}
+    attach._email_settings(settings, connected=True)
+
+    # Only the key's name: Hermes fills in the value from the Agent's own key file when it connects,
+    # so the key is in no settings file and never in the Agent's terminal.
+    assert settings["mcp_servers"]["agentmail"]["headers"] == {"x-api-key": "${AGENTMAIL_API_KEY}"}
+    assert "am_" not in repr(settings)
+
+
+def test_an_agent_can_read_and_send_email_and_nothing_else():
+    settings = {}
+    attach._email_settings(settings, connected=True)
+    tools = settings["mcp_servers"]["agentmail"]["tools"]["include"]
+
+    assert {"send_message", "reply_to_message", "list_inboxes", "list_messages", "get_message", "get_thread"} <= set(tools)
+    # Nothing that deletes, sends later by itself, invites, or signs the inbox up elsewhere.
+    for word in ("delete", "draft", "event", "calendar", "app", "organization", "labs", "forward", "upload", "create", "update"):
+        assert not any(word in tool for tool in tools), word
+
+
+def test_connecting_twice_changes_nothing():
+    settings = {}
+    attach._email_settings(settings, connected=True)
+    before = repr(settings)
+
+    assert attach._email_settings(settings, connected=True) is False
+    assert repr(settings) == before
+
+
+def test_taking_the_email_away_leaves_the_owners_other_connected_apps():
+    settings = {"mcp_servers": {"notion": {"url": "https://mcp.notion.com/mcp"}}}
+    attach._email_settings(settings, connected=True)
+
+    assert attach._email_settings(settings, connected=False) is True
+    assert settings["mcp_servers"] == {"notion": {"url": "https://mcp.notion.com/mcp"}}
+    assert attach.email_connected(settings) is False
+
+
+def test_taking_the_email_away_from_an_agent_that_has_none_changes_nothing():
+    settings = {"model": {"default": "m"}}
+
+    assert attach._email_settings(settings, connected=False) is False
+    assert settings == {"model": {"default": "m"}}
+
+
+def test_a_connection_the_owner_changed_by_hand_is_put_back_to_read_and_send():
+    settings = {"mcp_servers": {"agentmail": {"url": "https://mcp.agentmail.to/mcp", "headers": {"x-api-key": "${AGENTMAIL_API_KEY}"}}}}
+
+    # All 54 tools, deleting included: not what an Agent is meant to have.
+    assert attach.email_connected(settings) is False
+    assert attach._email_settings(settings, connected=True) is True
+    assert "delete_inbox" not in settings["mcp_servers"]["agentmail"]["tools"]["include"]
+
+
+def test_connected_apps_that_are_not_a_table_are_replaced_not_crashed_on():
+    settings = {"mcp_servers": "none"}
+
+    assert attach._email_settings(settings, connected=True) is True
+    assert attach.email_connected(settings) is True

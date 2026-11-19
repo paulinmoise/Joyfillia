@@ -34,12 +34,12 @@ export default [
       ]
     }
   },
-  // GWIZABOT: GwizaBot's plugin is a tree of folders (ui/, shell/, screens/), so
+  // JOYBOT: JoyBot's plugin is a tree of folders (ui/, shell/, screens/), so
   // its files reach each other with `../`. The fence still holds at the plugin's
   // edge: one folder down may go up one level, two folders down may go up two,
   // and nothing reaches `@/…` or another plugin.
   {
-    files: ['src/plugins/gwizabot/*/*.{ts,tsx}'],
+    files: ['src/plugins/joybot/*/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -47,7 +47,7 @@ export default [
           patterns: [
             {
               group: ['@/*', '../../*', '@hermes/shared'],
-              message: 'GwizaBot files import only @hermes/plugin-sdk, react and their own plugin folder.'
+              message: 'JoyBot files import only @hermes/plugin-sdk, react and their own plugin folder.'
             }
           ]
         }
@@ -55,9 +55,9 @@ export default [
     }
   },
   {
-    // GWIZABOT: hermes.tsx is the plugin's single door to Hermes's own roster,
+    // JOYBOT: hermes.tsx is the plugin's single door to Hermes's own roster,
     // conversation and new-profile parts, which the SDK does not offer.
-    files: ['src/plugins/gwizabot/hermes.tsx'],
+    files: ['src/plugins/joybot/hermes.tsx'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -73,8 +73,8 @@ export default [
     }
   },
   {
-    // GWIZABOT: Hermes's roster plugin draws every Agent's face through one
-    // function; it reaches GwizaBot's mascot so an Agent looks the same everywhere.
+    // JOYBOT: Hermes's roster plugin draws every Agent's face through one
+    // function; it reaches JoyBot's mascot so an Agent looks the same everywhere.
     files: ['src/plugins/hermes-bots/avatar.tsx'],
     rules: {
       'no-restricted-imports': [
@@ -82,8 +82,8 @@ export default [
         {
           patterns: [
             {
-              group: ['@/*', '../*', '!../gwizabot', '!../gwizabot/face', '@hermes/shared'],
-              message: "avatar.tsx may reach @hermes/plugin-sdk and GwizaBot's face, nothing else."
+              group: ['@/*', '../*', '!../joybot', '!../joybot/face', '@hermes/shared'],
+              message: "avatar.tsx may reach @hermes/plugin-sdk and JoyBot's face, nothing else."
             }
           ]
         }
@@ -91,7 +91,7 @@ export default [
     }
   },
   {
-    files: ['src/plugins/gwizabot/*/*/*.{ts,tsx}'],
+    files: ['src/plugins/joybot/*/*/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -99,7 +99,7 @@ export default [
           patterns: [
             {
               group: ['@/*', '../../../*', '@hermes/shared'],
-              message: 'GwizaBot files import only @hermes/plugin-sdk, react and their own plugin folder.'
+              message: 'JoyBot files import only @hermes/plugin-sdk, react and their own plugin folder.'
             }
           ]
         }

@@ -2,7 +2,7 @@ import collapseBold from '@nous-research/ui/fonts/Collapse-Bold.woff2?url'
 
 import { isTransparentWindow } from './transparent-windows'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 type BootPalette = Record<'accent' | 'accentForeground' | 'background' | 'foreground', string>
 
@@ -93,7 +93,7 @@ export function showBootFailure(error: unknown, reload: () => void = () => locat
 
   // English is intentional: i18n lives in the app graph that failed to load.
   const heading = document.createElement('h1')
-  heading.textContent = 'GwizaApp couldn’t load'
+  heading.textContent = 'Joyfillia couldn’t load'
   heading.style.cssText = 'color: inherit; font-size: 1.125rem; font-weight: 600; margin: 0'
 
   const message = document.createElement('p')

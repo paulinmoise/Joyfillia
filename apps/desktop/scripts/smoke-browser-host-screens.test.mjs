@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-// GWIZABOT: the start-up screens say GwizaApp, so that is the name these tests look for.
+// JOYBOT: the start-up screens say Joyfillia, so that is the name these tests look for.
 
 import { shownStartupTitlesExpression, startupScreenFailures, STARTUP_FAILURE_TITLES } from './smoke-browser-host-screens.mjs'
 
@@ -11,41 +11,41 @@ function shownTitles(innerText) {
 
 describe('browser smoke startup screens', () => {
   it("knows the boot-failure and sign-in titles the renderer shows", () => {
-    expect(STARTUP_FAILURE_TITLES).toContain("GwizaApp couldn't start")
-    expect(STARTUP_FAILURE_TITLES).toContain('Sign in to GwizaApp')
+    expect(STARTUP_FAILURE_TITLES).toContain("Joyfillia couldn't start")
+    expect(STARTUP_FAILURE_TITLES).toContain('Sign in to Joyfillia')
   })
 
   it('finds the boot-failure screen on the page', () => {
-    const titles = shownTitles("GwizaApp couldn't start\nGwizaApp's background service didn't come up.\nRetry")
+    const titles = shownTitles("Joyfillia couldn't start\nJoyfillia's background service didn't come up.\nRetry")
 
-    expect(titles).toEqual(["GwizaApp couldn't start"])
+    expect(titles).toEqual(["Joyfillia couldn't start"])
     expect(startupScreenFailures(titles, { allowGatewayFailure: false })).toEqual([
-      'Webapp shows the boot-failure screen ("GwizaApp couldn\'t start")'
+      'Webapp shows the boot-failure screen ("Joyfillia couldn\'t start")'
     ])
   })
 
   it('finds the Webapp sign-in screen on the page', () => {
-    const titles = shownTitles('Sign in to GwizaApp\nRun hermes webapp on this computer to sign this browser in.')
+    const titles = shownTitles('Sign in to Joyfillia\nRun hermes webapp on this computer to sign this browser in.')
 
     expect(startupScreenFailures(titles, { allowGatewayFailure: false })).toEqual([
-      'Webapp shows the sign-in screen ("Sign in to GwizaApp")'
+      'Webapp shows the sign-in screen ("Sign in to Joyfillia")'
     ])
   })
 
   it('tolerates the boot-failure screen only when a gateway failure is allowed', () => {
-    const titles = shownTitles("GwizaApp couldn't start")
+    const titles = shownTitles("Joyfillia couldn't start")
 
     expect(startupScreenFailures(titles, { allowGatewayFailure: true })).toEqual([])
   })
 
   it('fails on the sign-in screen even when a gateway failure is allowed', () => {
-    const titles = shownTitles('Sign in to GwizaApp')
+    const titles = shownTitles('Sign in to Joyfillia')
 
     expect(startupScreenFailures(titles, { allowGatewayFailure: true })).toHaveLength(1)
   })
 
   it('passes a ready Webapp', () => {
-    const titles = shownTitles('New session\nAsk GwizaApp anything')
+    const titles = shownTitles('New session\nAsk Joyfillia anything')
 
     expect(titles).toEqual([])
     expect(startupScreenFailures(titles, { allowGatewayFailure: false })).toEqual([])

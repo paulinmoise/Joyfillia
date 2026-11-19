@@ -1,9 +1,9 @@
-# GwizaApp
+# Joyfillia
 
-GwizaApp is a desktop app in which a person who does not write code gets real work done with AI agents, in one place.
+Joyfillia is a desktop app in which a person who does not write code gets real work done with AI agents, in one place.
 
 - **Work hands-on.** Open a folder as a Workspace, start a Session, and ask for what you want in plain words. An Agent does the work on your computer while you watch it in a terminal and see the result in a preview.
-- **Run a staff.** GwizaBot is your standing staff of named Agents. They share one Brain, carry out Missions, and ask for your Approval before anything leaves your Company or costs more than your Budgets allow.
+- **Run a staff.** JoyBot is your standing staff of named Agents. They share one Brain, carry out Missions, and ask for your Approval before anything leaves your Company or costs more than your Budgets allow.
 
 It runs on Windows 11. Work, files, the Brain and keys stay on your computer.
 
@@ -13,12 +13,12 @@ It runs on Windows 11. Work, files, the Brain and keys stay on your computer.
 
 | To know | Read |
 |---|---|
-| What GwizaApp is and who it is for | [docs/product/vision.md](docs/product/vision.md) |
+| What Joyfillia is and who it is for | [docs/product/vision.md](docs/product/vision.md) |
 | Every feature, with its status | [docs/product/features.md](docs/product/features.md) |
 | Free and Pro: limits and prices | [docs/product/free-and-pro.md](docs/product/free-and-pro.md) |
 | What must always be true, and the risks | [docs/product/requirements.md](docs/product/requirements.md) |
 | The eight stages | [docs/plan/roadmap.md](docs/plan/roadmap.md) |
-| The words GwizaApp uses | [docs/GLOSSARY.md](docs/GLOSSARY.md) |
+| The words Joyfillia uses | [docs/GLOSSARY.md](docs/GLOSSARY.md) |
 | Why it is built this way | [docs/decisions/](docs/decisions/) |
 | Every decision, in order | [docs/decisions/ledger.md](docs/decisions/ledger.md) |
 | How it looks | [design/](design/) |
@@ -27,7 +27,7 @@ It runs on Windows 11. Work, files, the Brain and keys stay on your computer.
 
 | To know | Read |
 |---|---|
-| The working rules, and how to start the app from source | [GWIZAAPP.md](GWIZAAPP.md) |
+| The working rules, and how to start the app from source | [JOYFILLIA.md](JOYFILLIA.md) |
 | How the app is put together | [docs/engineering/foundations.md](docs/engineering/foundations.md) |
 | What is built, what is proved, what is still open | [docs/engineering/what-is-built.md](docs/engineering/what-is-built.md) |
 | What is inside, and under which licence | [docs/engineering/licences.md](docs/engineering/licences.md) |
@@ -36,13 +36,13 @@ It runs on Windows 11. Work, files, the Brain and keys stay on your computer.
 
 ```
 README.md          this page
-GWIZAAPP.md        working rules for builders
-docs/              everything written about GwizaApp
+JOYFILLIA.md        working rules for builders
+docs/              everything written about Joyfillia
 design/            the design system, the design kit, the screens
 apps/desktop/      the desktop app
-  src/plugins/gwizabot/    GwizaApp's own screens
-gwizabot-engine/   GwizaApp's own part of the engine: the Brain, Approval, Budgets, Missions
-everything else    the open-source engine GwizaApp is built on, kept exactly as it came
+  src/plugins/joybot/    Joyfillia's own screens
+joybot-engine/   Joyfillia's own part of the engine: the Brain, Approval, Budgets, Missions
+everything else    the open-source engine Joyfillia is built on, kept exactly as it came
 ```
 
-GwizaApp is built on an open-source agent engine, used under its own licence. Its notice is in [LICENSE](LICENSE) and must stay there. The engine's own guides (`AGENTS.md`, `CONTRIBUTING.md`, `website/`) describe the engine, not GwizaApp.
+Joyfillia is built on an open-source agent engine, used under its own licence. Its notice is in [LICENSE](LICENSE) and must stay there. The engine's own guides (`AGENTS.md`, `CONTRIBUTING.md`, `website/`) describe the engine, not Joyfillia.

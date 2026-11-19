@@ -1,6 +1,6 @@
-# GwizaApp: the design
+# Joyfillia: the design
 
-How GwizaApp looks, and the rules that keep every screen looking like it belongs.
+How Joyfillia looks, and the rules that keep every screen looking like it belongs.
 
 | What | Where |
 |---|---|
@@ -8,7 +8,7 @@ How GwizaApp looks, and the rules that keep every screen looking like it belongs
 | The design kit: the design system and the first six screens as real code, on sample data | [kit/](kit/) |
 | Every colour, size, radius, shadow and glass level | [kit/src/styles/tokens.css](kit/src/styles/tokens.css) |
 | The eight characters | [kit/src/mascots/](kit/src/mascots/) |
-| The same tokens and characters as the running app uses them | `apps/desktop/src/plugins/gwizabot/ui/` |
+| The same tokens and characters as the running app uses them | `apps/desktop/src/plugins/joybot/ui/` |
 
 ## The look in a few lines
 
@@ -25,14 +25,14 @@ Mission Control, an Agent's workspace, a Room, Approvals, the Brain and Settings
 - **As code:** start the kit (`pnpm install`, then `pnpm dev` in `kit/`) and open the addresses in [kit/README.md](kit/README.md). The kit runs on sample data and says so.
 - **As drawings:** in the Owner's design file. Their pictures belong in [screens/](screens/). They are not there yet: the design app was closed when this folder was made.
 
-The six screens are the staff side of the app. On their drawings the app's name still reads as it did when they were drawn; in the app it is GwizaApp.
+The six screens are the staff side of the app. On their drawings the app's name still reads as it did when they were drawn; in the app it is Joyfillia.
 
 ## The new screens
 
-GwizaApp's direction changed its layout, so its screens are drawn new, in the same design system. The window has four parts, left to right:
+Joyfillia's direction changed its layout, so its screens are drawn new, in the same design system. The window has four parts, left to right:
 
 1. **The rail.** Home at the top, then one round tile for each Workspace. A yellow "!" on a tile means something there needs the Owner; a green dot means an Agent is at work there.
-2. **The list.** For a Workspace: its name, what it spent today, its places (Roadmap, Missions, Brain), then sections that fold: Sessions, Rooms and the GwizaBot staff. For Home: the Company's places and the whole staff.
+2. **The list.** For a Workspace: its name, what it spent today, its places (Roadmap, Missions, Brain), then sections that fold: Sessions, Rooms and the JoyBot staff. For Home: the Company's places and the whole staff.
 3. **The work.** One bar at the top with the title, the tools, the search and the Inbox. Under it a conversation with no bubbles: every line starts with a face and a name.
 4. **The tool panel**, on the right, for the open tool: preview, files, terminal, Brain or a plugin.
 
@@ -55,6 +55,8 @@ In a window too narrow for the full layout the list folds away and the rail stay
 A tool panel is shown only when it has something to show. A new Session has none, and the conversation takes the whole width.
 
 A picture is committed when its screen is approved.
+
+The pictures and the drawings were made before 19 November 2026, when the app became Joyfillia and its staff JoyBot. They still show the earlier names, and are drawn again with the new ones when the Owner says so.
 
 ## Not designed yet
 

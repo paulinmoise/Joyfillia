@@ -6,7 +6,7 @@ import { capitalize, normalize } from '@/lib/text'
 import introCopyJsonl from './intro-copy.jsonl?raw'
 import { Wordmark } from './wordmark'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 type IntroCopy = {
   headline: string
@@ -34,7 +34,7 @@ const FALLBACK_COPY: IntroCopy[] = [
     body: "Bring the code, question, or stuck part. I'll read the room before making changes."
   },
   {
-    headline: 'What should GwizaApp look at?',
+    headline: 'What should Joyfillia look at?',
     body: "Send the task, failing path, or half-formed plan. I'll help turn it into action."
   },
   {
@@ -126,7 +126,7 @@ function fallbackCopyForPersonality(personalityKey: string): IntroCopy[] {
       body: "Send the task, file, or rough idea. I'll use your configured voice and keep the work grounded in this repo."
     },
     {
-      headline: `What does ${label} GwizaApp need to see?`,
+      headline: `What does ${label} Joyfillia need to see?`,
       body: "Bring the context or the stuck part. I'll adapt to your configured personality."
     },
     {
@@ -134,7 +134,7 @@ function fallbackCopyForPersonality(personalityKey: string): IntroCopy[] {
       body: "Send the problem, file, or idea. I'll follow the personality you've configured."
     },
     {
-      headline: `What should ${label} GwizaApp tackle?`,
+      headline: `What should ${label} Joyfillia tackle?`,
       body: "Drop the task here. I'll keep the work grounded in the repo."
     },
     {
@@ -178,7 +178,7 @@ export function Intro({ personality, seed }: IntroProps) {
       data-slot="aui_intro"
     >
       <div className="w-full min-w-0">
-        {/* GWIZABOT: the lettering fills whatever width it is given. Four letters get a third of the
+        {/* JOYBOT: the lettering fills whatever width it is given. Four letters get a third of the
             room the twelve of "HERMES AGENT" had, so they come out the same height. */}
         <Wordmark className="mb-1" text={WORDMARK} width="calc(36% - 1rem)" />
 

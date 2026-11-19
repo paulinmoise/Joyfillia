@@ -1,0 +1,329 @@
+"""Puts the Brain add-on, and the setting that selects it, into each Agent's folder.
+
+Hermes looks for a memory add-on inside the data folder of the Agent that is starting,
+and every named Agent has a data folder of its own. So the add-on is copied into each
+one. Copies, not links: deleting an Agent must never be able to reach the original.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import os
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+ADDON_NAME = "joybot"
+"""The add-on's folder name, the name Hermes selects it by, and the name of its web API."""
+
+_NOT_PART_OF_THE_ADDON = ("__pycache__",)
+
+
+def brain_root(hermes_home: str | Path) -> Path:
+    """The data folder all Agents share, given any one Agent's own folder."""
+    home = Path(hermes_home)
+    if home.parent.name == "profiles" and home.parent.parent != home.parent:
+        return home.parent.parent
+    return home
+
+
+def _is_agent(home: Path) -> bool:
+    """Hermes's own rule for which folder under `profiles` is a live profile: a valid id, one of
+    its identity files inside, and no deletion marker. Writing settings into any other folder
+    would turn a half-made or half-deleted one into an Agent that shows in the roster."""
+    from hermes_constants import PROFILE_ID_RE, named_profile_is_live
+
+    return home.name != "default" and bool(PROFILE_ID_RE.match(home.name)) and named_profile_is_live(home)
+
+
+def agent_homes(root: Path) -> dict[str, Path]:
+    """Every Agent's own folder by its id. The first Agent lives in the data folder itself."""
+    homes = {"default": root}
+    profiles = root / "profiles"
+    if profiles.is_dir():
+        for child in sorted(profiles.iterdir()):
+            if _is_agent(child):
+                homes[child.name] = child
+    return homes
+
+
+@dataclass
+class AttachReport:
+    """What happened to each Agent, by its id."""
+
+    attached: list[str] = field(default_factory=list)
+    unchanged: list[str] = field(default_factory=list)
+    failed: list[dict[str, str]] = field(default_factory=list)
+
+
+def fingerprint(folder: Path) -> str:
+    """Changes whenever any file of the add-on in `folder` is added, removed or edited."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in folder.rglob("*") if p.is_file()):
+        relative = path.relative_to(folder)
+        if any(part in _NOT_PART_OF_THE_ADDON for part in relative.parts):
+            continue
+        digest.update(relative.as_posix().encode())
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def place_copy(source: Path, target: Path) -> bool:
+    """Make `target` an exact copy of the add-on in `source`. True when anything changed.
+
+    The new copy is made beside the old one and swapped in when it is whole, so a copy that
+    fails half-way (a full disk, a file held by a virus scanner) leaves the Agent on the copy
+    it had. The names in between start with a dot, which Hermes never loads as an add-on.
+    """
+    if target.resolve() == source.resolve():
+        return False
+    fresh = target.with_name(f".{target.name}.new")
+    stale = target.with_name(f".{target.name}.old")
+    _remove(fresh)
+    _remove(stale)
+    if target.is_dir() and not _is_link(target) and fingerprint(target) == fingerprint(source):
+        return False
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        shutil.copytree(source, fresh, ignore=shutil.ignore_patterns(*_NOT_PART_OF_THE_ADDON))
+    except BaseException:
+        _remove(fresh)
+        raise
+    if target.exists() or _is_link(target):
+        if _is_link(target):
+            _remove(target)
+        else:
+            target.rename(stale)
+    fresh.rename(target)
+    _remove(stale)
+    return True
+
+
+def _is_link(path: Path) -> bool:
+    return path.is_symlink() or os.path.isjunction(path)
+
+
+def _remove(path: Path) -> None:
+    if path.is_symlink():
+        # Never follow a link someone put here: remove the link, not what it points at.
+        path.unlink()
+    elif os.path.isjunction(path):
+        os.rmdir(path)
+    elif path.is_dir():
+        shutil.rmtree(path)
+    elif path.exists():
+        path.unlink()
+
+
+def attach_all(root: Path, source: Path, *, write_setting: Callable[[Path], bool]) -> AttachReport:
+    """Give every Agent an up-to-date copy of the add-on and the setting that selects it.
+
+    `write_setting(home)` returns True when it had to change that Agent's settings. One
+    Agent failing is reported and does not stop the others.
+    """
+    report = AttachReport()
+    for agent, home in agent_homes(root).items():
+        try:
+            copied = place_copy(source, home / "plugins" / ADDON_NAME)
+            changed = write_setting(home) or copied
+        except Exception as error:  # reported, so one bad folder cannot hide the rest
+            report.failed.append({"agent": agent, "reason": type(error).__name__})
+            continue
+        (report.attached if changed else report.unchanged).append(agent)
+    return report
+
+
+def write_agent_settings(home: Path) -> bool:
+    """Write the settings JoyBot needs an Agent to have. False when they are all there already."""
+    return _edit_settings(home, _agent_settings)
+
+
+def enable_web_api(root: Path) -> bool:
+    """Allow Hermes to load the add-on's web API. False when it already may."""
+    return _edit_settings(root, _allow_web_api)
+
+
+APPROVAL_WAIT_S = 86400
+WAKE_PHRASE = "hey gbot"
+_HERMES_WAKE_PHRASE = "hey hermes"
+
+
+def _whole(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def _section(settings: dict, name: str) -> dict:
+    return dict(settings[name]) if isinstance(settings.get(name), dict) else {}
+
+
+def _agent_settings(settings: dict) -> bool:
+    """Bring an Agent's settings to what JoyBot needs. True when anything had to change."""
+    wanted = {
+        # The Brain is the Agent's memory add-on.
+        "memory": {**_section(settings, "memory"), "provider": ADDON_NAME},
+        # An Agent waits a day for the Owner's answer, and approvals cannot be switched off:
+        # with them off, Hermes lets a send through without asking.
+        "approvals": {**_section(settings, "approvals"), "timeout": APPROVAL_WAIT_S},
+        # Hermes signs a new install up for Nous's free model service by itself. The Owner decided
+        # JoyBot starts with it off (16 November 2026).
+        "nous": {**_section(settings, "nous"), "guest": False},
+        "wake_word": _section(settings, "wake_word"),
+        # Hermes picks up a Claude Code or Codex sign-in it finds on the PC, and writes into that
+        # program's own sign-in file. JoyBot uses no sign-in the Owner did not give it (Plan 4,
+        # decision 2).
+        "auth": {**_section(settings, "auth"), "adopt_external_logins": False},
+        "telemetry": _section(settings, "telemetry"),
+        "onboarding": _section(settings, "onboarding"),
+    }
+    # Hermes asks every new user to share usage statistics with Nous. JoyBot answers no for
+    # them and does not ask. An Owner who answered it in Hermes's own settings keeps that answer.
+    # Hermes itself keeps an answered "no" as just the version of the question that was shown.
+    shared = wanted["telemetry"].get("shared_metrics")
+    answered = isinstance(shared, dict) and (shared.get("enabled") is not None or _whole(shared.get("offer_version")) >= 2)
+    if not answered:
+        wanted["telemetry"]["shared_metrics"] = {"enabled": False, "send": False, "offer_version": 2}
+    # Nor does an Agent offer, in its first reply, to build a profile of the user.
+    wanted["onboarding"].setdefault("profile_build", "off")
+    if wanted["approvals"].get("mode") == "off":
+        wanted["approvals"]["mode"] = "manual"
+    # A schedule or any other run nobody watches must never approve its own sends. "deny" is
+    # Hermes's default; only a setting that was switched to "approve" is put back.
+    for unattended in ("cron_mode", "single_query_mode", "unattended_mode"):
+        if wanted["approvals"].get(unattended) == "approve":
+            wanted["approvals"][unattended] = "deny"
+    # Only the sherpa engine listens for the phrase that is written; the others listen for a
+    # trained "hey hermes" whatever the label says. A phrase the Owner chose is left alone.
+    phrase = wanted["wake_word"].get("phrase")
+    if not isinstance(phrase, str) or phrase.strip().lower() in ("", _HERMES_WAKE_PHRASE):
+        wanted["wake_word"].update(phrase=WAKE_PHRASE, provider="sherpa")
+    changed = any(settings.get(name) != section for name, section in wanted.items())
+    settings.update(wanted)
+    return changed
+
+
+def tasks_at_once(memory_gb: float) -> int:
+    """How many Tasks may run at the same time on a PC with that much memory. Hermes works this
+    out on Linux only; on Windows it sets no limit at all."""
+    if memory_gb >= 24:
+        return 8
+    return 4 if memory_gb >= 12 else 2
+
+
+def installed_memory_gb() -> float:
+    """The PC's memory in GB. 0 when it cannot be read, which gives the smallest limit."""
+    try:
+        import psutil
+
+        return psutil.virtual_memory().total / 2**30
+    except Exception:
+        return 0.0
+
+
+def _company_settings(settings: dict, *, memory_gb: float) -> bool:
+    """Bring the settings of the whole Company (kept with the first Agent) to what JoyBot needs."""
+    before = {name: _section(settings, name) for name in ("onboarding", "kanban")}
+    # JoyBot has its own first run; Hermes's setup chat, which also signs the user up for
+    # Nous's free service, never starts.
+    onboarding = {**before["onboarding"], "run": False}
+    kanban = dict(before["kanban"])
+    # A limit the Owner set by hand is kept. So is a choice about Hermes splitting Tasks by
+    # itself; left unset, JoyBot switches that off: in a Mission the Lead writes the Plan.
+    if kanban.get("max_in_progress") is None:
+        kanban["max_in_progress"] = tasks_at_once(memory_gb)
+    kanban.setdefault("auto_decompose", False)
+    changed = settings.get("onboarding") != onboarding or settings.get("kanban") != kanban
+    settings.update(onboarding=onboarding, kanban=kanban)
+    return changed
+
+
+def write_company_settings(root: Path, *, memory_gb: float) -> bool:
+    """Write the Company's own settings into the first Agent's folder. False when nothing changed."""
+    return _edit_settings(root, lambda settings: _company_settings(settings, memory_gb=memory_gb))
+
+
+def _allow_web_api(settings: dict) -> bool:
+    plugins = settings.get("plugins") if isinstance(settings.get("plugins"), dict) else {}
+    enabled = plugins.get("enabled") if isinstance(plugins.get("enabled"), list) else []
+    if ADDON_NAME in enabled:
+        return False
+    settings["plugins"] = {**plugins, "enabled": [*enabled, ADDON_NAME]}
+    return True
+
+
+# ── an Agent's email ──────────────────────────────────────────────────────────
+
+EMAIL_APP = "agentmail"
+# What an Agent may do with its inbox: read it, send, and reply. AgentMail offers some fifty tools
+# more (deleting, drafts that send themselves later, a calendar that sends invitations, accounts at
+# other services as the inbox); each of those is a send or a deletion nobody asked for.
+_EMAIL_TOOLS = (
+    "list_inboxes", "get_inbox", "list_threads", "get_thread", "search_threads", "list_messages",
+    "get_message", "search_messages", "get_attachment", "send_message", "reply_to_message",
+)
+# Only the key's NAME is written. Hermes fills in the value from the Agent's own key file when it
+# connects, so the key is in no settings file and is never in the Agent's terminal.
+_EMAIL_CONNECTION = {
+    "url": "https://mcp.agentmail.to/mcp",
+    "headers": {"x-api-key": "${AGENTMAIL_API_KEY}"},
+    "tools": {"include": list(_EMAIL_TOOLS)},
+}
+
+
+def email_connected(settings: dict) -> bool:
+    """Whether these settings give the Agent its email, exactly as JoyBot gives it."""
+    return _section(settings, "mcp_servers").get(EMAIL_APP) == _EMAIL_CONNECTION
+
+
+def _email_settings(settings: dict, *, connected: bool) -> bool:
+    """Give the Agent AgentMail as a connected app, or take it away. The Owner's other connected
+    apps are left as they are. True when something changed."""
+    apps = _section(settings, "mcp_servers")
+    before = apps.get(EMAIL_APP)
+    wanted = copy.deepcopy(_EMAIL_CONNECTION) if connected else None
+    if before == wanted:
+        return False
+    if wanted is None:
+        apps.pop(EMAIL_APP, None)
+    else:
+        apps[EMAIL_APP] = wanted
+    if apps:
+        settings["mcp_servers"] = apps
+    else:
+        settings.pop("mcp_servers", None)
+    return True
+
+
+def write_email(home: Path, *, connected: bool) -> bool:
+    return _edit_settings(home, lambda settings: _email_settings(settings, connected=connected))
+
+
+def read_email(home: Path) -> bool:
+    """Whether that Agent's own settings give it its email."""
+    found: list[bool] = []
+
+    def look(settings: dict) -> bool:
+        found.append(email_connected(settings))
+        return False  # nothing is written
+
+    _edit_settings(home, look)
+    return bool(found and found[0])
+
+
+def _edit_settings(home: Path, edit: Callable[[dict], bool]) -> bool:
+    """Apply `edit` to that folder's config.yaml through Hermes's own reader and writer."""
+    from hermes_cli.config import read_user_config_raw, save_config
+    from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+
+    token = set_hermes_home_override(str(home))
+    try:
+        settings = read_user_config_raw() or {}
+        if not edit(settings):
+            return False
+        save_config(settings)
+        return True
+    finally:
+        reset_hermes_home_override(token)

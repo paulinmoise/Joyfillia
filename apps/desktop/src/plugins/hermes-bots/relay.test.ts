@@ -64,7 +64,7 @@ vi.mock('@hermes/plugin-sdk', async () => {
 })
 
 vi.mock('./data', () => ({
-  // GWIZABOT: the relay roster carries the engine's own word for the first Agent.
+  // JOYBOT: the relay roster carries the engine's own word for the first Agent.
   engineBotHandle: (name: string) => (name === 'default' ? 'hermes' : name),
   clearBotAttention: clearBotAttentionMock,
   noteBotAttention: noteBotAttentionMock

@@ -24,8 +24,8 @@ import { triggerHaptic } from '@/lib/haptics'
 import { ChevronDown, Loader2 } from '@/lib/icons'
 import { releaseApprovalKey } from '@/lib/keybinds/approval-keys'
 import { cn } from '@/lib/utils'
-// GWIZABOT: the words on the card for a send are kept with GwizaBot's own wording.
-import { t as gwizabot } from '@/plugins/gwizabot/i18n'
+// JOYBOT: the words on the card for a send are kept with JoyBot's own wording.
+import { t as joybot } from '@/plugins/joybot/i18n'
 import { $gateway } from '@/store/gateway'
 import { reconnectAction } from '@/store/gateway-reconnect'
 import { notifyError } from '@/store/notifications'
@@ -282,14 +282,14 @@ const ApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, stack }
   const allowPermanent = request.allowPermanent !== false
   const choices = request.choices ?? (request.smartDenied ? ['once', 'deny'] : undefined)
 
-  // GWIZABOT: a send outside the Company gets one answer per send, yes or no. The engine marks
-  // such a request with this first line (gwizabot-engine/addon/gwizabot/outside.py, CARD_MARK)
+  // JOYBOT: a send outside the Company gets one answer per send, yes or no. The engine marks
+  // such a request with this first line (joybot-engine/addon/joybot/outside.py, CARD_MARK)
   // and raises it through the plugin gate, whose command is always the synthetic `<tool> (...)`.
-  const gwizabotSend =
-    /^<[^>]+> \(/.test(request.command.trim()) && request.description.trimStart().startsWith('GwizaBot: sending outside')
+  const joybotSend =
+    /^<[^>]+> \(/.test(request.command.trim()) && request.description.trimStart().startsWith('JoyBot: sending outside')
 
-  const allowSession = !gwizabotSend && (choices ? choices.includes('session') : true)
-  const allowAlways = !gwizabotSend && (choices ? choices.includes('always') : allowPermanent)
+  const allowSession = !joybotSend && (choices ? choices.includes('session') : true)
+  const allowAlways = !joybotSend && (choices ? choices.includes('always') : allowPermanent)
   const hasMoreOptions = allowSession || allowAlways
   const hasCommand = request.command.trim().length > 0
   // A plugin `approve` rule escalates through the same gate with a synthetic
@@ -359,8 +359,8 @@ const ApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, stack }
       )}
       <div className="flex items-center justify-end gap-1.5 px-2 pb-2 pt-1" data-slot="tool-approval-actions">
         <Button data-approval-deny="" disabled={busy} onClick={() => void respond('deny')} size="sm" variant="text">
-          {/* GWIZABOT: the Owner approves or declines a send; "Run" and "Reject" are for commands. */}
-          {submitting === 'deny' ? <Loader2 className="size-3 animate-spin" /> : gwizabotSend ? gwizabot.approvals.detail.decline : copy.reject}
+          {/* JOYBOT: the Owner approves or declines a send; "Run" and "Reject" are for commands. */}
+          {submitting === 'deny' ? <Loader2 className="size-3 animate-spin" /> : joybotSend ? joybot.approvals.detail.decline : copy.reject}
         </Button>
         {hasMoreOptions && (
           <DropdownMenu>
@@ -393,7 +393,7 @@ const ApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, stack }
           </DropdownMenu>
         )}
         <Button data-approval-run="" disabled={busy} onClick={() => void respond('once')} size="sm">
-          {submitting === 'once' ? <Loader2 className="size-3 animate-spin" /> : gwizabotSend ? gwizabot.approvals.detail.approve : copy.run}
+          {submitting === 'once' ? <Loader2 className="size-3 animate-spin" /> : joybotSend ? joybot.approvals.detail.approve : copy.run}
           <span className="opacity-60">↵</span>
         </Button>
       </div>

@@ -1,57 +1,57 @@
 import type { Translations } from './types'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 // The boot screen's copy (including the update-hold screen), composed by en.ts.
 export const enBoot = {
   boot: {
-    ready: 'GwizaApp is ready',
+    ready: 'Joyfillia is ready',
     desktopBootFailedWithMessage: message => `Desktop boot failed: ${message}`,
     steps: {
       connectingGateway: 'Connecting live desktop gateway',
-      loadingSettings: 'Loading GwizaApp settings',
+      loadingSettings: 'Loading Joyfillia settings',
       loadingSessions: 'Loading recent sessions',
-      retryingRemoteBackend: 'Reconnecting to the remote GwizaApp backend…',
+      retryingRemoteBackend: 'Reconnecting to the remote Joyfillia backend…',
       startingDesktopConnection: 'Starting desktop connection',
-      startingHermesDesktop: 'Starting GwizaApp…'
+      startingHermesDesktop: 'Starting Joyfillia…'
     },
     errors: {
       backgroundExited:
         'The service that runs your chats closed unexpectedly. Restart it to keep going — your chats and settings are safe.',
-      backgroundExitedDuringStartup: 'GwizaApp stopped right after it started.',
-      backendStopped: 'GwizaApp stopped working in the background',
-      restartHermes: 'Restart GwizaApp',
+      backgroundExitedDuringStartup: 'Joyfillia stopped right after it started.',
+      backendStopped: 'Joyfillia stopped working in the background',
+      restartHermes: 'Restart Joyfillia',
       openLogs: 'Open logs',
-      desktopBootFailed: "GwizaApp couldn't start",
-      gatewayConnectionLost: 'GwizaApp lost its connection',
+      desktopBootFailed: "Joyfillia couldn't start",
+      gatewayConnectionLost: 'Joyfillia lost its connection',
       gatewayConnectionLostDetail:
         'Still trying to reconnect. You can keep reading and drafting. If this keeps up, reconnect now or check your connection settings.',
       reconnectNow: 'Reconnect now',
       connectionSettings: 'Connection settings',
-      gatewaySignInRequired: 'Your remote GwizaApp signed you out',
+      gatewaySignInRequired: 'Your remote Joyfillia signed you out',
       gatewaySignInRequiredDetail: 'Sign in again to reconnect. Your chats and settings are safe.',
       signInAgain: 'Sign in again',
-      ipcBridgeUnavailable: "GwizaApp couldn't talk to its own background layer. Restart the app."
+      ipcBridgeUnavailable: "Joyfillia couldn't talk to its own background layer. Restart the app."
     },
     // Plain causes for a local backend boot failure (`classifyBootFailure`);
     // the raw output stays behind "Show recent logs".
     causes: {
-      exitedEarly: "GwizaApp's background service stopped right after starting.",
-      timedOut: "GwizaApp's background service didn't answer in time.",
-      permission: "GwizaApp couldn't write to its data folder (permission problem).",
-      diskFull: 'The disk is full, so GwizaApp could not start.',
-      portInUse: 'Another program is using the network port GwizaApp needs.',
-      installMissing: "Part of GwizaApp's installation is missing. Choose Repair install to put it back."
+      exitedEarly: "Joyfillia's background service stopped right after starting.",
+      timedOut: "Joyfillia's background service didn't answer in time.",
+      permission: "Joyfillia couldn't write to its data folder (permission problem).",
+      diskFull: 'The disk is full, so Joyfillia could not start.',
+      portInUse: 'Another program is using the network port Joyfillia needs.',
+      installMissing: "Part of Joyfillia's installation is missing. Choose Repair install to put it back."
     },
     failure: {
-      title: "GwizaApp couldn't start",
+      title: "Joyfillia couldn't start",
       description:
-        "GwizaApp's background service didn't come up. Try one of the recovery steps below. Nothing here deletes your chats or settings.",
+        "Joyfillia's background service didn't come up. Try one of the recovery steps below. Nothing here deletes your chats or settings.",
       details: 'Details',
       remoteTitle: 'Remote gateway sign-in required',
       remoteDescription:
         'Your remote gateway session has expired. Sign in again to reconnect. Nothing here deletes your chats or settings.',
-      webappTitle: 'Sign in to GwizaApp',
+      webappTitle: 'Sign in to Joyfillia',
       webappDescription: 'Run hermes webapp on this computer to sign this browser in.',
       retry: 'Retry',
       repairInstall: 'Repair install',
@@ -86,28 +86,28 @@ export const enBoot = {
       identityProvider: 'your identity provider'
     },
     updateHold: {
-      title: 'An earlier update still holds GwizaApp',
-      titleUnverified: "GwizaApp can't confirm the last update finished",
+      title: 'An earlier update still holds Joyfillia',
+      titleUnverified: "Joyfillia can't confirm the last update finished",
       description:
-        "GwizaApp is holding off on starting so it can't load files an update may still be changing. It starts by itself as soon as the hold ends.",
+        "Joyfillia is holding off on starting so it can't load files an update may still be changing. It starts by itself as soon as the hold ends.",
       heldByProcess: pid =>
-        `The update (process ${pid}) exited, but a process it started still holds the GwizaApp install.`,
-      heldUnknown: 'An update exited, but a process it started still holds the GwizaApp install.',
-      unverified: "The update helper couldn't check who owns the GwizaApp install right now. GwizaApp keeps checking.",
+        `The update (process ${pid}) exited, but a process it started still holds the Joyfillia install.`,
+      heldUnknown: 'An update exited, but a process it started still holds the Joyfillia install.',
+      unverified: "The update helper couldn't check who owns the Joyfillia install right now. Joyfillia keeps checking.",
       since: time => `Waiting since ${time}`,
       lastChecked: time => `Last checked ${time}`,
       recoveryHint:
-        'This usually clears in a few minutes. If it does not: quit GwizaApp, end leftover git or hermes processes (or restart the computer), then open GwizaApp again.',
+        'This usually clears in a few minutes. If it does not: quit Joyfillia, end leftover git or hermes processes (or restart the computer), then open Joyfillia again.',
       checkAgain: 'Check again',
-      quit: 'Quit GwizaApp',
+      quit: 'Quit Joyfillia',
       openLogs: 'Open logs',
       startAnyway: 'Start anyway…',
-      confirmTitle: 'Start GwizaApp while the update still holds it?',
+      confirmTitle: 'Start Joyfillia while the update still holds it?',
       confirmBody:
-        "The leftover update process may still be changing GwizaApp's files. Starting now can load a half-updated install, which may not work until you run the update again. GwizaApp records this choice in its log and leaves the update marker in place.",
+        "The leftover update process may still be changing Joyfillia's files. Starting now can load a half-updated install, which may not work until you run the update again. Joyfillia records this choice in its log and leaves the update marker in place.",
       confirmKeepWaiting: 'Keep waiting',
       confirmStart: 'Start anyway',
-      startAnywayRefused: 'What holds the install changed before GwizaApp could start. Review it and try again.'
+      startAnywayRefused: 'What holds the install changed before Joyfillia could start. Review it and try again.'
     }
   }
 } satisfies Pick<Translations, 'boot'>

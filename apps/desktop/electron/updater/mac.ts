@@ -4,7 +4,7 @@ import { applyPackagedHandoff } from './packaged-handoff'
 
 import type { UpdaterApplyResultWire, UpdaterStatusWire, UpdaterStrategy } from './index'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 export interface MacStrategyDeps {
   updater: Pick<AppUpdater, 'checkForUpdates' | 'downloadUpdate' | 'quitAndInstall' | 'on' | 'removeListener'>
@@ -63,7 +63,7 @@ export class MacStrategy implements UpdaterStrategy {
     this.applying = true
 
     const progress = ({ percent }: { percent: number }): void => {
-      this.deps.emitProgress({ stage: 'fetch', message: 'Downloading the GwizaApp update.', percent })
+      this.deps.emitProgress({ stage: 'fetch', message: 'Downloading the Joyfillia update.', percent })
     }
 
     this.deps.updater.on('download-progress', progress)
@@ -89,7 +89,7 @@ export class MacStrategy implements UpdaterStrategy {
           await stop()
           this.deps.emitProgress({
             stage: 'restart',
-            message: 'Restarting GwizaApp to install the update.',
+            message: 'Restarting Joyfillia to install the update.',
             percent: 100
           })
           this.deps.updater.quitAndInstall()

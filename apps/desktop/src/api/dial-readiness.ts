@@ -6,9 +6,9 @@ import type { ConnectionState } from '@hermes/shared'
 
 import { TimeoutError } from '@/lib/with-timeout'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
-export const GATEWAY_NOT_CONNECTED_MESSAGE = 'GwizaApp gateway is not connected'
+export const GATEWAY_NOT_CONNECTED_MESSAGE = 'Joyfillia gateway is not connected'
 
 // A public dial counts its readiness wait inside the shared client's 15 s connect budget, so a
 // peer that opens but never sends `gateway.ready` fails as fast as one that never opens.
@@ -55,7 +55,7 @@ export function remainingRequestBudget(deadline: number, signal?: AbortSignal): 
   if (deadline === Number.POSITIVE_INFINITY) { return 0 }
   const remaining = deadline - Date.now()
 
-  if (remaining <= 0) { throw new Error('GwizaApp gateway request timed out') }
+  if (remaining <= 0) { throw new Error('Joyfillia gateway request timed out') }
 
   return remaining
 }
@@ -83,7 +83,7 @@ export class DialReadiness {
     this.dial = dial
 
     if (!dial.settled) {
-      dial.timer = setTimeout(() => this.settle(dial, new TimeoutError('GwizaApp gateway protocol readiness timed out')), GATEWAY_READINESS_TIMEOUT_MS)
+      dial.timer = setTimeout(() => this.settle(dial, new TimeoutError('Joyfillia gateway protocol readiness timed out')), GATEWAY_READINESS_TIMEOUT_MS)
     }
 
     return dial.promise
@@ -112,7 +112,7 @@ export class DialReadiness {
   fail(): void {
     const dial = this.dial
 
-    this.settle(dial, new Error(dial.opened ? 'GwizaApp gateway connection closed before protocol readiness' : GATEWAY_NOT_CONNECTED_MESSAGE))
+    this.settle(dial, new Error(dial.opened ? 'Joyfillia gateway connection closed before protocol readiness' : GATEWAY_NOT_CONNECTED_MESSAGE))
   }
 
   /** Fail the dial `promise` belongs to (a connect() whose transport rejected). */

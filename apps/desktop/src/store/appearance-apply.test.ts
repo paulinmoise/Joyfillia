@@ -25,8 +25,8 @@ describe('applyAppearance', () => {
       applied: { accent: 'violet', layout: 'terminal-deck', mode: 'dark' },
       success: true
     })
-    // GWIZABOT: the theme an accent is saved on is GwizaBot's own, not Hermes's "nous".
-    expect($pendingSkinApply.get()).toBe('gwizabot-accent-8a2be2')
+    // JOYBOT: the theme an accent is saved on is JoyBot's own, not Hermes's "nous".
+    expect($pendingSkinApply.get()).toBe('joybot-accent-8a2be2')
     expect($pendingModeApply.get()).toBe('dark')
     expect($activePresetId.get()).toBe('terminal-deck')
     expect($interfaceMode.get()).toBe('advanced')

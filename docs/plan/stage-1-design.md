@@ -2,7 +2,7 @@
 
 Status: approved by the Owner on 19 November 2026. Its nine screens are approved. The building follows [the plan](stage-1-plan.md).
 
-Stage 1 ends when the Owner can open a folder as a Workspace, start a Session, ask for a landing page in his own words, and watch it appear in the preview, in an app that says GwizaApp.
+Stage 1 ends when the Owner can open a folder as a Workspace, start a Session, ask for a landing page in his own words, and watch it appear in the preview, in an app that says Joyfillia.
 
 The words are those of the [glossary](../GLOSSARY.md). The features are in [the features](../product/features.md), the rules of the look in [the design](../../design/README.md).
 
@@ -22,7 +22,7 @@ The words are those of the [glossary](../GLOSSARY.md). The features are in [the 
 
 ## What stage 1 builds
 
-**1. The name.** The window, its title, the first run and every message say GwizaApp. GwizaBot stays as the heading of the staff in the list.
+**1. The name.** The window, its title, the first run and every message say Joyfillia. JoyBot stays as the heading of the staff in the list.
 
 **2. The window in four parts.** The rail, the list, the work under one bar, the tool panel. The screens that exist today (Approvals, the Brain, Settings, a Mission's page) open in the place of the work, as they are, until their own stage redraws them.
 
@@ -63,9 +63,9 @@ A part that is not built is not shown. It appears in the stage that builds it.
 
 ## What it stands on
 
-- The engine's app already has conversations that survive a restart, a terminal, a file editor, a preview and a command search. Stage 1 shows them in GwizaApp's window; it does not write them again. How far each goes is measured first, in the plan.
+- The engine's app already has conversations that survive a restart, a terminal, a file editor, a preview and a command search. Stage 1 shows them in Joyfillia's window; it does not write them again. How far each goes is measured first, in the plan.
 - The Workspace register, Approval and the Budgets exist. "Asks first" is built on Approval.
-- Folder limits are rules GwizaApp applies in its tools, not walls ([foundations](../engineering/foundations.md)). New Workspace says "Agents change files in this folder only"; the app must hold to that for the tools it knows, and the page that explains it says what it cannot stop.
+- Folder limits are rules Joyfillia applies in its tools, not walls ([foundations](../engineering/foundations.md)). New Workspace says "Agents change files in this folder only"; the app must hold to that for the tools it knows, and the page that explains it says what it cannot stop.
 - The engine is not edited. Every change to one of its app's desktop files carries the marker.
 
 ## The order of building
@@ -87,7 +87,7 @@ Each step ends on the real app, with its checks run.
 - He closes the app in the middle and finds the Session as he left it.
 - A send from a Session still waits for his Approval, and a Budget still stops spending.
 - In a 1280 x 720 window everything can be reached.
-- The checks in [GWIZAAPP.md](../../GWIZAAPP.md) pass for GwizaApp's own parts, and the engine's folders are unchanged.
+- The checks in [JOYFILLIA.md](../../JOYFILLIA.md) pass for Joyfillia's own parts, and the engine's folders are unchanged.
 - Everything can be reached by keyboard, and nothing on the screens runs on sample data.
 
 ## Open, for the plan

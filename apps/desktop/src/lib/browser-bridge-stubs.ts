@@ -1,6 +1,6 @@
 import type { DesktopBootProgress, DesktopBootstrapState } from '@/global'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 function noopUnsubscribe(): () => void {
   return () => undefined
@@ -10,7 +10,7 @@ function readyBootProgress(): DesktopBootProgress {
   return {
     error: null,
     fakeMode: false,
-    message: 'GwizaApp browser-hosted desktop is ready',
+    message: 'Joyfillia browser-hosted desktop is ready',
     phase: 'runtime.ready',
     progress: 100,
     running: false,

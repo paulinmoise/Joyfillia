@@ -6,7 +6,7 @@ import { WINDOWS_CHECKOUT_LOCK_PS, WINDOWS_MARKER_JUDGE_PS } from './remote-upda
 import { assertBootstrapNotSuperseded, redactSecrets, SSH_ERROR } from './ssh-connection'
 import { WINDOWS_NO_REPARSE_PS, windowsHelperArgv } from './windows-runtime-command'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 const LOCKFILE_SCHEMA_VERSION = 2
 const PROTOCOL_VERSION = 1
@@ -222,7 +222,7 @@ async function resolveWindowsLauncher(ssh: any, runtime: any) {
     }
   } catch (cause: any) {
     if (TRANSPORT_KINDS.has(cause?.kind)) {throw cause}
-    const error: any = new Error('Refresh the remote Windows GwizaApp launcher: its boot-selecting runtime could not be resolved.')
+    const error: any = new Error('Refresh the remote Windows Joyfillia launcher: its boot-selecting runtime could not be resolved.')
     error.kind = 'update-required'
     error.cause = cause
     throw error
@@ -319,7 +319,7 @@ async function assertWindowsRemoteInstallUpdateClear(ssh, hermesHome, python = '
         await ssh.exec(compressedPowerShellCommand(windowsUpdateMarkerProbeScript(hermesHome, python)))
       ).pop() || ''
   } catch (cause) {
-    const error: any = new Error('Could not prove that the remote GwizaApp install is clear for SSH startup.')
+    const error: any = new Error('Could not prove that the remote Joyfillia install is clear for SSH startup.')
     error.kind = 'update-in-progress'
     error.cause = cause
     throw error
@@ -333,10 +333,10 @@ async function assertWindowsRemoteInstallUpdateClear(ssh, hermesHome, python = '
 
   const error: any = new Error(
     live
-      ? `Remote GwizaApp update process ${live[1]} is still running; SSH startup is paused.`
+      ? `Remote Joyfillia update process ${live[1]} is still running; SSH startup is paused.`
       : observation === 'HELD'
-        ? 'A process the remote GwizaApp update started still holds the install; SSH startup is paused.'
-        : 'The remote GwizaApp update marker is unreadable or malformed; refusing SSH startup.'
+        ? 'A process the remote Joyfillia update started still holds the install; SSH startup is paused.'
+        : 'The remote Joyfillia update marker is unreadable or malformed; refusing SSH startup.'
   )
 
   error.kind = 'update-in-progress'
@@ -781,7 +781,7 @@ async function connectWindowsRemote(deps) {
   }
 
   if (!inspection.supported) {
-    const error: any = new Error('Update GwizaApp on the remote Windows host before connecting with Desktop SSH.')
+    const error: any = new Error('Update Joyfillia on the remote Windows host before connecting with Desktop SSH.')
     error.kind = 'update-required'
     throw error
   }

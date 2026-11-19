@@ -11,7 +11,7 @@ import { createServedProfiles, SERVED_SET_READ_TIMEOUT_MS, type ServedProfiles }
 import { browserApi, type BrowserBootstrap, websocketUrl } from '@/lib/browser-transport'
 import { BACKEND_BOOT_WAIT_TIMEOUT_MS, withTimeout } from '@/lib/with-timeout'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 /**
  * This machine's saved gateway connections, browser side: the ONE list native Desktop keeps
@@ -152,7 +152,7 @@ export function createBrowserSavedConnections({
     const read = await api<DesktopConnectionsRegistry | null>({ path: ROUTE })
 
     if (!Array.isArray(read?.connections)) {
-      throw new Error('GwizaApp did not return the saved connections')
+      throw new Error('Joyfillia did not return the saved connections')
     }
 
     return publish(read)
@@ -190,7 +190,7 @@ export function createBrowserSavedConnections({
     const ticket = String(minted?.ticket || '').trim()
 
     if (!ticket) {
-      throw new Error('GwizaApp did not return a relay ticket')
+      throw new Error('Joyfillia did not return a relay ticket')
     }
 
     const url = new URL(websocketUrl(relayed.basePath, path, {}, profile))

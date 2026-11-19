@@ -79,7 +79,7 @@ it('localizes Edit Profile and image controls without losing user content', asyn
   expect(screen.getByText(zh('editor.title'))).toBeTruthy()
   expect(screen.getByText(zh('editor.description'))).toBeTruthy()
   expect(screen.getByText(zh('editor.editDescription', 'Fixture Bot', 'fixture-bot'))).toBeTruthy()
-  // GWIZABOT: an Agent's face is its mascot on every screen, so this dialog offers no picture
+  // JOYBOT: an Agent's face is its mascot on every screen, so this dialog offers no picture
   // controls (hermes-bots/avatar-picker.tsx). The rest of the dialog still follows the language.
   expect(screen.queryByRole('button', { name: zh('avatar.upload') })).toBeNull()
   expect(screen.queryByRole('button', { name: zh('editor.chooseImage') })).toBeNull()

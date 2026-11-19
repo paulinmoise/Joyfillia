@@ -256,7 +256,7 @@ describe('@-mention completions', () => {
     expect(provide('').map(item => item.insert)).toContain('@default-vera')
   })
 
-  // GWIZABOT: the first Agent is offered as @gbot.
+  // JOYBOT: the first Agent is offered as @gbot.
   it('surfaces default as @gbot and prefix-filters on the handle', async () => {
     const { provide } = await contributions({
       focused: 'researcher',
@@ -271,7 +271,7 @@ describe('@-mention completions', () => {
     expect(provide('wri').map(item => item.insert)).toEqual(['@writer-homelab'])
   })
 
-  // GWIZABOT: the engine lists the first Agent under its own word, "@hermes agent profile (primary)".
+  // JOYBOT: the engine lists the first Agent under its own word, "@hermes agent profile (primary)".
   it("claims the engine's own @hermes row for the first Agent, so the list shows it once, as @gbot", async () => {
     const { provide } = await contributions({ focused: 'researcher', profiles: [{ name: 'default' }, { name: 'researcher' }] })
 
@@ -371,7 +371,7 @@ describe('@-mention completions', () => {
       expect(qualified.text).toMatch(/message_agent target: "default@wsl"/)
       expect(qualified.text).not.toMatch(/default@vps/)
 
-      // A bare @gbot is this machine's default in either roster order. GWIZABOT: so is the engine's
+      // A bare @gbot is this machine's default in either roster order. JOYBOT: so is the engine's
       // own @hermes. The Agent is handed the folder id, which the engine resolves, and the note the
       // Owner sees under their message names nobody as "hermes".
       for (const typed of ['@gbot', '@hermes']) {
@@ -480,7 +480,7 @@ describe('the mention middleware', () => {
     const result = await handler({ text: 'ping @default-this-device' })
 
     expect(result.text).toMatch(/@default-this-device = agent profile "default"/)
-    // GWIZABOT: the folder id, which the engine resolves as well and which shows no other name.
+    // JOYBOT: the folder id, which the engine resolves as well and which shows no other name.
     expect(result.text).toMatch(/message_agent target: "default"/)
     expect(result.text).not.toMatch(/message_agent target: "default-this-device/)
   })

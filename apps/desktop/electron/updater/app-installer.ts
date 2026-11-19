@@ -26,7 +26,7 @@ import type { RelaunchRegistration } from './relaunch'
 
 import type { UpdaterApplyResultWire, UpdaterStatusWire } from './index'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 export interface AppInstallerStrategyDeps {
   /** Absolute path to the bundled payload python (tools/<entry>/python.exe). */
@@ -158,7 +158,7 @@ export class AppInstallerStrategy {
 
     this.deps.emitUpdateProgress({
       stage: 'restart',
-      message: 'Applying the GwizaApp update — the window will close and the App Installer will finish.',
+      message: 'Applying the Joyfillia update — the window will close and the App Installer will finish.',
       percent: 100
     })
 
@@ -173,7 +173,7 @@ export class AppInstallerStrategy {
             this.deps.emitUpdateProgress({
               stage: 'restart',
               percent: 100,
-              message: 'Automatic relaunch could not be registered. Reopen GwizaApp after App Installer finishes.'
+              message: 'Automatic relaunch could not be registered. Reopen Joyfillia after App Installer finishes.'
             })
         }
       },

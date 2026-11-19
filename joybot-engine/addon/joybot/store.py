@@ -1,0 +1,821 @@
+"""The Brain's store: one SQLite file that every Agent's copy of the add-on opens.
+
+Standard library only, so it can be tested and reasoned about without Hermes. Several
+programs write to the file at once (the engine, tasks it starts, the web API), so every
+write is one short transaction and opening retries while another program holds the file.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import threading
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+STORE_FILE = "brain.db"
+PROBLEMS_FILE = "problems.jsonl"
+MAX_TEXT = 2000
+"""Longest Memory, in characters. A Memory is one piece of knowledge, not a document."""
+MAX_WORKSPACE_NAME = 60
+
+OWNER = "owner"
+LAYERS = ("company", "workspace")
+SOURCE_KINDS = ("conversation", "notes", "owner")
+
+_WRITE_ATTEMPTS = 8
+_WRITE_WAIT_S = 0.05
+_WIPE_ATTEMPTS = 12
+_WIPE_WAIT_S = 0.05
+_MAX_QUERY_WORDS = 12
+_MAX_WORD_CHARS = 64
+_WORD = re.compile(r"[^\W_]+")
+_OWNER_BOOST = 0.5
+"""How much better a match must be to come before a similar one the Owner stated."""
+_COMMON_WORDS = frozenset(
+    "a an and are as at be but by do does for from had has have how i if in is it its me my of on or our so than"
+    " that the their them then there these they this to us was we were what when where which who whom why will with"
+    " you your".split()
+)
+"""English words that say nothing about the subject. Left out of what an Agent is given for, so a
+question's "who is our" does not pull in every Memory that happens to contain them."""
+
+
+def utc_now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@dataclass(frozen=True)
+class Memory:
+    """One recorded piece of knowledge, with where it came from."""
+
+    id: int
+    text: str
+    layer: str
+    """'company' or 'workspace'."""
+    workspace_id: int | None
+    """Set exactly when the layer is 'workspace'."""
+    recorded_by: str
+    """'owner', or the id of the Agent that recorded it."""
+    stated_by_owner: bool
+    """True only for what the Owner typed or corrected on the Brain screen: their own hand."""
+    source_kind: str
+    """'conversation', 'notes' (the Agent's own notes) or 'owner' (typed on the Brain screen)."""
+    source_ref: str
+    """The conversation it came from, or ''."""
+    recorded_at: str
+    edited_at: str | None
+    owner_reported: bool = False
+    """The Agent that recorded it says the Owner said it. A report, not the Owner's own hand:
+    an Agent can be told anything by a web page or an email."""
+
+
+@dataclass(frozen=True)
+class Scope:
+    """What a reader may see."""
+
+    company: bool
+    workspace_ids: frozenset[int]
+    everything: bool = False
+
+
+EVERYTHING = Scope(company=True, workspace_ids=frozenset(), everything=True)
+"""The Owner's view."""
+
+
+@dataclass(frozen=True)
+class Workspace:
+    """One business or venture inside the Company, and the Agents assigned to it."""
+
+    id: int
+    name: str
+    member_ids: tuple[str, ...]
+    """Agents that read and write this Workspace's memory."""
+    reader_ids: tuple[str, ...]
+    """Agents that only read it."""
+    memory_count: int
+
+
+def fts_query(text: str, *, prefix: bool = False, drop_common: bool = False) -> str:
+    """Turn anything a person or a model typed into a safe keyword query. '' means nothing to search for.
+
+    A single ASCII letter or digit is noise, unless it is the start of a word being typed (`prefix`).
+    A single character of another script can be a whole word (빵, bread) and is kept.
+    """
+    words = [word for word in _WORD.findall(text) if len(word) > 1 or prefix or not word.isascii()]
+    if drop_common:
+        # Unless nothing else was asked: then the common words are all there is to go on.
+        words = [word for word in words if word.lower() not in _COMMON_WORDS] or words
+    words = [word[:_MAX_WORD_CHARS] for word in words][:_MAX_QUERY_WORDS]
+    return " OR ".join(f'"{word}"*' if prefix else f'"{word}"' for word in words)
+
+
+def note_problem(folder: Path, *, agent: str, operation: str, error: BaseException) -> None:
+    """Record that the Brain failed at something, for the Brain screen to show.
+
+    Hermes catches and logs an add-on's errors where the Owner never looks. Only the kind
+    of error is kept: its message can quote what the Agent was trying to save.
+    """
+    line = {"at": utc_now(), "agent": agent, "operation": operation, "error": type(error).__name__}
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with (folder / PROBLEMS_FILE).open("a", encoding="utf-8") as out:
+            out.write(json.dumps(line) + "\n")
+    except OSError:
+        pass  # nowhere left to report to; the turn must still go on
+
+
+def last_problem(folder: Path) -> dict | None:
+    try:
+        lines = (folder / PROBLEMS_FILE).read_text(encoding="utf-8").splitlines()
+        return json.loads(lines[-1]) if lines else None
+    except (OSError, ValueError):
+        return None
+
+
+_SCHEMA = (
+    # 1: Memories and their keyword index.
+    (
+        """
+        CREATE TABLE memories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            text TEXT NOT NULL,
+            layer TEXT NOT NULL CHECK (layer IN ('company', 'workspace')),
+            workspace_id INTEGER,
+            recorded_by TEXT NOT NULL,
+            stated_by_owner INTEGER NOT NULL,
+            source_kind TEXT NOT NULL,
+            source_ref TEXT NOT NULL DEFAULT '',
+            recorded_at TEXT NOT NULL,
+            edited_at TEXT,
+            CHECK ((layer = 'workspace') = (workspace_id IS NOT NULL))
+        )
+        """,
+        "CREATE INDEX memories_by_place ON memories (layer, workspace_id, recorded_at)",
+        """
+        CREATE VIRTUAL TABLE memories_fts USING fts5(
+            text, content='memories', content_rowid='id', tokenize="porter unicode61 remove_diacritics 2"
+        )
+        """,
+        # Deleted words are wiped from the index, not just unlinked (spec 7.4: deleting is for real).
+        "INSERT INTO memories_fts (memories_fts, rank) VALUES ('secure-delete', 1)",
+        """
+        CREATE TRIGGER memories_added AFTER INSERT ON memories BEGIN
+            INSERT INTO memories_fts (rowid, text) VALUES (new.id, new.text);
+        END
+        """,
+        """
+        CREATE TRIGGER memories_removed AFTER DELETE ON memories BEGIN
+            INSERT INTO memories_fts (memories_fts, rowid, text) VALUES ('delete', old.id, old.text);
+        END
+        """,
+        """
+        CREATE TRIGGER memories_reworded AFTER UPDATE OF text ON memories BEGIN
+            INSERT INTO memories_fts (memories_fts, rowid, text) VALUES ('delete', old.id, old.text);
+            INSERT INTO memories_fts (rowid, text) VALUES (new.id, new.text);
+        END
+        """,
+    ),
+    # 2: the Workspace register, and which Agents have loaded the Brain.
+    (
+        """
+        CREATE TABLE workspaces (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+            created_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE workspace_agents (
+            workspace_id INTEGER NOT NULL,
+            agent_id TEXT NOT NULL,
+            role TEXT NOT NULL CHECK (role IN ('member', 'reader')),
+            PRIMARY KEY (workspace_id, agent_id)
+        )
+        """,
+        "CREATE TABLE agents_seen (agent_id TEXT PRIMARY KEY, at TEXT NOT NULL)",
+    ),
+    # 3: an Agent's report that the Owner said something is kept apart from the Owner's own hand,
+    # and an Agent is remembered with the version of the add-on it loaded.
+    (
+        "ALTER TABLE memories ADD COLUMN owner_reported INTEGER NOT NULL DEFAULT 0",
+        # Until now an Agent could set stated_by_owner itself. What the Owner later corrected stays theirs.
+        """
+        UPDATE memories SET owner_reported = 1, stated_by_owner = 0
+        WHERE stated_by_owner = 1 AND recorded_by != 'owner' AND edited_at IS NULL
+        """,
+        "ALTER TABLE agents_seen ADD COLUMN version INTEGER NOT NULL DEFAULT 0",
+    ),
+    # 4: the books. What each model call cost, what Agents asked to send outside, and JoyBot's settings.
+    (
+        """
+        CREATE TABLE spend (
+            call_id TEXT PRIMARY KEY,
+            agent TEXT NOT NULL,
+            at TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('turn', 'helper')),
+            model TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            input_tokens INTEGER NOT NULL,
+            output_tokens INTEGER NOT NULL,
+            cache_read_tokens INTEGER NOT NULL,
+            cache_write_tokens INTEGER NOT NULL,
+            cost_usd REAL
+        )
+        """,
+        "CREATE INDEX spend_by_time ON spend (at)",
+        """
+        CREATE TABLE approvals (
+            call_id TEXT PRIMARY KEY,
+            agent TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            tool TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            detail TEXT NOT NULL,
+            asked_at TEXT NOT NULL,
+            outcome TEXT,
+            decided_at TEXT
+        )
+        """,
+        "CREATE INDEX approvals_by_outcome ON approvals (outcome, asked_at)",
+        "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+    ),
+    (
+        # A tool call's id is unique only inside one conversation, and some models reuse it for the
+        # same command. A request gets a number of its own; its conversation and call id find it.
+        "ALTER TABLE approvals RENAME TO approvals_keyed_by_call",
+        "DROP INDEX approvals_by_outcome",
+        """
+        CREATE TABLE approvals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            call_id TEXT NOT NULL,
+            agent TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            tool TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            detail TEXT NOT NULL,
+            asked_at TEXT NOT NULL,
+            outcome TEXT,
+            decided_at TEXT
+        )
+        """,
+        """
+        INSERT INTO approvals (call_id, agent, session_id, tool, kind, summary, detail, asked_at, outcome, decided_at)
+        SELECT call_id, agent, session_id, tool, kind, summary, detail, asked_at, outcome, decided_at
+        FROM approvals_keyed_by_call ORDER BY asked_at, rowid
+        """,
+        "DROP TABLE approvals_keyed_by_call",
+        "CREATE INDEX approvals_by_outcome ON approvals (outcome, asked_at)",
+        "CREATE INDEX approvals_by_conversation ON approvals (session_id, call_id)",
+    ),
+    # 6: a call made on a subscription plan is told apart from one with no known price, and every
+    # call keeps the conversation it was made in (a Mission's cost is added up from its conversations).
+    (
+        "ALTER TABLE spend ADD COLUMN billing TEXT NOT NULL DEFAULT 'unknown'",
+        "UPDATE spend SET billing = 'priced' WHERE cost_usd IS NOT NULL",
+        "ALTER TABLE spend ADD COLUMN session_id TEXT NOT NULL DEFAULT ''",
+        "CREATE INDEX spend_by_conversation ON spend (session_id)",
+    ),
+    # 7: Missions. A Mission, the Tasks of its Plan as they are on Hermes's task board, and, for
+    # every model call made inside a Task, which Task that was.
+    (
+        """
+        CREATE TABLE missions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sentence TEXT NOT NULL,
+            workspace_id INTEGER NOT NULL,
+            lead TEXT NOT NULL,
+            lead_session TEXT NOT NULL DEFAULT '',
+            model TEXT NOT NULL DEFAULT '',
+            state TEXT NOT NULL,
+            finish_line TEXT NOT NULL DEFAULT '',
+            reviewer TEXT NOT NULL DEFAULT '',
+            started_at TEXT NOT NULL,
+            planned_at TEXT,
+            ended_at TEXT,
+            owners_call TEXT,
+            plan_refusal TEXT NOT NULL DEFAULT ''
+        )
+        """,
+        "CREATE INDEX missions_by_end ON missions (ended_at)",
+        """
+        CREATE TABLE mission_tasks (
+            mission_id INTEGER NOT NULL,
+            position INTEGER NOT NULL,
+            board_id TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            agent TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('task', 'review')),
+            what TEXT NOT NULL DEFAULT '',
+            finish_line TEXT NOT NULL DEFAULT '',
+            after TEXT NOT NULL DEFAULT '[]',
+            paused_for TEXT,
+            paused_at TEXT,
+            PRIMARY KEY (mission_id, position)
+        )
+        """,
+        "ALTER TABLE spend ADD COLUMN task TEXT NOT NULL DEFAULT ''",
+        "CREATE INDEX spend_by_task ON spend (task)",
+    ),
+    # 8: how many Plans of a Mission were refused. Every refusal is a model call the Owner pays
+    # for, so a Lead that cannot get its Plan right is stopped after a few.
+    ("ALTER TABLE missions ADD COLUMN plan_refusals INTEGER NOT NULL DEFAULT 0",),
+    # 9: rounds. A Mission the Owner sent back takes a new Plan, and the Tasks of the Plan before
+    # it are kept as history. A Task is now told apart by its Mission, its round and its number.
+    (
+        "ALTER TABLE missions ADD COLUMN round INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE mission_tasks RENAME TO mission_tasks_of_one_round",
+        """
+        CREATE TABLE mission_tasks (
+            mission_id INTEGER NOT NULL,
+            round INTEGER NOT NULL DEFAULT 1,
+            position INTEGER NOT NULL,
+            board_id TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            agent TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('task', 'review')),
+            what TEXT NOT NULL DEFAULT '',
+            finish_line TEXT NOT NULL DEFAULT '',
+            after TEXT NOT NULL DEFAULT '[]',
+            paused_for TEXT,
+            paused_at TEXT,
+            PRIMARY KEY (mission_id, round, position)
+        )
+        """,
+        """
+        INSERT INTO mission_tasks (mission_id, round, position, board_id, title, agent, kind, what, finish_line,
+            after, paused_for, paused_at)
+        SELECT mission_id, 1, position, board_id, title, agent, kind, what, finish_line, after, paused_for, paused_at
+        FROM mission_tasks_of_one_round
+        """,
+        "DROP TABLE mission_tasks_of_one_round",
+    ),
+    # 10: hand-offs to the Owner's own Claude Code or Codex program that are running now. They all
+    # draw on one subscription, so only so many may run at once, for the whole Company.
+    (
+        """
+        CREATE TABLE handoffs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            call_id TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            agent TEXT NOT NULL,
+            program TEXT NOT NULL,
+            started_at TEXT NOT NULL,
+            ended_at TEXT
+        )
+        """,
+        "CREATE INDEX handoffs_running ON handoffs (ended_at, started_at)",
+    ),
+)
+
+_COLUMNS = (
+    "id, text, layer, workspace_id, recorded_by, stated_by_owner, source_kind, source_ref, recorded_at, edited_at,"
+    " owner_reported"
+)
+
+
+def _is_busy(error: sqlite3.OperationalError) -> bool:
+    message = str(error).lower()
+    return "locked" in message or "busy" in message
+
+
+def _memory(row: tuple) -> Memory:
+    return Memory(
+        id=row[0], text=row[1], layer=row[2], workspace_id=row[3], recorded_by=row[4],
+        stated_by_owner=bool(row[5]), source_kind=row[6], source_ref=row[7], recorded_at=row[8], edited_at=row[9],
+        owner_reported=bool(row[10]),
+    )
+
+
+def _checked_text(text: str) -> str:
+    text = text.strip() if isinstance(text, str) else ""
+    if not text:
+        raise ValueError("A Memory cannot be empty.")
+    if len(text) > MAX_TEXT:
+        raise ValueError(f"A Memory can be at most {MAX_TEXT} characters.")
+    return text
+
+
+def _checked_place(layer: str, workspace_id: int | None) -> None:
+    if layer not in LAYERS:
+        raise ValueError("A Memory lives in Company memory or in a Workspace.")
+    if (layer == "workspace") != (workspace_id is not None):
+        raise ValueError("A Workspace Memory names its Workspace, and a Company Memory names none.")
+
+
+def _checked_name(name: str) -> str:
+    name = name.strip() if isinstance(name, str) else ""
+    if not name:
+        raise ValueError("A Workspace needs a name.")
+    if len(name) > MAX_WORKSPACE_NAME:
+        raise ValueError(f"A Workspace name can be at most {MAX_WORKSPACE_NAME} characters.")
+    return name
+
+
+def _agent_ids(agent_ids: Iterable[str]) -> list[str]:
+    return sorted({agent.strip() for agent in agent_ids if isinstance(agent, str) and agent.strip()})
+
+
+def _must_exist(db: sqlite3.Connection, workspace_id: int | None) -> None:
+    if workspace_id is not None and db.execute("SELECT 1 FROM workspaces WHERE id = ?", (workspace_id,)).fetchone() is None:
+        raise ValueError("There is no such Workspace.")
+
+
+class BrainStore:
+    """One connection to the store in `folder`. Safe to call from several threads."""
+
+    def __init__(
+        self,
+        folder: Path,
+        *,
+        now: Callable[[], str] = utc_now,
+        attempts: int = 5,
+        wait_s: float = 0.2,
+        busy_ms: int = 5000,
+    ) -> None:
+        self._folder = Path(folder)
+        self._now = now
+        self._lock = threading.RLock()
+        self._folder.mkdir(parents=True, exist_ok=True)
+        self._db = self._open(attempts, wait_s, busy_ms)
+
+    # ── opening ──────────────────────────────────────────────────────────────
+
+    def _open(self, attempts: int, wait_s: float, busy_ms: int) -> sqlite3.Connection:
+        # Two programs opening a brand-new file at the same moment: one of them is told
+        # the file is locked straight away, whatever the busy timeout. Trying again works.
+        for attempt in range(1, attempts + 1):
+            db = sqlite3.connect(
+                self._folder / STORE_FILE, timeout=busy_ms / 1000, isolation_level=None, check_same_thread=False
+            )
+            try:
+                db.execute(f"PRAGMA busy_timeout = {int(busy_ms)}")
+                db.execute("PRAGMA journal_mode = WAL")
+                db.execute("PRAGMA secure_delete = ON")
+                self._bring_up_to_date(db)
+                return db
+            except sqlite3.OperationalError as error:
+                db.close()
+                if not _is_busy(error) or attempt == attempts:
+                    raise
+                time.sleep(wait_s)
+            except BaseException:
+                db.close()
+                raise
+        raise AssertionError("unreachable")
+
+    @staticmethod
+    def _bring_up_to_date(db: sqlite3.Connection) -> None:
+        if db.execute("PRAGMA user_version").fetchone()[0] >= len(_SCHEMA):
+            return
+        # IMMEDIATE, so two first openers cannot both create the tables.
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            have = db.execute("PRAGMA user_version").fetchone()[0]
+            for step in _SCHEMA[have:]:
+                for statement in step:
+                    db.execute(statement)
+            db.execute(f"PRAGMA user_version = {len(_SCHEMA)}")
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK")
+            raise
+
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()
+
+    # ── writing ──────────────────────────────────────────────────────────────
+
+    def read(self, sql: str, values: tuple = ()) -> list[tuple]:
+        """The rows one question gives, for the parts of the add-on that keep their own tables."""
+        with self._lock:
+            return self._db.execute(sql, values).fetchall()
+
+    def write(self, work: Callable[[sqlite3.Connection], object]):
+        """Run `work` as one transaction. Nothing of it is kept unless all of it is."""
+        with self._lock:
+            for attempt in range(1, _WRITE_ATTEMPTS + 1):
+                try:
+                    self._db.execute("BEGIN IMMEDIATE")
+                except sqlite3.OperationalError as error:
+                    # With several programs writing, SQLite now and then says "locked" at once
+                    # instead of waiting out the busy timeout. Nothing has started, so ask again.
+                    if not _is_busy(error) or attempt == _WRITE_ATTEMPTS:
+                        raise
+                    time.sleep(_WRITE_WAIT_S * attempt)
+                    continue
+                try:
+                    result = work(self._db)
+                    self._db.execute("COMMIT")
+                    return result
+                except BaseException:
+                    self._db.execute("ROLLBACK")
+                    raise
+            raise AssertionError("unreachable")
+
+    def record(
+        self,
+        *,
+        text: str,
+        layer: str,
+        workspace_id: int | None,
+        recorded_by: str,
+        stated_by_owner: bool,
+        source_kind: str,
+        source_ref: str = "",
+        owner_reported: bool = False,
+    ) -> Memory:
+        text = _checked_text(text)
+        _checked_place(layer, workspace_id)
+        if source_kind not in SOURCE_KINDS:
+            raise ValueError("A Memory comes from a conversation, an Agent's notes or the Owner.")
+        if not recorded_by:
+            raise ValueError("A Memory names who recorded it.")
+        if stated_by_owner and recorded_by != OWNER:
+            raise ValueError("Only what the Owner typed or corrected counts as stated by the Owner.")
+
+        def work(db: sqlite3.Connection) -> int:
+            _must_exist(db, workspace_id)
+            return db.execute(
+                "INSERT INTO memories (text, layer, workspace_id, recorded_by, stated_by_owner, source_kind,"
+                " source_ref, recorded_at, owner_reported) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    text, layer, workspace_id, recorded_by, int(stated_by_owner), source_kind, source_ref,
+                    self._now(), int(owner_reported and not stated_by_owner),
+                ),
+            ).lastrowid
+
+        return self._existing(self.write(work))
+
+    def correct(self, memory_id: int, text: str) -> Memory:
+        """The Owner's correction: the new words replace the old, and count as stated by the Owner."""
+        text = _checked_text(text)
+        self._change(
+            memory_id, "text = ?, stated_by_owner = 1, owner_reported = 0, edited_at = ?", (text, self._now())
+        )
+        self._wipe_log()
+        return self._existing(memory_id)
+
+    def move(self, memory_id: int, *, layer: str, workspace_id: int | None) -> Memory:
+        _checked_place(layer, workspace_id)
+        self._change(memory_id, "layer = ?, workspace_id = ?", (layer, workspace_id), workspace_id=workspace_id)
+        return self._existing(memory_id)
+
+    def replace_note(self, *, recorded_by: str, old_text: str, new_text: str, within: Scope) -> Memory | None:
+        """An Agent rewrote one of its own notes: reword the Memory that came from it.
+
+        Only where that Agent may write now (`within`). A note the Owner moved elsewhere, or one
+        left in a Workspace the Agent no longer belongs to, is no longer the Agent's to change.
+        None when there is no such Memory.
+        """
+        new_text = _checked_text(new_text)
+        where, values = self._within(within)
+
+        def work(db: sqlite3.Connection) -> int | None:
+            row = db.execute(
+                "SELECT m.id FROM memories m WHERE m.source_kind = 'notes' AND m.recorded_by = ? AND m.text = ?"
+                f" AND m.stated_by_owner = 0 AND {where} ORDER BY m.id DESC LIMIT 1",
+                (recorded_by, old_text.strip(), *values),
+            ).fetchone()
+            if row is None:
+                return None
+            db.execute("UPDATE memories SET text = ?, edited_at = ? WHERE id = ?", (new_text, self._now(), row[0]))
+            return row[0]
+
+        memory_id = self.write(work)
+        if memory_id is None:
+            return None
+        self._wipe_log()
+        return self._existing(memory_id)
+
+    def delete(self, memory_id: int) -> bool:
+        """Remove a Memory for real: its row, its index entry, and the bytes they occupied."""
+        removed = self.write(lambda db: db.execute("DELETE FROM memories WHERE id = ?", (memory_id,)).rowcount > 0)
+        if removed:
+            self._wipe_log()
+        return removed
+
+    def _wipe_log(self) -> bool:
+        """Fold the write-ahead file into the store and empty it, so replaced or deleted words do not
+        linger there. Another program in the middle of a read holds it up; that lasts milliseconds,
+        so ask again a few times. False when it never got through (the next wipe takes it along)."""
+        with self._lock:
+            for _ in range(_WIPE_ATTEMPTS):
+                try:
+                    busy = self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+                except sqlite3.OperationalError:
+                    busy = 1
+                if not busy:
+                    return True
+                time.sleep(_WIPE_WAIT_S)
+        return False
+
+    def _change(self, memory_id: int, assignments: str, values: tuple, *, workspace_id: int | None = None) -> None:
+        def work(db: sqlite3.Connection) -> None:
+            _must_exist(db, workspace_id)
+            if db.execute(f"UPDATE memories SET {assignments} WHERE id = ?", (*values, memory_id)).rowcount == 0:
+                raise LookupError(f"There is no Memory {memory_id}.")
+
+        self.write(work)
+
+    # ── reading ──────────────────────────────────────────────────────────────
+
+    def get(self, memory_id: int) -> Memory | None:
+        with self._lock:
+            row = self._db.execute(f"SELECT {_COLUMNS} FROM memories WHERE id = ?", (memory_id,)).fetchone()
+        return None if row is None else _memory(row)
+
+    def _existing(self, memory_id: int) -> Memory:
+        memory = self.get(memory_id)
+        if memory is None:
+            raise LookupError(f"There is no Memory {memory_id}.")
+        return memory
+
+    @staticmethod
+    def _within(scope: Scope) -> tuple[str, list]:
+        """The SQL condition, on `m`, for what `scope` may see."""
+        if scope.everything:
+            return "1 = 1", []
+        ids = sorted(scope.workspace_ids)
+        parts = []
+        if scope.company:
+            parts.append("m.layer = 'company'")
+        if ids:
+            parts.append(f"(m.layer = 'workspace' AND m.workspace_id IN ({', '.join('?' * len(ids))}))")
+        return (f"({' OR '.join(parts)})", ids) if parts else ("1 = 0", [])
+
+    def search(
+        self, query: str, scope: Scope, *, limit: int = 20, prefix: bool = False, drop_common: bool = False
+    ) -> list[Memory]:
+        """Memories with any of the words in `query`, best match first.
+
+        What the Owner stated comes before a similar match an Agent recorded (spec 7.4), but
+        never before a clearly better one: a question must find its answer, not whatever the
+        Owner once said that shares a word with it. Then the newest.
+        """
+        match = fts_query(query, prefix=prefix, drop_common=drop_common)
+        if not match:
+            return []
+        where, values = self._within(scope)
+        columns = ", ".join(f"m.{column}" for column in _COLUMNS.split(", "))
+        with self._lock:
+            rows = self._db.execute(
+                f"SELECT {columns} FROM memories_fts JOIN memories m ON m.id = memories_fts.rowid"
+                f" WHERE memories_fts MATCH ? AND {where}"
+                # bm25 is negative, and more negative is better.
+                f" ORDER BY bm25(memories_fts) * (1.0 + {_OWNER_BOOST} * m.stated_by_owner), m.recorded_at DESC,"
+                " m.id DESC LIMIT ?",
+                (match, *values, int(limit)),
+            ).fetchall()
+        return [_memory(row) for row in rows]
+
+    def recent(self, scope: Scope, *, limit: int = 50) -> list[Memory]:
+        where, values = self._within(scope)
+        columns = ", ".join(f"m.{column}" for column in _COLUMNS.split(", "))
+        with self._lock:
+            rows = self._db.execute(
+                f"SELECT {columns} FROM memories m WHERE {where} ORDER BY m.recorded_at DESC, m.id DESC LIMIT ?",
+                (*values, int(limit)),
+            ).fetchall()
+        return [_memory(row) for row in rows]
+
+    def same(self, text: str, *, layer: str, workspace_id: int | None) -> Memory | None:
+        """The Memory in that place that already says exactly this (letter case and outer spaces aside), if any."""
+        with self._lock:
+            row = self._db.execute(
+                f"SELECT {_COLUMNS} FROM memories WHERE layer = ? AND workspace_id IS ? AND lower(text) = lower(?)"
+                " ORDER BY id LIMIT 1",
+                (layer, workspace_id, text.strip()),
+            ).fetchone()
+        return None if row is None else _memory(row)
+
+    def health(self) -> dict:
+        with self._lock:
+            return {
+                "sqlite": sqlite3.sqlite_version,
+                "journal": self._db.execute("PRAGMA journal_mode").fetchone()[0],
+                "memories": self._db.execute("SELECT count(*) FROM memories").fetchone()[0],
+            }
+
+    def counts(self, *, today_from: str) -> dict:
+        """How many Memories each layer holds, and how many were recorded since `today_from` (UTC)."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT coalesce(sum(layer = 'company'), 0), coalesce(sum(layer = 'workspace'), 0),"
+                " coalesce(sum(recorded_at >= ?), 0) FROM memories",
+                (today_from,),
+            ).fetchone()
+        return {"company": row[0], "workspace": row[1], "new_today": row[2]}
+
+    # ── the Workspace register ───────────────────────────────────────────────
+
+    def workspaces(self) -> list[Workspace]:
+        """Every Workspace, oldest first."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT w.id, w.name, (SELECT count(*) FROM memories m WHERE m.workspace_id = w.id)"
+                " FROM workspaces w ORDER BY w.id"
+            ).fetchall()
+            agents = self._db.execute(
+                "SELECT workspace_id, agent_id, role FROM workspace_agents ORDER BY agent_id"
+            ).fetchall()
+        return [
+            Workspace(
+                id=ident,
+                name=name,
+                member_ids=tuple(a for w, a, role in agents if w == ident and role == "member"),
+                reader_ids=tuple(a for w, a, role in agents if w == ident and role == "reader"),
+                memory_count=count,
+            )
+            for ident, name, count in rows
+        ]
+
+    def _workspace(self, workspace_id: int) -> Workspace:
+        for workspace in self.workspaces():
+            if workspace.id == workspace_id:
+                return workspace
+        raise LookupError(f"There is no Workspace {workspace_id}.")
+
+    def create_workspace(self, name: str) -> Workspace:
+        name = _checked_name(name)
+
+        def work(db: sqlite3.Connection) -> int:
+            try:
+                return db.execute(
+                    "INSERT INTO workspaces (name, created_at) VALUES (?, ?)", (name, self._now())
+                ).lastrowid
+            except sqlite3.IntegrityError:
+                raise ValueError(f'There is already a Workspace called "{name}".') from None
+
+        return self._workspace(self.write(work))
+
+    def rename_workspace(self, workspace_id: int, name: str) -> Workspace:
+        name = _checked_name(name)
+
+        def work(db: sqlite3.Connection) -> None:
+            try:
+                changed = db.execute("UPDATE workspaces SET name = ? WHERE id = ?", (name, workspace_id)).rowcount
+            except sqlite3.IntegrityError:
+                raise ValueError(f'There is already a Workspace called "{name}".') from None
+            if changed == 0:
+                raise LookupError(f"There is no Workspace {workspace_id}.")
+
+        self.write(work)
+        return self._workspace(workspace_id)
+
+    def set_members(self, workspace_id: int, agent_ids: Iterable[str]) -> Workspace:
+        """Make exactly these Agents the Members. A Reader who becomes a Member stops being a Reader."""
+        return self._set_role(workspace_id, "member", _agent_ids(agent_ids))
+
+    def set_readers(self, workspace_id: int, agent_ids: Iterable[str]) -> Workspace:
+        """Make exactly these Agents the Readers. An Agent that is a Member is left as a Member."""
+        return self._set_role(workspace_id, "reader", _agent_ids(agent_ids))
+
+    def _set_role(self, workspace_id: int, role: str, agents: list[str]) -> Workspace:
+        def work(db: sqlite3.Connection) -> None:
+            if db.execute("SELECT 1 FROM workspaces WHERE id = ?", (workspace_id,)).fetchone() is None:
+                raise LookupError(f"There is no Workspace {workspace_id}.")
+            db.execute("DELETE FROM workspace_agents WHERE workspace_id = ? AND role = ?", (workspace_id, role))
+            for agent in agents:
+                if role == "member":
+                    db.execute(
+                        "INSERT OR REPLACE INTO workspace_agents (workspace_id, agent_id, role) VALUES (?, ?, 'member')",
+                        (workspace_id, agent),
+                    )
+                else:
+                    db.execute(
+                        "INSERT OR IGNORE INTO workspace_agents (workspace_id, agent_id, role) VALUES (?, ?, 'reader')",
+                        (workspace_id, agent),
+                    )
+
+        self.write(work)
+        return self._workspace(workspace_id)
+
+    # ── which Agents are connected ───────────────────────────────────────────
+
+    def note_seen(self, agent_id: str, version: int = 0) -> None:
+        """That Agent has just loaded the Brain, at that version of the add-on."""
+        self.write(
+            lambda db: db.execute(
+                "INSERT INTO agents_seen (agent_id, at, version) VALUES (?, ?, ?)"
+                " ON CONFLICT (agent_id) DO UPDATE SET at = excluded.at, version = excluded.version",
+                (agent_id, self._now(), int(version)),
+            )
+        )
+
+    def seen_versions(self) -> dict[str, int]:
+        """The version of the add-on each Agent last loaded, by Agent id."""
+        with self._lock:
+            return dict(self._db.execute("SELECT agent_id, version FROM agents_seen ORDER BY agent_id").fetchall())
+
+    def seen(self) -> dict[str, str]:
+        """When each Agent last loaded the Brain, by Agent id."""
+        with self._lock:
+            return dict(self._db.execute("SELECT agent_id, at FROM agents_seen ORDER BY agent_id").fetchall())

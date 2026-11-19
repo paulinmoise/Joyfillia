@@ -5,7 +5,7 @@ import { configurePythonGatewayTicketClient, createLocalGatewayDials, createStal
 import { closeGatewayTicketBridges, createGatewayTicketResolver } from './local-gateway-python'
 import { createPluginWsUrlHandler } from './plugin-ws-url'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 const localGatewayDials = createLocalGatewayDials()
 configurePythonGatewayTicketClient(createGatewayTicketResolver(
   async () => ensureRuntime(await resolveHermesBackend([]), () => undefined), resolveHermesCwd))
@@ -1396,8 +1396,8 @@ const BOOT_FAKE_STEP_MS = (() => {
   return Math.max(120, raw)
 })()
 
-// GWIZABOT: with no name given, the app is GwizaApp in its About box, its menu and its notifications.
-const APP_NAME: string = IDENTITY_APP_NAME || process.env.HERMES_DESKTOP_APP_NAME || 'GwizaApp'
+// JOYBOT: with no name given, the app is Joyfillia in its About box, its menu and its notifications.
+const APP_NAME: string = IDENTITY_APP_NAME || process.env.HERMES_DESKTOP_APP_NAME || 'Joyfillia'
 const HUD_WINDOW_TITLE = `${APP_NAME} HUD`
 const TITLEBAR_HEIGHT = 34
 const MACOS_TRAFFIC_LIGHTS_HEIGHT = 14
@@ -1781,7 +1781,7 @@ Menu.setApplicationMenu(null)
 // need this, so gate it on Windows. (Fixes: desktop approval/turn notifications
 // never firing on Windows.)
 if (IS_WINDOWS) {
-  // GWIZABOT: Windows files GwizaApp's notifications under GwizaApp's own id, the one its installer uses.
+  // JOYBOT: Windows files Joyfillia's notifications under Joyfillia's own id, the one its installer uses.
   app.setAppUserModelId(PRODUCT_IDENTITY.appId)
 }
 
@@ -1990,7 +1990,7 @@ let bootProgressState = {
   error: null,
   fakeMode: BOOT_FAKE_MODE,
   isCloudBackendDown: false,
-  message: 'Waiting to start GwizaApp backend',
+  message: 'Waiting to start Joyfillia backend',
   phase: 'idle',
   progress: 0,
   retryable: false,
@@ -2798,7 +2798,7 @@ async function waitForUpdateToFinish() {
 
         await advanceBootProgress(
           'backend.update-wait',
-          'An update is still running — GwizaApp will start automatically when it finishes. Its progress is in logs/update.log.',
+          'An update is still running — Joyfillia will start automatically when it finishes. Its progress is in logs/update.log.',
           12
         )
 
@@ -2807,7 +2807,7 @@ async function waitForUpdateToFinish() {
 
       await advanceBootProgress(
         'backend.update-wait',
-        'An update is finishing — GwizaApp will start automatically when it completes…',
+        'An update is finishing — Joyfillia will start automatically when it completes…',
         12
       )
     },
@@ -2852,7 +2852,7 @@ async function waitForUpdateToFinish() {
       log: rememberLog
     })
   ) {
-    await advanceBootProgress('backend.update-restart', 'Restarting GwizaApp to load the updated app…', 14)
+    await advanceBootProgress('backend.update-restart', 'Restarting Joyfillia to load the updated app…', 14)
     // Park while the scheduled exit lands so this stale build never starts a
     // backend; the failsafe below only runs if the exit somehow does not.
     await new Promise(resolve => setTimeout(resolve, BUNDLE_SWAP_RELAUNCH_FAILSAFE_MS))
@@ -5059,7 +5059,7 @@ async function ensureRuntime(
     rememberLog('[bootstrap] REFUSING installer on a bundled install; payload missing or damaged — reinstall the app')
 
     const bundledError: Error & { isBootstrapFailure?: boolean } = new Error(
-      'This app bundles its own GwizaApp runtime, but the runtime files are missing or damaged. Reinstall GwizaApp to restore it.'
+      'This app bundles its own Joyfillia runtime, but the runtime files are missing or damaged. Reinstall Joyfillia to restore it.'
     )
 
     bundledError.isBootstrapFailure = true
@@ -5136,7 +5136,7 @@ async function ensureRuntime(
     bootstrapAbortController = null
 
     if (bootstrapResult.cancelled) {
-      const cancelledError = new Error('GwizaApp install was cancelled.') as any
+      const cancelledError = new Error('Joyfillia install was cancelled.') as any
       cancelledError.isBootstrapFailure = true
       cancelledError.bootstrapCancelled = true
       bootstrapFailure = cancelledError
@@ -5216,7 +5216,7 @@ function fetchJson(url, token, options: any = {}) {
         const timeoutMs = resolveTimeoutMs(options.timeoutMs, DEFAULT_FETCH_TIMEOUT_MS)
 
         if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-          reject(new Error(`Unsupported GwizaApp backend URL protocol: ${parsed.protocol}`))
+          reject(new Error(`Unsupported Joyfillia backend URL protocol: ${parsed.protocol}`))
 
           return
         }
@@ -5292,7 +5292,7 @@ function fetchJson(url, token, options: any = {}) {
 
         req.on('error', reject)
         req.setTimeout(timeoutMs, () => {
-          req.destroy(new Error(`Timed out connecting to GwizaApp backend after ${timeoutMs}ms`))
+          req.destroy(new Error(`Timed out connecting to Joyfillia backend after ${timeoutMs}ms`))
         })
 
         // From here the request goes on the wire: a later transport error can no
@@ -5336,7 +5336,7 @@ function fetchPublicJson(url, options: any = {}) {
         const timeoutMs = resolveTimeoutMs(options.timeoutMs, DEFAULT_FETCH_TIMEOUT_MS)
 
         if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-          reject(new Error(`Unsupported GwizaApp backend URL protocol: ${parsed.protocol}`))
+          reject(new Error(`Unsupported Joyfillia backend URL protocol: ${parsed.protocol}`))
 
           return
         }
@@ -5397,7 +5397,7 @@ function fetchPublicJson(url, options: any = {}) {
 
         req.on('error', reject)
         req.setTimeout(timeoutMs, () => {
-          req.destroy(new Error(`Timed out connecting to GwizaApp backend after ${timeoutMs}ms`))
+          req.destroy(new Error(`Timed out connecting to Joyfillia backend after ${timeoutMs}ms`))
         })
 
         // Past this point the request is on the wire — see fetchJson.
@@ -7224,7 +7224,7 @@ function fetchJsonViaOauthSession(url, options: any = {}) {
       }
 
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        reject(new Error(`Unsupported GwizaApp backend URL protocol: ${parsed.protocol}`))
+        reject(new Error(`Unsupported Joyfillia backend URL protocol: ${parsed.protocol}`))
 
         return
       }
@@ -7267,7 +7267,7 @@ function fetchJsonViaOauthSession(url, options: any = {}) {
           // already finished
         }
 
-        reject(new Error(`Timed out connecting to GwizaApp backend after ${timeoutMs}ms`))
+        reject(new Error(`Timed out connecting to Joyfillia backend after ${timeoutMs}ms`))
       }, timeoutMs)
 
       request.on('response', (res: Electron.IncomingMessage): void => {
@@ -8939,7 +8939,7 @@ async function buildRemoteConnection(
 
   if (!token) {
     throw new Error(
-      'Remote GwizaApp gateway is selected, but no session token is saved. ' +
+      'Remote Joyfillia gateway is selected, but no session token is saved. ' +
         'Open Settings → Gateway and save a token, or switch back to Local.'
     )
   }
@@ -10026,7 +10026,7 @@ async function testDesktopConnectionConfig(input: any = {}) {
             return {
               reachable: false,
               sshError: 'update-required',
-              error: 'Update GwizaApp on the remote host before connecting with Desktop SSH.'
+              error: 'Update Joyfillia on the remote host before connecting with Desktop SSH.'
             }
           }
 
@@ -11518,7 +11518,7 @@ async function startHermes(requestedProfile?: string, inheritsPrimary = false) {
   // otherwise SIGTERMs the running instance's live backend (#87295).
   if (!isPrimaryInstance) {
     rememberLog('[boot] non-primary instance: skipping backend machinery')
-    throw new Error('GwizaApp is already running in another window.')
+    throw new Error('Joyfillia is already running in another window.')
   }
 
   await reapOrphanedBackendsOnce()
@@ -11548,7 +11548,7 @@ async function startHermes(requestedProfile?: string, inheritsPrimary = false) {
   // E2E: simulate a boot failure without breaking the real backend. The boot
   // progresses a few steps, then fails with the given error message.
   if (BOOT_FAKE_ERROR) {
-    await advanceBootProgress('backend.resolve', 'Resolving GwizaApp backend', 8)
+    await advanceBootProgress('backend.resolve', 'Resolving Joyfillia backend', 8)
     const error = new Error(BOOT_FAKE_ERROR) as any
     error.isBootstrapFailure = true
     bootstrapFailure = error
@@ -11617,7 +11617,7 @@ async function startHermes(requestedProfile?: string, inheritsPrimary = false) {
         windowState: getWindowState
       })
 
-    await advanceBootProgress('backend.resolve', 'Resolving GwizaApp backend', 8)
+    await advanceBootProgress('backend.resolve', 'Resolving Joyfillia backend', 8)
     // Resolve for the desktop's primary profile so a per-profile remote
     // override on the active profile is honored (falls back to env / global).
 
@@ -11657,7 +11657,7 @@ async function startHermes(requestedProfile?: string, inheritsPrimary = false) {
       ensureLocalRuntime: backend =>
         ensureRuntime(backend, () => backendConnectionState.assertCurrentAttempt(connectionAttempt)),
       prepareLocalBackend: async () => {
-        await advanceBootProgress('backend.runtime', 'Resolving GwizaApp runtime', 28)
+        await advanceBootProgress('backend.runtime', 'Resolving Joyfillia runtime', 28)
 
         return resolveHermesBackend(backendArgs)
       },
@@ -11715,7 +11715,7 @@ async function startHermes(requestedProfile?: string, inheritsPrimary = false) {
 
     backendStartFailure = null
     rememberLog('[backend] Hermes gateway is ready')
-    updateBootProgress({ phase: 'backend.ready', message: 'GwizaApp gateway is ready', progress: 94, running: true, error: null })
+    updateBootProgress({ phase: 'backend.ready', message: 'Joyfillia gateway is ready', progress: 94, running: true, error: null })
     bootstrapRepairAttempt = 0
 
     // The primary descriptor names its own profile: a profile-less descriptor
@@ -12059,7 +12059,7 @@ function spawnSecondaryWindow({
     height: SESSION_WINDOW_MIN_HEIGHT,
     minWidth: SESSION_WINDOW_MIN_WIDTH,
     minHeight: SESSION_WINDOW_MIN_HEIGHT,
-    title: 'GwizaApp',
+    title: 'Joyfillia',
     titleBarStyle: 'hidden',
     titleBarOverlay: getTitleBarOverlayOptions(),
     trafficLightPosition: IS_MAC ? WINDOW_BUTTON_POSITION : undefined,
@@ -12164,7 +12164,7 @@ function spawnBrowserWindow(tabId) {
     height: BROWSER_WINDOW_HEIGHT,
     minWidth: BROWSER_WINDOW_MIN_WIDTH,
     minHeight: BROWSER_WINDOW_MIN_HEIGHT,
-    title: 'GwizaApp',
+    title: 'Joyfillia',
     titleBarStyle: 'hidden',
     titleBarOverlay: getTitleBarOverlayOptions(),
     trafficLightPosition: IS_MAC ? WINDOW_BUTTON_POSITION : undefined,
@@ -12276,7 +12276,7 @@ function createInstanceWindow(
     ...nextInstanceBounds(source),
     minWidth: WINDOW_MIN_WIDTH,
     minHeight: WINDOW_MIN_HEIGHT,
-    title: 'GwizaApp',
+    title: 'Joyfillia',
     titleBarStyle: 'hidden',
     titleBarOverlay: getTitleBarOverlayOptions(),
     trafficLightPosition: IS_MAC ? WINDOW_BUTTON_POSITION : undefined,
@@ -13361,7 +13361,7 @@ function createWindow() {
     ),
     minWidth: WINDOW_MIN_WIDTH,
     minHeight: WINDOW_MIN_HEIGHT,
-    title: 'GwizaApp',
+    title: 'Joyfillia',
     // Frameless title bar on every platform so the renderer can paint the
     // "hide sidebar" button (and other left-side titlebar tools) flush with
     // the top edge — matching the macOS layout where the traffic lights sit
@@ -13726,7 +13726,7 @@ function createWindow() {
         const exit = details?.exitCode === undefined ? '' : `, exit code ${String(details.exitCode)}`
         rememberLog(`[renderer:main] renderer terminated while live (reason=${reason}${exit}); surfacing recovery page`)
         void loadRendererLoadErrorPage(mainWindow, {
-          title: 'GwizaApp desktop UI was terminated',
+          title: 'Joyfillia desktop UI was terminated',
           errorDescription:
             `The desktop UI process was terminated unexpectedly (reason: ${reason}${exit}). ` +
             'Your sessions and the background gateway are unaffected — reload to continue.',
@@ -14056,7 +14056,7 @@ ipcMain.handle('hermes:window:openInTerminal', async (_event, sessionId, opts) =
     const backend = await resolveHermesBackend(tuiResumeArgs(sessionId.trim(), profile || undefined))
 
     if (!backend.command) {
-      return { ok: false, error: 'GwizaApp is not installed yet' }
+      return { ok: false, error: 'Joyfillia is not installed yet' }
     }
 
     const { cwd } = sanitizeWorkspaceCwd(opts?.cwd)
@@ -16610,7 +16610,7 @@ ipcMain.handle('hermes:quick-entry:submit', (event, payload) => {
   }
 
   if (!mainWindow || mainWindow.isDestroyed()) {
-    return { code: 'no-primary', message: 'The primary GwizaApp window is unavailable.', ok: false, retryable: true }
+    return { code: 'no-primary', message: 'The primary Joyfillia window is unavailable.', ok: false, retryable: true }
   }
 
   const target =
@@ -17225,7 +17225,7 @@ async function runDesktopUninstall(mode: string): Promise<DesktopUninstallResult
     return {
       ok: false,
       error: 'agent-missing',
-      message: `Can't run the uninstaller: no GwizaApp agent venv at ${VENV_ROOT}.`
+      message: `Can't run the uninstaller: no Joyfillia agent venv at ${VENV_ROOT}.`
     }
   }
 

@@ -1,0 +1,83 @@
+export const settings = {
+  title: 'Settings',
+  subtitle: 'Who your Company is, what it may spend, and the keys your Agents use.',
+  company: {
+    title: 'Your Company',
+    note: 'Your Agents are told these names. They email you at the address you give here.',
+    name: "Your Company's name",
+    owner: 'Your name',
+    email: 'Where your Agents email you',
+    emailPlaceholder: 'you@example.com',
+    save: 'Save',
+    saved: 'Saved',
+    notTold: (names: string[]) => `Saved, but ${names.join(', ')} could not be told yet. Save again to retry.`,
+    failed: "That didn't save. Try again.",
+    unknown: "Your Company's names cannot be read right now.",
+    loading: 'Reading…'
+  },
+  budgets: {
+    title: 'Budgets',
+    company: 'Whole Company, per day',
+    agent: 'Each Agent, per day',
+    noLimit: 'No limit',
+    noLimitSet: 'No limit is set.',
+    placeholder: 'No limit',
+    save: 'Save',
+    saved: 'Saved',
+    note: 'An Agent that reaches a Budget pauses and asks you.',
+    estimate: "Amounts are estimates from each model's list price, not your provider's bill.",
+    today: 'Today',
+    companyRow: 'Whole Company',
+    of: (spent: string, budget: string) => `${spent} of ${budget}`,
+    spentOnly: (spent: string) => `${spent} today`,
+    nothingYet: 'Nothing spent yet today.',
+    unpriced: (n: number, models: string[]) =>
+      `${n} ${n === 1 ? 'call' : 'calls'} today could not be priced (${models.join(', ')}). ${n === 1 ? 'It is' : 'They are'} not counted.`,
+    notPriced: (n: number) => `${n} ${n === 1 ? 'call' : 'calls'} not priced`,
+    notPricedShort: (n: number) => `${n} not priced`,
+    onPlan: (n: number) => `${n} ${n === 1 ? 'call' : 'calls'} on your plan`,
+    onPlanShort: (n: number) => `${n} on your plan`,
+    onPlanNote: (n: number) =>
+      `${n} ${n === 1 ? 'call today was' : 'calls today were'} made on your plan. ${n === 1 ? 'It is' : 'They are'} in no Budget: the plan has its own limits.`,
+    reached: {
+      company: "Today's Company Budget is used up.",
+      agent: (name: string) => `${name} has used up today's Budget.`,
+      unpriced: (n: number) =>
+        `${n} ${n === 1 ? 'call today has' : 'calls today have'} no known price, so no Budget counts ${n === 1 ? 'it' : 'them'}.`
+    },
+    failed: "That didn't save. Try again.",
+    unknown: 'Spending cannot be read right now.',
+    loading: 'Reading spending…'
+  },
+  email: {
+    title: 'Agent email',
+    note: 'An Agent reads and sends email through AgentMail with its own key. The key goes straight to the engine and is never shown again. Every email an Agent wants to send waits for your Approval.',
+    has: 'Has a key',
+    none: 'No key yet',
+    unknown: "Can't tell right now",
+    label: (name: string) => `AgentMail key for ${name}`,
+    placeholder: 'Paste the AgentMail key',
+    save: 'Save',
+    replace: 'Replace',
+    remove: 'Remove',
+    saved: 'Saved',
+    removed: 'Removed',
+    empty: 'Paste a key first.',
+    failed: "The engine didn't take that key. Try again.",
+    removeFailed: "That key couldn't be removed. Try again.",
+    /** A conversation that is awake keeps the tools it started with; it has the new ones when it next wakes. */
+    savedLater: (name: string) =>
+      `Saved. ${name} can use email. If ${name} is at work right now, its email tools arrive once it has rested.`,
+    notConnected: (name: string) => `The key is saved, but ${name} couldn't be given its email tools. Save the key again to retry.`,
+    test: 'Send a test email',
+    testFailed: "That request didn't go out. Try again.",
+    /** Sent to the Agent's own conversation, as if the Owner had typed it. It names no address. */
+    testRequest:
+      'Please test your email. Look up your own inbox with your AgentMail tools, then send one short test email from your own inbox to that same address and to nobody else, with the subject "JoyBot test". I will be asked to approve it. Tell me in one line when it has gone.'
+  },
+  hermes: {
+    title: 'Models and other keys',
+    note: 'Model providers and the keys for built-in tools are in the engine settings.',
+    open: 'Open engine settings'
+  }
+} as const

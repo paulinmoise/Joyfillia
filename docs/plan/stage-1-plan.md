@@ -6,8 +6,8 @@ The design says what is built. This page says how, in what order, and how each s
 
 ## How every step is worked
 
-1. **Tests first** for GwizaApp's own parts. A part is written to make its test pass.
-2. **The checks** of [GWIZAAPP.md](../../GWIZAAPP.md) are run: the engine's folders unchanged, the types, the lint, GwizaApp's own screens' tests, the add-on's tests. The full run of every test (about 40 minutes) is made at the end of steps 1, 2, 5 and 8.
+1. **Tests first** for Joyfillia's own parts. A part is written to make its test pass.
+2. **The checks** of [JOYFILLIA.md](../../JOYFILLIA.md) are run: the engine's folders unchanged, the types, the lint, Joyfillia's own screens' tests, the add-on's tests. The full run of every test (about 40 minutes) is made at the end of steps 1, 2, 5 and 8.
 3. **The real app.** The step is walked on the development data folder, and a picture of the real screen is shown to the Owner beside its drawing, with every difference named.
 4. **Commit, pull, push.** Then the ledger and [what is built](../engineering/what-is-built.md) are brought up to date.
 
@@ -17,10 +17,10 @@ A step that is not finished is not called finished. A part that cannot be made t
 
 Each is in the [ledger](../decisions/ledger.md) as a ruling made for the Owner.
 
-- **The window is not written new.** The engine's app already lays a window out in panes that fold and resize. GwizaApp's rail and list go in its left pane, the work in its middle pane, and its preview, files and terminal panes become the tool panel, in GwizaApp's look.
-- **A Session is one of the engine's conversations**, started in the Workspace's folder with one Agent. Nothing new is stored for what is said in it. GwizaApp keeps only which Workspace it belongs to, its place in the list, and whether it is closed.
-- **An Agent keeps its standing conversation.** It is reached from the GwizaBot staff in the list, as today. Missions and the Chief of Staff's box go on using it.
-- **A Workspace's folder is kept in GwizaApp's store**, beside its name. This is the one change to the add-on in stage 1.
+- **The window is not written new.** The engine's app already lays a window out in panes that fold and resize. Joyfillia's rail and list go in its left pane, the work in its middle pane, and its preview, files and terminal panes become the tool panel, in Joyfillia's look.
+- **A Session is one of the engine's conversations**, started in the Workspace's folder with one Agent. Nothing new is stored for what is said in it. Joyfillia keeps only which Workspace it belongs to, its place in the list, and whether it is closed.
+- **An Agent keeps its standing conversation.** It is reached from the JoyBot staff in the list, as today. Missions and the Chief of Staff's box go on using it.
+- **A Workspace's folder is kept in Joyfillia's store**, beside its name. This is the one change to the add-on in stage 1.
 - **The first Agent's tag stays `@gbot`.** It is saved in Rooms that exist; changing it is not part of the name.
 
 ## Step 0. Measure, before step 2
@@ -38,22 +38,22 @@ Read from the code, the engine's app seems to have nearly everything stage 1 sho
 | The three levels of "Asks first": whether each can be set for one conversation or only for one Agent, and whether "read only" exists | "Asks first" (step 5) |
 | A write outside the folder, by the file tools and by a command | The promise on New Workspace (step 4) |
 | The banner and the sound when an Agent finishes while another page is open | Step 7 |
-| The search box: whether GwizaApp can put its own rows in it and leave the engine's out | Quick actions (step 7) |
+| The search box: whether Joyfillia can put its own rows in it and leave the engine's out | Quick actions (step 7) |
 | The effort setting, the dial of how full a conversation is, and the summary of a long one | Step 5 |
 
 If a line fails, the step that needs it is changed in this plan before it is built, and the Owner is told what he will get in its place.
 
-Already known from the code, to be confirmed: a limit to one folder exists only for the file tools and only for the whole engine at once, and a command in the terminal is not held by it. So "Agents change files in this folder only" must be held by GwizaApp's own guard for the tools it knows, and the page that explains it must say that a command the Agent runs can still reach outside.
+Already known from the code, to be confirmed: a limit to one folder exists only for the file tools and only for the whole engine at once, and a command in the terminal is not held by it. So "Agents change files in this folder only" must be held by Joyfillia's own guard for the tools it knows, and the page that explains it must say that a command the Agent runs can still reach outside.
 
 ## Step 1. The name
 
 **Built on 19 November 2026.** What was done and what stayed is in [what is built](../engineering/what-is-built.md#stage-1-step-1-the-name-19-november-2026).
 
-**Built.** GwizaApp in the window's title, the first run, every message and the app's own details. GwizaBot stays the heading of the staff. The short name the engine's kept screens use today is replaced in the wording of 147 marked files.
+**Built.** Joyfillia in the window's title, the first run, every message and the app's own details. JoyBot stays the heading of the staff. The short name the engine's kept screens use today is replaced in the wording of 147 marked files.
 
-**Not touched.** The marker `GWIZABOT:`, the folder names, the first Agent's tag, and the names inside the data folder.
+**Not touched.** The marker `JOYBOT:`, the folder names, the first Agent's tag, and the names inside the data folder.
 
-**Done when.** No screen, message or window title shows the old short name. A search of the interface's wording finds none. The four engine tests that our earlier edit of the name broke pass again. A first start on the fresh data folder says GwizaApp from its first screen.
+**Done when.** No screen, message or window title shows the old short name. A search of the interface's wording finds none. The four engine tests that our earlier edit of the name broke pass again. A first start on the fresh data folder says Joyfillia from its first screen.
 
 ## Step 2. The window in four parts
 
@@ -75,7 +75,7 @@ Already known from the code, to be confirmed: a limit to one folder exists only 
 
 ## Step 4. Workspaces as folders
 
-**Built.** New Workspace as drawn: the folder, the name, the tile. The folder kept in the store. A Workspace that has none asks for one the first time it is opened. The Workspace's tile on the rail and its page in the list. GwizaApp's guard refuses a change outside the folder by the tools it knows.
+**Built.** New Workspace as drawn: the folder, the name, the tile. The folder kept in the store. A Workspace that has none asks for one the first time it is opened. The Workspace's tile on the rail and its page in the list. Joyfillia's guard refuses a change outside the folder by the tools it knows.
 
 **Changes the add-on.** One new field, with its tests; the add-on's version goes up; the engine is restarted once, after a look at Approvals.
 
@@ -91,7 +91,7 @@ Already known from the code, to be confirmed: a limit to one folder exists only 
 - The conversation with no bubbles: a face and a name at the start of every line. Under a reply, what the Agent made and ran, with "Show". The line of what it does now, with "Open the terminal". On a reply: copy, reply, the time it took.
 - The message box: the queue, "Asks first", "Thinks hard", the dial, and commands typed with `/`.
 
-**Reused.** The engine app's conversation, its queue, its settings for asking and for effort, its dial and its summary. They are given GwizaApp's look and words, not written again.
+**Reused.** The engine app's conversation, its queue, its settings for asking and for effort, its dial and its summary. They are given Joyfillia's look and words, not written again.
 
 **Done when.** Two Sessions in one Workspace work at once and each shows its own state. The app is closed in the middle and both are found as they were. A message typed during work waits and can be moved, held and sent now. With "Asks first" on, a change waits for the Owner. A send from a Session still waits for his Approval, and a Budget still stops spending.
 
@@ -99,7 +99,7 @@ Already known from the code, to be confirmed: a limit to one folder exists only 
 
 In this order: terminal, files, preview.
 
-**Built.** The panel in GwizaApp's look, with its tabs in the bar. Terminal: the Agent's commands as they run, and a terminal of the Owner's own. Files: as drawn, with the changed marks and a file opened to read and edit. Preview: the page at the size of a desktop, a tablet or a phone, and a picture of it sent into the conversation. The panel is hidden until there is something to show, opens by itself when the Agent first makes something, and can fill the window.
+**Built.** The panel in Joyfillia's look, with its tabs in the bar. Terminal: the Agent's commands as they run, and a terminal of the Owner's own. Files: as drawn, with the changed marks and a file opened to read and edit. Preview: the page at the size of a desktop, a tablet or a phone, and a picture of it sent into the conversation. The panel is hidden until there is something to show, opens by itself when the Agent first makes something, and can fill the window.
 
 **Left out until its stage.** "Comment" and "Share" on the preview; the Brain and plugins as panels.
 
@@ -125,9 +125,9 @@ In this order: terminal, files, preview.
 
 | Risk | What is done |
 |---|---|
-| The engine's conversation cannot be given the drawn look without editing many of its files | The look is given from GwizaApp's own stylesheet first. Each edit to an engine app file is small and marked. If a part needs more than that, it keeps the engine's shape in GwizaApp's colours, and the Owner is shown the difference |
+| The engine's conversation cannot be given the drawn look without editing many of its files | The look is given from Joyfillia's own stylesheet first. Each edit to an engine app file is small and marked. If a part needs more than that, it keeps the engine's shape in Joyfillia's colours, and the Owner is shown the difference |
 | "Asks first" can be set only for an Agent, not for one Session | The box says so in plain words, and the setting is the Agent's |
-| "Read only" does not exist in the engine | It is held by GwizaApp's guard for the tools it knows, or left out and said so |
+| "Read only" does not exist in the engine | It is held by Joyfillia's guard for the tools it knows, or left out and said so |
 | A hold on the folder cannot cover commands | New Workspace keeps its promise for file tools; the explaining page says what a command can still do |
 | An engine restart loses a waiting Approval | Approvals is looked at before every restart; none is made while a request waits |
 | The name change breaks tests that look for the old wording | The tests are changed with the wording, in the same commit, and the full run is made at the end of step 1 |

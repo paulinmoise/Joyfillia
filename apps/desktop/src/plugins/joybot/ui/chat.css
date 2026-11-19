@@ -1,0 +1,133 @@
+/* A conversation under JoyBot's skin, after the Room drawing: one sheet of
+   hero glass on the paper, what the Owner said in ink on the right, a white
+   field to type in.
+
+   The conversation screen is Hermes's. Nothing in its components is changed
+   for this: every rule here hangs on Hermes's own `data-slot` names and holds
+   only while JoyBot's skin is on, so any other skin shows Hermes's own look.
+   After a Hermes update, check the names still exist:
+   `git grep -n "data-chat-surface\|aui_user-message-root\|composer-dock\|card-stack-surface\|data-sticky-prompt-clip"`. */
+
+/* The page sits on the same paper as JoyBot's own pages, and its corners
+   are JoyBot's round ones (Hermes's are a fifth of the size). */
+:root[data-hermes-theme='joybot'] [data-chat-surface] {
+  --ui-chat-surface-background: transparent;
+  --radius-scalar: 0.75;
+  background-color: var(--color-canvas);
+  background-image: var(--canvas-paper-image);
+  background-size: var(--canvas-paper-size);
+  background-repeat: no-repeat, repeat;
+  background-attachment: fixed;
+}
+
+/* The sheet. It stands 12px off the window's edge like the sidebar beside it. */
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='thread'] {
+  height: calc(100% - 24px);
+  margin: 12px 12px 12px 6px;
+  border: 1.5px solid rgb(255 255 255 / 0.95);
+  border-radius: var(--radius-card);
+  background-color: rgb(255 255 255 / 0.44);
+  backdrop-filter: blur(var(--blur-hero));
+}
+
+/* What the Owner said: an ink bubble on the right, no wider than the drawing's. */
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='aui_user-message-root'] [data-slot='popover-anchor'] {
+  width: fit-content;
+  max-width: min(32.5rem, 86%);
+  margin-left: auto;
+}
+
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='aui_user-message-root'] .composer-human-message {
+  --dt-user-bubble: var(--color-ink);
+  --ui-text-secondary: var(--color-on-ink);
+  --ui-text-tertiary: var(--color-on-ink-muted);
+  padding: 0.625rem 1rem;
+  border-color: transparent;
+  border-radius: var(--radius-group) var(--radius-group) 4px var(--radius-group);
+  color: var(--color-on-ink);
+}
+
+/* The time and the undo button that show on hover. Hermes lays them over the
+   bubble's last line, which was empty in a bubble as wide as the page; in a
+   bubble that hugs its words they would cover the words, so they sit under it. */
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='aui_user-message-root'] [data-slot='popover-anchor'] > .absolute:has(> time) {
+  top: calc(100% + 1px);
+  right: 0.25rem;
+  bottom: auto;
+  background-color: transparent;
+}
+
+/* Hermes cuts text off as it slides under a pinned message, which was hidden
+   by a bubble as wide as the page. Under a bubble on the right the cut shows,
+   so the text fades out instead. */
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-sticky-prompt-clip] {
+  clip-path: none;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent var(--sticky-prompt-clip),
+    #000 calc(var(--sticky-prompt-clip) + 14px)
+  );
+}
+
+/* Where the Owner types: the white field, inside the sheet. The numbers place
+   it 14px in from the sheet's sides and 16px up from its foot. */
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='composer-dock'] {
+  bottom: 16px;
+  left: calc(50% - 3px);
+  width: calc(100% - 36px);
+}
+
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='composer-root'] {
+  --composer-fill: rgb(255 255 255 / 0.7);
+  border-radius: var(--radius-group);
+}
+
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='composer-surface'] {
+  border-color: rgb(255 255 255 / 0.95);
+}
+
+/* The last message clears the field by as much as the field was raised. */
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='aui_composer-clearance'] {
+  margin-bottom: 16px;
+}
+
+/* A request waiting for the Owner: a bright card with a pill to say yes and a
+   pill to say no. The card stays solid, because cards stack behind it. */
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='card-stack-surface'] {
+  border-color: rgb(255 255 255);
+  border-radius: var(--radius-row);
+  background-color: #fbfaf7;
+}
+
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='tool-approval-actions'] {
+  gap: 0.5rem;
+  padding: 0.25rem 0.75rem 0.75rem;
+}
+
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='tool-approval-actions'] [data-slot='button'] {
+  height: 2rem;
+  padding-inline: 1rem;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='tool-approval-actions'] [data-approval-deny] {
+  border: 1.5px solid var(--color-ink);
+  color: var(--color-ink);
+}
+
+/* The empty page's wordmark, in JoyBot's heading face. */
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='aui_intro'] .wordmark {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+/* People who ask for less transparency get a solid sheet. */
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='thread'] {
+    background-color: rgb(250 247 242 / 0.96);
+    backdrop-filter: none;
+  }
+}

@@ -1,4 +1,4 @@
-# GwizaApp: Free and Pro
+# Joyfillia: Free and Pro
 
 Status: approved by the Owner on 19 November 2026 ("Yes I approve the pricing suggestions"). He had asked for limits on Workspaces, Sessions and teams for people who do not pay, and left the numbers to judgement: "what will be a good bargain for the user". They can still change until stage 7.
 
@@ -16,14 +16,14 @@ Free must let a person finish real work, and feel a team of Agents once, with no
 | Workspaces | 3 | no limit |
 | Open Sessions in each Workspace | 5 | no limit |
 | A team at work | 1 Lead with 3 workers | no limit |
-| GwizaBot Agents (the standing staff) | 4, the Chief of Staff included | up to 100 |
+| JoyBot Agents (the standing staff) | 4, the Chief of Staff included | up to 100 |
 | Published links | 3 | no limit |
 | Live links open at once | 1 | 25 |
 | Computers | no account needed | 2 |
 | Your own AI | always | always |
 
 - **Why four Agents:** a Mission needs a Lead, an Agent that does the work, and a different Agent for the Review. Four lets a person run one whole Mission with its Review, free.
-- **Never limited:** the Brain, Approval, Budgets, Rooms, Loops, the Library, plugins and Connectors. They cost GwizaApp nothing to give, and they are what makes a person stay.
+- **Never limited:** the Brain, Approval, Budgets, Rooms, Loops, the Library, plugins and Connectors. They cost Joyfillia nothing to give, and they are what makes a person stay.
 - **Workers are Sessions.** On Free, a Lead with three workers leaves one more Session open in that Workspace.
 - **Only open Sessions count.** Closed ones, kept to read, do not.
 
@@ -49,7 +49,7 @@ For a person with no plan and no key. In the first public release, at the Owner'
 - **A small starter credit, once, for a new account**, enough for a first small Mission on a cheap model. Without it a person with no plan and no key can do nothing in their first fifteen minutes.
 - The model picker shows what a usual turn costs in credits, before the turn.
 - Work on credits is money, so it counts in the Budgets. Work on a plan does not.
-- About a fifth of what is paid has to stay with GwizaApp, to cover the payment company's fee, payments that fail, misuse and the starter credits. How many credits a dollar buys is fixed from that when stage 7 is designed.
+- About a fifth of what is paid has to stay with Joyfillia, to cover the payment company's fee, payments that fail, misuse and the starter credits. How many credits a dollar buys is fixed from that when stage 7 is designed.
 - Hosted pictures, video and voice can follow the same way later.
 
 ## Still to settle

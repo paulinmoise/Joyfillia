@@ -63,7 +63,7 @@ import {
   STREAM_DELTA_FLUSH_MS
 } from './utils'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 interface MessageStreamOptions {
   activeGatewayProfile?: string
@@ -1192,7 +1192,7 @@ export function useMessageStream({
         const streamId = state.streamId ?? `assistant-error-${Date.now()}`
         const groupId = state.pendingBranchGroup ?? undefined
         const prev = state.messages
-        const error = errorMessage.trim() || 'GwizaApp reported an error'
+        const error = errorMessage.trim() || 'Joyfillia reported an error'
         // The `error` event carries no descriptor; the dispatcher may recover
         // one from the text (SESSION_NOT_OWNED, disk_full) so the card gates
         // its buttons like a classified turn.

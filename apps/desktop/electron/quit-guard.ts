@@ -1,4 +1,4 @@
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 // Quitting with a turn in flight kills the backend mid-tool-call: the work is
 // lost, and anything the agent had half-written to disk stays half-written.
 // Renderers publish what they're running; the main process asks before it lets
@@ -121,12 +121,12 @@ export function quitPromptFor(
       lines.length > 0 ? '' : null,
       backendOwned
         ? 'Quitting stops the agent mid-turn. Any work it has not finished writing is lost.'
-        : 'The agent keeps running on the gateway. Quitting only closes GwizaApp on this computer; reconnect later to see the results.'
+        : 'The agent keeps running on the gateway. Quitting only closes Joyfillia on this computer; reconnect later to see the results.'
     ]
       .filter(line => line !== null)
       .join('\n')
       .trim(),
-    message: work.count === 1 ? 'GwizaApp is still working on 1 chat.' : `GwizaApp is still working on ${work.count} chats.`
+    message: work.count === 1 ? 'Joyfillia is still working on 1 chat.' : `Joyfillia is still working on ${work.count} chats.`
   }
 }
 

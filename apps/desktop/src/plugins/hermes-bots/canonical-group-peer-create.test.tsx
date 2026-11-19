@@ -118,7 +118,7 @@ it('seats a Bot from another connection: the room on this gateway, the invitatio
     ['local', 'groups.create'], ['mini', 'groups.peer.invite'], ['local', 'groups.peer.register']])
   // Two default Bots: the one from Mac Mini joins under a handle and name that say where it runs.
   expect(create.members).toEqual([
-    // GWIZABOT: the first Agent joins a room as @gbot.
+    // JOYBOT: the first Agent joins a room as @gbot.
     { member_id: 'default', profile: 'default', handle: 'gbot', target: { kind: 'local', profile: 'default' } },
     { member_id: 'gbot-mac-mini', profile: 'default', handle: 'gbot-mac-mini', display_name: 'Gwiza · Mac Mini',
       target: { kind: 'peer', peer_id: 'install:3f2a0000000000000000000000000000', installation_id: 'install:3f2a0000000000000000000000000000', profile: 'default',
@@ -157,9 +157,9 @@ it.each([
 })
 
 it.each([
-  ['uses classic groups', { driver: false, persistent_process: false }, 'GwizaApp on This device is too old to run group chats. Update GwizaApp there, then retry.'],
+  ['uses classic groups', { driver: false, persistent_process: false }, 'Joyfillia on This device is too old to run group chats. Update Joyfillia there, then retry.'],
   ['ends with Desktop', { ...HOME, persistent_process: false },
-    'GwizaApp on This device can’t seat bots from other computers yet. Update GwizaApp there and run its gateway (hermes gateway run), then retry.']
+    'Joyfillia on This device can’t seat bots from other computers yet. Update Joyfillia there and run its gateway (hermes gateway run), then retry.']
 ])('never makes a Desktop-driven group chat when the owner %s: it says what to change and offers Retry', async (_case, capabilities, words) => {
   gateways(home(method => method === 'groups.capabilities' ? capabilities : undefined))
   const { baseElement } = render(<CreateGroupChatDialog onClose={vi.fn()} open roster={roster} />)
@@ -409,7 +409,7 @@ it.each(['owner', 'lender'])('keeps the draft and a working Retry after a failed
   if (failing === 'owner') {
     offline = true
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create group (2)' })) })
-  } else {expect(screen.getByText('Could not check Mac Mini. Make sure GwizaApp is running there, then retry.')).toBeTruthy()}
+  } else {expect(screen.getByText('Could not check Mac Mini. Make sure Joyfillia is running there, then retry.')).toBeTruthy()}
 
   expect((screen.getByRole('button', { name: 'Create group (2)' }) as HTMLButtonElement).disabled).toBe(true)
   expect(dialog.baseElement.querySelector('[data-group-engine="desktop"]')).toBeNull()

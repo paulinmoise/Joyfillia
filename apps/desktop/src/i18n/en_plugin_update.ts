@@ -1,6 +1,6 @@
 import type { PluginUpdateTranslations } from './types_plugin_update'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 /** Copy for updating an installed plugin (Plugins tab): catalog re-pin consent and the security-scan override. */
 export const enPluginUpdate: PluginUpdateTranslations = {
@@ -14,7 +14,7 @@ export const enPluginUpdate: PluginUpdateTranslations = {
     pickerTitle: (name: string) => `Choose a folder for ${name}`,
     pickerButton: 'Allow access',
     refusedProtected: (name: string) =>
-      `${name} cannot use that folder: it holds GwizaApp settings, keys or plugin data. Choose a folder that does not contain them.`,
+      `${name} cannot use that folder: it holds Joyfillia settings, keys or plugin data. Choose a folder that does not contain them.`,
     loadFailed: (name: string) => `Could not load the folders shared with ${name}.`
   },
   updateToPin: (sha: string) => `Update to ${sha}`,

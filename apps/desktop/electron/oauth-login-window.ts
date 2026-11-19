@@ -20,7 +20,7 @@
 
 import type { LoginAttempt } from './oauth-login-flights'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 export interface OauthLoginWindowLike {
   destroy: () => void
@@ -117,7 +117,7 @@ export function startOauthLoginWindow<S>(
     try {
       win = deps.createWindow({
         session,
-        title: silent ? 'Connecting to Hermes Cloud agent…' : 'Sign in to GwizaApp gateway',
+        title: silent ? 'Connecting to Hermes Cloud agent…' : 'Sign in to Joyfillia gateway',
         // Silent windows start hidden: the auto-SSO chain normally finishes
         // in well under a second and never needs to be seen.
         show: !silent && !hiddenRecovery

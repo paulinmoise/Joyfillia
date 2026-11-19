@@ -1,6 +1,6 @@
 import type { Translations } from './types'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 // The in-app browser pane's copy (`preview.web`), composed by en.ts.
 export const enPreviewWeb: Translations['preview']['web'] = {
@@ -11,11 +11,11 @@ export const enPreviewWeb: Translations['preview']['web'] = {
     'This address points at the machine running your agent, not this one. The browser pane loads pages locally, so a remote dev server needs a port forward or a reachable hostname.',
   failedToLoad: 'Preview failed to load',
   tryAgain: 'Try again',
-  restarting: 'GwizaApp is restarting...',
-  askRestart: 'Ask GwizaApp to restart the server',
-  lookingRestart: taskId => `GwizaApp is looking for a preview server to restart (${taskId})`,
+  restarting: 'Joyfillia is restarting...',
+  askRestart: 'Ask Joyfillia to restart the server',
+  lookingRestart: taskId => `Joyfillia is looking for a preview server to restart (${taskId})`,
   restartingTitle: 'Restarting preview server',
-  restartingMessage: 'GwizaApp is working in the background. Watch the preview console for progress.',
+  restartingMessage: 'Joyfillia is working in the background. Watch the preview console for progress.',
   startRestartFailed: message => `Could not start server restart: ${message}`,
   restartFailed: 'Server restart failed',
   hideConsole: 'Hide preview console',
@@ -27,16 +27,16 @@ export const enPreviewWeb: Translations['preview']['web'] = {
   reload: 'Reload page',
   address: 'Address',
   addressPlaceholder: 'Enter address',
-  blankPageBody: 'Type an address above to browse, or ask GwizaApp to open a page.',
-  finishedRestarting: message => `GwizaApp finished restarting the preview server${message ? `: ${message}` : ''}`,
+  blankPageBody: 'Type an address above to browse, or ask Joyfillia to open a page.',
+  finishedRestarting: message => `Joyfillia finished restarting the preview server${message ? `: ${message}` : ''}`,
   failedRestarting: message => `Server restart failed: ${message}`,
   unknownError: 'unknown error',
   restartedTitle: 'Preview server restarted',
   reloadingNow: 'Reloading the preview now.',
   restartFailedTitle: 'Preview restart failed',
-  restartFailedMessage: 'GwizaApp could not restart the server.',
+  restartFailedMessage: 'Joyfillia could not restart the server.',
   stillWorking:
-    'GwizaApp is still working, but no restart result has arrived yet. The server command may be running in the foreground.',
+    'Joyfillia is still working, but no restart result has arrived yet. The server command may be running in the foreground.',
   workspaceReloading: 'Workspace changed, reloading preview',
   fileChanged: url => `File changed, reloading preview: ${url}`,
   filesChanged: (count, url) => `${count} file changes, reloading preview: ${url}`,

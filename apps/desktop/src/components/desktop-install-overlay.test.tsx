@@ -106,9 +106,9 @@ describe('DesktopInstallOverlay first-run setup', () => {
 
     render(<DesktopInstallOverlay />)
 
-    expect(await screen.findByText('Set up GwizaApp')).toBeTruthy()
-    expect(screen.getByText('Connect to existing GwizaApp')).toBeTruthy()
-    expect(screen.getByText('Install GwizaApp locally')).toBeTruthy()
+    expect(await screen.findByText('Set up Joyfillia')).toBeTruthy()
+    expect(screen.getByText('Connect to existing Joyfillia')).toBeTruthy()
+    expect(screen.getByText('Install Joyfillia locally')).toBeTruthy()
     expect(screen.getByText(/Will install to/i)).toBeTruthy()
     expect(screen.queryByText(/steps complete/i)).toBeNull()
     expect(screen.queryByText(/Fetching installer manifest/i)).toBeNull()
@@ -128,16 +128,16 @@ describe('DesktopInstallOverlay first-run setup', () => {
 
     render(<DesktopInstallOverlay />)
 
-    fireEvent.click(await screen.findByText('Install GwizaApp locally'))
+    fireEvent.click(await screen.findByText('Install Joyfillia locally'))
 
     expect(desktop.continueBootstrapLocal).toHaveBeenCalledTimes(1)
-    expect(screen.getByText('Set up GwizaApp')).toBeTruthy()
+    expect(screen.getByText('Set up Joyfillia')).toBeTruthy()
 
     act(() => {
       desktop.emitBootstrapEvent({ type: 'manifest', protocolVersion: 1, stages: [] })
     })
 
-    await waitFor(() => expect(screen.queryByText('Set up GwizaApp')).toBeNull())
+    await waitFor(() => expect(screen.queryByText('Set up Joyfillia')).toBeNull())
     expect(screen.getByText(/Fetching installer manifest/i)).toBeTruthy()
   })
 
@@ -156,11 +156,11 @@ describe('DesktopInstallOverlay first-run setup', () => {
     desktop.continueBootstrapLocal = undefined as never
     render(<DesktopInstallOverlay />)
 
-    const install = (await screen.findByText('Install GwizaApp locally')).closest('button') as HTMLButtonElement
+    const install = (await screen.findByText('Install Joyfillia locally')).closest('button') as HTMLButtonElement
     fireEvent.click(install)
 
     expect(
-      await screen.findByText('Local installation could not start. Restart GwizaApp and try again.')
+      await screen.findByText('Local installation could not start. Restart Joyfillia and try again.')
     ).toBeTruthy()
     expect(install.disabled).toBe(false)
   })
@@ -183,14 +183,14 @@ describe('DesktopInstallOverlay first-run setup', () => {
     // Click the instant the choice paints, before React drains the passive
     // effect that reacts to the first snapshot. A loaded runner hits this
     // window by accident; observing the DOM directly hits it every time.
-    const install = (await whenPresent('Install GwizaApp locally')).closest('button') as HTMLButtonElement
+    const install = (await whenPresent('Install Joyfillia locally')).closest('button') as HTMLButtonElement
     fireEvent.click(install)
 
     await act(async () => {
       await Promise.resolve()
     })
 
-    expect(screen.queryByText('Local installation could not start. Restart GwizaApp and try again.')).toBeTruthy()
+    expect(screen.queryByText('Local installation could not start. Restart Joyfillia and try again.')).toBeTruthy()
   })
 
   it('clears a stale local-start error when a repair presents a different root', async () => {
@@ -208,9 +208,9 @@ describe('DesktopInstallOverlay first-run setup', () => {
     desktop.continueBootstrapLocal = undefined as never
     render(<DesktopInstallOverlay />)
 
-    fireEvent.click((await screen.findByText('Install GwizaApp locally')).closest('button') as HTMLButtonElement)
+    fireEvent.click((await screen.findByText('Install Joyfillia locally')).closest('button') as HTMLButtonElement)
     expect(
-      await screen.findByText('Local installation could not start. Restart GwizaApp and try again.')
+      await screen.findByText('Local installation could not start. Restart Joyfillia and try again.')
     ).toBeTruthy()
 
     act(() => {
@@ -222,7 +222,7 @@ describe('DesktopInstallOverlay first-run setup', () => {
       })
     })
 
-    expect(screen.queryByText('Local installation could not start. Restart GwizaApp and try again.')).toBeNull()
+    expect(screen.queryByText('Local installation could not start. Restart Joyfillia and try again.')).toBeNull()
   })
 
   it('opens the remote connection form from the first-run choice', async () => {
@@ -234,7 +234,7 @@ describe('DesktopInstallOverlay first-run setup', () => {
 
     render(<DesktopInstallOverlay />)
 
-    fireEvent.click(await screen.findByText('Connect to existing GwizaApp'))
+    fireEvent.click(await screen.findByText('Connect to existing Joyfillia'))
 
     expect(await screen.findByText('Gateway URL')).toBeTruthy()
     expect(screen.getByText('Test connection')).toBeTruthy()
@@ -250,13 +250,13 @@ describe('DesktopInstallOverlay first-run setup', () => {
 
     render(<DesktopInstallOverlay />)
 
-    fireEvent.click(await screen.findByText('Connect to existing GwizaApp'))
+    fireEvent.click(await screen.findByText('Connect to existing Joyfillia'))
     expect(await screen.findByText('Gateway URL')).toBeTruthy()
 
     fireEvent.click(screen.getByText('Back'))
 
-    expect(await screen.findByText('Set up GwizaApp')).toBeTruthy()
-    expect(screen.getByText('Install GwizaApp locally')).toBeTruthy()
+    expect(await screen.findByText('Set up Joyfillia')).toBeTruthy()
+    expect(screen.getByText('Install Joyfillia locally')).toBeTruthy()
   })
 
   it('requires a successful token connection test before applying remote config', async () => {
@@ -287,7 +287,7 @@ describe('DesktopInstallOverlay first-run setup', () => {
 
     render(<DesktopInstallOverlay />)
 
-    fireEvent.click(await screen.findByText('Connect to existing GwizaApp'))
+    fireEvent.click(await screen.findByText('Connect to existing Joyfillia'))
     fireEvent.change(await screen.findByPlaceholderText('https://gateway.example.com/hermes'), {
       target: { value: 'https://gateway.example.com/hermes' }
     })
@@ -353,7 +353,7 @@ describe('DesktopInstallOverlay first-run setup', () => {
 
     render(<DesktopInstallOverlay />)
 
-    fireEvent.click(await screen.findByText('Connect to existing GwizaApp'))
+    fireEvent.click(await screen.findByText('Connect to existing Joyfillia'))
     fireEvent.change(await screen.findByPlaceholderText('https://gateway.example.com/hermes'), {
       target: { value: 'https://gateway.example.com/hermes' }
     })
@@ -405,7 +405,7 @@ describe('DesktopInstallOverlay first-run setup', () => {
 
     render(<DesktopInstallOverlay />)
 
-    fireEvent.click(await screen.findByText('Connect to existing GwizaApp'))
+    fireEvent.click(await screen.findByText('Connect to existing Joyfillia'))
     fireEvent.change(await screen.findByPlaceholderText('https://gateway.example.com/hermes'), {
       target: { value: 'https://gateway.example.com/hermes' }
     })
@@ -471,7 +471,7 @@ describe('DesktopInstallOverlay first-run setup', () => {
       })
     )
     render(<DesktopInstallOverlay />)
-    fireEvent.click(await screen.findByText('Connect to existing GwizaApp'))
+    fireEvent.click(await screen.findByText('Connect to existing Joyfillia'))
     const url = screen.getByPlaceholderText('https://gateway.example.com/hermes')
     fireEvent.change(url, { target: { value: 'https://a.example' } })
     fireEvent.click(await screen.findByRole('button', { name: /Sign in with/ }))
@@ -484,7 +484,7 @@ describe('DesktopInstallOverlay first-run setup', () => {
     expect(saveConnectionConfig).not.toHaveBeenCalled()
     expect(desktop.applyConnectionConfig).not.toHaveBeenCalled()
     fireEvent.click(screen.getByText('Back'))
-    fireEvent.click(await screen.findByText('Install GwizaApp locally'))
+    fireEvent.click(await screen.findByText('Install Joyfillia locally'))
     expect(desktop.continueBootstrapLocal).toHaveBeenCalledTimes(1)
     expect(saveConnectionConfig).not.toHaveBeenCalled()
   })
@@ -503,7 +503,7 @@ describe('DesktopInstallOverlay first-run setup', () => {
 
     render(<DesktopInstallOverlay />)
 
-    expect(await screen.findByText('GwizaApp needs a one-time install')).toBeTruthy()
+    expect(await screen.findByText('Joyfillia needs a one-time install')).toBeTruthy()
 
     fireEvent.click(screen.getByText('Connect existing'))
 
@@ -544,7 +544,7 @@ describe('DesktopInstallOverlay first-run setup', () => {
     fireEvent.click(screen.getByText('Apply and reconnect'))
 
     await waitFor(() => expect(screen.queryByText('Gateway URL')).toBeNull())
-    expect(screen.queryByText('GwizaApp needs a one-time install')).toBeNull()
+    expect(screen.queryByText('Joyfillia needs a one-time install')).toBeNull()
   })
 
   it('dismisses a cancelled/failed install via the footer Close button, without reloading or resetting bootstrap', async () => {
@@ -577,9 +577,9 @@ describe('DesktopInstallOverlay first-run setup', () => {
 })
 
 it.each([
-  ['installed', false, 'Use GwizaApp on this computer', /already installed here/i, false],
-  ['bundled', true, 'Use GwizaApp on this computer', /included with this app/i, false],
-  [undefined, false, 'Install GwizaApp locally', /Will install to/i, true]
+  ['installed', false, 'Use Joyfillia on this computer', /already installed here/i, false],
+  ['bundled', true, 'Use Joyfillia on this computer', /included with this app/i, false],
+  [undefined, false, 'Install Joyfillia locally', /Will install to/i, true]
 ] as const)(
   'local presentation for %s (including old backends)',
   async (
@@ -604,7 +604,7 @@ it.each([
     expect(screen.queryByText(/Will install to/i) !== null).toBe(footer)
 
     if (!footer) {
-      expect(screen.queryByText('Install GwizaApp locally')).toBeNull()
+      expect(screen.queryByText('Install Joyfillia locally')).toBeNull()
     }
   }
 )

@@ -39,7 +39,7 @@ function roster(names: string[]): RosterRow[] {
 }
 
 describe('the @hermes handle', () => {
-  // GWIZABOT: the first Agent is tagged @gbot; 'hermes' stays the engine's word and an accepted form.
+  // JOYBOT: the first Agent is tagged @gbot; 'hermes' stays the engine's word and an accepted form.
   it.each([
     [['default', 'researcher'], 'default', 'gbot'],
     [['default', 'hermes', 'researcher'], 'hermes', 'hermes']
@@ -90,7 +90,7 @@ describe('the @hermes handle', () => {
       previewKind(`Message from 🤖 ${name} (@x): hi`, list, 'local').fromBot
 
     expect([sender('default', rows), sender('hermes', rows)]).toEqual(['default', 'hermes'])
-    // No real hermes profile: the default is never @default (#89484). GWIZABOT: it is @gbot.
+    // No real hermes profile: the default is never @default (#89484). JOYBOT: it is @gbot.
     expect(sender('default', claimDefaultHandles<RosterRow>([{ connectionId: 'local', name: 'default' }]))).toBe(
       'gbot'
     )

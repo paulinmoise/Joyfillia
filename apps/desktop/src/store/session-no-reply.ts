@@ -1,12 +1,12 @@
 import { type ChatMessage, chatMessageText } from '@/lib/chat-messages'
 import type { ErrorSurface } from '@/lib/error-surface'
 
-// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
+// JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
 
 // Raised only after the backend confirmed the turn is over and no reply reached
 // this window, so Retry cannot run the prompt twice.
 const NO_REPLY_SURFACE: ErrorSurface = { code: 'no_reply', layer: 'runtime', retryable: true }
-const NO_REPLY_ERROR = 'GwizaApp ended this turn without a reply.'
+const NO_REPLY_ERROR = 'Joyfillia ended this turn without a reply.'
 
 export function turnHasReply(messages: ChatMessage[]): boolean {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
