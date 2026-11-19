@@ -31,7 +31,7 @@ function Svg({ size = 18, className, children, defaultStroke = 2, strokeWidth, .
   )
 }
 
-/** Mission Control: four tiles. Solid. */
+/** Home: four tiles. Solid. */
 export function IconGrid(props: IconProps) {
   return (
     <Svg {...props} fill="currentColor" stroke="none">

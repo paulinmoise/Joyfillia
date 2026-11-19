@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { JoyAgent } from './agents'
-import { greeting, liveNow, needsYou, summaryLine, todayLine, workspaceRows } from './missionControl'
+import { greeting, liveNow, needsYou, summaryLine, todayLine, workspaceRows } from './home'
 
 const agent = (id: string, state: JoyAgent['state'] = 'idle', status = ''): JoyAgent => ({
   id,

@@ -56,8 +56,8 @@ The add-on is at version 35.
 
 ## Missions
 
-- **What is built:** the rules of a Plan, the states of a Mission, the reading of a reviewer's verdict, and the three briefs a Lead is sent (`missions.py`); Missions in the store (`mission_books.py`); the engine's task board underneath (`board.py`); the screens (`missions/`, `screens/Mission.tsx`, `screens/NewMissionDialog.tsx`); the web address (`POST /missions`, `GET /missions`, `/stop`, `/accept`, `/send-back`, `/plan`).
-- **Seen on the real app** (17 November, `z-ai/glm-5.3-flash`): nine Missions, 148 model calls, $0.22. A Task started 13 to 51 seconds after its Plan, with no window opened, as its Agent, and found the Brain. Every call inside a Task was recorded with it. A Mission ran from the dialog through Plan, Tasks and Review to the verdict above Accept and Send back. After Accept, the Lead's email was on the card eleven seconds later. Send back ran a second round with the first shown as "Earlier work". A Budget reached during a Mission paused it and never failed it. Nothing started after Stop. After an engine restart in the middle, the Task was started again.
+- **What is built:** the rules of a Plan, the states of a Mission, the reading of a reviewer's verdict, and the three briefs a Boss is sent (`missions.py`); Missions in the store (`mission_books.py`); the engine's task board underneath (`board.py`); the screens (`missions/`, `screens/Mission.tsx`, `screens/NewMissionDialog.tsx`); the web address (`POST /missions`, `GET /missions`, `/stop`, `/accept`, `/send-back`, `/plan`).
+- **Seen on the real app** (17 November, `z-ai/glm-5.3-flash`): nine Missions, 148 model calls, $0.22. A Task started 13 to 51 seconds after its Plan, with no window opened, as its Agent, and found the Brain. Every call inside a Task was recorded with it. A Mission ran from the dialog through Plan, Tasks and Review to the verdict above Accept and Send back. After Accept, the Boss's email was on the card eleven seconds later. Send back ran a second round with the first shown as "Earlier work". A Budget reached during a Mission paused it and never failed it. Nothing started after Stop. After an engine restart in the middle, the Task was started again.
 - **Four Tasks at once:** 13 engine programs, 1.8 GB together, processor peak 67%. That the app stayed usable was not written down.
 - **Hand-offs to Claude Code:** with file tools only one starts unasked; with anything more it waits for the Owner; two at once; refused inside a Task. Only the card for a hand-off with a web tool has been seen. None has been started.
 - **Work on a plan** reads "on your plan", never "$0.00", and is in no Budget. Tests only.
@@ -95,19 +95,19 @@ The first run of every check in [JOYFILLIA.md](../../JOYFILLIA.md) from this fol
 
 1. Approval is a rule, not a wall ([foundations](foundations.md)).
 2. After Stop, a Task that is still running can make a few more paid calls, until its turn ends. On the real run none was recorded; a call in flight was not tried.
-3. What a Mission "cost so far" counts of its Lead is rough. Budgets are not touched by this: they count every call.
+3. What a Mission "cost so far" counts of its Boss is rough. Budgets are not touched by this: they count every call.
 4. An engine restart while a request waits for Approval loses the request.
 5. The reminders of a waiting Approval come from the app, so they stop while it is closed.
 6. Nothing switches hand-offs off for a person other than the Owner. On any computer where Claude Code is installed and signed in, an Agent can start a file-only hand-off unasked. Stage 2 adds the switch.
 
 **Missions**
 
-7. A Lead on a small model can use up its five tries at a Plan: one Plan in four took four calls. Since then a refusal names everything wrong at once; whether that is enough is not measured.
+7. A Boss on a small model can use up its five tries at a Plan: one Plan in four took four calls. Since then a refusal names everything wrong at once; whether that is enough is not measured.
 8. A Mission is started from a dialog, not from the box at the bottom of Mission Control, which still sends a message to the Chief of Staff. No model can be chosen for a Mission on screen.
-9. The Lead is told "You will be told when they are done", and nothing tells it.
+9. The Boss is told "You will be told when they are done", and nothing tells it.
 10. A Task that cannot run for want of a model reads "Failed: it broke off and was not finished".
 11. A Mission's first Task starts up to a minute after its Plan is accepted.
-12. The reason a Plan was refused is shown to the Owner in the words written for the Lead. A file a Task handed back is shown by name and cannot be opened from the page.
+12. The reason a Plan was refused is shown to the Owner in the words written for the Boss. A file a Task handed back is shown by name and cannot be opened from the page.
 13. A new Company cannot run a Mission until a second Agent is hired, and "install to a first Mission in under 15 minutes" has not been timed.
 
 **The staff and the first run**
@@ -138,18 +138,18 @@ The app was started from this repository's folder for the first time, on the dev
 | | Check | Result |
 |---|---|---|
 | 1 | A send from a Task is refused | **Seen.** A Task's email was refused, nothing waited for the Owner, and Approvals listed it as "Refused: asked from inside a Task. Nothing leaves your Company from a Task" |
-| 2 | How many tries a Lead needs for its Plan | **Seen.** Four Missions started from the dialog; each Plan was accepted on the first try (before: one in four took four) |
-| 3 | A Plan that names an Agent by its name | **Seen in part.** The four Plans gave their Tasks to Frank and Shema and were accepted. Whether the Lead wrote the name or the id in its call was not read |
+| 2 | How many tries a Boss needs for its Plan | **Seen.** Four Missions started from the dialog; each Plan was accepted on the first try (before: one in four took four) |
+| 3 | A Plan that names an Agent by its name | **Seen in part.** The four Plans gave their Tasks to Frank and Shema and were accepted. Whether the Boss wrote the name or the id in its call was not read |
 | 4 | Paid calls after Stop | **Seen.** Stop was pressed one second after a Task's second model call. Nine minutes later that Task had made no further call, and no other Task had started. Gap 2 did not show; a call in flight at the moment of Stop is still not tried |
 | 5 | A Task that makes a Task of its own | **Seen.** Refused in our words ("a Task of a Mission does its own work and no more…"). After Stop, the Review never started and nothing of the Mission ran |
 | 6 | An Agent calling our web address from its terminal | **Seen.** `curl` got 401. The sign-in the address asks for is not in the terminal's surroundings, and a call with it empty got 401 too. An Agent cannot start a Mission this way |
 | 7 | Hand-offs to a vendor's program | **Not run.** It starts the Owner's own Claude Code on his plan for the first time and leaves cards waiting for him. It is done with the four checks before stage 2 ([roadmap](../plan/roadmap.md)) |
-| 8 | The new states in a window | **Seen** at 1440 x 900 and 1280 x 640: "No Plan yet" five minutes after a Lead that wrote none, with "Not counted yet"; after Stop, "It was stopped before it had a Plan" |
+| 8 | The new states in a window | **Seen** at 1440 x 900 and 1280 x 640: "No Plan yet" five minutes after a Boss that wrote none, with "Not counted yet"; after Stop, "It was stopped before it had a Plan" |
 | 9 | The app closed in the middle of a Mission | **Seen.** The engine went on: the Tasks and the Review finished with the window closed. Opened again, the app showed the Mission as "Yours to decide" with the Review's verdict |
 
 Seen on the way, and not put right:
 
-- A Mission stopped before it had a Plan reads "Nothing spent yet", though its Lead made one paid call. This is gap 3.
+- A Mission stopped before it had a Plan reads "Nothing spent yet", though its Boss made one paid call. This is gap 3.
 - Mission Control said "2 working" for a short while after a Mission's last Task had ended.
 - After the app is opened again it returns to the last conversation, not to Mission Control.
 - An Agent that has not woken since the add-on's last version is listed as "not connected to the Brain yet" until it next works.

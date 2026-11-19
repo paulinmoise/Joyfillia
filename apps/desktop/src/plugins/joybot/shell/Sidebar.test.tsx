@@ -12,7 +12,7 @@ const hermes = vi.hoisted(() => ({
   useHiring: vi.fn(() => false),
   hireAgent: vi.fn(),
   RosterKeeper: vi.fn(() => null),
-  useCurrentPath: vi.fn(() => '/mission-control'),
+  useCurrentPath: vi.fn(() => '/home'),
   useOpenConversationId: vi.fn((): null | string => null),
   useRunningConversationId: vi.fn((): null | string => null),
   useLiveStatuses: vi.fn((): Record<string, string> => ({})),
@@ -215,7 +215,7 @@ beforeEach(() => {
   forgetSavedWorkspaces()
   size.useNarrow.mockReturnValue(false)
   hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'ready' })
-  hermes.useCurrentPath.mockReturnValue('/mission-control')
+  hermes.useCurrentPath.mockReturnValue('/home')
   hermes.useOpenConversationId.mockReturnValue(null)
   hermes.useRunningConversationId.mockReturnValue(null)
   hermes.useToolPanel.mockReturnValue({ open: false, previews: 0 })
@@ -282,7 +282,7 @@ describe('JoySidebar', () => {
     fireEvent.click(home)
 
     expect(screen.getByText('Mutoni')).toBeTruthy()
-    expect(hermes.goTo).toHaveBeenCalledWith('/mission-control')
+    expect(hermes.goTo).toHaveBeenCalledWith('/home')
   })
 
   it('falls back to Home when the chosen Workspace is gone', () => {
@@ -337,7 +337,7 @@ describe('JoySidebar', () => {
   it('draws the bar over the work, and tells it the page, the open conversation and how much waits', () => {
     render(<JoySidebar />)
 
-    expect(screen.getByTestId('bar').textContent).toBe('/mission-control none 0')
+    expect(screen.getByTestId('bar').textContent).toBe('/home none 0')
 
     cleanup()
     hermes.useCurrentPath.mockReturnValue('/c-frank')
@@ -964,7 +964,7 @@ describe('JoySidebar', () => {
     expect(screen.getByRole('button', { name: /^Teta/ }).getAttribute('aria-current')).toBeNull()
   })
 
-  it('marks no Agent while Mission Control is on screen, even if a conversation still holds focus behind it', () => {
+  it('marks no Agent while Home is on screen, even if a conversation still holds focus behind it', () => {
     hermes.useOpenConversationId.mockReturnValue('c-frank')
     hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'frank', name: 'Frank', chatSessionId: 'c-frank' })], reach: 'ready' })
     render(<JoySidebar />)
@@ -1017,7 +1017,7 @@ describe('JoySidebar', () => {
     render(<JoySidebar />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Home' }))
-    expect(hermes.goTo).toHaveBeenCalledWith('/mission-control')
+    expect(hermes.goTo).toHaveBeenCalledWith('/home')
   })
 
   it('shows how many Approvals wait, and no number at zero', () => {
@@ -1166,7 +1166,7 @@ describe('hiring from the sidebar', () => {
     expect(screen.getByRole('button', { name: 'Finish hiring Ganza' })).toBeTruthy()
   })
 
-  it('sends an Owner who has not been through the first run from Mission Control to the welcome', () => {
+  it('sends an Owner who has not been through the first run from Home to the welcome', () => {
     setup.useSetupDone.mockReturnValue(false)
     render(<JoySidebar />)
 
@@ -1180,7 +1180,7 @@ describe('hiring from the sidebar', () => {
     expect(hermes.goTo).not.toHaveBeenCalled()
   })
 
-  it('leaves an Owner who has a Company on Mission Control', () => {
+  it('leaves an Owner who has a Company on Home', () => {
     render(<JoySidebar />)
 
     expect(hermes.goTo).not.toHaveBeenCalled()

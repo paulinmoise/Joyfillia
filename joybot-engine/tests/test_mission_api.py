@@ -106,7 +106,7 @@ def stated(client, **changed) -> dict:
 
 
 def planned(client, home, plan=None) -> list[str]:
-    """Mission 1, stated by the Owner and planned by its Lead. The ids of its Tasks on the board, the Review last."""
+    """Mission 1, stated by the Owner and planned by its Boss. The ids of its Tasks on the board, the Review last."""
     number = stated(client)["mission"]["id"]
 
     def hand_over(store):
@@ -207,8 +207,8 @@ def test_the_owner_may_pick_another_lead_and_the_layout_for_a_weak_model(client)
         ({"sentence": "Do it", "workspace_id": 99}, 404, "There is no Workspace 99."),
         ({"sentence": "Do it"}, 422, "A Mission belongs to a Workspace."),
         ({"sentence": "Do it", "workspace_id": "Bakery"}, 422, "A Mission belongs to a Workspace."),
-        ({"sentence": "Do it", "workspace_id": 1, "lead": "nobody"}, 422, "There is no Agent nobody to lead it."),
-        ({"sentence": "Do it", "workspace_id": 1, "lead": 7}, 422, "There is no Agent 7 to lead it."),
+        ({"sentence": "Do it", "workspace_id": 1, "lead": "nobody"}, 422, "There is no Agent nobody to be its Boss."),
+        ({"sentence": "Do it", "workspace_id": 1, "lead": 7}, 422, "There is no Agent 7 to be its Boss."),
         ({"sentence": "Do it", "workspace_id": 1, "model": "a\nb"}, 422, "A model is named in one line of at most 200 characters."),
         ({"sentence": "Do it", "workspace_id": 1, "plan_as_text": "yes"}, 422, "The Plan is asked for as text or it is not."),
     ],
@@ -227,7 +227,7 @@ def test_a_workspace_with_nobody_to_do_the_work_takes_no_mission(client, home):
     empty = client.post("/missions", json={"sentence": "Do it", "workspace_id": 2})
     alone = client.post("/missions", json={"sentence": "Do it", "workspace_id": 3, "lead": "frank"})
 
-    said = "A Mission needs its Lead and at least one other Agent. Add a Member to {} on the Brain screen first."
+    said = "A Mission needs its Boss and at least one other Agent. Add a Member to {} on the Brain screen first."
     assert (empty.status_code, empty.json()["detail"]) == (422, said.format("Lending"))
     assert (alone.status_code, alone.json()["detail"]) == (422, said.format("Farm"))
     assert stated(client, workspace_id=3)["mission"]["workspace_id"] == 3       # the Chief of Staff leads, frank works
@@ -276,7 +276,7 @@ def test_a_planned_mission_shows_its_plan_and_each_task_with_its_state(client, h
     }
     assert (view["review"]["title"], view["review"]["agent"], view["review"]["kind"]) == ("Review", "teta", "review")
     assert statuses(view) == ["running", "waiting", "waiting"]
-    # Which conversation the Lead planned in, and where a Task sits on the board, stay inside the add-on.
+    # Which conversation the Boss planned in, and where a Task sits on the board, stay inside the add-on.
     assert "lead_session" not in view["mission"] and "lead-1" not in str(view) and ids[0] not in str(view)
     assert view["cost"] == {
         "company": 0.0, "by_agent": {}, "unpriced_calls": 0, "unpriced_models": [], "unpriced_by_agent": {},
@@ -599,7 +599,7 @@ def test_the_owners_call_is_refused_before_the_review_has_ended_and_says_why(cli
     stated(client)
     planning = client.post(f"/missions/1/{what}")
     assert (planning.status_code, planning.json()["detail"]) == (
-        409, "Mission 1 is not yours to decide yet: its Lead has not planned it.",
+        409, "Mission 1 is not yours to decide yet: its Boss has not planned it.",
     )
 
     ids = in_store(home, lambda store: (
@@ -689,7 +689,7 @@ def test_send_back_gives_the_lead_the_reviewers_reasons(client, home, kb, conn):
     assert "teta" in body["brief"] and "needs changes" in body["brief"] and "Two prices have no source." in body["brief"]
     assert (body["mission"]["state"], body["mission"]["owners_call"], body["mission"]["ended_at"]) == ("sent_back", "sent_back", None)
     again = client.post("/missions/1/send-back")
-    assert (again.status_code, again.json()["detail"]) == (409, "Mission 1 was already sent back to its Lead.")
+    assert (again.status_code, again.json()["detail"]) == (409, "Mission 1 was already sent back to its Boss.")
     assert shown(client)["mission"]["state"] == "sent_back"
 
 
@@ -818,7 +818,7 @@ def test_sending_the_same_text_twice_makes_one_set_of_tasks(client, home, kb, co
     assert len(kb.list_tasks(conn)) == 3
 
 
-# ── sent back: the Lead plans again, and the earlier round is kept ───────────
+# ── sent back: the Boss plans again, and the earlier round is kept ───────────
 
 SECOND = {
     "finish_line": "Every price has a source that opens.",
@@ -903,5 +903,5 @@ def test_a_member_whose_agent_is_gone_does_not_count_as_somebody_to_do_the_work(
     answer = client.post("/missions", json={"sentence": "Do it", "workspace_id": 2})
 
     assert (answer.status_code, answer.json()["detail"]) == (
-        422, "A Mission needs its Lead and at least one other Agent. Add a Member to Farm on the Brain screen first.",
+        422, "A Mission needs its Boss and at least one other Agent. Add a Member to Farm on the Brain screen first.",
     )

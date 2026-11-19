@@ -1,9 +1,9 @@
-// What Mission Control says, worked out from the Agents. Pure functions only.
+// What Home says, worked out from the Agents. Pure functions only.
 import type { JoyAgent } from './agents'
 import { t } from './i18n'
 import { MASCOT_NAMES, type MascotName } from './ui/mascots/names'
 
-const text = t.missionControl
+const text = t.home
 
 const WEEKDAY = new Intl.DateTimeFormat('en-GB', { weekday: 'long' })
 const MONTH = new Intl.DateTimeFormat('en-GB', { month: 'long' })

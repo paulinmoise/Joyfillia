@@ -40,7 +40,7 @@ beforeEach(() => {
 })
 
 describe('startMission', () => {
-  it('opens the Mission, then sends its brief to the Lead, once', async () => {
+  it('opens the Mission, then sends its brief to the Boss, once', async () => {
     const started = await startMission(ASKED, deps)
 
     expect(order).toEqual(['canAnswer', 'start', 'send'])
@@ -53,13 +53,13 @@ describe('startMission', () => {
   })
 
   it('sends nothing to anyone when the engine refuses the Mission, and says why in its words', async () => {
-    deps.start.mockRejectedValue(new Error('422: {"detail":"A Mission needs its Lead and at least one other Agent. Add a Member to Bakery on the Brain screen first."}'))
+    deps.start.mockRejectedValue(new Error('422: {"detail":"A Mission needs its Boss and at least one other Agent. Add a Member to Bakery on the Brain screen first."}'))
 
     const started = await startMission(ASKED, deps)
 
     expect(started).toEqual({
       ok: false,
-      refused: 'A Mission needs its Lead and at least one other Agent. Add a Member to Bakery on the Brain screen first.'
+      refused: 'A Mission needs its Boss and at least one other Agent. Add a Member to Bakery on the Brain screen first.'
     })
     expect(deps.send).not.toHaveBeenCalled()
   })
@@ -71,7 +71,7 @@ describe('startMission', () => {
     expect(deps.send).not.toHaveBeenCalled()
   })
 
-  it('tells the Owner when the brief did not reach the Lead: the Mission exists and nobody is planning it', async () => {
+  it('tells the Owner when the brief did not reach the Boss: the Mission exists and nobody is planning it', async () => {
     deps.send.mockRejectedValue(new Error('the conversation did not open'))
 
     const started = await startMission(ASKED, deps)
@@ -83,7 +83,7 @@ describe('startMission', () => {
     expect(deps.send).toHaveBeenCalledTimes(1) // never sent a second time: that would be a second paid call
   })
 
-  it('opens no Mission while its Lead cannot answer: no model is connected', async () => {
+  it('opens no Mission while its Boss cannot answer: no model is connected', async () => {
     deps.canAnswer.mockResolvedValue(false)
 
     expect(await startMission(ASKED, deps)).toEqual({ ok: false, refused: null, noModel: true })
@@ -91,7 +91,7 @@ describe('startMission', () => {
     expect(deps.send).not.toHaveBeenCalled()
   })
 
-  it('opens no Mission when it cannot be told whether the Lead can answer', async () => {
+  it('opens no Mission when it cannot be told whether the Boss can answer', async () => {
     deps.canAnswer.mockRejectedValue(new Error('the engine did not answer'))
 
     expect(await startMission(ASKED, deps)).toEqual({ ok: false, refused: null })
@@ -106,16 +106,16 @@ describe('startMission', () => {
 })
 
 describe('decideMission', () => {
-  it('accepts, then asks the Lead once to email the result', async () => {
+  it('accepts, then asks the Boss once to email the result', async () => {
     const decided = await decideMission(mission({ state: 'for_owner' }), 'accept', 'Frank', deps)
 
-    expect(order).toEqual(['accept', 'send']) // the Lead planned this Mission: it is not asked again whether it can answer
+    expect(order).toEqual(['accept', 'send']) // the Boss planned this Mission: it is not asked again whether it can answer
     expect(deps.accept).toHaveBeenCalledWith(3)
     expect(deps.send).toHaveBeenCalledWith('frank', 'The Owner accepted Mission 3…')
     expect(decided).toEqual({ ok: true, mission: mission({ state: 'accepted' }), delivered: true })
   })
 
-  it("sends back, then gives the Lead the reviewer's reasons", async () => {
+  it("sends back, then gives the Boss the reviewer's reasons", async () => {
     const decided = await decideMission(mission({ state: 'for_owner' }), 'send-back', 'Frank', deps)
 
     expect(order).toEqual(['sendBack', 'send'])
@@ -124,14 +124,14 @@ describe('decideMission', () => {
     expect(deps.accept).not.toHaveBeenCalled()
   })
 
-  it('sends the Lead nothing when the engine says it is not the Owner\'s to decide', async () => {
+  it('sends the Boss nothing when the engine says it is not the Owner\'s to decide', async () => {
     deps.accept.mockRejectedValue(new Error('409: {"detail":"Mission 3 was already accepted."}'))
 
     expect(await decideMission(mission(), 'accept', 'Frank', deps)).toEqual({ ok: false, refused: 'Mission 3 was already accepted.' })
     expect(deps.send).not.toHaveBeenCalled()
   })
 
-  it('tells the Owner when the decision was kept but the Lead was not reached', async () => {
+  it('tells the Owner when the decision was kept but the Boss was not reached', async () => {
     deps.send.mockRejectedValue(new Error('the message box did not take the message in time'))
 
     const decided = await decideMission(mission({ state: 'for_owner' }), 'accept', 'Frank', deps)

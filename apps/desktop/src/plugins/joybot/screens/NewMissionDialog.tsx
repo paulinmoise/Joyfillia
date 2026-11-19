@@ -40,7 +40,7 @@ export function NewMissionDialog({ onClose }: { onClose: () => void }) {
   const ready = sentence.trim().length > 0 && phase.kind === 'form' && Number.isFinite(workspaceId)
   const leadName = leads.find(agent => agent.id === lead)?.name ?? lead
   const chosen = workspaces.find(option => option.id === workspaceId)
-  // A Lead from outside the Workspace could not look its work up in the Brain, so the engine makes
+  // A Boss from outside the Workspace could not look its work up in the Brain, so the engine makes
   // it a Reader when the Mission is opened. Said before the button, not found out afterwards.
   const becomesReader = chosen !== undefined && !chosen.memberIds.includes(lead) && !chosen.readerIds.includes(lead)
 
@@ -60,7 +60,7 @@ export function NewMissionDialog({ onClose }: { onClose: () => void }) {
         setError(done.refused ?? text.failed)
         setPhase({ kind: 'form' })
       } else if (done.delivered) {
-        // The Lead's conversation is on screen by now, with the brief in it.
+        // The Boss's conversation is on screen by now, with the brief in it.
         onClose()
       } else {
         setPhase({ kind: 'not-delivered', missionId: done.mission.id, leadName })

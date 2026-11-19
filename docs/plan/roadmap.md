@@ -22,7 +22,7 @@ The ground Joyfillia stands on is built and has run on the real app ([what is bu
 - **JoyBot, the staff:** Agents with a name, a role and a character; hiring; the Chief of Staff; a first run in three steps.
 - **The Brain:** Company memory and Workspace memory in one store, keyword search, the Owner's corrections and deleting.
 - **Approval** before anything is sent outside the Company, and **Budgets** for the Company and for each Agent.
-- **Missions:** a Lead, a Plan, Tasks, a Review by an Agent that did not do the work, Accept, Send back and Stop.
+- **Missions:** a Boss, a Plan, Tasks, a Review by an Agent that did not do the work, Accept, Send back and Stop.
 - An Agent's own email address, and the hand-off of one Task to Claude Code (built, not yet started on the real app).
 
 ## The stages
@@ -31,7 +31,7 @@ The ground Joyfillia stands on is built and has run on the real app ([what is bu
 |---|---|---|
 | **1. The workbench** | The app carries the name Joyfillia. A Workspace is a folder. Sessions in it, each with a conversation, a terminal, files and a preview beside it. The queue, quick actions | Ask for a landing page in a folder and watch it appear in the preview |
 | **2. Your own plan** | Claude Code and Codex through their own programs; one page for every AI account; a model picker. Then the other vendor programs | Work a whole day on his Claude plan with no key |
-| **3. Teams** | A Lead with workers side by side, each in its own copy of the folder, merged back. Saving and sharing in plain words. The roadmap board | Split one job between three Agents and see one merged result |
+| **3. Teams** | A Boss with workers side by side, each in its own copy of the folder, merged back. Saving and sharing in plain words. The roadmap board | Split one job between three Agents and see one merged result |
 | **4. The Brain as notes, and the Library** | Readable linked notes and a map on top of the Brain. Skills, starter kits, guided Sessions, saved prompts | Read and edit what his Agents know as pages; install a starter kit |
 | **5. Connected apps, the Vault and the Owner's desk** | Connectors and what an Agent may do in each app. The Vault. One Inbox. Loops. An Agent that controls this computer | Connect his mail once and make it read-only; see everything that waits on him in one list |
 | **6. Plugins** | Small apps in tabs that Agents can use. An Agent that builds one. The first set. The preview board and comments on a page | Ask for a tool and get it as a tab |
@@ -63,11 +63,11 @@ Work already known, placed in the stage it belongs to.
 "Research a business idea and deliver a sourced market and competitor report with a one-page plan."
 
 1. The Owner states the Mission in one sentence.
-2. A Lead writes the Plan and splits it into Tasks for a researcher, an analyst and a writer.
+2. A Boss writes the Plan and splits it into Tasks for a researcher, an analyst and a writer.
 3. They share what they find through the Brain.
 4. The Owner watches the work.
 5. A second Agent does the Review.
-6. The Lead asks for Approval before emailing the document to the Owner.
+6. The Boss asks for Approval before emailing the document to the Owner.
 
 ### The eight proofs before the first release
 

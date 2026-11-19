@@ -37,7 +37,7 @@ The two folders named `joybot` hold the staff's features, which is where that na
 | The loop that runs an agent, its tools, the model providers | The Brain, in three layers, in one shared store |
 | A profile for each agent, with its own model, tools and skills | Agents with a name, a role and a character; hiring; the Chief of Staff |
 | Temporary assistants (Helpers), group conversations (Rooms), schedules | Workspaces, Members and Readers |
-| A task board shared by all profiles, which starts each task as its own program | Missions: a Lead, a Plan, Tasks, a Review, on top of that board |
+| A task board shared by all profiles, which starts each task as its own program | Missions: a Boss, a Plan, Tasks, a Review, on top of that board |
 | A record of usage and cost, with no cap | Budgets that stop spending |
 | A question before a dangerous command | Approval before anything is sent outside the Company, and the Approvals screen |
 | A terminal, an editor, a preview, a browser tool, copies of a folder, a catalogue of connectors, voice, messaging adapters | The screens that show them as Joyfillia's own: stage 1 onwards |

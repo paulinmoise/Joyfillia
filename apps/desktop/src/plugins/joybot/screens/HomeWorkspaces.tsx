@@ -1,12 +1,12 @@
 import { dollars } from '../books/model'
+import type { WorkspaceRow } from '../home'
 import { t } from '../i18n'
-import type { WorkspaceRow } from '../missionControl'
 import { setPlace } from '../shell/place'
 import { cn } from '../ui/cn'
 import { AGENT_BG, AGENT_ON } from '../ui/components/agentColor'
 import { AlertBadge, StatusDot } from '../ui/components/Badge'
 
-const text = t.missionControl.workspaces
+const text = t.home.workspaces
 
 /**
  * Home's list of Workspaces: each with its tile, how many Agents it has, the one the Owner should

@@ -237,7 +237,7 @@ def _company_settings(settings: dict, *, memory_gb: float) -> bool:
     onboarding = {**before["onboarding"], "run": False}
     kanban = dict(before["kanban"])
     # A limit the Owner set by hand is kept. So is a choice about Hermes splitting Tasks by
-    # itself; left unset, JoyBot switches that off: in a Mission the Lead writes the Plan.
+    # itself; left unset, JoyBot switches that off: in a Mission the Boss writes the Plan.
     if kanban.get("max_in_progress") is None:
         kanban["max_in_progress"] = tasks_at_once(memory_gb)
     kanban.setdefault("auto_decompose", False)

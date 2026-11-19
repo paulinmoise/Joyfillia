@@ -76,7 +76,7 @@ vi.mock('./settings/keys', () => ({
 }))
 vi.mock('./brain/useBrain', () => ({ noteAttach: (report: unknown) => world.noteAttach(report) }))
 vi.mock('../hermes-bots/roster-pane', () => ({ BotsPane: () => <button data-bots-pane type="button" /> }))
-vi.mock('react-router', () => ({ useLocation: () => ({ pathname: '/mission-control', search: world.search }) }))
+vi.mock('react-router', () => ({ useLocation: () => ({ pathname: '/home', search: world.search }) }))
 vi.mock('./missions/api', () => ({
   missionsApi: {
     start: (asked: unknown) => world.missions.start(asked),
@@ -807,14 +807,14 @@ describe('sendTestEmail', () => {
 
 describe('a Mission', () => {
   beforeEach(() => {
-    // The engine says the Lead can answer.
+    // The engine says the Boss can answer.
     host.request.mockResolvedValue({ ok: true })
   })
 
   const ASKED = { sentence: 'Compare two suppliers', workspaceId: 1, lead: 'frank', leadName: 'Frank' }
   const MISSION = { id: 3, lead: 'frank' } as never
 
-  it("starts with its brief sent into the Lead's own conversation, as if the Owner had typed it there", async () => {
+  it("starts with its brief sent into the Boss's own conversation, as if the Owner had typed it there", async () => {
     conversationConnected()
 
     const started = await hermes.startMission(ASKED)
@@ -826,7 +826,7 @@ describe('a Mission', () => {
     expect(host.notify).not.toHaveBeenCalled()
   })
 
-  it('tells the Owner, with the number of the Mission, when its brief did not reach the Lead', async () => {
+  it('tells the Owner, with the number of the Mission, when its brief did not reach the Boss', async () => {
     world.open = vi.fn(async () => null)
 
     const started = await hermes.startMission(ASKED)
@@ -838,7 +838,7 @@ describe('a Mission', () => {
 
   it('says it once: no notice while the screen that says it is still the one in the window', async () => {
     world.open = vi.fn(async () => null)
-    window.location.hash = '#/mission-control'
+    window.location.hash = '#/home'
 
     await hermes.startMission(ASKED)
     expect(host.notify).not.toHaveBeenCalled()
@@ -847,14 +847,14 @@ describe('a Mission', () => {
     await hermes.decideMission(MISSION, 'accept', 'Frank')
     expect(host.notify).not.toHaveBeenCalled()
 
-    // The Lead's conversation opened and the send then failed: the screen that asked is gone.
+    // The Boss's conversation opened and the send then failed: the screen that asked is gone.
     window.location.hash = '#/chat-somewhere'
     await hermes.decideMission(MISSION, 'send-back', 'Frank')
     expect(host.notify).toHaveBeenCalledTimes(1)
     window.location.hash = ''
   })
 
-  it('starts no Mission for a Lead that has no model to answer with', async () => {
+  it('starts no Mission for a Boss that has no model to answer with', async () => {
     host.request.mockResolvedValue({ ok: false })
 
     expect(await hermes.startMission(ASKED)).toEqual({ ok: false, refused: null, noModel: true })
@@ -862,7 +862,7 @@ describe('a Mission', () => {
     expect(world.missions.start).not.toHaveBeenCalled()
   })
 
-  it("gives the Lead the Owner's call in the Lead's own conversation", async () => {
+  it("gives the Boss the Owner's call in the Boss's own conversation", async () => {
     conversationConnected()
 
     await hermes.decideMission(MISSION, 'accept', 'Frank')

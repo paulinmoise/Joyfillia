@@ -50,7 +50,7 @@ vi.mock('./NewMissionDialog', () => ({
   )
 }))
 
-import { MissionControl } from './MissionControl'
+import { Home } from './Home'
 
 const agent = (over: Partial<JoyAgent> & { id: string }): JoyAgent => ({
   name: over.id,
@@ -156,9 +156,9 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-describe('MissionControl', () => {
+describe('Home', () => {
   it('greets the Owner and sums up the day', () => {
-    render(<MissionControl />)
+    render(<Home />)
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/^Good (morning|afternoon|evening)\.$/)
     expect(screen.getByText('One thing needs you. Everything else is moving.')).toBeTruthy()
@@ -166,21 +166,21 @@ describe('MissionControl', () => {
 
   it('greets the Owner by name once it is known', () => {
     names.useCompany.mockReturnValue({ name: 'Moses & Co.', owner: 'Moses', ownerEmail: '' })
-    render(<MissionControl />)
+    render(<Home />)
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/^Good (morning|afternoon|evening), Moses\.$/)
   })
 
   it('shows the date and the spending nowhere on the page: the bar and the list have them', () => {
     spent(spend())
-    const { container } = render(<MissionControl />)
+    const { container } = render(<Home />)
 
     expect(container.textContent ?? '').not.toMatch(/\$0\.42 of/)
     expect(container.textContent ?? '').not.toMatch(/(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day \d/)
   })
 
   it('lists each Agent waiting for the Owner with a way to answer it', () => {
-    render(<MissionControl />)
+    render(<Home />)
 
     expect(screen.getByText('Teta is waiting for you')).toBeTruthy()
     expect(screen.getByText('May I send the report?')).toBeTruthy()
@@ -191,7 +191,7 @@ describe('MissionControl', () => {
 
   it('says so on the card when a waiting conversation will not open', async () => {
     hermes.openAgentChat.mockRejectedValue(new Error('engine said no'))
-    render(<MissionControl />)
+    render(<Home />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }))
 
@@ -199,21 +199,21 @@ describe('MissionControl', () => {
   })
 
   it('paints its own paper, so it stays readable whatever skin the rest of the app is in', () => {
-    const { container } = render(<MissionControl />)
+    const { container } = render(<Home />)
 
     expect((container.firstElementChild as HTMLElement).className).toContain('canvas-paper')
   })
 
   it('says so when nothing is waiting', () => {
     hermes.useAgents.mockReturnValue({ agents: [STAFF[0], STAFF[1]], reach: 'ready' })
-    render(<MissionControl />)
+    render(<Home />)
 
     expect(screen.getByText('Nothing is waiting for you.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Open conversation' })).toBeNull()
   })
 
   it('says so when there is no Mission yet, and offers to start one', () => {
-    render(<MissionControl />)
+    render(<Home />)
 
     expect(missionsCard().textContent).toContain('No Missions yet.')
     expect(within(missionsCard()).getByRole('button', { name: 'New Mission' })).toBeTruthy()
@@ -226,7 +226,7 @@ describe('MissionControl', () => {
       mission(2, 'working', { waitingReason: 'budget' }),
       mission(1, 'stopped')
     ])
-    render(<MissionControl />)
+    render(<Home />)
 
     const rows = within(missionsCard()).getAllByRole('button', { name: /^Open Mission/ })
 
@@ -244,7 +244,7 @@ describe('MissionControl', () => {
 
   it('never shows a Mission as working when one of its Tasks failed', () => {
     listed([mission(5, 'failed', { working: ['frank'] })])
-    render(<MissionControl />)
+    render(<Home />)
 
     const row = within(missionsCard()).getByRole('button', { name: 'Open Mission 5' })
 
@@ -256,7 +256,7 @@ describe('MissionControl', () => {
   it("counts a Mission that is the Owner's to decide, or cannot go on, among what needs the Owner", () => {
     hermes.useAgents.mockReturnValue({ agents: STAFF.slice(0, 2), reach: 'ready' })
     listed([mission(3, 'for_owner'), mission(2, 'failed'), mission(1, 'planning', {}, 5), mission(6, 'working')])
-    render(<MissionControl />)
+    render(<Home />)
 
     const needs = screen.getByRole('heading', { name: 'Needs you' }).closest('section') as HTMLElement
 
@@ -277,7 +277,7 @@ describe('MissionControl', () => {
     // Stated long before these tests run: the screen reads the real clock.
     unplanned.mission.startedAt = '2020-01-01T00:00:00Z'
     listed([unplanned, mission(9, 'working')])
-    render(<MissionControl />)
+    render(<Home />)
 
     const needs = screen.getByRole('heading', { name: 'Needs you' }).closest('section') as HTMLElement
 
@@ -288,32 +288,32 @@ describe('MissionControl', () => {
 
   it('shows no list at all until Missions are known, and says so when they cannot be read', () => {
     listed([], { known: false })
-    render(<MissionControl />)
+    render(<Home />)
     expect(missionsCard().textContent).not.toContain('No Missions yet.')
     cleanup()
 
     listed([], { known: false, unreachable: true })
-    render(<MissionControl />)
+    render(<Home />)
 
     expect(missionsCard().textContent).toContain('Missions cannot be read right now.')
   })
 
   it('keeps the list on screen and says it may be old when the engine or the task board stops answering', () => {
     listed([mission(3, 'in_review', { board: false })], { board: false })
-    render(<MissionControl />)
+    render(<Home />)
 
     expect(missionsCard().textContent).toContain('The task board cannot be reached.')
     expect(within(missionsCard()).getByRole('button', { name: 'Open Mission 3' }).textContent).toContain('In Review with Teta (as last seen)')
     cleanup()
 
     listed([mission(3, 'in_review')], { unreachable: true })
-    render(<MissionControl />)
+    render(<Home />)
 
     expect(missionsCard().textContent).toContain('The engine is not answering.')
   })
 
   it('opens the dialog that starts a Mission, and reads the list again when it closes', () => {
-    render(<MissionControl />)
+    render(<Home />)
     expect(screen.queryByRole('dialog')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'New Mission' }))
@@ -326,7 +326,7 @@ describe('MissionControl', () => {
   })
 
   it('still sends what is typed in the box to the Chief of Staff as a message, not as a Mission', async () => {
-    render(<MissionControl />)
+    render(<Home />)
     fireEvent.change(field(), { target: { value: 'What did Frank find?' } })
     fireEvent.submit(field().closest('form')!)
 
@@ -335,7 +335,7 @@ describe('MissionControl', () => {
   })
 
   it('says so when there is no Workspace yet', () => {
-    render(<MissionControl />)
+    render(<Home />)
 
     expect(screen.getByText('No Workspaces yet.')).toBeTruthy()
   })
@@ -346,7 +346,7 @@ describe('MissionControl', () => {
       { id: 2, name: 'Bakery', memberIds: [], readerIds: [], memoryCount: 0 }
     ])
     spent(spend({ byAgent: { frank: 0.42, teta: 1.42 } }))
-    render(<MissionControl />)
+    render(<Home />)
 
     const menya = screen.getByRole('button', { name: 'Show MenyaAI in the list' })
 
@@ -360,7 +360,7 @@ describe('MissionControl', () => {
   })
 
   it('offers to make a new Workspace from its card', () => {
-    render(<MissionControl />)
+    render(<Home />)
 
     fireEvent.click(screen.getByRole('button', { name: 'New Workspace' }))
     expect(screen.getByTestId('workspace-dialog')).toBeTruthy()
@@ -371,13 +371,13 @@ describe('MissionControl', () => {
 
   it('shows no amount for a Workspace while spending is not known', () => {
     register.useWorkspaces.mockReturnValue([{ id: 1, name: 'MenyaAI', memberIds: ['frank'], readerIds: [], memoryCount: 0 }])
-    render(<MissionControl />)
+    render(<Home />)
 
     expect(screen.getByRole('button', { name: 'Show MenyaAI in the list' }).textContent).not.toMatch(/\$/)
   })
 
   it('puts the first words of a start in the box, for the Owner to finish', () => {
-    render(<MissionControl />)
+    render(<Home />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Research an idea' }))
     expect((field() as HTMLInputElement).value).toBe('Research this idea for me: ')
@@ -388,7 +388,7 @@ describe('MissionControl', () => {
   })
 
   it('offers to hire an Agent under the box', () => {
-    render(<MissionControl />)
+    render(<Home />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Hire an Agent' }))
     expect(hermes.openHireAgent).toHaveBeenCalled()
@@ -396,7 +396,7 @@ describe('MissionControl', () => {
 
   it('says which Budget is used up and offers to change it', () => {
     spent(spend({ company: 2.03, reached: { which: 'company', budget: 2, spent: 2.03 }, pausedAgents: ['default', 'frank', 'teta'] }))
-    render(<MissionControl />)
+    render(<Home />)
 
     expect(screen.getByText("Today's Company Budget is used up.")).toBeTruthy()
 
@@ -407,7 +407,7 @@ describe('MissionControl', () => {
 
   it('names the Agent that used up its own Budget', () => {
     spent(spend({ pausedAgents: ['frank'] }))
-    render(<MissionControl />)
+    render(<Home />)
 
     expect(screen.getByText("Frank has used up today's Budget.")).toBeTruthy()
     expect(screen.getByText('Two things need you. Everything else is moving.')).toBeTruthy()
@@ -415,7 +415,7 @@ describe('MissionControl', () => {
 
   it('lists each waiting request once, by what it asks', () => {
     requests([request({ callId: 't1' }), request({ callId: 't2', agentId: 'frank', summary: 'Web request to httpbin.org', kind: 'web' })])
-    render(<MissionControl />)
+    render(<Home />)
 
     expect(screen.getAllByText('Email to anna@example.com: Quote for 40 boxes')).toHaveLength(1)
     expect(screen.getByText('Web request to httpbin.org')).toBeTruthy()
@@ -426,7 +426,7 @@ describe('MissionControl', () => {
 
   it('does not list an Agent twice for the request already shown', () => {
     requests([request({ callId: 't1' })])
-    render(<MissionControl />)
+    render(<Home />)
 
     expect(screen.queryByText('Teta is waiting for you')).toBeNull()
     expect(screen.getByText('One thing needs you. Everything else is moving.')).toBeTruthy()
@@ -434,7 +434,7 @@ describe('MissionControl', () => {
 
   it('still lists an Agent that waits for something other than a listed request', () => {
     requests([request({ callId: 't1', agentId: 'frank' })])
-    render(<MissionControl />)
+    render(<Home />)
 
     expect(screen.getByText('Teta is waiting for you')).toBeTruthy()
     expect(screen.getByText('Two things need you. Everything else is moving.')).toBeTruthy()
@@ -443,7 +443,7 @@ describe('MissionControl', () => {
   it('approves a request from the card and takes it off', async () => {
     const waiting = request({ callId: 't1' })
     requests([waiting])
-    render(<MissionControl />)
+    render(<Home />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
 
@@ -455,7 +455,7 @@ describe('MissionControl', () => {
   it('declines a request from the card', async () => {
     const waiting = request({ callId: 't1' })
     requests([waiting])
-    render(<MissionControl />)
+    render(<Home />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Decline' }))
 
@@ -465,7 +465,7 @@ describe('MissionControl', () => {
   it('sends the Owner to the Approvals screen to read a request in full, or when an answer does not take', async () => {
     hermes.answerApproval.mockResolvedValue(false)
     requests([request({ callId: 't1' })])
-    render(<MissionControl />)
+    render(<Home />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
 
@@ -479,7 +479,7 @@ describe('MissionControl', () => {
   it('never shows $0.00 when what was spent could not be priced, and says no Budget counts it', () => {
     spent(spend({ company: 0, byAgent: {}, unpricedCalls: 3, unpricedModels: ['x/unknown'], unpricedByAgent: { frank: 3 } }))
     requests([])
-    render(<MissionControl />)
+    render(<Home />)
 
     expect(screen.queryByText(/\$0\.00/)).toBeNull()
     expect(screen.getByText('3 calls today have no known price, so no Budget counts them.')).toBeTruthy()
@@ -491,7 +491,7 @@ describe('MissionControl', () => {
     const first = request({ id: '1', callId: 'call_0', summary: 'Web request to a.example', kind: 'web' })
     const second = request({ id: '2', callId: 'call_0', sessionId: 's2', agentId: 'frank', summary: 'Web request to b.example', kind: 'web' })
     requests([first, second])
-    render(<MissionControl />)
+    render(<Home />)
 
     expect(screen.getByText('Web request to a.example')).toBeTruthy()
     fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[1])
@@ -502,7 +502,7 @@ describe('MissionControl', () => {
   })
 
   it('sends what the Owner types to the Chief of Staff', async () => {
-    render(<MissionControl />)
+    render(<Home />)
 
     fireEvent.change(field(), { target: { value: 'Find three cake sellers' } })
     fireEvent.submit(field().closest('form')!)
@@ -512,7 +512,7 @@ describe('MissionControl', () => {
   })
 
   it('does not send an empty message', () => {
-    render(<MissionControl />)
+    render(<Home />)
 
     fireEvent.change(field(), { target: { value: '   ' } })
     fireEvent.submit(field().closest('form')!)
@@ -523,7 +523,7 @@ describe('MissionControl', () => {
 
   it('keeps the text and says so when the message does not send', async () => {
     hermes.sendToChiefOfStaff.mockRejectedValue(new Error('engine said no'))
-    render(<MissionControl />)
+    render(<Home />)
 
     fireEvent.change(field(), { target: { value: 'Find three cake sellers' } })
     fireEvent.submit(field().closest('form')!)
@@ -534,7 +534,7 @@ describe('MissionControl', () => {
 
   it('points a Company with no Agents at hiring the first one', () => {
     hermes.useAgents.mockReturnValue({ agents: [], reach: 'ready' })
-    render(<MissionControl />)
+    render(<Home />)
 
     expect(screen.getByText('Hire your first Agent to get started.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Hire your first Agent' }))
@@ -546,7 +546,7 @@ describe('MissionControl', () => {
     ['lost', "Can't reach your Agents. Trying again…"]
   ] as const)('replaces the cards with a plain notice while the engine is %s', (reach, notice) => {
     hermes.useAgents.mockReturnValue({ agents: STAFF, reach })
-    render(<MissionControl />)
+    render(<Home />)
 
     expect(screen.getByText(notice)).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Missions' })).toBeNull()

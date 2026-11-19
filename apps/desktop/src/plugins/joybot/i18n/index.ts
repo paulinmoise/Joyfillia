@@ -3,10 +3,10 @@
 import { approvals } from './en/approvals'
 import { brain } from './en/brain'
 import { hiring } from './en/hiring'
-import { missionControl } from './en/missionControl'
+import { home } from './en/home'
 import { missions } from './en/missions'
 import { settings } from './en/settings'
 import { setup } from './en/setup'
 import { shell } from './en/shell'
 
-export const t = { approvals, brain, hiring, missionControl, missions, settings, setup, shell } as const
+export const t = { approvals, brain, hiring, home, missions, settings, setup, shell } as const

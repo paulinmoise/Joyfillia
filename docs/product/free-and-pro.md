@@ -15,16 +15,16 @@ Free must let a person finish real work, and feel a team of Agents once, with no
 | Every feature and tool | yes | yes |
 | Workspaces | 3 | no limit |
 | Open Sessions in each Workspace | 5 | no limit |
-| A team at work | 1 Lead with 3 workers | no limit |
+| A team at work | 1 Boss with 3 workers | no limit |
 | JoyBot Agents (the standing staff) | 4, the Chief of Staff included | up to 100 |
 | Published links | 3 | no limit |
 | Live links open at once | 1 | 25 |
 | Computers | no account needed | 2 |
 | Your own AI | always | always |
 
-- **Why four Agents:** a Mission needs a Lead, an Agent that does the work, and a different Agent for the Review. Four lets a person run one whole Mission with its Review, free.
+- **Why four Agents:** a Mission needs a Boss, an Agent that does the work, and a different Agent for the Review. Four lets a person run one whole Mission with its Review, free.
 - **Never limited:** the Brain, Approval, Budgets, Rooms, Loops, the Library, plugins and Connectors. They cost Joyfillia nothing to give, and they are what makes a person stay.
-- **Workers are Sessions.** On Free, a Lead with three workers leaves one more Session open in that Workspace.
+- **Workers are Sessions.** On Free, a Boss with three workers leaves one more Session open in that Workspace.
 - **Only open Sessions count.** Closed ones, kept to read, do not.
 
 ## What Pro costs

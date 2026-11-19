@@ -352,7 +352,7 @@ describe('the first run', () => {
     expect(hermes.tellAgentWhoItIs).toHaveBeenCalledTimes(1)
   })
 
-  it('opens Mission Control when the hello did not go out and the welcome is still on screen', async () => {
+  it('opens Home when the hello did not go out and the welcome is still on screen', async () => {
     staff.company.mockResolvedValue(NAMES)
     hermes.agentCanAnswer.mockResolvedValue(true)
     hermes.sendToChiefOfStaff.mockRejectedValue(new Error('the conversation did not open'))
@@ -361,7 +361,7 @@ describe('the first run', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Say hello to Stella' }))
 
-    await waitFor(() => expect(hermes.goTo).toHaveBeenCalledWith('/mission-control'))
+    await waitFor(() => expect(hermes.goTo).toHaveBeenCalledWith('/home'))
     expect(hermes.stillOn).toHaveBeenCalledWith('/welcome')
   })
 
@@ -379,11 +379,11 @@ describe('the first run', () => {
     expect(hermes.goTo).not.toHaveBeenCalled()
   })
 
-  it('an Owner who already has a Company is sent to Mission Control and shown nothing', async () => {
+  it('an Owner who already has a Company is sent to Home and shown nothing', async () => {
     setup.useSetupDone.mockReturnValue(true)
     const { container } = render(<Welcome />)
 
-    await waitFor(() => expect(hermes.goTo).toHaveBeenCalledWith('/mission-control'))
+    await waitFor(() => expect(hermes.goTo).toHaveBeenCalledWith('/home'))
     expect(container.textContent).toBe('')
     expect(staff.company).not.toHaveBeenCalled()
   })

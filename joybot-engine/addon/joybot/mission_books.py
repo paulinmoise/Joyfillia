@@ -32,11 +32,11 @@ NO_BOARD = (
 WHICH = "Say which Mission the Plan is for, with the number JoyBot gave you."
 
 PLANNABLE = ("planning", "sent_back")
-"""The states in which a Mission waits for a Plan from its Lead: its first, or its next after Send back."""
+"""The states in which a Mission waits for a Plan from its Boss: its first, or its next after Send back."""
 
 REFUSALS_MOST = 5
 """How many Plans of one Mission may be refused. Each refusal is a model call the Owner pays for,
-and a Lead that has not got it right by then will not by trying again."""
+and a Boss that has not got it right by then will not by trying again."""
 LAST_TRY = (
     " That was the fifth Plan refused for this Mission. Stop now: hand over no other Plan, and tell the Owner "
     "what is unclear."
@@ -49,7 +49,7 @@ def no_more(mission_id: int) -> str:
         "Tell the Owner what is unclear."
     )
 
-# The Lead's last call of the turn it planned in is made just after the Plan was accepted.
+# The Boss's last call of the turn it planned in is made just after the Plan was accepted.
 _CLOSING_WORDS_S = 120
 
 _MISSION = (
@@ -62,12 +62,12 @@ _TASK = "position, board_id, title, agent, kind, what, finish_line, after, pause
 @dataclass(frozen=True)
 class Mission:
     id: int
-    """The Mission's number, which the Owner and the Lead know it by."""
+    """The Mission's number, which the Owner and the Boss know it by."""
     sentence: str
     workspace_id: int
     lead: str
     lead_session: str
-    """The conversation the Lead planned it in. '' until the Lead has answered."""
+    """The conversation the Boss planned it in. '' until the Boss has answered."""
     model: str
     """The one model every Task runs on. '': each Agent's own."""
     state: str
@@ -79,7 +79,7 @@ class Mission:
     ended_at: str | None
     owners_call: str | None
     plan_refusal: str
-    """Why the last Plan handed over was refused, in the words the Lead was given. '' when none was."""
+    """Why the last Plan handed over was refused, in the words the Boss was given. '' when none was."""
     plan_refusals: int = 0
     """How many Plans were refused in this round. At `REFUSALS_MOST` the Mission takes no more."""
     round: int = 1
@@ -105,7 +105,7 @@ class MissionTask:
 
 @dataclass(frozen=True)
 class Answer:
-    """What the Lead is told about the Plan it handed over."""
+    """What the Boss is told about the Plan it handed over."""
 
     ok: bool
     words: str
@@ -171,7 +171,7 @@ class MissionBooks:
     # ── a Mission ────────────────────────────────────────────────────────────
 
     def open(self, sentence: object, workspace_id: int, lead: str, model: object = "") -> Mission:
-        """Start a Mission from what the Owner said. It is `planning` until its Lead hands over a Plan."""
+        """Start a Mission from what the Owner said. It is `planning` until its Boss hands over a Plan."""
         sentence = sentence.strip() if isinstance(sentence, str) else ""
         if not 0 < len(sentence) <= SENTENCE_MAX:
             raise ValueError("A Mission is stated in 1 to 2,000 characters.")
@@ -179,7 +179,7 @@ class MissionBooks:
             raise ValueError(f"A model is named in one line of at most {MODEL_MAX} characters.")
         lead = lead.strip() if isinstance(lead, str) else ""
         if not lead:
-            raise ValueError("A Mission needs a Lead.")
+            raise ValueError("A Mission needs a Boss.")
 
         def work(db: sqlite3.Connection) -> int:
             if db.execute("SELECT 1 FROM workspaces WHERE id = ?", (workspace_id,)).fetchone() is None:
@@ -283,7 +283,7 @@ class MissionBooks:
                 (call, call, ended, mission_id),
             )
             if call == "sent_back":
-                # The Lead plans again, and that Plan gets tries of its own.
+                # The Boss plans again, and that Plan gets tries of its own.
                 db.execute("UPDATE missions SET plan_refusals = 0, plan_refusal = '' WHERE id = ?", (mission_id,))
 
         self._store.write(work)
@@ -334,7 +334,7 @@ class MissionBooks:
         )
 
     def note_refusal(self, mission_id: int, reason: str, *, lead_session: str = "") -> int:
-        """Keep why the Plan was refused, for the Mission's page, and the conversation the Lead plans
+        """Keep why the Plan was refused, for the Mission's page, and the conversation the Boss plans
         in. How many Plans of the Mission have been refused by now."""
 
         def work(db: sqlite3.Connection) -> int:
@@ -353,8 +353,8 @@ class MissionBooks:
         self, mission_id: object, raw: object, *, agent: str, session: str = "", board: object,
         names: Mapping[str, str] | None = None,
     ) -> Answer:
-        """The Lead `agent` hands over `raw` as the Plan of that Mission, from the conversation `session`.
-        `names` are the names the Owner gave the Agents, by id: the Lead may name an Agent by either.
+        """The Boss `agent` hands over `raw` as the Plan of that Mission, from the conversation `session`.
+        `names` are the names the Owner gave the Agents, by id: the Boss may name an Agent by either.
 
         The Plan is checked, the board makes its Tasks, and the Mission is set to work: all of it or
         none of it. `board` is whatever touches the task board (`create`, `stop`), or None when it
@@ -366,7 +366,7 @@ class MissionBooks:
         if mission is None:
             return Answer(False, WHICH if number is None else f"There is no Mission {number}.")
         if agent != mission.lead:
-            return Answer(False, f"Only the Lead of Mission {mission.id} hands over its Plan. You are not its Lead.")
+            return Answer(False, f"Only the Boss of Mission {mission.id} hands over its Plan. You are not its Boss.")
         if mission.state == "stopped":
             return Answer(False, f"Mission {mission.id} was stopped by the Owner. It takes no Plan.")
         if mission.state not in PLANNABLE:
@@ -554,8 +554,8 @@ class MissionBooks:
 
     def cost(self, mission_id: int) -> Spent:
         """What the Mission cost so far: every model call made inside one of its Tasks, and the
-        Lead's calls in its own conversation from the moment the Mission started until its Plan was
-        accepted. What the Lead says about the Mission later cannot be told from its other talk."""
+        Boss's calls in its own conversation from the moment the Mission started until its Plan was
+        accepted. What the Boss says about the Mission later cannot be told from its other talk."""
         mission = self._existing(mission_id)
         # Every round's Tasks: a Mission that was sent back cost what all its Plans cost.
         board_ids = [row[0] for row in self._store.read("SELECT board_id FROM mission_tasks WHERE mission_id = ?", (mission_id,))]

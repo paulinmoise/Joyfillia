@@ -403,7 +403,7 @@ NOBODY_THERE = (
 IN_A_TASK = (
     "JoyBot: nothing is sent outside the Company from a Task, because nobody watches a Task to approve it. Do "
     "not try another way. Finish the Task, keep the result here, and say in your summary what you wanted to send "
-    "and to whom: the Mission's Lead sends it from its own conversation, where the Owner is asked."
+    "and to whom: the Mission's Boss sends it from its own conversation, where the Owner is asked."
 )
 
 

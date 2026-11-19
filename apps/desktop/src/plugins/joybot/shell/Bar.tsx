@@ -3,8 +3,8 @@ import type { ReactNode } from 'react'
 import { useSpeaker } from '../conversations'
 import { AgentFace } from '../face'
 import { goTo } from '../hermes'
+import { todayLine } from '../home'
 import { t } from '../i18n'
-import { todayLine } from '../missionControl'
 import { cn } from '../ui/cn'
 import {
   IconApprovals,
@@ -19,7 +19,7 @@ import {
 } from '../ui/components/icons'
 
 const text = t.shell.bar
-const HOME = '/mission-control'
+const HOME = '/home'
 const BRAIN = '/brain'
 const APPROVALS = '/approvals'
 const SETTINGS = '/joybot-settings'

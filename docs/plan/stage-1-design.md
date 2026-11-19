@@ -53,7 +53,7 @@ A part that is not built is not shown. It appears in the stage that builds it.
 | On the screens | Comes in |
 |---|---|
 | "On your plan" in the message box and in New Workspace. In stage 1 the choice there is the key the Owner has | Stage 2 |
-| A Lead with its workers, "Merge what is done", the Roadmap and its place in the list | Stage 3 |
+| A Boss with its workers, "Merge what is done", the Roadmap and its place in the list | Stage 3 |
 | The Brain and plugins in the bar's tools as panels; the Library tile; starter kits behind the starting points | Stages 4 and 6 |
 | The Inbox as one list (until then the yellow button opens Approvals); Loops | Stage 5 |
 | "Comment" on the preview | Stage 6 |

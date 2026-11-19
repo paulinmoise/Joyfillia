@@ -3,7 +3,7 @@ and how a reviewer's verdict is read.
 
 Rules only, standard library only: no store, no task board, no Hermes. A Plan comes from a
 model, so everything about it is checked here before anything is created, and every refusal
-is one sentence the Lead can act on.
+is one sentence the Boss can act on.
 """
 
 from __future__ import annotations
@@ -77,7 +77,7 @@ REASONS_MOST = 6
 
 
 class PlanRefused(ValueError):
-    """A Plan that breaks a rule. `reason` is what the Lead is told, in one line; `reasons` are
+    """A Plan that breaks a rule. `reason` is what the Boss is told, in one line; `reasons` are
     the rules it broke, one sentence each, as far as they are named."""
 
     def __init__(self, reason: str, reasons: tuple[str, ...] = ()) -> None:
@@ -88,7 +88,7 @@ class PlanRefused(ValueError):
     @classmethod
     def of(cls, problems: list[str]) -> PlanRefused:
         """One broken rule is said in its one sentence. Several are said together, numbered, so
-        the Lead can put all of them right in its next try."""
+        the Boss can put all of them right in its next try."""
         if len(problems) == 1:
             return cls(problems[0])
         named = tuple(problems[:REASONS_MOST])
@@ -105,7 +105,7 @@ class PlanRefused(ValueError):
 
 
 def _shown(value: object) -> str:
-    """Something the Lead wrote, safe to say back in one line."""
+    """Something the Boss wrote, safe to say back in one line."""
     text = " ".join(str(value).split())
     return text if len(text) <= _SHOWN_MAX else text[: _SHOWN_MAX - 1] + "…"
 
@@ -152,9 +152,9 @@ def checked_plan(
     raw: object, *, members: set[str], lead: str, workspace: str = "", names: Mapping[str, str] | None = None
 ) -> Plan:
     """The Plan in `raw`, or `PlanRefused` with every rule it breaks, so that one more try can
-    put all of it right: a Lead has few tries, and each one is a call the Owner pays for.
+    put all of it right: a Boss has few tries, and each one is a call the Owner pays for.
 
-    `members` are the Agents of the Mission's Workspace. The Lead may take a Task or the Review
+    `members` are the Agents of the Mission's Workspace. The Boss may take a Task or the Review
     of its own Mission without being one of them. `workspace` is the Workspace's name, for the
     reasons. `names` are the names the Owner gave the Agents, by id: an Agent may be named by its
     id or by that name, when no other Agent that may be named has the same one.
@@ -356,7 +356,7 @@ def verdict(result: object, metadata: object) -> Verdict:
     return Verdict(None, reasons)
 
 
-# ── how the Lead hands a Plan over ───────────────────────────────────────────
+# ── how the Boss hands a Plan over ───────────────────────────────────────────
 
 PLAN_TOOL = {
     "name": "mission_plan",
@@ -405,7 +405,7 @@ AGENT: <the id of the Agent that does it>
 WHAT: <what to do>
 FINISH LINE: <when this Task is done>
 AFTER: <the numbers of the earlier Tasks it waits for, or none>"""
-"""The layout a Lead writes a Plan in when its model cannot fill in the tool. `plan_from_text` reads it."""
+"""The layout a Boss writes a Plan in when its model cannot fill in the tool. `plan_from_text` reads it."""
 
 _READ_MOST = 20_000
 _DRESSING = re.compile(r"^[\s>*#\-`_•]+")
@@ -417,7 +417,7 @@ _MANY_LINES = ("what", "finish_line")
 
 
 def plan_from_text(text: object) -> object:
-    """The Plan a Lead wrote as text in `TEXT_LAYOUT`, in the shape `checked_plan` takes.
+    """The Plan a Boss wrote as text in `TEXT_LAYOUT`, in the shape `checked_plan` takes.
 
     Nothing is judged here: what is missing or wrong is refused by `checked_plan`, with the same
     reasons as a Plan handed over through the tool. {} when the text has nothing of the layout.
@@ -459,7 +459,7 @@ def plan_from_text(text: object) -> object:
     return {**plan, "tasks": tasks}
 
 
-# ── what the Lead is told ────────────────────────────────────────────────────
+# ── what the Boss is told ────────────────────────────────────────────────────
 
 _NAME_MAX, _ROLE_MAX = 40, 200
 _FILES_MAX = 10
@@ -473,8 +473,8 @@ def plan_brief(
     *, mission: int, sentence: str, workspace: str, lead: str, members: Sequence[tuple[str, str, str]],
     as_text: bool = False,
 ) -> str:
-    """What the Lead is sent when the Owner states a Mission. `members` are the Workspace's
-    Members as (id, name, role). With `as_text` the Lead answers in `TEXT_LAYOUT` instead of
+    """What the Boss is sent when the Owner states a Mission. `members` are the Workspace's
+    Members as (id, name, role). With `as_text` the Boss answers in `TEXT_LAYOUT` instead of
     calling the tool."""
     listed = []
     for agent_id, name, role in members:
@@ -488,7 +488,7 @@ def plan_brief(
     )
     return "\n".join(
         [
-            f"JoyBot: the Owner gives you Mission {mission} to lead, for the Workspace {workspace}.",
+            f"JoyBot: the Owner gives you Mission {mission} to run as its Boss, for the Workspace {workspace}.",
             "",
             f'The Mission: "{sentence.strip()}"',
             "",
@@ -503,7 +503,7 @@ def plan_brief(
 
 
 def accept_brief(*, mission: int, sentence: str, owner_email: str, files: Sequence[str], result: str) -> str:
-    """What the Lead is sent once the Owner has accepted the Mission. `files` are the files its
+    """What the Boss is sent once the Owner has accepted the Mission. `files` are the files its
     Tasks handed back; `result` is what the last Task said, for when there is no file."""
     files = [name for name in files if isinstance(name, str) and name.strip()][:_FILES_MAX]
     result = result.strip() if isinstance(result, str) else ""
@@ -518,7 +518,7 @@ def accept_brief(*, mission: int, sentence: str, owner_email: str, files: Sequen
         )
         lines.append(where or f"What the last Task handed back:\n{result}")
     else:
-        # Told that the Owner is "asked to approve", a Lead asked the Owner itself, waited, and
+        # Told that the Owner is "asked to approve", a Boss asked the Owner itself, waited, and
         # sent nothing (17 November 2026). So it is told to send, and who does the asking.
         lines.append(
             f"Email the result to {owner_email.strip()} now, by calling your tool for sending email. "
@@ -535,7 +535,7 @@ def accept_brief(*, mission: int, sentence: str, owner_email: str, files: Sequen
 def send_back_brief(
     *, mission: int, sentence: str, reviewer: str, verdict: Verdict | None, as_text: bool = False
 ) -> str:
-    """What the Lead is sent when the Owner sends the Mission back: the reviewer's verdict and
+    """What the Boss is sent when the Owner sends the Mission back: the reviewer's verdict and
     reasons, and the request for a new Plan that puts right what they name."""
     passes = None if verdict is None else verdict.passes
     said = "it passes" if passes else "it needs changes" if passes is False else "and gave no clear verdict"

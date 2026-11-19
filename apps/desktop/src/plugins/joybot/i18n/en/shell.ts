@@ -3,7 +3,6 @@ export const shell = {
   nav: {
     label: 'Main',
     home: 'Home',
-    missionControl: 'Mission Control',
     approvals: 'Approvals',
     waiting: (n: number) => `${n} waiting for you`,
     brain: 'Brain',

@@ -69,7 +69,7 @@ import { noteSavedWorkspace, useAllWorkspaces } from './workspaces'
 const text = t.shell
 /** How long after a conversation comes on screen the pages in it are taken as already seen, not as just written. */
 export const SETTLE_MS = 4_000
-const HOME = '/mission-control'
+const HOME = '/home'
 const BRAIN = '/brain'
 const APPROVALS = '/approvals'
 const SETTINGS = '/joybot-settings'
@@ -112,8 +112,8 @@ export default function JoySidebar() {
   // Lives here because the sidebar is on screen whichever page is open.
   useApprovalReminders()
 
-  // An Owner who has not been through the first run starts there, not on an empty Mission Control.
-  // Only from Mission Control: the first run itself sends them to the engine's page for keys.
+  // An Owner who has not been through the first run starts there, not on an empty Home.
+  // Only from Home: the first run itself sends them to the engine's page for keys.
   const setUp = useSetupDone()
 
   useEffect(() => {

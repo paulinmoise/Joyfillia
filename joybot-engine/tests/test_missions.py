@@ -19,7 +19,7 @@ def task(title="Find three suppliers", agent="frank", **changed) -> dict:
 
 
 def raw(**changed) -> dict:
-    """A Plan as the Lead hands it over, good unless `changed` breaks it."""
+    """A Plan as the Boss hands it over, good unless `changed` breaks it."""
     plan = {
         "finish_line": "A one-page recommendation with sources.",
         "tasks": [task(), task("Compare the prices", "shema", after=[1])],
@@ -83,7 +83,7 @@ def test_six_tasks_are_a_plan():
     assert len(checked(raw(tasks=[task(f"Step {n}") for n in range(1, 7)])).tasks) == 6
 
 
-# ── a Plan that is wrong in shape: each rule, with what the Lead is told ─────
+# ── a Plan that is wrong in shape: each rule, with what the Boss is told ─────
 
 
 @pytest.mark.parametrize("nonsense", [None, "do the work", 7, [], {"tasks": "all of them"}, {}])
@@ -478,7 +478,7 @@ def test_the_layout_the_lead_is_shown_is_the_layout_that_is_read():
     assert "<" not in filled
 
 
-# ── the tool the Lead hands a Plan over with ─────────────────────────────────
+# ── the tool the Boss hands a Plan over with ─────────────────────────────────
 
 
 def test_the_tool_asks_for_what_a_plan_is():
@@ -504,7 +504,7 @@ def test_what_the_tool_says_of_itself_names_no_engine_and_stays_short():
     assert "Hermes" not in said and "kanban" not in said.lower() and len(said) < 1600
 
 
-# ── what the Lead is told: to plan, after Accept, after Send back ────────────
+# ── what the Boss is told: to plan, after Accept, after Send back ────────────
 
 MEMBER_LIST = [("frank", "Frank", "Researcher"), ("shema", "Shema", ""), ("teta", "셀린 / Celine", "Checks every claim")]
 
@@ -525,7 +525,7 @@ def test_the_lead_is_given_the_sentence_the_number_the_members_and_how_to_answer
     assert "Members of Bakery" in brief and "2 to 6 Tasks" in brief and "reviewer" in brief
     assert brief.rstrip().endswith("Answer by calling mission_plan.")
     assert "do not do the work yourself" in brief.lower()
-    assert "default" in brief                                   # the Lead may take a Task or the Review itself
+    assert "default" in brief                                   # the Boss may take a Task or the Review itself
     assert "Hermes" not in brief and "kanban" not in brief.lower()
 
 
@@ -557,7 +557,7 @@ def test_after_accept_the_lead_is_asked_to_email_the_files_to_the_owner():
 
 
 def test_after_accept_the_lead_is_told_to_send_and_not_to_ask_the_owner_itself():
-    # On the real app a Lead told only that "the Owner is asked to approve" asked the Owner itself and sent nothing.
+    # On the real app a Boss told only that "the Owner is asked to approve" asked the Owner itself and sent nothing.
     brief = missions.accept_brief(
         mission=4, sentence="Compare", owner_email="moses@example.com", files=[], result="Supplier B is cheaper.",
     )
@@ -621,11 +621,11 @@ def test_the_owner_may_send_back_whatever_the_reviewer_said(verdict, said):
     assert said in missions.send_back_brief(mission=4, sentence="Compare", reviewer="teta", verdict=verdict)
 
 
-# ── a Lead's tries are not wasted (seen on the real app, 17 November) ────────
+# ── a Boss's tries are not wasted (seen on the real app, 17 November) ────────
 #
 # Mission 2 took four calls of mission_plan: a Task with no title; then the reviewer named
 # "stella", where its id is `default`; then the reviewer given a Task. Each refusal named one
-# thing, and the Lead has five tries.
+# thing, and the Boss has five tries.
 
 NAMES = {"default": "Stella", "frank": "셀린 / Celine", "shema": "Shema", "teta": "Teta"}
 

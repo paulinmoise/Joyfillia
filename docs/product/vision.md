@@ -8,7 +8,7 @@ Words with capital letters are defined in the [glossary](../GLOSSARY.md).
 
 ## Two ways to work, in one app
 
-**Work hands-on.** Open a folder as a Workspace, start a Session, and ask for what you want in plain words. An Agent does the work on your computer. You watch every command in a terminal, see every file it makes, and see the result in a preview beside the conversation. When one Agent is not enough, a Lead splits the job between workers that run side by side and brings their work back together.
+**Work hands-on.** Open a folder as a Workspace, start a Session, and ask for what you want in plain words. An Agent does the work on your computer. You watch every command in a terminal, see every file it makes, and see the result in a preview beside the conversation. When one Agent is not enough, a Boss splits the job between workers that run side by side and brings their work back together.
 
 **Run a staff.** JoyBot is your standing staff of named Agents, each with a role, a character, a model and its own permissions. They share one Brain, so no Agent starts from nothing. You give them Missions, they plan, do and review the work, and they ask for your Approval before anything leaves your Company or costs more than your Budgets allow.
 

@@ -106,7 +106,7 @@ def test_an_agent_that_is_not_the_lead_is_refused(root, bakery, board):
 
     answer = plan(provider(root, "shema"), mission=number, **raw())
 
-    assert answer == {"ok": False, "error": f"Only the Lead of Mission {number} hands over its Plan. You are not its Lead."}
+    assert answer == {"ok": False, "error": f"Only the Boss of Mission {number} hands over its Plan. You are not its Boss."}
     assert board.created == []
 
 

@@ -7,8 +7,8 @@ import { type Answers, useAnswers } from '../books/useAnswers'
 import { useApprovals, useSpend } from '../books/useBooks'
 import { useNow } from '../clock'
 import { goTo, missionPath, openAgentChat, openHireAgent, sendToChiefOfStaff, useAgents } from '../hermes'
+import { greeting, summaryLine, waitingBesides, workspaceRows } from '../home'
 import { t } from '../i18n'
-import { greeting, summaryLine, waitingBesides, workspaceRows } from '../missionControl'
 import type { MissionLine } from '../missions/api'
 import { isFinished, lineLabel, needsOwner, planningStopped } from '../missions/model'
 import { useMissions } from '../missions/useMissions'
@@ -29,14 +29,14 @@ import { HomeWorkspaces } from './HomeWorkspaces'
 import { NewMissionDialog } from './NewMissionDialog'
 import { NewWorkspaceDialog } from './NewWorkspaceDialog'
 
-const text = t.missionControl
+const text = t.home
 const missionText = t.missions
 const shell = t.shell
 const APPROVALS = '/approvals'
 const SETTINGS = '/joybot-settings'
 
 /** The Owner's home page: what needs them, what is moving, and a box to tell the Chief of Staff what they need. */
-export function MissionControl() {
+export function Home() {
   const { agents, reach } = useAgents()
   // Ticks, so a window left open overnight greets the Owner with the right day.
   const now = new Date(useNow())
@@ -145,7 +145,7 @@ function Card({ children, hero, title, trailing }: { children: ReactNode; hero?:
   )
 }
 
-/** One Mission in the list: its Lead's face, the sentence, how far it is, and a mark for what it
+/** One Mission in the list: its Boss's face, the sentence, how far it is, and a mark for what it
  *  wants from the Owner. A finished one steps back, so the ones still moving are read first. */
 function MissionRow({ agents, line, names, now }: { agents: JoyAgent[]; line: MissionLine; names: Record<string, string>; now: number }) {
   const { mission } = line

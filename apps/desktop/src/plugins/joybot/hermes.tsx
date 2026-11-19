@@ -273,7 +273,7 @@ function senderTo(agentId: string, notifyFailure: () => void): (text: string) =>
 /** Sends `text` to the Chief of Staff's conversation as if the Owner had typed it there.
  *  If it cannot be sent, the words are left in that conversation's message box and the Owner is told. */
 export const sendToChiefOfStaff = senderTo(CHIEF_OF_STAFF_ID, () =>
-  host.notify({ kind: 'error', message: t.missionControl.composer.failed })
+  host.notify({ kind: 'error', message: t.home.composer.failed })
 )
 
 /** Asks one Agent, in its own conversation, to send a test email to its own inbox. The Agent
@@ -303,7 +303,7 @@ function missionDeps(from: string): MissionDeps {
   }
 }
 
-/** Starts a Mission and sends its brief into the Lead's own conversation, which then opens.
+/** Starts a Mission and sends its brief into the Boss's own conversation, which then opens.
  *  That send is the first thing that costs anything. Never rejects. */
 export function startMission(asked: {
   sentence: string
@@ -315,7 +315,7 @@ export function startMission(asked: {
   return start(asked, missionDeps(MISSION_CONTROL))
 }
 
-/** The Owner's call on a Mission, then the word of it to the Lead, in the Lead's own
+/** The Owner's call on a Mission, then the word of it to the Boss, in the Boss's own
  *  conversation: after Accept, that is where the email waits for Approval. Never rejects. */
 export function decideMission(mission: Mission, call: 'accept' | 'send-back', leadName: string): Promise<Done> {
   return decide(mission, call, leadName, missionDeps(MISSION_PAGE))
@@ -325,7 +325,7 @@ export function decideMission(mission: Mission, call: 'accept' | 'send-back', le
  *  follows as `?id=`. */
 export const MISSION_PAGE = '/mission'
 /** Where a Mission is started from. */
-const MISSION_CONTROL = '/mission-control'
+const MISSION_CONTROL = '/home'
 
 export function missionPath(id: number): string {
   return `${MISSION_PAGE}?id=${id}`
@@ -734,7 +734,7 @@ export function RosterKeeper() {
   )
 }
 
-/** The page the window is on, such as `/mission-control`. */
+/** The page the window is on, such as `/home`. */
 export function useCurrentPath(): string {
   return useLocation().pathname
 }

@@ -187,7 +187,7 @@ describe('missionsApi', () => {
     })
   })
 
-  it('states a Mission and hands back the brief for its Lead', async () => {
+  it('states a Mission and hands back the brief for its Boss', async () => {
     rest.mockResolvedValue({ mission: { ...WIRE_MISSION, state: 'planning' }, brief: 'JoyBot: the Owner gives you Mission 3…' })
 
     const started = await missionsApi.start({ sentence: 'Compare two suppliers', workspaceId: 1, lead: 'frank' })
@@ -217,7 +217,7 @@ describe('missionsApi', () => {
     expect(page.mission.state).toBe('stopped')
   })
 
-  it("gives the Owner's call and hands back the brief for the Lead", async () => {
+  it("gives the Owner's call and hands back the brief for the Boss", async () => {
     rest.mockResolvedValue({ mission: { ...WIRE_MISSION, state: 'accepted' }, brief: 'The Owner accepted Mission 3…' })
 
     const accepted = await missionsApi.accept(3)

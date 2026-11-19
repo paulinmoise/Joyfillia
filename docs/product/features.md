@@ -64,11 +64,11 @@ The number after a status is the stage.
 | Feature | Status |
 |---|---|
 | The standing staff: named Agents with a role, a character, a model, tools and permissions; hiring; Teams; the Chief of Staff | Built |
-| A Mission with a Lead, a Plan, Tasks, a Review by an Agent that did not do the work, then Accept or Send back; Stop | Built |
+| A Mission with a Boss, a Plan, Tasks, a Review by an Agent that did not do the work, then Accept or Send back; Stop | Built |
 | The proof workflow (a sourced market report with a one-page plan), run on two models, with quality and cost written down | Not run yet (3) |
-| A Session becomes a Lead: the Owner asks for workers in his own words, and each works side by side | To build, on Missions (3) |
-| Workers' reports: the Lead acts on them itself ("autopilot", with a cap per hour), or they wait for the Owner's click | To build (3) |
-| A worker's own vendor program, account, model and effort; a switch for whether it reports; workers are kept when their Lead steps down | To build (3) |
+| A Session becomes a Boss: the Owner asks for workers in his own words, and each works side by side | To build, on Missions (3) |
+| Workers' reports: the Boss acts on them itself ("autopilot", with a cap per hour), or they wait for the Owner's click | To build (3) |
+| A worker's own vendor program, account, model and effort; a switch for whether it reports; workers are kept when their Boss steps down | To build (3) |
 | Each worker in its own copy of the folder; merged back one at a time; a clash stops and asks; unmerged work is never thrown away unasked | In the engine (copies); To build (the rest) (3) |
 | A Session on its own copy of the folder, to try something without risk | In the engine, to be shown (3) |
 | Saving and sharing work in plain words: what changed, Commit, Pull, Merge, Push, a pull request, "commit, merge and close all" | To build (3) |

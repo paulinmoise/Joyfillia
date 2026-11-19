@@ -14,16 +14,16 @@ export function isFinished(state: MissionState): boolean {
   return state === 'accepted' || state === 'stopped'
 }
 
-/** The Lead's Plans were refused so often that the Mission takes no more. */
+/** The Boss's Plans were refused so often that the Mission takes no more. */
 export function planningStopped(mission: Mission): boolean {
   return (mission.state === 'planning' || mission.state === 'sent_back') && mission.planRefusals >= REFUSALS_MOST
 }
 
-/** How long a Lead is given to hand over its first Plan before the Mission is said to have none.
+/** How long a Boss is given to hand over its first Plan before the Mission is said to have none.
  *  On the real app a Plan came 6 to 20 seconds after Start, and within a few minutes when refused first. */
 export const PLAN_WAIT_MS = 5 * 60_000
 
-/** No Plan has come in the time a Plan takes: the request never reached the Lead, the Lead
+/** No Plan has come in the time a Plan takes: the request never reached the Boss, the Boss
  *  answered in words, or the engine was restarted in the middle. Nothing will move it but the Owner. */
 export function planOverdue(mission: Mission, now: number): boolean {
   const stated = Date.parse(mission.startedAt)
@@ -131,7 +131,7 @@ export function costLabel(cost: MissionCost, state?: MissionState): string {
     return spentLabel(cost.company, cost.unpricedCalls, cost.onPlanCalls)
   }
 
-  // While the Lead plans, its calls are not known to belong to the Mission until it answers.
+  // While the Boss plans, its calls are not known to belong to the Mission until it answers.
   return state === 'planning' ? text.page.costPlanning : text.page.costNone
 }
 
@@ -148,7 +148,7 @@ export function canStop(page: Pick<MissionPage, 'mission'>): boolean {
   return !isFinished(page.mission.state)
 }
 
-/** The one line for a Mission, from its page: the same words the list on Mission Control uses. */
+/** The one line for a Mission, from its page: the same words the list on Home uses. */
 export function pageLine(page: MissionPage): MissionLine {
   const read = [...page.tasks, ...(page.review ? [page.review] : [])]
 

@@ -24,7 +24,7 @@ import { nextStep, STEPS } from './steps'
 import { noteSetupDone, useSetupDone } from './useSetup'
 
 const text = t.setup
-const HOME = '/mission-control'
+const HOME = '/home'
 const WELCOME = '/welcome'
 /** The engine's own page for the keys of every model provider it knows. */
 const PROVIDER_KEYS = '/settings?tab=providers&pview=keys'

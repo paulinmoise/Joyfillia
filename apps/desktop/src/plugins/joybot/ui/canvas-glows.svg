@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" preserveAspectRatio="none">
   <!-- The six blurred glows behind the glass, as drawn on the 1440 x 900 board
-       ("01 Mission Control - final") and stretched to the window. An image cannot
+       ("01 Home - final") and stretched to the window. An image cannot
        read the design tokens, so the three glow colours are repeated here: keep
        them in step with the glow colours in tokens.css. -->
   <defs>

@@ -295,7 +295,7 @@ describe('a Mission that has no Plan after five minutes', () => {
     expect(lineLabel(line('planning'), NAMES)).toBe('Planning')
   })
 
-  it('reads its cost as not counted yet, since the calls of a Lead that has not answered are not known', () => {
+  it('reads its cost as not counted yet, since the calls of a Boss that has not answered are not known', () => {
     expect(costLabel(cost(), 'planning')).toBe('Not counted yet')
     expect(costLabel(cost({ company: 0.02 }), 'planning')).toBe('$0.02')
     expect(costLabel(cost(), 'working')).toBe('Nothing spent yet')

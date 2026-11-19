@@ -58,7 +58,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('NewMissionDialog', () => {
-  it('asks for one sentence, a Workspace and a Lead, and says what a Mission costs', () => {
+  it('asks for one sentence, a Workspace and a Boss, and says what a Mission costs', () => {
     show()
 
     expect(sentence().value).toBe('')
@@ -66,24 +66,24 @@ describe('NewMissionDialog', () => {
     expect(choice('Workspace', 'Bakery').checked).toBe(true)
     expect(choice('Workspace', 'Lending').checked).toBe(false)
     // The Chief of Staff leads unless the Owner picks another. An Agent whose hiring is not finished cannot.
-    expect(choices('Lead').map(option => option.value)).toEqual(['default', 'frank'])
-    expect(choice('Lead', 'Stella').checked).toBe(true)
+    expect(choices('Boss').map(option => option.value)).toEqual(['default', 'frank'])
+    expect(choice('Boss', 'Stella').checked).toBe(true)
     expect(screen.getByText(/costs more than one message/)).toBeTruthy()
     expect(screen.getByText(/Your Budgets still apply/)).toBeTruthy()
   })
 
-  it('says before Start that a Lead from outside the Workspace becomes a Reader of it', () => {
+  it('says before Start that a Boss from outside the Workspace becomes a Reader of it', () => {
     show()
 
     // Stella is neither a Member nor a Reader of Bakery.
     expect(screen.getByText(/Stella becomes a Reader of Bakery/)).toBeTruthy()
 
     // Frank is a Member of Bakery: nothing changes for it, so nothing is said.
-    fireEvent.click(choice('Lead', 'Frank'))
+    fireEvent.click(choice('Boss', 'Frank'))
     expect(screen.queryByText(/becomes a Reader/)).toBeNull()
   })
 
-  it('says nothing of it for a Lead that reads the Workspace already', () => {
+  it('says nothing of it for a Boss that reads the Workspace already', () => {
     brain.useWorkspaces.mockReturnValue([{ id: 3, name: 'Bakery', memberIds: ['frank'], readerIds: ['default'], memoryCount: 0 }])
     show()
 
@@ -105,7 +105,7 @@ describe('NewMissionDialog', () => {
     show()
     type('Compare two cake-box suppliers and recommend one')
     fireEvent.click(choice('Workspace', 'Lending'))
-    fireEvent.click(choice('Lead', 'Frank'))
+    fireEvent.click(choice('Boss', 'Frank'))
     fireEvent.click(startButton())
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
@@ -136,14 +136,14 @@ describe('NewMissionDialog', () => {
   it("shows the engine's own sentence when it refuses the Mission, and keeps what was typed", async () => {
     hermes.startMission.mockResolvedValue({
       ok: false,
-      refused: 'A Mission needs its Lead and at least one other Agent. Add a Member to Lending on the Brain screen first.'
+      refused: 'A Mission needs its Boss and at least one other Agent. Add a Member to Lending on the Brain screen first.'
     })
     show()
     type('Compare two suppliers')
     fireEvent.click(startButton())
 
     expect((await screen.findByRole('alert')).textContent).toBe(
-      'A Mission needs its Lead and at least one other Agent. Add a Member to Lending on the Brain screen first.'
+      'A Mission needs its Boss and at least one other Agent. Add a Member to Lending on the Brain screen first.'
     )
     expect(sentence().value).toBe('Compare two suppliers')
     expect(onClose).not.toHaveBeenCalled()
@@ -159,7 +159,7 @@ describe('NewMissionDialog', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('The Mission could not be started. Try again.')
   })
 
-  it('says when the Mission exists but its brief did not reach the Lead, and offers its page', async () => {
+  it('says when the Mission exists but its brief did not reach the Boss, and offers its page', async () => {
     hermes.startMission.mockResolvedValue(started({ delivered: false }))
     show()
     type('Compare two suppliers')
@@ -176,7 +176,7 @@ describe('NewMissionDialog', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
-  it('says so when the Lead has no model to answer with, and leads to connecting one', async () => {
+  it('says so when the Boss has no model to answer with, and leads to connecting one', async () => {
     hermes.startMission.mockResolvedValue({ ok: false, refused: null, noModel: true })
     show()
     type('Compare two suppliers')

@@ -28,7 +28,7 @@ import { type Segment, SegmentBar } from '../ui/components/Progress'
 import { Mascot, type MascotMood } from '../ui/mascots/Mascot'
 
 const text = t.missions
-const HOME = '/mission-control'
+const HOME = '/home'
 const SETTINGS = '/joybot-settings'
 
 type Who = Pick<JoyAgent, 'mascot' | 'name'>
@@ -116,7 +116,7 @@ export function Mission() {
   const lead = who(mission.lead, agents)
   const stoppedPlanning = planningStopped(mission)
   const overdue = planOverdue(mission, now)
-  // The Lead is at work while a Plan is being written, and waits once the next move is the Owner's.
+  // The Boss is at work while a Plan is being written, and waits once the next move is the Owner's.
   const writingPlan = (mission.state === 'planning' || mission.state === 'sent_back') && !stoppedPlanning && !overdue
   const leadMood: MascotMood = writingPlan ? 'working' : mission.state === 'for_owner' || stoppedPlanning || overdue ? 'waiting' : 'idle'
   const tasksDone = page.tasks.filter(task => task.now?.status === 'done').length
@@ -190,7 +190,7 @@ export function Mission() {
           <div className="flex items-center gap-4 border-t border-ink/12 pt-4 pb-4">
             <Mascot mood={leadMood} name={lead.mascot} size={40} />
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              {/* Only a Mission that is being planned has a Lead writing its Plan: never one that was stopped. */}
+              {/* Only a Mission that is being planned has a Boss writing its Plan: never one that was stopped. */}
               <p className="max-w-[72ch] text-body-lg leading-[22px] text-ink-soft">
                 {mission.state !== 'planning'
                   ? text.page.neverPlanned
@@ -241,7 +241,7 @@ export function Mission() {
   )
 }
 
-/** The page: the way back on the paper, as on Mission Control, then a column that stays readable
+/** The page: the way back on the paper, as on Home, then a column that stays readable
  *  however wide the window is. */
 function Frame({ children }: { children: ReactNode }) {
   return (
@@ -329,7 +329,7 @@ function Actions({
         if (!done.ok) {
           setError(done.refused ?? text.actions.failed)
         } else if (!done.delivered) {
-          // The decision is kept. Still on this page means the Lead's conversation never opened.
+          // The decision is kept. Still on this page means the Boss's conversation never opened.
           setError(text.actions.notDelivered(leadName))
         }
       })

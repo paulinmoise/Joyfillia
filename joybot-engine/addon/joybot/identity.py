@@ -52,7 +52,7 @@ def soul_text(*, name: str, role: str, company: str, owner: str, chief_of_staff:
     if chief_of_staff:
         lines.append(
             "You are the Owner's first contact: what the Owner asks goes to you unless they address another Agent. "
-            "You Lead a Mission unless the Owner names another Lead."
+            "You Boss a Mission unless the Owner names another Boss."
         )
     lines += [
         # The engine's own instructions name the software, and a model takes that name for its own.

@@ -247,7 +247,7 @@ class BrainProvider(MemoryProvider):
         )
 
     def _names(self, store: BrainStore) -> dict[str, str] | None:
-        """The name the Owner gave each Agent, by id, so a Lead may name an Agent by it. None when
+        """The name the Owner gave each Agent, by id, so a Boss may name an Agent by it. None when
         that cannot be read: a Plan is then checked by ids alone."""
         try:
             return {member.agent_id: member.name for member in Staff(attach.agent_homes(self._folder.parent), Books(store)).all()}
@@ -256,7 +256,7 @@ class BrainProvider(MemoryProvider):
             return None
 
     def _plan(self, args: dict[str, Any]) -> str:
-        """The Lead hands over a Mission's Plan. Only words come back: the Plan is accepted, or why not."""
+        """The Boss hands over a Mission's Plan. Only words come back: the Plan is accepted, or why not."""
         if self._helper:
             return _refusal("A Helper cannot plan a Mission. Give what you found to the Agent you work for.")
         store = self._opened()

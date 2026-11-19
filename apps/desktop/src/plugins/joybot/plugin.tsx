@@ -11,18 +11,18 @@ import { bindBrainApi, call } from './brain/api'
 import { AsksFirst } from './chat/AsksFirst'
 import { Approvals } from './screens/Approvals'
 import { Brain } from './screens/Brain'
+import { Home } from './screens/Home'
 import { Mission } from './screens/Mission'
-import { MissionControl } from './screens/MissionControl'
 import { Settings } from './screens/Settings'
 import { bindKeyCheck, bindKeysApi, type KeyCheck } from './settings/keys'
 import { Welcome } from './setup/Welcome'
 
-const HOME = '/mission-control'
+const HOME = '/home'
 const BRAIN = '/brain'
 const APPROVALS = '/approvals'
 /** Not `/settings`: that is Hermes's own settings page, which stays where it is. */
 const SETTINGS = '/joybot-settings'
-/** The first run. The sidebar sends a new Owner here from Mission Control. */
+/** The first run. The sidebar sends a new Owner here from Home. */
 const WELCOME = '/welcome'
 /** One Mission. Hermes's routes are one fixed word each, so its number follows as `?id=` (see `missionPath`). */
 const MISSION = '/mission'
@@ -30,7 +30,7 @@ const MISSION = '/mission'
 const plugin: HermesPlugin = {
   id: 'joybot',
   name: 'JoyBot',
-  description: "JoyBot's own screens: Mission Control, the Brain and the pages that follow them.",
+  description: "JoyBot's own screens: Home, the Brain and the pages that follow them.",
   register(ctx) {
     // The Brain's web API lives under this plugin's own name in the engine.
     bindBrainApi(ctx.rest)
@@ -41,10 +41,10 @@ const plugin: HermesPlugin = {
 
     ctx.registerMany([
       {
-        id: 'mission-control',
+        id: 'home',
         area: ROUTES_AREA,
         data: { path: HOME } satisfies RouteContribution,
-        render: () => <MissionControl />
+        render: () => <Home />
       },
       {
         id: 'brain',
@@ -84,7 +84,7 @@ const plugin: HermesPlugin = {
       }
     ])
 
-    // The app opens on Mission Control. `/` itself stays Hermes's new-conversation
+    // The app opens on Home. `/` itself stays Hermes's new-conversation
     // page, which the engine's own flows still navigate to.
     if (typeof window !== 'undefined' && ['', '#', '#/'].includes(window.location.hash)) {
       host.navigate(HOME)

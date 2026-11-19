@@ -331,7 +331,7 @@ _SCHEMA = (
         "CREATE INDEX spend_by_task ON spend (task)",
     ),
     # 8: how many Plans of a Mission were refused. Every refusal is a model call the Owner pays
-    # for, so a Lead that cannot get its Plan right is stopped after a few.
+    # for, so a Boss that cannot get its Plan right is stopped after a few.
     ("ALTER TABLE missions ADD COLUMN plan_refusals INTEGER NOT NULL DEFAULT 0",),
     # 9: rounds. A Mission the Owner sent back takes a new Plan, and the Tasks of the Plan before
     # it are kept as history. A Task is now told apart by its Mission, its round and its number.

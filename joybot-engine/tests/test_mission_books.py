@@ -1,4 +1,4 @@
-"""Missions, their Tasks and what they cost, on the shared store; and the Lead handing over a Plan.
+"""Missions, their Tasks and what they cost, on the shared store; and the Boss handing over a Plan.
 
 The task board is stood in for here: `test_board.py` runs the real one."""
 
@@ -149,7 +149,7 @@ def test_a_model_that_makes_no_sense_is_refused(books, bakery, model):
 
 
 def test_a_mission_needs_a_lead(books, bakery):
-    with pytest.raises(ValueError, match="A Mission needs a Lead."):
+    with pytest.raises(ValueError, match="A Mission needs a Boss."):
         books.open("Do the thing", bakery.id, " ", "")
 
 
@@ -315,7 +315,7 @@ def test_a_mission_costs_what_its_tasks_and_the_leads_planning_cost(books, baker
     spend(store, "task-a", cost=0.10, agent="frank", session="w1", task="t_a", at="2026-11-17T09:05:00Z")
     spend(store, "task-b", billing="on_plan", agent="shema", session="w2", task="t_b", at="2026-11-17T09:06:00Z")
     spend(store, "review", agent="teta", session="w3", task="t_r", at="2026-11-17T09:09:00Z")
-    # Not this Mission's: the Lead's talk before and long after, another Task, another conversation.
+    # Not this Mission's: the Boss's talk before and long after, another Task, another conversation.
     spend(store, "before", cost=5.0, agent="default", session="lead-1", at="2026-11-17T08:59:00Z")
     spend(store, "later", cost=5.0, agent="default", session="lead-1", at="2026-11-17T09:30:00Z")
     spend(store, "other-task", cost=5.0, agent="frank", session="w9", task="t_zzz", at="2026-11-17T09:05:00Z")
@@ -407,7 +407,7 @@ def test_a_reason_to_hold_a_task_back_that_nobody_knows_is_refused(books, bakery
         books.note_pause("t_a", "weather")
 
 
-# ── the Lead hands over the Plan ─────────────────────────────────────────────
+# ── the Boss hands over the Plan ─────────────────────────────────────────────
 
 
 def hand_over(books, mission_id, plan, board, *, agent="default", session="lead-1"):
@@ -481,7 +481,7 @@ def test_an_agent_that_is_not_the_lead_cannot_plan_the_mission(books, bakery):
 
     answer = hand_over(books, mission.id, raw(tasks=[task(agent="shema"), task("Compare", "shema")]), board, agent="shema")
 
-    assert (answer.ok, answer.words) == (False, "Only the Lead of Mission 1 hands over its Plan. You are not its Lead.")
+    assert (answer.ok, answer.words) == (False, "Only the Boss of Mission 1 hands over its Plan. You are not its Boss.")
     assert board.created == [] and books.get(mission.id).state == "planning"
     assert books.get(mission.id).lead_session == ""
 
@@ -604,7 +604,7 @@ def test_two_plans_at_the_same_moment_make_one_set_of_tasks(root: Path, bakery, 
     assert len(board.created) == 1 and len(MissionBooks(store).tasks(mission.id)) == 3
 
 
-# ── a Lead whose Plan keeps being refused ────────────────────────────────────
+# ── a Boss whose Plan keeps being refused ────────────────────────────────────
 
 BAD = raw(reviewer="shema")
 REASON = "shema has a Task in this Plan, so it cannot do the Review. Name a reviewer that has no Task."
@@ -649,8 +649,8 @@ def test_a_plan_corrected_before_the_fifth_refusal_is_accepted(books, bakery):
 def test_only_a_plan_that_broke_a_rule_counts_as_refused(books, bakery):
     mission = opened(books, bakery)
     for _ in range(6):
-        hand_over(books, mission.id, raw(), FakeBoard(reachable=False))      # the board was away: not the Lead's doing
-        hand_over(books, mission.id, raw(), FakeBoard(), agent="frank")       # not the Lead
+        hand_over(books, mission.id, raw(), FakeBoard(reachable=False))      # the board was away: not the Boss's doing
+        hand_over(books, mission.id, raw(), FakeBoard(), agent="frank")       # not the Boss
 
     assert books.get(mission.id).plan_refusals == 0
     assert hand_over(books, mission.id, raw(), FakeBoard()).ok is True

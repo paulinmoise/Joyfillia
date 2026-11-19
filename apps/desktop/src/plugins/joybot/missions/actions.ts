@@ -20,7 +20,7 @@ export interface MissionDeps {
 }
 
 /** `refused` is the engine's own sentence, or null when it gave none (it could not be reached).
- *  `noModel`: nothing was started, because the Lead has no model to answer with. */
+ *  `noModel`: nothing was started, because the Boss has no model to answer with. */
 export type Done =
   | { ok: false; refused: null | string; noModel?: true }
   | { ok: true; mission: Mission; delivered: boolean }
@@ -51,8 +51,8 @@ async function brief(
   }
 }
 
-/** Starts a Mission: the engine opens it, and its brief then goes to the Lead's conversation,
- *  which is the first thing that costs anything. A Lead that cannot answer is asked nothing and
+/** Starts a Mission: the engine opens it, and its brief then goes to the Boss's conversation,
+ *  which is the first thing that costs anything. A Boss that cannot answer is asked nothing and
  *  gets no Mission: it would sit in "Planning" with nobody to plan it. Never rejects. */
 export async function startMission(
   asked: { sentence: string; workspaceId: number; lead: string; leadName: string; model?: string },
@@ -65,7 +65,7 @@ export async function startMission(
       return { ok: false, refused: null, noModel: true }
     }
   } catch {
-    // Whether the Lead can answer could not be told. Nothing is started on a guess.
+    // Whether the Boss can answer could not be told. Nothing is started on a guess.
     return { ok: false, refused: null }
   }
 
@@ -76,7 +76,7 @@ export async function startMission(
   )
 }
 
-/** The Owner's call on a Mission whose Review has ended. The Lead is then told: to email the
+/** The Owner's call on a Mission whose Review has ended. The Boss is then told: to email the
  *  result, or what the reviewer said. Never rejects. */
 export function decideMission(mission: Mission, call: 'accept' | 'send-back', leadName: string, deps: MissionDeps): Promise<Done> {
   return brief(

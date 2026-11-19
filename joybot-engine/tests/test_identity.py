@@ -20,9 +20,9 @@ def test_an_agent_is_told_its_name_role_company_and_owner():
 
 
 def test_only_the_chief_of_staff_is_told_it_leads():
-    assert "Lead" in identity.soul_text(**STELLA)
+    assert "Boss" in identity.soul_text(**STELLA)
     assert "first contact" in identity.soul_text(**STELLA)
-    assert "Lead" not in identity.soul_text(**FRANK)
+    assert "Boss" not in identity.soul_text(**FRANK)
 
 
 def test_nothing_names_hermes():

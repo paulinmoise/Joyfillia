@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import plugin from './plugin'
 
 describe('the JoyBot plugin', () => {
-  it('adds Mission Control as a page and claims nothing at the root', () => {
+  it('adds Home as a page and claims nothing at the root', () => {
     const contributions: { area: string; data?: { path?: string } }[] = []
 
     const ctx = {
@@ -25,7 +25,7 @@ describe('the JoyBot plugin', () => {
     const paths = contributions.filter(c => c.area === 'routes').map(c => c.data?.path)
 
     expect(plugin.id).toBe('joybot')
-    expect(paths).toContain('/mission-control')
+    expect(paths).toContain('/home')
     expect(paths).toEqual(expect.arrayContaining(['/brain', '/approvals', '/joybot-settings']))
     // The first run has a page of its own.
     expect(paths).toContain('/welcome')

@@ -70,12 +70,12 @@ _Avoid_: Channel, group chat
 A goal with a stated finish line, carried out by one or more Agents, possibly over days.
 _Avoid_: Project, job, workflow
 
-**Lead**:
+**Boss**:
 The Agent responsible for a piece of shared work. It writes a Mission's Plan, or hands parts of a job to workers and brings their work together.
-_Avoid_: Boss, manager, coordinator
+_Avoid_: Lead, manager, coordinator
 
 **Worker**:
-A Session a Lead started to do one part of a job, usually in its own copy of the Workspace's folder.
+A Session a Boss started to do one part of a job, usually in its own copy of the Workspace's folder.
 _Avoid_: Subagent, child session
 
 **Plan**:

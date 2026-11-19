@@ -18,7 +18,7 @@ export type Failure = 'asked_for_help' | 'could_not_start' | 'crashed' | 'missin
 export type WaitingReason = 'approvals_off' | 'budget'
 
 export interface Mission {
-  /** The Mission's number, which the Owner and the Lead know it by. */
+  /** The Mission's number, which the Owner and the Boss know it by. */
   id: number
   sentence: string
   workspaceId: number
@@ -34,7 +34,7 @@ export interface Mission {
   plannedAt: null | string
   endedAt: null | string
   ownersCall: 'accepted' | 'sent_back' | null
-  /** Why the Lead's last Plan was refused, in the words the Lead was given. Empty when none was. */
+  /** Why the Boss's last Plan was refused, in the words the Boss was given. Empty when none was. */
   planRefusal: string
   /** How many Plans were refused in this round. */
   planRefusals: number
@@ -276,7 +276,7 @@ function toLine(wire: WireLine): MissionLine {
   }
 }
 
-/** What the Lead is to be sent, with the Mission as it is after the call. */
+/** What the Boss is to be sent, with the Mission as it is after the call. */
 export interface Briefed {
   mission: Mission
   brief: string
@@ -289,7 +289,7 @@ async function briefed(path: string, opts: { method: string; body?: unknown }): 
 }
 
 export const missionsApi = {
-  /** Opens a Mission. Nothing is spent yet: the brief is what its Lead is then sent. A Mission
+  /** Opens a Mission. Nothing is spent yet: the brief is what its Boss is then sent. A Mission
    *  the engine refuses rejects with its own sentence (see `saidWhy`). */
   start(asked: { sentence: string; workspaceId: number; lead: string; model?: string }): Promise<Briefed> {
     return briefed('/missions', {
@@ -314,7 +314,7 @@ export const missionsApi = {
     return toPage(await call<WirePage>(`/missions/${id}/stop`, { method: 'POST' }))
   },
 
-  /** The Owner accepts. The brief asks the Lead to email the result; it is given once. */
+  /** The Owner accepts. The brief asks the Boss to email the result; it is given once. */
   accept(id: number): Promise<Briefed> {
     return briefed(`/missions/${id}/accept`, { method: 'POST' })
   },

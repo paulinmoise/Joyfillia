@@ -240,7 +240,7 @@ def test_a_send_from_a_task_is_refused_and_listed_as_asked_from_a_task_not_from_
     refused = send_from("w1")
 
     assert refused == {"action": "block", "message": guard.IN_A_TASK}
-    assert "from a Task" in guard.IN_A_TASK and "schedule" not in guard.IN_A_TASK and "Lead" in guard.IN_A_TASK
+    assert "from a Task" in guard.IN_A_TASK and "schedule" not in guard.IN_A_TASK and "Boss" in guard.IN_A_TASK
     assert decided(root) == [("c9", "in_task")]
     assert kept(root, lambda books: books_part.Books(books._store).requests(waiting=True)) == []
 
@@ -329,11 +329,11 @@ def test_a_hook_never_sets_a_parked_task_going(root, mission, monkeypatch):
 
 
 def test_the_leads_email_after_accept_waits_for_the_owner_like_any_other(root, mission, monkeypatch):
-    """After Accept the Lead is asked, in its own conversation, to email the result. That is not a
+    """After Accept the Boss is asked, in its own conversation, to email the result. That is not a
     Task: somebody is watching, so the send is put to the Owner on a card and nothing goes before."""
     monkeypatch.setattr(guard, "_unattended", lambda: False)
     monkeypatch.setattr(guard, "_approvals_off", lambda: False)
-    monkeypatch.setattr(guard, "_home", lambda: root)             # the Lead of Mission 1 is the first Agent
+    monkeypatch.setattr(guard, "_home", lambda: root)             # the Boss of Mission 1 is the first Agent
     lead_session = kept(root, lambda books: books.get(1).lead_session)
 
     asked = guard.before_tool(

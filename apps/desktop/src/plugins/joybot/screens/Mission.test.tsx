@@ -143,7 +143,7 @@ describe('Mission', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Compare two cake-box suppliers and recommend one')
     expect(screen.getByText('Mission 3')).toBeTruthy()
     expect(screen.getByText('A one-page recommendation with sources.')).toBeTruthy()
-    expect(screen.getByText('Lead: Stella')).toBeTruthy()
+    expect(screen.getByText('Boss: Stella')).toBeTruthy()
     expect(screen.getByTestId('mission-state').textContent).toBe('1 of 2 Tasks done · Shema is working')
     expect(missions.useMission).toHaveBeenCalledWith(3)
   })
@@ -266,7 +266,7 @@ describe('Mission', () => {
     expect(screen.getByText('The task board cannot be reached. What you see is how things last were.')).toBeTruthy()
   })
 
-  it('accepts once, and tells the Lead through its conversation', async () => {
+  it('accepts once, and tells the Boss through its conversation', async () => {
     shows(page('for_owner', REVIEWED))
     render(<Mission />)
     fireEvent.click(button('Accept')!)
@@ -277,7 +277,7 @@ describe('Mission', () => {
     expect(hermes.decideMission).toHaveBeenCalledWith(record('for_owner'), 'accept', 'Stella')
   })
 
-  it('says on the page when the decision was kept but the Lead was not reached', async () => {
+  it('says on the page when the decision was kept but the Boss was not reached', async () => {
     hermes.decideMission.mockResolvedValue({ ok: true, mission: record('accepted'), delivered: false })
     shows(page('for_owner', REVIEWED))
     render(<Mission />)
@@ -340,7 +340,7 @@ describe('Mission', () => {
     expect(within(screen.getByRole('list', { name: 'Tasks' })).getAllByRole('listitem')).toHaveLength(1)
   })
 
-  it('says the Lead is writing a new Plan while a Mission that was sent back waits for it', () => {
+  it('says the Boss is writing a new Plan while a Mission that was sent back waits for it', () => {
     shows(page('sent_back', REVIEWED))
     render(<Mission />)
 
@@ -400,7 +400,7 @@ describe('Mission', () => {
     expect(button('Stop')).not.toBeNull()
   })
 
-  it('a Mission whose Plan was refused shows the reason the Lead was given', () => {
+  it('a Mission whose Plan was refused shows the reason the Boss was given', () => {
     const reason = 'shema has a Task in this Plan, so it cannot do the Review. Name a reviewer that has no Task.'
 
     shows(page('planning', { tasks: [], review: null }, { planRefusal: reason, planRefusals: 1, finishLine: '', reviewer: '' }))
@@ -463,25 +463,25 @@ describe('Mission', () => {
     expect(screen.getByRole('status').textContent).toBe('Missions cannot be read right now.')
   })
 
-  it('leads back to Mission Control', () => {
+  it('leads back to Home', () => {
     render(<Mission />)
-    fireEvent.click(screen.getByRole('button', { name: 'Mission Control' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
 
-    expect(hermes.goTo).toHaveBeenCalledWith('/mission-control')
+    expect(hermes.goTo).toHaveBeenCalledWith('/home')
   })
 
   it('names an Agent that has left by its id', () => {
     shows(page('working', {}, { lead: 'ganza' }))
     render(<Mission />)
 
-    expect(screen.getByText('Lead: ganza')).toBeTruthy()
+    expect(screen.getByText('Boss: ganza')).toBeTruthy()
   })
 
   // ── from the fresh review of Stage B: nothing says "is writing the Plan" when nobody is ──
 
   const UNPLANNED = { tasks: [], review: null }
 
-  it('never says the Lead is writing a Plan for a Mission that was stopped before it had one', () => {
+  it('never says the Boss is writing a Plan for a Mission that was stopped before it had one', () => {
     shows(page('stopped', UNPLANNED, { finishLine: '', reviewer: '', endedAt: '2026-11-17T09:01:00Z' }))
     render(<Mission />)
 
@@ -503,7 +503,7 @@ describe('Mission', () => {
     expect(button('Stop')).not.toBeNull()
   })
 
-  it('still says the Lead is writing the Plan in the first minutes', () => {
+  it('still says the Boss is writing the Plan in the first minutes', () => {
     clock.now = Date.parse('2026-11-17T09:04:59Z')
     shows(page('planning', UNPLANNED))
     render(<Mission />)
@@ -522,7 +522,7 @@ describe('Mission', () => {
     expect(screen.queryByText(/is writing a new Plan/)).toBeNull()
   })
 
-  it('shows why a new Plan was refused while the Lead still has tries left', () => {
+  it('shows why a new Plan was refused while the Boss still has tries left', () => {
     shows(page('sent_back', REVIEWED, { planRefusals: 1, planRefusal: 'A Plan has 2 to 6 Tasks. This one has 1.' }))
     render(<Mission />)
 
@@ -541,7 +541,7 @@ describe('Mission', () => {
     ).toBeTruthy()
   })
 
-  it('does not say nothing was spent while the Lead is planning and its calls are not counted yet', () => {
+  it('does not say nothing was spent while the Boss is planning and its calls are not counted yet', () => {
     const nothing = { company: 0, byAgent: {}, unpricedCalls: 0, unpricedModels: [], unpricedByAgent: {}, onPlanCalls: 0, onPlanByAgent: {} }
 
     shows(page('planning', { ...UNPLANNED, cost: nothing }))

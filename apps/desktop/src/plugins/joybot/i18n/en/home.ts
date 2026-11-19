@@ -1,4 +1,4 @@
-export const missionControl = {
+export const home = {
   greeting: { morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening' },
   summary: {
     noAgents: 'Hire your first Agent to get started.',

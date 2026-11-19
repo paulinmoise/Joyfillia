@@ -1,4 +1,4 @@
-// Delivers what the Owner typed on Mission Control to a conversation. The
+// Delivers what the Owner typed on Home to a conversation. The
 // engine calls are passed in, so the rules here can be tested without it.
 
 export interface SenderDeps {
@@ -15,7 +15,7 @@ export interface SenderDeps {
   watch: (conversationId: string) => { taken: () => boolean; stop: () => void }
   /** Leaves the words in that conversation's message box, unsent. */
   saveDraft: (conversationId: string, text: string) => Promise<unknown> | void
-  /** Tells the Owner the message did not go. Mission Control is no longer on screen by then. */
+  /** Tells the Owner the message did not go. Home is no longer on screen by then. */
   notifyFailure: () => void
   now: () => number
   sleep: (ms: number) => Promise<void>

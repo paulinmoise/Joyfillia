@@ -606,13 +606,13 @@ _TEXT_PLAN_MAX = 20_000
 
 # Why the Owner cannot decide a Mission that is in that state.
 _NOT_YOURS = {
-    "planning": "Mission {n} is not yours to decide yet: its Lead has not planned it.",
+    "planning": "Mission {n} is not yours to decide yet: its Boss has not planned it.",
     "working": "Mission {n} is not yours to decide yet: its Tasks are not all done.",
     "in_review": "Mission {n} is not yours to decide yet: its Review has not ended.",
     "failed": "Mission {n} is not yours to decide: one of its Tasks failed. You can stop it.",
     "stopped": "Mission {n} was stopped. There is nothing to decide.",
     "accepted": "Mission {n} was already accepted.",
-    "sent_back": "Mission {n} was already sent back to its Lead.",
+    "sent_back": "Mission {n} was already sent back to its Boss.",
 }
 
 
@@ -647,7 +647,7 @@ def _may_run(store: Any) -> Any:
 
 def _mission_fields(mission: Any) -> dict:
     kept = asdict(mission)
-    kept.pop("lead_session", None)  # which conversation the Lead planned in is the add-on's own business
+    kept.pop("lead_session", None)  # which conversation the Boss planned in is the add-on's own business
     return kept
 
 
@@ -720,7 +720,7 @@ def _looked(books: Any, mission_id: int, store: Any) -> Any:
 @router.post("/missions")
 def state_mission(asked: dict = Body(...)) -> dict:
     """The Owner states a Mission in one sentence. It is opened, and the answer carries the brief
-    the desktop sends to its Lead. Nothing is spent here: the brief is the first paid call."""
+    the desktop sends to its Boss. Nothing is spent here: the brief is the first paid call."""
     attach, access = _part("attach"), _part("access")
     as_text = asked.get("plan_as_text", False)
     if not isinstance(as_text, bool):
@@ -730,21 +730,21 @@ def state_mission(asked: dict = Body(...)) -> dict:
         raise HTTPException(status_code=422, detail="A Mission belongs to a Workspace.")
     lead = asked.get("lead") or access.CHIEF_OF_STAFF
     if not isinstance(lead, str) or lead not in attach.agent_homes(_root()):
-        raise HTTPException(status_code=422, detail=f"There is no Agent {lead} to lead it.")
+        raise HTTPException(status_code=422, detail=f"There is no Agent {lead} to be its Boss.")
     with _store() as store, _refusals():
         workspace = next((w for w in store.workspaces() if w.id == workspace_id), None)
         if workspace is None:
             raise LookupError(f"There is no Workspace {workspace_id}.")
         # Only Agents that exist count: a Member whose Agent is gone can do no Task.
         if not (set(workspace.member_ids) & set(attach.agent_homes(_root()))) - {lead}:
-            # A Plan needs a reviewer that has no Task: with nobody but the Lead, none could ever be accepted.
+            # A Plan needs a reviewer that has no Task: with nobody but the Boss, none could ever be accepted.
             raise ValueError(
-                "A Mission needs its Lead and at least one other Agent. "
+                "A Mission needs its Boss and at least one other Agent. "
                 f"Add a Member to {workspace.name} on the Brain screen first."
             )
         mission = _mission_books(store).open(asked.get("sentence"), workspace_id, lead, asked.get("model") or "")
         if lead not in workspace.member_ids and lead not in workspace.reader_ids:
-            # A Lead from outside the Workspace plans its work, may review it, and tells the Owner
+            # A Boss from outside the Workspace plans its work, may review it, and tells the Owner
             # the result, so it becomes a Reader of it: without that it could not look any of it
             # up in the Brain, and called a right result wrong (17 November 2026). A Reader records
             # nothing there, and the Owner can take it off again on the Brain screen.
@@ -821,7 +821,7 @@ def _called(books: Any, mission_id: int, call: str) -> Any:
 @router.post("/missions/{mission_id}/accept")
 def accept_mission(mission_id: int) -> dict:
     """The Owner accepts a Mission whose Review has ended. The answer carries the brief for its
-    Lead: email the result to the Owner. That email waits for Approval like any other. The Lead is
+    Boss: email the result to the Owner. That email waits for Approval like any other. The Boss is
     asked once: a second accept answers 409 and gives no brief."""
     with _store() as store:
         books = _mission_books(store)
@@ -839,7 +839,7 @@ def accept_mission(mission_id: int) -> dict:
 
 @router.post("/missions/{mission_id}/send-back")
 def send_mission_back(mission_id: int, plan_as_text: bool = False) -> dict:
-    """The Owner sends a Mission back to its Lead. The answer carries the brief for the Lead: the
+    """The Owner sends a Mission back to its Boss. The answer carries the brief for the Boss: the
     reviewer's verdict and reasons, and the request for a new Plan that puts them right. The Tasks
     of the Plan before it are kept as history. A new Plan means new Tasks, which are paid for."""
     with _store() as store:
@@ -855,12 +855,12 @@ def send_mission_back(mission_id: int, plan_as_text: bool = False) -> dict:
 
 @router.post("/missions/{mission_id}/plan")
 def plan_from_the_leads_reply(mission_id: int, reply: dict = Body(...)) -> dict:
-    """The Plan as the Lead wrote it in a reply, in the fixed layout: the way in for a model that
+    """The Plan as the Boss wrote it in a reply, in the fixed layout: the way in for a model that
     cannot fill in the tool. It is checked and started exactly as a Plan handed over through the
-    tool is. `words` is what the Lead is to be told."""
+    tool is. `words` is what the Boss is to be told."""
     text, session = reply.get("text"), reply.get("session_id", "")
     if not isinstance(text, str) or len(text) > _TEXT_PLAN_MAX or not isinstance(session, str):
-        raise HTTPException(status_code=422, detail="The Lead's reply is text of at most 20,000 characters.")
+        raise HTTPException(status_code=422, detail="The Boss's reply is text of at most 20,000 characters.")
     with _store() as store:
         books = _mission_books(store)
         kept = books.get(mission_id)

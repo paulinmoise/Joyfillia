@@ -22,7 +22,7 @@ afterEach(() => {
 
 describe('the bar over the work', () => {
   it('names Home, with today beside it', () => {
-    render(<Bar conversationId={null} path="/mission-control" waiting={0} />)
+    render(<Bar conversationId={null} path="/home" waiting={0} />)
 
     expect(screen.getByRole('heading', { name: 'Home' })).toBeTruthy()
     expect(screen.getByText(/^\w+day \d{1,2} \w+$/)).toBeTruthy()
@@ -111,21 +111,21 @@ describe('the bar over the work', () => {
   it('opens quick actions from its Search button', () => {
     const onSearch = vi.fn()
 
-    render(<Bar conversationId={null} onSearch={onSearch} path="/mission-control" waiting={0} />)
+    render(<Bar conversationId={null} onSearch={onSearch} path="/home" waiting={0} />)
     fireEvent.click(screen.getByRole('button', { name: 'Quick actions' }))
 
     expect(onSearch).toHaveBeenCalledTimes(1)
   })
 
   it('opens Approvals, and is yellow only while something waits', () => {
-    const view = render(<Bar conversationId={null} path="/mission-control" waiting={0} />)
+    const view = render(<Bar conversationId={null} path="/home" waiting={0} />)
     const quiet = screen.getByRole('button', { name: 'Approvals' })
 
     expect(quiet.className).not.toContain('bg-signal')
     fireEvent.click(quiet)
     expect(hermes.goTo).toHaveBeenCalledWith('/approvals')
 
-    view.rerender(<Bar conversationId={null} path="/mission-control" waiting={2} />)
+    view.rerender(<Bar conversationId={null} path="/home" waiting={2} />)
 
     const asking = screen.getByRole('button', { name: 'Approvals: 2 waiting for you' })
 
@@ -135,11 +135,11 @@ describe('the bar over the work', () => {
 
   it('offers to bring the list back only while it is folded away', () => {
     const onList = vi.fn()
-    const view = render(<Bar conversationId={null} path="/mission-control" waiting={0} />)
+    const view = render(<Bar conversationId={null} path="/home" waiting={0} />)
 
     expect(screen.queryByRole('button', { name: 'Show the list' })).toBeNull()
 
-    view.rerender(<Bar conversationId={null} onList={onList} path="/mission-control" waiting={0} />)
+    view.rerender(<Bar conversationId={null} onList={onList} path="/home" waiting={0} />)
     fireEvent.click(screen.getByRole('button', { name: 'Show the list' }))
 
     expect(onList).toHaveBeenCalledTimes(1)

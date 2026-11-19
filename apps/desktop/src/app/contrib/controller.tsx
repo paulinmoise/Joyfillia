@@ -217,7 +217,7 @@ registry.registerMany([
       minWidth: '348px',
       maxWidth: `${SIDEBAR_MAX_WIDTH}px`
     },
-    // JOYBOT: the left pane is JoyBot's own sidebar (logo, Mission Control,
+    // JOYBOT: the left pane is JoyBot's own sidebar (logo, Home,
     // Agents by Workspace) in place of Hermes's session list.
     render: () => <JoySidebar />
   },
