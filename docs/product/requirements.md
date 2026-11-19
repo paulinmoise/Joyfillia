@@ -48,8 +48,6 @@ Nothing here stops stage 1.
 
 | What | When |
 |---|---|
-| The Owner's approval of the features as the final list | Now |
-| The numbers in [Free and Pro](free-and-pro.md) | With that approval |
 | Where the online service runs and what it may cost a month | When stage 7 is designed |
 | The country the business is registered in, for payment | Before stage 7 is designed |
 | A date for the first public release | After stage 1 |

@@ -145,6 +145,8 @@ People who turn on "reduce transparency" in Windows get solid panels in place of
 
 ### Patterns
 
+The window and the sidebar below are those of the six earlier screens, as the kit's code has them. GwizaApp's new screens use the window in four parts (the rail, the list, the work under one bar, the tool panel), described in [the design README](../README.md). Everything else on this page holds for both.
+
 - **The window.** Dotted canvas with glows, a 284px sidebar on the left, the screen on the right, 12px all round.
 - **The sidebar.** Logo and Company name; the five destinations in one group (the current one is an ink pill with a yellow icon tile); then one group per Workspace listing its Agents; spending and the Owner at the foot.
 - **An Agent row.** Mascot, name and role on one line, what it is doing underneath. On the right: its coloured dot while working, a yellow "!" on a yellow-tinted row when it is waiting on the Owner, otherwise when it was last active.

@@ -1,6 +1,6 @@
 # GwizaApp: the features
 
-Status: the list waits for the Owner's approval as final. The order of the stages is approved.
+Status: approved by the Owner as the final list on 19 November 2026 ("yes I approve"). The order of the stages is approved. A feature is added or removed only by a ruling in the [ledger](../decisions/ledger.md).
 
 Every feature of GwizaApp, by area. Each has a status and the stage it belongs to. The stages are in the [roadmap](../plan/roadmap.md); limits and prices are in [Free and Pro](free-and-pro.md); the words are in the [glossary](../GLOSSARY.md).
 
@@ -88,7 +88,7 @@ The number after a status is the stage.
 | The Brain as readable linked notes in the Workspace's folder: a front page, mission, goals, how we work, decisions. Other note apps can open them | To build (4) |
 | The Brain as a map, and as a list of notes | To build (4) |
 | The nightly tidy-up: duplicates merged, what is company-wide promoted | To build (4) |
-| A roadmap board (idea bank, backlog, in progress, testing, done, parked). Cards have a priority and an area. Agents move their own cards. A card is handed to a Session with one click. "Tidy" checks the board against what was really done | To build, on the task board Missions use (3) |
+| A roadmap board (idea bank, backlog, in progress, testing, done). Cards have a priority and an area. Agents move their own cards. A card is handed to a Session with one click. "Tidy" checks the board against what was really done | To build, on the task board Missions use (3) |
 
 ## 6. Control and safety
 

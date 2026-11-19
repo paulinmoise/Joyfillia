@@ -56,7 +56,11 @@ Ruling (made for the Owner; he has not yet said yes to them): three more screens
 
 Owner: shown the three screens, "Great. You have done an amazing job", and then "do the last three screens as well and we will be ready to go in the new thread". Ruling: the team with its terminal, the Roadmap and Home are approved as drawn, with the three choices made for him on Home: Loops is a place in the Home list, the Free limit is shown under the Workspaces, and the Library stays a small tile at the bottom left. The four pictures in `design/screens/` are the approved screens of the new layout. Cost if wrong: a screen is drawn again.
 
+Owner: asked plainly whether he approves the feature list as final, "yes I approve continue". Ruling: [the features](../product/features.md) are the final list of GwizaApp. A feature is added or removed from now on only by a ruling here. Cost if wrong: a feature is added by a ruling, and its stage grows.
+
+Ruling (made for the Owner; it was recommended to him before his yes and he did not speak against it): the roadmap board has five columns, as on the screen he approved: Idea bank, Backlog, In progress, Testing, Done. The sixth, "parked", is taken out of the features. Cost if wrong: a column is added to the board.
+
 ## Open
 
-- The Owner's approval of [the features](../product/features.md) as the final list.
-- Any other screen the Owner asks for, then the design of stage 1.
+- Before the first change of stage 1: the app started from this repository's folder, every check in [GWIZAAPP.md](../../GWIZAAPP.md) run, and the nine checks on the real app ([the list](../engineering/what-is-built.md#checks-still-to-run-on-the-real-app)).
+- The design of stage 1, with any screen it still needs, for the Owner's yes. Then its plan.
