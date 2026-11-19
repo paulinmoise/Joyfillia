@@ -39,6 +39,12 @@ export const shell = {
     /** A Session that has not had its first message. */
     fresh: 'New Session',
     untitled: 'Untitled Session',
+    more: (title: string) => `More for ${title}`,
+    rename: 'Rename',
+    close: 'Close',
+    newName: 'Name of the Session',
+    saveName: 'Save the name',
+    failed: "That didn't work. Try again.",
     /** The new Session's page, before its first message. */
     question: 'What should we make?',
     lead: (agent: string) => `Say it in your own words. ${agent} works inside this Workspace’s folder and shows you every step.`,

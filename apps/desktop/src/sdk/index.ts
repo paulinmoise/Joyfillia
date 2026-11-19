@@ -46,7 +46,8 @@ import {
 import { onGatewayEvent } from '@/contrib/events'
 import { registry } from '@/contrib/registry'
 import type { WorkspaceMode } from '@/contrib/types'
-import { deleteProfile, getLogs, getStatus, hermesApi, type HermesGateway } from '@/hermes'
+// JOYBOT: `renameSession` is for `host.renameSession` below.
+import { deleteProfile, getLogs, getStatus, hermesApi, type HermesGateway, renameSession } from '@/hermes'
 import { traceIdentityChange } from '@/lib/identity-trace'
 import { completeMcpDesktopOAuth } from '@/lib/mcp-dashboard-oauth'
 import {
@@ -76,8 +77,8 @@ import {
   setActiveProfile,
   setShowAllProfiles
 } from '@/store/profile'
-// JOYBOT: for `host.newChatInFolder` below.
-import { requestStartWorkSession } from '@/store/projects'
+// JOYBOT: for `host.newChatInFolder` and `host.renameSession` below.
+import { applyRenamedSessionTitle, requestStartWorkSession } from '@/store/projects'
 import {
   $activeSessionId,
   $connection,
@@ -87,6 +88,7 @@ import {
   $messages,
   $selectedStoredSessionId,
   $sessions,
+  applySessionTitle,
   getSessionOwnerHints,
   rememberedSessionProfile,
   requestSessionResume,
@@ -1251,6 +1253,30 @@ export const host = {
   newChatInFolder: (folder: string, owner: { connectionId: string; profile: string }, draft?: string): void => {
     // Not as a tab beside what is open: Joyfillia shows one conversation at a time and lists the rest.
     requestStartWorkSession(folder, draft, { owner: { connectionId: owner.connectionId, profile: owner.profile } })
+  },
+
+  /** JOYBOT: give a stored chat another title, and show it in every list at once: the same call
+   *  and the same two list updates as the app's own rename dialog. Resolves with the title kept. */
+  renameSession: async (storedSessionId: string, title: string, profile?: null | string): Promise<string> => {
+    const result = await renameSession(storedSessionId, title, profile)
+    const kept = result.title || title
+
+    applySessionTitle(storedSessionId, kept || null)
+    applyRenamedSessionTitle(storedSessionId, kept || null)
+
+    return kept
+  },
+
+  /** JOYBOT: archive a stored chat: the app's own archive, with its list and tile clean-up.
+   *  Rejects while the app has not finished starting. */
+  archiveSession: async (storedSessionId: string): Promise<void> => {
+    const actions = sessionTileDelegate()
+
+    if (!actions) {
+      throw new Error('the app is still starting')
+    }
+
+    await actions.archiveSession(storedSessionId)
   },
 
   /** Start a fresh chat draft, optionally pointed at another profile (its

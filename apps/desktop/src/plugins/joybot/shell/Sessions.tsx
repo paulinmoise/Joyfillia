@@ -1,16 +1,16 @@
-import { useState } from 'react'
+import { type FormEvent, useState } from 'react'
 
 import { CHIEF_OF_STAFF_ID, type JoyAgent } from '../agents'
 import { brainApi, type Workspace } from '../brain/api'
 import { useDraftSession } from '../draft'
 import { AgentFace } from '../face'
-import { openSession, startSession, useConversationRows, useLiveStatuses } from '../hermes'
+import { closeSession, openSession, renameSessionTo, startSession, useConversationRows, useLiveStatuses } from '../hermes'
 import { t } from '../i18n'
 import { inFolder, type Session, sessionsIn } from '../sessions'
 import { cn } from '../ui/cn'
 import { AGENT_BG } from '../ui/components/agentColor'
 import { AlertBadge, SectionLabel, StatusDot } from '../ui/components/Badge'
-import { IconChevronDown, IconPlus } from '../ui/components/icons'
+import { IconCheck, IconChevronDown, IconMore, IconPlus } from '../ui/components/icons'
 import { Mascot } from '../ui/mascots/Mascot'
 
 import { noteSavedWorkspace } from './workspaces'
@@ -42,9 +42,15 @@ export function Sessions({
   const [folded, setFolded] = useState(false)
   const [choosing, setChoosing] = useState(false)
   const [failed, setFailed] = useState<null | string>(null)
+  // The Session whose small menu is open, the one being renamed with what is typed, and one just closed.
+  const [menuFor, setMenuFor] = useState<null | string>(null)
+  const [renaming, setRenaming] = useState<null | { id: string; name: string }>(null)
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
+  const [actionFailed, setActionFailed] = useState<null | string>(null)
 
   const standing = new Set(staff.map(agent => agent.chatSessionId).filter((id): id is string => Boolean(id)))
-  const sessions = sessionsIn(workspace.folder, rows, { live, standing })
+  // A Session leaves the list the moment it is closed, before the engine's list says so.
+  const sessions = sessionsIn(workspace.folder, rows, { live, standing }).filter(session => !closed.has(session.id))
   // A Session that was just started is on the list before it has a first message.
   const starting = path === NEW_CONVERSATION && draft && inFolder(draft.folder, workspace.folder) ? draft : null
   const members = staff.filter(agent => workspace.memberIds.includes(agent.id))
@@ -85,6 +91,32 @@ export function Sessions({
   }
 
   const nameOf = (agentId: string) => staff.find(agent => agent.id === agentId)?.name ?? agentId
+
+  const saveName = (event: FormEvent, session: Session) => {
+    event.preventDefault()
+
+    const name = renaming?.name.trim() ?? ''
+
+    setRenaming(null)
+
+    if (!name || name === session.title) {
+      return
+    }
+
+    setActionFailed(null)
+    renameSessionTo(session.id, session.agentId, name).catch(() => setActionFailed(session.id))
+  }
+
+  const close = (session: Session) => {
+    setMenuFor(null)
+    setActionFailed(null)
+    setClosed(now => new Set(now).add(session.id))
+    closeSession(session.id).catch(() => {
+      // It did not close: it comes back, and says so.
+      setClosed(now => new Set([...now].filter(id => id !== session.id)))
+      setActionFailed(session.id)
+    })
+  }
 
   return (
     <div className="mx-2 flex shrink-0 flex-col border-t border-ink/8 pt-2 pb-1">
@@ -144,8 +176,30 @@ export function Sessions({
             const isOpen = openId === session.id && !starting
             const name = session.title || text.untitled
 
+            if (renaming?.id === session.id) {
+              return (
+                <li key={session.id}>
+                  <form className="flex h-10 items-center gap-2 rounded-row bg-white/70 px-2 shadow-sm" onSubmit={event => saveName(event, session)}>
+                    <AgentFace id={session.agentId} size={26} />
+                    <input
+                      aria-label={text.newName}
+                      autoFocus
+                      className="min-w-0 flex-1 bg-transparent text-body-lg font-bold outline-none"
+                      maxLength={80}
+                      onChange={event => setRenaming({ id: session.id, name: event.target.value })}
+                      onKeyDown={event => event.key === 'Escape' && setRenaming(null)}
+                      value={renaming.name}
+                    />
+                    <button aria-label={text.saveName} className="flex size-7 shrink-0 items-center justify-center rounded-tile hover:bg-ink/6" type="submit">
+                      <IconCheck size={15} />
+                    </button>
+                  </form>
+                </li>
+              )
+            }
+
             return (
-              <li key={session.id}>
+              <li className="group/session relative" key={session.id}>
                 <button
                   aria-current={isOpen ? 'true' : undefined}
                   aria-label={text.open(name, nameOf(session.agentId), text.state[session.state === 'needs-owner' ? 'needsOwner' : session.state])}
@@ -168,6 +222,42 @@ export function Sessions({
                     session.state === 'ready' && <span className="shrink-0 text-small text-ink-quiet">{text.state.ready}</span>
                   )}
                 </button>
+                {/* Shown on hover and to the keyboard; it sits over the row's right end, not inside the row's button. */}
+                <button
+                  aria-expanded={menuFor === session.id}
+                  aria-label={text.more(name)}
+                  className={cn(
+                    'absolute top-1/2 right-1.5 flex size-7 -translate-y-1/2 items-center justify-center rounded-chip bg-canvas text-ink shadow-sm group-hover/session:opacity-100 focus-visible:opacity-100',
+                    menuFor === session.id ? 'opacity-100' : 'opacity-0'
+                  )}
+                  onClick={() => setMenuFor(now => (now === session.id ? null : session.id))}
+                  type="button"
+                >
+                  <IconMore size={15} />
+                </button>
+                {menuFor === session.id && (
+                  <div className="mt-0.5 mb-1 flex gap-1 rounded-row bg-white/55 p-1" role="menu">
+                    <button
+                      className="h-8 flex-1 rounded-row text-small font-bold hover:bg-ink/6"
+                      onClick={() => {
+                        setMenuFor(null)
+                        setRenaming({ id: session.id, name: session.title })
+                      }}
+                      role="menuitem"
+                      type="button"
+                    >
+                      {text.rename}
+                    </button>
+                    <button className="h-8 flex-1 rounded-row text-small font-bold hover:bg-ink/6" onClick={() => close(session)} role="menuitem" type="button">
+                      {text.close}
+                    </button>
+                  </div>
+                )}
+                {actionFailed === session.id && (
+                  <p className="px-2 pb-1 text-small font-semibold text-stop-ink" role="alert">
+                    {text.failed}
+                  </p>
+                )}
               </li>
             )
           })}

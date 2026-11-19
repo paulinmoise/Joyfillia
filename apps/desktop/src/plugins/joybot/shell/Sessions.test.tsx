@@ -6,6 +6,8 @@ import type * as BrainApi from '../brain/api'
 import type { ConversationRow } from '../sessions'
 
 const hermes = vi.hoisted(() => ({
+  closeSession: vi.fn(),
+  renameSessionTo: vi.fn(),
   openSession: vi.fn(),
   startSession: vi.fn(),
   useConversationRows: vi.fn((): unknown[] => []),
@@ -62,6 +64,8 @@ beforeEach(() => {
   drafts.useDraftSession.mockReturnValue(null)
   hermes.useLiveStatuses.mockReturnValue({})
   hermes.openSession.mockResolvedValue(undefined)
+  hermes.closeSession.mockResolvedValue(undefined)
+  hermes.renameSessionTo.mockResolvedValue('x')
   api.saveWorkspace.mockResolvedValue(workspace({ memberIds: ['frank', 'teta'] }))
 })
 
@@ -186,6 +190,83 @@ describe("a Workspace's Sessions", () => {
 
     expect(screen.queryByRole('button', { name: 'New Session' })).toBeNull()
     expect(screen.getByText('Sessions start once this Workspace has its folder.')).toBeTruthy()
+  })
+
+  it('renames a Session from its small menu', async () => {
+    hermes.useConversationRows.mockReturnValue([row('a', { title: 'Landing page' })])
+    show()
+
+    fireEvent.click(screen.getByRole('button', { name: 'More for Landing page' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+
+    const box = screen.getByRole('textbox', { name: 'Name of the Session' }) as HTMLInputElement
+
+    expect(box.value).toBe('Landing page')
+    fireEvent.change(box, { target: { value: '  Cakes landing page ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save the name' }))
+
+    await waitFor(() => expect(hermes.renameSessionTo).toHaveBeenCalledWith('a', 'frank', 'Cakes landing page'))
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(hermes.openSession).not.toHaveBeenCalled()
+  })
+
+  it('renames nothing when the name is left as it was, emptied, or given up with Escape', () => {
+    hermes.useConversationRows.mockReturnValue([row('a', { title: 'Landing page' })])
+    show()
+
+    const rename = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'More for Landing page' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+
+      return screen.getByRole('textbox', { name: 'Name of the Session' })
+    }
+
+    fireEvent.click((rename(), screen.getByRole('button', { name: 'Save the name' })))
+
+    fireEvent.change(rename(), { target: { value: '   ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save the name' }))
+
+    fireEvent.keyDown(rename(), { key: 'Escape' })
+
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(hermes.renameSessionTo).not.toHaveBeenCalled()
+  })
+
+  it('closes a Session: it leaves the list at once and the engine keeps it', async () => {
+    hermes.useConversationRows.mockReturnValue([row('a', { title: 'Landing page' }), row('b', { title: 'Price list' })])
+    show()
+
+    fireEvent.click(screen.getByRole('button', { name: 'More for Landing page' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Close' }))
+
+    expect(screen.queryByText('Landing page')).toBeNull()
+    expect(screen.getByText('Price list')).toBeTruthy()
+    await waitFor(() => expect(hermes.closeSession).toHaveBeenCalledWith('a'))
+  })
+
+  it('brings a Session back and says so when it does not close', async () => {
+    hermes.closeSession.mockRejectedValue(new Error('no'))
+    hermes.useConversationRows.mockReturnValue([row('a', { title: 'Landing page' })])
+    show()
+
+    fireEvent.click(screen.getByRole('button', { name: 'More for Landing page' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Close' }))
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe("That didn't work. Try again."))
+    expect(screen.getByText('Landing page')).toBeTruthy()
+  })
+
+  it('says so when a new name is not kept', async () => {
+    hermes.renameSessionTo.mockRejectedValue(new Error('no'))
+    hermes.useConversationRows.mockReturnValue([row('a', { title: 'Landing page' })])
+    show()
+
+    fireEvent.click(screen.getByRole('button', { name: 'More for Landing page' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name of the Session' }), { target: { value: 'New name' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save the name' }))
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe("That didn't work. Try again."))
   })
 
   it('folds away and comes back', () => {

@@ -283,3 +283,13 @@ Found on the real app: a second message sent while an Agent was writing cut its 
 - **Checks.** The add-on: 1,161 tests pass. Our own screens and the plugin kit's tests: 1,029 pass. Types and lint pass.
 - **Not built.** The queue is the engine app's own: it shows how many messages wait, and they can be opened from there. Reordering, holding and "send now" as the drawing shows them were not tried and are not restyled.
 
+## Stage 1, step 5, fifth part: rename and close a Session (19 November 2026)
+
+Built: a small menu on each Session's row, shown when the pointer is on the row and to the keyboard, with Rename and Close.
+
+- **Rename** turns the row into a field; Enter or the tick saves, Escape gives up. It is the engine app's own rename, so every list shows the new name at once.
+- **Close** takes the Session off the list at once. It is the engine app's own archiving: the conversation is kept. If it does not close, the row comes back and says so.
+- Two more marked doors in the plugin kit (`sdk/index.ts`): rename a conversation, archive a conversation.
+- **Checks.** 1,034 tests pass. On the real app: a Session was renamed and another closed, in a temporary Workspace that was removed again; the three test conversations of this stage are now closed.
+- **Not built.** Reordering Sessions by hand: they are listed with the newest work first. A list of closed Sessions to read again: closed Sessions are kept by the engine but not shown yet.
+

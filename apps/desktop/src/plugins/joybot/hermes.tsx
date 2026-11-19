@@ -425,6 +425,16 @@ export function startSession(agentId: string, folder: string, words?: string): v
   host.newChatInFolder(folder, { connectionId: host.state.connectionId.get() ?? 'local', profile: agentId }, words)
 }
 
+/** Give a Session another name. Resolves with the name the engine kept. */
+export function renameSessionTo(conversationId: string, agentId: string, title: string): Promise<string> {
+  return host.renameSession(conversationId, title, agentId)
+}
+
+/** Close a Session: the engine keeps it, and it leaves the list. */
+export function closeSession(conversationId: string): Promise<void> {
+  return host.archiveSession(conversationId)
+}
+
 /** Show a Session that already exists. Rejects when it does not open. */
 export async function openSession(conversationId: string, agentId: string): Promise<void> {
   await host.openSession(conversationId, { profile: agentId, keepAllProfilesScope: true })

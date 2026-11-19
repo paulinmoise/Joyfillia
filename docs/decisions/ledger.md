@@ -154,6 +154,8 @@ Ruling (made for the Owner): the chip for how hard an Agent thinks keeps the eng
 
 Ruling (made for the Owner): what is typed while an Agent works waits its turn, in every conversation. The engine comes set to cut the Agent short; the add-on sets each Agent to wait, and a conversation made before that is put right when it comes on screen. Cost if wrong: one setting is written back.
 
+Ruling (made for the Owner): Sessions are listed with the newest work first and cannot be put in another order by hand in stage 1; closed Sessions are kept by the engine and a list to read them again is not shown yet. Both were in the design's line "rename, reorder, close; closed ones are kept to read". Cost if wrong: the two are built before stage 1 is called finished.
+
 ## Open
 
 - The folders on the Owner's computer still carry the earlier names; he renames them when no other agent is running in them.
