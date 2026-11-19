@@ -84,7 +84,11 @@ Owner: shown the new Session drawn again and asked whether he approves it, "yes"
 
 Ruling (made for the Owner; he has not yet said yes to it): quick actions are drawn, as a box over whatever screen is open, opened with Ctrl K. One field ("What do you want to do?") over two short lists: "Do" (New Session, New Workspace, Open the terminal, Hire an Agent) and "Go to" (the open Sessions with their Agent, a file, Home). Each row says in a few words where it leads; the first is chosen, and Enter opens it. Its picture is `design/screens/GA-08-quick-actions.png`, committed when he approves it. Cost if wrong: a screen is drawn again.
 
+Owner: shown quick actions and asked whether he approves the screen, "yes". Ruling: quick actions are approved as drawn, and their artboard is locked. Their picture is `design/screens/GA-08-quick-actions.png`. Cost if wrong: a screen is drawn again.
+
+Ruling (made for the Owner; he has not yet said yes to it): the layout for a small laptop is drawn at 1280 x 720, on a copy of the first screen. Nothing is made smaller. The list folds away and only the rail stays, with the Owner as a round picture at its foot; a button at the start of the bar brings the list back over the work. The conversation and the tool panel keep their sizes, and what does not fit scrolls inside its own panel. In a window narrower than the full layout needs, the app folds the list by itself. Its picture is `design/screens/GA-09-small-laptop.png`, committed when he approves it. Cost if wrong: a screen is drawn again.
+
 ## Open
 
-- The Owner's yes to quick actions. Then the last screen of stage 1: the layout for a small laptop.
+- The Owner's yes to the small-laptop layout. It is the last screen of stage 1.
 - The design of stage 1, with any screen it still needs, for the Owner's yes. Then its plan.
