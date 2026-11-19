@@ -206,6 +206,16 @@ Owner: asked for the four things carried forward to be built as well, "Can you p
 
 Ruling (made for the Owner): the page's address is `/home` and its files are named Home. An app that remembers the old address opens on Home all the same, because the plugin goes there at its start. Cost if wrong: none.
 
+Ruling (made for the Owner): what waits its turn is shown above the message box as on the drawing: the message that goes next is always in sight, marked "NEXT", and the heading says how many wait ("2 messages wait their turn"). The queue is the engine app's own, with its own buttons on each row to change a message, to take it out, and to hand it to the Agent now. One marked edit in its panel gives it JoyBot's look. Cost if wrong: none.
+
+Ruling (made for the Owner): a waiting message cannot be put in another order or held by the Owner in stage 1. The engine keeps the queue of a conversation that is at work and sends its messages in the order they came; a "Hold" button was built, was seen on the real app to change the words while the engine sent the message anyway, and was taken out again. Cost if wrong: the Owner wants to reorder, and it needs a change the engine does not offer today.
+
+Ruling (made for the Owner): the dial for how full a conversation is sits at the right under the message box, as a ring and a number ("34% full"), from the engine's own count. From 80% it says the Agent will sum up the older part by itself, which the engine does. Cost if wrong: none.
+
+Ruling (made for the Owner): a file in the Files tool can be starred, and "Starred" shows only those. Stars are kept with the Workspace in the store. Cost if wrong: none.
+
+Ruling (made for the Owner): before a file in a Workspace's folder is changed, by an Agent's file tool or by the Owner in the Files tool, what it held is kept as an earlier version: text files up to 300 KB, the last 20 of each, in the data folder and never in the Workspace's folder. The Owner reads an earlier version and brings it back; what it replaces is kept in turn. A change made by a command an Agent runs is not seen and leaves no earlier version. Cost if wrong: the data folder grows by a few megabytes for a busy Workspace, and the numbers are lowered.
+
 ## Open
 
 - The Owner's own first run on a new data folder, with his key, timed against 15 minutes (step 8 of [the plan](../plan/stage-1-plan.md)). The builder's trial of the same path is in [what is built](../engineering/what-is-built.md#stage-1-the-trial-of-the-first-run-path-20-november-2026).

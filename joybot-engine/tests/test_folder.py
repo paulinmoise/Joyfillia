@@ -314,3 +314,17 @@ def test_a_rule_that_cannot_be_checked_holds_nothing_and_is_noted(at_work, tmp_p
     noted = (root / "joybot" / "problems.jsonl").read_text(encoding="utf-8")
     assert "hold the Workspace's folder" in noted
 
+
+# ── earlier versions ───────────────────────────────────────────────────────────
+
+
+def test_the_guard_keeps_what_a_file_held_before_a_file_tool_changes_it(at_work, cakes, root):
+    (cakes / "prices.txt").write_text("June", encoding="utf-8")
+
+    assert write(cakes / "prices.txt") is None
+    assert write(cakes / "new.txt") is None
+
+    versions = part("versions")
+    [kept] = versions.listed(root / "joybot", 1, "prices.txt")
+    assert versions.read(root / "joybot", 1, "prices.txt", kept["id"])["text"] == "June"
+    assert versions.listed(root / "joybot", 1, "new.txt") == []

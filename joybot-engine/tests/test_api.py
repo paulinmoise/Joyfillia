@@ -921,3 +921,23 @@ def test_a_model_key_is_checked_with_its_provider_and_never_echoed(client, monke
     assert answer.json() == {"result": "refused"}
     assert seen == ["sk-or-v1-wrong"] and "sk-or-v1-wrong" not in answer.text
     assert client.post("/keys/check", json={"provider": "someone-else", "key": "x"}).status_code == 422
+
+
+def test_the_owners_change_keeps_the_earlier_version_and_a_file_is_starred(client, tmp_path):
+    cakes = tmp_path / "Kigali Cakes"
+    cakes.mkdir()
+    (cakes / "notes.md").write_text("June", encoding="utf-8")
+    made = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(cakes)}).json()["workspace"]
+    ask = {"workspace_id": made["id"], "path": "notes.md"}
+
+    assert client.post("/folders/file/versions", json=ask).json() == {"versions": []}
+    client.post("/folders/file/write", json={**ask, "text": "July"})
+    [kept] = client.post("/folders/file/versions", json=ask).json()["versions"]
+    assert client.post("/folders/file/version", json={**ask, "version": kept["id"]}).json()["text"] == "June"
+    assert client.post("/folders/file/version", json={**ask, "version": "../x"}).status_code == 422
+
+    assert client.post("/folders/files", json={"workspace_id": made["id"]}).json()["starred"] == []
+    assert client.post("/folders/file/star", json={**ask, "starred": True}).json() == {"starred": ["notes.md"]}
+    assert client.post("/folders/files", json={"workspace_id": made["id"]}).json()["starred"] == ["notes.md"]
+    assert client.post("/folders/file/star", json={**ask, "starred": False}).json() == {"starred": []}
+    assert client.post("/folders/file/star", json={"workspace_id": made["id"], "path": "../x", "starred": True}).status_code == 422

@@ -1,13 +1,13 @@
 import { useQuery } from '@hermes/plugin-sdk'
 import { type FormEvent, useEffect, useState } from 'react'
 
-import { brainApi, type FileRead, type Workspace } from '../brain/api'
+import { brainApi, type FileRead, type FileVersion, type Workspace } from '../brain/api'
 import { changedToday, fileRows, matchingFiles, newFilePath, sizeLabel } from '../files'
 import { openAsPage, putInMessageBox } from '../hermes'
 import { t } from '../i18n'
 import { cn } from '../ui/cn'
 import { Button } from '../ui/components/Button'
-import { IconChevronDown, IconFile, IconFolder, IconPicture, IconSearch } from '../ui/components/icons'
+import { IconChevronDown, IconFile, IconFolder, IconPicture, IconSearch, IconStar } from '../ui/components/icons'
 import { fileName } from '../work'
 
 const text = t.shell.panel.files
@@ -45,7 +45,9 @@ export function FilesPanel({
   workspace: Workspace
 }) {
   const [typed, setTyped] = useState('')
-  const [only, setOnly] = useState<'all' | 'today'>('all')
+  const [only, setOnly] = useState<'all' | 'starred' | 'today'>('all')
+  // A star shows at once, before the list is read again.
+  const [starredNow, setStarredNow] = useState<null | string[]>(null)
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
   const [chosen, setChosen] = useState<null | string>(null)
   const [naming, setNaming] = useState<null | string>(null)
@@ -61,7 +63,21 @@ export function FilesPanel({
   const folder = spelled(listed.data?.folder ?? workspace.folder ?? '')
   const mine = new Set(changed.map(spelled))
   const all = listed.data?.files ?? []
-  const shownFiles = matchingFiles(only === 'today' ? all.filter(file => changedToday(file, now)) : all, typed)
+  const starred = new Set(starredNow ?? listed.data?.starred ?? [])
+
+  const shownFiles = matchingFiles(
+    only === 'today' ? all.filter(file => changedToday(file, now)) : only === 'starred' ? all.filter(file => starred.has(file.path)) : all,
+    typed
+  )
+
+  const star = (path: string, on: boolean) => {
+    setStarredNow(on ? [...starred, path] : [...starred].filter(other => other !== path))
+    brainApi
+      .starFile(workspace.id, path, on)
+      .then(setStarredNow)
+      .catch(() => setStarredNow(null))
+  }
+
   // While a name is typed the folders are all open: a file found must not hide in a folded one.
   const rows = fileRows(shownFiles, typed.trim() ? new Set() : folded)
 
@@ -114,7 +130,7 @@ export function FilesPanel({
           />
         </label>
         <div aria-label={text.show} className="flex h-9 shrink-0 items-center rounded-field bg-ink/6 p-0.5" role="radiogroup">
-          {(['all', 'today'] as const).map(option => (
+          {(['all', 'today', 'starred'] as const).map(option => (
             <button
               aria-checked={only === option}
               className={cn('h-8 rounded-[11px] px-2.5 text-small font-bold', only === option ? 'bg-white shadow-sm' : 'text-ink-soft')}
@@ -159,7 +175,7 @@ export function FilesPanel({
         <div className="flex w-[42%] max-w-[300px] min-w-[190px] shrink-0 flex-col overflow-y-auto border-r border-ink/8 p-1.5">
           {listed.isError && !listed.data && <p className="px-2 py-3 text-small text-ink-soft">{text.unreachable}</p>}
           {listed.data && rows.length === 0 && (
-            <p className="px-2 py-3 text-small text-ink-soft">{typed.trim() ? text.noneFound : only === 'today' ? text.noneToday : text.empty}</p>
+            <p className="px-2 py-3 text-small text-ink-soft">{typed.trim() ? text.noneFound : only === 'today' ? text.noneToday : only === 'starred' ? text.noneStarred : text.empty}</p>
           )}
           <ul className="flex flex-col gap-px">
             {rows.map(row =>
@@ -183,7 +199,9 @@ export function FilesPanel({
                 <li key={row.path}>
                   <button
                     aria-current={chosen === row.path ? 'true' : undefined}
-                    aria-label={mine.has(`${folder}/${spelled(row.path)}`) ? text.changedNow(row.name) : row.name}
+                    aria-label={
+                      mine.has(`${folder}/${spelled(row.path)}`) ? text.changedNow(row.name) : starred.has(row.path) ? text.isStarred(row.name) : row.name
+                    }
                     className={cn(
                       'flex h-9 w-full items-center gap-2 rounded-row pr-2.5 text-left text-body',
                       chosen === row.path ? 'bg-ink/8 font-bold' : 'font-semibold hover:bg-ink/6'
@@ -194,6 +212,7 @@ export function FilesPanel({
                   >
                     {/\.(png|jpe?g|gif|webp|svg|bmp|ico)$/i.test(row.name) ? <IconPicture className="shrink-0" size={15} /> : <IconFile className="shrink-0" size={15} />}
                     <span className="min-w-0 flex-1 truncate">{row.name}</span>
+                    {starred.has(row.path) && <IconStar className="shrink-0" filled size={13} />}
                     {mine.has(`${folder}/${spelled(row.path)}`) && <span aria-hidden className="size-2 shrink-0 rounded-full bg-info" />}
                   </button>
                 </li>
@@ -204,7 +223,7 @@ export function FilesPanel({
         </div>
 
         {chosen ? (
-          <FileView key={chosen} onPage={onPage} path={chosen} workspace={workspace} />
+          <FileView key={chosen} onPage={onPage} onStar={on => star(chosen, on)} path={chosen} starred={starred.has(chosen)} workspace={workspace} />
         ) : (
           <p className="m-auto max-w-[260px] px-5 text-center text-body text-ink-soft">{text.pick}</p>
         )}
@@ -213,9 +232,71 @@ export function FilesPanel({
   )
 }
 
-/** One file, to read, change, hand to the conversation, or open as a page. */
-function FileView({ onPage, path, workspace }: { onPage: () => void; path: string; workspace: Workspace }) {
+/** One file, to read, change, star, go back to an earlier version of, hand to the conversation, or open as a page. */
+function FileView({
+  onPage,
+  onStar,
+  path,
+  starred,
+  workspace
+}: {
+  onPage: () => void
+  onStar: (starred: boolean) => void
+  path: string
+  starred: boolean
+  workspace: Workspace
+}) {
   const [file, setFile] = useState<FileRead | null>(null)
+  // The earlier versions of this file, whether their list is open, and the one being read.
+  const [versions, setVersions] = useState<FileVersion[]>([])
+  const [listing, setListing] = useState(false)
+  const [earlier, setEarlier] = useState<null | { at: string; id: string; text: string }>(null)
+  const [note, setNote] = useState<null | string>(null)
+  const changedAt = file?.changedAt
+
+  // Read again whenever the file changes: each change may have left an earlier version behind.
+  useEffect(() => {
+    let current = true
+
+    brainApi
+      .fileVersions(workspace.id, path)
+      .then(found => current && setVersions(found))
+      .catch(() => {
+        // Not known: no earlier versions are offered.
+      })
+
+    return () => {
+      current = false
+    }
+  }, [workspace.id, path, changedAt])
+
+  const look = (version: FileVersion) => {
+    setListing(false)
+    setNote(null)
+    brainApi
+      .fileVersion(workspace.id, path, version.id)
+      .then(setEarlier)
+      .catch(() => setFailed(text.readFailed))
+  }
+
+  const bringBack = () => {
+    if (!earlier) {
+      return
+    }
+
+    setSaving(true)
+    setFailed(null)
+    brainApi
+      .writeFile(workspace.id, path, earlier.text)
+      .then(written => {
+        setFile(written)
+        setEarlier(null)
+        setNote(text.broughtBack)
+      })
+      .catch(() => setFailed(text.saveFailed))
+      .finally(() => setSaving(false))
+  }
+
   const [failed, setFailed] = useState<null | string>(null)
   const [draft, setDraft] = useState<null | string>(null)
   const [saving, setSaving] = useState(false)
@@ -266,8 +347,8 @@ function FileView({ onPage, path, workspace }: { onPage: () => void; path: strin
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-ink/8 py-2 pr-2.5 pl-4">
-        <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-ink/8 py-2 pr-2.5 pl-4">
+        <div className="flex min-w-[170px] flex-1 flex-col">
           <h3 className="truncate font-display text-title font-semibold tracking-title">{name}</h3>
           {file && (
             <p className="flex items-center gap-2 text-small text-ink-soft">
@@ -278,7 +359,27 @@ function FileView({ onPage, path, workspace }: { onPage: () => void; path: strin
             </p>
           )}
         </div>
+        <button
+          aria-label={starred ? text.unstar(name) : text.star(name)}
+          aria-pressed={starred}
+          className="flex size-8 shrink-0 items-center justify-center rounded-field bg-ink/6 hover:bg-ink/10"
+          onClick={() => onStar(!starred)}
+          type="button"
+        >
+          <IconStar filled={starred} size={15} />
+        </button>
+        {versions.length > 0 && draft === null && (
+          <button
+            aria-expanded={listing}
+            className="h-8 shrink-0 rounded-field bg-ink/6 px-2.5 text-small font-bold hover:bg-ink/10"
+            onClick={() => setListing(open => !open)}
+            type="button"
+          >
+            {text.versions(versions.length)}
+          </button>
+        )}
         {file?.kind === 'text' &&
+          !earlier &&
           (draft === null ? (
             <Button onClick={() => setDraft(file.text ?? '')} variant="outline">
               {text.edit}
@@ -301,7 +402,43 @@ function FileView({ onPage, path, workspace }: { onPage: () => void; path: strin
             {failed}
           </p>
         )}
+        {note && (
+          <p className="px-4 pt-3 text-small font-semibold text-ok-ink" role="status">
+            {note}
+          </p>
+        )}
+        {listing && (
+          <ul aria-label={text.versionsOf(name)} className="mx-3 mt-2 flex shrink-0 flex-col gap-px rounded-row bg-ink/6 p-1">
+            {versions.map(version => (
+              <li key={version.id}>
+                <button
+                  className="flex h-8 w-full items-center gap-2 rounded-row px-2.5 text-left text-small font-semibold hover:bg-white/70"
+                  onClick={() => look(version)}
+                  type="button"
+                >
+                  <span className="min-w-0 flex-1 truncate">{text.asItWas(whenLabel(version.at, now))}</span>
+                  <span className="shrink-0 text-ink-quiet">{sizeLabel(version.size)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {earlier && (
+          <>
+            <div className="mx-3 mt-2 flex shrink-0 flex-wrap items-center gap-2 rounded-row bg-ink/6 py-1.5 pr-1.5 pl-3">
+              <p className="min-w-0 flex-1 truncate text-small font-bold">{text.asItWas(whenLabel(earlier.at, now))}</p>
+              <Button disabled={saving} onClick={bringBack}>
+                {text.bringBack}
+              </Button>
+              <Button disabled={saving} onClick={() => setEarlier(null)} variant="outline">
+                {text.now}
+              </Button>
+            </div>
+            <pre className="px-4 py-3 font-mono text-small leading-[20px] break-words whitespace-pre-wrap text-ink-soft">{earlier.text}</pre>
+          </>
+        )}
         {file?.kind === 'text' &&
+          !earlier &&
           (draft === null ? (
             <pre className="px-4 py-3 font-mono text-small leading-[20px] break-words whitespace-pre-wrap text-ink">{file.text}</pre>
           ) : (

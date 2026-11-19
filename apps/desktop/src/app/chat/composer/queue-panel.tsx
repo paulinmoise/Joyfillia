@@ -8,6 +8,8 @@ import { Tip } from '@/components/ui/tooltip'
 import { type Translations, useI18n } from '@/i18n'
 import { CornerDownLeft, iconSize, Pencil, SteeringWheel } from '@/lib/icons'
 import { cn } from '@/lib/utils'
+// JOYBOT: the one import from JoyBot's plugin; see where `look` is used below.
+import { queueLook } from '@/plugins/joybot/chat/queue'
 import { isSteerableEntry, type QueuedPromptEntry } from '@/store/composer-queue'
 
 interface QueuePanelProps {
@@ -52,6 +54,9 @@ export function QueuePanel({
 }: QueuePanelProps) {
   const { t } = useI18n()
   const c = t.composer
+  // JOYBOT: under JoyBot's skin the message that goes next is always shown, marked "NEXT", the
+  // heading speaks of waiting and of being held. Null under any other skin.
+  const look = queueLook()
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set())
 
   const toggleExpanded = (id: string) => {
@@ -99,7 +104,13 @@ export function QueuePanel({
         )}
         dismiss={{ label: c.queueDelete, onDismiss: () => onDelete(entry.id) }}
         key={entry.id}
-        leading={<Codicon className="text-muted-foreground/70" name="comment" size="0.8rem" />}
+        leading={
+          look && entry === entries[0] ? (
+            <span data-joybot-next="">{look.next}</span>
+          ) : (
+            <Codicon className="text-muted-foreground/70" name="comment" size="0.8rem" />
+          )
+        }
         trailing={
           <>
             {canExpand && (
@@ -186,8 +197,8 @@ export function QueuePanel({
         ) : undefined
       }
       icon={<Codicon className="text-muted-foreground/70" name={paused ? 'debug-pause' : 'layers'} size="0.8rem" />}
-      label={paused ? c.queuedPaused(entries.length) : c.queued(entries.length)}
-      preview={lostEntries.length > 0 ? lostEntries.map(renderRow) : undefined}
+      label={look ? look.label(entries.length, paused) : paused ? c.queuedPaused(entries.length) : c.queued(entries.length)}
+      preview={lostEntries.length > 0 ? lostEntries.map(renderRow) : look ? renderRow(entries[0]) : undefined}
     >
       {entries.map(renderRow)}
     </StatusSection>

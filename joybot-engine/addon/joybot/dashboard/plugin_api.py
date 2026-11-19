@@ -350,7 +350,10 @@ def _folder_of(store: Any, workspace_id: Any) -> str:
 def files_of_a_workspace(payload: dict = Body(...)) -> dict:
     """Every file in a Workspace's folder, for the Owner's own screens. Nothing is changed."""
     with _store() as store, _refusals():
-        return _part("files").list_files(_folder_of(store, payload.get("workspace_id")))
+        listed = _part("files").list_files(_folder_of(store, payload.get("workspace_id")))
+        versions = _part("versions")
+        kept = _part("books").Books(store).setting(versions.stars_key(payload.get("workspace_id")))
+        return {**listed, "starred": versions.stars(kept)}
 
 
 @router.post("/folders/file/read")
@@ -365,7 +368,42 @@ def write_a_file(payload: dict = Body(...)) -> dict:
     """A file of a Workspace's folder, written by the Owner himself: a new one, or a change he typed."""
     with _store() as store, _refusals():
         folder = _folder_of(store, payload.get("workspace_id"))
-        return _part("files").write_file(folder, payload.get("path"), payload.get("text"), new=payload.get("new") is True)
+        path = payload.get("path")
+        if isinstance(path, str) and path.strip():
+            try:
+                # What the file held is kept first, so the Owner can go back to it.
+                _part("versions").keep(_folder(), payload.get("workspace_id"), folder, str(Path(folder) / path.strip()))
+            except Exception:
+                pass  # a version that cannot be kept must not stop the Owner's own change
+        return _part("files").write_file(folder, path, payload.get("text"), new=payload.get("new") is True)
+
+
+@router.post("/folders/file/versions")
+def versions_of_a_file(payload: dict = Body(...)) -> dict:
+    """The earlier versions of one file of a Workspace's folder, newest first."""
+    with _store() as store, _refusals():
+        _folder_of(store, payload.get("workspace_id"))
+        return {"versions": _part("versions").listed(_folder(), payload.get("workspace_id"), payload.get("path"))}
+
+
+@router.post("/folders/file/version")
+def one_version_of_a_file(payload: dict = Body(...)) -> dict:
+    """One earlier version of a file, to read."""
+    with _store() as store, _refusals():
+        _folder_of(store, payload.get("workspace_id"))
+        return _part("versions").read(_folder(), payload.get("workspace_id"), payload.get("path"), payload.get("version"))
+
+
+@router.post("/folders/file/star")
+def star_a_file(payload: dict = Body(...)) -> dict:
+    """Star a file of a Workspace's folder, or take its star away."""
+    with _store() as store, _refusals():
+        _folder_of(store, payload.get("workspace_id"))
+        versions, books = _part("versions"), _part("books").Books(store)
+        key = versions.stars_key(payload.get("workspace_id"))
+        now = versions.starred(versions.stars(books.setting(key)), payload.get("path"), payload.get("starred"))
+        books.set_setting(key, json.dumps(now) if now else None)
+        return {"starred": now}
 
 
 # ── spending, Budgets and Approval requests ──────────────────────────────────

@@ -19,6 +19,7 @@ from .attach import ADDON_NAME, brain_root
 from .books import Books
 from . import folder as folder_rules
 from . import handoff as handoff_rules
+from . import versions as version_rules
 from .budget import Reached, pause_message, reached, read_budgets, start_of_day, tool_refusal
 from .mission_books import MissionBooks
 from .outside import CARD_MARK, UNCHECKED, UNREADABLE, Send, card_text, classify, detail, handoff, handoff_send, rule_key, summary
@@ -499,6 +500,29 @@ def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> folder_ru
         return None
 
 
+def _keep_versions(kwargs: dict[str, Any], books: Books | None) -> None:
+    """Before a file tool changes files in a Workspace's folder, keep what each of them holds, so
+    the Owner can go back to it. Never stops the call: what cannot be kept is noted."""
+    tool_name = kwargs.get("tool_name")
+    if tool_name not in folder_rules.WRITERS or books is None:
+        return
+    try:
+        workspaces = [(workspace.id, workspace.folder) for workspace in books.store.workspaces() if workspace.folder]
+        task_id = str(kwargs.get("task_id") or "")
+        base = folder_rules.hermes_base(task_id) if workspaces else None
+        if not base:
+            return
+        resolve = folder_rules.hermes_resolve(task_id)
+        for path in folder_rules.named_paths(tool_name, kwargs.get("args")):
+            whole = resolve(path)
+            holding = [found for found in workspaces if folder_rules.inside(whole, found[1])]
+            if holding:
+                ident, folder = max(holding, key=lambda found: len(found[1]))
+                version_rules.keep(_folder(), ident, folder, whole)
+    except Exception as error:
+        _note("keep an earlier version", error)
+
+
 def before_tool(**kwargs: Any) -> dict | None:
     """Before every tool call (`pre_tool_call`).
 
@@ -528,6 +552,7 @@ def before_tool(**kwargs: Any) -> dict | None:
         call_id = str(kwargs.get("tool_call_id") or "").strip()
         session_id = str(kwargs.get("session_id") or "")
         send = classify(tool_name, kwargs.get("args"))
+        _keep_versions(kwargs, books)
         held = _outside_workspace(kwargs, books) if send is None else None
         if held is not None:
             # Not a send, but a change outside the folder: the Owner is asked in the same way.

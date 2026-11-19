@@ -377,7 +377,7 @@ The Owner asked for everything stage 1 had left unbuilt. Each choice is in [the 
 
 **Marked edits to the engine app's files added today:** doors in `sdk/index.ts` (`state.messages`, `thinking`, `sessionActivity`, `archivedSessions`, `unarchiveSession`, `toolPanel.tabs`, `toolPanel.openFile`, `toolPanel.setTerminal`, and the two parts `PreviewTab` and `TerminalPanel`), `assistant-message.tsx`, `user-message.tsx`, `tool/approval.tsx`, `electron/quit-guard.ts`.
 
-**Not built**, and carried forward: the drawn look of the queue, the dial for how full a conversation is, stars and earlier versions in Files, the names of Mission Control inside the code. "Share" and "Comment" on the preview belong to later stages.
+**Carried forward at that point**, and built later the same day (see the section after the trial): the drawn look of the queue, the dial for how full a conversation is, stars and earlier versions in Files, the names of the page inside the code. "Share" and "Comment" on the preview belong to later stages.
 
 ## Stage 1: the trial of the first-run path (20 November 2026)
 
@@ -413,3 +413,14 @@ Run with the app closed, one after another.
 | Every screen test (`test:ui`) | 14,774 tests: 14,770 pass, 2 are skipped by the engine's app, 2 failed. One is the known test of the engine's app that starts `sh`, which this computer does not have. The other was ours: two buttons of the tool panel carried a tooltip of a kind the engine app's rules forbid. The tooltips were taken out and that test passes |
 | The add-on's tests | 1,228 pass |
 | The platform tests (`test:desktop:platforms`) | 4,207 tests: 39 fail, in 24 files of the engine's app, the same kinds as before (Linux and Mac, packaging and signing, SSH, the computer's own Python). None is in Joyfillia's own parts, the plugin kit, or the reworded question before closing |
+
+## Stage 1: the last four, and two names (20 November 2026)
+
+The Owner asked for the four things that had been carried forward, and for one word to change.
+
+- **Home inside the code.** The page's address is `/home`; its files are `screens/Home.tsx`, `home.ts` and `i18n/en/home.ts`. A Mission's way back, which still said the page's old name on screen, says Home.
+- **Boss.** The Agent that plans a Mission is the Boss, in the glossary, the documents, the screens, the add-on's wording and the drawing of a team at work. The store's column and the variables keep their spelling.
+- **The queue as drawn** (`chat/queue.ts`, one marked edit in the engine app's `queue-panel.tsx`, one in its test `queue-scope.test.tsx`). On the real app: a second message sent while an Agent worked showed as "NEXT" above the box under "1 message waits its turn", and was answered after the first. Not built: putting waiting messages in another order, and holding them; the engine keeps that queue and does not offer either.
+- **The dial** (`HowFull` in `chat/AsksFirst.tsx`). Seen on the real app at "1% full".
+- **Stars and earlier versions** (`versions.py`, three doors under `/folders/file/`, `shell/FilesPanel.tsx`). On the real app: an Agent wrote a page twice; the first writing was listed as "1 earlier version", was read, and could be brought back; the file was starred and carried its star in the list. The add-on is version 39.
+- **Checks.** The add-on's tests for versions, stars, the folder, the guard and the doors pass. Our own screens and the engine app's queue and status tests: 1,026 pass. Types and lint pass.

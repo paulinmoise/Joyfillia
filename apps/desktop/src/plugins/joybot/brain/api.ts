@@ -51,6 +51,13 @@ export interface FileRead extends WorkspaceFile {
   text: null | string
 }
 
+/** An earlier version of a file: when it was kept, as a UTC time, and its size. */
+export interface FileVersion {
+  id: string
+  at: string
+  size: number
+}
+
 interface WireFile {
   path: string
   size: number
@@ -271,14 +278,30 @@ export const brainApi = {
     return toWorkspace((await call<{ workspace: WireWorkspace }>(`/workspaces/${id}`, { method: 'PATCH', body: { session_order: order } })).workspace)
   },
 
-  /** Every file in a Workspace's folder. `more` when the list was cut. */
-  async files(workspaceId: number): Promise<{ files: WorkspaceFile[]; folder: string; more: boolean }> {
-    const answer = await call<{ files: WireFile[]; folder: string; more: boolean }>('/folders/files', {
+  /** Every file in a Workspace's folder, and which the Owner starred. `more` when the list was cut. */
+  async files(workspaceId: number): Promise<{ files: WorkspaceFile[]; folder: string; more: boolean; starred: string[] }> {
+    const answer = await call<{ files: WireFile[]; folder: string; more: boolean; starred?: string[] }>('/folders/files', {
       method: 'POST',
       body: { workspace_id: workspaceId }
     })
 
-    return { files: answer.files.map(toFile), folder: answer.folder, more: answer.more }
+    return { files: answer.files.map(toFile), folder: answer.folder, more: answer.more, starred: answer.starred ?? [] }
+  },
+
+  /** Star a file, or take its star away. Resolves with every starred file of the Workspace. */
+  async starFile(workspaceId: number, path: string, starred: boolean): Promise<string[]> {
+    return (await call<{ starred: string[] }>('/folders/file/star', { method: 'POST', body: { workspace_id: workspaceId, path, starred } })).starred
+  },
+
+  /** The earlier versions of a file, newest first: each is the file as it was at that moment. */
+  async fileVersions(workspaceId: number, path: string): Promise<FileVersion[]> {
+    const answer = await call<{ versions: FileVersion[] }>('/folders/file/versions', { method: 'POST', body: { workspace_id: workspaceId, path } })
+
+    return answer.versions
+  },
+
+  async fileVersion(workspaceId: number, path: string, version: string): Promise<{ at: string; id: string; text: string }> {
+    return call('/folders/file/version', { method: 'POST', body: { workspace_id: workspaceId, path, version } })
   },
 
   async readFile(workspaceId: number, path: string): Promise<FileRead> {

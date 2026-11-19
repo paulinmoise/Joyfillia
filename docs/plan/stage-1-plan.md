@@ -91,7 +91,7 @@ Already known from the code, to be confirmed: a limit to one folder exists only 
 
 ## Step 5. Sessions, the conversation and the message box
 
-**Built on 19 and 20 November 2026**, with the hold on the folder that step 4 named. Not built: the drawn look of the queue, and the dial for how full a conversation is. What was done is in [what is built](../engineering/what-is-built.md).
+**Built on 19 and 20 November 2026**, with the hold on the folder that step 4 named. Not built: putting waiting messages in another order and holding them, which the engine's queue does not offer. What was done is in [what is built](../engineering/what-is-built.md).
 
 **Built.**
 - Sessions in the list, each showing New, Working, Needs you or Ready. New, rename, reorder, close. Closed ones kept to read. All back after a restart.
@@ -105,7 +105,7 @@ Already known from the code, to be confirmed: a limit to one folder exists only 
 
 ## Step 6. The tool panel
 
-**Built on 19 and 20 November 2026**, as one glass panel of our own. Not built: stars and earlier versions in Files. The rest is in [what is built](../engineering/what-is-built.md).
+**Built on 19 and 20 November 2026**, as one glass panel of our own. What was done is in [what is built](../engineering/what-is-built.md).
 
 In this order: terminal, files, preview.
 

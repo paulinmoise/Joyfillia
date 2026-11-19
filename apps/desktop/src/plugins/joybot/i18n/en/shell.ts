@@ -67,6 +67,17 @@ export const shell = {
       show: 'Which files to show',
       all: 'All',
       today: 'Changed today',
+      starred: 'Starred',
+      noneStarred: 'No starred files yet. Star a file to keep it close.',
+      star: (name: string) => `Star ${name}`,
+      unstar: (name: string) => `Take the star off ${name}`,
+      isStarred: (name: string) => `${name}, starred`,
+      versions: (count: number) => (count === 1 ? '1 earlier version' : `${count} earlier versions`),
+      versionsOf: (name: string) => `Earlier versions of ${name}`,
+      asItWas: (when: string) => `As it was ${when}`,
+      now: 'As it is now',
+      bringBack: 'Bring this version back',
+      broughtBack: 'That version is back. What it replaced is kept as an earlier version.',
       newFile: 'New file',
       newName: 'Name of the new file',
       newHint: 'For example, notes/plan.md',
@@ -265,6 +276,20 @@ export const shell = {
   },
   foot: {
     owner: 'You'
+  },
+  /** What waits its turn above the message box. */
+  queue: {
+    next: 'NEXT',
+    waiting: (count: number) => (count === 1 ? '1 message waits its turn' : `${count} messages wait their turn`),
+    held: (count: number) => (count === 1 ? '1 message is held' : `${count} messages are held`)
+  },
+  /** How full the conversation is. */
+  full: {
+    label: (percent: number) => `${percent}% full`,
+    says: (percent: number) => `This conversation is ${percent}% full`,
+    note: 'An Agent can hold only so much of a conversation at once.',
+    soon: 'It is nearly full. The Agent will sum up the older part by itself and carry on.',
+    room: 'There is plenty of room.'
   },
   /** Under an Agent's reply: what it wrote and ran. */
   reply: {

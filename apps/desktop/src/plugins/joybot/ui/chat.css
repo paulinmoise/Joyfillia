@@ -92,6 +92,37 @@
   display: none;
 }
 
+/* What waits its turn, above the field: the message that goes next is a row of its own, marked
+   "NEXT" (chat/queue.ts hands Hermes's own queue panel the word). */
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='status-row']:has([data-joybot-next]) {
+  min-height: 2.5rem;
+  padding: 0.375rem 0.75rem;
+  border-radius: var(--radius-row);
+  background-color: rgb(255 255 255 / 0.7);
+  color: var(--color-ink);
+}
+
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='status-row']:has([data-joybot-next]) .status-row-icon {
+  width: auto;
+  height: auto;
+  /* Room for Hermes's own small cross, which takes the message out of the queue. */
+  margin-left: 1rem;
+  margin-right: 0.375rem;
+}
+
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-joybot-next] {
+  color: var(--color-ink-quiet);
+  font-size: var(--text-label);
+  font-weight: 700;
+  letter-spacing: var(--tracking-label);
+}
+
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='status-row']:has([data-joybot-next]) p {
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+}
+
 /* The last message clears the field by as much as the field was raised. */
 :root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='aui_composer-clearance'] {
   margin-bottom: 16px;

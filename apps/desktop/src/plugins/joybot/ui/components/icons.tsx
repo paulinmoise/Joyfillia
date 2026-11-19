@@ -261,6 +261,15 @@ export function IconFill(props: IconProps) {
   )
 }
 
+/** A star. `filled` when the thing is starred. */
+export function IconStar({ filled, ...props }: IconProps & { filled?: boolean }) {
+  return (
+    <Svg {...props} fill={filled ? 'currentColor' : 'none'}>
+      <path d="M12 3.6l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z" />
+    </Svg>
+  )
+}
+
 /** A page with a folded corner: a file. */
 export function IconFile(props: IconProps) {
   return (

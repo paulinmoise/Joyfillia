@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { ClientSessionState } from '@/app/types'
 import { I18nProvider } from '@/i18n/context'
 import { en } from '@/i18n/en'
+import { queueLook } from '@/plugins/joybot/chat/queue'
 import { mainComposerScope } from '@/store/composer'
 import { $queuedPromptsBySession, enqueueQueuedPrompt } from '@/store/composer-queue'
 import { $sessionStates } from '@/store/session-states'
@@ -62,9 +63,12 @@ it('a new chat does not show the queue of the session just left (#139190)', asyn
   $sessionStates.set({ 'session-a': { storedSessionId: 'session-a' } as ClientSessionState })
   enqueueQueuedPrompt('session-a', { attachments: [], text: 'for A' })
 
+  // JOYBOT: under JoyBot's skin, which this test runs in, the queue's heading is in JoyBot's words.
+  const heading = queueLook()?.label(1, false) ?? en.composer.queued(1)
+
   const view = render(<Harness queueSessionKey="session-a" />)
-  expect(await screen.findByText(en.composer.queued(1))).toBeTruthy()
+  expect(await screen.findByText(heading)).toBeTruthy()
 
   view.rerender(<Harness queueSessionKey={null} />)
-  expect(screen.queryByText(en.composer.queued(1))).toBeNull()
+  expect(screen.queryByText(heading)).toBeNull()
 })

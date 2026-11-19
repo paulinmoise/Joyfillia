@@ -8,8 +8,9 @@ vi.mock('@hermes/plugin-sdk', async () => {
   const { useStore } = await import('@nanostores/react')
   const focusedStoredSessionId = atom<null | string>(null)
   const level = atom('medium')
+  const focusedUsage = atom<null | { context_percent?: number }>(null)
 
-  return { useValue: useStore, host: { state: { focusedStoredSessionId }, request: world.request, thinking: { level, set: world.think } } }
+  return { useValue: useStore, host: { state: { focusedStoredSessionId, focusedUsage }, request: world.request, thinking: { level, set: world.think } } }
 })
 
 vi.mock('../brain/api', () => ({ call: world.call }))
@@ -23,6 +24,7 @@ import { AsksFirst, readAsks, thinksLevel, writeAsks } from './AsksFirst'
 
 const focused = host.state.focusedStoredSessionId as unknown as { set: (id: null | string) => void }
 const engineLevel = host.thinking.level as unknown as { set: (level: string) => void }
+const usage = host.state.focusedUsage as unknown as { set: (usage: null | { context_percent?: number }) => void }
 
 /** What the engine says of commands, and whether the Brain says the Agent reads only. */
 const answers = (value: unknown, readsOnly = false) => {
@@ -41,6 +43,7 @@ afterEach(() => {
   vi.clearAllMocks()
   focused.set(null)
   engineLevel.set('medium')
+  usage.set(null)
   setSpeakers({})
   setSessionSpeakers({})
   setDraftSession(null)
@@ -200,5 +203,31 @@ describe('the chips under the message box', () => {
     fireEvent.click(screen.getByRole('menuitemradio', { name: /Thinks hard/ }))
 
     expect(world.think).toHaveBeenCalledWith('high')
+  })
+})
+
+describe('the dial for how full the conversation is', () => {
+  it('is not shown until the engine says how full it is', async () => {
+    focused.set('c-frank')
+    render(<AsksFirst />)
+    await screen.findByRole('button', { name: 'Asks first' })
+
+    expect(screen.queryByRole('img', { name: /full/ })).toBeNull()
+  })
+
+  it('shows the share that is used, as a whole number', async () => {
+    usage.set({ context_percent: 34.4 })
+    focused.set('c-frank')
+    render(<AsksFirst />)
+
+    expect((await screen.findByRole('img', { name: 'This conversation is 34% full' })).textContent).toBe('34% full')
+  })
+
+  it('says the conversation will sum itself up when it is nearly full, and never shows more than all of it', async () => {
+    usage.set({ context_percent: 140 })
+    focused.set('c-frank')
+    render(<AsksFirst />)
+
+    expect((await screen.findByRole('img', { name: 'This conversation is 100% full' })).textContent).toMatch(/sum up the older part/)
   })
 })

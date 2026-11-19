@@ -11,6 +11,9 @@ import { IconCheck, IconChevronDown } from '../ui/components/icons'
 
 const text = t.shell.asks
 const thinks = t.shell.thinks
+const full = t.shell.full
+/** From here on the dial says the conversation will soon sum itself up. */
+const NEARLY_FULL = 80
 
 /**
  * How much an Agent may do without asking. 'smart' and 'manual' are the engine's own settings for
@@ -166,6 +169,8 @@ export function AsksFirst() {
   const [mode, setMode] = useState<AsksMode | null>(null)
   const [failed, setFailed] = useState(false)
   const level = thinksLevel(useValue(host.thinking.level))
+  const usage = useValue(host.state.focusedUsage)
+  const percent = typeof usage?.context_percent === 'number' ? Math.max(0, Math.min(100, Math.round(usage.context_percent))) : null
 
   useEffect(() => {
     let current = true
@@ -223,6 +228,33 @@ export function AsksFirst() {
           {text.failed}
         </span>
       )}
+      {percent !== null && <HowFull percent={percent} />}
     </div>
+  )
+}
+
+/** The dial for how full the conversation is: a ring that fills, and the number beside it. */
+export function HowFull({ percent }: { percent: number }) {
+  const around = 2 * Math.PI * 7
+
+  return (
+    <span aria-label={full.says(percent)} className="ml-auto flex h-8 shrink-0 items-center gap-1.5 px-1 text-small text-ink-soft" role="img">
+      <svg aria-hidden height="18" viewBox="0 0 18 18" width="18">
+        <circle className="stroke-ink/12" cx="9" cy="9" fill="none" r="7" strokeWidth="2.5" />
+        <circle
+          className="stroke-ink"
+          cx="9"
+          cy="9"
+          fill="none"
+          r="7"
+          strokeDasharray={`${(percent / 100) * around} ${around}`}
+          strokeLinecap="round"
+          strokeWidth="2.5"
+          transform="rotate(-90 9 9)"
+        />
+      </svg>
+      <span className={percent >= NEARLY_FULL ? 'font-bold text-ink' : undefined}>{full.label(percent)}</span>
+      {percent >= NEARLY_FULL && <span className="hidden text-ink-soft min-[1500px]:inline">{full.soon}</span>}
+    </span>
   )
 }
