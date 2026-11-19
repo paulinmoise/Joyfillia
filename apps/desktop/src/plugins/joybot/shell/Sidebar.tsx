@@ -14,12 +14,14 @@ import {
   openAgentChat,
   openHireAgent,
   RosterKeeper,
+  showToolPanel,
   useAgents,
   useConversationRows,
   useCurrentPath,
   useHiring,
   useOpenConversationId,
   useRunningConversationId,
+  useToolPanel,
   waitYourTurn
 } from '../hermes'
 import { HireDialog } from '../hiring/HireDialog'
@@ -38,7 +40,7 @@ import { IconApprovals, IconBrain, IconChevronDown, IconHome, IconPencil, IconPl
 import { Mascot } from '../ui/mascots/Mascot'
 import { MASCOT_NAMES, type MascotName } from '../ui/mascots/names'
 
-import { Bar, type BarSession } from './Bar'
+import { Bar, type BarSession, type BarTools, type PreviewSize } from './Bar'
 import { useNarrow } from './narrow'
 import { type Place, setPlace, usePlace } from './place'
 import { Sessions } from './Sessions'
@@ -168,6 +170,52 @@ export default function JoySidebar() {
   const working = speaking ? staff.find(agent => agent.id === speaking)?.state === 'working' : false
   const boxWords = speaking ? (working ? text.box.message(nameOf(speaking)) : text.box.tell(nameOf(speaking))) : ''
 
+  // The tools beside a conversation: the preview, the files and the terminal. They are offered
+  // while a conversation is the page, and fold away on JoyBot's own pages.
+  const panel = useToolPanel()
+  const [previewSize, setPreviewSize] = useState<PreviewSize>('desktop')
+  const conversing = speaking !== null
+
+  const tools: BarTools | undefined = conversing
+    ? {
+        open: panel.open,
+        previews: panel.previews,
+        size: previewSize,
+        onClose: () => showToolPanel(false),
+        onShow: tool => showToolPanel(true, tool === 'terminal' ? 'terminal' : undefined),
+        onSize: setPreviewSize
+      }
+    : undefined
+
+  // A tool panel is shown only when it has something to show: it opens by itself when the Agent
+  // first makes a page, and a new Session starts with the conversation alone.
+  const somethingToShow = conversing && panel.previews > 0
+
+  useEffect(() => {
+    if (somethingToShow) {
+      showToolPanel(true)
+    }
+  }, [somethingToShow])
+
+  const fresh = path === '/' && draft !== null
+
+  useEffect(() => {
+    if (fresh) {
+      showToolPanel(false)
+    }
+  }, [fresh])
+
+  // How wide the preview shows the page (ui/shell.css reads this).
+  useEffect(() => {
+    const root = document.documentElement
+
+    if (previewSize === 'desktop') {
+      root.style.removeProperty('--joy-preview-width')
+    } else {
+      root.style.setProperty('--joy-preview-width', previewSize === 'tablet' ? '820px' : '390px')
+    }
+  }, [previewSize])
+
   useEffect(() => {
     const root = document.documentElement
 
@@ -269,6 +317,7 @@ export default function JoySidebar() {
         onList={narrow ? () => setListOpen(open => !open) : undefined}
         path={path}
         session={session}
+        tools={tools}
         waiting={requests.length}
       />
       <Glass className="flex min-h-0 flex-1 flex-col overflow-hidden" level="hero">

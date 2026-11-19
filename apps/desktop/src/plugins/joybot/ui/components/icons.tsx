@@ -224,3 +224,30 @@ export function IconSettings(props: IconProps) {
     </Svg>
   )
 }
+
+/** A window with a bar across its top: the preview. */
+export function IconPreview(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect height="15" rx="2.5" width="18" x="3" y="4.5" />
+      <path d="M3 9h18" />
+    </Svg>
+  )
+}
+
+export function IconFolder(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2.2h7.4a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+    </Svg>
+  )
+}
+
+/** A prompt and a line: the terminal. */
+export function IconTerminal(props: IconProps) {
+  return (
+    <Svg defaultStroke={2.2} {...props}>
+      <path d="M5 7l5 5-5 5M12.5 17H19" />
+    </Svg>
+  )
+}

@@ -27,6 +27,16 @@ export const shell = {
     mission: 'Mission',
     /** A conversation that is nobody's standing one. */
     session: 'Session',
+    /** The tools beside the conversation. */
+    tools: {
+      label: 'Tools',
+      preview: 'Preview',
+      files: 'Files',
+      terminal: 'Terminal',
+      close: 'Close the tools',
+      sizes: 'Size of the preview',
+      size: { desktop: 'Desktop', tablet: 'Tablet', phone: 'Phone' }
+    },
     /** The button that brings the folded list back over the work. */
     list: 'Show the list',
     waiting: (n: number) => `Approvals: ${n} waiting for you`

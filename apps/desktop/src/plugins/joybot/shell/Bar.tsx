@@ -6,7 +6,17 @@ import { goTo } from '../hermes'
 import { t } from '../i18n'
 import { todayLine } from '../missionControl'
 import { cn } from '../ui/cn'
-import { IconApprovals, IconBrain, IconGrid, IconHome, IconSettings } from '../ui/components/icons'
+import {
+  IconApprovals,
+  IconBrain,
+  IconClose,
+  IconFolder,
+  IconGrid,
+  IconHome,
+  IconPreview,
+  IconSettings,
+  IconTerminal
+} from '../ui/components/icons'
 
 const text = t.shell.bar
 const HOME = '/mission-control'
@@ -15,6 +25,23 @@ const APPROVALS = '/approvals'
 const SETTINGS = '/joybot-settings'
 const WELCOME = '/welcome'
 const MISSION = '/mission'
+
+/** How wide the preview shows the page: the whole panel, or the width of a tablet or a phone. */
+export type PreviewSize = 'desktop' | 'phone' | 'tablet'
+
+/** The tools beside the conversation on screen, as the bar offers them. */
+export interface BarTools {
+  /** Whether the tools are showing. */
+  open: boolean
+  /** How many pages there are to preview. The Preview button is shown only when there is one. */
+  previews: number
+  size: PreviewSize
+  onClose: () => void
+  onShow: (tool: 'files' | 'preview' | 'terminal') => void
+  onSize: (size: PreviewSize) => void
+}
+
+const SIZES: readonly PreviewSize[] = ['desktop', 'tablet', 'phone']
 
 /** The Session on screen, as the bar names it. */
 export interface BarSession {
@@ -75,6 +102,7 @@ export function Bar({
   onList,
   path,
   session,
+  tools,
   waiting
 }: {
   conversationId: null | string
@@ -83,6 +111,8 @@ export function Bar({
   path: string
   /** Given while a Session is the page. */
   session?: BarSession
+  /** Given while a conversation is the page: the tools that go beside it. */
+  tools?: BarTools
   waiting: number
 }) {
   const { icon, name, note } = useTitle(path, conversationId, session)
@@ -111,6 +141,32 @@ export function Bar({
         </>
       )}
       <span className="min-w-0 flex-1" />
+      {tools && (
+        <div aria-label={text.tools.label} className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]" role="group">
+          {tools.open && tools.previews > 0 && (
+            <div aria-label={text.tools.sizes} className="mr-1 flex h-9 items-center rounded-field bg-ink/6 p-0.5" role="radiogroup">
+              {SIZES.map(size => (
+                <button
+                  aria-checked={tools.size === size}
+                  className={cn('h-8 rounded-[11px] px-2.5 text-small font-bold', tools.size === size ? 'bg-white shadow-sm' : 'text-ink-soft')}
+                  key={size}
+                  onClick={() => tools.onSize(size)}
+                  role="radio"
+                  type="button"
+                >
+                  {text.tools.size[size]}
+                </button>
+              ))}
+            </div>
+          )}
+          {tools.previews > 0 && (
+            <Tool icon={<IconPreview size={17} />} label={text.tools.preview} on={tools.open} onClick={() => tools.onShow('preview')} wide />
+          )}
+          <Tool icon={<IconFolder size={17} />} label={text.tools.files} on={tools.open} onClick={() => tools.onShow('files')} />
+          <Tool icon={<IconTerminal size={17} />} label={text.tools.terminal} on={tools.open} onClick={() => tools.onShow('terminal')} />
+          {tools.open && <Tool icon={<IconClose size={16} />} label={text.tools.close} on={false} onClick={tools.onClose} />}
+        </div>
+      )}
       <button
         aria-current={path === APPROVALS ? 'page' : undefined}
         aria-label={waiting > 0 ? text.waiting(waiting) : text.approvals}
@@ -130,5 +186,25 @@ export function Bar({
         )}
       </button>
     </header>
+  )
+}
+
+/** One tool in the bar. `wide` shows its name beside its picture, as the drawing does for the open one. */
+function Tool({ icon, label, on, onClick, wide }: { icon: ReactNode; label: string; on: boolean; onClick: () => void; wide?: boolean }) {
+  return (
+    <button
+      aria-label={label}
+      aria-pressed={on}
+      className={cn(
+        'flex h-10 shrink-0 items-center justify-center gap-2 rounded-field text-body font-bold',
+        wide ? 'px-3.5' : 'w-10',
+        on ? 'bg-ink text-on-ink' : 'bg-ink/6 text-ink hover:bg-ink/10'
+      )}
+      onClick={onClick}
+      type="button"
+    >
+      {icon}
+      {wide && label}
+    </button>
   )
 }

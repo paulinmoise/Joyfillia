@@ -5,17 +5,25 @@ import { useSyncExternalStore } from 'react'
 import type { Workspace } from '../brain/api'
 import { useWorkspaces } from '../brain/useBrain'
 
-let saved: readonly Workspace[] = []
+/** How long a Workspace the Owner just saved is shown before the engine's list has to hold it. */
+export const SAVED_MS = 30_000
+
+interface Saved {
+  workspace: Workspace
+  at: number
+}
+
+let saved: readonly Saved[] = []
 const listeners = new Set<() => void>()
 
-const publish = (next: readonly Workspace[]) => {
+const publish = (next: readonly Saved[]) => {
   saved = next
   listeners.forEach(listener => listener())
 }
 
 /** A Workspace as the engine answered when it was made or changed. */
-export function noteSavedWorkspace(workspace: Workspace): void {
-  publish([...saved.filter(other => other.id !== workspace.id), workspace])
+export function noteSavedWorkspace(workspace: Workspace, now = Date.now()): void {
+  publish([...saved.filter(other => other.workspace.id !== workspace.id), { workspace, at: now }])
 }
 
 /** For tests. */
@@ -23,9 +31,13 @@ export function forgetSavedWorkspaces(): void {
   publish([])
 }
 
-/** The engine's list with the saved ones over it. A saved one gives way once the list says the same. */
-export function mergeSaved(fromEngine: Workspace[], lately: readonly Workspace[]): Workspace[] {
-  const waiting = lately.filter(mine => {
+/** The engine's list with the saved ones over it. A saved one gives way once the list says the
+ *  same, or after `SAVED_MS` if it never does: the engine's list is the truth, and a Workspace
+ *  that is gone from it must not stay on the rail. */
+export function mergeSaved(fromEngine: Workspace[], lately: readonly Saved[], now = Date.now()): Workspace[] {
+  const fresh = lately.filter(one => now - one.at < SAVED_MS).map(one => one.workspace)
+
+  const waiting = fresh.filter(mine => {
     const theirs = fromEngine.find(other => other.id === mine.id)
 
     return !theirs || (theirs.folder ?? null) !== (mine.folder ?? null) || theirs.name !== mine.name

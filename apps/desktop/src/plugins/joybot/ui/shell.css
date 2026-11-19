@@ -49,3 +49,24 @@
   }
 }
 
+/* The tool panel: the preview, the files and the terminal, which Hermes keeps on the right.
+   They sit on the same paper as everything else. */
+:root[data-hermes-theme='joybot'] [data-tree-group='grp-files'],
+:root[data-hermes-theme='joybot'] [data-tree-group='grp-terminal'],
+:root[data-hermes-theme='joybot'] [data-pane-host^='preview-tile'],
+:root[data-hermes-theme='joybot'] [data-tree-group]:has(> [data-zone-body] [data-preview-browser]) {
+  background-color: var(--color-canvas);
+  background-image: var(--canvas-paper-image);
+  background-size: var(--canvas-paper-size);
+  background-repeat: no-repeat, repeat;
+  background-attachment: fixed;
+}
+
+/* The preview at the width of a tablet or a phone: the page keeps to the middle of the panel.
+   JoyBot's sidebar sets `--joy-preview-width` (shell/Sidebar.tsx); without it the page fills the panel. */
+:root[data-hermes-theme='joybot'] [data-preview-browser] webview {
+  flex: 0 1 var(--joy-preview-width, 100%);
+  max-width: var(--joy-preview-width, 100%);
+  margin-inline: auto;
+}
+

@@ -15,6 +15,8 @@ const hermes = vi.hoisted(() => ({
   useCurrentPath: vi.fn(() => '/mission-control'),
   useOpenConversationId: vi.fn((): null | string => null),
   useRunningConversationId: vi.fn((): null | string => null),
+  useToolPanel: vi.fn(() => ({ open: false, previews: 0 })),
+  showToolPanel: vi.fn(),
   waitYourTurn: vi.fn(async () => false),
   useConversationRows: vi.fn((): { id: string; title?: string; profile?: string; cwd?: string }[] => []),
   goTo: vi.fn()
@@ -92,15 +94,34 @@ vi.mock('./Bar', () => ({
     onList,
     path,
     session,
+    tools,
     waiting
   }: {
     conversationId: null | string
     onList?: () => void
     path: string
     session?: { title: string; agentId: string; note?: string }
+    tools?: { open: boolean; previews: number; size: string; onClose: () => void; onShow: (tool: 'files' | 'preview' | 'terminal') => void; onSize: (size: 'desktop' | 'phone' | 'tablet') => void }
     waiting: number
   }) => (
     <div>
+      {tools && (
+        <div data-testid="bar-tools">
+          {`${tools.open} ${tools.previews} ${tools.size}`}
+          <button onClick={() => tools.onShow('files')} type="button">
+            bar: files
+          </button>
+          <button onClick={() => tools.onShow('terminal')} type="button">
+            bar: terminal
+          </button>
+          <button onClick={tools.onClose} type="button">
+            bar: close tools
+          </button>
+          <button onClick={() => tools.onSize('phone')} type="button">
+            bar: phone
+          </button>
+        </div>
+      )}
       <div data-testid="bar">{`${path} ${conversationId ?? 'none'} ${waiting}`}</div>
       {session && <div data-testid="bar-session">{`${session.title} | ${session.agentId} | ${session.note}`}</div>}
       {onList && (
@@ -151,6 +172,7 @@ beforeEach(() => {
   hermes.useCurrentPath.mockReturnValue('/mission-control')
   hermes.useOpenConversationId.mockReturnValue(null)
   hermes.useRunningConversationId.mockReturnValue(null)
+  hermes.useToolPanel.mockReturnValue({ open: false, previews: 0 })
   hermes.waitYourTurn.mockResolvedValue(false)
   hermes.useConversationRows.mockReturnValue([])
   setDraftSession(null)
@@ -454,6 +476,72 @@ describe('JoySidebar', () => {
     view.rerender(<JoySidebar />)
 
     expect(hermes.waitYourTurn).toHaveBeenLastCalledWith('run-2')
+  })
+
+  describe('the tools beside a conversation', () => {
+    const inFranksConversation = () => {
+      hermes.useCurrentPath.mockReturnValue('/c-frank')
+      hermes.useOpenConversationId.mockReturnValue('c-frank')
+      hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'frank', name: 'Frank', chatSessionId: 'c-frank' })], reach: 'ready' })
+    }
+
+    it("are offered while a conversation is the page, and not on JoyBot's own pages", () => {
+      const view = render(<JoySidebar />)
+
+      expect(screen.queryByTestId('bar-tools')).toBeNull()
+
+      inFranksConversation()
+      view.rerender(<JoySidebar />)
+
+      expect(screen.getByTestId('bar-tools').textContent).toContain('false 0 desktop')
+    })
+
+    it('show the files, bring the terminal to the front, and fold away', () => {
+      inFranksConversation()
+      render(<JoySidebar />)
+
+      fireEvent.click(screen.getByRole('button', { name: 'bar: files' }))
+      expect(hermes.showToolPanel).toHaveBeenLastCalledWith(true, undefined)
+
+      fireEvent.click(screen.getByRole('button', { name: 'bar: terminal' }))
+      expect(hermes.showToolPanel).toHaveBeenLastCalledWith(true, 'terminal')
+
+      fireEvent.click(screen.getByRole('button', { name: 'bar: close tools' }))
+      expect(hermes.showToolPanel).toHaveBeenLastCalledWith(false)
+    })
+
+    it('open by themselves when the Agent first makes a page, and not again for the same page', () => {
+      inFranksConversation()
+      const view = render(<JoySidebar />)
+
+      expect(hermes.showToolPanel).not.toHaveBeenCalled()
+
+      hermes.useToolPanel.mockReturnValue({ open: false, previews: 1 })
+      view.rerender(<JoySidebar />)
+      view.rerender(<JoySidebar />)
+
+      expect(hermes.showToolPanel).toHaveBeenCalledTimes(1)
+      expect(hermes.showToolPanel).toHaveBeenCalledWith(true)
+    })
+
+    it('are folded away for a Session that was just started: it begins with the conversation alone', () => {
+      hermes.useCurrentPath.mockReturnValue('/')
+      setDraftSession({ agentId: 'frank', folder: 'D:\\menya' })
+      render(<JoySidebar />)
+
+      expect(hermes.showToolPanel).toHaveBeenCalledWith(false)
+    })
+
+    it('set how wide the preview shows the page', () => {
+      const width = () => window.document.documentElement.style.getPropertyValue('--joy-preview-width')
+
+      inFranksConversation()
+      render(<JoySidebar />)
+      expect(width()).toBe('')
+
+      fireEvent.click(screen.getByRole('button', { name: 'bar: phone' }))
+      expect(width()).toBe('390px')
+    })
   })
 
   it('folds the staff away and brings it back', () => {

@@ -68,6 +68,63 @@ describe('the bar over the work', () => {
     expect(screen.getByText('With Teta')).toBeTruthy()
   })
 
+  describe('the tools beside a conversation', () => {
+    const tools = (over = {}) => ({
+      open: false,
+      previews: 0,
+      size: 'desktop' as const,
+      onClose: vi.fn(),
+      onShow: vi.fn(),
+      onSize: vi.fn(),
+      ...over
+    })
+
+    it('are not in the bar on a page that is no conversation', () => {
+      render(<Bar conversationId={null} path="/brain" waiting={0} />)
+
+      expect(screen.queryByRole('group', { name: 'Tools' })).toBeNull()
+    })
+
+    it('offer the files and the terminal, and the preview only when there is a page to show', () => {
+      const given = tools()
+      const view = render(<Bar conversationId="c-frank" path="/c-frank" tools={given} waiting={0} />)
+
+      expect(screen.queryByRole('button', { name: 'Preview' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Files' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Terminal' }))
+      expect(given.onShow.mock.calls).toEqual([['files'], ['terminal']])
+
+      view.rerender(<Bar conversationId="c-frank" path="/c-frank" tools={tools({ previews: 1 })} waiting={0} />)
+      expect(screen.getByRole('button', { name: 'Preview' })).toBeTruthy()
+    })
+
+    it('can be closed, and choose the size of the preview, only while they are showing', () => {
+      const closed = tools({ previews: 1 })
+      const view = render(<Bar conversationId="c-frank" path="/c-frank" tools={closed} waiting={0} />)
+
+      expect(screen.queryByRole('button', { name: 'Close the tools' })).toBeNull()
+      expect(screen.queryByRole('radiogroup', { name: 'Size of the preview' })).toBeNull()
+
+      const open = tools({ open: true, previews: 1, size: 'tablet' as const })
+
+      view.rerender(<Bar conversationId="c-frank" path="/c-frank" tools={open} waiting={0} />)
+
+      expect(screen.getByRole('radio', { name: 'Tablet' }).getAttribute('aria-checked')).toBe('true')
+      fireEvent.click(screen.getByRole('radio', { name: 'Phone' }))
+      expect(open.onSize).toHaveBeenCalledWith('phone')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Close the tools' }))
+      expect(open.onClose).toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: 'Files' }).getAttribute('aria-pressed')).toBe('true')
+    })
+
+    it('offer no size while there is no page to preview', () => {
+      render(<Bar conversationId="c-frank" path="/c-frank" tools={tools({ open: true })} waiting={0} />)
+
+      expect(screen.queryByRole('radiogroup', { name: 'Size of the preview' })).toBeNull()
+    })
+  })
+
   it('opens Approvals, and is yellow only while something waits', () => {
     const view = render(<Bar conversationId={null} path="/mission-control" waiting={0} />)
     const quiet = screen.getByRole('button', { name: 'Approvals' })

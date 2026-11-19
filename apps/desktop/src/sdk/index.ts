@@ -60,7 +60,10 @@ import {
   retainGatewayForRelay,
   retireLocalProfileGateways
 } from '@/store/gateway'
+// JOYBOT: for `host.toolPanel` below.
+import { $fileBrowserOpen, setFileBrowserOpen } from '@/store/layout'
 import { notify, notifyError } from '@/store/notifications'
+import { $dockedVisiblePreviewTabs } from '@/store/preview'
 import {
   $activeGatewayProfile,
   $gatewaySwapTarget,
@@ -1357,6 +1360,16 @@ export const host = {
 
     undismissTreePanes([id])
     adoptContributedPanes()
+  },
+
+  /** JOYBOT: the tools beside the conversation (the preview, the files, the terminal), which the
+   *  app keeps on one side of the window. `open` is whether that side is showing, `setOpen`
+   *  shows or folds it as the app's own toggle does, and `previews` is how many pages the
+   *  conversation on screen has to preview. */
+  toolPanel: {
+    open: readonlyAtom<boolean>($fileBrowserOpen),
+    previews: readonlyAtom<number>(computed($dockedVisiblePreviewTabs, tabs => tabs.length)),
+    setOpen: (open: boolean): void => setFileBrowserOpen(open)
   },
 
   /** Reveal a contributed pane and its zone from an explicit user action. */

@@ -425,6 +425,20 @@ export function startSession(agentId: string, folder: string, words?: string): v
   host.newChatInFolder(folder, { connectionId: host.state.connectionId.get() ?? 'local', profile: agentId }, words)
 }
 
+/** The tools beside a conversation: whether they are showing, and how many pages there are to preview. */
+export function useToolPanel(): { open: boolean; previews: number } {
+  return { open: useValue(host.toolPanel.open), previews: useValue(host.toolPanel.previews) }
+}
+
+/** Show the tools, or fold them away. `terminal` brings the terminal to the front as well. */
+export function showToolPanel(open: boolean, front?: 'terminal'): void {
+  host.toolPanel.setOpen(open)
+
+  if (open && front === 'terminal') {
+    host.revealPane('terminal')
+  }
+}
+
 /** Give a Session another name. Resolves with the name the engine kept. */
 export function renameSessionTo(conversationId: string, agentId: string, title: string): Promise<string> {
   return host.renameSession(conversationId, title, agentId)

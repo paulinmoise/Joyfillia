@@ -105,6 +105,8 @@ Already known from the code, to be confirmed: a limit to one folder exists only 
 
 ## Step 6. The tool panel
 
+**Built in part on 19 November 2026.** The tools in the bar, the panel opening by itself, and the three sizes of the preview are built. What is not is listed in [what is built](../engineering/what-is-built.md).
+
 In this order: terminal, files, preview.
 
 **Built.** The panel in Joyfillia's look, with its tabs in the bar. Terminal: the Agent's commands as they run, and a terminal of the Owner's own. Files: as drawn, with the changed marks and a file opened to read and edit. Preview: the page at the size of a desktop, a tablet or a phone, and a picture of it sent into the conversation. The panel is hidden until there is something to show, opens by itself when the Agent first makes something, and can fill the window.

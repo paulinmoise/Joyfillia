@@ -303,3 +303,18 @@ Built: work done in a Workspace changes files in its folder only, for the file t
 - **Measured on the real app.** In a Session of a temporary Workspace, an Agent was told to write one file in its folder and one outside it, with the file tool. The first was written. The second was refused in JoyBot's words and was not created.
 - **Checks.** The add-on: 1,182 tests pass (version 35). Our own screens: 1,035 pass.
 - **Different from the drawing.** The drawing says an Agent "asks you before" it touches anything outside the folder. It is refused, not asked: an Approval card for a file is not built, and a refusal is the safer of the two.
+
+## Stage 1, step 6: the tool panel (19 November 2026)
+
+Found first: the preview had seemed not to show in step 0 only because the right side of the engine app's window, where it docks, was folded. With that side open, the preview shows the page, and the files and the terminal sit beside it.
+
+Built: the tools in the bar, and the rules for when the panel shows.
+
+- **In the bar**, while a conversation is the page: Preview (only when there is a page to show), Files and Terminal, and a button to close them. Terminal also brings the terminal to the front.
+- **When it shows.** The panel opens by itself when the conversation on screen first has a page to preview. A Session that was just started begins with the conversation alone. On Joyfillia's own pages the tools are not offered.
+- **The size of the preview**: Desktop, Tablet (820 px) or Phone (390 px), chosen in the bar while the preview is open. The page keeps to the middle of the panel at that width.
+- **How.** One marked door in the plugin kit (`host.toolPanel`: whether the side is showing, show or fold it, how many pages there are to preview). The panel itself is the engine app's own preview, file tree and terminal, on Joyfillia's paper.
+- **Checks.** 1,045 tests pass; types and lint pass. Seen on the real app with a test page: the panel opened by itself, the three tools were pressed in the bar, and Phone made the page 390 px wide.
+- **Different from the drawing.** The panel is not one glass sheet with its own heading ("Preview. What Frank is building, live"); it is the engine app's three parts side by side: the page, the file tree, and the terminal under the tree. The three tools open and close them together, not one at a time. No "Share", no "Comment", no line of what the Agent is doing at the panel's foot.
+- **Not built.** A picture of the page sent into the conversation. The panel filling the whole window. The files panel as drawn, with the mark on a changed file tried on the real app (the engine app shows changed files in a part of its own, "review", which is not opened here). An Agent's commands seen live in the terminal were not tried: the terminal shown is the Owner's own.
+
