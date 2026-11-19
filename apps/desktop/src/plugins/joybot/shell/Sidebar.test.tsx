@@ -19,6 +19,8 @@ const hermes = vi.hoisted(() => ({
   openSession: vi.fn(async () => undefined),
   startSession: vi.fn(),
   useToolPanel: vi.fn(() => ({ open: false, previews: 0 })),
+  useAgentWork: vi.fn((): { changed: string[]; commands: unknown[] } => ({ changed: [], commands: [] })),
+  openAsPage: vi.fn(async () => true),
   useWorkspaceFiles: vi.fn((): { path: string; size: number; changedAt: string }[] => []),
   showToolPanel: vi.fn(),
   waitYourTurn: vi.fn(async () => false),
@@ -217,6 +219,7 @@ beforeEach(() => {
   hermes.useOpenConversationId.mockReturnValue(null)
   hermes.useRunningConversationId.mockReturnValue(null)
   hermes.useToolPanel.mockReturnValue({ open: false, previews: 0 })
+  hermes.useAgentWork.mockReturnValue({ changed: [], commands: [] })
   hermes.useWorkspaceFiles.mockReturnValue([])
   hermes.waitYourTurn.mockResolvedValue(false)
   hermes.useConversationRows.mockReturnValue([])
@@ -611,6 +614,64 @@ describe('JoySidebar', () => {
       fireEvent.click(screen.getByRole('button', { name: 'panel: close' }))
       view.rerender(<JoySidebar />)
       expect(screen.queryByTestId('panel')).toBeNull()
+    })
+
+    describe('a page the Agent writes', () => {
+      const wrote = (...changed: string[]) => hermes.useAgentWork.mockReturnValue({ changed, commands: [] })
+      const PAGE = 'D:\\menya\\site\\index.html'
+      let now = 1_000_000
+
+      beforeEach(() => {
+        now = 1_000_000
+        vi.spyOn(Date, 'now').mockImplementation(() => now)
+      })
+
+      afterEach(() => vi.restoreAllMocks())
+
+      it('is opened to preview by itself while its conversation is on screen', () => {
+        inASession()
+        const view = render(<JoySidebar />)
+
+        now += 30_000
+        wrote(PAGE)
+        view.rerender(<JoySidebar />)
+
+        expect(hermes.openAsPage).toHaveBeenCalledTimes(1)
+        expect(hermes.openAsPage).toHaveBeenCalledWith(PAGE, 'D:\\menya')
+
+        // The same page is not opened again each time the conversation is drawn.
+        view.rerender(<JoySidebar />)
+        expect(hermes.openAsPage).toHaveBeenCalledTimes(1)
+      })
+
+      it('opens the front page when several were written, and no file that is not a page', () => {
+        inASession()
+        const view = render(<JoySidebar />)
+
+        now += 30_000
+        wrote('D:\\menya\\site\\style.css', PAGE, 'D:\\menya\\site\\about.html')
+        view.rerender(<JoySidebar />)
+
+        expect(hermes.openAsPage).toHaveBeenCalledTimes(1)
+        expect(hermes.openAsPage).toHaveBeenCalledWith(PAGE, 'D:\\menya')
+
+        wrote('D:\\menya\\site\\style.css', PAGE, 'D:\\menya\\site\\about.html', 'D:\\menya\\notes.md')
+        view.rerender(<JoySidebar />)
+        expect(hermes.openAsPage).toHaveBeenCalledTimes(1)
+      })
+
+      it('is not opened again for a conversation that held it when it came on screen', () => {
+        wrote(PAGE)
+        inASession()
+        const view = render(<JoySidebar />)
+
+        // Its messages arrive a moment after it is on screen: still what it held, not something new.
+        now += 1_000
+        wrote(PAGE, 'D:\\menya\\site\\about.html')
+        view.rerender(<JoySidebar />)
+
+        expect(hermes.openAsPage).not.toHaveBeenCalled()
+      })
     })
 
     it('fold the preview away in a conversation that has no page to show', () => {

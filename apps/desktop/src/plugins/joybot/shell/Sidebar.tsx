@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import { type JoyAgent, placeInWorkspaces, workspaceTint } from '../agents'
 import { dollars, spentLabel } from '../books/model'
@@ -13,12 +13,14 @@ import {
   goTo,
   hireAgent,
   openAgentChat,
+  openAsPage,
   openHireAgent,
   openSession,
   RosterKeeper,
   showToolPanel,
   startSession,
   useAgents,
+  useAgentWork,
   useConversationRows,
   useCurrentPath,
   useHiring,
@@ -65,6 +67,8 @@ import { type Tool, ToolPanel } from './ToolPanel'
 import { noteSavedWorkspace, useAllWorkspaces } from './workspaces'
 
 const text = t.shell
+/** How long after a conversation comes on screen the pages in it are taken as already seen, not as just written. */
+export const SETTLE_MS = 4_000
 const HOME = '/mission-control'
 const BRAIN = '/brain'
 const APPROVALS = '/approvals'
@@ -217,6 +221,42 @@ export default function JoySidebar() {
         }
       }
     : undefined
+
+  // A page the Agent writes while its conversation is on screen is opened to preview at once: the
+  // Owner asked for a page and should see it, whether or not the Agent thought to show it. What
+  // was written before the conversation came on screen is not opened again: for a few moments
+  // after it comes on screen, the pages it holds are taken as already seen.
+  const { changed } = useAgentWork()
+  // (Joined with a character no path holds, to be one value that changes when a page is added.)
+  const pagesKey = changed.filter(file => /\.html?$/i.test(file)).join('|')
+  const onScreen = conversing ? (openId ?? 'new') : null
+  const pagesSeen = useRef<{ conversation: null | string; pages: Set<string>; since: number }>({ conversation: null, pages: new Set(), since: 0 })
+  const folderHere = workingIn?.folder ?? undefined
+
+  useEffect(() => {
+    const pages = pagesKey ? pagesKey.split('|') : []
+    const seen = pagesSeen.current
+
+    if (seen.conversation !== onScreen) {
+      // Another conversation is on screen: what it holds now is what was there before.
+      seen.conversation = onScreen
+      seen.pages = new Set(pages)
+      seen.since = Date.now()
+
+      return
+    }
+
+    const fresh = pages.filter(file => !seen.pages.has(file))
+
+    fresh.forEach(file => seen.pages.add(file))
+
+    if (fresh.length === 0 || Date.now() - seen.since < SETTLE_MS) {
+      return
+    }
+
+    // The front page if it is one of them, else the one written last.
+    void openAsPage(fresh.find(file => /(^|[\\/])index\.html?$/i.test(file)) ?? (fresh.at(-1) as string), folderHere)
+  }, [pagesKey, onScreen, folderHere])
 
   // A tool panel is shown only when it has something to show: it opens by itself when the Agent
   // first makes a page, and a new Session starts with the conversation alone.
