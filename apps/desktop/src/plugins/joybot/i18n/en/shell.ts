@@ -2,11 +2,29 @@ export const shell = {
   product: 'Joyfillia',
   nav: {
     label: 'Main',
+    home: 'Home',
     missionControl: 'Mission Control',
     approvals: 'Approvals',
     waiting: (n: number) => `${n} waiting for you`,
     brain: 'Brain',
     settings: 'Settings'
+  },
+  /** The rail: Home, then one tile for each Workspace. */
+  rail: {
+    label: 'Workspaces',
+    /** The first tile. Not just "Home": the list has a row of that name. */
+    home: 'Home, your whole Company',
+    needsYou: (name: string) => `${name}: something needs you`,
+    working: (name: string) => `${name}: an Agent is at work`
+  },
+  list: {
+    /** The list's own name for the screen reader, after the place it shows. */
+    label: (place: string) => `In ${place}`,
+    spentToday: 'Spent today',
+    of: (budget: string) => `of ${budget}`,
+    staff: 'JoyBot staff',
+    fold: (section: string) => `Hide ${section}`,
+    unfold: (section: string) => `Show ${section}`
   },
   roster: {
     label: 'Agents by Workspace',

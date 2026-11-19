@@ -1,8 +1,10 @@
 import { type ReactNode, useEffect, useState } from 'react'
 
-import { groupByWorkspace, type JoyAgent, placeInWorkspaces, workspaceTint } from '../agents'
+import { type JoyAgent, placeInWorkspaces, workspaceTint } from '../agents'
+import { dollars, spentLabel } from '../books/model'
 import { useApprovalReminders } from '../books/reminders'
-import { useApprovals } from '../books/useBooks'
+import { useApprovals, useSpend } from '../books/useBooks'
+import type { Workspace } from '../brain/api'
 import { useWorkspaces } from '../brain/useBrain'
 import {
   closeHireAgent,
@@ -20,13 +22,17 @@ import { HireDialog } from '../hiring/HireDialog'
 import { t } from '../i18n'
 import { AgentLookDialog } from '../screens/AgentLookDialog'
 import { useSetupDone } from '../setup/useSetup'
+import { useCompany } from '../staff/useCompany'
 import { cn } from '../ui/cn'
-import { AGENT_BG } from '../ui/components/agentColor'
-import { AlertBadge, CountBadge, SectionLabel, StatusDot, WorkspaceBadge } from '../ui/components/Badge'
+import { AGENT_BG, AGENT_ON } from '../ui/components/agentColor'
+import { AlertBadge, CountBadge, SectionLabel, StatusDot } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Glass } from '../ui/components/Glass'
-import { IconApprovals, IconBrain, IconGrid, IconPencil, IconPlus, IconSettings } from '../ui/components/icons'
+import { IconApprovals, IconBrain, IconChevronDown, IconHome, IconPencil, IconPlus, IconSettings } from '../ui/components/icons'
 import { Mascot } from '../ui/mascots/Mascot'
+import { MASCOT_NAMES, type MascotName } from '../ui/mascots/names'
+
+import { type Place, setPlace, usePlace } from './place'
 
 const text = t.shell
 const HOME = '/mission-control'
@@ -36,24 +42,33 @@ const SETTINGS = '/joybot-settings'
 const WELCOME = '/welcome'
 /** JoyBot's own pages. Anything else in the main area is a conversation. */
 const PAGES = [HOME, BRAIN, APPROVALS, SETTINGS, WELCOME]
+/** A Workspace with no Agent yet still gets a colour: one of the characters', by its place in the list. */
+const TILE_TINTS: readonly MascotName[] = MASCOT_NAMES.filter(name => name !== 'stella' && name !== 'helper')
 
-/** JoyBot's left side of the window: the logo, the main destinations, and every Agent by Workspace. */
+/** The left side of the window: the rail of Workspaces, the list of the chosen place, and the Owner. */
 export default function JoySidebar() {
   const { agents, reach } = useAgents()
   const hiring = useHiring()
   const path = useCurrentPath()
   const conversationId = useOpenConversationId()
   const requests = useApprovals().waiting
-  const waiting = requests.length
+  const workspaces = useWorkspaces()
+  const company = useCompany()
+  const { spend } = useSpend()
+  const chosen = usePlace()
   // An Agent with a request on the list is waiting for the Owner, whatever the engine reports
   // about its conversation: it lists only the first Agent's conversations as waiting.
   const asking = new Set(requests.map(request => request.agentId))
 
-  const staff = agents.map(agent =>
-    asking.has(agent.id) ? { ...agent, state: 'needs-owner' as const, status: text.roster.asking } : agent
+  const staff = placeInWorkspaces(
+    agents.map(agent => (asking.has(agent.id) ? { ...agent, state: 'needs-owner' as const, status: text.roster.asking } : agent)),
+    workspaces
   )
 
-  const groups = groupByWorkspace(placeInWorkspaces(staff, useWorkspaces()))
+  // A Workspace that was deleted is no place to be: the list falls back to Home.
+  const workspace = chosen === 'home' ? undefined : workspaces.find(candidate => candidate.id === chosen)
+  const place: Place = workspace ? workspace.id : 'home'
+  const shown = workspace ? staff.filter(agent => workspace.memberIds.includes(agent.id)) : staff
 
   // Lives here because the sidebar is on screen whichever page is open.
   useApprovalReminders()
@@ -72,93 +87,183 @@ export default function JoySidebar() {
   const stale = reach !== 'ready'
   // A conversation keeps its focus behind JoyBot's own pages, so only mark a row while a conversation is the page.
   const openId = PAGES.includes(path) ? null : conversationId
+  // A Company that was never named has an empty name, not a missing one.
+  const placeName = workspace?.name || company?.name || text.product
+  const budget = spend?.budgets.companyPerDay ?? null
 
   return (
     <div className="canvas-paper flex h-full min-h-0 w-full flex-col p-3 pr-1.5 text-ink">
-      <Glass className="flex min-h-0 flex-1 flex-col gap-2.5 px-2.5 pt-3 pb-2.5">
-        <button
-          aria-label={text.product}
-          className="flex items-center gap-2 rounded-field px-2 py-0.5 text-left"
-          onClick={() => goTo(HOME)}
-          type="button"
-        >
-          <Mascot name="stella" size={34} />
-          <span className="font-display text-[21px] leading-7 font-semibold tracking-title">{text.product}</span>
-        </button>
-
-        <Glass className="rounded-dock p-1.5" level="group">
-          <nav aria-label={text.nav.label} className="flex flex-col gap-0.5">
-            <NavItem active={path === HOME} icon={<IconGrid size={16} />} label={text.nav.missionControl} onClick={() => goTo(HOME)} />
-            <NavItem
-              active={path === APPROVALS}
-              icon={<IconApprovals size={16} />}
-              label={text.nav.approvals}
-              onClick={() => goTo(APPROVALS)}
-              trailing={
-                waiting > 0 && (
-                  <span aria-label={text.nav.waiting(waiting)} role="img">
-                    <CountBadge size={22}>{waiting}</CountBadge>
-                  </span>
-                )
-              }
-            />
-            <NavItem active={path === BRAIN} icon={<IconBrain size={16} />} label={text.nav.brain} onClick={() => goTo(BRAIN)} />
+      <Glass className="flex min-h-0 flex-1 flex-col overflow-hidden" level="hero">
+        <div className="flex min-h-0 flex-1">
+          <nav
+            aria-label={text.rail.label}
+            className="flex w-[78px] shrink-0 flex-col items-center gap-3 overflow-y-auto border-r border-ink/8 py-3 [scrollbar-width:none]"
+          >
+            <RailTile
+              active={place === 'home'}
+              label={text.rail.home}
+              onClick={() => {
+                setPlace('home')
+                goTo(HOME)
+              }}
+            >
+              <span className="flex size-[46px] items-center justify-center rounded-[14px] bg-white/80 shadow-sm">
+                <Mascot name="stella" size={32} />
+              </span>
+            </RailTile>
+            {workspaces.length > 0 && <span aria-hidden className="h-0.5 w-6 shrink-0 rounded-full bg-ink/10" />}
+            {workspaces.map((item, index) => (
+              <WorkspaceTile
+                active={place === item.id}
+                agents={staff.filter(agent => item.memberIds.includes(agent.id))}
+                fallback={TILE_TINTS[index % TILE_TINTS.length]}
+                key={item.id}
+                workspace={item}
+              />
+            ))}
           </nav>
-        </Glass>
 
-        {reach !== 'ready' && (
-          <p className="px-2 text-small text-ink-soft" role="status">
-            {reach === 'connecting' ? text.roster.starting : text.roster.lost}
-          </p>
-        )}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <h2 className="truncate px-4 pt-[18px] pb-3 font-display text-[20px] leading-7 font-semibold tracking-title">{placeName}</h2>
 
-        <nav
-          aria-label={text.roster.label}
-          className={cn(
-            '-mx-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1 [scrollbar-width:none]',
-            stale && 'opacity-50'
-          )}
-          data-stale={stale}
-        >
-          {groups.map(group => (
-            <WorkspaceGroup agents={group.agents} key={group.workspace ?? ''} openId={openId} workspace={group.workspace} />
-          ))}
+            {place === 'home' && spend && (
+              <div className="mx-4 flex flex-col gap-2 border-t border-ink/8 py-3">
+                <div className="flex items-baseline justify-between gap-2 text-small">
+                  <span className="font-bold">{text.list.spentToday}</span>
+                  <span className="min-w-0 truncate text-ink-soft">
+                    <span className="font-bold text-ink">{spentLabel(spend.company, spend.unpricedCalls, spend.onPlanCalls)}</span>
+                    {budget !== null && ` ${text.list.of(dollars(budget))}`}
+                  </span>
+                </div>
+                {budget !== null && budget > 0 && (
+                  <span aria-hidden className="h-1 overflow-hidden rounded-full bg-ink/8">
+                    <span className="block h-full rounded-full bg-ink" style={{ width: `${Math.min(100, (spend.company / budget) * 100)}%` }} />
+                  </span>
+                )}
+              </div>
+            )}
 
-          {reach === 'ready' && agents.length === 0 && (
-            <Glass className="flex flex-col items-start gap-2.5 px-3 py-3" level="group">
-              <p className="text-body font-semibold">{text.roster.none}</p>
-              <Button onClick={openHireAgent}>{text.roster.hireFirst}</Button>
-            </Glass>
-          )}
-        </nav>
+            <nav aria-label={text.nav.label} className="mx-2 flex flex-col gap-0.5 border-t border-ink/8 py-2">
+              {place === 'home' && (
+                <>
+                  <NavItem active={path === HOME} icon={<IconHome size={16} />} label={text.nav.home} onClick={() => goTo(HOME)} />
+                  <NavItem
+                    active={path === APPROVALS}
+                    icon={<IconApprovals size={16} />}
+                    label={text.nav.approvals}
+                    onClick={() => goTo(APPROVALS)}
+                    trailing={
+                      requests.length > 0 && (
+                        <span aria-label={text.nav.waiting(requests.length)} role="img">
+                          <CountBadge size={22}>{requests.length}</CountBadge>
+                        </span>
+                      )
+                    }
+                  />
+                </>
+              )}
+              <NavItem active={path === BRAIN} icon={<IconBrain size={16} />} label={text.nav.brain} onClick={() => goTo(BRAIN)} />
+            </nav>
 
-        {reach === 'ready' && agents.length > 0 && (
+            {reach !== 'ready' && (
+              <p className="px-4 pb-1 text-small text-ink-soft" role="status">
+                {reach === 'connecting' ? text.roster.starting : text.roster.lost}
+              </p>
+            )}
+
+            <Staff
+              agents={shown}
+              empty={reach === 'ready' && agents.length === 0}
+              label={text.list.label(placeName)}
+              openId={openId}
+              stale={stale}
+            />
+          </div>
+        </div>
+
+        <div className="m-2 mt-0 flex shrink-0 items-center gap-2.5 rounded-group bg-white/45 px-2.5 py-2">
+          <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink text-small font-bold text-on-ink">
+            {(company?.owner || text.foot.owner).charAt(0).toUpperCase()}
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-body leading-[19px] font-bold">{company?.owner || text.foot.owner}</span>
+            {company?.name && <span className="truncate text-caption text-ink-quiet">{company.name}</span>}
+          </span>
           <button
-            className="flex h-9 shrink-0 items-center gap-2 rounded-full px-3 text-small font-bold hover:bg-ink/6"
-            onClick={openHireAgent}
+            aria-current={path === SETTINGS ? 'page' : undefined}
+            aria-label={text.nav.settings}
+            className={cn(
+              'flex size-9 shrink-0 items-center justify-center rounded-tile',
+              path === SETTINGS ? 'bg-ink text-on-ink' : 'bg-ink/6 hover:bg-ink/10'
+            )}
+            onClick={() => goTo(SETTINGS)}
             type="button"
           >
-            <IconPlus size={16} />
-            {text.roster.hire}
+            <IconSettings size={16} />
           </button>
-        )}
-
-        <button
-          aria-current={path === SETTINGS ? 'page' : undefined}
-          className={cn(
-            'flex h-9 shrink-0 items-center gap-2 rounded-full px-3 text-small font-bold',
-            path === SETTINGS ? 'bg-ink text-on-ink' : 'hover:bg-ink/6'
-          )}
-          onClick={() => goTo(SETTINGS)}
-          type="button"
-        >
-          <IconSettings size={16} />
-          {text.nav.settings}
-        </button>
+        </div>
       </Glass>
       {hiring && <HireDialog onClose={closeHireAgent} />}
       <RosterKeeper />
     </div>
+  )
+}
+
+/** One tile on the rail, with the bar that marks the place the list shows. */
+function RailTile({ active, children, label, onClick }: { active: boolean; children: ReactNode; label: string; onClick: () => void }) {
+  return (
+    <button
+      aria-current={active ? 'true' : undefined}
+      aria-label={label}
+      className="relative flex shrink-0 items-center justify-center rounded-full"
+      onClick={onClick}
+      type="button"
+    >
+      {active && <span aria-hidden className="absolute top-1/2 -left-4 h-7 w-1 -translate-y-1/2 rounded-full bg-ink" />}
+      {children}
+    </button>
+  )
+}
+
+/** A Workspace on the rail: its first letter, a "!" when something there needs the Owner, a dot when an Agent is at work. */
+function WorkspaceTile({
+  active,
+  agents,
+  fallback,
+  workspace
+}: {
+  active: boolean
+  agents: JoyAgent[]
+  fallback: MascotName
+  workspace: Workspace
+}) {
+  const tint = workspaceTint(agents) ?? fallback
+  const needsOwner = agents.some(agent => agent.state === 'needs-owner')
+  const working = agents.some(agent => agent.state === 'working')
+
+  return (
+    <RailTile active={active} label={workspace.name} onClick={() => setPlace(workspace.id)}>
+      <span
+        className={cn(
+          'flex size-[46px] items-center justify-center rounded-full font-display text-[19px] font-semibold',
+          AGENT_BG[tint],
+          AGENT_ON[tint],
+          active && 'ring-[3px] ring-white/90'
+        )}
+      >
+        {workspace.name.charAt(0).toUpperCase()}
+      </span>
+      {needsOwner && (
+        <AlertBadge className="absolute -top-0.5 -right-0.5 ring-2 ring-white/80" label={text.rail.needsYou(workspace.name)} />
+      )}
+      {working && (
+        <StatusDot
+          aria-label={text.rail.working(workspace.name)}
+          className="absolute right-0 bottom-0 size-3 bg-ok ring-2 ring-white/80"
+          role="img"
+        />
+      )}
+    </RailTile>
   )
 }
 
@@ -179,48 +284,79 @@ function NavItem({
     <button
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'flex h-10 shrink-0 items-center gap-2.5 rounded-full pr-3 pl-1.5 text-left',
-        active ? 'bg-ink text-on-ink' : 'text-ink hover:bg-ink/6'
+        'flex h-10 shrink-0 items-center gap-2.5 rounded-row px-2.5 text-left',
+        active ? 'bg-white/70 shadow-sm' : 'hover:bg-ink/6'
       )}
       onClick={onClick}
       type="button"
     >
-      <span
-        className={cn(
-          'flex size-7 shrink-0 items-center justify-center text-ink',
-          active ? 'rounded-full bg-signal' : 'rounded-tile bg-ink/6'
-        )}
-      >
-        {icon}
-      </span>
+      <span className="flex size-5 shrink-0 items-center justify-center text-ink">{icon}</span>
       <span className={cn('flex-1 text-body-lg', active ? 'font-bold' : 'font-semibold')}>{label}</span>
       {trailing}
     </button>
   )
 }
 
-function WorkspaceGroup({
+/** The staff of the chosen place, under a heading that folds. */
+function Staff({
   agents,
+  empty,
+  label,
   openId,
-  workspace
+  stale
 }: {
   agents: JoyAgent[]
+  empty: boolean
+  label: string
   openId: null | string
-  workspace: null | string
+  stale: boolean
 }) {
-  const working = agents.filter(agent => agent.state === 'working').length
+  const [folded, setFolded] = useState(false)
 
   return (
-    <Glass className="flex shrink-0 flex-col gap-0.5 px-1 pt-1 pb-1.5" data-workspace={workspace ?? ''} level="group">
-      <div className={cn('flex items-center gap-2 pr-3.5 pb-1 pl-2.5', workspace === null ? 'pt-1.5' : 'pt-2')}>
-        <WorkspaceBadge name={workspace} tint={workspaceTint(agents)} />
-        <SectionLabel className="min-w-0 flex-1 truncate">{workspace ?? text.roster.company}</SectionLabel>
-        {working > 0 && <span className="text-caption text-ink-quiet">{text.roster.working(working)}</span>}
+    <div className="mx-2 flex min-h-0 flex-1 flex-col border-t border-ink/8 pt-2">
+      <div className="flex shrink-0 items-center gap-1 pr-1 pl-1.5">
+        <button
+          aria-expanded={!folded}
+          aria-label={folded ? text.list.unfold(text.list.staff) : text.list.fold(text.list.staff)}
+          className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-row text-left"
+          onClick={() => setFolded(now => !now)}
+          type="button"
+        >
+          <IconChevronDown className={cn('shrink-0 text-ink-quiet', folded && '-rotate-90')} size={14} />
+          <SectionLabel className="min-w-0 flex-1 truncate">{text.list.staff}</SectionLabel>
+        </button>
+        {!empty && (
+          <button
+            aria-label={text.roster.hire}
+            className="flex size-8 shrink-0 items-center justify-center rounded-tile hover:bg-ink/6"
+            onClick={openHireAgent}
+            type="button"
+          >
+            <IconPlus size={16} />
+          </button>
+        )}
       </div>
-      {agents.map(agent => (
-        <AgentRow agent={agent} key={agent.id} open={openId !== null && agent.chatSessionId === openId} />
-      ))}
-    </Glass>
+
+      {!folded && (
+        <nav
+          aria-label={label}
+          className={cn('flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pb-2 [scrollbar-width:none]', stale && 'opacity-50')}
+          data-stale={stale}
+        >
+          {agents.map(agent => (
+            <AgentRow agent={agent} key={agent.id} open={openId !== null && agent.chatSessionId === openId} />
+          ))}
+
+          {empty && (
+            <div className="flex flex-col items-start gap-2.5 px-2 py-2">
+              <p className="text-body font-semibold">{text.roster.none}</p>
+              <Button onClick={openHireAgent}>{text.roster.hireFirst}</Button>
+            </div>
+          )}
+        </nav>
+      )}
+    </div>
   )
 }
 

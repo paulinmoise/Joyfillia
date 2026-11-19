@@ -126,7 +126,9 @@ Owner: asked what the first Agent should be called, he gave three names: the Chi
 
 Ruling (made for the Owner): the Owner's own Agent that carried the earlier name keeps the engine's id it was hired under, which is that earlier name in small letters, because the Brain, the spending and the Missions are recorded under it. It is shown as Frank, with Frank's character, through the name the Owner may give an Agent. Cost if wrong: the id is seen in a place not found yet; changing the id itself means moving its records in the store.
 
+Ruling (made for the Owner): in the list beside the rail, "Approvals" stands where the drawing has "Inbox" until stage 5 builds the Inbox, and the way to Settings is the button at the Owner's foot. The rows the drawings show for parts that are not built (Roadmap, Missions, Loops, Sessions, Rooms, the "+" on the rail, the arrow beside the Company's name) are left out until their step. Cost if wrong: a row is added.
+
 ## Open
 
 - The Owner's word on the drawings, which still show the earlier names. The folders on his computer still carry them too.
-- Stage 1 is being built by [its plan](../plan/stage-1-plan.md). Step 1, the name, is built. Next: the rest of the measuring, then step 2, the window in four parts.
+- Stage 1 is being built by [its plan](../plan/stage-1-plan.md). Step 1, the name, is built. Step 2, the window in four parts, has its left side; next its bar, the tool panel's frame and the narrow window, then the rest of the measuring.

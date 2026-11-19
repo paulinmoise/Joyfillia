@@ -196,3 +196,11 @@ The earlier names belong to another company, so the Owner renamed the app Joyfil
 - **Not renamed, waiting for the Owner's word.** The nine pictures in `design/screens/` and the design file, which show the earlier names. The folders on the Owner's computer. The repository is `Joyfillia` on GitHub.
 - **Known and left.** An Agent's earlier replies in old conversations still say the earlier names. A card for a send made before the renaming reads as a plain card in its old conversation.
 
+## Stage 1, step 2: the window in four parts, first part (19 November 2026)
+
+Built: the left side of the window. The rail (Home with the Chief of Staff's character, then one tile for each Workspace, with a "!" when something there needs the Owner and a dot when an Agent is at work), the list of the chosen place (its name, what the Company spent today against its Budget, Home, Approvals and the Brain, then the JoyBot staff under a heading that folds), and the Owner at the foot with the way to Settings. Choosing a Workspace shows its Members; the page that is open does not change.
+
+- **Checks.** Our own screens: 742 tests pass. Types and lint pass. Seen on the real app.
+- **Not built yet in step 2.** The one bar over the work, the tool panel's frame, and the folding of the list in a narrow window. The engine app's own top strip and its right-hand panels still show.
+- **Different from the drawings, on purpose.** "Approvals" stands where the drawing has "Inbox", until stage 5. No Roadmap, Missions, Loops, Sessions or Rooms in the list, no "+" on the rail, no "Free", no microphone: each appears with the step or stage that builds it. The Company's name stands at the head of the list without the arrow beside it, which had nothing to open.
+

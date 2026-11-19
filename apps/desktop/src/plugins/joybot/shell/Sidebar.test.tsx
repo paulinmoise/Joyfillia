@@ -23,7 +23,16 @@ const brain = vi.hoisted(() => ({
 
 const books = vi.hoisted(() => ({
   useApprovals: vi.fn(() => ({ waiting: [] as { callId: string }[], decided: [], known: true, unreachable: false, refresh: () => {} })),
-  useApprovalReminders: vi.fn()
+  useApprovalReminders: vi.fn(),
+  useSpend: vi.fn((): { spend: null | Record<string, unknown>; unreachable: boolean; refresh: () => void } => ({
+    spend: null,
+    unreachable: false,
+    refresh: () => {}
+  }))
+}))
+
+const staffNames = vi.hoisted(() => ({
+  useCompany: vi.fn((): null | { name: string; owner: string; ownerEmail: string } => null)
 }))
 
 const setup = vi.hoisted(() => ({ useSetupDone: vi.fn((): boolean | null => true) }))
@@ -38,9 +47,11 @@ vi.mock('../hiring/HireDialog', () => ({
   )
 }))
 vi.mock('../brain/useBrain', () => brain)
-vi.mock('../books/useBooks', () => ({ useApprovals: books.useApprovals }))
+vi.mock('../books/useBooks', () => ({ useApprovals: books.useApprovals, useSpend: books.useSpend }))
+vi.mock('../staff/useCompany', () => staffNames)
 vi.mock('../books/reminders', () => ({ useApprovalReminders: books.useApprovalReminders }))
 
+import { setPlace } from './place'
 import JoySidebar from './Sidebar'
 
 const agent = (over: Partial<JoyAgent> & { id: string }): JoyAgent => ({
@@ -68,11 +79,14 @@ const REGISTER = [
 ]
 
 beforeEach(() => {
+  setPlace('home')
   hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'ready' })
   hermes.useCurrentPath.mockReturnValue('/mission-control')
   hermes.useOpenConversationId.mockReturnValue(null)
   hermes.openAgentChat.mockResolvedValue(undefined)
   brain.useWorkspaces.mockReturnValue(REGISTER)
+  staffNames.useCompany.mockReturnValue(null)
+  books.useSpend.mockReturnValue({ spend: null, unreachable: false, refresh: () => {} })
   setup.useSetupDone.mockReturnValue(true)
   books.useApprovals.mockReturnValue({ waiting: [], decided: [], known: true, unreachable: false, refresh: () => {} })
 })
@@ -89,11 +103,11 @@ describe('JoySidebar', () => {
     expect(hermes.RosterKeeper).toHaveBeenCalled()
   })
 
-  it('lists every Agent under its Workspace', () => {
+  it('shows a tile for every Workspace on the rail, and the whole staff in Home', () => {
     render(<JoySidebar />)
 
-    expect(screen.getByText('MenyaAI')).toBeTruthy()
-    expect(screen.getByText('JoyLender')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'MenyaAI' }).textContent).toContain('M')
+    expect(screen.getByRole('button', { name: 'JoyLender' }).textContent).toBe('J')
 
     for (const name of ['Frank', 'Teta', 'Mutoni']) {
       expect(screen.getByText(name)).toBeTruthy()
@@ -104,16 +118,89 @@ describe('JoySidebar', () => {
     expect(screen.getByText('2h')).toBeTruthy()
   })
 
-  it("groups Agents by the Brain's Workspaces, and leaves the rest with the Company", () => {
-    brain.useWorkspaces.mockReturnValue([REGISTER[0]])
+  it("shows only a Workspace's Members when its tile is chosen, and everyone again in Home", () => {
     render(<JoySidebar />)
 
-    const groupOf = (name: string) => screen.getByText(name).closest('[data-workspace]')?.getAttribute('data-workspace')
+    const home = screen.getByRole('button', { name: 'Home, your whole Company' })
+    const tile = screen.getByRole('button', { name: 'MenyaAI' })
 
-    expect(groupOf('Frank')).toBe('MenyaAI')
-    expect(groupOf('Teta')).toBe('MenyaAI')
-    expect(groupOf('Mutoni')).toBe('')
-    expect(screen.queryByText('JoyLender')).toBeNull()
+    expect(home.getAttribute('aria-current')).toBe('true')
+    fireEvent.click(tile)
+
+    expect(tile.getAttribute('aria-current')).toBe('true')
+    expect(home.getAttribute('aria-current')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'MenyaAI' })).toBeTruthy()
+    expect(screen.getByText('Frank')).toBeTruthy()
+    expect(screen.getByText('Teta')).toBeTruthy()
+    expect(screen.queryByText('Mutoni')).toBeNull()
+    // Approvals are the Company's: the row belongs to Home.
+    expect(screen.queryByRole('button', { name: /^Approvals/ })).toBeNull()
+    // Choosing a Workspace changes the list, not the page that is open.
+    expect(hermes.goTo).not.toHaveBeenCalled()
+
+    fireEvent.click(home)
+
+    expect(screen.getByText('Mutoni')).toBeTruthy()
+    expect(hermes.goTo).toHaveBeenCalledWith('/mission-control')
+  })
+
+  it('falls back to Home when the chosen Workspace is gone', () => {
+    setPlace(99)
+    render(<JoySidebar />)
+
+    expect(screen.getByRole('button', { name: 'Home, your whole Company' }).getAttribute('aria-current')).toBe('true')
+    expect(screen.getByText('Mutoni')).toBeTruthy()
+  })
+
+  it('marks a Workspace where something needs the Owner, and one where an Agent is at work', () => {
+    render(<JoySidebar />)
+
+    expect(screen.getByRole('img', { name: 'MenyaAI: something needs you' })).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'MenyaAI: an Agent is at work' })).toBeTruthy()
+    expect(screen.queryByRole('img', { name: /^JoyLender/ })).toBeNull()
+  })
+
+  it("heads the list with the Company's name, and shows the Owner at the foot", () => {
+    staffNames.useCompany.mockReturnValue({ name: 'Moses & Co.', owner: 'Moses', ownerEmail: '' })
+    render(<JoySidebar />)
+
+    expect(screen.getByRole('heading', { name: 'Moses & Co.' })).toBeTruthy()
+    expect(screen.getByText('Moses')).toBeTruthy()
+  })
+
+  it("heads the list with the app's name while the Company has none", () => {
+    staffNames.useCompany.mockReturnValue({ name: '', owner: '', ownerEmail: '' })
+    render(<JoySidebar />)
+
+    expect(screen.getByRole('heading', { name: 'Joyfillia' })).toBeTruthy()
+    expect(screen.getByText('You')).toBeTruthy()
+  })
+
+  it('shows what the Company spent today against its Budget, and nothing before it is known', () => {
+    const view = render(<JoySidebar />)
+
+    expect(screen.queryByText('Spent today')).toBeNull()
+
+    books.useSpend.mockReturnValue({
+      spend: { company: 1.84, unpricedCalls: 0, onPlanCalls: 0, budgets: { companyPerDay: 5 } },
+      unreachable: false,
+      refresh: () => {}
+    })
+    view.rerender(<JoySidebar />)
+
+    expect(screen.getByText('Spent today')).toBeTruthy()
+    expect(screen.getByText('$1.84')).toBeTruthy()
+    expect(screen.getByText(/of \$5\.00/)).toBeTruthy()
+  })
+
+  it('folds the staff away and brings it back', () => {
+    render(<JoySidebar />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide JoyBot staff' }))
+    expect(screen.queryByText('Frank')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show JoyBot staff' }))
+    expect(screen.getByText('Frank')).toBeTruthy()
   })
 
   it('shows a Brain link that is marked when the Brain screen is open', () => {
@@ -130,7 +217,7 @@ describe('JoySidebar', () => {
     render(<JoySidebar />)
 
     expect(screen.getByRole('button', { name: 'Brain' }).getAttribute('aria-current')).toBe('page')
-    expect(screen.getByRole('button', { name: 'Mission Control' }).getAttribute('aria-current')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Home' }).getAttribute('aria-current')).toBeNull()
   })
 
   it('never calls an Agent a bot or a profile', () => {
@@ -159,20 +246,20 @@ describe('JoySidebar', () => {
 
     expect(screen.getByText("Can't reach your Agents. Trying again…")).toBeTruthy()
     expect(screen.getByText('Frank')).toBeTruthy()
-    expect(screen.getByRole('navigation', { name: 'Agents by Workspace' }).getAttribute('data-stale')).toBe('true')
+    expect(screen.getByRole('navigation', { name: 'In Joyfillia' }).getAttribute('data-stale')).toBe('true')
   })
 
   it('dims the last known Agents while reconnecting too, so an old list never passes for a live one', () => {
     hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'connecting' })
     render(<JoySidebar />)
 
-    expect(screen.getByRole('navigation', { name: 'Agents by Workspace' }).getAttribute('data-stale')).toBe('true')
+    expect(screen.getByRole('navigation', { name: 'In Joyfillia' }).getAttribute('data-stale')).toBe('true')
   })
 
   it('does not dim the list while the engine is reachable', () => {
     render(<JoySidebar />)
 
-    expect(screen.getByRole('navigation', { name: 'Agents by Workspace' }).getAttribute('data-stale')).toBe('false')
+    expect(screen.getByRole('navigation', { name: 'In Joyfillia' }).getAttribute('data-stale')).toBe('false')
   })
 
   it('marks the Agent whose conversation is on screen', () => {
@@ -237,10 +324,10 @@ describe('JoySidebar', () => {
     expect(screen.getByText(long).className).toContain('truncate')
   })
 
-  it('goes to Mission Control from the logo and the menu', () => {
+  it('goes Home from the list', () => {
     render(<JoySidebar />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Mission Control' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
     expect(hermes.goTo).toHaveBeenCalledWith('/mission-control')
   })
 
