@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 
 import { createClient, type Message, Variant } from 'dbus-native'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 const SERVICE = 'org.freedesktop.Notifications'
 const PATH = '/org/freedesktop/Notifications'
@@ -252,7 +252,7 @@ export function createLinuxNotifications() {
               member: 'Notify',
               signature: 'susssasa{sv}i',
               body: [
-                'Gbot',
+                'GwizaApp',
                 0,
                 options.icon || '',
                 options.title,

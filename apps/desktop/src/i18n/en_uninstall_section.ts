@@ -1,13 +1,13 @@
 import type { UninstallSectionTranslations } from './types_uninstall_section'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 // Settings > About > Uninstall, composed by en.ts as `settings.uninstallSection`.
 export const enUninstallSection: UninstallSectionTranslations = {
   dangerZone: 'Danger zone',
   checkingInstalled: 'Checking what’s installed…',
-  uninstallHermes: 'Uninstall Gbot',
-  managedBody: 'This install is managed by your system, so Gbot cannot remove itself.',
+  uninstallHermes: 'Uninstall GwizaApp',
+  managedBody: 'This install is managed by your system, so GwizaApp cannot remove itself.',
   dataKept: path => `Your config, chats, and secrets live in ${path}. Removing the app does not delete them.`,
   openAppsSettings: 'Open Apps settings',
   chooseHowMuch:
@@ -21,18 +21,18 @@ export const enUninstallSection: UninstallSectionTranslations = {
   options: {
     gui: {
       title: 'Uninstall Chat GUI only',
-      description: 'Remove this desktop app. The Gbot agent, your config, and chats all stay.',
+      description: 'Remove this desktop app. The GwizaApp agent, your config, and chats all stay.',
       consequence: 'the desktop Chat GUI (this app and its data)'
     },
     lite: {
       title: 'Uninstall GUI + agent, keep my data',
-      description: 'Remove the app and the Gbot agent, but keep config, chats, and secrets for a future reinstall.',
-      consequence: 'the Chat GUI and the Gbot agent (config, chats, and secrets are kept)'
+      description: 'Remove the app and the GwizaApp agent, but keep config, chats, and secrets for a future reinstall.',
+      consequence: 'the Chat GUI and the GwizaApp agent (config, chats, and secrets are kept)'
     },
     full: {
       title: 'Uninstall everything',
       description: 'Remove the app, the agent, and all user data — config, chats, scheduled jobs, secrets, logs.',
-      consequence: 'EVERYTHING — the Chat GUI, the Gbot agent, and all of your config, chats, secrets, and logs'
+      consequence: 'EVERYTHING — the Chat GUI, the GwizaApp agent, and all of your config, chats, secrets, and logs'
     }
   }
 }

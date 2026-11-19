@@ -108,7 +108,7 @@ describe('sendWhenGatewayOpen', () => {
 
     await expect(
       sendWhenGatewayOpen(send, { state: atom<ConnectionState>('connecting'), timeoutMs: 10 })
-    ).rejects.toThrow('Gbot backend did not connect')
+    ).rejects.toThrow('GwizaApp backend did not connect')
     expect(send).not.toHaveBeenCalled()
   })
 })

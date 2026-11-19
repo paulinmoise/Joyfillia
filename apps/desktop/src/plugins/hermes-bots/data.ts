@@ -36,7 +36,7 @@ import type {
   SessionPreview
 } from './types'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 export const ROSTER_KEY = [ID, 'roster']
 // Bounded retries. `retry: true` keeps React Query in isLoading until the
@@ -1425,7 +1425,7 @@ export function newBotChat(bot: RosterRow) {
     host.notify?.({
       kind: 'error',
       message:
-        getPluginCtx()?.i18n?.t('bot.openAnotherChatUnsupported') ?? 'Update Gbot to open another bot chat.'
+        getPluginCtx()?.i18n?.t('bot.openAnotherChatUnsupported') ?? 'Update GwizaApp to open another bot chat.'
     })
 
     return
@@ -1437,7 +1437,7 @@ export function newBotChat(bot: RosterRow) {
     host.notify?.({
       kind: 'error',
       message:
-        getPluginCtx()?.i18n?.t('bot.openAnotherChatUnsupported') ?? 'Update Gbot to open another bot chat.'
+        getPluginCtx()?.i18n?.t('bot.openAnotherChatUnsupported') ?? 'Update GwizaApp to open another bot chat.'
     })
 
     return

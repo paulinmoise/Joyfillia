@@ -19,7 +19,7 @@
 
 import { $voiceStopPhraseConfig, type VoiceStopPhraseConfig } from '@/store/voice-prefs'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 // Canonical English stop commands used while `voice.stop_phrases` is unset or
 // still the backend default (see `applyVoiceStopPhraseFromConfig`).

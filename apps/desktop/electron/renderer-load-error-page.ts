@@ -1,4 +1,4 @@
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 /**
  * Visible renderer-load error page.
  *
@@ -105,7 +105,7 @@ export function buildRendererLoadErrorPage(details: RendererLoadErrorDetails = {
   const code =
     details.errorCode === undefined || details.errorCode === null ? '' : ` (${escapeHtml(details.errorCode)})`
 
-  const title = escapeHtml(details.title || 'Gbot couldn\u2019t start the desktop UI')
+  const title = escapeHtml(details.title || 'GwizaApp couldn\u2019t start the desktop UI')
   const description = escapeHtml(details.errorDescription || 'The desktop renderer failed to load.')
   const url = details.url ? `<p><code>${escapeHtml(details.url)}</code></p>` : ''
   const repair = details.repairHint ? `<p>Repair with: <code>hermes desktop --force-build</code></p>` : ''

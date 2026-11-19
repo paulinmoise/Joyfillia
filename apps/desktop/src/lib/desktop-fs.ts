@@ -10,7 +10,7 @@ import { translateNow } from '@/i18n'
 import { hostHas } from '@/lib/host-capabilities'
 import { $connection } from '@/store/session'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 export interface DesktopFsRemotePicker {
   selectPaths: (options?: HermesSelectPathsOptions) => Promise<string[]>
@@ -87,7 +87,7 @@ function bridge() {
   const desktop = window.hermesDesktop
 
   if (!desktop) {
-    throw new Error('Gbot bridge is unavailable')
+    throw new Error('GwizaApp bridge is unavailable')
   }
 
   return desktop

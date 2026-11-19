@@ -17,7 +17,7 @@
 
 import { atom } from 'nanostores'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 export interface QuickEntryState {
   enabled: boolean
@@ -213,7 +213,7 @@ export function quickEntryResultEvent(result: QuickEntrySubmitResult, submitId: 
 
   if (result.code === 'timeout') {
     return {
-      message: result.message || 'Gbot has not confirmed the prompt yet — it may still be delivered.',
+      message: result.message || 'GwizaApp has not confirmed the prompt yet — it may still be delivered.',
       submitId,
       type: 'submit-unknown'
     }

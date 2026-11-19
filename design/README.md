@@ -25,7 +25,7 @@ Mission Control, an Agent's workspace, a Room, Approvals, the Brain and Settings
 - **As code:** start the kit (`pnpm install`, then `pnpm dev` in `kit/`) and open the addresses in [kit/README.md](kit/README.md). The kit runs on sample data and says so.
 - **As drawings:** in the Owner's design file. Their pictures belong in [screens/](screens/). They are not there yet: the design app was closed when this folder was made.
 
-The six screens are the staff side of the app. On them the app's name still reads as it did when they were drawn; it becomes GwizaApp in stage 1's design.
+The six screens are the staff side of the app. On their drawings the app's name still reads as it did when they were drawn; in the app it is GwizaApp.
 
 ## The new screens
 

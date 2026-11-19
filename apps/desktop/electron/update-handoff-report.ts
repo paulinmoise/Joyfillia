@@ -8,7 +8,7 @@ import { type HandoffResult, readAndConsumeHandoffResult, type ReleaseHolder } f
 import { closableReleaseHolders } from './release-holder-consent'
 import { explainUpdateStop, readStoppedRun } from './update-stop-remedy'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 export interface HandoffReportHost {
   hermesHome: string
@@ -71,8 +71,8 @@ export function reportHandoffResult(host: HandoffReportHost): void {
       host.log(`[updates] detached update finished with warnings: ${result.warnings.join(' | ')}`)
       void host.dialog.showMessageBox({
         type: 'info',
-        title: 'Gbot update',
-        message: 'Gbot updated, but some follow-up steps need another try',
+        title: 'GwizaApp update',
+        message: 'GwizaApp updated, but some follow-up steps need another try',
         detail: `${result.warnings.join('\n')}\n\nHermes retries them on the next launch or the next update.`
       })
     } else if (result && result.ok && result.manual && result.releaseHolders.length && host.closeHoldersAndRetry) {
@@ -84,7 +84,7 @@ export function reportHandoffResult(host: HandoffReportHost): void {
       host.log(`[updates] detached update finished with manual action (branch ${result.branch}): ${result.message}`)
       host.dialog.showMessageBox({
         type: 'warning',
-        title: 'Gbot update',
+        title: 'GwizaApp update',
         message: 'The update finished, but needs one more step',
         detail: result.message
       })
@@ -118,8 +118,8 @@ function reportFailedHandoff(host: HandoffReportHost, result: HandoffResult): vo
   void host.dialog
     .showMessageBox({
       type: 'error',
-      title: 'Gbot update',
-      message: explained?.message ?? "Gbot couldn't finish updating",
+      title: 'GwizaApp update',
+      message: explained?.message ?? "GwizaApp couldn't finish updating",
       detail:
         explained === null
           ? "You're still on the previous version and can keep using it. Try the update again, or open the update log to report the problem.\n\n" +
@@ -159,17 +159,17 @@ function reportReleaseHolders(host: HandoffReportHost, holders: ReleaseHolder[],
     .join('\n')
 
   const action = closable.length
-    ? 'Gbot did not close it. Close it and retry the update now, or keep using the current app and update later.'
-    : 'Gbot cannot close it. Close it yourself (Task Manager), then run the update again.'
+    ? 'GwizaApp did not close it. Close it and retry the update now, or keep using the current app and update later.'
+    : 'GwizaApp cannot close it. Close it yourself (Task Manager), then run the update again.'
 
   host.log(`[updates] Desktop app swap blocked by programs outside Hermes: ${names}`)
   void host.dialog
     .showMessageBox({
       type: 'warning',
-      title: 'Gbot update',
+      title: 'GwizaApp update',
       message: `${names} is blocking the Desktop app update`,
       detail:
-        `Gbot updated, but Windows would not replace the Desktop app because this program, which is not part of Gbot, is using its folder:\n\n${listed}\n\n` +
+        `GwizaApp updated, but Windows would not replace the Desktop app because this program, which is not part of GwizaApp, is using its folder:\n\n${listed}\n\n` +
         `${action}\n\nDetails: ${message}`,
       buttons: closable.length ? [`Close ${closableNames} and retry`, 'Not now'] : ['OK'],
       defaultId: closable.length ? 1 : 0,

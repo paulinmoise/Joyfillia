@@ -1,6 +1,6 @@
 import type { CronControlCopy } from './types_cron_control'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 export const enCronControl: CronControlCopy = {
   stop: 'Stop',
@@ -11,7 +11,7 @@ export const enCronControl: CronControlCopy = {
   failedStop: 'Could not stop the run',
   lastCancelled: (reason: string) => (reason ? `Last run cancelled: ${reason}` : 'Last run cancelled'),
   catchUpLabel: 'Missed runs',
-  catchUpHint: 'What to do with runs missed while Gbot was not running.',
+  catchUpHint: 'What to do with runs missed while GwizaApp was not running.',
   catchUpChoices: {
     default: 'Use the default',
     run: 'Run once when back',

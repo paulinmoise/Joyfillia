@@ -4,7 +4,7 @@ import { applyPackagedHandoff } from './packaged-handoff'
 
 import type { UpdaterApplyResultWire, UpdaterStatusWire, UpdaterStrategy } from './index'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 export interface MacStrategyDeps {
   updater: Pick<AppUpdater, 'checkForUpdates' | 'downloadUpdate' | 'quitAndInstall' | 'on' | 'removeListener'>
@@ -63,7 +63,7 @@ export class MacStrategy implements UpdaterStrategy {
     this.applying = true
 
     const progress = ({ percent }: { percent: number }): void => {
-      this.deps.emitProgress({ stage: 'fetch', message: 'Downloading the Gbot update.', percent })
+      this.deps.emitProgress({ stage: 'fetch', message: 'Downloading the GwizaApp update.', percent })
     }
 
     this.deps.updater.on('download-progress', progress)
@@ -89,7 +89,7 @@ export class MacStrategy implements UpdaterStrategy {
           await stop()
           this.deps.emitProgress({
             stage: 'restart',
-            message: 'Restarting Gbot to install the update.',
+            message: 'Restarting GwizaApp to install the update.',
             percent: 100
           })
           this.deps.updater.quitAndInstall()

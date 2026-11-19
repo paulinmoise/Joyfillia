@@ -33,7 +33,7 @@ import { backendProfileArg } from './profile-id-guard'
 import { REMOTE_MARKER_GATE_PY } from './remote-update-marker-programs'
 import { assertBootstrapNotSuperseded, withRemoteTimeout } from './ssh-connection'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 const LOCKFILE_SCHEMA_VERSION = 2
 // Bumped when the desktop<->dashboard reuse contract changes in a way that makes
@@ -265,7 +265,7 @@ async function locateHermes(ssh, remoteHermesPath) {
   }
 
   const err: any = new Error(
-    'Gbot is not installed on the remote host (could not find a `hermes` executable). ' +
+    'GwizaApp is not installed on the remote host (could not find a `hermes` executable). ' +
       'Install it on the remote with:  curl -fsSL https://hermes-agent.nousresearch.com/install.sh | sh  ' +
       '— or set the Hermes path explicitly in the SSH connection settings.'
   )
@@ -296,7 +296,7 @@ async function probeRemotePlatform(ssh) {
 
   if (!SUPPORTED_REMOTE_OS.has(osName)) {
     const err: any = new Error(
-      `Unsupported remote platform "${osName || 'unknown'}". Gbot SSH mode supports Linux, macOS, and Windows remote hosts.`
+      `Unsupported remote platform "${osName || 'unknown'}". GwizaApp SSH mode supports Linux, macOS, and Windows remote hosts.`
     )
 
     err.kind = 'unsupported-platform'
@@ -315,7 +315,7 @@ async function probeRemoteHermesHome(ssh) {
 
     return out || '~/.hermes'
   } catch (cause) {
-    const error: any = new Error('Could not resolve the remote Gbot home.')
+    const error: any = new Error('Could not resolve the remote GwizaApp home.')
     error.kind = 'transient-transport-error'
     error.cause = cause
     throw error
@@ -357,7 +357,7 @@ async function assertRemoteInstallUpdateClear(ssh, hermesHome, hermesPath = '') 
         .split(/\r?\n/)
         .pop() || ''
   } catch (cause) {
-    const error: any = new Error('Could not prove that the remote Gbot install is clear for SSH startup.')
+    const error: any = new Error('Could not prove that the remote GwizaApp install is clear for SSH startup.')
     error.kind = 'update-in-progress'
     error.cause = cause
     throw error
@@ -371,10 +371,10 @@ async function assertRemoteInstallUpdateClear(ssh, hermesHome, hermesPath = '') 
 
   const error: any = new Error(
     live
-      ? `Remote Gbot update process ${live[1]} is still running; SSH startup is paused.`
+      ? `Remote GwizaApp update process ${live[1]} is still running; SSH startup is paused.`
       : observation === 'HELD'
-        ? 'A process the remote Gbot update started still holds the install; SSH startup is paused.'
-        : 'The remote Gbot update marker is unreadable, malformed, or locked; refusing SSH startup.'
+        ? 'A process the remote GwizaApp update started still holds the install; SSH startup is paused.'
+        : 'The remote GwizaApp update marker is unreadable, malformed, or locked; refusing SSH startup.'
   )
 
   error.kind = 'update-in-progress'
@@ -395,7 +395,7 @@ async function listRemoteHermesProfiles(ssh, platform: any = null) {
   try {
     listing = await ssh.exec(`if [ -d ${dir} ]; then ls -1 ${dir}; fi`)
   } catch (cause) {
-    const error: any = new Error('Could not list remote Gbot profiles.')
+    const error: any = new Error('Could not list remote GwizaApp profiles.')
     error.kind = 'transient-transport-error'
     error.cause = cause
     throw error
@@ -423,7 +423,7 @@ async function readRemoteInstallId(ssh, platform: any = null) {
   try {
     out = await ssh.exec(`if [ -f ${file} ]; then cat ${file}; fi`)
   } catch (cause) {
-    const error: any = new Error('Could not read the remote Gbot install id.')
+    const error: any = new Error('Could not read the remote GwizaApp install id.')
     error.kind = 'transient-transport-error'
     error.cause = cause
     throw error
@@ -445,7 +445,7 @@ function assertSafeRemoteHome(home) {
   const value = String(home || '').trim()
 
   if (!/^(\/|~\/)[A-Za-z0-9._/+-]+$/.test(value) || value.includes('..')) {
-    const error: any = new Error('Unsafe remote Gbot home.')
+    const error: any = new Error('Unsafe remote GwizaApp home.')
     error.kind = 'unsafe-path'
     throw error
   }
@@ -1249,7 +1249,7 @@ function remoteProfileMissingError(output) {
   const createCommand = match[2]?.trim()
 
   const err: any = new Error(
-    `The remote Gbot profile '${profile}' does not exist. ` +
+    `The remote GwizaApp profile '${profile}' does not exist. ` +
       `Select an existing remote profile${createCommand ? ` or create it with: ${createCommand}` : '.'}`
   )
 
@@ -1314,8 +1314,8 @@ async function spawnRemoteDashboard(
 ) {
   if (!(await remoteSupportsSshOwnership(ssh, hermesPath))) {
     const err: any = new Error(
-      'The remote Gbot install does not support --ssh-session-token-file and --ssh-owner-nonce. ' +
-        'Update Gbot on the remote host to continue using Desktop SSH mode.'
+      'The remote GwizaApp install does not support --ssh-session-token-file and --ssh-owner-nonce. ' +
+        'Update GwizaApp on the remote host to continue using Desktop SSH mode.'
     )
 
     err.kind = 'update-required'
@@ -1586,7 +1586,7 @@ async function connect(deps) {
     )
 
     const error: any = new Error(
-      `The remote ownership record ${lpath} does not match this Gbot build (${lock.reason}). ` +
+      `The remote ownership record ${lpath} does not match this GwizaApp build (${lock.reason}). ` +
         'It was probably written by a different or modified desktop build sharing this remote, or the file is corrupt. ' +
         'Refusing to reap or overwrite it — that could kill a live SSH backend owned by another build. ' +
         'If nothing else uses this remote, delete that file on the remote host and reconnect.'

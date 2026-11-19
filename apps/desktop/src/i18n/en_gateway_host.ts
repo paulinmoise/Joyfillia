@@ -1,14 +1,14 @@
 import type { GatewayHostTranslations } from './types_gateway_host'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 // Settings → Gateways copy where the connection cannot change, spread into en.ts.
 export const enGatewayHost: GatewayHostTranslations = {
   unavailableTitle: 'Gateway settings unavailable',
-  unavailableDesc: 'Connection settings can only be changed from the Gbot app on the computer running it.',
-  webappHostTitle: 'Gbot host',
+  unavailableDesc: 'Connection settings can only be changed from the GwizaApp app on the computer running it.',
+  webappHostTitle: 'GwizaApp host',
   webappHostDesc:
-    'The Webapp always runs on the Gbot host that serves it. The saved connections below are this machine\'s list, shared with the Gbot app; other gateways are reached through this host.',
+    'The Webapp always runs on the GwizaApp host that serves it. The saved connections below are this machine\'s list, shared with the GwizaApp app; other gateways are reached through this host.',
   webappOauthPaste: {
     title: 'Finish signing in',
     description: 'If the sign-in tab ended on an address that would not load (this browser is not on the gateway\'s machine), paste that address here.',
@@ -26,7 +26,7 @@ export const enGatewayHost: GatewayHostTranslations = {
     stopping: 'Stopping',
     restartNeeded: 'Restart needed',
     unavailable: 'Unavailable',
-    notRunningDetail: 'Start it to open Gbot from another device.',
+    notRunningDetail: 'Start it to open GwizaApp from another device.',
     needsNous: 'Sign in to your Nous account under Providers first.',
     runningLan: 'Open this address on a device on the same network.',
     runningPublic: 'Served through your URL.',

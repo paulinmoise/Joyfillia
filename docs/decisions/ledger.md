@@ -106,6 +106,12 @@ Ruling (made for the Owner): the first Agent's tag stays `@gbot` when the app ta
 
 Ruling (made for the Owner): read from the code, a limit to one folder exists only for the file tools and for the whole engine at once; a command an Agent runs is not held by it. So the promise on New Workspace is held by GwizaApp's guard for the tools it knows, and the page that explains it says a command can still reach outside. Cost if wrong: the words on New Workspace promise more than the app holds.
 
+Ruling (made for the Owner): step 1 of stage 1 is built: the app says GwizaApp. The notes the guard writes to an Agent stay signed "GwizaBot:", and the mark on a send's card stays, because Approval finds its cards by it. Cost if wrong: those words are changed with the cards' mark, in the add-on and the screens together.
+
+Ruling (made for the Owner): the app's own storage follows its name and moved to a folder named GwizaApp. On the Owner's computer the old folder was copied by hand and left in place; no code carries it over, because nobody else has the app yet. Cost if wrong: a person who had the earlier name installed starts with empty app settings; their Company is untouched.
+
+Ruling (made for the Owner): the measuring of step 0 found the preview does not show in today's window, and that its three sizes and the picture sent into the conversation are not in the engine's app. Step 6 builds them; the plan's step 6 grows by that much. Cost if wrong: none, it is a finding.
+
 ## Open
 
-- Stage 1 is being built by [its plan](../plan/stage-1-plan.md): the measuring and the name first.
+- Stage 1 is being built by [its plan](../plan/stage-1-plan.md). Step 1, the name, is built. Next: the rest of the measuring, then step 2, the window in four parts.

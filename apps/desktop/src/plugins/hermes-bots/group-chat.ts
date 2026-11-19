@@ -30,7 +30,7 @@ import type {
   RosterRow
 } from './types'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 /** Optional secondary navigation inside the Bots pane (group-chat rooms). */
 

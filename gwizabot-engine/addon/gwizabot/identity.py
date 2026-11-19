@@ -45,7 +45,7 @@ def soul_text(*, name: str, role: str, company: str, owner: str, chief_of_staff:
     lines = [
         f"# {name}",
         "",
-        f"You are {name}, one of the Agents of {where}. The Owner runs the Company with an app called GwizaBot.",
+        f"You are {name}, one of the Agents of {where}. The Owner runs the Company with an app called GwizaApp.",
     ]
     if role:
         lines.append(f"Your role: {role}.")

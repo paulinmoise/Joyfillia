@@ -66,7 +66,7 @@ describe('the first run', () => {
   it('starts by asking who the Owner is and what the Company is called', async () => {
     render(<Welcome />)
 
-    await waitFor(() => expect(heading()).toBe('Welcome to GwizaBot'))
+    await waitFor(() => expect(heading()).toBe('Welcome to GwizaApp'))
     expect(field('Your name').value).toBe('')
     expect(field("Your Company's name").value).toBe('')
     expect(field('Where your Agents email you (optional)').value).toBe('')
@@ -78,7 +78,7 @@ describe('the first run', () => {
     staff.company.mockResolvedValueOnce(NO_NAMES)
     const { container } = render(<Welcome />)
 
-    await waitFor(() => expect(heading()).toBe('Welcome to GwizaBot'))
+    await waitFor(() => expect(heading()).toBe('Welcome to GwizaApp'))
     expect(container.textContent).not.toMatch(/hermes/i)
 
     fireEvent.change(field('Your name'), { target: { value: 'Moses' } })
@@ -90,7 +90,7 @@ describe('the first run', () => {
 
   it('keeps the names and moves on to connecting a model', async () => {
     render(<Welcome />)
-    await waitFor(() => expect(heading()).toBe('Welcome to GwizaBot'))
+    await waitFor(() => expect(heading()).toBe('Welcome to GwizaApp'))
 
     fireEvent.change(field('Your name'), { target: { value: ' Moses ' } })
     fireEvent.change(field("Your Company's name"), { target: { value: 'Kigali Bakes' } })
@@ -104,7 +104,7 @@ describe('the first run', () => {
 
   it('asks for a name that is missing and keeps nothing', async () => {
     render(<Welcome />)
-    await waitFor(() => expect(heading()).toBe('Welcome to GwizaBot'))
+    await waitFor(() => expect(heading()).toBe('Welcome to GwizaApp'))
 
     fireEvent.change(field('Your name'), { target: { value: 'Moses' } })
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
@@ -116,7 +116,7 @@ describe('the first run', () => {
   it("shows the engine's own words when it refuses a name, and stays on the step", async () => {
     staff.setCompany.mockRejectedValue(new Error('refused: That does not look like an email address.'))
     render(<Welcome />)
-    await waitFor(() => expect(heading()).toBe('Welcome to GwizaBot'))
+    await waitFor(() => expect(heading()).toBe('Welcome to GwizaApp'))
 
     fireEvent.change(field('Your name'), { target: { value: 'Moses' } })
     fireEvent.change(field("Your Company's name"), { target: { value: 'Kigali Bakes' } })
@@ -124,7 +124,7 @@ describe('the first run', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('That does not look like an email address.'))
-    expect(heading()).toBe('Welcome to GwizaBot')
+    expect(heading()).toBe('Welcome to GwizaApp')
   })
 
   it('a first run closed at the model step opens again at the model step', async () => {
@@ -375,10 +375,10 @@ describe('the first run', () => {
     staff.company.mockRejectedValueOnce(new Error('the engine did not answer'))
     render(<Welcome />)
 
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe("GwizaBot can't reach its engine right now."))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe("GwizaApp can't reach its engine right now."))
 
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
 
-    await waitFor(() => expect(heading()).toBe('Welcome to GwizaBot'))
+    await waitFor(() => expect(heading()).toBe('Welcome to GwizaApp'))
   })
 })

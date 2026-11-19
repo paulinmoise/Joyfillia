@@ -106,7 +106,7 @@ import { useActiveTabVisible } from './tab-strip-scroll'
 import { paneChrome } from './track-model'
 import { useZoneHeaderLayout } from './zone-header-layout'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 /** Right-click zone menu: the tab verbs (close this / others / to the right /
  *  all) plus the strip's own chrome toggles. Same items and icons as a session

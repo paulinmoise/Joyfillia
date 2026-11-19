@@ -1,5 +1,5 @@
-// GWIZABOT: the app built from this fork is called GwizaBot. These tests hold
-// that: every name the Owner or Windows can see is GwizaBot's, while the
+// GWIZABOT: the app built from this fork is called GwizaApp. These tests hold
+// that: every name the Owner or Windows can see is GwizaApp's, while the
 // engine's own command keeps its Hermes name because the engine is unmodified.
 import { createRequire } from 'node:module'
 
@@ -28,15 +28,15 @@ function defaultIdentity(): ProductIdentity {
 beforeEach(clearSelectors)
 afterEach(clearSelectors)
 
-test('the default build is named GwizaBot', (): void => {
+test('the default build is named GwizaApp', (): void => {
   const identity = defaultIdentity()
 
-  expect(identity.displayName).toBe('GwizaBot')
-  expect(identity.appId).toBe('com.gwizabot.desktop')
-  expect(identity.appNamePascal).toBe('GwizaBot')
-  expect(identity.artifactNamePascal).toBe('GwizaBot')
-  expect(identity.windowsExecutableName).toBe('GwizaBot')
-  expect(identity.msixAppIdWithOrg).toBe('GwizaBot.GwizaBot')
+  expect(identity.displayName).toBe('GwizaApp')
+  expect(identity.appId).toBe('com.gwizaapp.desktop')
+  expect(identity.appNamePascal).toBe('GwizaApp')
+  expect(identity.artifactNamePascal).toBe('GwizaApp')
+  expect(identity.windowsExecutableName).toBe('GwizaApp')
+  expect(identity.msixAppIdWithOrg).toBe('GwizaApp.GwizaApp')
 })
 
 test('no name the Owner or Windows can see mentions Hermes or Nous', (): void => {

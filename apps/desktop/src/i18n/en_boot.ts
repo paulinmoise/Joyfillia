@@ -1,57 +1,57 @@
 import type { Translations } from './types'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 // The boot screen's copy (including the update-hold screen), composed by en.ts.
 export const enBoot = {
   boot: {
-    ready: 'Gbot is ready',
+    ready: 'GwizaApp is ready',
     desktopBootFailedWithMessage: message => `Desktop boot failed: ${message}`,
     steps: {
       connectingGateway: 'Connecting live desktop gateway',
-      loadingSettings: 'Loading Gbot settings',
+      loadingSettings: 'Loading GwizaApp settings',
       loadingSessions: 'Loading recent sessions',
-      retryingRemoteBackend: 'Reconnecting to the remote Gbot backend…',
+      retryingRemoteBackend: 'Reconnecting to the remote GwizaApp backend…',
       startingDesktopConnection: 'Starting desktop connection',
-      startingHermesDesktop: 'Starting Gbot…'
+      startingHermesDesktop: 'Starting GwizaApp…'
     },
     errors: {
       backgroundExited:
         'The service that runs your chats closed unexpectedly. Restart it to keep going — your chats and settings are safe.',
-      backgroundExitedDuringStartup: 'Gbot stopped right after it started.',
-      backendStopped: 'Gbot stopped working in the background',
-      restartHermes: 'Restart Gbot',
+      backgroundExitedDuringStartup: 'GwizaApp stopped right after it started.',
+      backendStopped: 'GwizaApp stopped working in the background',
+      restartHermes: 'Restart GwizaApp',
       openLogs: 'Open logs',
-      desktopBootFailed: "Gbot couldn't start",
-      gatewayConnectionLost: 'Gbot lost its connection',
+      desktopBootFailed: "GwizaApp couldn't start",
+      gatewayConnectionLost: 'GwizaApp lost its connection',
       gatewayConnectionLostDetail:
         'Still trying to reconnect. You can keep reading and drafting. If this keeps up, reconnect now or check your connection settings.',
       reconnectNow: 'Reconnect now',
       connectionSettings: 'Connection settings',
-      gatewaySignInRequired: 'Your remote Gbot signed you out',
+      gatewaySignInRequired: 'Your remote GwizaApp signed you out',
       gatewaySignInRequiredDetail: 'Sign in again to reconnect. Your chats and settings are safe.',
       signInAgain: 'Sign in again',
-      ipcBridgeUnavailable: "Gbot couldn't talk to its own background layer. Restart the app."
+      ipcBridgeUnavailable: "GwizaApp couldn't talk to its own background layer. Restart the app."
     },
     // Plain causes for a local backend boot failure (`classifyBootFailure`);
     // the raw output stays behind "Show recent logs".
     causes: {
-      exitedEarly: "Gbot's background service stopped right after starting.",
-      timedOut: "Gbot's background service didn't answer in time.",
-      permission: "Gbot couldn't write to its data folder (permission problem).",
-      diskFull: 'The disk is full, so Gbot could not start.',
-      portInUse: 'Another program is using the network port Gbot needs.',
-      installMissing: "Part of Gbot's installation is missing. Choose Repair install to put it back."
+      exitedEarly: "GwizaApp's background service stopped right after starting.",
+      timedOut: "GwizaApp's background service didn't answer in time.",
+      permission: "GwizaApp couldn't write to its data folder (permission problem).",
+      diskFull: 'The disk is full, so GwizaApp could not start.',
+      portInUse: 'Another program is using the network port GwizaApp needs.',
+      installMissing: "Part of GwizaApp's installation is missing. Choose Repair install to put it back."
     },
     failure: {
-      title: "Gbot couldn't start",
+      title: "GwizaApp couldn't start",
       description:
-        "Gbot's background service didn't come up. Try one of the recovery steps below. Nothing here deletes your chats or settings.",
+        "GwizaApp's background service didn't come up. Try one of the recovery steps below. Nothing here deletes your chats or settings.",
       details: 'Details',
       remoteTitle: 'Remote gateway sign-in required',
       remoteDescription:
         'Your remote gateway session has expired. Sign in again to reconnect. Nothing here deletes your chats or settings.',
-      webappTitle: 'Sign in to Gbot',
+      webappTitle: 'Sign in to GwizaApp',
       webappDescription: 'Run hermes webapp on this computer to sign this browser in.',
       retry: 'Retry',
       repairInstall: 'Repair install',
@@ -86,28 +86,28 @@ export const enBoot = {
       identityProvider: 'your identity provider'
     },
     updateHold: {
-      title: 'An earlier update still holds Gbot',
-      titleUnverified: "Gbot can't confirm the last update finished",
+      title: 'An earlier update still holds GwizaApp',
+      titleUnverified: "GwizaApp can't confirm the last update finished",
       description:
-        "Gbot is holding off on starting so it can't load files an update may still be changing. It starts by itself as soon as the hold ends.",
+        "GwizaApp is holding off on starting so it can't load files an update may still be changing. It starts by itself as soon as the hold ends.",
       heldByProcess: pid =>
-        `The update (process ${pid}) exited, but a process it started still holds the Gbot install.`,
-      heldUnknown: 'An update exited, but a process it started still holds the Gbot install.',
-      unverified: "The update helper couldn't check who owns the Gbot install right now. Gbot keeps checking.",
+        `The update (process ${pid}) exited, but a process it started still holds the GwizaApp install.`,
+      heldUnknown: 'An update exited, but a process it started still holds the GwizaApp install.',
+      unverified: "The update helper couldn't check who owns the GwizaApp install right now. GwizaApp keeps checking.",
       since: time => `Waiting since ${time}`,
       lastChecked: time => `Last checked ${time}`,
       recoveryHint:
-        'This usually clears in a few minutes. If it does not: quit Gbot, end leftover git or hermes processes (or restart the computer), then open Gbot again.',
+        'This usually clears in a few minutes. If it does not: quit GwizaApp, end leftover git or hermes processes (or restart the computer), then open GwizaApp again.',
       checkAgain: 'Check again',
-      quit: 'Quit Gbot',
+      quit: 'Quit GwizaApp',
       openLogs: 'Open logs',
       startAnyway: 'Start anyway…',
-      confirmTitle: 'Start Gbot while the update still holds it?',
+      confirmTitle: 'Start GwizaApp while the update still holds it?',
       confirmBody:
-        "The leftover update process may still be changing Gbot's files. Starting now can load a half-updated install, which may not work until you run the update again. Gbot records this choice in its log and leaves the update marker in place.",
+        "The leftover update process may still be changing GwizaApp's files. Starting now can load a half-updated install, which may not work until you run the update again. GwizaApp records this choice in its log and leaves the update marker in place.",
       confirmKeepWaiting: 'Keep waiting',
       confirmStart: 'Start anyway',
-      startAnywayRefused: 'What holds the install changed before Gbot could start. Review it and try again.'
+      startAnywayRefused: 'What holds the install changed before GwizaApp could start. Review it and try again.'
     }
   }
 } satisfies Pick<Translations, 'boot'>

@@ -374,7 +374,7 @@ describe('/history', () => {
     expect(callsOf(requestGateway, 'slash.exec')).toEqual([])
     const text = renderedText(handle)
     expect(text).toContain('You: first question')
-    expect(text).toContain('Gbot: first answer')
+    expect(text).toContain('GwizaApp: first answer')
     expect(text).not.toContain('tool noise')
   })
 
@@ -388,9 +388,9 @@ describe('/history', () => {
     ] as never)
 
     expect(history).toContain('You: ARCHIVED QUESTION')
-    expect(history).toContain('Gbot: ARCHIVED ANSWER')
+    expect(history).toContain('GwizaApp: ARCHIVED ANSWER')
     expect(history).toContain('You: /skill question')
-    expect(history).toContain('Gbot: VISIBLE ANSWER')
+    expect(history).toContain('GwizaApp: VISIBLE ANSWER')
     expect(history).not.toContain('MODEL ONLY')
   })
 })

@@ -8,7 +8,7 @@ import { hostHas } from '@/lib/host-capabilities'
 import { defaultTerminalGateway, runsOverSsh, terminalGatewayOf } from './terminal-gateway'
 import { $terminals, adoptTerminalGateway, markTerminalPersistent, removeExitedTerminal } from './terminals'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 type TerminalApi = Window['hermesDesktop']['terminal']
 
@@ -21,7 +21,7 @@ const TERMINAL_EXIT_MESSAGES: Record<string, string> = {
   superseded: 'Terminal is attached in another window. Press Enter to take it back.',
   denied: 'Terminal access denied. Check your sign-in and profile, then press Enter to retry.',
   capacity: 'Terminal capacity reached. Close another terminal, then press Enter to retry.',
-  'signed-out': 'Signed out of Gbot. Sign this browser in again, then press Enter to reconnect.'
+  'signed-out': 'Signed out of GwizaApp. Sign this browser in again, then press Enter to reconnect.'
 }
 
 const TERMINAL_UNAVAILABLE_KEYS = {

@@ -3,7 +3,7 @@ import path from 'node:path'
 
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, Tray } from 'electron'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 export interface MinimizeToTrayStatus {
   enabled: boolean
@@ -185,13 +185,13 @@ export function createMinimizeToTray(options: Options) {
             height: process.platform === 'darwin' ? 18 : 24
           })
         )
-        tray.setToolTip('Gbot')
+        tray.setToolTip('GwizaApp')
         tray.setContextMenu(
           Menu.buildFromTemplate([
-            { label: 'Show Gbot', click: restore },
+            { label: 'Show GwizaApp', click: restore },
             { type: 'separator' },
             // Do not bypass the ordinary active-work confirmation or teardown.
-            { label: 'Quit Gbot', click: () => app.quit() }
+            { label: 'Quit GwizaApp', click: () => app.quit() }
           ])
         )
 

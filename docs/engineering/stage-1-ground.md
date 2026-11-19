@@ -13,9 +13,9 @@ This page names the engine, as [foundations](foundations.md) does.
 | The bridge to Hermes's app: Agents, opening an Agent's standing conversation, sending into it, the current path | `plugins/gwizabot/hermes.tsx` |
 | Whose standing conversation a conversation is, for the heading of a reply | `plugins/gwizabot/conversations.ts`, `plugins/gwizabot/chat/ReplyHeading.tsx` |
 | The look of Hermes's conversation screen in GwizaApp's colours | `plugins/gwizabot/ui/chat.css` |
-| The name on screen | `plugins/gwizabot/i18n/en/shell.ts` (`product`), `apps/desktop/product-identity.cjs`, `apps/desktop/index.html`, and 147 files marked "the product is called Gbot in the interface" |
+| The name on screen | `plugins/gwizabot/i18n/en/shell.ts` (`product`), `apps/desktop/product-identity.cjs`, `apps/desktop/index.html`, and 147 files whose marker says the engine's name was replaced in their wording |
 
-There are 232 marked edits (`git grep -n "GWIZABOT:"`). 821 occurrences of the old short name in 186 files under `apps`, `scripts` and `gwizabot-engine`; some are the first Agent's tag `@gbot`, which stays.
+There are 232 marked edits (`git grep -n "GWIZABOT:"`). Before step 1 the interface used a short name in 821 places in 186 files; step 1 made them GwizaApp. The first Agent's tag `@gbot` stays.
 
 ## What Hermes's app already has
 

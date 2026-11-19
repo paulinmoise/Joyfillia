@@ -1,6 +1,6 @@
 import type { DelegationRoutingTranslations } from './types_delegation_routing'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 export const enDelegationRouting: DelegationRoutingTranslations = {
   title: 'Routing',
@@ -18,7 +18,7 @@ export const enDelegationRouting: DelegationRoutingTranslations = {
   plugin: 'Plugin',
   pluginMissing: 'Model routes and Profile routes come from the Advanced Delegation plugin.',
   pluginDisabled: 'Advanced Delegation is installed but turned off for this profile.',
-  pluginNotLoaded: 'Advanced Delegation is on, but Gbot has not loaded it yet. Restart Gbot to finish.',
+  pluginNotLoaded: 'Advanced Delegation is on, but GwizaApp has not loaded it yet. Restart GwizaApp to finish.',
   installPlugin: 'Install plugin',
   installUnavailable: 'Advanced Delegation is not in the plugin catalog yet. Install it from Capabilities › Plugins.',
   enablePlugin: 'Turn on',
@@ -26,10 +26,10 @@ export const enDelegationRouting: DelegationRoutingTranslations = {
   modeFailed: 'Could not change subagent routing',
   loadFailed: 'Could not load subagent routing',
   blockedPill: 'Not running',
-  blockedDetail: 'This mode is saved, so Gbot refuses every subagent instead of quietly using Default.',
+  blockedDetail: 'This mode is saved, so GwizaApp refuses every subagent instead of quietly using Default.',
   blockedMissing: 'Subagents will not start until Advanced Delegation is installed.',
   blockedDisabled: 'Subagents will not start until Advanced Delegation is turned on for this profile.',
-  blockedNotLoaded: 'Subagents will not start until Gbot loads Advanced Delegation. Restart Gbot to finish.',
+  blockedNotLoaded: 'Subagents will not start until GwizaApp loads Advanced Delegation. Restart GwizaApp to finish.',
   blockedUnavailable: label => `Subagents will not start until ${label} can run here. Its plugin reports it cannot.`,
   blockedUnregistered: name =>
     `Subagents will not start until a plugin that provides “${name}” is installed and turned on.`,

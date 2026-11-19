@@ -114,7 +114,7 @@ import { notifyPrimaryReauth } from './primary-reauth-notice'
 import { useConnectionsRegistry } from './use-connections-registry'
 import { useDefaultProfilePreference } from './use-default-profile-preference'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 // After the reconnect loop has been failing for this long, raise a NON-blocking
 // warning toast. Full-screen BootFailureOverlay used to lock the user out of
@@ -525,7 +525,7 @@ export function useGatewayBoot({
               }) ?? Promise.reject(new Error('Registry gateway connection is unavailable')))
             : desktop.getConnection(primaryConnection?.profile),
           RECONNECT_ATTEMPT_TIMEOUT_MS,
-          'Timed out reconnecting to Gbot backend'
+          'Timed out reconnecting to GwizaApp backend'
         )
 
         // A boot/connection apply that recorded a newer primary route during
@@ -897,7 +897,7 @@ export function useGatewayBoot({
         const conn = await withTimeout(
           getWindowBackend(),
           BACKEND_BOOT_WAIT_TIMEOUT_MS,
-          'Timed out reconnecting to Gbot backend'
+          'Timed out reconnecting to GwizaApp backend'
         )
 
         if (!ownsSwitch()) {
@@ -1301,7 +1301,7 @@ export function useGatewayBoot({
         activeGateway()?.close()
 
         if (!(await ensureActiveGatewayOpen({ explicit: true }))) {
-          throw new Error('Gbot gateway is not connected')
+          throw new Error('GwizaApp gateway is not connected')
         }
 
         return
@@ -1542,7 +1542,7 @@ export function useGatewayBoot({
         const conn = await withTimeout(
           getWindowBackend(true),
           BACKEND_BOOT_WAIT_TIMEOUT_MS,
-          'Timed out connecting to Gbot backend'
+          'Timed out connecting to GwizaApp backend'
         )
 
         if (cancelled) {

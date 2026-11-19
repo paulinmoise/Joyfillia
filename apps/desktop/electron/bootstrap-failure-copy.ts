@@ -1,4 +1,4 @@
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 /**
  * User-facing copy for a failed first-run install (bootstrap).
  *
@@ -19,7 +19,7 @@ export const BOOTSTRAP_STAGE_LABELS: ReadonlyMap<string, string> = new Map([
   ['git', 'Git'],
   ['node', 'Node.js'],
   ['system-packages', 'System packages'],
-  ['repository', 'Gbot source code'],
+  ['repository', 'GwizaApp source code'],
   ['python', 'Python runtime'],
   ['venv', 'Python environment'],
   ['dependencies', 'Python packages'],
@@ -28,8 +28,8 @@ export const BOOTSTRAP_STAGE_LABELS: ReadonlyMap<string, string> = new Map([
   ['platform-sdks', 'Platform tools'],
   ['configure', 'Settings'],
   ['config-templates', 'Settings templates'],
-  ['path', 'Gbot command'],
-  ['gateway', 'Gbot service'],
+  ['path', 'GwizaApp command'],
+  ['gateway', 'GwizaApp service'],
   ['bootstrap-marker', 'Finishing touches'],
   // scripts/install.sh manifest (names that differ from the Windows one)
   ['prerequisites', 'System prerequisites'],
@@ -55,8 +55,8 @@ export function bootstrapStageLabel(stage: string | null | undefined): string | 
 }
 
 const BOOTSTRAP_FAILURE_REMEDY =
-  'Common causes: no internet connection, antivirus blocking the installer, or another copy of Gbot running. ' +
-  'Close other Gbot windows and choose Reload and retry; if it fails again, open the logs and send them to support.'
+  'Common causes: no internet connection, antivirus blocking the installer, or another copy of GwizaApp running. ' +
+  'Close other GwizaApp windows and choose Reload and retry; if it fails again, open the logs and send them to support.'
 
 /**
  * Build the Error.message for a failed bootstrap. First line is the plain
@@ -66,8 +66,8 @@ export function describeBootstrapFailure(failedStage: string | null | undefined,
   const label = bootstrapStageLabel(failedStage)
 
   const lead = label
-    ? `Setting up Gbot stopped during the '${label}' step.`
-    : 'Setting up Gbot stopped before it could finish.'
+    ? `Setting up GwizaApp stopped during the '${label}' step.`
+    : 'Setting up GwizaApp stopped before it could finish.'
 
   const details = typeof rawError === 'string' && rawError.trim() ? rawError.trim() : 'unknown error'
 
@@ -82,7 +82,7 @@ export function describeBootstrapFailure(failedStage: string | null | undefined,
  */
 export function missingInstallPartMessage(whatIsMissing: string): string {
   return (
-    "Part of Gbot's installation is missing (it may have been deleted or quarantined by antivirus). " +
+    "Part of GwizaApp's installation is missing (it may have been deleted or quarantined by antivirus). " +
     'Choose Repair install below to put it back — your chats and settings are not affected. ' +
     `Details: ${whatIsMissing}`
   )

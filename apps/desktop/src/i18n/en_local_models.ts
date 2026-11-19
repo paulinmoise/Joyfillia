@@ -1,6 +1,6 @@
 import type { Translations } from './types'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 export const enLocalModels: Translations['settings']['localModels'] = {
   connectionChanged: 'Local models connection changed',
@@ -10,7 +10,7 @@ export const enLocalModels: Translations['settings']['localModels'] = {
   serverRunning: 'Running',
   runtimeInstalled: 'llama.cpp runtime installed',
   runtimeInstalledDetail: (tag, backend) =>
-    `Build ${tag}, ${backend} backend. Gbot starts and manages the server for you.`,
+    `Build ${tag}, ${backend} backend. GwizaApp starts and manages the server for you.`,
   installTitle: 'Install the local runtime',
   installDetail:
     'Downloads the llama.cpp inference engine (a few hundred MB). Models you download run entirely on this machine — no account, nothing leaves your computer.',

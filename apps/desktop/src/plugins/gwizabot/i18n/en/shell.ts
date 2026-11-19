@@ -1,5 +1,5 @@
 export const shell = {
-  product: 'GwizaBot',
+  product: 'GwizaApp',
   nav: {
     label: 'Main',
     missionControl: 'Mission Control',

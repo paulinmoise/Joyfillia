@@ -47,6 +47,8 @@ Already known from the code, to be confirmed: a limit to one folder exists only 
 
 ## Step 1. The name
 
+**Built on 19 November 2026.** What was done and what stayed is in [what is built](../engineering/what-is-built.md#stage-1-step-1-the-name-19-november-2026).
+
 **Built.** GwizaApp in the window's title, the first run, every message and the app's own details. GwizaBot stays the heading of the staff. The short name the engine's kept screens use today is replaced in the wording of 147 marked files.
 
 **Not touched.** The marker `GWIZABOT:`, the folder names, the first Agent's tag, and the names inside the data folder.
@@ -100,6 +102,8 @@ In this order: terminal, files, preview.
 **Built.** The panel in GwizaApp's look, with its tabs in the bar. Terminal: the Agent's commands as they run, and a terminal of the Owner's own. Files: as drawn, with the changed marks and a file opened to read and edit. Preview: the page at the size of a desktop, a tablet or a phone, and a picture of it sent into the conversation. The panel is hidden until there is something to show, opens by itself when the Agent first makes something, and can fill the window.
 
 **Left out until its stage.** "Comment" and "Share" on the preview; the Brain and plugins as panels.
+
+**Found in the measuring.** The preview does not show in today's window; finding why is the first job. The three sizes and the picture sent into the conversation are not in the engine's app and are built here.
 
 **Done when.** In a new Session nothing is shown on the right. The Owner asks for a landing page; the panel opens by itself on the preview; the three sizes work; the picture arrives in the conversation. A file changed by the Agent is marked in the files panel. A command the Agent runs is seen in the terminal while it runs.
 

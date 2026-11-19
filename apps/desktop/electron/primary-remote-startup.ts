@@ -1,4 +1,4 @@
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 interface ResolvedPrimaryRemote {
   authMode?: 'oauth' | 'token'
   baseUrl: string
@@ -145,7 +145,7 @@ export async function connectPrimaryRemote<State extends object>(
 ) {
   options.signal?.throwIfAborted()
   options.assertCurrentAttempt()
-  await options.advanceBootProgress('backend.remote', `Connecting to remote Gbot backend at ${remote.baseUrl}`, 24)
+  await options.advanceBootProgress('backend.remote', `Connecting to remote GwizaApp backend at ${remote.baseUrl}`, 24)
   await options.waitForRemote(remote)
   options.signal?.throwIfAborted()
   options.assertCurrentAttempt()
@@ -186,7 +186,7 @@ export async function connectPrimaryRemote<State extends object>(
 
   options.updateBootProgress({
     phase: 'backend.ready',
-    message: 'Remote Gbot backend is ready',
+    message: 'Remote GwizaApp backend is ready',
     progress: 94,
     running: true,
     error: null

@@ -15,7 +15,7 @@ HERMES_HIRE = "You are Keza, a persistent named agent (profile `keza`) on this m
 def test_an_agent_is_told_its_name_role_company_and_owner():
     text = identity.soul_text(**KEZA)
     assert text.startswith("# Keza\n")
-    for said in ("You are Keza", "Researcher for the bakery", "Kigali Bakes", "Moses", "GwizaBot"):
+    for said in ("You are Keza", "Researcher for the bakery", "Kigali Bakes", "Moses", "an app called GwizaApp"):
         assert said in text
 
 

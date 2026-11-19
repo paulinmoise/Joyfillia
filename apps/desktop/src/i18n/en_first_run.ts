@@ -1,6 +1,6 @@
 import type { FirstRunCopy } from './types_first_run'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 export const enFirstRun: FirstRunCopy = {
   beats: {
@@ -39,7 +39,7 @@ export const enFirstRun: FirstRunCopy = {
     notNow: 'Not now'
   },
   intro: {
-    greeting: "Hi, I'm Gbot.",
+    greeting: "Hi, I'm GwizaApp.",
     plan: "Let's set things up for you. Then we'll get something cool done."
   },
   rerun: {

@@ -19,7 +19,7 @@ In this page "the engine" is the engine named in [foundations](foundations.md).
 | Its tests | beside each screen (`*.test.ts`, `*.test.tsx`); `gwizabot-engine/tests/` |
 | The marked edits to the engine app's desktop files | `git grep -n "GWIZABOT:"` |
 
-The add-on is at version 30.
+The add-on is at version 31.
 
 ## The app and its look
 
@@ -86,7 +86,7 @@ The first run of every check in [GWIZAAPP.md](../../GWIZAAPP.md) from this folde
 
 - **The add-on's tests** first failed in three places, all in the Approvals list. The tests asked their requests on 16 November and the list measured the longest wait on the computer's clock, so from 17 November on every request in them had timed out. The test now uses its own clock. The add-on was not changed.
 - **`test:ui`:** the one failure is a test of the engine's app (`hermes-bots/cron-prompt.test.ts`) that starts `sh`, which PowerShell does not have. Every test of our own screens passes.
-- **`test:desktop:platforms`:** all 42 failures are tests of the engine's app, none of ours. Four are caused by us: `scripts/smoke-browser-host-screens.test.mjs` looks for the engine's name in the start-up screens, where our marked edits put another. They are put right when the name becomes GwizaApp in stage 1. The others are not about this computer's work: tests for Linux and Mac (the tray, signing, crash files), tests that start `python3` from the computer and not the engine's own Python (it lacks a library the engine needs), packaging and signing of an installer, an SSH connection, and Git's line endings and links on Windows. Whether they pass on the engine's own release on Windows has not been checked.
+- **`test:desktop:platforms`:** all 42 failures are tests of the engine's app, none of ours. Four were caused by us: `scripts/smoke-browser-host-screens.test.mjs` looked for the engine's name in the start-up screens. They pass since the name became GwizaApp (below), which leaves 38. The others are not about this computer's work: tests for Linux and Mac (the tray, signing, crash files), tests that start `python3` from the computer and not the engine's own Python (it lacks a library the engine needs), packaging and signing of an installer, an SSH connection, and Git's line endings and links on Windows. Whether they pass on the engine's own release on Windows has not been checked.
 - An earlier count on this page, "a full desktop run: 2,291 passed, 19 skipped" on 17 November, was made in the earlier folder. How it was run is not recorded, and it is not the same as the runs above.
 
 ## Known gaps
@@ -157,3 +157,30 @@ Seen on the way, and not put right:
 After the run the test Missions were stopped and the six Memories they made were deleted. Nothing waits for the Owner.
 
 Still open, for the Owner himself: a first run on a new data folder with his own key, hiring an Agent, and approving a test email.
+
+## Stage 1, step 1: the name (19 November 2026)
+
+The app is GwizaApp: the window's title, the first run, the About box, the app's id for Windows (`com.gwizaapp.desktop`), the name an installer would carry, and the wording of the engine app's kept screens (821 places in 186 files). An Agent is told the Owner runs the Company "with an app called GwizaApp".
+
+- **Checks.** The engine's folders unchanged. Types and lint pass. Our own screens: 733 tests pass. The add-on: 1,134 pass. `test:desktop:platforms`: 40 failed in the full run, all in the 24 files of the engine's app that failed before, less the start-up screens' file, which now passes; two tests of `plugin-files-spellings.test.ts` failed in that run, while the app and a measurement were running beside it, and pass when run alone. The full `test:ui` was not run again after the name; it is run at the end of step 2.
+- **On the real app.** The window says GwizaApp, with the Company as it was.
+- **The app's own storage** follows the app's name: it moved from `%APPDATA%\GwizaBot` to `%APPDATA%\GwizaApp`. On the Owner's computer the old folder was copied to the new name by hand, and is left where it was. The data folder did not move.
+- **Not changed, on purpose.** The first Agent's tag `@gbot`. The notes the guard writes to an Agent, signed "GwizaBot:", and the mark on a send's card: Approval finds its cards by that mark. The folder and plugin names.
+- **Still open.** About 30 lines of the engine app's wording still carry the engine's name, on screens about its maker's hosted service and free allowance, which GwizaApp does not lead to. A line the engine itself writes into a conversation when it shuts down names the engine; it cannot be changed without editing the engine. A first start on the fresh data folder has not been tried since the name; it is tried in step 8.
+
+## Stage 1, step 0: what the measuring has given so far (19 November 2026)
+
+Tried on the real app, on the development data folder. Not finished.
+
+| Tried | Result |
+|---|---|
+| A second conversation beside an Agent's standing one | Seen: a new tab opens an empty conversation, names itself after the first message, and shows a dot while it works |
+| The files panel and the terminal panel | Seen: both open on the right, the files on the conversation's folder |
+| A conversation in a chosen folder | Not proved. Set by a shortcut and not by the app's own way, the folder showed in the window but the Agent wrote its file in the home folder. The app's own way (`startOwnedWorkspaceSession`) is tried in step 4 |
+| The made file offered under the reply | Seen: a chip with the file's name appears over the message box |
+| The preview | Not seen. The page was held as a preview tab, and no preview pane appeared in today's window. The cause is not found; it is the first job of step 6 |
+| The preview's three sizes, and a picture sent into the conversation | Not found in the code of the preview's bar. Counted as new work in step 6 |
+| The rest of the plan's list | Not tried yet |
+
+The test left one conversation ("Build index.html for Kigali") in the first Agent's list. Its page was deleted from the home folder. It cost less than one cent.
+

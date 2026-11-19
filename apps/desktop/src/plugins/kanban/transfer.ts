@@ -14,9 +14,9 @@ import { exportBoard, importBoard } from './api'
 import type { KanbanText } from './i18n'
 import { errText } from './ui'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
-const ARCHIVE_FILTERS = [{ extensions: ['tar.gz', 'tgz'], name: 'Gbot board' }]
+const ARCHIVE_FILTERS = [{ extensions: ['tar.gz', 'tgz'], name: 'GwizaApp board' }]
 
 /** Pick a destination and export `slug`. Returns the archive path, or null
  *  when the user cancelled or the export failed. */

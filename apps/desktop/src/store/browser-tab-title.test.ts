@@ -101,7 +101,7 @@ describe('installBrowserTabTitle', () => {
     $selectedStoredSessionId.set('s1')
     uninstall = installBrowserTabTitle()
 
-    expect(document.title).toBe('Gbot')
+    expect(document.title).toBe('GwizaApp')
   })
 
   it('leaves the native window title alone', () => {

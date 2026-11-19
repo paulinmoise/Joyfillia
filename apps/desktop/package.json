@@ -1,6 +1,6 @@
 {
   "name": "hermes",
-  "productName": "GwizaBot",
+  "productName": "GwizaApp",
   "private": true,
   "version": "0.0.0",
   "description": "Native desktop shell for Hermes Agent.",

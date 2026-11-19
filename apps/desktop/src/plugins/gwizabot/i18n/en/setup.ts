@@ -1,10 +1,10 @@
 export const setup = {
   step: (n: number, of: number) => `Step ${n} of ${of}`,
   loading: 'Getting things ready…',
-  unreachable: "GwizaBot can't reach its engine right now.",
+  unreachable: "GwizaApp can't reach its engine right now.",
   tryAgain: 'Try again',
   you: {
-    title: 'Welcome to GwizaBot',
+    title: 'Welcome to GwizaApp',
     lead: 'You are about to run your own Company of AI Agents. First, who are you?',
     owner: 'Your name',
     ownerPlaceholder: 'What your Agents call you',
@@ -21,7 +21,7 @@ export const setup = {
   model: {
     title: 'Connect a model',
     lead: 'Your Agents think with an AI model. You connect one with a key from a model provider, and you pay that provider for what your Agents use.',
-    how: 'The simplest way is one key from OpenRouter. It works with many models, and GwizaBot starts your Agents on a low-cost one. You can change the model later.',
+    how: 'The simplest way is one key from OpenRouter. It works with many models, and GwizaApp starts your Agents on a low-cost one. You can change the model later.',
     getKey: 'Get an OpenRouter key',
     key: 'Your OpenRouter key',
     keyPlaceholder: 'Paste your key here',

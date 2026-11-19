@@ -16,7 +16,7 @@ import { atom } from 'nanostores'
 
 import { $gateway } from '@/store/gateway'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 export interface SendDiagnosticsResult {
   expiresAt?: string
@@ -110,7 +110,7 @@ export async function confirmSendDiagnostics(): Promise<void> {
     const gateway = $gateway.get()
 
     if (!gateway) {
-      throw new Error('Gbot gateway unavailable')
+      throw new Error('GwizaApp gateway unavailable')
     }
 
     const extraFiles = { ...(await collectLocalExtras()), ...current.extraFiles }

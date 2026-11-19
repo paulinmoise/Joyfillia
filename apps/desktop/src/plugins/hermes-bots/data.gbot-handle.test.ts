@@ -64,8 +64,8 @@ describe('the @gbot handle', () => {
     expect(resolveRosterMentions('@default ping', roster, { name: 'keza' }).map(row => row.name)).toEqual(['default'])
   })
 
-  it('an Agent renamed "Gbot" cannot take the first Agent its tag', () => {
-    expect(mentionNameForms('Gbot')).toEqual([])
+  it('an Agent renamed "GwizaApp" cannot take the first Agent its tag', () => {
+    expect(mentionNameForms('GwizaApp')).toEqual([])
   })
 
   it('gives the engine its own word for the first Agent', () => {

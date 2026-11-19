@@ -9,9 +9,9 @@
 'use strict'
 
 const variants = {
-  // GWIZABOT: the default build of this fork is GwizaBot. The other variants
+  // GWIZABOT: the default build of this fork is GwizaApp. The other variants
   // are Hermes's own release shapes and are not built from this fork.
-  '': { display: 'GwizaBot', kebab: 'gwizabot', pascal: 'GwizaBot' },
+  '': { display: 'GwizaApp', kebab: 'gwizaapp', pascal: 'GwizaApp' },
   light: {
     display: 'Hermes Light',
     kebab: 'hermes-light',
@@ -36,7 +36,7 @@ if (!['', 'light', 'bundled', 'store'].includes(variant)) {
 const store = variant === 'store'
 const light = variant === 'light'
 const name = variants[store ? 'bundled' : (variant || '')]
-// GWIZABOT: GwizaBot installs under its own publisher names, so it never
+// GWIZABOT: GwizaApp installs under its own publisher names, so it never
 // shares an app id, data folder or package family with a Hermes install.
 const gwizabot = name === variants['']
 
@@ -71,14 +71,14 @@ const identity = {
   store,
   light,
   displayName,
-  appId: gwizabot ? `com.gwizabot.desktop${kebabSuffix}` : `com.nousresearch.${name.kebab}${kebabSuffix}`,
+  appId: gwizabot ? `com.gwizaapp.desktop${kebabSuffix}` : `com.nousresearch.${name.kebab}${kebabSuffix}`,
   // Store and commit builds do not publish a release feed.
   channel: store || buildCommit ? null : light ? (canary ? 'light-canary' : 'light') : (canary ? 'canary' : 'latest'),
   appNamePascal: `${name.pascal}${pascalSuffix}`,
   artifactNamePascal: name.pascal,
   windowsExecutableName: kebabSuffix ? cliName : displayName,
   cliName,
-  msixAppIdWithOrg: `${gwizabot ? 'GwizaBot' : 'NousResearch'}.${name.pascal}${pascalSuffix}`,
+  msixAppIdWithOrg: `${gwizabot ? 'GwizaApp' : 'NousResearch'}.${name.pascal}${pascalSuffix}`,
   ...(store
     ? {
         storeMsix: {

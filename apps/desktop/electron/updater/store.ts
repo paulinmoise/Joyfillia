@@ -3,7 +3,7 @@ import type { RelaunchRegistration } from './relaunch'
 
 import type { UpdaterApplyResultWire, UpdaterStatusWire, UpdaterStrategy } from './index'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 export type StoreMode = 'check' | 'download' | 'install'
 
@@ -74,7 +74,7 @@ export class StoreStrategy implements UpdaterStrategy {
         await stop()
         this.deps.emitProgress({
           stage: 'restart',
-          message: 'Microsoft Store is installing the update. Gbot will reopen.',
+          message: 'Microsoft Store is installing the update. GwizaApp will reopen.',
           percent: null
         })
         const installed = await this.deps.run('install')

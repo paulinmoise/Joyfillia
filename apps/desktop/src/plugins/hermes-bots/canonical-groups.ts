@@ -5,7 +5,7 @@ import type { CanonicalGroupMessages } from './canonical-group-locales'
 import { FIRST_AGENT_NAME } from './first-agent'
 import type { GroupMember } from './types'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 export interface CanonicalGroupRoute {
   connectionId: string

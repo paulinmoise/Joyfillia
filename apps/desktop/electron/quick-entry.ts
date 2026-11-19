@@ -1,4 +1,4 @@
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 /**
  * Quick Entry — the global-hotkey mini composer.
  *
@@ -90,7 +90,7 @@ export function createQuickEntrySubmitRelay(options: {
           reconcilable.add(correlationId)
           resolve({
             code: 'timeout',
-            message: 'Gbot has not confirmed the prompt yet — it may still be delivered.',
+            message: 'GwizaApp has not confirmed the prompt yet — it may still be delivered.',
             ok: false,
             retryable: false
           })

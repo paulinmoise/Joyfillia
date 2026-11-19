@@ -1,14 +1,14 @@
 import type { Translations } from './types'
 
-// GWIZABOT: the product is called Gbot in the interface; "Hermes" in this file's wording was replaced.
+// GWIZABOT: the product is called GwizaApp in the interface; "Hermes" in this file's wording was replaced.
 
 export const enOnboarding: Translations['onboarding'] = {
-  headerTitle: "Let's get you setup with Gbot",
+  headerTitle: "Let's get you setup with GwizaApp",
   headerDesc: 'Connect a model provider to start chatting. Most options take one click.',
-  preparingInstall: 'Gbot is finishing install. This usually takes under a minute on first run.',
-  starting: 'Starting Gbot…',
+  preparingInstall: 'GwizaApp is finishing install. This usually takes under a minute on first run.',
+  starting: 'Starting GwizaApp…',
   setupSlowTitle: 'Setup is taking longer than usual.',
-  setupSlowBody: 'Gbot is still starting in the background.',
+  setupSlowBody: 'GwizaApp is still starting in the background.',
   continueWithoutSetup: 'Continue without setup',
   lookingUpProviders: 'Looking up providers...',
   collapse: 'Collapse',
@@ -36,7 +36,7 @@ export const enOnboarding: Translations['onboarding'] = {
     xai: { short: 'Grok models', description: 'Direct access to xAI Grok models.' },
     local: {
       short: 'self-hosted',
-      description: 'Point Gbot at a local or self-hosted OpenAI-compatible endpoint (vLLM, llama.cpp, Ollama, etc).'
+      description: 'Point GwizaApp at a local or self-hosted OpenAI-compatible endpoint (vLLM, llama.cpp, Ollama, etc).'
     }
   },
   backToSignIn: 'Back to sign in',
@@ -50,7 +50,7 @@ export const enOnboarding: Translations['onboarding'] = {
   update: 'Update',
   flowSubtitles: {
     pkce: 'Opens your browser to sign in, then continues here',
-    device_code: 'Opens a verification page in your browser — Gbot connects automatically',
+    device_code: 'Opens a verification page in your browser — GwizaApp connects automatically',
     external: 'Sign in once in your terminal, then come back to chat'
   },
   startingSignIn: provider => `Starting sign-in for ${provider}...`,
@@ -68,7 +68,7 @@ export const enOnboarding: Translations['onboarding'] = {
   pickDifferentProvider: 'Pick a different provider',
   signInWith: provider => `Sign in with ${provider}`,
   openedBrowser: provider => `We opened ${provider} in your browser.`,
-  authorizeThere: 'Authorize Gbot there.',
+  authorizeThere: 'Authorize GwizaApp there.',
   copyAuthCode: 'Copy the authorization code and paste it below.',
   pasteAuthCode: 'Paste authorization code',
   reopenAuthPage: 'Re-open authorization page',
