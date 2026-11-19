@@ -27,6 +27,8 @@ import { StopFilled } from '@/lib/icons'
 import { LruCache } from '@/lib/lru-cache'
 import { $touchPointer, isTouchInteraction } from '@/lib/touch-interaction'
 import { cn } from '@/lib/utils'
+// JOYBOT: the one import from JoyBot's plugin; see where OwnerHeading is used below.
+import { OwnerHeading } from '@/plugins/joybot/chat/OwnerHeading'
 import { $gateway } from '@/store/gateway'
 import { notifyThreadEditOpen } from '@/store/thread-scroll'
 import { isWatchWindow } from '@/store/windows'
@@ -59,6 +61,9 @@ export function StickyHumanMessageContainer({
         data-role="user"
         data-slot="aui_user-message-root"
       >
+        {/* JOYBOT: what the Owner said opens with their initial and name, as an Agent's reply opens
+            with its face. Shown only under JoyBot's skin (ui/chat.css). */}
+        <OwnerHeading />
         {children}
       </div>
       {attachments}

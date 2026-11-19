@@ -1,5 +1,5 @@
-/* A conversation under JoyBot's skin, after the Room drawing: one sheet of
-   hero glass on the paper, what the Owner said in ink on the right, a white
+/* A conversation under JoyBot's skin, after the Session drawing: one sheet of
+   hero glass on the paper, no bubbles, every line under a face and a name, a white
    field to type in.
 
    The conversation screen is Hermes's. Nothing in its components is changed
@@ -30,43 +30,22 @@
   backdrop-filter: blur(var(--blur-hero));
 }
 
-/* What the Owner said: an ink bubble on the right, no wider than the drawing's. */
-:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='aui_user-message-root'] [data-slot='popover-anchor'] {
-  width: fit-content;
-  max-width: min(32.5rem, 86%);
-  margin-left: auto;
-}
-
+/* What the Owner said: no bubble. A line like every other, under their initial and name
+   (chat/OwnerHeading.tsx), as on the Session drawing. */
 :root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='aui_user-message-root'] .composer-human-message {
-  --dt-user-bubble: var(--color-ink);
-  --ui-text-secondary: var(--color-on-ink);
-  --ui-text-tertiary: var(--color-on-ink-muted);
-  padding: 0.625rem 1rem;
+  --dt-user-bubble: transparent;
+  /* In line with an Agent's reply, which Hermes sets in by this much. */
+  padding: 0 2.25rem 0 var(--message-text-indent, 0.75rem);
   border-color: transparent;
-  border-radius: var(--radius-group) var(--radius-group) 4px var(--radius-group);
-  color: var(--color-on-ink);
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  color: var(--color-ink);
 }
 
-/* The time and the undo button that show on hover. Hermes lays them over the
-   bubble's last line, which was empty in a bubble as wide as the page; in a
-   bubble that hugs its words they would cover the words, so they sit under it. */
-:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='aui_user-message-root'] [data-slot='popover-anchor'] > .absolute:has(> time) {
-  top: calc(100% + 1px);
-  right: 0.25rem;
-  bottom: auto;
-  background-color: transparent;
-}
-
-/* Hermes cuts text off as it slides under a pinned message, which was hidden
-   by a bubble as wide as the page. Under a bubble on the right the cut shows,
-   so the text fades out instead. */
-:root[data-hermes-theme='joybot'] [data-chat-surface] [data-sticky-prompt-clip] {
-  clip-path: none;
-  mask-image: linear-gradient(
-    to bottom,
-    transparent var(--sticky-prompt-clip),
-    #000 calc(var(--sticky-prompt-clip) + 14px)
-  );
+/* The heading belongs to JoyBot's skin only. */
+:root:not([data-hermes-theme='joybot']) [data-slot='joybot-owner-heading'] {
+  display: none;
 }
 
 /* Where the Owner types: the white field, inside the sheet. The numbers place

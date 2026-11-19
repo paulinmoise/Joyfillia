@@ -3,8 +3,8 @@ import { AgentFace } from '../face'
 
 /**
  * Who is speaking: the Agent's mascot and name over each of its replies, as on the Room
- * drawing. Shown only in an Agent's standing conversation; in any other conversation, and
- * until JoyBot's sidebar has read the Agents, it is nothing at all.
+ * drawing. Shown in an Agent's standing conversation and in a Session; in a conversation whose
+ * Agent is not known, and until JoyBot's sidebar has read the Agents, it is nothing at all.
  */
 export function ReplyHeading({ conversationId }: { conversationId: null | string }) {
   const speaker = useSpeaker(conversationId)

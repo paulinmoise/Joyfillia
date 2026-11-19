@@ -5,6 +5,7 @@ import { dollars, spentLabel } from '../books/model'
 import { useApprovalReminders } from '../books/reminders'
 import { useApprovals, useSpend } from '../books/useBooks'
 import type { Workspace } from '../brain/api'
+import { setOwnerName, setSessionSpeakers } from '../conversations'
 import { setDraftSession, useDraftSession } from '../draft'
 import {
   closeHireAgent,
@@ -120,6 +121,27 @@ export default function JoySidebar() {
   const draft = useDraftSession()
   const nameOf = (agentId: string) => staff.find(agent => agent.id === agentId)?.name ?? agentId
   const openRow = openId ? rows.find(row => row.id === openId) : undefined
+
+  // The conversation screen is told who speaks in each Session, and what the Owner is called,
+  // to start every line with a face and a name.
+  const speakersKey = rows.map(row => `${row.id}:${row.profile ?? ''}`).join('|') + '#' + staff.map(agent => `${agent.id}:${agent.name}`).join('|')
+
+  useEffect(() => {
+    setSessionSpeakers(
+      Object.fromEntries(
+        rows.map(row => {
+          const agentId = (row.profile ?? '').trim() || 'default'
+
+          return [row.id, { id: agentId, name: staff.find(agent => agent.id === agentId)?.name ?? agentId }]
+        })
+      )
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the key holds everything the list is made from
+  }, [speakersKey])
+
+  useEffect(() => {
+    setOwnerName(company?.owner ?? '')
+  }, [company?.owner])
 
   const session: BarSession | undefined =
     path === '/' && draft

@@ -252,3 +252,14 @@ Built: Sessions in a Workspace's list, starting one, opening one, and the new Se
 - **How it was tried.** A Workspace named "Zz check" was made on a test folder and removed again by one direct change to the store, since a Workspace cannot be deleted from the app yet. The Bakery was not touched. Two test conversations are left in Frank's own list of conversations.
 - **Different from the drawing.** The new Session's page does not say the Agent "asks before it changes anything": that is promised only once "Asks first" is built. No Rooms, Roadmap or Missions in a Workspace's list.
 - **Not built yet in step 5.** Rename, reorder and close a Session. The conversation without bubbles. The message box with its queue, "Asks first" and "Thinks hard". The hold on the Workspace's folder.
+
+## Stage 1, step 5, second part: the conversation without bubbles (19 November 2026)
+
+Built: every line of a conversation starts with a face and a name.
+
+- What the Owner said is no longer an ink bubble on the right. It is a line like the others, under the Owner's initial and name ("You" until the name is known).
+- An Agent's reply is headed by its face and name in a Session too, not only in its standing conversation.
+- **How.** One marked edit in the engine app's message of the person (`components/assistant-ui/thread/user-message.tsx`) draws the heading; the rest is JoyBot's stylesheet. The heading is hidden under any other skin.
+- **Checks.** Our own screens and the conversation's own tests: 1,357, of which one of the engine app's (text direction) failed once in the full set and passes alone, with and without this change. Seen on the real app: both headings start at the same place.
+- **Different from the drawing.** No time beside the name (the engine's app shows it when the pointer is over a line). The Agent's name is in ink, not in its colour. "Made 4 files · Ran 2 commands, Show" and the dark line of what the Agent is doing now are the engine app's own lines ("Thought", "Ran 3 commands") in their own look.
+
