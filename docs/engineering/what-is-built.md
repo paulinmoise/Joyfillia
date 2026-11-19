@@ -1,0 +1,133 @@
+# GwizaApp: what is built
+
+The state of the app on 19 November 2026, for builders. Everything here was built before GwizaApp had its name, as the staff side of the app. It is the ground the [roadmap](../plan/roadmap.md) starts from.
+
+Three words are used with care on this page:
+
+- **Seen**: run on the real app, on the Owner's computer, with his key.
+- **Tests only**: proved by automatic tests, not yet run on the real app.
+- **Not run**: neither.
+
+In this page "the engine" is the engine named in [foundations](foundations.md).
+
+## Where the code is
+
+| What | Where |
+|---|---|
+| GwizaApp's screens (the bundled plugin) | `apps/desktop/src/plugins/gwizabot/` |
+| GwizaApp's add-on for the engine | `gwizabot-engine/addon/gwizabot/`, installed with `gwizabot-engine/install.py` |
+| Its tests | beside each screen (`*.test.ts`, `*.test.tsx`); `gwizabot-engine/tests/` |
+| The marked edits to the engine app's desktop files | `git grep -n "GWIZABOT:"` |
+
+The add-on is at version 30.
+
+## The app and its look
+
+- **The app opens under its own name and icon**, on its own skin, with Mission Control as the start page. Its name on screen is still GwizaBot: the change to GwizaApp is the first work of stage 1.
+- **The paper.** Every screen of ours paints the dotted cream paper with six blurred glows itself (class `canvas-paper`, pinned to the window so the sidebar and the page show two parts of one picture). Values are in `ui/tokens.css`; the glows are `ui/canvas-glows.svg`. The engine app's own screens, its title strip and its status bar stay flat in the skin's colours.
+- **The sidebar** lists the real Agents with their character, role and last message. With the engine gone it says so, keeps the last list dimmed, and recovers.
+- **The characters move** (`ui/mascots/`): a mood all the time (idle breathes, working bops, waiting breathes faster), and a move of its own every few seconds. Every move faces the front: the drawings are flat, so nothing turns, spins or leans past 20 degrees, and a test refuses it. A click makes a character show off. Nothing moves while the window is hidden, and people who ask Windows for less motion get still characters. Not done: three more moods (thinking, blocked, done), eyes that follow the pointer, limbs.
+- **A conversation wears our look** through one stylesheet (`ui/chat.css`) that changes no component of the engine's app: one sheet of glass on the paper, what the Owner said as an ink bubble on the right, a white field to type in. Each reply opens with its Agent's character and name; that is the one marked edit to a component of the engine's app.
+- **The Mission screens** (a Mission's page, the Missions card, the "New Mission" dialog) follow no drawing. They were given Mission Control's look and seen at 1440 x 900 and 1080 x 700. The Owner has not said yes to them.
+
+## GwizaBot, the staff
+
+- **An Agent has a name in any script, a role and one of eight characters**, kept in the Agent's own record. Renaming shows on every screen within a second.
+- **Who an Agent is.** Each Agent is given a text about itself (its name, role, Company and Owner). A text the Owner wrote is never replaced.
+- **Hiring** is our own dialog. A new Agent is created already told who it is, joins the Brain and its Workspace, and says hello once. Seen: hired into a Workspace in 11 seconds. A hire that breaks off shows as "Not finished" with one button.
+- **The first run** has three steps: your name and your Company's name; one key; meet the Chief of Staff. Seen on a new data folder with a made-up key. A first run with a real key has not been seen.
+- **Settings every Agent gets**: no sign-in picked up from the computer, no setup chat of the engine's own, a limit on Tasks at once from the computer's memory.
+
+## The Brain
+
+- **One add-on loaded by every Agent, one store.** Agents record with `brain_remember`, search with `brain_search`, and are given matching Memories with each question.
+- **Seen:** a Memory one Agent recorded was found by another Member in a new conversation after the engine and the app were restarted. An Agent outside the Workspace did not find it. The Owner's correction replaced an Agent's version; a deleted Memory was gone from search and from the store's files. An Agent recorded a fact stated in passing without being told to.
+- **Several programs writing at once:** four programs writing 2,000 Memories to a new store lost one writer at first, and none in eight runs after the fix.
+- **Not shown yet:** conflicts between Memories, readable notes, a count of Private notes. **Not checked:** the Brain screen at 1280 x 640 and by keyboard only.
+
+## Approval and Budgets
+
+- **Every model call is recorded** with the engine's price estimate in the store.
+- **A Budget reached** (the whole Company, or one Agent, per day of the computer's clock) refuses the next turn and every tool call. Seen: with the Company's Budget at $0.03, the Chief of Staff was refused at $0.0301 and five more tries spent nothing; raised in Settings, it answered at once.
+- **A send outside the Company waits on a card** and is listed on the Approvals screen. The Owner answers there, on Mission Control or in the conversation. Each request has a number of its own, written on the card's last line, which is how another screen answers exactly that card. Seen for a web request and for an email.
+- **A send inside a schedule or a Task is refused, not asked**, in our own words.
+- **With "approve everything" on in the engine, every send is refused**, at the Owner's word.
+- **An Agent's own email:** connected as an app in that Agent's settings, the key named and never written. Settings has a field for each Agent's key and "Send a test email". Seen: two test emails approved and received.
+
+## Missions
+
+- **What is built:** the rules of a Plan, the states of a Mission, the reading of a reviewer's verdict, and the three briefs a Lead is sent (`missions.py`); Missions in the store (`mission_books.py`); the engine's task board underneath (`board.py`); the screens (`missions/`, `screens/Mission.tsx`, `screens/NewMissionDialog.tsx`); the web address (`POST /missions`, `GET /missions`, `/stop`, `/accept`, `/send-back`, `/plan`).
+- **Seen on the real app** (17 November, `z-ai/glm-5.3-flash`): nine Missions, 148 model calls, $0.22. A Task started 13 to 51 seconds after its Plan, with no window opened, as its Agent, and found the Brain. Every call inside a Task was recorded with it. A Mission ran from the dialog through Plan, Tasks and Review to the verdict above Accept and Send back. After Accept, the Lead's email was on the card eleven seconds later. Send back ran a second round with the first shown as "Earlier work". A Budget reached during a Mission paused it and never failed it. Nothing started after Stop. After an engine restart in the middle, the Task was started again.
+- **Four Tasks at once:** 13 engine programs, 1.8 GB together, processor peak 67%. That the app stayed usable was not written down.
+- **Hand-offs to Claude Code:** with file tools only one starts unasked; with anything more it waits for the Owner; two at once; refused inside a Task. Only the card for a hand-off with a web tool has been seen. None has been started.
+- **Work on a plan** reads "on your plan", never "$0.00", and is in no Budget. Tests only.
+
+## The numbers
+
+| What | Number |
+|---|---|
+| Add-on tests | 1,133 pass |
+| Desktop tests of ours | 738 pass, in 47 files |
+| A full desktop run on the Owner's computer (17 November) | 2,291 passed, 19 skipped |
+| The engine's folders against release `v0.23.1` | no difference |
+| Memory with the app open and one Agent, in a development build | about 1.6 GB |
+
+In a full run on the Owner's computer, two test files of the engine's app stop at their 60-second start-up limit (`hermes-bots/bot-delete.test.ts`, `hidden-bots.test.ts`), and one of its task-board plugin timed out once (`kanban/drawer.test.tsx`). Alone, all three pass.
+
+## Known gaps
+
+**Approval and money**
+
+1. Approval is a rule, not a wall ([foundations](foundations.md)).
+2. After Stop, a Task that is still running can make a few more paid calls, until its turn ends. On the real run none was recorded; a call in flight was not tried.
+3. What a Mission "cost so far" counts of its Lead is rough. Budgets are not touched by this: they count every call.
+4. An engine restart while a request waits for Approval loses the request.
+5. The reminders of a waiting Approval come from the app, so they stop while it is closed.
+6. Nothing switches hand-offs off for a person other than the Owner. On any computer where Claude Code is installed and signed in, an Agent can start a file-only hand-off unasked. Stage 2 adds the switch.
+
+**Missions**
+
+7. A Lead on a small model can use up its five tries at a Plan: one Plan in four took four calls. Since then a refusal names everything wrong at once; whether that is enough is not measured.
+8. A Mission is started from a dialog, not from the box at the bottom of Mission Control, which still sends a message to the Chief of Staff. No model can be chosen for a Mission on screen.
+9. The Lead is told "You will be told when they are done", and nothing tells it.
+10. A Task that cannot run for want of a model reads "Failed: it broke off and was not finished".
+11. A Mission's first Task starts up to a minute after its Plan is accepted.
+12. The reason a Plan was refused is shown to the Owner in the words written for the Lead. A file a Task handed back is shown by name and cannot be opened from the page.
+13. A new Company cannot run a Mission until a second Agent is hired, and "install to a first Mission in under 15 minutes" has not been timed.
+
+**The staff and the first run**
+
+14. A key is not tested when it is typed. A wrong one shows one screen later.
+15. An Agent's email tools follow its conversation, not the save: an awake conversation keeps the tools it started with.
+16. An Agent that called itself by the engine's name many times in one old conversation may keep saying so there. New Agents are told who they are before their first message.
+17. Colours cannot be chosen apart from characters.
+18. Mission Control greets without the Owner's name.
+19. Agents cannot message each other today.
+
+**What is still the engine's own on screen**
+
+20. The conversation with one Agent and Rooms are the engine app's screens in our look. Rooms and the schedules pane have no entry point in our sidebar yet.
+21. The engine app's own Settings, its models-and-keys pages, some wording, and its non-English text. One of its pages still recommends its maker's own service.
+22. A skin set in the data folder or by an Agent still repaints the engine app's own screens. Ours stay readable.
+
+**Not looked into**
+
+23. Whether an Agent can call our web address from its own terminal and so start a Mission unasked.
+24. Whether ending a Task's program ends its run on Windows in every case.
+25. Any program other than the engine and a Task's own that loads the add-on (an Agent started from a terminal; a Loop, if the engine runs one apart) may write off an Agent's waiting request. Check it when Loops are built.
+
+## Checks still to run on the real app
+
+What changed in add-on versions 27 to 29 and in the screens is tests only. Check 1 of the list was done on 17 November on version 30 and holds. These nine are open, and stage 1 starts with them.
+
+1. A send from a Task is refused, and Approvals lists it as "Refused: asked from inside a Task".
+2. Start three Missions from the dialog and count the Lead's calls of `mission_plan` for each. Before: one in four took four.
+3. A Plan that names an Agent by its name ("Keza") is accepted.
+4. Stop a Mission after a Task's second model call; then count the rows in `spend` for that Task after the moment of Stop. This measures gap 2.
+5. In a Mission's Task, ask the Agent to make a Task of its own on the board: it is refused in our words. Stop then leaves nothing of the Mission running.
+6. From an Agent's terminal, `curl` `POST /api/plugins/gwizabot/missions`. If it is answered, an Agent can start a Mission unasked: write it in the ledger.
+7. Hand-offs: `claude -p "…" --allowedTools "Read,Edit"` from an Agent's terminal starts without a card; a third at once is refused; one with any other flag, with `WebFetch`, or with no list waits on a card. Then which of Codex's flags hold it to file tools.
+8. The new states in a window, at 1440 x 900 and 1280 x 640: "No Plan yet" (stop the Lead's turn before it plans, wait five minutes), "It was stopped before it had a Plan", "Not counted yet". The note after Accept was seen.
+9. Close the app in the middle of a Mission and open it again.
+
+Also open, for the Owner himself: a first run on a new data folder with his own key, hiring an Agent, and approving a test email.

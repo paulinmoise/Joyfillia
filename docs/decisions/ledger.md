@@ -1,0 +1,48 @@
+# GwizaApp: the ledger
+
+Every decision about GwizaApp, as a `Ruling:` line, in the order it was made, newest last. A ruling says who decided, what, and what it costs if it turns out wrong. The larger ones also have a page of their own in this folder.
+
+Before building anything, read this ledger and trust it over memory.
+
+## 18 November 2026
+
+Owner: Ruling: an Agent that works a computer does it on his own computer first, each action behind Approval; an Agent's private computer is a machine in the cloud and never a container on his computer ([decision 0005](0005-an-agents-computer-this-one-first-then-the-cloud.md)). Cost if wrong: none built yet.
+
+Owner: Ruling: Loops get a calendar, quiet runs on a model of their own, and Pause. After them come one Inbox, problems reported to the Chief of Staff, and the Vault. Cost if wrong: a part of a stage is cut.
+
+## 19 November 2026
+
+Owner: "my goal is to create ... one super app called 'GwizaApp'". Ruling: GwizaApp is one app. Hands-on work in a folder and GwizaBot, the standing staff of Agents, live in it together ([decision 0001](0001-one-app-on-an-engine-that-is-never-edited.md)). Cost if wrong: none built yet.
+
+Owner: "Let's finalize all the features and all the requirements before we do anything". Ruling: no code is written for GwizaApp until the features are approved as final and the stage being built has an approved design. Cost if wrong: none.
+
+Owner: "yes a product for the public". Ruling: GwizaApp is made for strangers to download ([decision 0003](0003-a-product-for-the-public-with-its-own-online-service.md)). Cost if wrong: the online parts are built for nobody.
+
+Owner: Ruling: GwizaApp has an online service of its own: accounts, payment, shared links, a store. The work itself stays on the person's computer. What the service runs on and who pays for it are not decided. Cost if wrong: none built yet.
+
+Owner: "we will connect user subscriptions like claude code or codex, etc.... using CLI". Ruling: a person's plan does an Agent's work by GwizaApp starting that person's own vendor program ([decision 0004](0004-a-persons-plan-works-through-the-vendors-own-program.md)). Four checks come before any building. No plan's sign-in is ever collected, stored or passed on. Cost if wrong: if a send made inside a vendor's program cannot raise GwizaApp's card, such an Agent is limited to files.
+
+Owner: "stop and let's fold everything in GwizaApp". Ruling: the earlier schedule and its date of 29 November 2026 are dropped. Everything already built stays, and every piece of open work is placed in one of GwizaApp's stages ([roadmap](../plan/roadmap.md)). Cost if wrong: an install promised to one person waits for stage 7's installer.
+
+Ruling (made for the Owner, not chosen by him piece by piece): the open work is placed as the roadmap's table "Open work that each stage starts with" shows. Cost if wrong: a piece moves to another stage.
+
+Owner: "yes plan look good". Ruling: the order of the eight stages is approved.
+
+Owner: for people who do not pay, "limited projects & sessions, and limited boss & worker agents just make the judgement for what will be a good bargain for the user". Ruling (made at his word; he has not yet seen the numbers): Free is 3 Workspaces, 5 open Sessions in each, one Lead with 3 workers, 4 Agents with the Chief of Staff, 3 published links and 1 live link; everything else is unlimited. Pro is $9.99 a month, $99 a year or $199 once, on two computers, refunded within 30 days. Hosted models come in three monthly sizes ($20, $50, $100) with top-up packs ($10, $25) and a small starter credit ([Free and Pro](../product/free-and-pro.md)). Cost if wrong: numbers change before stage 7.
+
+Owner: "Mac version after". Ruling: Windows 11 first; a Mac version after the first public release.
+
+Owner: hosted models "in the first release". Ruling: they are part of stage 7. GwizaApp sells model usage from its first day in public, so the model companies' terms for that, a payment company and a guard against misuse are settled in stage 7's design. Cost if wrong: the release waits for them.
+
+Owner: "can we build everything and send the letters later?" Ruling: yes. Building needs nobody's answer. The two letters, to Anthropic and to OpenAI, go out before the first public release. Until an answer comes, each vendor program has a switch that can turn it off for everyone, so a "no" changes a switch and not the app. Cost if wrong: stage 2 is changed for one vendor after its answer.
+
+Owner: "everywhere it will be GwizaApp except only the bot features". Ruling: the app, the installer, the website and the documents say GwizaApp; GwizaBot is the name of the standing staff of Agents inside it ([decision 0007](0007-the-name-gwizaapp-and-gwizabot.md)). His yes is also taken for the words of the [glossary](../GLOSSARY.md): Workspace, Session, Lead, Worker, Plugin, Connector, Library, Store, Free, Pro. Cost if wrong: a word changes on the screens.
+
+Owner: "I want everything only related to GwizaApp", in a new folder that becomes its repository, with "no other company" mentioned. Ruling: this repository is that folder. Its documents are written new, describe GwizaApp in its own words, and name no other product ([decision 0006](0006-nothing-from-another-product.md)). Two kinds of outside names remain, both on purpose: the services GwizaApp connects to (Claude Code, Codex, a person's mail), because they are features; and the open-source engine it is built on, in the engineering notes and the licence file only, because its licence asks for the credit and builders must know it. Cost if wrong: a name is removed from a page.
+
+Ruling (made for the Owner): the app's source and its documents live in one repository, so that there is one place to work from. The source keeps its whole history, so the engine's updates can still be taken. The records of the earlier build stay where they were, private, and are not carried in: they name other products throughout. Cost if wrong: a document is fetched from the old record and rewritten here.
+
+## Open
+
+- The Owner's approval of [the features](../product/features.md) as the final list, and his yes to the numbers in [Free and Pro](../product/free-and-pro.md).
+- After that: the design of stage 1.

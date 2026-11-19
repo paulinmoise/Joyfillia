@@ -1,6 +1,6 @@
 """Install GwizaBot's Brain add-on into the data folder and attach every Agent to it.
 
-Run from the fork's root with Hermes's pinned tools active (see GWIZABOT.md):
+Run from the fork's root with Hermes's pinned tools active (see GWIZAAPP.md):
 
     python gwizabot-engine/install.py
 

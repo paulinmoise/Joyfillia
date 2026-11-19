@@ -1,5 +1,5 @@
 /* GwizaBot design tokens inside the Hermes desktop app: colour, type, radius,
-   shadow and glass. Documented in the GwizaBot docs repository (ui/DESIGN.md).
+   shadow and glass. Documented in design/kit/DESIGN.md.
 
    Unlike the standalone preview, this file adds to Hermes's and Tailwind's
    tokens and never switches a group off: Hermes's own screens depend on them.

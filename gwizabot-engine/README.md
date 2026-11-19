@@ -1,12 +1,12 @@
 # gwizabot-engine
 
-GwizaBot's own code for the Hermes engine. Nothing here is inside an engine folder, and the engine itself is not edited.
+GwizaApp's own code for the engine: the Brain, Approval, Budgets and Missions of GwizaBot, the staff of Agents. Nothing here is inside an engine folder, and the engine itself is not edited.
 
-`addon/gwizabot/` is the Brain: a Hermes memory add-on that every Agent loads, plus the web API the Brain screen calls. Hermes loads a memory add-on from each Agent's own data folder, so the add-on is installed by copying it there. The design is in the docs repository: `docs/adr/0005-one-copied-add-on-one-shared-store.md`.
+`addon/gwizabot/` is the Brain: a Hermes memory add-on that every Agent loads, plus the web API the Brain screen calls. Hermes loads a memory add-on from each Agent's own data folder, so the add-on is installed by copying it there. The decision is in `docs/decisions/0002-one-brain-in-one-shared-store.md`.
 
 ## Install into the data folder
 
-With Hermes's pinned tools active (see `GWIZABOT.md`), from the fork's root:
+With Hermes's pinned tools active (see `GWIZAAPP.md`), from the fork's root:
 
 ```powershell
 python gwizabot-engine/install.py
