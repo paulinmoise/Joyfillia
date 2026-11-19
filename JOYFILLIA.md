@@ -37,6 +37,8 @@ The data folder holds a Company: its Agents, their keys and the Brain. It is nev
 
 The app was first started from this repository's own folder on 19 November 2026, and the checks below were run here the same day.
 
+After the engine is restarted, an app that was already open does not find it again: close the app and start it again.
+
 Before starting it, make sure no app from another folder is running on the same data folder: the development server's address and the engine are shared, so a second app shows the first one's screens. Closing the app's window leaves the engine running; `python -m hermes_cli.main gateway stop` (with `HERMES_HOME` set and the tools active) stops it, and the next start of the app starts a new one from this folder.
 
 ## Checks
@@ -58,7 +60,7 @@ The add-on's tests run on the Python of the test environment, which activation p
 
 They never touch a real data folder.
 
-What these checks gave on their first run from this folder, and which failures are known and not ours, is in [what is built](docs/engineering/what-is-built.md#the-checks-run-from-this-repositorys-folder-19-november-2026). A full `test:ui` takes about 40 minutes; `pnpm exec vitest run --project ui src/plugins/joybot` runs only our own screens' tests, in about a minute.
+What these checks gave on their first run from this folder, and which failures are known and not ours, is in [what is built](docs/engineering/what-is-built.md#the-checks-run-from-this-repositorys-folder-19-november-2026). Close the app before a full run: three tests of the engine's app fail only when something else is running beside them. A full `test:ui` takes about 40 minutes; `pnpm exec vitest run --project ui src/plugins/joybot` runs only our own screens' tests, in about a minute.
 
 ## Before any engine restart
 

@@ -164,5 +164,6 @@ Ruling (made for the Owner): the banner and the sound when an Agent finishes or 
 
 ## Open
 
+- The Owner's own first run on a new data folder, with his key, timed against 15 minutes (step 8 of [the plan](../plan/stage-1-plan.md)).
+- The Owner's word on what stage 1 leaves unbuilt ([where it stands](../engineering/what-is-built.md#stage-1-where-it-stands-20-november-2026)): build it before stage 1 is called finished, or carry it into the stages that follow.
 - The folders on the Owner's computer still carry the earlier names; he renames them when no other agent is running in them.
-- Stage 1 is being built by [its plan](../plan/stage-1-plan.md). Step 1, the name, is built. Steps 1 to 7 are built, step 6 in part. Next: the full checks, then step 8, the Owner's own first run, which only he can do.

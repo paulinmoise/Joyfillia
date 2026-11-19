@@ -224,7 +224,7 @@ Built: Home, in the place of the page that was called Mission Control.
 - The date and the Company's spending are no longer on the page: the bar has the date and the list has the spending.
 - **A Workspace's amount.** Spending is recorded by Agent, so a Workspace's amount is its Members'. It is shown only when every Member belongs to that Workspace alone; otherwise no amount is shown, because an Agent in two Workspaces would be counted twice.
 - **Different from the drawing.** No "Free", "See Pro" or count of Workspaces (stage 7), no Library tile, no "Answer my inbox" start (it needs the connected mail of stage 5), no "On your plan" and no choice of Workspace in the box. A row shows "2 Agents" where the drawing says "3 Sessions", until Sessions exist (step 5). The Missions card keeps its "New Mission" button, which the drawing does not show.
-- **Not done.** The page still has the address and the file names of Mission Control inside the code; nobody sees them. They are renamed with step 5, when the routes are touched anyway.
+- **Not done.** The page still has the address and the file names of Mission Control inside the code; nobody sees them. They were not renamed in step 5 either: the routes were not touched there. It is a tidy-up of names only, left for the start of the next piece of work.
 
 ## Stage 1, step 4: a Workspace is a folder (19 November 2026)
 
@@ -327,4 +327,35 @@ Built: quick actions, and the switch for the sound.
 - **Checks.** 1,062 tests pass; types and lint pass. On the real app Ctrl K, pressed as a real key, opened Joyfillia's box and not the engine app's.
 - **Not checked.** That a banner appears and a sound is heard when an Agent finishes while the window is behind another: the checks cannot see the computer's banners or hear. It is for the Owner's own first run.
 - **Different from the drawing.** No file in "Go to" (finding a file is not built). No "Ctrl N" beside New Session. Commands typed with `/` in the message box are the engine app's own and were not looked at.
+
+## Stage 1: the full checks at the end of step 7 (20 November 2026)
+
+Run with the app closed, one after another.
+
+| Check | Result |
+|---|---|
+| The engine's folders against release `v0.23.1` | Unchanged |
+| Types and lint | Pass |
+| Every screen test (`test:ui`) | 14,676 tests: 14,673 pass, 2 are skipped by the engine's app, 1 fails. The one is the known test of the engine's app that starts `sh`, which this computer does not have |
+| The add-on's tests | 1,182 pass |
+| The platform tests (`test:desktop:platforms`) | 4,207 tests: 40 fail, in 25 files of the engine's app. 37 are the known ones (Linux and Mac, packaging and signing, SSH, the computer's own Python). 3 more, in two files, failed in the full run and pass when the two files are run alone |
+
+None of the failures is in Joyfillia's own parts.
+
+## Stage 1: where it stands (20 November 2026)
+
+Steps 1 to 7 of [the plan](../plan/stage-1-plan.md) are built. Step 8, the Owner's own timed first run, is his to do.
+
+**What the design's "how it is known to be done" says, line by line:**
+
+| The design asks | Where it stands |
+|---|---|
+| The Owner, on a new data folder, makes a Workspace from an empty folder, starts a Session, asks for a landing page and sees it in the preview, without help | Each part was tried on the development data folder. The whole path on a new data folder, by the Owner, is step 8 |
+| He closes the app in the middle and finds the Session as he left it | Sessions are the engine's own conversations and were found again after every restart of the app during the building. Not tried in the middle of an Agent's work |
+| A send from a Session still waits for his Approval, and a Budget still stops spending | The guard was not changed for sends or Budgets, and its tests pass. Not tried again from a Session on the real app |
+| In a 1280 x 720 window everything can be reached | The list folds and comes back from the bar. Seen at that size |
+| The checks pass for Joyfillia's own parts, and the engine's folders are unchanged | Yes, above |
+| Everything can be reached by keyboard, and nothing on the screens runs on sample data | Every new control is a button or a field with a name; a walk through the whole window with the keyboard alone was not made. Nothing runs on sample data |
+
+**Not built, of what the design of stage 1 lists** (each is named where its step is described above): reordering Sessions by hand and a list of closed ones; a third level of "Asks first"; the drawn look of the queue, of the lines under a reply and of the tool panel; a picture of the previewed page sent into the conversation; the panel filling the window; a file in quick actions; the names of Mission Control inside the code.
 

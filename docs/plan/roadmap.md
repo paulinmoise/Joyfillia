@@ -44,7 +44,7 @@ Work already known, placed in the stage it belongs to.
 
 | Stage | Open work |
 |---|---|
-| 1 | The checks of what was built last were run on the real app on 19 November 2026 and hold ([the results](../engineering/what-is-built.md#the-checks-on-the-real-app-19-november-2026)). Open: the Owner's own first run on a new data folder, with his key. A layout for a small laptop screen |
+| 1 | Built from 19 to 20 November 2026 but for the list in [what is built](../engineering/what-is-built.md). Open: the Owner's own first run on a new data folder, with his key, timed; and what that run finds |
 | 2 | Four checks before any building (below). The hand-off of a Task to Claude Code, started for the first time on the real app, with the check of the hand-offs that was not run in stage 1 |
 | 3 | The proof workflow, run on two models with quality and cost written down. A Budget for one Mission. Problems reported to the Chief of Staff. A Mission started from the box on the first screen |
 | 4 | The nightly tidy-up of the Brain |
