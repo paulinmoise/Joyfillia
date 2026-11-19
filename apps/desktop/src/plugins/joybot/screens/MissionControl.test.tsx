@@ -18,9 +18,28 @@ const hermes = vi.hoisted(() => ({
 const books = vi.hoisted(() => ({ useApprovals: vi.fn(), useSpend: vi.fn(), refresh: vi.fn() }))
 const missionsHook = vi.hoisted(() => ({ useMissions: vi.fn(), refresh: vi.fn() }))
 
+const register = vi.hoisted(() => ({
+  useWorkspaces: vi.fn((): { id: number; name: string; memberIds: string[]; readerIds: string[]; memoryCount: number }[] => [])
+}))
+
+const names = vi.hoisted(() => ({ useCompany: vi.fn((): null | { name: string; owner: string; ownerEmail: string } => null) }))
+const place = vi.hoisted(() => ({ setPlace: vi.fn() }))
+
 vi.mock('../hermes', () => hermes)
 vi.mock('../books/useBooks', () => books)
 vi.mock('../missions/useMissions', () => missionsHook)
+vi.mock('../brain/useBrain', () => register)
+vi.mock('../staff/useCompany', () => names)
+vi.mock('../shell/place', () => place)
+vi.mock('./NewWorkspaceDialog', () => ({
+  NewWorkspaceDialog: ({ onClose }: { onClose: () => void }) => (
+    <div data-testid="workspace-dialog">
+      <button onClick={onClose} type="button">
+        close the workspace dialog
+      </button>
+    </div>
+  )
+}))
 vi.mock('./NewMissionDialog', () => ({
   NewMissionDialog: ({ onClose }: { onClose: () => void }) => (
     <div role="dialog">
@@ -128,6 +147,8 @@ beforeEach(() => {
   requests([])
   spent(null)
   listed([])
+  register.useWorkspaces.mockReturnValue([])
+  names.useCompany.mockReturnValue(null)
 })
 
 afterEach(() => {
@@ -141,6 +162,21 @@ describe('MissionControl', () => {
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/^Good (morning|afternoon|evening)\.$/)
     expect(screen.getByText('One thing needs you. Everything else is moving.')).toBeTruthy()
+  })
+
+  it('greets the Owner by name once it is known', () => {
+    names.useCompany.mockReturnValue({ name: 'Moses & Co.', owner: 'Moses', ownerEmail: '' })
+    render(<MissionControl />)
+
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/^Good (morning|afternoon|evening), Moses\.$/)
+  })
+
+  it('shows the date and the spending nowhere on the page: the bar and the list have them', () => {
+    spent(spend())
+    const { container } = render(<MissionControl />)
+
+    expect(container.textContent ?? '').not.toMatch(/\$0\.42 of/)
+    expect(container.textContent ?? '').not.toMatch(/(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day \d/)
   })
 
   it('lists each Agent waiting for the Owner with a way to answer it', () => {
@@ -298,40 +334,64 @@ describe('MissionControl', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('shows what each working Agent is doing, with no picture of a screen', () => {
-    const { container } = render(<MissionControl />)
-    const card = screen.getByRole('heading', { name: 'Live' }).closest('section')
-
-    expect(card?.textContent).toContain('Frank')
-    expect(card?.textContent).toContain('Reading seller pages')
-    expect(container.querySelector('[data-live-display]')).toBeNull()
-  })
-
-  it('says so when no Agent is working', () => {
-    hermes.useAgents.mockReturnValue({ agents: [STAFF[0]], reach: 'ready' })
+  it('says so when there is no Workspace yet', () => {
     render(<MissionControl />)
 
-    expect(screen.getByText('Nothing is happening right now.')).toBeTruthy()
+    expect(screen.getByText('No Workspaces yet.')).toBeTruthy()
   })
 
-  it('shows no spending figure while it is not known', () => {
-    const { container } = render(<MissionControl />)
-
-    expect(container.textContent ?? '').not.toMatch(/\$\d/)
-  })
-
-  it('shows what was spent today against the Company Budget', () => {
-    spent(spend())
+  it('lists each Workspace with its Agents, the one that waits, and what it spent today', () => {
+    register.useWorkspaces.mockReturnValue([
+      { id: 1, name: 'MenyaAI', memberIds: ['frank', 'teta'], readerIds: [], memoryCount: 0 },
+      { id: 2, name: 'Bakery', memberIds: [], readerIds: [], memoryCount: 0 }
+    ])
+    spent(spend({ byAgent: { frank: 0.42, teta: 1.42 } }))
     render(<MissionControl />)
 
-    expect(screen.getByText('$0.42 of $2.00 today')).toBeTruthy()
+    const menya = screen.getByRole('button', { name: 'Show MenyaAI in the list' })
+
+    expect(menya.textContent).toContain('2 Agents')
+    expect(menya.textContent).toContain('Teta waits for you')
+    expect(within(menya).getByLabelText('$1.84 spent today')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Show Bakery in the list' }).textContent).toContain('No Agents yet')
+
+    fireEvent.click(menya)
+    expect(place.setPlace).toHaveBeenCalledWith(1)
   })
 
-  it('shows what was spent with no Budget set', () => {
-    spent(spend({ budgets: { companyPerDay: null, agentPerDay: null } }))
+  it('offers to make a new Workspace from its card', () => {
     render(<MissionControl />)
 
-    expect(screen.getByText('$0.42 today')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'New Workspace' }))
+    expect(screen.getByTestId('workspace-dialog')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'close the workspace dialog' }))
+    expect(screen.queryByTestId('workspace-dialog')).toBeNull()
+  })
+
+  it('shows no amount for a Workspace while spending is not known', () => {
+    register.useWorkspaces.mockReturnValue([{ id: 1, name: 'MenyaAI', memberIds: ['frank'], readerIds: [], memoryCount: 0 }])
+    render(<MissionControl />)
+
+    expect(screen.getByRole('button', { name: 'Show MenyaAI in the list' }).textContent).not.toMatch(/\$/)
+  })
+
+  it('puts the first words of a start in the box, for the Owner to finish', () => {
+    render(<MissionControl />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Research an idea' }))
+    expect((field() as HTMLInputElement).value).toBe('Research this idea for me: ')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Build a page' }))
+    expect((field() as HTMLInputElement).value).toBe('Build a page for ')
+    expect(hermes.sendToChiefOfStaff).not.toHaveBeenCalled()
+  })
+
+  it('offers to hire an Agent under the box', () => {
+    render(<MissionControl />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hire an Agent' }))
+    expect(hermes.openHireAgent).toHaveBeenCalled()
   })
 
   it('says which Budget is used up and offers to change it', () => {
@@ -422,7 +482,6 @@ describe('MissionControl', () => {
     render(<MissionControl />)
 
     expect(screen.queryByText(/\$0\.00/)).toBeNull()
-    expect(screen.getByText('3 calls not priced of $2.00 today')).toBeTruthy()
     expect(screen.getByText('3 calls today have no known price, so no Budget counts them.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Change Budgets' })).toBeTruthy()
   })

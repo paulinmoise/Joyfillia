@@ -134,7 +134,15 @@ Owner: on the folder on his computer, "I will change the name of the folder late
 
 Ruling (made for the Owner): the bar over the work keeps 150 px free at its right end for the three window buttons Windows draws there, which the drawings do not show. The list folds below 1360 px of window width. The conversations' tabs of the engine's app are not shown; until Sessions are in the list (step 5), a conversation that is nobody's standing one is reached only from where it was started. Cost if wrong: a number in one stylesheet, or the tabs shown again for a while.
 
+Owner: after step 2 was shown to him, "Why are you stopping to ask me? You have the whole plan, so why can't you go ahead and build everything and come back when you are done? please don't make mistakes". Ruling: the steps of an approved plan are built one after another without stopping to show each to the Owner; what would have been asked is decided, written here, and shown at the end. Each step is still checked with its tests and on the real app before the next begins. Cost if wrong: the Owner sees a choice later than he would have, and it is changed then.
+
+Ruling (made for the Owner): on Home a Workspace's spending is shown only when every one of its Members belongs to that Workspace alone. Cost if wrong: an amount is missing where one could have been worked out.
+
+Ruling (made for the Owner): a Workspace's folder may not be the data folder or inside it, nor a whole drive, and one folder belongs to one Workspace. "Start with an empty folder" makes it in a folder named Joyfillia in the Owner's own folder. The colour of a tile is one of the seven characters' colours. Cost if wrong: a rule is loosened in one function.
+
+Ruling (made for the Owner): the hold on a Workspace's folder ("Agents change files in this folder only") is built with Sessions in step 5, because only a Session knows which Workspace its work belongs to; the line is not shown in New Workspace until it is true. Cost if wrong: none, it is an order of work.
+
 ## Open
 
 - The folders on the Owner's computer still carry the earlier names; he renames them when no other agent is running in them.
-- Stage 1 is being built by [its plan](../plan/stage-1-plan.md). Step 1, the name, is built. Step 2, the window in four parts, is built except for the long test runs' result. Next: the rest of the measuring, then step 3, Home.
+- Stage 1 is being built by [its plan](../plan/stage-1-plan.md). Step 1, the name, is built. Steps 1 to 4 are built. Next: step 5, Sessions, the conversation and the message box.

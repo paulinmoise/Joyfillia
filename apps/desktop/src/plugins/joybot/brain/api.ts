@@ -29,6 +29,19 @@ export interface Workspace {
   /** Agents that only read it. */
   readerIds: string[]
   memoryCount: number
+  /** The folder its Agents work in. Null for a Workspace made before it had one. */
+  folder?: null | string
+  /** The colour of its tile, as the name of one of the characters. Null: the screens choose. */
+  tint?: null | string
+}
+
+/** What the Owner should know about a folder before a Workspace is made of it. */
+export interface FolderLook {
+  path: string
+  /** Files in it and below it, counted up to a thousand. */
+  files: number
+  /** True when there are more than were counted. */
+  more: boolean
 }
 
 export interface BrainProblem {
@@ -80,6 +93,8 @@ interface WireWorkspace {
   member_ids: string[]
   reader_ids: string[]
   memory_count: number
+  folder?: null | string
+  tint?: null | string
 }
 
 type WireSummary =
@@ -137,7 +152,9 @@ function toWorkspace(wire: WireWorkspace): Workspace {
     name: wire.name,
     memberIds: wire.member_ids,
     readerIds: wire.reader_ids,
-    memoryCount: wire.memory_count
+    memoryCount: wire.memory_count,
+    folder: wire.folder ?? null,
+    tint: wire.tint ?? null
   }
 }
 
@@ -209,8 +226,26 @@ export const brainApi = {
     await call(`/memories/${id}`, { method: 'DELETE' })
   },
 
-  async createWorkspace(name: string): Promise<Workspace> {
-    return toWorkspace((await call<{ workspace: WireWorkspace }>('/workspaces', { method: 'POST', body: { name } })).workspace)
+  /** With a folder, the engine checks it first and refuses in words. */
+  async createWorkspace(name: string, place?: { folder: string; tint?: string }): Promise<Workspace> {
+    const body = place ? { name, folder: place.folder, ...(place.tint ? { tint: place.tint } : {}) } : { name }
+
+    return toWorkspace((await call<{ workspace: WireWorkspace }>('/workspaces', { method: 'POST', body })).workspace)
+  },
+
+  /** Give a Workspace its folder, or move it to another. */
+  async setWorkspaceFolder(id: number, folder: string): Promise<Workspace> {
+    return toWorkspace((await call<{ workspace: WireWorkspace }>(`/workspaces/${id}`, { method: 'PATCH', body: { folder } })).workspace)
+  },
+
+  /** Counts what is in a folder. Nothing is changed. Refused in words when no Workspace may live there. */
+  async lookAtFolder(path: string): Promise<FolderLook> {
+    return call<FolderLook>('/folders/look', { method: 'POST', body: { path } })
+  },
+
+  /** Makes an empty folder named after the Workspace, in the Owner's own folder. */
+  async newFolder(name: string): Promise<FolderLook> {
+    return call<FolderLook>('/folders/new', { method: 'POST', body: { name } })
   },
 
   async saveWorkspace(id: number, change: { name?: string; memberIds?: string[]; readerIds?: string[] }): Promise<Workspace> {

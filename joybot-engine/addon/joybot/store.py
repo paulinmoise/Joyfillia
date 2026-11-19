@@ -8,6 +8,9 @@ write is one short transaction and opening retries while another program holds t
 from __future__ import annotations
 
 import json
+import ntpath
+import os
+import posixpath
 import re
 import sqlite3
 import threading
@@ -98,6 +101,10 @@ class Workspace:
     reader_ids: tuple[str, ...]
     """Agents that only read it."""
     memory_count: int
+    folder: str | None = None
+    """The folder its Agents work in. None for a Workspace made before it had one."""
+    tint: str | None = None
+    """The colour of its tile, as the name of one of the characters. None: the screens choose."""
 
 
 def fts_query(text: str, *, prefix: bool = False, drop_common: bool = False) -> str:
@@ -372,6 +379,11 @@ _SCHEMA = (
         """,
         "CREATE INDEX handoffs_running ON handoffs (ended_at, started_at)",
     ),
+    # A Workspace is a folder on the Owner's computer, with a tile of one colour.
+    (
+        "ALTER TABLE workspaces ADD COLUMN folder TEXT",
+        "ALTER TABLE workspaces ADD COLUMN tint TEXT",
+    ),
 )
 
 _COLUMNS = (
@@ -416,6 +428,33 @@ def _checked_name(name: str) -> str:
     if len(name) > MAX_WORKSPACE_NAME:
         raise ValueError(f"A Workspace name can be at most {MAX_WORKSPACE_NAME} characters.")
     return name
+
+
+MAX_FOLDER = 500
+TINTS = ("stella", "frank", "shema", "teta", "ganza", "mutoni", "kagabo")
+"""The colours a tile may have: the characters', by their names."""
+
+
+def _checked_folder(folder: str) -> str:
+    """A folder as it is kept: a whole path, in one spelling. Whether it exists is not the store's to know."""
+    folder = folder.strip() if isinstance(folder, str) else ""
+    if not folder:
+        raise ValueError("A Workspace needs a folder.")
+    if len(folder) > MAX_FOLDER or "\n" in folder or "\r" in folder:
+        raise ValueError("That is not the path of a folder.")
+    if not (ntpath.isabs(folder) or posixpath.isabs(folder)):
+        raise ValueError("Give the whole path of the folder, from the drive down.")
+    return os.path.normpath(folder)
+
+
+def _same_folder(one: str, other: str) -> bool:
+    return os.path.normcase(os.path.normpath(one)) == os.path.normcase(os.path.normpath(other))
+
+
+def _checked_tint(tint: str) -> str:
+    if tint not in TINTS:
+        raise ValueError("Pick one of the colours.")
+    return tint
 
 
 def _agent_ids(agent_ids: Iterable[str]) -> list[str]:
@@ -720,7 +759,7 @@ class BrainStore:
         """Every Workspace, oldest first."""
         with self._lock:
             rows = self._db.execute(
-                "SELECT w.id, w.name, (SELECT count(*) FROM memories m WHERE m.workspace_id = w.id)"
+                "SELECT w.id, w.name, (SELECT count(*) FROM memories m WHERE m.workspace_id = w.id), w.folder, w.tint"
                 " FROM workspaces w ORDER BY w.id"
             ).fetchall()
             agents = self._db.execute(
@@ -733,8 +772,10 @@ class BrainStore:
                 member_ids=tuple(a for w, a, role in agents if w == ident and role == "member"),
                 reader_ids=tuple(a for w, a, role in agents if w == ident and role == "reader"),
                 memory_count=count,
+                folder=folder,
+                tint=tint,
             )
-            for ident, name, count in rows
+            for ident, name, count, folder, tint in rows
         ]
 
     def _workspace(self, workspace_id: int) -> Workspace:
@@ -743,18 +784,52 @@ class BrainStore:
                 return workspace
         raise LookupError(f"There is no Workspace {workspace_id}.")
 
-    def create_workspace(self, name: str) -> Workspace:
+    def create_workspace(self, name: str, *, folder: str | None = None, tint: str | None = None) -> Workspace:
         name = _checked_name(name)
+        folder = None if folder is None else _checked_folder(folder)
+        tint = None if tint is None else _checked_tint(tint)
 
         def work(db: sqlite3.Connection) -> int:
+            if folder is not None:
+                self._folder_is_free(db, folder, but_for=None)
             try:
                 return db.execute(
-                    "INSERT INTO workspaces (name, created_at) VALUES (?, ?)", (name, self._now())
+                    "INSERT INTO workspaces (name, created_at, folder, tint) VALUES (?, ?, ?, ?)",
+                    (name, self._now(), folder, tint),
                 ).lastrowid
             except sqlite3.IntegrityError:
                 raise ValueError(f'There is already a Workspace called "{name}".') from None
 
         return self._workspace(self.write(work))
+
+    @staticmethod
+    def _folder_is_free(db: sqlite3.Connection, folder: str, *, but_for: int | None) -> None:
+        """One folder is one Workspace's. Compared the way the computer compares paths."""
+        for ident, name, taken in db.execute("SELECT id, name, folder FROM workspaces WHERE folder IS NOT NULL"):
+            if ident != but_for and _same_folder(taken, folder):
+                raise ValueError(f'That folder already belongs to the Workspace "{name}".')
+
+    def set_folder(self, workspace_id: int, folder: str) -> Workspace:
+        """Give a Workspace its folder, or move it to another."""
+        folder = _checked_folder(folder)
+
+        def work(db: sqlite3.Connection) -> None:
+            self._folder_is_free(db, folder, but_for=workspace_id)
+            if db.execute("UPDATE workspaces SET folder = ? WHERE id = ?", (folder, workspace_id)).rowcount == 0:
+                raise LookupError(f"There is no Workspace {workspace_id}.")
+
+        self.write(work)
+        return self._workspace(workspace_id)
+
+    def set_tint(self, workspace_id: int, tint: str) -> Workspace:
+        tint = _checked_tint(tint)
+
+        def work(db: sqlite3.Connection) -> None:
+            if db.execute("UPDATE workspaces SET tint = ? WHERE id = ?", (tint, workspace_id)).rowcount == 0:
+                raise LookupError(f"There is no Workspace {workspace_id}.")
+
+        self.write(work)
+        return self._workspace(workspace_id)
 
     def rename_workspace(self, workspace_id: int, name: str) -> Workspace:
         name = _checked_name(name)

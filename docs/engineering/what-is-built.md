@@ -19,7 +19,7 @@ In this page "the engine" is the engine named in [foundations](foundations.md).
 | Its tests | beside each screen (`*.test.ts`, `*.test.tsx`); `joybot-engine/tests/` |
 | The marked edits to the engine app's desktop files | `git grep -n "JOYBOT:"` |
 
-The add-on is at version 32.
+The add-on is at version 33.
 
 ## The app and its look
 
@@ -212,7 +212,28 @@ Built: the one bar over the work, and the narrow window.
 - **The bar.** Fixed to the top of the window beside the left side. It names what is open (Home with today's date, Approvals, the Brain, Settings, a Mission, an Agent's conversation with its face, or "Session") and carries the button to Approvals, which is yellow only while something waits, with the count. The window is moved by dragging the bar. The engine app's own top strip, its tools and its status line are not shown in JoyBot's skin.
 - **The narrow window.** Below 1360 px of width the list folds away and the rail stays, with the Owner as a round picture at its foot. A button at the start of the bar lays the list over the work; choosing something, or clicking beside it, takes it away.
 - **How.** One stylesheet of JoyBot's own (`ui/shell.css`) hides the engine app's strip and makes room for the bar, hanging on five names in the engine app's markup: `data-titlebar-cluster`, `data-slot='statusbar'`, `data-tree-group`, `data-panel-header`, `data-tree-split`. They are not promised to stay; if one moves, the frame falls back to the engine app's own. One line in `styles.css` loads it. The bar and the list are drawn by the left side's own part, so no file of the engine app was changed for them.
-- **Checks.** Our own screens: 755 tests pass. Types and lint pass. Seen on the real app at 1440 x 900, at 1280 x 720 and at the window's own size. The full run of every screen test and the platform run were started after this was written; their result is added below when they end.
+- **Checks.** Our own screens: 755 tests pass. Types and lint pass. Seen on the real app at 1440 x 900, at 1280 x 720 and at the window's own size. The full run of every screen test (14,561 tests) then gave 10 failures: the one known test of the engine's app that needs `sh`; three tests of the engine app's preferences, which pass when run alone and failed while other checks ran beside them; and six of our own that were half-written at that moment and pass now. The platform run gave 39 failures, all in the 24 files of the engine's app that failed before.
 - **Different from the drawings.** The bar keeps 150 px free at its right end, where Windows draws its three window buttons; the drawings show none. The button reads "Approvals", not "Inbox", until stage 5. No Search field yet (step 7) and no tools in the bar (step 6). Home's own page still shows its date and its spending under the bar a second time; Home is drawn again in step 3.
 - **Not done in step 2.** The tool panel has no frame of its own yet: the engine app's files and terminal panels are closed, and get JoyBot's look in step 6. The tabs of conversations are not shown any more; Sessions take their place in the list in step 5. Until then a conversation that is nobody's standing one can be reached only from where it was started.
 
+## Stage 1, step 3: Home (19 November 2026)
+
+Built: Home, in the place of the page that was called Mission Control.
+
+- The greeting, with the Owner's name once it is known. What needs the Owner. The Workspaces, each with its tile, how many Agents it has, the Agent the Owner should hear about first, and what it spent today. The Missions. The box to the Chief of Staff, with three starts under it: two put their first words in the box, the third hires an Agent.
+- The date and the Company's spending are no longer on the page: the bar has the date and the list has the spending.
+- **A Workspace's amount.** Spending is recorded by Agent, so a Workspace's amount is its Members'. It is shown only when every Member belongs to that Workspace alone; otherwise no amount is shown, because an Agent in two Workspaces would be counted twice.
+- **Different from the drawing.** No "Free", "See Pro" or count of Workspaces (stage 7), no Library tile, no "Answer my inbox" start (it needs the connected mail of stage 5), no "On your plan" and no choice of Workspace in the box. A row shows "2 Agents" where the drawing says "3 Sessions", until Sessions exist (step 5). The Missions card keeps its "New Mission" button, which the drawing does not show.
+- **Not done.** The page still has the address and the file names of Mission Control inside the code; nobody sees them. They are renamed with step 5, when the routes are touched anyway.
+
+## Stage 1, step 4: a Workspace is a folder (19 November 2026)
+
+Built: New Workspace, and the folder a Workspace keeps.
+
+- **In the store.** A Workspace has a folder and the colour of its tile (two new fields; the store brings an older file up to date by itself, and a test proves it keeps its Workspaces). One folder belongs to one Workspace.
+- **In the Owner's web API.** A Workspace is made with its folder and colour, or given a folder later. Before anything is made the engine looks at the folder: it must exist, be a whole path, not be the data folder or inside it, and not be a whole drive. Two helpers: one counts the files in a folder and changes nothing; one makes an empty folder named after the Workspace, in a folder named Joyfillia in the Owner's own folder.
+- **On the screens.** New Workspace as drawn: the folder with "Choose a folder" (the computer's own window) and "Start with an empty folder", how many files are in it already, the name, the tile and its seven colours. It opens from the "+" on the rail and from "New" on Home. A Workspace made before folders asks for its folder when its tile is chosen, and says so in its list until it has one. A new Workspace is on the rail at once.
+- **Checks.** The add-on: 1,159 tests pass. Our own screens: 787 pass. Types and lint pass; the engine's folders unchanged. On the real app: the dialog opens; the real engine counted a test folder's two files and refused the data folder and a folder that does not exist, in the drawn words.
+- **Not checked on the real app.** Making a Workspace to the end: a Workspace cannot be deleted yet, and the Owner's Company should not get a test Workspace it cannot lose. The computer's own folder window cannot be driven by the checks. Both are covered by tests, and by the Owner's own first run (step 8).
+- **Different from the drawing.** The line "Agents change files in this folder only" is not shown yet: it becomes true with the guard of step 5 and is shown from then. No "On your plan" and no count of Workspaces "on Free".
+- **Found.** After an engine restart the running app did not find the engine again by itself ("Starting your Agents…" for several minutes); closing and starting the app put it right. It is the engine app's own behaviour and is noted for the Owner's first run.

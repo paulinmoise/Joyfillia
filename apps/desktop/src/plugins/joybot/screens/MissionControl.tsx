@@ -1,43 +1,39 @@
-import { type FormEvent, type ReactNode, useState } from 'react'
+import { type FormEvent, type ReactNode, useRef, useState } from 'react'
 
 import { faceOf, type JoyAgent } from '../agents'
-import type { ApprovalRequest, Spend } from '../books/api'
-import { budgetReasons, dollars, spentLabel, unpricedReason } from '../books/model'
+import type { ApprovalRequest } from '../books/api'
+import { budgetReasons, unpricedReason } from '../books/model'
 import { type Answers, useAnswers } from '../books/useAnswers'
 import { useApprovals, useSpend } from '../books/useBooks'
 import { useNow } from '../clock'
 import { goTo, missionPath, openAgentChat, openHireAgent, sendToChiefOfStaff, useAgents } from '../hermes'
 import { t } from '../i18n'
-import { greeting, liveNow, summaryLine, todayLine, waitingBesides } from '../missionControl'
+import { greeting, summaryLine, waitingBesides, workspaceRows } from '../missionControl'
 import type { MissionLine } from '../missions/api'
 import { isFinished, lineLabel, needsOwner, planningStopped } from '../missions/model'
 import { useMissions } from '../missions/useMissions'
+import { setPlace } from '../shell/place'
+import { noteSavedWorkspace, useAllWorkspaces } from '../shell/workspaces'
+import { useCompany } from '../staff/useCompany'
 import { cn } from '../ui/cn'
 import { AGENT_BG } from '../ui/components/agentColor'
 import { AlertBadge, CountBadge, StatusDot } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Glass } from '../ui/components/Glass'
-import { IconArrowUp, IconCheck } from '../ui/components/icons'
+import { IconArrowUp, IconCheck, IconDoc, IconPlus, IconSearch } from '../ui/components/icons'
 import { type Segment, SegmentBar } from '../ui/components/Progress'
 import { Mascot } from '../ui/mascots/Mascot'
 import type { MascotName } from '../ui/mascots/names'
 
+import { HomeWorkspaces } from './HomeWorkspaces'
 import { NewMissionDialog } from './NewMissionDialog'
+import { NewWorkspaceDialog } from './NewWorkspaceDialog'
 
 const text = t.missionControl
 const missionText = t.missions
 const shell = t.shell
 const APPROVALS = '/approvals'
 const SETTINGS = '/joybot-settings'
-
-/** "$0.42 of $2.00 today", or "$0.42 today" when the Company has no Budget. */
-function spentLine(spend: Spend): string {
-  const budget = spend.budgets.companyPerDay
-
-  const spent = spentLabel(spend.company, spend.unpricedCalls, spend.onPlanCalls)
-
-  return budget === null ? text.status.spentOnly(spent) : text.status.spent(spent, dollars(budget))
-}
 
 /** The Owner's home page: what needs them, what is moving, and a box to tell the Chief of Staff what they need. */
 export function MissionControl() {
@@ -59,38 +55,15 @@ export function MissionControl() {
   // A Mission only the Owner can move on: theirs to decide, failed, or one nobody could plan.
   const missionsNeeding = missions.lines.filter(line => needsOwner(line, now.getTime()))
   const needing = requests.length + waiting.length + paused.length + missionsNeeding.length
-  const working = liveNow(agents)
+  const company = useCompany()
+  const workspaces = workspaceRows(useAllWorkspaces(), agents, spend?.byAgent ?? null)
+  const [makingWorkspace, setMakingWorkspace] = useState(false)
   const chief = agents.find(agent => agent.mascot === 'stella')
   // With Agents to show, the greeting, the cards and the message box share the height as on the drawing.
   const staffed = reach === 'ready' && agents.length > 0
 
   return (
     <div className="canvas-paper flex h-full min-h-0 flex-col overflow-y-auto p-3 pl-1.5 text-ink">
-      <header className="flex w-full shrink-0 items-center justify-between pt-1 pr-1 pl-2">
-        <Glass className="flex h-[42px] items-center rounded-field px-3.5">
-          <span className="text-body font-semibold whitespace-nowrap text-ink-quiet">{todayLine(now)}</span>
-        </Glass>
-        {reach === 'ready' && agents.length > 0 && (
-          <Glass className="flex h-[42px] items-center gap-2 rounded-field pr-1.5 pl-3.5">
-            <span className="pr-1 text-small font-semibold whitespace-nowrap text-ink-mid">{text.status.working(working.length)}</span>
-            {/* Only an amount that was counted is shown. Until then there is no figure at all. */}
-            {spend && (
-              <span className="border-l border-ink/12 pr-1 pl-2.5 text-small font-semibold whitespace-nowrap text-ink-mid tabular-nums">
-                {spentLine(spend)}
-              </span>
-            )}
-            {needing > 0 && (
-              <span className="flex items-center gap-1.5 rounded-tile bg-signal py-[5px] pr-2.5 pl-3 text-small font-bold">
-                {text.status.needsYou}
-                <CountBadge size={18} tone="ink">
-                  {needing}
-                </CountBadge>
-              </span>
-            )}
-          </Glass>
-        )}
-      </header>
-
       <div
         className={cn(
           'flex w-full flex-1 flex-col items-center gap-6 pt-[34px] pr-1 pl-3',
@@ -98,8 +71,7 @@ export function MissionControl() {
         )}
       >
         <div className="flex shrink-0 flex-col items-center gap-1 text-center">
-          {/* The Owner's name joins the greeting once setup has asked for it. */}
-          <h1 className="font-display text-display font-semibold tracking-display">{greeting(now.getHours(), '')}</h1>
+          <h1 className="font-display text-display font-semibold tracking-display">{greeting(now.getHours(), company?.owner ?? '')}</h1>
           {reach === 'ready' && <p className="text-lead text-ink-soft">{summaryLine(agents, needing)}</p>}
         </div>
 
@@ -125,10 +97,33 @@ export function MissionControl() {
                 requests={requests}
                 waiting={waiting}
               />
+              <Card
+                title={text.workspaces.title}
+                trailing={
+                  <button
+                    aria-label={text.workspaces.addLabel}
+                    className="ml-auto text-small font-bold underline decoration-1"
+                    onClick={() => setMakingWorkspace(true)}
+                    type="button"
+                  >
+                    {text.workspaces.add}
+                  </button>
+                }
+              >
+                <HomeWorkspaces rows={workspaces} />
+              </Card>
               <Missions agents={agents} missions={missions} names={names} now={now.getTime()} />
-              <Live working={working} />
             </div>
             <Composer chief={chief} />
+            {makingWorkspace && (
+              <NewWorkspaceDialog
+                onClose={() => setMakingWorkspace(false)}
+                onSaved={saved => {
+                  noteSavedWorkspace(saved)
+                  setPlace(saved.id)
+                }}
+              />
+            )}
           </>
         )}
       </div>
@@ -397,35 +392,19 @@ function WaitingAgent({ agent }: { agent: JoyAgent }) {
   )
 }
 
-function Live({ working }: { working: JoyAgent[] }) {
-  return (
-    <Card title={text.live.title}>
-      {working.length === 0 ? (
-        <p className="border-t border-ink/12 pt-3 text-body text-ink-soft">{text.live.none}</p>
-      ) : (
-        <ul className="flex flex-col">
-          {working.map(agent => (
-            <li className="flex items-start gap-2.5 border-t border-ink/12 py-3 last:pb-0" key={agent.id}>
-              <Mascot mood="working" name={agent.mascot} size={32} />
-              <p className="min-w-0 flex-1 text-body">
-                <span className="font-bold">{agent.name}</span>{' '}
-                <span className="text-ink-soft">{agent.status || text.live.working}</span>
-              </p>
-              <StatusDot className={cn('mt-1.5', AGENT_BG[agent.mascot])} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
-  )
-}
-
 function Composer({ chief }: { chief: JoyAgent | undefined }) {
   const [message, setMessage] = useState('')
   const [failed, setFailed] = useState(false)
   const [sending, setSending] = useState(false)
   const name = chief?.name ?? shell.roster.chiefOfStaff.name
   const ready = message.trim().length > 0 && !sending
+  const field = useRef<HTMLInputElement>(null)
+
+  // A start puts its first words in the box and leaves the rest to the Owner.
+  const start = (words: string) => {
+    setMessage(words)
+    field.current?.focus()
+  }
 
   const send = (event: FormEvent) => {
     event.preventDefault()
@@ -453,6 +432,7 @@ function Composer({ chief }: { chief: JoyAgent | undefined }) {
           className="w-full bg-transparent pr-2 text-body-lg leading-[22px] outline-none placeholder:text-placeholder"
           onChange={event => setMessage(event.target.value)}
           placeholder={text.composer.placeholder(name)}
+          ref={field}
           value={message}
         />
         <div className="flex items-center justify-between">
@@ -475,6 +455,25 @@ function Composer({ chief }: { chief: JoyAgent | undefined }) {
           {text.composer.failed}
         </p>
       )}
+      <div aria-label={text.starters.label} className="flex flex-wrap gap-2" role="group">
+        <Starter icon={<IconSearch size={15} />} label={text.starters.research.label} onClick={() => start(text.starters.research.words)} />
+        <Starter icon={<IconDoc size={15} />} label={text.starters.page.label} onClick={() => start(text.starters.page.words)} />
+        <Starter icon={<IconPlus size={15} />} label={text.starters.hire} onClick={openHireAgent} />
+      </div>
     </Glass>
   )
 }
+
+function Starter({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
+  return (
+    <button
+      className="glass-field flex h-10 items-center gap-2 rounded-field px-3.5 text-body font-bold hover:bg-white/80"
+      onClick={onClick}
+      type="button"
+    >
+      {icon}
+      {label}
+    </button>
+  )
+}
+

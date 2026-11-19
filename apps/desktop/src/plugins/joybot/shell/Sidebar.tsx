@@ -5,7 +5,6 @@ import { dollars, spentLabel } from '../books/model'
 import { useApprovalReminders } from '../books/reminders'
 import { useApprovals, useSpend } from '../books/useBooks'
 import type { Workspace } from '../brain/api'
-import { useWorkspaces } from '../brain/useBrain'
 import {
   closeHireAgent,
   goTo,
@@ -21,6 +20,7 @@ import {
 import { HireDialog } from '../hiring/HireDialog'
 import { t } from '../i18n'
 import { AgentLookDialog } from '../screens/AgentLookDialog'
+import { NewWorkspaceDialog } from '../screens/NewWorkspaceDialog'
 import { useSetupDone } from '../setup/useSetup'
 import { useCompany } from '../staff/useCompany'
 import { cn } from '../ui/cn'
@@ -35,6 +35,7 @@ import { MASCOT_NAMES, type MascotName } from '../ui/mascots/names'
 import { Bar } from './Bar'
 import { useNarrow } from './narrow'
 import { type Place, setPlace, usePlace } from './place'
+import { noteSavedWorkspace, useAllWorkspaces } from './workspaces'
 
 const text = t.shell
 const HOME = '/mission-control'
@@ -54,7 +55,9 @@ export default function JoySidebar() {
   const path = useCurrentPath()
   const conversationId = useOpenConversationId()
   const requests = useApprovals().waiting
-  const workspaces = useWorkspaces()
+  const workspaces = useAllWorkspaces()
+  // 'new' while a Workspace is being made; a Workspace while it is being given its folder.
+  const [making, setMaking] = useState<'new' | null | Workspace>(null)
   const company = useCompany()
   const { spend } = useSpend()
   const chosen = usePlace()
@@ -143,6 +146,13 @@ export default function JoySidebar() {
         <NavItem active={path === BRAIN} icon={<IconBrain size={16} />} label={text.nav.brain} onClick={() => goTo(BRAIN)} />
       </nav>
 
+      {workspace && !workspace.folder && (
+        <div className="mx-2 mb-2 flex flex-col items-start gap-2 rounded-row bg-signal/26 px-3 py-2.5">
+          <p className="text-small font-semibold">{text.list.noFolder}</p>
+          <Button onClick={() => setMaking(workspace)}>{text.list.giveFolder}</Button>
+        </div>
+      )}
+
       {reach !== 'ready' && (
         <p className="px-4 pb-1 text-small text-ink-soft" role="status">
           {reach === 'connecting' ? text.roster.starting : text.roster.lost}
@@ -188,9 +198,25 @@ export default function JoySidebar() {
                 agents={staff.filter(agent => item.memberIds.includes(agent.id))}
                 fallback={TILE_TINTS[index % TILE_TINTS.length]}
                 key={item.id}
+                onChoose={() => {
+                  setPlace(item.id)
+
+                  // A Workspace from before folders asks for its folder when it is opened.
+                  if (!item.folder) {
+                    setMaking(item)
+                  }
+                }}
                 workspace={item}
               />
             ))}
+            <button
+              aria-label={text.rail.add}
+              className="flex size-[46px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-dashed border-ink/25 text-ink hover:bg-ink/6"
+              onClick={() => setMaking('new')}
+              type="button"
+            >
+              <IconPlus size={18} />
+            </button>
           </nav>
 
           {!narrow && list}
@@ -243,6 +269,16 @@ export default function JoySidebar() {
           </Glass>
         </>
       )}
+      {making && (
+        <NewWorkspaceDialog
+          onClose={() => setMaking(null)}
+          onSaved={saved => {
+            noteSavedWorkspace(saved)
+            setPlace(saved.id)
+          }}
+          workspace={making === 'new' ? undefined : making}
+        />
+      )}
       {hiring && <HireDialog onClose={closeHireAgent} />}
       <RosterKeeper />
     </div>
@@ -270,19 +306,23 @@ function WorkspaceTile({
   active,
   agents,
   fallback,
+  onChoose,
   workspace
 }: {
   active: boolean
   agents: JoyAgent[]
   fallback: MascotName
+  onChoose: () => void
   workspace: Workspace
 }) {
-  const tint = workspaceTint(agents) ?? fallback
+  // The colour the Owner picked, else that of one of its Agents, else one by its place in the list.
+  const picked = (MASCOT_NAMES as readonly string[]).includes(workspace.tint ?? '') ? (workspace.tint as MascotName) : undefined
+  const tint = picked ?? workspaceTint(agents) ?? fallback
   const needsOwner = agents.some(agent => agent.state === 'needs-owner')
   const working = agents.some(agent => agent.state === 'working')
 
   return (
-    <RailTile active={active} label={workspace.name} onClick={() => setPlace(workspace.id)}>
+    <RailTile active={active} label={workspace.name} onClick={onChoose}>
       <span
         className={cn(
           'flex size-[46px] items-center justify-center rounded-full font-display text-[19px] font-semibold',

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import os
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -91,7 +92,42 @@ def _workspace(workspace: Any) -> dict:
         "member_ids": list(workspace.member_ids),
         "reader_ids": list(workspace.reader_ids),
         "memory_count": workspace.memory_count,
+        "folder": workspace.folder,
+        "tint": workspace.tint,
     }
+
+
+_MOST_FILES = 1000
+_NEW_FOLDERS = "Joyfillia"
+"""Where "start with an empty folder" makes one: in a folder of this name, in the Owner's own."""
+
+
+def _existing_folder(folder: Any) -> str:
+    """The folder the Owner chose, if a Workspace may live there. Refused in words otherwise."""
+    if not isinstance(folder, str) or not folder.strip():
+        raise ValueError("A Workspace needs a folder.")
+    path = Path(folder.strip())
+    if not path.is_absolute():
+        raise ValueError("Give the whole path of the folder, from the drive down.")
+    if not path.is_dir():
+        raise ValueError("That folder does not exist.")
+    resolved, data = path.resolve(), _root().resolve()
+    # The data folder holds every Agent's keys: no Agent is given it to work in.
+    if resolved == data or data in resolved.parents:
+        raise ValueError("That folder is where Joyfillia keeps its own files. Choose another.")
+    if resolved.parent == resolved:
+        raise ValueError("A whole drive cannot be a Workspace. Choose a folder on it.")
+    return str(resolved)
+
+
+def _count_files(folder: Path) -> tuple[int, bool]:
+    """How many files are in the folder and below it, counted up to _MOST_FILES. (count, there are more)."""
+    count = 0
+    for _, _, files in os.walk(folder):
+        count += len(files)
+        if count > _MOST_FILES:
+            return _MOST_FILES, True
+    return count, False
 
 
 def _agent_list(value: Any, what: str) -> list[str]:
@@ -209,19 +245,55 @@ def delete_memory(memory_id: int) -> dict:
 
 @router.post("/workspaces")
 def create_workspace(payload: dict = Body(...)) -> dict:
+    """Make a Workspace. With a folder, it is checked first; without one, the Workspace asks for it later."""
     name = payload.get("name")
     with _store() as store, _refusals():
-        return {"workspace": _workspace(store.create_workspace(name if isinstance(name, str) else ""))}
+        folder = _existing_folder(payload["folder"]) if payload.get("folder") is not None else None
+        tint = payload.get("tint")
+        if tint is not None and not isinstance(tint, str):
+            raise ValueError("Pick one of the colours.")
+        created = store.create_workspace(name if isinstance(name, str) else "", folder=folder, tint=tint)
+        return {"workspace": _workspace(created)}
+
+
+@router.post("/folders/look")
+def look_at_folder(payload: dict = Body(...)) -> dict:
+    """What the Owner should know about a folder before a Workspace is made of it. Nothing is changed."""
+    with _refusals():
+        folder = _existing_folder(payload.get("path"))
+        files, more = _count_files(Path(folder))
+        return {"path": folder, "files": files, "more": more}
+
+
+@router.post("/folders/new")
+def new_folder(payload: dict = Body(...)) -> dict:
+    """Make an empty folder for a new Workspace, named after it, in the Owner's own folder."""
+    name = payload.get("name")
+    with _refusals():
+        name = " ".join(name.split()) if isinstance(name, str) else ""
+        # Only what every computer takes as a folder's name.
+        safe = "".join(char for char in name if char.isalnum() or char in " -_").strip()
+        if not safe:
+            raise ValueError("Give the Workspace a name first.")
+        folder = Path.home() / _NEW_FOLDERS / safe[:60]
+        if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
+            raise ValueError(f"There is already something at {folder}. Choose a folder yourself.")
+        folder.mkdir(parents=True, exist_ok=True)
+        return {"path": str(folder.resolve()), "files": 0, "more": False}
 
 
 @router.patch("/workspaces/{workspace_id}")
 def change_workspace(workspace_id: int, payload: dict = Body(...)) -> dict:
-    """Rename a Workspace, and choose its Members and Readers."""
+    """Rename a Workspace, give it its folder or its colour, and choose its Members and Readers."""
     members = _agent_list(payload["member_ids"], "Members") if "member_ids" in payload else None
     readers = _agent_list(payload["reader_ids"], "Readers") if "reader_ids" in payload else None
-    if "name" not in payload and members is None and readers is None:
+    if not {"name", "folder", "tint"} & set(payload) and members is None and readers is None:
         raise HTTPException(status_code=422, detail="Nothing to change.")
     with _store() as store, _refusals():
+        if "folder" in payload:
+            store.set_folder(workspace_id, _existing_folder(payload["folder"]))
+        if "tint" in payload:
+            store.set_tint(workspace_id, payload["tint"] if isinstance(payload["tint"], str) else "")
         if "name" in payload:
             store.rename_workspace(workspace_id, payload["name"] if isinstance(payload["name"], str) else "")
         # Members first: an Agent ticked as both ends up a Member.

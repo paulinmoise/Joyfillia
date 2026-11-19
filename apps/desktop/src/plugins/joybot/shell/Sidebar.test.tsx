@@ -18,7 +18,9 @@ const hermes = vi.hoisted(() => ({
 }))
 
 const brain = vi.hoisted(() => ({
-  useWorkspaces: vi.fn((): { id: number; name: string; memberIds: string[]; readerIds: string[]; memoryCount: number }[] => [])
+  useWorkspaces: vi.fn(
+    (): { id: number; name: string; memberIds: string[]; readerIds: string[]; memoryCount: number; folder?: null | string; tint?: null | string }[] => []
+  )
 }))
 
 const books = vi.hoisted(() => ({
@@ -49,6 +51,30 @@ vi.mock('../hiring/HireDialog', () => ({
 vi.mock('../brain/useBrain', () => brain)
 vi.mock('../books/useBooks', () => ({ useApprovals: books.useApprovals, useSpend: books.useSpend }))
 vi.mock('../staff/useCompany', () => staffNames)
+vi.mock('../screens/NewWorkspaceDialog', () => ({
+  NewWorkspaceDialog: ({
+    onClose,
+    onSaved,
+    workspace
+  }: {
+    onClose: () => void
+    onSaved: (saved: { id: number; name: string; memberIds: string[]; readerIds: string[]; memoryCount: number; folder: string }) => void
+    workspace?: { id: number; name: string }
+  }) => (
+    <div data-testid="workspace-dialog">
+      {workspace ? `folder for ${workspace.name}` : 'new workspace'}
+      <button
+        onClick={() => {
+          onSaved({ id: workspace?.id ?? 9, name: workspace?.name ?? 'Kigali Cakes', memberIds: [], readerIds: [], memoryCount: 0, folder: 'D:\\cakes' })
+          onClose()
+        }}
+        type="button"
+      >
+        dialog: save
+      </button>
+    </div>
+  )
+}))
 const size = vi.hoisted(() => ({ useNarrow: vi.fn(() => false) }))
 
 vi.mock('./narrow', () => size)
@@ -79,6 +105,7 @@ vi.mock('../books/reminders', () => ({ useApprovalReminders: books.useApprovalRe
 
 import { setPlace } from './place'
 import JoySidebar from './Sidebar'
+import { forgetSavedWorkspaces } from './workspaces'
 
 const agent = (over: Partial<JoyAgent> & { id: string }): JoyAgent => ({
   name: over.id,
@@ -100,12 +127,13 @@ const STAFF: JoyAgent[] = [
 
 /** The Brain's register: who is a Member of which Workspace. */
 const REGISTER = [
-  { id: 1, name: 'MenyaAI', memberIds: ['frank', 'teta'], readerIds: [], memoryCount: 0 },
-  { id: 2, name: 'JoyLender', memberIds: ['mutoni'], readerIds: [], memoryCount: 0 }
+  { id: 1, name: 'MenyaAI', memberIds: ['frank', 'teta'], readerIds: [], memoryCount: 0, folder: 'D:\\menya', tint: null },
+  { id: 2, name: 'JoyLender', memberIds: ['mutoni'], readerIds: [], memoryCount: 0, folder: 'D:\\lender', tint: null }
 ]
 
 beforeEach(() => {
   setPlace('home')
+  forgetSavedWorkspaces()
   size.useNarrow.mockReturnValue(false)
   hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'ready' })
   hermes.useCurrentPath.mockReturnValue('/mission-control')
@@ -274,6 +302,49 @@ describe('JoySidebar', () => {
 
     expect(screen.queryByRole('button', { name: 'bar: list' })).toBeNull()
     expect(screen.getByText('Frank')).toBeTruthy()
+  })
+
+  it('makes a new Workspace from the rail, shows it at once and goes to it', () => {
+    render(<JoySidebar />)
+
+    expect(screen.queryByTestId('workspace-dialog')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'New Workspace' }))
+    expect(screen.getByTestId('workspace-dialog').textContent).toContain('new workspace')
+
+    fireEvent.click(screen.getByRole('button', { name: 'dialog: save' }))
+
+    expect(screen.queryByTestId('workspace-dialog')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Kigali Cakes' }).getAttribute('aria-current')).toBe('true')
+    expect(screen.getByRole('heading', { name: 'Kigali Cakes' })).toBeTruthy()
+  })
+
+  it('asks a Workspace from before folders for its folder when it is opened, and says so in its list', () => {
+    brain.useWorkspaces.mockReturnValue([{ ...REGISTER[0], folder: null }, REGISTER[1]])
+    render(<JoySidebar />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'MenyaAI' }))
+    expect(screen.getByTestId('workspace-dialog').textContent).toContain('folder for MenyaAI')
+    expect(screen.getByText('This Workspace has no folder yet. Its Agents need one to work in.')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'dialog: save' }))
+
+    expect(screen.queryByText('This Workspace has no folder yet. Its Agents need one to work in.')).toBeNull()
+  })
+
+  it('asks nothing of a Workspace that has its folder', () => {
+    render(<JoySidebar />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'MenyaAI' }))
+
+    expect(screen.queryByTestId('workspace-dialog')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Choose its folder' })).toBeNull()
+  })
+
+  it("paints a tile in the colour the Owner picked for it", () => {
+    brain.useWorkspaces.mockReturnValue([{ ...REGISTER[0], tint: 'kagabo' }])
+    render(<JoySidebar />)
+
+    expect(screen.getByRole('button', { name: 'MenyaAI' }).innerHTML).toContain('bg-agent-kagabo')
   })
 
   it('folds the staff away and brings it back', () => {

@@ -30,7 +30,8 @@ const MEMORY = {
 }
 
 const WIRE_WORKSPACE = { id: 2, name: 'Bakery', member_ids: ['frank', 'shema'], reader_ids: ['teta'], memory_count: 3 }
-const WORKSPACE = { id: 2, name: 'Bakery', memberIds: ['frank', 'shema'], readerIds: ['teta'], memoryCount: 3 }
+// A Workspace made before folders: the engine sends neither, and the screens read both as null.
+const WORKSPACE = { id: 2, name: 'Bakery', memberIds: ['frank', 'shema'], readerIds: ['teta'], memoryCount: 3, folder: null, tint: null }
 
 let rest: ReturnType<typeof vi.fn>
 
@@ -134,6 +135,40 @@ describe('brainApi', () => {
 
     await brainApi.saveWorkspace(2, { memberIds: ['frank'] })
     expect(rest).toHaveBeenLastCalledWith('/workspaces/2?profile=default', { method: 'PATCH', body: { member_ids: ['frank'] } })
+  })
+
+  it('makes a Workspace from a folder, with the colour of its tile, and reads both back', async () => {
+    rest.mockResolvedValue({ workspace: { ...WIRE_WORKSPACE, folder: 'D:\\cakes', tint: 'teta' } })
+
+    expect(await brainApi.createWorkspace('Cakes', { folder: 'D:\\cakes', tint: 'teta' })).toEqual({
+      ...WORKSPACE,
+      folder: 'D:\\cakes',
+      tint: 'teta'
+    })
+    expect(rest).toHaveBeenLastCalledWith('/workspaces?profile=default', {
+      method: 'POST',
+      body: { name: 'Cakes', folder: 'D:\\cakes', tint: 'teta' }
+    })
+
+    await brainApi.createWorkspace('Cakes', { folder: 'D:\\cakes' })
+    expect(rest).toHaveBeenLastCalledWith('/workspaces?profile=default', { method: 'POST', body: { name: 'Cakes', folder: 'D:\\cakes' } })
+  })
+
+  it('gives a Workspace its folder', async () => {
+    rest.mockResolvedValue({ workspace: { ...WIRE_WORKSPACE, folder: 'D:\\shop' } })
+
+    expect((await brainApi.setWorkspaceFolder(2, 'D:\\shop')).folder).toBe('D:\\shop')
+    expect(rest).toHaveBeenLastCalledWith('/workspaces/2?profile=default', { method: 'PATCH', body: { folder: 'D:\\shop' } })
+  })
+
+  it('looks at a folder, and asks for an empty one by the name of the Workspace', async () => {
+    rest.mockResolvedValue({ path: 'D:\\cakes', files: 14, more: false })
+
+    expect(await brainApi.lookAtFolder('D:\\cakes')).toEqual({ path: 'D:\\cakes', files: 14, more: false })
+    expect(rest).toHaveBeenLastCalledWith('/folders/look?profile=default', { method: 'POST', body: { path: 'D:\\cakes' } })
+
+    await brainApi.newFolder('Cakes')
+    expect(rest).toHaveBeenLastCalledWith('/folders/new?profile=default', { method: 'POST', body: { name: 'Cakes' } })
   })
 
   it('asks the engine to connect every Agent', async () => {

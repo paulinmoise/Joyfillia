@@ -1,6 +1,7 @@
 // What Mission Control says, worked out from the Agents. Pure functions only.
 import type { JoyAgent } from './agents'
 import { t } from './i18n'
+import { MASCOT_NAMES, type MascotName } from './ui/mascots/names'
 
 const text = t.missionControl
 
@@ -49,4 +50,52 @@ export function summaryLine(agents: JoyAgent[], waiting = needsYou(agents).lengt
   const working = liveNow(agents).length
 
   return working > 0 ? text.summary.working(working) : text.summary.idle
+}
+
+/** One Workspace as Home shows it. */
+export interface WorkspaceRow {
+  id: number
+  name: string
+  /** The colour of its tile: that of one of its Members, when it has one. */
+  tint?: MascotName
+  members: number
+  /** The Member the Owner should hear about first: one that waits for them, else one at work. */
+  about: null | { name: string; state: 'needs-owner' | 'working' }
+  /** What its Members spent today. Null when it is not known, or would be counted wrongly. */
+  spent: null | number
+}
+
+/**
+ * Home's list of Workspaces. Spending is recorded by Agent, so a Workspace's amount is its Members'.
+ * It is given only when every Member belongs to this Workspace alone: an Agent in two Workspaces
+ * would be counted in both, and a wrong amount is worse than none.
+ */
+export function workspaceRows(
+  workspaces: { id: number; name: string; memberIds: string[]; tint?: null | string }[],
+  agents: JoyAgent[],
+  spentByAgent: null | Record<string, number>
+): WorkspaceRow[] {
+  const homes = new Map<string, number>()
+
+  for (const workspace of workspaces) {
+    for (const id of workspace.memberIds) {
+      homes.set(id, (homes.get(id) ?? 0) + 1)
+    }
+  }
+
+  return workspaces.map(workspace => {
+    const members = agents.filter(agent => workspace.memberIds.includes(agent.id))
+    const first = members.find(agent => agent.state === 'needs-owner') ?? members.find(agent => agent.state === 'working')
+    const shared = workspace.memberIds.some(id => (homes.get(id) ?? 0) > 1)
+
+    return {
+      id: workspace.id,
+      name: workspace.name,
+      // The colour the Owner picked for the tile, else that of its first Member.
+      tint: (MASCOT_NAMES as readonly string[]).includes(workspace.tint ?? '') ? (workspace.tint as MascotName) : members[0]?.mascot,
+      members: members.length,
+      about: first ? { name: first.name, state: first.state as 'needs-owner' | 'working' } : null,
+      spent: spentByAgent && !shared ? workspace.memberIds.reduce((sum, id) => sum + (spentByAgent[id] ?? 0), 0) : null
+    }
+  })
 }

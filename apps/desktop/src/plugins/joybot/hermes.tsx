@@ -200,6 +200,14 @@ async function openConversation(agentId: string): Promise<{ openedId: string } |
   return openBotCanonicalChat(row ?? agentId)
 }
 
+/** The computer's own "choose a folder" window. Null when the Owner closes it without choosing. */
+export async function chooseFolder(title: string): Promise<null | string> {
+  // Asked of the desktop app itself, as its own screens do.
+  const chosen = await window.hermesDesktop.selectPaths({ title, directories: true, multiple: false })
+
+  return chosen[0] || null
+}
+
 /** Finds or creates the Agent's one standing conversation and shows it. Rejects when it does not open. */
 export async function openAgentChat(agentId: string): Promise<void> {
   if (!(await openConversation(agentId))) {

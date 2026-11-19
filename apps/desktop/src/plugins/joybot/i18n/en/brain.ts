@@ -99,5 +99,31 @@ export const brain = {
     create: 'Create',
     save: 'Save',
     cancel: 'Cancel'
+  },
+  /** Making a Workspace from a folder, and giving a folder to one that has none. */
+  newWorkspace: {
+    title: 'New Workspace',
+    lead: 'A Workspace is one folder on your computer. Your Agents do their work inside it.',
+    folderTitle: (name: string) => `A folder for ${name}`,
+    folderLead: (name: string) => `${name} was made before Workspaces had folders. Choose the folder its Agents work in.`,
+    folder: 'The folder',
+    noFolder: 'No folder chosen yet',
+    choose: 'Choose a folder',
+    choosing: 'Choose the folder for this Workspace',
+    empty: 'Start with an empty folder',
+    files: (n: number, more: boolean) =>
+      n === 0
+        ? 'This folder is empty.'
+        : `${more ? `More than ${n}` : n} ${n === 1 ? 'file is' : 'files are'} in it already. Nothing is moved or copied.`,
+    nameAndTile: 'Its name and tile',
+    name: 'Name of the Workspace',
+    namePlaceholder: 'For example, Kigali Cakes',
+    colours: 'Colour of its tile',
+    colour: (n: number) => `Colour ${n}`,
+    create: 'Create Workspace',
+    save: 'Use this folder',
+    cancel: 'Cancel',
+    needsName: 'Give the Workspace a name first.',
+    failed: "That didn't work. Try again."
   }
 } as const

@@ -388,3 +388,84 @@ def test_a_write_that_stays_locked_fails_loudly_and_keeps_nothing(store, monkeyp
 
     store._db = real
     assert store.health()["memories"] == 0
+
+
+# ── a Workspace's folder and the colour of its tile ────────────────────────────
+
+
+def test_a_workspace_keeps_its_folder_and_colour(store, tmp_path):
+    made = store.create_workspace("Cakes", folder=str(tmp_path / "cakes"), tint="teta")
+
+    assert (made.folder, made.tint) == (str(tmp_path / "cakes"), "teta")
+    assert [w.folder for w in store.workspaces() if w.name == "Cakes"] == [str(tmp_path / "cakes")]
+    # The ones made without a folder have none.
+    assert [w.folder for w in store.workspaces() if w.name != "Cakes"] == [None, None]
+
+
+def test_a_workspace_without_a_folder_can_be_given_one_and_moved(store, tmp_path):
+    made = store.create_workspace("Cakes")
+    assert (made.folder, made.tint) == (None, None)
+
+    assert store.set_folder(made.id, str(tmp_path / "a")).folder == str(tmp_path / "a")
+    assert store.set_folder(made.id, str(tmp_path / "b")).folder == str(tmp_path / "b")
+    assert store.set_tint(made.id, "frank").tint == "frank"
+
+
+def test_two_workspaces_cannot_have_one_folder_however_it_is_spelled(store, tmp_path):
+    folder = tmp_path / "cakes"
+    cakes = store.create_workspace("Cakes", folder=str(folder))
+    other = store.create_workspace("Bread")
+
+    with pytest.raises(ValueError, match='already belongs to the Workspace "Cakes"'):
+        store.create_workspace("More", folder=str(folder / "."))
+    with pytest.raises(ValueError, match='already belongs to the Workspace "Cakes"'):
+        store.set_folder(other.id, str(folder) + "/")
+    # Giving a Workspace the folder it already has is no clash.
+    assert store.set_folder(cakes.id, str(folder)).folder == str(folder)
+
+
+@pytest.mark.parametrize("bad", ["", "   ", "cakes", "site/cakes", "/a\nb"])
+def test_a_folder_must_be_a_whole_path_on_one_line(store, bad):
+    with pytest.raises(ValueError):
+        store.create_workspace("Cakes", folder=bad)
+    assert [w.name for w in store.workspaces()] == ["Bakery", "Lending"]
+
+
+def test_a_colour_must_be_one_of_the_tiles(store):
+    with pytest.raises(ValueError, match="Pick one of the colours"):
+        store.create_workspace("Cakes", tint="purple")
+    made = store.create_workspace("Cakes")
+    with pytest.raises(ValueError, match="Pick one of the colours"):
+        store.set_tint(made.id, "")
+
+
+def test_a_folder_or_colour_for_a_workspace_that_is_not_there_is_refused(store, tmp_path):
+    with pytest.raises(LookupError):
+        store.set_folder(99, str(tmp_path))
+    with pytest.raises(LookupError):
+        store.set_tint(99, "frank")
+
+
+def test_a_store_from_before_folders_gains_them_and_keeps_its_workspaces(tmp_path):
+    import sqlite3
+
+    from conftest import part
+
+    store_part = part("store")
+    old = tmp_path / "old"
+    first = store_part.BrainStore(old)
+    first.create_workspace("Bakery")
+    first.close()
+    # Put the file back to the shape it had one step earlier.
+    db = sqlite3.connect(old / "brain.db")
+    db.execute("ALTER TABLE workspaces DROP COLUMN folder")
+    db.execute("ALTER TABLE workspaces DROP COLUMN tint")
+    db.execute(f"PRAGMA user_version = {len(store_part._SCHEMA) - 1}")
+    db.commit()
+    db.close()
+
+    reopened = store_part.BrainStore(old)
+    try:
+        assert [(w.name, w.folder, w.tint) for w in reopened.workspaces()] == [("Bakery", None, None)]
+    finally:
+        reopened.close()

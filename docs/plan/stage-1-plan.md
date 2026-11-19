@@ -67,6 +67,8 @@ Already known from the code, to be confirmed: a limit to one folder exists only 
 
 ## Step 3. Home
 
+**Built on 19 November 2026.** What was done, and what differs from the drawing, is in [what is built](../engineering/what-is-built.md).
+
 **Built.** The greeting, what needs the Owner, the Workspaces with what each spent today, the Missions, and the box to the Chief of Staff. Home takes the place of Mission Control, and the app opens on it.
 
 **Reused.** Everything Mission Control reads today: Approvals, spending, Missions, the box.
@@ -76,6 +78,8 @@ Already known from the code, to be confirmed: a limit to one folder exists only 
 **Done when.** Every number on Home is a real one from the store. An empty Company shows an honest empty Home. Mission Control's address leads to Home.
 
 ## Step 4. Workspaces as folders
+
+**Built on 19 November 2026.** What was done, and what differs from the drawing, is in [what is built](../engineering/what-is-built.md).
 
 **Built.** New Workspace as drawn: the folder, the name, the tile. The folder kept in the store. A Workspace that has none asks for one the first time it is opened. The Workspace's tile on the rail and its page in the list. Joyfillia's guard refuses a change outside the folder by the tools it knows.
 

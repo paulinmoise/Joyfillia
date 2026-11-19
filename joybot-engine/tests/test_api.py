@@ -67,7 +67,8 @@ def test_the_summary_counts_and_lists_workspaces_with_their_members(client, bake
     assert body["reachable"] is True
     assert (body["company"], body["workspace"]) == (1, 1)
     assert body["workspaces"] == [
-        {"id": bakery.id, "name": "Bakery", "member_ids": ["frank", "shema"], "reader_ids": [], "memory_count": 1}
+        {"id": bakery.id, "name": "Bakery", "member_ids": ["frank", "shema"], "reader_ids": [], "memory_count": 1,
+         "folder": None, "tint": None}
     ]
     assert body["problem"] is None
 
@@ -198,7 +199,9 @@ def test_a_memory_for_a_workspace_that_does_not_exist_is_refused(client):
 
 def test_creating_a_workspace_and_choosing_its_members_and_readers(client):
     made = client.post("/workspaces", json={"name": " Lending "}).json()["workspace"]
-    assert made == {"id": made["id"], "name": "Lending", "member_ids": [], "reader_ids": [], "memory_count": 0}
+    assert made == {
+        "id": made["id"], "name": "Lending", "member_ids": [], "reader_ids": [], "memory_count": 0, "folder": None, "tint": None,
+    }
 
     changed = client.patch(
         f"/workspaces/{made['id']}", json={"name": "Micro Lending", "member_ids": ["mutoni", "frank"], "reader_ids": ["teta", "frank"]}
@@ -719,3 +722,133 @@ def test_a_first_run_that_is_owed_stays_owed_after_a_model_call(client, root):
     assert client.get("/setup").json() == {"done": False}
     assert client.put("/setup", json={"done": True}).json() == {"done": True}
     assert client.get("/setup").json() == {"done": True}
+
+
+# ── a Workspace is a folder ────────────────────────────────────────────────────
+
+
+def listed(client) -> list[dict]:
+    return client.get("/summary", params={"today_from": TODAY_FROM}).json()["workspaces"]
+
+
+def test_a_workspace_is_made_with_its_folder_and_the_colour_of_its_tile(client, tmp_path):
+    cakes = tmp_path / "Kigali Cakes"
+    cakes.mkdir()
+
+    made = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(cakes), "tint": "teta"}).json()["workspace"]
+
+    assert made["folder"] == str(cakes.resolve())
+    assert made["tint"] == "teta"
+    assert [(w["name"], w["folder"], w["tint"]) for w in listed(client)] == [("Kigali Cakes", str(cakes.resolve()), "teta")]
+
+
+def test_a_workspace_made_before_folders_has_none_and_is_given_one_later(client, bakery, tmp_path):
+    assert listed(client)[0]["folder"] is None
+    shop = tmp_path / "shop"
+    shop.mkdir()
+
+    changed = client.patch(f"/workspaces/{bakery.id}", json={"folder": str(shop), "tint": "frank"}).json()["workspace"]
+
+    assert (changed["folder"], changed["tint"]) == (str(shop.resolve()), "frank")
+    # Its Members are as they were.
+    assert changed["member_ids"] == ["frank", "shema"]
+
+
+@pytest.mark.parametrize(
+    ("folder", "said"),
+    [
+        ("", "A Workspace needs a folder."),
+        ("cakes", "Give the whole path of the folder, from the drive down."),
+        (123, "A Workspace needs a folder."),
+    ],
+)
+def test_a_folder_that_is_no_whole_path_is_refused_in_words(client, folder, said):
+    answer = client.post("/workspaces", json={"name": "Cakes", "folder": folder})
+
+    assert (answer.status_code, answer.json()["detail"]) == (422, said)
+    assert listed(client) == []
+
+
+def test_a_folder_that_does_not_exist_is_refused_and_nothing_is_made(client, tmp_path):
+    answer = client.post("/workspaces", json={"name": "Cakes", "folder": str(tmp_path / "nowhere")})
+
+    assert (answer.status_code, answer.json()["detail"]) == (422, "That folder does not exist.")
+    assert not (tmp_path / "nowhere").exists()
+    assert listed(client) == []
+
+
+def test_the_data_folder_and_anything_inside_it_cannot_be_a_workspace(client, root):
+    inside = root / "profiles"
+    inside.mkdir(exist_ok=True)
+
+    for folder in (root, inside):
+        answer = client.post("/workspaces", json={"name": "Keys", "folder": str(folder)})
+        assert answer.status_code == 422
+        assert "keeps its own files" in answer.json()["detail"]
+
+
+def test_one_folder_belongs_to_one_workspace(client, tmp_path):
+    cakes = tmp_path / "cakes"
+    cakes.mkdir()
+    client.post("/workspaces", json={"name": "Cakes", "folder": str(cakes)})
+
+    again = client.post("/workspaces", json={"name": "More cakes", "folder": str(cakes)})
+
+    assert (again.status_code, again.json()["detail"]) == (422, 'That folder already belongs to the Workspace "Cakes".')
+
+
+def test_a_colour_that_is_not_one_of_the_tiles_is_refused(client):
+    answer = client.post("/workspaces", json={"name": "Cakes", "tint": "purple"})
+
+    assert (answer.status_code, answer.json()["detail"]) == (422, "Pick one of the colours.")
+
+
+def test_looking_at_a_folder_counts_its_files_and_changes_nothing(client, tmp_path):
+    cakes = tmp_path / "cakes"
+    (cakes / "site").mkdir(parents=True)
+    (cakes / "prices.txt").write_text("x", encoding="utf-8")
+    (cakes / "site" / "index.html").write_text("x", encoding="utf-8")
+
+    looked = client.post("/folders/look", json={"path": str(cakes)}).json()
+
+    assert looked == {"path": str(cakes.resolve()), "files": 2, "more": False}
+    assert sorted(p.name for p in cakes.rglob("*")) == ["index.html", "prices.txt", "site"]
+
+
+def test_looking_at_a_folder_that_is_not_there_is_refused(client, tmp_path):
+    answer = client.post("/folders/look", json={"path": str(tmp_path / "nowhere")})
+
+    assert (answer.status_code, answer.json()["detail"]) == (422, "That folder does not exist.")
+
+
+def test_an_empty_folder_is_made_for_a_new_workspace_in_the_owners_own_folder(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(api.Path, "home", classmethod(lambda cls: tmp_path))
+
+    made = client.post("/folders/new", json={"name": "Kigali  Cakes: 2026/27"}).json()
+
+    assert made == {"path": str((tmp_path / "Joyfillia" / "Kigali Cakes 202627").resolve()), "files": 0, "more": False}
+    assert (tmp_path / "Joyfillia" / "Kigali Cakes 202627").is_dir()
+    # Asking again for the same name is no error while the folder is still empty.
+    assert client.post("/folders/new", json={"name": "Kigali  Cakes: 2026/27"}).status_code == 200
+
+
+def test_an_empty_folder_is_not_made_over_one_that_has_something_in_it(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(api.Path, "home", classmethod(lambda cls: tmp_path))
+    taken = tmp_path / "Joyfillia" / "Cakes"
+    taken.mkdir(parents=True)
+    (taken / "notes.txt").write_text("mine", encoding="utf-8")
+
+    answer = client.post("/folders/new", json={"name": "Cakes"})
+
+    assert answer.status_code == 422
+    assert "Choose a folder yourself" in answer.json()["detail"]
+    assert (taken / "notes.txt").read_text(encoding="utf-8") == "mine"
+
+
+def test_an_empty_folder_needs_a_name(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(api.Path, "home", classmethod(lambda cls: tmp_path))
+
+    answer = client.post("/folders/new", json={"name": " /// "})
+
+    assert (answer.status_code, answer.json()["detail"]) == (422, "Give the Workspace a name first.")
+    assert not (tmp_path / "Joyfillia").exists()

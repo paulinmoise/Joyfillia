@@ -12,6 +12,7 @@ export const shell = {
   /** The rail: Home, then one tile for each Workspace. */
   rail: {
     label: 'Workspaces',
+    add: 'New Workspace',
     /** The first tile. Not just "Home": the list has a row of that name. */
     home: 'Home, your whole Company',
     needsYou: (name: string) => `${name}: something needs you`,
@@ -36,6 +37,8 @@ export const shell = {
     spentToday: 'Spent today',
     of: (budget: string) => `of ${budget}`,
     staff: 'JoyBot staff',
+    noFolder: 'This Workspace has no folder yet. Its Agents need one to work in.',
+    giveFolder: 'Choose its folder',
     close: 'Close the list',
     fold: (section: string) => `Hide ${section}`,
     unfold: (section: string) => `Show ${section}`

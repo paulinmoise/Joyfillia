@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { JoyAgent } from './agents'
-import { greeting, liveNow, needsYou, summaryLine, todayLine } from './missionControl'
+import { greeting, liveNow, needsYou, summaryLine, todayLine, workspaceRows } from './missionControl'
 
 const agent = (id: string, state: JoyAgent['state'] = 'idle', status = ''): JoyAgent => ({
   id,
@@ -73,3 +73,54 @@ describe('todayLine', () => {
     expect(todayLine(new Date(2026, 0, 1))).toBe('Thursday 1 January')
   })
 })
+
+describe('workspaceRows', () => {
+  const staff = [agent('frank', 'working'), agent('teta', 'needs-owner'), agent('mutoni'), agent('shema', 'working')]
+
+  const register = [
+    { id: 1, name: 'MenyaAI', memberIds: ['frank', 'teta'] },
+    { id: 2, name: 'Bakery', memberIds: ['mutoni'] },
+    { id: 3, name: 'Empty', memberIds: [] }
+  ]
+
+  it('counts the Members, and tells of the one that waits before the one at work', () => {
+    const [menya, bakery, empty] = workspaceRows(register, staff, null)
+
+    expect(menya).toMatchObject({ id: 1, name: 'MenyaAI', members: 2, about: { name: 'teta', state: 'needs-owner' } })
+    expect(bakery).toMatchObject({ members: 1, about: null })
+    expect(empty).toMatchObject({ members: 0, about: null, tint: undefined })
+  })
+
+  it('tells of a Member at work when nobody waits', () => {
+    const [row] = workspaceRows([{ id: 1, name: 'A', memberIds: ['frank', 'mutoni'] }], staff, null)
+
+    expect(row.about).toEqual({ name: 'frank', state: 'working' })
+  })
+
+  it("adds up what a Workspace's Members spent today", () => {
+    const rows = workspaceRows(register, staff, { frank: 1.5, teta: 0.34, mutoni: 0.26, shema: 9 })
+
+    expect(rows.map(row => row.spent)).toEqual([1.84, 0.26, 0])
+  })
+
+  it('gives no amount while spending is not known', () => {
+    expect(workspaceRows(register, staff, null).map(row => row.spent)).toEqual([null, null, null])
+  })
+
+  it('gives no amount for a Workspace that shares a Member with another, and still gives the others theirs', () => {
+    const shared = [
+      { id: 1, name: 'A', memberIds: ['frank', 'teta'] },
+      { id: 2, name: 'B', memberIds: ['teta'] },
+      { id: 3, name: 'C', memberIds: ['mutoni'] }
+    ]
+
+    expect(workspaceRows(shared, staff, { frank: 1, teta: 2, mutoni: 3 }).map(row => row.spent)).toEqual([null, null, 3])
+  })
+
+  it('does not count an Agent that is no longer on the staff as a Member', () => {
+    const [row] = workspaceRows([{ id: 1, name: 'A', memberIds: ['gone', 'frank'] }], staff, null)
+
+    expect(row.members).toBe(1)
+  })
+})
+
