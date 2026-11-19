@@ -302,9 +302,12 @@ def books(root, at):
 
 
 @pytest.fixture(autouse=True)
-def engine_started_long_ago(monkeypatch):
+def engine_started_long_ago(monkeypatch, at):
     """The engine has been running since before anything in these tests was asked."""
     monkeypatch.setattr(api._part("guard"), "STARTED_AT", "2026-11-01T00:00:00Z")
+    # The longest wait is measured on the test's clock. On the computer's clock every request
+    # asked here is days old, and the list would close it as timed out.
+    monkeypatch.setattr(api, "_now", at)
 
 
 def spend(books, call_id, agent, cost, model="m"):

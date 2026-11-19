@@ -66,13 +66,28 @@ The add-on is at version 30.
 
 | What | Number |
 |---|---|
-| Add-on tests | 1,133 pass |
-| Desktop tests of ours | 738 pass, in 47 files |
-| A full desktop run on the Owner's computer (17 November) | 2,291 passed, 19 skipped |
+| Add-on tests | 1,134 pass |
+| Tests of our own screens (`src/plugins/gwizabot`) | 733 pass, in 45 files |
 | The engine's folders against release `v0.23.1` | no difference |
 | Memory with the app open and one Agent, in a development build | about 1.6 GB |
 
-In a full run on the Owner's computer, two test files of the engine's app stop at their 60-second start-up limit (`hermes-bots/bot-delete.test.ts`, `hidden-bots.test.ts`), and one of its task-board plugin timed out once (`kanban/drawer.test.tsx`). Alone, all three pass.
+### The checks, run from this repository's folder (19 November 2026)
+
+The first run of every check in [GWIZAAPP.md](../../GWIZAAPP.md) from this folder, on the Owner's computer, from PowerShell with the tools active.
+
+| Check | Result |
+|---|---|
+| The engine's folders against `v0.23.1` | no difference |
+| `typecheck` | passes |
+| `lint` | passes: no errors, 388 warnings |
+| The add-on's tests | 1,134 pass, after one fix to a test (below) |
+| `test:ui` | 14,530 pass, 1 fails, 2 skipped, in 39 minutes |
+| `test:desktop:platforms` | 3,954 pass, 42 fail in 24 files, 211 skipped |
+
+- **The add-on's tests** first failed in three places, all in the Approvals list. The tests asked their requests on 16 November and the list measured the longest wait on the computer's clock, so from 17 November on every request in them had timed out. The test now uses its own clock. The add-on was not changed.
+- **`test:ui`:** the one failure is a test of the engine's app (`hermes-bots/cron-prompt.test.ts`) that starts `sh`, which PowerShell does not have. Every test of our own screens passes.
+- **`test:desktop:platforms`:** all 42 failures are tests of the engine's app, none of ours. Four are caused by us: `scripts/smoke-browser-host-screens.test.mjs` looks for the engine's name in the start-up screens, where our marked edits put another. They are put right when the name becomes GwizaApp in stage 1. The others are not about this computer's work: tests for Linux and Mac (the tray, signing, crash files), tests that start `python3` from the computer and not the engine's own Python (it lacks a library the engine needs), packaging and signing of an installer, an SSH connection, and Git's line endings and links on Windows. Whether they pass on the engine's own release on Windows has not been checked.
+- An earlier count on this page, "a full desktop run: 2,291 passed, 19 skipped" on 17 November, was made in the earlier folder. How it was run is not recorded, and it is not the same as the runs above.
 
 ## Known gaps
 

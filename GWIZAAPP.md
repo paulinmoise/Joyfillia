@@ -35,7 +35,7 @@ pnpm --dir apps/desktop run dev
 
 The data folder holds a Company: its Agents, their keys and the Brain. It is never inside this repository. On the Owner's computer the development data folder is `D:\VIBE CODING\GwizaBot\gwizabot-dev-home`, and a second one for trying a first run is `D:\VIBE CODING\GwizaBot\gwizabot-fresh-home`.
 
-The app has not yet been started from this repository's own folder. Do that, and the checks below, before the first change of stage 1.
+The app has not yet been started from this repository's own folder. Do that before the first change of stage 1. The checks below were run here on 19 November 2026.
 
 ## Checks
 
@@ -55,6 +55,8 @@ The add-on's tests run on the Python of the test environment, which activation p
 ```
 
 They never touch a real data folder.
+
+What these checks gave on their first run from this folder, and which failures are known and not ours, is in [what is built](docs/engineering/what-is-built.md#the-checks-run-from-this-repositorys-folder-19-november-2026). A full `test:ui` takes about 40 minutes; `pnpm exec vitest run --project ui src/plugins/gwizabot` runs only our own screens' tests, in about a minute.
 
 ## Before any engine restart
 

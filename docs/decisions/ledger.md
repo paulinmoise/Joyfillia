@@ -60,7 +60,9 @@ Owner: asked plainly whether he approves the feature list as final, "yes I appro
 
 Ruling (made for the Owner; it was recommended to him before his yes and he did not speak against it): the roadmap board has five columns, as on the screen he approved: Idea bank, Backlog, In progress, Testing, Done. The sixth, "parked", is taken out of the features. Cost if wrong: a column is added to the board.
 
+Ruling (made for the Owner): every check was run from this repository's folder, and one test of the add-on was corrected before any design, because it failed on the calendar and not on the app: it now uses its own clock. No product code was changed. The failures that remain are tests of the engine's app, not of GwizaApp's parts, and are listed in [what is built](../engineering/what-is-built.md#the-checks-run-from-this-repositorys-folder-19-november-2026); four of them, caused by the name on the start-up screens, are put right with the name in stage 1. Cost if wrong: a failure thought harmless hides a real fault until stage 1's building meets it.
+
 ## Open
 
-- Before the first change of stage 1: the app started from this repository's folder, every check in [GWIZAAPP.md](../../GWIZAAPP.md) run, and the nine checks on the real app ([the list](../engineering/what-is-built.md#checks-still-to-run-on-the-real-app)).
+- Before the first change of stage 1: the app started from this repository's folder, and the nine checks on the real app ([the list](../engineering/what-is-built.md#checks-still-to-run-on-the-real-app)).
 - The design of stage 1, with any screen it still needs, for the Owner's yes. Then its plan.
