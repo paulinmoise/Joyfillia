@@ -344,7 +344,7 @@ None of the failures is in Joyfillia's own parts.
 
 ## Stage 1: where it stands (20 November 2026)
 
-Steps 1 to 7 of [the plan](../plan/stage-1-plan.md) are built. Step 8, the Owner's own timed first run, is his to do.
+Steps 1 to 7 of [the plan](../plan/stage-1-plan.md) are built. Step 8, the Owner's own timed first run, is his to do. What this section lists as not built was built on 20 November, but for four things: see the next section.
 
 **What the design's "how it is known to be done" says, line by line:**
 
@@ -359,3 +359,45 @@ Steps 1 to 7 of [the plan](../plan/stage-1-plan.md) are built. Step 8, the Owner
 
 **Not built, of what the design of stage 1 lists** (each is named where its step is described above): reordering Sessions by hand and a list of closed ones; a third level of "Asks first"; the drawn look of the queue, of the lines under a reply and of the tool panel; a picture of the previewed page sent into the conversation; the panel filling the window; a file in quick actions; the names of Mission Control inside the code.
 
+## Stage 1: what was left open, built on 20 November 2026
+
+The Owner asked for everything stage 1 had left unbuilt. Each choice is in [the ledger](../decisions/ledger.md) under 20 November. Where this section and an earlier one disagree, this one holds.
+
+- **"Asks first", three levels.** Changes freely, Asks first, Reads only. Reads only is kept in the store per Agent (`reads_only:<agent>`); the guard (`guard.py`, `READERS`) refuses every tool that is not known to read. On the real app an Agent set to read only refused to write a file and said why.
+- **"Thinks hard".** A chip of our own beside "Asks first" (`chat/AsksFirst.tsx`), through one marked door, `host.thinking`.
+- **The folder hold asks.** A change outside the Workspace's folder raises the engine's own approval card, marked "JoyBot: outside the Workspace's folder", and a row on Approvals of the kind "Outside the folder". Commands are read by `folder.py` (`command_paths`). On the real app: a file tool's write outside waited and was declined on Approvals, and no file was made; a command with an arrow to a place outside waited, was approved in the conversation, and ran.
+- **Sessions.** The Owner's order (`session_order` with the Workspace, `inOwnersOrder` and `moved` in `sessions.ts`), by menu or by dragging; closed Sessions listed and opened again (two marked doors, `host.archivedSessions` and `host.unarchiveSession`). Working, Needs you and Ready come from the engine app's own knowledge of each conversation (`host.sessionActivity`).
+- **The tool panel** (`shell/ToolPanel.tsx`, `shell/FilesPanel.tsx`). One sheet of glass, fixed beside the conversation, one tool at a time. Preview: the engine app's own view of a page, three sizes, "Send a picture", more than one page as tabs. Files: our own list through the add-on (`files.py`, three doors under `/folders/`), which refuses any path that leads out of the folder. Terminal: the Agent's commands of this conversation (`work.ts`), and the Owner's own terminal. The panel fills the place of the work and comes back. The engine app's own side and preview column are hidden in `ui/shell.css`.
+- **A page opens by itself.** A page an Agent writes while its conversation is on screen is opened in the preview (`shell/Sidebar.tsx`).
+- **The conversation.** Under a reply, what it wrote and ran, with Show (`chat/ReplyWork.tsx`, `chat/thread.ts`); the dark line of what the Agent is doing now; the time beside each name. One more marked line in the engine app's reply (`assistant-message.tsx`).
+- **Quick actions find a file.**
+- **The first run checks a key** with its provider before keeping it (`keycheck.py`, `/keys/check`).
+- **Closing the app** while an Agent works: the engine app's own question, reworded (`electron/quit-guard.ts`, marked).
+- The add-on is version 37.
+
+**Marked edits to the engine app's files added today:** doors in `sdk/index.ts` (`state.messages`, `thinking`, `sessionActivity`, `archivedSessions`, `unarchiveSession`, `toolPanel.tabs`, `toolPanel.openFile`, `toolPanel.setTerminal`, and the two parts `PreviewTab` and `TerminalPanel`), `assistant-message.tsx`, `user-message.tsx`, `tool/approval.tsx`, `electron/quit-guard.ts`.
+
+**Not built**, and carried forward: the drawn look of the queue, the dial for how full a conversation is, stars and earlier versions in Files, the names of Mission Control inside the code. "Share" and "Comment" on the preview belong to later stages.
+
+## Stage 1: the trial of the first-run path (20 November 2026)
+
+Done by the builder, with made-up names and no real key, before the Owner's own run.
+
+| What was tried | What happened |
+|---|---|
+| First start on the fresh data folder, app storage of its own | The Welcome screen opened by itself 49 seconds after the start. Step 1 took the names "Amina" and "Kigali Cakes" |
+| Step 2 with a made-up key | **Found:** the key was saved and the first run went on. Fixed: the key is now checked first. Tried again: "OpenRouter does not know this key", and no key file was written |
+| Step 2 with a real key, and step 3 | Not tried: only the Owner has a key. The made-up key was taken out of the fresh folder again |
+| New Workspace from "Start with an empty folder", on the development data folder | The folder was made, the tile appeared on the rail, in 4 seconds |
+| A Session with Frank, "Make me a landing page for Kigali Cakes: a big headline, three cakes with prices, and an order button." | The page was written in about a minute. **Found:** the preview did not open, because the Agent did not open the page. Fixed. Tried again with a second page: the preview opened by itself 32 seconds after the request |
+| Closing the app while an Agent works | The app asked first. Answered "Quit": the Agent went on, its file was written 40 seconds later with the app closed, and the Session was found as it was left |
+| A send from a Session | Waited for Approval; declined; the Agent did not try another way |
+| A Budget used up, from a Session | The Agent stopped and said which Budget and where to raise it. The Budget was put back |
+| Two Sessions at work at once | Each showed "Working" by itself, and each stopped showing it when it ended |
+| A 1280 x 720 window | The list folds, the panel sits beside the conversation, everything is reached |
+| Keyboard alone | Every control of the bar, the list, the panel and the chips is reached with Tab and has a name. Seventy presses of Tab were walked through a Session with the Files tool open |
+| An engine restart with the app open | The app found the engine again in under ten seconds |
+
+Not measured: one unbroken timing of the whole path with a real key. The parts that were timed add up to well under 15 minutes: about one minute to the Welcome screen, seconds for a Workspace and a Session, about one minute for a page.
+
+Left behind and removed again: two test Workspaces and their folders, their Sessions (closed), a skill an Agent wrote for itself during the test, and four test requests in Frank's own conversation (taken back with the engine's own undo). The Bakery was not touched. The fresh data folder now holds the made-up names and must be made new before the Owner's run.

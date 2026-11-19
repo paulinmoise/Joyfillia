@@ -162,8 +162,46 @@ Ruling (made for the Owner): in stage 1 the tool panel is the engine app's own p
 
 Ruling (made for the Owner): the banner and the sound when an Agent finishes or needs the Owner are the engine app's own, left on; Settings gets a switch for the sound. Quick actions are Joyfillia's own box and take Ctrl K from the engine app's. Cost if wrong: a banner of Joyfillia's own is written.
 
+## 20 November 2026
+
+Owner: shown what stage 1 had left unbuilt, "fix all the below with the best recommendations you thing is the best for Joyfillia", and "before I go to step 8(Me) first do step 8 for me, please verify again yourself using mock data and test everything". Ruling: everything on that list is built before stage 1 is called finished, each choice in it is made for him and written below, and the first-run path is tried by the builder with made-up names before the Owner's own run. Cost if wrong: a choice below is changed.
+
+Ruling (made for the Owner): "Asks first" has three levels, from the freest: "Changes freely" (asks only before a command that looks risky), "Asks first" (before every command that could change or remove something) and "Reads only". The first two are the engine's own. "Reads only" is JoyBot's: the guard refuses every tool call that is not on a short list of tools known to read, a tool it has never heard of too. This replaces the ruling of 19 November that there are two levels. Cost if wrong: an Agent set to read only is refused a harmless tool that is missing from the list, and the tool is added.
+
+Ruling (made for the Owner): how hard an Agent thinks is a chip of Joyfillia's own under the message box, with three levels: "Thinks quickly", "Thinks it through", "Thinks hard". The engine has more steps; each is shown as the nearest of the three. It is set for one conversation. The engine app's own chip is hidden under JoyBot's skin and its words are left alone. This replaces the ruling of 19 November. Cost if wrong: the Owner wants a step in between, and one is added.
+
+Ruling (made for the Owner): a change outside the folder of the Workspace the work is in waits for the Owner's Approval, on the same card and the same Approvals screen as a send, with one answer per change. It is no longer refused out of hand. Where nobody can be asked (a Task, a schedule, approvals switched off) it is refused as before. This replaces the ruling of 19 November. Cost if wrong: the Owner is asked more often than he likes, and "refuse" becomes a setting.
+
+Ruling (made for the Owner): a command an Agent runs in the terminal is held to the folder as far as the command itself can be read: when it writes through an arrow to a place outside, points a program that changes or removes things at a place outside, or runs from a folder outside. Reading from outside is not held. What a program does once it is started is not seen, and New Workspace says so: "A program an Agent starts is not watched." Cost if wrong: a command is asked about that changes nothing outside, or one that does is missed; the list of programs is corrected.
+
+Ruling (made for the Owner): the Owner puts a Workspace's Sessions in his own order, from each row's menu or by dragging. The order is kept with the Workspace in the store. A Session he has not placed yet comes first. Closed Sessions are listed under the open ones and can be opened again. This replaces the ruling of 19 November. Cost if wrong: none.
+
+Ruling (made for the Owner): the tool panel is Joyfillia's own sheet of glass beside the conversation, showing one tool at a time, with a heading, a foot, "fill the window" and close. The preview and the Owner's terminal inside it are the engine app's own; the side and the column the engine's app keeps for them are hidden under JoyBot's skin. The list of files is Joyfillia's own, read through the add-on, and stays inside the Workspace's folder. This replaces the ruling of 19 November. Cost if wrong: an update of the engine's app moves the names the hiding hangs on, and its own side shows again beside ours.
+
+Ruling (made for the Owner): "Send a picture" puts a picture of the previewed page in the message box, as if the Owner had pasted it; he sends it with his own words. Nothing is sent to an Agent by itself. Cost if wrong: one more press than the drawing implies.
+
+Ruling (made for the Owner): in the Files tool the Owner reads a file, changes it, makes a new one, finds one by name, sees what changed today, and hands a file to the conversation. A dot marks a file the Agent changed in the conversation on screen. "Starred" and "earlier versions" on the drawing are not built in stage 1. Cost if wrong: they are asked for and built with the stage that brings the Library.
+
+Ruling (made for the Owner): the Terminal tool shows the Agent's commands of this conversation, read from the conversation as they run, over the Owner's own terminal in the Workspace's folder. Cost if wrong: none.
+
+Ruling (made for the Owner): under an Agent's reply one line sums up its steps ("Wrote 2 files · Ran 1 command") and the steps themselves are folded away until "Show" is pressed. A step that did not work is counted and the tick is left out. While the Agent works the line is dark and says what it is doing, with "Open the terminal". Every line of a conversation carries its time beside the name. Cost if wrong: an Owner who wants every step open all the time gets a setting.
+
+Ruling (made for the Owner): quick actions find a file of the Workspace once something is typed, the first eight that match, and show it in the Files tool beside a Session of that Workspace. Cost if wrong: none.
+
+Ruling (made for the Owner): a page an Agent writes while its conversation is on screen is opened in the preview at once, the front page first. Found in the trial of the first-run path: asked in plain words for a landing page, the Agent wrote it and did not open it. Cost if wrong: a page opens that the Owner did not want to look at, and he closes the panel.
+
+Ruling (made for the Owner): in the first run a model key is checked with its provider before it is kept. A key the provider does not know is not kept and the screen says so; so does a provider that cannot be reached. Found in the trial: a made-up key was saved and the first run went on to its last step. The key is sent to its provider and nowhere else. Cost if wrong: on a computer that is offline the first run cannot go past the key, which it could not use anyway.
+
+Ruling (made for the Owner): the question the app asks before it closes while an Agent works is said in the Owner's words ("An Agent is still working in 1 conversation."). It is the engine app's own question; one marked edit changes its wording. Cost if wrong: none.
+
+Ruling (made for the Owner): a Session is marked "Working", "Needs you" and "Ready" from what the engine's app itself knows of each conversation, laid over the engine's own answer, which came back empty for a Session. The message box says a message waits its turn when this conversation is at work, not when its Agent is at work elsewhere. Cost if wrong: none.
+
+Ruling (made for the Owner): after an engine restart the open app found the engine again within ten seconds when it was tried on 20 November, so nothing was built for it. The advice to close and open the app stays in the guide for when it does not. Cost if wrong: the Owner sees a list that stays grey and restarts the app.
+
+Ruling (made for the Owner): four things of stage 1's design are not built and are carried forward: the drawn look of the queue (the engine app's own row, "1 Queued", is used and works), the dial for how full a conversation is, stars and earlier versions in Files, and the names of Mission Control inside the code. Cost if wrong: each is a small piece of work in the stage nearest to it.
+
 ## Open
 
-- The Owner's own first run on a new data folder, with his key, timed against 15 minutes (step 8 of [the plan](../plan/stage-1-plan.md)).
-- The Owner's word on what stage 1 leaves unbuilt ([where it stands](../engineering/what-is-built.md#stage-1-where-it-stands-20-november-2026)): build it before stage 1 is called finished, or carry it into the stages that follow.
+- The Owner's own first run on a new data folder, with his key, timed against 15 minutes (step 8 of [the plan](../plan/stage-1-plan.md)). The builder's trial of the same path is in [what is built](../engineering/what-is-built.md#stage-1-the-trial-of-the-first-run-path-20-november-2026).
+- Whether a banner shows and a sound plays when an Agent finishes: the checks cannot see or hear them.
 - The folders on the Owner's computer still carry the earlier names; he renames them when no other agent is running in them.
