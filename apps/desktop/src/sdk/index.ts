@@ -1312,6 +1312,11 @@ export const host = {
     await actions.archiveSession(storedSessionId)
   },
 
+  /** JOYBOT: what each stored chat is doing, by its id, as the app's own list of chats paints
+   *  it: 'working', 'needs-input', 'unread' and so on. Loaded when first asked for. */
+  sessionActivity: async (): Promise<ReadableAtom<Record<string, string>>> =>
+    (await import('@/store/session-dot-state')).$sessionDotStateById,
+
   /** JOYBOT: every archived chat, every profile's, as the app's own Archived view lists them. */
   archivedSessions: async (): Promise<SessionInfo[]> => {
     // Loaded when asked for: the app's own list is not kept up to date until its view is opened.

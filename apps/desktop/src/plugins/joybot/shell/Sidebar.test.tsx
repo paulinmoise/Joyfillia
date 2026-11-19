@@ -490,13 +490,20 @@ describe('JoySidebar', () => {
 
     expect(words()).toBe('"Tell Teta what you need…"')
 
-    // A Session with an Agent that is at work: the message waits its turn.
+    // A Session whose Agent is at work somewhere else: this Session is free, so the message goes at once.
     hermes.useCurrentPath.mockReturnValue('/s-1')
     hermes.useOpenConversationId.mockReturnValue('s-1')
     hermes.useConversationRows.mockReturnValue([{ id: 's-1', title: 'Landing page', profile: 'frank' }])
     view.rerender(<JoySidebar />)
 
+    expect(words()).toBe('"Tell Frank what you need…"')
+
+    // The Session itself is at work: the message waits its turn.
+    hermes.useLiveStatuses.mockReturnValue({ 's-1': 'working' })
+    view.rerender(<JoySidebar />)
+
     expect(words()).toBe('"Message Frank. It waits its turn…"')
+    hermes.useLiveStatuses.mockReturnValue({})
 
     // On a page of JoyBot's own there is no box to name.
     hermes.useCurrentPath.mockReturnValue('/brain')

@@ -414,8 +414,35 @@ export function useConversationRows(): ConversationRow[] {
   return useValue(host.state.sessions) as ConversationRow[]
 }
 
-/** The engine's word on running work, by conversation. It is the same question `useAgents` asks,
- *  so both share one answer. */
+/** What the engine's app itself knows each conversation to be doing, by conversation, in the
+ *  engine's words for running work: 'working', or 'waiting' for one that waits for the Owner.
+ *  The app hears of every turn as it starts and ends, so this is known at once. */
+const $activity = atom<Record<string, string>>({})
+
+const inEnginesWords = (states: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(states).flatMap(([id, state]): [string, string][] =>
+      state === 'working' || state === 'stalled' || state === 'background'
+        ? [[id, 'working']]
+        : state === 'needs-input'
+          ? [[id, 'waiting']]
+          : []
+    )
+  )
+
+void host
+  .sessionActivity?.()
+  .then(source => {
+    $activity.set(inEnginesWords(source.get()))
+    source.listen(states => $activity.set(inEnginesWords(states)))
+  })
+  .catch(() => {
+    // The engine's own answer below is then all there is.
+  })
+
+/** What each conversation is doing, by conversation: the engine's word on running work (the same
+ *  question `useAgents` asks, so both share one answer), with what the engine's app knows laid
+ *  over it. */
 export function useLiveStatuses(): Record<string, string> {
   const socket = useValue(host.state.gateway)
   const connectionId = useValue(host.state.connectionId)
@@ -428,7 +455,12 @@ export function useLiveStatuses(): Record<string, string> {
     refetchInterval: REFRESH_MS
   })
 
-  return useMemo(() => Object.fromEntries((live.data ?? []).map(session => [session.session_key, session.status])), [live.data])
+  const activity = useValue($activity)
+
+  return useMemo(
+    () => ({ ...Object.fromEntries((live.data ?? []).map(session => [session.session_key, session.status])), ...activity }),
+    [live.data, activity]
+  )
 }
 
 /** Start a Session: a new conversation with this Agent, in this folder. It opens on screen,

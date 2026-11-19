@@ -185,7 +185,14 @@ export default function JoySidebar() {
         ? (staff.find(agent => agent.chatSessionId === openId)?.id ?? (openRow ? (openRow.profile ?? '').trim() || 'default' : null))
         : null
 
-  const working = speaking ? staff.find(agent => agent.id === speaking)?.state === 'working' : false
+  // An Agent is at work here when this conversation is, or, in its standing conversation, when the Agent is.
+  const liveNow = useLiveStatuses()
+  const standingHere = openId !== null && staff.some(agent => agent.chatSessionId === openId)
+
+  const working = speaking
+    ? (openId !== null && liveNow[openId] === 'working') || ((standingHere || !openId) && staff.find(agent => agent.id === speaking)?.state === 'working')
+    : false
+
   const boxWords = speaking ? (working ? text.box.message(nameOf(speaking)) : text.box.tell(nameOf(speaking))) : ''
 
   // The tools beside a conversation: the preview, the files and the terminal. They are offered
@@ -281,7 +288,7 @@ export default function JoySidebar() {
 
   // Quick actions: Ctrl K from anywhere, and the Search button in the bar.
   const [quick, setQuick] = useState(false)
-  const live = useLiveStatuses()
+  const live = liveNow
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

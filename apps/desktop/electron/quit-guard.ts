@@ -119,14 +119,16 @@ export function quitPromptFor(
     detail: [
       lines.join('\n'),
       lines.length > 0 ? '' : null,
+      // JOYBOT: said in the Owner's words: "Agent" and "conversation", no "gateway", no "turn".
       backendOwned
-        ? 'Quitting stops the agent mid-turn. Any work it has not finished writing is lost.'
-        : 'The agent keeps running on the gateway. Quitting only closes Joyfillia on this computer; reconnect later to see the results.'
+        ? 'Closing now stops the Agent in the middle of its work. What it has not finished writing is lost.'
+        : 'The Agent keeps running while Joyfillia is closed. Open Joyfillia again to see what it did.'
     ]
       .filter(line => line !== null)
       .join('\n')
       .trim(),
-    message: work.count === 1 ? 'Joyfillia is still working on 1 chat.' : `Joyfillia is still working on ${work.count} chats.`
+    message:
+      work.count === 1 ? 'An Agent is still working in 1 conversation.' : `Agents are still working in ${work.count} conversations.`
   }
 }
 
