@@ -66,6 +66,11 @@ Owner: asked whether the app from the earlier folder, still open since 17 Novemb
 
 Ruling (made for the Owner): eight of the nine checks on the real app were run and hold ([the results](../engineering/what-is-built.md#the-checks-on-the-real-app-19-november-2026)); an Agent cannot start a Mission by calling the app's own web address from its terminal. The ninth, the hand-offs to a vendor's program, was not run: it starts his own Claude Code on his plan for the first time and leaves cards waiting for him, so it moves to the checks before stage 2. The run cost about $0.10 of his key; its test Missions were stopped and the Memories they made were deleted. Cost if wrong: a fault in the hand-offs is found one stage later, before anything is built on them.
 
+Owner: "yes you can go ahead and start stage 1". Ruling: the design of stage 1, the workbench, is started. No product code is written until he approves it. Cost if wrong: none.
+
+Ruling (made for the Owner; he has not yet said yes to it): besides the four approved screens, stage 1 needs five more, drawn in this order: New Workspace, the files panel beside a Session, a new and empty Session, quick actions, and the layout for a small laptop. The first is drawn: New Workspace is a dialog over Home, opened by the "+" on the rail. It asks for the folder (one that exists, or a new empty one; nothing is moved or copied), a name and a tile colour, says that Agents change files in that folder only, sets how its Agents work, and shows where the person stands on Free. Its picture is `design/screens/GA-05-new-workspace.png`, committed when he approves it. Cost if wrong: a screen is drawn again.
+
 ## Open
 
+- The Owner's yes to the New Workspace screen, then the four other screens of stage 1.
 - The design of stage 1, with any screen it still needs, for the Owner's yes. Then its plan.
