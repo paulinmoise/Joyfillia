@@ -70,7 +70,9 @@ Owner: "yes you can go ahead and start stage 1". Ruling: the design of stage 1, 
 
 Ruling (made for the Owner; he has not yet said yes to it): besides the four approved screens, stage 1 needs five more, drawn in this order: New Workspace, the files panel beside a Session, a new and empty Session, quick actions, and the layout for a small laptop. The first is drawn: New Workspace is a dialog over Home, opened by the "+" on the rail. It asks for the folder (one that exists, or a new empty one; nothing is moved or copied), a name and a tile colour, says that Agents change files in that folder only, sets how its Agents work, and shows where the person stands on Free. Its picture is `design/screens/GA-05-new-workspace.png`, committed when he approves it. Cost if wrong: a screen is drawn again.
 
+Owner: shown the New Workspace screen and asked whether he approves it, "yes". Ruling: New Workspace is approved as drawn, a dialog over Home, and its artboard is locked. Its picture is `design/screens/GA-05-new-workspace.png`. Cost if wrong: a screen is drawn again.
+
 ## Open
 
-- The Owner's yes to the New Workspace screen, then the four other screens of stage 1.
+- The four other screens of stage 1: the files panel, a new and empty Session, quick actions, the layout for a small laptop.
 - The design of stage 1, with any screen it still needs, for the Owner's yes. Then its plan.

@@ -44,6 +44,7 @@ The Owner sits at the bottom left, across the rail and the list.
 | A team at work, with the terminal | [screens/GA-02-team-terminal.png](screens/GA-02-team-terminal.png) | Approved on 19 November 2026 |
 | The Roadmap | [screens/GA-03-roadmap.png](screens/GA-03-roadmap.png) | Approved on 19 November 2026 |
 | Home | [screens/GA-04-home.png](screens/GA-04-home.png) | Approved on 19 November 2026 |
+| New Workspace, a dialog over Home | [screens/GA-05-new-workspace.png](screens/GA-05-new-workspace.png) | Approved on 19 November 2026 |
 
 A picture is committed when its screen is approved.
 
