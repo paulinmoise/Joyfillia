@@ -43,8 +43,17 @@
   color: var(--color-ink);
 }
 
-/* The heading belongs to JoyBot's skin only. */
-:root:not([data-hermes-theme='joybot']) [data-slot='joybot-owner-heading'] {
+/* The heading belongs to JoyBot's skin only, and so does the line of what a reply wrote and ran. */
+:root:not([data-hermes-theme='joybot']) [data-slot='joybot-owner-heading'],
+:root:not([data-hermes-theme='joybot']) [data-slot='joybot-reply-work'] {
+  display: none;
+}
+
+/* A reply's steps (Hermes's own line for each tool call, and for its thinking) are folded away:
+   the line under the reply sums them up, and its "Show" brings them back (chat/ReplyWork.tsx).
+   A step that waits for the Owner is never one of these: it is a card of its own. */
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='aui_assistant-message-root']:not([data-joybot-steps]) [data-slot='tool-block'],
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='aui_assistant-message-root']:not([data-joybot-steps]) [data-slot='aui_thinking-disclosure'] {
   display: none;
 }
 

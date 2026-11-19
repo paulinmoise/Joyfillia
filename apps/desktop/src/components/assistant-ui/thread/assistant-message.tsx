@@ -83,8 +83,9 @@ import { $touchPointer } from '@/lib/touch-interaction'
 import { useEnterAnimation } from '@/lib/use-enter-animation'
 import { cn } from '@/lib/utils'
 import { playSpeechText, stopVoicePlayback } from '@/lib/voice-playback'
-// JOYBOT: the one import from JoyBot's plugin; see where ReplyHeading is used below.
+// JOYBOT: the two imports from JoyBot's plugin; see where ReplyHeading and ReplyWork are used below.
 import { ReplyHeading } from '@/plugins/joybot/chat/ReplyHeading'
+import { ReplyWork } from '@/plugins/joybot/chat/ReplyWork'
 import { $billingBlock, requestBillingSettings, runBillingRecovery } from '@/store/billing-block'
 import { DESKTOP_BUTTON_ACTIONS, recordAction } from '@/store/desktop-metrics'
 import { openFreeTierSignIn } from '@/store/free-tier-sign-in'
@@ -325,7 +326,9 @@ const AssistantMessageBody: FC<AssistantMessageProps & { collapsedNotice?: null 
       {collapsedNotice ?? (
         <>
           {/* JOYBOT: a reply opens with its Agent's mascot and name. Once per reply, not once per part of it. */}
-          {(responseIds.length === 0 || responseIds[0] === messageId) && <ReplyHeading conversationId={storedId} />}
+          {(responseIds.length === 0 || responseIds[0] === messageId) && (
+            <ReplyHeading conversationId={storedId} messageId={messageId} />
+          )}
           <div
             className="wrap-anywhere min-w-0 max-w-full overflow-hidden text-pretty text-[length:var(--conversation-text-font-size)] leading-(--dt-line-height) text-foreground"
             data-slot="aui_assistant-message-content"
@@ -339,6 +342,8 @@ const AssistantMessageBody: FC<AssistantMessageProps & { collapsedNotice?: null 
               <ErrorCard onDismiss={onDismissError ? () => onDismissError(messageId) : undefined} />
             </MessagePrimitive.Error>
           </div>
+          {/* JOYBOT: under a reply, what it wrote and ran, in one line. Once per reply, at its end. */}
+          {responseTail && <ReplyWork ids={responseIds.length > 0 ? responseIds : [messageId]} />}
           <MessageTimelineTimestamp className="px-(--message-text-indent) pt-0.5" suppressIfDuplicatePart />
           {/* Sealed interims skip the footer so a tool-heavy turn doesn't grow a
               copy bar per paragraph (72dd01c553) — EXCEPT when the interim is the

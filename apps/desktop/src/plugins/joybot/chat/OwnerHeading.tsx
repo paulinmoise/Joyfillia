@@ -1,12 +1,15 @@
 import { useOwnerName } from '../conversations'
 import { t } from '../i18n'
 
+import { saidAt, useFromMessages } from './thread'
+
 /**
  * Who is speaking, over what the Owner said: their initial on ink, and their name.
  * A conversation has no bubbles: every line starts with a face and a name.
  */
-export function OwnerHeading() {
+export function OwnerHeading({ messageId }: { messageId?: string }) {
   const name = useOwnerName() || t.shell.foot.owner
+  const at = useFromMessages(list => (messageId ? saidAt(list, messageId) : ''))
 
   return (
     <div className="flex items-center gap-2 pb-1.5 pl-(--message-text-indent)" data-slot="joybot-owner-heading">
@@ -14,6 +17,7 @@ export function OwnerHeading() {
         {name.charAt(0).toUpperCase()}
       </span>
       <span className="text-body font-bold text-ink">{name}</span>
+      {at && <time className="text-small text-ink-quiet">{at}</time>}
     </div>
   )
 }

@@ -267,5 +267,15 @@ export const shell = {
   },
   foot: {
     owner: 'You'
+  },
+  /** Under an Agent's reply: what it wrote and ran. */
+  reply: {
+    wrote: (count: number) => (count === 1 ? 'Wrote 1 file' : `Wrote ${count} files`),
+    ran: (count: number) => (count === 1 ? 'Ran 1 command' : `Ran ${count} commands`),
+    used: (count: number) => (count === 1 ? 'Used 1 other tool' : `Used ${count} other tools`),
+    failed: (count: number) => (count === 1 ? '1 step did not work' : `${count} steps did not work`),
+    show: 'Show',
+    hide: 'Hide',
+    terminal: 'Open the terminal'
   }
 } as const

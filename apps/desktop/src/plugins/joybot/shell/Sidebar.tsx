@@ -5,6 +5,7 @@ import { dollars, spentLabel } from '../books/model'
 import { useApprovalReminders } from '../books/reminders'
 import { useApprovals, useSpend } from '../books/useBooks'
 import type { Workspace } from '../brain/api'
+import { onTerminalAsked } from '../chat/thread'
 import { setOwnerName, setSessionSpeakers } from '../conversations'
 import { setDraftSession, useDraftSession } from '../draft'
 import {
@@ -258,6 +259,9 @@ export default function JoySidebar() {
       setGoingTo(null)
     }
   }, [arrived, goingTo])
+
+  // "Open the terminal" under a reply in the conversation.
+  useEffect(() => onTerminalAsked(() => setTool('terminal')), [])
 
   // The conversation leaves the panel its room (ui/shell.css reads this).
   const beside = conversing && tool !== null

@@ -63,7 +63,7 @@ export function StickyHumanMessageContainer({
       >
         {/* JOYBOT: what the Owner said opens with their initial and name, as an Agent's reply opens
             with its face. Shown only under JoyBot's skin (ui/chat.css). */}
-        <OwnerHeading />
+        <OwnerHeading messageId={messageId} />
         {children}
       </div>
       {attachments}

@@ -13,6 +13,7 @@ import { BotsPane } from '../hermes-bots/roster-pane'
 import { asChiefOfStaff, CHIEF_OF_STAFF_ID, type JoyAgent, lookFrom, ownRecord, toAgent } from './agents'
 import { brainApi, type WorkspaceFile } from './brain/api'
 import { noteAttach } from './brain/useBrain'
+import { type MessagesSource, setMessagesSource } from './chat/thread'
 import { useNow } from './clock'
 import { setSpeakers } from './conversations'
 import { setDraftSession } from './draft'
@@ -31,6 +32,12 @@ import { type IdentityDeps, tellAgent, tellEveryAgent as tellEach, type Told } f
 import { type AgentCommand, agentCommands, changedFiles } from './work'
 
 export type { Reach } from './reach'
+
+// JoyBot's lines in the conversation (who spoke when, what a reply wrote and ran) read the
+// messages from here: the conversation screen is Hermes's and does not hand them over itself.
+if (host.state?.messages) {
+  setMessagesSource(host.state.messages as MessagesSource)
+}
 
 const REFRESH_MS = 5_000
 /** Long enough for a busy engine, short enough that a stuck one is noticed. */
