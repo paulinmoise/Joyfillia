@@ -54,7 +54,9 @@ Owner: "yes i like the ... design so lock it and let's continue with other few p
 
 Ruling (made for the Owner; he has not yet said yes to them): three more screens are drawn in that layout. A team at work: a Lead's Session with its workers under it in the list, a card when a worker needs the Owner, and the terminal panel with one tile for each of them. The Roadmap: one board with five columns (Idea bank, Backlog, In progress, Testing, Done); a card shows which Agent has it; Testing is the bright column because its cards wait for the Owner to try them. Home, behind the first tile on the rail: the list shows the Company (Inbox, Missions, Loops, Brain and the whole GwizaBot staff); the page shows what needs the Owner, each Workspace with what it spent today, the Missions, and a box to tell the Chief of Staff what is needed, in a Workspace the Owner picks. Their pictures are in `design/screens/` and are committed when he approves them. Cost if wrong: a screen is drawn again.
 
+Owner: shown the three screens, "Great. You have done an amazing job", and then "do the last three screens as well and we will be ready to go in the new thread". Ruling: the team with its terminal, the Roadmap and Home are approved as drawn, with the three choices made for him on Home: Loops is a place in the Home list, the Free limit is shown under the Workspaces, and the Library stays a small tile at the bottom left. The four pictures in `design/screens/` are the approved screens of the new layout. Cost if wrong: a screen is drawn again.
+
 ## Open
 
 - The Owner's approval of [the features](../product/features.md) as the final list.
-- The Owner's word on three new screens: a team with its terminal, the Roadmap, Home. Then any other screen he asks for, then the design of stage 1.
+- Any other screen the Owner asks for, then the design of stage 1.

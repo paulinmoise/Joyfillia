@@ -41,9 +41,9 @@ The Owner sits at the bottom left, across the rail and the list.
 | Screen | Picture | State |
 |---|---|---|
 | A Session with its preview | [screens/GA-01-session-preview.png](screens/GA-01-session-preview.png) | Approved on 19 November 2026 |
-| A team at work, with the terminal | `screens/GA-02-team-terminal.png` | Drawn, waits for the Owner |
-| The Roadmap | `screens/GA-03-roadmap.png` | Drawn, waits for the Owner |
-| Home | `screens/GA-04-home.png` | Drawn, waits for the Owner |
+| A team at work, with the terminal | [screens/GA-02-team-terminal.png](screens/GA-02-team-terminal.png) | Approved on 19 November 2026 |
+| The Roadmap | [screens/GA-03-roadmap.png](screens/GA-03-roadmap.png) | Approved on 19 November 2026 |
+| Home | [screens/GA-04-home.png](screens/GA-04-home.png) | Approved on 19 November 2026 |
 
 A picture is committed when its screen is approved.
 
