@@ -46,6 +46,9 @@ The Owner sits at the bottom left, across the rail and the list.
 | Home | [screens/GA-04-home.png](screens/GA-04-home.png) | Approved on 19 November 2026 |
 | New Workspace, a dialog over Home | [screens/GA-05-new-workspace.png](screens/GA-05-new-workspace.png) | Approved on 19 November 2026 |
 | A Session with the files panel | [screens/GA-06-session-files.png](screens/GA-06-session-files.png) | Approved on 19 November 2026 |
+| A new Session, before the first message | [screens/GA-07-new-session.png](screens/GA-07-new-session.png) | Approved on 19 November 2026 |
+
+A tool panel is shown only when it has something to show. A new Session has none, and the conversation takes the whole width.
 
 A picture is committed when its screen is approved.
 

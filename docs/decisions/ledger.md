@@ -80,7 +80,9 @@ Ruling (made for the Owner; he has not yet said yes to it): a new and empty Sess
 
 Owner: shown the new Session, "if there is nothing to show, the preview tab is not needed", and he asked for the preview card to be removed and the character and the question to be made bigger and to fill the place. Ruling: a tool panel is shown only when it has something to show. A new Session has none: the conversation takes the whole width, with the Agent's full character, the question at the size of Home's greeting, and the starting points in one row; no tool is marked as open in the bar. The panel opens by itself when the Agent first makes something. The screen was drawn again that way. Cost if wrong: a screen is drawn again.
 
+Owner: shown the new Session drawn again and asked whether he approves it, "yes". Ruling: the new Session is approved, and its artboard is locked. Its picture is `design/screens/GA-07-new-session.png`. Cost if wrong: a screen is drawn again.
+
 ## Open
 
-- The Owner's yes to the new Session as drawn again. Then the two other screens of stage 1: quick actions, the layout for a small laptop.
+- The two other screens of stage 1: quick actions, the layout for a small laptop.
 - The design of stage 1, with any screen it still needs, for the Owner's yes. Then its plan.
