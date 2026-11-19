@@ -60,8 +60,7 @@ A picture is committed when its screen is approved.
 
 - The rest of the hands-on side: files, the Brain as notes, plugins, the Library, the Vault, setting up a Workspace. Stage 1's design names the ones it needs.
 - A Mission's page, the Missions card and the "New Mission" dialog follow no drawing. They were given Mission Control's look in code, and the Owner has not said yes to them.
-- A compact layout for a small laptop screen.
-- The app's name on screen, and where GwizaBot is shown.
+- The first run and Settings in the four-part window: they open as they are until their own stage.
 
 ## Rules for a new screen
 

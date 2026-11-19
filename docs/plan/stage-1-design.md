@@ -1,6 +1,6 @@
 # Stage 1, the workbench: the design
 
-Status: written for the Owner's yes on 19 November 2026. Its nine screens are approved. No product code is written until this page is approved; then comes the plan.
+Status: approved by the Owner on 19 November 2026. Its nine screens are approved. The building follows [the plan](stage-1-plan.md).
 
 Stage 1 ends when the Owner can open a folder as a Workspace, start a Session, ask for a landing page in his own words, and watch it appear in the preview, in an app that says GwizaApp.
 

@@ -92,6 +92,20 @@ Owner: shown the layout for a small laptop and asked whether he approves the scr
 
 Ruling (made for the Owner; he has not yet said yes to it): the design of stage 1 is written as one page, [stage 1, the workbench](../plan/stage-1-design.md): what is built, in what order, and what is drawn on the screens but belongs to a later stage. A part that is not built is not shown; it appears in the stage that builds it. Five small features of stage 1 (extra folders for one conversation, saved prompts, a short-answer mode, reading a reply aloud, tabs that sleep) are left out of its first building. Cost if wrong: a part moves between stages.
 
+Owner: shown the design of stage 1 and asked whether he approves it, "yes I approve it write the plan". Ruling: the design of stage 1 is approved as written, with the rule that a part that is not built is not shown, and with the five small features left out of its first building. Cost if wrong: a part moves between stages.
+
+Ruling (made for the Owner): [the plan of stage 1](../plan/stage-1-plan.md) is written. Its eight steps follow the design's order, after a step of measuring on the real app that writes no product code. Every step is worked with tests first, the checks, the real app shown to the Owner beside its drawing, then a push. Cost if wrong: a step is planned again.
+
+Ruling (made for the Owner): the window is not written new. GwizaApp's rail, list, work and tool panel are placed in the panes the engine's app already has, in GwizaApp's look. Cost if wrong: step 2 is built again as a window of GwizaApp's own, which is weeks, not days.
+
+Ruling (made for the Owner): a Session is one of the engine's conversations, started in the Workspace's folder with one Agent. GwizaApp stores only which Workspace it belongs to, its place in the list and whether it is closed. An Agent keeps its standing conversation, reached from the GwizaBot staff; Missions and the Chief of Staff's box go on using it. Cost if wrong: Sessions get a store of their own and step 5 grows.
+
+Ruling (made for the Owner): a Workspace's folder is kept in GwizaApp's store, beside its name, and not in the engine's own register of folders, which belongs to one Agent. Cost if wrong: one field is moved.
+
+Ruling (made for the Owner): the first Agent's tag stays `@gbot` when the app takes the name GwizaApp. It is saved in Rooms that exist. Cost if wrong: the tag is changed later, with care for the saved Rooms.
+
+Ruling (made for the Owner): read from the code, a limit to one folder exists only for the file tools and for the whole engine at once; a command an Agent runs is not held by it. So the promise on New Workspace is held by GwizaApp's guard for the tools it knows, and the page that explains it says a command can still reach outside. Cost if wrong: the words on New Workspace promise more than the app holds.
+
 ## Open
 
-- The Owner's yes to [the design of stage 1](../plan/stage-1-design.md). Then its plan, then the building.
+- Stage 1 is being built by [its plan](../plan/stage-1-plan.md): the measuring and the name first.
