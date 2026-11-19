@@ -82,7 +82,9 @@ Owner: shown the new Session, "if there is nothing to show, the preview tab is n
 
 Owner: shown the new Session drawn again and asked whether he approves it, "yes". Ruling: the new Session is approved, and its artboard is locked. Its picture is `design/screens/GA-07-new-session.png`. Cost if wrong: a screen is drawn again.
 
+Ruling (made for the Owner; he has not yet said yes to it): quick actions are drawn, as a box over whatever screen is open, opened with Ctrl K. One field ("What do you want to do?") over two short lists: "Do" (New Session, New Workspace, Open the terminal, Hire an Agent) and "Go to" (the open Sessions with their Agent, a file, Home). Each row says in a few words where it leads; the first is chosen, and Enter opens it. Its picture is `design/screens/GA-08-quick-actions.png`, committed when he approves it. Cost if wrong: a screen is drawn again.
+
 ## Open
 
-- The two other screens of stage 1: quick actions, the layout for a small laptop.
+- The Owner's yes to quick actions. Then the last screen of stage 1: the layout for a small laptop.
 - The design of stage 1, with any screen it still needs, for the Owner's yes. Then its plan.
