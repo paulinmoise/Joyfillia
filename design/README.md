@@ -27,9 +27,29 @@ Mission Control, an Agent's workspace, a Room, Approvals, the Brain and Settings
 
 The six screens are the staff side of the app. On them the app's name still reads as it did when they were drawn; it becomes GwizaApp in stage 1's design.
 
+## The new screens
+
+GwizaApp's direction changed its layout, so its screens are drawn new, in the same design system. The window has four parts, left to right:
+
+1. **The rail.** Home at the top, then one round tile for each Workspace. A yellow "!" on a tile means something there needs the Owner; a green dot means an Agent is at work there.
+2. **The list.** For a Workspace: its name, what it spent today, its places (Roadmap, Missions, Brain), then sections that fold: Sessions, Rooms and the GwizaBot staff. For Home: the Company's places and the whole staff.
+3. **The work.** One bar at the top with the title, the tools, the search and the Inbox. Under it a conversation with no bubbles: every line starts with a face and a name.
+4. **The tool panel**, on the right, for the open tool: preview, files, terminal, Brain or a plugin.
+
+The Owner sits at the bottom left, across the rail and the list.
+
+| Screen | Picture | State |
+|---|---|---|
+| A Session with its preview | [screens/GA-01-session-preview.png](screens/GA-01-session-preview.png) | Approved on 19 November 2026 |
+| A team at work, with the terminal | `screens/GA-02-team-terminal.png` | Drawn, waits for the Owner |
+| The Roadmap | `screens/GA-03-roadmap.png` | Drawn, waits for the Owner |
+| Home | `screens/GA-04-home.png` | Drawn, waits for the Owner |
+
+A picture is committed when its screen is approved.
+
 ## Not designed yet
 
-- The hands-on side: a Workspace, a Session with its terminal, files and preview. This is stage 1's design.
+- The rest of the hands-on side: files, the Brain as notes, plugins, the Library, the Vault, setting up a Workspace. Stage 1's design names the ones it needs.
 - A Mission's page, the Missions card and the "New Mission" dialog follow no drawing. They were given Mission Control's look in code, and the Owner has not said yes to them.
 - A compact layout for a small laptop screen.
 - The app's name on screen, and where GwizaBot is shown.
