@@ -48,6 +48,8 @@ Owner: "we will need new designs but in the same design system because we change
 
 Owner: "let's work together finetune the first page and then you can continue to other pages when I'm happy with the results". Ruling: the first new screen, a Session with its preview, is the one that fixes the new layout (the navigation, a Workspace with its Sessions and its staff, the conversation, the tools beside it). No other screen is drawn until he is happy with it. Cost if wrong: none.
 
+Owner: he asked for a different layout for the first screen, and "don't change the colors". Ruling: the window has four parts, left to right. A narrow rail with Home at the top and one round tile for each Workspace; a tile shows a yellow "!" when something in that Workspace needs the Owner and a dot when an Agent is at work there. A list for the open Workspace: its name, what was spent today, its places (Roadmap, Missions, Brain), then sections that fold, each with a "+": Sessions, Rooms, and the GwizaBot staff. The work in the middle, under one bar that names the Session and holds the tools, the search and the Inbox. The open tool as a panel on the right. The Owner sits at the bottom left, across the rail and the list. In the conversation every line starts with a face and a name, the Owner's and the Agent's alike, with no bubbles. The colours, the glass and the characters are unchanged. Drawn as the second version of the first screen; he has not yet said yes to it. Cost if wrong: one screen is drawn again.
+
 ## Open
 
 - The Owner's approval of [the features](../product/features.md) as the final list.
