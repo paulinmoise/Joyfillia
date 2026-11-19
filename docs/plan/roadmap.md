@@ -44,8 +44,8 @@ Work already known, placed in the stage it belongs to.
 
 | Stage | Open work |
 |---|---|
-| 1 | Built from 19 to 20 November 2026 but for the list in [what is built](../engineering/what-is-built.md). Open: the Owner's own first run on a new data folder, with his key, timed; and what that run finds |
-| 2 | Four checks before any building (below). The hand-off of a Task to Claude Code, started for the first time on the real app, with the check of the hand-offs that was not run in stage 1 |
+| 1 | Built from 19 to 20 November 2026. Open: the Owner's own first run on a new data folder, with his key, timed; and what that run finds |
+| 2 | The four checks were measured on 20 November 2026 as far as they could be without changing the Owner's settings ([the ground](../engineering/stage-2-ground.md)); a [design](stage-2-design.md) and a draft [plan](stage-2-plan.md) wait for his yes. Still open: the engine's own way of running a plan's program, tried on the real app; the hand-off of a Task to Claude Code, started for the first time on the real app |
 | 3 | The proof workflow, run on two models with quality and cost written down. A Budget for one Mission. Problems reported to the Chief of Staff. A Mission started from the box on the first screen |
 | 4 | The nightly tidy-up of the Brain |
 | 5 | Loops, with the calendar, quiet runs and Pause. Five checks before an Agent controls the computer ([decision 0005](../decisions/0005-an-agents-computer-this-one-first-then-the-cloud.md)). Keys moved into Windows' protected storage |

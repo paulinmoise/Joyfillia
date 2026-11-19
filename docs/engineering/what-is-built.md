@@ -438,3 +438,9 @@ Run with the app closed, one after another, while other work kept the computer a
 | The platform tests (`test:desktop:platforms`) | 4,207 tests: 39 fail in 24 files of the engine's app, the same count as the run before |
 
 None of the failures is in Joyfillia's own parts. A full run on a quiet computer was not made.
+
+## Stage 1: what was looked at last (20 November 2026, in the night)
+
+- "Bring this version back" on the real app: a file was changed and saved, its earlier version was read and brought back, the file on the disk held the earlier words again, and the list then showed two earlier versions.
+- The heading of a file in a narrow panel wraps: the star and "earlier versions" keep their place.
+- The test Workspace, its Sessions and its kept versions were removed again.

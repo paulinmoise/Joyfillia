@@ -216,8 +216,13 @@ Ruling (made for the Owner): a file in the Files tool can be starred, and "Starr
 
 Ruling (made for the Owner): before a file in a Workspace's folder is changed, by an Agent's file tool or by the Owner in the Files tool, what it held is kept as an earlier version: text files up to 300 KB, the last 20 of each, in the data folder and never in the Workspace's folder. The Owner reads an earlier version and brings it back; what it replaces is kept in turn. A change made by a command an Agent runs is not seen and leaves no earlier version. Cost if wrong: the data folder grows by a few megabytes for a busy Workspace, and the numbers are lowered.
 
+Owner: before sleeping, "can you continue building with what is remaining ... Build everything by yourself you have all the plan already you don't need my input". Ruling (made for the Owner): the plan that exists is stage 1's, and it is built. His own rule stands that no code is written for a stage before he has approved its design, and a night's instruction given in the belief that a plan exists does not undo it. So in the night stage 1's last checks were finished, the four checks in front of stage 2 were measured, and stage 2's design and a draft plan were written for his yes. No product code of stage 2 was written. Cost if wrong: one night of building that he wanted is lost; the design is ready the moment he says yes.
+
+Ruling (made for the Owner): in the measuring for stage 2 the two vendors' programs were each started once by themselves on his computer, on his plans, for a few words and one small file. The engine's own way of running the ChatGPT plan's program was not switched on, because it writes into his own Codex settings file. Cost if wrong: a few cents of plan use; one check is still open.
+
 ## Open
 
 - The Owner's own first run on a new data folder, with his key, timed against 15 minutes (step 8 of [the plan](../plan/stage-1-plan.md)). The builder's trial of the same path is in [what is built](../engineering/what-is-built.md#stage-1-the-trial-of-the-first-run-path-20-november-2026).
 - Whether a banner shows and a sound plays when an Agent finishes: the checks cannot see or hear them.
 - The folders on the Owner's computer still carry the earlier names; he renames them when no other agent is running in them.
+- The Owner's yes or no to [stage 2's design](../plan/stage-2-design.md), and his answers to its three questions.
