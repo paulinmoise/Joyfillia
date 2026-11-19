@@ -7,7 +7,7 @@ const WIRE_MEMORY = {
   text: 'The oven supplier is Kigali Steel',
   layer: 'workspace',
   workspace_id: 2,
-  recorded_by: 'keza',
+  recorded_by: 'frank',
   stated_by_owner: false,
   source_kind: 'conversation',
   source_ref: 'c-1',
@@ -21,7 +21,7 @@ const MEMORY = {
   text: 'The oven supplier is Kigali Steel',
   layer: 'workspace',
   workspaceId: 2,
-  recordedBy: 'keza',
+  recordedBy: 'frank',
   statedByOwner: false,
   sourceKind: 'conversation',
   recordedAt: '2026-11-16T09:00:00Z',
@@ -29,8 +29,8 @@ const MEMORY = {
   ownerReported: true
 }
 
-const WIRE_WORKSPACE = { id: 2, name: 'Bakery', member_ids: ['keza', 'shema'], reader_ids: ['teta'], memory_count: 3 }
-const WORKSPACE = { id: 2, name: 'Bakery', memberIds: ['keza', 'shema'], readerIds: ['teta'], memoryCount: 3 }
+const WIRE_WORKSPACE = { id: 2, name: 'Bakery', member_ids: ['frank', 'shema'], reader_ids: ['teta'], memory_count: 3 }
+const WORKSPACE = { id: 2, name: 'Bakery', memberIds: ['frank', 'shema'], readerIds: ['teta'], memoryCount: 3 }
 
 let rest: ReturnType<typeof vi.fn>
 
@@ -64,8 +64,8 @@ describe('brainApi', () => {
       workspace: 9,
       new_today: 2,
       workspaces: [WIRE_WORKSPACE],
-      connected: { keza: '2026-11-16T09:00:00Z' },
-      problem: { at: '2026-11-16T05:02:00Z', agent: 'keza', operation: 'record' }
+      connected: { frank: '2026-11-16T09:00:00Z' },
+      problem: { at: '2026-11-16T05:02:00Z', agent: 'frank', operation: 'record' }
     })
 
     const summary = await brainApi.summary('2026-11-15T15:00:00Z')
@@ -78,8 +78,8 @@ describe('brainApi', () => {
       workspace: 9,
       newToday: 2,
       workspaces: [WORKSPACE],
-      connected: { keza: '2026-11-16T09:00:00Z' },
-      problem: { at: '2026-11-16T05:02:00Z', agent: 'keza', operation: 'record' }
+      connected: { frank: '2026-11-16T09:00:00Z' },
+      problem: { at: '2026-11-16T05:02:00Z', agent: 'frank', operation: 'record' }
     })
   })
 
@@ -126,14 +126,14 @@ describe('brainApi', () => {
     expect(await brainApi.createWorkspace('Bakery')).toEqual(WORKSPACE)
     expect(rest).toHaveBeenLastCalledWith('/workspaces?profile=default', { method: 'POST', body: { name: 'Bakery' } })
 
-    await brainApi.saveWorkspace(2, { name: 'Kigali Bakery', memberIds: ['keza'], readerIds: [] })
+    await brainApi.saveWorkspace(2, { name: 'Kigali Bakery', memberIds: ['frank'], readerIds: [] })
     expect(rest).toHaveBeenLastCalledWith('/workspaces/2?profile=default', {
       method: 'PATCH',
-      body: { name: 'Kigali Bakery', member_ids: ['keza'], reader_ids: [] }
+      body: { name: 'Kigali Bakery', member_ids: ['frank'], reader_ids: [] }
     })
 
-    await brainApi.saveWorkspace(2, { memberIds: ['keza'] })
-    expect(rest).toHaveBeenLastCalledWith('/workspaces/2?profile=default', { method: 'PATCH', body: { member_ids: ['keza'] } })
+    await brainApi.saveWorkspace(2, { memberIds: ['frank'] })
+    expect(rest).toHaveBeenLastCalledWith('/workspaces/2?profile=default', { method: 'PATCH', body: { member_ids: ['frank'] } })
   })
 
   it('asks the engine to connect every Agent', async () => {

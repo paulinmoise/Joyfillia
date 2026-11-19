@@ -66,7 +66,7 @@ export function parseGroupChatMentions(text: unknown, members: GroupMember[]) {
       member.name.toLowerCase(),
       member.name.toLowerCase().replace(/[\s_-]+/g, ''),
       ...(handle ? [handle.toLowerCase(), handle.toLowerCase().replace(/[\s_-]+/g, '')] : []),
-      // JOYBOT: the first Agent is @gbot, and still answers to the engine's own word for it.
+      // JOYBOT: the first Agent is @joybot, and still answers to the engine's own word for it.
       ...defaultAliasForms(member.name, member),
       ...(title
         ? [title.toLowerCase(), title.toLowerCase().replace(/[\s_-]+/g, ''), title.split(/\s+/)[0].toLowerCase()]

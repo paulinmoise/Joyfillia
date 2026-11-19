@@ -1,6 +1,6 @@
 import { type ReactNode, useId, useState } from 'react'
 
-import { faceOf, type GwizaAgent } from '../agents'
+import { faceOf, type JoyAgent } from '../agents'
 import type { ApprovalRequest } from '../books/api'
 import { agoLabel, kindLabel, outcomeLabel } from '../books/model'
 import { type Answers, useAnswers } from '../books/useAnswers'
@@ -18,7 +18,7 @@ import { Mascot } from '../ui/mascots/Mascot'
 const text = t.approvals
 
 /** Who the request is from, as the Owner knows them. An Agent that has left is shown by its id. */
-function asker(request: ApprovalRequest, agents: GwizaAgent[]): Pick<GwizaAgent, 'mascot' | 'name'> {
+function asker(request: ApprovalRequest, agents: JoyAgent[]): Pick<JoyAgent, 'mascot' | 'name'> {
   const agent = agents.find(candidate => candidate.id === request.agentId)
 
   return { name: agent?.name ?? request.agentId, mascot: agent?.mascot ?? faceOf(request.agentId) }
@@ -129,7 +129,7 @@ function WaitingCard({
   request,
   selected
 }: {
-  from: Pick<GwizaAgent, 'mascot' | 'name'>
+  from: Pick<JoyAgent, 'mascot' | 'name'>
   now: number
   onSelect: () => void
   request: ApprovalRequest
@@ -186,7 +186,7 @@ function Detail({
   request
 }: {
   answers: Answers
-  from: Pick<GwizaAgent, 'mascot' | 'name'>
+  from: Pick<JoyAgent, 'mascot' | 'name'>
   request: ApprovalRequest
 }) {
   const headingId = useId()

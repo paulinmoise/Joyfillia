@@ -10,13 +10,13 @@ def workspace(ident, name, members=(), readers=()):
     return Workspace(id=ident, name=name, member_ids=tuple(members), reader_ids=tuple(readers), memory_count=0)
 
 
-BAKERY = workspace(1, "Bakery", members=("keza", "shema"), readers=("ganza",))
-LENDING = workspace(2, "Lending", members=("keza", "mutoni"))
+BAKERY = workspace(1, "Bakery", members=("frank", "shema"), readers=("ganza",))
+LENDING = workspace(2, "Lending", members=("frank", "mutoni"))
 
 
 def test_a_member_sees_its_workspace_and_company_memory():
     assert scope_for("shema", [BAKERY, LENDING]) == Scope(company=True, workspace_ids=frozenset({1}))
-    assert scope_for("keza", [BAKERY, LENDING]) == Scope(company=True, workspace_ids=frozenset({1, 2}))
+    assert scope_for("frank", [BAKERY, LENDING]) == Scope(company=True, workspace_ids=frozenset({1, 2}))
 
 
 def test_an_agent_outside_the_workspace_sees_only_company_memory():
@@ -45,10 +45,10 @@ def test_only_the_chief_of_staff_records_into_company_memory_without_a_workspace
 
 
 def test_an_agent_in_two_workspaces_records_into_the_older_one_unless_it_names_the_other():
-    assert home_for("keza", [LENDING, BAKERY]) == ("workspace", 1)
-    assert target_for("keza", [BAKERY, LENDING], None) == ("workspace", 1)
-    assert target_for("keza", [BAKERY, LENDING], "  lending ") == ("workspace", 2)
-    assert target_for("keza", [BAKERY, LENDING], "") == ("workspace", 1)
+    assert home_for("frank", [LENDING, BAKERY]) == ("workspace", 1)
+    assert target_for("frank", [BAKERY, LENDING], None) == ("workspace", 1)
+    assert target_for("frank", [BAKERY, LENDING], "  lending ") == ("workspace", 2)
+    assert target_for("frank", [BAKERY, LENDING], "") == ("workspace", 1)
 
 
 def test_naming_a_workspace_it_does_not_belong_to_is_refused_and_says_which_it_may_use():
@@ -57,7 +57,7 @@ def test_naming_a_workspace_it_does_not_belong_to_is_refused_and_says_which_it_m
     assert str(refused.value).endswith("You can record into: Bakery.")
 
     with pytest.raises(PermissionError) as unknown:
-        target_for("keza", [BAKERY, LENDING], "Farm")
+        target_for("frank", [BAKERY, LENDING], "Farm")
     assert str(unknown.value).endswith("You can record into: Bakery, Lending.")
 
 
@@ -70,15 +70,15 @@ def test_a_workspace_member_cannot_put_things_straight_into_company_memory():
 def test_an_agent_removed_from_a_workspace_stops_seeing_it_and_its_memories_stay(root):
     store = store_part.BrainStore(root / "joybot")
     bakery = store.create_workspace("Bakery")
-    store.set_members(bakery.id, ["keza", "shema"])
+    store.set_members(bakery.id, ["frank", "shema"])
     store.record(
         text="The oven supplier is Kigali Steel", layer="workspace", workspace_id=bakery.id,
-        recorded_by="keza", stated_by_owner=False, source_kind="conversation",
+        recorded_by="frank", stated_by_owner=False, source_kind="conversation",
     )
 
     store.set_members(bakery.id, ["shema"])
 
-    assert store.search("supplier", scope_for("keza", store.workspaces())) == []
+    assert store.search("supplier", scope_for("frank", store.workspaces())) == []
     [still_there] = store.search("supplier", scope_for("shema", store.workspaces()))
-    assert still_there.recorded_by == "keza"
+    assert still_there.recorded_by == "frank"
     store.close()

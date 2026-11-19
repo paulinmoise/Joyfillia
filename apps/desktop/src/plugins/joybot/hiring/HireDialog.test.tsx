@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { GwizaAgent } from '../agents'
+import type { JoyAgent } from '../agents'
 
 const hermes = vi.hoisted(() => ({ hireAgent: vi.fn(), useAgents: vi.fn(), goTo: vi.fn() }))
 const brain = vi.hoisted(() => ({ useWorkspaces: vi.fn() }))
@@ -14,7 +14,7 @@ vi.mock('../ui/mascots/Mascot', () => ({
 
 import { HireDialog } from './HireDialog'
 
-const agent = (id: string, name: string, mascot: GwizaAgent['mascot']): GwizaAgent => ({
+const agent = (id: string, name: string, mascot: JoyAgent['mascot']): JoyAgent => ({
   id,
   name,
   role: '',
@@ -26,7 +26,7 @@ const agent = (id: string, name: string, mascot: GwizaAgent['mascot']): GwizaAge
   chatSessionId: null
 })
 
-const STAFF = [agent('default', 'Gwiza', 'gwiza'), agent('keza', 'Keza', 'keza')]
+const STAFF = [agent('default', 'Stella', 'stella'), agent('frank', 'Frank', 'frank')]
 const onClose = vi.fn()
 
 const show = () => render(<HireDialog onClose={onClose} />)
@@ -43,7 +43,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'ready' })
   hermes.hireAgent.mockResolvedValue({ ok: true, greeted: true })
-  brain.useWorkspaces.mockReturnValue([{ id: 3, name: 'Bakery', memberIds: ['keza'], readerIds: [], memoryCount: 0 }])
+  brain.useWorkspaces.mockReturnValue([{ id: 3, name: 'Bakery', memberIds: ['frank'], readerIds: [], memoryCount: 0 }])
 })
 
 afterEach(cleanup)
@@ -88,8 +88,8 @@ describe('HireDialog', () => {
   })
 
   it.each([
-    ['Keza', 'Writer', 'You already have an Agent called Keza.'],
-    ['gbot', 'Writer', 'That name belongs to the app. Pick another.'],
+    ['Frank', 'Writer', 'You already have an Agent called Frank.'],
+    ['joybot', 'Writer', 'That name belongs to the app. Pick another.'],
     ['', 'Writer', 'An Agent needs a name.'],
     ['Ganza', '  ', 'An Agent needs a role: what it does, in one sentence.'],
     ['Ganza', 'x'.repeat(201), 'A role is at most 200 characters.']

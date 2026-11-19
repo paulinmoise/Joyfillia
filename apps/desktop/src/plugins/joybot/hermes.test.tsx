@@ -127,13 +127,13 @@ beforeEach(() => {
   // An Agent whose own text is the Owner's writing: nothing more happens after a save.
   world.soul = vi.fn(async () => ({ text: '', replace: false, current: false }))
   world.soulFor = vi.fn(async () => '# Ganza')
-  world.workspaces = [{ id: 3, memberIds: ['keza'] }]
+  world.workspaces = [{ id: 3, memberIds: ['frank'] }]
   world.saveWorkspace = vi.fn(async () => ({}))
   world.keys.agentMail = vi.fn(async () => false)
   world.keys.removeAgentMail = vi.fn(async () => {})
-  world.missions.start = vi.fn(async () => ({ mission: { id: 3, lead: 'keza' }, brief: 'JoyBot: the Owner gives you Mission 3…' }))
-  world.missions.accept = vi.fn(async () => ({ mission: { id: 3, lead: 'keza' }, brief: 'The Owner accepted Mission 3…' }))
-  world.missions.sendBack = vi.fn(async () => ({ mission: { id: 3, lead: 'keza' }, brief: 'The Owner sent Mission 3 back…' }))
+  world.missions.start = vi.fn(async () => ({ mission: { id: 3, lead: 'frank' }, brief: 'JoyBot: the Owner gives you Mission 3…' }))
+  world.missions.accept = vi.fn(async () => ({ mission: { id: 3, lead: 'frank' }, brief: 'The Owner accepted Mission 3…' }))
+  world.missions.sendBack = vi.fn(async () => ({ mission: { id: 3, lead: 'frank' }, brief: 'The Owner sent Mission 3 back…' }))
   world.search = ''
   host.state.gateway.set('open')
   host.state.focusedStoredSessionId.set(null)
@@ -164,7 +164,7 @@ describe('useAgents', () => {
   })
 
   it('stops calling an Agent "working" once its worker has gone quiet, even if the engine keeps answering the same', async () => {
-    world.roster.data = { profiles: [{ name: 'keza', worker_session: { id: 'w1', last_active: seconds(START) - 10 } }] }
+    world.roster.data = { profiles: [{ name: 'frank', worker_session: { id: 'w1', last_active: seconds(START) - 10 } }] }
 
     const { result } = renderHook(() => hermes.useAgents())
 
@@ -178,7 +178,7 @@ describe('useAgents', () => {
   })
 
   it('does not claim to be ready when who is working or waiting cannot be read', async () => {
-    world.roster.data = { profiles: [{ name: 'keza' }] }
+    world.roster.data = { profiles: [{ name: 'frank' }] }
     world.live = { data: undefined, isError: true }
 
 
@@ -186,7 +186,7 @@ describe('useAgents', () => {
   })
 
   it('reads a reconnect after a good start as lost, not as starting', async () => {
-    world.roster.data = { profiles: [{ name: 'keza' }] }
+    world.roster.data = { profiles: [{ name: 'frank' }] }
 
     const { result } = renderHook(() => hermes.useAgents())
 
@@ -200,11 +200,11 @@ describe('useAgents', () => {
 
   it("leaves out Agents served from another computer and rows the engine can't serve", async () => {
     world.roster.data = {
-      profiles: [{ name: 'keza' }, { name: 'far', remoteSource: 'office-pc' }, { name: 'gone', ghost: true }, { name: 'off', unserved: true }]
+      profiles: [{ name: 'frank' }, { name: 'far', remoteSource: 'office-pc' }, { name: 'gone', ghost: true }, { name: 'off', unserved: true }]
     }
 
 
-    expect(renderHook(() => hermes.useAgents()).result.current.agents.map(a => a.id)).toEqual(['keza'])
+    expect(renderHook(() => hermes.useAgents()).result.current.agents.map(a => a.id)).toEqual(['frank'])
   })
 
   it('shows the first profile as the Chief of Staff', async () => {
@@ -212,13 +212,13 @@ describe('useAgents', () => {
 
     const [chief] = renderHook(() => hermes.useAgents()).result.current.agents
 
-    expect(chief).toMatchObject({ name: 'Gwiza', role: 'Chief of Staff', mascot: 'gwiza' })
+    expect(chief).toMatchObject({ name: 'Stella', role: 'Chief of Staff', mascot: 'stella' })
   })
 })
 
 describe('connecting Agents to the Brain', () => {
   it('connects every Agent once each time the engine becomes reachable', () => {
-    world.roster.data = { profiles: [{ name: 'keza' }] }
+    world.roster.data = { profiles: [{ name: 'frank' }] }
     // Start from "not reachable", whatever earlier tests left behind.
     host.state.gateway.set('connecting')
     const first = renderHook(() => hermes.useAgents())
@@ -252,12 +252,12 @@ describe('RosterKeeper', () => {
 
 describe('openAgentChat', () => {
   it("hands Hermes the Agent's roster row, which it needs to avoid starting a second conversation", async () => {
-    const row = { name: 'keza', canonical_session: { id: 'c-1' } }
+    const row = { name: 'frank', canonical_session: { id: 'c-1' } }
 
     world.roster.data = { profiles: [row] }
 
 
-    await hermes.openAgentChat('keza')
+    await hermes.openAgentChat('frank')
 
     expect(world.open).toHaveBeenCalledWith(row)
   })
@@ -266,7 +266,7 @@ describe('openAgentChat', () => {
     world.open = vi.fn(async () => null)
 
 
-    await expect(hermes.openAgentChat('keza')).rejects.toThrow()
+    await expect(hermes.openAgentChat('frank')).rejects.toThrow()
   })
 })
 
@@ -362,7 +362,7 @@ describe('answerApproval', () => {
   const waitingRequest = (over: Record<string, unknown> = {}) => ({
     id: '7',
     callId: 't1',
-    agentId: 'keza',
+    agentId: 'frank',
     sessionId: 's1',
     kind: 'email' as const,
     summary: 'Email to anna@example.com: Quote',
@@ -397,10 +397,10 @@ describe('answerApproval', () => {
 
     expect(await hermes.answerApproval(waitingRequest(), 'once')).toBe(true)
 
-    expect(request.mock.calls[0].slice(0, 2)).toEqual(['approval.pending', { session_id: 's1', profile: 'keza' }])
+    expect(request.mock.calls[0].slice(0, 2)).toEqual(['approval.pending', { session_id: 's1', profile: 'frank' }])
     expect(request.mock.calls[1].slice(0, 2)).toEqual([
       'approval.respond',
-      { session_id: 's1', request_id: 'p1', choice: 'once', profile: 'keza' }
+      { session_id: 's1', request_id: 'p1', choice: 'once', profile: 'frank' }
     ])
   })
 
@@ -513,13 +513,13 @@ describe('saveAgentLook', () => {
 
   it("writes the name and character into the Agent's own record, keeping what else JoyBot holds there", async () => {
     world.roster.data = {
-      profiles: [{ name: 'keza', ui_meta: { joybot: { role: 'Researcher', mascot: 'shema' }, 'hermes-bots': { title: 'x' } } }]
+      profiles: [{ name: 'frank', ui_meta: { joybot: { role: 'Researcher', mascot: 'shema' }, 'hermes-bots': { title: 'x' } } }]
     }
 
-    await hermes.saveAgentLook('keza', { name: '셀린 / Celine', mascot: 'teta' })
+    await hermes.saveAgentLook('frank', { name: '셀린 / Celine', mascot: 'teta' })
 
     expect(request).toHaveBeenCalledWith('profiles.configure', {
-      name: 'keza',
+      name: 'frank',
       ui_meta: { joybot: { role: 'Researcher', name: '셀린 / Celine', mascot: 'teta' } }
     })
   })
@@ -539,14 +539,14 @@ describe('saveAgentLook', () => {
   ])('rejects when %s, so the dialog can say so', async (_name, answer) => {
     request.mockImplementation(answer as never)
 
-    await expect(hermes.saveAgentLook('keza', { name: 'Celine', mascot: 'teta' })).rejects.toBeTruthy()
+    await expect(hermes.saveAgentLook('frank', { name: 'Celine', mascot: 'teta' })).rejects.toBeTruthy()
   })
 
   it('keeps the role the Owner typed with the name and character', async () => {
-    await hermes.saveAgentLook('keza', { name: 'Celine', mascot: 'teta', role: 'Researcher for the bakery' })
+    await hermes.saveAgentLook('frank', { name: 'Celine', mascot: 'teta', role: 'Researcher for the bakery' })
 
     expect(request).toHaveBeenCalledWith('profiles.configure', {
-      name: 'keza',
+      name: 'frank',
       ui_meta: { joybot: { name: 'Celine', mascot: 'teta', role: 'Researcher for the bakery' } }
     })
   })
@@ -557,18 +557,18 @@ describe('saveAgentLook', () => {
       method === 'cli.exec' ? { blocked: false, code: 0, output: '{}' } : { ok: true, applied: { ui_meta: true, soul: true } }
     )
 
-    await hermes.saveAgentLook('keza', { name: 'Celine', mascot: 'teta' })
+    await hermes.saveAgentLook('frank', { name: 'Celine', mascot: 'teta' })
 
-    await vi.waitFor(() => expect(request).toHaveBeenCalledWith('profiles.configure', { name: 'keza', soul: '# Celine' }))
-    expect(request).toHaveBeenCalledWith('cli.exec', { argv: ['-p', 'keza', 'sessions', 'refresh-prompts', '--json'] })
-    expect(world.soul).toHaveBeenCalledWith('keza')
+    await vi.waitFor(() => expect(request).toHaveBeenCalledWith('profiles.configure', { name: 'frank', soul: '# Celine' }))
+    expect(request).toHaveBeenCalledWith('cli.exec', { argv: ['-p', 'frank', 'sessions', 'refresh-prompts', '--json'] })
+    expect(world.soul).toHaveBeenCalledWith('frank')
     expect(sdkHost.notify).not.toHaveBeenCalled()
   })
 
   it('says so when the look was saved and the Agent could not be told', async () => {
     world.soul.mockRejectedValue(new Error('offline'))
 
-    await hermes.saveAgentLook('keza', { name: 'Celine', mascot: 'teta' })
+    await hermes.saveAgentLook('frank', { name: 'Celine', mascot: 'teta' })
 
     await vi.waitFor(() =>
       expect(sdkHost.notify).toHaveBeenCalledWith({
@@ -585,12 +585,12 @@ describe('saveAgentLook', () => {
     world.soul.mockResolvedValue({ text: '# Celine', replace: true, current: false })
     request.mockImplementation(async method => (method === 'cli.exec' ? answer : { ok: true, applied: { ui_meta: true, soul: true } }))
 
-    expect(await hermes.tellAgentWhoItIs('keza')).toBe('failed')
-    expect(request).not.toHaveBeenCalledWith('profiles.configure', { name: 'keza', soul: '# Celine' })
+    expect(await hermes.tellAgentWhoItIs('frank')).toBe('failed')
+    expect(request).not.toHaveBeenCalledWith('profiles.configure', { name: 'frank', soul: '# Celine' })
   })
 
   it("leaves the Owner's own text alone and says nothing", async () => {
-    await hermes.saveAgentLook('keza', { name: 'Celine', mascot: 'teta' })
+    await hermes.saveAgentLook('frank', { name: 'Celine', mascot: 'teta' })
     await vi.waitFor(() => expect(world.soul).toHaveBeenCalled())
 
     expect(request).toHaveBeenCalledTimes(1)
@@ -598,14 +598,14 @@ describe('saveAgentLook', () => {
   })
 
   it('shows the new look at once, before the list of Agents is read again', async () => {
-    world.roster.data = { profiles: [{ name: 'keza' }] }
+    world.roster.data = { profiles: [{ name: 'frank' }] }
     const { result } = renderHook(() => hermes.useAgents())
 
     await act(async () => {
-      await hermes.saveAgentLook('keza', { name: 'Celine', mascot: 'teta' })
+      await hermes.saveAgentLook('frank', { name: 'Celine', mascot: 'teta' })
     })
 
-    expect(result.current.agents.find(agent => agent.id === 'keza')).toMatchObject({ name: 'Celine', mascot: 'teta' })
+    expect(result.current.agents.find(agent => agent.id === 'frank')).toMatchObject({ name: 'Celine', mascot: 'teta' })
   })
 })
 
@@ -660,7 +660,7 @@ describe('hireAgent', () => {
   it('adds the Agent to the Workspace beside the Members it has', async () => {
     await hermes.hireAgent(GANZA)
 
-    expect(world.saveWorkspace).toHaveBeenCalledWith(3, { memberIds: ['keza', 'ganza'] })
+    expect(world.saveWorkspace).toHaveBeenCalledWith(3, { memberIds: ['frank', 'ganza'] })
   })
 
   it('fails at the Workspace step when that Workspace is gone', async () => {
@@ -766,9 +766,9 @@ describe('sendTestEmail', () => {
   it("asks that Agent, in its own conversation, to write to its own inbox and to nobody else", async () => {
     conversationConnected()
 
-    await hermes.sendTestEmail('keza')
+    await hermes.sendTestEmail('frank')
 
-    expect(world.open).toHaveBeenCalledWith('keza')
+    expect(world.open).toHaveBeenCalledWith('frank')
 
     const [conversation, words] = host.composer.submit.mock.calls[0] as [string, string]
 
@@ -786,16 +786,16 @@ describe('a Mission', () => {
     host.request.mockResolvedValue({ ok: true })
   })
 
-  const ASKED = { sentence: 'Compare two suppliers', workspaceId: 1, lead: 'keza', leadName: 'Keza' }
-  const MISSION = { id: 3, lead: 'keza' } as never
+  const ASKED = { sentence: 'Compare two suppliers', workspaceId: 1, lead: 'frank', leadName: 'Frank' }
+  const MISSION = { id: 3, lead: 'frank' } as never
 
   it("starts with its brief sent into the Lead's own conversation, as if the Owner had typed it there", async () => {
     conversationConnected()
 
     const started = await hermes.startMission(ASKED)
 
-    expect(world.missions.start).toHaveBeenCalledWith({ sentence: 'Compare two suppliers', workspaceId: 1, lead: 'keza' })
-    expect(world.open).toHaveBeenCalledWith('keza')
+    expect(world.missions.start).toHaveBeenCalledWith({ sentence: 'Compare two suppliers', workspaceId: 1, lead: 'frank' })
+    expect(world.open).toHaveBeenCalledWith('frank')
     expect(host.composer.submit.mock.calls).toEqual([['c-1', 'JoyBot: the Owner gives you Mission 3…']])
     expect(started).toMatchObject({ ok: true, delivered: true })
     expect(host.notify).not.toHaveBeenCalled()
@@ -819,12 +819,12 @@ describe('a Mission', () => {
     expect(host.notify).not.toHaveBeenCalled()
 
     window.location.hash = '#/mission?id=3'
-    await hermes.decideMission(MISSION, 'accept', 'Keza')
+    await hermes.decideMission(MISSION, 'accept', 'Frank')
     expect(host.notify).not.toHaveBeenCalled()
 
     // The Lead's conversation opened and the send then failed: the screen that asked is gone.
     window.location.hash = '#/chat-somewhere'
-    await hermes.decideMission(MISSION, 'send-back', 'Keza')
+    await hermes.decideMission(MISSION, 'send-back', 'Frank')
     expect(host.notify).toHaveBeenCalledTimes(1)
     window.location.hash = ''
   })
@@ -833,15 +833,15 @@ describe('a Mission', () => {
     host.request.mockResolvedValue({ ok: false })
 
     expect(await hermes.startMission(ASKED)).toEqual({ ok: false, refused: null, noModel: true })
-    expect(host.request).toHaveBeenCalledWith('setup.runtime_check', { profile: 'keza' })
+    expect(host.request).toHaveBeenCalledWith('setup.runtime_check', { profile: 'frank' })
     expect(world.missions.start).not.toHaveBeenCalled()
   })
 
   it("gives the Lead the Owner's call in the Lead's own conversation", async () => {
     conversationConnected()
 
-    await hermes.decideMission(MISSION, 'accept', 'Keza')
-    await hermes.decideMission(MISSION, 'send-back', 'Keza')
+    await hermes.decideMission(MISSION, 'accept', 'Frank')
+    await hermes.decideMission(MISSION, 'send-back', 'Frank')
 
     expect(world.missions.accept).toHaveBeenCalledWith(3)
     expect(world.missions.sendBack).toHaveBeenCalledWith(3)

@@ -17,7 +17,7 @@ import {
   verdictLabel
 } from './model'
 
-const NAMES = { default: 'Gwiza', keza: 'Keza', shema: 'Shema', teta: 'Teta' }
+const NAMES = { default: 'Stella', frank: 'Frank', shema: 'Shema', teta: 'Teta' }
 
 const mission = (over: Partial<Mission> = {}): Mission => ({
   id: 3,
@@ -64,7 +64,7 @@ const now = (over: Partial<TaskNow> = {}): TaskNow => ({
 const task = (state: null | Partial<TaskNow>): MissionTask => ({
   position: 1,
   title: 'Find three suppliers',
-  agent: 'keza',
+  agent: 'frank',
   kind: 'task',
   what: 'Search.',
   finishLine: 'Three found.',
@@ -98,25 +98,25 @@ const page = (state: MissionState, over: Partial<MissionPage> = {}, of: Partial<
 describe('lineLabel', () => {
   it('says each state of a Mission in one line', () => {
     expect(lineLabel(line('planning', { tasksTotal: 0, tasksDone: 0 }), NAMES)).toBe('Planning')
-    expect(lineLabel(line('working', { working: ['keza'] }), NAMES)).toBe('2 of 3 Tasks done · Keza is working')
-    expect(lineLabel(line('working', { working: ['keza', 'shema'] }), NAMES)).toBe('2 of 3 Tasks done · 2 Agents are working')
+    expect(lineLabel(line('working', { working: ['frank'] }), NAMES)).toBe('2 of 3 Tasks done · Frank is working')
+    expect(lineLabel(line('working', { working: ['frank', 'shema'] }), NAMES)).toBe('2 of 3 Tasks done · 2 Agents are working')
     expect(lineLabel(line('working'), NAMES)).toBe('2 of 3 Tasks done')
     expect(lineLabel(line('in_review'), NAMES)).toBe('In Review with Teta')
     expect(lineLabel(line('for_owner'), NAMES)).toBe('Yours to decide')
     expect(lineLabel(line('accepted'), NAMES)).toBe('Accepted')
-    expect(lineLabel(line('sent_back'), NAMES)).toBe('Sent back to Gwiza')
+    expect(lineLabel(line('sent_back'), NAMES)).toBe('Sent back to Stella')
     expect(lineLabel(line('stopped'), NAMES)).toBe('Stopped')
     expect(lineLabel(line('failed'), NAMES)).toBe('A Task failed')
   })
 
   it('says what a Mission waits for instead of how far it is', () => {
-    expect(lineLabel(line('working', { waitingReason: 'budget', working: ['keza'] }), NAMES)).toBe('Waiting for a Budget')
+    expect(lineLabel(line('working', { waitingReason: 'budget', working: ['frank'] }), NAMES)).toBe('Waiting for a Budget')
     expect(lineLabel(line('in_review', { waitingReason: 'budget' }), NAMES)).toBe('Waiting for a Budget')
     expect(lineLabel(line('working', { waitingReason: 'approvals_off' }), NAMES)).toBe('Waiting: approvals are switched off')
   })
 
   it('never shows a Mission as working when one of its Tasks failed', () => {
-    const failed = lineLabel(line('failed', { working: ['keza'], tasksDone: 1 }), NAMES)
+    const failed = lineLabel(line('failed', { working: ['frank'], tasksDone: 1 }), NAMES)
 
     expect(failed).toBe('A Task failed')
     expect(failed).not.toMatch(/working|Tasks done/)

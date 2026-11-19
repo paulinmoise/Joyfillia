@@ -85,7 +85,7 @@ function howFar(line: MissionLine, names: Record<string, string>, now?: number):
   }
 }
 
-/** One Mission in one line: "2 of 3 Tasks done · Keza is working", "In Review with Teta",
+/** One Mission in one line: "2 of 3 Tasks done · Frank is working", "In Review with Teta",
  *  "Yours to decide", "Waiting for a Budget". `names` are the Agents' shown names by id. */
 export function lineLabel(line: MissionLine, names: Record<string, string>, now?: number): string {
   const state = line.mission.state

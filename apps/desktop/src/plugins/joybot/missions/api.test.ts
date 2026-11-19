@@ -54,7 +54,7 @@ const WIRE_STATE = {
 const wireTask = (over: Record<string, unknown> = {}) => ({
   position: 1,
   title: 'Find three suppliers',
-  agent: 'keza',
+  agent: 'frank',
   kind: 'task',
   what: 'Search for cake-box suppliers in Kigali.',
   finish_line: 'Three suppliers with prices.',
@@ -65,7 +65,7 @@ const wireTask = (over: Record<string, unknown> = {}) => ({
 
 const WIRE_COST = {
   company: 0.42,
-  by_agent: { keza: 0.42 },
+  by_agent: { frank: 0.42 },
   unpriced_calls: 1,
   unpriced_models: ['new-model'],
   unpriced_by_agent: { teta: 1 },
@@ -111,7 +111,7 @@ describe('missionsApi', () => {
     expect(page.tasks[0]).toEqual({
       position: 1,
       title: 'Find three suppliers',
-      agent: 'keza',
+      agent: 'frank',
       kind: 'task',
       what: 'Search for cake-box suppliers in Kigali.',
       finishLine: 'Three suppliers with prices.',
@@ -133,7 +133,7 @@ describe('missionsApi', () => {
     expect(page.verdict).toEqual({ passes: false, reasons: 'Two prices have no source.' })
     expect(page.cost).toEqual({
       company: 0.42,
-      byAgent: { keza: 0.42 },
+      byAgent: { frank: 0.42 },
       unpricedCalls: 1,
       unpricedModels: ['new-model'],
       unpricedByAgent: { teta: 1 },
@@ -172,7 +172,7 @@ describe('missionsApi', () => {
           waiting_reason: null,
           tasks_total: 3,
           tasks_done: 2,
-          working: ['keza'],
+          working: ['frank'],
           reviewer: 'teta'
         }
       ]
@@ -183,18 +183,18 @@ describe('missionsApi', () => {
     expect(rest).toHaveBeenCalledWith('/missions?today_from=2026-11-16T22%3A00%3A00Z&profile=default', undefined)
     expect(listed).toEqual({
       board: true,
-      missions: [{ mission: MISSION, board: true, waitingReason: null, tasksTotal: 3, tasksDone: 2, working: ['keza'], reviewer: 'teta' }]
+      missions: [{ mission: MISSION, board: true, waitingReason: null, tasksTotal: 3, tasksDone: 2, working: ['frank'], reviewer: 'teta' }]
     })
   })
 
   it('states a Mission and hands back the brief for its Lead', async () => {
     rest.mockResolvedValue({ mission: { ...WIRE_MISSION, state: 'planning' }, brief: 'JoyBot: the Owner gives you Mission 3…' })
 
-    const started = await missionsApi.start({ sentence: 'Compare two suppliers', workspaceId: 1, lead: 'keza' })
+    const started = await missionsApi.start({ sentence: 'Compare two suppliers', workspaceId: 1, lead: 'frank' })
 
     expect(rest).toHaveBeenCalledWith('/missions?profile=default', {
       method: 'POST',
-      body: { sentence: 'Compare two suppliers', workspace_id: 1, lead: 'keza' }
+      body: { sentence: 'Compare two suppliers', workspace_id: 1, lead: 'frank' }
     })
     expect(started.mission.state).toBe('planning')
     expect(started.brief).toBe('JoyBot: the Owner gives you Mission 3…')

@@ -9,7 +9,7 @@ const ASKED = new Date('2026-11-16T09:00:00Z').getTime()
 const request = (callId: string, over: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
   id: callId,
   callId,
-  agentId: 'keza',
+  agentId: 'frank',
   sessionId: 's1',
   kind: 'email',
   summary: `Email for ${callId}`,
@@ -67,11 +67,11 @@ describe('remind', () => {
 
   it('reminds once per due request and remembers it across a reload', () => {
     const waiting = [request('t1'), request('t2', { agentId: 'teta' }), request('fresh', { askedAt: '2026-11-16T11:30:00Z' })]
-    const names = { keza: 'Keza' }
+    const names = { frank: 'Frank' }
 
     expect(remind(waiting, names, deps)).toBe(2)
     expect(deps.toast.mock.calls.map(call => call[0])).toEqual([
-      { title: 'Keza is still waiting for your answer', message: 'Email for t1' },
+      { title: 'Frank is still waiting for your answer', message: 'Email for t1' },
       { title: 'teta is still waiting for your answer', message: 'Email for t2' }
     ])
     expect(deps.system).toHaveBeenCalledTimes(2)

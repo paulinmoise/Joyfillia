@@ -39,9 +39,9 @@ function roster(names: string[]): RosterRow[] {
 }
 
 describe('the @hermes handle', () => {
-  // JOYBOT: the first Agent is tagged @gbot; 'hermes' stays the engine's word and an accepted form.
+  // JOYBOT: the first Agent is tagged @joybot; 'hermes' stays the engine's word and an accepted form.
   it.each([
-    [['default', 'researcher'], 'default', 'gbot'],
+    [['default', 'researcher'], 'default', 'joybot'],
     [['default', 'hermes', 'researcher'], 'hermes', 'hermes']
   ])('roster %j: a typed @hermes reaches %s, shown once as @%s', (names, owner, shown) => {
     const rows = roster(names)
@@ -67,7 +67,7 @@ describe('the @hermes handle', () => {
       { connectionId: 'mini', name: 'hermes' }
     ])
 
-    expect(rows.map(row => botHandle(String(row.name), row))).toEqual(['gbot', 'default', 'hermes'])
+    expect(rows.map(row => botHandle(String(row.name), row))).toEqual(['joybot', 'default', 'hermes'])
   })
 
   it("never lets a source's stale 'hermes' handle on its default answer @hermes", () => {
@@ -90,9 +90,9 @@ describe('the @hermes handle', () => {
       previewKind(`Message from 🤖 ${name} (@x): hi`, list, 'local').fromBot
 
     expect([sender('default', rows), sender('hermes', rows)]).toEqual(['default', 'hermes'])
-    // No real hermes profile: the default is never @default (#89484). JOYBOT: it is @gbot.
+    // No real hermes profile: the default is never @default (#89484). JOYBOT: it is @joybot.
     expect(sender('default', claimDefaultHandles<RosterRow>([{ connectionId: 'local', name: 'default' }]))).toBe(
-      'gbot'
+      'joybot'
     )
   })
 })

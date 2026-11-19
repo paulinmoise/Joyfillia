@@ -38,7 +38,7 @@ const host = sdkHost as unknown as { state: { gateway: { set: (value: string) =>
 
 const SPEND: Spend = {
   company: 0.42,
-  byAgent: { keza: 0.42 },
+  byAgent: { frank: 0.42 },
   unpricedCalls: 0,
   unpricedModels: [],
   unpricedByAgent: {},
@@ -52,7 +52,7 @@ const SPEND: Spend = {
 const REQUEST: ApprovalRequest = {
   id: '1',
   callId: 't1',
-  agentId: 'keza',
+  agentId: 'frank',
   sessionId: 's1',
   kind: 'email',
   summary: 'Email to anna@example.com: Quote',

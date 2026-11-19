@@ -256,8 +256,8 @@ describe('@-mention completions', () => {
     expect(provide('').map(item => item.insert)).toContain('@default-vera')
   })
 
-  // JOYBOT: the first Agent is offered as @gbot.
-  it('surfaces default as @gbot and prefix-filters on the handle', async () => {
+  // JOYBOT: the first Agent is offered as @joybot.
+  it('surfaces default as @joybot and prefix-filters on the handle', async () => {
     const { provide } = await contributions({
       focused: 'researcher',
       profiles: [
@@ -267,15 +267,15 @@ describe('@-mention completions', () => {
       ]
     })
 
-    expect(provide('').map(item => item.insert)).toEqual(expect.arrayContaining(['@gbot', '@writer-homelab']))
+    expect(provide('').map(item => item.insert)).toEqual(expect.arrayContaining(['@joybot', '@writer-homelab']))
     expect(provide('wri').map(item => item.insert)).toEqual(['@writer-homelab'])
   })
 
   // JOYBOT: the engine lists the first Agent under its own word, "@hermes agent profile (primary)".
-  it("claims the engine's own @hermes row for the first Agent, so the list shows it once, as @gbot", async () => {
+  it("claims the engine's own @hermes row for the first Agent, so the list shows it once, as @joybot", async () => {
     const { provide } = await contributions({ focused: 'researcher', profiles: [{ name: 'default' }, { name: 'researcher' }] })
 
-    const row = provide('').find(item => item.insert === '@gbot')
+    const row = provide('').find(item => item.insert === '@joybot')
 
     expect(row?.handles).toEqual(expect.arrayContaining(['@default', '@hermes']))
   })
@@ -363,26 +363,26 @@ describe('@-mention completions', () => {
 
       // Both remote defaults tag as "CoS Bot" — the bare slug names neither, so
       // the picker pins each to its connection; the local default stays @hermes.
-      expect(inserts).toEqual(expect.arrayContaining(['@gbot', '@cos-bot@vps', '@cos-bot@wsl']))
+      expect(inserts).toEqual(expect.arrayContaining(['@joybot', '@cos-bot@vps', '@cos-bot@wsl']))
       expect(inserts).not.toContain('@cos-bot')
-      expect(inserts.filter(insert => insert === '@gbot')).toHaveLength(1)
+      expect(inserts.filter(insert => insert === '@joybot')).toHaveLength(1)
 
       const qualified = await handler({ text: 'ask @cos-bot@wsl for the plan' })
       expect(qualified.text).toMatch(/message_agent target: "default@wsl"/)
       expect(qualified.text).not.toMatch(/default@vps/)
 
-      // A bare @gbot is this machine's default in either roster order. JOYBOT: so is the engine's
+      // A bare @joybot is this machine's default in either roster order. JOYBOT: so is the engine's
       // own @hermes. The Agent is handed the folder id, which the engine resolves, and the note the
       // Owner sees under their message names nobody as "hermes".
-      for (const typed of ['@gbot', '@hermes']) {
+      for (const typed of ['@joybot', '@hermes']) {
         const named = await handler({ text: `${typed} summarize` })
         const note = named.text.slice(named.text.indexOf('[@mentions'))
 
-        expect(note).toMatch(/@gbot = agent profile "default" \(message_agent target: "default"\)/)
+        expect(note).toMatch(/@joybot = agent profile "default" \(message_agent target: "default"\)/)
         expect(note).not.toMatch(/hermes/i)
       }
 
-      const local = await handler({ text: '@gbot summarize' })
+      const local = await handler({ text: '@joybot summarize' })
       expect(local.text).not.toMatch(/message_agent target: "default@/)
     }
   )

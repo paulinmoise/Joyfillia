@@ -52,8 +52,8 @@ Each Agent has one colour, taken from its mascot. It is used for the Agent's dot
 
 | Agent | Token | Value |
 |---|---|---|
-| Gwiza (Chief of Staff, and the logo) | `agent-gwiza` | `#FF6A3D` |
-| Keza | `agent-keza` | `#3D8BFF` |
+| Stella (Chief of Staff, and the logo) | `agent-stella` | `#FF6A3D` |
+| Frank | `agent-frank` | `#3D8BFF` |
 | Shema | `agent-shema` | `#7ED321` |
 | Teta | `agent-teta` | `#EE4FDC` |
 | Ganza | `agent-ganza` | `#F09400` |
@@ -112,13 +112,13 @@ People who turn on "reduce transparency" in Windows get solid panels in place of
 
 ## Mascots
 
-[`<Mascot name size />`](src/mascots/Mascot.tsx) draws any of the eight characters from the character sheet: `gwiza`, `keza`, `shema`, `teta`, `ganza`, `mutoni`, `kagabo`, `helper`.
+[`<Mascot name size />`](src/mascots/Mascot.tsx) draws any of the eight characters from the character sheet: `stella`, `frank`, `shema`, `teta`, `ganza`, `mutoni`, `kagabo`, `helper`.
 
-- `gwiza` (the orange peak in dark glasses) is the Chief of Staff and also the logo.
+- `stella` (the orange peak in dark glasses) is the Chief of Staff and also the logo.
 - From 60px wide up, the detailed drawing is used (ground shadow, rim light, shaded props). Below that, the simple drawing with solid-ink props. The switch is automatic.
 - Sizes in use: 24 in chips, 34 for the logo, 38 in the roster, 40 to 44 in lists, 66 to 86 as the subject of a page.
 - Do not recolour, crop, rotate or put a mascot in a circle. Do not stand in for an Agent with initials.
-- Of the six moods on the character sheet (idle, thinking, working, waiting for you, blocked, done), three move in the desktop app: idle breathes, working bops, waiting for you hops. The rules are in the app's `ui/mascots/mascot.css`; this preview's mascots are still. Gwiza's eyes are hidden, so its mood is told by its body and glasses.
+- Of the six moods on the character sheet (idle, thinking, working, waiting for you, blocked, done), three move in the desktop app: idle breathes, working bops, waiting for you hops. The rules are in the app's `ui/mascots/mascot.css`; this preview's mascots are still. Stella's eyes are hidden, so its mood is told by its body and glasses.
 
 ## Parts
 

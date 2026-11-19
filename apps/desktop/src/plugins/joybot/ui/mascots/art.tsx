@@ -3,7 +3,7 @@
 // ids never collide when the same mascot appears twice on a page.
 //
 // Eyes drawn open are grouped as `mascot-eyes`, so they can blink (mascot.css).
-// Gwiza's are behind glasses and Teta's and Mutoni's are drawn shut: those are grouped as
+// Stella's are behind glasses and Teta's and Mutoni's are drawn shut: those are grouped as
 // `mascot-face`. Both kinds move when a mascot looks down or around.
 //
 // FULL carries the ground shadow, rim light and prop shading and is for 60px
@@ -16,7 +16,7 @@ import type { MascotName } from './names'
 type Art = (p: string) => ReactNode
 
 export const FULL: Record<MascotName, Art> = {
-  gwiza: p => (
+  stella: p => (
     <>
       <defs><radialGradient cx="46" cy="44" gradientUnits="userSpaceOnUse" id={p + '0'} r="94"><stop offset="0" stopColor="#FFF1EA" /><stop offset="0.2" stopColor="#FFB094" /><stop offset="0.5" stopColor="#FF6A3D" /><stop offset="0.8" stopColor="#D83A12" /><stop offset="1" stopColor="#A82A06" /></radialGradient><filter height="400%" id={p + '1'} width="180%" x="-40%" y="-150%"><feGaussianBlur stdDeviation="3" /></filter><filter height="260%" id={p + '2'} width="180%" x="-40%" y="-80%"><feGaussianBlur stdDeviation="1" /></filter><filter height="200%" id={p + '3'} width="200%" x="-50%" y="-50%"><feGaussianBlur stdDeviation="5" /></filter><filter height="140%" id={p + '4'} width="140%" x="-20%" y="-20%"><feGaussianBlur stdDeviation="0.35" /></filter><linearGradient id={p + '5'} x1="0" x2="1" y1="0" y2="1"><stop offset="0" stopColor="#FFFFFF" /><stop offset="1" stopColor="#FFFFFF" stopOpacity="0.55" /></linearGradient><linearGradient id={p + '6'} x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#565068" /><stop offset="0.45" stopColor="#211D2B" /><stop offset="1" stopColor="#0B0910" /></linearGradient></defs>
       <ellipse cx="60" cy="121" fill="#FF5A28" filter={`url(#${p}1)`} opacity={0.45} rx="46" ry="6" />
@@ -45,7 +45,7 @@ export const FULL: Record<MascotName, Art> = {
       </g>
     </>
   ),
-  keza: p => (
+  frank: p => (
     <>
       <defs><radialGradient cx="44" cy="34" gradientUnits="userSpaceOnUse" id={p + '0'} r="94"><stop offset="0" stopColor="#EAF4FF" /><stop offset="0.2" stopColor="#8CC0FF" /><stop offset="0.5" stopColor="#3D8BFF" /><stop offset="0.8" stopColor="#1A55E0" /><stop offset="1" stopColor="#0F3CB4" /></radialGradient><filter height="400%" id={p + '1'} width="180%" x="-40%" y="-150%"><feGaussianBlur stdDeviation="3" /></filter><filter height="260%" id={p + '2'} width="180%" x="-40%" y="-80%"><feGaussianBlur stdDeviation="1" /></filter><filter height="200%" id={p + '3'} width="200%" x="-50%" y="-50%"><feGaussianBlur stdDeviation="5" /></filter><filter height="140%" id={p + '4'} width="140%" x="-20%" y="-20%"><feGaussianBlur stdDeviation="0.35" /></filter><linearGradient id={p + '5'} x1="0" x2="1" y1="0" y2="1"><stop offset="0" stopColor="#FFFFFF" /><stop offset="1" stopColor="#FFFFFF" stopOpacity="0.55" /></linearGradient></defs>
       <ellipse cx="60" cy="120" fill="#2F7BFF" filter={`url(#${p}1)`} opacity={0.45} rx="34" ry="6.5" />
@@ -286,7 +286,7 @@ export const FULL: Record<MascotName, Art> = {
 }
 
 export const SMALL: Record<MascotName, Art> = {
-  gwiza: p => (
+  stella: p => (
     <>
       <defs><radialGradient cx="46" cy="44" gradientUnits="userSpaceOnUse" id={p + '0'} r="94"><stop offset="0" stopColor="#FFF1EA" /><stop offset="0.2" stopColor="#FFB094" /><stop offset="0.5" stopColor="#FF6A3D" /><stop offset="0.8" stopColor="#D83A12" /><stop offset="1" stopColor="#A82A06" /></radialGradient></defs>
       <circle cx="21" cy="80" fill={`url(#${p}0)`} r="9" />
@@ -300,7 +300,7 @@ export const SMALL: Record<MascotName, Art> = {
       </g>
     </>
   ),
-  keza: p => (
+  frank: p => (
     <>
       <defs><radialGradient cx="44" cy="34" gradientUnits="userSpaceOnUse" id={p + '0'} r="94"><stop offset="0" stopColor="#EAF4FF" /><stop offset="0.2" stopColor="#8CC0FF" /><stop offset="0.5" stopColor="#3D8BFF" /><stop offset="0.8" stopColor="#1A55E0" /><stop offset="1" stopColor="#0F3CB4" /></radialGradient></defs>
       <circle cx="27" cy="64" fill={`url(#${p}0)`} r="9.5" />

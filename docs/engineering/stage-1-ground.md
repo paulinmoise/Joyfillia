@@ -15,7 +15,7 @@ This page names the engine, as [foundations](foundations.md) does.
 | The look of Hermes's conversation screen in Joyfillia's colours | `plugins/joybot/ui/chat.css` |
 | The name on screen | `plugins/joybot/i18n/en/shell.ts` (`product`), `apps/desktop/product-identity.cjs`, `apps/desktop/index.html`, and 147 files whose marker says the engine's name was replaced in their wording |
 
-There are 232 marked edits (`git grep -n "JOYBOT:"`). Before step 1 the interface used a short name in 821 places in 186 files; step 1 made them Joyfillia. The first Agent's tag `@gbot` stays.
+There are 232 marked edits (`git grep -n "JOYBOT:"`). Before step 1 the interface used a short name in 821 places in 186 files; step 1 made them Joyfillia. The first Agent's tag `@joybot` stays.
 
 ## What Hermes's app already has
 

@@ -14,7 +14,7 @@ def store(root):
     opened.close()
 
 
-def remember(store, text, workspace_id, agent="keza"):
+def remember(store, text, workspace_id, agent="frank"):
     return store.record(
         text=text, layer="workspace", workspace_id=workspace_id, recorded_by=agent,
         stated_by_owner=False, source_kind="conversation",
@@ -23,14 +23,14 @@ def remember(store, text, workspace_id, agent="keza"):
 
 def test_a_workspace_lists_its_members_and_counts_its_memories(store):
     bakery = store.create_workspace("Bakery")
-    store.set_members(bakery.id, ["shema", "keza"])
+    store.set_members(bakery.id, ["shema", "frank"])
     remember(store, "Ovens are serviced in March", bakery.id)
     remember(store, "Flour comes from Musanze", bakery.id)
 
     [listed] = store.workspaces()
 
     assert (listed.id, listed.name) == (bakery.id, "Bakery")
-    assert listed.member_ids == ("keza", "shema") and listed.reader_ids == ()
+    assert listed.member_ids == ("frank", "shema") and listed.reader_ids == ()
     assert listed.memory_count == 2
 
 
@@ -61,12 +61,12 @@ def test_a_workspace_needs_a_name_of_sensible_length(store, bad):
 
 def test_renaming_keeps_members_and_memories(store):
     bakery = store.create_workspace("Bakery")
-    store.set_members(bakery.id, ["keza"])
+    store.set_members(bakery.id, ["frank"])
     remember(store, "Ovens are serviced in March", bakery.id)
 
     renamed = store.rename_workspace(bakery.id, "  Kigali Bakery ")
 
-    assert (renamed.name, renamed.member_ids, renamed.memory_count) == ("Kigali Bakery", ("keza",), 1)
+    assert (renamed.name, renamed.member_ids, renamed.memory_count) == ("Kigali Bakery", ("frank",), 1)
     assert store.rename_workspace(bakery.id, "kigali bakery").name == "kigali bakery"
     with pytest.raises(LookupError):
         store.rename_workspace(999, "Nowhere")
@@ -74,30 +74,30 @@ def test_renaming_keeps_members_and_memories(store):
 
 def test_setting_members_replaces_the_list(store):
     bakery = store.create_workspace("Bakery")
-    store.set_members(bakery.id, ["keza", "shema"])
+    store.set_members(bakery.id, ["frank", "shema"])
 
     changed = store.set_members(bakery.id, ["shema", "teta", "teta", " "])
 
     assert changed.member_ids == ("shema", "teta")
     with pytest.raises(LookupError):
-        store.set_members(999, ["keza"])
+        store.set_members(999, ["frank"])
 
 
 def test_an_agent_can_be_a_member_of_two_workspaces(store):
     bakery, lending = store.create_workspace("Bakery"), store.create_workspace("Lending")
-    store.set_members(bakery.id, ["keza"])
-    store.set_members(lending.id, ["keza", "teta"])
+    store.set_members(bakery.id, ["frank"])
+    store.set_members(lending.id, ["frank", "teta"])
 
-    assert [w.name for w in store.workspaces() if "keza" in w.member_ids] == ["Bakery", "Lending"]
+    assert [w.name for w in store.workspaces() if "frank" in w.member_ids] == ["Bakery", "Lending"]
 
 
 def test_a_member_is_not_also_kept_as_a_reader(store):
     bakery = store.create_workspace("Bakery")
-    store.set_members(bakery.id, ["keza"])
+    store.set_members(bakery.id, ["frank"])
 
-    assert store.set_readers(bakery.id, ["keza", "teta"]).reader_ids == ("teta",)
-    promoted = store.set_members(bakery.id, ["keza", "teta"])
-    assert promoted.member_ids == ("keza", "teta") and promoted.reader_ids == ()
+    assert store.set_readers(bakery.id, ["frank", "teta"]).reader_ids == ("teta",)
+    promoted = store.set_members(bakery.id, ["frank", "teta"])
+    assert promoted.member_ids == ("frank", "teta") and promoted.reader_ids == ()
 
 
 def test_a_memory_cannot_be_put_in_a_workspace_that_does_not_exist(store):
@@ -131,12 +131,12 @@ def test_an_agent_that_loaded_the_brain_is_remembered_as_seen(root):
     times = iter(["2026-11-16T09:00:00Z", "2026-11-16T09:05:00Z", "2026-11-16T09:10:00Z"])
     store = BrainStore(root / "joybot", now=lambda: next(times))
 
-    store.note_seen("keza", 3)
+    store.note_seen("frank", 3)
     store.note_seen("default", 4)
-    store.note_seen("keza", 4)
+    store.note_seen("frank", 4)
 
-    assert store.seen() == {"default": "2026-11-16T09:05:00Z", "keza": "2026-11-16T09:10:00Z"}
-    assert store.seen_versions() == {"default": 4, "keza": 4}
+    assert store.seen() == {"default": "2026-11-16T09:05:00Z", "frank": "2026-11-16T09:10:00Z"}
+    assert store.seen_versions() == {"default": 4, "frank": 4}
     store.close()
 
 

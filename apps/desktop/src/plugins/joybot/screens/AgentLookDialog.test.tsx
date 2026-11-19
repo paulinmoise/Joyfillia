@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { GwizaAgent } from '../agents'
+import type { JoyAgent } from '../agents'
 
 import { AgentLookDialog } from './AgentLookDialog'
 
@@ -12,9 +12,9 @@ vi.mock('../ui/mascots/Mascot', () => ({
   Mascot: ({ name, label }: { name: string; label?: string }) => <span aria-label={label} data-mascot={name} />
 }))
 
-const KEZA: GwizaAgent = {
-  id: 'keza',
-  name: 'keza',
+const FRANK: JoyAgent = {
+  id: 'frank',
+  name: 'frank',
   role: 'Researcher',
   mascot: 'shema',
   workspace: 'Bakery',
@@ -26,7 +26,7 @@ const KEZA: GwizaAgent = {
 
 const onClose = vi.fn()
 
-const show = (agent: GwizaAgent = KEZA) => render(<AgentLookDialog agent={agent} onClose={onClose} />)
+const show = (agent: JoyAgent = FRANK) => render(<AgentLookDialog agent={agent} onClose={onClose} />)
 const nameField = () => screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement
 const roleField = () => screen.getByRole('textbox', { name: 'Role' }) as HTMLInputElement
 const character = (name: string) => screen.getByRole('radio', { name })
@@ -43,7 +43,7 @@ describe('AgentLookDialog', () => {
   it('opens on the name and character the Agent has now', () => {
     show()
 
-    expect(nameField().value).toBe('keza')
+    expect(nameField().value).toBe('frank')
     expect((character('Shema') as HTMLInputElement).checked).toBe(true)
     expect(preview()).toBe('shema')
   })
@@ -73,7 +73,7 @@ describe('AgentLookDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => expect(onClose).toHaveBeenCalled())
-    expect(hermes.saveAgentLook).toHaveBeenCalledWith('keza', { name: '셀린 / Celine', mascot: 'teta', role: 'Researcher' })
+    expect(hermes.saveAgentLook).toHaveBeenCalledWith('frank', { name: '셀린 / Celine', mascot: 'teta', role: 'Researcher' })
   })
 
   it('says why a name is refused and saves nothing', () => {
@@ -115,7 +115,7 @@ describe('AgentLookDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => expect(onClose).toHaveBeenCalled())
-    expect(hermes.saveAgentLook).toHaveBeenCalledWith('keza', { name: 'keza', mascot: 'shema', role: 'Analyst for the bakery' })
+    expect(hermes.saveAgentLook).toHaveBeenCalledWith('frank', { name: 'frank', mascot: 'shema', role: 'Analyst for the bakery' })
   })
 
   it('refuses a role that is longer than a sentence, and saves nothing', () => {

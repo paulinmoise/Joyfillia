@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { GwizaAgent } from '../agents'
+import type { JoyAgent } from '../agents'
 
 const hermes = vi.hoisted(() => ({
   startMission: vi.fn(),
@@ -18,11 +18,11 @@ vi.mock('../ui/mascots/Mascot', () => ({ Mascot: ({ name }: { name: string }) =>
 
 import { NewMissionDialog } from './NewMissionDialog'
 
-const agent = (id: string, name: string, over: Partial<GwizaAgent> = {}): GwizaAgent => ({
+const agent = (id: string, name: string, over: Partial<JoyAgent> = {}): JoyAgent => ({
   id,
   name,
   role: '',
-  mascot: 'keza',
+  mascot: 'frank',
   workspace: null,
   status: '',
   state: 'idle',
@@ -31,10 +31,10 @@ const agent = (id: string, name: string, over: Partial<GwizaAgent> = {}): GwizaA
   ...over
 })
 
-const STAFF = [agent('default', 'Gwiza', { mascot: 'gwiza' }), agent('keza', 'Keza'), agent('ganza', 'Ganza', { hiring: { workspaceId: 3 } })]
+const STAFF = [agent('default', 'Stella', { mascot: 'stella' }), agent('frank', 'Frank'), agent('ganza', 'Ganza', { hiring: { workspaceId: 3 } })]
 
 const WORKSPACES = [
-  { id: 3, name: 'Bakery', memberIds: ['keza'], readerIds: [], memoryCount: 0 },
+  { id: 3, name: 'Bakery', memberIds: ['frank'], readerIds: [], memoryCount: 0 },
   { id: 4, name: 'Lending', memberIds: [], readerIds: [], memoryCount: 0 }
 ]
 
@@ -66,8 +66,8 @@ describe('NewMissionDialog', () => {
     expect(choice('Workspace', 'Bakery').checked).toBe(true)
     expect(choice('Workspace', 'Lending').checked).toBe(false)
     // The Chief of Staff leads unless the Owner picks another. An Agent whose hiring is not finished cannot.
-    expect(choices('Lead').map(option => option.value)).toEqual(['default', 'keza'])
-    expect(choice('Lead', 'Gwiza').checked).toBe(true)
+    expect(choices('Lead').map(option => option.value)).toEqual(['default', 'frank'])
+    expect(choice('Lead', 'Stella').checked).toBe(true)
     expect(screen.getByText(/costs more than one message/)).toBeTruthy()
     expect(screen.getByText(/Your Budgets still apply/)).toBeTruthy()
   })
@@ -75,16 +75,16 @@ describe('NewMissionDialog', () => {
   it('says before Start that a Lead from outside the Workspace becomes a Reader of it', () => {
     show()
 
-    // Gwiza is neither a Member nor a Reader of Bakery.
-    expect(screen.getByText(/Gwiza becomes a Reader of Bakery/)).toBeTruthy()
+    // Stella is neither a Member nor a Reader of Bakery.
+    expect(screen.getByText(/Stella becomes a Reader of Bakery/)).toBeTruthy()
 
-    // Keza is a Member of Bakery: nothing changes for it, so nothing is said.
-    fireEvent.click(choice('Lead', 'Keza'))
+    // Frank is a Member of Bakery: nothing changes for it, so nothing is said.
+    fireEvent.click(choice('Lead', 'Frank'))
     expect(screen.queryByText(/becomes a Reader/)).toBeNull()
   })
 
   it('says nothing of it for a Lead that reads the Workspace already', () => {
-    brain.useWorkspaces.mockReturnValue([{ id: 3, name: 'Bakery', memberIds: ['keza'], readerIds: ['default'], memoryCount: 0 }])
+    brain.useWorkspaces.mockReturnValue([{ id: 3, name: 'Bakery', memberIds: ['frank'], readerIds: ['default'], memoryCount: 0 }])
     show()
 
     expect(screen.queryByText(/becomes a Reader/)).toBeNull()
@@ -105,7 +105,7 @@ describe('NewMissionDialog', () => {
     show()
     type('Compare two cake-box suppliers and recommend one')
     fireEvent.click(choice('Workspace', 'Lending'))
-    fireEvent.click(choice('Lead', 'Keza'))
+    fireEvent.click(choice('Lead', 'Frank'))
     fireEvent.click(startButton())
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
@@ -113,8 +113,8 @@ describe('NewMissionDialog', () => {
     expect(hermes.startMission).toHaveBeenCalledWith({
       sentence: 'Compare two cake-box suppliers and recommend one',
       workspaceId: 4,
-      lead: 'keza',
-      leadName: 'Keza'
+      lead: 'frank',
+      leadName: 'Frank'
     })
   })
 
@@ -166,7 +166,7 @@ describe('NewMissionDialog', () => {
     fireEvent.click(startButton())
 
     expect((await screen.findByRole('alert')).textContent).toBe(
-      "Mission 7 was created, but the request to plan it may not have reached Gwiza. Look in Gwiza's conversation first: if it is not there, it is waiting in the message box for you to send. Or stop the Mission."
+      "Mission 7 was created, but the request to plan it may not have reached Stella. Look in Stella's conversation first: if it is not there, it is waiting in the message box for you to send. Or stop the Mission."
     )
     // Not started a second time from here: the Mission exists.
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
@@ -183,7 +183,7 @@ describe('NewMissionDialog', () => {
     fireEvent.click(startButton())
 
     expect((await screen.findByRole('alert')).textContent).toBe(
-      'Gwiza cannot answer yet: no model is connected. No Mission was started.'
+      'Stella cannot answer yet: no model is connected. No Mission was started.'
     )
     fireEvent.click(screen.getByRole('button', { name: 'Connect a model' }))
 

@@ -42,8 +42,8 @@ def fake_ctx() -> FakeCtx:
 
 @pytest.fixture
 def agent_home(root: Path, monkeypatch) -> Path:
-    """keza's own data folder inside `root`, as the folder Hermes reports for the calling Agent."""
-    home = root / "profiles" / "keza"
+    """frank's own data folder inside `root`, as the folder Hermes reports for the calling Agent."""
+    home = root / "profiles" / "frank"
     home.mkdir(parents=True)
     monkeypatch.setattr(guard, "_home", lambda: home)
     return home
@@ -71,7 +71,7 @@ def test_a_hook_that_fails_is_noted_and_does_not_raise(fake_ctx, root, agent_hom
     assert fake_ctx.named("pre_llm_call")(session_id="s1", user_message="hello") is None
 
     [problem] = problems(root)
-    assert (problem["agent"], problem["operation"], problem["error"]) == ("keza", "pre_llm_call", "RuntimeError")
+    assert (problem["agent"], problem["operation"], problem["error"]) == ("frank", "pre_llm_call", "RuntimeError")
     assert "Owner's words" not in json.dumps(problem)
 
 
@@ -169,13 +169,13 @@ def test_every_model_call_is_recorded_for_the_agent_that_made_it(root, agent_hom
     as_agent(root, monkeypatch, "default")
     call("r2")
 
-    assert today(root).by_agent == {"default": 0.03, "keza": 0.03}
+    assert today(root).by_agent == {"default": 0.03, "frank": 0.03}
 
     store, _ = the_books(root)
     assert store.read(
         "SELECT agent, kind, model, provider, input_tokens, output_tokens, cache_read_tokens FROM spend WHERE call_id = ?",
         ("r1",),
-    ) == [("keza", "turn", "glm", "openrouter", 1200, 80, 5)]
+    ) == [("frank", "turn", "glm", "openrouter", 1200, 80, 5)]
     store.close()
 
 
@@ -193,7 +193,7 @@ def test_a_helper_call_is_recorded_as_a_helper_call(root, agent_home, day):
                             base_url="", usage=None, session_id="s1")
 
     store, books = the_books(root)
-    assert store.read("SELECT call_id, kind, agent FROM spend") == [("h1", "helper", "keza")]
+    assert store.read("SELECT call_id, kind, agent FROM spend") == [("h1", "helper", "frank")]
     assert books.spent(since="2026-11-15T15:00:00Z").company == 0.03
     store.close()
 
@@ -225,7 +225,7 @@ def test_a_call_that_cannot_be_told_apart_is_not_recorded_and_the_problem_is_not
     guard.on_api_request(api_request_id="", session_id="", model="glm", provider="openrouter", base_url="", usage=dict(USAGE))
 
     assert today(root).company == 0.0
-    assert [(p["agent"], p["operation"]) for p in problems(root)] == [("keza", "count a model call")]
+    assert [(p["agent"], p["operation"]) for p in problems(root)] == [("frank", "count a model call")]
 
 
 def test_a_turn_is_refused_once_the_company_budget_is_reached(root, agent_home, day):
@@ -258,12 +258,12 @@ def test_an_agent_that_reached_its_own_budget_is_refused_while_another_carries_o
 def test_tools_are_refused_inside_a_turn_once_a_budget_is_reached(root, agent_home, day):
     set_budgets(root, company=0.05, agent=None)
     store, books = the_books(root)
-    assert guard.budget_block("keza", books, day.now) is None
+    assert guard.budget_block("frank", books, day.now) is None
 
     call("r1")
     call("r2")
 
-    assert guard.budget_block("keza", books, day.now) == {
+    assert guard.budget_block("frank", books, day.now) == {
         "action": "block",
         "message": "I have stopped. Today's Company Budget of $0.05 is used up ($0.06 spent). You can raise it in Settings,"
                    " under Budgets, or I carry on tomorrow. Do not call any more tools. Tell the Owner this now.",
@@ -275,12 +275,12 @@ def test_tools_are_refused_inside_a_turn_once_a_budget_is_reached(root, agent_ho
 def test_two_agents_crossing_the_company_budget_together_both_stop_at_their_next_step(root, agent_home, day, monkeypatch):
     set_budgets(root, company=0.05, agent=None)
     # Both were under the Budget when their calls went out; both calls come back.
-    call("keza-1")
+    call("frank-1")
     as_agent(root, monkeypatch, "shema")
     call("shema-1")
 
     assert guard.before_turn(session_id="s2", user_message="next") is not None
-    as_agent(root, monkeypatch, "keza")
+    as_agent(root, monkeypatch, "frank")
     assert guard.before_turn(session_id="s1", user_message="next") is not None
     # The overshoot is what was in flight: one call each.
     assert today(root).company == 0.06
@@ -462,7 +462,7 @@ def test_a_send_waits_for_the_owner_and_is_put_on_the_list(root, agent_home, day
     assert "anna@example.com" in answer["message"] and "Quote for 40 boxes" in answer["message"]
     assert answer["rule_key"] == "joybot-send:t1"
     [request] = waiting(root)
-    assert (request.agent, request.kind, request.detail["to"]) == ("keza", "email", "anna@example.com")
+    assert (request.agent, request.kind, request.detail["to"]) == ("frank", "email", "anna@example.com")
     assert (request.call_id, request.session_id, request.tool) == ("t1", "s1", "terminal")
     assert request.summary == "Email to anna@example.com: Quote for 40 boxes"
     assert request.detail["body"] == "Dear Anna, ..."
@@ -579,31 +579,31 @@ def test_an_answer_to_something_else_is_ignored(root, agent_home, day):
 
 
 def test_requests_left_waiting_by_an_engine_that_stopped_are_marked_lost(root, agent_home, day, monkeypatch):
-    send_mail("old-keza")
+    send_mail("old-frank")
     as_agent(root, monkeypatch, "shema")
     send_mail("old-shema")
-    as_agent(root, monkeypatch, "keza")
-    # The engine stops and starts again a minute later; keza asks for something new.
+    as_agent(root, monkeypatch, "frank")
+    # The engine stops and starts again a minute later; frank asks for something new.
     day.now = datetime(2026, 11, 16, 9, 1, tzinfo=SEOUL)
     started_at = "2026-11-16T00:01:00Z"
-    send_mail("new-keza")
+    send_mail("new-frank")
 
     store, books = the_books(root)
-    assert guard.lose_stale_requests(books, "keza", started_at) == 1
+    assert guard.lose_stale_requests(books, "frank", started_at) == 1
     store.close()
 
-    assert [request.call_id for request in waiting(root)] == ["old-shema", "new-keza"]
+    assert [request.call_id for request in waiting(root)] == ["old-shema", "new-frank"]
     [lost] = decided(root)
-    assert (lost.call_id, lost.outcome) == ("old-keza", "lost")
+    assert (lost.call_id, lost.outcome) == ("old-frank", "lost")
 
 
 def test_loading_the_add_on_marks_that_agents_stale_requests_lost(root, agent_home, day, monkeypatch):
-    send_mail("old-keza")
+    send_mail("old-frank")
     monkeypatch.setattr(guard, "STARTED_AT", "2026-11-16T00:01:00Z")
     from conftest import load_addon
 
     provider = load_addon().BrainProvider()
-    provider.initialize("s2", hermes_home=str(agent_home), agent_identity="keza")
+    provider.initialize("s2", hermes_home=str(agent_home), agent_identity="frank")
     provider.shutdown()
 
     assert waiting(root) == []
@@ -611,8 +611,8 @@ def test_loading_the_add_on_marks_that_agents_stale_requests_lost(root, agent_ho
 
 
 def test_a_tasks_program_leaves_the_engines_waiting_requests_alone(root, agent_home, day, monkeypatch):
-    # Seen on the real app, 17 November: Keza's email waited for the Owner in the engine. A Mission
-    # gave Keza a Task; Hermes ran it in a program of its own, which started later than the request
+    # Seen on the real app, 17 November: Frank's email waited for the Owner in the engine. A Mission
+    # gave Frank a Task; Hermes ran it in a program of its own, which started later than the request
     # was asked, and loading the add-on there took the request off the Owner's list as "lost" while
     # the engine still held it.
     send_mail("waits-in-the-engine")
@@ -621,7 +621,7 @@ def test_a_tasks_program_leaves_the_engines_waiting_requests_alone(root, agent_h
     from conftest import load_addon
 
     provider = load_addon().BrainProvider()
-    provider.initialize("task-session", hermes_home=str(agent_home), agent_identity="keza")
+    provider.initialize("task-session", hermes_home=str(agent_home), agent_identity="frank")
     provider.shutdown()
 
     assert [request.call_id for request in waiting(root)] == ["waits-in-the-engine"]

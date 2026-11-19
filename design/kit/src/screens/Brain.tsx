@@ -20,8 +20,8 @@ const memoryTotal = data.layers.company + workspaceTotal + data.layers.private
 // A Workspace's tag borrows the colour of its letter badge.
 const WORKSPACE_TAG: Record<MascotName | 'ink', string> = {
   ink: 'bg-ink/10 text-ink',
-  gwiza: 'bg-agent-gwiza/22 text-ink',
-  keza: 'bg-info/22 text-info-ink',
+  stella: 'bg-agent-stella/22 text-ink',
+  frank: 'bg-info/22 text-info-ink',
   shema: 'bg-agent-shema/26 text-ok-ink',
   teta: 'bg-agent-teta/22 text-ink',
   ganza: 'bg-agent-ganza/22 text-ink',

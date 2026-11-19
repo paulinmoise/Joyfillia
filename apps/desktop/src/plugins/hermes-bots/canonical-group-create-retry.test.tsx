@@ -143,11 +143,11 @@ it('invites every Bot of another computer at once, so a slow computer holds up n
   await submit()
   const registered = () => request.mock.calls.filter(call => call[1] === 'groups.peer.register').map(call => call[2].member_id)
   // The Mac Mini has not answered its invitation yet; the Studio's Bot joins anyway.
-  await waitFor(() => expect(registered()).toEqual(['gbot-studio']))
+  await waitFor(() => expect(registered()).toEqual(['joybot-studio']))
   await act(async () => { release() })
   await waitFor(() => expect(onCreated).toHaveBeenCalledOnce())
-  // JOYBOT: the first Agent joins a room as @gbot.
-  expect(registered()).toEqual(['gbot-studio', 'gbot-mac-mini'])
+  // JOYBOT: the first Agent joins a room as @joybot.
+  expect(registered()).toEqual(['joybot-studio', 'joybot-mac-mini'])
   expect(notify).not.toHaveBeenCalled()
 })
 

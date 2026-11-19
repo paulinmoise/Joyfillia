@@ -15,7 +15,7 @@ How Joyfillia looks, and the rules that keep every screen looking like it belong
 - **Glass floats on warm paper.** A dotted cream paper with soft glows; panels are frosted glass.
 - **Yellow means "this needs the Owner"**, and nothing else.
 - **One hero on each screen:** the brightest glass marks the single thing to look at first.
-- **Agents are characters.** Each of the eight has a look and a colour of its own. Gwiza, the Chief of Staff, is also the logo.
+- **Agents are characters.** Each of the eight has a look and a colour of its own. Stella, the Chief of Staff, is also the logo.
 - **Plain words**, from the [glossary](../docs/GLOSSARY.md).
 
 ## The six approved screens

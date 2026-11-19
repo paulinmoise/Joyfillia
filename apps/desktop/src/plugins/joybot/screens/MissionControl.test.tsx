@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { GwizaAgent } from '../agents'
+import type { JoyAgent } from '../agents'
 import type { ApprovalRequest, Spend } from '../books/api'
 import type { MissionLine, MissionState } from '../missions/api'
 
@@ -33,10 +33,10 @@ vi.mock('./NewMissionDialog', () => ({
 
 import { MissionControl } from './MissionControl'
 
-const agent = (over: Partial<GwizaAgent> & { id: string }): GwizaAgent => ({
+const agent = (over: Partial<JoyAgent> & { id: string }): JoyAgent => ({
   name: over.id,
   role: '',
-  mascot: 'keza',
+  mascot: 'frank',
   workspace: null,
   status: '',
   state: 'idle',
@@ -45,9 +45,9 @@ const agent = (over: Partial<GwizaAgent> & { id: string }): GwizaAgent => ({
   ...over
 })
 
-const STAFF: GwizaAgent[] = [
-  agent({ id: 'default', name: 'Gwiza', mascot: 'gwiza' }),
-  agent({ id: 'keza', name: 'Keza', state: 'working', status: 'Reading seller pages' }),
+const STAFF: JoyAgent[] = [
+  agent({ id: 'default', name: 'Stella', mascot: 'stella' }),
+  agent({ id: 'frank', name: 'Frank', state: 'working', status: 'Reading seller pages' }),
   agent({ id: 'teta', name: 'Teta', state: 'needs-owner', status: 'May I send the report?' })
 ]
 
@@ -69,7 +69,7 @@ const request = (over: Partial<ApprovalRequest> & { callId: string }): ApprovalR
 
 const spend = (over: Partial<Spend> = {}): Spend => ({
   company: 0.42,
-  byAgent: { keza: 0.42 },
+  byAgent: { frank: 0.42 },
   unpricedCalls: 0,
   unpricedModels: [],
   unpricedByAgent: {},
@@ -185,7 +185,7 @@ describe('MissionControl', () => {
 
   it('lists each Mission in one line, and opens its page', () => {
     listed([
-      mission(4, 'working', { working: ['keza'] }),
+      mission(4, 'working', { working: ['frank'] }),
       mission(3, 'in_review'),
       mission(2, 'working', { waitingReason: 'budget' }),
       mission(1, 'stopped')
@@ -196,7 +196,7 @@ describe('MissionControl', () => {
 
     // Each line carries the Mission's number: two Missions can have the same sentence.
     expect(rows.map(row => row.textContent)).toEqual([
-      'Sentence of Mission 4Mission 4 · 2 of 3 Tasks done · Keza is working',
+      'Sentence of Mission 4Mission 4 · 2 of 3 Tasks done · Frank is working',
       'Sentence of Mission 3Mission 3 · In Review with Teta',
       'Sentence of Mission 2Mission 2 · Waiting for a Budget',
       'Sentence of Mission 1Mission 1 · Stopped'
@@ -207,7 +207,7 @@ describe('MissionControl', () => {
   })
 
   it('never shows a Mission as working when one of its Tasks failed', () => {
-    listed([mission(5, 'failed', { working: ['keza'] })])
+    listed([mission(5, 'failed', { working: ['frank'] })])
     render(<MissionControl />)
 
     const row = within(missionsCard()).getByRole('button', { name: 'Open Mission 5' })
@@ -291,10 +291,10 @@ describe('MissionControl', () => {
 
   it('still sends what is typed in the box to the Chief of Staff as a message, not as a Mission', async () => {
     render(<MissionControl />)
-    fireEvent.change(field(), { target: { value: 'What did Keza find?' } })
+    fireEvent.change(field(), { target: { value: 'What did Frank find?' } })
     fireEvent.submit(field().closest('form')!)
 
-    await waitFor(() => expect(hermes.sendToChiefOfStaff).toHaveBeenCalledWith('What did Keza find?'))
+    await waitFor(() => expect(hermes.sendToChiefOfStaff).toHaveBeenCalledWith('What did Frank find?'))
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
@@ -302,7 +302,7 @@ describe('MissionControl', () => {
     const { container } = render(<MissionControl />)
     const card = screen.getByRole('heading', { name: 'Live' }).closest('section')
 
-    expect(card?.textContent).toContain('Keza')
+    expect(card?.textContent).toContain('Frank')
     expect(card?.textContent).toContain('Reading seller pages')
     expect(container.querySelector('[data-live-display]')).toBeNull()
   })
@@ -335,7 +335,7 @@ describe('MissionControl', () => {
   })
 
   it('says which Budget is used up and offers to change it', () => {
-    spent(spend({ company: 2.03, reached: { which: 'company', budget: 2, spent: 2.03 }, pausedAgents: ['default', 'keza', 'teta'] }))
+    spent(spend({ company: 2.03, reached: { which: 'company', budget: 2, spent: 2.03 }, pausedAgents: ['default', 'frank', 'teta'] }))
     render(<MissionControl />)
 
     expect(screen.getByText("Today's Company Budget is used up.")).toBeTruthy()
@@ -346,21 +346,21 @@ describe('MissionControl', () => {
   })
 
   it('names the Agent that used up its own Budget', () => {
-    spent(spend({ pausedAgents: ['keza'] }))
+    spent(spend({ pausedAgents: ['frank'] }))
     render(<MissionControl />)
 
-    expect(screen.getByText("Keza has used up today's Budget.")).toBeTruthy()
+    expect(screen.getByText("Frank has used up today's Budget.")).toBeTruthy()
     expect(screen.getByText('Two things need you. Everything else is moving.')).toBeTruthy()
   })
 
   it('lists each waiting request once, by what it asks', () => {
-    requests([request({ callId: 't1' }), request({ callId: 't2', agentId: 'keza', summary: 'Web request to httpbin.org', kind: 'web' })])
+    requests([request({ callId: 't1' }), request({ callId: 't2', agentId: 'frank', summary: 'Web request to httpbin.org', kind: 'web' })])
     render(<MissionControl />)
 
     expect(screen.getAllByText('Email to anna@example.com: Quote for 40 boxes')).toHaveLength(1)
     expect(screen.getByText('Web request to httpbin.org')).toBeTruthy()
     expect(screen.getByText('Teta wants to send this')).toBeTruthy()
-    expect(screen.getByText('Keza wants to send this')).toBeTruthy()
+    expect(screen.getByText('Frank wants to send this')).toBeTruthy()
     expect(screen.getAllByRole('button', { name: 'Approve' })).toHaveLength(2)
   })
 
@@ -373,7 +373,7 @@ describe('MissionControl', () => {
   })
 
   it('still lists an Agent that waits for something other than a listed request', () => {
-    requests([request({ callId: 't1', agentId: 'keza' })])
+    requests([request({ callId: 't1', agentId: 'frank' })])
     render(<MissionControl />)
 
     expect(screen.getByText('Teta is waiting for you')).toBeTruthy()
@@ -417,7 +417,7 @@ describe('MissionControl', () => {
   })
 
   it('never shows $0.00 when what was spent could not be priced, and says no Budget counts it', () => {
-    spent(spend({ company: 0, byAgent: {}, unpricedCalls: 3, unpricedModels: ['x/unknown'], unpricedByAgent: { keza: 3 } }))
+    spent(spend({ company: 0, byAgent: {}, unpricedCalls: 3, unpricedModels: ['x/unknown'], unpricedByAgent: { frank: 3 } }))
     requests([])
     render(<MissionControl />)
 
@@ -430,7 +430,7 @@ describe('MissionControl', () => {
   it('lists two requests whose tool calls share an id, and answers the one that was pressed', async () => {
     hermes.answerApproval.mockResolvedValue(true)
     const first = request({ id: '1', callId: 'call_0', summary: 'Web request to a.example', kind: 'web' })
-    const second = request({ id: '2', callId: 'call_0', sessionId: 's2', agentId: 'keza', summary: 'Web request to b.example', kind: 'web' })
+    const second = request({ id: '2', callId: 'call_0', sessionId: 's2', agentId: 'frank', summary: 'Web request to b.example', kind: 'web' })
     requests([first, second])
     render(<MissionControl />)
 

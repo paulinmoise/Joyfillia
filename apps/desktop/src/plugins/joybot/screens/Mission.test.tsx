@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { GwizaAgent } from '../agents'
+import type { JoyAgent } from '../agents'
 import type { MissionPage, Mission as MissionRecord, MissionState, MissionTask, TaskNow } from '../missions/api'
 
 const hermes = vi.hoisted(() => ({
@@ -26,7 +26,7 @@ vi.mock('../ui/mascots/Mascot', () => ({ Mascot: ({ name }: { name: string }) =>
 
 import { Mission } from './Mission'
 
-const agent = (id: string, name: string, mascot: GwizaAgent['mascot'] = 'keza'): GwizaAgent => ({
+const agent = (id: string, name: string, mascot: JoyAgent['mascot'] = 'frank'): JoyAgent => ({
   id,
   name,
   role: '',
@@ -38,7 +38,7 @@ const agent = (id: string, name: string, mascot: GwizaAgent['mascot'] = 'keza'):
   chatSessionId: null
 })
 
-const STAFF = [agent('default', 'Gwiza', 'gwiza'), agent('keza', 'Keza'), agent('shema', 'Shema', 'shema'), agent('teta', 'Teta', 'teta')]
+const STAFF = [agent('default', 'Stella', 'stella'), agent('frank', 'Frank'), agent('shema', 'Shema', 'shema'), agent('teta', 'Teta', 'teta')]
 
 const record = (state: MissionState, over: Partial<MissionRecord> = {}): MissionRecord => ({
   id: 3,
@@ -91,19 +91,19 @@ const page = (state: MissionState, over: Partial<MissionPage> = {}, of: Partial<
   board: true,
   waitingReason: null,
   tasks: [
-    task(1, 'Find three suppliers', 'keza', { status: 'done', summary: 'Three suppliers found.' }),
+    task(1, 'Find three suppliers', 'frank', { status: 'done', summary: 'Three suppliers found.' }),
     task(2, 'Compare the prices', 'shema', { status: 'running' }, { after: [1] })
   ],
   review: review({ status: 'waiting' }),
   verdict: null,
-  cost: { company: 0.42, byAgent: { keza: 0.42 }, unpricedCalls: 0, unpricedModels: [], unpricedByAgent: {}, onPlanCalls: 0, onPlanByAgent: {} },
+  cost: { company: 0.42, byAgent: { frank: 0.42 }, unpricedCalls: 0, unpricedModels: [], unpricedByAgent: {}, onPlanCalls: 0, onPlanByAgent: {} },
   earlier: [],
   ...over
 })
 
 const REVIEWED: Partial<MissionPage> = {
   tasks: [
-    task(1, 'Find three suppliers', 'keza', { status: 'done', summary: 'Three suppliers found.' }),
+    task(1, 'Find three suppliers', 'frank', { status: 'done', summary: 'Three suppliers found.' }),
     task(2, 'Compare the prices', 'shema', { status: 'done', summary: 'Supplier B is cheaper.' }, { after: [1] })
   ],
   review: review({ status: 'done', summary: 'Two prices have no source.' }),
@@ -143,7 +143,7 @@ describe('Mission', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Compare two cake-box suppliers and recommend one')
     expect(screen.getByText('Mission 3')).toBeTruthy()
     expect(screen.getByText('A one-page recommendation with sources.')).toBeTruthy()
-    expect(screen.getByText('Lead: Gwiza')).toBeTruthy()
+    expect(screen.getByText('Lead: Stella')).toBeTruthy()
     expect(screen.getByTestId('mission-state').textContent).toBe('1 of 2 Tasks done · Shema is working')
     expect(missions.useMission).toHaveBeenCalledWith(3)
   })
@@ -155,7 +155,7 @@ describe('Mission', () => {
 
     expect(tasks).toHaveLength(2)
     expect(within(tasks[0]).getByText('Find three suppliers')).toBeTruthy()
-    expect(within(tasks[0]).getByText('Keza')).toBeTruthy()
+    expect(within(tasks[0]).getByText('Frank')).toBeTruthy()
     expect(within(tasks[0]).getByText('Done')).toBeTruthy()
     expect(within(tasks[0]).getByText('Three suppliers found.')).toBeTruthy()
     expect(within(tasks[1]).getByText('Compare the prices')).toBeTruthy()
@@ -166,7 +166,7 @@ describe('Mission', () => {
   })
 
   it('offers the files a Task handed back by name, with where each one is', () => {
-    shows(page('working', { tasks: [task(1, 'Find three suppliers', 'keza', { status: 'done', files: ['D:\\data\\kanban\\attachments\\t_1\\report.md', '/data/x/prices.csv'] })] }))
+    shows(page('working', { tasks: [task(1, 'Find three suppliers', 'frank', { status: 'done', files: ['D:\\data\\kanban\\attachments\\t_1\\report.md', '/data/x/prices.csv'] })] }))
     render(<Mission />)
 
     expect(within(row('Find three suppliers')).getByText('report.md').getAttribute('title')).toBe('D:\\data\\kanban\\attachments\\t_1\\report.md')
@@ -175,7 +175,7 @@ describe('Mission', () => {
 
   it('is never shown as working when one of its Tasks failed', () => {
     const tasks = [
-      task(1, 'Find three suppliers', 'keza', { status: 'failed', failedReason: 'crashed' }),
+      task(1, 'Find three suppliers', 'frank', { status: 'failed', failedReason: 'crashed' }),
       task(2, 'Compare the prices', 'shema', { status: 'running' })
     ]
 
@@ -190,7 +190,7 @@ describe('Mission', () => {
   })
 
   it('shows a Task paused for a Budget as paused, says why, and leads to the Budgets', () => {
-    const tasks = [task(1, 'Find three suppliers', 'keza', { status: 'paused', pausedFor: 'budget' }), task(2, 'Compare the prices', 'shema', { status: 'waiting' })]
+    const tasks = [task(1, 'Find three suppliers', 'frank', { status: 'paused', pausedFor: 'budget' }), task(2, 'Compare the prices', 'shema', { status: 'waiting' })]
 
     shows(page('working', { tasks, waitingReason: 'budget' }))
     render(<Mission />)
@@ -274,7 +274,7 @@ describe('Mission', () => {
 
     await waitFor(() => expect(missions.refresh).toHaveBeenCalled())
     expect(hermes.decideMission).toHaveBeenCalledTimes(1)
-    expect(hermes.decideMission).toHaveBeenCalledWith(record('for_owner'), 'accept', 'Gwiza')
+    expect(hermes.decideMission).toHaveBeenCalledWith(record('for_owner'), 'accept', 'Stella')
   })
 
   it('says on the page when the decision was kept but the Lead was not reached', async () => {
@@ -284,7 +284,7 @@ describe('Mission', () => {
     fireEvent.click(button('Accept')!)
 
     expect((await screen.findByRole('alert')).textContent).toBe(
-      "Done, but the message may not have reached Gwiza. Look in Gwiza's conversation first: if it is not there, it is waiting in the message box for you to send."
+      "Done, but the message may not have reached Stella. Look in Stella's conversation first: if it is not there, it is waiting in the message box for you to send."
     )
   })
 
@@ -296,11 +296,11 @@ describe('Mission', () => {
     // Asked first: a new Plan means new Tasks, which are paid for.
     expect(hermes.decideMission).not.toHaveBeenCalled()
     expect(
-      screen.getByText('Send this back to Gwiza? Gwiza writes a new Plan and your Agents do its Tasks, which costs more.')
+      screen.getByText('Send this back to Stella? Stella writes a new Plan and your Agents do its Tasks, which costs more.')
     ).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Send it back' }))
 
-    await waitFor(() => expect(hermes.decideMission).toHaveBeenCalledWith(record('for_owner'), 'send-back', 'Gwiza'))
+    await waitFor(() => expect(hermes.decideMission).toHaveBeenCalledWith(record('for_owner'), 'send-back', 'Stella'))
     expect(hermes.decideMission).toHaveBeenCalledTimes(1)
   })
 
@@ -318,13 +318,13 @@ describe('Mission', () => {
     const earlier = [
       {
         round: 1,
-        tasks: [task(1, 'Find three suppliers', 'keza', { status: 'done', summary: 'Three suppliers found.' })],
+        tasks: [task(1, 'Find three suppliers', 'frank', { status: 'done', summary: 'Three suppliers found.' })],
         review: review({ status: 'done', summary: 'Two prices have no source.' }),
         verdict: { passes: false, reasons: 'Two prices have no source.' }
       }
     ]
 
-    const tasks = [task(1, 'Find the missing sources', 'keza', { status: 'running' })]
+    const tasks = [task(1, 'Find the missing sources', 'frank', { status: 'running' })]
 
     shows(page('working', { tasks, earlier }, { round: 2 }))
     render(<Mission />)
@@ -336,7 +336,7 @@ describe('Mission', () => {
     expect(within(before).getByText('Needs changes')).toBeTruthy()
     expect(within(before).getByText('Two prices have no source.')).toBeTruthy()
     // The round that is going on is the one counted at the top.
-    expect(screen.getByTestId('mission-state').textContent).toBe('0 of 1 Tasks done · Keza is working')
+    expect(screen.getByTestId('mission-state').textContent).toBe('0 of 1 Tasks done · Frank is working')
     expect(within(screen.getByRole('list', { name: 'Tasks' })).getAllByRole('listitem')).toHaveLength(1)
   })
 
@@ -344,8 +344,8 @@ describe('Mission', () => {
     shows(page('sent_back', REVIEWED))
     render(<Mission />)
 
-    expect(screen.getByText('You sent this back to Gwiza. Gwiza is writing a new Plan.')).toBeTruthy()
-    expect(screen.getByTestId('mission-state').textContent).toBe('Sent back to Gwiza')
+    expect(screen.getByText('You sent this back to Stella. Stella is writing a new Plan.')).toBeTruthy()
+    expect(screen.getByTestId('mission-state').textContent).toBe('Sent back to Stella')
     expect([button('Accept'), button('Send back')]).toEqual([null, null])
     expect(button('Stop')).not.toBeNull()
   })
@@ -407,7 +407,7 @@ describe('Mission', () => {
     render(<Mission />)
 
     expect(screen.getByText(`The last Plan was refused: ${reason}`)).toBeTruthy()
-    expect(screen.getByText('Gwiza is writing the Plan.')).toBeTruthy()
+    expect(screen.getByText('Stella is writing the Plan.')).toBeTruthy()
     expect(screen.getByTestId('mission-state').textContent).toBe('Planning')
   })
 
@@ -416,13 +416,13 @@ describe('Mission', () => {
     render(<Mission />)
 
     expect(screen.getByTestId('mission-state').textContent).toBe('Planning stopped')
-    expect(screen.getByText(/Gwiza handed over five Plans and all were refused/)).toBeTruthy()
-    expect(screen.queryByText('Gwiza is writing the Plan.')).toBeNull()
+    expect(screen.getByText(/Stella handed over five Plans and all were refused/)).toBeTruthy()
+    expect(screen.queryByText('Stella is writing the Plan.')).toBeNull()
     expect(button('Stop')).not.toBeNull()
   })
 
   it('says what it cost so far, and never $0.00 for calls that have no amount', () => {
-    const cost = { company: 0, byAgent: {}, unpricedCalls: 0, unpricedModels: [], unpricedByAgent: {}, onPlanCalls: 12, onPlanByAgent: { keza: 12 } }
+    const cost = { company: 0, byAgent: {}, unpricedCalls: 0, unpricedModels: [], unpricedByAgent: {}, onPlanCalls: 12, onPlanByAgent: { frank: 12 } }
 
     shows(page('working', { cost }))
     render(<Mission />)
@@ -432,7 +432,7 @@ describe('Mission', () => {
   })
 
   it('gives a Task the task board could not be read for no state at all', () => {
-    shows(page('working', { board: false, tasks: [task(1, 'Find three suppliers', 'keza', null)], review: review(null) }))
+    shows(page('working', { board: false, tasks: [task(1, 'Find three suppliers', 'frank', null)], review: review(null) }))
     render(<Mission />)
 
     expect(within(row('Find three suppliers')).getByText('Cannot be read right now')).toBeTruthy()
@@ -494,10 +494,10 @@ describe('Mission', () => {
     shows(page('planning', UNPLANNED, { finishLine: '', reviewer: '' }))
     render(<Mission />)
 
-    expect(screen.queryByText('Gwiza is writing the Plan.')).toBeNull()
-    expect(screen.getByText("No Plan has come from Gwiza yet. Open Gwiza's conversation to see why, or stop the Mission.")).toBeTruthy()
+    expect(screen.queryByText('Stella is writing the Plan.')).toBeNull()
+    expect(screen.getByText("No Plan has come from Stella yet. Open Stella's conversation to see why, or stop the Mission.")).toBeTruthy()
     expect(screen.getByTestId('mission-state').textContent).toBe('No Plan yet')
-    fireEvent.click(screen.getByRole('button', { name: "Open Gwiza's conversation" }))
+    fireEvent.click(screen.getByRole('button', { name: "Open Stella's conversation" }))
 
     await waitFor(() => expect(hermes.openAgentChat).toHaveBeenCalledWith('default'))
     expect(button('Stop')).not.toBeNull()
@@ -508,8 +508,8 @@ describe('Mission', () => {
     shows(page('planning', UNPLANNED))
     render(<Mission />)
 
-    expect(screen.getByText('Gwiza is writing the Plan.')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: "Open Gwiza's conversation" })).toBeNull()
+    expect(screen.getByText('Stella is writing the Plan.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: "Open Stella's conversation" })).toBeNull()
   })
 
   it('says why, and what to do, when the new Plan of a Mission that was sent back was refused five times', () => {
@@ -517,7 +517,7 @@ describe('Mission', () => {
     render(<Mission />)
 
     expect(screen.getByTestId('mission-state').textContent).toBe('Planning stopped')
-    expect(screen.getByText(/Gwiza handed over five Plans and all were refused/)).toBeTruthy()
+    expect(screen.getByText(/Stella handed over five Plans and all were refused/)).toBeTruthy()
     expect(screen.getByText('The last Plan was refused: A Plan has 2 to 6 Tasks. This one has 1.')).toBeTruthy()
     expect(screen.queryByText(/is writing a new Plan/)).toBeNull()
   })
@@ -526,7 +526,7 @@ describe('Mission', () => {
     shows(page('sent_back', REVIEWED, { planRefusals: 1, planRefusal: 'A Plan has 2 to 6 Tasks. This one has 1.' }))
     render(<Mission />)
 
-    expect(screen.getByText('You sent this back to Gwiza. Gwiza is writing a new Plan.')).toBeTruthy()
+    expect(screen.getByText('You sent this back to Stella. Stella is writing a new Plan.')).toBeTruthy()
     expect(screen.getByText('The last Plan was refused: A Plan has 2 to 6 Tasks. This one has 1.')).toBeTruthy()
   })
 
@@ -536,7 +536,7 @@ describe('Mission', () => {
 
     expect(
       screen.getByText(
-        "You accepted this. Gwiza was asked to email you the result, and that email waits for your Approval. If no address is set for you in Settings, the result is in Gwiza's conversation."
+        "You accepted this. Stella was asked to email you the result, and that email waits for your Approval. If no address is set for you in Settings, the result is in Stella's conversation."
       )
     ).toBeTruthy()
   })

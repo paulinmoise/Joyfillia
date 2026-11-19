@@ -111,7 +111,7 @@ _MAX_COLLEAGUES = 8
 
 def briefing(agent_id: str, workspaces: Sequence[Workspace], labels: Mapping[str, str] | None = None) -> str:
     """The standing text in an Agent's instructions about the Brain. `labels` names the other
-    Agents ("Keza (Researcher)"); without it nobody is named."""
+    Agents ("Frank (Researcher)"); without it nobody is named."""
     mine = [w.name for w in workspaces if agent_id in w.member_ids]
     read_only = [w.name for w in workspaces if agent_id in w.reader_ids and agent_id not in w.member_ids]
 

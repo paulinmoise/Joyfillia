@@ -42,7 +42,7 @@ def books(root: Path):
     store.close()
 
 
-def record(books, call_id, *, agent="keza", cost=None, billing="unknown", session="s1"):
+def record(books, call_id, *, agent="frank", cost=None, billing="unknown", session="s1"):
     return books.record_spend(
         call_id=call_id, agent=agent, kind="turn", model="m", provider="p", tokens={}, cost_usd=cost,
         billing=billing, session_id=session,
@@ -93,9 +93,9 @@ def test_a_call_on_a_plan_is_recorded_as_on_plan_not_as_zero_dollars(books):
 
     spent = books.spent(since=EVER)
 
-    assert (spent.on_plan_calls, spent.on_plan_by_agent) == (2, {"keza": 1, "shema": 1})
-    assert (spent.unpriced_calls, spent.unpriced_by_agent, spent.unpriced_models) == (1, {"keza": 1}, ("m",))
-    assert (spent.company, spent.by_agent) == (0.02, {"keza": 0.02})
+    assert (spent.on_plan_calls, spent.on_plan_by_agent) == (2, {"frank": 1, "shema": 1})
+    assert (spent.unpriced_calls, spent.unpriced_by_agent, spent.unpriced_models) == (1, {"frank": 1}, ("m",))
+    assert (spent.company, spent.by_agent) == (0.02, {"frank": 0.02})
 
 
 def test_a_plan_call_never_carries_an_amount(books):
@@ -108,7 +108,7 @@ def test_plan_calls_are_in_no_budget(books):
     for n in range(40):
         record(books, f"c{n}", billing="on_plan")
     spent = books.spent(since=EVER)
-    assert budget.reached("keza", spent, budget.Budgets(company_per_day=0.01, agent_per_day=0.01)) is None
+    assert budget.reached("frank", spent, budget.Budgets(company_per_day=0.01, agent_per_day=0.01)) is None
 
 
 def test_a_billing_word_nobody_knows_is_refused(books):
@@ -139,7 +139,7 @@ def test_calls_counted_by_an_older_version_keep_their_meaning(root: Path):
     old.execute("PRAGMA user_version = 5")
     insert = (
         "INSERT INTO spend (call_id, agent, at, kind, model, provider, input_tokens, output_tokens,"
-        " cache_read_tokens, cache_write_tokens, cost_usd) VALUES (?, 'keza', '2026-11-16T09:00:00Z', 'turn', 'm', 'p', 0, 0, 0, 0, ?)"
+        " cache_read_tokens, cache_write_tokens, cost_usd) VALUES (?, 'frank', '2026-11-16T09:00:00Z', 'turn', 'm', 'p', 0, 0, 0, 0, ?)"
     )
     old.execute(insert, ("old-priced", 0.04))
     old.execute(insert, ("old-unknown", None))

@@ -8,7 +8,7 @@ const NOW = new Date('2026-11-16T10:00:00Z').getTime()
 const request = (over: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
   id: '1',
   callId: 't1',
-  agentId: 'keza',
+  agentId: 'frank',
   sessionId: 's1',
   kind: 'email',
   summary: 'Email to anna@example.com: Quote',
@@ -110,7 +110,7 @@ describe('share', () => {
 })
 
 describe('budgetReasons', () => {
-  const names = { keza: 'Keza', default: 'Gwiza' }
+  const names = { frank: 'Frank', default: 'Stella' }
 
   const spend = { company: 1, byAgent: {}, unpricedCalls: 0, unpricedModels: [], unpricedByAgent: {},
   onPlanCalls: 0,
@@ -123,12 +123,12 @@ describe('budgetReasons', () => {
   it('says the Company Budget is used up, once, whoever is paused by it', () => {
     const reached = { which: 'company' as const, budget: 2, spent: 2.03 }
 
-    expect(budgetReasons({ ...spend, reached, pausedAgents: ['default', 'keza'] }, names)).toEqual(["Today's Company Budget is used up."])
+    expect(budgetReasons({ ...spend, reached, pausedAgents: ['default', 'frank'] }, names)).toEqual(["Today's Company Budget is used up."])
   })
 
   it('names each Agent that used up its own Budget, by the name the Owner knows', () => {
-    expect(budgetReasons({ ...spend, reached: null, pausedAgents: ['keza', 'gone'] }, names)).toEqual([
-      "Keza has used up today's Budget.",
+    expect(budgetReasons({ ...spend, reached: null, pausedAgents: ['frank', 'gone'] }, names)).toEqual([
+      "Frank has used up today's Budget.",
       "gone has used up today's Budget."
     ])
   })

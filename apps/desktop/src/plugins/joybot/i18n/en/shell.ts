@@ -16,7 +16,7 @@ export const shell = {
     needsYou: 'Needs you',
     /** Under the name of an Agent that wants to send something outside the Company. */
     asking: 'Waiting for your Approval',
-    chiefOfStaff: { name: 'Gwiza', role: 'Chief of Staff' },
+    chiefOfStaff: { name: 'Stella', role: 'Chief of Staff' },
     starting: 'Starting your Agents…',
     lost: "Can't reach your Agents. Trying again…",
     none: 'No Agents yet',
@@ -34,8 +34,8 @@ export const shell = {
     characters: 'Characters',
     /** What each drawing is called, for the picker. They are the mascots' own names. */
     mascots: {
-      gwiza: 'Gwiza',
-      keza: 'Keza',
+      stella: 'Stella',
+      frank: 'Frank',
       shema: 'Shema',
       teta: 'Teta',
       ganza: 'Ganza',

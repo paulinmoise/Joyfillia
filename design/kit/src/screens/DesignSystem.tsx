@@ -22,7 +22,7 @@ const COLOURS: { group: string; note: string; tokens: string[] }[] = [
   { group: 'Ink', note: 'Text, and anything solid.', tokens: ['ink', 'ink-soft', 'ink-mid', 'muted', 'placeholder', 'on-ink-muted'] },
   { group: 'Signal and status', note: 'Yellow means "this needs the Owner". Nothing else is yellow.', tokens: ['signal', 'signal-deep', 'ok', 'ok-ink', 'info', 'info-deep', 'info-ink', 'stop-ink'] },
   { group: 'Quiet surfaces', note: 'Rules, empty tracks and the live-view display.', tokens: ['line', 'line-strong', 'track', 'track-soft', 'screen', 'screen-bar', 'metal-light', 'metal', 'metal-shade'] },
-  { group: 'Agents', note: "One colour per Agent: its dot, its Task segment, its cursor.", tokens: ['agent-gwiza', 'agent-keza', 'agent-shema', 'agent-teta', 'agent-ganza', 'agent-mutoni', 'agent-kagabo', 'agent-helper'] }
+  { group: 'Agents', note: "One colour per Agent: its dot, its Task segment, its cursor.", tokens: ['agent-stella', 'agent-frank', 'agent-shema', 'agent-teta', 'agent-ganza', 'agent-mutoni', 'agent-kagabo', 'agent-helper'] }
 ]
 
 // Class names are written out so Tailwind can see them.
@@ -218,7 +218,7 @@ function Components() {
       <Row label="Progress">
         <div className="flex w-56 flex-col gap-3">
           <Meter value={1.84} max={5} label="Example Budget" />
-          <SegmentBar label="Example Mission" segments={['done', 'done', 'done', { active: 'bg-agent-keza' }, 'todo', 'todo', 'todo']} />
+          <SegmentBar label="Example Mission" segments={['done', 'done', 'done', { active: 'bg-agent-frank' }, 'todo', 'todo', 'todo']} />
         </div>
       </Row>
       <Row label="Live view">

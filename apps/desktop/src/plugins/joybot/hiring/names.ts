@@ -5,8 +5,8 @@ import { t } from '../i18n'
 
 /** Ids the engine keeps for itself. */
 const KEPT_BY_THE_ENGINE = ['hermes', 'default', 'test', 'tmp', 'root', 'sudo']
-/** Names that would read as the app or the engine itself. `gbot` is also the first Agent's tag. */
-const KEPT_BY_THE_APP = ['gbot', 'hermes']
+/** Names that would read as the app or the engine itself. `joybot` is also the first Agent's tag. */
+const KEPT_BY_THE_APP = ['joybot', 'joyfillia', 'hermes']
 const ID_MAX = 32
 const NO_LATIN_LETTERS = 'agent'
 

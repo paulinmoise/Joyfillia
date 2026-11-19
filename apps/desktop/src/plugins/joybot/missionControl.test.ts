@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import type { GwizaAgent } from './agents'
+import type { JoyAgent } from './agents'
 import { greeting, liveNow, needsYou, summaryLine, todayLine } from './missionControl'
 
-const agent = (id: string, state: GwizaAgent['state'] = 'idle', status = ''): GwizaAgent => ({
+const agent = (id: string, state: JoyAgent['state'] = 'idle', status = ''): JoyAgent => ({
   id,
   name: id,
   role: '',
-  mascot: 'keza',
+  mascot: 'frank',
   workspace: null,
   status,
   state,

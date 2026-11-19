@@ -29,7 +29,7 @@ export const WiredPane = memo(function WiredPane({ part }: { part: keyof WiringA
 
     return (
       <div className="grid h-full place-items-center">
-        <DecodeText className="text-(--ui-text-quaternary)" cursor prefix={1} text="GBOT" />
+        <DecodeText className="text-(--ui-text-quaternary)" cursor prefix={1} text="JOYBOT" />
       </div>
     )
   }

@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react'
 
-import { groupByWorkspace, type GwizaAgent, placeInWorkspaces, workspaceTint } from '../agents'
+import { groupByWorkspace, type JoyAgent, placeInWorkspaces, workspaceTint } from '../agents'
 import { useApprovalReminders } from '../books/reminders'
 import { useApprovals } from '../books/useBooks'
 import { useWorkspaces } from '../brain/useBrain'
@@ -38,7 +38,7 @@ const WELCOME = '/welcome'
 const PAGES = [HOME, BRAIN, APPROVALS, SETTINGS, WELCOME]
 
 /** JoyBot's left side of the window: the logo, the main destinations, and every Agent by Workspace. */
-export default function GwizaSidebar() {
+export default function JoySidebar() {
   const { agents, reach } = useAgents()
   const hiring = useHiring()
   const path = useCurrentPath()
@@ -82,7 +82,7 @@ export default function GwizaSidebar() {
           onClick={() => goTo(HOME)}
           type="button"
         >
-          <Mascot name="gwiza" size={34} />
+          <Mascot name="stella" size={34} />
           <span className="font-display text-[21px] leading-7 font-semibold tracking-title">{text.product}</span>
         </button>
 
@@ -204,7 +204,7 @@ function WorkspaceGroup({
   openId,
   workspace
 }: {
-  agents: GwizaAgent[]
+  agents: JoyAgent[]
   openId: null | string
   workspace: null | string
 }) {
@@ -224,7 +224,7 @@ function WorkspaceGroup({
   )
 }
 
-function AgentRow({ agent, open: isOpen }: { agent: GwizaAgent; open: boolean }) {
+function AgentRow({ agent, open: isOpen }: { agent: JoyAgent; open: boolean }) {
   const [failed, setFailed] = useState(false)
   const [customising, setCustomising] = useState(false)
   const [finishing, setFinishing] = useState<'failed' | 'idle' | 'running'>('idle')

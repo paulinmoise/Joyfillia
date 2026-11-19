@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from 'react'
 
-import { faceOf, type GwizaAgent } from '../agents'
+import { faceOf, type JoyAgent } from '../agents'
 import { useNow } from '../clock'
 import { decideMission, goTo, openAgentChat, useAgents, useMissionId } from '../hermes'
 import { t } from '../i18n'
@@ -31,10 +31,10 @@ const text = t.missions
 const HOME = '/mission-control'
 const SETTINGS = '/joybot-settings'
 
-type Who = Pick<GwizaAgent, 'mascot' | 'name'>
+type Who = Pick<JoyAgent, 'mascot' | 'name'>
 
 /** An Agent as the Owner knows it. One that has left is shown by its id. */
-function who(agentId: string, agents: GwizaAgent[]): Who {
+function who(agentId: string, agents: JoyAgent[]): Who {
   const agent = agents.find(candidate => candidate.id === agentId)
 
   return { name: agent?.name ?? agentId, mascot: agent?.mascot ?? faceOf(agentId) }
@@ -71,7 +71,7 @@ function taskMood(task: MissionTask): MascotMood {
 
 /** One segment per Task: ink when done, the Agent's colour while it works, yellow while it waits
  *  for a Budget, and the colour of a stop when it failed. */
-function segmentsOf(tasks: MissionTask[], agents: GwizaAgent[]): Segment[] {
+function segmentsOf(tasks: MissionTask[], agents: JoyAgent[]): Segment[] {
   return tasks.map(task => {
     switch (task.now?.status) {
       case 'done':

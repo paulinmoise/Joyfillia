@@ -37,11 +37,11 @@ def books(root: Path, clock: Clock):
     store.close()
 
 
-def spend(books, call_id: str, agent: str = "keza", cost: float | None = 0.012, *, kind: str = "turn", model: str = "m"):
+def spend(books, call_id: str, agent: str = "frank", cost: float | None = 0.012, *, kind: str = "turn", model: str = "m"):
     return books.record_spend(call_id=call_id, agent=agent, kind=kind, model=model, provider="p", tokens=T, cost_usd=cost)
 
 
-def ask(books, call_id: str, agent: str = "keza"):
+def ask(books, call_id: str, agent: str = "frank"):
     return books.open_request(
         call_id=call_id, agent=agent, session_id="s1", tool="terminal", kind="email",
         summary="Email to anna@example.com: Quote", detail=DETAIL,
@@ -59,13 +59,13 @@ def test_a_model_call_is_counted_once_however_often_it_is_reported(books):
 
 
 def test_spending_adds_up_per_agent_and_for_the_company(books):
-    spend(books, "r1", "keza", 0.25)
-    spend(books, "r2", "keza", 0.5)
+    spend(books, "r1", "frank", 0.25)
+    spend(books, "r2", "frank", 0.5)
     spend(books, "r3", "shema", 0.125)
 
     spent = books.spent(since=MIDNIGHT)
 
-    assert spent.by_agent == {"keza": 0.75, "shema": 0.125}
+    assert spent.by_agent == {"frank": 0.75, "shema": 0.125}
     assert spent.company == 0.875
 
 
@@ -97,14 +97,14 @@ def test_a_call_that_cost_nothing_is_priced_not_unpriced(books):
 
     spent = books.spent(since=MIDNIGHT)
 
-    assert (spent.company, spent.unpriced_calls, spent.by_agent) == (0.0, 0, {"keza": 0.0})
+    assert (spent.company, spent.unpriced_calls, spent.by_agent) == (0.0, 0, {"frank": 0.0})
 
 
 def test_helper_calls_count_towards_the_agent_and_the_company(books):
-    spend(books, "r1", "keza", 0.25, kind="turn")
-    spend(books, "r2", "keza", 0.125, kind="helper")
+    spend(books, "r1", "frank", 0.25, kind="turn")
+    spend(books, "r2", "frank", 0.125, kind="helper")
 
-    assert books.spent(since=MIDNIGHT).by_agent == {"keza": 0.375}
+    assert books.spent(since=MIDNIGHT).by_agent == {"frank": 0.375}
 
 
 @pytest.mark.parametrize("call_id", ["", "   ", None])
@@ -120,7 +120,7 @@ def test_a_kind_of_call_that_does_not_exist_is_refused(books):
 
 def test_tokens_that_are_missing_or_not_numbers_count_as_none(books):
     assert books.record_spend(
-        call_id="r1", agent="keza", kind="turn", model="m", provider="p",
+        call_id="r1", agent="frank", kind="turn", model="m", provider="p",
         tokens={"input_tokens": "many", "output_tokens": None}, cost_usd=0.5,
     )
 
@@ -161,7 +161,7 @@ def test_a_request_is_opened_once_per_tool_call(books, clock):
 
     assert again == first
     assert (first.agent, first.kind, first.summary, first.asked_at) == (
-        "keza", "email", "Email to anna@example.com: Quote", "2026-11-16T09:00:00Z",
+        "frank", "email", "Email to anna@example.com: Quote", "2026-11-16T09:00:00Z",
     )
     assert first.detail == DETAIL
     assert (first.outcome, first.decided_at) == (None, None)
@@ -215,23 +215,23 @@ def test_an_outcome_that_does_not_exist_is_refused(books):
 
 def test_requests_that_can_no_longer_be_answered_are_marked_lost(books, clock):
     clock.at = "2026-11-16T08:00:00Z"
-    ask(books, "old-keza", "keza")
+    ask(books, "old-frank", "frank")
     ask(books, "old-shema", "shema")
-    ask(books, "old-answered", "keza")
+    ask(books, "old-answered", "frank")
     books.close_request("old-answered", "approved")
     clock.at = "2026-11-16T09:00:00Z"
-    ask(books, "new-keza", "keza")
+    ask(books, "new-frank", "frank")
     clock.at = "2026-11-16T09:05:00Z"
 
-    assert books.lose_waiting(agent="keza", asked_before="2026-11-16T09:00:00Z") == 1
+    assert books.lose_waiting(agent="frank", asked_before="2026-11-16T09:00:00Z") == 1
 
     by_id = {r.call_id: r for r in books.requests(waiting=False)}
-    assert (by_id["old-keza"].outcome, by_id["old-keza"].decided_at) == ("lost", "2026-11-16T09:05:00Z")
+    assert (by_id["old-frank"].outcome, by_id["old-frank"].decided_at) == ("lost", "2026-11-16T09:05:00Z")
     assert by_id["old-answered"].outcome == "approved"
-    assert [r.call_id for r in books.requests(waiting=True)] == ["old-shema", "new-keza"]
+    assert [r.call_id for r in books.requests(waiting=True)] == ["old-shema", "new-frank"]
 
     assert books.lose_waiting(asked_before="2026-11-16T09:00:00Z") == 1
-    assert [r.call_id for r in books.requests(waiting=True)] == ["new-keza"]
+    assert [r.call_id for r in books.requests(waiting=True)] == ["new-frank"]
 
 
 def test_a_request_without_an_id_is_refused(books):

@@ -1,5 +1,5 @@
 // What Mission Control says, worked out from the Agents. Pure functions only.
-import type { GwizaAgent } from './agents'
+import type { JoyAgent } from './agents'
 import { t } from './i18n'
 
 const text = t.missionControl
@@ -20,16 +20,16 @@ export function todayLine(date: Date): string {
   return `${WEEKDAY.format(date)} ${date.getDate()} ${MONTH.format(date)}`
 }
 
-export function needsYou(agents: GwizaAgent[]): GwizaAgent[] {
+export function needsYou(agents: JoyAgent[]): JoyAgent[] {
   return agents.filter(agent => agent.state === 'needs-owner')
 }
 
-export function liveNow(agents: GwizaAgent[]): GwizaAgent[] {
+export function liveNow(agents: JoyAgent[]): JoyAgent[] {
   return agents.filter(agent => agent.state === 'working')
 }
 
 /** The Agents waiting for the Owner for a reason that is not already listed as a request of theirs. */
-export function waitingBesides(agents: GwizaAgent[], requests: { agentId: string }[]): GwizaAgent[] {
+export function waitingBesides(agents: JoyAgent[], requests: { agentId: string }[]): JoyAgent[] {
   const askers = new Set(requests.map(request => request.agentId))
 
   return needsYou(agents).filter(agent => !askers.has(agent.id))
@@ -37,7 +37,7 @@ export function waitingBesides(agents: GwizaAgent[], requests: { agentId: string
 
 /** The one line under the greeting. `waiting` is how many things need the Owner, when the caller
  *  has counted more than Agents: requests to send something, a Budget that is used up. */
-export function summaryLine(agents: GwizaAgent[], waiting = needsYou(agents).length): string {
+export function summaryLine(agents: JoyAgent[], waiting = needsYou(agents).length): string {
   if (agents.length === 0) {
     return text.summary.noAgents
   }

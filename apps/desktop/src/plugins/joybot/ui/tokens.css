@@ -59,8 +59,8 @@
   --color-metal-shade: #b4b4be;
 
   /* One colour per Agent, used for its dot, its Task segment and its cursor. */
-  --color-agent-gwiza: #ff6a3d;
-  --color-agent-keza: #3d8bff;
+  --color-agent-stella: #ff6a3d;
+  --color-agent-frank: #3d8bff;
   --color-agent-shema: #7ed321;
   --color-agent-teta: #ee4fdc;
   /* Ganza's body is the signal yellow, so its marker is a step deeper to stay apart from "needs the Owner". */

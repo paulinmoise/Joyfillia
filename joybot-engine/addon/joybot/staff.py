@@ -18,9 +18,9 @@ from . import identity
 from .access import CHIEF_OF_STAFF
 from .books import Books
 
-FIRST_AGENT_NAME = "Gwiza"
+FIRST_AGENT_NAME = "Stella"
 CHIEF_ROLE = "Chief of Staff"
-_FIRST_AGENT_MASCOT = "gwiza"
+_FIRST_AGENT_MASCOT = "stella"
 NAME_MAX = 80
 AGENT_NAME_MAX = 40
 ROLE_MAX = 200
@@ -104,7 +104,7 @@ def member(agent_id: str, home: Path) -> Member:
     first = agent_id == CHIEF_OF_STAFF
     return Member(
         agent_id=agent_id,
-        # An Agent nobody named goes by its id, written the way the screens write it: "keza" as "Keza".
+        # An Agent nobody named goes by its id, written the way the screens write it: "frank" as "Frank".
         name=_text(own, "name") or (FIRST_AGENT_NAME if first else re.sub(r"\b\w", lambda m: m.group().upper(), agent_id)),
         role=_text(own, "role") or (CHIEF_ROLE if first else ""),
         mascot=_text(own, "mascot") or (_FIRST_AGENT_MASCOT if first else ""),
@@ -129,7 +129,7 @@ class Staff:
         return [member(agent, self._homes[agent]) for agent in ids]
 
     def labels(self) -> dict[str, str]:
-        """How each Agent is named to the others: "Keza (Researcher)"."""
+        """How each Agent is named to the others: "Frank (Researcher)"."""
         return {m.agent_id: f"{m.name} ({m.role})" if m.role else m.name for m in self.all()}
 
     def company(self) -> Company:

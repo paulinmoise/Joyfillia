@@ -18,7 +18,7 @@ Then open http://127.0.0.1:5183
 | Screen | Address |
 |---|---|
 | Mission Control | `/#/` |
-| Agent workspace | `/#/agents/keza` |
+| Agent workspace | `/#/agents/frank` |
 | Room | `/#/rooms` |
 | Approvals | `/#/approvals` |
 | Brain | `/#/brain` |

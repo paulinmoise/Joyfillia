@@ -41,7 +41,7 @@ def store(folder):
     opened.close()
 
 
-def by_agent(store, text, *, agent="keza", workspace_id=1, stated_by_owner=False, **over):
+def by_agent(store, text, *, agent="frank", workspace_id=1, stated_by_owner=False, **over):
     fields = {
         "text": text,
         "layer": "workspace",
@@ -65,7 +65,7 @@ def test_a_memory_comes_back_with_everything_it_carries(store):
 
     assert found == recorded and found.owner_reported is False
     assert (found.text, found.layer, found.workspace_id) == ("The cake supplier delivers on Fridays", "workspace", 1)
-    assert (found.recorded_by, found.stated_by_owner) == ("keza", False)
+    assert (found.recorded_by, found.stated_by_owner) == ("frank", False)
     assert (found.source_kind, found.source_ref) == ("conversation", "c-1")
     assert found.recorded_at == "2026-11-16T09:00:01Z" and found.edited_at is None
 
@@ -114,7 +114,7 @@ def test_the_owners_correction_replaces_the_agents_version_in_search(store):
     assert texts(store.search("delivery", EVERYTHING)) == ["Delivery is on Thursday"]
     assert store.search("Friday", EVERYTHING) == []
     assert corrected.stated_by_owner is True and corrected.edited_at == "2026-11-16T09:00:02Z"
-    assert corrected.recorded_by == "keza" and corrected.recorded_at == recorded.recorded_at
+    assert corrected.recorded_by == "frank" and corrected.recorded_at == recorded.recorded_at
 
 
 def test_correcting_a_memory_that_is_not_there_says_so(store):
@@ -269,12 +269,12 @@ def test_an_agents_note_that_changes_updates_its_memory(store):
     by_agent(store, "Flour price rose 8%", source_kind="conversation")
 
     changed = store.replace_note(
-        recorded_by="keza", old_text="Flour price rose 8%", new_text="Flour price rose 11%", within=EVERYTHING
+        recorded_by="frank", old_text="Flour price rose 8%", new_text="Flour price rose 11%", within=EVERYTHING
     )
 
     assert changed.id == note.id and changed.text == "Flour price rose 11%" and changed.edited_at is not None
     assert sorted(texts(store.search("flour", EVERYTHING))) == ["Flour price rose 11%", "Flour price rose 8%", "Flour price rose 8%"]
-    assert store.replace_note(recorded_by="keza", old_text="never written", new_text="x y", within=EVERYTHING) is None
+    assert store.replace_note(recorded_by="frank", old_text="never written", new_text="x y", within=EVERYTHING) is None
 
 
 def test_finding_a_memory_that_already_says_the_same_in_the_same_place(store):
@@ -298,7 +298,7 @@ def test_health_names_the_sqlite_in_use_and_counts(store):
 def test_a_problem_is_noted_without_any_of_the_words(folder):
     assert last_problem(folder) is None
 
-    note_problem(folder, agent="keza", operation="record", error=RuntimeError("the secret text here"))
+    note_problem(folder, agent="frank", operation="record", error=RuntimeError("the secret text here"))
     note_problem(folder, agent="shema", operation="search", error=sqlite3.OperationalError("database is locked"))
 
     latest = last_problem(folder)
@@ -311,7 +311,7 @@ def test_noting_a_problem_never_fails_itself(root):
     blocked = root / "a-file-not-a-folder"
     blocked.write_text("x")
 
-    note_problem(blocked, agent="keza", operation="record", error=RuntimeError("boom"))
+    note_problem(blocked, agent="frank", operation="record", error=RuntimeError("boom"))
 
     assert last_problem(blocked) is None
 

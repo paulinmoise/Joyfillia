@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { GwizaAgent } from '../agents'
+import type { JoyAgent } from '../agents'
 import type { Memory, Summary, Workspace } from '../brain/api'
 
 const data = vi.hoisted(() => ({
@@ -37,7 +37,7 @@ vi.mock('../hermes', () => hermes)
 
 import { Brain } from './Brain'
 
-const agent = (id: string, name: string, mascot: GwizaAgent['mascot'] = 'keza'): GwizaAgent => ({
+const agent = (id: string, name: string, mascot: JoyAgent['mascot'] = 'frank'): JoyAgent => ({
   id,
   name,
   role: '',
@@ -49,9 +49,9 @@ const agent = (id: string, name: string, mascot: GwizaAgent['mascot'] = 'keza'):
   chatSessionId: null
 })
 
-const STAFF = [agent('default', 'Gwiza', 'gwiza'), agent('keza', 'Keza'), agent('teta', 'Teta', 'teta')]
+const STAFF = [agent('default', 'Stella', 'stella'), agent('frank', 'Frank'), agent('teta', 'Teta', 'teta')]
 
-const BAKERY: Workspace = { id: 2, name: 'Bakery', memberIds: ['keza'], readerIds: ['teta'], memoryCount: 2 }
+const BAKERY: Workspace = { id: 2, name: 'Bakery', memberIds: ['frank'], readerIds: ['teta'], memoryCount: 2 }
 const LENDING: Workspace = { id: 3, name: 'Lending', memberIds: [], readerIds: [], memoryCount: 0 }
 
 const today = (hour: number, minute: number) => {
@@ -65,7 +65,7 @@ const today = (hour: number, minute: number) => {
 const memory = (over: Partial<Memory> & { id: number; text: string }): Memory => ({
   layer: 'workspace',
   workspaceId: 2,
-  recordedBy: 'keza',
+  recordedBy: 'frank',
   statedByOwner: false,
   sourceKind: 'conversation',
   recordedAt: today(9, 5),
@@ -95,7 +95,7 @@ const reachable = (over: Partial<Reachable> = {}): Reachable => ({
   workspace: 2,
   newToday: 2,
   workspaces: [BAKERY, LENDING],
-  connected: { default: 'x', keza: 'x', teta: 'x' },
+  connected: { default: 'x', frank: 'x', teta: 'x' },
   problem: null,
   ...over
 })
@@ -136,7 +136,7 @@ describe('Brain', () => {
 
     const supplier = row('The oven supplier is Kigali Steel')
 
-    expect(within(supplier).getByText(/Keza · Today 09:05/)).toBeTruthy()
+    expect(within(supplier).getByText(/Frank · Today 09:05/)).toBeTruthy()
     expect(within(supplier).getByText('Bakery')).toBeTruthy()
     expect(within(row('Reports are one page at most')).getByText(/You · Today 09:05/)).toBeTruthy()
     expect(within(row('Reports are one page at most')).getByText('Company memory')).toBeTruthy()
@@ -187,7 +187,7 @@ describe('Brain', () => {
 
     const bakery = screen.getByRole('button', { name: 'Show only Bakery' }).closest('li') as HTMLElement
 
-    expect(within(bakery).getByText('Keza')).toBeTruthy()
+    expect(within(bakery).getByText('Frank')).toBeTruthy()
     expect(within(bakery).getByText('Teta can read it')).toBeTruthy()
     expect(within(screen.getByRole('button', { name: 'Show only Lending' }).closest('li') as HTMLElement).getByText('No Members yet')).toBeTruthy()
   })
@@ -227,15 +227,15 @@ describe('Brain', () => {
   it('says when an Agent only reports that the Owner said something', () => {
     show(reachable(), [memory({ id: 6, text: 'Delivery is on Thursday', ownerReported: true })])
 
-    expect(within(row('Delivery is on Thursday')).getByText(/Keza says you said this/)).toBeTruthy()
+    expect(within(row('Delivery is on Thursday')).getByText(/Frank says you said this/)).toBeTruthy()
     expect(within(row('Delivery is on Thursday')).queryByText('You said this')).toBeNull()
   })
 
   it('names an Agent the last attempt to connect failed for, even if it loaded the Brain before', () => {
-    data.useAttachFailed.mockReturnValue(['keza'])
+    data.useAttachFailed.mockReturnValue(['frank'])
     show()
 
-    expect(screen.getByText('Keza is not connected to the Brain yet.')).toBeTruthy()
+    expect(screen.getByText('Frank is not connected to the Brain yet.')).toBeTruthy()
   })
 
   it('says it is opening while nothing is known yet', () => {
@@ -403,7 +403,7 @@ describe('Brain', () => {
   })
 
   it('names an Agent that is not connected to the Brain', () => {
-    show(reachable({ connected: { default: 'x', keza: 'x' } }))
+    show(reachable({ connected: { default: 'x', frank: 'x' } }))
 
     expect(screen.getByText('Teta is not connected to the Brain yet.')).toBeTruthy()
   })
@@ -415,7 +415,7 @@ describe('Brain', () => {
   })
 
   it('shows a noted problem with its time and none of its details', () => {
-    const { container } = show(reachable({ problem: { at: today(14, 2), agent: 'keza', operation: 'record' } }))
+    const { container } = show(reachable({ problem: { at: today(14, 2), agent: 'frank', operation: 'record' } }))
 
     expect(screen.getByText('The Brain could not save something at 14:02.')).toBeTruthy()
     expect(container.textContent ?? '').not.toMatch(/record\b|OperationalError/)

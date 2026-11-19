@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from 'react'
 
-import { checkedLook, checkedRole, type GwizaAgent, NAME_MAX, ROLE_MAX } from '../agents'
+import { checkedLook, checkedRole, type JoyAgent, NAME_MAX, ROLE_MAX } from '../agents'
 import { saveAgentLook } from '../hermes'
 import { t } from '../i18n'
 import { Button } from '../ui/components/Button'
@@ -15,7 +15,7 @@ const text = t.shell.look
 /** Give an Agent the name, the role and the character the Owner wants. Nothing about an Agent
  *  is fixed: the Chief of Staff can be renamed and re-dressed like any other. The pick is
  *  shown on the right before it is saved. */
-export function AgentLookDialog({ agent, onClose }: { agent: GwizaAgent; onClose: () => void }) {
+export function AgentLookDialog({ agent, onClose }: { agent: JoyAgent; onClose: () => void }) {
   const [name, setName] = useState(agent.name)
   const [role, setRole] = useState(agent.role)
   const [mascot, setMascot] = useState<MascotName>(agent.mascot)

@@ -25,7 +25,7 @@ export interface ProfileRow {
   chatSessionId?: string | null
 }
 
-export interface GwizaAgent {
+export interface JoyAgent {
   /** The profile name. Used to address the Agent; never shown. */
   id: string
   name: string
@@ -53,7 +53,7 @@ const ROSTER_KEY = 'hermes-bots'
 const JOYBOT_KEY = 'joybot'
 
 /** The Chief of Staff's and the Helper's drawings are never handed out by default. */
-const ASSIGNABLE: readonly MascotName[] = MASCOT_NAMES.filter(name => name !== 'gwiza' && name !== 'helper')
+const ASSIGNABLE: readonly MascotName[] = MASCOT_NAMES.filter(name => name !== 'stella' && name !== 'helper')
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -85,18 +85,18 @@ export function mascotFor(id: string): MascotName {
 }
 
 /** The one mascot an Agent wears on every screen. `saved` is what the Owner chose, if anything.
- *  Until the Owner chooses, the Chief of Staff wears Gwiza and every other Agent a stable default. */
+ *  Until the Owner chooses, the Chief of Staff wears Stella and every other Agent a stable default. */
 export function faceOf(id: string, saved?: unknown): MascotName {
   if (isMascot(saved)) {
     return saved
   }
 
-  return id === CHIEF_OF_STAFF_ID ? 'gwiza' : mascotFor(id)
+  return id === CHIEF_OF_STAFF_ID ? 'stella' : mascotFor(id)
 }
 
 /** The colour a Workspace's badge borrows: that of its first Agent in name order, so it stays put
  *  as states change. None while the Workspace has no Agent. */
-export function workspaceTint(agents: Pick<GwizaAgent, 'mascot' | 'name'>[]): MascotName | undefined {
+export function workspaceTint(agents: Pick<JoyAgent, 'mascot' | 'name'>[]): MascotName | undefined {
   return [...agents].sort((a, b) => a.name.localeCompare(b.name))[0]?.mascot
 }
 
@@ -173,13 +173,13 @@ export function relativeAge(lastActiveAt: number | null | undefined, now: number
   return `${Math.floor(age / DAY)}d`
 }
 
-/** An Agent nobody named goes by its id, written as a name: "keza" as "Keza". The engine tells
+/** An Agent nobody named goes by its id, written as a name: "frank" as "Frank". The engine tells
  *  the Agent the same (`member` in joybot-engine/addon/joybot/staff.py). */
 function asName(id: string): string {
   return id.replace(/\b\w/g, letter => letter.toUpperCase())
 }
 
-export function toAgent(row: ProfileRow, ctx: { now: number; waiting: ReadonlySet<string> }): GwizaAgent {
+export function toAgent(row: ProfileRow, ctx: { now: number; waiting: ReadonlySet<string> }): JoyAgent {
   const meta = record(row.ui_meta)
   const roster = record(meta[ROSTER_KEY])
   const own = record(meta[JOYBOT_KEY])
@@ -213,7 +213,7 @@ function meantFor(hiring: unknown): null | number {
 
 /** Puts each Agent under the first listed Workspace it is a Member of (the list comes oldest
  *  first), or under none. The Chief of Staff belongs to the whole Company and is never moved. */
-export function placeInWorkspaces(agents: GwizaAgent[], workspaces: { name: string; memberIds: string[] }[]): GwizaAgent[] {
+export function placeInWorkspaces(agents: JoyAgent[], workspaces: { name: string; memberIds: string[] }[]): JoyAgent[] {
   return agents.map(agent => {
     if (agent.id === CHIEF_OF_STAFF_ID) {
       return agent
@@ -225,8 +225,8 @@ export function placeInWorkspaces(agents: GwizaAgent[], workspaces: { name: stri
 
 /** Agents with no Workspace first, then Workspaces by name. Inside a group:
  *  whoever needs the Owner, then whoever is working, then by name. */
-export function groupByWorkspace(agents: GwizaAgent[]): { workspace: string | null; agents: GwizaAgent[] }[] {
-  const groups = new Map<string | null, GwizaAgent[]>()
+export function groupByWorkspace(agents: JoyAgent[]): { workspace: string | null; agents: JoyAgent[] }[] {
+  const groups = new Map<string | null, JoyAgent[]>()
 
   for (const agent of agents) {
     const members = groups.get(agent.workspace)
@@ -247,9 +247,9 @@ export function groupByWorkspace(agents: GwizaAgent[]): { workspace: string | nu
 }
 
 /** The Company's first Agent is its Chief of Staff: it belongs to no single Workspace, and
- *  takes the given name and role until the Owner chooses others. Its mascot is Gwiza unless
+ *  takes the given name and role until the Owner chooses others. Its mascot is Stella unless
  *  the Owner picked another (`faceOf`). */
-export function asChiefOfStaff(agent: GwizaAgent, labels: { name: string; role: string }): GwizaAgent {
+export function asChiefOfStaff(agent: JoyAgent, labels: { name: string; role: string }): JoyAgent {
   return {
     ...agent,
     name: [agent.id, asName(agent.id)].includes(agent.name) ? labels.name : agent.name,

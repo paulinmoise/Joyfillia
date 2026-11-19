@@ -4,7 +4,7 @@ Every decision about Joyfillia, as a `Ruling:` line, in the order it was made, n
 
 Before building anything, read this ledger and trust it over memory.
 
-On 19 November 2026 the app and its staff were given new names, because the earlier names belong to another company. In every line written before that, and in the Owner's quoted words too, the earlier names were replaced by Joyfillia and JoyBot.
+On 19 November 2026 the app and its staff were given new names, because the earlier names belong to another company. In every line written before that, and in the Owner's quoted words too, the earlier names were replaced by Joyfillia and JoyBot. The same day the Chief of Staff became Stella and one character became Frank; their earlier names were replaced in the same way.
 
 ## 18 November 2026
 
@@ -104,7 +104,7 @@ Ruling (made for the Owner): a Session is one of the engine's conversations, sta
 
 Ruling (made for the Owner): a Workspace's folder is kept in Joyfillia's store, beside its name, and not in the engine's own register of folders, which belongs to one Agent. Cost if wrong: one field is moved.
 
-Ruling (made for the Owner): the first Agent's tag stays `@gbot` when the app takes the name Joyfillia. It is saved in Rooms that exist. Cost if wrong: the tag is changed later, with care for the saved Rooms.
+Ruling (made for the Owner): the first Agent's tag stays `@joybot` when the app takes the name Joyfillia. It is saved in Rooms that exist. Cost if wrong: the tag is changed later, with care for the saved Rooms.
 
 Ruling (made for the Owner): read from the code, a limit to one folder exists only for the file tools and for the whole engine at once; a command an Agent runs is not held by it. So the promise on New Workspace is held by Joyfillia's guard for the tools it knows, and the page that explains it says a command can still reach outside. Cost if wrong: the words on New Workspace promise more than the app holds.
 
@@ -122,7 +122,11 @@ Ruling (made for the Owner): cards for a send made before the renaming carry the
 
 Ruling (made for the Owner): three things were not renamed and wait for the Owner's word: the first Agent's own name and its tag, which come from the earlier name; the pictures and the design file, whose drawings show the earlier names; and the folders on his computer and the repository's address, which still carry them. Cost if wrong: none yet; each is a separate small job.
 
+Owner: asked what the first Agent should be called, he gave three names: the Chief of Staff is "Stella", its tag is "joybot", and the character and Agent that came second in the set is "Frank". He also asked for the repository to be renamed. Ruling: the Chief of Staff and the logo's character are Stella, tagged `@joybot`, with the wake phrase "hey joybot". The character that was second in the set is Frank. The repository is `Joyfillia` on GitHub. Cost if wrong: one more replacement of a name, an hour.
+
+Ruling (made for the Owner): the Owner's own Agent that carried the earlier name keeps the engine's id it was hired under, which is that earlier name in small letters, because the Brain, the spending and the Missions are recorded under it. It is shown as Frank, with Frank's character, through the name the Owner may give an Agent. Cost if wrong: the id is seen in a place not found yet; changing the id itself means moving its records in the store.
+
 ## Open
 
-- The Owner's word on what was not renamed: the first Agent's name and tag, the drawings, and the folders and the repository's address.
+- The Owner's word on the drawings, which still show the earlier names. The folders on his computer still carry them too.
 - Stage 1 is being built by [its plan](../plan/stage-1-plan.md). Step 1, the name, is built. Next: the rest of the measuring, then step 2, the window in four parts.

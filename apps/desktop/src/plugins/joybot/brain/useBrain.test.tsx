@@ -35,7 +35,7 @@ const GOOD: Reachable = {
   company: 2,
   workspace: 3,
   newToday: 1,
-  workspaces: [{ id: 1, name: 'Bakery', memberIds: ['keza'], readerIds: [], memoryCount: 3 }],
+  workspaces: [{ id: 1, name: 'Bakery', memberIds: ['frank'], readerIds: [], memoryCount: 3 }],
   connected: {},
   problem: null
 }
@@ -108,10 +108,10 @@ describe('noteAttach', () => {
   it('remembers which Agents the last attempt to connect failed for', () => {
     const view = renderHook(() => useAttachFailed())
 
-    act(() => noteAttach({ attached: [], unchanged: [], failed: [{ agent: 'keza', reason: 'OSError' }] }))
-    expect(view.result.current).toEqual(['keza'])
+    act(() => noteAttach({ attached: [], unchanged: [], failed: [{ agent: 'frank', reason: 'OSError' }] }))
+    expect(view.result.current).toEqual(['frank'])
 
-    act(() => noteAttach({ attached: ['keza'], unchanged: [], failed: [] }))
+    act(() => noteAttach({ attached: ['frank'], unchanged: [], failed: [] }))
     expect(view.result.current).toEqual([])
   })
 })

@@ -16,10 +16,10 @@ def record(home, **own):
 
 @pytest.fixture
 def homes(root):
-    keza, shema = root / "profiles" / "keza", root / "profiles" / "shema"
-    record(keza, name="셀린 / Celine", role="Researcher", mascot="teta")
+    frank, shema = root / "profiles" / "frank", root / "profiles" / "shema"
+    record(frank, name="셀린 / Celine", role="Researcher", mascot="teta")
     shema.mkdir(parents=True)
-    return {"default": root, "keza": keza, "shema": shema}
+    return {"default": root, "frank": frank, "shema": shema}
 
 
 @pytest.fixture
@@ -30,11 +30,11 @@ def staff(root, homes):
 
 
 def test_an_agents_name_role_and_character_come_from_its_own_record(staff):
-    assert staff.get("keza") == staff_part.Member("keza", "셀린 / Celine", "Researcher", "teta", True)
+    assert staff.get("frank") == staff_part.Member("frank", "셀린 / Celine", "Researcher", "teta", True)
 
 
-def test_the_first_agent_is_gwiza_the_chief_of_staff_until_the_owner_says_otherwise(staff, root):
-    assert staff.get("default") == staff_part.Member("default", "Gwiza", "Chief of Staff", "gwiza", True)
+def test_the_first_agent_is_stella_the_chief_of_staff_until_the_owner_says_otherwise(staff, root):
+    assert staff.get("default") == staff_part.Member("default", "Stella", "Chief of Staff", "stella", True)
     record(root, name="Mutoni", role="My right hand")
     assert (staff.get("default").name, staff.get("default").role) == ("Mutoni", "My right hand")
 
@@ -49,14 +49,14 @@ def test_a_half_hired_agent_is_not_finished(staff, homes):
 
 
 def test_a_record_that_cannot_be_read_gives_the_defaults(staff, homes):
-    (homes["keza"] / "profile.yaml").write_text("ui_meta: [not, a, mapping\n", encoding="utf-8")
-    assert staff.get("keza").name == "Keza"
-    (homes["keza"] / "profile.yaml").write_text(yaml.safe_dump({"ui_meta": {"joybot": {"name": 7, "role": ["x"]}}}), encoding="utf-8")
-    assert staff.get("keza") == staff_part.Member("keza", "Keza", "", "", True)
+    (homes["frank"] / "profile.yaml").write_text("ui_meta: [not, a, mapping\n", encoding="utf-8")
+    assert staff.get("frank").name == "Frank"
+    (homes["frank"] / "profile.yaml").write_text(yaml.safe_dump({"ui_meta": {"joybot": {"name": 7, "role": ["x"]}}}), encoding="utf-8")
+    assert staff.get("frank") == staff_part.Member("frank", "Frank", "", "", True)
 
 
 def test_everyone_is_listed_with_the_first_agent_first(staff):
-    assert [member.agent_id for member in staff.all()] == ["default", "keza", "shema"]
+    assert [member.agent_id for member in staff.all()] == ["default", "frank", "shema"]
     assert staff.get("nobody") is None
 
 
@@ -95,11 +95,11 @@ def test_an_email_address_is_checked_for_shape_only():
 
 def test_what_an_agent_is_told_uses_the_company_and_its_own_record(staff):
     staff.set_company(name="Kigali Bakes", owner="Moses")
-    told = staff.soul("keza")
+    told = staff.soul("frank")
     assert told.startswith("# 셀린 / Celine\n") and "Researcher" in told and "Kigali Bakes" in told and "Moses" in told
     assert "first contact" in staff.soul("default") and "first contact" not in told
     assert staff.soul("nobody") is None
 
 
 def test_colleagues_are_named_with_their_roles(staff):
-    assert staff.labels() == {"default": "Gwiza (Chief of Staff)", "keza": "셀린 / Celine (Researcher)", "shema": "Shema"}
+    assert staff.labels() == {"default": "Stella (Chief of Staff)", "frank": "셀린 / Celine (Researcher)", "shema": "Shema"}

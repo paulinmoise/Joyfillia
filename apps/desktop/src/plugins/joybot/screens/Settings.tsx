@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react'
 
-import type { GwizaAgent } from '../agents'
+import type { JoyAgent } from '../agents'
 import { booksApi, type Spend } from '../books/api'
 import { budgetReasons, dollars, parseBudget, spentLabel } from '../books/model'
 import { useSpend } from '../books/useBooks'
@@ -75,7 +75,7 @@ type CompanySave = { kind: 'error'; message: string } | { kind: 'idle' } | { kin
 
 /** The Company's name, the Owner's name and where the Agents email the Owner. Every Agent is
  *  told the names after a save. */
-function CompanyCard({ agents }: { agents: GwizaAgent[] }) {
+function CompanyCard({ agents }: { agents: JoyAgent[] }) {
   const [names, setNames] = useState<Company | null>(null)
   const [unreadable, setUnreadable] = useState(false)
   const [save, setSave] = useState<CompanySave>({ kind: 'idle' })
@@ -177,7 +177,7 @@ function BudgetsCard({
   spend,
   unreachable
 }: {
-  agents: GwizaAgent[]
+  agents: JoyAgent[]
   refresh: () => void
   spend: null | Spend
   unreachable: boolean
@@ -386,7 +386,7 @@ function SpendRow({
 /** true: has a key. false: has none. null: the engine did not say. undefined: not asked yet. */
 type KeyState = boolean | null | undefined
 
-function AgentEmail({ agents }: { agents: GwizaAgent[] }) {
+function AgentEmail({ agents }: { agents: JoyAgent[] }) {
   const [has, setHas] = useState<Record<string, KeyState>>({})
   const ids = agents.map(agent => agent.id).join(' ')
 
@@ -437,7 +437,7 @@ function AgentEmail({ agents }: { agents: GwizaAgent[] }) {
   )
 }
 
-function KeyRow({ agent, has, onChange }: { agent: GwizaAgent; has: KeyState; onChange: (has: boolean) => void }) {
+function KeyRow({ agent, has, onChange }: { agent: JoyAgent; has: KeyState; onChange: (has: boolean) => void }) {
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<null | { failed: boolean; words: string }>(null)

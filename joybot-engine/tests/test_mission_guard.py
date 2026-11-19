@@ -15,8 +15,8 @@ USAGE = {"input_tokens": 10, "output_tokens": 5}
 
 @pytest.fixture
 def at_home(root: Path, monkeypatch) -> Path:
-    """keza's own data folder, as the folder Hermes reports for the calling Agent."""
-    home = root / "profiles" / "keza"
+    """frank's own data folder, as the folder Hermes reports for the calling Agent."""
+    home = root / "profiles" / "frank"
     home.mkdir(parents=True)
     monkeypatch.setattr(guard, "_home", lambda: home)
     monkeypatch.setattr(guard, "price", lambda *_: 0.02)
@@ -46,9 +46,9 @@ def test_a_call_made_inside_a_task_is_recorded_with_that_task(root, at_home, mon
     guard.on_auxiliary_call(session_id="w1", aux_task="title", started_at=7, model="m", provider="p", usage=dict(USAGE))
 
     assert calls(root) == [
-        ("r1", "keza", "s1", ""),
-        ("r2", "keza", "w1", "t_4f2a"),
-        ("w1:helper:title:7", "keza", "w1", "t_4f2a"),
+        ("r1", "frank", "s1", ""),
+        ("r2", "frank", "w1", "t_4f2a"),
+        ("w1:helper:title:7", "frank", "w1", "t_4f2a"),
     ]
 
 
@@ -63,7 +63,7 @@ MissionBooks = part("mission_books").MissionBooks
 PLAN = {
     "finish_line": "A one-page recommendation with sources.",
     "tasks": [
-        {"title": "Find three suppliers", "what": "Search.", "agent": "keza", "finish_line": "Three found."},
+        {"title": "Find three suppliers", "what": "Search.", "agent": "frank", "finish_line": "Three found."},
         {"title": "Compare the prices", "what": "Compare.", "agent": "shema", "finish_line": "A table.", "after": [1]},
     ],
     "reviewer": "teta",
@@ -82,13 +82,13 @@ class Board:
 
 @pytest.fixture
 def mission(root: Path, at_home, monkeypatch) -> list[str]:
-    """Mission 1, planned: its Tasks are t_1 (keza), t_2 (shema) and the Review t_3 (teta)."""
+    """Mission 1, planned: its Tasks are t_1 (frank), t_2 (shema) and the Review t_3 (teta)."""
     monkeypatch.setattr(guard, "_REACHED", {})
     monkeypatch.setattr(guard, "_STOPPED", set())
     store = store_part.BrainStore(root / "joybot")
     try:
         workspace = store.create_workspace("Bakery")
-        store.set_members(workspace.id, ["keza", "shema", "teta"])
+        store.set_members(workspace.id, ["frank", "shema", "teta"])
         kept = MissionBooks(store)
         kept.open("Compare two cake-box suppliers and recommend one", workspace.id, "default", "")
         assert kept.hand_over(1, PLAN, agent="default", session="lead-1", board=Board()).ok
@@ -110,11 +110,11 @@ def notes(root: Path) -> dict[str, str | None]:
 
 
 def spend_all(root: Path, amount: float = 5.0) -> None:
-    """keza has spent more than any Budget allows today."""
+    """frank has spent more than any Budget allows today."""
     store = store_part.BrainStore(root / "joybot")
     try:
         books_part.Books(store).record_spend(
-            call_id="big", agent="keza", kind="turn", model="m", provider="p", tokens={}, cost_usd=amount
+            call_id="big", agent="frank", kind="turn", model="m", provider="p", tokens={}, cost_usd=amount
         )
     finally:
         store.close()
@@ -284,7 +284,7 @@ def test_the_add_on_listens_to_the_task_board(monkeypatch):
 
 @pytest.mark.parametrize("hook", ["kanban_task_claimed", "kanban_task_completed", "kanban_task_blocked"])
 def test_a_task_that_moves_on_the_board_moves_its_mission(root, mission, monkeypatch, hook):
-    done = missions.TaskState("done", "keza", None, None, "", "pass", {}, (), None)
+    done = missions.TaskState("done", "frank", None, None, "", "pass", {}, (), None)
     monkeypatch.setattr(board, "states", lambda ids: dict.fromkeys(ids, done))
     collector = Collector()
     guard.register_hooks(collector)
@@ -300,7 +300,7 @@ def test_a_task_that_is_no_missions_moves_nothing_and_the_board_is_not_read(root
 
     monkeypatch.setattr(board, "states", read)
 
-    guard.on_task_moved(task_id="t_somebody_elses", board="default", assignee="keza", run_id=1, profile_name="keza")
+    guard.on_task_moved(task_id="t_somebody_elses", board="default", assignee="frank", run_id=1, profile_name="frank")
     guard.on_task_moved()
 
     assert kept(root, lambda books: books.get(1).state) == "working"
@@ -317,7 +317,7 @@ def test_a_board_that_cannot_be_read_from_a_hook_raises_nothing_and_changes_noth
 
 def test_a_hook_never_sets_a_parked_task_going(root, mission, monkeypatch):
     """Raising a Budget is the Owner's doing, seen from the Owner's screens. A hook only reads."""
-    parked = missions.TaskState("failed", "keza", None, None, "", "", {}, (), "crashed")
+    parked = missions.TaskState("failed", "frank", None, None, "", "", {}, (), "crashed")
     released = []
     monkeypatch.setattr(board, "states", lambda ids: dict.fromkeys(ids, parked))
     monkeypatch.setattr(board, "release", lambda ids: released.append(ids) or len(ids))

@@ -148,7 +148,7 @@ def enable_web_api(root: Path) -> bool:
 
 
 APPROVAL_WAIT_S = 86400
-WAKE_PHRASE = "hey gbot"
+WAKE_PHRASE = "hey joybot"
 _HERMES_WAKE_PHRASE = "hey hermes"
 
 

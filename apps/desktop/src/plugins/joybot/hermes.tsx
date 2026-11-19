@@ -10,7 +10,7 @@ import { openBotCanonicalChat } from '../hermes-bots/canonical-chat'
 import { cachedUnionRoster, useRoster } from '../hermes-bots/data'
 import { BotsPane } from '../hermes-bots/roster-pane'
 
-import { asChiefOfStaff, CHIEF_OF_STAFF_ID, type GwizaAgent, lookFrom, ownRecord, toAgent } from './agents'
+import { asChiefOfStaff, CHIEF_OF_STAFF_ID, type JoyAgent, lookFrom, ownRecord, toAgent } from './agents'
 import { brainApi } from './brain/api'
 import { noteAttach } from './brain/useBrain'
 import { useNow } from './clock'
@@ -57,7 +57,7 @@ function localRows(rows: RosterRows | undefined): RosterRows {
 }
 
 /** Every Agent on this PC, refreshed every few seconds, with how far that list can be trusted. */
-export function useAgents(): { agents: GwizaAgent[]; reach: Reach } {
+export function useAgents(): { agents: JoyAgent[]; reach: Reach } {
   const socket = useValue(host.state.gateway)
   const connectionId = useValue(host.state.connectionId)
   const reachedBefore = useValue($reachedBefore)

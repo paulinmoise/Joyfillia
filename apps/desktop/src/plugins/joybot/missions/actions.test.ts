@@ -7,7 +7,7 @@ const mission = (over: Partial<Mission> = {}): Mission => ({
   id: 3,
   sentence: 'Compare two suppliers',
   workspaceId: 1,
-  lead: 'keza',
+  lead: 'frank',
   model: '',
   state: 'planning',
   finishLine: '',
@@ -25,7 +25,7 @@ const mission = (over: Partial<Mission> = {}): Mission => ({
 let deps: { [K in keyof MissionDeps]: Mock<MissionDeps[K]> }
 let order: string[]
 
-const ASKED = { sentence: '  Compare two suppliers ', workspaceId: 1, lead: 'keza', leadName: 'Keza' }
+const ASKED = { sentence: '  Compare two suppliers ', workspaceId: 1, lead: 'frank', leadName: 'Frank' }
 
 beforeEach(() => {
   order = []
@@ -44,10 +44,10 @@ describe('startMission', () => {
     const started = await startMission(ASKED, deps)
 
     expect(order).toEqual(['canAnswer', 'start', 'send'])
-    expect(deps.canAnswer).toHaveBeenCalledWith('keza')
-    expect(deps.start).toHaveBeenCalledWith({ sentence: 'Compare two suppliers', workspaceId: 1, lead: 'keza' })
+    expect(deps.canAnswer).toHaveBeenCalledWith('frank')
+    expect(deps.start).toHaveBeenCalledWith({ sentence: 'Compare two suppliers', workspaceId: 1, lead: 'frank' })
     expect(deps.send).toHaveBeenCalledTimes(1)
-    expect(deps.send).toHaveBeenCalledWith('keza', 'JoyBot: the Owner gives you Mission 3…')
+    expect(deps.send).toHaveBeenCalledWith('frank', 'JoyBot: the Owner gives you Mission 3…')
     expect(started).toEqual({ ok: true, mission: mission(), delivered: true })
     expect(deps.tell).not.toHaveBeenCalled()
   })
@@ -78,7 +78,7 @@ describe('startMission', () => {
 
     expect(started).toEqual({ ok: true, mission: mission(), delivered: false })
     expect(deps.tell).toHaveBeenCalledWith(
-      "Mission 3 was created, but the request to plan it may not have reached Keza. Look in Keza's conversation first: if it is not there, it is waiting in the message box for you to send. Or stop the Mission."
+      "Mission 3 was created, but the request to plan it may not have reached Frank. Look in Frank's conversation first: if it is not there, it is waiting in the message box for you to send. Or stop the Mission."
     )
     expect(deps.send).toHaveBeenCalledTimes(1) // never sent a second time: that would be a second paid call
   })
@@ -101,25 +101,25 @@ describe('startMission', () => {
   it('names a model for every Task only when one was chosen', async () => {
     await startMission({ ...ASKED, model: ' strong/model ' }, deps)
 
-    expect(deps.start).toHaveBeenCalledWith({ sentence: 'Compare two suppliers', workspaceId: 1, lead: 'keza', model: 'strong/model' })
+    expect(deps.start).toHaveBeenCalledWith({ sentence: 'Compare two suppliers', workspaceId: 1, lead: 'frank', model: 'strong/model' })
   })
 })
 
 describe('decideMission', () => {
   it('accepts, then asks the Lead once to email the result', async () => {
-    const decided = await decideMission(mission({ state: 'for_owner' }), 'accept', 'Keza', deps)
+    const decided = await decideMission(mission({ state: 'for_owner' }), 'accept', 'Frank', deps)
 
     expect(order).toEqual(['accept', 'send']) // the Lead planned this Mission: it is not asked again whether it can answer
     expect(deps.accept).toHaveBeenCalledWith(3)
-    expect(deps.send).toHaveBeenCalledWith('keza', 'The Owner accepted Mission 3…')
+    expect(deps.send).toHaveBeenCalledWith('frank', 'The Owner accepted Mission 3…')
     expect(decided).toEqual({ ok: true, mission: mission({ state: 'accepted' }), delivered: true })
   })
 
   it("sends back, then gives the Lead the reviewer's reasons", async () => {
-    const decided = await decideMission(mission({ state: 'for_owner' }), 'send-back', 'Keza', deps)
+    const decided = await decideMission(mission({ state: 'for_owner' }), 'send-back', 'Frank', deps)
 
     expect(order).toEqual(['sendBack', 'send'])
-    expect(deps.send).toHaveBeenCalledWith('keza', 'The Owner sent Mission 3 back…')
+    expect(deps.send).toHaveBeenCalledWith('frank', 'The Owner sent Mission 3 back…')
     expect(decided).toMatchObject({ ok: true, delivered: true })
     expect(deps.accept).not.toHaveBeenCalled()
   })
@@ -127,18 +127,18 @@ describe('decideMission', () => {
   it('sends the Lead nothing when the engine says it is not the Owner\'s to decide', async () => {
     deps.accept.mockRejectedValue(new Error('409: {"detail":"Mission 3 was already accepted."}'))
 
-    expect(await decideMission(mission(), 'accept', 'Keza', deps)).toEqual({ ok: false, refused: 'Mission 3 was already accepted.' })
+    expect(await decideMission(mission(), 'accept', 'Frank', deps)).toEqual({ ok: false, refused: 'Mission 3 was already accepted.' })
     expect(deps.send).not.toHaveBeenCalled()
   })
 
   it('tells the Owner when the decision was kept but the Lead was not reached', async () => {
     deps.send.mockRejectedValue(new Error('the message box did not take the message in time'))
 
-    const decided = await decideMission(mission({ state: 'for_owner' }), 'accept', 'Keza', deps)
+    const decided = await decideMission(mission({ state: 'for_owner' }), 'accept', 'Frank', deps)
 
     expect(decided).toMatchObject({ ok: true, delivered: false })
     expect(deps.tell).toHaveBeenCalledWith(
-      "Done, but the message may not have reached Keza. Look in Keza's conversation first: if it is not there, it is waiting in the message box for you to send."
+      "Done, but the message may not have reached Frank. Look in Frank's conversation first: if it is not there, it is waiting in the message box for you to send."
     )
   })
 })

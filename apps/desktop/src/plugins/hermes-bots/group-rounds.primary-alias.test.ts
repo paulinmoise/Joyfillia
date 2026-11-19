@@ -25,8 +25,8 @@ it('keeps primary handoffs callable in both directions across persisted descript
     const original: GroupMember[] = [{ name: 'default', handle }, { name: 'code-farmer' }]
 
     const durable = durableGroupChatMembers(original)
-    // JOYBOT: stored as @gbot; the 'hermes' tags below are the engine's word, still accepted.
-    expect(durable.map(member => member.handle)).toEqual(['gbot', 'code-farmer'])
+    // JOYBOT: stored as @joybot; the 'hermes' tags below are the engine's word, still accepted.
+    expect(durable.map(member => member.handle)).toEqual(['joybot', 'code-farmer'])
 
     for (const members of [original, durable]) {
       for (const [sender, target, senderTag, targetTag] of [

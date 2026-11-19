@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { GwizaAgent } from '../agents'
+import type { JoyAgent } from '../agents'
 
 const hermes = vi.hoisted(() => ({
   saveAgentLook: vi.fn(),
@@ -41,12 +41,12 @@ vi.mock('../brain/useBrain', () => brain)
 vi.mock('../books/useBooks', () => ({ useApprovals: books.useApprovals }))
 vi.mock('../books/reminders', () => ({ useApprovalReminders: books.useApprovalReminders }))
 
-import GwizaSidebar from './Sidebar'
+import JoySidebar from './Sidebar'
 
-const agent = (over: Partial<GwizaAgent> & { id: string }): GwizaAgent => ({
+const agent = (over: Partial<JoyAgent> & { id: string }): JoyAgent => ({
   name: over.id,
   role: '',
-  mascot: 'keza',
+  mascot: 'frank',
   workspace: null,
   status: '',
   state: 'idle',
@@ -55,16 +55,16 @@ const agent = (over: Partial<GwizaAgent> & { id: string }): GwizaAgent => ({
   ...over
 })
 
-const STAFF: GwizaAgent[] = [
-  agent({ id: 'keza', name: 'Keza', role: 'Researcher', state: 'working', status: 'Reading seller pages' }),
+const STAFF: JoyAgent[] = [
+  agent({ id: 'frank', name: 'Frank', role: 'Researcher', state: 'working', status: 'Reading seller pages' }),
   agent({ id: 'teta', name: 'Teta', role: 'Writer', state: 'needs-owner', status: 'Waiting for your OK' }),
   agent({ id: 'mutoni', name: 'Mutoni', role: 'Support', lastActive: '2h' })
 ]
 
 /** The Brain's register: who is a Member of which Workspace. */
 const REGISTER = [
-  { id: 1, name: 'MenyaAI', memberIds: ['keza', 'teta'], readerIds: [], memoryCount: 0 },
-  { id: 2, name: 'GwizaLender', memberIds: ['mutoni'], readerIds: [], memoryCount: 0 }
+  { id: 1, name: 'MenyaAI', memberIds: ['frank', 'teta'], readerIds: [], memoryCount: 0 },
+  { id: 2, name: 'JoyLender', memberIds: ['mutoni'], readerIds: [], memoryCount: 0 }
 ]
 
 beforeEach(() => {
@@ -82,20 +82,20 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-describe('GwizaSidebar', () => {
+describe('JoySidebar', () => {
   it("keeps Hermes's roster running out of sight", () => {
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     expect(hermes.RosterKeeper).toHaveBeenCalled()
   })
 
   it('lists every Agent under its Workspace', () => {
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     expect(screen.getByText('MenyaAI')).toBeTruthy()
-    expect(screen.getByText('GwizaLender')).toBeTruthy()
+    expect(screen.getByText('JoyLender')).toBeTruthy()
 
-    for (const name of ['Keza', 'Teta', 'Mutoni']) {
+    for (const name of ['Frank', 'Teta', 'Mutoni']) {
       expect(screen.getByText(name)).toBeTruthy()
     }
 
@@ -106,18 +106,18 @@ describe('GwizaSidebar', () => {
 
   it("groups Agents by the Brain's Workspaces, and leaves the rest with the Company", () => {
     brain.useWorkspaces.mockReturnValue([REGISTER[0]])
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     const groupOf = (name: string) => screen.getByText(name).closest('[data-workspace]')?.getAttribute('data-workspace')
 
-    expect(groupOf('Keza')).toBe('MenyaAI')
+    expect(groupOf('Frank')).toBe('MenyaAI')
     expect(groupOf('Teta')).toBe('MenyaAI')
     expect(groupOf('Mutoni')).toBe('')
-    expect(screen.queryByText('GwizaLender')).toBeNull()
+    expect(screen.queryByText('JoyLender')).toBeNull()
   })
 
   it('shows a Brain link that is marked when the Brain screen is open', () => {
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     const link = screen.getByRole('button', { name: 'Brain' })
 
@@ -127,27 +127,27 @@ describe('GwizaSidebar', () => {
 
     cleanup()
     hermes.useCurrentPath.mockReturnValue('/brain')
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     expect(screen.getByRole('button', { name: 'Brain' }).getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('button', { name: 'Mission Control' }).getAttribute('aria-current')).toBeNull()
   })
 
   it('never calls an Agent a bot or a profile', () => {
-    const { container } = render(<GwizaSidebar />)
+    const { container } = render(<JoySidebar />)
 
     expect(container.textContent ?? '').not.toMatch(/\bbots?\b|\bprofiles?\b/i)
   })
 
   it('marks an Agent that is waiting for the Owner', () => {
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     expect(screen.getAllByLabelText('Needs you')).toHaveLength(1)
   })
 
   it('says the Agents are starting while the engine connects', () => {
     hermes.useAgents.mockReturnValue({ agents: [], reach: 'connecting' })
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     expect(screen.getByText('Starting your Agents…')).toBeTruthy()
     expect(screen.queryByText('No Agents yet')).toBeNull()
@@ -155,56 +155,56 @@ describe('GwizaSidebar', () => {
 
   it('keeps the last known Agents, dimmed, when the engine cannot be reached', () => {
     hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'lost' })
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     expect(screen.getByText("Can't reach your Agents. Trying again…")).toBeTruthy()
-    expect(screen.getByText('Keza')).toBeTruthy()
+    expect(screen.getByText('Frank')).toBeTruthy()
     expect(screen.getByRole('navigation', { name: 'Agents by Workspace' }).getAttribute('data-stale')).toBe('true')
   })
 
   it('dims the last known Agents while reconnecting too, so an old list never passes for a live one', () => {
     hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'connecting' })
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     expect(screen.getByRole('navigation', { name: 'Agents by Workspace' }).getAttribute('data-stale')).toBe('true')
   })
 
   it('does not dim the list while the engine is reachable', () => {
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     expect(screen.getByRole('navigation', { name: 'Agents by Workspace' }).getAttribute('data-stale')).toBe('false')
   })
 
   it('marks the Agent whose conversation is on screen', () => {
-    hermes.useCurrentPath.mockReturnValue('/c-keza')
-    hermes.useOpenConversationId.mockReturnValue('c-keza')
+    hermes.useCurrentPath.mockReturnValue('/c-frank')
+    hermes.useOpenConversationId.mockReturnValue('c-frank')
     hermes.useAgents.mockReturnValue({
-      agents: [agent({ id: 'keza', name: 'Keza', chatSessionId: 'c-keza' }), agent({ id: 'teta', name: 'Teta', chatSessionId: 'c-teta' })],
+      agents: [agent({ id: 'frank', name: 'Frank', chatSessionId: 'c-frank' }), agent({ id: 'teta', name: 'Teta', chatSessionId: 'c-teta' })],
       reach: 'ready'
     })
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
-    expect(screen.getByRole('button', { name: /^Keza/ }).getAttribute('aria-current')).toBe('true')
+    expect(screen.getByRole('button', { name: /^Frank/ }).getAttribute('aria-current')).toBe('true')
     expect(screen.getByRole('button', { name: /^Teta/ }).getAttribute('aria-current')).toBeNull()
   })
 
   it('marks no Agent while Mission Control is on screen, even if a conversation still holds focus behind it', () => {
-    hermes.useOpenConversationId.mockReturnValue('c-keza')
-    hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'keza', name: 'Keza', chatSessionId: 'c-keza' })], reach: 'ready' })
-    render(<GwizaSidebar />)
+    hermes.useOpenConversationId.mockReturnValue('c-frank')
+    hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'frank', name: 'Frank', chatSessionId: 'c-frank' })], reach: 'ready' })
+    render(<JoySidebar />)
 
-    expect(screen.getByRole('button', { name: /^Keza/ }).getAttribute('aria-current')).toBeNull()
+    expect(screen.getByRole('button', { name: /^Frank/ }).getAttribute('aria-current')).toBeNull()
   })
 
   it('paints its own paper, so it stays readable whatever skin the rest of the app is in', () => {
-    const { container } = render(<GwizaSidebar />)
+    const { container } = render(<JoySidebar />)
 
     expect((container.firstElementChild as HTMLElement).className).toContain('canvas-paper')
   })
 
   it('offers to hire the first Agent when there are none', () => {
     hermes.useAgents.mockReturnValue({ agents: [], reach: 'ready' })
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     expect(screen.getByText('No Agents yet')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Hire your first Agent' }))
@@ -212,40 +212,40 @@ describe('GwizaSidebar', () => {
   })
 
   it("opens an Agent's conversation when its row is clicked", () => {
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
-    fireEvent.click(screen.getByRole('button', { name: /^Keza/ }))
-    expect(hermes.openAgentChat).toHaveBeenCalledWith('keza')
+    fireEvent.click(screen.getByRole('button', { name: /^Frank/ }))
+    expect(hermes.openAgentChat).toHaveBeenCalledWith('frank')
   })
 
   it('says so on the row when a conversation will not open, and does not crash', async () => {
     hermes.openAgentChat.mockRejectedValue(new Error('engine said no'))
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     fireEvent.click(screen.getByRole('button', { name: /^Mutoni/ }))
 
     await waitFor(() => expect(screen.getByText("Couldn't open this conversation")).toBeTruthy())
-    expect(screen.getByText('Keza')).toBeTruthy()
+    expect(screen.getByText('Frank')).toBeTruthy()
   })
 
   it('cuts a very long name short and keeps its width', () => {
     const long = 'A'.repeat(60)
 
     hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'long', name: long })], reach: 'ready' })
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     expect(screen.getByText(long).className).toContain('truncate')
   })
 
   it('goes to Mission Control from the logo and the menu', () => {
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Mission Control' }))
     expect(hermes.goTo).toHaveBeenCalledWith('/mission-control')
   })
 
   it('shows how many Approvals wait, and no number at zero', () => {
-    const view = render(<GwizaSidebar />)
+    const view = render(<JoySidebar />)
     const link = () => screen.getByRole('button', { name: /^Approvals/ })
 
     expect(link().textContent).toBe('Approvals')
@@ -257,7 +257,7 @@ describe('GwizaSidebar', () => {
       unreachable: false,
       refresh: () => {}
     })
-    view.rerender(<GwizaSidebar />)
+    view.rerender(<JoySidebar />)
 
     expect(link().textContent).toBe('Approvals2')
     expect(screen.getByLabelText('2 waiting for you')).toBeTruthy()
@@ -265,7 +265,7 @@ describe('GwizaSidebar', () => {
 
   it('opens Approvals and Settings, and marks the one that is open', () => {
     hermes.useCurrentPath.mockReturnValue('/approvals')
-    const view = render(<GwizaSidebar />)
+    const view = render(<JoySidebar />)
 
     expect(screen.getByRole('button', { name: /^Approvals/ }).getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('button', { name: 'Settings' }).getAttribute('aria-current')).toBeNull()
@@ -277,43 +277,43 @@ describe('GwizaSidebar', () => {
     expect(hermes.goTo).toHaveBeenCalledWith('/approvals')
 
     hermes.useCurrentPath.mockReturnValue('/joybot-settings')
-    view.rerender(<GwizaSidebar />)
+    view.rerender(<JoySidebar />)
 
     expect(screen.getByRole('button', { name: 'Settings' }).getAttribute('aria-current')).toBe('page')
   })
 
   it('marks no Agent while Approvals or Settings is on screen', () => {
-    hermes.useOpenConversationId.mockReturnValue('c-keza')
-    hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'keza', name: 'Keza', chatSessionId: 'c-keza' })], reach: 'ready' })
+    hermes.useOpenConversationId.mockReturnValue('c-frank')
+    hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'frank', name: 'Frank', chatSessionId: 'c-frank' })], reach: 'ready' })
     hermes.useCurrentPath.mockReturnValue('/approvals')
 
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
-    expect(screen.getByText('Keza').closest('button')?.getAttribute('aria-current')).toBeNull()
+    expect(screen.getByText('Frank').closest('button')?.getAttribute('aria-current')).toBeNull()
   })
 
   it('reminds the Owner of waiting requests whichever page is open', () => {
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     expect(books.useApprovalReminders).toHaveBeenCalled()
   })
 
   it('marks an Agent that has a request waiting, whatever the engine says about its conversation', () => {
     hermes.useAgents.mockReturnValue({
-      agents: [agent({ id: 'keza', name: 'Keza', status: 'Please post the word hello' }), agent({ id: 'mutoni', name: 'Mutoni' })],
+      agents: [agent({ id: 'frank', name: 'Frank', status: 'Please post the word hello' }), agent({ id: 'mutoni', name: 'Mutoni' })],
       reach: 'ready'
     })
     books.useApprovals.mockReturnValue({
-      waiting: [{ callId: 't1', agentId: 'keza' }] as never,
+      waiting: [{ callId: 't1', agentId: 'frank' }] as never,
       decided: [],
       known: true,
       unreachable: false,
       refresh: () => {}
     })
 
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
-    const row = screen.getByText('Keza').closest('button') as HTMLElement
+    const row = screen.getByText('Frank').closest('button') as HTMLElement
 
     expect(row.textContent).toContain('Waiting for your Approval')
     expect(row.querySelector('[aria-label="Needs you"]')).toBeTruthy()
@@ -323,18 +323,18 @@ describe('GwizaSidebar', () => {
 
 describe('customising an Agent from the sidebar', () => {
   it('offers it on every Agent, by the name the Owner knows', () => {
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
-    expect(screen.getByRole('button', { name: 'Customise Keza' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Customise Frank' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Customise Mutoni' })).toBeTruthy()
   })
 
   it('opens the dialog for that Agent without opening its conversation', () => {
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Customise Keza' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Customise Frank' }))
 
-    expect(screen.getByRole('dialog', { name: 'Customise Keza' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'Customise Frank' })).toBeTruthy()
     expect(hermes.openAgentChat).not.toHaveBeenCalled()
   })
 })
@@ -350,7 +350,7 @@ describe('hiring from the sidebar', () => {
 
   it("shows JoyBot's own dialog while an Agent is being hired, and closes it when asked", () => {
     hermes.useHiring.mockReturnValue(true)
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     fireEvent.click(screen.getByTestId('hire-dialog'))
 
@@ -358,14 +358,14 @@ describe('hiring from the sidebar', () => {
   })
 
   it('shows no dialog otherwise', () => {
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     expect(screen.queryByTestId('hire-dialog')).toBeNull()
   })
 
   it('shows a half-hired Agent as not finished, with one button to finish', async () => {
     hermes.useAgents.mockReturnValue({ agents: [...STAFF, HALF], reach: 'ready' })
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     expect(screen.getByRole('button', { name: /^Ganza/ }).textContent).toContain('Not finished')
 
@@ -382,7 +382,7 @@ describe('hiring from the sidebar', () => {
   it('says so when finishing fails, and can be tried again', async () => {
     hermes.hireAgent.mockResolvedValue({ ok: false, reached: 'attach' })
     hermes.useAgents.mockReturnValue({ agents: [HALF], reach: 'ready' })
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Finish hiring Ganza' }))
 
@@ -392,20 +392,20 @@ describe('hiring from the sidebar', () => {
 
   it('sends an Owner who has not been through the first run from Mission Control to the welcome', () => {
     setup.useSetupDone.mockReturnValue(false)
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     expect(hermes.goTo).toHaveBeenCalledWith('/welcome')
   })
 
   it('sends nobody to the welcome before the engine has said whether the first run is done', () => {
     setup.useSetupDone.mockReturnValue(null)
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     expect(hermes.goTo).not.toHaveBeenCalled()
   })
 
   it('leaves an Owner who has a Company on Mission Control', () => {
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     expect(hermes.goTo).not.toHaveBeenCalled()
   })
@@ -415,7 +415,7 @@ describe('hiring from the sidebar', () => {
 
     for (const path of ['/settings', '/brain', '/approvals', '/joybot-settings', '/welcome']) {
       hermes.useCurrentPath.mockReturnValue(path)
-      render(<GwizaSidebar />)
+      render(<JoySidebar />)
       cleanup()
     }
 
@@ -424,15 +424,15 @@ describe('hiring from the sidebar', () => {
 
   it('marks no Agent as open while the welcome is the page', () => {
     hermes.useCurrentPath.mockReturnValue('/welcome')
-    hermes.useOpenConversationId.mockReturnValue('c-keza')
-    hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'keza', name: 'Keza', chatSessionId: 'c-keza' })], reach: 'ready' })
-    render(<GwizaSidebar />)
+    hermes.useOpenConversationId.mockReturnValue('c-frank')
+    hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'frank', name: 'Frank', chatSessionId: 'c-frank' })], reach: 'ready' })
+    render(<JoySidebar />)
 
-    expect(screen.getByRole('button', { name: /^Keza/ }).getAttribute('aria-current')).toBeNull()
+    expect(screen.getByRole('button', { name: /^Frank/ }).getAttribute('aria-current')).toBeNull()
   })
 
   it('offers no finishing for an Agent that is ready', () => {
-    render(<GwizaSidebar />)
+    render(<JoySidebar />)
 
     expect(screen.queryByRole('button', { name: /^Finish hiring/ })).toBeNull()
   })

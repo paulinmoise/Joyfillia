@@ -21,7 +21,7 @@ Each is in the [ledger](../decisions/ledger.md) as a ruling made for the Owner.
 - **A Session is one of the engine's conversations**, started in the Workspace's folder with one Agent. Nothing new is stored for what is said in it. Joyfillia keeps only which Workspace it belongs to, its place in the list, and whether it is closed.
 - **An Agent keeps its standing conversation.** It is reached from the JoyBot staff in the list, as today. Missions and the Chief of Staff's box go on using it.
 - **A Workspace's folder is kept in Joyfillia's store**, beside its name. This is the one change to the add-on in stage 1.
-- **The first Agent's tag stays `@gbot`.** It is saved in Rooms that exist; changing it is not part of the name.
+- **The first Agent's tag stays `@joybot`.** It is saved in Rooms that exist; changing it is not part of the name.
 
 ## Step 0. Measure, before step 2
 

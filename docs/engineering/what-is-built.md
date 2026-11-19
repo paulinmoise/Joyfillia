@@ -19,7 +19,7 @@ In this page "the engine" is the engine named in [foundations](foundations.md).
 | Its tests | beside each screen (`*.test.ts`, `*.test.tsx`); `joybot-engine/tests/` |
 | The marked edits to the engine app's desktop files | `git grep -n "JOYBOT:"` |
 
-The add-on is at version 31.
+The add-on is at version 32.
 
 ## The app and its look
 
@@ -139,7 +139,7 @@ The app was started from this repository's folder for the first time, on the dev
 |---|---|---|
 | 1 | A send from a Task is refused | **Seen.** A Task's email was refused, nothing waited for the Owner, and Approvals listed it as "Refused: asked from inside a Task. Nothing leaves your Company from a Task" |
 | 2 | How many tries a Lead needs for its Plan | **Seen.** Four Missions started from the dialog; each Plan was accepted on the first try (before: one in four took four) |
-| 3 | A Plan that names an Agent by its name | **Seen in part.** The four Plans gave their Tasks to Keza and Shema and were accepted. Whether the Lead wrote the name or the id in its call was not read |
+| 3 | A Plan that names an Agent by its name | **Seen in part.** The four Plans gave their Tasks to Frank and Shema and were accepted. Whether the Lead wrote the name or the id in its call was not read |
 | 4 | Paid calls after Stop | **Seen.** Stop was pressed one second after a Task's second model call. Nine minutes later that Task had made no further call, and no other Task had started. Gap 2 did not show; a call in flight at the moment of Stop is still not tried |
 | 5 | A Task that makes a Task of its own | **Seen.** Refused in our words ("a Task of a Mission does its own work and no more…"). After Stop, the Review never started and nothing of the Mission ran |
 | 6 | An Agent calling our web address from its terminal | **Seen.** `curl` got 401. The sign-in the address asks for is not in the terminal's surroundings, and a call with it empty got 401 too. An Agent cannot start a Mission this way |
@@ -165,7 +165,7 @@ The app is Joyfillia: the window's title, the first run, the About box, the app'
 - **Checks.** The engine's folders unchanged. Types and lint pass. Our own screens: 733 tests pass. The add-on: 1,134 pass. `test:desktop:platforms`: 40 failed in the full run, all in the 24 files of the engine's app that failed before, less the start-up screens' file, which now passes; two tests of `plugin-files-spellings.test.ts` failed in that run, while the app and a measurement were running beside it, and pass when run alone. The full `test:ui` was not run again after the name; it is run at the end of step 2.
 - **On the real app.** The window says Joyfillia, with the Company as it was.
 - **The app's own storage** follows the app's name, in a folder of that name under `%APPDATA%`. On the Owner's computer the earlier folder was copied to the new name by hand, and is left where it was. The data folder did not move.
-- **Not changed, on purpose.** The first Agent's tag `@gbot`. The notes the guard writes to an Agent, signed "JoyBot:", and the mark on a send's card: Approval finds its cards by that mark. The folder and plugin names.
+- **Not changed, on purpose.** The first Agent's tag `@joybot`. The notes the guard writes to an Agent, signed "JoyBot:", and the mark on a send's card: Approval finds its cards by that mark. The folder and plugin names.
 - **Still open.** About 30 lines of the engine app's wording still carry the engine's name, on screens about its maker's hosted service and free allowance, which Joyfillia does not lead to. A line the engine itself writes into a conversation when it shuts down names the engine; it cannot be changed without editing the engine. A first start on the fresh data folder has not been tried since the name; it is tried in step 8.
 
 ## Stage 1, step 0: what the measuring has given so far (19 November 2026)
@@ -192,6 +192,7 @@ The earlier names belong to another company, so the Owner renamed the app Joyfil
 - **In the data folder.** The add-on's name decides where the store is kept, which add-on an Agent loads, and the signature under each Agent's text. The Owner's two data folders were moved by a script run once, by hand, with the engine stopped and no request waiting: the store copied to `<data folder>\joybot`, the old copies of the add-on removed, nine settings files and four Agents' texts edited. What was there before is in `<data folder>ackupsefore-the-rename-2026-11-19`. The script is not in the repository.
 - **Checks.** The engine's folders unchanged. Types and lint pass. Our own screens: 733 tests pass. The add-on: 1,134 pass. The identity and start-up tests pass. The full `test:ui` and the full platform run were not run again; they are run at the end of step 2.
 - **On the real app.** The window says Joyfillia. The Agents, the Workspace, the Missions, the three Memories and today's spending are as they were.
-- **Not renamed, waiting for the Owner's word.** The first Agent's own name and its tag, and the code names built on that name. The nine pictures in `design/screens/` and the design file, which show the earlier names. The folders on the Owner's computer and the repository's address.
+- **The Agents.** The Chief of Staff, who is also the logo's character, is Stella, tagged `@joybot`. One character of the eight is Frank. The Owner's own Agent of that character is shown as Frank and keeps the engine's id it was hired under. The add-on is at version 32.
+- **Not renamed, waiting for the Owner's word.** The nine pictures in `design/screens/` and the design file, which show the earlier names. The folders on the Owner's computer. The repository is `Joyfillia` on GitHub.
 - **Known and left.** An Agent's earlier replies in old conversations still say the earlier names. A card for a send made before the renaming reads as a plain card in its old conversation.
 

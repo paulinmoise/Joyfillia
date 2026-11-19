@@ -12,7 +12,7 @@ def copy_of(home: Path) -> Path:
 
 
 def test_brain_root_of_a_named_agent_is_the_data_folder():
-    assert attach.brain_root(Path("X") / "profiles" / "keza") == Path("X")
+    assert attach.brain_root(Path("X") / "profiles" / "frank") == Path("X")
     assert attach.brain_root("X") == Path("X")
 
 
@@ -29,34 +29,34 @@ def agent_folder(root, name):
 
 
 def test_every_agent_is_listed_and_hermess_own_folders_are_not(root):
-    agent_folder(root, "keza")
+    agent_folder(root, "frank")
     (root / "profiles" / ".deleted").mkdir()
     (root / "profiles" / "notes.txt").write_text("not an Agent")
 
-    assert attach.agent_homes(root) == {"default": root, "keza": root / "profiles" / "keza"}
+    assert attach.agent_homes(root) == {"default": root, "frank": root / "profiles" / "frank"}
 
 
 def test_every_agent_gets_a_copy_and_the_setting(root, source):
-    agent_folder(root, "keza")
+    agent_folder(root, "frank")
     (root / "profiles" / ".deleted").mkdir()
     asked = []
 
     report = attach.attach_all(root, source, write_setting=lambda home: asked.append(home) or True)
 
-    assert (copy_of(root / "profiles" / "keza") / "VERSION").read_text() == (source / "VERSION").read_text()
+    assert (copy_of(root / "profiles" / "frank") / "VERSION").read_text() == (source / "VERSION").read_text()
     assert (copy_of(root) / "__init__.py").is_file()
-    assert sorted(report.attached) == ["default", "keza"]
+    assert sorted(report.attached) == ["default", "frank"]
     assert report.unchanged == [] and report.failed == []
     assert root / "profiles" / ".deleted" not in asked
 
 
 def test_a_second_run_changes_nothing(root, source):
-    agent_folder(root, "keza")
+    agent_folder(root, "frank")
     attach.attach_all(root, source, write_setting=lambda home: True)
 
     report = attach.attach_all(root, source, write_setting=lambda home: False)
 
-    assert report.attached == [] and sorted(report.unchanged) == ["default", "keza"]
+    assert report.attached == [] and sorted(report.unchanged) == ["default", "frank"]
 
 
 def test_a_copy_that_differs_is_replaced_even_when_its_version_matches(root, source):
@@ -89,17 +89,17 @@ def test_the_installed_copy_is_never_copied_onto_itself(root, source):
 
 
 def test_one_agent_failing_does_not_stop_the_others(root, source):
-    agent_folder(root, "keza")
+    agent_folder(root, "frank")
 
     def write(home):
-        if home.name == "keza":
+        if home.name == "frank":
             raise OSError("config.yaml is read-only")
         return True
 
     report = attach.attach_all(root, source, write_setting=write)
 
     assert report.attached == ["default"]
-    assert report.failed == [{"agent": "keza", "reason": "OSError"}]
+    assert report.failed == [{"agent": "frank", "reason": "OSError"}]
 
 
 # ── the settings JoyBot writes for every Agent ─────────────────────────────
@@ -108,7 +108,7 @@ RIGHT = {
     "memory": {"provider": "joybot"},
     "approvals": {"timeout": 86400},
     "nous": {"guest": False},
-    "wake_word": {"phrase": "hey gbot", "provider": "sherpa"},
+    "wake_word": {"phrase": "hey joybot", "provider": "sherpa"},
     "auth": {"adopt_external_logins": False},
     "telemetry": {"shared_metrics": {"enabled": False, "send": False, "offer_version": 2}},
     "onboarding": {"profile_build": "off"},
@@ -147,15 +147,15 @@ def test_hermess_own_wake_phrase_becomes_gbots_on_the_engine_that_listens_for_wh
     for before in ({}, {"wake_word": {"phrase": "hey hermes", "provider": "auto", "enabled": True}}, {"wake_word": {"phrase": " Hey Hermes "}}):
         settings = dict(before)
         attach._agent_settings(settings)
-        assert (settings["wake_word"]["phrase"], settings["wake_word"]["provider"]) == ("hey gbot", "sherpa")
-    assert settings["wake_word"] == {"phrase": "hey gbot", "provider": "sherpa"}
+        assert (settings["wake_word"]["phrase"], settings["wake_word"]["provider"]) == ("hey joybot", "sherpa")
+    assert settings["wake_word"] == {"phrase": "hey joybot", "provider": "sherpa"}
 
 
 def test_a_wake_phrase_the_owner_chose_is_left_alone():
-    settings = {**RIGHT, "wake_word": {"phrase": "hey gwiza", "provider": "openwakeword"}}
+    settings = {**RIGHT, "wake_word": {"phrase": "hey stella", "provider": "openwakeword"}}
 
     assert attach._agent_settings(settings) is False
-    assert settings["wake_word"] == {"phrase": "hey gwiza", "provider": "openwakeword"}
+    assert settings["wake_word"] == {"phrase": "hey stella", "provider": "openwakeword"}
 
 
 def test_settings_already_right_are_not_rewritten():
@@ -182,13 +182,13 @@ def test_a_section_that_is_not_a_table_is_replaced_not_crashed_on():
 
 
 def test_attaching_writes_the_settings_through_the_writer_it_is_given(root, source):
-    agent_folder(root, "keza")
+    agent_folder(root, "frank")
     written = []
 
     report = attach.attach_all(root, source, write_setting=lambda home: written.append(home.name) or True)
 
-    assert sorted(written) == sorted([root.name, "keza"])
-    assert report.attached == ["default", "keza"]
+    assert sorted(written) == sorted([root.name, "frank"])
+    assert report.attached == ["default", "frank"]
 
 
 def test_a_run_nobody_watches_can_never_be_set_to_approve_by_itself():

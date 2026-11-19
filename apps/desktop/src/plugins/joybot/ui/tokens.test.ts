@@ -29,7 +29,7 @@ describe("JoyBot's design tokens inside the Hermes app", () => {
     ['--color-signal', '#ffc400'],
     ['--color-canvas', '#eae4da'],
     ['--color-canvas-dot', '#b9b1a2'],
-    ['--color-agent-gwiza', '#ff6a3d'],
+    ['--color-agent-stella', '#ff6a3d'],
     ['--radius-card', '20px'],
     ['--text-title', '20px'],
     ['--text-title--line-height', '26px']

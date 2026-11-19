@@ -18,20 +18,20 @@ afterEach(() => {
 
 describe('AgentFace', () => {
   it('draws the character the Owner picked for that Agent', () => {
-    setLooks({ keza: { mascot: 'teta' }, default: { mascot: 'kagabo' } })
+    setLooks({ frank: { mascot: 'teta' }, default: { mascot: 'kagabo' } })
 
-    expect(drawn(render(<AgentFace id="keza" size={36} />).container)).toBe('teta')
+    expect(drawn(render(<AgentFace id="frank" size={36} />).container)).toBe('teta')
     expect(drawn(render(<AgentFace id="default" size={36} />).container)).toBe('kagabo')
   })
 
   it('draws the Agent\'s usual character while nothing was picked', () => {
-    expect(drawn(render(<AgentFace id="default" size={36} />).container)).toBe('gwiza')
+    expect(drawn(render(<AgentFace id="default" size={36} />).container)).toBe('stella')
   })
 
   it('changes on screen the moment the Owner saves another character', () => {
-    const { container } = render(<AgentFace id="keza" size={36} />)
+    const { container } = render(<AgentFace id="frank" size={36} />)
 
-    act(() => setLooks({ keza: { mascot: 'mutoni' } }))
+    act(() => setLooks({ frank: { mascot: 'mutoni' } }))
 
     expect(drawn(container)).toBe('mutoni')
   })

@@ -170,8 +170,8 @@ def clock(monkeypatch) -> Clock:
 
 @pytest.fixture
 def at_home(root: Path, monkeypatch, clock) -> Path:
-    """keza's own data folder, with somebody watching and approvals on."""
-    home = root / "profiles" / "keza"
+    """frank's own data folder, with somebody watching and approvals on."""
+    home = root / "profiles" / "frank"
     home.mkdir(parents=True)
     monkeypatch.setattr(guard, "_home", lambda: home)
     monkeypatch.setattr(guard, "_unattended", lambda: False)
@@ -202,9 +202,9 @@ def rows(root: Path) -> list[tuple]:
 def test_a_hand_off_with_file_tools_only_is_started_and_counted_while_it_runs(root, at_home):
     assert ask(FILE_ONLY, "c1") is None
 
-    assert rows(root) == [("c1", "s1", "keza", "claude", 0)]
+    assert rows(root) == [("c1", "s1", "frank", "claude", 0)]
     done("c1")
-    assert rows(root) == [("c1", "s1", "keza", "claude", 1)]
+    assert rows(root) == [("c1", "s1", "frank", "claude", 1)]
 
 
 def test_a_third_hand_off_while_two_run_is_refused_and_one_is_let_through_when_one_has_finished(root, at_home, monkeypatch):
@@ -231,7 +231,7 @@ def test_a_hand_off_with_web_or_command_tools_waits_for_the_owner(root, at_home)
     store = store_part.BrainStore(root / "joybot")
     try:
         [waiting] = books_part.Books(store).requests(waiting=True)
-        assert (waiting.kind, waiting.agent, waiting.summary) == ("handoff", "keza", "Hand-off to Claude Code")
+        assert (waiting.kind, waiting.agent, waiting.summary) == ("handoff", "frank", "Hand-off to Claude Code")
     finally:
         store.close()
 
@@ -267,7 +267,7 @@ def test_an_ordinary_claude_command_is_let_through_and_counted_nowhere(root, at_
 def test_a_reached_budget_refuses_a_hand_off_before_anything_else(root, at_home):
     store = store_part.BrainStore(root / "joybot")
     books_part.Books(store, now=guard._stamp).record_spend(
-        call_id="big", agent="keza", kind="turn", model="m", provider="p", tokens={}, cost_usd=9.0
+        call_id="big", agent="frank", kind="turn", model="m", provider="p", tokens={}, cost_usd=9.0
     )
     store.close()
 
@@ -309,7 +309,7 @@ def test_a_store_from_before_hand_offs_were_counted_gains_the_table(root):
 
     store = store_part.BrainStore(folder)
     try:
-        assert books_part.Books(store).open_handoff(call_id="c1", session_id="s1", agent="keza", program="claude") is True
+        assert books_part.Books(store).open_handoff(call_id="c1", session_id="s1", agent="frank", program="claude") is True
     finally:
         store.close()
 

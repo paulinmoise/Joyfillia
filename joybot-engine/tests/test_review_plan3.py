@@ -44,8 +44,8 @@ def books(root: Path):
 
 
 @pytest.fixture
-def keza(root: Path, monkeypatch) -> Path:
-    home = root / "profiles" / "keza"
+def frank(root: Path, monkeypatch) -> Path:
+    home = root / "profiles" / "frank"
     home.mkdir(parents=True)
     monkeypatch.setattr(guard, "_home", lambda: home)
     monkeypatch.setattr(guard, "_now", lambda: datetime(2026, 11, 16, 9, 0, tzinfo=SEOUL))
@@ -58,7 +58,7 @@ def keza(root: Path, monkeypatch) -> Path:
     return home
 
 
-def ask(books, call_id: str, session: str = "s1", agent: str = "keza"):
+def ask(books, call_id: str, session: str = "s1", agent: str = "frank"):
     return books.open_request(
         call_id=call_id, agent=agent, session_id=session, tool="terminal", kind="web",
         summary="Web request to hooks.example.com", detail=DETAIL,
@@ -135,7 +135,7 @@ def test_requests_kept_by_an_older_version_are_carried_over(root: Path):
     old.execute("PRAGMA user_version = 4")
     old.execute(
         "INSERT INTO approvals (call_id, agent, session_id, tool, kind, summary, detail, asked_at, outcome, decided_at)"
-        " VALUES ('t-old', 'keza', 's1', 'terminal', 'web', 'Web request to a.example', '{}',"
+        " VALUES ('t-old', 'frank', 's1', 'terminal', 'web', 'Web request to a.example', '{}',"
         " '2026-11-15T09:00:00Z', 'approved', '2026-11-15T09:01:00Z')"
     )
     old.commit()
@@ -152,7 +152,7 @@ def test_requests_kept_by_an_older_version_are_carried_over(root: Path):
         store.close()
 
 
-def test_two_conversations_using_the_same_call_id_each_get_their_card_and_their_record(root, keza):
+def test_two_conversations_using_the_same_call_id_each_get_their_card_and_their_record(root, frank):
     first = send("call_0", session="s1")
     guard.after_answer(tool_call_id="call_0", choice="deny", session_id="s1")
 
@@ -187,7 +187,7 @@ def test_the_add_on_listens_for_tools_that_ran():
     assert "post_tool_call" in ctx.hooks
 
 
-def test_a_send_that_ran_while_its_request_still_waited_is_recorded_as_not_asked(root, keza):
+def test_a_send_that_ran_while_its_request_still_waited_is_recorded_as_not_asked(root, frank):
     send("t1")
 
     ran("t1")
@@ -197,7 +197,7 @@ def test_a_send_that_ran_while_its_request_still_waited_is_recorded_as_not_asked
     assert [(r.call_id, r.outcome) for r in decided] == [("t1", "unasked")]
 
 
-def test_a_send_hermes_refused_by_itself_is_not_recorded_as_having_gone_out(root, keza):
+def test_a_send_hermes_refused_by_itself_is_not_recorded_as_having_gone_out(root, frank):
     send("t1")
 
     ran("t1", status="error", error_message="BLOCKED: Failed to send approval request to user. Do NOT retry.")
@@ -207,7 +207,7 @@ def test_a_send_hermes_refused_by_itself_is_not_recorded_as_having_gone_out(root
     assert [r.outcome for r in decided] == ["cancelled"]
 
 
-def test_a_send_that_ran_and_failed_without_being_asked_is_still_recorded_as_not_asked(root, keza):
+def test_a_send_that_ran_and_failed_without_being_asked_is_still_recorded_as_not_asked(root, frank):
     send("t1")
 
     ran("t1", status="error", error_message="exit code 7")
@@ -215,7 +215,7 @@ def test_a_send_that_ran_and_failed_without_being_asked_is_still_recorded_as_not
     assert [r.outcome for r in all_requests(root)[1]] == ["unasked"]
 
 
-def test_a_send_that_ran_after_the_owner_approved_keeps_the_owners_answer(root, keza):
+def test_a_send_that_ran_after_the_owner_approved_keeps_the_owners_answer(root, frank):
     send("t1")
     guard.after_answer(tool_call_id="t1", choice="once", session_id="s1")
 
@@ -224,7 +224,7 @@ def test_a_send_that_ran_after_the_owner_approved_keeps_the_owners_answer(root, 
     assert [r.outcome for r in all_requests(root)[1]] == ["approved"]
 
 
-def test_a_tool_that_ran_in_another_conversation_leaves_this_request_waiting(root, keza):
+def test_a_tool_that_ran_in_another_conversation_leaves_this_request_waiting(root, frank):
     send("call_0", session="s1")
 
     ran("call_0", session="s2")
@@ -248,7 +248,7 @@ def hooks(monkeypatch, name: str) -> FakeCtx:
     return ctx
 
 
-def test_a_failing_tool_hook_still_asks_the_owner_about_a_send(root, keza, monkeypatch):
+def test_a_failing_tool_hook_still_asks_the_owner_about_a_send(root, frank, monkeypatch):
     ctx = hooks(monkeypatch, "pre_tool_call")
 
     answer = ctx.hooks["pre_tool_call"](
@@ -261,13 +261,13 @@ def test_a_failing_tool_hook_still_asks_the_owner_about_a_send(root, keza, monke
     assert answer["rule_key"].startswith("joybot-send:")
 
 
-def test_a_failing_tool_hook_leaves_a_harmless_call_alone(root, keza, monkeypatch):
+def test_a_failing_tool_hook_leaves_a_harmless_call_alone(root, frank, monkeypatch):
     ctx = hooks(monkeypatch, "pre_tool_call")
 
     assert ctx.hooks["pre_tool_call"](tool_name="read_file", args={"path": "a.txt"}, tool_call_id="t1") is None
 
 
-def test_a_failing_tool_hook_shows_nothing_it_could_not_check_for_secrets(root, keza, monkeypatch):
+def test_a_failing_tool_hook_shows_nothing_it_could_not_check_for_secrets(root, frank, monkeypatch):
     ctx = hooks(monkeypatch, "pre_tool_call")
     monkeypatch.setitem(sys.modules, "agent.redact", types.SimpleNamespace())
 
@@ -278,7 +278,7 @@ def test_a_failing_tool_hook_shows_nothing_it_could_not_check_for_secrets(root, 
     assert answer["action"] == "approve" and "sk-live-123" not in answer["message"]
 
 
-def test_a_failing_turn_hook_does_not_lift_a_budget_that_was_reached_today(root, keza, monkeypatch):
+def test_a_failing_turn_hook_does_not_lift_a_budget_that_was_reached_today(root, frank, monkeypatch):
     store = store_part.BrainStore(root / "joybot")
     books_part.Books(store).set_setting(budget.COMPANY_KEY, budget.store_value(0.05))
     store.close()
@@ -295,7 +295,7 @@ def test_a_failing_turn_hook_does_not_lift_a_budget_that_was_reached_today(root,
     assert ctx.hooks["pre_llm_call"](session_id="s1", user_message="hello") is None
 
 
-def test_a_failing_tool_hook_refuses_tools_while_a_budget_is_reached(root, keza, monkeypatch):
+def test_a_failing_tool_hook_refuses_tools_while_a_budget_is_reached(root, frank, monkeypatch):
     store = store_part.BrainStore(root / "joybot")
     books_part.Books(store).set_setting(budget.COMPANY_KEY, budget.store_value(0.05))
     store.close()
@@ -316,14 +316,14 @@ def test_calls_without_a_price_are_counted_for_the_agent_that_made_them(books):
     def call(call_id: str, agent: str, cost: float | None) -> None:
         books.record_spend(call_id=call_id, agent=agent, kind="turn", model="m", provider="p", tokens={}, cost_usd=cost)
 
-    call("c1", "keza", None)
-    call("c2", "keza", None)
+    call("c1", "frank", None)
+    call("c2", "frank", None)
     call("c3", "shema", 0.02)
     call("c4", "teta", None)
 
     spent = books.spent(since="2026-11-16T00:00:00Z")
 
-    assert spent.unpriced_by_agent == {"keza": 2, "teta": 1}
+    assert spent.unpriced_by_agent == {"frank": 2, "teta": 1}
     assert (spent.unpriced_calls, spent.by_agent) == (3, {"shema": 0.02})
 
 
@@ -332,7 +332,7 @@ def test_calls_without_a_price_are_counted_for_the_agent_that_made_them(books):
 # It is what lets another screen answer exactly that card and no other.
 
 
-def test_the_card_ends_with_the_number_of_its_request(root, keza):
+def test_the_card_ends_with_the_number_of_its_request(root, frank):
     first = send("t1")
     second = send("t2", command=POST.replace("hooks.example.com", "other.example.org"))
 
@@ -342,11 +342,11 @@ def test_the_card_ends_with_the_number_of_its_request(root, keza):
     assert waiting[0].id != waiting[1].id
 
 
-def test_the_same_waiting_call_seen_twice_shows_the_same_card(root, keza):
+def test_the_same_waiting_call_seen_twice_shows_the_same_card(root, frank):
     assert send("t1") == send("t1")
 
 
-def test_a_card_that_could_not_be_put_on_the_list_names_no_request(root, keza, monkeypatch):
+def test_a_card_that_could_not_be_put_on_the_list_names_no_request(root, frank, monkeypatch):
     def refuse(*_args, **_kwargs):
         raise sqlite3.OperationalError("unable to open database file")
 
@@ -380,7 +380,7 @@ def hermes_says(monkeypatch, *, everything_approved: bool = False, mode: str = "
 
 
 @pytest.mark.parametrize("switched_off", [{"everything_approved": True}, {"mode": "off"}])
-def test_a_send_is_refused_while_hermes_would_not_ask(root, keza, monkeypatch, switched_off):
+def test_a_send_is_refused_while_hermes_would_not_ask(root, frank, monkeypatch, switched_off):
     hermes_says(monkeypatch, **switched_off)
 
     answer = send("t1")
@@ -396,7 +396,7 @@ def test_the_refusal_tells_the_agent_not_to_look_for_another_way_and_what_the_ow
     assert "switch approvals back on" in guard.APPROVALS_OFF
 
 
-def test_a_harmless_call_runs_while_approvals_are_off(root, keza, monkeypatch):
+def test_a_harmless_call_runs_while_approvals_are_off(root, frank, monkeypatch):
     hermes_says(monkeypatch, everything_approved=True, mode="off")
 
     assert guard.before_tool(tool_name="terminal", args={"command": "ls"}, tool_call_id="t1", session_id="s1") is None
@@ -404,19 +404,19 @@ def test_a_harmless_call_runs_while_approvals_are_off(root, keza, monkeypatch):
 
 
 @pytest.mark.parametrize("mode", ["manual", "smart"])
-def test_a_send_asks_as_usual_while_approvals_are_on(root, keza, monkeypatch, mode):
+def test_a_send_asks_as_usual_while_approvals_are_on(root, frank, monkeypatch, mode):
     hermes_says(monkeypatch, mode=mode)
 
     assert send("t1")["action"] == "approve"
 
 
-def test_a_send_asks_as_usual_when_hermes_cannot_say_whether_its_approvals_are_on(root, keza, monkeypatch):
+def test_a_send_asks_as_usual_when_hermes_cannot_say_whether_its_approvals_are_on(root, frank, monkeypatch):
     monkeypatch.setitem(sys.modules, "tools.approval", types.SimpleNamespace(_unattended_contexts=list))
 
     assert send("t1")["action"] == "approve"
 
 
-def test_a_refused_send_is_still_refused_when_it_cannot_be_recorded(root, keza, monkeypatch):
+def test_a_refused_send_is_still_refused_when_it_cannot_be_recorded(root, frank, monkeypatch):
     hermes_says(monkeypatch, mode="off")
 
     def refuse(*_args, **_kwargs):
@@ -427,7 +427,7 @@ def test_a_refused_send_is_still_refused_when_it_cannot_be_recorded(root, keza, 
     assert send("t1") == {"action": "block", "message": guard.APPROVALS_OFF}
 
 
-def test_a_run_nobody_watches_is_told_so_even_while_approvals_are_off(root, keza, monkeypatch):
+def test_a_run_nobody_watches_is_told_so_even_while_approvals_are_off(root, frank, monkeypatch):
     hermes_says(monkeypatch, everything_approved=True, unattended=[object()])
 
     assert send("t1") == {"action": "block", "message": guard.NOBODY_THERE}

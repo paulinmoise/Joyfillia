@@ -8,7 +8,7 @@ const DAY = '2026-11-15T15:00:00Z'
 
 const WIRE_REQUEST = {
   call_id: 't1',
-  agent: 'keza',
+  agent: 'frank',
   session_id: 's1',
   tool: 'terminal',
   kind: 'email',
@@ -23,7 +23,7 @@ const WIRE_REQUEST = {
 const REQUEST = {
   id: '7',
   callId: 't1',
-  agentId: 'keza',
+  agentId: 'frank',
   sessionId: 's1',
   kind: 'email',
   summary: 'Email to anna@example.com: Quote',
@@ -47,13 +47,13 @@ describe('booksApi', () => {
   it("asks for the day's spending and returns it in the screen's shape", async () => {
     rest.mockResolvedValue({
       company: 0.42,
-      by_agent: { keza: 0.3, default: 0.12 },
+      by_agent: { frank: 0.3, default: 0.12 },
       unpriced_calls: 2,
       unpriced_models: ['x/unknown'],
-      unpriced_by_agent: { keza: 2 },
+      unpriced_by_agent: { frank: 2 },
       budgets: { company_per_day: 2, agent_per_day: null },
       reached: { which: 'company', budget: 2, spent: 2.03 },
-      paused_agents: ['keza']
+      paused_agents: ['frank']
     })
 
     const spend = await booksApi.spend(DAY)
@@ -61,15 +61,15 @@ describe('booksApi', () => {
     expect(rest).toHaveBeenCalledWith('/spend?today_from=2026-11-15T15%3A00%3A00Z&profile=default', undefined)
     expect(spend).toEqual({
       company: 0.42,
-      byAgent: { keza: 0.3, default: 0.12 },
+      byAgent: { frank: 0.3, default: 0.12 },
       unpricedCalls: 2,
       unpricedModels: ['x/unknown'],
-      unpricedByAgent: { keza: 2 },
+      unpricedByAgent: { frank: 2 },
       onPlanCalls: 0,
       onPlanByAgent: {},
       budgets: { companyPerDay: 2, agentPerDay: null },
       reached: { which: 'company', budget: 2, spent: 2.03 },
-      pausedAgents: ['keza']
+      pausedAgents: ['frank']
     })
   })
 

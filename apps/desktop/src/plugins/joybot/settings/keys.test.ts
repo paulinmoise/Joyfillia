@@ -13,8 +13,8 @@ describe('keysApi', () => {
   it("says an Agent has an email key from the engine's own list, which never carries the key", async () => {
     api.mockResolvedValue({ AGENTMAIL_API_KEY: { is_set: true, redacted_value: '***' }, OTHER: { is_set: true } })
 
-    expect(await keysApi.agentMail('keza')).toBe(true)
-    expect(api).toHaveBeenCalledWith({ path: '/api/env', profile: 'keza' })
+    expect(await keysApi.agentMail('frank')).toBe(true)
+    expect(api).toHaveBeenCalledWith({ path: '/api/env', profile: 'frank' })
   })
 
   it.each([
@@ -24,20 +24,20 @@ describe('keysApi', () => {
   ])('says there is no key when %s', async (_name, answer) => {
     api.mockResolvedValue(answer)
 
-    expect(await keysApi.agentMail('keza')).toBe(false)
+    expect(await keysApi.agentMail('frank')).toBe(false)
   })
 
   it('hands a typed key to the engine for that Agent only, without the spaces around it', async () => {
     api.mockResolvedValue({ ok: true })
 
-    await keysApi.setAgentMail('keza', '  am_live_abc  ')
+    await keysApi.setAgentMail('frank', '  am_live_abc  ')
 
     expect(api).toHaveBeenCalledTimes(1)
     expect(api).toHaveBeenCalledWith({
       path: '/api/env',
       method: 'PUT',
       body: { key: 'AGENTMAIL_API_KEY', value: 'am_live_abc' },
-      profile: 'keza',
+      profile: 'frank',
       priority: 'foreground'
     })
   })
@@ -51,7 +51,7 @@ describe('keysApi', () => {
   })
 
   it('refuses an empty key without calling the engine', async () => {
-    await expect(keysApi.setAgentMail('keza', '   ')).rejects.toThrow('empty')
+    await expect(keysApi.setAgentMail('frank', '   ')).rejects.toThrow('empty')
 
     expect(api).not.toHaveBeenCalled()
   })
@@ -59,13 +59,13 @@ describe('keysApi', () => {
   it('fails when the engine does not say the key was saved', async () => {
     api.mockResolvedValue({ ok: false })
 
-    await expect(keysApi.setAgentMail('keza', 'am_live_abc')).rejects.toThrow()
+    await expect(keysApi.setAgentMail('frank', 'am_live_abc')).rejects.toThrow()
   })
 
   it('never puts the key in the error it throws', async () => {
     api.mockRejectedValue(new Error('500: could not write am_live_abc'))
 
-    const failure = await keysApi.setAgentMail('keza', 'am_live_abc').catch((error: Error) => error)
+    const failure = await keysApi.setAgentMail('frank', 'am_live_abc').catch((error: Error) => error)
 
     expect(String((failure as Error).message)).not.toContain('am_live_abc')
   })
@@ -73,13 +73,13 @@ describe('keysApi', () => {
   it('removes a key for that Agent only', async () => {
     api.mockResolvedValue({ ok: true })
 
-    await keysApi.removeAgentMail('keza')
+    await keysApi.removeAgentMail('frank')
 
     expect(api).toHaveBeenCalledWith({
       path: '/api/env',
       method: 'DELETE',
       body: { key: 'AGENTMAIL_API_KEY' },
-      profile: 'keza',
+      profile: 'frank',
       priority: 'foreground'
     })
   })

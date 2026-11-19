@@ -12,7 +12,7 @@ import type { MascotName } from './names'
 type Art = (p: string) => ReactNode
 
 export const FULL: Record<MascotName, Art> = {
-  gwiza: p => (
+  stella: p => (
     <>
       <defs><radialGradient id={p + '0'} gradientUnits="userSpaceOnUse" cx="46" cy="44" r="94"><stop offset="0" stopColor="#FFF1EA" /><stop offset="0.2" stopColor="#FFB094" /><stop offset="0.5" stopColor="#FF6A3D" /><stop offset="0.8" stopColor="#D83A12" /><stop offset="1" stopColor="#A82A06" /></radialGradient><filter id={p + '1'} x="-40%" y="-150%" width="180%" height="400%"><feGaussianBlur stdDeviation="3" /></filter><filter id={p + '2'} x="-40%" y="-80%" width="180%" height="260%"><feGaussianBlur stdDeviation="1" /></filter><filter id={p + '3'} x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5" /></filter><filter id={p + '4'} x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="0.35" /></filter><linearGradient id={p + '5'} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#FFFFFF" /><stop offset="1" stopColor="#FFFFFF" stopOpacity="0.55" /></linearGradient><linearGradient id={p + '6'} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#565068" /><stop offset="0.45" stopColor="#211D2B" /><stop offset="1" stopColor="#0B0910" /></linearGradient></defs>
       <ellipse cx="60" cy="121" rx="46" ry="6" filter={`url(#${p}1)`} fill="#FF5A28" opacity={0.45} />
@@ -39,7 +39,7 @@ export const FULL: Record<MascotName, Art> = {
       <path d="M67,65.4 Q74.5,64 82,65.4" fill="none" stroke="#FFFFFF" strokeWidth="0.9" strokeLinecap="round" opacity={0.45} />
     </>
   ),
-  keza: p => (
+  frank: p => (
     <>
       <defs><radialGradient id={p + '0'} gradientUnits="userSpaceOnUse" cx="44" cy="34" r="94"><stop offset="0" stopColor="#EAF4FF" /><stop offset="0.2" stopColor="#8CC0FF" /><stop offset="0.5" stopColor="#3D8BFF" /><stop offset="0.8" stopColor="#1A55E0" /><stop offset="1" stopColor="#0F3CB4" /></radialGradient><filter id={p + '1'} x="-40%" y="-150%" width="180%" height="400%"><feGaussianBlur stdDeviation="3" /></filter><filter id={p + '2'} x="-40%" y="-80%" width="180%" height="260%"><feGaussianBlur stdDeviation="1" /></filter><filter id={p + '3'} x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5" /></filter><filter id={p + '4'} x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="0.35" /></filter><linearGradient id={p + '5'} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#FFFFFF" /><stop offset="1" stopColor="#FFFFFF" stopOpacity="0.55" /></linearGradient></defs>
       <ellipse cx="60" cy="120" rx="34" ry="6.5" filter={`url(#${p}1)`} fill="#2F7BFF" opacity={0.45} />
@@ -264,7 +264,7 @@ export const FULL: Record<MascotName, Art> = {
 }
 
 export const SMALL: Record<MascotName, Art> = {
-  gwiza: p => (
+  stella: p => (
     <>
       <defs><radialGradient id={p + '0'} gradientUnits="userSpaceOnUse" cx="46" cy="44" r="94"><stop offset="0" stopColor="#FFF1EA" /><stop offset="0.2" stopColor="#FFB094" /><stop offset="0.5" stopColor="#FF6A3D" /><stop offset="0.8" stopColor="#D83A12" /><stop offset="1" stopColor="#A82A06" /></radialGradient></defs>
       <circle cx="21" cy="80" r="9" fill={`url(#${p}0)`} />
@@ -276,7 +276,7 @@ export const SMALL: Record<MascotName, Art> = {
       <path d="M57,70 Q60,67.4 63,70" fill="none" stroke="#17141F" strokeWidth="3" strokeLinecap="round" />
     </>
   ),
-  keza: p => (
+  frank: p => (
     <>
       <defs><radialGradient id={p + '0'} gradientUnits="userSpaceOnUse" cx="44" cy="34" r="94"><stop offset="0" stopColor="#EAF4FF" /><stop offset="0.2" stopColor="#8CC0FF" /><stop offset="0.5" stopColor="#3D8BFF" /><stop offset="0.8" stopColor="#1A55E0" /><stop offset="1" stopColor="#0F3CB4" /></radialGradient></defs>
       <circle cx="27" cy="64" r="9.5" fill={`url(#${p}0)`} />

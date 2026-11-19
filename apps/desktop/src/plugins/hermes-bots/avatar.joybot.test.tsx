@@ -11,7 +11,7 @@ const MASCOT_BOX = '0 0 120 128'
 
 describe("BotFace in JoyBot", () => {
   it("draws JoyBot's mascot for the Agent, at the size asked for", () => {
-    const { container } = render(<BotFace color="#8b5cf6" name="keza" shape="cloud" size={56} />)
+    const { container } = render(<BotFace color="#8b5cf6" name="frank" shape="cloud" size={56} />)
     const face = container.querySelector('svg')
 
     expect(face?.getAttribute('viewBox')).toBe(MASCOT_BOX)
@@ -20,12 +20,12 @@ describe("BotFace in JoyBot", () => {
   })
 
   it('draws the same mascot whatever shape, colour or picture Hermes holds for the Agent', () => {
-    const plain = render(<BotFace color="#8b5cf6" name="keza" shape="cloud" />).container.innerHTML.replace(/m[a-zA-Z0-9]+-/g, '')
+    const plain = render(<BotFace color="#8b5cf6" name="frank" shape="cloud" />).container.innerHTML.replace(/m[a-zA-Z0-9]+-/g, '')
 
     cleanup()
 
     const dressed = render(
-      <BotFace color="#111111" image="data:image/png;base64,AAAA" name="keza" shape="sigil-3" />
+      <BotFace color="#111111" image="data:image/png;base64,AAAA" name="frank" shape="sigil-3" />
     ).container
 
     expect(dressed.querySelector('img')).toBeNull()
@@ -37,8 +37,8 @@ describe("BotFace in JoyBot", () => {
 
     cleanup()
 
-    const keza = render(<BotFace color="#000" name="keza" shape="squircle" />).container.innerHTML
+    const frank = render(<BotFace color="#000" name="frank" shape="squircle" />).container.innerHTML
 
-    expect(chief).not.toBe(keza)
+    expect(chief).not.toBe(frank)
   })
 })

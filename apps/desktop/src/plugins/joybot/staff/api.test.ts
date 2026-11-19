@@ -27,10 +27,10 @@ describe('staffApi', () => {
   })
 
   it('fetches what one Agent is to be told about itself', async () => {
-    rest.mockResolvedValue({ text: '# Keza', replace: true, current: false })
+    rest.mockResolvedValue({ text: '# Frank', replace: true, current: false })
 
-    expect(await staffApi.soul('keza')).toEqual({ text: '# Keza', replace: true, current: false })
-    expect(rest).toHaveBeenCalledWith('/staff/keza/soul?profile=default', undefined)
+    expect(await staffApi.soul('frank')).toEqual({ text: '# Frank', replace: true, current: false })
+    expect(rest).toHaveBeenCalledWith('/staff/frank/soul?profile=default', undefined)
   })
 
   it('asks whether the Owner has been through the first run', async () => {

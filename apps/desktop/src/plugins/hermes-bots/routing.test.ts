@@ -110,12 +110,12 @@ describe('alias identity survives the hosted handoff (#89131)', () => {
     expect(aliasIdentityFor(otherDefault)).toBeNull()
     expect(displayName(otherDefault, null)).toBe('Personal')
     // Local default while the ACTIVE gateway is local: untouched "Hermes".
-    // JOYBOT: the first Agent is named Gwiza on Hermes's kept screens.
-    expect(displayName({ name: 'default' }, null)).toBe('Gwiza')
+    // JOYBOT: the first Agent is named Stella on Hermes's kept screens.
+    expect(displayName({ name: 'default' }, null)).toBe('Stella')
     // JOYBOT: the name the Owner gave an Agent in JoyBot is its name on these screens too.
     expect(displayName({ name: 'default', ui_meta: { joybot: { name: 'Imena' } } }, null)).toBe('Imena')
-    expect(displayName({ name: 'keza', display_name: 'Keza', ui_meta: { joybot: { name: '셀린 / Celine' } } }, null)).toBe('셀린 / Celine')
-    expect(displayName({ name: 'keza', ui_meta: { joybot: { name: '  ' } } }, null)).toBe('Keza')
+    expect(displayName({ name: 'frank', display_name: 'Frank', ui_meta: { joybot: { name: '셀린 / Celine' } } }, null)).toBe('셀린 / Celine')
+    expect(displayName({ name: 'frank', ui_meta: { joybot: { name: '  ' } } }, null)).toBe('Frank')
   })
 
   it('fails closed when two aliases claim one backend row', () => {

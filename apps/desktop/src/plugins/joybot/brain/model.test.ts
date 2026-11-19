@@ -12,7 +12,7 @@ const memory = (over: Partial<Memory> = {}): Memory => ({
   text: 'The oven supplier is Kigali Steel',
   layer: 'workspace',
   workspaceId: 2,
-  recordedBy: 'keza',
+  recordedBy: 'frank',
   statedByOwner: false,
   sourceKind: 'conversation',
   recordedAt: '2026-11-16T05:02:00Z',
@@ -21,7 +21,7 @@ const memory = (over: Partial<Memory> = {}): Memory => ({
   ...over
 })
 
-const BAKERY: Workspace = { id: 2, name: 'Bakery', memberIds: ['keza'], readerIds: [], memoryCount: 1 }
+const BAKERY: Workspace = { id: 2, name: 'Bakery', memberIds: ['frank'], readerIds: [], memoryCount: 1 }
 
 /** 16 November 2026, 14:30 on the PC's own clock. */
 const NOW = new Date(2026, 10, 16, 14, 30)
@@ -38,12 +38,12 @@ describe('startOfToday', () => {
 })
 
 describe('whoRecorded', () => {
-  const names = { keza: 'Keza', default: 'Gwiza' }
+  const names = { frank: 'Frank', default: 'Stella' }
 
   it('names the Owner, or the Agent as the sidebar shows it', () => {
     expect(whoRecorded(memory({ recordedBy: 'owner' }), names)).toBe('You')
-    expect(whoRecorded(memory(), names)).toBe('Keza')
-    expect(whoRecorded(memory({ recordedBy: 'default' }), names)).toBe('Gwiza')
+    expect(whoRecorded(memory(), names)).toBe('Frank')
+    expect(whoRecorded(memory({ recordedBy: 'default' }), names)).toBe('Stella')
   })
 
   it('shows the raw id for an Agent that no longer exists', () => {
@@ -78,33 +78,33 @@ describe('dayLabel', () => {
 describe('notConnected', () => {
   it('names the Agents that have never loaded the Brain', () => {
     const agents = [
-      { id: 'default', name: 'Gwiza' },
-      { id: 'keza', name: 'Keza' },
+      { id: 'default', name: 'Stella' },
+      { id: 'frank', name: 'Frank' },
       { id: 'teta', name: 'Teta' }
     ]
 
-    expect(notConnected(agents, { default: '2026-11-16T05:00:00Z', keza: '2026-11-16T05:00:00Z' })).toEqual(['Teta'])
-    expect(notConnected(agents, { default: 'x', keza: 'x', teta: 'x', gone: 'x' })).toEqual([])
+    expect(notConnected(agents, { default: '2026-11-16T05:00:00Z', frank: '2026-11-16T05:00:00Z' })).toEqual(['Teta'])
+    expect(notConnected(agents, { default: 'x', frank: 'x', teta: 'x', gone: 'x' })).toEqual([])
   })
 
   it('also names an Agent the last attempt to connect failed for', () => {
     const agents = [
-      { id: 'keza', name: 'Keza' },
+      { id: 'frank', name: 'Frank' },
       { id: 'teta', name: 'Teta' }
     ]
 
-    expect(notConnected(agents, { keza: 'x', teta: 'x' }, ['teta', 'someone-gone'])).toEqual(['Teta'])
-    expect(notConnected(agents, { keza: 'x' }, ['teta'])).toEqual(['Teta'])
+    expect(notConnected(agents, { frank: 'x', teta: 'x' }, ['teta', 'someone-gone'])).toEqual(['Teta'])
+    expect(notConnected(agents, { frank: 'x' }, ['teta'])).toEqual(['Teta'])
   })
 })
 
 describe('problemToday', () => {
   it('shows a problem from today with its local time and nothing else', () => {
-    expect(problemToday({ at: at(16, 14, 2), agent: 'keza', operation: 'record' }, NOW)).toBe('14:02')
+    expect(problemToday({ at: at(16, 14, 2), agent: 'frank', operation: 'record' }, NOW)).toBe('14:02')
   })
 
   it('does not keep showing an old problem', () => {
-    expect(problemToday({ at: at(15, 14, 2), agent: 'keza', operation: 'record' }, NOW)).toBeNull()
+    expect(problemToday({ at: at(15, 14, 2), agent: 'frank', operation: 'record' }, NOW)).toBeNull()
     expect(problemToday(null, NOW)).toBeNull()
   })
 })

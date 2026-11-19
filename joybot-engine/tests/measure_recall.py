@@ -36,14 +36,14 @@ def main() -> None:
         root = Path(temp)
         store = store_part.BrainStore(root / "joybot")
         bakery = store.create_workspace("Bakery")
-        store.set_members(bakery.id, ["keza", "shema"])
+        store.set_members(bakery.id, ["frank", "shema"])
         for n in range(MEMORIES):
             topic, other = TOPICS[n % len(TOPICS)], TOPICS[(n * 7 + 3) % len(TOPICS)]
             store.record(
-                text=f"Fact {n}: the {topic} matter was settled with the {other} side on day {n % 28 + 1}, and keza confirmed it.",
+                text=f"Fact {n}: the {topic} matter was settled with the {other} side on day {n % 28 + 1}, and frank confirmed it.",
                 layer="workspace" if n % 4 else "company",
                 workspace_id=bakery.id if n % 4 else None,
-                recorded_by="keza" if n % 3 else "shema",
+                recorded_by="frank" if n % 3 else "shema",
                 stated_by_owner=n % 10 == 0,
                 source_kind="conversation",
             )
@@ -51,7 +51,7 @@ def main() -> None:
         store.close()
 
         provider = addon.BrainProvider()
-        provider.initialize("measure", hermes_home=str(root / "profiles" / "keza"), agent_identity="keza", agent_context="primary")
+        provider.initialize("measure", hermes_home=str(root / "profiles" / "frank"), agent_identity="frank", agent_context="primary")
 
         briefing = provider.system_prompt_block()
         blocks, times = [], []

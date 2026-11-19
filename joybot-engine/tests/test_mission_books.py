@@ -69,7 +69,7 @@ def store(root: Path):
 @pytest.fixture
 def bakery(store):
     workspace = store.create_workspace("Bakery")
-    store.set_members(workspace.id, ["keza", "shema", "teta"])
+    store.set_members(workspace.id, ["frank", "shema", "teta"])
     return workspace
 
 
@@ -78,7 +78,7 @@ def books(store, clock) -> MissionBooks:
     return MissionBooks(store, now=clock)
 
 
-def task(title="Find three suppliers", agent="keza", **changed) -> dict:
+def task(title="Find three suppliers", agent="frank", **changed) -> dict:
     return {
         "title": title, "what": "Search for cake-box suppliers in Kigali.", "agent": agent,
         "finish_line": "Three suppliers with prices and a source for each.", **changed,
@@ -95,14 +95,14 @@ def raw(**changed) -> dict:
 
 
 def good_plan():
-    return missions.checked_plan(raw(), members={"keza", "shema", "teta"}, lead="default", workspace="Bakery")
+    return missions.checked_plan(raw(), members={"frank", "shema", "teta"}, lead="default", workspace="Bakery")
 
 
 def opened(books, bakery, *, lead="default", model=""):
     return books.open("Compare two cake-box suppliers and recommend one", bakery.id, lead, model)
 
 
-def spend(store, call_id, *, cost=None, billing=None, agent="keza", session="", task="", at="2026-11-17T09:00:30Z"):
+def spend(store, call_id, *, cost=None, billing=None, agent="frank", session="", task="", at="2026-11-17T09:00:30Z"):
     books_part.Books(store, now=lambda: at).record_spend(
         call_id=call_id, agent=agent, kind="turn", model="m", provider="p", tokens={}, cost_usd=cost,
         billing=billing, session_id=session, task=task,
@@ -170,7 +170,7 @@ def test_an_accepted_plan_is_kept_task_by_task_with_the_review_last(books, baker
     )
     kept = books.tasks(mission.id)
     assert [(t.position, t.board_id, t.title, t.agent, t.kind, t.after) for t in kept] == [
-        (1, "t_a", "Find three suppliers", "keza", "task", ()),
+        (1, "t_a", "Find three suppliers", "frank", "task", ()),
         (2, "t_b", "Compare the prices", "shema", "task", (1,)),
         (3, "t_r", "Review", "teta", "review", (1, 2)),
     ]
@@ -312,19 +312,19 @@ def test_a_mission_costs_what_its_tasks_and_the_leads_planning_cost(books, baker
 
     spend(store, "plan-1", cost=0.03, agent="default", session="lead-1", at="2026-11-17T09:01:50Z")
     spend(store, "plan-2", cost=0.01, agent="default", session="lead-1", at="2026-11-17T09:02:20Z")  # its closing words
-    spend(store, "task-a", cost=0.10, agent="keza", session="w1", task="t_a", at="2026-11-17T09:05:00Z")
+    spend(store, "task-a", cost=0.10, agent="frank", session="w1", task="t_a", at="2026-11-17T09:05:00Z")
     spend(store, "task-b", billing="on_plan", agent="shema", session="w2", task="t_b", at="2026-11-17T09:06:00Z")
     spend(store, "review", agent="teta", session="w3", task="t_r", at="2026-11-17T09:09:00Z")
     # Not this Mission's: the Lead's talk before and long after, another Task, another conversation.
     spend(store, "before", cost=5.0, agent="default", session="lead-1", at="2026-11-17T08:59:00Z")
     spend(store, "later", cost=5.0, agent="default", session="lead-1", at="2026-11-17T09:30:00Z")
-    spend(store, "other-task", cost=5.0, agent="keza", session="w9", task="t_zzz", at="2026-11-17T09:05:00Z")
-    spend(store, "chat", cost=5.0, agent="keza", session="s1", at="2026-11-17T09:05:00Z")
+    spend(store, "other-task", cost=5.0, agent="frank", session="w9", task="t_zzz", at="2026-11-17T09:05:00Z")
+    spend(store, "chat", cost=5.0, agent="frank", session="s1", at="2026-11-17T09:05:00Z")
 
     cost = books.cost(mission.id)
 
     assert cost.company == pytest.approx(0.14)
-    assert cost.by_agent == {"default": pytest.approx(0.04), "keza": pytest.approx(0.10)}
+    assert cost.by_agent == {"default": pytest.approx(0.04), "frank": pytest.approx(0.10)}
     assert (cost.on_plan_calls, cost.unpriced_calls, cost.unpriced_models) == (1, 1, ("m",))
 
 
@@ -366,7 +366,7 @@ def test_a_store_from_before_missions_gains_them_and_keeps_its_books(root: Path)
     old.execute(
         "INSERT INTO spend (call_id, agent, at, kind, model, provider, input_tokens, output_tokens,"
         " cache_read_tokens, cache_write_tokens, cost_usd, billing, session_id)"
-        " VALUES ('old', 'keza', '2026-11-16T09:00:00Z', 'turn', 'm', 'p', 0, 0, 0, 0, 0.04, 'priced', 's1')"
+        " VALUES ('old', 'frank', '2026-11-16T09:00:00Z', 'turn', 'm', 'p', 0, 0, 0, 0, 0.04, 'priced', 's1')"
     )
     old.commit()
     old.close()
@@ -430,9 +430,9 @@ def test_a_good_plan_becomes_the_missions_tasks(books, bakery):
 
 
 WRONG_IN_SHAPE = [
-    (raw(tasks=[task(agent="ganza"), task("Compare", "shema")]), "ganza is not a Member of Bakery. Members: keza, shema, teta."),
+    (raw(tasks=[task(agent="ganza"), task("Compare", "shema")]), "ganza is not a Member of Bakery. Members: frank, shema, teta."),
     (raw(tasks=[task(agent="nobody-at-all"), task("Compare", "shema")]),
-     "nobody-at-all is not a Member of Bakery. Members: keza, shema, teta."),
+     "nobody-at-all is not a Member of Bakery. Members: frank, shema, teta."),
     (raw(reviewer="shema"), "shema has a Task in this Plan, so it cannot do the Review. Name a reviewer that has no Task."),
     (raw(tasks=[task(), task("Compare the prices", "shema", after=[2])]),
      'Task 2 ("Compare the prices") waits for itself. A Task can only come after earlier Tasks.'),
@@ -477,7 +477,7 @@ def test_the_same_plan_sent_twice_makes_one_set_of_tasks(books, bakery):
 
 
 def test_an_agent_that_is_not_the_lead_cannot_plan_the_mission(books, bakery):
-    mission, board = opened(books, bakery, lead="keza"), FakeBoard()
+    mission, board = opened(books, bakery, lead="frank"), FakeBoard()
 
     answer = hand_over(books, mission.id, raw(tasks=[task(agent="shema"), task("Compare", "shema")]), board, agent="shema")
 
@@ -650,7 +650,7 @@ def test_only_a_plan_that_broke_a_rule_counts_as_refused(books, bakery):
     mission = opened(books, bakery)
     for _ in range(6):
         hand_over(books, mission.id, raw(), FakeBoard(reachable=False))      # the board was away: not the Lead's doing
-        hand_over(books, mission.id, raw(), FakeBoard(), agent="keza")       # not the Lead
+        hand_over(books, mission.id, raw(), FakeBoard(), agent="frank")       # not the Lead
 
     assert books.get(mission.id).plan_refusals == 0
     assert hand_over(books, mission.id, raw(), FakeBoard()).ok is True
@@ -681,7 +681,7 @@ def test_a_mission_from_before_refusals_were_counted_starts_at_none(root: Path):
 
 # ── sent back: a new Plan, with the earlier Tasks kept as history ────────────
 
-SECOND = raw(tasks=[task("Find the missing sources", "keza"), task("Rewrite the page", "shema", after=[1])])
+SECOND = raw(tasks=[task("Find the missing sources", "frank"), task("Rewrite the page", "shema", after=[1])])
 
 
 def sent_back(books, bakery, board):
@@ -789,7 +789,7 @@ def test_a_store_from_before_rounds_keeps_its_tasks_as_the_first_round(root: Pat
     )
     old.executemany(
         "INSERT INTO mission_tasks (mission_id, position, board_id, title, agent, kind, paused_for, paused_at)"
-        " VALUES (1, ?, ?, ?, 'keza', ?, ?, ?)",
+        " VALUES (1, ?, ?, ?, 'frank', ?, ?, ?)",
         [(1, "t_a", "First", "task", "budget", "2026-11-16T09:30:00Z"), (2, "t_r", "Review", "review", None, None)],
     )
     old.commit()
@@ -803,7 +803,7 @@ def test_a_store_from_before_rounds_keeps_its_tasks_as_the_first_round(root: Pat
         assert kept.mission_of("t_r").id == 1
         with pytest.raises(sqlite3.IntegrityError):
             store.write(lambda db: db.execute(
-                "INSERT INTO mission_tasks (mission_id, round, position, board_id, title, agent, kind) VALUES (1, 2, 1, 't_a', 'x', 'keza', 'task')"
+                "INSERT INTO mission_tasks (mission_id, round, position, board_id, title, agent, kind) VALUES (1, 2, 1, 't_a', 'x', 'frank', 'task')"
             ))
     finally:
         store.close()
@@ -815,11 +815,11 @@ def test_a_store_from_before_rounds_keeps_its_tasks_as_the_first_round(root: Pat
 def test_a_member_whose_agent_is_gone_cannot_be_given_a_task(books, bakery):
     """A Task for an Agent that no longer exists is never started by Hermes, and would read "Ready" for ever."""
     mission, board = opened(books, bakery), FakeBoard()
-    existing = {"default": "Gwiza", "keza": "Keza", "teta": "Teta"}             # shema was removed; its membership was not
+    existing = {"default": "Stella", "frank": "Frank", "teta": "Teta"}             # shema was removed; its membership was not
 
     answer = books.hand_over(mission.id, raw(), agent="default", session="s", board=board, names=existing)
 
-    assert (answer.ok, answer.words) == (False, "shema is not a Member of Bakery. Members: keza, teta.")
+    assert (answer.ok, answer.words) == (False, "shema is not a Member of Bakery. Members: frank, teta.")
     assert board.created == []
 
 

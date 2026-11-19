@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { GwizaAgent } from '../agents'
+import type { JoyAgent } from '../agents'
 import type { ApprovalRequest } from '../books/api'
 
 const NOW = new Date('2026-11-16T10:00:00Z').getTime()
@@ -20,7 +20,7 @@ vi.mock('../clock', () => ({ useNow: () => NOW }))
 
 import { Approvals } from './Approvals'
 
-const agent = (id: string, name: string, mascot: GwizaAgent['mascot'] = 'keza'): GwizaAgent => ({
+const agent = (id: string, name: string, mascot: JoyAgent['mascot'] = 'frank'): JoyAgent => ({
   id,
   name,
   role: '',
@@ -32,11 +32,11 @@ const agent = (id: string, name: string, mascot: GwizaAgent['mascot'] = 'keza'):
   chatSessionId: null
 })
 
-const STAFF = [agent('default', 'Gwiza', 'gwiza'), agent('keza', 'Keza'), agent('teta', 'Teta', 'teta')]
+const STAFF = [agent('default', 'Stella', 'stella'), agent('frank', 'Frank'), agent('teta', 'Teta', 'teta')]
 
 const request = (over: Partial<ApprovalRequest> & { callId: string }): ApprovalRequest => ({
   id: over.callId,
-  agentId: 'keza',
+  agentId: 'frank',
   sessionId: 's1',
   kind: 'email',
   summary: 'Email to anna@example.com: Quote for 40 boxes',
@@ -91,7 +91,7 @@ describe('Approvals', () => {
 
     expect(within(first).getByText('Email to anna@example.com: Quote for 40 boxes')).toBeTruthy()
     expect(within(first).getByText('Email')).toBeTruthy()
-    expect(within(first).getByText('Keza · 4 min ago')).toBeTruthy()
+    expect(within(first).getByText('Frank · 4 min ago')).toBeTruthy()
     expect(within(second).getByText('Web request')).toBeTruthy()
     expect(within(second).getByText('Teta · 2 h ago')).toBeTruthy()
     expect(screen.getByLabelText('2 waiting')).toBeTruthy()
@@ -100,7 +100,7 @@ describe('Approvals', () => {
   it('shows who it goes to, the subject and the text before the Owner answers', () => {
     show()
 
-    expect(detail().getByRole('heading', { name: 'Keza wants to send this' })).toBeTruthy()
+    expect(detail().getByRole('heading', { name: 'Frank wants to send this' })).toBeTruthy()
     expect(detail().getByText('anna@example.com')).toBeTruthy()
     expect(detail().getByText('Quote for 40 boxes')).toBeTruthy()
     expect(detail().getByText(/Dear Anna,\s+here is the quote\./)).toBeTruthy()
@@ -165,7 +165,7 @@ describe('Approvals', () => {
 
     fireEvent.click(detail().getByRole('button', { name: 'Open conversation' }))
 
-    await waitFor(() => expect(hermes.openAgentChat).toHaveBeenCalledWith('keza'))
+    await waitFor(() => expect(hermes.openAgentChat).toHaveBeenCalledWith('frank'))
   })
 
   it('says so when the conversation will not open', async () => {

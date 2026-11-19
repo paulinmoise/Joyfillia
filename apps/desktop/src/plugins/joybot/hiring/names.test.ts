@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { newAgent } from './names'
 
 const STAFF = [
-  { id: 'default', name: 'Gwiza' },
-  { id: 'keza', name: '셀린 / Celine' },
+  { id: 'default', name: 'Stella' },
+  { id: 'frank', name: '셀린 / Celine' },
   { id: 'shema', name: 'Shema' },
   { id: 'agent-2', name: '분석가' }
 ]
@@ -25,19 +25,19 @@ describe('newAgent', () => {
   })
 
   it('numbers an id that an Agent renamed since still holds', () => {
-    // "keza" is now shown as Celine, so the name Keza is free; its id is not.
-    expect(newAgent('Keza', STAFF)).toEqual({ id: 'keza-2', name: 'Keza' })
+    // "frank" is now shown as Celine, so the name Frank is free; its id is not.
+    expect(newAgent('Frank', STAFF)).toEqual({ id: 'frank-2', name: 'Frank' })
   })
 
   it.each(['test', 'Default', 'TMP', 'root', 'sudo'])("numbers %j, an id the engine keeps for itself", typed => {
     expect(newAgent(typed, STAFF)).toEqual({ id: `${typed.toLowerCase()}-2`, name: typed })
   })
 
-  it.each(['Shema', 'shema', ' SHEMA ', 'gwiza', '셀린 / celine'])('refuses %j, a name an Agent already has', typed => {
+  it.each(['Shema', 'shema', ' SHEMA ', 'stella', '셀린 / celine'])('refuses %j, a name an Agent already has', typed => {
     expect(newAgent(typed, STAFF)).toEqual({ refused: expect.stringMatching(/^You already have an Agent called /) })
   })
 
-  it.each(['gbot', 'GBot', 'Hermes', 'hermes'])('refuses %j, which belongs to the app', typed => {
+  it.each(['joybot', 'JoyBot', 'Joyfillia', 'Hermes', 'hermes'])('refuses %j, which belongs to the app', typed => {
     expect(newAgent(typed, STAFF)).toEqual({ refused: 'That name belongs to the app. Pick another.' })
   })
 

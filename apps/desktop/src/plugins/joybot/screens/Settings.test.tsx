@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { GwizaAgent } from '../agents'
+import type { JoyAgent } from '../agents'
 import type { Spend } from '../books/api'
 
 const books = vi.hoisted(() => ({ useSpend: vi.fn(), refresh: vi.fn(), setBudgets: vi.fn() }))
@@ -23,7 +23,7 @@ vi.mock('../staff/api', () => ({ staffApi: staff }))
 
 import { Settings } from './Settings'
 
-const agent = (id: string, name: string, mascot: GwizaAgent['mascot'] = 'keza'): GwizaAgent => ({
+const agent = (id: string, name: string, mascot: JoyAgent['mascot'] = 'frank'): JoyAgent => ({
   id,
   name,
   role: '',
@@ -35,11 +35,11 @@ const agent = (id: string, name: string, mascot: GwizaAgent['mascot'] = 'keza'):
   chatSessionId: null
 })
 
-const STAFF = [agent('default', 'Gwiza', 'gwiza'), agent('keza', 'Keza'), agent('teta', 'Teta', 'teta')]
+const STAFF = [agent('default', 'Stella', 'stella'), agent('frank', 'Frank'), agent('teta', 'Teta', 'teta')]
 
 const spend = (over: Partial<Spend> = {}): Spend => ({
   company: 0.42,
-  byAgent: { keza: 0.3, default: 0.12 },
+  byAgent: { frank: 0.3, default: 0.12 },
   unpricedCalls: 0,
   unpricedModels: [],
   unpricedByAgent: {},
@@ -67,17 +67,17 @@ const row = (name: string) => within(email().getByRole('listitem', { name }))
 beforeEach(() => {
   vi.clearAllMocks()
   hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'ready' })
-  keys.agentMail.mockImplementation(async (id: string) => id === 'keza')
+  keys.agentMail.mockImplementation(async (id: string) => id === 'frank')
   keys.setAgentMail.mockResolvedValue(undefined)
   keys.removeAgentMail.mockResolvedValue(undefined)
   // Every Agent that has a key already has its email tools, unless a test says otherwise.
-  tools.connected.mockResolvedValue(['default', 'keza', 'teta'])
+  tools.connected.mockResolvedValue(['default', 'frank', 'teta'])
   tools.setConnected.mockResolvedValue(false)
   hermes.sendTestEmail.mockResolvedValue(undefined)
   books.setBudgets.mockResolvedValue({ companyPerDay: 2, agentPerDay: 1 })
   staff.company.mockResolvedValue({ name: 'Kigali Bakes', owner: 'Moses', ownerEmail: '' })
   staff.setCompany.mockImplementation(async (change: object) => ({ name: 'Kigali Bakes', owner: 'Moses', ownerEmail: '', ...change }))
-  hermes.tellEveryAgent.mockResolvedValue({ default: 'told', keza: 'told', teta: 'told' })
+  hermes.tellEveryAgent.mockResolvedValue({ default: 'told', frank: 'told', teta: 'told' })
 })
 
 const company = () => within(screen.getByRole('region', { name: 'Your Company' }))
@@ -105,7 +105,7 @@ describe('Your Company', () => {
 
     await waitFor(() => expect(company().getByRole('status').textContent).toBe('Saved'))
     expect(staff.setCompany).toHaveBeenCalledWith({ name: 'Kigali Bakes Ltd', owner: 'Moses', ownerEmail: 'moses@example.com' })
-    expect(hermes.tellEveryAgent).toHaveBeenCalledWith(['default', 'keza', 'teta'])
+    expect(hermes.tellEveryAgent).toHaveBeenCalledWith(['default', 'frank', 'teta'])
   })
 
   it("shows the engine's reason for a refused address, and tells no Agent", async () => {
@@ -121,14 +121,14 @@ describe('Your Company', () => {
   })
 
   it('names the Agents that could not be told', async () => {
-    hermes.tellEveryAgent.mockResolvedValue({ default: 'told', keza: 'failed', teta: 'owners-own' })
+    hermes.tellEveryAgent.mockResolvedValue({ default: 'told', frank: 'failed', teta: 'owners-own' })
     show()
     await waitFor(() => expect(companyName().value).toBe('Kigali Bakes'))
 
     fireEvent.click(saveCompany())
 
     await waitFor(() =>
-      expect(company().getByRole('status').textContent).toBe('Saved, but Keza could not be told yet. Save again to retry.')
+      expect(company().getByRole('status').textContent).toBe('Saved, but Frank could not be told yet. Save again to retry.')
     )
   })
 
@@ -167,10 +167,10 @@ describe('Budgets', () => {
 
     expect(budgets().getByText('Whole Company')).toBeTruthy()
     expect(budgets().getByText('$0.42 of $2.00')).toBeTruthy()
-    expect(within(budgets().getByRole('listitem', { name: 'Keza' })).getByText('$0.30 of $1.00')).toBeTruthy()
-    expect(within(budgets().getByRole('listitem', { name: 'Gwiza' })).getByText('$0.12 of $1.00')).toBeTruthy()
+    expect(within(budgets().getByRole('listitem', { name: 'Frank' })).getByText('$0.30 of $1.00')).toBeTruthy()
+    expect(within(budgets().getByRole('listitem', { name: 'Stella' })).getByText('$0.12 of $1.00')).toBeTruthy()
     expect(within(budgets().getByRole('listitem', { name: 'Teta' })).getByText('$0.00 of $1.00')).toBeTruthy()
-    expect(budgets().getByRole('progressbar', { name: 'Keza' }).getAttribute('aria-valuenow')).toBe('0.3')
+    expect(budgets().getByRole('progressbar', { name: 'Frank' }).getAttribute('aria-valuenow')).toBe('0.3')
   })
 
   it('saves a changed Budget and shows the new amount', async () => {
@@ -231,8 +231,8 @@ describe('Budgets', () => {
 
     expect(agentField().value).toBe('')
     expect(budgets().getByText('No limit is set.')).toBeTruthy()
-    expect(within(budgets().getByRole('listitem', { name: 'Keza' })).getByText('$0.30 today')).toBeTruthy()
-    expect(budgets().queryByRole('progressbar', { name: 'Keza' })).toBeNull()
+    expect(within(budgets().getByRole('listitem', { name: 'Frank' })).getByText('$0.30 today')).toBeTruthy()
+    expect(budgets().queryByRole('progressbar', { name: 'Frank' })).toBeNull()
   })
 
   it('does not take what the Owner is typing away when the amounts refresh', () => {
@@ -253,16 +253,16 @@ describe('Budgets', () => {
   })
 
   it('never shows $0.00 for an Agent whose calls could not be priced', () => {
-    show(spend({ company: 0.3, byAgent: { keza: 0.3 }, unpricedCalls: 3, unpricedModels: ['x/unknown'], unpricedByAgent: { teta: 2, keza: 1 } }))
+    show(spend({ company: 0.3, byAgent: { frank: 0.3 }, unpricedCalls: 3, unpricedModels: ['x/unknown'], unpricedByAgent: { teta: 2, frank: 1 } }))
 
     expect(within(budgets().getByRole('listitem', { name: 'Teta' })).getByText('2 calls not priced of $1.00')).toBeTruthy()
-    expect(within(budgets().getByRole('listitem', { name: 'Keza' })).getByText('$0.30 + 1 not priced of $1.00')).toBeTruthy()
-    expect(within(budgets().getByRole('listitem', { name: 'Gwiza' })).getByText('$0.00 of $1.00')).toBeTruthy()
+    expect(within(budgets().getByRole('listitem', { name: 'Frank' })).getByText('$0.30 + 1 not priced of $1.00')).toBeTruthy()
+    expect(within(budgets().getByRole('listitem', { name: 'Stella' })).getByText('$0.00 of $1.00')).toBeTruthy()
     expect(budgets().getByText('$0.30 + 3 not priced of $2.00')).toBeTruthy()
   })
 
   it('says which Budget is used up', () => {
-    show(spend({ company: 2.03, reached: { which: 'company', budget: 2, spent: 2.03 }, pausedAgents: ['default', 'keza', 'teta'] }))
+    show(spend({ company: 2.03, reached: { which: 'company', budget: 2, spent: 2.03 }, pausedAgents: ['default', 'frank', 'teta'] }))
 
     expect(budgets().getByText("Today's Company Budget is used up.")).toBeTruthy()
   })
@@ -293,75 +293,75 @@ describe('Agent email', () => {
   it('says which Agents have an email key without ever showing one', async () => {
     show()
 
-    expect(await row('Keza').findByText('Has a key')).toBeTruthy()
-    expect(await row('Gwiza').findByText('No key yet')).toBeTruthy()
-    expect(keys.agentMail.mock.calls.map(call => call[0]).sort()).toEqual(['default', 'keza', 'teta'])
-    expect(keyField('Keza').value).toBe('')
-    expect(keyField('Keza').type).toBe('password')
+    expect(await row('Frank').findByText('Has a key')).toBeTruthy()
+    expect(await row('Stella').findByText('No key yet')).toBeTruthy()
+    expect(keys.agentMail.mock.calls.map(call => call[0]).sort()).toEqual(['default', 'frank', 'teta'])
+    expect(keyField('Frank').value).toBe('')
+    expect(keyField('Frank').type).toBe('password')
   })
 
   it('hands a typed key to the engine for that Agent only and empties the field', async () => {
     const { container } = show()
-    await row('Gwiza').findByText('No key yet')
+    await row('Stella').findByText('No key yet')
 
-    fireEvent.change(keyField('Gwiza'), { target: { value: 'am_live_abc' } })
-    fireEvent.click(row('Gwiza').getByRole('button', { name: 'Save' }))
+    fireEvent.change(keyField('Stella'), { target: { value: 'am_live_abc' } })
+    fireEvent.click(row('Stella').getByRole('button', { name: 'Save' }))
 
     await waitFor(() => expect(keys.setAgentMail).toHaveBeenCalledWith('default', 'am_live_abc'))
     expect(keys.setAgentMail).toHaveBeenCalledTimes(1)
-    await waitFor(() => expect(keyField('Gwiza').value).toBe(''))
-    expect(await row('Gwiza').findByText('Has a key')).toBeTruthy()
+    await waitFor(() => expect(keyField('Stella').value).toBe(''))
+    expect(await row('Stella').findByText('Has a key')).toBeTruthy()
     expect(container.textContent).not.toContain('am_live_abc')
   })
 
   it('refuses an empty key', async () => {
     show()
-    await row('Gwiza').findByText('No key yet')
+    await row('Stella').findByText('No key yet')
 
-    fireEvent.submit(keyField('Gwiza').closest('form') as HTMLFormElement)
+    fireEvent.submit(keyField('Stella').closest('form') as HTMLFormElement)
 
-    expect(await row('Gwiza').findByText('Paste a key first.')).toBeTruthy()
+    expect(await row('Stella').findByText('Paste a key first.')).toBeTruthy()
     expect(keys.setAgentMail).not.toHaveBeenCalled()
   })
 
   it('says so when the engine refuses the key, and keeps the field', async () => {
     keys.setAgentMail.mockRejectedValue(new Error('the engine did not save the email key'))
     show()
-    await row('Gwiza').findByText('No key yet')
+    await row('Stella').findByText('No key yet')
 
-    fireEvent.change(keyField('Gwiza'), { target: { value: 'am_live_abc' } })
-    fireEvent.click(row('Gwiza').getByRole('button', { name: 'Save' }))
+    fireEvent.change(keyField('Stella'), { target: { value: 'am_live_abc' } })
+    fireEvent.click(row('Stella').getByRole('button', { name: 'Save' }))
 
-    expect(await row('Gwiza').findByText("The engine didn't take that key. Try again.")).toBeTruthy()
-    expect(keyField('Gwiza').value).toBe('am_live_abc')
-    expect(row('Gwiza').getByText('No key yet')).toBeTruthy()
+    expect(await row('Stella').findByText("The engine didn't take that key. Try again.")).toBeTruthy()
+    expect(keyField('Stella').value).toBe('am_live_abc')
+    expect(row('Stella').getByText('No key yet')).toBeTruthy()
   })
 
   it('removes a key', async () => {
     show()
-    await row('Keza').findByText('Has a key')
+    await row('Frank').findByText('Has a key')
 
-    fireEvent.click(row('Keza').getByRole('button', { name: 'Remove' }))
+    fireEvent.click(row('Frank').getByRole('button', { name: 'Remove' }))
 
-    await waitFor(() => expect(keys.removeAgentMail).toHaveBeenCalledWith('keza'))
-    expect(await row('Keza').findByText('No key yet')).toBeTruthy()
-    expect(row('Keza').queryByRole('button', { name: 'Remove' })).toBeNull()
+    await waitFor(() => expect(keys.removeAgentMail).toHaveBeenCalledWith('frank'))
+    expect(await row('Frank').findByText('No key yet')).toBeTruthy()
+    expect(row('Frank').queryByRole('button', { name: 'Remove' })).toBeNull()
   })
 
   it('offers Remove only where there is a key', async () => {
     show()
-    await row('Keza').findByText('Has a key')
+    await row('Frank').findByText('Has a key')
 
-    expect(row('Gwiza').queryByRole('button', { name: 'Remove' })).toBeNull()
-    expect(row('Keza').getByRole('button', { name: 'Replace' })).toBeTruthy()
+    expect(row('Stella').queryByRole('button', { name: 'Remove' })).toBeNull()
+    expect(row('Frank').getByRole('button', { name: 'Replace' })).toBeTruthy()
   })
 
   it("says it can't tell when the engine does not answer, instead of saying there is no key", async () => {
     keys.agentMail.mockRejectedValue(new Error('network'))
     show()
 
-    expect(await row('Keza').findByText("Can't tell right now")).toBeTruthy()
-    expect(row('Keza').queryByText('No key yet')).toBeNull()
+    expect(await row('Frank').findByText("Can't tell right now")).toBeTruthy()
+    expect(row('Frank').queryByText('No key yet')).toBeNull()
   })
 })
 
@@ -377,7 +377,7 @@ describe('Settings', () => {
 
 describe('calls on a plan', () => {
   it('says in one line that a Budget does not count plan calls', () => {
-    show(spend({ onPlanCalls: 12, onPlanByAgent: { keza: 12 } }))
+    show(spend({ onPlanCalls: 12, onPlanByAgent: { frank: 12 } }))
 
     expect(budgets().getByText('12 calls today were made on your plan. They are in no Budget: the plan has its own limits.')).toBeTruthy()
     expect(budgets().getByText('$0.30 + 12 on your plan of $1.00')).toBeTruthy()
@@ -397,12 +397,12 @@ describe("an Agent's email tools", () => {
     keys.setAgentMail.mockImplementation(async () => void order.push('key'))
     tools.setConnected.mockImplementation(async () => (order.push('tools'), true))
     show()
-    await row('Gwiza').findByText('No key yet')
+    await row('Stella').findByText('No key yet')
 
-    fireEvent.change(keyField('Gwiza'), { target: { value: 'am_live_abc' } })
-    fireEvent.click(row('Gwiza').getByRole('button', { name: 'Save' }))
+    fireEvent.change(keyField('Stella'), { target: { value: 'am_live_abc' } })
+    fireEvent.click(row('Stella').getByRole('button', { name: 'Save' }))
 
-    await row('Gwiza').findByText('Has a key')
+    await row('Stella').findByText('Has a key')
     expect(order).toEqual(['key', 'tools'])
     expect(tools.setConnected).toHaveBeenCalledWith('default', true)
   })
@@ -410,50 +410,50 @@ describe("an Agent's email tools", () => {
   it('says when the tools arrive, when they were only just given', async () => {
     tools.setConnected.mockResolvedValue(true)
     show()
-    await row('Gwiza').findByText('No key yet')
+    await row('Stella').findByText('No key yet')
 
-    fireEvent.change(keyField('Gwiza'), { target: { value: 'am_live_abc' } })
-    fireEvent.click(row('Gwiza').getByRole('button', { name: 'Save' }))
+    fireEvent.change(keyField('Stella'), { target: { value: 'am_live_abc' } })
+    fireEvent.click(row('Stella').getByRole('button', { name: 'Save' }))
 
-    expect((await row('Gwiza').findByRole('status')).textContent).toBe(
-      'Saved. Gwiza can use email. If Gwiza is at work right now, its email tools arrive once it has rested.'
+    expect((await row('Stella').findByRole('status')).textContent).toBe(
+      'Saved. Stella can use email. If Stella is at work right now, its email tools arrive once it has rested.'
     )
   })
 
   it('says only Saved when the Agent had its tools already', async () => {
     show()
-    await row('Keza').findByText('Has a key')
+    await row('Frank').findByText('Has a key')
 
-    fireEvent.change(keyField('Keza'), { target: { value: 'am_live_new' } })
-    fireEvent.click(row('Keza').getByRole('button', { name: 'Replace' }))
+    fireEvent.change(keyField('Frank'), { target: { value: 'am_live_new' } })
+    fireEvent.click(row('Frank').getByRole('button', { name: 'Replace' }))
 
-    expect((await row('Keza').findByRole('status')).textContent).toBe('Saved')
+    expect((await row('Frank').findByRole('status')).textContent).toBe('Saved')
   })
 
   it('says so when the key was saved and the email tools could not be given', async () => {
     tools.setConnected.mockRejectedValue(new Error('the settings could not be written'))
     show()
-    await row('Gwiza').findByText('No key yet')
+    await row('Stella').findByText('No key yet')
 
-    fireEvent.change(keyField('Gwiza'), { target: { value: 'am_live_abc' } })
-    fireEvent.click(row('Gwiza').getByRole('button', { name: 'Save' }))
+    fireEvent.change(keyField('Stella'), { target: { value: 'am_live_abc' } })
+    fireEvent.click(row('Stella').getByRole('button', { name: 'Save' }))
 
-    expect((await row('Gwiza').findByRole('alert')).textContent).toBe(
-      "The key is saved, but Gwiza couldn't be given its email tools. Save the key again to retry."
+    expect((await row('Stella').findByRole('alert')).textContent).toBe(
+      "The key is saved, but Stella couldn't be given its email tools. Save the key again to retry."
     )
     // The key is with the engine all the same, and the field is empty.
-    expect(await row('Gwiza').findByText('Has a key')).toBeTruthy()
-    expect(keyField('Gwiza').value).toBe('')
+    expect(await row('Stella').findByText('Has a key')).toBeTruthy()
+    expect(keyField('Stella').value).toBe('')
   })
 
   it('takes the email tools away when the key is removed', async () => {
     show()
-    await row('Keza').findByText('Has a key')
+    await row('Frank').findByText('Has a key')
 
-    fireEvent.click(row('Keza').getByRole('button', { name: 'Remove' }))
+    fireEvent.click(row('Frank').getByRole('button', { name: 'Remove' }))
 
-    await row('Keza').findByText('No key yet')
-    expect(tools.setConnected).toHaveBeenCalledWith('keza', false)
+    await row('Frank').findByText('No key yet')
+    expect(tools.setConnected).toHaveBeenCalledWith('frank', false)
   })
 
   it('gives the tools to an Agent that has a key and no tools yet, and to nobody else', async () => {
@@ -461,7 +461,7 @@ describe("an Agent's email tools", () => {
     tools.connected.mockResolvedValue(['teta'])
     show()
 
-    await waitFor(() => expect(tools.setConnected).toHaveBeenCalledWith('keza', true))
+    await waitFor(() => expect(tools.setConnected).toHaveBeenCalledWith('frank', true))
     expect(tools.setConnected).toHaveBeenCalledTimes(1)
   })
 
@@ -472,31 +472,31 @@ describe("an Agent's email tools", () => {
     show()
 
     await waitFor(() => expect(tools.setConnected).toHaveBeenCalledTimes(2))
-    expect(tools.setConnected.mock.calls.map(call => call[0]).sort()).toEqual(['default', 'keza'])
+    expect(tools.setConnected.mock.calls.map(call => call[0]).sort()).toEqual(['default', 'frank'])
   })
 
   it('gives nobody tools while it cannot tell who has them', async () => {
     tools.connected.mockRejectedValue(new Error('the engine did not answer'))
     show()
-    await row('Keza').findByText('Has a key')
+    await row('Frank').findByText('Has a key')
 
     expect(tools.setConnected).not.toHaveBeenCalled()
   })
 
   it('asks an Agent to send a test email to its own inbox', async () => {
     show()
-    await row('Keza').findByText('Has a key')
+    await row('Frank').findByText('Has a key')
 
-    fireEvent.click(row('Keza').getByRole('button', { name: 'Send a test email' }))
+    fireEvent.click(row('Frank').getByRole('button', { name: 'Send a test email' }))
 
-    await waitFor(() => expect(hermes.sendTestEmail).toHaveBeenCalledWith('keza'))
+    await waitFor(() => expect(hermes.sendTestEmail).toHaveBeenCalledWith('frank'))
   })
 
   it('offers the test only where there is a key', async () => {
     show()
-    await row('Gwiza').findByText('No key yet')
+    await row('Stella').findByText('No key yet')
 
-    expect(row('Gwiza').queryByRole('button', { name: 'Send a test email' })).toBeNull()
-    expect(row('Keza').getByRole('button', { name: 'Send a test email' })).toBeTruthy()
+    expect(row('Stella').queryByRole('button', { name: 'Send a test email' })).toBeNull()
+    expect(row('Frank').getByRole('button', { name: 'Send a test email' })).toBeTruthy()
   })
 })

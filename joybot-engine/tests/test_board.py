@@ -29,7 +29,7 @@ def home(root: Path, monkeypatch) -> Path:
     for name in ("HERMES_KANBAN_HOME", "HERMES_KANBAN_DB", "HERMES_KANBAN_BOARD", "HERMES_KANBAN_TASK",
                  "HERMES_KANBAN_ATTACHMENTS_ROOT", "HERMES_KANBAN_WORKSPACES_ROOT"):
         monkeypatch.delenv(name, raising=False)
-    for agent in ("keza", "shema", "teta"):
+    for agent in ("frank", "shema", "teta"):
         (root / "profiles" / agent).mkdir(parents=True)
         (root / "profiles" / agent / "config.yaml").write_text("")
     return root
@@ -51,7 +51,7 @@ def conn(home, kb):
     opened.close()
 
 
-def task(title="Find three suppliers", agent="keza", **changed) -> dict:
+def task(title="Find three suppliers", agent="frank", **changed) -> dict:
     return {
         "title": title, "what": "Search for cake-box suppliers in Kigali.", "agent": agent,
         "finish_line": "Three suppliers with prices and a source for each.", **changed,
@@ -65,7 +65,7 @@ def a_plan(**changed):
         "reviewer": "teta",
         **changed,
     }
-    return missions.checked_plan(plan, members={"keza", "shema", "teta"}, lead="default", workspace="Bakery")
+    return missions.checked_plan(plan, members={"frank", "shema", "teta"}, lead="default", workspace="Bakery")
 
 
 def made(plan=None, *, mission_id=1, model="") -> list[str]:
@@ -116,7 +116,7 @@ def test_a_plan_becomes_one_task_each_and_the_review(kb, conn):
     assert len(ids) == 3 and len(set(ids)) == 3
     first, second, review = (kb.get_task(conn, one) for one in ids)
     assert (first.title, first.assignee, second.title, second.assignee) == (
-        "Find three suppliers", "keza", "Compare the prices", "shema",
+        "Find three suppliers", "frank", "Compare the prices", "shema",
     )
     assert {t.tenant for t in (first, second, review)} == {"mission-1"}
     assert {t.created_by for t in (first, second, review)} == {"default"}
@@ -144,7 +144,7 @@ def test_with_no_model_chosen_each_agent_runs_on_its_own(kb, conn):
 
 
 def test_the_tasks_wait_for_the_ones_they_come_after(kb, conn):
-    third = task("Write the page", "keza", after=[1, 2])
+    third = task("Write the page", "frank", after=[1, 2])
     ids = made(a_plan(tasks=[task(), task("Compare the prices", "shema", after=[1]), third]))
 
     assert statuses(ids) == ["ready", "waiting", "waiting", "waiting"]
@@ -178,7 +178,7 @@ def test_the_reviewer_is_told_every_finish_line_and_how_to_give_its_verdict():
     brief = board.review_brief(a_plan())
 
     assert "The Mission is done when: A one-page recommendation with sources." in brief
-    assert 'Task 1, "Find three suppliers" (keza), is done when: Three suppliers with prices and a source for each.' in brief
+    assert 'Task 1, "Find three suppliers" (frank), is done when: Three suppliers with prices and a source for each.' in brief
     assert 'Task 2, "Compare the prices" (shema), is done when:' in brief
     assert "Name every claim that has no source." in brief
     assert 'Put your verdict in its metadata, {"verdict": "pass"} or {"verdict": "changes"}' in brief
@@ -231,7 +231,7 @@ def test_tasks_an_earlier_try_left_behind_are_taken_off_before_new_ones_are_made
 def test_a_task_says_who_does_it_when_it_started_and_what_it_handed_back(kb, conn):
     ids = made()
     waiting = board.states(ids)[ids[0]]
-    assert (waiting.status, waiting.agent, waiting.started_at, waiting.ended_at) == ("ready", "keza", None, None)
+    assert (waiting.status, waiting.agent, waiting.started_at, waiting.ended_at) == ("ready", "frank", None, None)
     assert (waiting.result, waiting.summary, waiting.metadata, waiting.files, waiting.failed_reason, waiting.paused_for) == (
         "", "", {}, (), None, None,
     )
@@ -325,15 +325,15 @@ def test_the_files_a_task_named_are_offered_and_a_file_outside_the_companys_fold
     ids = made()
     _, folder = start(kb, conn, ids[0])
     (folder / "report.md").write_text("# The report", encoding="utf-8")
-    own = home / "profiles" / "keza" / "workspace" / "notes.md"
+    own = home / "profiles" / "frank" / "workspace" / "notes.md"
     own.parent.mkdir()
-    own.write_text("kept by keza", encoding="utf-8")
+    own.write_text("kept by frank", encoding="utf-8")
     elsewhere = tmp_path / "elsewhere" / "passwords.txt"
     elsewhere.parent.mkdir()
     elsewhere.write_text("not the Company's", encoding="utf-8")
     key_file = home / ".env"
     key_file.write_text("OPENROUTER_API_KEY=made-up", encoding="utf-8")
-    named = [str(folder / "report.md"), str(own), str(elsewhere), str(key_file), str(home / "profiles" / "keza" / "config.yaml"),
+    named = [str(folder / "report.md"), str(own), str(elsewhere), str(key_file), str(home / "profiles" / "frank" / "config.yaml"),
              str(own.parent / "not-there.md"), str(own.parent), 7]
     running = kb.get_task(conn, ids[0])
 
@@ -349,7 +349,7 @@ def test_a_link_out_of_the_companys_folders_is_not_offered(kb, conn, home, tmp_p
     ids = made()
     outside = tmp_path / "outside.txt"
     outside.write_text("not the Company's", encoding="utf-8")
-    link = home / "profiles" / "keza" / "workspace" / "innocent.md"
+    link = home / "profiles" / "frank" / "workspace" / "innocent.md"
     link.parent.mkdir()
     try:
         link.symlink_to(outside)
@@ -365,7 +365,7 @@ def test_a_link_out_of_the_companys_folders_is_not_offered(kb, conn, home, tmp_p
 
 
 def test_stopping_leaves_nothing_that_can_still_start(kb, conn):
-    third = task("Write the page", "keza", after=[2])
+    third = task("Write the page", "frank", after=[2])
     ids = made(a_plan(tasks=[task(), task("Compare the prices", "shema"), third]))
     finish(kb, conn, ids[0])
     start(kb, conn, ids[1])
@@ -415,7 +415,7 @@ def test_releasing_does_not_wake_what_was_stopped_or_done(kb, conn):
 def books(home):
     store = store_part.BrainStore(home / "joybot")
     workspace = store.create_workspace("Bakery")
-    store.set_members(workspace.id, ["keza", "shema", "teta"])
+    store.set_members(workspace.id, ["frank", "shema", "teta"])
     yield MissionBooks(store)
     store.close()
 
@@ -435,7 +435,7 @@ def planned(books, plan=None) -> list[str]:
 def test_the_leads_plan_goes_onto_the_real_board(books, kb, conn):
     ids = planned(books)
 
-    assert [kb.get_task(conn, one).assignee for one in ids] == ["keza", "shema", "teta"]
+    assert [kb.get_task(conn, one).assignee for one in ids] == ["frank", "shema", "teta"]
     assert books.get(1).state == "working" and statuses(ids) == ["ready", "waiting", "waiting"]
 
 
@@ -556,7 +556,7 @@ def test_a_task_parked_by_a_budget_starts_again_once_the_budget_is_raised_and_on
     for one in ids[:2]:
         run_dies(kb, conn, one)
         run_dies(kb, conn, one)
-    books.note_pause(ids[0], "budget")              # keza's was held back by a Budget; shema's just crashed
+    books.note_pause(ids[0], "budget")              # frank's was held back by a Budget; shema's just crashed
     asked = []
 
     def may_run(agent: str) -> bool:
@@ -565,7 +565,7 @@ def test_a_task_parked_by_a_budget_starts_again_once_the_budget_is_raised_and_on
 
     seen = books.look(1, board, may_run=may_run)
 
-    assert asked == ["keza"]
+    assert asked == ["frank"]
     assert [state.status for _, state in seen.tasks] == ["ready", "failed"]
     assert (kb.get_task(conn, ids[0]).status, kb.get_task(conn, ids[1]).status) == ("ready", "blocked")
     assert books.tasks(1)[0].paused_for is None
@@ -687,7 +687,7 @@ def test_a_second_plan_after_send_back_is_handed_what_the_first_one_did_and_what
 
     answer = books.hand_over(1, {
         "finish_line": "Every price has a source that opens.",
-        "tasks": [task("Find the missing sources", "keza"), task("Rewrite the page", "shema", after=[1])],
+        "tasks": [task("Find the missing sources", "frank"), task("Rewrite the page", "shema", after=[1])],
         "reviewer": "teta",
     }, agent="default", session=LEAD_SESSION, board=board)
 
@@ -715,7 +715,7 @@ def test_a_mission_in_its_second_round_is_seen_and_stopped_like_any_other(books,
     books.owners_call(1, "sent_back")
     assert books.look(1, board).mission.state == "sent_back"          # nothing on the board moves it on by itself
     books.hand_over(1, {
-        "finish_line": "A page.", "tasks": [task("Find the missing sources", "keza"), task("Rewrite the page", "shema")],
+        "finish_line": "A page.", "tasks": [task("Find the missing sources", "frank"), task("Rewrite the page", "shema")],
         "reviewer": "teta",
     }, agent="default", session=LEAD_SESSION, board=board)
     second = [one.board_id for one in books.tasks(1)]

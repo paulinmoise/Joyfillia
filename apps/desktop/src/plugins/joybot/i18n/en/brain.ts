@@ -38,7 +38,7 @@ export const brain = {
     owner: 'You'
   },
   memory: {
-    /** "Keza · Today 14:02". */
+    /** "Frank · Today 14:02". */
     meta: (who: string, when: string) => `${who} · ${when}`,
     source: {
       conversation: 'from a conversation',

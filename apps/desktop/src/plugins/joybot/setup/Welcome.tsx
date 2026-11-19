@@ -86,7 +86,7 @@ export function Welcome() {
 
   const chief = agents.find(agent => agent.id === CHIEF_OF_STAFF_ID)
   const chiefName = chief?.name ?? t.shell.roster.chiefOfStaff.name
-  const mascot: MascotName = chief?.mascot ?? 'gwiza'
+  const mascot: MascotName = chief?.mascot ?? 'stella'
 
   if (unreadable) {
     return (

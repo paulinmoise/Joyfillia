@@ -72,9 +72,9 @@ beforeEach(() => {
 })
 
 describe('the @handle a bot answers to', () => {
-  // JOYBOT: the first Agent is tagged @gbot.
-  it('presents the primary profile as @gbot — "default" never surfaces in the UI', () => {
-    expect(botHandle('default')).toBe('gbot')
+  // JOYBOT: the first Agent is tagged @joybot.
+  it('presents the primary profile as @joybot — "default" never surfaces in the UI', () => {
+    expect(botHandle('default')).toBe('joybot')
     expect(botHandle('ops')).toBe('ops')
   })
 
@@ -95,7 +95,7 @@ describe('renamed bots stay taggable', () => {
 
     expect(botMentionTag(row({ name: 'writer' }))).toBe('research-buddy')
     expect(botMentionTag(row({ name: 'ops' }))).toBe('ops')
-    expect(botMentionTag(row({ name: 'default' }))).toBe('gbot')
+    expect(botMentionTag(row({ name: 'default' }))).toBe('joybot')
     // display_name (`hermes profile rename`) drives the tag too.
     expect(botMentionTag(row({ display_name: 'Deal Finder', name: 'scout' }))).toBe('deal-finder')
   })
@@ -254,7 +254,7 @@ describe('roster search narrows without re-ranking', () => {
       'agency-audio-designer',
       'agency-ai-engineer'
     ])
-    expect(filterBots(roster, meta, '@gbot').map(bot => bot.name)).toEqual(['default'])
+    expect(filterBots(roster, meta, '@joybot').map(bot => bot.name)).toEqual(['default'])
     expect(filterBots(roster, meta, 'default').map(bot => bot.name)).toEqual(['default'])
   })
 

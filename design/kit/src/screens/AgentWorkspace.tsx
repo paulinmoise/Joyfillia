@@ -36,7 +36,7 @@ export function AgentWorkspace() {
   const agent = company.agents[agentId] as Agent | undefined
 
   if (!agent) {
-    return <Navigate to="/agents/keza" replace />
+    return <Navigate to="/agents/frank" replace />
   }
 
   const data = agentWorkspaces[agent.id] as AgentWorkspaceData | undefined

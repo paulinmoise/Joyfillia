@@ -65,7 +65,7 @@ export function WorkspaceBadge({ name, tint, className }: { name: null | string;
   )
 }
 
-/** An 8px dot. Pass the colour as a class, for example `bg-agent-keza` or `bg-ok`. */
+/** An 8px dot. Pass the colour as a class, for example `bg-agent-frank` or `bg-ok`. */
 export function StatusDot({ className, ...props }: ComponentProps<'span'>) {
   return <span className={cn('inline-block size-2 shrink-0 rounded-full', className)} {...props} />
 }

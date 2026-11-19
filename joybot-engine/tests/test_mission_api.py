@@ -56,16 +56,16 @@ def home(root: Path, monkeypatch) -> Path:
     for name in ("HERMES_KANBAN_HOME", "HERMES_KANBAN_DB", "HERMES_KANBAN_BOARD", "HERMES_KANBAN_TASK",
                  "HERMES_KANBAN_ATTACHMENTS_ROOT", "HERMES_KANBAN_WORKSPACES_ROOT"):
         monkeypatch.delenv(name, raising=False)
-    for agent in ("keza", "shema", "teta"):
+    for agent in ("frank", "shema", "teta"):
         (root / "profiles" / agent).mkdir(parents=True)
         (root / "profiles" / agent / "config.yaml").write_text("")
     store = store_part.BrainStore(root / "joybot")
     workspace = store.create_workspace("Bakery")
-    store.set_members(workspace.id, ["keza", "shema", "teta"])
+    store.set_members(workspace.id, ["frank", "shema", "teta"])
     store.close()
     monkeypatch.setattr(guard, "_REACHED", {})
     monkeypatch.setattr(guard, "_STOPPED", set())
-    monkeypatch.setattr(guard, "_home", lambda: root / "profiles" / "keza")
+    monkeypatch.setattr(guard, "_home", lambda: root / "profiles" / "frank")
     return root
 
 
@@ -128,7 +128,7 @@ def statuses(view: dict) -> list[str | None]:
     return [one["state"] and one["state"]["status"] for one in [*view["tasks"], view["review"]]]
 
 
-def spend(home: Path, call_id: str, cost: float, *, agent="keza", task_id="") -> None:
+def spend(home: Path, call_id: str, cost: float, *, agent="frank", task_id="") -> None:
     in_store(home, lambda store: books_part.Books(store).record_spend(
         call_id=call_id, agent=agent, kind="turn", model="m", provider="p", tokens={}, cost_usd=cost, task=task_id,
     ))
@@ -147,21 +147,21 @@ def test_a_lead_from_outside_the_workspace_becomes_a_reader_of_it(client):
     # The Chief of Staff led and reviewed Missions of a Workspace whose Memories it could not see,
     # and called a right result wrong (the real app, 17 November 2026).
     assert client.post("/missions", json={"sentence": "", "workspace_id": 1}).status_code == 422
-    assert readers_and_members(client) == ([], ["keza", "shema", "teta"])       # a Mission that was not opened changes nothing
+    assert readers_and_members(client) == ([], ["frank", "shema", "teta"])       # a Mission that was not opened changes nothing
 
     assert client.post("/missions", json={"sentence": SENTENCE, "workspace_id": 1}).status_code == 200
 
-    assert readers_and_members(client) == (["default"], ["keza", "shema", "teta"])
+    assert readers_and_members(client) == (["default"], ["frank", "shema", "teta"])
 
 
 def test_a_lead_that_is_a_member_stays_a_member_and_a_reader_is_not_added_twice(client):
-    client.post("/missions", json={"sentence": SENTENCE, "workspace_id": 1, "lead": "keza"})
-    assert readers_and_members(client) == ([], ["keza", "shema", "teta"])
+    client.post("/missions", json={"sentence": SENTENCE, "workspace_id": 1, "lead": "frank"})
+    assert readers_and_members(client) == ([], ["frank", "shema", "teta"])
 
     client.post("/missions", json={"sentence": SENTENCE, "workspace_id": 1})
     client.post("/missions", json={"sentence": SENTENCE, "workspace_id": 1})
 
-    assert readers_and_members(client) == (["default"], ["keza", "shema", "teta"])
+    assert readers_and_members(client) == (["default"], ["frank", "shema", "teta"])
 
 
 def test_stating_a_mission_opens_it_and_gives_the_brief_for_its_lead(client):
@@ -175,7 +175,7 @@ def test_stating_a_mission_opens_it_and_gives_the_brief_for_its_lead(client):
     assert mission["started_at"].endswith("Z") and mission["ended_at"] is None
     brief = body["brief"]
     assert "Mission 1" in brief and f'"{SENTENCE}"' in brief and "Members of Bakery" in brief
-    assert "- keza: Keza\n- shema: Shema\n- teta: Teta" in brief
+    assert "- frank: Frank\n- shema: Shema\n- teta: Teta" in brief
     assert brief.rstrip().endswith("Answer by calling mission_plan.")
     assert "Hermes" not in brief
 
@@ -184,17 +184,17 @@ def test_the_brief_names_each_member_as_the_owner_named_it(client, home):
     import hermes_yaml as yaml
 
     own = {"name": "셀린 / Celine", "role": "Researcher", "mascot": "teta"}
-    (home / "profiles" / "keza" / "profile.yaml").write_text(
+    (home / "profiles" / "frank" / "profile.yaml").write_text(
         yaml.safe_dump({"ui_meta": {"joybot": own}}, allow_unicode=True), encoding="utf-8"
     )
 
-    assert "- keza: 셀린 / Celine, Researcher\n" in stated(client)["brief"]
+    assert "- frank: 셀린 / Celine, Researcher\n" in stated(client)["brief"]
 
 
 def test_the_owner_may_pick_another_lead_and_the_layout_for_a_weak_model(client):
-    body = stated(client, lead="keza", plan_as_text=True)
+    body = stated(client, lead="frank", plan_as_text=True)
 
-    assert body["mission"]["lead"] == "keza"
+    assert body["mission"]["lead"] == "frank"
     assert "MISSION FINISH LINE:" in body["brief"] and "mission_plan" not in body["brief"]
 
 
@@ -222,15 +222,15 @@ def test_a_mission_that_cannot_be_stated_is_refused_in_words_and_nothing_is_open
 
 def test_a_workspace_with_nobody_to_do_the_work_takes_no_mission(client, home):
     in_store(home, lambda store: store.set_members(store.create_workspace("Lending").id, []))
-    in_store(home, lambda store: store.set_members(store.create_workspace("Farm").id, ["keza"]))
+    in_store(home, lambda store: store.set_members(store.create_workspace("Farm").id, ["frank"]))
 
     empty = client.post("/missions", json={"sentence": "Do it", "workspace_id": 2})
-    alone = client.post("/missions", json={"sentence": "Do it", "workspace_id": 3, "lead": "keza"})
+    alone = client.post("/missions", json={"sentence": "Do it", "workspace_id": 3, "lead": "frank"})
 
     said = "A Mission needs its Lead and at least one other Agent. Add a Member to {} on the Brain screen first."
     assert (empty.status_code, empty.json()["detail"]) == (422, said.format("Lending"))
     assert (alone.status_code, alone.json()["detail"]) == (422, said.format("Farm"))
-    assert stated(client, workspace_id=3)["mission"]["workspace_id"] == 3       # the Chief of Staff leads, keza works
+    assert stated(client, workspace_id=3)["mission"]["workspace_id"] == 3       # the Chief of Staff leads, frank works
 
 
 # ── one Mission, as its page shows it ────────────────────────────────────────
@@ -264,7 +264,7 @@ def test_a_planned_mission_shows_its_plan_and_each_task_with_its_state(client, h
     )
     first, second = view["tasks"]
     assert (first["position"], first["title"], first["agent"], first["kind"], first["after"]) == (
-        1, "Find three suppliers", "keza", "task", [],
+        1, "Find three suppliers", "frank", "task", [],
     )
     assert (first["what"], first["finish_line"]) == (
         "Search for cake-box suppliers in Kigali.", "Three suppliers with prices and a source for each.",
@@ -294,9 +294,9 @@ def test_a_mission_that_is_not_there_is_a_404_everywhere(client):
 
 def test_what_a_mission_cost_is_on_its_page_with_plan_calls_and_unpriced_calls_named(client, home):
     ids = planned(client, home)
-    spend(home, "c1", 0.12, agent="keza", task_id=ids[0])
+    spend(home, "c1", 0.12, agent="frank", task_id=ids[0])
     spend(home, "c2", 0.30, agent="shema", task_id=ids[1])
-    spend(home, "c3", 9.99, agent="keza")                           # keza's own talk, no Task
+    spend(home, "c3", 9.99, agent="frank")                           # frank's own talk, no Task
     in_store(home, lambda store: books_part.Books(store).record_spend(
         call_id="c4", agent="teta", kind="turn", model="plan-model", provider="p", tokens={}, cost_usd=None,
         billing="on_plan", task=ids[2],
@@ -308,7 +308,7 @@ def test_what_a_mission_cost_is_on_its_page_with_plan_calls_and_unpriced_calls_n
     cost = shown(client)["cost"]
 
     assert cost["company"] == pytest.approx(0.42)
-    assert cost["by_agent"] == {"keza": pytest.approx(0.12), "shema": pytest.approx(0.30)}
+    assert cost["by_agent"] == {"frank": pytest.approx(0.12), "shema": pytest.approx(0.30)}
     assert (cost["on_plan_calls"], cost["on_plan_by_agent"]) == (1, {"teta": 1})
     assert (cost["unpriced_calls"], cost["unpriced_models"], cost["unpriced_by_agent"]) == (1, ["new-model"], {"teta": 1})
 
@@ -317,7 +317,7 @@ def test_what_a_mission_cost_is_on_its_page_with_plan_calls_and_unpriced_calls_n
 
 
 def test_after_a_restart_the_page_shows_what_is_done_what_runs_and_what_failed(client, home, kb, conn):
-    third = task("Write the page", "keza")
+    third = task("Write the page", "frank")
     ids = planned(client, home, {**PLAN, "tasks": [task(), task("Compare the prices", "shema"), third]})
     finish(kb, conn, ids[0], summary="Three suppliers found.")
     start(kb, conn, ids[1])
@@ -386,9 +386,9 @@ def test_when_the_task_board_cannot_be_reached_the_mission_says_so_and_shows_wha
 # ── Review Focus 3: a Budget reached during a Mission ────────────────────────
 
 
-def a_budget_stops_keza_inside(task_id: str, home: Path, monkeypatch) -> None:
-    """keza has used up its Budget, and Hermes starts its Task: JoyBot refuses the turn."""
-    spend(home, "over", 5.0, agent="keza")
+def a_budget_stops_frank_inside(task_id: str, home: Path, monkeypatch) -> None:
+    """frank has used up its Budget, and Hermes starts its Task: JoyBot refuses the turn."""
+    spend(home, "over", 5.0, agent="frank")
     monkeypatch.setenv("HERMES_KANBAN_TASK", task_id)
     assert guard.before_turn(session_id="w1")["action"] == "block"
     monkeypatch.delenv("HERMES_KANBAN_TASK")
@@ -396,7 +396,7 @@ def a_budget_stops_keza_inside(task_id: str, home: Path, monkeypatch) -> None:
 
 def test_a_budget_reached_during_a_mission_stops_its_tasks_and_the_mission_waits_for_a_budget(client, home, kb, conn, monkeypatch):
     ids = planned(client, home)
-    a_budget_stops_keza_inside(ids[0], home, monkeypatch)
+    a_budget_stops_frank_inside(ids[0], home, monkeypatch)
     run_dies(kb, conn, ids[0])
     run_dies(kb, conn, ids[0])                                      # Hermes tried twice and parked it
 
@@ -414,8 +414,8 @@ def test_a_task_parked_by_a_budget_starts_again_once_the_budget_is_raised_and_on
     client, home, kb, conn, monkeypatch
 ):
     ids = planned(client, home, {**PLAN, "tasks": [task(), task("Compare the prices", "shema")]})
-    a_budget_stops_keza_inside(ids[0], home, monkeypatch)
-    for one in ids[:2]:                                             # keza's was held back; shema's run just died
+    a_budget_stops_frank_inside(ids[0], home, monkeypatch)
+    for one in ids[:2]:                                             # frank's was held back; shema's run just died
         run_dies(kb, conn, one)
         run_dies(kb, conn, one)
     assert statuses(shown(client)) == ["paused", "failed", "waiting"]
@@ -432,7 +432,7 @@ def test_a_task_parked_by_a_budget_starts_again_once_the_budget_is_raised_and_on
 
 def test_the_list_too_sets_a_parked_task_going_once_the_budget_is_raised(client, home, kb, conn, monkeypatch):
     ids = planned(client, home)
-    a_budget_stops_keza_inside(ids[0], home, monkeypatch)
+    a_budget_stops_frank_inside(ids[0], home, monkeypatch)
     run_dies(kb, conn, ids[0])
     run_dies(kb, conn, ids[0])
     client.put("/budgets", json={"company_per_day": 100, "agent_per_day": 100})
@@ -444,7 +444,7 @@ def test_the_list_too_sets_a_parked_task_going_once_the_budget_is_raised(client,
 
 def test_while_the_budget_is_still_reached_nothing_is_set_going(client, home, kb, conn, monkeypatch):
     ids = planned(client, home)
-    a_budget_stops_keza_inside(ids[0], home, monkeypatch)
+    a_budget_stops_frank_inside(ids[0], home, monkeypatch)
     run_dies(kb, conn, ids[0])
     run_dies(kb, conn, ids[0])
 
@@ -458,7 +458,7 @@ def test_while_the_budget_is_still_reached_nothing_is_set_going(client, home, kb
 
 
 def test_after_a_stop_no_task_starts_running_ones_end_and_no_further_call_is_let_through(client, home, kb, conn, monkeypatch):
-    third = task("Write the page", "keza", after=[2])
+    third = task("Write the page", "frank", after=[2])
     ids = planned(client, home, {**PLAN, "tasks": [task(), task("Compare the prices", "shema"), third]})
     finish(kb, conn, ids[0])
     start(kb, conn, ids[1])
@@ -756,7 +756,7 @@ AS_TEXT = """
 MISSION FINISH LINE: A one-page recommendation with sources.
 REVIEWER: teta
 TASK 1: Find three suppliers
-AGENT: keza
+AGENT: frank
 WHAT: Search for cake-box suppliers in Kigali.
 FINISH LINE: Three suppliers with prices.
 TASK 2: Compare the prices
@@ -780,7 +780,7 @@ def test_a_plan_the_lead_wrote_as_text_becomes_the_missions_tasks(client, home, 
     assert (body["mission"]["state"], body["mission"]["reviewer"]) == ("working", "teta")
     view = shown(client)
     assert [(one["title"], one["agent"]) for one in view["tasks"]] == [
-        ("Find three suppliers", "keza"), ("Compare the prices", "shema"),
+        ("Find three suppliers", "frank"), ("Compare the prices", "shema"),
     ]
     assert statuses(view) == ["ready", "waiting", "waiting"]
     assert in_store(home, lambda store: MissionBooks(store).get(1).lead_session) == "lead-9"
@@ -822,7 +822,7 @@ def test_sending_the_same_text_twice_makes_one_set_of_tasks(client, home, kb, co
 
 SECOND = {
     "finish_line": "Every price has a source that opens.",
-    "tasks": [task("Find the missing sources", "keza"), task("Rewrite the page", "shema", after=[1])],
+    "tasks": [task("Find the missing sources", "frank"), task("Rewrite the page", "shema", after=[1])],
     "reviewer": "teta",
 }
 
@@ -892,7 +892,7 @@ def test_when_the_board_cannot_be_read_the_earlier_round_is_listed_without_state
 def test_a_plan_as_text_may_name_an_agent_by_the_name_the_owner_gave_it(client, home, kb, conn):
     stated(client, plan_as_text=True)
 
-    answer = client.post("/missions/1/plan", json={"text": AS_TEXT.replace("REVIEWER: teta", "REVIEWER: Gwiza")}).json()
+    answer = client.post("/missions/1/plan", json={"text": AS_TEXT.replace("REVIEWER: teta", "REVIEWER: Stella")}).json()
 
     assert (answer["accepted"], answer["mission"]["reviewer"]) == (True, "default")
 

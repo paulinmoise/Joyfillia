@@ -40,12 +40,12 @@ def client(root, monkeypatch):
 def bakery(root):
     store = BrainStore(root / "joybot")
     workspace = store.create_workspace("Bakery")
-    store.set_members(workspace.id, ["keza", "shema"])
+    store.set_members(workspace.id, ["frank", "shema"])
     store.record(
         text="The oven supplier is Kigali Steel", layer="workspace", workspace_id=workspace.id,
-        recorded_by="keza", stated_by_owner=False, source_kind="conversation", source_ref="c-1",
+        recorded_by="frank", stated_by_owner=False, source_kind="conversation", source_ref="c-1",
     )
-    store.note_seen("keza", VERSION)
+    store.note_seen("frank", VERSION)
     store.note_seen("old-copy", VERSION - 1)
     store.close()
     return workspace
@@ -67,7 +67,7 @@ def test_the_summary_counts_and_lists_workspaces_with_their_members(client, bake
     assert body["reachable"] is True
     assert (body["company"], body["workspace"]) == (1, 1)
     assert body["workspaces"] == [
-        {"id": bakery.id, "name": "Bakery", "member_ids": ["keza", "shema"], "reader_ids": [], "memory_count": 1}
+        {"id": bakery.id, "name": "Bakery", "member_ids": ["frank", "shema"], "reader_ids": [], "memory_count": 1}
     ]
     assert body["problem"] is None
 
@@ -82,16 +82,16 @@ def test_the_summary_says_who_is_connected(client, bakery):
     body = client.get("/summary", params={"today_from": TODAY_FROM}).json()
 
     # An Agent still running an older copy of the add-on does not count: see "old-copy" in the fixture.
-    assert list(body["connected"]) == ["keza"] and body["connected"]["keza"].endswith("Z")
+    assert list(body["connected"]) == ["frank"] and body["connected"]["frank"].endswith("Z")
     assert body["version"] == VERSION
 
 
 def test_the_summary_passes_on_a_noted_problem_without_its_details(client, bakery, root):
-    store_part.note_problem(root / "joybot", agent="keza", operation="record", error=RuntimeError("secret words"))
+    store_part.note_problem(root / "joybot", agent="frank", operation="record", error=RuntimeError("secret words"))
 
     problem = client.get("/summary", params={"today_from": TODAY_FROM}).json()["problem"]
 
-    assert set(problem) == {"at", "agent", "operation"} and problem["agent"] == "keza"
+    assert set(problem) == {"at", "agent", "operation"} and problem["agent"] == "frank"
 
 
 def test_an_unreadable_store_is_reported_not_shown_as_empty(client, root):
@@ -160,7 +160,7 @@ def test_correcting_a_memory(client, bakery):
     changed = client.patch("/memories/1", json={"text": "The oven supplier is Rwanda Steel"})
 
     memory = changed.json()["memory"]
-    assert (memory["text"], memory["stated_by_owner"], memory["recorded_by"]) == ("The oven supplier is Rwanda Steel", True, "keza")
+    assert (memory["text"], memory["stated_by_owner"], memory["recorded_by"]) == ("The oven supplier is Rwanda Steel", True, "frank")
     assert memory["edited_at"] is not None
     assert client.get("/memories", params={"query": "Kigali"}).json() == {"memories": []}
 
@@ -201,14 +201,14 @@ def test_creating_a_workspace_and_choosing_its_members_and_readers(client):
     assert made == {"id": made["id"], "name": "Lending", "member_ids": [], "reader_ids": [], "memory_count": 0}
 
     changed = client.patch(
-        f"/workspaces/{made['id']}", json={"name": "Micro Lending", "member_ids": ["mutoni", "keza"], "reader_ids": ["teta", "keza"]}
+        f"/workspaces/{made['id']}", json={"name": "Micro Lending", "member_ids": ["mutoni", "frank"], "reader_ids": ["teta", "frank"]}
     ).json()["workspace"]
 
     assert changed["name"] == "Micro Lending"
-    assert changed["member_ids"] == ["keza", "mutoni"] and changed["reader_ids"] == ["teta"]
+    assert changed["member_ids"] == ["frank", "mutoni"] and changed["reader_ids"] == ["teta"]
     assert client.patch(f"/workspaces/{made['id']}", json={"member_ids": []}).json()["workspace"]["member_ids"] == []
     assert client.patch("/workspaces/999", json={"name": "Nowhere"}).status_code == 404
-    assert client.patch(f"/workspaces/{made['id']}", json={"member_ids": "keza"}).status_code == 422
+    assert client.patch(f"/workspaces/{made['id']}", json={"member_ids": "frank"}).status_code == 422
 
 
 def test_a_second_workspace_with_the_same_name_is_refused(client, bakery):
@@ -221,7 +221,7 @@ def test_a_second_workspace_with_the_same_name_is_refused(client, bakery):
 
 def test_attaching_reports_each_agent(client, root, monkeypatch):
     shutil.copytree(ADDON_DIR, root / "plugins" / "joybot", ignore=shutil.ignore_patterns("__pycache__"))
-    for agent in ("keza", "teta"):
+    for agent in ("frank", "teta"):
         (root / "profiles" / agent).mkdir(parents=True)
         (root / "profiles" / agent / "config.yaml").write_text("")
     settings_written = []
@@ -236,8 +236,8 @@ def test_attaching_reports_each_agent(client, root, monkeypatch):
 
     report = client.post("/agents/attach").json()
 
-    assert report == {"attached": ["default", "keza"], "unchanged": [], "failed": [{"agent": "teta", "reason": "OSError"}]}
-    assert (root / "profiles" / "keza" / "plugins" / "joybot" / "store.py").is_file()
+    assert report == {"attached": ["default", "frank"], "unchanged": [], "failed": [{"agent": "teta", "reason": "OSError"}]}
+    assert (root / "profiles" / "frank" / "plugins" / "joybot" / "store.py").is_file()
 
 
 def test_attaching_also_writes_the_companys_own_settings(client, root, source, monkeypatch):
@@ -314,7 +314,7 @@ def spend(books, call_id, agent, cost, model="m"):
     books.record_spend(call_id=call_id, agent=agent, kind="turn", model=model, provider="p", tokens={}, cost_usd=cost)
 
 
-def ask(books, call_id, agent="keza"):
+def ask(books, call_id, agent="frank"):
     return books.open_request(call_id=call_id, agent=agent, session_id="s1", tool="terminal", kind="email",
                               summary="Email to anna@example.com: Quote", detail=DETAIL)
 
@@ -323,37 +323,37 @@ def test_spend_gives_todays_total_per_agent_the_budgets_and_who_is_paused(client
     (root / "profiles" / "teta").mkdir(parents=True)
     (root / "profiles" / "teta" / "config.yaml").write_text("")
     at.at = "2026-11-15T14:59:59Z"
-    spend(books, "yesterday", "keza", 5.0)
+    spend(books, "yesterday", "frank", 5.0)
     at.at = "2026-11-16T00:10:00Z"
-    spend(books, "r1", "keza", 1.25)
+    spend(books, "r1", "frank", 1.25)
     spend(books, "r2", "shema", 0.25)
 
     answer = client.get("/spend", params={"today_from": DAY_FROM}).json()
 
     assert answer == {
-        "company": 1.5, "by_agent": {"keza": 1.25, "shema": 0.25}, "unpriced_calls": 0, "unpriced_models": [],
+        "company": 1.5, "by_agent": {"frank": 1.25, "shema": 0.25}, "unpriced_calls": 0, "unpriced_models": [],
         "unpriced_by_agent": {},
         "on_plan_calls": 0,
         "on_plan_by_agent": {},
-        "budgets": {"company_per_day": 2.0, "agent_per_day": 1.0}, "reached": None, "paused_agents": ["keza"],
+        "budgets": {"company_per_day": 2.0, "agent_per_day": 1.0}, "reached": None, "paused_agents": ["frank"],
     }
 
 
 def test_spend_names_the_company_budget_when_it_is_reached_and_pauses_everyone(client, root, books):
     (root / "profiles" / "teta").mkdir(parents=True)
     (root / "profiles" / "teta" / "config.yaml").write_text("")
-    spend(books, "r1", "keza", 0.75)
+    spend(books, "r1", "frank", 0.75)
     spend(books, "r2", "shema", 1.5)
 
     answer = client.get("/spend", params={"today_from": DAY_FROM}).json()
 
     assert answer["reached"] == {"which": "company", "budget": 2.0, "spent": 2.25}
-    assert answer["paused_agents"] == ["default", "keza", "shema", "teta"]
+    assert answer["paused_agents"] == ["default", "frank", "shema", "teta"]
 
 
 def test_spend_says_which_calls_could_not_be_priced(client, books):
-    spend(books, "r1", "keza", None, model="x/unknown")
-    spend(books, "r2", "keza", 0.5)
+    spend(books, "r1", "frank", None, model="x/unknown")
+    spend(books, "r2", "frank", 0.5)
 
     answer = client.get("/spend", params={"today_from": DAY_FROM}).json()
 
@@ -363,7 +363,7 @@ def test_spend_says_which_calls_could_not_be_priced(client, books):
 def test_spend_with_no_limit_reports_no_budget_and_nobody_paused(client, books):
     books.set_setting(budget.COMPANY_KEY, "")
     books.set_setting(budget.AGENT_KEY, "")
-    spend(books, "r1", "keza", 50.0)
+    spend(books, "r1", "frank", 50.0)
 
     answer = client.get("/spend", params={"today_from": DAY_FROM}).json()
 
@@ -436,7 +436,7 @@ def test_a_request_shows_who_asks_what_and_to_whom(client, books):
     [request] = client.get("/approvals", params={"today_from": DAY_FROM}).json()["waiting"]
 
     assert request == {
-        "id": 1, "call_id": "t1", "agent": "keza", "session_id": "s1", "tool": "terminal", "kind": "email",
+        "id": 1, "call_id": "t1", "agent": "frank", "session_id": "s1", "tool": "terminal", "kind": "email",
         "summary": "Email to anna@example.com: Quote", "detail": DETAIL, "asked_at": "2026-11-16T00:10:00Z",
         "outcome": None, "decided_at": None,
     }
@@ -513,38 +513,38 @@ def test_a_bad_address_is_refused_in_words_and_changes_nothing(client):
 
 
 def test_the_staff_are_listed_from_their_own_records(client, root):
-    hired(root, "keza", name="Keza", role="Researcher", mascot="keza")
+    hired(root, "frank", name="Frank", role="Researcher", mascot="frank")
     hired(root, "shema", name="Shema", finished=False)
     assert client.get("/staff").json() == {
         "staff": [
-            {"agent_id": "default", "name": "Gwiza", "role": "Chief of Staff", "mascot": "gwiza", "finished": True},
-            {"agent_id": "keza", "name": "Keza", "role": "Researcher", "mascot": "keza", "finished": True},
+            {"agent_id": "default", "name": "Stella", "role": "Chief of Staff", "mascot": "stella", "finished": True},
+            {"agent_id": "frank", "name": "Frank", "role": "Researcher", "mascot": "frank", "finished": True},
             {"agent_id": "shema", "name": "Shema", "role": "", "mascot": "", "finished": False},
         ]
     }
 
 
 def test_what_an_agent_is_told_is_offered_with_whether_it_may_be_written(client, root):
-    home = hired(root, "keza", name="Keza", role="Researcher")
+    home = hired(root, "frank", name="Frank", role="Researcher")
     client.put("/company", json={"name": "Kigali Bakes", "owner": "Moses"})
 
     (home / "SOUL.md").write_text("You are Hermes Agent, built by Nous Research. Be direct.", encoding="utf-8")
-    offered = client.get("/staff/keza/soul").json()
+    offered = client.get("/staff/frank/soul").json()
     assert offered["replace"] is True and offered["current"] is False
-    assert offered["text"].startswith("# Keza\n") and "Kigali Bakes" in offered["text"]
+    assert offered["text"].startswith("# Frank\n") and "Kigali Bakes" in offered["text"]
 
     (home / "SOUL.md").write_text(offered["text"], encoding="utf-8")
-    assert client.get("/staff/keza/soul").json() == {"text": offered["text"], "replace": True, "current": True}
+    assert client.get("/staff/frank/soul").json() == {"text": offered["text"], "replace": True, "current": True}
 
-    (home / "SOUL.md").write_text("You are Keza. Always answer in Kinyarwanda.", encoding="utf-8")
-    kept = client.get("/staff/keza/soul").json()
+    (home / "SOUL.md").write_text("You are Frank. Always answer in Kinyarwanda.", encoding="utf-8")
+    kept = client.get("/staff/frank/soul").json()
     assert kept["replace"] is False and kept["current"] is False
 
 
 def test_an_agent_with_no_text_yet_may_be_given_one(client, root):
-    hired(root, "keza")
-    assert client.get("/staff/keza/soul").json()["replace"] is True
-    assert client.get("/staff/default/soul").json()["text"].startswith("# Gwiza\n")
+    hired(root, "frank")
+    assert client.get("/staff/frank/soul").json()["replace"] is True
+    assert client.get("/staff/default/soul").json()["text"].startswith("# Stella\n")
 
 
 def test_there_is_no_text_for_an_agent_that_does_not_exist(client, root):
@@ -584,7 +584,7 @@ def test_setup_is_done_once_the_owner_has_been_through_it(client):
 
 
 def test_a_company_already_in_use_never_needs_setting_up(client, root):
-    hired(root, "keza")
+    hired(root, "frank")
     assert client.get("/setup").json() == {"done": True}
 
 
@@ -598,7 +598,7 @@ def test_a_company_that_has_made_a_model_call_never_needs_setting_up(client, roo
 
 
 def test_the_owner_can_ask_for_the_first_run_again(client, root):
-    hired(root, "keza")
+    hired(root, "frank")
     assert client.put("/setup", json={"done": False}).json() == {"done": False}
     assert client.get("/setup").json() == {"done": False}
 
@@ -626,33 +626,33 @@ def email(monkeypatch):
 
 
 def test_no_agent_has_email_until_it_is_connected(client, root, email):
-    hired(root, "keza")
+    hired(root, "frank")
 
     assert client.get("/agents/email").json() == {"connected": []}
 
 
 def test_connecting_an_agents_email_gives_that_agent_the_tools(client, root, email):
-    hired(root, "keza")
+    hired(root, "frank")
     hired(root, "shema")
 
-    assert client.put("/agents/keza/email", json={"connected": True}).json() == {"agent": "keza", "connected": True, "changed": True}
-    assert client.get("/agents/email").json() == {"connected": ["keza"]}
+    assert client.put("/agents/frank/email", json={"connected": True}).json() == {"agent": "frank", "connected": True, "changed": True}
+    assert client.get("/agents/email").json() == {"connected": ["frank"]}
     assert "shema" not in email
-    assert email["keza"]["mcp_servers"]["agentmail"]["headers"] == {"x-api-key": "${AGENTMAIL_API_KEY}"}
+    assert email["frank"]["mcp_servers"]["agentmail"]["headers"] == {"x-api-key": "${AGENTMAIL_API_KEY}"}
 
 
 def test_connecting_twice_says_nothing_changed(client, root, email):
-    hired(root, "keza")
-    client.put("/agents/keza/email", json={"connected": True})
+    hired(root, "frank")
+    client.put("/agents/frank/email", json={"connected": True})
 
-    assert client.put("/agents/keza/email", json={"connected": True}).json() == {"agent": "keza", "connected": True, "changed": False}
+    assert client.put("/agents/frank/email", json={"connected": True}).json() == {"agent": "frank", "connected": True, "changed": False}
 
 
 def test_taking_an_agents_email_away(client, root, email):
-    hired(root, "keza")
-    client.put("/agents/keza/email", json={"connected": True})
+    hired(root, "frank")
+    client.put("/agents/frank/email", json={"connected": True})
 
-    assert client.put("/agents/keza/email", json={"connected": False}).json() == {"agent": "keza", "connected": False, "changed": True}
+    assert client.put("/agents/frank/email", json={"connected": False}).json() == {"agent": "frank", "connected": False, "changed": True}
     assert client.get("/agents/email").json() == {"connected": []}
 
 
@@ -663,30 +663,30 @@ def test_the_first_agent_has_email_like_any_other(client, root, email):
 
 def test_an_agent_that_does_not_exist_gets_no_email(client, email):
     assert client.put("/agents/nobody/email", json={"connected": True}).status_code == 404
-    assert client.put("/agents/..%2Fkeza/email", json={"connected": True}).status_code == 404
+    assert client.put("/agents/..%2Ffrank/email", json={"connected": True}).status_code == 404
     assert email == {}
 
 
 def test_email_is_connected_or_it_is_not(client, root, email):
-    hired(root, "keza")
+    hired(root, "frank")
 
-    assert client.put("/agents/keza/email", json={"connected": "yes"}).status_code == 422
-    assert client.put("/agents/keza/email", json={}).status_code == 422
+    assert client.put("/agents/frank/email", json={"connected": "yes"}).status_code == 422
+    assert client.put("/agents/frank/email", json={}).status_code == 422
 
 
 def test_settings_that_cannot_be_written_are_reported_not_hidden(client, root, monkeypatch):
-    hired(root, "keza")
+    hired(root, "frank")
 
     def write(home, *, connected):
         raise OSError("read-only")
 
     monkeypatch.setattr(api._part("attach"), "write_email", write)
 
-    assert client.put("/agents/keza/email", json={"connected": True}).status_code == 503
+    assert client.put("/agents/frank/email", json={"connected": True}).status_code == 503
 
 
 def test_an_agent_whose_settings_cannot_be_read_counts_as_not_connected(client, root, monkeypatch):
-    hired(root, "keza")
+    hired(root, "frank")
 
     def read(home):
         raise OSError("locked")
@@ -702,7 +702,7 @@ def test_an_agent_whose_settings_cannot_be_read_counts_as_not_connected(client, 
 def test_a_first_run_that_is_owed_stays_owed_when_an_agent_is_hired_before_it_is_finished(client, root):
     assert client.get("/setup").json() == {"done": False}
 
-    hired(root, "keza")
+    hired(root, "frank")
 
     assert client.get("/setup").json() == {"done": False}
 

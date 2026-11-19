@@ -35,7 +35,7 @@ export type Segment = 'done' | 'todo' | { active: string }
 
 /**
  * One segment per Task. Finished Tasks are ink, the one being worked on takes
- * the colour of the Agent doing it (pass a class such as `bg-agent-keza`).
+ * the colour of the Agent doing it (pass a class such as `bg-agent-frank`).
  */
 export function SegmentBar({ segments, label, className }: { segments: Segment[]; label: string; className?: string }) {
   const done = segments.filter(s => s === 'done').length

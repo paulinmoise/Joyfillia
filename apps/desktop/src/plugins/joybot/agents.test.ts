@@ -5,7 +5,7 @@ import {
   CHIEF_OF_STAFF_ID,
   faceOf,
   groupByWorkspace,
-  type GwizaAgent,
+  type JoyAgent,
   mascotFor,
   placeInWorkspaces,
   type ProfileRow,
@@ -17,94 +17,94 @@ import { MASCOT_NAMES } from './ui/mascots/names'
 
 const NOW = 1_800_000_000_000
 const ctx = (waiting: string[] = []) => ({ now: NOW, waiting: new Set(waiting) })
-const agent = (row: ProfileRow, waiting: string[] = []): GwizaAgent => toAgent(row, ctx(waiting))
+const agent = (row: ProfileRow, waiting: string[] = []): JoyAgent => toAgent(row, ctx(waiting))
 
 describe('toAgent', () => {
   it('uses the display name when there is one', () => {
-    expect(agent({ name: 'keza', display_name: 'Keza' }).name).toBe('Keza')
+    expect(agent({ name: 'frank', display_name: 'Frank' }).name).toBe('Frank')
   })
 
   it('goes by its id, written as a name, when nobody named it', () => {
-    expect(agent({ name: 'keza' }).name).toBe('Keza')
-    expect(agent({ name: 'keza', display_name: null }).name).toBe('Keza')
-    expect(agent({ name: 'keza', display_name: '  ' }).name).toBe('Keza')
+    expect(agent({ name: 'frank' }).name).toBe('Frank')
+    expect(agent({ name: 'frank', display_name: null }).name).toBe('Frank')
+    expect(agent({ name: 'frank', display_name: '  ' }).name).toBe('Frank')
   })
 
   it('keeps the profile name as the id', () => {
-    expect(agent({ name: 'keza', display_name: 'Keza' }).id).toBe('keza')
+    expect(agent({ name: 'frank', display_name: 'Frank' }).id).toBe('frank')
   })
 
   it('reads the role from the roster title', () => {
-    expect(agent({ name: 'keza', ui_meta: { 'hermes-bots': { title: 'Researcher' } } }).role).toBe('Researcher')
+    expect(agent({ name: 'frank', ui_meta: { 'hermes-bots': { title: 'Researcher' } } }).role).toBe('Researcher')
   })
 
   it('has an empty role when nothing usable is stored', () => {
-    expect(agent({ name: 'keza' }).role).toBe('')
-    expect(agent({ name: 'keza', ui_meta: null }).role).toBe('')
-    expect(agent({ name: 'keza', ui_meta: { 'hermes-bots': { title: 7 } } }).role).toBe('')
-    expect(agent({ name: 'keza', ui_meta: { 'hermes-bots': 'broken' } }).role).toBe('')
+    expect(agent({ name: 'frank' }).role).toBe('')
+    expect(agent({ name: 'frank', ui_meta: null }).role).toBe('')
+    expect(agent({ name: 'frank', ui_meta: { 'hermes-bots': { title: 7 } } }).role).toBe('')
+    expect(agent({ name: 'frank', ui_meta: { 'hermes-bots': 'broken' } }).role).toBe('')
   })
 
   it('uses the saved mascot when it is a real one', () => {
-    expect(agent({ name: 'keza', ui_meta: { joybot: { mascot: 'teta' } } }).mascot).toBe('teta')
+    expect(agent({ name: 'frank', ui_meta: { joybot: { mascot: 'teta' } } }).mascot).toBe('teta')
   })
 
   it('picks a mascot from the id when the saved one is missing or unknown', () => {
-    const fallback = mascotFor('keza')
+    const fallback = mascotFor('frank')
 
-    expect(agent({ name: 'keza' }).mascot).toBe(fallback)
-    expect(agent({ name: 'keza', ui_meta: { joybot: { mascot: 'dragon' } } }).mascot).toBe(fallback)
-    expect(agent({ name: 'keza', ui_meta: { joybot: { mascot: 42 } } }).mascot).toBe(fallback)
+    expect(agent({ name: 'frank' }).mascot).toBe(fallback)
+    expect(agent({ name: 'frank', ui_meta: { joybot: { mascot: 'dragon' } } }).mascot).toBe(fallback)
+    expect(agent({ name: 'frank', ui_meta: { joybot: { mascot: 42 } } }).mascot).toBe(fallback)
   })
 
   it('ignores a Workspace saved in ui_meta: the Brain\'s register is the one record of who is where', () => {
     const row: ProfileRow = {
-      name: 'keza',
+      name: 'frank',
       ui_meta: { joybot: { workspace: 'MenyaAI' }, 'hermes-bots': { sectionName: 'Old folder' } }
     }
 
     expect(agent(row).workspace).toBeNull()
-    expect(agent({ name: 'keza' }).workspace).toBeNull()
+    expect(agent({ name: 'frank' }).workspace).toBeNull()
   })
 
   it('is working while a worker reported in just inside the window, and idle just outside it', () => {
     expect(WORKING_WINDOW_MS).toBe(150_000)
-    expect(agent({ name: 'keza', workerActiveAt: NOW - 149_000 }).state).toBe('working')
-    expect(agent({ name: 'keza', workerActiveAt: NOW - 151_000 }).state).toBe('idle')
-    expect(agent({ name: 'keza', workerActiveAt: null }).state).toBe('idle')
-    expect(agent({ name: 'keza' }).state).toBe('idle')
+    expect(agent({ name: 'frank', workerActiveAt: NOW - 149_000 }).state).toBe('working')
+    expect(agent({ name: 'frank', workerActiveAt: NOW - 151_000 }).state).toBe('idle')
+    expect(agent({ name: 'frank', workerActiveAt: null }).state).toBe('idle')
+    expect(agent({ name: 'frank' }).state).toBe('idle')
   })
 
   it('is working while a conversation of its own is mid-reply', () => {
-    expect(agent({ name: 'keza', busy: true }).state).toBe('working')
-    expect(agent({ name: 'keza', busy: false }).state).toBe('idle')
+    expect(agent({ name: 'frank', busy: true }).state).toBe('working')
+    expect(agent({ name: 'frank', busy: false }).state).toBe('idle')
   })
 
   it('is not working just because it spoke recently', () => {
     // A reply that finished 100 s ago is over; only `busy` or a live worker means work is going on.
-    const row: ProfileRow = { name: 'keza', lastActiveAt: NOW - 100_000 }
+    const row: ProfileRow = { name: 'frank', lastActiveAt: NOW - 100_000 }
 
     expect(agent(row).state).toBe('idle')
     expect(agent(row).lastActive).toBe('1m')
   })
 
   it('needs the Owner when it is waiting, even while working', () => {
-    expect(agent({ name: 'keza', busy: true }, ['keza']).state).toBe('needs-owner')
-    expect(agent({ name: 'keza', workerActiveAt: NOW - 1_000 }, ['keza']).state).toBe('needs-owner')
-    expect(agent({ name: 'keza' }, ['keza']).state).toBe('needs-owner')
-    expect(agent({ name: 'keza' }, ['shema']).state).toBe('idle')
+    expect(agent({ name: 'frank', busy: true }, ['frank']).state).toBe('needs-owner')
+    expect(agent({ name: 'frank', workerActiveAt: NOW - 1_000 }, ['frank']).state).toBe('needs-owner')
+    expect(agent({ name: 'frank' }, ['frank']).state).toBe('needs-owner')
+    expect(agent({ name: 'frank' }, ['shema']).state).toBe('idle')
   })
 
   it('shows the first line of the last message as the status', () => {
-    expect(agent({ name: 'keza', lastMessagePreview: 'Reading seller pages\nand more' }).status).toBe('Reading seller pages')
-    expect(agent({ name: 'keza', lastMessagePreview: '  Comparing prices  ' }).status).toBe('Comparing prices')
-    expect(agent({ name: 'keza', lastMessagePreview: null }).status).toBe('')
-    expect(agent({ name: 'keza' }).status).toBe('')
+    expect(agent({ name: 'frank', lastMessagePreview: 'Reading seller pages\nand more' }).status).toBe('Reading seller pages')
+    expect(agent({ name: 'frank', lastMessagePreview: '  Comparing prices  ' }).status).toBe('Comparing prices')
+    expect(agent({ name: 'frank', lastMessagePreview: null }).status).toBe('')
+    expect(agent({ name: 'frank' }).status).toBe('')
   })
 
   it('carries the conversation id through', () => {
-    expect(agent({ name: 'keza', chatSessionId: 'abc' }).chatSessionId).toBe('abc')
-    expect(agent({ name: 'keza' }).chatSessionId).toBeNull()
+    expect(agent({ name: 'frank', chatSessionId: 'abc' }).chatSessionId).toBe('abc')
+    expect(agent({ name: 'frank' }).chatSessionId).toBeNull()
   })
 
   it('returns a complete Agent from a row with only a name', () => {
@@ -130,13 +130,13 @@ describe('toAgent', () => {
 
 describe('mascotFor', () => {
   it('gives the same mascot for the same id every time', () => {
-    expect(mascotFor('keza')).toBe(mascotFor('keza'))
+    expect(mascotFor('frank')).toBe(mascotFor('frank'))
   })
 
   it('never gives the Chief of Staff or the Helper drawing', () => {
     const picks = 'abcdefghijklmnopqrstuvwxyz'.split('').map(mascotFor)
 
-    expect(picks).not.toContain('gwiza')
+    expect(picks).not.toContain('stella')
     expect(picks).not.toContain('helper')
 
     for (const pick of picks) {
@@ -151,18 +151,18 @@ describe('mascotFor', () => {
 
 describe('faceOf', () => {
   it('gives the first Agent the Chief of Staff mascot until the Owner picks another', () => {
-    expect(faceOf(CHIEF_OF_STAFF_ID)).toBe('gwiza')
+    expect(faceOf(CHIEF_OF_STAFF_ID)).toBe('stella')
     expect(faceOf(CHIEF_OF_STAFF_ID, 'teta')).toBe('teta')
   })
 
   it('uses the saved mascot when it is one of ours, else the stable default', () => {
-    expect(faceOf('keza', 'shema')).toBe('shema')
-    expect(faceOf('keza', 'unicorn')).toBe(mascotFor('keza'))
-    expect(faceOf('keza')).toBe(mascotFor('keza'))
+    expect(faceOf('frank', 'shema')).toBe('shema')
+    expect(faceOf('frank', 'unicorn')).toBe(mascotFor('frank'))
+    expect(faceOf('frank')).toBe(mascotFor('frank'))
   })
 
   it('is the mascot the sidebar shows for that Agent', () => {
-    for (const id of ['keza', 'teta', 'a-very-long-agent-name', 'x']) {
+    for (const id of ['frank', 'teta', 'a-very-long-agent-name', 'x']) {
       expect(toAgent({ name: id }, { now: 0, waiting: new Set() }).mascot).toBe(faceOf(id))
     }
   })
@@ -188,11 +188,11 @@ describe('relativeAge', () => {
 })
 
 describe('groupByWorkspace', () => {
-  const make = (id: string, workspace: string | null, state: GwizaAgent['state'] = 'idle'): GwizaAgent => ({
+  const make = (id: string, workspace: string | null, state: JoyAgent['state'] = 'idle'): JoyAgent => ({
     id,
     name: id,
     role: '',
-    mascot: 'keza',
+    mascot: 'frank',
     workspace,
     status: '',
     state,
@@ -228,11 +228,11 @@ describe('groupByWorkspace', () => {
 })
 
 describe('placeInWorkspaces', () => {
-  const staff = (id: string, workspace: null | string = null): GwizaAgent => ({
+  const staff = (id: string, workspace: null | string = null): JoyAgent => ({
     id,
     name: id,
     role: '',
-    mascot: 'keza',
+    mascot: 'frank',
     workspace,
     status: '',
     state: 'idle',
@@ -240,11 +240,11 @@ describe('placeInWorkspaces', () => {
     chatSessionId: null
   })
 
-  const BAKERY = { name: 'Bakery', memberIds: ['keza', 'shema'] }
-  const LENDING = { name: 'Lending', memberIds: ['keza', 'mutoni'] }
+  const BAKERY = { name: 'Bakery', memberIds: ['frank', 'shema'] }
+  const LENDING = { name: 'Lending', memberIds: ['frank', 'mutoni'] }
 
   it('puts each Agent under the first Workspace that lists it', () => {
-    const placed = placeInWorkspaces([staff('keza'), staff('shema'), staff('mutoni')], [BAKERY, LENDING])
+    const placed = placeInWorkspaces([staff('frank'), staff('shema'), staff('mutoni')], [BAKERY, LENDING])
 
     expect(placed.map(agent => agent.workspace)).toEqual(['Bakery', 'Bakery', 'Lending'])
   })
@@ -261,18 +261,18 @@ describe('placeInWorkspaces', () => {
   })
 
   it('changes nothing else about an Agent', () => {
-    const keza = { ...staff('keza'), name: 'Keza', role: 'Researcher', state: 'working' as const }
+    const frank = { ...staff('frank'), name: 'Frank', role: 'Researcher', state: 'working' as const }
 
-    expect(placeInWorkspaces([keza], [BAKERY])[0]).toEqual({ ...keza, workspace: 'Bakery' })
+    expect(placeInWorkspaces([frank], [BAKERY])[0]).toEqual({ ...frank, workspace: 'Bakery' })
   })
 })
 
 describe('asChiefOfStaff', () => {
-  const base: GwizaAgent = {
+  const base: JoyAgent = {
     id: 'default',
     name: 'default',
     role: '',
-    mascot: 'keza',
+    mascot: 'frank',
     workspace: 'MenyaAI',
     status: 'Hello',
     state: 'working',
@@ -280,14 +280,14 @@ describe('asChiefOfStaff', () => {
     chatSessionId: 'c1'
   }
 
-  const labels = { name: 'Gwiza', role: 'Chief of Staff' }
+  const labels = { name: 'Stella', role: 'Chief of Staff' }
 
   it("gives the Company's first Agent its name, role and mascot, in no Workspace", () => {
-    expect(asChiefOfStaff({ ...base, mascot: 'gwiza' }, labels)).toEqual({
+    expect(asChiefOfStaff({ ...base, mascot: 'stella' }, labels)).toEqual({
       ...base,
-      name: 'Gwiza',
+      name: 'Stella',
       role: 'Chief of Staff',
-      mascot: 'gwiza',
+      mascot: 'stella',
       workspace: null
     })
   })
@@ -297,8 +297,8 @@ describe('asChiefOfStaff', () => {
 
     expect(renamed.name).toBe('Imena')
     expect(renamed.role).toBe('Right hand')
-    // The mascot is whatever `faceOf` gave: Gwiza by default, or the Owner's pick.
-    expect(renamed.mascot).toBe('keza')
+    // The mascot is whatever `faceOf` gave: Stella by default, or the Owner's pick.
+    expect(renamed.mascot).toBe('frank')
   })
 })
 
@@ -310,7 +310,7 @@ describe('an Agent whose hiring broke off', () => {
   })
 
   it('is not marked on any other Agent', () => {
-    expect('hiring' in agent({ name: 'keza' })).toBe(false)
-    expect('hiring' in agent({ name: 'keza', ui_meta: { joybot: { finished: true, hiring: { workspaceId: 3 } } } })).toBe(false)
+    expect('hiring' in agent({ name: 'frank' })).toBe(false)
+    expect('hiring' in agent({ name: 'frank', ui_meta: { joybot: { finished: true, hiring: { workspaceId: 3 } } } })).toBe(false)
   })
 })

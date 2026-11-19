@@ -1241,18 +1241,18 @@ export function mergeMultiSourceRoster(
  *  callable alias is 'hermes' — the mention middleware resolves it back to
  *  'default' — so the word 'default' never surfaces in the UI, unless a real
  *  `hermes` profile on the same source holds that handle (`claimDefaultHandles`). */
-// JOYBOT: the first Agent is tagged @gbot, not @hermes. The engine's own word
+// JOYBOT: the first Agent is tagged @joybot, not @hermes. The engine's own word
 // for it is still 'hermes': it tells Agents so, and its relay resolves only
 // that. So 'hermes' stays an accepted form of the tag (`defaultAliasForms`),
 // and the roster handed to the engine's relay goes through `engineBotHandle`.
-export const DEFAULT_HANDLE = 'gbot'
+export const DEFAULT_HANDLE = 'joybot'
 export const ENGINE_DEFAULT_HANDLE = 'hermes'
 
 const isDefaultName = (name: unknown) => String(name || '').trim().toLowerCase() === 'default'
 const isDefaultAlias = (handle: unknown) => handle === DEFAULT_HANDLE || handle === ENGINE_DEFAULT_HANDLE
 
 export function botHandle(name: string, bot?: Partial<RosterRow> | null): string {
-  // A default row's stored 'hermes' or 'gbot' is the alias, re-derived below.
+  // A default row's stored 'hermes' or 'joybot' is the alias, re-derived below.
   if (bot?.handle && bot.handle !== name && !(isDefaultName(name) && isDefaultAlias(bot.handle))) {
     return bot.handle
   }
@@ -1285,7 +1285,7 @@ function claimableRowHandle(bot: Partial<RosterRow>): string {
  *  that profile keeps @hermes and the roster never shows two (the backend's
  *  `tools/bot_mode_probe._handle` applies the same rule). Rows group by
  *  connection; rows without one are the active source.
- *  JOYBOT: a real `gbot` profile holds the first Agent's tag the same way. */
+ *  JOYBOT: a real `joybot` profile holds the first Agent's tag the same way. */
 export function claimDefaultHandles<T extends Partial<RosterRow>>(rows: T[]): T[] {
   const taken = new Set(
     rows.filter(row => isDefaultAlias(String(row?.name || '').trim())).map(row => String(row?.connectionId || ''))

@@ -964,8 +964,8 @@ describe('threads', () => {
 })
 
 describe('turn prompt', () => {
-  // JOYBOT: the first Agent is tagged @gbot.
-  it('addresses the default profile as @gbot', async () => {
+  // JOYBOT: the first Agent is tagged @joybot.
+  it('addresses the default profile as @joybot', async () => {
     const { rounds } = await loadRoom()
     const { buildGroupChatTurnPrompt } = await import('./group-round-prompt')
 
@@ -981,7 +981,7 @@ describe('turn prompt', () => {
       viewer: { name: 'default', title: '' }
     })
 
-    expect(own).toMatch(/You are @gbot,/)
+    expect(own).toMatch(/You are @joybot,/)
     expect(own).not.toMatch(/@default\b/)
 
     const peer = buildGroupChatTurnPrompt({
@@ -991,7 +991,7 @@ describe('turn prompt', () => {
       viewer: { name: 'builder', title: '' }
     })
 
-    expect(peer).toMatch(/group chat with @gbot/)
+    expect(peer).toMatch(/group chat with @joybot/)
   })
 
   // #89720: a renamed primary is @bobby to the roster, autocomplete and the

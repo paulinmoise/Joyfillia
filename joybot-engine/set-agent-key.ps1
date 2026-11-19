@@ -2,13 +2,13 @@
 #
 # You run this yourself, in a PowerShell window, so the key is typed by you and seen by nobody else:
 #
-#   pwsh "<this repository>\joybot-engine\set-agent-key.ps1" -Agent keza -Name AGENTMAIL_API_KEY -DataFolder "<the data folder>"
+#   pwsh "<this repository>\joybot-engine\set-agent-key.ps1" -Agent frank -Name AGENTMAIL_API_KEY -DataFolder "<the data folder>"
 #
 # It asks for the key with hidden typing and hands it to Hermes's own command, which keeps it
 # in that Agent's key file the way Hermes keeps every key. Nothing is printed but "Saved".
 [CmdletBinding()]
 param(
-    # The Agent's id as the engine knows it: default (Gwiza), keza, shema, ...
+    # The Agent's id as the engine knows it: default (Stella), frank, shema, ...
     [Parameter(Mandatory = $true)][string]$Agent,
     # The key's name, in capitals, as the tool that uses it expects it.
     [Parameter(Mandatory = $true)][ValidatePattern('^[A-Z][A-Z0-9_]{2,63}$')][string]$Name,

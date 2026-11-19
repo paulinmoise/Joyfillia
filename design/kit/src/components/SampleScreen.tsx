@@ -114,7 +114,7 @@ export function SampleScreen({ shot, agent }: { shot: LiveShot; agent: Agent }) 
 
         {/* Tab strip */}
         <rect width="256" height="14" className="fill-track-soft" />
-        <circle cx="9" cy="7" r="2.3" className="fill-agent-gwiza" />
+        <circle cx="9" cy="7" r="2.3" className="fill-agent-stella" />
         <circle cx="16.5" cy="7" r="2.3" className="fill-signal" />
         <circle cx="24" cy="7" r="2.3" className="fill-ok" />
         <path d="M34 14V6.5a3.5 3.5 0 0 1 3.5-3.5h70a3.5 3.5 0 0 1 3.5 3.5V14z" className="fill-white" />

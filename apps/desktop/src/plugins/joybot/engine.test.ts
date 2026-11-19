@@ -8,12 +8,12 @@ const only = (profile: EngineProfile, live: EngineLiveSession[] = []) => rows([p
 
 describe('toProfileRows', () => {
   it('converts the engine’s seconds to milliseconds', () => {
-    expect(only({ name: 'keza', last_session: { id: 's1', last_active: SECONDS } }).lastActiveAt).toBe(SECONDS * 1000)
+    expect(only({ name: 'frank', last_session: { id: 's1', last_active: SECONDS } }).lastActiveAt).toBe(SECONDS * 1000)
   })
 
   it('takes the newest of its conversations and workers as the last sign of life', () => {
     const row = only({
-      name: 'keza',
+      name: 'frank',
       canonical_session: { id: 'c1', last_active: SECONDS + 5 },
       last_session: { id: 's1', last_active: SECONDS + 60 },
       worker_session: { id: 'w1', last_active: SECONDS + 30 }
@@ -23,14 +23,14 @@ describe('toProfileRows', () => {
   })
 
   it('reports the worker’s own last report separately', () => {
-    const row = only({ name: 'keza', last_session: { id: 's1', last_active: SECONDS + 60 }, worker_session: { id: 'w1', last_active: SECONDS } })
+    const row = only({ name: 'frank', last_session: { id: 's1', last_active: SECONDS + 60 }, worker_session: { id: 'w1', last_active: SECONDS } })
 
     expect(row.workerActiveAt).toBe(SECONDS * 1000)
-    expect(only({ name: 'keza', last_session: { id: 's1', last_active: SECONDS } }).workerActiveAt).toBeNull()
+    expect(only({ name: 'frank', last_session: { id: 's1', last_active: SECONDS } }).workerActiveAt).toBeNull()
   })
 
   it('has no times when the Agent has never done anything', () => {
-    const row = only({ name: 'keza' })
+    const row = only({ name: 'frank' })
 
     expect(row.lastActiveAt).toBeNull()
     expect(row.workerActiveAt).toBeNull()
@@ -38,28 +38,28 @@ describe('toProfileRows', () => {
   })
 
   it('previews its own conversation first, then its latest one', () => {
-    expect(only({ name: 'keza', canonical_session: { id: 'c1', preview: 'From the chat' }, last_session: { id: 's1', preview: 'Other' } }).lastMessagePreview).toBe('From the chat')
-    expect(only({ name: 'keza', canonical_session: { id: 'c1', preview: '' }, last_session: { id: 's1', preview: 'Other' } }).lastMessagePreview).toBe('Other')
-    expect(only({ name: 'keza' }).lastMessagePreview).toBeNull()
+    expect(only({ name: 'frank', canonical_session: { id: 'c1', preview: 'From the chat' }, last_session: { id: 's1', preview: 'Other' } }).lastMessagePreview).toBe('From the chat')
+    expect(only({ name: 'frank', canonical_session: { id: 'c1', preview: '' }, last_session: { id: 's1', preview: 'Other' } }).lastMessagePreview).toBe('Other')
+    expect(only({ name: 'frank' }).lastMessagePreview).toBeNull()
   })
 
   it('points at the newest link of its conversation', () => {
-    expect(only({ name: 'keza', canonical_session: { id: 'c1', resolved_id: 'c9' } }).chatSessionId).toBe('c9')
-    expect(only({ name: 'keza', canonical_session: { id: 'c1' } }).chatSessionId).toBe('c1')
-    expect(only({ name: 'keza' }).chatSessionId).toBeNull()
+    expect(only({ name: 'frank', canonical_session: { id: 'c1', resolved_id: 'c9' } }).chatSessionId).toBe('c9')
+    expect(only({ name: 'frank', canonical_session: { id: 'c1' } }).chatSessionId).toBe('c1')
+    expect(only({ name: 'frank' }).chatSessionId).toBeNull()
   })
 
   it('carries name, display name and saved details through untouched', () => {
     const meta = { joybot: { mascot: 'teta' } }
-    const row = only({ name: 'keza', display_name: 'Keza', ui_meta: meta })
+    const row = only({ name: 'frank', display_name: 'Frank', ui_meta: meta })
 
-    expect(row.name).toBe('keza')
-    expect(row.display_name).toBe('Keza')
+    expect(row.name).toBe('frank')
+    expect(row.display_name).toBe('Frank')
     expect(row.ui_meta).toBe(meta)
   })
 
   it('is busy while one of its conversations is working or starting', () => {
-    const profile: EngineProfile = { name: 'keza', canonical_session: { id: 'c1', resolved_id: 'c9' }, last_session: { id: 's1' } }
+    const profile: EngineProfile = { name: 'frank', canonical_session: { id: 'c1', resolved_id: 'c9' }, last_session: { id: 's1' } }
 
     expect(only(profile, [{ session_key: 'c9', status: 'working' }]).busy).toBe(true)
     expect(only(profile, [{ session_key: 's1', status: 'starting' }]).busy).toBe(true)
@@ -70,7 +70,7 @@ describe('toProfileRows', () => {
   it('lists who is waiting for the Owner', () => {
     const result = rows(
       [
-        { name: 'keza', canonical_session: { id: 'c1' } },
+        { name: 'frank', canonical_session: { id: 'c1' } },
         { name: 'teta', last_session: { id: 't1' } }
       ],
       [
@@ -85,7 +85,7 @@ describe('toProfileRows', () => {
   })
 
   it('ignores conversations with no id and rows with odd values', () => {
-    const profile = { name: 'keza', canonical_session: null, last_session: { preview: 12 }, worker_session: { last_active: 'soon' } } as unknown as EngineProfile
+    const profile = { name: 'frank', canonical_session: null, last_session: { preview: 12 }, worker_session: { last_active: 'soon' } } as unknown as EngineProfile
 
     expect(() => only(profile, [{ session_key: '', status: 'working' }])).not.toThrow()
     expect(only(profile, [{ session_key: '', status: 'working' }]).busy).toBe(false)

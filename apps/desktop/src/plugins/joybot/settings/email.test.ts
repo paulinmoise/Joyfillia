@@ -13,9 +13,9 @@ beforeEach(() => {
 
 describe('emailApi', () => {
   it('lists the Agents that have their email tools', async () => {
-    rest.mockResolvedValue({ connected: ['default', 'keza'] })
+    rest.mockResolvedValue({ connected: ['default', 'frank'] })
 
-    expect(await emailApi.connected()).toEqual(['default', 'keza'])
+    expect(await emailApi.connected()).toEqual(['default', 'frank'])
     expect(rest).toHaveBeenCalledWith('/agents/email?profile=default', undefined)
   })
 
@@ -26,17 +26,17 @@ describe('emailApi', () => {
   })
 
   it('gives one Agent its email tools and says whether anything changed', async () => {
-    rest.mockResolvedValue({ agent: 'keza', connected: true, changed: true })
+    rest.mockResolvedValue({ agent: 'frank', connected: true, changed: true })
 
-    expect(await emailApi.setConnected('keza', true)).toBe(true)
-    expect(rest).toHaveBeenCalledWith('/agents/keza/email?profile=default', { method: 'PUT', body: { connected: true } })
+    expect(await emailApi.setConnected('frank', true)).toBe(true)
+    expect(rest).toHaveBeenCalledWith('/agents/frank/email?profile=default', { method: 'PUT', body: { connected: true } })
   })
 
   it('takes them away', async () => {
-    rest.mockResolvedValue({ agent: 'keza', connected: false, changed: false })
+    rest.mockResolvedValue({ agent: 'frank', connected: false, changed: false })
 
-    expect(await emailApi.setConnected('keza', false)).toBe(false)
-    expect(rest).toHaveBeenCalledWith('/agents/keza/email?profile=default', { method: 'PUT', body: { connected: false } })
+    expect(await emailApi.setConnected('frank', false)).toBe(false)
+    expect(rest).toHaveBeenCalledWith('/agents/frank/email?profile=default', { method: 'PUT', body: { connected: false } })
   })
 
   it('never lets an Agent id reach into another path', async () => {

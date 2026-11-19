@@ -55,7 +55,7 @@ import { type KeybindContribution, KEYBINDS_AREA } from '@/lib/keybinds/actions'
 import { TRANSCRIPT_DIRECTIVE_AREA, type TranscriptDirectiveContribution } from '@/lib/transcript-directives'
 import { setYoloEnabled } from '@/lib/yolo-session'
 // JOYBOT: see the `sessions` pane below.
-import GwizaSidebar from '@/plugins/joybot/shell/Sidebar'
+import JoySidebar from '@/plugins/joybot/shell/Sidebar'
 import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { watchDeadSessionPrune } from '@/store/dead-session-prune'
 import { $interfaceMode, $showsAdvancedChrome, setModeContext, toggleSimpleMode } from '@/store/interface-mode'
@@ -219,7 +219,7 @@ registry.registerMany([
     },
     // JOYBOT: the left pane is JoyBot's own sidebar (logo, Mission Control,
     // Agents by Workspace) in place of Hermes's session list.
-    render: () => <GwizaSidebar />
+    render: () => <JoySidebar />
   },
   {
     id: 'workspace',

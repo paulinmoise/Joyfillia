@@ -8,26 +8,26 @@ afterEach(() => setLooks({}))
 
 describe('a look the Owner just saved', () => {
   it('is shown over the engine\'s list until the list agrees', () => {
-    noteSavedLook('keza', { name: 'Celine', mascot: 'teta' }, T0)
+    noteSavedLook('frank', { name: 'Celine', mascot: 'teta' }, T0)
 
     // The engine's list is refreshed every few seconds and still has the old look.
-    expect(mergeLooks({ keza: { mascot: 'shema' } }, T0 + 1_000)).toEqual({ keza: { name: 'Celine', mascot: 'teta' } })
+    expect(mergeLooks({ frank: { mascot: 'shema' } }, T0 + 1_000)).toEqual({ frank: { name: 'Celine', mascot: 'teta' } })
     // Once it agrees, the list is the truth again.
-    expect(mergeLooks({ keza: { name: 'Celine', mascot: 'teta' } }, T0 + 5_000)).toEqual({ keza: { name: 'Celine', mascot: 'teta' } })
-    expect(mergeLooks({ keza: { name: 'Renamed elsewhere', mascot: 'teta' } }, T0 + 6_000)).toEqual({
-      keza: { name: 'Renamed elsewhere', mascot: 'teta' }
+    expect(mergeLooks({ frank: { name: 'Celine', mascot: 'teta' } }, T0 + 5_000)).toEqual({ frank: { name: 'Celine', mascot: 'teta' } })
+    expect(mergeLooks({ frank: { name: 'Renamed elsewhere', mascot: 'teta' } }, T0 + 6_000)).toEqual({
+      frank: { name: 'Renamed elsewhere', mascot: 'teta' }
     })
   })
 
   it('gives way after a while when the engine never took it', () => {
-    noteSavedLook('keza', { name: 'Celine' }, T0)
+    noteSavedLook('frank', { name: 'Celine' }, T0)
 
-    expect(mergeLooks({ keza: {} }, T0 + PENDING_MS)).toEqual({ keza: {} })
+    expect(mergeLooks({ frank: {} }, T0 + PENDING_MS)).toEqual({ frank: {} })
   })
 
   it('leaves the other Agents as the engine has them', () => {
-    noteSavedLook('keza', { name: 'Celine' }, T0)
+    noteSavedLook('frank', { name: 'Celine' }, T0)
 
-    expect(syncLooks({ keza: {}, teta: { mascot: 'ganza' } }, T0 + 1)).toEqual({ keza: { name: 'Celine' }, teta: { mascot: 'ganza' } })
+    expect(syncLooks({ frank: {}, teta: { mascot: 'ganza' } }, T0 + 1)).toEqual({ frank: { name: 'Celine' }, teta: { mascot: 'ganza' } })
   })
 })

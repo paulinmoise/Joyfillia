@@ -3,8 +3,8 @@ import type { MascotName } from '@/mascots/names'
 // Written out in full so Tailwind can see every class name.
 /** Background in an Agent's colour: its dot, its Task segment, its Workspace badge. */
 export const AGENT_BG: Record<MascotName, string> = {
-  gwiza: 'bg-agent-gwiza',
-  keza: 'bg-agent-keza',
+  stella: 'bg-agent-stella',
+  frank: 'bg-agent-frank',
   shema: 'bg-agent-shema',
   teta: 'bg-agent-teta',
   ganza: 'bg-agent-ganza',
@@ -15,8 +15,8 @@ export const AGENT_BG: Record<MascotName, string> = {
 
 /** The same colour for filled shapes in a drawing. */
 export const AGENT_FILL: Record<MascotName, string> = {
-  gwiza: 'fill-agent-gwiza',
-  keza: 'fill-agent-keza',
+  stella: 'fill-agent-stella',
+  frank: 'fill-agent-frank',
   shema: 'fill-agent-shema',
   teta: 'fill-agent-teta',
   ganza: 'fill-agent-ganza',
@@ -27,8 +27,8 @@ export const AGENT_FILL: Record<MascotName, string> = {
 
 /** The same colour for outlines in a drawing. */
 export const AGENT_STROKE: Record<MascotName, string> = {
-  gwiza: 'stroke-agent-gwiza',
-  keza: 'stroke-agent-keza',
+  stella: 'stroke-agent-stella',
+  frank: 'stroke-agent-frank',
   shema: 'stroke-agent-shema',
   teta: 'stroke-agent-teta',
   ganza: 'stroke-agent-ganza',
@@ -39,8 +39,8 @@ export const AGENT_STROKE: Record<MascotName, string> = {
 
 /** Text that stays readable on `AGENT_BG`. */
 export const AGENT_ON: Record<MascotName, string> = {
-  gwiza: 'text-on-ink',
-  keza: 'text-on-ink',
+  stella: 'text-on-ink',
+  frank: 'text-on-ink',
   shema: 'text-ink',
   teta: 'text-on-ink',
   ganza: 'text-ink',

@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useState } from 'react'
 
-import { faceOf, type GwizaAgent } from '../agents'
+import { faceOf, type JoyAgent } from '../agents'
 import type { ApprovalRequest, Spend } from '../books/api'
 import { budgetReasons, dollars, spentLabel, unpricedReason } from '../books/model'
 import { type Answers, useAnswers } from '../books/useAnswers'
@@ -60,7 +60,7 @@ export function MissionControl() {
   const missionsNeeding = missions.lines.filter(line => needsOwner(line, now.getTime()))
   const needing = requests.length + waiting.length + paused.length + missionsNeeding.length
   const working = liveNow(agents)
-  const chief = agents.find(agent => agent.mascot === 'gwiza')
+  const chief = agents.find(agent => agent.mascot === 'stella')
   // With Agents to show, the greeting, the cards and the message box share the height as on the drawing.
   const staffed = reach === 'ready' && agents.length > 0
 
@@ -109,7 +109,7 @@ export function MissionControl() {
           </Glass>
         ) : agents.length === 0 ? (
           <Glass className="flex flex-col items-center gap-3 px-8 py-6" level="hero">
-            <Mascot mood="idle" name="gwiza" size={72} />
+            <Mascot mood="idle" name="stella" size={72} />
             <Button onClick={openHireAgent} size="md">
               {text.hireFirst}
             </Button>
@@ -152,7 +152,7 @@ function Card({ children, hero, title, trailing }: { children: ReactNode; hero?:
 
 /** One Mission in the list: its Lead's face, the sentence, how far it is, and a mark for what it
  *  wants from the Owner. A finished one steps back, so the ones still moving are read first. */
-function MissionRow({ agents, line, names, now }: { agents: GwizaAgent[]; line: MissionLine; names: Record<string, string>; now: number }) {
+function MissionRow({ agents, line, names, now }: { agents: JoyAgent[]; line: MissionLine; names: Record<string, string>; now: number }) {
   const { mission } = line
   const face = (id: string) => agents.find(agent => agent.id === id)?.mascot ?? faceOf(id)
   const finished = isFinished(mission.state)
@@ -209,7 +209,7 @@ function Missions({
   names,
   now
 }: {
-  agents: GwizaAgent[]
+  agents: JoyAgent[]
   missions: ReturnType<typeof useMissions>
   names: Record<string, string>
   now: number
@@ -257,14 +257,14 @@ function NeedsYou({
   requests,
   waiting
 }: {
-  agents: GwizaAgent[]
+  agents: JoyAgent[]
   answers: Answers
   /** The Missions only the Owner can move on. */
   missions: MissionLine[]
   /** One line per Budget that is used up. */
   paused: string[]
   requests: ApprovalRequest[]
-  waiting: GwizaAgent[]
+  waiting: JoyAgent[]
 }) {
   const count = paused.length + requests.length + waiting.length + missions.length
 
@@ -309,7 +309,7 @@ function NeedsYou({
 }
 
 /** Something an Agent wants to send outside the Company: answer it here, or read it in full first. */
-function WaitingRequest({ answers, from, request }: { answers: Answers; from: GwizaAgent | undefined; request: ApprovalRequest }) {
+function WaitingRequest({ answers, from, request }: { answers: Answers; from: JoyAgent | undefined; request: ApprovalRequest }) {
   const busy = answers.isBusy(request.id)
 
   return (
@@ -368,7 +368,7 @@ function WaitingMission({ lead, line }: { lead: MascotName; line: MissionLine })
   )
 }
 
-function WaitingAgent({ agent }: { agent: GwizaAgent }) {
+function WaitingAgent({ agent }: { agent: JoyAgent }) {
   const [failed, setFailed] = useState(false)
 
   const open = () => {
@@ -397,7 +397,7 @@ function WaitingAgent({ agent }: { agent: GwizaAgent }) {
   )
 }
 
-function Live({ working }: { working: GwizaAgent[] }) {
+function Live({ working }: { working: JoyAgent[] }) {
   return (
     <Card title={text.live.title}>
       {working.length === 0 ? (
@@ -420,7 +420,7 @@ function Live({ working }: { working: GwizaAgent[] }) {
   )
 }
 
-function Composer({ chief }: { chief: GwizaAgent | undefined }) {
+function Composer({ chief }: { chief: JoyAgent | undefined }) {
   const [message, setMessage] = useState('')
   const [failed, setFailed] = useState(false)
   const [sending, setSending] = useState(false)
@@ -457,7 +457,7 @@ function Composer({ chief }: { chief: GwizaAgent | undefined }) {
         />
         <div className="flex items-center justify-between">
           <span className="flex items-center gap-1.5 rounded-field bg-ink/6 py-[3px] pr-2.5 pl-1">
-            <Mascot name="gwiza" size={24} />
+            <Mascot name="stella" size={24} />
             <span className="text-small font-bold">{name}</span>
           </span>
           <button

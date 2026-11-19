@@ -108,35 +108,35 @@ def test_the_day_needs_a_clock_that_knows_its_time_zone():
 
 
 def test_an_agent_under_both_budgets_carries_on():
-    assert budget.reached("keza", spent(1.99, keza=0.99), budget.Budgets(2.0, 1.0)) is None
+    assert budget.reached("frank", spent(1.99, frank=0.99), budget.Budgets(2.0, 1.0)) is None
 
 
 def test_reaching_the_company_budget_stops_every_agent():
-    everyone = spent(2.0, keza=0.10, shema=1.90)
+    everyone = spent(2.0, frank=0.10, shema=1.90)
 
-    assert budget.reached("keza", everyone, budget.Budgets(2.0, 5.0)) == budget.Reached("company", 2.0, 2.0)
+    assert budget.reached("frank", everyone, budget.Budgets(2.0, 5.0)) == budget.Reached("company", 2.0, 2.0)
     assert budget.reached("teta", everyone, budget.Budgets(2.0, 5.0)) == budget.Reached("company", 2.0, 2.0)
 
 
 def test_reaching_its_own_budget_stops_only_that_agent():
-    everyone = spent(1.25, keza=1.02, shema=0.23)
+    everyone = spent(1.25, frank=1.02, shema=0.23)
 
-    assert budget.reached("keza", everyone, budget.Budgets(2.0, 1.0)) == budget.Reached("agent", 1.0, 1.02)
+    assert budget.reached("frank", everyone, budget.Budgets(2.0, 1.0)) == budget.Reached("agent", 1.0, 1.02)
     assert budget.reached("shema", everyone, budget.Budgets(2.0, 1.0)) is None
 
 
 def test_the_company_budget_is_named_first_when_both_are_reached():
-    assert budget.reached("keza", spent(2.5, keza=1.5), budget.Budgets(2.0, 1.0)).which == "company"
+    assert budget.reached("frank", spent(2.5, frank=1.5), budget.Budgets(2.0, 1.0)).which == "company"
 
 
 def test_with_no_limit_nothing_is_ever_reached():
-    assert budget.reached("keza", spent(900.0, keza=900.0), budget.Budgets(None, None)) is None
-    assert budget.reached("keza", spent(900.0, keza=0.5), budget.Budgets(None, 1.0)) is None
-    assert budget.reached("keza", spent(1.0, keza=1.0), budget.Budgets(2.0, None)) is None
+    assert budget.reached("frank", spent(900.0, frank=900.0), budget.Budgets(None, None)) is None
+    assert budget.reached("frank", spent(900.0, frank=0.5), budget.Budgets(None, 1.0)) is None
+    assert budget.reached("frank", spent(1.0, frank=1.0), budget.Budgets(2.0, None)) is None
 
 
 def test_unpriced_calls_do_not_count_towards_a_budget():
-    assert budget.reached("keza", spent(0.0, unpriced=400), budget.Budgets(0.01, 0.01)) is None
+    assert budget.reached("frank", spent(0.0, unpriced=400), budget.Budgets(0.01, 0.01)) is None
 
 
 def test_the_pause_message_names_the_budget_what_was_spent_and_what_to_do():

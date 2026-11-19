@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { GwizaAgent } from '../agents'
+import type { JoyAgent } from '../agents'
 import type { Workspace } from '../brain/api'
 
 const api = vi.hoisted(() => ({ createWorkspace: vi.fn(), saveWorkspace: vi.fn() }))
@@ -13,11 +13,11 @@ vi.mock('../brain/api', () => ({
 
 import { WorkspaceDialog } from './WorkspaceDialog'
 
-const agent = (id: string, name: string): GwizaAgent => ({
+const agent = (id: string, name: string): JoyAgent => ({
   id,
   name,
   role: '',
-  mascot: 'keza',
+  mascot: 'frank',
   workspace: null,
   status: '',
   state: 'idle',
@@ -25,8 +25,8 @@ const agent = (id: string, name: string): GwizaAgent => ({
   chatSessionId: null
 })
 
-const STAFF = [agent('default', 'Gwiza'), agent('keza', 'Keza'), agent('shema', 'Shema'), agent('teta', 'Teta')]
-const BAKERY: Workspace = { id: 2, name: 'Bakery', memberIds: ['keza'], readerIds: ['teta'], memoryCount: 4 }
+const STAFF = [agent('default', 'Stella'), agent('frank', 'Frank'), agent('shema', 'Shema'), agent('teta', 'Teta')]
+const BAKERY: Workspace = { id: 2, name: 'Bakery', memberIds: ['frank'], readerIds: ['teta'], memoryCount: 4 }
 
 const onClose = vi.fn()
 const onSaved = vi.fn()
@@ -49,12 +49,12 @@ describe('WorkspaceDialog', () => {
     render(<WorkspaceDialog agents={STAFF} onClose={onClose} onSaved={onSaved} />)
 
     fireEvent.change(nameField(), { target: { value: ' Lending ' } })
-    fireEvent.change(place('Keza'), { target: { value: 'member' } })
+    fireEvent.change(place('Frank'), { target: { value: 'member' } })
     fireEvent.change(place('Teta'), { target: { value: 'reader' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))
 
     await waitFor(() => expect(api.createWorkspace).toHaveBeenCalledWith('Lending'))
-    await waitFor(() => expect(api.saveWorkspace).toHaveBeenCalledWith(7, { memberIds: ['keza'], readerIds: ['teta'] }))
+    await waitFor(() => expect(api.saveWorkspace).toHaveBeenCalledWith(7, { memberIds: ['frank'], readerIds: ['teta'] }))
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
     expect(onClose).toHaveBeenCalledTimes(1)
   })
@@ -73,10 +73,10 @@ describe('WorkspaceDialog', () => {
     render(<WorkspaceDialog agents={STAFF} onClose={onClose} onSaved={onSaved} workspace={BAKERY} />)
 
     expect(nameField().value).toBe('Bakery')
-    expect([place('Keza').value, place('Shema').value, place('Teta').value]).toEqual(['member', 'none', 'reader'])
+    expect([place('Frank').value, place('Shema').value, place('Teta').value]).toEqual(['member', 'none', 'reader'])
 
     fireEvent.change(nameField(), { target: { value: 'Kigali Bakery' } })
-    fireEvent.change(place('Keza'), { target: { value: 'none' } })
+    fireEvent.change(place('Frank'), { target: { value: 'none' } })
     fireEvent.change(place('Shema'), { target: { value: 'member' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
@@ -87,13 +87,13 @@ describe('WorkspaceDialog', () => {
   })
 
   it('keeps an Agent that no longer exists in the Workspace it was in', async () => {
-    const withGhost = { ...BAKERY, memberIds: ['keza', 'old-intern'] }
+    const withGhost = { ...BAKERY, memberIds: ['frank', 'old-intern'] }
 
     render(<WorkspaceDialog agents={STAFF} onClose={onClose} onSaved={onSaved} workspace={withGhost} />)
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() =>
-      expect(api.saveWorkspace).toHaveBeenCalledWith(2, { name: 'Bakery', memberIds: ['keza', 'old-intern'], readerIds: ['teta'] })
+      expect(api.saveWorkspace).toHaveBeenCalledWith(2, { name: 'Bakery', memberIds: ['frank', 'old-intern'], readerIds: ['teta'] })
     )
   })
 
@@ -104,19 +104,19 @@ describe('WorkspaceDialog', () => {
 
     view.rerender(<WorkspaceDialog agents={STAFF} onClose={onClose} onSaved={onSaved} workspace={BAKERY} />)
 
-    expect([place('Keza').value, place('Teta').value]).toEqual(['member', 'reader'])
+    expect([place('Frank').value, place('Teta').value]).toEqual(['member', 'reader'])
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() =>
-      expect(api.saveWorkspace).toHaveBeenCalledWith(2, { name: 'Bakery', memberIds: ['keza'], readerIds: ['teta'] })
+      expect(api.saveWorkspace).toHaveBeenCalledWith(2, { name: 'Bakery', memberIds: ['frank'], readerIds: ['teta'] })
     )
   })
 
   it('never offers the Chief of Staff, who belongs to the whole Company', () => {
     render(<WorkspaceDialog agents={STAFF} onClose={onClose} onSaved={onSaved} />)
 
-    expect(screen.queryByLabelText("Gwiza's place in this Workspace")).toBeNull()
-    expect(screen.getByLabelText("Keza's place in this Workspace")).toBeTruthy()
+    expect(screen.queryByLabelText("Stella's place in this Workspace")).toBeNull()
+    expect(screen.getByLabelText("Frank's place in this Workspace")).toBeTruthy()
   })
 
   it('shows the refusal for a name already used, and stays open', async () => {

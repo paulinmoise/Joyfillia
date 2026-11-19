@@ -17,7 +17,7 @@ export function Sidebar() {
     <Glass className="sticky top-3 flex h-[calc(100dvh-24px)] w-71 shrink-0 flex-col gap-2.5 self-start px-2.5 pt-3 pb-2.5">
       <div className="flex items-center justify-between px-2 py-0.5">
         <Link to="/" className="flex items-center gap-2 rounded-field">
-          <Mascot name="gwiza" size={34} />
+          <Mascot name="stella" size={34} />
           <span className="font-display text-[21px] leading-7 font-semibold tracking-title">{t.shell.product}</span>
         </Link>
         <span className="text-small text-muted">{company.name}</span>

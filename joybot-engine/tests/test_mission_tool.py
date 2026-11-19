@@ -19,12 +19,12 @@ ACCEPTED = "The Plan is accepted and its Tasks are on the board. You will be tol
 @pytest.fixture
 def bakery(root):
     # Members that exist: a Member whose Agent is gone can be given no Task.
-    for agent in ("keza", "shema", "teta"):
+    for agent in ("frank", "shema", "teta"):
         (root / "profiles" / agent).mkdir(parents=True, exist_ok=True)
         (root / "profiles" / agent / "config.yaml").write_text("")
     store = store_part.BrainStore(root / "joybot")
     workspace = store.create_workspace("Bakery")
-    store.set_members(workspace.id, ["keza", "shema", "teta"])
+    store.set_members(workspace.id, ["frank", "shema", "teta"])
     store.close()
     return workspace
 
@@ -62,7 +62,7 @@ def plan(who, **args) -> dict:
 
 
 def test_every_agent_is_offered_the_tool_beside_the_brains_two(root, bakery):
-    assert [tool["name"] for tool in provider(root, "keza").get_tool_schemas()] == [
+    assert [tool["name"] for tool in provider(root, "frank").get_tool_schemas()] == [
         "brain_remember", "brain_search", "mission_plan",
     ]
 
@@ -78,7 +78,7 @@ def test_the_lead_hands_over_a_plan_and_its_tasks_are_made(root, bakery, board):
     kept, tasks = read(root, number)
     assert (kept.state, kept.lead_session, kept.reviewer) == ("working", "lead-7", "teta")
     assert [(t.title, t.agent, t.kind) for t in tasks] == [
-        ("Find three suppliers", "keza", "task"), ("Compare the prices", "shema", "task"), ("Review", "teta", "review"),
+        ("Find three suppliers", "frank", "task"), ("Compare the prices", "shema", "task"), ("Review", "teta", "review"),
     ]
 
 
@@ -102,7 +102,7 @@ def test_the_same_plan_handed_over_twice_makes_one_set_of_tasks(root, bakery, bo
 
 
 def test_an_agent_that_is_not_the_lead_is_refused(root, bakery, board):
-    number = mission(root, bakery, lead="keza")
+    number = mission(root, bakery, lead="frank")
 
     answer = plan(provider(root, "shema"), mission=number, **raw())
 
@@ -176,10 +176,10 @@ def test_books_that_break_never_raise_into_the_leads_turn(root, bakery, board, m
 
 
 def test_a_lead_that_names_itself_by_its_name_and_not_its_id_does_not_lose_a_try(root, bakery, board):
-    """Seen on the real app: the Chief of Staff named itself "gwiza" as reviewer, where its id is `default`."""
+    """Seen on the real app: the Chief of Staff named itself "stella" as reviewer, where its id is `default`."""
     number = mission(root, bakery)
 
-    answer = plan(provider(root, "default"), mission=number, **raw(reviewer="gwiza"))
+    answer = plan(provider(root, "default"), mission=number, **raw(reviewer="stella"))
 
     assert answer == {"ok": True, "message": ACCEPTED}
     kept, tasks = read(root, number)

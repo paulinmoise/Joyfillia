@@ -40,7 +40,7 @@ beforeEach(() => {
   order.length = 0
   setup.useSetupDone.mockReturnValue(false)
   hermes.useAgents.mockReturnValue({
-    agents: [{ id: 'default', name: 'Gwiza', role: 'Chief of Staff', mascot: 'gwiza' }],
+    agents: [{ id: 'default', name: 'Stella', role: 'Chief of Staff', mascot: 'stella' }],
     reach: 'ready'
   })
   hermes.agentCanAnswer.mockResolvedValue(false)
@@ -84,7 +84,7 @@ describe('the first run', () => {
     fireEvent.change(field('Your name'), { target: { value: 'Moses' } })
     fireEvent.change(field("Your Company's name"), { target: { value: 'Kigali Bakes' } })
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    await waitFor(() => expect(heading()).toBe('Meet Gwiza'))
+    await waitFor(() => expect(heading()).toBe('Meet Stella'))
     expect(container.textContent).not.toMatch(/hermes/i)
   })
 
@@ -150,7 +150,7 @@ describe('the first run', () => {
     fireEvent.change(key, { target: { value: 'sk-or-v1-abc' } })
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
 
-    await waitFor(() => expect(heading()).toBe('Meet Gwiza'))
+    await waitFor(() => expect(heading()).toBe('Meet Stella'))
     expect(hermes.connectStarterModel).toHaveBeenCalledWith('sk-or-v1-abc')
   })
 
@@ -230,7 +230,7 @@ describe('the first run', () => {
     hermes.agentCanAnswer.mockResolvedValue(true)
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
 
-    await waitFor(() => expect(heading()).toBe('Meet Gwiza'))
+    await waitFor(() => expect(heading()).toBe('Meet Stella'))
   })
 
   it('does not take a check that failed for a model that is connected', async () => {
@@ -247,9 +247,9 @@ describe('the first run', () => {
 
     const { container } = render(<Welcome />)
 
-    await waitFor(() => expect(heading()).toBe('Meet Gwiza'))
+    await waitFor(() => expect(heading()).toBe('Meet Stella'))
     expect(screen.getByText('Step 3 of 3')).toBeTruthy()
-    expect(container.querySelector('[data-mascot="gwiza"]')).toBeTruthy()
+    expect(container.querySelector('[data-mascot="stella"]')).toBeTruthy()
   })
 
   it('calls the Chief of Staff by the name and character the Owner gave it', async () => {
@@ -268,9 +268,9 @@ describe('the first run', () => {
     staff.company.mockResolvedValue(NAMES)
     hermes.agentCanAnswer.mockResolvedValue(true)
     render(<Welcome />)
-    await waitFor(() => expect(heading()).toBe('Meet Gwiza'))
+    await waitFor(() => expect(heading()).toBe('Meet Stella'))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Say hello to Gwiza' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Say hello to Stella' }))
 
     await waitFor(() => expect(order).toEqual(['tell', 'done', 'hello']))
     expect(hermes.tellAgentWhoItIs).toHaveBeenCalledWith('default')
@@ -286,9 +286,9 @@ describe('the first run', () => {
     hermes.agentCanAnswer.mockResolvedValue(true)
     hermes.tellAgentWhoItIs.mockImplementation(async () => (order.push('tell'), 'owners-own'))
     render(<Welcome />)
-    await waitFor(() => expect(heading()).toBe('Meet Gwiza'))
+    await waitFor(() => expect(heading()).toBe('Meet Stella'))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Say hello to Gwiza' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Say hello to Stella' }))
 
     await waitFor(() => expect(order).toEqual(['tell', 'done', 'hello']))
   })
@@ -298,14 +298,14 @@ describe('the first run', () => {
     hermes.agentCanAnswer.mockResolvedValue(true)
     hermes.tellAgentWhoItIs.mockResolvedValue('failed')
     render(<Welcome />)
-    await waitFor(() => expect(heading()).toBe('Meet Gwiza'))
+    await waitFor(() => expect(heading()).toBe('Meet Stella'))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Say hello to Gwiza' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Say hello to Stella' }))
 
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe("Gwiza couldn't be set up just now. Try again."))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe("Stella couldn't be set up just now. Try again."))
     expect(staff.setSetupDone).not.toHaveBeenCalled()
     expect(hermes.sendToChiefOfStaff).not.toHaveBeenCalled()
-    expect((screen.getByRole('button', { name: 'Say hello to Gwiza' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: 'Say hello to Stella' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('says nothing to it when the first run could not be marked done', async () => {
@@ -313,9 +313,9 @@ describe('the first run', () => {
     hermes.agentCanAnswer.mockResolvedValue(true)
     staff.setSetupDone.mockRejectedValue(new Error('the engine did not answer'))
     render(<Welcome />)
-    await waitFor(() => expect(heading()).toBe('Meet Gwiza'))
+    await waitFor(() => expect(heading()).toBe('Meet Stella'))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Say hello to Gwiza' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Say hello to Stella' }))
 
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy())
     expect(setup.noteSetupDone).not.toHaveBeenCalled()
@@ -327,9 +327,9 @@ describe('the first run', () => {
     hermes.agentCanAnswer.mockResolvedValue(true)
     hermes.tellAgentWhoItIs.mockReturnValue(new Promise(() => {}))
     render(<Welcome />)
-    await waitFor(() => expect(heading()).toBe('Meet Gwiza'))
+    await waitFor(() => expect(heading()).toBe('Meet Stella'))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Say hello to Gwiza' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Say hello to Stella' }))
     fireEvent.click(screen.getByRole('button', { name: 'One moment…' }))
 
     expect(hermes.tellAgentWhoItIs).toHaveBeenCalledTimes(1)
@@ -340,9 +340,9 @@ describe('the first run', () => {
     hermes.agentCanAnswer.mockResolvedValue(true)
     hermes.sendToChiefOfStaff.mockRejectedValue(new Error('the conversation did not open'))
     render(<Welcome />)
-    await waitFor(() => expect(heading()).toBe('Meet Gwiza'))
+    await waitFor(() => expect(heading()).toBe('Meet Stella'))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Say hello to Gwiza' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Say hello to Stella' }))
 
     await waitFor(() => expect(hermes.goTo).toHaveBeenCalledWith('/mission-control'))
     expect(hermes.stillOn).toHaveBeenCalledWith('/welcome')
@@ -354,9 +354,9 @@ describe('the first run', () => {
     hermes.stillOn.mockReturnValue(false)
     hermes.sendToChiefOfStaff.mockRejectedValue(new Error('the message box did not take the message in time'))
     render(<Welcome />)
-    await waitFor(() => expect(heading()).toBe('Meet Gwiza'))
+    await waitFor(() => expect(heading()).toBe('Meet Stella'))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Say hello to Gwiza' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Say hello to Stella' }))
 
     await waitFor(() => expect(hermes.stillOn).toHaveBeenCalled())
     expect(hermes.goTo).not.toHaveBeenCalled()

@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from 'react'
 
-import { CHIEF_OF_STAFF_ID, type GwizaAgent } from '../agents'
+import { CHIEF_OF_STAFF_ID, type JoyAgent } from '../agents'
 import { brainApi, refusal, type Workspace } from '../brain/api'
 import { t } from '../i18n'
 import { Button } from '../ui/components/Button'
@@ -24,7 +24,7 @@ export function WorkspaceDialog({
 }: {
   /** Leave out to create a new one. */
   workspace?: Workspace
-  agents: GwizaAgent[]
+  agents: JoyAgent[]
   onClose: () => void
   onSaved: () => void
 }) {

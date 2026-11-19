@@ -1,6 +1,6 @@
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useState } from 'react'
 
-import type { GwizaAgent } from '../agents'
+import type { JoyAgent } from '../agents'
 import { brainApi, type Layer, type Memory, refusal, type Workspace } from '../brain/api'
 import { dayLabel, notConnected, problemToday, whereLabel, whoRecorded } from '../brain/model'
 import { useAttachFailed, useMemories, useSummary } from '../brain/useBrain'
@@ -369,7 +369,7 @@ function Layers({
   onPlace,
   onEdit
 }: {
-  agents: GwizaAgent[]
+  agents: JoyAgent[]
   company: number
   workspaces: Workspace[]
   place: Place
@@ -403,7 +403,7 @@ function Layers({
               <LayerButton
                 count={workspace.memoryCount}
                 detail={members.length > 0 ? text.layers.members(members) : text.layers.noMembers}
-                faces={workspace.memberIds.map(id => byId.get(id)).filter((agent): agent is GwizaAgent => agent !== undefined)}
+                faces={workspace.memberIds.map(id => byId.get(id)).filter((agent): agent is JoyAgent => agent !== undefined)}
                 label={text.layers.showOnly(workspace.name)}
                 more={workspace.readerIds.length > 0 ? text.layers.readers(workspace.readerIds.map(name)) : undefined}
                 name={workspace.name}
@@ -448,7 +448,7 @@ function LayerButton({
   detail: string
   more?: string
   count: number
-  faces?: GwizaAgent[]
+  faces?: JoyAgent[]
   label: string
   pressed: boolean
   onClick: () => void

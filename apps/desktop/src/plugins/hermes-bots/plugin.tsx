@@ -838,7 +838,7 @@ export default {
             const target =
               bot.remoteSource && bot.connectionId
                 ? `${bot.name}@${bot.connectionId}`
-                : // JOYBOT: the tag reads @gbot, which message_agent does not know. It does take a
+                : // JOYBOT: the tag reads @joybot, which message_agent does not know. It does take a
                   // profile's folder id, and the Owner sees this note under their own message, so
                   // the first Agent is named by its folder id here and never as 'hermes'.
                   bot.name

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { type IdentityDeps, tellAgent, tellEveryAgent } from './identity'
 
-const TEXT = '# Keza\n\nYou are Keza.'
+const TEXT = '# Frank\n\nYou are Frank.'
 
 function deps(over: Partial<IdentityDeps> = {}) {
   const order: string[] = []
@@ -29,30 +29,30 @@ describe('tellAgent', () => {
   it('asks the standing conversation to take up new instructions, then writes them', async () => {
     const { made, order } = deps()
 
-    expect(await tellAgent('keza', made)).toBe('told')
-    expect(made.write).toHaveBeenCalledWith('keza', TEXT)
+    expect(await tellAgent('frank', made)).toBe('told')
+    expect(made.write).toHaveBeenCalledWith('frank', TEXT)
     // In this order a failure at either step can simply be tried again.
-    expect(order).toEqual(['refresh keza', 'write keza'])
+    expect(order).toEqual(['refresh frank', 'write frank'])
   })
 
   it("leaves a text the Owner wrote alone, and touches nothing", async () => {
     const { made, order } = deps({ soul: async () => ({ text: TEXT, replace: false, current: false }) })
 
-    expect(await tellAgent('keza', made)).toBe('owners-own')
+    expect(await tellAgent('frank', made)).toBe('owners-own')
     expect(order).toEqual([])
   })
 
   it('does nothing when the Agent already has that text', async () => {
     const { made, order } = deps({ soul: async () => ({ text: TEXT, replace: true, current: true }) })
 
-    expect(await tellAgent('keza', made)).toBe('already')
+    expect(await tellAgent('frank', made)).toBe('already')
     expect(order).toEqual([])
   })
 
   it('does not write a text the conversations could not be asked to take up', async () => {
     const { made, order } = deps({ refresh: async () => false })
 
-    expect(await tellAgent('keza', made)).toBe('failed')
+    expect(await tellAgent('frank', made)).toBe('failed')
     expect(order).toEqual([])
   })
 
@@ -61,7 +61,7 @@ describe('tellAgent', () => {
     ['the text cannot be fetched', { soul: async () => Promise.reject(new Error('offline')) }],
     ['the engine does not answer', { write: async () => Promise.reject(new Error('timeout')) }]
   ])('says it failed when %s, and never throws', async (_name, over) => {
-    expect(await tellAgent('keza', deps(over as Partial<IdentityDeps>).made)).toBe('failed')
+    expect(await tellAgent('frank', deps(over as Partial<IdentityDeps>).made)).toBe('failed')
   })
 })
 

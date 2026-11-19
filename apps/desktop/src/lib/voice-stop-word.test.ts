@@ -30,7 +30,7 @@ describe('isVoiceStopCommand', () => {
   })
 
   it('matches stop commands addressed to Hermes', () => {
-    for (const phrase of ['gbot stop', 'hey gbot stop', 'hey gbot, stop', 'ok stop', 'okay stop']) {
+    for (const phrase of ['joybot stop', 'hey joybot stop', 'hey joybot, stop', 'ok stop', 'okay stop']) {
       expect(isVoiceStopCommand(phrase, { mode: 'default' })).toBe(true)
     }
   })
@@ -49,7 +49,7 @@ describe('isVoiceStopCommand', () => {
   })
 
   it('does not match bare address words or empty input', () => {
-    for (const phrase of ['', '  ', 'gbot', 'hey gbot', 'ok', 'okay', 'hey']) {
+    for (const phrase of ['', '  ', 'joybot', 'hey joybot', 'ok', 'okay', 'hey']) {
       expect(isVoiceStopCommand(phrase, { mode: 'default' })).toBe(false)
     }
   })
@@ -65,7 +65,7 @@ describe('isVoiceStopCommand', () => {
 
     expect(isVoiceStopCommand('отбой', config)).toBe(true)
     expect(isVoiceStopCommand('Стоп!', config)).toBe(true)
-    expect(isVoiceStopCommand('gbot отбой', config)).toBe(true)
+    expect(isVoiceStopCommand('joybot отбой', config)).toBe(true)
     expect(isVoiceStopCommand('stop the docker container', config)).toBe(false)
     // Built-in English extras are NOT active when the key is set.
     expect(isVoiceStopCommand('goodbye', config)).toBe(false)
@@ -93,7 +93,7 @@ describe('isVoiceStopCommand', () => {
 
 describe('interceptsTypedVoiceStop', () => {
   it('intercepts a typed bare stop command while the conversation is active', () => {
-    for (const text of ['stop', 'Stop.', 'never mind', 'hey gbot, stop']) {
+    for (const text of ['stop', 'Stop.', 'never mind', 'hey joybot, stop']) {
       expect(interceptsTypedVoiceStop(true, text)).toBe(true)
     }
   })

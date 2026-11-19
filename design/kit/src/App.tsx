@@ -15,7 +15,7 @@ export function App() {
       <Route element={<AppShell />}>
         <Route index element={<MissionControl />} />
         {/* There is no list of all Agents yet, so "Agents" opens the first one at work. */}
-        <Route path="agents" element={<Navigate to="/agents/keza" replace />} />
+        <Route path="agents" element={<Navigate to="/agents/frank" replace />} />
         <Route path="agents/:agentId" element={<AgentWorkspace />} />
         <Route path="rooms" element={<Room />} />
         <Route path="rooms/:roomId" element={<Room />} />
