@@ -31,6 +31,32 @@ export const shell = {
     list: 'Show the list',
     waiting: (n: number) => `Approvals: ${n} waiting for you`
   },
+  /** A Workspace's Sessions, in the list. */
+  sessions: {
+    title: 'Sessions',
+    add: 'New Session',
+    withWhom: 'Which Agent should it be with?',
+    /** A Session that has not had its first message. */
+    fresh: 'New Session',
+    untitled: 'Untitled Session',
+    /** The new Session's page, before its first message. */
+    question: 'What should we make?',
+    lead: (agent: string) => `Say it in your own words. ${agent} works inside this Workspace’s folder and shows you every step.`,
+    starts: 'Ways to start',
+    starters: [
+      { label: 'Build a page', words: 'Build a page for ' },
+      { label: 'Write a document', words: 'Write a document about ' },
+      { label: 'Turn a spreadsheet into a dashboard', words: 'Turn this spreadsheet into a dashboard: ' },
+      { label: 'Tidy this folder', words: 'Look through this folder and tell me how you would tidy it. Change nothing yet.' }
+    ],
+    none: 'No Sessions yet. Start one with the plus.',
+    needsFolder: 'Sessions start once this Workspace has its folder.',
+    state: { fresh: 'New', working: 'Working', needsOwner: 'Needs you', ready: 'Ready', idle: '' },
+    /** For the screen reader: the Session, who it is with, and what it is doing. */
+    open: (title: string, agent: string, state: string) => `${title}, with ${agent}${state ? `, ${state}` : ''}`,
+    readyIn: (agent: string, workspace: string) => `${agent} is ready in the ${workspace} folder`,
+    with: (agent: string) => `With ${agent}`
+  },
   list: {
     /** The list's own name for the screen reader, after the place it shows. */
     label: (place: string) => `In ${place}`,

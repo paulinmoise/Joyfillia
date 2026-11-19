@@ -14,6 +14,7 @@ const hermes = vi.hoisted(() => ({
   RosterKeeper: vi.fn(() => null),
   useCurrentPath: vi.fn(() => '/mission-control'),
   useOpenConversationId: vi.fn((): null | string => null),
+  useConversationRows: vi.fn((): { id: string; title?: string; profile?: string; cwd?: string }[] => []),
   goTo: vi.fn()
 }))
 
@@ -78,21 +79,28 @@ vi.mock('../screens/NewWorkspaceDialog', () => ({
 const size = vi.hoisted(() => ({ useNarrow: vi.fn(() => false) }))
 
 vi.mock('./narrow', () => size)
+// Sessions have their own tests; here only where they are shown.
+vi.mock('./Sessions', () => ({
+  Sessions: ({ workspace }: { workspace: { name: string } }) => <div data-testid="sessions">{`sessions of ${workspace.name}`}</div>
+}))
 // The bar has its own tests; here it only shows what the sidebar hands it.
 vi.mock('./Bar', () => ({
   Bar: ({
     conversationId,
     onList,
     path,
+    session,
     waiting
   }: {
     conversationId: null | string
     onList?: () => void
     path: string
+    session?: { title: string; agentId: string; note?: string }
     waiting: number
   }) => (
     <div>
       <div data-testid="bar">{`${path} ${conversationId ?? 'none'} ${waiting}`}</div>
+      {session && <div data-testid="bar-session">{`${session.title} | ${session.agentId} | ${session.note}`}</div>}
       {onList && (
         <button onClick={onList} type="button">
           bar: list
@@ -102,6 +110,8 @@ vi.mock('./Bar', () => ({
   )
 }))
 vi.mock('../books/reminders', () => ({ useApprovalReminders: books.useApprovalReminders }))
+
+import { setDraftSession } from '../draft'
 
 import { setPlace } from './place'
 import JoySidebar from './Sidebar'
@@ -138,6 +148,8 @@ beforeEach(() => {
   hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'ready' })
   hermes.useCurrentPath.mockReturnValue('/mission-control')
   hermes.useOpenConversationId.mockReturnValue(null)
+  hermes.useConversationRows.mockReturnValue([])
+  setDraftSession(null)
   hermes.openAgentChat.mockResolvedValue(undefined)
   brain.useWorkspaces.mockReturnValue(REGISTER)
   staffNames.useCompany.mockReturnValue(null)
@@ -345,6 +357,53 @@ describe('JoySidebar', () => {
     render(<JoySidebar />)
 
     expect(screen.getByRole('button', { name: 'MenyaAI' }).innerHTML).toContain('bg-agent-kagabo')
+  })
+
+  it("shows a Workspace's Sessions in its list, and none in Home", () => {
+    render(<JoySidebar />)
+
+    expect(screen.queryByTestId('sessions')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'MenyaAI' }))
+
+    expect(screen.getByTestId('sessions').textContent).toBe('sessions of MenyaAI')
+  })
+
+  it('tells the bar which Session is on screen, by its name and its Agent', () => {
+    hermes.useCurrentPath.mockReturnValue('/s-1')
+    hermes.useOpenConversationId.mockReturnValue('s-1')
+    hermes.useConversationRows.mockReturnValue([{ id: 's-1', title: 'Landing page', profile: 'frank', cwd: 'D:\\menya' }])
+    render(<JoySidebar />)
+
+    expect(screen.getByTestId('bar-session').textContent).toBe('Landing page | frank | With Frank')
+  })
+
+  it("leaves an Agent's standing conversation to be named by the Agent", () => {
+    hermes.useCurrentPath.mockReturnValue('/c-frank')
+    hermes.useOpenConversationId.mockReturnValue('c-frank')
+    hermes.useConversationRows.mockReturnValue([{ id: 'c-frank', title: 'Chat', profile: 'frank' }])
+    hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'frank', name: 'Frank', chatSessionId: 'c-frank' })], reach: 'ready' })
+    render(<JoySidebar />)
+
+    expect(screen.queryByTestId('bar-session')).toBeNull()
+  })
+
+  it('tells the bar of a Session that was just started, and where its Agent is ready', () => {
+    hermes.useCurrentPath.mockReturnValue('/')
+    setDraftSession({ agentId: 'frank', folder: 'D:\\menya\\site' })
+    render(<JoySidebar />)
+
+    expect(screen.getByTestId('bar-session').textContent).toBe('New Session | frank | Frank is ready in the MenyaAI folder')
+  })
+
+  it('forgets a Session that was just started once another page is open', () => {
+    setDraftSession({ agentId: 'frank', folder: 'D:\\menya' })
+    hermes.useCurrentPath.mockReturnValue('/brain')
+    const view = render(<JoySidebar />)
+
+    hermes.useCurrentPath.mockReturnValue('/')
+    view.rerender(<JoySidebar />)
+
+    expect(screen.queryByTestId('bar-session')).toBeNull()
   })
 
   it('folds the staff away and brings it back', () => {

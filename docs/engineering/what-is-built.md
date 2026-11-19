@@ -237,3 +237,18 @@ Built: New Workspace, and the folder a Workspace keeps.
 - **Not checked on the real app.** Making a Workspace to the end: a Workspace cannot be deleted yet, and the Owner's Company should not get a test Workspace it cannot lose. The computer's own folder window cannot be driven by the checks. Both are covered by tests, and by the Owner's own first run (step 8).
 - **Different from the drawing.** The line "Agents change files in this folder only" is not shown yet: it becomes true with the guard of step 5 and is shown from then. No "On your plan" and no count of Workspaces "on Free".
 - **Found.** After an engine restart the running app did not find the engine again by itself ("Starting your Agents…" for several minutes); closing and starting the app put it right. It is the engine app's own behaviour and is noted for the Owner's first run.
+
+## Stage 1, step 5, first part: Sessions (19 November 2026)
+
+Built: Sessions in a Workspace's list, starting one, opening one, and the new Session's page.
+
+- **What a Session is, in the code.** A conversation the engine keeps, started in the Workspace's folder with one Agent. Nothing more is stored for it: a Workspace's Sessions are the conversations whose folder is the Workspace's folder or inside it (`sessions.ts`), less each Agent's standing conversation, the closed and hidden ones, and those the engine makes for itself.
+- **In the list.** The Sessions of the chosen Workspace, newest work first, each with its Agent's face and what it is doing: Working, Needs you, Ready (finished and not looked at yet), or nothing. The "+" starts one: with the Workspace's one Member at once, with a choice when there are several, with any Agent when nobody was added yet. An Agent that starts a Session in a Workspace becomes its Member; the Chief of Staff does not, as it belongs to the whole Company.
+- **The new Session's page**, as drawn: the Agent's character, "What should we make?", and four ways to start, each of which puts its first words in the message box. The bar says "New Session" and that the Agent is ready in the Workspace's folder; the list shows it as "New".
+- **The bar** names a Session by its own name, with its Agent's face.
+- **Two doors added to the engine app's plugin kit** (`sdk/index.ts`, marked): the list of conversations the app already holds, to read; and the app's own "new conversation in this folder", to start a Session with one Agent. One marked edit in the engine app's opening screen (`components/chat/intro.tsx`) shows the new Session's page.
+- **Measured on the real app.** A Session started for an Agent in a chosen folder wrote its file inside that folder (the first try, in step 0, had not used the app's own way and wrote to the home folder). The Session appeared in its Workspace's list, opened from it, and was named in the bar. Seen at 1440 x 900.
+- **Checks.** Our own screens, the opening screen's and the plugin kit's tests: 1,008 pass. Types and lint pass.
+- **How it was tried.** A Workspace named "Zz check" was made on a test folder and removed again by one direct change to the store, since a Workspace cannot be deleted from the app yet. The Bakery was not touched. Two test conversations are left in Frank's own list of conversations.
+- **Different from the drawing.** The new Session's page does not say the Agent "asks before it changes anything": that is promised only once "Asks first" is built. No Rooms, Roadmap or Missions in a Workspace's list.
+- **Not built yet in step 5.** Rename, reorder and close a Session. The conversation without bubbles. The message box with its queue, "Asks first" and "Thinks hard". The hold on the Workspace's folder.

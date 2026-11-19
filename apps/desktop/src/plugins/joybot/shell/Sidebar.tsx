@@ -5,6 +5,7 @@ import { dollars, spentLabel } from '../books/model'
 import { useApprovalReminders } from '../books/reminders'
 import { useApprovals, useSpend } from '../books/useBooks'
 import type { Workspace } from '../brain/api'
+import { setDraftSession, useDraftSession } from '../draft'
 import {
   closeHireAgent,
   goTo,
@@ -13,6 +14,7 @@ import {
   openHireAgent,
   RosterKeeper,
   useAgents,
+  useConversationRows,
   useCurrentPath,
   useHiring,
   useOpenConversationId
@@ -21,6 +23,7 @@ import { HireDialog } from '../hiring/HireDialog'
 import { t } from '../i18n'
 import { AgentLookDialog } from '../screens/AgentLookDialog'
 import { NewWorkspaceDialog } from '../screens/NewWorkspaceDialog'
+import { workspaceOfFolder } from '../sessions'
 import { useSetupDone } from '../setup/useSetup'
 import { useCompany } from '../staff/useCompany'
 import { cn } from '../ui/cn'
@@ -32,9 +35,10 @@ import { IconApprovals, IconBrain, IconChevronDown, IconHome, IconPencil, IconPl
 import { Mascot } from '../ui/mascots/Mascot'
 import { MASCOT_NAMES, type MascotName } from '../ui/mascots/names'
 
-import { Bar } from './Bar'
+import { Bar, type BarSession } from './Bar'
 import { useNarrow } from './narrow'
 import { type Place, setPlace, usePlace } from './place'
+import { Sessions } from './Sessions'
 import { noteSavedWorkspace, useAllWorkspaces } from './workspaces'
 
 const text = t.shell
@@ -89,6 +93,14 @@ export default function JoySidebar() {
     setListOpen(false)
   }, [narrow, path, conversationId])
 
+  // A Session is new only while its empty page is open: once another page is, it is forgotten,
+  // so a conversation started some other way never opens as that Session.
+  useEffect(() => {
+    if (path !== '/') {
+      setDraftSession(null)
+    }
+  }, [path])
+
   useEffect(() => {
     if (setUp === false && path === HOME) {
       goTo(WELCOME)
@@ -102,6 +114,27 @@ export default function JoySidebar() {
   // A Company that was never named has an empty name, not a missing one.
   const placeName = workspace?.name || company?.name || text.product
   const budget = spend?.budgets.companyPerDay ?? null
+
+  // What the bar calls the page while a Session is on it. An Agent's standing conversation is named by the Agent.
+  const rows = useConversationRows()
+  const draft = useDraftSession()
+  const nameOf = (agentId: string) => staff.find(agent => agent.id === agentId)?.name ?? agentId
+  const openRow = openId ? rows.find(row => row.id === openId) : undefined
+
+  const session: BarSession | undefined =
+    path === '/' && draft
+      ? {
+          title: text.sessions.fresh,
+          agentId: draft.agentId,
+          note: text.sessions.readyIn(nameOf(draft.agentId), workspaceOfFolder(draft.folder, workspaces)?.name ?? '')
+        }
+      : openRow && !staff.some(agent => agent.chatSessionId === openRow.id)
+        ? {
+            title: (openRow.title ?? '').trim() || text.sessions.untitled,
+            agentId: (openRow.profile ?? '').trim() || 'default',
+            note: text.sessions.with(nameOf((openRow.profile ?? '').trim() || 'default'))
+          }
+        : undefined
 
   const list = (
     <div className="flex min-w-0 flex-1 flex-col">
@@ -153,6 +186,8 @@ export default function JoySidebar() {
         </div>
       )}
 
+      {workspace && <Sessions openId={openId} path={path} staff={staff} workspace={workspace} />}
+
       {reach !== 'ready' && (
         <p className="px-4 pb-1 text-small text-ink-soft" role="status">
           {reach === 'connecting' ? text.roster.starting : text.roster.lost}
@@ -172,7 +207,13 @@ export default function JoySidebar() {
   return (
     <div className="canvas-paper flex h-full min-h-0 w-full flex-col p-3 pr-0 text-ink">
       {/* Drawn from here because this side is on screen whichever page is open; it is fixed to the window. */}
-      <Bar conversationId={openId} onList={narrow ? () => setListOpen(open => !open) : undefined} path={path} waiting={requests.length} />
+      <Bar
+        conversationId={openId}
+        onList={narrow ? () => setListOpen(open => !open) : undefined}
+        path={path}
+        session={session}
+        waiting={requests.length}
+      />
       <Glass className="flex min-h-0 flex-1 flex-col overflow-hidden" level="hero">
         <div className="flex min-h-0 flex-1">
           <nav

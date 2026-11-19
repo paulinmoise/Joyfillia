@@ -76,6 +76,8 @@ import {
   setActiveProfile,
   setShowAllProfiles
 } from '@/store/profile'
+// JOYBOT: for `host.newChatInFolder` below.
+import { requestStartWorkSession } from '@/store/projects'
 import {
   $activeSessionId,
   $connection,
@@ -103,7 +105,7 @@ import {
   sessionTileDelegate
 } from '@/store/session-states'
 import { runGatewayRestart } from '@/store/system-actions'
-import type { PaginatedSessions, UsageStats } from '@/types/hermes'
+import type { PaginatedSessions, SessionInfo, UsageStats } from '@/types/hermes'
 
 import type { SessionMutationSnapshot } from '../../../shared/src/session-http-mutations'
 
@@ -597,6 +599,10 @@ export const host = {
      *  The UsageStats-optional fields (context_*, cost_usd) arrive as the
      *  backend reports them, so read them with a fallback. */
     focusedUsage: readonlyAtom<null | UsageStats>($focusedUsage),
+    /** JOYBOT: the conversations the app holds, every profile's, each with its folder (`cwd`) and
+     *  profile. Joyfillia lists a Workspace's Sessions from them: the ones in the Workspace's folder.
+     *  Read-only, and the same rows the app's own list is drawn from. */
+    sessions: readonlyAtom<SessionInfo[]>($sessions),
     /** Gateway socket state: 'idle' | 'connecting' | 'open' | …. Not turn-busy. */
     gateway: readonlyAtom<string>($gatewayState),
     /** Current main model slug. */
@@ -1238,6 +1244,14 @@ export const host = {
     ownerKey: null | string = null,
     newSessionTarget: WorkspaceNewSessionTarget | null = null
   ): boolean => publishWorkspaceScope(mode, ownerKey, newSessionTarget),
+
+  /** JOYBOT: start a fresh chat in a folder, with one profile: a Session in a Workspace. It is the
+   *  app's own "new session in this folder" request, so the draft, its folder and its owner are
+   *  set exactly as when the app's own project list starts one. `draft` is put in the message box. */
+  newChatInFolder: (folder: string, owner: { connectionId: string; profile: string }, draft?: string): void => {
+    // Not as a tab beside what is open: Joyfillia shows one conversation at a time and lists the rest.
+    requestStartWorkSession(folder, draft, { owner: { connectionId: owner.connectionId, profile: owner.profile } })
+  },
 
   /** Start a fresh chat draft, optionally pointed at another profile (its
    *  backend spins up in the background — same door the sidebar's per-profile

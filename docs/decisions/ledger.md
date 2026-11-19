@@ -142,7 +142,13 @@ Ruling (made for the Owner): a Workspace's folder may not be the data folder or 
 
 Ruling (made for the Owner): the hold on a Workspace's folder ("Agents change files in this folder only") is built with Sessions in step 5, because only a Session knows which Workspace its work belongs to; the line is not shown in New Workspace until it is true. Cost if wrong: none, it is an order of work.
 
+Ruling (made for the Owner): nothing is stored for a Session. A Workspace's Sessions are the engine's conversations in the Workspace's folder; closing one is the engine's own archiving. This replaces the earlier ruling that Joyfillia keeps a Session's Workspace, place and closed state of its own. Cost if wrong: a table for Sessions is added to the store.
+
+Ruling (made for the Owner): an Agent that starts a Session in a Workspace becomes a Member of it, so it reads and writes that Workspace's memory; the Chief of Staff does not. A Workspace nobody was added to offers every Agent. Cost if wrong: an Agent is a Member where the Owner did not mean it, and is taken out in the Brain.
+
+Ruling (made for the Owner): a new Session takes the place of the conversation on screen; the earlier one stays in the list and goes on working. The engine app's tabs are not used. Cost if wrong: Sessions open side by side again.
+
 ## Open
 
 - The folders on the Owner's computer still carry the earlier names; he renames them when no other agent is running in them.
-- Stage 1 is being built by [its plan](../plan/stage-1-plan.md). Step 1, the name, is built. Steps 1 to 4 are built. Next: step 5, Sessions, the conversation and the message box.
+- Stage 1 is being built by [its plan](../plan/stage-1-plan.md). Step 1, the name, is built. Steps 1 to 4 are built, and the first part of step 5 (Sessions in the list, the new Session). Next: the conversation, the message box and the hold on the folder.

@@ -53,6 +53,21 @@ describe('the bar over the work', () => {
     expect(screen.getByRole('heading', { name: 'Session' })).toBeTruthy()
   })
 
+  it('names a Session by its own name, with the face of its Agent and a few words beside it', () => {
+    render(
+      <Bar
+        conversationId="s-1"
+        path="/s-1"
+        session={{ title: 'Landing page', agentId: 'teta', note: 'With Teta' }}
+        waiting={0}
+      />
+    )
+
+    expect(screen.getByRole('heading', { name: 'Landing page' })).toBeTruthy()
+    expect(screen.getByTestId('face').textContent).toBe('teta')
+    expect(screen.getByText('With Teta')).toBeTruthy()
+  })
+
   it('opens Approvals, and is yellow only while something waits', () => {
     const view = render(<Bar conversationId={null} path="/mission-control" waiting={0} />)
     const quiet = screen.getByRole('button', { name: 'Approvals' })

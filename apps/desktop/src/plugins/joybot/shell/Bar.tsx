@@ -16,13 +16,29 @@ const SETTINGS = '/joybot-settings'
 const WELCOME = '/welcome'
 const MISSION = '/mission'
 
+/** The Session on screen, as the bar names it. */
+export interface BarSession {
+  title: string
+  agentId: string
+  note?: string
+}
+
 /** What the bar says about the page that is open: a picture, its name, and a few words beside it. */
-function useTitle(path: string, conversationId: null | string): { icon: ReactNode; name: string; note?: string } {
+function useTitle(
+  path: string,
+  conversationId: null | string,
+  session: BarSession | undefined
+): { icon: ReactNode; name: string; note?: string } {
   const speaker = useSpeaker(conversationId)
 
   const tile = (icon: ReactNode) => (
     <span className="flex size-[34px] shrink-0 items-center justify-center rounded-[11px] bg-ink text-on-ink">{icon}</span>
   )
+
+  // A Session, new or not, is named by itself: its page is the conversation's.
+  if (session) {
+    return { icon: <AgentFace id={session.agentId} size={34} />, name: session.title, note: session.note }
+  }
 
   switch (path) {
     case HOME:
@@ -58,15 +74,18 @@ export function Bar({
   conversationId,
   onList,
   path,
+  session,
   waiting
 }: {
   conversationId: null | string
   /** Given while the list is folded away: the bar then offers to bring it back. */
   onList?: () => void
   path: string
+  /** Given while a Session is the page. */
+  session?: BarSession
   waiting: number
 }) {
-  const { icon, name, note } = useTitle(path, conversationId)
+  const { icon, name, note } = useTitle(path, conversationId, session)
 
   return (
     <header

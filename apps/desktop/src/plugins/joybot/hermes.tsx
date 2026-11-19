@@ -15,6 +15,7 @@ import { brainApi } from './brain/api'
 import { noteAttach } from './brain/useBrain'
 import { useNow } from './clock'
 import { setSpeakers } from './conversations'
+import { setDraftSession } from './draft'
 import { type EngineLiveSession, type EngineProfile, toProfileRows } from './engine'
 import { hire, type Hired, type HireDeps, type HireRequest, type Step } from './hiring/hire'
 import { t } from './i18n'
@@ -23,6 +24,7 @@ import { decideMission as decide, type Done, type MissionDeps, startMission as s
 import { type Mission, missionsApi } from './missions/api'
 import { type Reach, resolveReach } from './reach'
 import { createSender } from './send'
+import type { ConversationRow } from './sessions'
 import { keysApi } from './settings/keys'
 import { staffApi } from './staff/api'
 import { type IdentityDeps, tellAgent, tellEveryAgent as tellEach, type Told } from './staff/identity'
@@ -391,6 +393,41 @@ export async function answerApproval(
 /** The stored id of the conversation on screen, or null. */
 export function useOpenConversationId(): null | string {
   return useValue(host.state.focusedStoredSessionId)
+}
+
+/** Every conversation the engine's app holds, each with its folder and its Agent. A Workspace's
+ *  Sessions are worked out from these (see sessions.ts). */
+export function useConversationRows(): ConversationRow[] {
+  return useValue(host.state.sessions) as ConversationRow[]
+}
+
+/** The engine's word on running work, by conversation. It is the same question `useAgents` asks,
+ *  so both share one answer. */
+export function useLiveStatuses(): Record<string, string> {
+  const socket = useValue(host.state.gateway)
+  const connectionId = useValue(host.state.connectionId)
+
+  const live = useQuery({
+    queryKey: ['joybot', 'live-sessions', connectionId],
+    queryFn: async () =>
+      (await host.request<{ sessions?: EngineLiveSession[] }>('session.active_list', {}, LIVE_TIMEOUT_MS)).sessions ?? [],
+    enabled: socket === 'open',
+    refetchInterval: REFRESH_MS
+  })
+
+  return useMemo(() => Object.fromEntries((live.data ?? []).map(session => [session.session_key, session.status])), [live.data])
+}
+
+/** Start a Session: a new conversation with this Agent, in this folder. It opens on screen,
+ *  empty, and becomes a conversation the engine keeps with the Owner's first message. */
+export function startSession(agentId: string, folder: string, words?: string): void {
+  setDraftSession({ agentId, folder })
+  host.newChatInFolder(folder, { connectionId: host.state.connectionId.get() ?? 'local', profile: agentId }, words)
+}
+
+/** Show a Session that already exists. Rejects when it does not open. */
+export async function openSession(conversationId: string, agentId: string): Promise<void> {
+  await host.openSession(conversationId, { profile: agentId, keepAllProfilesScope: true })
 }
 
 /** Whether a model is connected that this Agent can use: the engine's own check before a first message. */

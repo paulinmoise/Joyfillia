@@ -2,6 +2,9 @@ import { useState } from 'react'
 
 import { useI18n } from '@/i18n'
 import { capitalize, normalize } from '@/lib/text'
+// JOYBOT: the one import from JoyBot's plugin; see where NewSession is used below.
+import { NewSession } from '@/plugins/joybot/chat/NewSession'
+import { useDraftSession } from '@/plugins/joybot/draft'
 
 import introCopyJsonl from './intro-copy.jsonl?raw'
 import { Wordmark } from './wordmark'
@@ -171,6 +174,13 @@ export function Intro({ personality, seed }: IntroProps) {
     t.intro.stock[key] ?? (NEUTRAL_PERSONALITIES.has(key) ? t.intro.stock.none : t.intro.custom(personality || ''))
 
   const body = bodies?.[Math.abs(rotationSeed) % bodies.length] ?? copy.body
+  // JOYBOT: a Session that was just started opens as JoyBot draws it: its Agent, the question and
+  // a few ways to start. Any other new conversation keeps the opening below.
+  const draft = useDraftSession()
+
+  if (draft) {
+    return <NewSession draft={draft} />
+  }
 
   return (
     <div
