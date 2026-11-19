@@ -64,6 +64,18 @@ describe("the approval card for JoyBot's requests", () => {
     expect(screen.queryByRole('button', { name: /^Run/ })).toBeNull()
   })
 
+  it('offers only Approve and Decline for a change outside a Workspace\'s folder', () => {
+    show({
+      command: '<write_file> (plugin approval rule)',
+      description: "JoyBot: outside the Workspace's folder\nChange C:\\notes.txt\nRequest 4",
+      choices: ['once', 'deny', 'session', 'always']
+    })
+
+    expect(screen.getByRole('button', { name: /Approve/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Decline/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /More approval options/ })).toBeNull()
+  })
+
   it('shows who it goes to and what it says', () => {
     show({ command: '<terminal> (plugin approval rule)', description: SEND })
 

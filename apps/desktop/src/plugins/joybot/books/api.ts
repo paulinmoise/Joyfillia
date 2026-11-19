@@ -2,8 +2,9 @@
 // what was spent, the Budgets, and what Agents asked to send outside the Company.
 import { call, withQuery } from '../brain/api'
 
-/** `handoff`: an Agent wants to start Claude Code or Codex with more than file tools. */
-export type RequestKind = 'email' | 'handoff' | 'message' | 'tool' | 'web'
+/** `handoff`: an Agent wants to start Claude Code or Codex with more than file tools.
+ *  `folder`: an Agent wants to change something outside the folder of the Workspace it works in. */
+export type RequestKind = 'email' | 'folder' | 'handoff' | 'message' | 'tool' | 'web'
 export type Outcome =
   | 'approvals_off'
   | 'approved'

@@ -1,12 +1,21 @@
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useEffect, useState } from 'react'
 
 import { CHIEF_OF_STAFF_ID, type JoyAgent } from '../agents'
 import { brainApi, type Workspace } from '../brain/api'
 import { useDraftSession } from '../draft'
 import { AgentFace } from '../face'
-import { closeSession, openSession, renameSessionTo, startSession, useConversationRows, useLiveStatuses } from '../hermes'
+import {
+  closedConversations,
+  closeSession,
+  openSession,
+  renameSessionTo,
+  reopenSession,
+  startSession,
+  useConversationRows,
+  useLiveStatuses
+} from '../hermes'
 import { t } from '../i18n'
-import { inFolder, type Session, sessionsIn } from '../sessions'
+import { closedIn, type ConversationRow, inFolder, inOwnersOrder, moved, type Session, sessionsIn } from '../sessions'
 import { cn } from '../ui/cn'
 import { AGENT_BG } from '../ui/components/agentColor'
 import { AlertBadge, SectionLabel, StatusDot } from '../ui/components/Badge'
@@ -48,9 +57,46 @@ export function Sessions({
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const [actionFailed, setActionFailed] = useState<null | string>(null)
 
+  // The Owner's order while a move is on its way to the store, the row a dragged one is over, and
+  // the closed Sessions: the engine's list of them, whether it is unfolded, and one being opened again.
+  const [ownOrder, setOwnOrder] = useState<null | string[]>(null)
+  const [dragging, setDragging] = useState<null | string>(null)
+  const [over, setOver] = useState<null | string>(null)
+  const [archived, setArchived] = useState<ConversationRow[]>([])
+  const [showClosed, setShowClosed] = useState(false)
+  const [reopened, setReopened] = useState<ReadonlySet<string>>(new Set())
+
   const standing = new Set(staff.map(agent => agent.chatSessionId).filter((id): id is string => Boolean(id)))
+
   // A Session leaves the list the moment it is closed, before the engine's list says so.
-  const sessions = sessionsIn(workspace.folder, rows, { live, standing }).filter(session => !closed.has(session.id))
+  const sessions = inOwnersOrder(
+    sessionsIn(workspace.folder, rows, { live, standing }).filter(session => !closed.has(session.id)),
+    ownOrder ?? workspace.sessionOrder ?? []
+  )
+
+  const closedSessions = closedIn(workspace.folder, archived, standing).filter(session => !reopened.has(session.id))
+  const closedCount = closed.size
+
+  // The closed ones are asked for when the list is first shown, and again after each close.
+  useEffect(() => {
+    let current = true
+
+    closedConversations()
+      .then(found => current && setArchived(found))
+      .catch(() => {
+        // Not known: the list of closed Sessions is then not offered.
+      })
+
+    return () => {
+      current = false
+    }
+  }, [workspace.id, closedCount])
+
+  // What the store says is the order again once it has caught up with a move.
+  // (Compared as text: the store's answer is a new list every few seconds, changed or not.)
+  const storedOrder = (workspace.sessionOrder ?? []).join(' ')
+
+  useEffect(() => setOwnOrder(null), [workspace.id, storedOrder])
   // A Session that was just started is on the list before it has a first message.
   const starting = path === NEW_CONVERSATION && draft && inFolder(draft.folder, workspace.folder) ? draft : null
   const members = staff.filter(agent => workspace.memberIds.includes(agent.id))
@@ -105,6 +151,50 @@ export function Sessions({
 
     setActionFailed(null)
     renameSessionTo(session.id, session.agentId, name).catch(() => setActionFailed(session.id))
+  }
+
+  /** Put a Session where another is (or last), show it at once and keep it. */
+  const move = (id: string, before: null | string) => {
+    const ids = sessions.map(session => session.id)
+    const next = moved(ids, id, before)
+
+    setMenuFor(null)
+    setDragging(null)
+    setOver(null)
+
+    if (next.join() === ids.join()) {
+      return
+    }
+
+    setActionFailed(null)
+    setOwnOrder(next)
+    brainApi
+      .saveSessionOrder(workspace.id, next)
+      .then(noteSavedWorkspace)
+      .catch(() => {
+        setOwnOrder(null)
+        setActionFailed(id)
+      })
+  }
+
+  const step = (session: Session, by: -1 | 1) => {
+    const ids = sessions.map(found => found.id)
+    const at = ids.indexOf(session.id)
+    // One up: before the one above. One down: before the one after the next, or last.
+    const before = by === -1 ? ids[at - 1] : (ids[at + 2] ?? null)
+
+    if (by === -1 ? at > 0 : at < ids.length - 1) {
+      move(session.id, before ?? null)
+    }
+  }
+
+  const reopen = (session: Session) => {
+    setActionFailed(null)
+    setReopened(now => new Set(now).add(session.id))
+    reopenSession(session.id, session.agentId).catch(() => {
+      setReopened(now => new Set([...now].filter(id => id !== session.id)))
+      setActionFailed(session.id)
+    })
   }
 
   const close = (session: Session) => {
@@ -199,7 +289,32 @@ export function Sessions({
             }
 
             return (
-              <li className="group/session relative" key={session.id}>
+              <li
+                className={cn('group/session relative', over === session.id && dragging !== session.id && 'border-t-2 border-ink')}
+                draggable
+                key={session.id}
+                onDragEnd={() => {
+                  setDragging(null)
+                  setOver(null)
+                }}
+                onDragOver={event => {
+                  if (dragging) {
+                    event.preventDefault()
+                    setOver(session.id)
+                  }
+                }}
+                onDragStart={event => {
+                  event.dataTransfer.effectAllowed = 'move'
+                  setDragging(session.id)
+                }}
+                onDrop={event => {
+                  event.preventDefault()
+
+                  if (dragging) {
+                    move(dragging, session.id)
+                  }
+                }}
+              >
                 <button
                   aria-current={isOpen ? 'true' : undefined}
                   aria-label={text.open(name, nameOf(session.agentId), text.state[session.state === 'needs-owner' ? 'needsOwner' : session.state])}
@@ -248,6 +363,26 @@ export function Sessions({
                     >
                       {text.rename}
                     </button>
+                    <button
+                      aria-label={text.moveUp(name)}
+                      className="h-8 flex-1 rounded-row text-small font-bold hover:bg-ink/6 disabled:opacity-40"
+                      disabled={sessions[0]?.id === session.id}
+                      onClick={() => step(session, -1)}
+                      role="menuitem"
+                      type="button"
+                    >
+                      {text.up}
+                    </button>
+                    <button
+                      aria-label={text.moveDown(name)}
+                      className="h-8 flex-1 rounded-row text-small font-bold hover:bg-ink/6 disabled:opacity-40"
+                      disabled={sessions.at(-1)?.id === session.id}
+                      onClick={() => step(session, 1)}
+                      role="menuitem"
+                      type="button"
+                    >
+                      {text.down}
+                    </button>
                     <button className="h-8 flex-1 rounded-row text-small font-bold hover:bg-ink/6" onClick={() => close(session)} role="menuitem" type="button">
                       {text.close}
                     </button>
@@ -263,6 +398,42 @@ export function Sessions({
           })}
           {sessions.length === 0 && !starting && <li className="px-2 py-1.5 text-small text-ink-quiet">{workspace.folder ? text.none : text.needsFolder}</li>}
         </ul>
+      )}
+
+      {!folded && closedSessions.length > 0 && (
+        <>
+          <button
+            aria-expanded={showClosed}
+            className="mt-0.5 flex h-8 items-center gap-1.5 rounded-row px-2 text-left text-small font-semibold text-ink-quiet hover:bg-ink/6"
+            onClick={() => setShowClosed(now => !now)}
+            type="button"
+          >
+            <IconChevronDown className={cn('shrink-0', !showClosed && '-rotate-90')} size={13} />
+            {text.closed(closedSessions.length)}
+          </button>
+          {showClosed && (
+            <ul aria-label={text.closedList} className="flex max-h-[176px] flex-col gap-0.5 overflow-y-auto">
+              {closedSessions.map(session => {
+                const name = session.title || text.untitled
+
+                return (
+                  <li className="flex h-9 items-center gap-2.5 rounded-row px-2" key={session.id}>
+                    <AgentFace id={session.agentId} size={22} />
+                    <span className="min-w-0 flex-1 truncate text-body text-ink-soft">{actionFailed === session.id ? text.failed : name}</span>
+                    <button
+                      aria-label={text.reopen(name)}
+                      className="h-7 shrink-0 rounded-chip bg-ink/6 px-2 text-small font-bold hover:bg-ink/10"
+                      onClick={() => reopen(session)}
+                      type="button"
+                    >
+                      {text.again}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </>
       )}
     </div>
   )

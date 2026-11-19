@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import json
 import os
 import sys
 from collections.abc import Iterator
@@ -85,7 +86,24 @@ def _memory(memory: Any) -> dict:
     return asdict(memory)
 
 
-def _workspace(workspace: Any) -> dict:
+_ORDER_KEY = "session_order:"
+_MOST_ORDERED = 500
+
+
+def _session_orders(store: Any) -> dict[int, list[str]]:
+    """The order the Owner gave each Workspace's Sessions, by Workspace. A Workspace he never
+    ordered is not in it. The ids are the engine's own for its conversations."""
+    orders: dict[int, list[str]] = {}
+    for key, value in store.read("SELECT key, value FROM settings WHERE key LIKE ?", (_ORDER_KEY + "%",)):
+        try:
+            kept = json.loads(value)
+            orders[int(key[len(_ORDER_KEY):])] = [item for item in kept if isinstance(item, str)]
+        except (ValueError, TypeError):
+            continue  # an order that cannot be read is no order
+    return orders
+
+
+def _workspace(workspace: Any, orders: dict[int, list[str]] | None = None) -> dict:
     return {
         "id": workspace.id,
         "name": workspace.name,
@@ -94,6 +112,7 @@ def _workspace(workspace: Any) -> dict:
         "memory_count": workspace.memory_count,
         "folder": workspace.folder,
         "tint": workspace.tint,
+        "session_order": (orders or {}).get(workspace.id, []),
     }
 
 
@@ -156,11 +175,12 @@ def summary(today_from: str = Query(..., description="Local midnight, as a UTC t
         problem = store_part.last_problem(_folder())
         version = _version()
         current = {agent for agent, loaded in store.seen_versions().items() if loaded == version}
+        orders = _session_orders(store)
         return {
             "reachable": True,
             "version": version,
             **store.counts(today_from=today_from),
-            "workspaces": [_workspace(workspace) for workspace in store.workspaces()],
+            "workspaces": [_workspace(workspace, orders) for workspace in store.workspaces()],
             # Only Agents running this version of the add-on: one that loaded the Brain last week
             # and has since been left on an old or broken copy is not connected.
             "connected": {agent: at for agent, at in store.seen().items() if agent in current},
@@ -287,9 +307,18 @@ def change_workspace(workspace_id: int, payload: dict = Body(...)) -> dict:
     """Rename a Workspace, give it its folder or its colour, and choose its Members and Readers."""
     members = _agent_list(payload["member_ids"], "Members") if "member_ids" in payload else None
     readers = _agent_list(payload["reader_ids"], "Readers") if "reader_ids" in payload else None
-    if not {"name", "folder", "tint"} & set(payload) and members is None and readers is None:
+    if not {"name", "folder", "tint", "session_order"} & set(payload) and members is None and readers is None:
         raise HTTPException(status_code=422, detail="Nothing to change.")
+    order = payload.get("session_order")
+    if "session_order" in payload and not (
+        isinstance(order, list) and len(order) <= _MOST_ORDERED and all(isinstance(item, str) and 0 < len(item) <= 200 for item in order)
+    ):
+        raise HTTPException(status_code=422, detail="The order of Sessions is a list of Sessions.")
     with _store() as store, _refusals():
+        if "session_order" in payload:
+            if not any(workspace.id == workspace_id for workspace in store.workspaces()):
+                raise LookupError(f"There is no Workspace {workspace_id}.")
+            _part("books").Books(store).set_setting(f"{_ORDER_KEY}{workspace_id}", json.dumps(order) if order else None)
         if "folder" in payload:
             store.set_folder(workspace_id, _existing_folder(payload["folder"]))
         if "tint" in payload:
@@ -303,8 +332,40 @@ def change_workspace(workspace_id: int, payload: dict = Body(...)) -> dict:
             store.set_readers(workspace_id, readers)
         for workspace in store.workspaces():
             if workspace.id == workspace_id:
-                return {"workspace": _workspace(workspace)}
+                return {"workspace": _workspace(workspace, _session_orders(store))}
         raise LookupError(f"There is no Workspace {workspace_id}.")
+
+
+def _folder_of(store: Any, workspace_id: Any) -> str:
+    """The folder of that Workspace. Refused in words when there is none to look in."""
+    for workspace in store.workspaces():
+        if workspace.id == workspace_id:
+            if not workspace.folder or not Path(workspace.folder).is_dir():
+                raise ValueError("This Workspace has no folder to look in.")
+            return workspace.folder
+    raise LookupError("There is no such Workspace.")
+
+
+@router.post("/folders/files")
+def files_of_a_workspace(payload: dict = Body(...)) -> dict:
+    """Every file in a Workspace's folder, for the Owner's own screens. Nothing is changed."""
+    with _store() as store, _refusals():
+        return _part("files").list_files(_folder_of(store, payload.get("workspace_id")))
+
+
+@router.post("/folders/file/read")
+def read_a_file(payload: dict = Body(...)) -> dict:
+    """One file of a Workspace's folder, to read on screen."""
+    with _store() as store, _refusals():
+        return _part("files").read_file(_folder_of(store, payload.get("workspace_id")), payload.get("path"))
+
+
+@router.post("/folders/file/write")
+def write_a_file(payload: dict = Body(...)) -> dict:
+    """A file of a Workspace's folder, written by the Owner himself: a new one, or a change he typed."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        return _part("files").write_file(folder, payload.get("path"), payload.get("text"), new=payload.get("new") is True)
 
 
 # ── spending, Budgets and Approval requests ──────────────────────────────────
@@ -507,6 +568,27 @@ def set_agent_email(agent_id: str, change: dict = Body(...)) -> dict:
     except Exception:
         raise HTTPException(status_code=503, detail="That Agent's settings could not be written.") from None
     return {"agent": agent_id, "connected": connected, "changed": changed}
+
+
+@router.get("/agents/{agent_id}/reads-only")
+def reads_only(agent_id: str) -> dict:
+    """Whether the Owner set this Agent to read only: it then changes nothing (see the guard)."""
+    key = _part("guard").reads_only_key(agent_id)
+    with _store() as store:
+        return {"agent": agent_id, "reads_only": _part("books").Books(store).setting(key) == "1"}
+
+
+@router.put("/agents/{agent_id}/reads-only")
+def set_reads_only(agent_id: str, change: dict = Body(...)) -> dict:
+    wanted = change.get("reads_only")
+    if not isinstance(wanted, bool):
+        raise HTTPException(status_code=422, detail="An Agent reads only or it does not.")
+    if agent_id not in _part("attach").agent_homes(_root()):
+        raise HTTPException(status_code=404, detail="There is no such Agent.")
+    key = _part("guard").reads_only_key(agent_id)
+    with _store() as store:
+        _part("books").Books(store).set_setting(key, "1" if wanted else None)
+    return {"agent": agent_id, "reads_only": wanted}
 
 
 # ── Missions ─────────────────────────────────────────────────────────────────

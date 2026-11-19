@@ -68,7 +68,7 @@ def test_the_summary_counts_and_lists_workspaces_with_their_members(client, bake
     assert (body["company"], body["workspace"]) == (1, 1)
     assert body["workspaces"] == [
         {"id": bakery.id, "name": "Bakery", "member_ids": ["frank", "shema"], "reader_ids": [], "memory_count": 1,
-         "folder": None, "tint": None}
+         "folder": None, "tint": None, "session_order": []}
     ]
     assert body["problem"] is None
 
@@ -200,7 +200,7 @@ def test_a_memory_for_a_workspace_that_does_not_exist_is_refused(client):
 def test_creating_a_workspace_and_choosing_its_members_and_readers(client):
     made = client.post("/workspaces", json={"name": " Lending "}).json()["workspace"]
     assert made == {
-        "id": made["id"], "name": "Lending", "member_ids": [], "reader_ids": [], "memory_count": 0, "folder": None, "tint": None,
+        "id": made["id"], "name": "Lending", "member_ids": [], "reader_ids": [], "memory_count": 0, "folder": None, "tint": None, "session_order": [],
     }
 
     changed = client.patch(
@@ -628,6 +628,24 @@ def email(monkeypatch):
     return kept
 
 
+def test_an_agent_is_set_to_read_only_and_back(client, root):
+    hired(root, "frank")
+
+    assert client.get("/agents/frank/reads-only").json() == {"agent": "frank", "reads_only": False}
+    assert client.put("/agents/frank/reads-only", json={"reads_only": True}).json() == {"agent": "frank", "reads_only": True}
+    assert client.get("/agents/frank/reads-only").json()["reads_only"] is True
+    assert client.get("/agents/shema/reads-only").json()["reads_only"] is False
+    client.put("/agents/frank/reads-only", json={"reads_only": False})
+    assert client.get("/agents/frank/reads-only").json()["reads_only"] is False
+
+
+def test_read_only_is_refused_for_an_agent_that_does_not_exist_or_a_value_that_is_not_yes_or_no(client, root):
+    hired(root, "frank")
+
+    assert client.put("/agents/nobody/reads-only", json={"reads_only": True}).status_code == 404
+    assert client.put("/agents/frank/reads-only", json={"reads_only": "yes"}).status_code == 422
+
+
 def test_no_agent_has_email_until_it_is_connected(client, root, email):
     hired(root, "frank")
 
@@ -852,3 +870,42 @@ def test_an_empty_folder_needs_a_name(client, tmp_path, monkeypatch):
 
     assert (answer.status_code, answer.json()["detail"]) == (422, "Give the Workspace a name first.")
     assert not (tmp_path / "Joyfillia").exists()
+
+
+# ── the order of a Workspace's Sessions, and its files ─────────────────────────
+
+
+def test_the_owner_gives_a_workspaces_sessions_an_order_and_takes_it_back(client, bakery):
+    assert listed(client)[0]["session_order"] == []
+
+    changed = client.patch(f"/workspaces/{bakery.id}", json={"session_order": ["s2", "s1"]}).json()["workspace"]
+
+    assert changed["session_order"] == ["s2", "s1"]
+    assert listed(client)[0]["session_order"] == ["s2", "s1"]
+    assert client.patch(f"/workspaces/{bakery.id}", json={"session_order": []}).json()["workspace"]["session_order"] == []
+
+
+def test_an_order_that_is_not_a_list_of_sessions_or_is_for_no_workspace_is_refused(client, bakery):
+    assert client.patch(f"/workspaces/{bakery.id}", json={"session_order": "s1"}).status_code == 422
+    assert client.patch(f"/workspaces/{bakery.id}", json={"session_order": ["s1", 7]}).status_code == 422
+    assert client.patch("/workspaces/999", json={"session_order": ["s1"]}).status_code == 404
+
+
+def test_the_files_of_a_workspace_are_listed_read_and_written_inside_its_folder_only(client, tmp_path):
+    cakes = tmp_path / "Kigali Cakes"
+    cakes.mkdir()
+    (cakes / "notes.md").write_text("Prices", encoding="utf-8")
+    made = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(cakes)}).json()["workspace"]
+
+    assert [found["path"] for found in client.post("/folders/files", json={"workspace_id": made["id"]}).json()["files"]] == ["notes.md"]
+    assert client.post("/folders/file/read", json={"workspace_id": made["id"], "path": "notes.md"}).json()["text"] == "Prices"
+    written = client.post("/folders/file/write", json={"workspace_id": made["id"], "path": "site/a.html", "text": "<p>x</p>", "new": True})
+    assert written.json()["path"] == "site/a.html" and (cakes / "site" / "a.html").read_text(encoding="utf-8") == "<p>x</p>"
+    outside = client.post("/folders/file/write", json={"workspace_id": made["id"], "path": "../stolen.txt", "text": "x"})
+    assert outside.status_code == 422 and not (tmp_path / "stolen.txt").exists()
+    assert client.post("/folders/file/read", json={"workspace_id": made["id"], "path": "gone.md"}).status_code == 404
+
+
+def test_a_workspace_without_a_folder_has_no_files_to_show(client, bakery):
+    assert client.post("/folders/files", json={"workspace_id": bakery.id}).status_code == 422
+    assert client.post("/folders/files", json={"workspace_id": 999}).status_code == 404

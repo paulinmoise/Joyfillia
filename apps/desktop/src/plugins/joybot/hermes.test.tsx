@@ -424,6 +424,17 @@ describe('answerApproval', () => {
     expect(request.mock.calls[0][1]).toEqual({ session_id: 's1', profile: undefined })
   })
 
+  it('answers a request to change something outside a Workspace\'s folder in the same way', async () => {
+    request.mockImplementation(async method =>
+      method === 'approval.pending'
+        ? { approvals: [{ request_id: 'f1', description: "JoyBot: outside the Workspace's folder\nChange C:\\notes.txt\nRequest 7" }] }
+        : { status: 'resolved' }
+    )
+
+    expect(await hermes.answerApproval(waitingRequest(), 'deny')).toBe(true)
+    expect(request.mock.calls[1][1]).toEqual({ session_id: 's1', request_id: 'f1', choice: 'deny', profile: 'frank' })
+  })
+
   it("leaves Hermes's own questions in that conversation alone", async () => {
     request.mockImplementation(async method =>
       method === 'approval.pending' ? { approvals: [{ request_id: 'danger', description: 'rm -rf build (dangerous command)' }] } : { status: 'resolved' }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { type ConversationRow, inFolder, sessionsIn, workspaceOfFolder } from './sessions'
+import { closedIn, type ConversationRow, inFolder, inOwnersOrder, moved, sessionsIn, workspaceOfFolder } from './sessions'
 
 const CAKES = 'D:\\Work\\Kigali Cakes'
 const row = (id: string, over: Partial<ConversationRow> = {}): ConversationRow => ({ id, cwd: CAKES, profile: 'frank', title: id, last_active: 100, ...over })
@@ -99,5 +99,41 @@ describe('workspaceOfFolder', () => {
   it('finds none for a folder outside every Workspace', () => {
     expect(workspaceOfFolder('C:\\Users\\moses', workspaces)).toBeUndefined()
     expect(workspaceOfFolder(null, workspaces)).toBeUndefined()
+  })
+})
+
+describe('closedIn', () => {
+  it("lists the folder's closed Sessions, the last worked on first, and never an Agent's standing conversation", () => {
+    const archived = [
+      row('old', { archived: true, last_active: 5 }),
+      row('new', { archived: true, last_active: 9 }),
+      row('elsewhere', { archived: true, cwd: 'C:\\Users\\moses' }),
+      row('standing', { archived: true }),
+      row('inner', { archived: true, is_internal_child: true })
+    ]
+
+    expect(closedIn(CAKES, archived, new Set(['standing'])).map(session => session.id)).toEqual(['new', 'old'])
+    expect(closedIn(null, archived, new Set())).toEqual([])
+  })
+})
+
+describe("the Owner's order", () => {
+  const sessions = ['a', 'b', 'c', 'd'].map(id => ({ id, title: id, agentId: 'frank', state: 'idle' as const, lastActive: 0 }))
+  const ids = (found: { id: string }[]) => found.map(session => session.id)
+
+  it('leaves Sessions as they come while the Owner has placed none', () => {
+    expect(ids(inOwnersOrder(sessions, []))).toEqual(['a', 'b', 'c', 'd'])
+  })
+
+  it('puts the placed ones in his order, with any he has not placed yet above them', () => {
+    expect(ids(inOwnersOrder(sessions, ['d', 'b', 'gone']))).toEqual(['a', 'c', 'd', 'b'])
+  })
+
+  it('moves one before another, or to the end, and changes nothing for a move that goes nowhere', () => {
+    expect(moved(['a', 'b', 'c'], 'c', 'a')).toEqual(['c', 'a', 'b'])
+    expect(moved(['a', 'b', 'c'], 'a', null)).toEqual(['b', 'c', 'a'])
+    expect(moved(['a', 'b', 'c'], 'a', 'c')).toEqual(['b', 'a', 'c'])
+    expect(moved(['a', 'b', 'c'], 'b', 'b')).toEqual(['a', 'b', 'c'])
+    expect(moved(['a', 'b', 'c'], 'nobody', 'a')).toEqual(['a', 'b', 'c'])
   })
 })

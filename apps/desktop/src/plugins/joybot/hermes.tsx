@@ -333,6 +333,8 @@ export function useMissionId(): null | number {
 /** The first line the engine puts on an approval card for a send outside the Company
  *  (`CARD_MARK` in joybot-engine/addon/joybot/outside.py). */
 export const SEND_CARD_MARK = 'JoyBot: sending outside'
+/** The same for a change outside the folder of the Workspace the work is in (`FOLDER_MARK` there). */
+export const FOLDER_CARD_MARK = "JoyBot: outside the Workspace's folder"
 
 /** How long an answer may take to reach the engine: Hermes's own wait for the same call. */
 const ANSWER_TIMEOUT_MS = 300_000
@@ -355,7 +357,10 @@ function promptFor(request: { id: string }, pending: PendingPrompt[]): PendingPr
   return pending.find(prompt => {
     const card = prompt.description ?? ''
 
-    return card.startsWith(SEND_CARD_MARK) && card.trimEnd().split('\n').at(-1) === REQUEST_LINE + request.id
+    return (
+      (card.startsWith(SEND_CARD_MARK) || card.startsWith(FOLDER_CARD_MARK)) &&
+      card.trimEnd().split('\n').at(-1) === REQUEST_LINE + request.id
+    )
   })
 }
 
@@ -456,6 +461,17 @@ export function renameSessionTo(conversationId: string, agentId: string, title: 
 /** Close a Session: the engine keeps it, and it leaves the list. */
 export function closeSession(conversationId: string): Promise<void> {
   return host.archiveSession(conversationId)
+}
+
+/** Every conversation the engine keeps closed, each with its folder and its Agent. */
+export async function closedConversations(): Promise<ConversationRow[]> {
+  return (await host.archivedSessions()) as ConversationRow[]
+}
+
+/** Open a closed Session again: it goes back on the list, and is shown. Rejects when it does not. */
+export async function reopenSession(conversationId: string, agentId: string): Promise<void> {
+  await host.unarchiveSession(conversationId, agentId === CHIEF_OF_STAFF_ID ? null : agentId)
+  await openSession(conversationId, agentId)
 }
 
 /** Show a Session that already exists. Rejects when it does not open. */

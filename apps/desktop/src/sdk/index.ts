@@ -50,6 +50,8 @@ import type { WorkspaceMode } from '@/contrib/types'
 import { deleteProfile, getLogs, getStatus, hermesApi, type HermesGateway, renameSession } from '@/hermes'
 import { traceIdentityChange } from '@/lib/identity-trace'
 import { completeMcpDesktopOAuth } from '@/lib/mcp-dashboard-oauth'
+// JOYBOT: for `host.thinking` below.
+import { normalizeReasoningStepLevel, writeSessionReasoningEffort } from '@/lib/reasoning-step'
 // JOYBOT: for `host.finishSound` below.
 import {
   $completionSoundVariantId,
@@ -94,17 +96,24 @@ import {
   $connection,
   $currentCwd,
   $currentModel,
+  // JOYBOT: the next two and `markComposerSelectionManual`, `setCurrentReasoningEffort` are for `host.thinking`.
+  $currentReasoningEffort,
+  $defaultReasoningEffort,
   $gatewayState,
   $messages,
   $selectedStoredSessionId,
   $sessions,
   applySessionTitle,
   getSessionOwnerHints,
+  markComposerSelectionManual,
   rememberedSessionProfile,
   requestSessionResume,
   sessionMatchesStoredId,
+  setCurrentReasoningEffort,
   setResumeExhaustedSessionId,
-  setSessionOwnerHint
+  setSessionOwnerHint,
+  // JOYBOT: for `host.unarchiveSession`.
+  setSessions
 } from '@/store/session'
 import { $focusedStoredSessionId } from '@/store/session-focus'
 import {
@@ -149,6 +158,9 @@ export type { PluginProfileRequestOptions, PluginProfileRoute } from './profile-
 // -- state: readonly views over the app's live atoms -------------------------
 
 const readonlyAtom = <T>(atomLike: ReadableAtom<T>): ReadableAtom<T> => atomLike
+
+// JOYBOT: kept for `host.thinking.level` below.
+let thinkingLevel: ReadableAtom<string> | undefined
 
 /**
  * Turn flag for the FOCUSED chat — same semantics as the statusbar's busy
@@ -1289,6 +1301,33 @@ export const host = {
     await actions.archiveSession(storedSessionId)
   },
 
+  /** JOYBOT: every archived chat, every profile's, as the app's own Archived view lists them. */
+  archivedSessions: async (): Promise<SessionInfo[]> => {
+    // Loaded when asked for: the app's own list is not kept up to date until its view is opened.
+    const { $archivedSessions, loadArchivedSessions } = await import('@/store/sidebar-archive')
+
+    await loadArchivedSessions()
+
+    return $archivedSessions.get()
+  },
+
+  /** JOYBOT: bring an archived chat back: the same call and the same list updates as the app's
+   *  own restore. Rejects when the backend does not take it. */
+  unarchiveSession: async (storedSessionId: string, profile?: null | string): Promise<void> => {
+    const { $archivedSessions } = await import('@/store/sidebar-archive')
+    const { untombstoneSessions } = await import('@/store/session-removal')
+    const { setSessionArchived } = await import('@/hermes')
+    const archived = $archivedSessions.get().find(session => session.id === storedSessionId)
+
+    await setSessionArchived(storedSessionId, false, profile?.trim() || archived?.profile?.trim() || undefined)
+    $archivedSessions.set($archivedSessions.get().filter(session => session.id !== storedSessionId))
+
+    if (archived) {
+      untombstoneSessions([storedSessionId, archived._lineage_root_id])
+      setSessions(listed => [{ ...archived, archived: false }, ...listed.filter(session => session.id !== storedSessionId)])
+    }
+  },
+
   /** Start a fresh chat draft, optionally pointed at another profile (its
    *  backend spins up in the background — same door the sidebar's per-profile
    *  "+" uses). */
@@ -1367,6 +1406,40 @@ export const host = {
 
     undismissTreePanes([id])
     adoptContributedPanes()
+  },
+
+  /** JOYBOT: how hard the model thinks in the chat on screen. `level` is the app's own level for
+   *  it (the profile's usual one until one is picked); `set` picks one exactly as the app's own
+   *  shortcut does: at once for a draft, and through the session's own setting once it runs. */
+  thinking: {
+    // Made when first read: the stores it reads are not there in tests that stand in for them.
+    get level(): ReadableAtom<string> {
+      return (thinkingLevel ??= computed([$currentReasoningEffort, $defaultReasoningEffort], (now, usual) =>
+        normalizeReasoningStepLevel(now, usual || undefined)
+      ))
+    },
+    set: async (level: 'high' | 'low' | 'medium'): Promise<void> => {
+      const before = $currentReasoningEffort.get()
+      const sessionId = $activeSessionId.get()
+      const gateway = $gateway.get()
+
+      markComposerSelectionManual()
+      setCurrentReasoningEffort(level)
+
+      if (!sessionId || !gateway) {
+        return
+      }
+
+      try {
+        setCurrentReasoningEffort(
+          await writeSessionReasoningEffort((method, params) => gateway.request(method, params), sessionId, level)
+        )
+      } catch (error) {
+        setCurrentReasoningEffort(before)
+
+        throw error
+      }
+    }
   },
 
   /** JOYBOT: the sound the app plays when a turn ends. `on` is whether one is chosen; `set(false)`

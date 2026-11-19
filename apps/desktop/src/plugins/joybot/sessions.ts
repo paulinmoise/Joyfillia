@@ -66,30 +66,65 @@ export function sessionsIn(
   known: { live: Readonly<Record<string, string>>; standing: ReadonlySet<string> }
 ): Session[] {
   return rows
-    .filter(
-      row =>
-        inFolder(row.cwd, folder) &&
-        !row.archived &&
-        !row.hidden &&
-        !row.is_internal_child &&
-        !row.scheduler_owned &&
-        !known.standing.has(row.id)
-    )
+    .filter(row => belongs(row, folder, known.standing) && !row.archived)
     .map(row => {
       const status = known.live[row.id] ?? (row.session_key ? known.live[row.session_key] : undefined) ?? ''
 
-      const state: SessionState = BUSY.has(status) ? 'working' : status === 'waiting' ? 'needs-owner' : row.unread ? 'ready' : 'idle'
-
-      return {
-        id: row.id,
-        title: (row.title ?? '').trim() || (row.preview ?? '').trim(),
-        // The engine calls the first Agent's conversations by no name at all, or 'default'.
-        agentId: (row.profile ?? '').trim() || 'default',
-        state,
-        lastActive: typeof row.last_active === 'number' && row.last_active > 0 ? row.last_active * 1000 : 0
-      }
+      return toSession(row, BUSY.has(status) ? 'working' : status === 'waiting' ? 'needs-owner' : row.unread ? 'ready' : 'idle')
     })
     .sort((a, b) => b.lastActive - a.lastActive)
+}
+
+/** Whether a conversation is one of the folder's Sessions, open or closed. */
+function belongs(row: ConversationRow, folder: null | string | undefined, standing: ReadonlySet<string>): boolean {
+  return inFolder(row.cwd, folder) && !row.hidden && !row.is_internal_child && !row.scheduler_owned && !standing.has(row.id)
+}
+
+function toSession(row: ConversationRow, state: SessionState): Session {
+  return {
+    id: row.id,
+    title: (row.title ?? '').trim() || (row.preview ?? '').trim(),
+    // The engine calls the first Agent's conversations by no name at all, or 'default'.
+    agentId: (row.profile ?? '').trim() || 'default',
+    state,
+    lastActive: typeof row.last_active === 'number' && row.last_active > 0 ? row.last_active * 1000 : 0
+  }
+}
+
+/**
+ * The closed Sessions of the Workspace whose folder is `folder`, the last worked on first.
+ * `archived` is the engine's list of the conversations it keeps closed.
+ */
+export function closedIn(folder: null | string | undefined, archived: readonly ConversationRow[], standing: ReadonlySet<string>): Session[] {
+  return archived
+    .filter(row => belongs(row, folder, standing))
+    .map(row => toSession(row, 'idle'))
+    .sort((a, b) => b.lastActive - a.lastActive)
+}
+
+/**
+ * Sessions in the order the Owner gave them. One he has not placed yet (a new one) comes first,
+ * newest work first, so a Session that was just started is never below the fold.
+ */
+export function inOwnersOrder(sessions: readonly Session[], order: readonly string[]): Session[] {
+  const place = new Map(order.map((id, index) => [id, index]))
+
+  return [
+    ...sessions.filter(session => !place.has(session.id)),
+    ...sessions.filter(session => place.has(session.id)).sort((a, b) => (place.get(a.id) ?? 0) - (place.get(b.id) ?? 0))
+  ]
+}
+
+/** The ids with `id` moved to where `before` is, or to the end when `before` is null. */
+export function moved(ids: readonly string[], id: string, before: null | string): string[] {
+  if (id === before || !ids.includes(id)) {
+    return [...ids]
+  }
+
+  const rest = ids.filter(other => other !== id)
+  const at = before === null ? -1 : rest.indexOf(before)
+
+  return at < 0 ? [...rest, id] : [...rest.slice(0, at), id, ...rest.slice(at)]
 }
 
 /** The Workspace a folder belongs to: the one whose folder holds it most closely. */

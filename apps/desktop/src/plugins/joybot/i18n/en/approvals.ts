@@ -1,6 +1,6 @@
 export const approvals = {
   title: 'Approvals',
-  subtitle: 'Nothing leaves your Company until you say yes.',
+  subtitle: 'Nothing leaves your Company, or a Workspace’s folder, until you say yes.',
   waiting: {
     title: 'Waiting for you',
     listLabel: 'Requests waiting for you',
@@ -16,7 +16,8 @@ export const approvals = {
     message: 'Message',
     web: 'Web request',
     tool: 'Connected app',
-    handoff: 'Hand-off'
+    handoff: 'Hand-off',
+    folder: 'Outside the folder'
   },
   ago: {
     now: 'just now',
@@ -38,7 +39,10 @@ export const approvals = {
   },
   detail: {
     asks: (agent: string) => `${agent} wants to send this`,
+    asksChange: (agent: string) => `${agent} wants to change this`,
     to: 'To',
+    place: 'What it would change',
+    why: 'Why you are asked',
     subject: 'Subject',
     text: 'Text',
     notKnown: 'Not shown by the request',

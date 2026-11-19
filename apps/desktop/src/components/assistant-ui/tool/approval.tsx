@@ -282,11 +282,13 @@ const ApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, stack }
   const allowPermanent = request.allowPermanent !== false
   const choices = request.choices ?? (request.smartDenied ? ['once', 'deny'] : undefined)
 
-  // JOYBOT: a send outside the Company gets one answer per send, yes or no. The engine marks
-  // such a request with this first line (joybot-engine/addon/joybot/outside.py, CARD_MARK)
-  // and raises it through the plugin gate, whose command is always the synthetic `<tool> (...)`.
+  // JOYBOT: a send outside the Company, and a change outside a Workspace's folder, get one answer
+  // each, yes or no. The engine marks such a request with one of these first lines
+  // (joybot-engine/addon/joybot/outside.py, CARD_MARK and FOLDER_MARK) and raises it through the
+  // plugin gate, whose command is always the synthetic `<tool> (...)`.
   const joybotSend =
-    /^<[^>]+> \(/.test(request.command.trim()) && request.description.trimStart().startsWith('JoyBot: sending outside')
+    /^<[^>]+> \(/.test(request.command.trim()) &&
+    ['JoyBot: sending outside', "JoyBot: outside the Workspace's folder"].some(mark => request.description.trimStart().startsWith(mark))
 
   const allowSession = !joybotSend && (choices ? choices.includes('session') : true)
   const allowAlways = !joybotSend && (choices ? choices.includes('always') : allowPermanent)

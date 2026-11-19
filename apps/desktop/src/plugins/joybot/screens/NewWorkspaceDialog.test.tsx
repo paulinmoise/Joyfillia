@@ -52,7 +52,8 @@ describe('the New Workspace dialog', () => {
     show()
 
     expect(screen.getByText('Agents change files in this folder only')).toBeTruthy()
-    expect(screen.getByText(/file tools is refused\. A command an Agent runs is not held/)).toBeTruthy()
+    expect(screen.getByText(/you are asked\. That holds for its file tools, and for a command that names a place outside/)).toBeTruthy()
+    expect(screen.getByText(/A program an Agent starts is not watched\./)).toBeTruthy()
   })
 
   it('cannot create anything before a folder is chosen', () => {

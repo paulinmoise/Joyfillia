@@ -21,7 +21,7 @@ from . import folder as folder_rules
 from . import handoff as handoff_rules
 from .budget import Reached, pause_message, reached, read_budgets, start_of_day, tool_refusal
 from .mission_books import MissionBooks
-from .outside import CARD_MARK, UNCHECKED, UNREADABLE, card_text, classify, detail, handoff, handoff_send, rule_key, summary
+from .outside import CARD_MARK, UNCHECKED, UNREADABLE, Send, card_text, classify, detail, handoff, handoff_send, rule_key, summary
 from .store import BrainStore, note_problem, utc_now
 
 _MARK = "_joybot_hooks_registered"
@@ -249,6 +249,18 @@ RAN_OUT = (
 )
 _ASK_AGAIN = {"declined": ASK_AGAIN, "timed_out": RAN_OUT}
 
+CHANGE_AGAIN = (
+    "Note from JoyBot: the Owner declined your last request to change something outside the Workspace's folder. "
+    "That answer was for that one change. If the Owner now asks you to make it, call the tool again: the Owner "
+    "will be asked again and can approve."
+)
+CHANGE_RAN_OUT = (
+    "Note from JoyBot: your last request to change something outside the Workspace's folder ran out before the "
+    "Owner answered. If the Owner now asks you to make it, call the tool again: the Owner will be asked again "
+    "and can approve."
+)
+_CHANGE_AGAIN = {"declined": CHANGE_AGAIN, "timed_out": CHANGE_RAN_OUT}
+
 # The refused requests an Agent has already been told it may ask again about.
 _DECLINES_TOLD: set[str] = set()
 
@@ -268,7 +280,7 @@ def _ask_again_note(agent: str, session_id: str, books: Books | None) -> str:
     if not mine:
         return ""
     newest = max(mine, key=lambda request: request.asked_at)
-    note = _ASK_AGAIN.get(newest.outcome or "", "")
+    note = (_CHANGE_AGAIN if newest.kind == "folder" else _ASK_AGAIN).get(newest.outcome or "", "")
     if not note or newest.call_id in _DECLINES_TOLD:
         return ""
     _DECLINES_TOLD.add(newest.call_id)
@@ -431,22 +443,54 @@ def _approvals_off() -> bool:
         return False
 
 
-def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> str | None:
-    """What to tell the Agent when a file tool would change a file outside its Workspace's folder.
+READS_ONLY = (
+    "JoyBot: the Owner has set you to read only. You may read, search and answer, and you change nothing: "
+    "no file, no command, no send. Do not try another way. Say what you would change and where, so the Owner "
+    "can decide, or switch you back."
+)
+# What an Agent set to read only may still call: tools that read, ask or note, and JoyBot's own.
+# Anything else is refused, a tool this list has never heard of too: read only fails towards reading.
+READERS = frozenset({
+    "read_file", "search_files", "web_search", "web_extract", "x_search", "vision_analyze", "video_analyze",
+    "session_search", "skills_list", "skill_view", "clarify", "todo_list", "memory", "read_terminal",
+    "read_window_below", "desktop_preview", "drive_preview", "focus_pane", "show_tip", "gui_tour",
+    "react_to_message", "setup_beat", "feishu_doc_read", "feishu_drive_list_comments",
+    "feishu_drive_list_comment_replies", "brain_search", "brain_remember", "mission_plan",
+})
+
+
+def reads_only_key(agent: str) -> str:
+    """Where the store keeps that an Agent reads only."""
+    return f"reads_only:{agent}"
+
+
+def _reads_only(agent: str, books: Books | None) -> bool:
+    """Whether the Owner set this Agent to read only. Not known is taken as not set, and noted."""
+    if books is None:
+        return False
+    try:
+        return books.setting(reads_only_key(agent)) == "1"
+    except Exception as error:
+        _note("read the Agent's settings", error)
+        return False
+
+
+def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> folder_rules.Outside | None:
+    """The place outside its Workspace's folder that a file tool or a command would change.
 
     None when the call may go ahead. It leans on two functions of Hermes's file tools that are not
     promised to stay; if they are gone, or the store cannot be read, the call is not held and the
     problem is noted: a rule that cannot be checked must not stop all work.
     """
     tool_name = kwargs.get("tool_name")
-    if tool_name not in folder_rules.WRITERS or books is None:
+    if (tool_name not in folder_rules.WRITERS and tool_name != "terminal") or books is None:
         return None
     try:
         workspaces = [(workspace.name, workspace.folder) for workspace in books.store.workspaces() if workspace.folder]
         if not workspaces:
             return None
         task_id = str(kwargs.get("task_id") or "")
-        return folder_rules.refusal(
+        return folder_rules.outside(
             tool_name, kwargs.get("args"), base=folder_rules.hermes_base(task_id),
             resolve=folder_rules.hermes_resolve(task_id), workspaces=workspaces,
         )
@@ -458,11 +502,12 @@ def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> str | Non
 def before_tool(**kwargs: Any) -> dict | None:
     """Before every tool call (`pre_tool_call`).
 
-    A reached Budget refuses the call. A file tool that would change a file outside the folder of
-    the Workspace the work is in is refused. A call that sends something outside the Company waits for
-    the Owner, on Hermes's own approval card, and is put on the list the Approvals screen shows.
-    The Owner is asked even when the list cannot be written. Where nobody would be asked (a run
-    nobody watches, or Hermes's approvals switched off) the send is refused instead.
+    A reached Budget refuses the call. An Agent set to read only is refused every call that is not
+    known to read. A call that sends something outside the Company, or would change something outside
+    the folder of the Workspace the work is in, waits for the Owner, on Hermes's own approval card,
+    and is put on the list the Approvals screen shows. The Owner is asked even when the list cannot be
+    written. Where nobody would be asked (a run nobody watches, or Hermes's approvals switched off)
+    it is refused instead.
     """
     agent = _agent()
     with _books() as books:
@@ -477,13 +522,20 @@ def before_tool(**kwargs: Any) -> dict | None:
             blocked = None
         if blocked is not None:
             return blocked
-        held = _outside_workspace(kwargs, books)
-        if held is not None:
-            return {"action": "block", "message": held}
         tool_name = kwargs.get("tool_name")
+        if tool_name not in READERS and _reads_only(agent, books):
+            return {"action": "block", "message": READS_ONLY}
         call_id = str(kwargs.get("tool_call_id") or "").strip()
         session_id = str(kwargs.get("session_id") or "")
         send = classify(tool_name, kwargs.get("args"))
+        held = _outside_workspace(kwargs, books) if send is None else None
+        if held is not None:
+            # Not a send, but a change outside the folder: the Owner is asked in the same way.
+            args = kwargs.get("args") or {}
+            send = Send(
+                kind="folder", to=held.path, subject="", body=held.explained(),
+                command=str(args.get("command") or "") if tool_name == "terminal" else str(tool_name),
+            )
         if send is None:
             # Not a send. It may still hand work to Claude Code or Codex with file tools only:
             # that needs no Approval, but only two such programs may run at once.
@@ -509,6 +561,8 @@ def before_tool(**kwargs: Any) -> dict | None:
             else (APPROVALS_OFF, "approvals_off") if _approvals_off()
             else None
         )
+        if refusal and held is not None:
+            refusal = (held.refusal(), refusal[1])
         number = None
         if call_id and books is not None:
             try:

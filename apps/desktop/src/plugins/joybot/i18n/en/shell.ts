@@ -52,6 +52,15 @@ export const shell = {
     more: (title: string) => `More for ${title}`,
     rename: 'Rename',
     close: 'Close',
+    up: 'Up',
+    down: 'Down',
+    moveUp: (title: string) => `Move ${title} up`,
+    moveDown: (title: string) => `Move ${title} down`,
+    /** The Sessions the Owner closed, kept to read. */
+    closed: (count: number) => `Closed · ${count}`,
+    closedList: 'Closed Sessions',
+    reopen: (title: string) => `Open ${title} again`,
+    again: 'Open again',
     newName: 'Name of the Session',
     saveName: 'Save the name',
     failed: "That didn't work. Try again.",
@@ -78,11 +87,22 @@ export const shell = {
     title: 'How much this Agent asks',
     close: 'Close this list',
     mode: {
+      smart: { label: 'Changes freely', hint: 'It asks you only before a command that looks risky.' },
       manual: { label: 'Asks first', hint: 'It asks you before every command that could change or remove something.' },
-      smart: { label: 'Asks when unsure', hint: 'It asks you only before a command that looks risky.' }
+      reads: { label: 'Reads only', hint: 'It reads, searches and answers. It changes no file, runs no command and sends nothing.' }
     },
     note: 'This is the Agent’s setting in all its conversations. Sending anything outside your Company always waits for your Approval.',
     failed: "That didn't save. Try again."
+  },
+  /** How hard the Agent thinks before it answers. */
+  thinks: {
+    title: 'How hard this Agent thinks',
+    level: {
+      low: { label: 'Thinks quickly', hint: 'Fast and cheap. Good for small, clear jobs.' },
+      medium: { label: 'Thinks it through', hint: 'The usual. Good for most work.' },
+      high: { label: 'Thinks hard', hint: 'Slower and costs more. Good for work that is hard to get right.' }
+    },
+    note: 'This is for this conversation.'
   },
   /** What the empty message box says. */
   box: {

@@ -109,11 +109,62 @@ def test_work_that_is_in_no_workspace_is_not_held(cakes, tmp_path):
     assert check("write_file", {"path": str(tmp_path / "anywhere.txt"), "content": "x"}, home, [("Cakes", str(cakes))]) is None
 
 
-def test_reading_and_commands_are_not_this_rules_to_judge(cakes, tmp_path):
+def test_reading_is_not_this_rules_to_judge(cakes, tmp_path):
     workspaces = [("Cakes", str(cakes))]
 
     assert check("read_file", {"path": str(tmp_path / "other.txt")}, cakes, workspaces) is None
-    assert check("terminal", {"command": f"echo x > {tmp_path / 'other.txt'}"}, cakes, workspaces) is None
+
+
+# ── commands ───────────────────────────────────────────────────────────────────
+
+
+def paths(command, base, **more):
+    return folder.command_paths({"command": command, **more}, str(base))
+
+
+def test_a_command_that_stays_in_the_folder_names_no_place(cakes):
+    for command in ("ls", "npm install", "python build.py --out site", "mkdir site/img && touch site/img/a.txt", "echo hi > notes.txt", "rmdir /S /Q old", "cd site && ls"):
+        assert paths(command, cakes) == [], command
+
+
+def test_a_command_names_the_place_it_writes_to_through_an_arrow(cakes, tmp_path):
+    out = tmp_path / "elsewhere" / "out.txt"
+
+    assert paths(f"echo x > {out}", cakes) == [os.path.normpath(str(out))]
+    assert paths(f"echo x >>{out}", cakes) == [os.path.normpath(str(out))]
+    assert paths(f'dir 2>"{out}"', cakes) == [os.path.normpath(str(out))]
+    assert paths("build > /dev/null 2>&1", cakes) == []
+
+
+def test_a_command_names_the_places_a_changing_program_is_pointed_at(cakes, tmp_path):
+    other = tmp_path / "other"
+
+    assert paths(f"rm -rf {other}", cakes) == [os.path.normpath(str(other))]
+    assert paths(f"Remove-Item -Recurse '{other}'", cakes) == [os.path.normpath(str(other))]
+    assert paths("cp site/a.html ../a.html", cakes) == [os.path.normpath(str(cakes.parent / "a.html"))]
+    assert paths("ls && mv notes.txt ~/notes.txt", cakes) == [os.path.normpath(os.path.join(os.path.expanduser("~"), "notes.txt"))]
+
+
+def test_a_command_that_moves_the_work_elsewhere_names_where(cakes, tmp_path):
+    assert paths(f"cd {tmp_path} && npm install", cakes) == [os.path.normpath(str(tmp_path))]
+    assert paths("ls", cakes, workdir=str(tmp_path)) == [os.path.normpath(str(tmp_path))]
+    assert paths("ls", cakes, workdir=str(cakes / "site")) == [os.path.normpath(str(cakes / "site"))]
+
+
+def test_a_command_that_only_reads_from_outside_names_no_place(cakes, tmp_path):
+    assert paths(f"cat {tmp_path / 'other.txt'}", cakes) == []
+    assert paths(f"python {tmp_path / 'tool.py'} --fast", cakes) == []
+    assert paths("curl https://example.com/a/../b", cakes) == []
+
+
+def test_a_command_is_held_when_a_place_it_names_is_outside_the_folder(cakes, tmp_path):
+    workspaces = [("Cakes", str(cakes))]
+    found = folder.outside("terminal", {"command": f"echo x > {tmp_path / 'other.txt'}"}, base=str(cakes), resolve=whole(str(cakes)), workspaces=workspaces)
+
+    assert found is not None and found.workspace == "Cakes" and found.path == os.path.normpath(str(tmp_path / "other.txt"))
+    assert "outside that folder" in found.explained()
+    assert folder.outside("terminal", {"command": "echo x > site/a.txt"}, base=str(cakes), resolve=whole(str(cakes)), workspaces=workspaces) is None
+    assert folder.outside("terminal", {"command": f"rm {tmp_path / 'x'}"}, base=str(tmp_path), resolve=whole(str(tmp_path)), workspaces=workspaces) is None
 
 
 def test_nothing_is_held_while_the_folder_of_the_work_is_not_known(cakes, tmp_path):
@@ -155,11 +206,91 @@ def test_the_guard_lets_a_file_tool_change_a_file_in_the_workspaces_folder(at_wo
     assert write("prices.txt") is None
 
 
-def test_the_guard_refuses_a_file_tool_that_would_change_a_file_outside_it(at_work, tmp_path):
+def test_the_guard_asks_the_owner_before_a_file_tool_changes_a_file_outside_it(at_work, tmp_path, root):
+    answer = write(tmp_path / "elsewhere.txt")
+
+    assert answer["action"] == "approve"
+    card = answer["message"].split("\n")
+    assert card[0] == "JoyBot: outside the Workspace's folder"
+    assert card[1] == f"Change {os.path.normpath(str(tmp_path / 'elsewhere.txt'))}"
+    assert 'the Workspace "Cakes"' in card[2]
+    store = BrainStore(root / "joybot")
+    [request] = part("books").Books(store).requests(waiting=True)
+    store.close()
+    assert (request.kind, request.detail["to"]) == ("folder", os.path.normpath(str(tmp_path / "elsewhere.txt")))
+    assert card[-1] == f"Request {request.id}"
+
+
+def test_the_guard_asks_before_a_command_that_writes_outside_the_folder(at_work, tmp_path):
+    command = f"echo x > {tmp_path / 'elsewhere.txt'}"
+    answer = guard.before_tool(tool_name="terminal", args={"command": command}, tool_call_id="t5", session_id="s1")
+
+    assert answer["action"] == "approve"
+    assert answer["message"].startswith("JoyBot: outside the Workspace's folder\nChange ")
+
+
+def test_a_change_outside_the_folder_is_refused_where_nobody_can_be_asked(at_work, tmp_path, root, monkeypatch):
+    monkeypatch.setattr(guard, "_unattended", lambda: True)
+
     answer = write(tmp_path / "elsewhere.txt")
 
     assert answer["action"] == "block"
     assert answer["message"].startswith('JoyBot: this work is in the Workspace "Cakes"')
+    store = BrainStore(root / "joybot")
+    books = part("books").Books(store)
+    assert books.requests(waiting=True) == []
+    [request] = books.requests(waiting=False, limit=5)
+    store.close()
+    assert (request.kind, request.outcome) == ("folder", "unattended")
+
+
+def test_after_a_declined_change_the_agent_is_told_it_may_ask_again(at_work, tmp_path):
+    write(tmp_path / "elsewhere.txt")
+    guard.after_answer(tool_call_id="t1", choice="deny", session_id="s1")
+
+    said = guard.before_turn(session_id="s1", user_message="do it after all")
+
+    assert said == {"context": guard.CHANGE_AGAIN}
+
+
+# ── read only ──────────────────────────────────────────────────────────────────
+
+
+def set_reads_only(root, agent="frank", on=True):
+    store = BrainStore(root / "joybot")
+    part("books").Books(store).set_setting(guard.reads_only_key(agent), "1" if on else None)
+    store.close()
+
+
+def test_an_agent_set_to_read_only_changes_nothing(at_work, cakes, root):
+    set_reads_only(root)
+
+    for tool_name, args in (
+        ("write_file", {"path": "site/index.html", "content": "x"}),
+        ("patch", {"mode": "replace", "path": "a.txt", "old_string": "x", "new_string": "y"}),
+        ("terminal", {"command": "ls"}),
+        ("execute_code", {"code": "1"}),
+        ("a_tool_nobody_has_heard_of", {}),
+    ):
+        answer = guard.before_tool(tool_name=tool_name, args=args, tool_call_id="t1", session_id="s1")
+        assert answer == {"action": "block", "message": guard.READS_ONLY}, tool_name
+
+
+def test_an_agent_set_to_read_only_still_reads_searches_and_remembers(at_work, cakes, root):
+    set_reads_only(root)
+
+    for tool_name, args in (("read_file", {"path": "a.txt"}), ("search_files", {"pattern": "x"}), ("web_search", {"query": "x"}), ("brain_search", {"query": "x"}), ("clarify", {"question": "?"})):
+        assert guard.before_tool(tool_name=tool_name, args=args, tool_call_id="t1", session_id="s1") is None, tool_name
+
+
+def test_read_only_is_one_agents_and_can_be_taken_back(at_work, cakes, root):
+    set_reads_only(root, agent="shema")
+    assert write(cakes / "a.txt") is None
+
+    set_reads_only(root)
+    assert write(cakes / "a.txt")["action"] == "block"
+    set_reads_only(root, on=False)
+    assert write(cakes / "a.txt") is None
 
 
 def test_the_guard_holds_nothing_for_work_outside_every_workspace(at_work, tmp_path):
@@ -168,7 +299,7 @@ def test_the_guard_holds_nothing_for_work_outside_every_workspace(at_work, tmp_p
     assert write(tmp_path / "anywhere.txt") is None
 
 
-def test_the_guard_does_not_judge_reading_or_commands_by_this_rule(at_work, tmp_path):
+def test_the_guard_does_not_judge_reading_or_a_command_that_stays_inside_by_this_rule(at_work, tmp_path):
     assert guard.before_tool(tool_name="read_file", args={"path": str(tmp_path / "x.txt")}, tool_call_id="t1", session_id="s1") is None
     assert guard.before_tool(tool_name="terminal", args={"command": "ls"}, tool_call_id="t2", session_id="s1") is None
 

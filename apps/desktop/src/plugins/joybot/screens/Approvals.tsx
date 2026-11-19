@@ -209,19 +209,19 @@ function Detail({
         <Mascot mood="waiting" name={from.mascot} size={66} />
         <div className="flex min-w-0 flex-col gap-[3px]">
           <h2 className="font-display text-heading font-semibold tracking-title" id={headingId}>
-            {text.detail.asks(from.name)}
+            {request.kind === 'folder' ? text.detail.asksChange(from.name) : text.detail.asks(from.name)}
           </h2>
           <p className="text-body break-words text-ink-soft">{kindLabel(request.kind)}</p>
         </div>
       </div>
 
       <dl className="flex flex-col">
-        <Fact label={text.detail.to} strong={Boolean(request.to)}>
+        <Fact label={request.kind === 'folder' ? text.detail.place : text.detail.to} strong={Boolean(request.to)}>
           {request.to || <span className="text-ink-soft">{text.detail.notKnown}</span>}
         </Fact>
         {request.subject && <Fact label={text.detail.subject}>{request.subject}</Fact>}
         {request.body && (
-          <Fact label={text.detail.text}>
+          <Fact label={request.kind === 'folder' ? text.detail.why : text.detail.text}>
             <span className="block max-h-[220px] overflow-y-auto whitespace-pre-wrap">{request.body}</span>
           </Fact>
         )}

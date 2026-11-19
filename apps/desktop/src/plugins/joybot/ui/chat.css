@@ -71,10 +71,12 @@
   content: var(--joy-box-words, attr(data-placeholder));
 }
 
-/* In the field: no choice of model (the Agent's model is set in Settings until stage 2), and no
+/* In the field: no choice of model (the Agent's model is set in Settings until stage 2), no chip of
+   Hermes's own for how hard the Agent thinks (JoyBot draws "Thinks hard" under the field), and no
    speaking (stage 8). They hang on Hermes's own names and, for the three voice buttons, on their
    English labels. */
 :root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='composer-root'] [data-tour='model-pill'],
+:root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='composer-root'] [data-testid='reasoning-pill'],
 :root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='composer-root'] [data-slot='fan-menu-anchor'],
 :root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='composer-root'] button[aria-label='Start voice conversation'],
 :root[data-hermes-theme='joybot'] [data-chat-surface] [data-slot='composer-root'] button[aria-label='Voice chat engine'] {

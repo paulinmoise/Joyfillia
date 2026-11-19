@@ -1,30 +1,38 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const world = vi.hoisted(() => ({ request: vi.fn() }))
+const world = vi.hoisted(() => ({ request: vi.fn(), call: vi.fn(), think: vi.fn() }))
 
 vi.mock('@hermes/plugin-sdk', async () => {
   const { atom } = await import('nanostores')
   const { useStore } = await import('@nanostores/react')
   const focusedStoredSessionId = atom<null | string>(null)
+  const level = atom('medium')
 
-  return { useValue: useStore, host: { state: { focusedStoredSessionId }, request: world.request } }
+  return { useValue: useStore, host: { state: { focusedStoredSessionId }, request: world.request, thinking: { level, set: world.think } } }
 })
+
+vi.mock('../brain/api', () => ({ call: world.call }))
 
 import { host } from '@hermes/plugin-sdk'
 
 import { setSessionSpeakers, setSpeakers } from '../conversations'
 import { setDraftSession } from '../draft'
 
-import { AsksFirst, readAsks, writeAsks } from './AsksFirst'
+import { AsksFirst, readAsks, thinksLevel, writeAsks } from './AsksFirst'
 
 const focused = host.state.focusedStoredSessionId as unknown as { set: (id: null | string) => void }
+const engineLevel = host.thinking.level as unknown as { set: (level: string) => void }
 
-const answers = (value: unknown) =>
+/** What the engine says of commands, and whether the Brain says the Agent reads only. */
+const answers = (value: unknown, readsOnly = false) => {
   world.request.mockImplementation(async (method: string) => (method === 'config.get' ? { value } : { value: 'ok' }))
+  world.call.mockImplementation(async (_path: string, opts?: { method?: string }) => (opts?.method ? {} : { reads_only: readsOnly }))
+}
 
 beforeEach(() => {
   answers('manual')
+  world.think.mockResolvedValue(undefined)
   setSpeakers({ 'c-frank': { id: 'frank', name: 'Frank' } })
 })
 
@@ -32,6 +40,7 @@ afterEach(() => {
   cleanup()
   vi.clearAllMocks()
   focused.set(null)
+  engineLevel.set('medium')
   setSpeakers({})
   setSessionSpeakers({})
   setDraftSession(null)
@@ -43,6 +52,7 @@ describe('reading and writing how much an Agent asks', () => {
 
     expect(await readAsks('frank')).toBe('smart')
     expect(world.request).toHaveBeenLastCalledWith('config.get', { key: 'approvals.mode', profile: 'frank' })
+    expect(world.call).toHaveBeenLastCalledWith('/agents/frank/reads-only')
 
     await readAsks('default')
     expect(world.request).toHaveBeenLastCalledWith('config.get', { key: 'approvals.mode' })
@@ -55,15 +65,44 @@ describe('reading and writing how much an Agent asks', () => {
     }
   })
 
-  it("writes the setting for that Agent", async () => {
+  it('reads an Agent the Brain holds to reading as read only, whatever the engine says of commands', async () => {
+    answers('smart', true)
+
+    expect(await readAsks('frank')).toBe('reads')
+  })
+
+  it("shows the engine's own setting when the Brain cannot be asked", async () => {
+    answers('smart')
+    world.call.mockRejectedValue(new Error('unreachable'))
+
+    expect(await readAsks('frank')).toBe('smart')
+  })
+
+  it('writes a setting for commands to the engine, and takes read only back', async () => {
     await writeAsks('frank', 'smart')
 
+    expect(world.call).toHaveBeenCalledWith('/agents/frank/reads-only', { method: 'PUT', body: { reads_only: false } })
     expect(world.request).toHaveBeenLastCalledWith('config.set', { key: 'approvals.mode', value: 'smart', profile: 'frank' })
+  })
+
+  it('writes read only to the Brain, with the careful setting for commands under it', async () => {
+    await writeAsks('frank', 'reads')
+
+    expect(world.request).toHaveBeenLastCalledWith('config.set', { key: 'approvals.mode', value: 'manual', profile: 'frank' })
+    expect(world.call).toHaveBeenLastCalledWith('/agents/frank/reads-only', { method: 'PUT', body: { reads_only: true } })
   })
 })
 
-describe('the chip under the message box', () => {
-  it('is nothing while the Agent of the conversation is not known', async () => {
+describe('how hard an Agent thinks', () => {
+  it("shows each of the engine's steps as the nearest of three", () => {
+    expect(['none', 'minimal', 'low'].map(thinksLevel)).toEqual(['low', 'low', 'low'])
+    expect(['medium', '', 'something new'].map(thinksLevel)).toEqual(['medium', 'medium', 'medium'])
+    expect(['high', 'xhigh', 'max', 'ULTRA'].map(thinksLevel)).toEqual(['high', 'high', 'high', 'high'])
+  })
+})
+
+describe('the chips under the message box', () => {
+  it('are nothing while the Agent of the conversation is not known', async () => {
     focused.set('some-other-chat')
     const { container } = render(<AsksFirst />)
 
@@ -71,46 +110,59 @@ describe('the chip under the message box', () => {
     expect(world.request).not.toHaveBeenCalled()
   })
 
-  it('says how much the Agent of this conversation asks', async () => {
+  it('say how much the Agent of this conversation asks, and how hard it thinks', async () => {
+    engineLevel.set('high')
     focused.set('c-frank')
     render(<AsksFirst />)
 
     expect(await screen.findByRole('button', { name: 'Asks first' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Thinks hard' })).toBeTruthy()
   })
 
-  it('works for a Session that was just started, by the Agent it was started with', async () => {
+  it('work for a Session that was just started, by the Agent it was started with', async () => {
     answers('smart')
     setDraftSession({ agentId: 'teta', folder: 'D:\\cakes' })
     render(<AsksFirst />)
 
-    expect(await screen.findByRole('button', { name: 'Asks when unsure' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Changes freely' })).toBeTruthy()
     expect(world.request).toHaveBeenCalledWith('config.get', { key: 'approvals.mode', profile: 'teta' })
   })
 
-  it('offers the two settings, says whose setting it is, and never offers "never ask"', async () => {
+  it('offer the three settings from the freest to read only, say whose setting it is, and never offer "never ask"', async () => {
     focused.set('c-frank')
     render(<AsksFirst />)
     fireEvent.click(await screen.findByRole('button', { name: 'Asks first' }))
 
-    expect(screen.getAllByRole('menuitemradio').map(item => item.getAttribute('aria-checked'))).toEqual(['true', 'false'])
+    expect(screen.getAllByRole('menuitemradio').map(item => item.textContent?.split('It ')[0])).toEqual(['Changes freely', 'Asks first', 'Reads only'])
+    expect(screen.getAllByRole('menuitemradio').map(item => item.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false'])
     expect(screen.getByText(/in all its conversations/)).toBeTruthy()
     expect(screen.getByRole('menu').textContent ?? '').not.toMatch(/never ask|without asking/i)
   })
 
-  it('changes the setting, shows it at once and closes the menu', async () => {
+  it('change the setting, show it at once and close the menu', async () => {
     focused.set('c-frank')
     render(<AsksFirst />)
     fireEvent.click(await screen.findByRole('button', { name: 'Asks first' }))
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /Asks when unsure/ }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Changes freely/ }))
 
-    expect(screen.getByRole('button', { name: 'Asks when unsure' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Changes freely' })).toBeTruthy()
     expect(screen.queryByRole('menu')).toBeNull()
     await waitFor(() =>
       expect(world.request).toHaveBeenCalledWith('config.set', { key: 'approvals.mode', value: 'smart', profile: 'frank' })
     )
   })
 
-  it('goes back and says so when the engine does not take the change', async () => {
+  it('set an Agent to read only', async () => {
+    focused.set('c-frank')
+    render(<AsksFirst />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Asks first' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Reads only/ }))
+
+    expect(screen.getByRole('button', { name: 'Reads only' })).toBeTruthy()
+    await waitFor(() => expect(world.call).toHaveBeenCalledWith('/agents/frank/reads-only', { method: 'PUT', body: { reads_only: true } }))
+  })
+
+  it('go back and say so when the change is not taken', async () => {
     world.request.mockImplementation(async (method: string) => {
       if (method === 'config.get') {
         return { value: 'manual' }
@@ -121,18 +173,32 @@ describe('the chip under the message box', () => {
     focused.set('c-frank')
     render(<AsksFirst />)
     fireEvent.click(await screen.findByRole('button', { name: 'Asks first' }))
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /Asks when unsure/ }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Changes freely/ }))
 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe("That didn't save. Try again."))
     expect(screen.getByRole('button', { name: 'Asks first' })).toBeTruthy()
   })
 
-  it('writes nothing when the setting that is already on is chosen', async () => {
+  it('write nothing when the setting that is already on is chosen', async () => {
     focused.set('c-frank')
     render(<AsksFirst />)
     fireEvent.click(await screen.findByRole('button', { name: 'Asks first' }))
     fireEvent.click(screen.getByRole('menuitemradio', { name: /Asks first/ }))
 
     expect(world.request).not.toHaveBeenCalledWith('config.set', expect.anything())
+    expect(world.call).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'PUT' }))
+  })
+
+  it('set how hard the Agent thinks, and close with Escape without choosing', async () => {
+    focused.set('c-frank')
+    render(<AsksFirst />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Thinks it through' }))
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Thinks it through' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Thinks hard/ }))
+
+    expect(world.think).toHaveBeenCalledWith('high')
   })
 })

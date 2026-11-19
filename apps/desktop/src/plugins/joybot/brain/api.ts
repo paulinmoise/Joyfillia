@@ -33,7 +33,33 @@ export interface Workspace {
   folder?: null | string
   /** The colour of its tile, as the name of one of the characters. Null: the screens choose. */
   tint?: null | string
+  /** Its Sessions in the order the Owner gave them. Empty until he moves one. */
+  sessionOrder?: string[]
 }
+
+/** A file in a Workspace's folder, by its path from the folder, with forward slashes. */
+export interface WorkspaceFile {
+  path: string
+  size: number
+  /** When it last changed, as a UTC time. */
+  changedAt: string
+}
+
+/** One file to read. `text` is null for a picture, a file that is not text, and one too large to show. */
+export interface FileRead extends WorkspaceFile {
+  kind: 'large' | 'other' | 'picture' | 'text'
+  text: null | string
+}
+
+interface WireFile {
+  path: string
+  size: number
+  changed_at: string
+}
+
+const toFile = (wire: WireFile): WorkspaceFile => ({ path: wire.path, size: wire.size, changedAt: wire.changed_at })
+
+const toFileRead = (wire: WireFile & Pick<FileRead, 'kind' | 'text'>): FileRead => ({ ...toFile(wire), kind: wire.kind, text: wire.text })
 
 /** What the Owner should know about a folder before a Workspace is made of it. */
 export interface FolderLook {
@@ -95,6 +121,7 @@ interface WireWorkspace {
   memory_count: number
   folder?: null | string
   tint?: null | string
+  session_order?: string[]
 }
 
 type WireSummary =
@@ -154,7 +181,8 @@ function toWorkspace(wire: WireWorkspace): Workspace {
     readerIds: wire.reader_ids,
     memoryCount: wire.memory_count,
     folder: wire.folder ?? null,
-    tint: wire.tint ?? null
+    tint: wire.tint ?? null,
+    sessionOrder: wire.session_order ?? []
   }
 }
 
@@ -236,6 +264,30 @@ export const brainApi = {
   /** Give a Workspace its folder, or move it to another. */
   async setWorkspaceFolder(id: number, folder: string): Promise<Workspace> {
     return toWorkspace((await call<{ workspace: WireWorkspace }>(`/workspaces/${id}`, { method: 'PATCH', body: { folder } })).workspace)
+  },
+
+  /** Keep the order the Owner gave a Workspace's Sessions. */
+  async saveSessionOrder(id: number, order: string[]): Promise<Workspace> {
+    return toWorkspace((await call<{ workspace: WireWorkspace }>(`/workspaces/${id}`, { method: 'PATCH', body: { session_order: order } })).workspace)
+  },
+
+  /** Every file in a Workspace's folder. `more` when the list was cut. */
+  async files(workspaceId: number): Promise<{ files: WorkspaceFile[]; folder: string; more: boolean }> {
+    const answer = await call<{ files: WireFile[]; folder: string; more: boolean }>('/folders/files', {
+      method: 'POST',
+      body: { workspace_id: workspaceId }
+    })
+
+    return { files: answer.files.map(toFile), folder: answer.folder, more: answer.more }
+  },
+
+  async readFile(workspaceId: number, path: string): Promise<FileRead> {
+    return toFileRead(await call('/folders/file/read', { method: 'POST', body: { workspace_id: workspaceId, path } }))
+  },
+
+  /** Write a file the Owner typed. With `fresh`, a file that is already there is not replaced. */
+  async writeFile(workspaceId: number, path: string, text: string, fresh = false): Promise<FileRead> {
+    return toFileRead(await call('/folders/file/write', { method: 'POST', body: { workspace_id: workspaceId, path, text, new: fresh } }))
   },
 
   /** Counts what is in a folder. Nothing is changed. Refused in words when no Workspace may live there. */

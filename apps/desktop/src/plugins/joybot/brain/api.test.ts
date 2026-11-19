@@ -31,7 +31,7 @@ const MEMORY = {
 
 const WIRE_WORKSPACE = { id: 2, name: 'Bakery', member_ids: ['frank', 'shema'], reader_ids: ['teta'], memory_count: 3 }
 // A Workspace made before folders: the engine sends neither, and the screens read both as null.
-const WORKSPACE = { id: 2, name: 'Bakery', memberIds: ['frank', 'shema'], readerIds: ['teta'], memoryCount: 3, folder: null, tint: null }
+const WORKSPACE = { id: 2, name: 'Bakery', memberIds: ['frank', 'shema'], readerIds: ['teta'], memoryCount: 3, folder: null, tint: null, sessionOrder: [] }
 
 let rest: ReturnType<typeof vi.fn>
 

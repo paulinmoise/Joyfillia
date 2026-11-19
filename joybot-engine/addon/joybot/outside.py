@@ -20,6 +20,8 @@ SUMMARY_MAX = 140
 BODY_MAX = 4000
 CARD_BODY_MAX = 600
 CARD_MARK = "JoyBot: sending outside"
+# The first line of the card for a change outside the folder of the Workspace the work is in.
+FOLDER_MARK = "JoyBot: outside the Workspace's folder"
 UNCHECKED = "[could not be checked for secrets]"
 UNREADABLE = "This call could not be read, so it is treated as sending something outside."
 
@@ -695,8 +697,10 @@ def _cut(text: str, most: int) -> str:
 
 
 def _where(send: Send) -> str:
-    what = _KINDS.get(send.kind) or send.command.split(" ", 1)[0] or "Tool"
     to = _one_line(send.to)
+    if send.kind == "folder":
+        return f"Change {to}" if to else "Change outside the folder"
+    what = _KINDS.get(send.kind) or send.command.split(" ", 1)[0] or "Tool"
     return f"{what} to {to}" if to else what
 
 
@@ -756,7 +760,7 @@ def card_text(send: Send, redact: Callable[[str], str], request_number: int | No
             lines.append(_cut(_checked(send.command.strip(), redact), CARD_BODY_MAX))
     if request_number is not None:
         lines.append(f"{REQUEST_LINE}{request_number}")
-    return CARD_MARK + "\n" + "\n".join(lines)
+    return (FOLDER_MARK if send.kind == "folder" else CARD_MARK) + "\n" + "\n".join(lines)
 
 
 def detail(send: Send, redact: Callable[[str], str]) -> dict[str, str]:

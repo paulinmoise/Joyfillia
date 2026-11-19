@@ -6,6 +6,8 @@ import type * as BrainApi from '../brain/api'
 import type { ConversationRow } from '../sessions'
 
 const hermes = vi.hoisted(() => ({
+  closedConversations: vi.fn(async (): Promise<unknown[]> => []),
+  reopenSession: vi.fn(),
   closeSession: vi.fn(),
   renameSessionTo: vi.fn(),
   openSession: vi.fn(),
@@ -15,7 +17,7 @@ const hermes = vi.hoisted(() => ({
 }))
 
 const drafts = vi.hoisted(() => ({ useDraftSession: vi.fn((): null | { agentId: string; folder: string } => null) }))
-const api = vi.hoisted(() => ({ saveWorkspace: vi.fn() }))
+const api = vi.hoisted(() => ({ saveWorkspace: vi.fn(), saveSessionOrder: vi.fn() }))
 const saved = vi.hoisted(() => ({ noteSavedWorkspace: vi.fn() }))
 
 vi.mock('../hermes', () => hermes)
@@ -67,6 +69,9 @@ beforeEach(() => {
   hermes.closeSession.mockResolvedValue(undefined)
   hermes.renameSessionTo.mockResolvedValue('x')
   api.saveWorkspace.mockResolvedValue(workspace({ memberIds: ['frank', 'teta'] }))
+  api.saveSessionOrder.mockImplementation(async (_id: number, order: string[]) => workspace({ sessionOrder: order }))
+  hermes.closedConversations.mockResolvedValue([])
+  hermes.reopenSession.mockResolvedValue(undefined)
 })
 
 afterEach(() => {
@@ -277,5 +282,119 @@ describe("a Workspace's Sessions", () => {
     expect(screen.queryByText('Landing page')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Show Sessions' }))
     expect(screen.getByText('Landing page')).toBeTruthy()
+  })
+})
+
+describe("the Owner's order of Sessions", () => {
+  const names = () => screen.getAllByRole('button', { name: /, with Frank/ }).map(button => button.textContent)
+
+  beforeEach(() => {
+    hermes.useConversationRows.mockReturnValue([row('one', { last_active: 30 }), row('two', { last_active: 20 }), row('three', { last_active: 10 })])
+  })
+
+  it('lists Sessions newest first until he moves one, then in the order he gave', () => {
+    show()
+    expect(names()).toEqual(['one', 'two', 'three'])
+    cleanup()
+
+    show({ ws: workspace({ sessionOrder: ['three', 'one', 'two'] }) })
+    expect(names()).toEqual(['three', 'one', 'two'])
+  })
+
+  it('moves a Session down from its small menu, shows it at once and keeps it', async () => {
+    show()
+    fireEvent.click(screen.getByRole('button', { name: 'More for one' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move one down' }))
+
+    expect(names()).toEqual(['two', 'one', 'three'])
+    await waitFor(() => expect(api.saveSessionOrder).toHaveBeenCalledWith(4, ['two', 'one', 'three']))
+    await waitFor(() => expect(saved.noteSavedWorkspace).toHaveBeenCalled())
+  })
+
+  it('moves a Session up, and offers no way up for the first or down for the last', () => {
+    show()
+    fireEvent.click(screen.getByRole('button', { name: 'More for three' }))
+    expect((screen.getByRole('menuitem', { name: 'Move three down' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move three up' }))
+
+    expect(names()).toEqual(['one', 'three', 'two'])
+    fireEvent.click(screen.getByRole('button', { name: 'More for one' }))
+    expect((screen.getByRole('menuitem', { name: 'Move one up' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('moves a Session that is dragged onto another to that place', async () => {
+    show()
+    const rows = screen.getAllByRole('listitem')
+    const dataTransfer = { effectAllowed: '' }
+
+    fireEvent.dragStart(rows[2], { dataTransfer })
+    fireEvent.dragOver(rows[0], { dataTransfer })
+    fireEvent.drop(rows[0], { dataTransfer })
+
+    expect(names()).toEqual(['three', 'one', 'two'])
+    await waitFor(() => expect(api.saveSessionOrder).toHaveBeenCalledWith(4, ['three', 'one', 'two']))
+  })
+
+  it('goes back and says so when the order is not kept', async () => {
+    api.saveSessionOrder.mockRejectedValue(new Error('no'))
+    show()
+    fireEvent.click(screen.getByRole('button', { name: 'More for one' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move one down' }))
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe("That didn't work. Try again."))
+    expect(names()).toEqual(['one', 'two', 'three'])
+  })
+})
+
+describe('closed Sessions', () => {
+  it('are not offered while there are none', async () => {
+    show()
+
+    await waitFor(() => expect(hermes.closedConversations).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: /Closed/ })).toBeNull()
+  })
+
+  it("are listed under the open ones, for this Workspace's folder only, and unfold when asked", async () => {
+    hermes.closedConversations.mockResolvedValue([
+      row('Old page', { archived: true }),
+      row('Other work', { archived: true, cwd: 'C:\\elsewhere' })
+    ])
+    show()
+
+    const fold = await screen.findByRole('button', { name: 'Closed · 1' })
+
+    expect(screen.queryByRole('list', { name: 'Closed Sessions' })).toBeNull()
+    fireEvent.click(fold)
+    expect(screen.getByRole('list', { name: 'Closed Sessions' }).textContent).toContain('Old page')
+  })
+
+  it('open one again: it leaves the closed list at once and is shown', async () => {
+    hermes.closedConversations.mockResolvedValue([row('Old page', { archived: true, profile: 'teta' })])
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Closed · 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open Old page again' }))
+
+    expect(hermes.reopenSession).toHaveBeenCalledWith('Old page', 'teta')
+    expect(screen.queryByRole('button', { name: /Closed/ })).toBeNull()
+  })
+
+  it('keep a Session on the closed list and say so when it does not open again', async () => {
+    hermes.reopenSession.mockRejectedValue(new Error('no'))
+    hermes.closedConversations.mockResolvedValue([row('Old page', { archived: true })])
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Closed · 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open Old page again' }))
+
+    await waitFor(() => expect(screen.getByRole('list', { name: 'Closed Sessions' }).textContent).toContain("That didn't work. Try again."))
+  })
+
+  it('are asked for again after a Session is closed', async () => {
+    hermes.useConversationRows.mockReturnValue([row('one')])
+    show()
+    await waitFor(() => expect(hermes.closedConversations).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole('button', { name: 'More for one' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Close' }))
+
+    await waitFor(() => expect(hermes.closedConversations).toHaveBeenCalledTimes(2))
   })
 })
