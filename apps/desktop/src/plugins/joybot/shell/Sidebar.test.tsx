@@ -406,6 +406,34 @@ describe('JoySidebar', () => {
     expect(screen.queryByTestId('bar-session')).toBeNull()
   })
 
+  it('puts the name of the Agent a message goes to in the empty message box', () => {
+    const words = () => window.document.documentElement.style.getPropertyValue('--joy-box-words')
+
+    hermes.useCurrentPath.mockReturnValue('/c-teta')
+    hermes.useOpenConversationId.mockReturnValue('c-teta')
+    hermes.useAgents.mockReturnValue({
+      agents: [agent({ id: 'teta', name: 'Teta', chatSessionId: 'c-teta' }), agent({ id: 'frank', name: 'Frank', state: 'working' })],
+      reach: 'ready'
+    })
+    const view = render(<JoySidebar />)
+
+    expect(words()).toBe('"Tell Teta what you need…"')
+
+    // A Session with an Agent that is at work: the message waits its turn.
+    hermes.useCurrentPath.mockReturnValue('/s-1')
+    hermes.useOpenConversationId.mockReturnValue('s-1')
+    hermes.useConversationRows.mockReturnValue([{ id: 's-1', title: 'Landing page', profile: 'frank' }])
+    view.rerender(<JoySidebar />)
+
+    expect(words()).toBe('"Message Frank. It waits its turn…"')
+
+    // On a page of JoyBot's own there is no box to name.
+    hermes.useCurrentPath.mockReturnValue('/brain')
+    view.rerender(<JoySidebar />)
+
+    expect(words()).toBe('')
+  })
+
   it('folds the staff away and brings it back', () => {
     render(<JoySidebar />)
 

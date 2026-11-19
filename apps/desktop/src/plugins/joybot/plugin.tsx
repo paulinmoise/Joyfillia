@@ -5,9 +5,10 @@
  * itself (`src/app/contrib/controller.tsx`), because a plugin cannot replace
  * the left pane; its design tokens are loaded from `src/styles.css`.
  */
-import { type HermesPlugin, host, type RouteContribution, ROUTES_AREA } from '@hermes/plugin-sdk'
+import { COMPOSER_AREAS, type HermesPlugin, host, type RouteContribution, ROUTES_AREA } from '@hermes/plugin-sdk'
 
 import { bindBrainApi } from './brain/api'
+import { AsksFirst } from './chat/AsksFirst'
 import { Approvals } from './screens/Approvals'
 import { Brain } from './screens/Brain'
 import { Mission } from './screens/Mission'
@@ -72,6 +73,12 @@ const plugin: HermesPlugin = {
         area: ROUTES_AREA,
         data: { path: MISSION } satisfies RouteContribution,
         render: () => <Mission />
+      },
+      // Under the message box: how much the Agent of this conversation asks.
+      {
+        id: 'asks-first',
+        area: COMPOSER_AREAS.bottom,
+        render: () => <AsksFirst />
       }
     ])
 

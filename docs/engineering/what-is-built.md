@@ -263,3 +263,13 @@ Built: every line of a conversation starts with a face and a name.
 - **Checks.** Our own screens and the conversation's own tests: 1,357, of which one of the engine app's (text direction) failed once in the full set and passes alone, with and without this change. Seen on the real app: both headings start at the same place.
 - **Different from the drawing.** No time beside the name (the engine's app shows it when the pointer is over a line). The Agent's name is in ink, not in its colour. "Made 4 files · Ran 2 commands, Show" and the dark line of what the Agent is doing now are the engine app's own lines ("Thought", "Ran 3 commands") in their own look.
 
+## Stage 1, step 5, third part: the message box (19 November 2026)
+
+Built: the Agent's name in the empty box, and "Asks first".
+
+- **The words in the empty box** name the Agent the message goes to: "Tell Frank what you need…", or "Message Frank. It waits its turn…" while that Agent is at work.
+- **"Asks first"**, a chip under the box, says how much the Agent of this conversation asks before it runs a command, and changes it: "Asks first" (before every command that could change or remove something) or "Asks when unsure" (only before one that looks risky). It is the engine's own setting, read and written through the engine. The menu says that it is the Agent's setting in all its conversations, which is how the engine keeps it.
+- **Taken out of the box under JoyBot's skin:** the choice of model (an Agent's model is set in Settings until stage 2) and the three voice buttons (stage 8).
+- **Checks.** 1,024 tests pass. Seen on the real app.
+- **Different from the drawing.** Two levels, not three: the engine has no "read only", and "never ask" is not offered, because a send must always be asked for. The chip for how hard the Agent thinks is the engine app's own and reads "Med", not "Thinks hard": its words are tied to many of the engine app's own tests. It sits in the box, not under it. With an empty box there is no round button on the right; the send button appears with the first letter.
+

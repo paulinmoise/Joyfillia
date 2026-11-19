@@ -57,6 +57,22 @@ export const shell = {
     readyIn: (agent: string, workspace: string) => `${agent} is ready in the ${workspace} folder`,
     with: (agent: string) => `With ${agent}`
   },
+  /** How much an Agent asks before it runs a command: the chip under the message box. */
+  asks: {
+    title: 'How much this Agent asks',
+    close: 'Close this list',
+    mode: {
+      manual: { label: 'Asks first', hint: 'It asks you before every command that could change or remove something.' },
+      smart: { label: 'Asks when unsure', hint: 'It asks you only before a command that looks risky.' }
+    },
+    note: 'This is the Agent’s setting in all its conversations. Sending anything outside your Company always waits for your Approval.',
+    failed: "That didn't save. Try again."
+  },
+  /** What the empty message box says. */
+  box: {
+    tell: (agent: string) => `Tell ${agent} what you need…`,
+    message: (agent: string) => `Message ${agent}. It waits its turn…`
+  },
   list: {
     /** The list's own name for the screen reader, after the place it shows. */
     label: (place: string) => `In ${place}`,

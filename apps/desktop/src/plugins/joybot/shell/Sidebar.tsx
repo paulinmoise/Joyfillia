@@ -143,6 +143,28 @@ export default function JoySidebar() {
     setOwnerName(company?.owner ?? '')
   }, [company?.owner])
 
+  // The empty message box names the Agent it goes to (ui/chat.css draws these words in it).
+  // A Session that was just started, an Agent's standing conversation, or a Session.
+  const speaking =
+    path === '/' && draft
+      ? draft.agentId
+      : openId
+        ? (staff.find(agent => agent.chatSessionId === openId)?.id ?? (openRow ? (openRow.profile ?? '').trim() || 'default' : null))
+        : null
+
+  const working = speaking ? staff.find(agent => agent.id === speaking)?.state === 'working' : false
+  const boxWords = speaking ? (working ? text.box.message(nameOf(speaking)) : text.box.tell(nameOf(speaking))) : ''
+
+  useEffect(() => {
+    const root = document.documentElement
+
+    if (boxWords) {
+      root.style.setProperty('--joy-box-words', JSON.stringify(boxWords))
+    } else {
+      root.style.removeProperty('--joy-box-words')
+    }
+  }, [boxWords])
+
   const session: BarSession | undefined =
     path === '/' && draft
       ? {

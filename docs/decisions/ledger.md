@@ -148,6 +148,10 @@ Ruling (made for the Owner): an Agent that starts a Session in a Workspace becom
 
 Ruling (made for the Owner): a new Session takes the place of the conversation on screen; the earlier one stays in the list and goes on working. The engine app's tabs are not used. Cost if wrong: Sessions open side by side again.
 
+Ruling (made for the Owner): "Asks first" has two levels, "Asks first" and "Asks when unsure". They are the engine's own, and they are about commands an Agent runs. "Read only" is left out, because the engine has no such level; "never ask" is not offered. The setting is the Agent's in all its conversations and the menu says so. Cost if wrong: a third level is built in JoyBot's guard.
+
+Ruling (made for the Owner): the chip for how hard an Agent thinks keeps the engine app's own short words ("Low", "Med", "High") in stage 1. Cost if wrong: its words are changed together with the engine app's tests that read them.
+
 ## Open
 
 - The folders on the Owner's computer still carry the earlier names; he renames them when no other agent is running in them.
