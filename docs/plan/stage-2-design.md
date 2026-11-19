@@ -1,6 +1,6 @@
 # Stage 2, your own plan: the design
 
-Status: **a proposal, waiting for the Owner's yes.** Written on 20 November 2026 while he slept. Nothing of it is built. Under it lies what was measured first: [the ground](../engineering/stage-2-ground.md).
+Status: **approved by the Owner on 20 November 2026**, with one change made the same day: Joyfillia keeps a folder of its own for the plan's program and never opens his own settings file (see "Switching a plan on"). Under it lies what was measured first: [the ground](../engineering/stage-2-ground.md).
 
 Stage 2 ends when the Owner can work a whole day on a plan he already pays for, with no key, and always knows which of his Agents thinks on what, and what it costs him.
 
@@ -10,7 +10,7 @@ The words are those of the [glossary](../GLOSSARY.md). The features are in [the 
 
 | Screen | Picture |
 |---|---|
-| AI accounts | Drawn in the design file as "JF-10 AI accounts · draft". Its picture is committed when the Owner approves it |
+| AI accounts | ![AI accounts](../../design/screens/JF-10-ai-accounts.png) |
 | The choice in the message box ("On your plan") | Already on the approved drawings of a Session and of Home. Its list is described below and not drawn yet |
 
 ## What the measuring decided
@@ -30,7 +30,7 @@ Three things stage 2 cannot wish away:
 
 The page says in plain words what an Agent on a plan may do: read and change files in its Workspace's folder, and send nothing.
 
-**2. Switching a plan on.** The first time, a dialog says exactly what will happen: Joyfillia adds itself to that program's own settings file on this computer, and can take itself out again. It names the file. Nothing is written before the Owner presses the button. "Take Joyfillia out again" is on the same page afterwards.
+**2. Switching a plan on.** Joyfillia keeps a folder of its own for the plan's program, inside the data folder: its own settings and its own sign-in. The Owner's own setup of that program is never opened, and none of his plug-ins come along. The first time, the Owner presses "Sign in to ChatGPT"; the program opens its page in his browser, and the row turns to "Works" when he has finished there. "Take Joyfillia out again" signs out and removes the folder.
 
 **3. How each Agent thinks.** A choice in the message box and in the Agent's own page: "On your plan · ChatGPT", or a model on a key. A new Agent starts on the Company's default, which is set on the AI accounts page. Changing it takes effect with the Agent's next Session, and the box says so.
 
@@ -62,7 +62,7 @@ The page says in plain words what an Agent on a plan may do: read and change fil
 
 ## The order of building
 
-1. The Codex runtime on the real app, on the development data folder, with the Owner's yes to the change in his Codex settings: one turn, its steps, its card, the lock, the run counter, the Brain. What this finds may change the steps after it.
+1. The Codex runtime on the real app, on the development data folder, in Joyfillia's own folder for the program, once the Owner has signed in there: one turn, its steps, its card, the lock, the run counter, the Brain. What this finds may change the steps after it.
 2. AI accounts: the page, reading what is there. Nothing can be changed from it yet.
 3. Switching a plan on and off from the page, with the dialog.
 4. How each Agent thinks: the choice, the default, "on your plan" in the conversation.
@@ -81,8 +81,6 @@ The page says in plain words what an Agent on a plan may do: read and change fil
 - A hand-off to Claude Code writes its file in the Workspace's folder and is counted.
 - The checks pass for Joyfillia's own parts, and the engine's folders are unchanged.
 
-## Open, for the Owner
+## Answered by the Owner
 
-1. **May Joyfillia write into your Codex settings file** to switch your ChatGPT plan on? It is the only way the engine offers. It is needed for step 1.
-2. **Is "files in the folder, nothing sent" acceptable for an Agent on a plan?** The other choice is to keep plans for hand-offs only and have every Agent think on a key.
-3. **Claude plan for hand-offs only in this stage:** yes, or wait with stage 2 until a whole Agent can think on it?
+On 20 November 2026 he said yes to all three: Joyfillia may write into his Codex settings file (not used: see "Switching a plan on"); "files in the folder, nothing sent" is acceptable for an Agent on a plan; a Claude plan is for hand-offs only in this stage.

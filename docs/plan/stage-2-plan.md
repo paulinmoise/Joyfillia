@@ -1,6 +1,6 @@
 # Stage 2, your own plan: the plan
 
-Status: **a draft.** It follows [the design](stage-2-design.md), which waits for the Owner's yes. No step is started before that, and step 1 needs his yes to one thing more.
+Status: **in work.** It follows [the design](stage-2-design.md), approved on 20 November 2026. Steps 2 and 3 are built before step 1 is measured, because step 1 needs the Owner's sign-in and the sign-in is on the page those steps build.
 
 ## How every step is worked
 
@@ -8,11 +8,11 @@ As in stage 1: the step is built, its tests are written with it, it is tried on 
 
 ## Step 1. The plan's program on the real app
 
-**Needs the Owner's yes:** switching it on writes into his own Codex settings file.
+**Needs the Owner:** he signs in to ChatGPT once, from the AI accounts page, into Joyfillia's own folder for the program.
 
 **Done.** On the development data folder, for one Agent only: the runtime is switched on; a Session is started; the Agent is asked for a page.
 
-**Measured.** That the page is written in the Workspace's folder and shows in the preview. How long the first step takes. What the Agent's steps look like in the conversation and in the Terminal tool. That a send does not go out, and what the Agent and the screen say. Whether a card appears and whose it is. Whether the run is counted "on plan". Whether the Agent finds a Memory in the Brain. What switching it off again leaves in the settings file.
+**Measured.** That the page is written in the Workspace's folder and shows in the preview. How long the first step takes. What the Agent's steps look like in the conversation and in the Terminal tool. That a send does not go out, and what the Agent and the screen say. Whether a card appears and whose it is. Whether the run is counted "on plan". Whether the Agent finds a Memory in the Brain. What switching it off again leaves on the computer.
 
 **Done when.** Each line above has an answer in [the ground](../engineering/stage-2-ground.md), and the design is corrected where an answer disagrees with it.
 
@@ -24,9 +24,9 @@ As in stage 1: the step is built, its tests are written with it, it is tried on 
 
 ## Step 3. Switching a plan on and off
 
-**Built.** The dialog that says what is written and where. On: the engine's own switch, for the Agents chosen. Off: the engine's own switch back, and "Take Joyfillia out again".
+**Built.** Joyfillia's own folder for the program, with its settings. "Sign in to ChatGPT", which starts the program's own sign-in. The switch for the whole Company. "Take Joyfillia out again", which signs out and removes the folder.
 
-**Done when.** On and off again leaves the settings file as it was, compared byte for byte but for the engine's own marked block.
+**Done when.** The Owner's own settings file of the program is the same before and after, byte for byte. Taken out again, the folder is gone.
 
 ## Step 4. How each Agent thinks
 
@@ -64,4 +64,4 @@ The Owner works a day on his plan, with no key. What he finds is put right.
 | The program's lock lets more through than was seen | Step 1 tries a send in four ways. If one goes out, an Agent on a plan is set to "Reads only" until it is closed |
 | The Brain does not reach an Agent on a plan | Said on the AI accounts page, and such an Agent is not offered as a Boss |
 | A vendor says its program may not be started by another app | The switch for that program is turned off for everyone |
-| Switching on changes the Owner's own Codex setup in a way he does not expect | The dialog names the file and what is added; the file is copied before the first change |
+| Switching on changes the Owner's own Codex setup in a way he does not expect | It cannot: Joyfillia's folder for the program is its own, and a test compares his file before and after |

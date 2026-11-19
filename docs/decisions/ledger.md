@@ -220,9 +220,13 @@ Owner: before sleeping, "can you continue building with what is remaining ... Bu
 
 Ruling (made for the Owner): in the measuring for stage 2 the two vendors' programs were each started once by themselves on his computer, on his plans, for a few words and one small file. The engine's own way of running the ChatGPT plan's program was not switched on, because it writes into his own Codex settings file. Cost if wrong: a few cents of plan use; one check is still open.
 
+Owner, on stage 2's design and its three questions: "1. yes 2. yes 3. yes yes I approve the design too". Ruling: stage 2 is approved as designed. Joyfillia may write into his Codex settings file; an Agent on a plan works in its folder and sends nothing; a Claude plan is for hand-offs only in this stage. The drawing "JF-10 AI accounts" is approved with it. Cost if wrong: none, it is his decision.
+
+Ruling (made for the Owner): his yes to writing into his Codex settings file is not used. Before anything was written, the engine's switch was read: it would have rewritten the list of plug-ins in that file, changed the lock for his own work in that program everywhere, put Joyfillia's tools into every conversation he has there, and copied the key of a connected mail tool into that file. And an Agent on the plan would have had every plug-in of his own setup, among them ones that drive a browser and the screen, so "sends nothing" would not have been true. In its place Joyfillia keeps a folder of its own for the program, inside the data folder: its own settings, its own sign-in, none of his plug-ins. His file is never opened. Cost if wrong: he signs in to ChatGPT once more, from Joyfillia's screen; if a later version of the program stops honouring a folder of its own, the plan's switch is turned off until a way is found.
+
 ## Open
 
 - The Owner's own first run on a new data folder, with his key, timed against 15 minutes (step 8 of [the plan](../plan/stage-1-plan.md)). The builder's trial of the same path is in [what is built](../engineering/what-is-built.md#stage-1-the-trial-of-the-first-run-path-20-november-2026).
 - Whether a banner shows and a sound plays when an Agent finishes: the checks cannot see or hear them.
 - The folders on the Owner's computer still carry the earlier names; he renames them when no other agent is running in them.
-- The Owner's yes or no to [stage 2's design](../plan/stage-2-design.md), and his answers to its three questions.
+- The Owner signs in to ChatGPT once from the AI accounts page, so that the plan's program can be tried on the real app.
