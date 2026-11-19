@@ -89,6 +89,32 @@ export const shell = {
     tell: (agent: string) => `Tell ${agent} what you need…`,
     message: (agent: string) => `Message ${agent}. It waits its turn…`
   },
+  /** Quick actions: the box over any screen, opened with Ctrl K. */
+  quick: {
+    title: 'Quick actions',
+    field: 'What do you want to do?',
+    do: 'Do',
+    goTo: 'Go to',
+    none: 'Nothing by that name.',
+    keys: 'Arrow keys to move · Enter to open',
+    anywhere: 'Open this from anywhere with Ctrl K',
+    open: 'Search',
+    newSession: 'New Session',
+    newSessionHint: (agent: string, workspace: string) => `with ${agent}, in ${workspace}`,
+    newWorkspace: 'New Workspace',
+    newWorkspaceHint: 'a folder on this computer',
+    terminal: 'Open the terminal',
+    terminalHint: 'beside this conversation',
+    hire: 'Hire an Agent',
+    hireHint: 'for the JoyBot staff',
+    session: (agent: string, state: string) => `Session · ${agent}${state ? ` · ${state}` : ''}`,
+    conversation: (role: string) => (role ? `Agent · ${role}` : 'Agent'),
+    home: 'Home',
+    homeHint: (n: number) => (n === 0 ? 'nothing needs you' : n === 1 ? '1 thing needs you' : `${n} things need you`),
+    approvals: 'Approvals',
+    brain: 'Brain',
+    settings: 'Settings'
+  },
   list: {
     /** The list's own name for the screen reader, after the place it shows. */
     label: (place: string) => `In ${place}`,

@@ -1,0 +1,142 @@
+import { type KeyboardEvent, type ReactNode, useState } from 'react'
+import { createPortal } from 'react-dom'
+
+import { t } from '../i18n'
+import { cn } from '../ui/cn'
+import { SectionLabel } from '../ui/components/Badge'
+import { IconSearch } from '../ui/components/icons'
+
+const text = t.shell.quick
+
+/** One thing the Owner can do or go to from the box. */
+export interface QuickAction {
+  id: string
+  /** 'do' starts something; 'goto' shows something that is there. */
+  kind: 'do' | 'goto'
+  icon: ReactNode
+  label: string
+  /** A few words on where it leads. */
+  hint?: string
+  run: () => void
+}
+
+/** The actions whose name or hint holds every word that was typed, in the order given. */
+export function matching(actions: readonly QuickAction[], typed: string): QuickAction[] {
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean)
+
+  return actions.filter(action => {
+    const where = `${action.label} ${action.hint ?? ''}`.toLowerCase()
+
+    return words.every(word => where.includes(word))
+  })
+}
+
+/**
+ * Quick actions: one field over two short lists, "Do" and "Go to", laid over whatever screen is open.
+ * The first row is chosen; the arrow keys move, Enter opens, Escape closes.
+ */
+export function QuickActions({ actions, onClose }: { actions: readonly QuickAction[]; onClose: () => void }) {
+  const [typed, setTyped] = useState('')
+  const [at, setAt] = useState(0)
+  const shown = matching(actions, typed)
+  const chosen = shown[Math.min(at, shown.length - 1)]
+
+  const run = (action: QuickAction | undefined) => {
+    if (!action) {
+      return
+    }
+
+    onClose()
+    action.run()
+  }
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      onClose()
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      setAt(now => Math.min(now + 1, Math.max(shown.length - 1, 0)))
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      setAt(now => Math.max(Math.min(now, shown.length - 1) - 1, 0))
+    } else if (event.key === 'Enter') {
+      event.preventDefault()
+      run(chosen)
+    }
+  }
+
+  const section = (kind: QuickAction['kind'], title: string) => {
+    const rows = shown.filter(action => action.kind === kind)
+
+    if (rows.length === 0) {
+      return null
+    }
+
+    return (
+      <div className="flex flex-col gap-0.5">
+        <SectionLabel className="px-2.5 pt-2 pb-1">{title}</SectionLabel>
+        {rows.map(action => (
+          <button
+            aria-selected={action === chosen}
+            className={cn(
+              'flex h-11 items-center gap-3 rounded-row px-2.5 text-left',
+              action === chosen ? 'bg-white shadow-sm' : 'hover:bg-white/60'
+            )}
+            key={action.id}
+            onClick={() => run(action)}
+            onMouseMove={() => setAt(shown.indexOf(action))}
+            role="option"
+            type="button"
+          >
+            <span className="flex size-5 shrink-0 items-center justify-center">{action.icon}</span>
+            <span className="min-w-0 flex-1 truncate text-body-lg font-bold">{action.label}</span>
+            {action.hint && <span className="max-w-[55%] shrink-0 truncate text-small text-ink-soft">{action.hint}</span>}
+          </button>
+        ))}
+      </div>
+    )
+  }
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[95] flex items-start justify-center bg-[#EAE4DA8C] px-6 pt-[14vh] text-ink backdrop-blur-[6px]"
+      onMouseDown={event => event.target === event.currentTarget && onClose()}
+    >
+      <div
+        aria-label={text.title}
+        aria-modal="true"
+        className="flex max-h-[70vh] w-[640px] max-w-full flex-col gap-1 rounded-sheet border-[1.5px] border-white bg-[#FFFFFFB3] p-3 shadow-hero backdrop-blur-[38px]"
+        onKeyDown={onKeyDown}
+        role="dialog"
+      >
+        <label className="flex h-[54px] shrink-0 items-center gap-3 rounded-group bg-white px-4">
+          <IconSearch size={18} />
+          <input
+            aria-label={text.field}
+            autoFocus
+            className="min-w-0 flex-1 bg-transparent text-body-lg outline-none placeholder:text-placeholder"
+            onChange={event => {
+              setTyped(event.target.value)
+              setAt(0)
+            }}
+            placeholder={text.field}
+            value={typed}
+          />
+          <kbd className="rounded-tile bg-ink/6 px-2 py-0.5 font-mono text-caption">Esc</kbd>
+        </label>
+        <div aria-label={text.title} className="flex min-h-0 flex-col overflow-y-auto" role="listbox">
+          {section('do', text.do)}
+          {section('goto', text.goTo)}
+          {shown.length === 0 && <p className="px-2.5 py-4 text-body text-ink-soft">{text.none}</p>}
+        </div>
+        <div className="flex shrink-0 justify-between gap-4 border-t border-ink/10 px-2.5 pt-2.5 pb-0.5 text-small text-ink-quiet">
+          <span>{text.keys}</span>
+          <span>{text.anywhere}</span>
+        </div>
+      </div>
+    </div>,
+    document.body
+  )
+}

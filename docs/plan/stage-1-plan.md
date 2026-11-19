@@ -119,6 +119,8 @@ In this order: terminal, files, preview.
 
 ## Step 7. Quick actions, the banner and the sound
 
+**Built on 20 November 2026.** The banner and the sound are the engine app's own, left on. What was done is in [what is built](../engineering/what-is-built.md).
+
 **Built.** Ctrl K as drawn: "Do" (New Session, New Workspace, Open the terminal, Hire an Agent) and "Go to" (the open Sessions, a file, Home). A banner and a sound when an Agent finishes or needs the Owner while he is elsewhere, with the mark on the Session and on the rail.
 
 **Done when.** Every row of quick actions leads where it says, by keyboard alone. An Agent that finishes in a Session that is not on screen raises the banner once, plays the sound once, and marks its Session and its tile. The sound can be turned off in Settings.

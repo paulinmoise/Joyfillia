@@ -50,6 +50,13 @@ import type { WorkspaceMode } from '@/contrib/types'
 import { deleteProfile, getLogs, getStatus, hermesApi, type HermesGateway, renameSession } from '@/hermes'
 import { traceIdentityChange } from '@/lib/identity-trace'
 import { completeMcpDesktopOAuth } from '@/lib/mcp-dashboard-oauth'
+// JOYBOT: for `host.finishSound` below.
+import {
+  $completionSoundVariantId,
+  DEFAULT_COMPLETION_SOUND_VARIANT_ID,
+  NO_COMPLETION_SOUND_VARIANT_ID,
+  setCompletionSoundVariantId
+} from '@/store/completion-sound'
 import {
   $gateway,
   activeGatewayConnectionId,
@@ -1360,6 +1367,19 @@ export const host = {
 
     undismissTreePanes([id])
     adoptContributedPanes()
+  },
+
+  /** JOYBOT: the sound the app plays when a turn ends. `on` is whether one is chosen; `set(false)`
+   *  chooses none, and `set(true)` puts back the app's first sound unless one is already chosen. */
+  finishSound: {
+    on: readonlyAtom<boolean>(computed($completionSoundVariantId, id => id !== NO_COMPLETION_SOUND_VARIANT_ID)),
+    set: (on: boolean): void => {
+      if (!on) {
+        setCompletionSoundVariantId(NO_COMPLETION_SOUND_VARIANT_ID)
+      } else if ($completionSoundVariantId.get() === NO_COMPLETION_SOUND_VARIANT_ID) {
+        setCompletionSoundVariantId(DEFAULT_COMPLETION_SOUND_VARIANT_ID)
+      }
+    }
   },
 
   /** JOYBOT: the tools beside the conversation (the preview, the files, the terminal), which the

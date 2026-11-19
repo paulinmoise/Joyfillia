@@ -75,6 +75,12 @@ export const settings = {
     testRequest:
       'Please test your email. Look up your own inbox with your AgentMail tools, then send one short test email from your own inbox to that same address and to nobody else, with the subject "JoyBot test". I will be asked to approve it. Tell me in one line when it has gone.'
   },
+  /** When an Agent finishes or needs the Owner. */
+  notice: {
+    title: 'When an Agent finishes',
+    note: 'A banner from your computer tells you when an Agent finishes or needs you while you are looking elsewhere.',
+    sound: 'Play a sound as well'
+  },
   hermes: {
     title: 'Models and other keys',
     note: 'Model providers and the keys for built-in tools are in the engine settings.',

@@ -425,6 +425,15 @@ export function startSession(agentId: string, folder: string, words?: string): v
   host.newChatInFolder(folder, { connectionId: host.state.connectionId.get() ?? 'local', profile: agentId }, words)
 }
 
+/** Whether a sound plays when an Agent finishes. */
+export function useFinishSound(): boolean {
+  return useValue(host.finishSound.on)
+}
+
+export function setFinishSound(on: boolean): void {
+  host.finishSound.set(on)
+}
+
 /** The tools beside a conversation: whether they are showing, and how many pages there are to preview. */
 export function useToolPanel(): { open: boolean; previews: number } {
   return { open: useValue(host.toolPanel.open), previews: useValue(host.toolPanel.previews) }

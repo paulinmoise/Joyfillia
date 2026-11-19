@@ -160,7 +160,9 @@ Ruling (made for the Owner): a file tool's change outside the folder of the Work
 
 Ruling (made for the Owner): in stage 1 the tool panel is the engine app's own preview, file tree and terminal, shown together on the right and opened from three buttons in the bar. It is not yet the one glass panel of the drawing with one tool at a time, and four things of step 6 are not built: a picture of the page sent into the conversation, the panel filling the window, the mark on a changed file, and the Agent's commands seen live. Cost if wrong: these are built before stage 1 is called finished, which is some days of work on the engine app's panes.
 
+Ruling (made for the Owner): the banner and the sound when an Agent finishes or needs the Owner are the engine app's own, left on; Settings gets a switch for the sound. Quick actions are Joyfillia's own box and take Ctrl K from the engine app's. Cost if wrong: a banner of Joyfillia's own is written.
+
 ## Open
 
 - The folders on the Owner's computer still carry the earlier names; he renames them when no other agent is running in them.
-- Stage 1 is being built by [its plan](../plan/stage-1-plan.md). Step 1, the name, is built. Steps 1 to 6 are built, step 6 in part. Next: step 7, quick actions, the banner and the sound.
+- Stage 1 is being built by [its plan](../plan/stage-1-plan.md). Step 1, the name, is built. Steps 1 to 7 are built, step 6 in part. Next: the full checks, then step 8, the Owner's own first run, which only he can do.

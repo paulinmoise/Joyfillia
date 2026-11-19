@@ -6,7 +6,16 @@ import type { Spend } from '../books/api'
 
 const books = vi.hoisted(() => ({ useSpend: vi.fn(), refresh: vi.fn(), setBudgets: vi.fn() }))
 const keys = vi.hoisted(() => ({ agentMail: vi.fn(), setAgentMail: vi.fn(), removeAgentMail: vi.fn() }))
-const hermes = vi.hoisted(() => ({ useAgents: vi.fn(), goTo: vi.fn(), tellEveryAgent: vi.fn(), sendTestEmail: vi.fn() }))
+
+const hermes = vi.hoisted(() => ({
+  useAgents: vi.fn(),
+  goTo: vi.fn(),
+  tellEveryAgent: vi.fn(),
+  sendTestEmail: vi.fn(),
+  useFinishSound: vi.fn(() => true),
+  setFinishSound: vi.fn()
+}))
+
 const tools = vi.hoisted(() => ({ connected: vi.fn(), setConnected: vi.fn() }))
 const staff = vi.hoisted(() => ({ company: vi.fn(), setCompany: vi.fn() }))
 
@@ -498,5 +507,24 @@ describe("an Agent's email tools", () => {
 
     expect(row('Stella').queryByRole('button', { name: 'Send a test email' })).toBeNull()
     expect(row('Frank').getByRole('button', { name: 'Send a test email' })).toBeTruthy()
+  })
+})
+
+describe('When an Agent finishes', () => {
+  it('shows whether a sound plays, and turns it off and on', () => {
+    show()
+
+    const box = screen.getByRole('checkbox', { name: 'Play a sound as well' }) as HTMLInputElement
+
+    expect(box.checked).toBe(true)
+    fireEvent.click(box)
+    expect(hermes.setFinishSound).toHaveBeenCalledWith(false)
+  })
+
+  it('shows the sound as off when it is', () => {
+    hermes.useFinishSound.mockReturnValue(false)
+    show()
+
+    expect((screen.getByRole('checkbox', { name: 'Play a sound as well' }) as HTMLInputElement).checked).toBe(false)
   })
 })

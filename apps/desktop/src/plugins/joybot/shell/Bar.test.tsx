@@ -125,6 +125,15 @@ describe('the bar over the work', () => {
     })
   })
 
+  it('opens quick actions from its Search button', () => {
+    const onSearch = vi.fn()
+
+    render(<Bar conversationId={null} onSearch={onSearch} path="/mission-control" waiting={0} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Quick actions' }))
+
+    expect(onSearch).toHaveBeenCalledTimes(1)
+  })
+
   it('opens Approvals, and is yellow only while something waits', () => {
     const view = render(<Bar conversationId={null} path="/mission-control" waiting={0} />)
     const quiet = screen.getByRole('button', { name: 'Approvals' })

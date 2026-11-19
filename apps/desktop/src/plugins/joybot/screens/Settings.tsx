@@ -5,7 +5,7 @@ import { booksApi, type Spend } from '../books/api'
 import { budgetReasons, dollars, parseBudget, spentLabel } from '../books/model'
 import { useSpend } from '../books/useBooks'
 import { refusal } from '../brain/api'
-import { goTo, sendTestEmail, tellEveryAgent, useAgents } from '../hermes'
+import { goTo, sendTestEmail, setFinishSound, tellEveryAgent, useAgents, useFinishSound } from '../hermes'
 import { t } from '../i18n'
 import { emailApi } from '../settings/email'
 import { keysApi } from '../settings/keys'
@@ -30,6 +30,7 @@ const FIELD =
 export function Settings() {
   const { agents } = useAgents()
   const { spend, unreachable, refresh } = useSpend()
+  const sound = useFinishSound()
 
   return (
     <div className="canvas-paper flex h-full min-h-0 flex-col gap-3.5 overflow-y-auto p-3 pl-1.5 text-ink">
@@ -41,6 +42,13 @@ export function Settings() {
         <div className="flex min-w-[340px] flex-1 basis-0 flex-col gap-3.5">
           <CompanyCard agents={agents} />
           <AgentEmail agents={agents} />
+          <Card title={text.notice.title}>
+            <p className="text-body text-ink-soft">{text.notice.note}</p>
+            <label className="flex items-center gap-2.5 text-body-lg font-semibold">
+              <input checked={sound} className="size-4 accent-ink" onChange={event => setFinishSound(event.target.checked)} type="checkbox" />
+              {text.notice.sound}
+            </label>
+          </Card>
           <Card title={text.hermes.title}>
             <p className="text-body text-ink-soft">{text.hermes.note}</p>
             <Button className="self-start" onClick={() => goTo(ENGINE_KEYS)} variant="outline">

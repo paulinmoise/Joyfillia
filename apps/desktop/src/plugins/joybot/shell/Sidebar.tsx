@@ -13,12 +13,15 @@ import {
   hireAgent,
   openAgentChat,
   openHireAgent,
+  openSession,
   RosterKeeper,
   showToolPanel,
+  startSession,
   useAgents,
   useConversationRows,
   useCurrentPath,
   useHiring,
+  useLiveStatuses,
   useOpenConversationId,
   useRunningConversationId,
   useToolPanel,
@@ -28,7 +31,7 @@ import { HireDialog } from '../hiring/HireDialog'
 import { t } from '../i18n'
 import { AgentLookDialog } from '../screens/AgentLookDialog'
 import { NewWorkspaceDialog } from '../screens/NewWorkspaceDialog'
-import { workspaceOfFolder } from '../sessions'
+import { sessionsIn, workspaceOfFolder } from '../sessions'
 import { useSetupDone } from '../setup/useSetup'
 import { useCompany } from '../staff/useCompany'
 import { cn } from '../ui/cn'
@@ -36,13 +39,24 @@ import { AGENT_BG, AGENT_ON } from '../ui/components/agentColor'
 import { AlertBadge, CountBadge, SectionLabel, StatusDot } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Glass } from '../ui/components/Glass'
-import { IconApprovals, IconBrain, IconChevronDown, IconHome, IconPencil, IconPlus, IconSettings } from '../ui/components/icons'
+import {
+  IconApprovals,
+  IconBrain,
+  IconChevronDown,
+  IconFolder,
+  IconHome,
+  IconPencil,
+  IconPlus,
+  IconSettings,
+  IconTerminal
+} from '../ui/components/icons'
 import { Mascot } from '../ui/mascots/Mascot'
 import { MASCOT_NAMES, type MascotName } from '../ui/mascots/names'
 
 import { Bar, type BarSession, type BarTools, type PreviewSize } from './Bar'
 import { useNarrow } from './narrow'
 import { type Place, setPlace, usePlace } from './place'
+import { type QuickAction, QuickActions } from './QuickActions'
 import { Sessions } from './Sessions'
 import { noteSavedWorkspace, useAllWorkspaces } from './workspaces'
 
@@ -205,6 +219,89 @@ export default function JoySidebar() {
     }
   }, [fresh])
 
+  // Quick actions: Ctrl K from anywhere, and the Search button in the bar.
+  const [quick, setQuick] = useState(false)
+  const live = useLiveStatuses()
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+        // Before the engine app's own box for the same keys.
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        setQuick(open => !open)
+      }
+    }
+
+    window.addEventListener('keydown', onKey, true)
+
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
+
+  // The Workspace a new Session would start in: the one the list shows, else the first that has a folder.
+  const sessionPlace = workspace?.folder ? workspace : workspaces.find(candidate => candidate.folder)
+
+  const sessionAgent = sessionPlace
+    ? (staff.find(agent => sessionPlace.memberIds.includes(agent.id)) ?? staff[0])
+    : undefined
+
+  const standing = new Set(staff.map(agent => agent.chatSessionId).filter((id): id is string => Boolean(id)))
+  const stateWord = { working: text.sessions.state.working, 'needs-owner': text.sessions.state.needsOwner, ready: text.sessions.state.ready, idle: '' }
+
+  const actions: QuickAction[] = [
+    ...(sessionPlace?.folder && sessionAgent
+      ? [
+          {
+            id: 'new-session',
+            kind: 'do' as const,
+            icon: <IconPlus size={17} />,
+            label: text.quick.newSession,
+            hint: text.quick.newSessionHint(sessionAgent.name, sessionPlace.name),
+            run: () => {
+              setPlace(sessionPlace.id)
+              startSession(sessionAgent.id, sessionPlace.folder as string)
+            }
+          }
+        ]
+      : []),
+    { id: 'new-workspace', kind: 'do', icon: <IconFolder size={17} />, label: text.quick.newWorkspace, hint: text.quick.newWorkspaceHint, run: () => setMaking('new') },
+    ...(conversing
+      ? [{ id: 'terminal', kind: 'do' as const, icon: <IconTerminal size={17} />, label: text.quick.terminal, hint: text.quick.terminalHint, run: () => showToolPanel(true, 'terminal') }]
+      : []),
+    { id: 'hire', kind: 'do', icon: <IconPlus size={17} />, label: text.quick.hire, hint: text.quick.hireHint, run: openHireAgent },
+    ...workspaces.flatMap(place =>
+      sessionsIn(place.folder, rows, { live, standing }).map(found => ({
+        id: `session-${found.id}`,
+        kind: 'goto' as const,
+        icon: <Mascot name={staff.find(agent => agent.id === found.agentId)?.mascot ?? 'frank'} size={20} />,
+        label: found.title || text.sessions.untitled,
+        hint: text.quick.session(nameOf(found.agentId), stateWord[found.state]),
+        run: () => {
+          setPlace(place.id)
+          openSession(found.id, found.agentId).catch(() => {
+            // It stays in the list, where opening it says what went wrong.
+          })
+        }
+      }))
+    ),
+    ...staff.map(agent => ({
+      id: `agent-${agent.id}`,
+      kind: 'goto' as const,
+      icon: <Mascot name={agent.mascot} size={20} />,
+      label: agent.name,
+      hint: text.quick.conversation(agent.role),
+      run: () => {
+        openAgentChat(agent.id).catch(() => {
+          // The row in the list says so when a conversation will not open.
+        })
+      }
+    })),
+    { id: 'home', kind: 'goto', icon: <IconHome size={17} />, label: text.quick.home, hint: text.quick.homeHint(requests.length), run: () => goTo(HOME) },
+    { id: 'approvals', kind: 'goto', icon: <IconApprovals size={17} />, label: text.quick.approvals, run: () => goTo(APPROVALS) },
+    { id: 'brain', kind: 'goto', icon: <IconBrain size={17} />, label: text.quick.brain, run: () => goTo(BRAIN) },
+    { id: 'settings', kind: 'goto', icon: <IconSettings size={17} />, label: text.quick.settings, run: () => goTo(SETTINGS) }
+  ]
+
   // How wide the preview shows the page (ui/shell.css reads this).
   useEffect(() => {
     const root = document.documentElement
@@ -315,6 +412,7 @@ export default function JoySidebar() {
       <Bar
         conversationId={openId}
         onList={narrow ? () => setListOpen(open => !open) : undefined}
+        onSearch={() => setQuick(true)}
         path={path}
         session={session}
         tools={tools}
@@ -416,6 +514,7 @@ export default function JoySidebar() {
           </Glass>
         </>
       )}
+      {quick && <QuickActions actions={actions} onClose={() => setQuick(false)} />}
       {making && (
         <NewWorkspaceDialog
           onClose={() => setMaking(null)}

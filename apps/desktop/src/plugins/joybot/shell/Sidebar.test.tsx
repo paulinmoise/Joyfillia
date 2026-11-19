@@ -15,6 +15,9 @@ const hermes = vi.hoisted(() => ({
   useCurrentPath: vi.fn(() => '/mission-control'),
   useOpenConversationId: vi.fn((): null | string => null),
   useRunningConversationId: vi.fn((): null | string => null),
+  useLiveStatuses: vi.fn((): Record<string, string> => ({})),
+  openSession: vi.fn(async () => undefined),
+  startSession: vi.fn(),
   useToolPanel: vi.fn(() => ({ open: false, previews: 0 })),
   showToolPanel: vi.fn(),
   waitYourTurn: vi.fn(async () => false),
@@ -92,6 +95,7 @@ vi.mock('./Bar', () => ({
   Bar: ({
     conversationId,
     onList,
+    onSearch,
     path,
     session,
     tools,
@@ -99,6 +103,7 @@ vi.mock('./Bar', () => ({
   }: {
     conversationId: null | string
     onList?: () => void
+    onSearch?: () => void
     path: string
     session?: { title: string; agentId: string; note?: string }
     tools?: { open: boolean; previews: number; size: string; onClose: () => void; onShow: (tool: 'files' | 'preview' | 'terminal') => void; onSize: (size: 'desktop' | 'phone' | 'tablet') => void }
@@ -123,6 +128,9 @@ vi.mock('./Bar', () => ({
         </div>
       )}
       <div data-testid="bar">{`${path} ${conversationId ?? 'none'} ${waiting}`}</div>
+      <button onClick={onSearch} type="button">
+        bar: search
+      </button>
       {session && <div data-testid="bar-session">{`${session.title} | ${session.agentId} | ${session.note}`}</div>}
       {onList && (
         <button onClick={onList} type="button">
@@ -541,6 +549,88 @@ describe('JoySidebar', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'bar: phone' }))
       expect(width()).toBe('390px')
+    })
+  })
+
+  describe('quick actions', () => {
+    const rowNames = () => screen.getAllByRole('option').map(row => row.textContent)
+
+    it('open from the bar and with Ctrl K, and close with the same keys', () => {
+      render(<JoySidebar />)
+
+      expect(screen.queryByRole('dialog', { name: 'Quick actions' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'bar: search' }))
+      expect(screen.getByRole('dialog', { name: 'Quick actions' })).toBeTruthy()
+
+      fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+      expect(screen.queryByRole('dialog', { name: 'Quick actions' })).toBeNull()
+
+      fireEvent.keyDown(window, { key: 'K', ctrlKey: true })
+      expect(screen.getByRole('dialog', { name: 'Quick actions' })).toBeTruthy()
+    })
+
+    it('offer what can be done here and every place to go', () => {
+      hermes.useConversationRows.mockReturnValue([{ id: 's-1', title: 'Landing page', profile: 'frank', cwd: 'D:\\menya\\site' }])
+      render(<JoySidebar />)
+      fireEvent.click(screen.getByRole('button', { name: 'bar: search' }))
+
+      const rows = rowNames()
+
+      expect(rows).toContain('New Sessionwith Frank, in MenyaAI')
+      expect(rows).toContain('New Workspacea folder on this computer')
+      expect(rows).toContain('Hire an Agentfor the JoyBot staff')
+      expect(rows).toContain('Landing pageSession · Frank')
+      expect(rows).toContain('FrankAgent · Researcher')
+      expect(rows).toContain('Homenothing needs you')
+      // No terminal to open on a page that is no conversation.
+      expect(rows.some(row => row?.startsWith('Open the terminal'))).toBe(false)
+    })
+
+    it('start a Session in the Workspace the list shows, with one of its Members', () => {
+      render(<JoySidebar />)
+      fireEvent.click(screen.getByRole('button', { name: 'JoyLender' }))
+      fireEvent.click(screen.getByRole('button', { name: 'bar: search' }))
+      fireEvent.click(screen.getByRole('option', { name: /New Session/ }))
+
+      expect(hermes.startSession).toHaveBeenCalledWith('mutoni', 'D:\\lender')
+      expect(screen.queryByRole('dialog', { name: 'Quick actions' })).toBeNull()
+    })
+
+    it('go to a Session, and show its Workspace in the list', () => {
+      hermes.useConversationRows.mockReturnValue([{ id: 's-1', title: 'Landing page', profile: 'frank', cwd: 'D:\\menya' }])
+      render(<JoySidebar />)
+      fireEvent.click(screen.getByRole('button', { name: 'bar: search' }))
+      fireEvent.click(screen.getByRole('option', { name: /Landing page/ }))
+
+      expect(hermes.openSession).toHaveBeenCalledWith('s-1', 'frank')
+      expect(screen.getByRole('button', { name: 'MenyaAI' }).getAttribute('aria-current')).toBe('true')
+    })
+
+    it('offer no new Session while no Workspace has a folder', () => {
+      brain.useWorkspaces.mockReturnValue([{ ...REGISTER[0], folder: null }])
+      render(<JoySidebar />)
+      fireEvent.click(screen.getByRole('button', { name: 'bar: search' }))
+
+      expect(rowNames().some(row => row?.startsWith('New Session'))).toBe(false)
+    })
+
+    it('open the terminal beside a conversation, hire, and go to a page', () => {
+      hermes.useCurrentPath.mockReturnValue('/c-frank')
+      hermes.useOpenConversationId.mockReturnValue('c-frank')
+      hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'frank', name: 'Frank', chatSessionId: 'c-frank' })], reach: 'ready' })
+      render(<JoySidebar />)
+
+      fireEvent.click(screen.getByRole('button', { name: 'bar: search' }))
+      fireEvent.click(screen.getByRole('option', { name: /Open the terminal/ }))
+      expect(hermes.showToolPanel).toHaveBeenLastCalledWith(true, 'terminal')
+
+      fireEvent.click(screen.getByRole('button', { name: 'bar: search' }))
+      fireEvent.click(screen.getByRole('option', { name: /Hire an Agent/ }))
+      expect(hermes.openHireAgent).toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole('button', { name: 'bar: search' }))
+      fireEvent.click(screen.getByRole('option', { name: /^Brain/ }))
+      expect(hermes.goTo).toHaveBeenLastCalledWith('/brain')
     })
   })
 

@@ -318,3 +318,13 @@ Built: the tools in the bar, and the rules for when the panel shows.
 - **Different from the drawing.** The panel is not one glass sheet with its own heading ("Preview. What Frank is building, live"); it is the engine app's three parts side by side: the page, the file tree, and the terminal under the tree. The three tools open and close them together, not one at a time. No "Share", no "Comment", no line of what the Agent is doing at the panel's foot.
 - **Not built.** A picture of the page sent into the conversation. The panel filling the whole window. The files panel as drawn, with the mark on a changed file tried on the real app (the engine app shows changed files in a part of its own, "review", which is not opened here). An Agent's commands seen live in the terminal were not tried: the terminal shown is the Owner's own.
 
+## Stage 1, step 7: quick actions, the banner and the sound (20 November 2026)
+
+Built: quick actions, and the switch for the sound.
+
+- **Quick actions**, as drawn: one field over two lists. "Do": New Session (with a Member of the Workspace the list shows, in its folder), New Workspace, Open the terminal (while a conversation is the page), Hire an Agent. "Go to": every Session with its Agent and what it is doing, every Agent's own conversation, Home, Approvals, the Brain, Settings. The first row is chosen; typing narrows the lists; the arrow keys move, Enter opens, Escape or a click beside the box closes. It opens with Ctrl K from anywhere and from a Search button in the bar. Ctrl K is taken before the engine app's own box for the same keys.
+- **The banner and the sound** are the engine app's own: a banner from Windows when a turn ends, when an Agent asks for Approval or for an answer, and a short sound when a turn ends. Both are on as the app comes, and both were read as on on this computer. Settings has a card, "When an Agent finishes", with a switch for the sound.
+- **Checks.** 1,062 tests pass; types and lint pass. On the real app Ctrl K, pressed as a real key, opened Joyfillia's box and not the engine app's.
+- **Not checked.** That a banner appears and a sound is heard when an Agent finishes while the window is behind another: the checks cannot see the computer's banners or hear. It is for the Owner's own first run.
+- **Different from the drawing.** No file in "Go to" (finding a file is not built). No "Ctrl N" beside New Session. Commands typed with `/` in the message box are the engine app's own and were not looked at.
+

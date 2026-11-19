@@ -14,6 +14,7 @@ import {
   IconGrid,
   IconHome,
   IconPreview,
+  IconSearch,
   IconSettings,
   IconTerminal
 } from '../ui/components/icons'
@@ -100,6 +101,7 @@ function useTitle(
 export function Bar({
   conversationId,
   onList,
+  onSearch,
   path,
   session,
   tools,
@@ -108,6 +110,8 @@ export function Bar({
   conversationId: null | string
   /** Given while the list is folded away: the bar then offers to bring it back. */
   onList?: () => void
+  /** Opens quick actions. */
+  onSearch?: () => void
   path: string
   /** Given while a Session is the page. */
   session?: BarSession
@@ -166,6 +170,18 @@ export function Bar({
           <Tool icon={<IconTerminal size={17} />} label={text.tools.terminal} on={tools.open} onClick={() => tools.onShow('terminal')} />
           {tools.open && <Tool icon={<IconClose size={16} />} label={text.tools.close} on={false} onClick={tools.onClose} />}
         </div>
+      )}
+      {onSearch && (
+        <button
+          aria-keyshortcuts="Control+K"
+          aria-label={t.shell.quick.title}
+          className="flex h-10 shrink-0 items-center gap-2 rounded-field bg-white/70 pr-3.5 pl-3 text-body text-placeholder hover:bg-white [-webkit-app-region:no-drag]"
+          onClick={onSearch}
+          type="button"
+        >
+          <IconSearch className="text-ink" size={16} />
+          {t.shell.quick.open}
+        </button>
       )}
       <button
         aria-current={path === APPROVALS ? 'page' : undefined}
