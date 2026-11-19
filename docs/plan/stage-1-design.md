@@ -10,15 +10,15 @@ The words are those of the [glossary](../GLOSSARY.md). The features are in [the 
 
 | Screen | Picture |
 |---|---|
-| A Session with its preview | [GA-01](../../design/screens/GA-01-session-preview.png) |
-| A team at work, with the terminal (the terminal panel is stage 1; the team is stage 3) | [GA-02](../../design/screens/GA-02-team-terminal.png) |
-| The Roadmap (stage 3) | [GA-03](../../design/screens/GA-03-roadmap.png) |
-| Home | [GA-04](../../design/screens/GA-04-home.png) |
-| New Workspace | [GA-05](../../design/screens/GA-05-new-workspace.png) |
-| A Session with the files panel | [GA-06](../../design/screens/GA-06-session-files.png) |
-| A new Session | [GA-07](../../design/screens/GA-07-new-session.png) |
-| Quick actions | [GA-08](../../design/screens/GA-08-quick-actions.png) |
-| The layout for a small laptop | [GA-09](../../design/screens/GA-09-small-laptop.png) |
+| A Session with its preview | [JF-01](../../design/screens/JF-01-session-preview.png) |
+| A team at work, with the terminal (the terminal panel is stage 1; the team is stage 3) | [JF-02](../../design/screens/JF-02-team-terminal.png) |
+| The Roadmap (stage 3) | [JF-03](../../design/screens/JF-03-roadmap.png) |
+| Home | [JF-04](../../design/screens/JF-04-home.png) |
+| New Workspace | [JF-05](../../design/screens/JF-05-new-workspace.png) |
+| A Session with the files panel | [JF-06](../../design/screens/JF-06-session-files.png) |
+| A new Session | [JF-07](../../design/screens/JF-07-new-session.png) |
+| Quick actions | [JF-08](../../design/screens/JF-08-quick-actions.png) |
+| The layout for a small laptop | [JF-09](../../design/screens/JF-09-small-laptop.png) |
 
 ## What stage 1 builds
 

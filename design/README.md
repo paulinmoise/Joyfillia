@@ -40,15 +40,15 @@ The Owner sits at the bottom left, across the rail and the list.
 
 | Screen | Picture | State |
 |---|---|---|
-| A Session with its preview | [screens/GA-01-session-preview.png](screens/GA-01-session-preview.png) | Approved on 19 November 2026 |
-| A team at work, with the terminal | [screens/GA-02-team-terminal.png](screens/GA-02-team-terminal.png) | Approved on 19 November 2026 |
-| The Roadmap | [screens/GA-03-roadmap.png](screens/GA-03-roadmap.png) | Approved on 19 November 2026 |
-| Home | [screens/GA-04-home.png](screens/GA-04-home.png) | Approved on 19 November 2026 |
-| New Workspace, a dialog over Home | [screens/GA-05-new-workspace.png](screens/GA-05-new-workspace.png) | Approved on 19 November 2026 |
-| A Session with the files panel | [screens/GA-06-session-files.png](screens/GA-06-session-files.png) | Approved on 19 November 2026 |
-| A new Session, before the first message | [screens/GA-07-new-session.png](screens/GA-07-new-session.png) | Approved on 19 November 2026 |
-| Quick actions, a box over any screen (Ctrl K) | [screens/GA-08-quick-actions.png](screens/GA-08-quick-actions.png) | Approved on 19 November 2026 |
-| The layout for a small laptop, 1280 x 720 | [screens/GA-09-small-laptop.png](screens/GA-09-small-laptop.png) | Approved on 19 November 2026 |
+| A Session with its preview | [screens/JF-01-session-preview.png](screens/JF-01-session-preview.png) | Approved on 19 November 2026 |
+| A team at work, with the terminal | [screens/JF-02-team-terminal.png](screens/JF-02-team-terminal.png) | Approved on 19 November 2026 |
+| The Roadmap | [screens/JF-03-roadmap.png](screens/JF-03-roadmap.png) | Approved on 19 November 2026 |
+| Home | [screens/JF-04-home.png](screens/JF-04-home.png) | Approved on 19 November 2026 |
+| New Workspace, a dialog over Home | [screens/JF-05-new-workspace.png](screens/JF-05-new-workspace.png) | Approved on 19 November 2026 |
+| A Session with the files panel | [screens/JF-06-session-files.png](screens/JF-06-session-files.png) | Approved on 19 November 2026 |
+| A new Session, before the first message | [screens/JF-07-new-session.png](screens/JF-07-new-session.png) | Approved on 19 November 2026 |
+| Quick actions, a box over any screen (Ctrl K) | [screens/JF-08-quick-actions.png](screens/JF-08-quick-actions.png) | Approved on 19 November 2026 |
+| The layout for a small laptop, 1280 x 720 | [screens/JF-09-small-laptop.png](screens/JF-09-small-laptop.png) | Approved on 19 November 2026 |
 
 In a window too narrow for the full layout the list folds away and the rail stays; nothing is made smaller.
 
@@ -56,7 +56,7 @@ A tool panel is shown only when it has something to show. A new Session has none
 
 A picture is committed when its screen is approved.
 
-The pictures and the drawings were made before 19 November 2026, when the app became Joyfillia and its staff JoyBot. They still show the earlier names, and are drawn again with the new ones when the Owner says so.
+The names on the drawings were changed on 19 November 2026, when the app became Joyfillia and its staff JoyBot, with the Owner's yes. Nothing else on them was changed. The six earlier screens and the character sheet in the design file were changed in the same way.
 
 ## Not designed yet
 

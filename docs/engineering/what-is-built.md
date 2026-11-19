@@ -193,7 +193,8 @@ The earlier names belong to another company, so the Owner renamed the app Joyfil
 - **Checks.** The engine's folders unchanged. Types and lint pass. Our own screens: 733 tests pass. The add-on: 1,134 pass. The identity and start-up tests pass. The full `test:ui` and the full platform run were not run again; they are run at the end of step 2.
 - **On the real app.** The window says Joyfillia. The Agents, the Workspace, the Missions, the three Memories and today's spending are as they were.
 - **The Agents.** The Chief of Staff, who is also the logo's character, is Stella, tagged `@joybot`. One character of the eight is Frank. The Owner's own Agent of that character is shown as Frank and keeps the engine's id it was hired under. The add-on is at version 32.
-- **Not renamed, waiting for the Owner's word.** The nine pictures in `design/screens/` and the design file, which show the earlier names. The folders on the Owner's computer. The repository is `Joyfillia` on GitHub.
+- **The drawings.** The design file, its screens and the nine pictures in `design/screens/` (now `JF-01` to `JF-09`) carry the new names. The repository is `Joyfillia` on GitHub.
+- **Not renamed.** The folders on the Owner's computer; he renames them himself.
 - **Known and left.** An Agent's earlier replies in old conversations still say the earlier names. A card for a send made before the renaming reads as a plain card in its old conversation.
 
 ## Stage 1, step 2: the window in four parts, first part (19 November 2026)
