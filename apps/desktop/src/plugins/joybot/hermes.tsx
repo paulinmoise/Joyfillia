@@ -415,7 +415,8 @@ export function useConversationRows(): ConversationRow[] {
 }
 
 /** What the engine's app itself knows each conversation to be doing, by conversation, in the
- *  engine's words for running work: 'working', or 'waiting' for one that waits for the Owner.
+ *  engine's words for running work: 'working', 'waiting' for one that waits for the Owner, and
+ *  'unread' for one that finished while the Owner looked elsewhere.
  *  The app hears of every turn as it starts and ends, so this is known at once. */
 const $activity = atom<Record<string, string>>({})
 
@@ -426,7 +427,9 @@ const inEnginesWords = (states: Record<string, string>): Record<string, string> 
         ? [[id, 'working']]
         : state === 'needs-input'
           ? [[id, 'waiting']]
-          : []
+          : state === 'unread'
+            ? [[id, 'unread']]
+            : []
     )
   )
 

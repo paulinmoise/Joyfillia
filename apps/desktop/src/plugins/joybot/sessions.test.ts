@@ -137,3 +137,11 @@ describe("the Owner's order", () => {
     expect(moved(['a', 'b', 'c'], 'nobody', 'a')).toEqual(['a', 'b', 'c'])
   })
 })
+
+describe('a Session that finished while the Owner looked elsewhere', () => {
+  it("is ready when the app says its turn ended unseen, before the engine's own list says so", () => {
+    const [session] = sessionsIn(CAKES, [row('a', { unread: false })], { live: { a: 'unread' }, standing: new Set() })
+
+    expect(session.state).toBe('ready')
+  })
+})

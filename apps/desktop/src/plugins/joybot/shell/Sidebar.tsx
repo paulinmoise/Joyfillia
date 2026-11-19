@@ -239,12 +239,16 @@ export default function JoySidebar() {
 
   // Files are shown for a Session in a Workspace only: another conversation has none to show.
   const noFiles = tool === 'files' && !workingIn?.folder
+  // The same for the preview: a conversation with no page has nothing to preview, and the panel
+  // that was showing another conversation's page folds away.
+  const noPage = conversing && tool === 'preview' && panel.previews === 0
 
   useEffect(() => {
-    if (noFiles) {
+    if (noFiles || noPage) {
       setTool(null)
+      setFilled(false)
     }
-  }, [noFiles])
+  }, [noFiles, noPage])
 
   // The tools are drawn in JoyBot's own panel, so the side the engine's app keeps for them stays folded.
   useEffect(() => {

@@ -70,7 +70,8 @@ export function sessionsIn(
     .map(row => {
       const status = known.live[row.id] ?? (row.session_key ? known.live[row.session_key] : undefined) ?? ''
 
-      return toSession(row, BUSY.has(status) ? 'working' : status === 'waiting' ? 'needs-owner' : row.unread ? 'ready' : 'idle')
+      // 'unread' is the app's own word for a turn that ended while the Owner looked elsewhere.
+      return toSession(row, BUSY.has(status) ? 'working' : status === 'waiting' ? 'needs-owner' : status === 'unread' || row.unread ? 'ready' : 'idle')
     })
     .sort((a, b) => b.lastActive - a.lastActive)
 }

@@ -613,6 +613,20 @@ describe('JoySidebar', () => {
       expect(screen.queryByTestId('panel')).toBeNull()
     })
 
+    it('fold the preview away in a conversation that has no page to show', () => {
+      inFranksConversation()
+      hermes.useToolPanel.mockReturnValue({ open: false, previews: 1 })
+      const view = render(<JoySidebar />)
+
+      expect(screen.getByTestId('panel').textContent).toContain('preview | Frank')
+
+      // Another conversation comes on screen, and it has made no page.
+      hermes.useToolPanel.mockReturnValue({ open: false, previews: 0 })
+      view.rerender(<JoySidebar />)
+
+      expect(screen.queryByTestId('panel')).toBeNull()
+    })
+
     it('are folded away for a Session that was just started: it begins with the conversation alone', () => {
       inFranksConversation()
       const view = render(<JoySidebar />)
