@@ -178,6 +178,7 @@ def _agent_settings(settings: dict) -> bool:
         "auth": {**_section(settings, "auth"), "adopt_external_logins": False},
         "telemetry": _section(settings, "telemetry"),
         "onboarding": _section(settings, "onboarding"),
+        "display": _section(settings, "display"),
     }
     # Hermes asks every new user to share usage statistics with Nous. JoyBot answers no for
     # them and does not ask. An Owner who answered it in Hermes's own settings keeps that answer.
@@ -200,6 +201,11 @@ def _agent_settings(settings: dict) -> bool:
     phrase = wanted["wake_word"].get("phrase")
     if not isinstance(phrase, str) or phrase.strip().lower() in ("", _HERMES_WAKE_PHRASE):
         wanted["wake_word"].update(phrase=WAKE_PHRASE, provider="sherpa")
+    # What the Owner types while an Agent works waits its turn. Hermes's own setting cuts the
+    # Agent short and starts on the new message; "steer", which adds to the work under way, is
+    # kept if someone chose it.
+    if wanted["display"].get("busy_input_mode") not in ("queue", "steer"):
+        wanted["display"]["busy_input_mode"] = "queue"
     changed = any(settings.get(name) != section for name, section in wanted.items())
     settings.update(wanted)
     return changed

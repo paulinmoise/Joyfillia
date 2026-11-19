@@ -14,6 +14,8 @@ const hermes = vi.hoisted(() => ({
   RosterKeeper: vi.fn(() => null),
   useCurrentPath: vi.fn(() => '/mission-control'),
   useOpenConversationId: vi.fn((): null | string => null),
+  useRunningConversationId: vi.fn((): null | string => null),
+  waitYourTurn: vi.fn(async () => false),
   useConversationRows: vi.fn((): { id: string; title?: string; profile?: string; cwd?: string }[] => []),
   goTo: vi.fn()
 }))
@@ -148,6 +150,8 @@ beforeEach(() => {
   hermes.useAgents.mockReturnValue({ agents: STAFF, reach: 'ready' })
   hermes.useCurrentPath.mockReturnValue('/mission-control')
   hermes.useOpenConversationId.mockReturnValue(null)
+  hermes.useRunningConversationId.mockReturnValue(null)
+  hermes.waitYourTurn.mockResolvedValue(false)
   hermes.useConversationRows.mockReturnValue([])
   setDraftSession(null)
   hermes.openAgentChat.mockResolvedValue(undefined)
@@ -432,6 +436,24 @@ describe('JoySidebar', () => {
     view.rerender(<JoySidebar />)
 
     expect(words()).toBe('')
+  })
+
+  it('puts each conversation that comes on screen on waiting its turn, once', () => {
+    const view = render(<JoySidebar />)
+
+    expect(hermes.waitYourTurn).not.toHaveBeenCalled()
+
+    hermes.useRunningConversationId.mockReturnValue('run-1')
+    view.rerender(<JoySidebar />)
+    view.rerender(<JoySidebar />)
+
+    expect(hermes.waitYourTurn).toHaveBeenCalledTimes(1)
+    expect(hermes.waitYourTurn).toHaveBeenCalledWith('run-1')
+
+    hermes.useRunningConversationId.mockReturnValue('run-2')
+    view.rerender(<JoySidebar />)
+
+    expect(hermes.waitYourTurn).toHaveBeenLastCalledWith('run-2')
   })
 
   it('folds the staff away and brings it back', () => {

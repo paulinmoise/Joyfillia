@@ -152,6 +152,8 @@ Ruling (made for the Owner): "Asks first" has two levels, "Asks first" and "Asks
 
 Ruling (made for the Owner): the chip for how hard an Agent thinks keeps the engine app's own short words ("Low", "Med", "High") in stage 1. Cost if wrong: its words are changed together with the engine app's tests that read them.
 
+Ruling (made for the Owner): what is typed while an Agent works waits its turn, in every conversation. The engine comes set to cut the Agent short; the add-on sets each Agent to wait, and a conversation made before that is put right when it comes on screen. Cost if wrong: one setting is written back.
+
 ## Open
 
 - The folders on the Owner's computer still carry the earlier names; he renames them when no other agent is running in them.

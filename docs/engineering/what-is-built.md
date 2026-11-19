@@ -19,7 +19,7 @@ In this page "the engine" is the engine named in [foundations](foundations.md).
 | Its tests | beside each screen (`*.test.ts`, `*.test.tsx`); `joybot-engine/tests/` |
 | The marked edits to the engine app's desktop files | `git grep -n "JOYBOT:"` |
 
-The add-on is at version 33.
+The add-on is at version 34.
 
 ## The app and its look
 
@@ -272,4 +272,14 @@ Built: the Agent's name in the empty box, and "Asks first".
 - **Taken out of the box under JoyBot's skin:** the choice of model (an Agent's model is set in Settings until stage 2) and the three voice buttons (stage 8).
 - **Checks.** 1,024 tests pass. Seen on the real app.
 - **Different from the drawing.** Two levels, not three: the engine has no "read only", and "never ask" is not offered, because a send must always be asked for. The chip for how hard the Agent thinks is the engine app's own and reads "Med", not "Thinks hard": its words are tied to many of the engine app's own tests. It sits in the box, not under it. With an empty box there is no round button on the right; the send button appears with the first letter.
+
+## Stage 1, step 5, fourth part: the queue (19 November 2026)
+
+Found on the real app: a second message sent while an Agent was writing cut its answer short and took its place. That is the engine's own setting as it comes ("interrupt"). The design says what is typed during work waits its turn.
+
+- **New conversations** are made to wait: the add-on writes that into each Agent's settings (`display.busy_input_mode: queue`), and keeps "add to the work under way" if someone chose it. Add-on version 34.
+- **Conversations made earlier** keep the setting they were made with: the engine freezes a conversation's settings when it is created. So each conversation that comes on screen is asked once, and one still on "interrupt" is put on "queue" through the engine's own setting for one conversation.
+- **Measured on the real app.** In a new conversation a story was asked for and a second message sent four seconds later: the story was written to its end, the box showed "1 Queued", and the second message was answered after it. Frank's older conversation, opened after this change, reads "queue".
+- **Checks.** The add-on: 1,161 tests pass. Our own screens and the plugin kit's tests: 1,029 pass. Types and lint pass.
+- **Not built.** The queue is the engine app's own: it shows how many messages wait, and they can be opened from there. Reordering, holding and "send now" as the drawing shows them were not tried and are not restyled.
 

@@ -112,6 +112,7 @@ RIGHT = {
     "auth": {"adopt_external_logins": False},
     "telemetry": {"shared_metrics": {"enabled": False, "send": False, "offer_version": 2}},
     "onboarding": {"profile_build": "off"},
+    "display": {"busy_input_mode": "queue"},
 }
 
 
@@ -143,7 +144,7 @@ def test_the_nous_free_tier_is_switched_off_and_nothing_else_about_nous_is_touch
     assert settings["nous"] == {"guest": False, "portal": "https://portal.example"}
 
 
-def test_hermess_own_wake_phrase_becomes_gbots_on_the_engine_that_listens_for_what_is_written():
+def test_hermess_own_wake_phrase_becomes_joybots_on_the_engine_that_listens_for_what_is_written():
     for before in ({}, {"wake_word": {"phrase": "hey hermes", "provider": "auto", "enabled": True}}, {"wake_word": {"phrase": " Hey Hermes "}}):
         settings = dict(before)
         attach._agent_settings(settings)
@@ -156,6 +157,23 @@ def test_a_wake_phrase_the_owner_chose_is_left_alone():
 
     assert attach._agent_settings(settings) is False
     assert settings["wake_word"] == {"phrase": "hey stella", "provider": "openwakeword"}
+
+
+def test_a_message_typed_while_an_agent_works_waits_its_turn():
+    for before in ({}, {"display": {}}, {"display": {"busy_input_mode": "interrupt", "streaming": True}}):
+        settings = dict(before)
+        attach._agent_settings(settings)
+        assert settings["display"]["busy_input_mode"] == "queue"
+    # What else is in that section is kept.
+    assert settings["display"]["streaming"] is True
+
+
+def test_adding_to_the_work_under_way_is_kept_if_someone_chose_it():
+    settings = {"display": {"busy_input_mode": "steer"}}
+
+    attach._agent_settings(settings)
+
+    assert settings["display"]["busy_input_mode"] == "steer"
 
 
 def test_settings_already_right_are_not_rewritten():

@@ -861,6 +861,27 @@ describe('a Mission', () => {
   })
 })
 
+describe('waitYourTurn', () => {
+  const host = sdkHost as unknown as { request: Mock }
+
+  it('puts a conversation that cuts the Agent short on waiting its turn', async () => {
+    host.request.mockReset()
+    host.request.mockResolvedValueOnce({ key: 'busy', value: 'interrupt', scope: 'session' }).mockResolvedValueOnce({})
+
+    expect(await hermes.waitYourTurn('run-1')).toBe(true)
+    expect(host.request).toHaveBeenNthCalledWith(1, 'config.get', { key: 'busy', session_id: 'run-1' })
+    expect(host.request).toHaveBeenNthCalledWith(2, 'config.set', { key: 'busy', value: 'queue', session_id: 'run-1' })
+  })
+
+  it.each(['queue', 'steer', undefined])('leaves a conversation set to %j as it is', async value => {
+    host.request.mockReset()
+    host.request.mockResolvedValueOnce({ value })
+
+    expect(await hermes.waitYourTurn('run-1')).toBe(false)
+    expect(host.request).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('stillOn', () => {
   afterEach(() => {
     window.location.hash = ''

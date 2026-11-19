@@ -18,7 +18,9 @@ import {
   useConversationRows,
   useCurrentPath,
   useHiring,
-  useOpenConversationId
+  useOpenConversationId,
+  useRunningConversationId,
+  waitYourTurn
 } from '../hermes'
 import { HireDialog } from '../hiring/HireDialog'
 import { t } from '../i18n'
@@ -93,6 +95,17 @@ export default function JoySidebar() {
   useEffect(() => {
     setListOpen(false)
   }, [narrow, path, conversationId])
+
+  // What is typed while an Agent works waits its turn, in a conversation made before that was the rule too.
+  const running = useRunningConversationId()
+
+  useEffect(() => {
+    if (running) {
+      waitYourTurn(running).catch(() => {
+        // The conversation keeps the setting it has. It is asked again the next time it comes on screen.
+      })
+    }
+  }, [running])
 
   // A Session is new only while its empty page is open: once another page is, it is forgotten,
   // so a conversation started some other way never opens as that Session.

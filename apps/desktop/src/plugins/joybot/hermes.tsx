@@ -430,6 +430,29 @@ export async function openSession(conversationId: string, agentId: string): Prom
   await host.openSession(conversationId, { profile: agentId, keepAllProfilesScope: true })
 }
 
+/**
+ * What the Owner types while an Agent works waits its turn. New conversations are made that way
+ * (the add-on's settings). A conversation made earlier keeps the setting it was made with, which
+ * cuts the Agent short, so each conversation that comes on screen is asked once and put right.
+ * It is the engine's own per-conversation setting, the one its message box reads.
+ */
+export async function waitYourTurn(runningConversationId: string): Promise<boolean> {
+  const asked = await host.request<{ value?: unknown }>('config.get', { key: 'busy', session_id: runningConversationId })
+
+  if (asked?.value !== 'interrupt') {
+    return false
+  }
+
+  await host.request('config.set', { key: 'busy', value: 'queue', session_id: runningConversationId })
+
+  return true
+}
+
+/** The engine's own id for the conversation on screen while it is running: null before its first message. */
+export function useRunningConversationId(): null | string {
+  return useValue(host.state.focusedSessionId)
+}
+
 /** Whether a model is connected that this Agent can use: the engine's own check before a first message. */
 export async function agentCanAnswer(agentId: string): Promise<boolean> {
   return (await host.request<{ ok?: boolean }>('setup.runtime_check', { profile: agentId }))?.ok === true
