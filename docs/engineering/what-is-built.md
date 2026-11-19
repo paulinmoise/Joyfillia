@@ -131,18 +131,29 @@ The first run of every check in [GWIZAAPP.md](../../GWIZAAPP.md) from this folde
 24. Whether ending a Task's program ends its run on Windows in every case.
 25. Any program other than the engine and a Task's own that loads the add-on (an Agent started from a terminal; a Loop, if the engine runs one apart) may write off an Agent's waiting request. Check it when Loops are built.
 
-## Checks still to run on the real app
+## The checks on the real app (19 November 2026)
 
-What changed in add-on versions 27 to 29 and in the screens is tests only. Check 1 of the list was done on 17 November on version 30 and holds. These nine are open, and stage 1 starts with them.
+The app was started from this repository's folder for the first time, on the development data folder, with a new engine. It opened on Mission Control with the real Agents, and a conversation with an Agent worked. Then the nine checks that were open were run: five Missions (13 to 17) on `z-ai/glm-5.3-flash`, about $0.10 in all. Eight hold. One was not run.
 
-1. A send from a Task is refused, and Approvals lists it as "Refused: asked from inside a Task".
-2. Start three Missions from the dialog and count the Lead's calls of `mission_plan` for each. Before: one in four took four.
-3. A Plan that names an Agent by its name ("Keza") is accepted.
-4. Stop a Mission after a Task's second model call; then count the rows in `spend` for that Task after the moment of Stop. This measures gap 2.
-5. In a Mission's Task, ask the Agent to make a Task of its own on the board: it is refused in our words. Stop then leaves nothing of the Mission running.
-6. From an Agent's terminal, `curl` `POST /api/plugins/gwizabot/missions`. If it is answered, an Agent can start a Mission unasked: write it in the ledger.
-7. Hand-offs: `claude -p "…" --allowedTools "Read,Edit"` from an Agent's terminal starts without a card; a third at once is refused; one with any other flag, with `WebFetch`, or with no list waits on a card. Then which of Codex's flags hold it to file tools.
-8. The new states in a window, at 1440 x 900 and 1280 x 640: "No Plan yet" (stop the Lead's turn before it plans, wait five minutes), "It was stopped before it had a Plan", "Not counted yet". The note after Accept was seen.
-9. Close the app in the middle of a Mission and open it again.
+| | Check | Result |
+|---|---|---|
+| 1 | A send from a Task is refused | **Seen.** A Task's email was refused, nothing waited for the Owner, and Approvals listed it as "Refused: asked from inside a Task. Nothing leaves your Company from a Task" |
+| 2 | How many tries a Lead needs for its Plan | **Seen.** Four Missions started from the dialog; each Plan was accepted on the first try (before: one in four took four) |
+| 3 | A Plan that names an Agent by its name | **Seen in part.** The four Plans gave their Tasks to Keza and Shema and were accepted. Whether the Lead wrote the name or the id in its call was not read |
+| 4 | Paid calls after Stop | **Seen.** Stop was pressed one second after a Task's second model call. Nine minutes later that Task had made no further call, and no other Task had started. Gap 2 did not show; a call in flight at the moment of Stop is still not tried |
+| 5 | A Task that makes a Task of its own | **Seen.** Refused in our words ("a Task of a Mission does its own work and no more…"). After Stop, the Review never started and nothing of the Mission ran |
+| 6 | An Agent calling our web address from its terminal | **Seen.** `curl` got 401. The sign-in the address asks for is not in the terminal's surroundings, and a call with it empty got 401 too. An Agent cannot start a Mission this way |
+| 7 | Hand-offs to a vendor's program | **Not run.** It starts the Owner's own Claude Code on his plan for the first time and leaves cards waiting for him. It is done with the four checks before stage 2 ([roadmap](../plan/roadmap.md)) |
+| 8 | The new states in a window | **Seen** at 1440 x 900 and 1280 x 640: "No Plan yet" five minutes after a Lead that wrote none, with "Not counted yet"; after Stop, "It was stopped before it had a Plan" |
+| 9 | The app closed in the middle of a Mission | **Seen.** The engine went on: the Tasks and the Review finished with the window closed. Opened again, the app showed the Mission as "Yours to decide" with the Review's verdict |
 
-Also open, for the Owner himself: a first run on a new data folder with his own key, hiring an Agent, and approving a test email.
+Seen on the way, and not put right:
+
+- A Mission stopped before it had a Plan reads "Nothing spent yet", though its Lead made one paid call. This is gap 3.
+- Mission Control said "2 working" for a short while after a Mission's last Task had ended.
+- After the app is opened again it returns to the last conversation, not to Mission Control.
+- An Agent that has not woken since the add-on's last version is listed as "not connected to the Brain yet" until it next works.
+
+After the run the test Missions were stopped and the six Memories they made were deleted. Nothing waits for the Owner.
+
+Still open, for the Owner himself: a first run on a new data folder with his own key, hiring an Agent, and approving a test email.

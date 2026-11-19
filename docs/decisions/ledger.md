@@ -62,7 +62,10 @@ Ruling (made for the Owner; it was recommended to him before his yes and he did 
 
 Ruling (made for the Owner): every check was run from this repository's folder, and one test of the add-on was corrected before any design, because it failed on the calendar and not on the app: it now uses its own clock. No product code was changed. The failures that remain are tests of the engine's app, not of GwizaApp's parts, and are listed in [what is built](../engineering/what-is-built.md#the-checks-run-from-this-repositorys-folder-19-november-2026); four of them, caused by the name on the start-up screens, are put right with the name in stage 1. Cost if wrong: a failure thought harmless hides a real fault until stage 1's building meets it.
 
+Owner: asked whether the app from the earlier folder, still open since 17 November, may be closed and the engine restarted, "Yes, close it". Ruling: it was closed, with nothing waiting for his Approval, and GwizaApp was started from this repository's folder for the first time. Cost if wrong: none; nothing was lost.
+
+Ruling (made for the Owner): eight of the nine checks on the real app were run and hold ([the results](../engineering/what-is-built.md#the-checks-on-the-real-app-19-november-2026)); an Agent cannot start a Mission by calling the app's own web address from its terminal. The ninth, the hand-offs to a vendor's program, was not run: it starts his own Claude Code on his plan for the first time and leaves cards waiting for him, so it moves to the checks before stage 2. The run cost about $0.10 of his key; its test Missions were stopped and the Memories they made were deleted. Cost if wrong: a fault in the hand-offs is found one stage later, before anything is built on them.
+
 ## Open
 
-- Before the first change of stage 1: the app started from this repository's folder, and the nine checks on the real app ([the list](../engineering/what-is-built.md#checks-still-to-run-on-the-real-app)).
 - The design of stage 1, with any screen it still needs, for the Owner's yes. Then its plan.

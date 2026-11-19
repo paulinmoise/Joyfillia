@@ -2,7 +2,7 @@
 
 For the people and agents who build GwizaApp. Read this first, then [the ledger](docs/decisions/ledger.md) and [the roadmap](docs/plan/roadmap.md). Trust them and `git log` over memory.
 
-How the app is put together is in [docs/engineering/foundations.md](docs/engineering/foundations.md). What is built, and the checks still to run, are in [docs/engineering/what-is-built.md](docs/engineering/what-is-built.md).
+How the app is put together is in [docs/engineering/foundations.md](docs/engineering/foundations.md). What is built, and what the checks gave, are in [docs/engineering/what-is-built.md](docs/engineering/what-is-built.md).
 
 ## Rules
 
@@ -35,7 +35,9 @@ pnpm --dir apps/desktop run dev
 
 The data folder holds a Company: its Agents, their keys and the Brain. It is never inside this repository. On the Owner's computer the development data folder is `D:\VIBE CODING\GwizaBot\gwizabot-dev-home`, and a second one for trying a first run is `D:\VIBE CODING\GwizaBot\gwizabot-fresh-home`.
 
-The app has not yet been started from this repository's own folder. Do that before the first change of stage 1. The checks below were run here on 19 November 2026.
+The app was first started from this repository's own folder on 19 November 2026, and the checks below were run here the same day.
+
+Before starting it, make sure no app from another folder is running on the same data folder: the development server's address and the engine are shared, so a second app shows the first one's screens. Closing the app's window leaves the engine running; `python -m hermes_cli.main gateway stop` (with `HERMES_HOME` set and the tools active) stops it, and the next start of the app starts a new one from this folder.
 
 ## Checks
 
