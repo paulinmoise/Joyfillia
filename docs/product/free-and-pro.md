@@ -1,6 +1,6 @@
 # GwizaApp: Free and Pro
 
-Status: a proposal. The Owner asked for limits on Workspaces, Sessions and teams for people who do not pay, and left the numbers to judgement: "what will be a good bargain for the user". He has not yet said yes to the numbers below. They can change until stage 7.
+Status: approved by the Owner on 19 November 2026 ("Yes I approve the pricing suggestions"). He had asked for limits on Workspaces, Sessions and teams for people who do not pay, and left the numbers to judgement: "what will be a good bargain for the user". They can still change until stage 7.
 
 A note on words: the paid licence is **Pro**. It is never called a "plan", because a Plan is a Mission's, and "a plan" is a subscription to an AI vendor.
 
@@ -56,6 +56,5 @@ For a person with no plan and no key. In the first public release, at the Owner'
 
 | What | When |
 |---|---|
-| The Owner's yes to these numbers | With his approval of the features |
 | How many credits a dollar buys, and which models are offered | When stage 7 is designed |
 | The payment company, which depends on the country the business is registered in | Before stage 7 is designed |

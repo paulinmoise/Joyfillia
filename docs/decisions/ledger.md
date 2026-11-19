@@ -42,7 +42,13 @@ Owner: "I want everything only related to GwizaApp", in a new folder that become
 
 Ruling (made for the Owner): the app's source and its documents live in one repository, so that there is one place to work from. The source keeps its whole history, so the engine's updates can still be taken. The records of the earlier build stay where they were, private, and are not carried in: they name other products throughout. Cost if wrong: a document is fetched from the old record and rewritten here.
 
+Owner: "Yes I approve the pricing suggestions that you gave me". Ruling: the numbers of Free and Pro, the three prices of Pro and the sizes of hosted models are approved as written in [Free and Pro](../product/free-and-pro.md). Cost if wrong: numbers change before stage 7.
+
+Owner: "we will need new designs but in the same design system because we changed the direction of the app that will definitely change the app layouts as well". Ruling: GwizaApp's screens are drawn new in the Owner's design file, in the design system that exists (the paper, the glass, the eight characters, yellow only for what needs the Owner). The six earlier screens stay as the record of the staff side. The pictures of the new screens go into `design/screens/` as each is approved. Cost if wrong: none.
+
+Owner: "let's work together finetune the first page and then you can continue to other pages when I'm happy with the results". Ruling: the first new screen, a Session with its preview, is the one that fixes the new layout (the navigation, a Workspace with its Sessions and its staff, the conversation, the tools beside it). No other screen is drawn until he is happy with it. Cost if wrong: none.
+
 ## Open
 
-- The Owner's approval of [the features](../product/features.md) as the final list, and his yes to the numbers in [Free and Pro](../product/free-and-pro.md).
-- After that: the design of stage 1.
+- The Owner's approval of [the features](../product/features.md) as the final list.
+- The first new screen, a Session with its preview: being fine-tuned with the Owner. Then the other screens, then the design of stage 1.
