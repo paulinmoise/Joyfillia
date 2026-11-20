@@ -86,7 +86,28 @@ The look on the real app is checked by the orchestrator, beside JF-11.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Commit:** `80c9c97426` (code). Approach `3eea9cc83c`, approved with (b).
+
+**What was built.** `history.ts`: the six doors and three helpers. `whenLabel` moved here from FilesPanel so both views share it. `shell/SaveAndShare.tsx`: the view of JF-11 without Get the latest, Share them or Ask for a review. FilesPanel's foot shows "N files changed" and "See what changed", which swaps in the view; "Back to the files" (in the view's foot) returns. A file opened from quick actions also returns. ToolPanel's heading reads "Save and share / What changed, in plain words" while the view is open. It resets on another tool or Workspace. The words are in `i18n/en/shell.ts`.
+
+**Tests added.** `history.test.ts` (3), `SaveAndShare.test.tsx` (13): the list of changes with their kinds; Save off without a line; Save calls its door; Undo all asks first, then "Bring them back", gone after a new change or a save; no history and "Start keeping its history"; a refusal in its own words (from Save, and from the list); the saves and the foot. Also 2 in `FilesPanel.test.tsx` and 2 in `ToolPanel.test.tsx`. No existing test was changed. Additions to the existing test files: a `../history` mock in FilesPanel's, and two buttons in ToolPanel's FilesPanel mock.
+
+**Checks, all run in this session, from `apps/desktop` unless said:**
+- `pnpm run typecheck`: `exit: 0`
+- `pnpm run lint`: `✖ 380 problems (0 errors, 380 warnings)`. None of the warnings is in my files.
+- `pnpm exec vitest run --project ui src/plugins/joybot`: `Test Files 65 passed (65) / Tests 1048 passed (1048)`
+- add-on tests (root): `1427 passed, 2 skipped in 566.14s`
+- engine untouched (root): `git diff --stat v0.23.1 -- …` printed nothing
+
+**Not done / differs from the drawing.**
+- No "who changed it" column and no sentence: both wait for the Agent, as the brief says.
+- Both feet (the files' and the view's) are inside the white card. On JF-06 and JF-11 they sit below it, on the glass, which ToolPanel would have to draw.
+- Not looked at on the real app: that is the orchestrator's check.
+
+**Surprising.**
+- My Python edits wrote Windows line endings. I put them back to LF before committing.
+- The commit hook needs the activated shell (`just`). A plain `git commit` fails with exit 127.
+- TDD slip: in slice 1 I wrote `history.ts` before seeing its test fail. Every later slice was seen red first.
 
 ## Verification
 
