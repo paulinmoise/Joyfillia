@@ -59,6 +59,7 @@ UNSAFE_SETTINGS = (
     "core.sshcommand", "core.askpass", "core.gitproxy", "core.worktree", "core.alternaterefscommand",
     "credential.*", "gpg.program", "gpg.*.program", "core.hookspath", "core.editor", "core.pager",
     "sequence.editor", "diff.external", "merge.*.driver", "remote.*.uploadpack", "remote.*.receivepack",
+    "core.attributesfile",
 )
 """Settings of a folder's own history that can start a program or pull in another file. Anyone who
 can change a file in the folder can write them, an Agent included, so a folder that has one is
@@ -211,6 +212,32 @@ def _changes(folder: str) -> list[dict]:
     return found
 
 
+def leads_outside(folder: str, path: str) -> str | None:
+    """The part of `path`, inside `folder`, that is a link or junction leading outside the folder, if
+    any. Judged by where each part really leads, not by what kind of entry it is: on Windows a
+    junction is a folder to most checks."""
+    root = os.path.normcase(os.path.realpath(folder))
+    parts = [part for part in path.split("/") if part]
+    for depth in range(1, len(parts) + 1):
+        here = os.path.join(folder, *parts[:depth])
+        if not os.path.lexists(here):
+            break
+        real = os.path.normcase(os.path.realpath(here))
+        if real != os.path.normcase(os.path.abspath(here)) and not real.startswith(root + os.sep):
+            return "/".join(parts[:depth])
+    return None
+
+
+def _refuse_links_outside(folder: str) -> None:
+    """Refused in words, naming it, when a change in the folder lies through a link or junction that
+    leads outside: git would read the files out there into the history."""
+    for change in _changes(folder):
+        for path in (change["path"], change.get("was", "")):
+            found = leads_outside(folder, path) if path else None
+            if found:
+                raise ValueError(f"This folder holds a link that leads outside it: {found}. Remove the link, then save again.")
+
+
 def ensure_history(folder: object) -> bool:
     """Give the folder a history if it has none: start one, then a first save of what is there.
     Returns whether the first save was made now. A folder whose history is already kept is left alone."""
@@ -241,6 +268,7 @@ def save(folder: object, line: object) -> dict:
     if len(line) > LONGEST_LINE:
         raise ValueError(f"The line of a save is at most {LONGEST_LINE} letters.")
     whole = _with_history(folder)
+    _refuse_links_outside(whole)
     _run(whole, "add", "-A", "--", ".", slow=True)
     if _run(whole, "diff", "--no-ext-diff", "--cached", "--quiet", check=False).returncode == 0:
         raise ValueError("Nothing has changed since the last save.")

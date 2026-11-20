@@ -507,3 +507,38 @@ def test_every_call_turns_off_what_could_start_a_program(kept, monkeypatch):
         assert os.path.isdir(hooks.split("=", 1)[1]) and not os.listdir(hooks.split("=", 1)[1])
     [commit] = [args for args in seen if "commit" in args]
     assert "--no-verify" in commit
+
+
+# ── send back 1 of brief 010 (review 013) ─────────────────────────────────────
+
+
+def _link_folder(link, target) -> bool:
+    try:
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+        return True
+    except (ImportError, OSError):
+        pass
+    try:
+        os.symlink(target, link, target_is_directory=True)
+        return True
+    except OSError:
+        return False
+
+
+def test_a_save_refuses_a_link_that_leads_outside_the_folder_and_names_it(kept, tmp_path):
+    outside = tmp_path / "Outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("not yours", encoding="utf-8")
+    if not _link_folder(kept / "jn", outside):
+        pytest.skip("this computer allows no link to a folder")
+    with pytest.raises(ValueError, match="jn"):
+        history.save(str(kept), "Take it")
+    assert "secret" not in git(kept, "log", "--all", "--name-only", "--format=")
+
+
+def test_a_folder_whose_own_settings_name_an_attributes_file_is_refused(kept, tmp_path):
+    git(kept, "config", "core.attributesFile", str(tmp_path / "rules"))
+    with pytest.raises(ValueError, match="could start a program"):
+        history.changes(str(kept))

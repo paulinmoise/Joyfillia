@@ -560,3 +560,192 @@ def test_a_copy_in_use_is_not_thrown_away_and_stays_whole(kept):
     assert [(c["name"], c["unmerged"], c["usable"]) for c in copies.copies(str(kept))["copies"]] == [("pricing", 1, True)]
     assert "locked" in git(kept, "worktree", "list", "--porcelain")
     assert copies.throw_away(str(kept), "pricing", True) == {"thrown_away": "pricing"}
+
+
+# ── send back 1: review 013's trials ──────────────────────────────────────────
+
+
+def as_it_is_after_a_put_back(folder) -> dict:
+    """What a put-back must restore: the files, what is staged, the last save, and `git status`. The
+    raw bytes of git's own list of staged files may differ after it is written again."""
+    state = as_it_is(folder)
+    del state["index"]
+    state["staged"] = git(folder, "ls-files", "-s")
+    return state
+
+
+def three_files_changed(kept):
+    for name in ("a.txt", "b.txt", "c.txt"):
+        (kept / name).write_text(f"{name} before\n", encoding="utf-8", newline="")
+    history.save(str(kept), "Three files")
+    one = copies.make_copy(str(kept), "three")["path"]
+    for name in ("a.txt", "b.txt", "c.txt"):
+        (Path(one) / name).write_text(f"{name} after\n", encoding="utf-8", newline="")
+    history.save(one, "Three changed")
+    return one
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows keeps a file in use from being changed")
+def test_finding_1_a_file_open_in_another_program_stops_the_merge_before_anything_is_written(kept):
+    three_files_changed(kept)
+    before = as_it_is(kept)
+    with open(kept / "b.txt", "rb"):
+        with pytest.raises(ValueError, match=r"open in another program: b\.txt"):
+            copies.merge_copy(str(kept), "three")
+    assert as_it_is(kept) == before
+    assert names(kept) == ["three"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows keeps a file in use from being changed")
+def test_finding_1_a_merge_that_fails_after_writing_puts_the_folder_back(kept, monkeypatch):
+    three_files_changed(kept)
+    before = as_it_is_after_a_put_back(kept)
+    monkeypatch.setattr(copies, "_in_use", lambda *_: None)  # as if the file were opened after the check
+    with open(kept / "b.txt", "rb"):
+        with pytest.raises(ValueError, match="put back"):
+            copies.merge_copy(str(kept), "three")
+    assert as_it_is_after_a_put_back(kept) == before
+    assert git(kept, "status", "--porcelain") == "" and names(kept) == ["three"]
+
+
+def test_finding_2_a_merge_never_writes_through_a_link_in_the_folder(kept, tmp_path):
+    outside = tmp_path / "Outside"
+    outside.mkdir()
+    (kept / ".gitignore").write_text("link\n", encoding="utf-8")
+    history.save(str(kept), "Ignore link")
+    one = copies.make_copy(str(kept), "through")["path"]
+    (Path(one) / ".gitignore").write_text("", encoding="utf-8")
+    work_in(one, "link/new.txt", "in\n", "Through the link")
+    if not link_folder(kept / "link", outside):
+        pytest.skip("this computer allows no link to a folder")
+    before = as_it_is(kept)
+
+    with pytest.raises(ValueError, match="link"):
+        copies.merge_copy(str(kept), "through")
+    assert list(outside.iterdir()) == []
+    assert as_it_is(kept) == before
+
+
+def test_finding_3_a_link_in_a_copy_does_not_bring_outside_files_in(kept, tmp_path):
+    outside = tmp_path / "Outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("not yours\n", encoding="utf-8")
+    one = copies.make_copy(str(kept), "w1")["path"]
+    if not link_folder(Path(one) / "jn", outside):
+        pytest.skip("this computer allows no link to a folder")
+
+    with pytest.raises(ValueError, match="jn"):
+        copies.merge_copy(str(kept), "w1", line="Take it")
+    assert "secret" not in git(kept, "log", "--all", "--name-only", "--format=")
+    assert not (kept / "jn").exists() and (outside / "secret.txt").exists()
+    assert names(kept) == ["w1"]
+
+
+def test_finding_4_a_copy_pointed_at_another_copys_history_is_not_used(kept):
+    a1 = copies.make_copy(str(kept), "a1")["path"]
+    b1 = copies.make_copy(str(kept), "b1")["path"]
+    work_in(b1, "bonly.txt", "b\n", "B only")
+    tip = git(kept, "rev-parse", "joyfillia/b1")
+    with open(Path(b1) / ".git", encoding="utf-8") as pointer:
+        b_admin = pointer.read()
+    with open(Path(a1) / ".git", "r+", encoding="utf-8") as pointer:
+        pointer.write(b_admin)
+        pointer.truncate()
+    (Path(a1) / "aonly.txt").write_text("a\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="no longer belongs"):
+        copies.merge_copy(str(kept), "a1", line="A's work")
+    assert git(kept, "rev-parse", "joyfillia/b1") == tip
+    assert [(c["name"], c["usable"]) for c in copies.copies(str(kept))["copies"]] == [("a1", False), ("b1", True)]
+
+
+def test_finding_5_the_folders_own_attributes_file_does_not_settle_a_clash(kept):
+    two_copies_on_the_same_line(kept)
+    copies.merge_copy(str(kept), "pricing")
+    (kept / ".git" / "info").mkdir(exist_ok=True)
+    (kept / ".git" / "info" / "attributes").write_text("*.md merge=union\n", encoding="utf-8")
+    before = as_it_is(kept)
+
+    with pytest.raises(ValueError, match="attributes"):
+        copies.merge_copy(str(kept), "discount")
+    assert as_it_is(kept) == before
+    assert (kept / ".git" / "info" / "attributes").read_text(encoding="utf-8") == "*.md merge=union\n"
+
+
+def test_finding_5_an_attributes_file_named_in_the_folders_settings_is_refused(kept, tmp_path):
+    rules = tmp_path / "rules"
+    rules.write_text("* merge=union\n", encoding="utf-8")
+    two_copies_on_the_same_line(kept)
+    copies.merge_copy(str(kept), "pricing")
+    git(kept, "config", "core.attributesFile", str(rules))
+    with pytest.raises(ValueError, match="could start a program"):
+        copies.merge_copy(str(kept), "discount")
+
+
+def test_finding_5_the_owners_own_attributes_file_does_not_settle_a_clash_either(kept, tmp_path, own_git_settings):
+    rules = tmp_path / "rules"
+    rules.write_text("* merge=union\n", encoding="utf-8")
+    two_copies_on_the_same_line(kept)
+    copies.merge_copy(str(kept), "pricing")
+    own_git_settings.write_text(f"[core]\n\tattributesFile = {rules.as_posix()}\n", encoding="utf-8")
+    before = as_it_is(kept)
+
+    stopped = copies.merge_copy(str(kept), "discount")
+    assert stopped["merged"] is False and [one["path"] for one in stopped["clash"]] == ["prices.md"]
+    assert as_it_is(kept) == before
+
+
+def test_finding_6_a_copys_kept_out_files_are_not_removed_with_it(kept):
+    one = copies.make_copy(str(kept), "build")["path"]
+    work_in(one, ".gitignore", ".env\nout/\n", "Ignore outputs")
+    (Path(one) / ".env").write_text("worker's\n", encoding="utf-8")
+    (Path(one) / "out").mkdir()
+    (Path(one) / "out" / "result.bin").write_bytes(b"\x00\x01")
+
+    done = copies.merge_copy(str(kept), "build")
+    assert done["merged"] is True and done["removed"] is False
+    assert done["kept_files"] == [".env", "out/result.bin"]
+    assert ".env" in done["note"]
+    assert (Path(one) / "out" / "result.bin").read_bytes() == b"\x00\x01"
+    assert names(kept) == ["build"] and "locked" in git(kept, "worktree", "list", "--porcelain")
+
+
+def test_finding_7_a_save_before_a_copy_never_takes_in_another_copy(kept):
+    git(kept, "worktree", "add", "-q", "-b", "engine/x", str(kept / ".worktrees" / "x"), "HEAD")
+    (kept / "prices.md").write_text("Sponge 11\n", encoding="utf-8")
+    copies.make_copy(str(kept), "mine", line="Sponge up")
+    assert ".worktrees" not in git(kept, "ls-files")
+
+
+@pytest.mark.parametrize("name", ["con", "prn", "aux", "nul", "com1", "com9", "lpt1", "lpt9"])
+def test_finding_8_a_name_windows_keeps_for_itself_is_refused_with_why(kept, name):
+    with pytest.raises(ValueError, match="Windows"):
+        copies.make_copy(str(kept), name)
+    assert not (kept / ".worktrees").exists() and not any("joyfillia" in b for b in branches(kept))
+
+
+def test_finding_9_a_clash_of_a_file_against_a_folder_names_its_paths(kept):
+    one = copies.make_copy(str(kept), "shape")["path"]
+    (Path(one) / "prices.md").unlink()
+    work_in(one, "prices.md/june.md", "Sponge 9\n", "Prices become a folder")
+    (kept / "prices.md").write_text("Sponge 11\n", encoding="utf-8")
+    history.save(str(kept), "Sponge up")
+    before = as_it_is(kept)
+
+    stopped = copies.merge_copy(str(kept), "shape")
+    assert stopped["merged"] is False and stopped["clash"]
+    assert "prices.md" in [one["path"] for one in stopped["clash"]]
+    assert as_it_is(kept) == before
+
+
+def test_finding_10_the_folder_is_changed_by_one_call_at_a_time(client, kept):
+    made = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(kept)}).json()["workspace"]
+    ask = {"workspace_id": made["id"]}
+    (kept / "prices.md").write_text("Sponge 11\n", encoding="utf-8")
+    with copies.one_at_a_time(str(kept)):
+        for door, extra in (("save", {"line": "x"}), ("undo-all", {}), ("bring-back", {"kept": "0" * 40})):
+            answer = client.post(f"/folders/history/{door}", json={**ask, **extra})
+            assert answer.status_code == 422 and "already" in answer.json()["detail"]
+        with pytest.raises(ValueError, match="already"):
+            copies.make_copy(str(kept), "one", line="x")
+    assert client.post("/folders/history/save", json={**ask, "line": "Sponge up"}).status_code == 200

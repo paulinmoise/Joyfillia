@@ -424,21 +424,27 @@ def what_changed_in_a_folder(payload: dict = Body(...)) -> dict:
 def save_a_folder(payload: dict = Body(...)) -> dict:
     """Keep every change in a Workspace's folder as one save, with its line."""
     with _store() as store, _refusals():
-        return {"save": _part("history").save(_folder_of(store, payload.get("workspace_id")), payload.get("line"))}
+        folder = _folder_of(store, payload.get("workspace_id"))
+        with _part("history_copies").one_at_a_time(folder):
+            return {"save": _part("history").save(folder, payload.get("line"))}
 
 
 @router.post("/folders/history/undo-all")
 def undo_all_in_a_folder(payload: dict = Body(...)) -> dict:
     """Bring a Workspace's folder back to its last save. What is taken away is kept, to be brought back."""
     with _store() as store, _refusals():
-        return _part("history").undo_all(_folder_of(store, payload.get("workspace_id")))
+        folder = _folder_of(store, payload.get("workspace_id"))
+        with _part("history_copies").one_at_a_time(folder):
+            return _part("history").undo_all(folder)
 
 
 @router.post("/folders/history/bring-back")
 def bring_back_what_was_undone(payload: dict = Body(...)) -> dict:
     """Bring back what one Undo all took away."""
     with _store() as store, _refusals():
-        return _part("history").bring_back(_folder_of(store, payload.get("workspace_id")), payload.get("kept"))
+        folder = _folder_of(store, payload.get("workspace_id"))
+        with _part("history_copies").one_at_a_time(folder):
+            return _part("history").bring_back(folder, payload.get("kept"))
 
 
 @router.post("/folders/history/saves")
