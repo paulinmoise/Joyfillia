@@ -242,6 +242,27 @@ Read `docs/process/briefs/012-review-history-check.md`, "Report": every finding 
 
 `VERSION` stays 58. Done when is unchanged. This is the first of at most two send-backs. Commit from the activated PowerShell with Git's bash first on the PATH.
 
+### Send back 2 (21 November 2026, from the re-check by review 012; the last)
+
+The re-check is in `docs/process/briefs/012-review-history-check.md`, under "Re-check". Fix these, test-first with its trials:
+
+1. **N1, fail closed everywhere.**
+   - Every directory listing and file open in the look is guarded: `hooks/`, the walk, `.git/modules`, `.git/worktrees` and the copies.
+   - A failure is itself a card that names what could not be read, and the look goes on.
+   - A nested folder that cannot be listed gets the same card. It is never skipped silently.
+2. **N2.** The walk of nested histories runs at the "after" look of every call whose tool can write: file tools, the terminal, and writes into a running shell. The 30-second cache applies only to "before" looks and to calls that cannot write.
+3. **N3.**
+   - The walk goes 8 levels down.
+   - The walk includes each copy under `.worktrees/` and what lies inside it.
+   - `node_modules` stays skipped (a written limit).
+   - The "too many folders" card cannot be kept away for good. It is a notice raised again at every walk while the folder is over the cap; there is nothing to approve, only to read.
+4. **F5's words.** The card no longer says "has put it out of action" next to "not put out of action". It says one true thing.
+5. **A card that can no longer be answered,** where its hold record is gone, closes on any answer instead of returning 404.
+
+N4 stays as ruled: a clone or a new remote inside the folder gets a card, and its pull waits until Keep. Say so in the report.
+
+`VERSION` stays 58. Done when is unchanged. This is the last send-back: if a check fails again, stop and report. Commit from the activated PowerShell, with Git's bash first on the PATH.
+
 ## Verification
 
 (The orchestrator writes this.)
