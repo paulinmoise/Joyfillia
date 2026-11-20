@@ -278,12 +278,14 @@ describe('Approvals: cards about a folder hidden history', () => {
     summary: 'Change C:/Other/notes.txt',
     to: 'C:/Other/notes.txt'
   })
+
   const ASKS = request({
     callId: 'f2',
     kind: 'folder',
     summary: 'An Agent wants to change the hidden history of this folder: C:/Work/.git/config',
     to: 'C:/Work/.git/config'
   })
+
   const HELD = request({
     callId: 'f3',
     kind: 'folder',
