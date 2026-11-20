@@ -54,6 +54,16 @@ export function agentCommands(messages: readonly unknown[], most = 40): AgentCom
     })
 }
 
+/** The vendor's program a command hands work to, as the screens name it: null for any other command.
+ *  The guard decides what a hand-off may do; this only names it for the Owner. */
+export function handedTo(command: string): 'Claude Code' | 'Codex' | null {
+  if (/(?:^|[\s/\\"'])claude(?:\.exe|\.cmd)?["']?\s(?:.*\s)?(?:-p|--print)(?:\s|$)/s.test(command)) {
+    return 'Claude Code'
+  }
+
+  return /(?:^|[\s/\\"'])codex(?:\.exe|\.cmd)?["']?\s+(?:exec|e)(?:\s|$)/.test(command) ? 'Codex' : null
+}
+
 /** The files the Agent changed with its file tools, each once, as whole paths, first changed first.
  *  A change that was refused or failed changed nothing and is not counted. */
 export function changedFiles(messages: readonly unknown[]): string[] {

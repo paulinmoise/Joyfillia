@@ -73,6 +73,11 @@ def use_own_folder(addon_folder: Path) -> None:
     os.environ[_HOME_ENV] = str(own_folder(addon_folder))
 
 
+def on_this_computer(name: str) -> bool:
+    """Whether that program can be started here. Looks on the PATH; starts nothing."""
+    return shutil.which(name) is not None
+
+
 def _hidden() -> dict:
     # No console window flashes up on Windows.
     return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}

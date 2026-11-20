@@ -16,7 +16,7 @@ from typing import Any
 
 from agent.memory_provider import MemoryProvider
 
-from . import attach, missions, plan, recall
+from . import attach, handoff, missions, plan, recall
 from .access import home_for, scope_for, target_for, writable_for
 from .attach import ADDON_NAME, brain_root
 from .books import Books
@@ -139,9 +139,23 @@ class BrainProvider(MemoryProvider):
         if store is None:
             return ""
         try:
-            return recall.briefing(self._agent, store.workspaces(), self._colleagues(store))
+            told = recall.briefing(self._agent, store.workspaces(), self._colleagues(store))
         except Exception as error:
             self._problem("briefing", error)
+            return ""
+        return told + self._handoff_briefing(store)
+
+    def _handoff_briefing(self, store: BrainStore) -> str:
+        """How to hand a Task to Claude Code, while that program is on the computer and the Owner
+        has not switched it off. A helper of an Agent is told nothing: it hands nothing on."""
+        try:
+            if self._helper or not plan.on_this_computer(plan.CLAUDE):
+                return ""
+            if Books(store).setting(plan.off_key(plan.CLAUDE)) == "1":
+                return ""
+            return "\n\n" + handoff.briefing()
+        except Exception as error:
+            self._problem("hand-off briefing", error)
             return ""
 
     def _colleagues(self, store: BrainStore) -> dict[str, str] | None:

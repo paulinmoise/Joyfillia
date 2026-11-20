@@ -7,7 +7,7 @@ import { t } from '../i18n'
 import { cn } from '../ui/cn'
 import { Button } from '../ui/components/Button'
 import { IconClose, IconFill, IconPicture } from '../ui/components/icons'
-import type { AgentCommand } from '../work'
+import { type AgentCommand, handedTo } from '../work'
 
 import type { PreviewSize } from './Bar'
 import { FilesPanel } from './FilesPanel'
@@ -259,6 +259,9 @@ function Commands({ agent, commands }: { agent: PanelAgent; commands: AgentComma
         {commands.length === 0 && <p className="font-sans text-on-ink-muted">{text.terminal.none(agent.name)}</p>}
         {commands.map(command => (
           <div className="pb-1.5" key={command.id}>
+            {handedTo(command.command) && (
+              <p className="pt-1 font-sans text-caption font-bold text-on-ink-muted">{text.terminal.handoff(handedTo(command.command) ?? '')}</p>
+            )}
             <p className="break-all whitespace-pre-wrap">
               <span className="text-on-ink-muted">$ </span>
               {command.command}

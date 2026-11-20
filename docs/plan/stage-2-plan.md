@@ -48,7 +48,7 @@ As in stage 1: the step is built, its tests are written with it, it is tried on 
 
 ## Step 7. A hand-off to Claude Code
 
-**Built.** Nothing new in the guard. The hand-off shown as a row in the Terminal tool and counted on AI accounts. The program started with as little of the Owner's own setup as it allows.
+**Done on 20 November 2026.** The guard now asks that the program is shut in (its restricted mode, and none of the Owner's connected apps). Agents are told the form. The hand-off is named in the Terminal tool and counted on AI accounts.
 
 **Done when.** An Agent hands over one Task; its file is written in the Workspace's folder; a third hand-off at the same time is refused in the guard's words.
 

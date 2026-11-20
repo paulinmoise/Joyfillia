@@ -115,6 +115,7 @@ export const shell = {
       none: (agent: string) => `${agent} has run no command in this conversation.`,
       running: 'Running',
       failed: 'Did not work',
+      handoff: (program: string) => `Hand-off to ${program}, on your plan`,
       yours: 'Your terminal',
       yoursNote: 'in this folder'
     }

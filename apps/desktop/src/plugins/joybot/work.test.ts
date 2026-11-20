@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { agentCommands, changedFiles, fileName } from './work'
+import { agentCommands, changedFiles, fileName, handedTo } from './work'
 
 const call = (toolName: string, args: unknown, result?: unknown, more: Record<string, unknown> = {}) => ({
   type: 'tool-call',
@@ -67,5 +67,22 @@ describe('changedFiles', () => {
 describe('fileName', () => {
   it("is the last part of a path, whichever way its slashes lean", () => {
     expect(['D:\\cakes\\site\\index.html', 'site/index.html', 'notes.md'].map(fileName)).toEqual(['index.html', 'index.html', 'notes.md'])
+  })
+})
+
+describe('handedTo', () => {
+  it('names the program a command hands work to', () => {
+    expect(handedTo('claude -p "Fix it" --restricted --strict-mcp-config --allowedTools "Read,Edit"')).toBe('Claude Code')
+    expect(handedTo('cd reports && claude --restricted --print "Fix it"')).toBe('Claude Code')
+    expect(handedTo('"C:\\Users\\me\\npm\\claude.cmd" -p "Fix it"')).toBe('Claude Code')
+    expect(handedTo('codex exec "Fix it"')).toBe('Codex')
+  })
+
+  it('names nothing for a command that hands no work over', () => {
+    expect(handedTo('claude --version')).toBeNull()
+    expect(handedTo('npm install -g claude-tools')).toBeNull()
+    expect(handedTo('codex login status')).toBeNull()
+    expect(handedTo('git commit -p')).toBeNull()
+    expect(handedTo('cat claudette.md -p')).toBeNull()
   })
 })

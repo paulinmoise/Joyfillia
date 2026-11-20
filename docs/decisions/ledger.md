@@ -226,6 +226,10 @@ Ruling (made for the Owner): his yes to writing into his Codex settings file is 
 
 Ruling (made for the Owner): to try the page, "Sign in to ChatGPT" was pressed once on the real app and cancelled after the row had turned to "Finish in your browser". A sign-in page of the program opened in his browser and is of no use any more. Cost if wrong: one stray page in his browser.
 
+Ruling (made for the Owner): a hand-off to Claude Code needs no Approval only when its command starts the program in its restricted mode and without the Owner's connected apps. The plan for step 7 said "nothing new in the guard"; reading the program's own help showed that without this it reads a settings file in the Workspace's folder, which an Agent could write, and so could be given tools that send. Cost if wrong: a hand-off written in the old form now waits for the Owner; Agents are told the new form.
+
+Ruling (made for the Owner): three hand-offs to Claude Code were started on his Claude plan to try step 7 on the real app, and one by hand before it. Cost if wrong: a little of his plan's use for the day.
+
 ## Open
 
 - The Owner's own first run on a new data folder, with his key, timed against 15 minutes (step 8 of [the plan](../plan/stage-1-plan.md)). The builder's trial of the same path is in [what is built](../engineering/what-is-built.md#stage-1-the-trial-of-the-first-run-path-20-november-2026).

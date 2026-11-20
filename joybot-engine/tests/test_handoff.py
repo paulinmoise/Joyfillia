@@ -21,7 +21,7 @@ store_part = part("store")
 books_part = part("books")
 Handoff = handoff.Handoff
 
-FILE_ONLY = 'claude -p "Fix the typo in report.md" --allowedTools "Read,Edit" --max-turns 10'
+FILE_ONLY = 'claude -p "Fix the typo in report.md" --allowedTools "Read,Edit" --max-turns 10 --restricted --strict-mcp-config'
 
 
 def read(command: str):
@@ -35,14 +35,14 @@ def read(command: str):
     "command",
     [
         FILE_ONLY,
-        'claude --print "Fix it" --allowedTools Read Edit Write --output-format json',
-        'claude -p "Fix it" --allowedTools=Read,Glob,Grep',
-        'claude -p "Fix it" --allowed-tools "Read, Edit"',
-        'claude --allowedTools "Read Edit Write Glob Grep" -p "Fix it"',
-        '/usr/local/bin/claude -p "Fix it" --allowedTools Read',
-        r'"C:\Users\me\AppData\Roaming\npm\claude.cmd" -p "Fix it" --allowedTools Read',
-        'claude.exe -p "Fix it" --allowedTools Edit',
-        'claude -p "Fix it" --allowedTools Read --permission-mode default',
+        'claude --print "Fix it" --allowedTools Read Edit Write --output-format json --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools=Read,Glob,Grep --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowed-tools "Read, Edit" --restricted --strict-mcp-config',
+        'claude --allowedTools "Read Edit Write Glob Grep" -p "Fix it" --restricted --strict-mcp-config',
+        '/usr/local/bin/claude -p "Fix it" --allowedTools Read --restricted --strict-mcp-config',
+        r'"C:\Users\me\AppData\Roaming\npm\claude.cmd" -p "Fix it" --allowedTools Read --restricted --strict-mcp-config',
+        'claude.exe -p "Fix it" --allowedTools Edit --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools Read --permission-mode default --restricted --strict-mcp-config',
     ],
 )
 def test_a_hand_off_to_claude_code_with_nothing_but_file_tools(command):
@@ -53,20 +53,20 @@ def test_a_hand_off_to_claude_code_with_nothing_but_file_tools(command):
     "command",
     [
         'claude -p "Fix it"',                                                # no list at all
-        'claude -p "Fix it" --allowedTools "Read,Bash"',
-        'claude -p "Fix it" --allowedTools "Read,WebFetch"',
-        'claude -p "Fix it" --allowedTools Read WebSearch',
-        'claude -p "Fix it" --allowedTools "Bash(git commit:*)"',
-        'claude -p "Fix it" --allowedTools "Read,mcp__mail__send"',
-        'claude -p "Fix it" --allowedTools ""',
-        'claude -p "Fix it" --allowedTools',
-        'claude -p "Fix it" --allowedTools Read --dangerously-skip-permissions',
-        'claude -p "Fix it" --allowedTools Read --permission-mode bypassPermissions',
-        'claude -p "Fix it" --allowedTools Read --permission-mode acceptEdits',
-        'claude -p "Fix it" --allowedTools Read --allow-dangerously-skip-permissions',
-        'claude -p "Fix it" --allowedTools Read --mcp-config servers.json',
-        'claude -p "Fix it" --allowedTools Read --allowedTools Bash',
-        'claude -p "Fix it" --allowedTools read,EDIT',                       # not the tools' own names
+        'claude -p "Fix it" --allowedTools "Read,Bash" --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools "Read,WebFetch" --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools Read WebSearch --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools "Bash(git commit:*)" --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools "Read,mcp__mail__send" --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools "" --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools Read --dangerously-skip-permissions --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools Read --permission-mode bypassPermissions --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools Read --permission-mode acceptEdits --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools Read --allow-dangerously-skip-permissions --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools Read --mcp-config servers.json --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools Read --allowedTools Bash --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools read,EDIT',                       # not the tools --restricted --strict-mcp-config' own names
     ],
 )
 def test_a_hand_off_to_claude_code_that_may_use_more_than_file_tools(command):
@@ -320,13 +320,13 @@ def test_a_store_from_before_hand_offs_were_counted_gains_the_table(root):
 @pytest.mark.parametrize(
     "command",
     [
-        'claude -p "Fix it" --allowedTools Read --settings more.json',
-        'claude -p "Fix it" --allowedTools Read --add-dir /',
-        'claude -p "Fix it" --allowedTools Read --agents helpers.json',
-        'claude -p "Fix it" --allowedTools Read --plugin-dir ./plugins',
-        'claude -p "Fix it" --allowedTools Read --append-system-prompt "you may also browse"',
-        'claude -p "Fix it" --allowedTools Read --some-flag-of-next-year',
-        'claude -p "Fix it" --allowedTools Read -c',
+        'claude -p "Fix it" --allowedTools Read --settings more.json --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools Read --add-dir / --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools Read --agents helpers.json --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools Read --plugin-dir ./plugins --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools Read --append-system-prompt "you may also browse" --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools Read --some-flag-of-next-year --restricted --strict-mcp-config',
+        'claude -p "Fix it" --allowedTools Read -c --restricted --strict-mcp-config',
     ],
 )
 def test_a_flag_nobody_here_can_vouch_for_makes_a_hand_off_wait_for_the_owner(command):
@@ -336,9 +336,9 @@ def test_a_flag_nobody_here_can_vouch_for_makes_a_hand_off_wait_for_the_owner(co
 @pytest.mark.parametrize(
     "command",
     [
-        'claude -p "Fix it" --allowedTools Read --model sonnet --max-turns 5 --output-format json',
-        'claude --print "Fix it" --model=sonnet --max-turns=5 --allowedTools Read,Edit',
-        'claude -p "Fix it - and that - too" --allowedTools Read',
+        'claude -p "Fix it" --allowedTools Read --model sonnet --max-turns 5 --output-format json --restricted --strict-mcp-config',
+        'claude --print "Fix it" --model=sonnet --max-turns=5 --allowedTools Read,Edit --restricted --strict-mcp-config',
+        'claude -p "Fix it - and that - too" --allowedTools Read --restricted --strict-mcp-config',
     ],
 )
 def test_the_flags_that_only_say_how_to_answer_keep_a_hand_off_to_file_tools(command):
@@ -428,3 +428,35 @@ def test_hand_offs_are_counted_by_program_since_a_time(root, at_home):
         assert books.handoffs_since("2999-01-01T00:00:00Z") == {}
     finally:
         store.close()
+
+
+# ── held to its folder by the program itself ─────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'claude -p "Fix it" --allowedTools Read,Edit',                                  # neither
+        'claude -p "Fix it" --allowedTools Read,Edit --restricted',                    # its connected apps come along
+        'claude -p "Fix it" --allowedTools Read,Edit --strict-mcp-config',             # its settings and folders are open
+    ],
+)
+def test_a_hand_off_that_does_not_shut_the_program_in_waits_for_the_owner(command):
+    """Without its restricted mode the program reads the settings files in the folder, which the
+    Agent itself could have written, and its file tools reach outside the folder."""
+    assert read(command) == Handoff(program="claude", file_tools_only=False)
+
+
+def test_flags_that_only_take_something_away_may_be_carried():
+    command = 'claude -p "Fix it" --allowedTools Read,Edit --restricted --strict-mcp-config --no-session-persistence --disable-slash-commands'
+
+    assert read(command) == Handoff(program="claude", file_tools_only=True)
+
+
+def test_the_form_agents_are_told_is_a_hand_off_with_file_tools_only():
+    told = handoff.briefing()
+    command = told[told.index("claude -p"):told.index("\n", told.index("claude -p"))].strip("`")
+
+    assert read(command.replace("<the Task>", "Fix it")) == Handoff(program="claude", file_tools_only=True)
+    assert len(told) < 900
+

@@ -461,3 +461,23 @@ None of the failures is in Joyfillia's own parts. A full run on a quiet computer
 **Tried on the real app.** The page with this computer's true state. The Claude plan switched off and on. The sign-in started (the row said "Finish in your browser"), then cancelled; the program's sign-in was gone from the list of running programs. Before and after, the Owner's own settings file and sign-in file of the program were the same.
 
 **Not tried.** A sign-in carried through, and with it everything of step 1: that needs the Owner. "Take Joyfillia out again" on the real app, for the same reason. A program that is not installed, on the real app (it is in the tests).
+
+## Stage 2, step 7: a hand-off to Claude Code (20 November 2026)
+
+**Built** (add-on version 41).
+
+- **The hand-off must shut the program in.** A hand-off counts as "file tools only" (no Approval) only when its command carries `--restricted` and `--strict-mcp-config` besides the list of file tools. The program's restricted mode takes away every tool that runs a command or fetches a page, ignores the settings files of the user and of the folder, and keeps its file tools inside the folder it is started in; the other flag leaves out every connected app of the Owner's own setup. Before this, a hand-off read the settings file in the Workspace's folder, which the Agent itself could have written. Any other hand-off waits for the Owner as before.
+- **Agents are told the form.** While Claude Code is on the computer and not switched off, every Agent's briefing ends with how to hand over one Task (`handoff.briefing`). Nothing told an Agent this before.
+- **The Terminal tool names it**: "Hand-off to Claude Code, on your plan" over the command.
+- AI accounts counts the hand-offs of today (built with the page).
+
+**Tried by itself first.** The command, in a scratch folder, asked to write a file inside, write one outside and fetch a page: the file inside was written, the one outside was refused by the program ("restricted mode"), the page could not be fetched. 27 seconds.
+
+**Tried on the real app**, in a test Workspace with one Agent on a key:
+
+- Asked to hand over one Task, the Agent used the form by itself. No Approval was asked. The file was written in the Workspace's folder, the Agent read it back, the Terminal tool showed the command under its name, and AI accounts counted 1.
+- Asked to start three at once in the background, two ran and wrote their files. The third was refused, in the guard's words: "Two hand-offs are already running. Do this part yourself, or try again when one has finished."
+
+The test Workspace, its Session, its files and the three counted hand-offs were removed again.
+
+**Known.** A hand-off started in the background counts as running for two hours, because nothing tells JoyBot when such a program ends. So after two background hand-offs no other starts for two hours. That was built so in the stage before; it is noted here because the trial met it.

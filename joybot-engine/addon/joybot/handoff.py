@@ -30,6 +30,13 @@ _ALLOWED = {"--allowedtools", "--allowed-tools"}
 # makes the hand-off wait for the Owner: nobody here can vouch for what it lets the program do.
 _TAKES_A_VALUE = {"--output-format", "--model", "--max-turns", "--permission-mode"}
 _SAFE_MODES = {"default", "plan"}
+# Without these two the program is not shut in. Its restricted mode takes away every tool that
+# runs a command or fetches a page, ignores the settings files of the user and of the folder (an
+# Agent could have written one there), and keeps the file tools inside the folder it is started
+# in. The other leaves out every connected app of the Owner's own setup.
+_SHUTS_IN = {"--restricted", "--strict-mcp-config"}
+# These only take something away.
+_TAKES_AWAY = {"--no-session-persistence", "--disable-slash-commands"}
 _CODEX_RUNS = {"exec", "e"}
 
 
@@ -58,6 +65,7 @@ def _flag(word: str) -> tuple[str, str | None]:
 def _claude_file_tools_only(words: list[str]) -> bool:
     tools: list[str] = []
     listed = False
+    shut_in: set[str] = set()
     index = 1
     while index < len(words):
         word = words[index]
@@ -76,6 +84,11 @@ def _claude_file_tools_only(words: list[str]) -> bool:
                 index += 1
             tools += [tool for part in values for tool in re.split(r"[,\s]+", part) if tool]
             continue
+        if name in _SHUTS_IN and value is None:
+            shut_in.add(name)
+            continue
+        if name in _TAKES_AWAY and value is None:
+            continue
         if name not in _TAKES_A_VALUE:
             return False
         if value is None:
@@ -84,7 +97,21 @@ def _claude_file_tools_only(words: list[str]) -> bool:
         if name == "--permission-mode" and value not in _SAFE_MODES:
             return False
     # No list at all leaves the program to its own defaults, which nobody here can vouch for.
-    return listed and bool(tools) and all(tool in FILE_TOOLS for tool in tools)
+    return shut_in == _SHUTS_IN and listed and bool(tools) and all(tool in FILE_TOOLS for tool in tools)
+
+
+def briefing() -> str:
+    """What an Agent is told about handing a Task to Claude Code: the one form that needs no
+    Approval. Given only while the program is on the computer and not switched off."""
+    return (
+        "## Handing a Task to Claude Code\n"
+        "For a larger piece of writing or code in files you may hand one Task to Claude Code. It works on the "
+        "Owner's own plan and costs nothing extra. Start it in your Workspace's folder, in exactly this form:\n"
+        '`claude -p "<the Task>" --restricted --strict-mcp-config --allowedTools "Read,Edit,Write,Glob,Grep" --max-turns 40`\n'
+        "Write the whole Task into it in plain words, with the names of the files: it knows nothing of this "
+        "conversation. It can only read and write files in that folder; it cannot run commands, browse or send. "
+        "At most two hand-offs run at once in the Company. Read what it wrote before you report it as done."
+    )
 
 
 def read(words: list[str]) -> Handoff | None:

@@ -295,3 +295,29 @@ def test_the_briefing_is_still_given_when_the_colleagues_cannot_be_read(root, ba
 
     monkeypatch.setattr(part("attach"), "agent_homes", broken)
     assert "# The Brain" in provider(root, "frank").system_prompt_block()
+
+
+# ── what an Agent is told about hand-offs ────────────────────────────────────
+
+
+def test_an_agent_is_told_how_to_hand_a_task_to_claude_code_while_it_is_on_the_computer(root, bakery, monkeypatch):
+    plan = part("plan")
+    monkeypatch.setattr(plan, "on_this_computer", lambda name: name == "claude")
+
+    told = provider(root, "frank").system_prompt_block()
+
+    assert "# The Brain" in told
+    assert "## Handing a Task to Claude Code" in told and "--restricted --strict-mcp-config" in told
+
+
+def test_an_agent_is_told_nothing_of_a_program_that_is_not_there_or_is_switched_off(root, bakery, monkeypatch):
+    plan = part("plan")
+    monkeypatch.setattr(plan, "on_this_computer", lambda name: False)
+    assert "Claude Code" not in provider(root, "frank").system_prompt_block()
+
+    monkeypatch.setattr(plan, "on_this_computer", lambda name: True)
+    store = BrainStore(root / "joybot")
+    part("books").Books(store).set_setting("plan_off:claude", "1")
+    store.close()
+
+    assert "Claude Code" not in provider(root, "frank").system_prompt_block()
