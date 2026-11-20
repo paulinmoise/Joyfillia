@@ -51,7 +51,7 @@ From `apps/desktop` with the tools active ([JOYFILLIA.md](JOYFILLIA.md#checks) h
 | Every screen test, app closed, 40 minutes | `pnpm run test:ui` |
 | The platform tests | `pnpm run test:desktop:platforms` |
 | Build | `pnpm run build` |
-| Start the app | `pnpm run dev` |
+| Start the app. Look at Approvals first: from a worktree it replaces the running engine ([known issues](docs/process/known-issues.md)) | `pnpm run dev` |
 
 The first five are the fast loop for every change. The full run closes a phase. The baseline, with the failures that are known and not ours, is in [what is built](docs/engineering/what-is-built.md#the-baseline-before-the-orchestrator-and-workers-20-november-2026). The project has no secret scan.
 

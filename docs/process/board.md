@@ -6,7 +6,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 
 | ID | Task | Model, effort | Where | Thread | Status | Check | Verified | Commit |
 |---|---|---|---|---|---|---|---|---|
-| 001 | [The README says where Joyfillia stands today](briefs/001-readme-where-it-stands.md) | Haiku 5.5, low | local, own worktree | thr_ascifkhr2z | merged (to the orchestrator's branch; not pushed) | four commands in the brief | 20 November 2026, all four pass | `c78bb289c3` |
+| 001 | [The README says where Joyfillia stands today](briefs/001-readme-where-it-stands.md) | Haiku 5.5, low | local, own worktree | thr_ascifkhr2z | merged | four commands in the brief | 20 November 2026, all four pass | `c78bb289c3` |
 
 ## Scheduled jobs
 

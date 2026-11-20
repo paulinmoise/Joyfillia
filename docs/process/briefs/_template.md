@@ -5,6 +5,7 @@ You are a worker. Your rules are `.claude/agents/builder.md` (`reviewer.md` if t
 - **Tier:** 0, 1, 2 or 3, and why in a few words
 - **Way of working:** turn-based, or goal-based with a limit of N rounds
 - **Runs on:** model, effort, local or cloud, own worktree or shared
+- **Base:** the branch or commit the worker starts from. "Done when" compares against it
 - **Approach first:** yes or no. If yes, write your approach under "Approach" and stop until it is approved
 
 ## Goal

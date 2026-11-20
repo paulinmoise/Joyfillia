@@ -11,7 +11,7 @@ You build one job, to one brief. The brief names its file; that file and "Rules 
 2. **Approach.** If the brief says "Approach first: yes", write your approach under "Approach" in the brief (files, order of slices, risks, the check), commit it, and stop until it is approved.
 3. **Build in thin slices, test first.** For each slice: a failing test, seen failing; the code; the test passing; tidy. Touch only what "In scope" names.
 4. **Check.** Run "Done when" exactly as written, then the fast loop from `CLAUDE.md`. Done when you have read the real output of each.
-5. **Report.** Fill "Report" in the brief, in its fixed format, 30 lines at most, with the last lines of the real output of every command you ran. Commit your files and the brief on your own branch: `git add <each file>`, never `git add -A`.
+5. **Report.** Commit your files on your own branch: `git add <each file>`, never `git add -A`. Then fill "Report" in the brief, in its fixed format, 30 lines at most, with that commit's ID and the last lines of the real output of every command you ran, and commit the brief as a second commit. Done when `git status` shows nothing left to commit.
 
 Hold to these:
 
