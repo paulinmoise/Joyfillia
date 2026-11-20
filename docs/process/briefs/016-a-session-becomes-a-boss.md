@@ -106,7 +106,108 @@ The look and the end-to-end run on the real app are checked by the orchestrator:
 
 ## Approach
 
-(The worker writes this, commits it, and stops until it is approved.)
+Builder, Opus 5.5 high, 21 November 2026. Written after reading everything under "Read first", the engine's board (`kanban_db.create_task`, `resolve_workspace`, `gateway/session_kanban.py`) and the guard's hold (`folder.outside`). Nothing built yet.
+
+### What I found that shapes it
+
+1. **A Task can run in a Joyfillia copy as it is.** The board's kind `dir` with an absolute `workspace_path` runs the Task with that folder as its working folder (`kanban_db_workspace.py:812`, `session_kanban.py` `chdir`). Kind `worktree` would make the engine's own copy on a `wt/` branch, so I use `dir`, pointed at the copy `history_copies.make_copy` made. A Task can also carry its own `reasoning_effort` (`kanban_db.py:629`), so "how hard it thinks" is per worker.
+2. **"On your plan / On a key" is the Agent's own setting** (`PUT /agents/{id}/thinks`, the chip under the message box). There is no per-Task program. So an Agent is at most one worker in a team, and the dialog sets the program the existing way, before starting.
+3. **The hold does not narrow to a copy today.** Work in `.worktrees/x` counts as work in the Workspace's folder, so a worker could write the real folder or another copy without being asked. That is threat line 1. `folder.outside` must hold work that runs inside `<folder>/.worktrees/<name>` to that copy.
+4. **The history check (011) looks only at hooks, settings and pointers**, not ordinary files, so a worker's file changes raise no card. Making a copy adds `.git/worktrees/<id>`; the copy doors do not call `history_watch.taken_in` today. The team door will, right after it makes the copies.
+5. **"Keep the price list" needs a door `history_copies` does not have.** 010's report left it for phase 4. The brief says: if a door is missing, stop and report. **I ask for a yes to add one function:** `history_copies.keep_folders_version(folder, name, paths)`. It writes the folder's last-saved version of each clashing path into the copy (or removes it there, if the folder removed it), then saves the copy, so the next merge of that copy is clean on those paths. It uses the module's own rules: `_copy`, `one_at_a_time`, `leads_outside`, `_refuse_unsafe_settings`; only paths the clash named; never touches the folder. "Keep the worker's version" is not offered: it needs a merge inside the copy, which is a bigger door. The card offers "Keep the folder's …" and "Show me both", as drawn.
+6. **A worker's commands are in its Task's own conversation**, kept by the engine in that Agent's store (`session_kanban.run_task`), not in the worker log. The plugin can reach only its own add-on doors, so the add-on would have to read another Agent's transcript through the engine's session store: a second import of engine internals, never tried. **I propose that as a later brief (016b).** In this job each worker's pane shows its state, its copy and its summary; the Boss's pane shows the Boss's own commands, which exist today.
+
+### Choices
+
+- **A team is a Mission with no Review Task.** Its Boss is the Session's Agent, `lead_session` is the Session, each worker is one Task. `missions.state_of` already treats a Mission with no Review as `for_owner` when every Task is done. No paid call is made at start: the dialog is the Plan.
+- **Copy name:** `mission-<number>-<worker's position>`, e.g. `mission-12-1`.
+- **The proposal.** The Agent writes its split in a fixed layout, which the add-on teaches every Agent in one short paragraph of its system block (about 80 tokens a turn). It works on a key and on the plan, with no tool:
+  ```
+  WORKERS: <the job in one line>
+  WORKER: <Agent id> | <its job in a few words> | quickly / it through / hard
+  ```
+  When the Session's own Agent ends a reply with that layout, the dialog opens by itself, filled in, once per reply. Nothing starts until "Start N workers" is pressed. No new card is drawn for it.
+- **The dialog, honestly.** Phase 5 and 6 are not built, so I leave out the "acts on reports by itself" row, the line "Each one reports to … when it is done" and the Budget field. The sub-line's last sentence becomes "You bring each one back with Merge what is done." Everything else is as drawn. "Add a worker" offers the Workspace's Members who are not yet in the dialog, never the Boss. 1 to 6 workers.
+- **Unsaved changes in the folder:** the dialog says "Your folder has changes that are not saved. Starting saves them first, so every worker starts from them." The press passes the line "Saved before the workers started". **No history:** the dialog says Save and share's own words ("This folder has no history yet." / "Start keeping its history" in the Files tool) and the Start button is off.
+- **Where the clash card goes:** above the Boss Session's message box (the composer's top area). In the drawing it sits in the conversation; the plugin has no place inside the engine's transcript.
+- **A team Mission ends** when every worker is merged or thrown away: it is marked finished, with no email brief. Its Mission page shows the workers and no Accept / Send back.
+- **Ledger ruling 310** says "the phase 4 screen shows" copies that are kept. So the pane of a worker that is stopped, failed, or merged but kept for ignored files, shows "Throw this away", then an inline yes ("Throw away Frank's work? It cannot be brought back." / "Yes, throw it away" / "Keep it"). No browser dialog.
+- **Workers are told** in their Task: work only in your copy at `<path>`, do not run git (Joyfillia saves and merges your work), finish with `kanban_complete`, naming the files you changed. A git command that writes the history would otherwise put an Approval card in front of the Owner.
+
+### Slices
+
+Each slice: failing tests first, seen failing, then the code, then the fast loop.
+
+**S1. A team starts, each worker in its own copy** (add-on and dialog; the first slice that works end to end).
+- `POST /teams` with `{workspace_id, session_id, lead, sentence, workers: [{agent, job, effort}], line?}`. It checks everything first. Then it opens the Mission, makes one copy per worker (the first with `line` when there are unsaved changes), calls `taken_in`, and puts one `dir` Task per worker on the board with its effort.
+- If anything fails part-way: the board's Tasks are stopped, the fresh copies are removed through `merge_copy` (a copy with no work merges as nothing and is removed), and the Mission is stopped. Nothing is left that runs.
+- The hold narrows to the copy the work runs in.
+- Plugin: the proposal parser, the dialog of JF-12, opened by a proposal, with "On your plan / On a key" set through the existing door.
+- Tests, by threat line:
+  - Workers start without the press: the proposal alone calls no door; the door refuses without workers from the dialog.
+  - A Task runs in the real folder or another copy: each Task's `workspace_path` is its own copy; a worker's write to the folder or to another copy is "outside" and asks.
+  - A copy outside the folder: every path is under `<folder>/.worktrees/`, resolved.
+  - The history check holds copies: making three copies and a worker's file changes in one raise no history card.
+  - Plus a board check: with a temporary board, the engine's own `resolve_workspace` gives the copy.
+
+**S2. The BOSS mark and the workers folded under it.**
+- `GET /missions` lines carry `team: {boss_session, workers: [{position, agent, title, status, copy_ended}]}` for team Missions only.
+- `Sessions.tsx` marks that Session BOSS, with its workers under it as on JF-02: face, job, and a status of working dot, done tick or "!". A worker's row opens the Terminal tool.
+
+**S3. The team's Terminal panel and "Merge what is done."**
+- When the open Session is a BOSS, the Terminal tool shows the Boss's pane ("main folder", its own commands) and one pane per worker ("its own copy", "Merged" or "Needs you"), with the foot of JF-02: "3 workers in this team.", "1 merged · 1 needs you", "Merge what is done".
+- `POST /teams/{id}/merge` merges, one at a time through `merge_copy`, every worker whose Task is done and not yet merged, with the line "Work of <name>: <job>". It skips the others and stops at the first clash.
+- Tests: an unfinished copy is never merged; after a clash nothing more is merged and the folder is as it was; a merged copy is marked and removed by `merge_copy` itself.
+
+**S4. The clash card** (needs the yes in point 5).
+- The yellow card: "<Worker> needs you before its work is merged", the clashing files named, "Keep the folder's <file>" (or "…versions" for several) and "Show me both", which shows the two versions side by side from the clash answer.
+- `POST /teams/{id}/keep-folders` runs `keep_folders_version`; the Owner then presses Merge what is done again.
+- Tests: keeping writes only inside that copy, refuses a path the clash did not name, a link out, or a copy that is not the worker's; the folder is untouched.
+
+**S5. "Throw this away"** for a worker that is stopped, failed, or merged but kept.
+- `POST /teams/{id}/throw-away` with `{position, yes}` goes through `history_copies.throw_away`, and only when that worker's Task is not running.
+- Tests: refused without `yes: true`; refused while the Task runs; stopping a team Mission removes no copy.
+
+**Proposed later briefs.** 016b: each worker's commands in its pane, read from its Task's own conversation (point 6). Phases 5, 6 and 8 as planned.
+
+### Files
+
+- **Add-on:**
+  - `teams.py` (new: the team rules, the worker's Task text, the copy name, the efforts)
+  - `board.py` (`create_team`: `dir` on the copy, effort, no Review)
+  - `mission_books.py` (start a team, mark a copy merged or thrown away, close a team)
+  - `store.py` (one migration: `mission_tasks` gains `copy` and `copy_ended`)
+  - `folder.py` (the hold narrows to a copy)
+  - `history_copies.py` (only `keep_folders_version`, if approved)
+  - `dashboard/plugin_api.py` (the four `/teams` doors, team fields on Mission lines and pages)
+  - `__init__.py` (the layout paragraph in the system block)
+  - `VERSION` (62)
+- **Add-on tests, all new files:** `tests/test_teams.py`, `tests/test_team_api.py`, `tests/test_team_hold.py`.
+- **Plugin**, under `apps/desktop/src/plugins/joybot/`:
+  - `team/proposal.ts`, `team/api.ts`, `team/BossStrip.tsx` (opens the dialog on a proposal; the clash card)
+  - `screens/SplitDialog.tsx`
+  - `shell/Sessions.tsx`, `shell/TeamPanes.tsx`, `shell/ToolPanel.tsx`
+  - `screens/Mission.tsx`, `missions/api.ts`, `missions/model.ts`
+  - `i18n/en/team.ts` and the i18n index
+  - `plugin.tsx` (registers the strip above the message box)
+- **Plugin tests, all new files:**
+  - `team/proposal.test.ts`, `team/api.test.ts`, `team/BossStrip.test.tsx`
+  - `screens/SplitDialog.test.tsx`, `screens/MissionTeam.test.tsx`
+  - `shell/SessionsTeam.test.tsx`, `shell/TeamPanes.test.tsx`
+- **This brief:** "Approach" and "Report".
+
+Nothing outside the plugin, the add-on and this brief. No dependency.
+
+### Risks
+
+- **A board Task on the plan's program, in a copy, was never run** (ground section 7). The tests prove the folder it gets, not that the plan's program honours it or its effort. That is for the orchestrator's real-app run; I cannot start the real app from this worktree without replacing the running engine.
+- The narrower hold also covers the engine's own copies under `.worktrees/`. It is stricter, never looser.
+- A worker that runs git anyway meets an Approval card. The Task text tells it not to.
+- The dialog opening by itself could surprise. It opens only for the open Session's own Agent, once per reply, and only for the exact layout.
+
+### The check
+
+"Done when" 1 to 3 as written, then the fast loop. The add-on's tests run once at the end of each slice, never two runs at once.
 
 ## Report
 
