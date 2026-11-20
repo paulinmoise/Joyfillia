@@ -85,7 +85,14 @@ Desktop: new `roadmap/api.ts`, `roadmap/model.ts` (columns, counts, "N need you"
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Commits:** `df6d6babd4` (add-on: table, rules, doors, tool), `8e2ae7121d` (page, list place, Hand to a Session, Tidy), `da2b8b7a44` (migration fix, folder test).
+**Done when, run on 21 Nov 2026:** 1. pytest: `1428 passed in 289.63s` (baseline 1,377 + 51 new; tests prove an Agent cannot move a card it is not on and one Workspace's cards are not seen from another). 2. typecheck `exit 0`; lint `0 errors, 380 warnings`, `exit 0`; joybot vitest `Test Files 67 passed (67)`, `Tests 1048 passed (1048)`, with tests of the empty state, the five columns, Hand to a Session and Tidy. 3. engine diff printed nothing.
+**Existing tests changed, both approved by the orchestrator:** `test_mission_tool.py:65` names every Agent tool, so it now names `roadmap` too (extends, weakens nothing). `test_store.py:463` rolled back to `len(_SCHEMA) - 1`, which assumed the folder step is last; it now sets `10`, the version before the folder step, with a comment.
+**Approach changes:** `__init__.py` grew 14 lines, not 2 (the tool needs a handler beside its list entry). Migration 12 uses `IF NOT EXISTS`, so a store rolled back below it reopens cleanly. The sidebar count polls the API itself, not through the page's query: the sidebar's existing tests render with no query client, and that broke 12 of them.
+**Not done / left out:** the drawing's Inbox button; the icon is the existing grid icon (no board icon exists). Nothing checked on the real app.
+**Not seen failing first:** the page's tests were written after the page; the add-on's tests ran before the fixes they caught.
+**Security:** every door validates its fields, checks the Workspace exists and puts only a Member on a card; no paths, shell or network. An Agent's tool sees only its Workspaces and changes only its own cards (the Chief of Staff any card). A card an Agent wrote becomes the first message of the Session it is handed to: the Owner presses the button and sees the text first, but it is a channel from one Agent to another.
+**Surprising:** the computer restarted mid-job; the environment set itself up again. Nothing in files asked me to do anything.
 
 ## Verification
 
