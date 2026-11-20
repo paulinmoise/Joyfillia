@@ -12,9 +12,11 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 004 | [The history of a folder (stage 3, phase 1)](briefs/004-history-of-a-folder.md) | Opus 5.5, high | local, own worktree | thr_smdbt3d4wu | merged | four commands in the brief | 21 November 2026: passes after one send-back (review 006); 1,427 add-on tests | `6585cdb2df` |
 | 005 | [The Roadmap (stage 3, phase 7)](briefs/005-roadmap.md) | Opus 5.5, medium | local, own worktree | thr_2ygwfjudvj | done | three checks in the brief, then the real app | 21 November 2026: after send back 2, typecheck, lint, 1,059 screen tests, 1,478 add-on tests; on the real app Hand to a Session sends title and words, no false warning | `8b70d035a7` |
 | 006 | [Security review of 004](briefs/006-review-history-of-a-folder.md) | Sonnet 5.5, high | local, own worktree | thr_23cqw86sew | verified | a finding list, heading by heading | 21 November 2026: one must-fix, read and confirmed | |
-| 007 | [The guard asks before an Agent writes in a folder's hidden history](briefs/007-guard-the-folders-history.md) | Opus 5.5, high | local, own worktree | thr_f8yhuj6uyg | sent back (1) | two checks in the brief | 21 November 2026: both pass (1,581 add-on tests); review 009 found ways around (F1 to F11), sent back | `4ff9d83555` |
+| 007 | [The guard asks before an Agent writes in a folder's hidden history](briefs/007-guard-the-folders-history.md) | Opus 5.5, high | local, own worktree | thr_f8yhuj6uyg | reported (send back 1) | two checks in the brief | 21 November 2026: both pass (1,581 add-on tests); review 009 found ways around (F1 to F11), sent back | `b02a5cccd0` |
 | 008 | [Save and share, on screen](briefs/008-save-and-share-panel.md) | Opus 5.5, medium | local, own worktree | thr_uc89v5sayz | done | two checks in the brief, then the real app | 21 November 2026: typecheck, lint, 1,048 screen tests, real app beside JF-11 | `80c9c97426` |
 | 009 | [Security review of 007](briefs/009-review-guard-the-folders-history.md) | Sonnet 5.5, high | local, own worktree | thr_ir2rf9r46g | verified | a finding list, heading by heading | 21 November 2026: F1, F2, F3, F10 reproduced | |
+| 010 | [A copy of a folder, and merging it back](briefs/010-copies-and-merge.md) | Opus 5.5, high | local, own worktree | | briefed | three checks in the brief | | |
+| 011 | [The history check after an Agent's tool call](briefs/011-history-check-after-a-turn.md) | Opus 5.5, high | local, own worktree | | briefed | three checks in the brief | | |
 
 ## Scheduled jobs
 
