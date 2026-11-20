@@ -479,3 +479,56 @@ def test_a_link_out_of_the_copy_is_never_written_through(client, home, cakes, kb
     assert refused.status_code == 422
     assert (outside / "prices.md").read_text(encoding="utf-8") == "not Joyfillia's\n"
     assert os.listdir(outside) == ["prices.md"]
+
+
+# ── Throw this away ──────────────────────────────────────────────────────────
+
+
+def test_a_stopped_workers_copy_is_thrown_away_only_with_the_owners_yes(client, home, cakes):
+    started(client)
+    (in_copy(cakes, 1) / "pricing.html").write_text("Prices\n", encoding="utf-8")
+    assert client.post("/missions/1/stop").status_code == 200
+
+    for yes in (None, "yes", 1, False):
+        refused = client.post("/teams/1/throw-away", json={"position": 1, "yes": yes})
+        assert refused.status_code == 422, refused.text
+    assert copy_names(cakes) == ["mission-1-1", "mission-1-2"]
+
+    thrown = client.post("/teams/1/throw-away", json={"position": 1, "yes": True})
+
+    assert thrown.status_code == 200, thrown.text
+    assert copy_names(cakes) == ["mission-1-2"]
+    assert not (cakes / "pricing.html").exists()
+    assert [w["copy_ended"] for w in team_of(client)["workers"]] == ["thrown_away", None]
+
+
+def test_a_worker_still_at_work_is_never_thrown_away(client, home, cakes, kb, conn):
+    started(client)
+    first, _ = kept_tasks(home)
+    start(kb, conn, first.board_id)
+
+    refused = client.post("/teams/1/throw-away", json={"position": 1, "yes": True})
+
+    assert refused.status_code == 422 and "still" in refused.json()["detail"]
+    assert copy_names(cakes) == ["mission-1-1", "mission-1-2"]
+
+
+def test_a_worker_waiting_to_start_is_not_thrown_away_either(client, home, cakes):
+    started(client)
+
+    assert client.post("/teams/1/throw-away", json={"position": 2, "yes": True}).status_code == 422
+    assert copy_names(cakes) == ["mission-1-1", "mission-1-2"]
+
+
+def test_throwing_away_every_worker_of_a_finished_team_leaves_it_ended(client, home, cakes, kb, conn):
+    started(client)
+    for task in kept_tasks(home):
+        finish(kb, conn, task.board_id)
+
+    for position in (1, 2):
+        assert client.post("/teams/1/throw-away", json={"position": position, "yes": True}).status_code == 200
+
+    assert copy_names(cakes) == []
+    assert client.get("/missions/1").json()["mission"]["state"] == "stopped"
+    assert client.post("/teams/1/throw-away", json={"position": 1, "yes": True}).status_code == 422
+    assert client.post("/teams/1/throw-away", json={"position": 5, "yes": True}).status_code == 404

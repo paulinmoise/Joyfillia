@@ -246,3 +246,32 @@ def worker_at(seen: Any, position: object) -> tuple[Any, Any]:
                 raise ValueError("That worker's copy has ended: its work was merged or thrown away.")
             return kept, state
     raise LookupError(f"There is no worker {position} in this team.")
+
+
+ENDED_TO_THROW = ("done", "failed", "stopped")
+"""The states on the board of a worker whose copy may be thrown away: it will not write there again."""
+
+
+def throw_away(seen: Any, position: object, yes: object, *, folder: str, books: Any, copies: Any, names: Mapping[str, str]) -> dict:
+    """"Throw this away": a worker's copy is removed with its work, only with the Owner's yes (`yes`
+    True itself) and only when the board says its Task has ended. A copy merged but kept, for files its
+    history leaves out, can be thrown away too."""
+    if yes is not True:
+        raise ValueError("Throwing a worker's work away loses it. It needs the Owner's yes.")
+    if not isinstance(position, int) or isinstance(position, bool):
+        raise ValueError("Say which worker, by its number.")
+    found = next(((kept, state) for kept, state in seen.tasks if kept.position == position and kept.copy), None)
+    if found is None:
+        raise LookupError(f"There is no worker {position} in this team.")
+    kept, state = found
+    if kept.copy_ended == "thrown_away":
+        raise ValueError("That worker's work was thrown away already.")
+    if state is None:
+        raise ValueError("The task board cannot be read, so Joyfillia cannot tell whether this worker has stopped. Try again.")
+    if state.status not in ENDED_TO_THROW:
+        name = names.get(kept.agent) or kept.agent
+        raise ValueError(f"{name} is still on this job. Stop the team first, then throw its work away.")
+    copies.throw_away(folder, kept.copy, True)
+    if kept.copy_ended is None:
+        books.end_copy(seen.mission.id, kept.position, "thrown_away")
+    return {"thrown_away": position}

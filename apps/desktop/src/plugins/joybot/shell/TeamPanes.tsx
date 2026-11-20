@@ -80,9 +80,61 @@ export function TeamPanes({
             <p className="font-sans text-caption font-bold text-on-ink-muted">{text.summary}</p>
             <p className="pb-2 font-sans whitespace-pre-wrap">{summary || text.noSummary}</p>
             <p className="font-sans text-caption text-on-ink-muted">{text.commandsLater}</p>
+            {!worker.copyEnded && (worker.status === 'failed' || worker.status === 'stopped') && (
+              <ThrowAway missionId={team.missionId} name={name} position={worker.position} />
+            )}
           </Pane>
         )
       })}
+    </div>
+  )
+}
+
+/** "Throw this away" for a worker that stopped or did not finish: asked here, never in a browser dialog. */
+function ThrowAway({ missionId, name, position }: { missionId: number; name: string; position: number }) {
+  const [asking, setAsking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<null | string>(null)
+
+  const yes = async () => {
+    setBusy(true)
+    setFailed(null)
+
+    try {
+      await teamApi.throwAway(missionId, position)
+      refreshTeams()
+    } catch (refused) {
+      setFailed(saidWhy(refused) ?? text.throwFailed)
+      setBusy(false)
+    }
+  }
+
+  const button = 'h-8 rounded-field px-3 font-sans text-small font-bold'
+
+  return (
+    <div className="flex flex-col gap-2 pt-3 font-sans">
+      {asking ? (
+        <>
+          <p className="font-bold">{text.throwAsk(name)}</p>
+          <div className="flex gap-2">
+            <button className={cn(button, 'bg-on-ink text-ink')} disabled={busy} onClick={() => void yes()} type="button">
+              {text.throwYes}
+            </button>
+            <button className={cn(button, 'bg-white/16 text-on-ink')} disabled={busy} onClick={() => setAsking(false)} type="button">
+              {text.throwNo}
+            </button>
+          </div>
+        </>
+      ) : (
+        <button className={cn(button, 'self-start bg-white/16 text-on-ink hover:bg-white/24')} onClick={() => setAsking(true)} type="button">
+          {text.throwAway}
+        </button>
+      )}
+      {failed && (
+        <p className="text-small font-semibold text-signal" role="alert">
+          {failed}
+        </p>
+      )}
     </div>
   )
 }

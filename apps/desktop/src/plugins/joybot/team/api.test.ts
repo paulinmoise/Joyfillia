@@ -71,3 +71,12 @@ describe('teamApi.keepFolders', () => {
     expect(rest).toHaveBeenCalledWith('/teams/4/keep-folders?profile=default', { method: 'POST', body: { position: 2, paths: ['prices.md'] } })
   })
 })
+
+describe('teamApi.throwAway', () => {
+  it('always carries the Owner’s yes, as true itself', async () => {
+    rest.mockResolvedValue({ thrown_away: 2 })
+
+    await teamApi.throwAway(4, 2)
+    expect(rest).toHaveBeenCalledWith('/teams/4/throw-away?profile=default', { method: 'POST', body: { position: 2, yes: true } })
+  })
+})

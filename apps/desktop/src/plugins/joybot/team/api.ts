@@ -155,5 +155,10 @@ export const teamApi = {
   /** After a clash: the folder's version of those files is kept in that worker's own copy. The folder is not touched. */
   keepFolders(missionId: number, position: number, paths: string[]): Promise<{ kept: string[] }> {
     return call<{ kept: string[] }>(`/teams/${missionId}/keep-folders`, { method: 'POST', body: { position, paths } })
+  },
+
+  /** "Throw this away", after the Owner's "Yes, throw it away": that worker's copy is removed with its work. */
+  throwAway(missionId: number, position: number): Promise<{ thrown_away: number }> {
+    return call<{ thrown_away: number }>(`/teams/${missionId}/throw-away`, { method: 'POST', body: { position, yes: true } })
   }
 }

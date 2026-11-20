@@ -140,8 +140,9 @@ export function verdictLabel(verdict: Verdict): string {
 }
 
 /** Accept and Send back: only while it is the Owner's to decide, and the engine can vouch for it. */
-export function canDecide(page: Pick<MissionPage, 'board' | 'mission'>): boolean {
-  return page.mission.state === 'for_owner' && page.board
+export function canDecide(page: Pick<MissionPage, 'board' | 'mission' | 'team'>): boolean {
+  // A team is never accepted or sent back: its work is merged from its Boss's Session (brief 016).
+  return page.mission.state === 'for_owner' && page.board && !page.team
 }
 
 export function canStop(page: Pick<MissionPage, 'mission'>): boolean {

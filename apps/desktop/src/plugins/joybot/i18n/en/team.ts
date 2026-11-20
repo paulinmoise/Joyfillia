@@ -70,8 +70,10 @@ export const team = {
     throwAway: 'Throw this away',
     throwAsk: (name: string) => `Throw away ${name}’s work? It cannot be brought back.`,
     throwYes: 'Yes, throw it away',
-    throwNo: 'Keep it'
+    throwNo: 'Keep it',
+    throwFailed: 'That did not work. Try again.'
   },
+  missionPage: (boss: string) => `This is a team. Its work is brought back with Merge what is done, in ${boss}’s Session.`,
   clash: {
     title: (name: string) => `${name} needs you before its work is merged`,
     files: (count: number, name: string) =>

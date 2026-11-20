@@ -1401,6 +1401,19 @@ def keep_the_folders_version(mission_id: int, asked: dict = Body(...)) -> dict:
         return _part("history_copies").keep_folders_version(folder, kept.copy, asked.get("paths"))
 
 
+@router.post("/teams/{mission_id}/throw-away")
+def throw_a_workers_work_away(mission_id: int, asked: dict = Body(...)) -> dict:
+    """The Owner pressed "Throw this away" and then "Yes, throw it away": that worker's copy is removed
+    with its work. Refused unless `yes` is true itself, and while the worker's Task has not ended."""
+    with _store() as store, _refusals():
+        books = _mission_books(store)
+        seen, folder = _a_team(books, mission_id, store)
+        return _part("teams").throw_away(
+            seen, asked.get("position"), asked.get("yes"), folder=folder, books=books, copies=_part("history_copies"),
+            names=_names(store),
+        )
+
+
 @router.post("/missions/{mission_id}/plan")
 def plan_from_the_leads_reply(mission_id: int, reply: dict = Body(...)) -> dict:
     """The Plan as the Boss wrote it in a reply, in the fixed layout: the way in for a model that

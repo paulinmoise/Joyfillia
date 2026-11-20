@@ -7,9 +7,9 @@ import type * as TeamApi from '../team/api'
 import { forgetClashes } from '../team/clash'
 import type { TeamAtWork } from '../team/useTeams'
 
-const api = vi.hoisted(() => ({ merge: vi.fn(), page: vi.fn(), refreshTeams: vi.fn() }))
+const api = vi.hoisted(() => ({ merge: vi.fn(), page: vi.fn(), refreshTeams: vi.fn(), throwAway: vi.fn() }))
 
-vi.mock('../team/api', async original => ({ ...(await original<typeof TeamApi>()), teamApi: { merge: api.merge } }))
+vi.mock('../team/api', async original => ({ ...(await original<typeof TeamApi>()), teamApi: { merge: api.merge, throwAway: api.throwAway } }))
 vi.mock('../missions/api', async original => ({ ...(await original<typeof MissionsApi>()), missionsApi: { page: api.page } }))
 vi.mock('../team/useTeams', async original => ({ ...(await original<object>()), refreshTeams: api.refreshTeams }))
 
@@ -144,5 +144,50 @@ describe('the foot of the team', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Merge what is done' }))
 
     expect((await screen.findByRole('alert')).textContent).toBe('This folder has unsaved changes. Save or undo them first, then merge.')
+  })
+})
+
+describe('throwing a worker’s work away', () => {
+  it('is offered only for a worker that stopped or did not finish', () => {
+    panes()
+
+    expect(within(screen.getByRole('region', { name: 'Teta · Words for the page' })).getByRole('button', { name: 'Throw this away' })).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: 'Shema · Questions page' })).queryByRole('button', { name: 'Throw this away' })).toBeNull()
+    expect(within(screen.getByRole('region', { name: 'Frank · Pricing page' })).queryByRole('button', { name: 'Throw this away' })).toBeNull()
+  })
+
+  it('asks first, and keeps the work when the Owner says keep it', () => {
+    panes()
+    const teta = screen.getByRole('region', { name: 'Teta · Words for the page' })
+
+    fireEvent.click(within(teta).getByRole('button', { name: 'Throw this away' }))
+    expect(within(teta).getByText('Throw away Teta’s work? It cannot be brought back.')).toBeTruthy()
+    fireEvent.click(within(teta).getByRole('button', { name: 'Keep it' }))
+
+    expect(api.throwAway).not.toHaveBeenCalled()
+    expect(within(teta).getByRole('button', { name: 'Throw this away' })).toBeTruthy()
+  })
+
+  it('throws it away on the Owner’s yes', async () => {
+    api.throwAway.mockResolvedValue({ thrown_away: 3 })
+    panes()
+    const teta = screen.getByRole('region', { name: 'Teta · Words for the page' })
+
+    fireEvent.click(within(teta).getByRole('button', { name: 'Throw this away' }))
+    fireEvent.click(within(teta).getByRole('button', { name: 'Yes, throw it away' }))
+
+    await waitFor(() => expect(api.refreshTeams).toHaveBeenCalled())
+    expect(api.throwAway).toHaveBeenCalledWith(7, 3)
+  })
+
+  it('says why when it was refused', async () => {
+    api.throwAway.mockRejectedValue(new Error('422: {"detail":"Teta is still on this job. Stop the team first, then throw its work away."}'))
+    panes()
+    const teta = screen.getByRole('region', { name: 'Teta · Words for the page' })
+
+    fireEvent.click(within(teta).getByRole('button', { name: 'Throw this away' }))
+    fireEvent.click(within(teta).getByRole('button', { name: 'Yes, throw it away' }))
+
+    expect((await within(teta).findByRole('alert')).textContent).toBe('Teta is still on this job. Stop the team first, then throw its work away.')
   })
 })
