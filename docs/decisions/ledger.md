@@ -307,6 +307,8 @@ Ruling (made for the Owner): the history check holds anything new in a folder's 
 
 Ruling (made for the Owner): a save or a merge refuses a folder that holds a junction or link leading outside it, and names it; this reaches Joyfillia's own Save, already on `main`. Review 013 showed that git on Windows treats a junction as an ordinary folder, so an Agent's junction can read outside files into the history and let a merge write outside the folder. Rejected: following the junction and saving what it leads to (that copies any folder the Agent can reach into the history); skipping it silently (the Owner would not know his folder is not fully saved). Cost if wrong: a folder that holds a junction on purpose cannot be saved until it is removed or moved outside.
 
+Ruling (made for the Owner): a merged copy that still holds ignored files (build output, a `.env`) is kept and listed, never removed by itself; the Owner's "Throw this away" removes it. Rejected: removing it with its ignored files (a worker's output or a key file is lost without a word), and moving the ignored files into the folder (they may overwrite the folder's own). Cost if wrong: copies pile up until the Owner throws them away; the phase 4 screen shows them.
+
 ## Open
 
 - Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.

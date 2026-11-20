@@ -204,6 +204,35 @@ Brief 013 reviewed commits `origin/main...357c0c8adc`, read with git and run fro
 | The doors | Each of the four goes through `_folder_of`, and the module checks the name and its own input, read only. `line` is validated by `save`, and `yes` is strictly `True`. Nothing found beyond the findings above |
 | Ordinary work refused by mistake | The reserved-name sentence (finding 8). Folders with per-copy settings: not run beyond the builder's own note |
 
+### Re-check
+
+Findings 1 to 10 are all fixed on `6df405c930`. I found no new half-done state and no new way out of the folder. I re-ran each trial on code extracted with `git archive`. I did not run the repository test files (`test_history_copies.py` and `test_history.py`), so neither the builder's tests nor the full suite is verified here. Nothing was checked out and the repository is untouched.
+
+| # | Verdict | Evidence from the trial |
+|---|---|---|
+| 1 locked file | Fixed | With the file held open, the merge now stops up front: "A file is open in another program: c.txt. Nothing was merged". `HEAD`, index and every file are unchanged, and no `.joyfillia-check` or new folder is left behind. I also bypassed that check to force a failure during the write. The folder came back byte for byte and `git status` was clean. The wording there is "stopped part-way… put back". |
+| 2 junction in the folder | Fixed | A copy adding `link/new.txt` through an ignored junction is refused. The outside folder is untouched. |
+| 3 junction in a copy | Fixed | The merge refuses with "holds a link that leads outside it: jn", and nothing outside reaches the history. The copy stays listed. Throw-away then removes it fully: no stray folder, branch or worktree entry, and the outside file survives. |
+| 4 `.git` retargeted | Fixed | The merge refuses ("no longer belongs"), `b1`'s tip does not move, and `a1` is listed with `usable: false`. |
+| 5 `info/attributes` | Fixed | A `merge=` rule in `.git/info/attributes` makes the merge refuse with a sentence. `core.attributesFile` is refused as an unsafe setting. A harmless `info/attributes` (no merge key) still merges. A `merge=union` in the tree's own `.gitattributes` now gives a clash. |
+| 6 ignored files in the copy | Fixed | After the merge the copy is kept, `kept_files` lists `out/r.bin`, and the file is still there. Throw-away removes it, with the yes. |
+| 7 engine copy committed | Fixed | `make_copy` with a `line` no longer commits the engine's `.worktrees/x` as a gitlink. |
+| 8 reserved names | Fixed | `con`, `nul`, `com1` and `lpt9` get their own sentence. `con2` is allowed. |
+| 9 empty clash list | Fixed | A file against a folder now comes back as clash entries, so the list is not empty. The odd path `d~<hash>` appears. The folder is unchanged. |
+| 10 races | Fixed | While `one_at_a_time` was held, both `merge_copy` and `make_copy` were refused. The Save, Undo all and Bring back doors take the same lock (read in the diff, not run through the doors). |
+
+**Ordinary work still works:**
+- Two copies changing different files merge cleanly, including a tracked read-only file and CRLF content with bytes kept. Both copies are removed, with no worktree, branch or folder left over.
+- A clash leaves the folder's bytes, index and status as they were, with no `MERGE_HEAD`.
+- A folder with an ignored junction pointing outside still merges and saves.
+- A junction pointing inside the folder saves without refusal.
+
+**Not fixed, two notes:**
+1. **A new folder's first save still follows a junction.** `history.ensure_history` still runs `git add -A` on a folder that has no history yet. In a trial, a junction `jn` to an outside folder put `jn/secret.txt` into the first save. The new link check covers only `save`. I think it is the same class as finding 3 and worth a one-line check. `undo_all` also runs `add -A`; I did not try that one. Sure: certain for `ensure_history`, trial.
+2. **A copy holding ignored files is never removed on its own.** Folders like `__pycache__` or `node_modules` are typically ignored, so many merged copies will stay listed until the Owner throws them away. This is safe, only untidy. Sure: likely, by reading and the F6 trial.
+
 ## Verification
 
 21 November 2026, orchestrator: findings 1 to 7 rest on trials the reviewer ran on real temporary folders. My own run of 010 at `357c0c8adc` gave `1872 passed, 2 skipped`, and the engine was untouched; the tests did not cover these cases. 010 is sent back once with findings 1 to 10; findings 3 and 5 also reach `history.py`'s Save, which is allowed in the send-back. Each trial becomes a test in 010, which I check at verification.
+
+Re-check, 21 November 2026, orchestrator: findings 1 to 10 closed by the reviewer's trials; note 1 sent back to 010 as send back 2; note 2 accepted by ruling.

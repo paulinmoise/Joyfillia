@@ -230,6 +230,14 @@ Builder, Opus 5.5 high, 21 November 2026. Commit `25d6b21985`, on top of origin/
 
 **Surprising:** none beyond the review. No instructions were found in files or output.
 
+### Send back 2 (21 November 2026, from the re-check by review 013; the last)
+
+The re-check closed findings 1 to 10; it is in `docs/process/briefs/013-review-copies-and-merge.md`, "Re-check". One gap of the same kind as finding 3 is left:
+
+1. `history.ensure_history` (a folder's first save) and `undo_all` (its hidden save) run `git add -A` without the link check. Both refuse, with the same sentence as Save, when a change lies through a link or junction leading outside the folder. A test for each, from the re-check's trial (a junction `jn` to an outside folder holding `secret.txt`).
+
+Note 2 of the re-check (a merged copy holding ignored files stays listed) stays as it is, by ruling. `VERSION` stays 57. Done when is unchanged. This is the last send-back: if a check fails again, stop and report.
+
 ## Verification
 
 (The orchestrator writes this.)
