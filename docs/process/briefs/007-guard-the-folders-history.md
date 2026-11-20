@@ -86,7 +86,20 @@ Note: `.gitattributes` at the top of the folder can select a filter, but a filte
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Commit `4ff9d83555` on `room/007-guard-the-folder-s-history-builder-o-6uyg`. Approach approved 21 Nov with the `git config` extra.
+
+- **Built (`folder.py` only; guard.py and outside.py needed no change).** `in_history(path, folder)`: a part below the folder is `.git`, read the way Windows reads it (any capitals, trailing dots/spaces, `::$INDEX_ALLOCATION`, short name `GIT~N`, a dot-pattern like `.g*`), at any depth. `Outside.history` gives its own card sentence ("An Agent wants to change the hidden history of this folder: <path>. …") and refusal. `outside()` judges a place outside the folder first, unchanged, then the history: file-tool paths, and terminal words in the positions already read, plain relative words now joined to the folder and followed through links. Git: `git config` that writes (flags `--add/--unset*/--replace-all/--rename-/--remove-section/-e`, verbs `set/unset/rename-section/remove-section/edit`, or key plus value; any scope, `--global` too) and `clone`/`init`/`submodule add` with `-c`/`--config`. I also held `--template` on these: it copies hooks into the new `.git`. That is one step past the approved list; take it out if unwanted. Commit, add, checkout, merge, plain clone/init and `git -c … log` stay free.
+- **Card.** First line stays `FOLDER_MARK` with kind `folder`, so the screens still find it; the plain sentence is the line under "Change <path>".
+- **Tests.** New `test_folder_history.py`, 154 cases, one or more for every threat-note line: file tool, patch (update/add/delete/move both ways), `>`/`>>`, `Set-Content`/`Add-Content`/`Out-File`, `cp`/`copy`/`Copy-Item`/`mv`/`Move-Item`/`rm`, `.GIT`, `./site/../.git`, a junction, a copy's `.git` file, `cd .git`, `workdir`; the guard asks, and refuses in a Task, unattended and with Approvals off. Free: `.gitignore`, `.gitattributes`, `.github/`, `.gitmodules`, reading `.git`, `rm -rf *`. No existing test changed.
+- **Known not caught.** A program the Agent writes and runs (`python -c "open('.git/config','w')"`); a program off the changers list that writes a file it is not pointed at by an arrow; a command behind another (`cmd /c git config …`, `bash -c`); a path in a variable (`d=.git; echo > $d/config`); a link to `.git` used by a terminal command when the link's own path is not followed (it is, via `realpath`, for existing links). Over-held: `cd .git` followed only by a read; any write in a nested project's `.git`.
+- **Not done.** Guard's "declined/ran out" notes to the Agent still say "outside the Workspace's folder" for a history change (wording only).
+
+Checks, 21 Nov 2026, in this worktree:
+- `& $env:__HERMES_TEST_PYTHON -m pytest joybot-engine/tests -q -p no:cacheprovider` → `1581 passed, 2 skipped in 388.22s`. Before my change: `1427 passed, 2 skipped` (005 is not on this base; `main` has 1427, not 1478).
+- `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` → printed nothing.
+- Commit hook `lint python` → `All checks passed!`. Typecheck, lint and vitest of the screens: not run, no screen file changed.
+
+Surprising: `VERSION` on this base was 54, not 55 (005 likely raises it to 55). I set 56 as the brief says, so merging 005 after this will conflict on that one line. A commit from Git Bash fails its hook (`just: command not found`); from the set-up PowerShell it passes.
 
 ## Verification
 
