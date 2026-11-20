@@ -104,6 +104,16 @@ Desktop: new `roadmap/api.ts`, `roadmap/model.ts` (columns, counts, "N need you"
 **Done when, run again on 21 Nov 2026 after `5ee68c0969`:** 1. `1428 passed in 295.80s`. 2. typecheck `exit 0`; lint `0 errors`, `exit 0`; joybot vitest `Test Files 68 passed (68)`, `Tests 1052 passed (1052)`. 3. the engine diff printed nothing. After `7883e73020` (tests only): eslint on both files `exit 0` with no warnings, typecheck `exit 0`, both files' tests `15 passed`.
 **Not checked:** the look on the real app (not started from this worktree: it would replace the running engine).
 
+### Send back 2
+
+**Commit:** `8b70d035a7`.
+**Why a good send read as a failure (faults 2 and 3):** in the main pane the app's "focused session id" is the selected Session, and a brand-new Session gets one only once the engine has made it, which can be after the sender's 5-second confirm window. My check wanted that id and "busy" together, so a send that went timed out as a failure. On that false failure the sender put the words back in the box and showed the warning. While the new Session is still a draft, "busy" already reads the draft's own turn. The fix (`newSessionSender` in `roadmap/session.ts`) counts the send as gone when the Session on screen starts its turn while it is still the draft (no id) or under a new id. A Session that was already at work before does not count. The card waits up to 30 seconds for the new id; without one it keeps no Session.
+**Fault 1:** "Hand to a Session" now saves what the dialog holds first. If the save fails it hands nothing and says "The card could not be saved, so it was not handed to a Session. Try again."
+**Tests, seen failing first:** 5 sender tests (counts a draft's turn with no id as gone; leaves the box empty; counts a new id; keeps the words and warns only on a true failure; ignores another busy Session), all failed (`newSessionSender is not a function`); 2 dialog tests (saves before handing; refuses plainly) failed on the real old behaviour. My earlier hand test now answers the save, since Hand saves first.
+**Done when, run on 21 Nov 2026 after `8b70d035a7`:** 1. `1428 passed in 354.06s`. 2. typecheck `exit 0`; lint `0 errors, 380 warnings`, `exit 0`; joybot vitest `Test Files 68 passed (68)`, `Tests 1059 passed (1059)`. 3. the engine diff printed nothing.
+**Process slip:** a background check run from before the restart of my turn was still alive and overlapped my pytest run for a while. Only the foreground results above are reported.
+**Not checked:** the real app.
+
 ## Verification
 
 (The orchestrator writes this.)
