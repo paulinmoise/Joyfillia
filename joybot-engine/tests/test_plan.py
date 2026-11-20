@@ -1,0 +1,255 @@
+"""The Owner's own plans: Joyfillia's own folder for the plan's program, and how an Agent thinks."""
+
+from __future__ import annotations
+
+import os
+import tomllib
+
+import pytest
+from conftest import part
+
+plan = part("plan")
+
+
+def running(answers):
+    """A stand-in for starting a program: `answers` maps the words after its path to (code, text)."""
+    asked = []
+
+    def run(words, env, timeout_s):
+        asked.append((tuple(words[1:]), (env or {}).get("CODEX_HOME")))
+        return answers[tuple(words[1:])]
+
+    return run, asked
+
+
+def test_a_program_that_is_not_on_the_computer_is_not_asked_anything():
+    run, asked = running({})
+
+    assert plan.look("codex", "unused", run=run, which=lambda name: None) == plan.Program("codex", installed=False)
+    assert asked == []
+
+
+def test_codex_is_asked_about_its_sign_in_only_in_joyfillias_own_folder(tmp_path):
+    own = plan.own_folder(tmp_path)
+    own.mkdir(parents=True)
+    run, asked = running({("--version",): (0, "codex-cli 0.170.0\n"), ("login", "status"): (0, "Logged in using ChatGPT")})
+
+    found = plan.look("codex", tmp_path, run=run, which=lambda name: "C:/bin/codex.exe")
+
+    assert found == plan.Program("codex", installed=True, version="0.170.0", signed_in=True)
+    assert asked[1] == (("login", "status"), str(own))
+
+
+def test_before_joyfillia_has_a_folder_of_its_own_codex_is_not_signed_in_and_is_not_asked(tmp_path):
+    run, asked = running({("--version",): (0, "codex-cli 0.170.0")})
+
+    found = plan.look("codex", tmp_path, run=run, which=lambda name: "codex")
+
+    assert found.signed_in is False
+    assert [words for words, _ in asked] == [("--version",)]
+
+
+def test_codex_that_says_it_is_not_logged_in_is_not_signed_in(tmp_path):
+    plan.own_folder(tmp_path).mkdir(parents=True)
+    run, _ = running({("--version",): (0, "codex-cli 0.170.0"), ("login", "status"): (1, "Not logged in")})
+
+    assert plan.look("codex", tmp_path, run=run, which=lambda name: "codex").signed_in is False
+
+
+def test_claude_code_tells_its_sign_in_itself(tmp_path):
+    run, asked = running({("--version",): (0, "2.1.329 (Claude Code)"), ("auth", "status"): (0, '{"loggedIn": true, "email": "x"}')})
+
+    found = plan.look("claude", tmp_path, run=run, which=lambda name: "claude")
+
+    assert found == plan.Program("claude", installed=True, version="2.1.329", signed_in=True)
+    assert asked[1][1] is None  # asked in the Owner's own setup of it: hand-offs run there
+
+
+def test_a_program_that_cannot_be_asked_is_neither_signed_in_nor_signed_out(tmp_path):
+    def run(words, env, timeout_s):
+        raise TimeoutError
+
+    found = plan.look("claude", tmp_path, run=run, which=lambda name: "claude")
+
+    assert (found.installed, found.version, found.signed_in) == (True, "", None)
+
+
+def test_the_settings_are_written_in_joyfillias_own_folder_with_the_lock_and_no_connected_app(tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+
+    folder = plan.write_settings(tmp_path)
+
+    written = tomllib.loads((folder / "config.toml").read_text(encoding="utf-8"))
+    assert folder == tmp_path / "plans" / "codex"
+    assert written["default_permissions"] == ":workspace"
+    assert list(written["mcp_servers"]) == ["hermes-tools"]
+    assert "plugins" not in written
+    assert plan.lock_of(tmp_path) == ":workspace"
+
+
+def test_the_lock_can_be_reads_only_and_nothing_else(tmp_path):
+    plan.write_settings(tmp_path, lock=plan.READS_ONLY)
+    assert plan.lock_of(tmp_path) == ":read-only"
+
+    with pytest.raises(ValueError):
+        plan.write_settings(tmp_path, lock=":danger-no-sandbox")
+    assert plan.lock_of(tmp_path) == ":read-only"
+
+
+def test_no_settings_no_lock(tmp_path):
+    assert plan.lock_of(tmp_path) is None
+
+
+def test_the_process_is_pointed_at_joyfillias_own_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_HOME", "C:/Users/someone/.codex")
+
+    plan.use_own_folder(tmp_path)
+
+    assert os.environ["CODEX_HOME"] == str(tmp_path / "plans" / "codex")
+
+
+class Started:
+    def __init__(self, code=None):
+        self.code, self.killed = code, False
+
+    def poll(self):
+        return self.code
+
+    def kill(self):
+        self.killed = True
+
+
+@pytest.fixture(autouse=True)
+def nothing_signing_in():
+    plan.cancel_sign_in()
+    yield
+    plan.cancel_sign_in()
+
+
+def test_signing_in_starts_the_programs_own_sign_in_in_joyfillias_own_folder(tmp_path):
+    started = []
+
+    def popen(words, env, **more):
+        started.append((words, env["CODEX_HOME"]))
+        return Started()
+
+    assert plan.start_sign_in(tmp_path, which=lambda name: "codex", popen=popen) is True
+
+    assert started == [(["codex", "login"], str(plan.own_folder(tmp_path)))]
+    assert plan.sign_in_state() == "waiting"
+    assert plan.lock_of(tmp_path) == ":workspace"
+
+
+def test_a_second_press_does_not_start_a_second_sign_in(tmp_path):
+    started = []
+
+    def popen(words, env, **more):
+        started.append(words)
+        return Started()
+
+    plan.start_sign_in(tmp_path, which=lambda name: "codex", popen=popen)
+    plan.start_sign_in(tmp_path, which=lambda name: "codex", popen=popen)
+
+    assert len(started) == 1
+
+
+def test_signing_in_keeps_a_lock_the_owner_had_set(tmp_path):
+    plan.write_settings(tmp_path, lock=plan.READS_ONLY)
+
+    plan.start_sign_in(tmp_path, which=lambda name: "codex", popen=lambda *a, **k: Started())
+
+    assert plan.lock_of(tmp_path) == ":read-only"
+
+
+def test_without_the_program_no_sign_in_starts(tmp_path):
+    assert plan.start_sign_in(tmp_path, which=lambda name: None) is False
+    assert not plan.own_folder(tmp_path).exists()
+
+
+@pytest.mark.parametrize(("code", "state"), [(0, "none"), (1, "failed")])
+def test_a_sign_in_that_ended_is_no_longer_waiting(tmp_path, code, state):
+    process = Started()
+    plan.start_sign_in(tmp_path, which=lambda name: "codex", popen=lambda *a, **k: process)
+    process.code = code
+
+    assert plan.sign_in_state() == state
+    assert plan.sign_in_state() == "none"  # told once
+
+
+def test_cancelling_stops_the_programs_sign_in(tmp_path):
+    process = Started()
+    plan.start_sign_in(tmp_path, which=lambda name: "codex", popen=lambda *a, **k: process)
+
+    plan.cancel_sign_in()
+
+    assert process.killed is True
+    assert plan.sign_in_state() == "none"
+
+
+def test_taking_joyfillia_out_signs_out_there_and_removes_the_folder(tmp_path):
+    folder = plan.write_settings(tmp_path)
+    run, asked = running({("logout",): (0, "")})
+
+    plan.take_out(tmp_path, run=run, which=lambda name: "codex")
+
+    assert asked == [(("logout",), str(folder))]
+    assert not folder.exists()
+
+
+def test_taking_out_removes_the_folder_even_when_the_program_is_gone(tmp_path):
+    folder = plan.write_settings(tmp_path)
+
+    plan.take_out(tmp_path, which=lambda name: None)
+
+    assert not folder.exists()
+
+
+KEY_MODEL = {"provider": "openrouter", "default": "z-ai/glm-5.3-flash", "base_url": "https://openrouter.ai/api/v1"}
+
+
+def test_an_agent_put_on_the_plan_thinks_through_the_plans_program_and_its_key_model_is_given_back():
+    settings = {"model": dict(KEY_MODEL), "memory": {"provider": "joybot"}}
+
+    before = plan.to_plan(settings)
+
+    assert before == KEY_MODEL
+    assert settings["model"] == {"provider": "openai-codex", "default": plan.MODEL, "openai_runtime": "codex_app_server"}
+    assert plan.on_plan(settings) is True
+    assert settings["memory"] == {"provider": "joybot"}
+
+
+def test_an_agent_already_on_the_plan_has_no_key_model_to_give_back():
+    settings = {"model": dict(KEY_MODEL)}
+    plan.to_plan(settings)
+
+    assert plan.to_plan(settings) is None
+
+
+def test_the_engines_own_way_of_using_the_plan_is_not_thinking_on_the_plan():
+    # Without the plan's program the engine would hold the sign-in itself, which Joyfillia never does.
+    assert plan.on_plan({"model": {"provider": "openai-codex", "default": "gpt-5.5"}}) is False
+
+
+def test_an_agent_goes_back_to_the_model_it_had_on_a_key():
+    settings = {"model": dict(KEY_MODEL)}
+    before = plan.to_plan(settings)
+
+    assert plan.to_key(settings, before) is True
+    assert settings["model"] == KEY_MODEL
+    assert plan.on_plan(settings) is False
+
+
+@pytest.mark.parametrize("back", [None, {}, {"provider": "openai-codex", "default": "gpt-5.5"}, {"provider": "openrouter"}])
+def test_an_agent_with_nothing_on_a_key_to_go_back_to_stays_where_it_is(back):
+    settings = {"model": dict(KEY_MODEL)}
+    plan.to_plan(settings)
+
+    assert plan.to_key(settings, back) is False
+    assert plan.on_plan(settings) is True
+
+
+def test_an_agent_on_a_key_is_not_moved():
+    settings = {"model": dict(KEY_MODEL)}
+
+    assert plan.to_key(settings, {"provider": "openrouter", "default": "other"}) is False
+    assert settings["model"] == KEY_MODEL

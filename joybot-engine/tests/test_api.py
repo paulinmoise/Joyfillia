@@ -941,3 +941,215 @@ def test_the_owners_change_keeps_the_earlier_version_and_a_file_is_starred(clien
     assert client.post("/folders/files", json={"workspace_id": made["id"]}).json()["starred"] == ["notes.md"]
     assert client.post("/folders/file/star", json={**ask, "starred": False}).json() == {"starred": []}
     assert client.post("/folders/file/star", json={"workspace_id": made["id"], "path": "../x", "starred": True}).status_code == 422
+
+
+# ── AI accounts: the Owner's own plans ───────────────────────────────────────
+
+KEY_MODEL = {"provider": "openrouter", "default": "z-ai/glm-5.3-flash"}
+
+
+def thinking_on_a_key(root, agent):
+    import hermes_yaml as yaml
+
+    home = hired(root, agent)
+    (home / "config.yaml").write_text(yaml.safe_dump({"model": dict(KEY_MODEL)}), encoding="utf-8")
+    return home
+
+
+def model_of(home):
+    import hermes_yaml as yaml
+
+    return yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8")).get("model")
+
+
+@pytest.fixture
+def programs(monkeypatch):
+    """Which of the vendors' programs are on the computer and signed in, without starting any."""
+    plan = api._part("plan")
+    found = {
+        "codex": plan.Program("codex", installed=True, version="0.170.0", signed_in=True),
+        "claude": plan.Program("claude", installed=True, version="2.1.329", signed_in=True),
+    }
+    monkeypatch.setattr(plan, "looked", lambda name, folder, fresh=False: found[name])
+    plan.cancel_sign_in()
+    return found
+
+
+def plans(client):
+    return client.get("/plans", params={"today_from": TODAY_FROM}).json()
+
+
+def test_the_page_shows_both_programs_and_that_every_agent_thinks_on_a_key(client, root, programs):
+    thinking_on_a_key(root, "default")
+    thinking_on_a_key(root, "frank")
+
+    body = plans(client)
+
+    assert body["codex"] == {
+        "name": "codex", "installed": True, "version": "0.170.0", "signed_in": True, "off": False,
+        "signing_in": "none", "lock": None, "agents": [], "model": "gpt-5.5", "runs_today": 0,
+        "runs_by_agent": {}, "handoffs_today": 0,
+    }
+    assert body["claude"] == {
+        "name": "claude", "installed": True, "version": "2.1.329", "signed_in": True, "off": False, "handoffs_today": 0,
+    }
+    assert body["agents"] == {
+        "default": {"on": "key", "model": "z-ai/glm-5.3-flash", "provider": "openrouter"},
+        "frank": {"on": "key", "model": "z-ai/glm-5.3-flash", "provider": "openrouter"},
+    }
+    assert body["new_agents"] == "key"
+
+
+def test_an_agent_is_put_on_the_plan_and_goes_back_to_the_model_it_had(client, root, programs):
+    thinking_on_a_key(root, "default")
+    home = thinking_on_a_key(root, "frank")
+
+    put = client.put("/agents/frank/thinks", json={"on": "plan"})
+
+    assert put.json() == {"agent": "frank", "on": "plan", "model": "gpt-5.5", "provider": "openai-codex"}
+    assert model_of(home) == {"provider": "openai-codex", "default": "gpt-5.5", "openai_runtime": "codex_app_server"}
+    assert plans(client)["codex"]["agents"] == ["frank"]
+
+    back = client.put("/agents/frank/thinks", json={"on": "key"})
+
+    assert back.json() == {"agent": "frank", "on": "key", "model": "z-ai/glm-5.3-flash", "provider": "openrouter"}
+    assert model_of(home) == KEY_MODEL
+
+
+def test_putting_an_agent_on_the_plan_twice_keeps_its_way_back(client, root, programs):
+    home = thinking_on_a_key(root, "frank")
+
+    client.put("/agents/frank/thinks", json={"on": "plan"})
+    client.put("/agents/frank/thinks", json={"on": "plan"})
+    client.put("/agents/frank/thinks", json={"on": "key"})
+
+    assert model_of(home) == KEY_MODEL
+
+
+def test_no_agent_is_put_on_a_plan_that_is_not_signed_in_or_not_there_or_switched_off(client, root, programs):
+    plan = api._part("plan")
+    home = thinking_on_a_key(root, "frank")
+
+    programs["codex"] = plan.Program("codex", installed=True, version="0.170.0", signed_in=False)
+    refused = client.put("/agents/frank/thinks", json={"on": "plan"})
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Sign in to ChatGPT first.")
+
+    programs["codex"] = plan.Program("codex", installed=False)
+    assert client.put("/agents/frank/thinks", json={"on": "plan"}).json()["detail"] == "Codex is not on this computer."
+
+    programs["codex"] = plan.Program("codex", installed=True, version="0.170.0", signed_in=True)
+    client.put("/plans/codex/off", json={"off": True})
+    assert client.put("/agents/frank/thinks", json={"on": "plan"}).json()["detail"] == "The ChatGPT plan is switched off for this Company."
+    assert model_of(home) == KEY_MODEL
+
+
+def test_how_an_agent_thinks_is_refused_for_nobody_and_for_a_word_that_is_neither(client, root, programs):
+    thinking_on_a_key(root, "frank")
+
+    assert client.put("/agents/nobody/thinks", json={"on": "plan"}).status_code == 404
+    assert client.put("/agents/frank/thinks", json={"on": "both"}).status_code == 422
+
+
+def test_switching_the_plan_off_puts_every_agent_back_on_its_key(client, root, programs):
+    thinking_on_a_key(root, "default")
+    frank, shema = thinking_on_a_key(root, "frank"), thinking_on_a_key(root, "shema")
+    client.put("/agents/frank/thinks", json={"on": "plan"})
+    client.put("/agents/shema/thinks", json={"on": "plan"})
+    client.put("/plans/new-agents", json={"on": "plan"})
+
+    switched = client.put("/plans/codex/off", json={"off": True}).json()
+
+    assert switched == {"program": "codex", "off": True, "moved": ["frank", "shema"]}
+    assert model_of(frank) == KEY_MODEL and model_of(shema) == KEY_MODEL
+    body = plans(client)
+    assert (body["codex"]["off"], body["codex"]["agents"], body["new_agents"]) == (True, [], "key")
+
+    assert client.put("/plans/codex/off", json={"off": False}).json()["moved"] == []
+    assert plans(client)["codex"]["off"] is False
+
+
+def test_an_agent_that_never_had_a_key_model_goes_back_to_the_first_agents(client, root, programs):
+    import hermes_yaml as yaml
+
+    thinking_on_a_key(root, "default")
+    home = hired(root, "teta")
+    (home / "config.yaml").write_text(
+        yaml.safe_dump({"model": {"provider": "openai-codex", "default": "gpt-5.5", "openai_runtime": "codex_app_server"}}),
+        encoding="utf-8",
+    )
+
+    client.put("/agents/teta/thinks", json={"on": "key"})
+
+    assert model_of(home) == KEY_MODEL
+
+
+def test_an_agent_with_no_key_model_anywhere_stays_on_the_plan_and_the_screen_is_told(client, root, programs):
+    import hermes_yaml as yaml
+
+    home = hired(root, "teta")
+    on_plan = {"provider": "openai-codex", "default": "gpt-5.5", "openai_runtime": "codex_app_server"}
+    (home / "config.yaml").write_text(yaml.safe_dump({"model": on_plan}), encoding="utf-8")
+
+    refused = client.put("/agents/teta/thinks", json={"on": "key"})
+
+    assert (refused.status_code, refused.json()["detail"]) == (409, "teta has no model on a key to go back to. Add a key first.")
+    assert model_of(home) == on_plan
+
+
+def test_switching_claude_code_off_moves_nobody(client, root, programs):
+    thinking_on_a_key(root, "frank")
+    client.put("/agents/frank/thinks", json={"on": "plan"})
+
+    assert client.put("/plans/claude/off", json={"off": True}).json() == {"program": "claude", "off": True, "moved": []}
+    body = plans(client)
+    assert (body["claude"]["off"], body["codex"]["agents"]) == (True, ["frank"])
+
+
+def test_a_program_that_does_not_exist_cannot_be_switched(client, programs):
+    assert client.put("/plans/cursor/off", json={"off": True}).status_code == 404
+    assert client.put("/plans/codex/off", json={"off": "yes"}).status_code == 422
+
+
+def test_a_new_agent_starts_on_the_plan_only_while_the_plan_can_be_used(client, root, programs):
+    plan = api._part("plan")
+
+    assert client.put("/plans/new-agents", json={"on": "plan"}).json() == {"new_agents": "plan"}
+    assert plans(client)["new_agents"] == "plan"
+    assert client.put("/plans/new-agents", json={"on": "key"}).json() == {"new_agents": "key"}
+
+    programs["codex"] = plan.Program("codex", installed=True, version="0.170.0", signed_in=False)
+    assert client.put("/plans/new-agents", json={"on": "plan"}).status_code == 409
+    assert plans(client)["new_agents"] == "key"
+
+
+def test_signing_in_starts_the_programs_own_sign_in_and_the_page_says_it_waits(client, root, programs, monkeypatch):
+    plan = api._part("plan")
+    started = []
+    monkeypatch.setattr(plan, "start_sign_in", lambda folder: started.append(folder) or True)
+    monkeypatch.setattr(plan, "sign_in_state", lambda: "waiting" if started else "none")
+
+    assert client.post("/plans/codex/sign-in").json() == {"signing_in": "waiting"}
+    assert started == [root / "joybot"]
+    assert plans(client)["codex"]["signing_in"] == "waiting"
+
+
+def test_signing_in_without_the_program_is_refused(client, programs, monkeypatch):
+    monkeypatch.setattr(api._part("plan"), "start_sign_in", lambda folder: False)
+
+    refused = client.post("/plans/codex/sign-in")
+
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Codex is not on this computer.")
+
+
+def test_taking_joyfillia_out_moves_the_agents_back_and_removes_its_folder(client, root, programs, monkeypatch):
+    plan = api._part("plan")
+    monkeypatch.setattr(plan.shutil, "which", lambda name: None)
+    thinking_on_a_key(root, "default")
+    frank = thinking_on_a_key(root, "frank")
+    folder = plan.write_settings(root / "joybot")
+    client.put("/agents/frank/thinks", json={"on": "plan"})
+
+    assert client.post("/plans/codex/take-out").json() == {"moved": ["frank"]}
+
+    assert model_of(frank) == KEY_MODEL
+    assert not folder.exists()

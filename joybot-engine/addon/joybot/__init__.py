@@ -16,7 +16,7 @@ from typing import Any
 
 from agent.memory_provider import MemoryProvider
 
-from . import attach, missions, recall
+from . import attach, missions, plan, recall
 from .access import home_for, scope_for, target_for, writable_for
 from .attach import ADDON_NAME, brain_root
 from .books import Books
@@ -319,6 +319,19 @@ def _names(workspaces: list[Workspace]) -> dict[int, str]:
     return {workspace.id: workspace.name for workspace in workspaces}
 
 
+def _own_plan_folder() -> None:
+    """Before any Agent runs: the plan's program is only ever opened in Joyfillia's own folder."""
+    try:
+        from hermes_constants import get_hermes_home
+
+        plan.use_own_folder(brain_root(get_hermes_home()) / ADDON_NAME)
+    except Exception:
+        # Where the data folder is could not be told. The program is pointed at a folder that holds
+        # no sign-in, so it cannot fall back on the Owner's own setup.
+        plan.use_own_folder(Path(__file__).resolve().parent / "nowhere")
+
+
 def register(ctx) -> None:
+    _own_plan_folder()
     ctx.register_memory_provider(BrainProvider())
     register_hooks(ctx)

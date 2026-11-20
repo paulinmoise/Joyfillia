@@ -22,6 +22,7 @@ const text = t.settings
 
 /** The engine's own settings, opened on the keys of model providers. (`?tab=keys` is its page for tool keys.) */
 const ENGINE_KEYS = '/settings?tab=providers&pview=keys'
+const AI_ACCOUNTS = '/ai-accounts'
 
 const FIELD =
   'glass-field h-10 min-w-0 rounded-field px-3.5 text-body-lg font-semibold outline-none placeholder:font-normal placeholder:text-placeholder focus-visible:border-ink'
@@ -48,6 +49,12 @@ export function Settings() {
               <input checked={sound} className="size-4 accent-ink" onChange={event => setFinishSound(event.target.checked)} type="checkbox" />
               {text.notice.sound}
             </label>
+          </Card>
+          <Card title={text.accounts.title}>
+            <p className="text-body text-ink-soft">{text.accounts.note}</p>
+            <Button className="self-start" onClick={() => goTo(AI_ACCOUNTS)} variant="outline">
+              {text.accounts.open}
+            </Button>
           </Card>
           <Card title={text.hermes.title}>
             <p className="text-body text-ink-soft">{text.hermes.note}</p>

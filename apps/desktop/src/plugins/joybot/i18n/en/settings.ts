@@ -81,9 +81,14 @@ export const settings = {
     note: 'A banner from your computer tells you when an Agent finishes or needs you while you are looking elsewhere.',
     sound: 'Play a sound as well'
   },
+  accounts: {
+    title: 'AI accounts',
+    note: 'The plans you already pay for, the keys, and how each Agent thinks.',
+    open: 'Open AI accounts'
+  },
   hermes: {
-    title: 'Models and other keys',
-    note: 'Model providers and the keys for built-in tools are in the engine settings.',
+    title: 'Other keys',
+    note: 'The keys for built-in tools are in the engine settings.',
     open: 'Open engine settings'
   }
 } as const

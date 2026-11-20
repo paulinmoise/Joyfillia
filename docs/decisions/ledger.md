@@ -224,6 +224,8 @@ Owner, on stage 2's design and its three questions: "1. yes 2. yes 3. yes yes I 
 
 Ruling (made for the Owner): his yes to writing into his Codex settings file is not used. Before anything was written, the engine's switch was read: it would have rewritten the list of plug-ins in that file, changed the lock for his own work in that program everywhere, put Joyfillia's tools into every conversation he has there, and copied the key of a connected mail tool into that file. And an Agent on the plan would have had every plug-in of his own setup, among them ones that drive a browser and the screen, so "sends nothing" would not have been true. In its place Joyfillia keeps a folder of its own for the program, inside the data folder: its own settings, its own sign-in, none of his plug-ins. His file is never opened. Cost if wrong: he signs in to ChatGPT once more, from Joyfillia's screen; if a later version of the program stops honouring a folder of its own, the plan's switch is turned off until a way is found.
 
+Ruling (made for the Owner): to try the page, "Sign in to ChatGPT" was pressed once on the real app and cancelled after the row had turned to "Finish in your browser". A sign-in page of the program opened in his browser and is of no use any more. Cost if wrong: one stray page in his browser.
+
 ## Open
 
 - The Owner's own first run on a new data folder, with his key, timed against 15 minutes (step 8 of [the plan](../plan/stage-1-plan.md)). The builder's trial of the same path is in [what is built](../engineering/what-is-built.md#stage-1-the-trial-of-the-first-run-path-20-november-2026).

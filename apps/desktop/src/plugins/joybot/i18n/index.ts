@@ -1,5 +1,6 @@
 // Every word JoyBot's own screens show, in one place, so another language can
 // be added later by adding a folder beside `en`.
+import { accounts } from './en/accounts'
 import { approvals } from './en/approvals'
 import { brain } from './en/brain'
 import { hiring } from './en/hiring'
@@ -9,4 +10,4 @@ import { settings } from './en/settings'
 import { setup } from './en/setup'
 import { shell } from './en/shell'
 
-export const t = { approvals, brain, hiring, home, missions, settings, setup, shell } as const
+export const t = { accounts, approvals, brain, hiring, home, missions, settings, setup, shell } as const

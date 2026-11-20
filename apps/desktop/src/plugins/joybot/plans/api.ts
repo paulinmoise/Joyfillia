@@ -1,0 +1,118 @@
+// Calls to the AI accounts part of JoyBot's web API (joybot-engine/addon/joybot/dashboard/plugin_api.py):
+// the vendors' programs on this computer, and which Agent thinks on a plan and which on a key.
+import { call, withQuery } from '../brain/api'
+
+/** One vendor's program as it is on this computer. */
+export interface Program {
+  installed: boolean
+  version: string
+  /** Null when the program could not be asked. */
+  signedIn: boolean | null
+  /** Switched off by the Owner for the whole Company. */
+  off: boolean
+  /** Hand-offs to it that were started today. */
+  handoffsToday: number
+}
+
+/** The ChatGPT plan, which a whole Agent can think on through its program. */
+export interface ChatPlan extends Program {
+  /** 'waiting': the program's sign-in page is open in the Owner's browser. */
+  signingIn: 'failed' | 'none' | 'waiting'
+  /** The Agents that think on it, by id. */
+  agents: string[]
+  runsToday: number
+  runsByAgent: Record<string, number>
+}
+
+export type ThinksOn = 'key' | 'plan'
+
+export interface Thinking {
+  on: ThinksOn
+  model: string
+  /** The engine's name for where the model is reached. */
+  provider: string
+}
+
+export interface Plans {
+  chat: ChatPlan
+  /** The Claude plan, which is only handed single Tasks. */
+  claude: Program
+  /** How each Agent thinks, by its id. */
+  agents: Record<string, Thinking>
+  newAgents: ThinksOn
+}
+
+interface WireProgram {
+  installed: boolean
+  version: string
+  signed_in: boolean | null
+  off: boolean
+  handoffs_today: number
+}
+
+interface WirePlans {
+  codex: WireProgram & {
+    signing_in: ChatPlan['signingIn']
+    agents: string[]
+    runs_today: number
+    runs_by_agent: Record<string, number>
+  }
+  claude: WireProgram
+  agents: Record<string, Thinking>
+  new_agents: ThinksOn
+}
+
+const toProgram = (wire: WireProgram): Program => ({
+  installed: wire.installed,
+  version: wire.version,
+  signedIn: wire.signed_in,
+  off: wire.off,
+  handoffsToday: wire.handoffs_today
+})
+
+export const plansApi = {
+  /** `todayFrom` is local midnight as a UTC time. `fresh` asks the programs again and not from memory. */
+  async plans(todayFrom: string, fresh = false): Promise<Plans> {
+    const wire = await call<WirePlans>(withQuery('/plans', { today_from: todayFrom, fresh: fresh ? 'true' : undefined }))
+
+    return {
+      chat: {
+        ...toProgram(wire.codex),
+        signingIn: wire.codex.signing_in,
+        agents: wire.codex.agents,
+        runsToday: wire.codex.runs_today,
+        runsByAgent: wire.codex.runs_by_agent
+      },
+      claude: toProgram(wire.claude),
+      agents: wire.agents,
+      newAgents: wire.new_agents
+    }
+  },
+
+  /** Starts the program's own sign-in: its page opens in the Owner's browser. */
+  async signIn(): Promise<void> {
+    await call('/plans/codex/sign-in', { method: 'POST' })
+  },
+
+  async cancelSignIn(): Promise<void> {
+    await call('/plans/codex/sign-in/cancel', { method: 'POST' })
+  },
+
+  /** Signs out of the plan's program and removes Joyfillia's own folder for it. */
+  async takeOut(): Promise<void> {
+    await call('/plans/codex/take-out', { method: 'POST' })
+  },
+
+  async switchOff(program: 'claude' | 'codex', off: boolean): Promise<void> {
+    await call(`/plans/${program}/off`, { method: 'PUT', body: { off } })
+  },
+
+  /** Takes effect with the Agent's next Session. */
+  async setThinks(agentId: string, on: ThinksOn): Promise<void> {
+    await call(`/agents/${encodeURIComponent(agentId)}/thinks`, { method: 'PUT', body: { on } })
+  },
+
+  async setNewAgents(on: ThinksOn): Promise<void> {
+    await call('/plans/new-agents', { method: 'PUT', body: { on } })
+  }
+}

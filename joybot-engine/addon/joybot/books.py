@@ -270,6 +270,11 @@ class Books:
 
         return self._store.write(work)
 
+    def handoffs_since(self, since: str) -> dict[str, int]:
+        """How many hand-offs were started since `since`, by program."""
+        rows = self._store.read("SELECT program, count(*) FROM handoffs WHERE started_at >= ? GROUP BY program", (since,))
+        return {str(program): int(count) for program, count in rows}
+
     def close_handoff(self, call_id: str, *, session_id: str = "") -> bool:
         """That hand-off has finished. False when none was running under that tool call."""
         at = self._now()

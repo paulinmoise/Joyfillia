@@ -15,6 +15,7 @@ import {
   IconPreview,
   IconSearch,
   IconSettings,
+  IconSparkle,
   IconTerminal
 } from '../ui/components/icons'
 
@@ -23,6 +24,7 @@ const HOME = '/home'
 const BRAIN = '/brain'
 const APPROVALS = '/approvals'
 const SETTINGS = '/joybot-settings'
+const AI_ACCOUNTS = '/ai-accounts'
 const WELCOME = '/welcome'
 const MISSION = '/mission'
 
@@ -77,6 +79,9 @@ function useTitle(
 
     case SETTINGS:
       return { icon: tile(<IconSettings size={17} />), name: text.settings }
+
+    case AI_ACCOUNTS:
+      return { icon: tile(<IconSparkle size={17} />), name: t.accounts.title, note: t.accounts.subtitle }
 
     case WELCOME:
       return { icon: tile(<IconHome size={17} />), name: t.shell.product }

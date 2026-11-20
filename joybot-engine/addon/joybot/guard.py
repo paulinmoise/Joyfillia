@@ -19,6 +19,7 @@ from .attach import ADDON_NAME, brain_root
 from .books import Books
 from . import folder as folder_rules
 from . import handoff as handoff_rules
+from . import plan as plan_rules
 from . import versions as version_rules
 from .budget import Reached, pause_message, reached, read_budgets, start_of_day, tool_refusal
 from .mission_books import MissionBooks
@@ -476,6 +477,18 @@ def _reads_only(agent: str, books: Books | None) -> bool:
         return False
 
 
+def _switched_off(program: str, books: Books | None) -> bool:
+    """Whether the Owner switched that vendor's program off for the whole Company. Not known is
+    taken as not switched off, and noted."""
+    if books is None:
+        return False
+    try:
+        return books.setting(plan_rules.off_key(program)) == "1"
+    except Exception as error:
+        _note("read the Company's settings", error)
+        return False
+
+
 def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> folder_rules.Outside | None:
     """The place outside its Workspace's folder that a file tool or a command would change.
 
@@ -549,6 +562,9 @@ def before_tool(**kwargs: Any) -> dict | None:
         tool_name = kwargs.get("tool_name")
         if tool_name not in READERS and _reads_only(agent, books):
             return {"action": "block", "message": READS_ONLY}
+        handed_to = handoff(tool_name, kwargs.get("args"))
+        if handed_to is not None and _switched_off(handed_to.program, books):
+            return {"action": "block", "message": plan_rules.switched_off(handed_to.program)}
         call_id = str(kwargs.get("tool_call_id") or "").strip()
         session_id = str(kwargs.get("session_id") or "")
         send = classify(tool_name, kwargs.get("args"))

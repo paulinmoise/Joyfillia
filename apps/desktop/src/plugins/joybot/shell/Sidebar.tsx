@@ -53,6 +53,7 @@ import {
   IconPencil,
   IconPlus,
   IconSettings,
+  IconSparkle,
   IconTerminal
 } from '../ui/components/icons'
 import { Mascot } from '../ui/mascots/Mascot'
@@ -73,9 +74,10 @@ const HOME = '/home'
 const BRAIN = '/brain'
 const APPROVALS = '/approvals'
 const SETTINGS = '/joybot-settings'
+const AI_ACCOUNTS = '/ai-accounts'
 const WELCOME = '/welcome'
 /** JoyBot's own pages. Anything else in the main area is a conversation. */
-const PAGES = [HOME, BRAIN, APPROVALS, SETTINGS, WELCOME]
+const PAGES = [HOME, BRAIN, APPROVALS, SETTINGS, AI_ACCOUNTS, WELCOME]
 /** A Workspace with no Agent yet still gets a colour: one of the characters', by its place in the list. */
 const TILE_TINTS: readonly MascotName[] = MASCOT_NAMES.filter(name => name !== 'stella' && name !== 'helper')
 
@@ -415,7 +417,15 @@ export default function JoySidebar() {
     { id: 'home', kind: 'goto', icon: <IconHome size={17} />, label: text.quick.home, hint: text.quick.homeHint(requests.length), run: () => goTo(HOME) },
     { id: 'approvals', kind: 'goto', icon: <IconApprovals size={17} />, label: text.quick.approvals, run: () => goTo(APPROVALS) },
     { id: 'brain', kind: 'goto', icon: <IconBrain size={17} />, label: text.quick.brain, run: () => goTo(BRAIN) },
-    { id: 'settings', kind: 'goto', icon: <IconSettings size={17} />, label: text.quick.settings, run: () => goTo(SETTINGS) }
+    { id: 'settings', kind: 'goto', icon: <IconSettings size={17} />, label: text.quick.settings, run: () => goTo(SETTINGS) },
+    {
+      id: 'ai-accounts',
+      kind: 'goto',
+      icon: <IconSparkle size={17} />,
+      label: text.quick.accounts,
+      hint: text.quick.accountsHint,
+      run: () => goTo(AI_ACCOUNTS)
+    }
   ]
 
   // A file is shown in the Files tool, beside a conversation in its Workspace: the one on screen,

@@ -212,7 +212,9 @@ export const shell = {
     homeHint: (n: number) => (n === 0 ? 'nothing needs you' : n === 1 ? '1 thing needs you' : `${n} things need you`),
     approvals: 'Approvals',
     brain: 'Brain',
-    settings: 'Settings'
+    settings: 'Settings',
+    accounts: 'AI accounts',
+    accountsHint: 'Your plans and keys'
   },
   list: {
     /** The list's own name for the screen reader, after the place it shows. */

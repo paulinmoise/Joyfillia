@@ -444,3 +444,20 @@ None of the failures is in Joyfillia's own parts. A full run on a quiet computer
 - "Bring this version back" on the real app: a file was changed and saved, its earlier version was read and brought back, the file on the disk held the earlier words again, and the list then showed two earlier versions.
 - The heading of a file in a narrow panel wraps: the star and "earlier versions" keep their place.
 - The test Workspace, its Sessions and its kept versions were removed again.
+
+## Stage 2, steps 2 and 3: AI accounts (20 November 2026)
+
+**Built.**
+
+- The page "AI accounts" (`screens/AiAccounts.tsx`, at `/ai-accounts`), reached from Settings and from quick actions. Its name and its line are in the bar, as drawn.
+- "On your plan": one row for the ChatGPT plan and one for the Claude plan. Each says what is true on this computer: not on this computer, not signed in, finish in your browser, working, switched off, or cannot tell. A switch for each, for the whole Company.
+- "Sign in to ChatGPT" starts the program's own sign-in, which opens its page in the browser. The row waits and turns by itself. "Cancel" stops it. "Take Joyfillia out again" signs out and removes the folder.
+- "On a key": the providers the Company has a key for, and how many Agents think on each. "Add a key" still opens the engine's own page; step 6 replaces it.
+- "A new Agent starts": on the plan or on a key. The plan can be chosen only while it works.
+- In the add-on (version 40): `plan.py`, and the doors `/plans`, `/plans/codex/sign-in`, `/plans/codex/sign-in/cancel`, `/plans/codex/take-out`, `/plans/{program}/off`, `/plans/new-agents`, `/agents/{id}/thinks`.
+- **Joyfillia's own folder for the program** is `<data folder>/joybot/plans/codex`. The add-on points every engine process at it when it loads (`CODEX_HOME`), so the engine cannot open the Owner's own setup of the program. Its settings are written by the engine's own writer with nothing of the Owner's connected apps: the lock, and the engine's own tools.
+- A program that is switched off: the guard refuses every hand-off to it, in plain words, before anything else is asked. Switching the ChatGPT plan off puts every Agent that thought on it back on the model it had on a key.
+
+**Tried on the real app.** The page with this computer's true state. The Claude plan switched off and on. The sign-in started (the row said "Finish in your browser"), then cancelled; the program's sign-in was gone from the list of running programs. Before and after, the Owner's own settings file and sign-in file of the program were the same.
+
+**Not tried.** A sign-in carried through, and with it everything of step 1: that needs the Owner. "Take Joyfillia out again" on the real app, for the same reason. A program that is not installed, on the real app (it is in the tests).

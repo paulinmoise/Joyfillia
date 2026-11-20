@@ -48,6 +48,18 @@ What was measured before any design or code of stage 2, on 20 November 2026. Thi
 4. **Switching a plan on changes the person's own Codex settings.** It needs their yes on the screen, said plainly, and a way back.
 5. **Starting a bare vendor program loads everything the person has set up in it.** The one-word request to Claude Code read the Owner's whole setup first. A hand-off should start the program with as little of that as it can.
 
+## Measured after the Owner's yes (20 November 2026)
+
+**The engine's own switch was read before it was used, and is not used.** Besides adding itself, it rewrites the plug-in list of the person's own settings file, sets the lock for all of the person's own work in the program, puts the engine's tools into every conversation the person has there, and copies each connected app of the Agent into that file, a mail tool's key among them. An Agent on the plan would also have had every plug-in of the person's own setup.
+
+**A folder of Joyfillia's own works.** The program honours `CODEX_HOME`. With it set to a folder inside the data folder:
+
+- the engine's own writer wrote the settings there (the lock, the engine's tools) and the person's own file was byte for byte the same;
+- the program said "Not logged in" there, while the person's own setup stayed signed in: the sign-in is kept per folder, so one more sign-in is needed;
+- the program's lock, tried without a model (`codex sandbox`): a file was written inside the folder it was started in; a write outside it was refused ("Access is denied"); a send failed; **a file outside was read**. The temporary folder of the computer can also be written.
+
+So an Agent on the plan can read any file on the computer that the Owner can read, and can send none of it. What it reads does go to the plan's provider as part of the conversation. This is said on the page in its own words when step 5 looks at the lock again.
+
 ## Not measured
 
 - The engine's Codex runtime on the real app: a turn, its steps in the conversation, its card, what it costs in time.

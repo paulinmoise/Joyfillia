@@ -319,6 +319,23 @@ def read_email(home: Path) -> bool:
     return bool(found and found[0])
 
 
+def read_settings(home: Path) -> dict:
+    """That folder's settings as they are written, through Hermes's own reader."""
+    found: list[dict] = []
+
+    def look(settings: dict) -> bool:
+        found.append(copy.deepcopy(settings))
+        return False  # nothing is written
+
+    _edit_settings(home, look)
+    return found[0] if found else {}
+
+
+def edit_settings(home: Path, edit: Callable[[dict], bool]) -> bool:
+    """Apply `edit` to that folder's settings; it says whether anything is to be written."""
+    return _edit_settings(home, edit)
+
+
 def _edit_settings(home: Path, edit: Callable[[dict], bool]) -> bool:
     """Apply `edit` to that folder's config.yaml through Hermes's own reader and writer."""
     from hermes_cli.config import read_user_config_raw, save_config

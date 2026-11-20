@@ -9,6 +9,7 @@ import { COMPOSER_AREAS, type HermesPlugin, host, type RouteContribution, ROUTES
 
 import { bindBrainApi, call } from './brain/api'
 import { AsksFirst } from './chat/AsksFirst'
+import { AiAccounts } from './screens/AiAccounts'
 import { Approvals } from './screens/Approvals'
 import { Brain } from './screens/Brain'
 import { Home } from './screens/Home'
@@ -22,6 +23,8 @@ const BRAIN = '/brain'
 const APPROVALS = '/approvals'
 /** Not `/settings`: that is Hermes's own settings page, which stays where it is. */
 const SETTINGS = '/joybot-settings'
+/** The plans the Owner already pays for, and the keys. */
+const AI_ACCOUNTS = '/ai-accounts'
 /** The first run. The sidebar sends a new Owner here from Home. */
 const WELCOME = '/welcome'
 /** One Mission. Hermes's routes are one fixed word each, so its number follows as `?id=` (see `missionPath`). */
@@ -63,6 +66,12 @@ const plugin: HermesPlugin = {
         area: ROUTES_AREA,
         data: { path: SETTINGS } satisfies RouteContribution,
         render: () => <Settings />
+      },
+      {
+        id: 'ai-accounts',
+        area: ROUTES_AREA,
+        data: { path: AI_ACCOUNTS } satisfies RouteContribution,
+        render: () => <AiAccounts />
       },
       {
         id: 'welcome',

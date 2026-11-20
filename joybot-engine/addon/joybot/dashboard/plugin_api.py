@@ -638,6 +638,204 @@ def set_reads_only(agent_id: str, change: dict = Body(...)) -> dict:
     return {"agent": agent_id, "reads_only": wanted}
 
 
+# ── AI accounts: the Owner's own plans ───────────────────────────────────────
+
+_PLAN_OFF = "The ChatGPT plan is switched off for this Company."
+_NO_PROGRAM = "Codex is not on this computer."
+_NOT_SIGNED_IN = "Sign in to ChatGPT first."
+_NO_KEY_MODEL = "{agent} has no model on a key to go back to. Add a key first."
+
+
+def _thinking(homes: dict[str, Path]) -> dict[str, dict]:
+    """How each Agent thinks, read from its own settings."""
+    attach, plan = _part("attach"), _part("plan")
+    found: dict[str, dict] = {}
+    for agent, home in homes.items():
+        try:
+            settings = attach.read_settings(home)
+        except Exception:
+            continue  # an Agent whose settings cannot be read is left out, not guessed at
+        model = settings.get("model") if isinstance(settings.get("model"), dict) else {}
+        found[agent] = {
+            "on": "plan" if plan.on_plan(settings) else "key",
+            "model": plan.model_of(settings),
+            "provider": str(model.get("provider") or ""),
+        }
+    return found
+
+
+@router.get("/plans")
+def plans(today_from: str = Query(..., description="Local midnight, as a UTC time."), fresh: bool = False) -> dict:
+    """The vendors' programs on this computer, and who thinks on what. Nothing here starts a turn."""
+    plan = _part("plan")
+    homes = _part("attach").agent_homes(_root())
+    thinking = _thinking(homes)
+    with _store() as store:
+        books = _part("books").Books(store)
+        spent, handed = books.spent(since=today_from), books.handoffs_since(today_from)
+        off = {name: books.setting(plan.off_key(name)) == "1" for name in plan.PROGRAMS}
+        new_agents = "plan" if books.setting(plan.NEW_AGENTS_KEY) == "1" else "key"
+    programs = {name: asdict(plan.looked(name, _folder(), fresh=fresh)) for name in plan.PROGRAMS}
+    on_plan = sorted(agent for agent, how in thinking.items() if how["on"] == "plan")
+    return {
+        "codex": {
+            **programs[plan.CODEX], "off": off[plan.CODEX], "signing_in": plan.sign_in_state(),
+            "lock": plan.lock_of(_folder()), "agents": on_plan, "model": plan.MODEL,
+            "runs_today": sum(spent.on_plan_by_agent.get(agent, 0) for agent in on_plan),
+            "runs_by_agent": {agent: spent.on_plan_by_agent.get(agent, 0) for agent in on_plan},
+            "handoffs_today": handed.get(plan.CODEX, 0),
+        },
+        "claude": {**programs[plan.CLAUDE], "off": off[plan.CLAUDE], "handoffs_today": handed.get(plan.CLAUDE, 0)},
+        "agents": thinking,
+        "new_agents": new_agents,
+    }
+
+
+@router.post("/plans/codex/sign-in")
+def sign_in_to_the_plan() -> dict:
+    """Start the program's own sign-in in Joyfillia's own folder: its page opens in the Owner's
+    browser. The sign-in never passes through here."""
+    plan = _part("plan")
+    try:
+        started = plan.start_sign_in(_folder())
+    except Exception:
+        raise HTTPException(status_code=503, detail="The sign-in could not be started.") from None
+    if not started:
+        raise HTTPException(status_code=409, detail=_NO_PROGRAM)
+    return {"signing_in": plan.sign_in_state()}
+
+
+@router.post("/plans/codex/sign-in/cancel")
+def cancel_the_sign_in() -> dict:
+    plan = _part("plan")
+    plan.cancel_sign_in()
+    return {"signing_in": plan.sign_in_state()}
+
+
+def _to_key(agent: str, home: Path, books: Any, fallback: dict | None) -> bool:
+    """Put one Agent back on its model on a key. False when it was not on the plan."""
+    attach, plan = _part("attach"), _part("plan")
+    if not plan.on_plan(attach.read_settings(home)):
+        return False
+    kept = books.setting(plan.before_key(agent))
+    try:
+        back = json.loads(kept) if kept else None
+    except ValueError:
+        back = None
+    if not isinstance(back, dict):
+        back = fallback
+    if not attach.edit_settings(home, lambda settings: plan.to_key(settings, back)):
+        raise HTTPException(status_code=409, detail=_NO_KEY_MODEL.format(agent=agent))
+    books.set_setting(plan.before_key(agent), None)
+    return True
+
+
+def _key_model(homes: dict[str, Path]) -> dict | None:
+    """The first Agent's model on a key: what an Agent goes back to that never had one of its own."""
+    attach, plan = _part("attach"), _part("plan")
+    try:
+        settings = attach.read_settings(homes["default"])
+    except Exception:
+        return None
+    model = settings.get("model")
+    return dict(model) if isinstance(model, dict) and not plan.on_plan(settings) and model.get("default") else None
+
+
+def _everyone_to_key(books: Any) -> list[str]:
+    homes = _part("attach").agent_homes(_root())
+    fallback = _key_model(homes)
+    return [agent for agent, home in homes.items() if _to_key(agent, home, books, fallback)]
+
+
+@router.post("/plans/codex/take-out")
+def take_joyfillia_out() -> dict:
+    """Sign out of the plan's program and remove Joyfillia's own folder for it. Every Agent that
+    thought on the plan goes back to its model on a key first."""
+    plan = _part("plan")
+    with _store() as store:
+        books = _part("books").Books(store)
+        moved = _everyone_to_key(books)
+        books.set_setting(plan.NEW_AGENTS_KEY, None)
+    plan.take_out(_folder())
+    return {"moved": moved}
+
+
+@router.put("/plans/{program}/off")
+def switch_a_program(program: str, change: dict = Body(...)) -> dict:
+    """Switch one vendor's program off, or on again, for the whole Company. Off: no hand-off to it
+    starts, and no Agent thinks on its plan."""
+    plan = _part("plan")
+    off = change.get("off")
+    if program not in plan.PROGRAMS:
+        raise HTTPException(status_code=404, detail="There is no such program.")
+    if not isinstance(off, bool):
+        raise HTTPException(status_code=422, detail="A program is switched off or it is not.")
+    with _store() as store:
+        books = _part("books").Books(store)
+        moved = _everyone_to_key(books) if off and program == plan.CODEX else []
+        if off and program == plan.CODEX:
+            books.set_setting(plan.NEW_AGENTS_KEY, None)
+        books.set_setting(plan.off_key(program), "1" if off else None)
+    return {"program": program, "off": off, "moved": moved}
+
+
+def _plan_usable(books: Any) -> None:
+    """Refuses, in words for the screen, when no Agent can think on the plan right now."""
+    plan = _part("plan")
+    if books.setting(plan.off_key(plan.CODEX)) == "1":
+        raise HTTPException(status_code=409, detail=_PLAN_OFF)
+    found = plan.looked(plan.CODEX, _folder(), fresh=True)
+    if not found.installed:
+        raise HTTPException(status_code=409, detail=_NO_PROGRAM)
+    if not found.signed_in:
+        raise HTTPException(status_code=409, detail=_NOT_SIGNED_IN)
+
+
+@router.put("/agents/{agent_id}/thinks")
+def set_how_an_agent_thinks(agent_id: str, change: dict = Body(...)) -> dict:
+    """Make one Agent think on the ChatGPT plan, or on its model on a key again. It takes effect
+    with the Agent's next Session."""
+    attach, plan = _part("attach"), _part("plan")
+    on = change.get("on")
+    if on not in ("plan", "key"):
+        raise HTTPException(status_code=422, detail="An Agent thinks on a plan or on a key.")
+    homes = attach.agent_homes(_root())
+    if agent_id not in homes:
+        raise HTTPException(status_code=404, detail="There is no such Agent.")
+    home = homes[agent_id]
+    with _store() as store:
+        books = _part("books").Books(store)
+        if on == "key":
+            _to_key(agent_id, home, books, _key_model(homes))
+        else:
+            _plan_usable(books)
+            kept: list[dict | None] = []
+
+            def edit(settings: dict) -> bool:
+                if plan.on_plan(settings):
+                    return False
+                kept.append(plan.to_plan(settings))
+                return True
+
+            if attach.edit_settings(home, edit) and kept and kept[0]:
+                books.set_setting(plan.before_key(agent_id), json.dumps(kept[0]))
+    return {"agent": agent_id, **_thinking({agent_id: home}).get(agent_id, {})}
+
+
+@router.put("/plans/new-agents")
+def set_how_a_new_agent_starts(change: dict = Body(...)) -> dict:
+    plan = _part("plan")
+    on = change.get("on")
+    if on not in ("plan", "key"):
+        raise HTTPException(status_code=422, detail="A new Agent starts on a plan or on a key.")
+    with _store() as store:
+        books = _part("books").Books(store)
+        if on == "plan":
+            _plan_usable(books)
+        books.set_setting(plan.NEW_AGENTS_KEY, "1" if on == "plan" else None)
+    return {"new_agents": on}
+
+
 # ── Missions ─────────────────────────────────────────────────────────────────
 
 _TEXT_PLAN_MAX = 20_000

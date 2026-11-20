@@ -375,3 +375,56 @@ def test_a_hand_off_typed_into_a_running_program_counts_until_it_stops_counting_
     clock.at += timedelta(hours=2, minutes=1)
 
     assert guard.before_tool(tool_call_id="c4", **typed) is None
+
+
+# ── a program the Owner switched off ─────────────────────────────────────────
+
+
+def switch_off(root: Path, program: str) -> None:
+    store = store_part.BrainStore(root / "joybot")
+    try:
+        books_part.Books(store).set_setting(f"plan_off:{program}", "1")
+    finally:
+        store.close()
+
+
+def test_no_hand_off_starts_to_a_program_the_owner_switched_off(root, at_home):
+    switch_off(root, "claude")
+
+    refused = ask(FILE_ONLY, "c1")
+
+    assert refused == {"action": "block", "message": "Claude Code is switched off for this Company. Do this part yourself."}
+    assert rows(root) == []
+
+
+def test_a_hand_off_that_would_have_waited_for_the_owner_is_refused_too_and_no_request_is_left(root, at_home):
+    switch_off(root, "claude")
+
+    refused = ask('claude -p "Fetch the price list" --allowedTools "Read,WebFetch"', "c1")
+
+    assert refused["action"] == "block" and "switched off" in refused["message"]
+    store = store_part.BrainStore(root / "joybot")
+    try:
+        assert books_part.Books(store).requests(waiting=True) == []
+    finally:
+        store.close()
+
+
+def test_switching_one_program_off_leaves_the_other(root, at_home):
+    switch_off(root, "codex")
+
+    assert ask(FILE_ONLY, "c1") is None
+    assert ask('codex exec "Fix the typo"', "c2")["action"] == "block"
+
+
+def test_hand_offs_are_counted_by_program_since_a_time(root, at_home):
+    ask(FILE_ONLY, "c1")
+    done("c1")
+    ask(FILE_ONLY, "c2")
+    store = store_part.BrainStore(root / "joybot")
+    try:
+        books = books_part.Books(store)
+        assert books.handoffs_since("2000-01-01T00:00:00Z") == {"claude": 2}
+        assert books.handoffs_since("2999-01-01T00:00:00Z") == {}
+    finally:
+        store.close()
