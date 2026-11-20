@@ -158,6 +158,13 @@ class Books:
             on_plan_by_agent=dict(on_plan),
         )
 
+    def spent_by_provider(self, *, since: str) -> dict[str, float]:
+        """Dollars since `since` by the engine's name of the provider, priced calls only."""
+        rows = self._store.read(
+            "SELECT provider, sum(cost_usd) FROM spend WHERE at >= ? AND cost_usd IS NOT NULL GROUP BY provider", (since,)
+        )
+        return {str(provider): float(amount) for provider, amount in rows}
+
     def has_spend(self) -> bool:
         """Whether any model call was ever counted: a Company that has been used."""
         return bool(self._store.read("SELECT 1 FROM spend LIMIT 1"))

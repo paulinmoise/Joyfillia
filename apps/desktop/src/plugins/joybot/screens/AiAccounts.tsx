@@ -1,21 +1,20 @@
-import { type ReactNode, useEffect, useId, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 
-import { goTo } from '../hermes'
+import { useAgents } from '../hermes'
 import { t } from '../i18n'
 import { saidWhy } from '../missions/api'
 import type { ChatPlan, Plans, Program, ThinksOn } from '../plans/api'
 import { plansApi } from '../plans/api'
 import { usePlans } from '../plans/usePlans'
-import { keysApi, MODEL_PROVIDERS } from '../settings/keys'
 import { Tag, type TagTone } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Toggle } from '../ui/components/Controls'
-import { Glass } from '../ui/components/Glass'
+
+import { AgentsCard } from './AccountAgents'
+import { Card } from './AccountCard'
+import { KeysCard } from './AccountKeys'
 
 const text = t.accounts
-
-/** The engine's own settings, opened on the keys of model providers. */
-const ENGINE_KEYS = '/settings?tab=providers&pview=keys'
 
 type State = 'notInstalled' | 'notSignedIn' | 'off' | 'unknown' | 'waiting' | 'working'
 
@@ -53,6 +52,7 @@ export function stateOf(program: Program, signingIn: ChatPlan['signingIn'] = 'no
 /** AI accounts: the plans the Owner already pays for, the keys, and how a new Agent starts. */
 export function AiAccounts() {
   const { plans, unreachable, refresh } = usePlans()
+  const { agents } = useAgents()
   const [problem, setProblem] = useState<null | string>(null)
   const [busy, setBusy] = useState(false)
 
@@ -79,7 +79,8 @@ export function AiAccounts() {
         </p>
       ) : (
         <div className="flex min-h-0 flex-1 flex-wrap items-start gap-3.5">
-          <Card className="min-w-[340px] flex-1 basis-0" hero note={text.plan.note} title={text.plan.title}>
+          <div className="flex min-w-[340px] flex-1 basis-0 flex-col gap-3.5">
+          <Card hero note={text.plan.note} title={text.plan.title}>
             <ChatRow busy={busy} change={change} plan={plans.chat} />
             <ClaudeRow busy={busy} change={change} program={plans.claude} />
             {problem && (
@@ -92,8 +93,10 @@ export function AiAccounts() {
               <p className="text-body leading-5 text-ink-soft">{text.may.note}</p>
             </div>
           </Card>
+          <AgentsCard agents={agents} busy={busy} change={change} plans={plans} planUsable={stateOf(plans.chat, plans.chat.signingIn) === 'working'} />
+          </div>
           <div className="flex w-[392px] max-w-full shrink-0 flex-col gap-3.5">
-            <KeysCard plans={plans} />
+            <KeysCard />
             <StartsCard busy={busy} change={change} plans={plans} />
           </div>
         </div>
@@ -103,44 +106,6 @@ export function AiAccounts() {
 }
 
 type Change = (work: () => Promise<void>, done?: string) => void
-
-function Card({
-  action,
-  children,
-  className,
-  hero,
-  note,
-  title
-}: {
-  action?: ReactNode
-  children: ReactNode
-  className?: string
-  hero?: boolean
-  note?: string
-  title: string
-}) {
-  const id = useId()
-
-  return (
-    <Glass
-      aria-labelledby={id}
-      className={`flex shrink-0 flex-col gap-4 px-[22px] pt-5 pb-[20px] ${className ?? ''}`}
-      level={hero ? 'hero' : 'panel'}
-      role="region"
-    >
-      <div className="flex flex-col gap-1">
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 className={`font-display font-semibold tracking-title ${hero ? 'text-page' : 'text-title-lg'}`} id={id}>
-            {title}
-          </h2>
-          {action}
-        </div>
-        {note && <p className={`text-ink-soft ${hero ? 'text-body-lg leading-[22px]' : 'text-body leading-5'}`}>{note}</p>}
-      </div>
-      {children}
-    </Glass>
-  )
-}
 
 /** One plan: its letter, its name and state, a line on how it is reached, and its switch. */
 function Row({
@@ -275,57 +240,6 @@ function ClaudeRow({ busy, change, program }: { busy: boolean; change: Change; p
         </Button>
       )}
     </Row>
-  )
-}
-
-/** The model providers the Company has a key for, and how many Agents think on each. */
-function KeysCard({ plans }: { plans: Plans }) {
-  const [held, setHeld] = useState<null | string[]>(null)
-  const [unreadable, setUnreadable] = useState(false)
-
-  useEffect(() => {
-    let alive = true
-
-    keysApi
-      .modelKeys()
-      .then(found => alive && setHeld(found))
-      .catch(() => alive && setUnreadable(true))
-
-    return () => {
-      alive = false
-    }
-  }, [])
-
-  const onKey = Object.values(plans.agents).filter(agent => agent.on === 'key')
-  const rows = MODEL_PROVIDERS.filter(provider => held?.includes(provider.id))
-
-  return (
-    <Card
-      action={
-        <button className="text-small font-bold underline underline-offset-2" onClick={() => goTo(ENGINE_KEYS)} type="button">
-          {text.key.add}
-        </button>
-      }
-      note={text.key.note}
-      title={text.key.title}
-    >
-      {held === null ? (
-        <p className="text-body text-ink-soft" role="status">
-          {unreadable ? text.key.unknown : text.loading}
-        </p>
-      ) : rows.length === 0 ? (
-        <p className="text-body text-ink-soft">{text.key.none}</p>
-      ) : (
-        <ul className="flex flex-col">
-          {rows.map(provider => (
-            <li className="flex flex-col gap-0.5 border-t border-line py-3 last:pb-0" key={provider.id}>
-              <span className="text-body-lg font-bold">{provider.name}</span>
-              <span className="text-small text-ink-soft">{text.key.has(onKey.filter(agent => agent.provider === provider.id).length)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
   )
 }
 

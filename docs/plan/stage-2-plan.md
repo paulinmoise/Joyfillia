@@ -42,7 +42,7 @@ As in stage 1: the step is built, its tests are written with it, it is tried on 
 
 ## Step 6. Keys and the model picker
 
-**Built.** Add, check and remove a key for each provider the engine knows; a custom provider. The engine's model picker in Joyfillia's look, with search and pinned models.
+**Done on 20 November 2026.** Add, check, replace and remove a key for four providers; any other provider stays in the engine's own settings. The model picker in Joyfillia's look, with search, pins and list prices. The list "How each Agent thinks" came with it.
 
 **Done when.** A wrong key is refused in plain words for each provider. An Agent is moved to another model and its next reply comes from it.
 

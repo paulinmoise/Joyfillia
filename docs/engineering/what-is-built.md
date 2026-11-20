@@ -481,3 +481,18 @@ None of the failures is in Joyfillia's own parts. A full run on a quiet computer
 The test Workspace, its Session, its files and the three counted hand-offs were removed again.
 
 **Known.** A hand-off started in the background counts as running for two hours, because nothing tells JoyBot when such a program ends. So after two background hand-offs no other starts for two hours. That was built so in the stage before; it is noted here because the trial met it.
+
+## Stage 2, step 6: keys and the model picker (20 November 2026)
+
+**Built** (add-on version 43).
+
+- **"On a key"** on the AI accounts page: each provider the Company has a key for, whether its key still answers ("Working", "The key does not answer. Check it.", or "Could not be asked right now"), how many Agents think on it, and what it cost today. "Check" asks the provider again. A kept key is asked about at most every quarter of an hour; only a fingerprint of it is remembered, never the key.
+- **"Add a key"** and **"Replace"**: a dialog for OpenRouter, Anthropic, OpenAI and Gemini. The provider is asked first, at its own fixed address; only a key it knows is handed to the engine's key store. The field hides what is typed. Any other provider is still added in the engine's own settings, one press away.
+- **"Remove"**, after a question that says how many Agents think on that key.
+- **"How each Agent thinks"**: every Agent with "On your plan / On a key" and, on a key, its model. This is the "Agent's own page" of the design: Joyfillia has no page for one Agent yet, so the choice for all of them is in one list.
+- **The model picker**: search, the models the Company's keys offer (the engine's own list), pinned ones first, and each model's list price for a million tokens in and out. No price is shown where none is known.
+- Doors: `/keys`, `/keys/check` (now for the four providers), `/models/prices`.
+
+**Tried on the real app.** The Owner's real key showed "Working", four Agents and today's amount. A key that Anthropic cannot know was refused in plain words and was not kept. The picker listed 75 models with their prices; a search narrowed them. One Agent was moved to another model: its next reply was counted in the books under the new model. It was moved back and the test message taken out of its conversation again.
+
+**Not tried on the real app.** "Remove", because the only key is the Owner's real one (it uses the engine's own door, as the email key of stage 1 does). A second provider's real key. Pins across a restart of the app.

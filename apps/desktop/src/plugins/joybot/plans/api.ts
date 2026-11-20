@@ -70,7 +70,51 @@ const toProgram = (wire: WireProgram): Program => ({
   handoffsToday: wire.handoffs_today
 })
 
+/** A model provider the Company has a key for. The key itself is never sent to the screens. */
+export interface KeyProvider {
+  id: string
+  name: string
+  /** Whether its provider still knows the key; 'unchecked' when it could not be asked. */
+  state: 'ok' | 'refused' | 'unchecked'
+  /** The Agents that think on it, by id. */
+  agents: string[]
+  /** Dollars today, priced calls only. */
+  spentToday: number
+}
+
+/** A provider a key can be added for, with the name the engine reads its key from. */
+export interface KnownProvider {
+  id: string
+  name: string
+  keyName: string
+}
+
+export interface ModelKeys {
+  providers: KeyProvider[]
+  known: KnownProvider[]
+}
+
+interface WireKeys {
+  providers: (Omit<KeyProvider, 'spentToday'> & { spent_today: number })[]
+  known: { id: string; name: string; key_name: string }[]
+}
+
 export const plansApi = {
+  /** `fresh` asks each provider again about its key. */
+  async keys(todayFrom: string, fresh = false): Promise<ModelKeys> {
+    const wire = await call<WireKeys>(withQuery('/keys', { today_from: todayFrom, fresh: fresh ? 'true' : undefined }))
+
+    return {
+      providers: wire.providers.map(({ spent_today, ...provider }) => ({ ...provider, spentToday: spent_today })),
+      known: wire.known.map(known => ({ id: known.id, name: known.name, keyName: known.key_name }))
+    }
+  },
+
+  /** Asks the provider whether it knows a key that was typed, before it is kept. */
+  async checkKey(provider: string, key: string): Promise<'ok' | 'refused' | 'unchecked'> {
+    return (await call<{ result: 'ok' | 'refused' | 'unchecked' }>('/keys/check', { method: 'POST', body: { provider, key } })).result
+  },
+
   /** `todayFrom` is local midnight as a UTC time. `fresh` asks the programs again and not from memory. */
   async plans(todayFrom: string, fresh = false): Promise<Plans> {
     const wire = await call<WirePlans>(withQuery('/plans', { today_from: todayFrom, fresh: fresh ? 'true' : undefined }))

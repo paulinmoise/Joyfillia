@@ -612,9 +612,53 @@ def set_agent_email(agent_id: str, change: dict = Body(...)) -> dict:
 def check_a_key(payload: dict = Body(...)) -> dict:
     """Ask the provider whether it knows a model key, before the key is kept. The key goes to that
     provider and nowhere else: it is not written down, and not put in any answer or note."""
-    if payload.get("provider") != "openrouter":
-        raise HTTPException(status_code=422, detail="That provider's keys cannot be checked from here.")
-    return {"result": _part("keycheck").check_openrouter(payload.get("key"))}
+    with _refusals():
+        try:
+            return {"result": _part("keycheck").check(payload.get("provider"), payload.get("key"))}
+        except LookupError as unknown:
+            raise ValueError(str(unknown)) from None
+
+
+def _kept_key(names: tuple[str, ...]) -> str | None:
+    """The Company's key under the first of those names that is set, as the engine itself reads it.
+    It leaves this file only towards its own provider."""
+    from hermes_cli.config import get_env_value_prefer_dotenv
+    from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+
+    token = set_hermes_home_override(str(_root()))
+    try:
+        for name in names:
+            value = get_env_value_prefer_dotenv(name)
+            if value and value.strip():
+                return value.strip()
+        return None
+    finally:
+        reset_hermes_home_override(token)
+
+
+@router.get("/keys")
+def model_keys(today_from: str = Query(..., description="Local midnight, as a UTC time."), fresh: bool = False) -> dict:
+    """The model providers the Company has a key for: whether each key still answers, which Agents
+    think on it, and what it cost today. No key is in the answer."""
+    keycheck = _part("keycheck")
+    thinking = _thinking(_part("attach").agent_homes(_root()))
+    with _store() as store:
+        spent = _part("books").Books(store).spent_by_provider(since=today_from)
+    found = []
+    for provider_id, provider in keycheck.PROVIDERS.items():
+        try:
+            state = keycheck.state(provider_id, _kept_key(provider.key_names), fresh=fresh)
+        except Exception:
+            state = keycheck.UNCHECKED
+        if state == "none":
+            continue
+        names = {provider_id, *provider.spend_names}
+        found.append({
+            "id": provider_id, "name": provider.name, "state": state,
+            "agents": sorted(agent for agent, how in thinking.items() if how["on"] == "key" and how["provider"] in names),
+            "spent_today": sum(amount for name, amount in spent.items() if name in names),
+        })
+    return {"providers": found, "known": [{"id": key, "name": value.name, "key_name": value.key_names[0]} for key, value in keycheck.PROVIDERS.items()]}
 
 
 @router.get("/agents/{agent_id}/reads-only")
@@ -636,6 +680,37 @@ def set_reads_only(agent_id: str, change: dict = Body(...)) -> dict:
     with _store() as store:
         _part("books").Books(store).set_setting(key, "1" if wanted else None)
     return {"agent": agent_id, "reads_only": wanted}
+
+
+_MOST_MODELS = 300
+
+
+def _list_price(model: str, provider: str) -> dict | None:
+    """The engine's own list price of a model, in dollars for a million tokens in and out. None
+    when it knows none: never shown as $0."""
+    from agent.usage_pricing import get_pricing_entry
+
+    entry = get_pricing_entry(model, provider=provider)
+    if entry is None or entry.input_cost_per_million is None or entry.output_cost_per_million is None:
+        return None
+    if getattr(entry, "source", "") in ("none", "subscription_included"):
+        return None
+    return {"in": float(entry.input_cost_per_million), "out": float(entry.output_cost_per_million)}
+
+
+@router.post("/models/prices")
+def model_prices(asked: dict = Body(...)) -> dict:
+    """What each of those models costs at its provider's list price, for the model picker."""
+    provider, models = asked.get("provider"), asked.get("models")
+    if not isinstance(provider, str) or not isinstance(models, list) or not all(isinstance(model, str) for model in models):
+        raise HTTPException(status_code=422, detail="Prices are asked for a provider and a list of models.")
+    prices: dict[str, dict | None] = {}
+    for model in models[:_MOST_MODELS]:
+        try:
+            prices[model] = _list_price(model, provider)
+        except Exception:
+            prices[model] = None
+    return {"prices": prices}
 
 
 # ── AI accounts: the Owner's own plans ───────────────────────────────────────

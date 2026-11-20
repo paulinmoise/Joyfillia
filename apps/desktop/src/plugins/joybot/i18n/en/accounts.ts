@@ -50,9 +50,64 @@ export const accounts = {
     title: 'On a key',
     note: 'You pay the provider for what your Agents use. Budgets count it.',
     add: 'Add a key',
-    has: (count: number) => `Has a key · ${agents(count)}`,
+    working: (count: number) => `Working · ${agents(count)}`,
+    refused: 'The key does not answer. Check it.',
+    unchecked: (count: number) => `Could not be asked right now · ${agents(count)}`,
+    today: (amount: string) => `${amount} today`,
+    check: 'Check',
+    replace: 'Replace',
+    remove: 'Remove',
+    removeAsk: (name: string, count: number) =>
+      count === 0
+        ? `Remove the ${name} key from this computer?`
+        : `Remove the ${name} key? ${agents(count)} ${count === 1 ? 'thinks' : 'think'} on it and will stop answering.`,
+    removeYes: 'Remove the key',
+    keep: 'Keep it',
     none: 'No key yet. Add one for work that sends.',
-    unknown: 'Your keys cannot be read right now.'
+    unknown: 'Your keys cannot be read right now.',
+    failed: "That didn't work. Try again.",
+    dialog: {
+      title: 'Add a key',
+      lead: 'The key goes straight to the engine on this computer and is never shown again.',
+      provider: 'Provider',
+      key: 'Key',
+      placeholder: 'Paste the key',
+      save: 'Check and save',
+      checking: 'Asking the provider…',
+      cancel: 'Cancel',
+      empty: 'Paste a key first.',
+      refused: (name: string) => `${name} does not know this key. Check it and paste it again.`,
+      unchecked: (name: string) => `${name} could not be asked right now, so the key was not kept. Try again in a moment.`,
+      notSaved: 'The key was not kept. Try again.',
+      other: 'Another provider',
+      otherNote: 'Any other provider is added in the engine settings.'
+    }
+  },
+  agents: {
+    title: 'How each Agent thinks',
+    note: 'A change takes effect with the Agent’s next Session.',
+    plan: 'On your plan',
+    key: 'On a key',
+    choose: (name: string) => `How ${name} thinks`,
+    onPlan: 'ChatGPT plan · works in its folder, sends nothing',
+    model: (model: string) => `${model} · change`,
+    noModel: 'No model yet · choose one',
+    runs: (n: number) => `${n} ${n === 1 ? 'run' : 'runs'} today`,
+    next: (name: string) => `Done. ${name} thinks that way from its next Session.`,
+    planFirst: 'To put an Agent on your plan, sign in to it above first.',
+    picker: {
+      title: (name: string) => `A model for ${name}`,
+      lead: 'The models your keys offer. Prices are for a million tokens, at the provider’s list price.',
+      search: 'Search the models',
+      list: 'Models',
+      costs: (provider: string, price: string) => `${provider} · ${price}`,
+      pin: (model: string) => `Pin ${model}`,
+      unpin: (model: string) => `Unpin ${model}`,
+      none: 'No model by that name.',
+      noKey: 'There is no key yet. Add one first.',
+      unknown: 'The models cannot be read right now.',
+      note: 'Pinned models stay at the top.'
+    }
   },
   starts: {
     title: 'A new Agent starts',

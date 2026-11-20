@@ -1153,3 +1153,107 @@ def test_taking_joyfillia_out_moves_the_agents_back_and_removes_its_folder(clien
 
     assert model_of(frank) == KEY_MODEL
     assert not folder.exists()
+
+
+# ── AI accounts: the keys ────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def kept_keys(monkeypatch):
+    """The Company's keys, by the name the engine reads each from, and what each provider says."""
+    keycheck = api._part("keycheck")
+    keys: dict[str, str] = {}
+    says = {"https://openrouter.ai/api/v1/key": 200, "https://api.anthropic.com/v1/models": 401}
+    asked: list[str] = []
+    monkeypatch.setattr(api, "_kept_key", lambda names: next((keys[name] for name in names if name in keys), None))
+    monkeypatch.setattr(keycheck, "_status", lambda url, key, timeout_s: (asked.append(url), says[url])[1])
+    monkeypatch.setattr(keycheck, "_asked", {})
+    return keys, asked
+
+
+def keys_of(client, **more):
+    return client.get("/keys", params={"today_from": TODAY_FROM, **more}).json()
+
+
+def test_a_company_with_no_key_has_no_provider_on_the_page_and_none_is_asked(client, root, kept_keys):
+    _, asked = kept_keys
+
+    body = keys_of(client)
+
+    assert body["providers"] == []
+    assert [known["id"] for known in body["known"]] == ["openrouter", "anthropic", "openai-api", "gemini"]
+    assert body["known"][0] == {"id": "openrouter", "name": "OpenRouter", "key_name": "OPENROUTER_API_KEY"}
+    assert asked == []
+
+
+def test_each_key_says_whether_it_answers_who_thinks_on_it_and_what_it_cost_today(client, root, kept_keys, programs):
+    keys, _ = kept_keys
+    keys.update(OPENROUTER_API_KEY="sk-or-v1-good", ANTHROPIC_API_KEY="sk-ant-old")
+    thinking_on_a_key(root, "default")
+    thinking_on_a_key(root, "frank")
+    thinking_on_a_key(root, "shema")
+    client.put("/agents/shema/thinks", json={"on": "plan"})
+    store = BrainStore(root / "joybot")
+    books = api._part("books").Books(store)
+    books.record_spend(call_id="c1", agent="frank", kind="turn", model="m", provider="openrouter", tokens={}, cost_usd=0.4, billing="priced")
+    books.record_spend(call_id="c2", agent="frank", kind="turn", model="m", provider="openrouter", tokens={}, cost_usd=0.02, billing="priced")
+    store.close()
+
+    body = keys_of(client)
+
+    assert body["providers"] == [
+        {"id": "openrouter", "name": "OpenRouter", "state": "ok", "agents": ["default", "frank"], "spent_today": pytest.approx(0.42)},
+        {"id": "anthropic", "name": "Anthropic", "state": "refused", "agents": [], "spent_today": 0},
+    ]
+    assert "sk-or-v1-good" not in client.get("/keys", params={"today_from": TODAY_FROM}).text
+
+
+def test_a_kept_key_is_asked_about_again_only_when_the_owner_says_check(client, root, kept_keys):
+    keys, asked = kept_keys
+    keys.update(OPENROUTER_API_KEY="sk-or-v1-good")
+
+    keys_of(client)
+    keys_of(client)
+    assert len(asked) == 1
+
+    keys_of(client, fresh="true")
+    assert len(asked) == 2
+
+
+def test_a_typed_key_of_any_known_provider_is_checked_before_it_is_kept(client, kept_keys):
+    assert client.post("/keys/check", json={"provider": "anthropic", "key": "sk-ant-typed"}).json() == {"result": "refused"}
+    assert client.post("/keys/check", json={"provider": "openrouter", "key": "sk-or-typed"}).json() == {"result": "ok"}
+
+
+# ── the model picker's prices ────────────────────────────────────────────────
+
+
+def test_each_model_has_its_list_price_or_none_and_never_zero_for_unknown(client, monkeypatch):
+    from decimal import Decimal
+    from types import SimpleNamespace
+
+    known = {
+        "a/cheap": SimpleNamespace(input_cost_per_million=Decimal("0.25"), output_cost_per_million=Decimal("1.5"), source="provider_models_api"),
+        "a/half": SimpleNamespace(input_cost_per_million=Decimal(1), output_cost_per_million=None, source="provider_models_api"),
+        "a/included": SimpleNamespace(input_cost_per_million=Decimal(0), output_cost_per_million=Decimal(0), source="subscription_included"),
+    }
+
+    def entry(model, provider=None):
+        assert provider == "openrouter"
+        if model == "a/broken":
+            raise RuntimeError("no price list")
+        return known.get(model)
+
+    import agent.usage_pricing as pricing
+
+    monkeypatch.setattr(pricing, "get_pricing_entry", entry)
+
+    asked = {"provider": "openrouter", "models": ["a/cheap", "a/half", "a/included", "a/unknown", "a/broken"]}
+    body = client.post("/models/prices", json=asked).json()
+
+    assert body == {"prices": {"a/cheap": {"in": 0.25, "out": 1.5}, "a/half": None, "a/included": None, "a/unknown": None, "a/broken": None}}
+
+
+def test_prices_are_asked_for_a_provider_and_a_list(client):
+    assert client.post("/models/prices", json={"provider": "openrouter", "models": "a/cheap"}).status_code == 422
+    assert client.post("/models/prices", json={"models": ["a/cheap"]}).status_code == 422

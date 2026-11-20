@@ -55,14 +55,6 @@ export const STARTER_MODEL = {
   keysPage: 'https://openrouter.ai/keys'
 } as const
 
-/** The model providers whose keys the AI accounts page shows, with the names the engine reads each key from. */
-export const MODEL_PROVIDERS = [
-  { id: 'openrouter', name: 'OpenRouter', keyNames: ['OPENROUTER_API_KEY'] },
-  { id: 'anthropic', name: 'Anthropic', keyNames: ['ANTHROPIC_API_KEY'] },
-  { id: 'openai-api', name: 'OpenAI', keyNames: ['OPENAI_API_KEY'] },
-  { id: 'gemini', name: 'Gemini', keyNames: ['GOOGLE_API_KEY', 'GEMINI_API_KEY'] }
-] as const
-
 /** What the provider said of a key: it knows it, it does not, or it could not be asked. */
 export type KeyCheck = 'ok' | 'refused' | 'unchecked'
 
@@ -111,11 +103,37 @@ export const keysApi = {
     )
   },
 
-  /** The ids of the model providers the Company has a key for. No key ever comes back. */
-  async modelKeys(): Promise<string[]> {
-    const listed = await engine()<null | Record<string, { is_set?: boolean }>>({ path: KEYS_PATH, profile: FIRST_AGENT })
+  /** Hands a model key to the engine, for the whole Company. Rejects without repeating the key. */
+  async saveModelKey(keyName: string, key: string): Promise<void> {
+    const value = key.trim()
 
-    return MODEL_PROVIDERS.filter(provider => provider.keyNames.some(name => listed?.[name]?.is_set === true)).map(provider => provider.id)
+    if (!value) {
+      throw new Error('the model key is empty')
+    }
+
+    await change({ path: KEYS_PATH, method: 'PUT', body: { key: keyName, value }, profile: FIRST_AGENT, priority: 'foreground' }, 'save the model key')
+  },
+
+  async removeModelKey(keyName: string): Promise<void> {
+    await change({ path: KEYS_PATH, method: 'DELETE', body: { key: keyName }, profile: FIRST_AGENT, priority: 'foreground' }, 'remove the model key')
+  },
+
+  /** The providers the Company can use, each with the models it offers, as the engine lists them for that Agent. */
+  async modelOptions(agentId: string): Promise<{ slug: string; name: string; authenticated?: boolean; models?: string[] }[]> {
+    const answer = await engine()<{ providers?: { slug: string; name: string; authenticated?: boolean; models?: string[] }[] }>({
+      path: '/api/model/options',
+      profile: agentId
+    })
+
+    return answer?.providers ?? []
+  },
+
+  /** Gives that Agent another model on a key. It takes effect with the Agent's next Session. */
+  async setModel(agentId: string, provider: string, model: string): Promise<void> {
+    await change(
+      { path: '/api/model/set', method: 'POST', body: { scope: 'main', provider, model }, profile: agentId, priority: 'foreground' },
+      'take the model'
+    )
   },
 
   /** Whether that Agent has an AgentMail key. The key itself never comes back. */

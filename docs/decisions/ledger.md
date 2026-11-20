@@ -230,6 +230,10 @@ Ruling (made for the Owner): a hand-off to Claude Code needs no Approval only wh
 
 Ruling (made for the Owner): three hand-offs to Claude Code were started on his Claude plan to try step 7 on the real app, and one by hand before it. Cost if wrong: a little of his plan's use for the day.
 
+Ruling (made for the Owner): keys are added on the AI accounts page for four providers (OpenRouter, Anthropic, OpenAI, Gemini). The design also named "a custom provider"; that one stays in the engine's own settings, linked from the dialog, because it needs an address and a way of talking, not only a key. Cost if wrong: an Owner with another provider sees the engine's plainer page for that one step.
+
+Ruling (made for the Owner): "how each Agent thinks" is one list on the AI accounts page. The design said "in the Agent's own page", and Joyfillia has no page for one Agent yet. Cost if wrong: the list moves to that page when it exists.
+
 ## Open
 
 - The Owner's own first run on a new data folder, with his key, timed against 15 minutes (step 8 of [the plan](../plan/stage-1-plan.md)). The builder's trial of the same path is in [what is built](../engineering/what-is-built.md#stage-1-the-trial-of-the-first-run-path-20-november-2026).
