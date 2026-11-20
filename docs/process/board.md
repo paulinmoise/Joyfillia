@@ -15,10 +15,10 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 007 | [The guard asks before an Agent writes in a folder's hidden history](briefs/007-guard-the-folders-history.md) | Opus 5.5, high | local, own worktree | thr_f8yhuj6uyg | done | two checks in the brief | 21 November 2026: after send back 2, 1,830 add-on tests pass, engine untouched, N1 to N3 checked by hand | `3ced8d1cff` |
 | 008 | [Save and share, on screen](briefs/008-save-and-share-panel.md) | Opus 5.5, medium | local, own worktree | thr_uc89v5sayz | done | two checks in the brief, then the real app | 21 November 2026: typecheck, lint, 1,048 screen tests, real app beside JF-11 | `80c9c97426` |
 | 009 | [Security review of 007](briefs/009-review-guard-the-folders-history.md) | Sonnet 5.5, high | local, own worktree | thr_ir2rf9r46g | verified | a finding list, heading by heading | 21 November 2026: F1, F2, F3, F10 reproduced | |
-| 010 | [A copy of a folder, and merging it back](briefs/010-copies-and-merge.md) | Opus 5.5, high | local, own worktree | thr_e7en924j7r | reported, waits for review 013 | three checks in the brief | | `529cee0d72` |
+| 010 | [A copy of a folder, and merging it back](briefs/010-copies-and-merge.md) | Opus 5.5, high | local, own worktree | thr_e7en924j7r | sent back (1) | three checks in the brief | 21 November 2026: 1,872 add-on tests pass, engine untouched; review 013 found findings 1 to 10, sent back | `529cee0d72` |
 | 011 | [The history check after an Agent's tool call](briefs/011-history-check-after-a-turn.md) | Opus 5.5, high | local, own worktree | thr_kvawizwzrp | sent back (1) | three checks in the brief | 21 November 2026: review 012 found F1 to F11, sent back | `3ae48c037c` |
 | 012 | [Security review of 011](briefs/012-review-history-check.md) | Sonnet 5.5, high | local, own worktree | thr_9kfs6madbu | verified | a finding list, heading by heading | | |
-| 013 | [Security review of 010](briefs/013-review-copies-and-merge.md) | Sonnet 5.5, high | local, own worktree | | briefed | a finding list, heading by heading | | |
+| 013 | [Security review of 010](briefs/013-review-copies-and-merge.md) | Sonnet 5.5, high | local, own worktree | thr_j9qvjn99eu | verified | a finding list, heading by heading | | |
 
 ## Scheduled jobs
 
