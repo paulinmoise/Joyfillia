@@ -7,7 +7,6 @@ export const roadmap = {
   priorities: { must: 'Must-have', nice: 'Nice-to-have', considering: 'Considering', unlikely: 'Unlikely' },
   anyPriority: 'Any priority',
   priorityFilter: 'Show cards of priority',
-  search: 'Search',
   newCard: 'New card',
   tidy: 'Tidy',
   tidySent: 'Your Chief of Staff is tidying the board, and will say what it moved.',

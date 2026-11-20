@@ -1,4 +1,5 @@
 import { type FormEvent, type ReactNode, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import { faceOf, type JoyAgent } from '../agents'
 import type { Workspace } from '../brain/api'
@@ -8,6 +9,7 @@ import { type Card, type CardFields, type Column, COLUMNS, PRIORITIES, type Prio
 import { byColumn, DONE_SHOWN, type Filter, needYou } from '../roadmap/model'
 import { handToSession, tidy } from '../roadmap/session'
 import { useRoadmap } from '../roadmap/useRoadmap'
+import { useBarSlot } from '../shell/barSlot'
 import { usePlace } from '../shell/place'
 import { useAllWorkspaces } from '../shell/workspaces'
 import { cn } from '../ui/cn'
@@ -16,7 +18,7 @@ import { Button } from '../ui/components/Button'
 import { ChoiceChips } from '../ui/components/Controls'
 import { Dialog } from '../ui/components/Dialog'
 import { Glass } from '../ui/components/Glass'
-import { IconCheck, IconChevronDown, IconGrid, IconPlus, IconSearch } from '../ui/components/icons'
+import { IconCheck, IconChevronDown, IconPlus } from '../ui/components/icons'
 import { Mascot } from '../ui/mascots/Mascot'
 
 type Who = Pick<JoyAgent, 'mascot' | 'name'>
@@ -37,7 +39,7 @@ export function Roadmap() {
   const workspace = place === 'home' ? null : (workspaces.find(candidate => candidate.id === place) ?? null)
   const { agents } = useAgents()
   const { cards, unreachable, refresh } = useRoadmap(workspace?.id ?? null)
-  const [filter, setFilter] = useState<Filter>({ priority: 'any', query: '' })
+  const [filter, setFilter] = useState<Filter>({ priority: 'any' })
   const [editing, setEditing] = useState<'new' | Card | null>(null)
   const [showAllDone, setShowAllDone] = useState(false)
   const [notice, setNotice] = useState('')
@@ -81,17 +83,12 @@ export function Roadmap() {
 
   return (
     <Frame>
-      <Glass className="flex flex-wrap items-center gap-3 px-3 py-2.5" level="hero">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-tile bg-ink text-on-ink">
-          <IconGrid size={20} />
-        </span>
-        <h1 className="font-display text-heading font-semibold tracking-title">{text.title}</h1>
-        <p className="min-w-0 flex-1 border-l border-ink/12 pl-3 text-body-lg text-ink-soft">{text.subtitle}</p>
+      <Controls>
         <label className="relative flex items-center">
           <span className="sr-only">{text.priorityFilter}</span>
           <select
-            className="h-10 appearance-none rounded-full bg-ink/6 pr-9 pl-4 text-body font-bold outline-none"
-            onChange={event => setFilter(current => ({ ...current, priority: event.target.value as Filter['priority'] }))}
+            className="h-10 appearance-none rounded-field bg-ink/6 pr-9 pl-3.5 text-body font-bold outline-none hover:bg-ink/10"
+            onChange={event => setFilter({ priority: event.target.value as Filter['priority'] })}
             value={filter.priority}
           >
             <option value="any">{text.anyPriority}</option>
@@ -110,18 +107,7 @@ export function Roadmap() {
           <IconPlus size={16} />
           {text.newCard}
         </Button>
-        <label className="glass-field flex h-10 w-[220px] items-center gap-2 rounded-full px-3.5">
-          <IconSearch className="shrink-0 text-ink-soft" size={16} />
-          <input
-            aria-label={text.search}
-            className="min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-placeholder"
-            onChange={event => setFilter(current => ({ ...current, query: event.target.value }))}
-            placeholder={text.search}
-            type="search"
-            value={filter.query}
-          />
-        </label>
-      </Glass>
+      </Controls>
 
       {unreachable && cards !== null && <Notice>{text.stale}</Notice>}
       {notice && <Notice>{notice}</Notice>}
@@ -140,7 +126,7 @@ export function Roadmap() {
             </Glass>
           )}
 
-          <div className="grid min-h-0 flex-1 grid-cols-5 gap-3.5">
+          <div className="grid min-h-0 flex-1 grid-cols-[1fr_1fr_1fr_1.4fr_1fr] gap-3.5">
             {COLUMNS.map(column => (
               <ColumnPanel
                 column={column}
@@ -246,7 +232,7 @@ function CardTile({
         </p>
       )}
       {card.column === 'testing' && (
-        <div className="flex flex-wrap gap-2 pt-1">
+        <div className="flex flex-nowrap gap-2 pt-1">
           <Button onClick={onTry} size="md">
             {text.tryIt}
           </Button>
@@ -418,6 +404,14 @@ function CardDialog({
       </form>
     </Dialog>
   )
+}
+
+/** The page's own controls. In the app's one bar, beside the page's name, as the drawing has them;
+ *  in a row of their own when no bar is on screen. */
+function Controls({ children }: { children: ReactNode }) {
+  const slot = useBarSlot()
+
+  return slot ? createPortal(children, slot) : <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">{children}</div>
 }
 
 function Frame({ children }: { children: ReactNode }) {

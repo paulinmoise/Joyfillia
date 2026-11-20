@@ -6,17 +6,10 @@ export const DONE_SHOWN = 4
 
 export interface Filter {
   priority: 'any' | Priority
-  query: string
 }
 
 export function matches(card: Card, filter: Filter): boolean {
-  if (filter.priority !== 'any' && card.priority !== filter.priority) {
-    return false
-  }
-
-  const words = filter.query.trim().toLowerCase()
-
-  return !words || [card.title, card.text, card.area].some(field => field.toLowerCase().includes(words))
+  return filter.priority === 'any' || card.priority === filter.priority
 }
 
 /** The cards of each column, in the order the engine gave them (the latest changed first). */

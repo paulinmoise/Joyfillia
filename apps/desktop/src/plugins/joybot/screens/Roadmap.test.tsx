@@ -19,6 +19,8 @@ vi.mock('../shell/place', () => ({ usePlace: () => where.place }))
 vi.mock('../shell/workspaces', () => ({ useAllWorkspaces: () => where.workspaces }))
 vi.mock('../ui/mascots/Mascot', () => ({ Mascot: ({ name }: { name: string }) => <span data-mascot={name} /> }))
 
+import { setBarSlot } from '../shell/barSlot'
+
 import { Roadmap } from './Roadmap'
 
 const agent = (id: string, name: string, mascot: JoyAgent['mascot'] = 'frank'): JoyAgent => ({
@@ -190,18 +192,43 @@ describe('the Roadmap', () => {
     )
   })
 
-  it('filters by priority and by words', () => {
+  it('filters by priority', () => {
     showing([card('Gift cards', { priority: 'unlikely' }), card('Order form', { priority: 'must' })])
     render(<Roadmap />)
 
     fireEvent.change(screen.getByLabelText('Show cards of priority'), { target: { value: 'must' } })
     expect(screen.queryByText('Gift cards')).toBeNull()
     expect(screen.getByText('Order form')).toBeTruthy()
+  })
 
-    fireEvent.change(screen.getByLabelText('Show cards of priority'), { target: { value: 'any' } })
-    fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'gift' } })
-    expect(screen.getByText('Gift cards')).toBeTruthy()
-    expect(screen.queryByText('Order form')).toBeNull()
+  it('puts its controls in the app bar when the bar is on screen, and draws no bar of its own', () => {
+    const slot = document.createElement('div')
+    document.body.appendChild(slot)
+    setBarSlot(slot)
+    showing([card('Gift cards')])
+
+    try {
+      render(<Roadmap />)
+
+      expect(within(slot).getByRole('button', { name: 'Tidy' })).toBeTruthy()
+      expect(within(slot).getByRole('button', { name: 'New card' })).toBeTruthy()
+      expect(within(slot).getByLabelText('Show cards of priority')).toBeTruthy()
+      expect(screen.queryByRole('heading', { name: 'Roadmap' })).toBeNull()
+    } finally {
+      cleanup()
+      setBarSlot(null)
+      slot.remove()
+    }
+  })
+
+  it('keeps Try it and Send back on one line, in a Testing column wider than the others', () => {
+    showing([card('Questions page', { column: 'testing' })])
+    render(<Roadmap />)
+
+    const buttons = within(column('Testing')).getByRole('button', { name: 'Try it' }).parentElement as HTMLElement
+    expect(buttons.className).toContain('flex-nowrap')
+    expect(within(buttons).getByRole('button', { name: 'Send back' })).toBeTruthy()
+    expect((column('Testing').parentElement as HTMLElement).className).toContain('grid-cols-[1fr_1fr_1fr_1.4fr_1fr]')
   })
 
   it('asks for a Workspace when the list shows Home', () => {

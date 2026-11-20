@@ -19,7 +19,7 @@ const card = (title: string, over: Partial<Card> = {}): Card => ({
   ...over
 })
 
-const ANY = { priority: 'any' as const, query: '' }
+const ANY = { priority: 'any' as const }
 
 describe('the Roadmap model', () => {
   it('puts each card in its column, and every column is there', () => {
@@ -37,9 +37,9 @@ describe('the Roadmap model', () => {
     expect(needYou(cards)).toBe(2)
   })
 
-  it('filters by priority and by words in the title, text or area', () => {
-    expect(matches(card('Gift cards', { priority: 'must' }), { priority: 'nice', query: '' })).toBe(false)
-    expect(matches(card('Gift cards', { area: 'sales' }), { priority: 'any', query: 'SALES' })).toBe(true)
-    expect(matches(card('Gift cards'), { priority: 'any', query: 'map' })).toBe(false)
+  it('filters by priority', () => {
+    expect(matches(card('Gift cards', { priority: 'must' }), { priority: 'nice' })).toBe(false)
+    expect(matches(card('Gift cards', { priority: 'must' }), { priority: 'must' })).toBe(true)
+    expect(matches(card('Gift cards', { priority: 'must' }), ANY)).toBe(true)
   })
 })
