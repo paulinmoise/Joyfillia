@@ -195,3 +195,41 @@ def _take_back(mission_id: int, ids: list[str], made: list[str], *, folder: str,
         books.set_state(mission_id, "stopped")
     except Exception:
         pass
+
+
+# ── bringing the work back ───────────────────────────────────────────────────
+
+LONGEST_LINE = 200
+"""As a save's line may be (`history.LONGEST_LINE`)."""
+
+
+def merge_done(seen: Any, *, folder: str, books: Any, copies: Any, names: Mapping[str, str]) -> dict:
+    """"Merge what is done": each worker whose Task the board says is done, and whose copy is still
+    there, is merged into the folder, one copy at a time, in the workers' order. What a worker left
+    unsaved in its copy is saved first, with a line naming it and its job. Nothing that is not done
+    is ever merged, nor is a worker the board cannot be read for.
+
+    Stops at the first clash: that copy is kept, the folder unchanged by it, and the clash comes back
+    with the worker it belongs to. A refusal before anything was merged is raised; one after it is
+    returned with what was merged before it."""
+    merged: list[int] = []
+    notes: list[str] = []
+    for kept, state in seen.tasks:
+        if not kept.copy or kept.copy_ended is not None or state is None or state.status != "done":
+            continue
+        name = names.get(kept.agent) or kept.agent
+        line = f"Work of {name}: {kept.title}"[:LONGEST_LINE]
+        try:
+            answer = copies.merge_copy(folder, kept.copy, line)
+        except ValueError as refused:
+            if not merged:
+                raise
+            return {"merged": merged, "clash": None, "notes": notes, "refused": str(refused)}
+        if not answer.get("merged"):
+            clash = {"position": kept.position, "agent": kept.agent, "title": kept.title, "files": answer.get("clash", [])}
+            return {"merged": merged, "clash": clash, "notes": notes}
+        books.end_copy(seen.mission.id, kept.position, "merged")
+        merged.append(kept.position)
+        if answer.get("note"):
+            notes.append(answer["note"])
+    return {"merged": merged, "clash": None, "notes": notes}

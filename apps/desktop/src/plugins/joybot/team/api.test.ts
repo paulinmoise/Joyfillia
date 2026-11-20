@@ -52,3 +52,13 @@ describe('teamApi.start', () => {
     expect(rest.mock.calls[1][1].body.line).toBe('Saved before the workers started')
   })
 })
+
+describe('teamApi.merge', () => {
+  it('asks the team’s own door and hands back what was merged and the clash', async () => {
+    const answer = { merged: [1], clash: null, notes: [] }
+    rest.mockResolvedValue(answer)
+
+    expect(await teamApi.merge(4)).toEqual(answer)
+    expect(rest).toHaveBeenCalledWith('/teams/4/merge?profile=default', { method: 'POST' })
+  })
+})

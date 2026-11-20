@@ -317,3 +317,93 @@ def test_copies_lie_inside_the_folder_and_are_named_from_the_mission_and_the_wor
     for one in copies.copies(str(cakes))["copies"]:
         assert Path(one["path"]).resolve().parent == (cakes / ".worktrees").resolve()
     assert os.path.isdir(cakes / ".worktrees" / "mission-1-2")
+
+
+# ── Merge what is done ───────────────────────────────────────────────────────
+
+
+def in_copy(cakes: Path, position: int) -> Path:
+    return cakes / ".worktrees" / f"mission-1-{position}"
+
+
+def team_of(client) -> dict:
+    return client.get("/missions/1").json()["team"]
+
+
+def test_merge_brings_in_each_finished_worker_and_leaves_the_unfinished_at_work(client, home, cakes, kb, conn):
+    started(client)
+    first, second = kept_tasks(home)
+    (in_copy(cakes, 1) / "pricing.html").write_text("<h1>Prices</h1>\n", encoding="utf-8")
+    finish(kb, conn, first.board_id)
+    start(kb, conn, second.board_id)
+    (in_copy(cakes, 2) / "faq.html").write_text("<h1>Questions</h1>\n", encoding="utf-8")
+
+    answer = client.post("/teams/1/merge")
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["merged"] == [1] and answer.json()["clash"] is None
+    assert (cakes / "pricing.html").read_text(encoding="utf-8") == "<h1>Prices</h1>\n"
+    assert not (cakes / "faq.html").exists()  # still at work: never merged
+    assert "Work of Frank: The pricing page" in git(cakes, "log", "--format=%s")
+    assert copy_names(cakes) == ["mission-1-2"]
+    assert [w["copy_ended"] for w in team_of(client)["workers"]] == ["merged", None]
+    assert client.get("/missions/1").json()["mission"]["state"] == "working"
+
+
+def test_merging_every_worker_finishes_the_team_as_accepted(client, home, cakes, kb, conn):
+    started(client)
+    (in_copy(cakes, 1) / "pricing.html").write_text("Prices\n", encoding="utf-8")
+    (in_copy(cakes, 2) / "faq.html").write_text("Questions\n", encoding="utf-8")
+    for task in kept_tasks(home):
+        finish(kb, conn, task.board_id)
+
+    assert client.post("/teams/1/merge").json()["merged"] == [1, 2]
+    assert client.get("/missions/1").json()["mission"]["state"] == "accepted"
+    assert copy_names(cakes) == []
+    assert git(cakes, "status", "--porcelain") == ""
+
+
+def test_a_clash_stops_the_merge_keeps_that_copy_and_names_its_worker(client, home, cakes, kb, conn):
+    started(client)
+    (in_copy(cakes, 1) / "prices.md").write_text("Sponge 11\nCarrot 12\nLemon 14\n", encoding="utf-8")
+    (in_copy(cakes, 2) / "prices.md").write_text("Sponge 15\nCarrot 12\nLemon 14\n", encoding="utf-8")
+    for task in kept_tasks(home):
+        finish(kb, conn, task.board_id)
+
+    answer = client.post("/teams/1/merge").json()
+
+    assert answer["merged"] == [1]
+    assert answer["clash"]["position"] == 2 and answer["clash"]["agent"] == "shema"
+    assert [one["path"] for one in answer["clash"]["files"]] == ["prices.md"]
+    assert (cakes / "prices.md").read_text(encoding="utf-8").startswith("Sponge 11")
+    assert copy_names(cakes) == ["mission-1-2"]
+    assert [w["copy_ended"] for w in team_of(client)["workers"]] == ["merged", None]
+
+
+def test_with_no_worker_finished_nothing_is_merged(client, home, cakes):
+    started(client)
+    (in_copy(cakes, 1) / "pricing.html").write_text("Prices\n", encoding="utf-8")
+
+    answer = client.post("/teams/1/merge")
+
+    assert answer.status_code == 200 and answer.json() == {"merged": [], "clash": None, "notes": []}
+    assert not (cakes / "pricing.html").exists()
+    assert copy_names(cakes) == ["mission-1-1", "mission-1-2"]
+
+
+def test_a_folder_with_unsaved_changes_is_refused_in_words_and_nothing_is_merged(client, home, cakes, kb, conn):
+    started(client)
+    for task in kept_tasks(home):
+        finish(kb, conn, task.board_id)
+    (cakes / "notes.md").write_text("mine\n", encoding="utf-8")
+
+    refused = client.post("/teams/1/merge")
+
+    assert refused.status_code == 422 and "unsaved changes" in refused.json()["detail"]
+    assert [w["copy_ended"] for w in team_of(client)["workers"]] == [None, None]
+
+
+def test_only_a_team_is_merged(client, home):
+    assert client.post("/teams/9/merge").status_code == 404
+    client.post("/missions", json={"sentence": "Compare suppliers", "workspace_id": 1, "lead": BOSS})
+    assert client.post("/teams/1/merge").status_code == 409

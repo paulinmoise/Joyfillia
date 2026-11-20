@@ -1,0 +1,166 @@
+import { type ReactNode, useEffect, useState } from 'react'
+
+import type { JoyAgent } from '../agents'
+import { t } from '../i18n'
+import { missionsApi, saidWhy } from '../missions/api'
+import { teamApi, type TeamWorker, workerState } from '../team/api'
+import { setClash, useClash } from '../team/clash'
+import { refreshTeams, type TeamAtWork } from '../team/useTeams'
+import { cn } from '../ui/cn'
+import { AGENT_BG } from '../ui/components/agentColor'
+import { AlertBadge } from '../ui/components/Badge'
+
+const text = t.team.panes
+
+/** A worker's state, with the clash the last merge stopped at: that worker needs the Owner. */
+function stateOf(worker: TeamWorker, clashedAt: null | number) {
+  return worker.position === clashedAt && !worker.copyEnded ? 'needsYou' : workerState(worker)
+}
+
+/**
+ * The Terminal tool of a Boss's Session (brief 016, JF-02): the Boss's pane in the main folder, with its
+ * own commands, and one pane per worker in its own copy, saying how far it is and what it said when it
+ * finished. A worker's own commands come in a later version (016b).
+ */
+export function TeamPanes({
+  boss,
+  bossDot,
+  bossName,
+  staff,
+  team
+}: {
+  /** The Boss's own commands. */
+  boss: ReactNode
+  /** The class that paints a dot in the Boss's colour. */
+  bossDot: string
+  bossName: string
+  staff: JoyAgent[]
+  team: TeamAtWork
+}) {
+  const clash = useClash(team.missionId)
+  const [said, setSaid] = useState<Record<number, string>>({})
+  // What each worker said is asked for again when any worker's state changes.
+  const states = team.team.workers.map(worker => `${worker.position}:${worker.status}`).join(' ')
+
+  useEffect(() => {
+    let current = true
+
+    missionsApi
+      .page(team.missionId)
+      .then(page => current && setSaid(Object.fromEntries(page.tasks.map(task => [task.position, task.now?.summary ?? '']))))
+      .catch(() => {
+        // Not known now: each pane says it has not said anything.
+      })
+
+    return () => {
+      current = false
+    }
+  }, [team.missionId, states])
+
+  return (
+    <div className="grid min-h-0 flex-1 auto-rows-fr grid-cols-2 gap-2.5 overflow-y-auto bg-canvas/40 p-2.5">
+      <Pane aside={text.mainFolder} dot={<span aria-hidden className={cn('size-2 shrink-0 rounded-full', bossDot)} />} title={text.boss(bossName)}>
+        {boss}
+      </Pane>
+      {team.team.workers.map(worker => {
+        const name = staff.find(agent => agent.id === worker.agent)?.name ?? worker.agent
+        const mascot = staff.find(agent => agent.id === worker.agent)?.mascot ?? 'frank'
+        const state = stateOf(worker, clash?.position ?? null)
+        const summary = said[worker.position]
+
+        return (
+          <Pane
+            aside={state === 'needsYou' || state === 'merged' || state === 'thrownAway' ? text[state] : text.ownCopy}
+            asideClass={state === 'needsYou' ? 'text-signal' : state === 'merged' ? 'text-ok' : undefined}
+            dot={state === 'needsYou' ? <AlertBadge /> : <span aria-hidden className={cn('size-2 shrink-0 rounded-full', AGENT_BG[mascot])} />}
+            key={worker.position}
+            loud={state === 'needsYou'}
+            title={text.worker(name, worker.title)}
+          >
+            <p className="font-sans text-caption font-bold text-on-ink-muted">{text.summary}</p>
+            <p className="pb-2 font-sans whitespace-pre-wrap">{summary || text.noSummary}</p>
+            <p className="font-sans text-caption text-on-ink-muted">{text.commandsLater}</p>
+          </Pane>
+        )
+      })}
+    </div>
+  )
+}
+
+function Pane({
+  aside,
+  asideClass,
+  children,
+  dot,
+  loud,
+  title
+}: {
+  aside: string
+  asideClass?: string
+  children: ReactNode
+  dot: ReactNode
+  loud?: boolean
+  title: string
+}) {
+  return (
+    <section aria-label={title} className={cn('flex min-h-[180px] flex-col overflow-hidden rounded-row bg-ink text-on-ink', loud && 'border-2 border-signal')}>
+      <header className="flex h-9 shrink-0 items-center gap-2 px-3.5 text-small">
+        {dot}
+        <span className="min-w-0 flex-1 truncate font-bold">{title}</span>
+        <span className={cn('shrink-0', asideClass ?? 'text-on-ink-muted')}>{aside}</span>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-3.5 pb-3 font-mono text-small leading-[19px]">{children}</div>
+    </section>
+  )
+}
+
+/** The foot of the team's Terminal tool: how many workers, how many merged or needing the Owner, and Merge what is done. */
+export function TeamFoot({ staff, team }: { staff: JoyAgent[]; team: TeamAtWork }) {
+  const clash = useClash(team.missionId)
+  const [merging, setMerging] = useState(false)
+  const [said, setSaid] = useState<null | { words: string; failed?: boolean }>(null)
+  const states = team.team.workers.map(worker => stateOf(worker, clash?.position ?? null))
+  const counts = text.counts(states.filter(state => state === 'merged').length, states.filter(state => state === 'needsYou').length)
+  const lead = staff.find(agent => agent.id === team.lead)?.mascot ?? 'frank'
+
+  const merge = async () => {
+    setMerging(true)
+    setSaid(null)
+
+    try {
+      const done = await teamApi.merge(team.missionId)
+
+      setClash(team.missionId, done.clash)
+      setSaid(
+        done.refused
+          ? { words: done.refused, failed: true }
+          : done.merged.length > 0
+            ? { words: [text.mergedSome(done.merged.length), ...done.notes].join(' ') }
+            : done.clash
+              ? null
+              : { words: text.nothingDone }
+      )
+      refreshTeams()
+    } catch (failed) {
+      setSaid({ words: saidWhy(failed) ?? text.mergeFailed, failed: true })
+    } finally {
+      setMerging(false)
+    }
+  }
+
+  return (
+    <>
+      <span aria-hidden className={cn('size-2 shrink-0 rounded-full', AGENT_BG[lead])} />
+      <p className="min-w-0 flex-1 truncate font-bold">{text.count(team.team.workers.length)}</p>
+      {said && (
+        <p className={cn('min-w-0 truncate', said.failed ? 'font-semibold text-stop-ink' : 'text-ink-soft')} role={said.failed ? 'alert' : 'status'}>
+          {said.words}
+        </p>
+      )}
+      {counts && <span className="shrink-0 text-ink-soft">{counts}</span>}
+      <button className="h-9 shrink-0 rounded-field bg-ink/6 px-4 text-small font-bold hover:bg-ink/10 disabled:opacity-50" disabled={merging} onClick={() => void merge()} type="button">
+        {merging ? text.merging : text.merge}
+      </button>
+    </>
+  )
+}

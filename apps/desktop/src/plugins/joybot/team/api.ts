@@ -28,6 +28,36 @@ export interface Team {
   workers: TeamWorker[]
 }
 
+/** One side of a clashing file, as the engine read it to be shown. */
+export interface ClashVersion {
+  is: 'not shown' | 'not text' | 'removed' | 'text' | 'too large'
+  text: null | string
+}
+
+/** A file changed both in the folder and in a worker's copy: the folder's version and the copy's. */
+export interface ClashFile {
+  path: string
+  folder: ClashVersion
+  copy: ClashVersion
+}
+
+/** The worker whose copy "Merge what is done" stopped at. */
+export interface TeamClash {
+  position: number
+  agent: string
+  title: string
+  files: ClashFile[]
+}
+
+/** What one "Merge what is done" did: the workers merged, in order, and the clash it stopped at. */
+export interface Merged {
+  merged: number[]
+  clash: null | TeamClash
+  notes: string[]
+  /** Why it stopped after merging some. */
+  refused?: string
+}
+
 /** A worker as the Owner left it in the dialog. */
 export interface StartWorker {
   agent: string
@@ -115,5 +145,10 @@ export const teamApi = {
     })
 
     return { missionId: wire.mission.id, team: toTeam(wire.team) }
+  },
+
+  /** "Merge what is done": every worker that is done, one copy at a time, stopping at the first clash. */
+  merge(missionId: number): Promise<Merged> {
+    return call<Merged>(`/teams/${missionId}/merge`, { method: 'POST' })
   }
 }

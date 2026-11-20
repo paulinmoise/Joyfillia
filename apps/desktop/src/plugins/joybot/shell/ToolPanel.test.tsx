@@ -227,3 +227,28 @@ describe('the heading of the Files tool', () => {
     expect(screen.getByRole('heading', { name: 'Files' })).toBeTruthy()
   })
 })
+
+describe('the Terminal of a Boss’s Session', () => {
+  const team = {
+    missionId: 7,
+    workspaceId: 4,
+    lead: 'frank',
+    sentence: 'Launch week',
+    team: {
+      bossSession: 'launch',
+      workers: [{ position: 1, agent: 'shema', title: 'Questions page', copy: 'mission-7-1', copyEnded: null, status: 'running' as const, failedReason: null }]
+    }
+  }
+
+  it('shows the team’s panes and foot in place of the Owner’s own terminal', () => {
+    hermes.useAgentWork.mockReturnValue({ changed: [], commands: [command()] })
+    show('terminal', { team })
+
+    expect(screen.getByRole('region', { name: 'Frank · Boss' })).toBeTruthy()
+    expect(screen.getByRole('log', { name: 'Frank’s commands' }).textContent).toContain('npm install')
+    expect(screen.getByRole('region', { name: 'shema · Questions page' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Merge what is done' })).toBeTruthy()
+    expect(screen.queryByTestId('own-terminal')).toBeNull()
+    expect(hermes.wantTerminal).not.toHaveBeenCalled()
+  })
+})

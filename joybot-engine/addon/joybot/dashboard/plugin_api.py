@@ -1347,10 +1347,7 @@ def start_a_team(asked: dict = Body(...)) -> dict:
     with _store() as store, _refusals():
         folder = _folder_of(store, workspace_id)
         workspace = next(found for found in store.workspaces() if found.id == workspace_id)
-        try:
-            names = {member.agent_id: member.name for member in _staff(store).all()}
-        except Exception:
-            names = {}  # the workers are then told the Boss by its id
+        names = _names(store)  # the workers are told the Boss by its id when no name can be read
         books = _mission_books(store)
         try:
             mission, _ = teams.start(
@@ -1363,6 +1360,33 @@ def start_a_team(asked: dict = Body(...)) -> dict:
             raise HTTPException(status_code=503, detail=teams.NO_BOARD) from None
         seen = _looked(books, mission.id, store)
         return {"mission": _mission_fields(seen.mission), "team": _team(seen)}
+
+
+def _names(store: Any) -> dict:
+    """Each Agent's name, by its id. Empty when the staff cannot be read: then ids stand in."""
+    try:
+        return {member.agent_id: member.name for member in _staff(store).all()}
+    except Exception:
+        return {}
+
+
+def _a_team(books: Any, mission_id: int, store: Any) -> tuple[Any, str]:
+    """A team as it is now, and its Workspace's folder. 404 for no Mission, 409 for one a Boss planned."""
+    seen = _looked(books, mission_id, store)
+    if not books.is_team(mission_id):
+        raise HTTPException(status_code=409, detail=f"Mission {mission_id} is not a team.")
+    return seen, _folder_of(store, seen.mission.workspace_id)
+
+
+@router.post("/teams/{mission_id}/merge")
+def merge_what_is_done(mission_id: int) -> dict:
+    """The Owner pressed "Merge what is done": every worker the board says is done is merged into the
+    folder, one copy at a time. The first clash stops it and comes back with its worker; nothing that
+    is not done is merged."""
+    with _store() as store, _refusals():
+        books = _mission_books(store)
+        seen, folder = _a_team(books, mission_id, store)
+        return _part("teams").merge_done(seen, folder=folder, books=books, copies=_part("history_copies"), names=_names(store))
 
 
 @router.post("/missions/{mission_id}/plan")
