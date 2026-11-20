@@ -15,7 +15,7 @@ How the app is put together is in [docs/engineering/foundations.md](docs/enginee
 6. **Nothing runs on sample data.** A part with no real source shows an empty state or is not shown.
 7. **No password, key or token** is printed, logged or written to a file by Joyfillia's code.
 8. **Nothing from another product**: no code, file, wording, drawing or name. Only MIT and Apache-2.0 code inside.
-9. **The app is Joyfillia; JoyBot is the staff of Agents.** The documents name no other product.
+9. **The app is Joyfillia; JoyBot is the staff of Agents.** The documents name no other product. The files of the building process (`CLAUDE.md`, `.claude/`, `docs/process/`) may name the tools the builders use.
 10. **Every decision is written in the ledger** the day it is made, as a `Ruling:` line with what it costs if wrong.
 
 ## Start the app from source (Windows, PowerShell)

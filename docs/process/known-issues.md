@@ -1,0 +1,66 @@
+# Known issues of the building process
+
+What costs time when building, each with how to spot it early. This page is the source of truth for the builders' tools and the process. What costs time in the app and the engine stays in [foundations](../engineering/foundations.md#what-costs-time-when-forgotten); it is not repeated here.
+
+## A new worktree cannot run the checks
+
+- **Symptom:** in a fresh worktree `pnpm run typecheck` or `vitest` fails at once: no `node_modules`.
+- **Cause:** a worktree is a bare copy of the files. Nothing installed comes with it.
+- **Fix:** from the worktree's root, with the tools active, `pnpm install --frozen-lockfile`. It took 4 minutes on 20 November 2026 and downloads everything again.
+- **Spot it early:** a brief whose check needs the app's tests says so under "Constraints", and the worker installs first. A job on documents or on the add-on alone needs no install.
+
+## The tools do not activate without the data folder's place
+
+- **Symptom:** `. .\activate.ps1` installs the pinned tools a second time, under the person's own folder, or `pnpm` is refused.
+- **Cause:** `HERMES_HOME` and `HERMES_RUNTIME_DIR` must be set before activation ([JOYFILLIA.md](../../JOYFILLIA.md)). The place of the data folder is not written in this repository.
+- **Fix:** a local thread reads the place from the builder's own memory notes and sets both variables first. Never write the place in a brief, a report or a commit.
+- **Spot it early:** `$env:HERMES_HOME` is empty.
+
+## The commit hook fails without the tools
+
+- **Symptom:** a commit that holds a `.py`, `.ts` or `.tsx` file stops with "just: command not found".
+- **Cause:** the hook lints staged code with the pinned tools, which exist only in a shell where `activate.ps1` has run.
+- **Fix:** commit from that shell. Never pass `--no-verify`.
+- **Spot it early:** the job changes code and the thread has not activated the tools. A commit of documents alone does not start the hook.
+
+## Two test runs at once fail each other
+
+- **Symptom:** tests of the engine's app run out of time or fail, and pass when run again alone.
+- **Cause:** the runs share one computer; on 20 November 2026 a full run under load had four such failures.
+- **Fix:** one full test run at a time on the computer, across every thread. The orchestrator gives the turns.
+- **Spot it early:** two local workers whose briefs both end in a full run.
+
+## A worker on another harness reads the engine's guide
+
+- **Symptom:** a worker follows `AGENTS.md` (the engine's rules: its test runner, its pull-request habits) and not `CLAUDE.md`.
+- **Cause:** only Claude Code reads `CLAUDE.md`. Other harnesses read `AGENTS.md`, which is the engine's and is never edited.
+- **Fix:** start workers with `--provider claude-code`. If another harness is ever used, its brief says to read `CLAUDE.md` first.
+- **Spot it early:** the spawn command has no `--provider`, or names another one.
+
+## A long prompt is cut to its first line
+
+- **Symptom:** a worker starts with one line of its brief.
+- **Cause:** on Windows the `room-cli` launcher keeps only the first line of `--prompt`.
+- **Fix:** always `--prompt-file` with the brief's path.
+- **Spot it early:** `--prompt` followed by more than a few words.
+
+## The thread's own setting decides the effort
+
+- **Symptom:** a thread runs at another effort than the settings file says. This thread ran at high while the settings said medium for its model.
+- **Cause:** Cloudroom starts each thread with the reasoning level saved on that thread.
+- **Fix:** pass `--reasoning-level` on every spawn, and check with `room-cli thread show <id> --json` (`execution.reasoningLevel`).
+- **Spot it early:** a spawn command without `--reasoning-level`.
+
+## Trail's set-up would write into the engine's guide
+
+- **Symptom:** `trail init` adds a section to `AGENTS.md` and writes files for seven other tools.
+- **Cause:** by default it wires every tool it knows. `trail init --dry-run` lists every file.
+- **Fix:** do not run `trail init` here. `trail build` alone makes the code map. Any wider wiring is the Owner's choice, after a dry run.
+- **Spot it early:** any `trail init` without `--dry-run`.
+
+## EGM's skills cannot be loaded as skills
+
+- **Symptom:** the Skill tool refuses `egm-review` and the other EGM skills.
+- **Cause:** they are made to be started by a person. Its review also starts reviewers as the harness's own helpers, which Cloudroom cannot see.
+- **Fix:** read the skill's `SKILL.md` in the plugin and follow it. Inside Cloudroom, each reviewer role runs as a child thread that is given the role's file and the spec, and nothing of the chat (ledger, 20 November 2026).
+- **Spot it early:** a plan that says "load the EGM review skill".
