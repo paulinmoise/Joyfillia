@@ -182,7 +182,8 @@ Commit `3ced8d1cff`, after merge `220a654681` of `origin/main` at `1b3e48c332`. 
 Checks, 21 Nov 2026, on `3ced8d1cff`:
 - `& $env:__HERMES_TEST_PYTHON -m pytest joybot-engine/tests -q -p no:cacheprovider` → `1830 passed, 2 skipped in 318.19s`. This count includes the tests that came with `main`, so it can't be compared with 1729.
 - `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` → printed nothing.
-- Lint: the committed files pass ruff (`All checks passed!`). The commit went through the hook from the set-up PowerShell, and the hook would have stopped a failing commit.
+- Lint: `& $env:__HERMES_TEST_PYTHON -m scripts.code_health.ruff_runner check --config ruff.pre-commit.toml` (the hook's own lint) on `folder.py`, `guard.py` and `test_folder_history.py`, run just before the commit with no change after it → `All checks passed!`.
+- **The commit hook did not run** for `3ced8d1cff` or the report commits, although I committed from the set-up PowerShell: it said `Can't find lefthook in PATH`. The shared hook file (`D:/VIBE CODING/Joyfillia/.git/hooks/pre-commit`, shared by every worktree) now points to a lefthook in `C:/Users/WD/AppData/Local/Temp/jf-push005/…`, a folder that is gone. Another thread rewrote it after my send back 1 commits, whose hook did run. I did not touch it, because it is not mine. Reinstalling lefthook from the main checkout should fix it.
 
 ## Verification
 
