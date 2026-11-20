@@ -522,3 +522,5 @@ The test Workspace, its Session, its files and the three counted hand-offs were 
 **Tried on the real app.** The field in Settings: 100 at first, "2.5" refused in the engine's own sentence, 40 saved, put back to 100.
 
 **Proved by tests only, until the Owner has signed in:** that a turn on the plan is counted, and that the third run is refused when the limit is 2. Step 1 tries both on the real app.
+
+**"Take Joyfillia out again", tried on the real app** through its door (the button shows only once signed in): Joyfillia's own folder for the program was gone afterwards, and the Owner's own settings file and sign-in file of the program were byte for byte the same, his own setup still signed in.

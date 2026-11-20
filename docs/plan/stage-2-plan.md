@@ -18,25 +18,25 @@ As in stage 1: the step is built, its tests are written with it, it is tried on 
 
 ## Step 2. AI accounts, to read
 
-**Built.** The page, in the place of the work: plans found on this computer, keys, the default. A door in the add-on that finds the programs (installed or not, their version, signed in or not) without starting a turn. The engine's own list for the keys.
+**Done on 20 November 2026**, but for a program that is not installed, which only the tests have seen. The page, in the place of the work: plans found on this computer, keys, the default. A door in the add-on that finds the programs (installed or not, their version, signed in or not) without starting a turn. The engine's own list for the keys.
 
 **Done when.** The page shows this computer's two programs and its one key as they are. With a program taken off the path it says "not installed".
 
 ## Step 3. Switching a plan on and off
 
-**Built.** Joyfillia's own folder for the program, with its settings. "Sign in to ChatGPT", which starts the program's own sign-in. The switch for the whole Company. "Take Joyfillia out again", which signs out and removes the folder.
+**Done on 20 November 2026**, but for a sign-in carried through, which is the Owner's. Joyfillia's own folder for the program, with its settings. "Sign in to ChatGPT", which starts the program's own sign-in. The switch for the whole Company. "Take Joyfillia out again", which signs out and removes the folder.
 
 **Done when.** The Owner's own settings file of the program is the same before and after, byte for byte. Taken out again, the folder is gone.
 
 ## Step 4. How each Agent thinks
 
-**Built.** The choice in the message box and on the Agent's page. The Company's default. "on your plan" beside the time of a reply. Runs in the place of dollars on Home and in Settings.
+**Partly done on 20 November 2026**: the choice in the message box and in the list on the AI accounts page, and the Company's default for new hires. The two that follow wait for step 1. The choice in the message box and on the Agent's page. The Company's default. "on your plan" beside the time of a reply. Runs in the place of dollars on Home and in Settings.
 
 **Done when.** Two Agents, one on the plan and one on a key, work in the same Workspace and each shows what it thinks on.
 
 ## Step 5. "Asks first" on a plan, and the limit of runs
 
-**Built.** Two levels for an Agent on a plan. The engine's setting for the program's lock, set from the chip. A limit of runs a day for each plan, in Settings beside the Budgets, with the same message when it is reached.
+**Partly done on 20 November 2026**: the limit of runs, in Settings. The two levels wait for step 1. Two levels for an Agent on a plan. The engine's setting for the program's lock, set from the chip. A limit of runs a day for each plan, in Settings beside the Budgets, with the same message when it is reached.
 
 **Done when.** On "Reads only" the Agent changes no file. With the limit at 2 the third run does not start and says why.
 
