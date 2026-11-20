@@ -233,3 +233,16 @@ def merge_done(seen: Any, *, folder: str, books: Any, copies: Any, names: Mappin
         if answer.get("note"):
             notes.append(answer["note"])
     return {"merged": merged, "clash": None, "notes": notes}
+
+
+def worker_at(seen: Any, position: object) -> tuple[Any, Any]:
+    """The worker of that number whose copy is still there, with its state on the board. Refused in
+    words for a number that is no worker, or a worker whose copy was merged or thrown away."""
+    if not isinstance(position, int) or isinstance(position, bool):
+        raise ValueError("Say which worker, by its number.")
+    for kept, state in seen.tasks:
+        if kept.position == position and kept.copy:
+            if kept.copy_ended is not None:
+                raise ValueError("That worker's copy has ended: its work was merged or thrown away.")
+            return kept, state
+    raise LookupError(f"There is no worker {position} in this team.")

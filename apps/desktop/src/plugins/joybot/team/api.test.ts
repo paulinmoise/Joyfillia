@@ -62,3 +62,12 @@ describe('teamApi.merge', () => {
     expect(rest).toHaveBeenCalledWith('/teams/4/merge?profile=default', { method: 'POST' })
   })
 })
+
+describe('teamApi.keepFolders', () => {
+  it('names the worker by its number and the files the clash named', async () => {
+    rest.mockResolvedValue({ kept: ['prices.md'] })
+
+    expect(await teamApi.keepFolders(4, 2, ['prices.md'])).toEqual({ kept: ['prices.md'] })
+    expect(rest).toHaveBeenCalledWith('/teams/4/keep-folders?profile=default', { method: 'POST', body: { position: 2, paths: ['prices.md'] } })
+  })
+})

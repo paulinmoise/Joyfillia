@@ -150,5 +150,10 @@ export const teamApi = {
   /** "Merge what is done": every worker that is done, one copy at a time, stopping at the first clash. */
   merge(missionId: number): Promise<Merged> {
     return call<Merged>(`/teams/${missionId}/merge`, { method: 'POST' })
+  },
+
+  /** After a clash: the folder's version of those files is kept in that worker's own copy. The folder is not touched. */
+  keepFolders(missionId: number, position: number, paths: string[]): Promise<{ kept: string[] }> {
+    return call<{ kept: string[] }>(`/teams/${missionId}/keep-folders`, { method: 'POST', body: { position, paths } })
   }
 }

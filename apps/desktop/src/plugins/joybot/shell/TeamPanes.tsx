@@ -65,7 +65,7 @@ export function TeamPanes({
       {team.team.workers.map(worker => {
         const name = staff.find(agent => agent.id === worker.agent)?.name ?? worker.agent
         const mascot = staff.find(agent => agent.id === worker.agent)?.mascot ?? 'frank'
-        const state = stateOf(worker, clash?.position ?? null)
+        const state = stateOf(worker, clash && clash !== 'kept' ? clash.position : null)
         const summary = said[worker.position]
 
         return (
@@ -119,7 +119,7 @@ export function TeamFoot({ staff, team }: { staff: JoyAgent[]; team: TeamAtWork 
   const clash = useClash(team.missionId)
   const [merging, setMerging] = useState(false)
   const [said, setSaid] = useState<null | { words: string; failed?: boolean }>(null)
-  const states = team.team.workers.map(worker => stateOf(worker, clash?.position ?? null))
+  const states = team.team.workers.map(worker => stateOf(worker, clash && clash !== 'kept' ? clash.position : null))
   const counts = text.counts(states.filter(state => state === 'merged').length, states.filter(state => state === 'needsYou').length)
   const lead = staff.find(agent => agent.id === team.lead)?.mascot ?? 'frank'
 

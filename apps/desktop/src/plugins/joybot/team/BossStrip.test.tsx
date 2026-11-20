@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const sdk = vi.hoisted(() => {
@@ -21,12 +21,14 @@ const brain = vi.hoisted(() => ({ useWorkspaces: vi.fn() }))
 const missions = vi.hoisted(() => ({ useMissions: vi.fn() }))
 const conversations = vi.hoisted(() => ({ useSpeaker: vi.fn() }))
 const dialog = vi.hoisted(() => ({ opened: [] as Record<string, unknown>[] }))
+const teamCalls = vi.hoisted(() => ({ keepFolders: vi.fn() }))
 
 vi.mock('@hermes/plugin-sdk', () => ({ host: sdk.host, useValue: sdk.useValue }))
 vi.mock('../hermes', () => hermes)
 vi.mock('../brain/useBrain', () => brain)
 vi.mock('../missions/useMissions', () => missions)
 vi.mock('../conversations', () => conversations)
+vi.mock('./api', async original => ({ ...(await original<object>()), teamApi: teamCalls }))
 vi.mock('../screens/SplitDialog', () => ({
   SplitDialog: (props: Record<string, unknown> & { onClose: () => void }) => {
     dialog.opened.push(props)
@@ -43,6 +45,7 @@ vi.mock('../screens/SplitDialog', () => ({
 }))
 
 import { BossStrip, forgetHandledReplies } from './BossStrip'
+import { forgetClashes, setClash } from './clash'
 
 const SPLIT = 'WORKERS: Launch week\nWORKER: frank | The pricing page | hard'
 const reply = (id: string, text: string) => ({ id, role: 'assistant', parts: [{ type: 'text', text }] })
@@ -60,7 +63,11 @@ beforeEach(() => {
   conversations.useSpeaker.mockReturnValue({ id: 'default', name: 'Stella' })
 })
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  forgetClashes()
+  vi.clearAllMocks()
+})
 
 describe('BossStrip', () => {
   it('opens the dialog filled in when the Session’s Agent ends a reply with a split', () => {
@@ -105,5 +112,57 @@ describe('BossStrip', () => {
     render(<BossStrip />)
 
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('the clash card', () => {
+  const files = [{ path: 'prices.md', folder: { is: 'text' as const, text: 'Sponge 11' }, copy: { is: 'text' as const, text: 'Sponge 15' } }]
+
+  beforeEach(() => {
+    hermes.useAgents.mockReturnValue({ agents: [{ id: 'default', name: 'Stella' }, { id: 'shema', name: 'Shema' }], reach: 'ready' })
+    missions.useMissions.mockReturnValue({
+      lines: [{ mission: { id: 7, state: 'for_owner' }, team: { bossSession: 'boss-1', workers: [] } }],
+      refresh: vi.fn()
+    })
+    setClash(7, { position: 2, agent: 'shema', title: 'Questions page', files })
+  })
+
+  it('says which worker needs the Owner, and the file changed in both places', () => {
+    render(<BossStrip />)
+
+    expect(screen.getByText('Shema needs you before its work is merged')).toBeTruthy()
+    expect(screen.getByText('prices.md')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Keep the folder’s prices.md' })).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('shows both versions side by side', () => {
+    render(<BossStrip />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show me both' }))
+
+    expect(screen.getByRole('region', { name: 'In the folder' }).textContent).toContain('Sponge 11')
+    expect(screen.getByRole('region', { name: 'In Shema’s copy' }).textContent).toContain('Sponge 15')
+  })
+
+  it('keeps the folder’s version in the worker’s copy and says to merge again', async () => {
+    teamCalls.keepFolders.mockResolvedValue({ kept: ['prices.md'] })
+    render(<BossStrip />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep the folder’s prices.md' }))
+
+    await waitFor(() => expect(screen.getByText('Kept. Press Merge what is done to bring the rest in.')).toBeTruthy())
+    expect(teamCalls.keepFolders).toHaveBeenCalledWith(7, 2, ['prices.md'])
+    expect(screen.queryByRole('button', { name: 'Keep the folder’s prices.md' })).toBeNull()
+  })
+
+  it('names several files as the folder’s versions, and says when keeping failed', async () => {
+    setClash(7, { position: 2, agent: 'shema', title: 'Questions page', files: [...files, { ...files[0], path: 'faq.html' }] })
+    teamCalls.keepFolders.mockRejectedValue(new Error('offline'))
+    render(<BossStrip />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep the folder’s versions' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe('That did not work. Try again.')
   })
 })

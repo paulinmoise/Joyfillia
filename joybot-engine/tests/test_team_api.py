@@ -407,3 +407,75 @@ def test_only_a_team_is_merged(client, home):
     assert client.post("/teams/9/merge").status_code == 404
     client.post("/missions", json={"sentence": "Compare suppliers", "workspace_id": 1, "lead": BOSS})
     assert client.post("/teams/1/merge").status_code == 409
+
+
+# ── a clash: keeping the folder's version ────────────────────────────────────
+
+
+def clashed(client, home, cakes, kb, conn) -> dict:
+    """Both workers changed the price list; Frank's is merged, Shema's clashes."""
+    started(client)
+    (in_copy(cakes, 1) / "prices.md").write_text("Sponge 11\nCarrot 12\nLemon 14\n", encoding="utf-8")
+    (in_copy(cakes, 2) / "prices.md").write_text("Sponge 15\nCarrot 12\nLemon 14\n", encoding="utf-8")
+    (in_copy(cakes, 2) / "faq.html").write_text("Questions\n", encoding="utf-8")
+    for task in kept_tasks(home):
+        finish(kb, conn, task.board_id)
+    answer = client.post("/teams/1/merge").json()
+    assert answer["clash"]["position"] == 2
+    return answer
+
+
+def test_keeping_the_folders_version_changes_only_the_copy_and_the_next_merge_is_clean(client, home, cakes, kb, conn):
+    clashed(client, home, cakes, kb, conn)
+    before = git(cakes, "rev-parse", "HEAD")
+
+    kept = client.post("/teams/1/keep-folders", json={"position": 2, "paths": ["prices.md"]})
+
+    assert kept.status_code == 200, kept.text
+    assert git(cakes, "rev-parse", "HEAD") == before and git(cakes, "status", "--porcelain") == ""
+    assert (in_copy(cakes, 2) / "prices.md").read_text(encoding="utf-8").startswith("Sponge 11")
+    assert git(in_copy(cakes, 2), "status", "--porcelain") == ""
+
+    again = client.post("/teams/1/merge").json()
+    assert again["merged"] == [2] and again["clash"] is None
+    assert (cakes / "faq.html").exists() and (cakes / "prices.md").read_text(encoding="utf-8").startswith("Sponge 11")
+    assert client.get("/missions/1").json()["mission"]["state"] == "accepted"
+
+
+@pytest.mark.parametrize("paths", [["site/index.html"], ["../prices.md"], ["prices.md", "faq.html"], [], "prices.md", [3]])
+def test_only_the_files_the_clash_named_are_kept_from_the_folder(client, home, cakes, kb, conn, paths):
+    clashed(client, home, cakes, kb, conn)
+    tip = git(in_copy(cakes, 2), "rev-parse", "HEAD")
+
+    refused = client.post("/teams/1/keep-folders", json={"position": 2, "paths": paths})
+
+    assert refused.status_code == 422, refused.text
+    assert git(in_copy(cakes, 2), "rev-parse", "HEAD") == tip
+    assert (in_copy(cakes, 2) / "prices.md").read_text(encoding="utf-8").startswith("Sponge 15")
+
+
+def test_only_a_workers_own_copy_still_there_is_kept_into(client, home, cakes, kb, conn):
+    clashed(client, home, cakes, kb, conn)
+
+    assert client.post("/teams/1/keep-folders", json={"position": 9, "paths": ["prices.md"]}).status_code == 404
+    assert client.post("/teams/1/keep-folders", json={"position": 1, "paths": ["prices.md"]}).status_code == 422
+    assert client.post("/teams/1/keep-folders", json={"position": "2", "paths": ["prices.md"]}).status_code == 422
+
+
+def test_a_link_out_of_the_copy_is_never_written_through(client, home, cakes, kb, conn, tmp_path):
+    clashed(client, home, cakes, kb, conn)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "prices.md").write_text("not Joyfillia's\n", encoding="utf-8")
+    copy = in_copy(cakes, 2)
+    (copy / "prices.md").unlink()
+    git(copy, "rm", "-q", "--cached", "prices.md")
+    made = subprocess.run(["cmd", "/c", "mklink", "/J", str(copy / "prices.md"), str(outside)], capture_output=True, check=False)
+    if made.returncode != 0:
+        pytest.skip("no junction can be made here")
+
+    refused = client.post("/teams/1/keep-folders", json={"position": 2, "paths": ["prices.md"]})
+
+    assert refused.status_code == 422
+    assert (outside / "prices.md").read_text(encoding="utf-8") == "not Joyfillia's\n"
+    assert os.listdir(outside) == ["prices.md"]

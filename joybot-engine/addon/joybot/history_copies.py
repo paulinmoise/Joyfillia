@@ -496,6 +496,20 @@ def _remove(folder: str, one: dict, *, with_its_work: bool = False) -> bool:
     return True
 
 
+def _merge_tree(whole: str, old: str, tip: str):
+    """git's merge of the copy's tip into the folder's, worked out without touching either, with no
+    attributes read and no remembered resolution used. Return code 1 is a clash."""
+    _new_enough(whole)
+    _refuse_merge_rules(whole)
+    empty = _EMPTY_TREE.get(_text(_run(whole, "rev-parse", "--show-object-format")).strip())
+    if empty is None:
+        raise ValueError(_TRY_AGAIN)
+    return _run(
+        whole, f"--attr-source={empty}", "-c", f"core.attributesFile={_empty_attributes_file()}",
+        "-c", "rerere.enabled=false", "merge-tree", "--write-tree", "-z", old, tip, slow=True, check=False,
+    )
+
+
 def merge_copy(folder: object, name: object, line: object = None) -> dict:
     """Merge one copy into the folder's current branch, then remove it. On a clash nothing in the
     folder is changed, the copy is kept, and the clashing files come back with both versions.
@@ -516,15 +530,7 @@ def merge_copy(folder: object, name: object, line: object = None) -> dict:
         old = _text(_run(whole, "rev-parse", "--verify", "HEAD^{commit}")).strip()
         tip = _text(_run(whole, "rev-parse", "--verify", f"{one['branch']}^{{commit}}")).strip()
         if _run(whole, "merge-base", "--is-ancestor", tip, old, check=False).returncode != 0:
-            _new_enough(whole)
-            _refuse_merge_rules(whole)
-            empty = _EMPTY_TREE.get(_text(_run(whole, "rev-parse", "--show-object-format")).strip())
-            if empty is None:
-                raise ValueError(_TRY_AGAIN)
-            done = _run(
-                whole, f"--attr-source={empty}", "-c", f"core.attributesFile={_empty_attributes_file()}",
-                "-c", "rerere.enabled=false", "merge-tree", "--write-tree", "-z", old, tip, slow=True, check=False,
-            )
+            done = _merge_tree(whole, old, tip)
             if done.returncode == 1:
                 return {"merged": False, "removed": False, "clash": _clashes(whole, _text(done))}
             tree = _text(done).split("\0", 1)[0].strip()
@@ -572,3 +578,56 @@ def throw_away(folder: object, name: object, yes: object) -> dict:
         if not _remove(whole, one, with_its_work=True):
             raise ValueError("The copy could not be removed: something on this computer is using its files. Close it, then try again.")
         return {"thrown_away": name}
+
+
+# ── a clash: keeping the folder's version ────────────────────────────────────
+
+_NOT_CLASHING = "Only the files the clash named are kept from the folder. Merge again to see the clash as it is now."
+
+
+def _clash_paths(paths: object) -> list[str]:
+    """The paths asked for, refused in words unless each is a plain path inside the folder."""
+    if not isinstance(paths, list) or not paths or len(paths) > MOST_CLASHES:
+        raise ValueError(_NOT_CLASHING)
+    for path in paths:
+        parts = path.split("/") if isinstance(path, str) else []
+        if (not parts or "\\" in path or ":" in path or path.startswith("/")
+                or any(part in ("", ".", "..") or part.lower() == ".git" for part in parts)):
+            raise ValueError(_NOT_CLASHING)
+    return list(dict.fromkeys(paths))
+
+
+def keep_folders_version(folder: object, name: object, paths: object) -> dict:
+    """After a clash, the folder's last-saved version of each clashing file is written into the copy,
+    or removed there where the folder removed it, and the copy is saved: the next merge of that copy
+    is clean on those files. Only files the clash names now, and only inside the copy: the folder is
+    never touched. Refused while the copy has unsaved changes, and for a path through a link out."""
+    name = _name(name)
+    paths = _clash_paths(paths)
+    whole = _main_folder(folder)
+    with one_at_a_time(whole):
+        one = _copy(whole, name)
+        if _changes(one["path"]):
+            raise ValueError("This copy has unsaved changes. Merge it again first, which saves them.")
+        old = _text(_run(whole, "rev-parse", "--verify", "HEAD^{commit}")).strip()
+        tip = _text(_run(whole, "rev-parse", "--verify", f"{one['branch']}^{{commit}}")).strip()
+        done = _merge_tree(whole, old, tip)
+        if done.returncode != 1:
+            raise ValueError(_NOT_CLASHING)
+        named = {clash["path"] for clash in _clashes(whole, _text(done))}
+        if any(path not in named for path in paths):
+            raise ValueError(_NOT_CLASHING)
+        for path in paths:
+            out = _history.leads_outside(one["path"], path)
+            if out:
+                raise ValueError(f"{out} leads outside the copy, so Joyfillia will not write there.")
+        there = [path for path in paths if _run(whole, "cat-file", "-e", f"{old}:{path}", check=False).returncode == 0]
+        gone = [path for path in paths if path not in there]
+        if there:
+            _run(one["path"], "checkout", old, "--", *there, slow=True)
+        if gone:
+            _run(one["path"], "rm", "-q", "-r", "--ignore-unmatch", "--", *gone, slow=True)
+        line = (f"Kept the folder's version of {paths[0]}" if len(paths) == 1
+                else f"Kept the folder's versions of {len(paths)} files")
+        _history.save(one["path"], line[:_history.LONGEST_LINE])
+        return {"kept": paths}

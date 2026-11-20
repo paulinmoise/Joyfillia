@@ -1389,6 +1389,18 @@ def merge_what_is_done(mission_id: int) -> dict:
         return _part("teams").merge_done(seen, folder=folder, books=books, copies=_part("history_copies"), names=_names(store))
 
 
+@router.post("/teams/{mission_id}/keep-folders")
+def keep_the_folders_version(mission_id: int, asked: dict = Body(...)) -> dict:
+    """After a clash, the Owner pressed "Keep the folder's ...": the folder's version of each file the
+    clash named is written into that worker's own copy, and saved there. The folder is not touched;
+    the Owner then presses Merge what is done again."""
+    with _store() as store, _refusals():
+        books = _mission_books(store)
+        seen, folder = _a_team(books, mission_id, store)
+        kept, _ = _part("teams").worker_at(seen, asked.get("position"))
+        return _part("history_copies").keep_folders_version(folder, kept.copy, asked.get("paths"))
+
+
 @router.post("/missions/{mission_id}/plan")
 def plan_from_the_leads_reply(mission_id: int, reply: dict = Body(...)) -> dict:
     """The Plan as the Boss wrote it in a reply, in the fixed layout: the way in for a model that
