@@ -238,6 +238,26 @@ The re-check closed findings 1 to 10; it is in `docs/process/briefs/013-review-c
 
 Note 2 of the re-check (a merged copy holding ignored files stays listed) stays as it is, by ruling. `VERSION` stays 57. Done when is unchanged. This is the last send-back: if a check fails again, stop and report.
 
+### Send back 2, the builder's report
+
+Builder, Opus 5.5 high, 21 November 2026. Commit `0dfeb50ce1`, on top of origin/main merged in (`ffc79ef940`).
+
+**Fixed:**
+- `ensure_history` runs `_refuse_links_outside` after `git init` and before its `git add -A`. A refused first save leaves the folder with a started history but no save; the next try checks again.
+- `undo_all` runs it before its hidden save.
+- Both use Save's sentence, which names the link.
+- Two tests in `test_history.py`, from the re-check's trial (junction `jn` to an outside folder holding `secret.txt`), each seen failing first. After a refusal there is no save, no hidden save, and `secret` appears nowhere in the history.
+- No existing test was changed. VERSION 57.
+
+**Checks, this session, on `0dfeb50ce1`, from the activated shell:**
+- `test_history.py`: `52 passed, 2 skipped` (the same 2 skipped as before).
+- Done when 1: `62 passed in 243.33s`.
+- Done when 2: `1896 passed, 2 skipped in 633.78s`.
+- Done when 3: printed nothing.
+- Lint: `All checks passed!`. Hook: `✓ lint python`.
+
+**Surprising:** none. No instructions were found in files or output.
+
 ## Verification
 
 (The orchestrator writes this.)
