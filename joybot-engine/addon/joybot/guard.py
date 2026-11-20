@@ -774,9 +774,11 @@ def _look_after(tool_name: str) -> None:
         with _books() as books:
             if books is None:
                 return
+            # Any tool not known only to read can write, and may have made a history below the
+            # folder: the folders below are walked now (file tools, the terminal, a running shell).
             history_watch.after(
                 books, agent=_agent(), tool=tool_name or "tool", unwatched=_nobody_watching(),
-                redact=_redactor(), note=_note,
+                redact=_redactor(), note=_note, writes=tool_name not in READERS,
             )
     except Exception as error:
         _note(history_watch.FAILED_TO_LOOK, error)

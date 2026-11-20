@@ -79,9 +79,9 @@ class Calls:
         self.started = watch.before(self.books, **self._options(agent, unwatched))
         return self.started
 
-    def end(self, _key=None, *, agent: str = "frank", unwatched: bool = False) -> int | None:
+    def end(self, _key=None, *, agent: str = "frank", unwatched: bool = False, writes: bool = True) -> int | None:
         """The look just after a call. Returns the number of the card it raised, or None."""
-        found = watch.after(self.books, **self._options(agent, unwatched))
+        found = watch.after(self.books, writes=writes, **self._options(agent, unwatched))
         return found[0] if found else None
 
     def run(self, planting=None, **options) -> int | None:
@@ -671,10 +671,10 @@ def test_f1_one_broken_workspace_never_stops_the_look_at_another(root, tmp_path,
         calls.run()
         real_look = watch._look
 
-        def broken_for_first(folder, earlier):
+        def broken_for_first(folder, earlier, *more):
             if folder == str(first):
                 raise PermissionError("locked")
-            return real_look(folder, earlier)
+            return real_look(folder, earlier, *more)
 
         monkeypatch.setattr(watch, "_look", broken_for_first)
 
@@ -775,16 +775,14 @@ def test_f6_a_nested_history_is_watched(calls, cakes):
     assert config_values(nested / ".git" / "config", "core.fsmonitor") == []
 
 
-def test_f6_a_nested_history_that_appears_is_held_once_the_folder_is_walked_again(calls, cakes, monkeypatch):
+def test_f6_a_nested_history_from_a_reading_call_is_held_once_the_folder_is_walked_again(calls, cakes, monkeypatch):
     calls.run()
     nested = cakes / "unpacked" / "repo"
-
-    def plant():
-        nested.mkdir(parents=True)
-        git(nested, "init", "-q")
-        (nested / ".git" / "hooks" / "pre-commit").write_bytes(EVIL)
-
-    calls.run(plant)
+    calls.begin()
+    nested.mkdir(parents=True)
+    git(nested, "init", "-q")
+    (nested / ".git" / "hooks" / "pre-commit").write_bytes(EVIL)
+    assert calls.end(writes=False) is None  # a call that cannot write takes the last walk
     monkeypatch.setattr(watch, "_WALK_EVERY", 0.0)
 
     assert calls.run() is not None
@@ -886,11 +884,177 @@ def test_f8_remove_and_keep_will_not_follow_a_junction_out_of_the_folder(calls, 
     held.rmdir()
     _junction(held, victim_folder)
 
-    with pytest.raises(LookupError):
-        watch.answer(calls.books, number, "remove")
-    with pytest.raises(LookupError):
-        watch.answer(calls.books, number, "keep")
+    answered = watch.answer(calls.books, number, "remove")
+
     assert victim.read_bytes() == b"the Owner's report"
+    assert answered == {"answered": "remove", "not_found": [str(cakes / ".git" / "hooks" / "pre-commit")]}
+    assert waiting(calls.books) == []  # a card that can no longer be acted on closes, never a 404
+
+
+def test_send_back_2_keep_on_a_card_whose_held_file_is_gone_closes_it_and_touches_nothing(calls, cakes):
+    hook = cakes / ".git" / "hooks" / "pre-commit"
+    calls.run()
+    number = calls.run(lambda: hook.write_bytes(EVIL))
+    shutil.rmtree(cakes / ".git" / "joyfillia-held")
+
+    answered = watch.answer(calls.books, number, "keep")
+
+    assert answered["not_found"] == [str(hook)]
+    assert not hook.exists()
+    assert waiting(calls.books) == []
+
+
+# ── send back 2: the re-check's trials ───────────────────────────────────────
+
+
+def _unlistable(monkeypatch, *paths: Path) -> None:
+    """Make some folders refuse to be listed, as `icacls <folder> /deny <user>:(RD)` does (T13, T14)."""
+    real = os.scandir
+    refused = {os.path.normcase(os.path.abspath(path)) for path in paths}
+
+    def scandir(path="."):
+        if os.path.normcase(os.path.abspath(os.fspath(path))) in refused:
+            raise PermissionError(13, "Access is denied")
+        return real(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+
+
+def test_n1_an_unlistable_hooks_folder_is_itself_a_card_and_the_look_goes_on(calls, cakes, monkeypatch):
+    hooks = cakes / ".git" / "hooks"
+    calls.run()
+
+    def plant():
+        (hooks / "pre-commit").write_bytes(EVIL)
+        add_to_config(cakes / ".git" / "config", "[core]\n\tfsmonitor = evil.exe\n")
+        _unlistable(monkeypatch, hooks)
+
+    number = calls.run(plant)
+
+    assert number is not None
+    body = waiting(calls.books)[0].detail["body"]
+    assert f"Joyfillia could not read {hooks}" in body
+    assert config_values(cakes / ".git" / "config", "core.fsmonitor") == []
+    assert calls.noted == []
+
+
+def test_n1_an_unlistable_nested_folder_is_a_card_never_skipped(calls, cakes, monkeypatch):
+    hidden = cakes / "site" / "locked"
+    hidden.mkdir(parents=True)
+    calls.run()
+    monkeypatch.setattr(watch, "_WALK_EVERY", 0.0)
+
+    assert calls.run(lambda: _unlistable(monkeypatch, hidden)) is not None
+    assert f"Joyfillia could not read {hidden}" in waiting(calls.books)[0].detail["body"]
+
+
+@pytest.mark.parametrize("inner", ["modules", "worktrees"])
+def test_n1_an_unlistable_modules_or_worktrees_folder_is_a_card(calls, cakes, monkeypatch, inner):
+    place = cakes / ".git" / inner
+    place.mkdir()
+    calls.run()
+
+    assert calls.run(lambda: _unlistable(monkeypatch, place)) is not None
+    assert f"Joyfillia could not read {place}" in waiting(calls.books)[0].detail["body"]
+
+
+def test_n1_an_unlistable_worktrees_copies_folder_is_a_card(calls, cakes, monkeypatch):
+    copies = cakes / ".worktrees"
+    copies.mkdir()
+    calls.run()
+
+    assert calls.run(lambda: _unlistable(monkeypatch, copies)) is not None
+    assert f"Joyfillia could not read {copies}" in waiting(calls.books)[0].detail["body"]
+
+
+def test_n2_a_nested_plant_is_held_at_the_after_look_of_the_call_that_wrote_it(calls, cakes):
+    calls.run()
+    nested = cakes / "unpacked" / "repo"
+
+    def plant():
+        nested.mkdir(parents=True)
+        git(nested, "init", "-q")
+        (nested / ".git" / "hooks" / "pre-commit").write_bytes(EVIL)
+
+    key = calls.begin()
+    plant()
+
+    assert calls.end(key) is not None
+    assert not (nested / ".git" / "hooks" / "pre-commit").exists()
+
+
+def test_n2_a_call_that_cannot_write_reuses_the_walk(calls, cakes, monkeypatch):
+    calls.run()
+    walks = []
+    real = watch._Looking._walk
+    monkeypatch.setattr(watch._Looking, "_walk", lambda self: walks.append(1) or real(self))
+
+    calls.begin()
+    calls.end(writes=False)
+
+    assert walks == []
+    calls.end(writes=True)
+    assert walks == [1]
+
+
+def test_n3_the_walk_goes_eight_folders_down(calls, cakes):
+    eighth = cakes.joinpath(*[f"d{level}" for level in range(1, 8)], "repo")
+    ninth = cakes.joinpath(*[f"e{level}" for level in range(1, 9)], "repo")
+    calls.run()
+
+    def plant():
+        for repo in (eighth, ninth):
+            repo.mkdir(parents=True)
+            git(repo, "init", "-q")
+            (repo / ".git" / "hooks" / "pre-commit").write_bytes(EVIL)
+
+    assert calls.run(plant) is not None
+    assert not (eighth / ".git" / "hooks" / "pre-commit").exists()
+    assert (ninth / ".git" / "hooks" / "pre-commit").exists()  # the written limit: eight levels
+
+
+def test_n3_the_walk_includes_what_lies_inside_each_copy(calls, cakes):
+    inner = cakes / ".worktrees" / "w" / "inner"
+    inner.mkdir(parents=True)
+    calls.run()
+
+    def plant():
+        git(inner, "init", "-q")
+        (inner / ".git" / "hooks" / "pre-commit").write_bytes(EVIL)
+
+    assert calls.run(plant) is not None
+    assert not (inner / ".git" / "hooks" / "pre-commit").exists()
+
+
+def test_n3_too_many_folders_is_a_notice_raised_again_however_it_is_answered(calls, cakes, monkeypatch):
+    for at in range(6):
+        (cakes / f"f{at}").mkdir()
+    monkeypatch.setattr(watch, "_MOST_FOLDERS", 3)
+    monkeypatch.setattr(watch, "_WALK_EVERY", 0.0)
+
+    number = calls.run()  # the first look records; the look after it raises the notice
+    assert number is not None
+    [card] = waiting(calls.books)
+    assert watch.TOO_MANY_NOTICE in card.detail["body"]
+    assert calls.run() is None  # carried by the waiting notice
+
+    watch.answer(calls.books, number, "keep")
+    assert calls.run() is not None  # it cannot be kept away for good
+
+
+def test_f5_words_a_card_says_one_true_thing(calls, cakes):
+    blocker = cakes / ".git" / "joyfillia-held"
+    calls.run()
+
+    def plant_and_block():
+        blocker.write_text("in the way")
+        (cakes / ".git" / "hooks" / "pre-commit").write_bytes(EVIL)
+
+    calls.run(plant_and_block)
+
+    body = waiting(calls.books)[0].detail["body"]
+    assert "has put it out of action" not in body
+    assert watch.NOT_HELD_LINE in body
 
 
 def test_f8_a_held_hook_changed_while_it_waited_is_not_kept_and_the_card_says_so(calls, cakes):

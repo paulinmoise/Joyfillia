@@ -39,10 +39,15 @@ from collections.abc import Callable
 from uuid import uuid4
 
 from .books import HOLD_KEY
-from .outside import HISTORY_HEADLINE, HISTORY_NOBODY_ASKED, HISTORY_UNREAD_HEADLINE, detail, history_send, summary
+from .outside import (
+    HISTORY_HEADLINE, HISTORY_NOBODY_ASKED, HISTORY_NOT_HELD, HISTORY_TOO_MANY, HISTORY_UNREAD_HEADLINE, detail,
+    history_send, summary,
+)
 
 HEADLINE = HISTORY_HEADLINE
 UNREAD_HEADLINE = HISTORY_UNREAD_HEADLINE
+NOT_HELD_LINE = HISTORY_NOT_HELD
+TOO_MANY_NOTICE = HISTORY_TOO_MANY
 NOBODY_ASKED = HISTORY_NOBODY_ASKED
 FAILED_TO_LOOK = "look at a Workspace folder's hidden history"
 CHIEF_OF_STAFF = "default"
@@ -67,10 +72,11 @@ _INCLUDES = ("include.path", "includeif.*.path")
 _HELD = "joyfillia-held"
 _MEMORY = "history_watch:"
 _MOST_INCLUDES = 5
-_MOST_DEPTH = 6
+_MOST_DEPTH = 8
 _MOST_FOLDERS = 20000
 _MOST_COPIES = 1000
-_SKIPPED = ("node_modules", ".worktrees")
+_SKIPPED = ("node_modules",)
+"""Not walked: a written limit (send back 2)."""
 _QUICK = 10
 _WALK_EVERY = 30.0
 """Seconds between two walks of a folder for histories below it. The walk is what costs time in a big
@@ -79,6 +85,7 @@ folder; what it found is still hashed on every look."""
 _WALKED: dict[str, tuple[float, list[str]]] = {}
 
 NOT_OPENED = "could not be opened or read"
+NOT_LISTED = "could not be listed"
 NOT_SETTINGS = "is not settings git can read"
 TOO_SLOW = "took too long to read"
 TOO_MANY = "has too many folders to look through"
@@ -164,8 +171,9 @@ def _included(path: str, value: str | None) -> str | None:
 class _Looking:
     """One look at one folder."""
 
-    def __init__(self, folder: str, earlier: dict | None) -> None:
+    def __init__(self, folder: str, earlier: dict | None, *, walk: bool = False) -> None:
         self.folder = folder
+        self.walk_now = walk
         self.real = _real(folder)
         self.earlier_files = (earlier or {}).get("files", {})
         self.earlier_settings = (earlier or {}).get("settings", {})
@@ -178,6 +186,21 @@ class _Looking:
 
     def unread(self, path: str, why: str) -> None:
         self.unreadable.setdefault(path, why)
+
+    def listed(self, path: str) -> list:
+        """The entries of a folder. One that cannot be listed is itself held, never skipped."""
+        try:
+            return list(os.scandir(path))
+        except OSError:
+            self.unread(path, NOT_LISTED)
+            return []
+
+    def is_folder(self, entry) -> bool:
+        try:
+            return entry.is_dir(follow_symlinks=False)
+        except OSError:
+            self.unread(entry.path, NOT_OPENED)
+            return False
 
     def hashed(self, path: str) -> str | None:
         try:
@@ -255,30 +278,30 @@ class _Looking:
         return target
 
     def nested(self) -> list[str]:
-        """Every `.git` up to six folders down, not in `node_modules` or `.worktrees` (looked at apart).
-        Walked again at most every `_WALK_EVERY` seconds."""
+        """Every `.git` up to eight folders down, copies under `.worktrees/` included, not in
+        `node_modules`. Walked at the "after" look of every call that can write; otherwise again at
+        most every `_WALK_EVERY` seconds. What could not be listed is held again from the last walk."""
         last = _WALKED.get(self.folder)
-        if last is not None and time.monotonic() - last[0] < _WALK_EVERY:
+        if not self.walk_now and last is not None and time.monotonic() - last[0] < _WALK_EVERY:
+            for path, why in last[2].items():
+                self.unread(path, why)
             return list(last[1])
+        before = dict(self.unreadable)
         found = self._walk()
-        if self.folder not in self.unreadable:
-            _WALKED[self.folder] = (time.monotonic(), found)
+        missed = {path: why for path, why in self.unreadable.items() if path not in before}
+        _WALKED[self.folder] = (time.monotonic(), found, missed)
         return found
 
     def _walk(self) -> list[str]:
         found, folders, stack = [], 0, [(self.folder, 0)]
         while stack:
             where, depth = stack.pop()
-            try:
-                entries = list(os.scandir(where))
-            except OSError:
-                continue
-            for entry in entries:
+            for entry in self.listed(where):
                 if entry.name == ".git":
                     if where != self.folder:
                         found.append(entry.path)
                     continue
-                if depth < _MOST_DEPTH and entry.name not in _SKIPPED and entry.is_dir(follow_symlinks=False):
+                if depth < _MOST_DEPTH and entry.name not in _SKIPPED and self.is_folder(entry):
                     folders += 1
                     if folders > _MOST_FOLDERS:
                         self.unread(self.folder, TOO_MANY)
@@ -290,16 +313,16 @@ class _Looking:
         """The histories kept inside a history: submodules (`modules/`) and linked copies (`worktrees/`)."""
         copies = os.path.join(history, "worktrees")
         if os.path.isdir(copies) and _within(copies, self.real):
-            for entry in os.scandir(copies):
-                if entry.is_dir(follow_symlinks=False):
+            for entry in self.listed(copies):
+                if self.is_folder(entry):
                     self.history(entry.path)
         stack = [(os.path.join(history, "modules"), 0)]
         while stack:
             where, depth = stack.pop()
             if depth > _MOST_DEPTH or not os.path.isdir(where) or not _within(where, self.real):
                 continue
-            for entry in os.scandir(where):
-                if not entry.is_dir(follow_symlinks=False):
+            for entry in self.listed(where):
+                if not self.is_folder(entry):
                     continue
                 if os.path.isfile(os.path.join(entry.path, "HEAD")):
                     self.history(entry.path)
@@ -338,10 +361,10 @@ class _Looking:
         pointers = [os.path.join(self.folder, ".git"), *self.nested()]
         copies = os.path.join(self.folder, ".worktrees")
         if os.path.isdir(copies):
-            entries = sorted(os.scandir(copies), key=lambda entry: entry.name)
+            entries = sorted(self.listed(copies), key=lambda entry: entry.name)
             if len(entries) > _MOST_COPIES:
                 self.unread(copies, TOO_MANY)
-            pointers += [os.path.join(e.path, ".git") for e in entries[:_MOST_COPIES] if e.is_dir(follow_symlinks=False)]
+            pointers += [os.path.join(e.path, ".git") for e in entries[:_MOST_COPIES] if self.is_folder(e)]
         for pointer in pointers:
             self.follow(pointer)
         at = 0
@@ -363,8 +386,8 @@ class _Looking:
             if not _within(hooks, self.real):
                 self.outside(hooks)
                 continue
-            for entry in os.scandir(hooks):
-                if entry.name.endswith(".sample") or entry.is_dir(follow_symlinks=False):
+            for entry in self.listed(hooks):
+                if entry.name.endswith(".sample") or self.is_folder(entry):
                     continue
                 sha = self.hashed(entry.path)
                 if sha is not None:
@@ -380,10 +403,16 @@ class _Looking:
         return {"files": self.files, "settings": self.settings, "unreadable": self.unreadable, "pointers": self.pointers}
 
 
-def _look(folder: str, earlier: dict | None) -> dict:
+def _look(folder: str, earlier: dict | None, walk: bool = False) -> dict:
     """What a folder's hidden histories hold now. A config file whose hash is the same as in `earlier`
-    is not read again, so a look at an unchanged history runs no git."""
-    return _Looking(folder, earlier).look()
+    is not read again, so a look at an unchanged history runs no git. `walk`: the folders below are
+    walked now, not taken from the last walk."""
+    return _Looking(folder, earlier, walk=walk).look()
+
+
+def _never_known(item: tuple) -> bool:
+    """The notice that a folder is too big to walk is never remembered as known: it comes back."""
+    return item[0] == "unreadable" and item[2] == TOO_MANY
 
 
 def _items(look: dict) -> set[tuple]:
@@ -431,6 +460,7 @@ def _known(memory: dict) -> set[tuple]:
 
 
 def _with(look: dict, *, known: set[tuple], pending: dict, last: str) -> dict:
+    known = {item for item in known if not _never_known(item)}
     return {**look, "known": sorted((list(item) for item in known), key=repr), "pending": pending, "last": last}
 
 
@@ -440,20 +470,23 @@ def _with(look: dict, *, known: set[tuple], pending: dict, last: str) -> dict:
 def before(books, *, agent: str, tool: str, unwatched: bool, redact: Callable[[str], str], note: Note) -> list[int]:
     """Just before a tool call. What appeared since the last look, whoever wrote it, is held: a write
     delayed past the end of a call is no less an Agent's. Returns the numbers of the cards raised."""
-    return _watch(books, agent=None, caller=agent, tool=tool, unwatched=unwatched, redact=redact, note=note)
+    return _watch(books, agent=None, tool=tool, unwatched=unwatched, redact=redact, note=note, walk=False)
 
 
-def after(books, *, agent: str, tool: str, unwatched: bool, redact: Callable[[str], str], note: Note) -> list[int]:
+def after(
+    books, *, agent: str, tool: str, unwatched: bool, redact: Callable[[str], str], note: Note, writes: bool = True,
+) -> list[int]:
     """Just after a tool call: what it added is held at once, and `agent` is remembered as the last one
-    working, so a card raised by a later look names it."""
-    return _watch(books, agent=agent, caller=agent, tool=tool, unwatched=unwatched, redact=redact, note=note)
+    working, so a card raised by a later look names it. `writes`: the call's tool can write, so the
+    folders below are walked now for a history it may have made."""
+    return _watch(books, agent=agent, tool=tool, unwatched=unwatched, redact=redact, note=note, walk=writes)
 
 
-def _watch(books, *, agent: str | None, caller: str, tool: str, unwatched: bool, redact, note: Note) -> list[int]:
+def _watch(books, *, agent: str | None, tool: str, unwatched: bool, redact, note: Note, walk: bool) -> list[int]:
     numbers = []
     for workspace in _workspaces(books):  # each Workspace on its own: one failure never stops the others
         try:
-            number = _watch_one(books, workspace, agent=agent, caller=caller, tool=tool, unwatched=unwatched, redact=redact)
+            number = _watch_one(books, workspace, agent=agent, tool=tool, unwatched=unwatched, redact=redact, walk=walk)
             if number is not None:
                 numbers.append(number)
         except Exception as error:
@@ -461,16 +494,17 @@ def _watch(books, *, agent: str | None, caller: str, tool: str, unwatched: bool,
     return numbers
 
 
-def _watch_one(books, workspace, *, agent: str | None, caller: str, tool: str, unwatched: bool, redact) -> int | None:
+def _watch_one(books, workspace, *, agent: str | None, tool: str, unwatched: bool, redact, walk: bool) -> int | None:
     memory = _memory(books, workspace.id)
-    now = _look(workspace.folder, memory)
+    now = _look(workspace.folder, memory, walk)
     if memory is None:
         _remember(books, workspace.id, _with(now, known=_items(now), pending={}, last=agent or ""))
         return None  # the first look: recorded, nothing held
     last = agent or memory.get("last", "")
     pending: dict[str, int] = memory.get("pending", {})
     live_pending = bool(pending) and any(json.loads(key)[0] != "unreadable" for key in pending)
-    if _same(now, memory) and not live_pending:
+    notice = TOO_MANY in now.get("unreadable", {}).values()
+    if _same(now, memory) and not live_pending and not notice:
         if last != memory.get("last", ""):
             _remember(books, workspace.id, {**memory, "last": last})
         return None
@@ -488,10 +522,7 @@ def _watch_one(books, workspace, *, agent: str | None, caller: str, tool: str, u
         fresh.append({**_aside(item, workspace.folder, hold_id), "workspace": workspace.id})
     number = None
     if fresh:
-        send = history_send(
-            workspace.folder, [_place(record) for record in fresh], nobody_asked=unwatched,
-            unread_only=all(record["kind"] == "unreadable" for record in fresh),
-        )
+        send = history_send(workspace.folder, [_place(record) for record in fresh], nobody_asked=unwatched, held=_held(fresh))
         request = books.open_request(
             call_id=f"{uuid4().hex}:history", agent=last or CHIEF_OF_STAFF, session_id="", tool=tool or "tool",
             kind=send.kind, summary=summary(send, redact), detail=detail(send, redact),
@@ -499,7 +530,7 @@ def _watch_one(books, workspace, *, agent: str | None, caller: str, tool: str, u
         books.set_setting(f"{HOLD_KEY}{request.id}", json.dumps({"items": fresh}))
         pending.update({_key(record["item"]): request.id for record in fresh})
         number = request.id
-    after_look = _look(workspace.folder, now)
+    after_look = _look(workspace.folder, now) if fresh else now
     still = _items(after_look)
     _remember(books, workspace.id, _with(after_look, known=known & still, pending=pending, last=last))
     return number
@@ -593,8 +624,22 @@ def _retry(books, number: int, item: tuple, folder: str, hold_id: str) -> None:
             return
 
 
+def _held(records: list[dict]) -> str:
+    """What the card can truly say: everything out of action, some of it, none of it, only what could
+    not be read, or only the notice that the folder is too big to walk."""
+    if all(record["kind"] == "unreadable" and record["why"] == TOO_MANY for record in records):
+        return "notice"
+    things = [record for record in records if record["kind"] != "unreadable"]
+    if not things:
+        return "unread"
+    out = [bool(record.get("aside")) for record in things]
+    return "all" if all(out) else "none" if not any(out) else "some"
+
+
 def _place(record: dict) -> str:
     kind, path = record["kind"], record["path"]
+    if kind == "unreadable" and record["why"] == TOO_MANY:
+        return f"{path}: {TOO_MANY_NOTICE}"
     if kind == "unreadable":
         return f"Joyfillia could not read {path}: it {record['why']}"
     if kind == "hook":
@@ -649,6 +694,8 @@ def answer(books, request_id: object, choice: object) -> dict:
     for item in items:
         if item.get("workspace") not in workspaces:
             raise LookupError(_NOT_HELD)
+    lost = [item for item in items if not _findable(item, workspaces[item["workspace"]])]
+    items = [item for item in items if item not in lost]
     if choice == "keep":
         changed = [item for item in items if item["kind"] in ("hook", "pointer") and isinstance(item.get("aside"), str)
                    and _check(item, workspaces[item["workspace"]]) != item.get("sha")]
@@ -673,7 +720,22 @@ def answer(books, request_id: object, choice: object) -> dict:
     _settle(books, items, keep=choice == "keep")
     books.close_request(request.call_id, "approved" if choice == "keep" else "declined", session_id=request.session_id or None)
     books.set_setting(f"{HOLD_KEY}{request_id}", json.dumps({**record, "answered": choice}))
+    if lost:
+        # Nothing of these was touched: they are no longer where Joyfillia put them.
+        _settle(books, lost, keep=False)
+        return {"answered": choice, "not_found": [item["path"] for item in lost]}
     return {"answered": choice}
+
+
+def _findable(item: dict, folder: str) -> bool:
+    """Whether a held file is still where Joyfillia put it, and only there."""
+    if item["kind"] not in ("hook", "pointer") or not isinstance(item.get("aside"), str):
+        return True
+    try:
+        _check(item, folder)
+    except (LookupError, OSError):
+        return False
+    return True
 
 
 def _check(item: dict, folder: str) -> str | None:
@@ -778,6 +840,8 @@ def _settle(books, items: list[dict], *, keep: bool) -> None:
         known = _known(memory)
         if keep:
             for item in mine:
+                if _never_known(tuple(item["item"])):
+                    continue
                 known.add(tuple(item["item"]))
                 if item["kind"] == "setting":
                     known.add(("setting", item["path"], item["key"], "true"))

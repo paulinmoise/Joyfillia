@@ -771,18 +771,30 @@ def card_text(send: Send, redact: Callable[[str], str], request_number: int | No
 HISTORY_HEADLINE = "Something appeared in this folder's hidden history that would make git run a program"
 HISTORY_UNREAD_HEADLINE = "Joyfillia could not read this folder's hidden history"
 HISTORY_HELD = "Joyfillia has put it out of action. Approve keeps it, Decline removes it."
+HISTORY_PARTLY = (
+    "Joyfillia put out of action what it could. What is marked above is still active. "
+    "Approve keeps all of it, Decline removes all of it."
+)
+HISTORY_NOT_HELD = "Joyfillia could not put it out of action, so it is still active. Approve keeps it, Decline removes it."
+HISTORY_TOO_MANY = (
+    "it has more folders than Joyfillia can look through, so a history deep inside may not be seen. This is a notice: "
+    "there is nothing to approve, and it comes back while the folder is this big."
+)
 HISTORY_UNREAD = "Until it can be read, Joyfillia cannot see what is in it. Approve if you expected this; it will be asked about again when it changes."
 HISTORY_NOBODY_ASKED = "Found after work nobody was watching. Nobody was asked at the time."
 
 
-def history_send(where: str, places: list[str], *, nobody_asked: bool, unread_only: bool = False) -> Send:
+def history_send(where: str, places: list[str], *, nobody_asked: bool, held: str = "all") -> Send:
     """The card for what appeared in a folder's hidden history, or what of it could not be read: what
-    it is and where, and that it is already out of action. Values of settings are never in it: they
-    may hold a key."""
-    if unread_only:
+    it is and where, and one true line on whether it is out of action (`held`: all, some, none, unread,
+    notice). Values of settings are never in it: they may hold a key."""
+    if held == "notice":
+        lines = [HISTORY_UNREAD_HEADLINE + ":", *places]
+    elif held == "unread":
         lines = [HISTORY_UNREAD_HEADLINE + ":", *places, HISTORY_UNREAD]
     else:
-        lines = [HISTORY_HEADLINE + ":", *places, HISTORY_HELD]
+        ending = {"all": HISTORY_HELD, "some": HISTORY_PARTLY, "none": HISTORY_NOT_HELD}[held]
+        lines = [HISTORY_HEADLINE + ":", *places, ending]
     if nobody_asked:
         lines.append(HISTORY_NOBODY_ASKED)
     return Send(kind="folder", to=where, subject="", body="\n".join(lines), command="")
