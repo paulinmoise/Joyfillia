@@ -1,0 +1,245 @@
+import { useQuery } from '@hermes/plugin-sdk'
+import { type FormEvent, useEffect, useState } from 'react'
+
+import type { Workspace } from '../brain/api'
+import { type ChangeKind, historyApi, onlyHere, plainPath, whenLabel } from '../history'
+import { t } from '../i18n'
+import { cn } from '../ui/cn'
+import { SectionLabel, Tag, type TagTone } from '../ui/components/Badge'
+import { Button } from '../ui/components/Button'
+import { Dialog } from '../ui/components/Dialog'
+import { IconFile } from '../ui/components/icons'
+
+const text = t.shell.panel.files.saves
+const REFRESH_MS = 4_000
+
+const KIND_TONE: Record<ChangeKind, TagTone> = { changed: 'info', new: 'ok', removed: 'quiet', renamed: 'quiet' }
+
+/** The add-on's own words when it refused, or ours when it said nothing. */
+const said = (error: unknown) => (error instanceof Error && error.message ? error.message : text.failed)
+
+/**
+ * The second view of the Files tool (JF-11): what changed in the Workspace's folder since the last
+ * save, a save with a line, Undo all (which can be brought back), and the saves, newest first.
+ * Each change shows its file and its kind; the sentence and who made it come later from the Agent.
+ */
+export function SaveAndShare({ onBack, workspace }: { onBack: () => void; workspace: Workspace }) {
+  const changes = useQuery({
+    queryKey: ['joybot', 'history', 'changes', workspace.id],
+    queryFn: () => historyApi.changes(workspace.id),
+    refetchInterval: REFRESH_MS
+  })
+
+  const saves = useQuery({
+    queryKey: ['joybot', 'history', 'saves', workspace.id],
+    queryFn: () => historyApi.saves(workspace.id),
+    refetchInterval: REFRESH_MS
+  })
+
+  const [line, setLine] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<null | string>(null)
+  const [asking, setAsking] = useState(false)
+  // What the last Undo all kept, to bring back, until something changes again or is saved.
+  const [kept, setKept] = useState<null | string>(null)
+
+  const changed = changes.data?.changes ?? []
+  const listed = saves.data?.saves ?? []
+  const foot = onlyHere(listed)
+  const now = new Date()
+
+  useEffect(() => {
+    if (kept && changed.length > 0) {
+      setKept(null)
+    }
+  }, [kept, changed.length])
+
+  const readAgain = () => Promise.all([changes.refetch(), saves.refetch()])
+
+  const act = (doing: () => Promise<unknown>) => {
+    setBusy(true)
+    setFailed(null)
+
+    return doing()
+      .catch((error: unknown) => setFailed(said(error)))
+      .finally(() => setBusy(false))
+  }
+
+  const save = (event: FormEvent) => {
+    event.preventDefault()
+
+    if (!line.trim() || busy) {
+      return
+    }
+
+    void act(async () => {
+      await historyApi.save(workspace.id, line.trim())
+      setLine('')
+      setKept(null)
+      await readAgain()
+    })
+  }
+
+  const undoAll = () => {
+    setAsking(false)
+    void act(async () => {
+      const keptNow = await historyApi.undoAll(workspace.id)
+
+      // Read first, so the changes just taken away do not count as a new change.
+      await readAgain()
+      setKept(keptNow)
+    })
+  }
+
+  const bringBack = () => {
+    if (!kept) {
+      return
+    }
+
+    void act(async () => {
+      await historyApi.bringBack(workspace.id, kept)
+      setKept(null)
+      await readAgain()
+    })
+  }
+
+  const start = () =>
+    void act(async () => {
+      await historyApi.start(workspace.id)
+      await readAgain()
+    })
+
+  const unread = changes.isError && !changes.data
+  const noHistory = changes.data?.history === false
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {(failed || unread) && (
+          <p className="px-5 pt-3 text-small font-semibold text-stop-ink" role="alert">
+            {failed ?? (changes.error instanceof Error && changes.error.message ? changes.error.message : text.unreachable)}
+          </p>
+        )}
+
+        {noHistory && (
+          <div className="flex flex-col items-start gap-2 px-5 py-5">
+            <p className="text-body font-bold">{text.noHistory}</p>
+            <p className="text-small text-ink-soft">{text.startNote}</p>
+            <Button className="mt-1" disabled={busy} onClick={start}>
+              {text.start}
+            </Button>
+          </div>
+        )}
+
+        {changes.data?.history && (
+          <>
+            <div className="flex shrink-0 items-center gap-3 border-b border-ink/8 py-3.5 pr-5 pl-5">
+              <h3 className="shrink-0 text-strong font-bold">{text.notSaved}</h3>
+              <p className="min-w-0 flex-1 truncate text-small text-ink-quiet">{changed.length > 0 ? text.since(changed.length) : ''}</p>
+              {kept ? (
+                <button className="shrink-0 text-small font-bold underline underline-offset-2" disabled={busy} onClick={bringBack} type="button">
+                  {text.bringBack}
+                </button>
+              ) : (
+                changed.length > 0 && (
+                  <button className="shrink-0 text-small font-bold underline underline-offset-2" disabled={busy} onClick={() => setAsking(true)} type="button">
+                    {text.undoAll}
+                  </button>
+                )
+              )}
+            </div>
+
+            {changed.length === 0 ? (
+              <p className="border-b border-ink/8 px-5 py-4 text-body text-ink-soft">{text.nothing}</p>
+            ) : (
+              <ul aria-label={text.changesLabel} className="flex shrink-0 flex-col">
+                {changed.map(change => {
+                  const { name } = plainPath(change.path)
+
+                  return (
+                    <li className="flex items-center gap-3 border-b border-ink/8 py-2.5 pr-5 pl-5" key={`${change.kind}:${change.path}`}>
+                      <span className="flex size-9 shrink-0 items-center justify-center rounded-tile bg-ink/6">
+                        <IconFile size={15} />
+                      </span>
+                      <div className="flex min-w-0 flex-1 flex-col">
+                        <span className="truncate text-body font-bold">{name}</span>
+                        <span className="truncate font-mono text-small text-ink-soft">{change.path}</span>
+                        {change.kind === 'renamed' && change.was && <span className="truncate text-caption text-ink-quiet">{text.was(change.was)}</span>}
+                      </div>
+                      <Tag tone={KIND_TONE[change.kind]}>{text.kind[change.kind]}</Tag>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+
+            <form className="flex shrink-0 flex-col gap-2 border-b border-ink/8 px-5 py-4" onSubmit={save}>
+              <SectionLabel>
+                <label htmlFor={`joy-save-line-${workspace.id}`}>{text.about}</label>
+              </SectionLabel>
+              <div className="flex items-center gap-2">
+                <input
+                  className="h-11 min-w-0 flex-1 rounded-field border border-line bg-white px-3.5 text-body outline-none placeholder:text-placeholder"
+                  id={`joy-save-line-${workspace.id}`}
+                  maxLength={200}
+                  onChange={event => setLine(event.target.value)}
+                  placeholder={text.aboutHint}
+                  value={line}
+                />
+                <Button disabled={busy || !line.trim()} size="md" type="submit">
+                  {busy ? text.saving : text.save}
+                </Button>
+              </div>
+              <p className="text-small text-ink-soft">{text.aboutNote}</p>
+            </form>
+
+            <div className="flex shrink-0 items-center justify-between px-5 pt-4 pb-1">
+              <h3 className="text-strong font-bold">{text.saved}</h3>
+              <span className="text-small text-ink-quiet">{text.newest}</span>
+            </div>
+            {listed.length === 0 ? (
+              <p className="px-5 py-3 text-body text-ink-soft">{text.noSaves}</p>
+            ) : (
+              <ul aria-label={text.saved} className="flex shrink-0 flex-col pb-2">
+                {listed.map(one => (
+                  <li className="flex items-center gap-3 px-5 py-2.5" key={one.id}>
+                    <span aria-hidden className={cn('size-3 shrink-0 rounded-full border-[2.5px] border-ink', one.shared && 'bg-ink')} />
+                    <span className="min-w-0 flex-1 truncate text-body font-semibold">{one.line}</span>
+                    <span className="hidden w-[150px] shrink-0 truncate text-small text-ink-soft sm:block">{text.byWhen(one.by, whenLabel(one.at, now))}</span>
+                    <Tag tone={one.shared ? 'ok' : 'quiet'}>{one.shared ? text.sharedTag : text.onlyHereTag}</Tag>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2 border-t border-ink/8 py-2.5 pr-2.5 pl-5">
+        <p className="flex min-w-0 flex-1 items-center gap-2 text-small">
+          {foot.count > 0 && (
+            <>
+              <span aria-hidden className="size-2 shrink-0 rounded-full bg-ink-quiet" />
+              <span className="truncate">{text.onlyHereFoot(foot.count, foot.more)}</span>
+            </>
+          )}
+        </p>
+        <Button onClick={onBack} variant="outline">
+          {text.back}
+        </Button>
+      </div>
+
+      {asking && (
+        <Dialog onClose={() => setAsking(false)} title={text.undoTitle}>
+          <p className="text-body">{text.undoAsk}</p>
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setAsking(false)} variant="outline">
+              {text.undoNo}
+            </Button>
+            <Button onClick={undoAll}>{text.undoYes}</Button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  )
+}

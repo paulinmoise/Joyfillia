@@ -2,10 +2,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as BrainApi from '../brain/api'
+import type * as History from '../history'
 
 const api = vi.hoisted(() => ({ files: vi.fn(), readFile: vi.fn(), writeFile: vi.fn(), fileVersions: vi.fn(), fileVersion: vi.fn(), starFile: vi.fn() }))
 const hermes = vi.hoisted(() => ({ openAsPage: vi.fn(), putInMessageBox: vi.fn() }))
 const listed = vi.hoisted(() => ({ refetch: vi.fn() }))
+const history = vi.hoisted(() => ({ changes: vi.fn(), saves: vi.fn(), save: vi.fn(), undoAll: vi.fn(), bringBack: vi.fn(), start: vi.fn() }))
 
 // The list is asked for once and kept, as the app's data layer keeps it between its refreshes.
 vi.mock('@hermes/plugin-sdk', async () => {
@@ -32,6 +34,7 @@ vi.mock('@hermes/plugin-sdk', async () => {
   }
 })
 vi.mock('../hermes', () => hermes)
+vi.mock('../history', async original => ({ ...(await original<typeof History>()), historyApi: history }))
 vi.mock('../brain/api', async original => ({ ...(await original<typeof BrainApi>()), brainApi: api }))
 
 import { FilesPanel } from './FilesPanel'
@@ -54,6 +57,8 @@ beforeEach(() => {
   api.writeFile.mockImplementation(async (_id: number, path: string, text: string) => read(path, { text }))
   hermes.putInMessageBox.mockResolvedValue(true)
   hermes.openAsPage.mockResolvedValue(true)
+  history.changes.mockResolvedValue({ history: true, changes: [] })
+  history.saves.mockResolvedValue({ history: true, online: false, saves: [] })
 })
 
 afterEach(() => {
@@ -312,5 +317,35 @@ describe('earlier versions', () => {
     await waitFor(() => expect(api.writeFile).toHaveBeenCalledWith(4, 'notes.md', 'Prices for May'))
     expect((await screen.findByRole('status')).textContent).toMatch(/That version is back/)
     expect(screen.getByText('Prices for May')).toBeTruthy()
+  })
+})
+
+describe('what changed, from the foot', () => {
+  it('counts the changes since the last save and opens Save and share, then comes back', async () => {
+    history.changes.mockResolvedValue({ history: true, changes: [{ path: 'site/index.html', kind: 'changed' }, { path: 'cake.svg', kind: 'new' }] })
+    const onView = vi.fn()
+
+    render(<FilesPanel changed={[]} onPage={onPage} onView={onView} workspace={CAKES} />)
+
+    expect(await screen.findByText('2 files changed')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'See what changed' }))
+
+    expect(await screen.findByRole('list', { name: 'What changed since the last save' })).toBeTruthy()
+    expect(screen.queryByRole('textbox', { name: 'Find a file' })).toBeNull()
+    expect(onView).toHaveBeenLastCalledWith(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the files' }))
+
+    expect(await screen.findByRole('textbox', { name: 'Find a file' })).toBeTruthy()
+    expect(onView).toHaveBeenLastCalledWith(false)
+  })
+
+  it('shows no count when the history cannot be read, and still offers to look', async () => {
+    history.changes.mockRejectedValue(new Error('no'))
+    show()
+    await fileButton('notes.md')
+
+    expect(screen.queryByText(/files? changed$/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'See what changed' })).toBeTruthy()
   })
 })
