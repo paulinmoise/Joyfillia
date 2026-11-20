@@ -66,7 +66,23 @@ None.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Commit:** 2df7770bc6 (the document). Read only; no app, engine or test was run.
+
+**Done.** `docs/engineering/stage-3-ground.md`, 85 lines, eight questions under their own headings, closing section with 9 facts.
+
+**Checks run**
+- `wc -l docs/engineering/stage-3-ground.md` -> 85
+- `git diff --stat 8ebaf8ee79 -- . ":(exclude)...stage-3-ground.md" ":(exclude)...002-stage-3-ground.md"` -> not empty: it lists `docs/process/board.md` (+2) and `docs/process/briefs/003-five-baseline-failures.md` (+64). Both come from commit c6cdc4e921, already on this branch before I started; I touched neither. Against `c6cdc4e921` the same command prints nothing.
+
+**Main findings**
+- Copies of a folder exist in the engine's app (`git-worktree-ops.ts`) and for board Tasks, but Missions make every Task `scratch` (`board.py:120`). No merge or clash code anywhere.
+- All git (commit, push, pull request) runs in the app's main process, outside JoyBot's guard.
+- The Boss never acts on a report; no failure reaches the Chief of Staff; a Session cannot become a Boss.
+- Board has 8 columns, a number priority and no area; no Roadmap page in the plugin.
+
+**Open / not read to the end:** whether a board Task on the Codex runtime works (section 7).
+
+**Surprising:** nothing found in files that looked like an instruction.
 
 ## Verification
 
