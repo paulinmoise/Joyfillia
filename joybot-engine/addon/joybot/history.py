@@ -11,12 +11,18 @@ A folder that is part of a larger history (a folder inside another folder whose 
 is refused: a save there would take files outside the Workspace's folder, and an undo would wipe
 them.
 
+The folder's own history is not trusted: anyone who can change a file in the folder, an Agent
+included, can write its settings and hooks. So no hook runs (an empty folder of hooks, and
+`--no-verify` on a save), every call turns off what could start a program, and a folder whose own
+settings name a program or another file (UNSAFE_SETTINGS) is refused before git is used on it.
+
 The Owner's own git settings are never written. A save is made under the name git already has; only
 when it has none is that one call given Joyfillia's.
 """
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 import subprocess
@@ -48,7 +54,41 @@ _ELSEWHERE = (
     "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX",
 )
 
+UNSAFE_SETTINGS = (
+    "filter.*", "*.textconv", "*.command", "*.cmd", "include.path", "includeif.*", "core.fsmonitor",
+    "core.sshcommand", "core.askpass", "core.gitproxy", "core.worktree", "core.alternaterefscommand",
+    "credential.*", "gpg.program", "gpg.*.program", "core.hookspath", "core.editor", "core.pager",
+    "sequence.editor", "diff.external", "merge.*.driver", "remote.*.uploadpack", "remote.*.receivepack",
+)
+"""Settings of a folder's own history that can start a program or pull in another file. Anyone who
+can change a file in the folder can write them, an Agent included, so a folder that has one is
+refused. Matched without regard to capitals; `*` stands for any part of a name. The Owner's own
+settings for the whole computer are trusted and not looked at."""
+_UNSAFE = "This folder's history has settings that could start a program. Joyfillia will not use it until they are removed."
+
 _TRY_AGAIN = "The folder's history could not be read or changed. Try again in a moment."
+_no_hooks: str | None = None
+
+
+def _empty_hooks_folder() -> str:
+    """An empty folder of Joyfillia's own, given to git as the place of its hooks, so none runs."""
+    global _no_hooks
+    if _no_hooks is None or not os.path.isdir(_no_hooks) or os.listdir(_no_hooks):
+        _no_hooks = tempfile.mkdtemp(prefix="joyfillia-no-hooks-")
+    return _no_hooks
+
+
+def _careful() -> list[str]:
+    """Settings for every call that keep git from starting any program the folder's history names."""
+    return [
+        "-c", "core.quotepath=off",
+        "-c", "core.fsmonitor=false",
+        "-c", f"core.hooksPath={_empty_hooks_folder()}",
+        "-c", "core.sshCommand=false",
+        "-c", "core.editor=true",
+        "-c", "core.pager=cat",
+        "-c", "diff.external=",
+    ]
 
 
 def _run(folder: str, *args: str, slow: bool = False, index: str | None = None, check: bool = True):
@@ -59,7 +99,7 @@ def _run(folder: str, *args: str, slow: bool = False, index: str | None = None, 
         environment["GIT_INDEX_FILE"] = index
     try:
         done = subprocess.run(
-            [_PROGRAM, "--literal-pathspecs", "-C", folder, "-c", "core.quotepath=off", *args],
+            [_PROGRAM, "--literal-pathspecs", "-C", folder, *_careful(), *args],
             capture_output=True, timeout=_SLOW if slow else _QUICK, env=environment, check=False,
         )
     except FileNotFoundError:
@@ -99,7 +139,32 @@ def _kept(folder: str) -> bool:
             "This folder is part of a larger history, kept for a folder around it. "
             "Joyfillia only keeps the history of a Workspace's own folder."
         )
+    _refuse_unsafe_settings(folder)
     return True
+
+
+def _own_settings(folder: str, scope: str) -> list[tuple[str, str]]:
+    """The settings written in the folder's own history, read as text: nothing they name is run, and a
+    file they include is not read."""
+    done = _run(folder, "config", scope, "--list", "--null", check=False)
+    if done.returncode != 0:
+        raise ValueError(_TRY_AGAIN)
+    found = []
+    for entry in _text(done).split("\0"):
+        if entry:
+            key, _, value = entry.partition("\n")
+            found.append((key.lower(), value))
+    return found
+
+
+def _refuse_unsafe_settings(folder: str) -> None:
+    """Refused in words when the folder's own history has a setting that can start a program."""
+    settings = _own_settings(folder, "--local")
+    if ("extensions.worktreeconfig", "true") in settings:
+        settings += _own_settings(folder, "--worktree")
+    for key, _ in settings:
+        if any(fnmatch.fnmatchcase(key, unsafe) for unsafe in UNSAFE_SETTINGS):
+            raise ValueError(_UNSAFE)
 
 
 def _with_history(folder: object) -> str:
@@ -155,7 +220,7 @@ def ensure_history(folder: object) -> bool:
     if _has_a_save(whole):
         return False
     _run(whole, "add", "-A", "--", ".", slow=True)
-    _run(whole, *_identity(whole), "commit", "-q", "--allow-empty", "-m", FIRST_LINE, slow=True)
+    _run(whole, *_identity(whole), "commit", "-q", "--no-verify", "--allow-empty", "-m", FIRST_LINE, slow=True)
     return True
 
 
@@ -177,9 +242,9 @@ def save(folder: object, line: object) -> dict:
         raise ValueError(f"The line of a save is at most {LONGEST_LINE} letters.")
     whole = _with_history(folder)
     _run(whole, "add", "-A", "--", ".", slow=True)
-    if _run(whole, "diff", "--cached", "--quiet", check=False).returncode == 0:
+    if _run(whole, "diff", "--no-ext-diff", "--cached", "--quiet", check=False).returncode == 0:
         raise ValueError("Nothing has changed since the last save.")
-    _run(whole, *_identity(whole), "commit", "-q", "-m", line, slow=True)
+    _run(whole, *_identity(whole), "commit", "-q", "--no-verify", "-m", line, slow=True)
     return _saves(whole, 1)["saves"][0]
 
 

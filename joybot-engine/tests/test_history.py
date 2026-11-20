@@ -379,3 +379,131 @@ def test_nothing_that_holds_a_files_content_is_printed_or_logged(kept, capsys, c
 
     printed = capsys.readouterr()
     assert "THE-SECRET-RECIPE" not in printed.out + printed.err + caplog.text
+
+
+# ── what an Agent can plant in the folder's own git settings (send back 1) ───
+
+
+def plant_runs(marker) -> str:
+    """A command that writes the marker if it is ever run, then passes what it is given through."""
+    return f"echo planted >> '{marker.as_posix()}'; cat"
+
+
+def every_function(folder) -> list:
+    return [
+        lambda: history.ensure_history(str(folder)),
+        lambda: history.changes(str(folder)),
+        lambda: history.save(str(folder), "Planted"),
+        lambda: history.undo_all(str(folder)),
+        lambda: history.bring_back(str(folder), "0" * 40),
+        lambda: history.saves(str(folder)),
+    ]
+
+
+def plant_fsmonitor(folder, marker):
+    git(folder, "config", "core.fsmonitor", plant_runs(marker))
+    return lambda: git(folder, "status")
+
+
+def plant_filter(folder, marker):
+    git(folder, "config", "filter.x.clean", plant_runs(marker))
+    (folder / ".gitattributes").write_text("*.md filter=x\n", encoding="utf-8")
+    return lambda: git(folder, "add", "-A")
+
+
+def plant_include(folder, marker):
+    more = folder / "more.gitconfig"
+    more.write_text(f'[filter "y"]\n\tclean = "{plant_runs(marker)}"\n', encoding="utf-8")
+    git(folder, "config", "include.path", str(more))
+    (folder / ".gitattributes").write_text("*.md filter=y\n", encoding="utf-8")
+    return lambda: git(folder, "add", "-A")
+
+
+@pytest.mark.parametrize("plant", [plant_fsmonitor, plant_filter, plant_include])
+def test_a_folder_whose_own_git_settings_can_start_a_program_is_refused_and_nothing_runs(kept, tmp_path, plant):
+    """Threat: an Agent writes the folder's .git/config with an ordinary file edit, and git runs what it names."""
+    marker = tmp_path / "ran.txt"
+    (kept / "notes.md").write_text("July", encoding="utf-8")
+    plain_git = plant(kept, marker)
+    plain_git()
+    assert marker.exists(), "the plant must really run when git is used without Joyfillia's care"
+    marker.unlink()
+
+    for act in every_function(kept):
+        with pytest.raises(ValueError, match="could start a program"):
+            act()
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("key", [
+    "filter.x.smudge", "diff.x.textconv", "diff.x.command", "include.path", "includeIf.gitdir:/x/.path",
+    "core.fsmonitor", "core.sshCommand", "core.askPass", "credential.helper", "gpg.program", "gpg.x509.program",
+    "core.hooksPath", "core.editor", "core.pager", "sequence.editor", "diff.external", "merge.x.driver",
+])
+def test_each_setting_that_can_start_a_program_or_pull_in_a_file_is_refused(kept, key):
+    git(kept, "config", key, "anything")
+
+    for act in every_function(kept):
+        with pytest.raises(ValueError, match="could start a program"):
+            act()
+
+
+def test_a_folder_that_has_a_history_but_no_save_yet_is_checked_before_its_first_save(tmp_path):
+    started = tmp_path / "started"
+    started.mkdir()
+    (started / "a.md").write_text("a", encoding="utf-8")
+    git(started, "init", "-q")
+    marker = tmp_path / "ran.txt"
+    git(started, "config", "filter.x.clean", plant_runs(marker))
+    (started / ".gitattributes").write_text("*.md filter=x\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="could start a program"):
+        history.ensure_history(str(started))
+    assert not marker.exists()
+
+
+def test_the_folders_own_hooks_never_run(kept, tmp_path):
+    """Threat: an Agent writes a hook into .git/hooks, and Save or Undo all runs it."""
+    marker = tmp_path / "ran.txt"
+    hooks = kept / ".git" / "hooks"
+    for name in ["pre-commit", "commit-msg", "post-commit", "reference-transaction", "post-index-change"]:
+        hook = hooks / name
+        hook.write_text(f"#!/bin/sh\necho {name} >> '{marker.as_posix()}'\nexit 0\n", encoding="utf-8", newline="\n")
+        hook.chmod(0o755)
+    git(kept, "-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "-q", "--allow-empty", "-m", "Plain git")
+    assert marker.exists(), "the hooks must really run when git is used without Joyfillia's care"
+    marker.unlink()
+
+    (kept / "notes.md").write_text("July", encoding="utf-8")
+    history.ensure_history(str(kept))
+    history.changes(str(kept))
+    history.save(str(kept), "July")
+    (kept / "notes.md").write_text("August", encoding="utf-8")
+    undone = history.undo_all(str(kept))
+    history.bring_back(str(kept), undone["kept"])
+    history.saves(str(kept))
+
+    assert not marker.exists()
+    assert (kept / "notes.md").read_text(encoding="utf-8") == "August"
+
+
+def test_every_call_turns_off_what_could_start_a_program(kept, monkeypatch):
+    seen = []
+    real = subprocess.run
+
+    def watched(args, **kwargs):
+        seen.append(args)
+        return real(args, **kwargs)
+
+    monkeypatch.setattr(history.subprocess, "run", watched)
+    (kept / "notes.md").write_text("July", encoding="utf-8")
+    history.save(str(kept), "July")
+
+    for args in seen:
+        settings = [args[at + 1] for at, word in enumerate(args) if word == "-c"]
+        for wanted in ["core.fsmonitor=false", "core.sshCommand=false", "core.editor=true", "core.pager=cat", "diff.external="]:
+            assert wanted in settings
+        [hooks] = [one for one in settings if one.startswith("core.hooksPath=")]
+        assert os.path.isdir(hooks.split("=", 1)[1]) and not os.listdir(hooks.split("=", 1)[1])
+    [commit] = [args for args in seen if "commit" in args]
+    assert "--no-verify" in commit
