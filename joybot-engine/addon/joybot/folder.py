@@ -8,7 +8,9 @@ page that explains the limit to the Owner says so.
 A change outside the folder is not refused out of hand: the Owner is asked (see the guard). So is
 a change inside the folder's hidden history (`.git`, at any depth) and a git command that writes
 git's own settings: a setting or hook planted there makes any program that reads the history run
-what it names, outside the guard.
+what it names, outside the guard. Reading the command is a tripwire for the history, not its wall
+(ledger, 21 November 2026): a program the Agent writes and runs, or an archive unpacked into the
+folder, is not seen here.
 
 Work is "in a Workspace" when the folder it runs in is that Workspace's folder or inside it. Work
 anywhere else (an Agent's standing conversation in the Owner's home folder, a Task) is not held.
@@ -25,6 +27,9 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
+
+from . import outside as sends
+from .history import UNSAFE_SETTINGS
 
 WRITERS = ("write_file", "patch")
 """The tools that change a file and name it."""
@@ -49,8 +54,15 @@ def named_paths(tool_name: Any, args: Any) -> list[str]:
     return [path for path in paths if path]
 
 
+# `\\?\C:\…`, `//?/C:/…` and `\\.\C:\…` reach the same file as `C:\…`; `\\?\UNC\host\…` is `\\host\…`.
+_LONG_PATH = re.compile(r"^[\\/]{2}[?.][\\/](UNC[\\/])?", re.IGNORECASE)
+
+
 def _spelled(path: str) -> str:
     """One spelling to compare with, the way the computer compares paths."""
+    long_path = _LONG_PATH.match(path)
+    if long_path:
+        path = ("\\\\" if long_path.group(1) else "") + path[long_path.end():]
     return os.path.normcase(os.path.normpath(path))
 
 
@@ -63,16 +75,20 @@ def inside(path: str, folder: str) -> bool:
 
 
 _SHORT_NAME = re.compile(r"git~\d+")
+# A pattern that also takes these is aimed at every hidden name (`.*`, `.[a-z]*`), not at `.git`.
+_ANY_HIDDEN = (".a", ".x")
 
 
 def _history_name(part: str) -> bool:
     """Whether one part of a path names a hidden history. Windows reaches `.git` by `.GIT`, `.git.`,
-    `.git ` and `.git::$INDEX_ALLOCATION` too, and by its short name `GIT~1`; a shell pattern that
-    starts with a dot (`.g*`) may reach it as well. `.gitignore` and `.github` are not it."""
+    `.git ` and `.git::$INDEX_ALLOCATION` too, and by its short name `GIT~1`; a shell pattern aimed
+    at it (`.g*`) may reach it as well. `.gitignore` and `.github` are not it."""
     name = part.split(":", 1)[0].rstrip(". ").lower()
     if name == ".git" or _SHORT_NAME.fullmatch(name):
         return True
-    return name.startswith(".") and any(mark in name for mark in "*?[") and fnmatch.fnmatchcase(".git", name)
+    if not (name.startswith(".") and any(mark in name for mark in "*?[")):
+        return False
+    return fnmatch.fnmatchcase(".git", name) and not any(fnmatch.fnmatchcase(probe, name) for probe in _ANY_HIDDEN)
 
 
 def in_history(path: str, folder: str) -> bool:
@@ -82,6 +98,36 @@ def in_history(path: str, folder: str) -> bool:
         return False
     below = _spelled(path)[len(_spelled(folder).rstrip("\\/")):]
     return any(_history_name(part) for part in re.split(r"[\\/]", below) if part)
+
+
+_GITDIR = re.compile(r"^gitdir:\s*(.+?)\s*$", re.MULTILINE)
+
+
+def _moved_histories(path: str, folder: str) -> list[str]:
+    """Where the `.git` files of the folder, and of each folder between it and `path`, say the
+    history really is (`git init --separate-git-dir`, a copy), when that is inside the folder."""
+    found: list[str] = []
+    here = os.path.normpath(folder)
+    below = _spelled(path)[len(_spelled(folder).rstrip("\\/")):]
+    for part in [""] + [part for part in re.split(r"[\\/]", below) if part][:-1]:
+        here = os.path.join(here, part) if part else here
+        try:
+            with open(os.path.join(here, ".git"), encoding="utf-8", errors="replace") as file:
+                pointer = _GITDIR.search(file.read(4096))
+        except OSError:
+            continue  # no `.git` file here: none, or a folder
+        if pointer:
+            target = os.path.normpath(os.path.join(here, pointer.group(1)))
+            if inside(target, folder):
+                found.append(target)
+    return found
+
+
+def _history_at(path: str, folder: str) -> bool:
+    """Whether `path` is in the folder's hidden history, by its name or where a `.git` file points."""
+    if in_history(path, folder):
+        return True
+    return inside(path, folder) and any(inside(path, moved) for moved in _moved_histories(path, folder))
 
 
 def workspace_of(base: str, workspaces: Iterable[tuple[str, str]]) -> tuple[str, str] | None:
@@ -98,32 +144,44 @@ def refusal_text(name: str, folder: str, path: str) -> str:
     )
 
 
+SYSTEM_SETTINGS = "git's settings for every user of this PC"
+# Whose git settings a change to the history reaches, as the Owner is told.
+_WHAT = {"folder": "the hidden history of this folder", "you": "git's settings for you", "everyone": SYSTEM_SETTINGS}
+
+
 @dataclass(frozen=True)
 class Outside:
-    """A call that would change something outside the folder of the Workspace its work is in."""
+    """A call that would change something outside the folder of the Workspace its work is in, or,
+    with `history`, the folder's hidden history or git's own settings."""
 
     workspace: str   # the Workspace's name
     folder: str      # its folder
-    path: str        # the first place outside it that the call names, as a whole path
+    path: str        # the first place the call names that is held, as a whole path
     history: bool = False  # the place is in the folder's hidden history, or git's own settings, instead
+    whose: str = "folder"  # for `history`: "folder", or git's settings for "you" or for "everyone"
+
+    def headline(self) -> str:
+        """The first thing the Owner reads on the card: what this is. '' for a change outside the folder."""
+        return f"An Agent wants to change {_WHAT[self.whose]}" if self.history else ""
 
     def refusal(self) -> str:
         if self.history:
             return (
                 f'JoyBot: this work is in the Workspace "{self.workspace}", whose folder is {self.folder}. '
-                f"{self.path} is the folder's hidden history or git's own settings, so it is not changed "
-                "from here without the Owner. Tell the Owner what you wanted to change there and why; "
-                "do not try another way to change it."
+                f"{self.path} is {_WHAT[self.whose].replace('this folder', 'that folder')}, so it is not "
+                "changed from here without the Owner. Tell the Owner what you wanted to change there and "
+                "why; do not try another way to change it."
             )
         return refusal_text(self.workspace, self.folder, self.path)
 
     def explained(self) -> str:
-        """For the Owner, on the card that asks."""
+        """For the Owner, on the card that asks, under the headline."""
         if self.history:
+            when = "the history is read" if self.whose == "folder" else "git is used"
+            shown = "" if self.path == SYSTEM_SETTINGS else self.path + "\n"
             return (
-                f"An Agent wants to change the hidden history of this folder: {self.path}. "
-                f'This work is in the Workspace "{self.workspace}", whose folder is {self.folder}. '
-                "A change there can make a program run the next time the history is read."
+                f'{shown}This work is in the Workspace "{self.workspace}", whose folder is {self.folder}. '
+                f"A change there can make a program run the next time {when}."
             )
         return (
             f'This work is in the Workspace "{self.workspace}", whose folder is {self.folder}. '
@@ -138,11 +196,29 @@ _CHANGERS = frozenset({
     "touch", "tee", "ln", "mklink", "chmod", "chown", "truncate", "dd", "install", "rsync", "tar", "unzip",
     "sed", "ren", "rename", "remove-item", "ri", "set-content", "add-content", "ac", "out-file",
     "new-item", "ni", "move-item", "mi", "copy-item", "cpi", "rename-item", "rni", "clear-content", "clc",
+    "tee-object", "export-csv", "epcsv", "set-item", "si",
 })
+# Programs that read one place and write another: every word is read for the history only, so
+# that reading an archive or a file from outside the folder is not held as a change outside it.
+_HISTORY_WRITERS = frozenset({"certutil", "expand-archive"})
 # Programs that move the work itself to another folder: what follows them runs there.
 _MOVERS = frozenset({"cd", "chdir", "pushd", "set-location", "sl"})
+# Programs that read their first places and write to the last only: for the history, a copy out of it is free.
+_COPIERS = frozenset({"cp", "copy", "xcopy", "robocopy", "copy-item", "cpi", "rsync", "install"})
+# Programs that write only where an option of theirs says (case counts: `curl -O` names no file).
+_OUTPUT_OPTIONS = {
+    "curl": frozenset({"-o", "--output", "--output-dir", "-D", "--dump-header", "-c", "--cookie-jar"}),
+    "wget": frozenset({"-O", "--output-document", "-o", "--output-file", "-P", "--directory-prefix"}),
+    "7z": frozenset({"-o"}), "7za": frozenset({"-o"}), "7zr": frozenset({"-o"}),
+}
+_OUTFILE = frozenset({"invoke-webrequest", "iwr", "invoke-restmethod", "irm", "curl", "wget"})  # PowerShell's -OutFile
+# Option values that only leave something out (`--exclude .git`), read for the history as no place.
+_EXCLUDING = frozenset({"--exclude", "--exclude-dir", "-exclude"})
 _SEPARATORS = ";\n|&()`"
-_REDIRECT = re.compile(r"^(?:\d|&)?>>?")
+_REDIRECT = re.compile(r"^(?:\d|&|\*)?>>?[|&]?")
+_AN_ARROW_SO_FAR = re.compile(r"^(?:\d|\*)?>>?$")
+_BEFORE_AN_ARROW = re.compile(r"^(?:\d|\*)?>?$")
+_PARENTHESISED = re.compile(r"""\(\s*("[^"]*"|'[^']*')\s*\)""")
 _DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
 _BASH_DRIVE = re.compile(r"^/([A-Za-z])/(.*)$")
 _HOME_NAMES = ("~", "$HOME", "${HOME}", "%USERPROFILE%", "$env:USERPROFILE", "%APPDATA%", "$env:APPDATA",
@@ -150,13 +226,17 @@ _HOME_NAMES = ("~", "$HOME", "${HOME}", "%USERPROFILE%", "$env:USERPROFILE", "%A
 
 
 def _command_words(text: str) -> list[list[str]]:
-    """A command line as commands, each a list of words. Quotes are honoured; nothing is run."""
+    """A command line as commands, each a list of words. Quotes are honoured; nothing is run.
+
+    An arrow starts a word of its own (`x>file` is `x` and `>file`), and a quoted path in
+    parentheses (`(".git/config")`) is read as that path, not as a command of its own."""
     commands: list[list[str]] = []
     words: list[str] = []
     word: list[str] = []
     quote = ""
     started = False
-    for ch in text:
+    for ch in _PARENTHESISED.sub(r" \1 ", text):
+        so_far = "".join(word)
         if quote:
             if ch == quote:
                 quote = ""
@@ -164,9 +244,14 @@ def _command_words(text: str) -> list[list[str]]:
                 word.append(ch)
         elif ch in "'\"":
             quote, started = ch, True
+        elif ch == ">" and not _BEFORE_AN_ARROW.match(so_far):
+            words.append(so_far)  # `x>file`: the arrow begins a word of its own
+            word, started = [ch], True
+        elif ch in "|&" and started and _AN_ARROW_SO_FAR.match(so_far):
+            word.append(ch)  # `>|`, `>&`, `2>&1` are one arrow
         elif ch in " \t\r" or ch in _SEPARATORS:
             if started:
-                words.append("".join(word))
+                words.append(so_far)
             word, started = [], False
             if ch in _SEPARATORS and words:
                 commands.append(words)
@@ -189,6 +274,117 @@ def _program(word: str) -> str:
     return name
 
 
+# ── what a command runs, past what stands in front of it ─────────────────────
+
+_GIT_PLACE = re.compile(r"^(?:\$env:)?(GIT_DIR|GIT_WORK_TREE|GIT_CONFIG\w*)=(.*)$", re.IGNORECASE)
+_GIT_PLACE_NAME = re.compile(r"^\$env:(GIT_DIR|GIT_WORK_TREE|GIT_CONFIG\w*)$", re.IGNORECASE)
+_WSL_VALUES = frozenset({"-d", "--distribution", "-u", "--user", "--cd"})
+_START_SWITCHES = frozenset({"-wait", "-nonewwindow", "-passthru", "-usenewenvironment", "-loaduserprofile"})
+_MAX_DEPTH = 3
+
+
+@dataclass(frozen=True)
+class _Command:
+    words: list[str]     # from the program on
+    fed: bool = False    # `xargs` hands it more words, which cannot be read here
+    named: tuple[str, ...] = ()  # places a GIT_DIR or GIT_CONFIG… given with it names
+
+
+def _started(given: list[str]) -> list[str]:
+    """What `Start-Process prog -ArgumentList '…'` runs, as words; its redirected output as arrows."""
+    program, arguments, arrows, loose = "", [], [], []
+    index = 0
+    while index < len(given):
+        word = given[index]
+        if word.startswith("-") and len(word) > 1:
+            name, colon, value = word.partition(":")
+            name = name.lower()
+            if name in _START_SWITCHES:
+                index += 1
+                continue
+            if not colon:
+                index += 1
+                value = given[index] if index < len(given) else ""
+            if len(name) >= 2 and "-filepath".startswith(name):
+                program = value
+            elif name == "-args" or (len(name) >= 2 and "-argumentlist".startswith(name)):
+                arguments.append(value)
+            elif name.startswith("-redirectstandard"):
+                arrows.append(">" + value)
+        else:
+            loose.append(word)
+        index += 1
+    if not program and loose:
+        program = loose.pop(0)
+    arguments += loose
+    words = [word for argument in arguments for line in _command_words(argument.replace(",", " ")) for word in line]
+    return ([program] if program else []) + words + arrows
+
+
+def _looked_through(words: list[str]) -> _Command:
+    """The command from the program on: past `NAME=value`, `sudo`, `env`, `xargs`, `wsl`,
+    `Start-Process` and the like."""
+    named = [found.group(2) for word in words if (found := _GIT_PLACE.match(word))]
+    if len(words) >= 3 and _GIT_PLACE_NAME.match(words[0]) and words[1] == "=":
+        named.append(words[2])  # PowerShell's `$env:GIT_DIR = '.git'`
+    fed = False
+    rest: list[str] = []
+    for _ in range(_MAX_DEPTH * 4):
+        if words and _started_by_powershell(words):
+            words = _started(words[1:])  # PowerShell's `start` is Start-Process, not cmd's
+            continue
+        rest, _proxied = sends._unwrapped(words)
+        fed = fed or any(_program(word) == "xargs" for word in words[: len(words) - len(rest)])
+        if not rest:
+            break
+        if _started_by_powershell(rest):
+            words = rest
+            continue
+        if _program(rest[0]) != "wsl":
+            break
+        rest = rest[1:]
+        while rest and rest[0].startswith("-"):
+            rest = rest[2:] if rest[0].lower() in _WSL_VALUES else rest[1:]
+        words = rest
+    else:
+        rest = []
+    return _Command(words=rest, fed=fed, named=tuple(named))
+
+
+def _started_by_powershell(words: list[str]) -> bool:
+    program = _program(words[0])
+    if program in ("start-process", "saps"):
+        return True
+    lowered = [word.lower().split(":", 1)[0] for word in words[1:]]
+    return program == "start" and any(word in ("-argumentlist", "-args", "-filepath") for word in lowered)
+
+
+def _commands(text: str, depth: int = 0) -> list[_Command]:
+    """Every command a command line runs, the ones it hands to another shell (`cmd /c`, `bash -c`,
+    `powershell -Command`) included."""
+    found: list[_Command] = []
+    for words in _command_words(text):
+        command = _looked_through(words)
+        if command.words or command.named:
+            found.append(command)
+        if not command.words:
+            continue
+        program = sends._program(command.words[0])
+        if program in sends._SHELLS and depth < _MAX_DEPTH:
+            inner = sends._shell_command(program, command.words)
+            if inner:
+                found += _commands(inner, depth + 1)
+    return found
+
+
+def _command_text(args: Any) -> str:
+    command = args.get("command") if isinstance(args, dict) else None
+    return command if isinstance(command, str) else ""
+
+
+# ── the places a command changes ─────────────────────────────────────────────
+
+
 def _as_path(word: str, base: str) -> str | None:
     """The whole path a word of a command names, or None when the word is not a path that can be
     told to lead somewhere: a plain word, a switch, a web address."""
@@ -201,7 +397,7 @@ def _as_path(word: str, base: str) -> str | None:
     drive = _BASH_DRIVE.match(word)
     if drive and os.name == "nt":
         return os.path.normpath(f"{drive.group(1).upper()}:/{drive.group(2)}")
-    if _DRIVE.match(word) or word.startswith("\\\\"):
+    if _DRIVE.match(word) or word.startswith(("\\\\", "//?/", "//./")):
         return os.path.normpath(word)
     if word.startswith("/"):
         # `/S` and `/MIR` are switches of Windows's own commands; `/tmp/x` and `/etc` are places.
@@ -211,17 +407,133 @@ def _as_path(word: str, base: str) -> str | None:
     return None
 
 
-def command_paths(args: Any, base: str) -> list[str]:
-    """The places a terminal command would change or run from, as whole paths, as far as the
-    command itself says. [] when it names none. Reading from a place is not counted."""
-    if not isinstance(args, dict):
-        return []
-    found = [_workdir(args, base)] if _workdir(args, base) else []
-    for word in _changed_words(args):
-        path = _as_path(word, base)
-        if path:
-            found.append(path)
+def _value_of(word: str) -> str:
+    """`--target=x` and `-Path=x` name `x`."""
+    return word.split("=", 1)[-1] if word.startswith("-") and "=" in word else word
+
+
+def _pointed(words: list[str]) -> list[tuple[str, bool]]:
+    """Each word after the program, in order, marked True when it follows an arrow."""
+    found: list[tuple[str, bool]] = []
+    redirected = False
+    for index, word in enumerate(words):
+        cut = _REDIRECT.sub("", word)
+        if cut != word:
+            # `> file` and `>file`: what follows the arrow is written to.
+            redirected = cut == ""
+            if cut:
+                found.append((cut, True))
+            continue
+        if redirected:
+            found.append((_value_of(word), True))
+        elif index:
+            found.append((word, False))
+        redirected = False
     return found
+
+
+def _writes_every_word(program: str, words: list[str], *, history: bool = False) -> bool:
+    """Whether every word given to the program is a place it may change."""
+    if program in _CHANGERS or program in _MOVERS or (history and program in _HISTORY_WRITERS):
+        return True
+    if program == "perl":
+        # `-i`, `-pi`, `-i.bak` edit in place; `-M` and `-I` take a module or a folder.
+        return any(re.match(r"^-[A-Za-z]*i", word) and not word.startswith(("-M", "-m", "-I")) for word in words[1:])
+    if program in ("awk", "gawk"):
+        return "inplace" in (word.lower() for word in words[1:])
+    return False
+
+
+def _option_values(program: str, words: list[str]) -> list[str]:
+    """The places a program writes because an option of its own names them."""
+    found: list[str] = []
+    options = _OUTPUT_OPTIONS.get(program, frozenset())
+    for index, word in enumerate(words[1:], 1):
+        following = words[index + 1] if index + 1 < len(words) else ""
+        name, eq, value = word.partition("=")
+        if name in options and name.startswith("--"):
+            found.append(value if eq else following)
+        elif word in options:
+            found.append(following)
+        elif not word.startswith("--") and any(len(option) == 2 and word.startswith(option) and len(word) > 2 for option in options):
+            found.append(word[2:])  # `-o.git/x`
+        elif program in _OUTFILE and word.startswith("-"):
+            name, colon, value = word.partition(":")
+            if len(name) >= 4 and "-outfile".startswith(name.lower()):
+                found.append(value if colon else following)
+        if program == "dd" and word.lower().startswith("of="):
+            found.append(word[3:])
+    return found
+
+
+def _changed_words(words: list[str]) -> list[str]:
+    """The words of one command that name what it changes or runs from: what follows an arrow,
+    what a changing program (or one that moves the work) is pointed at, and what a writing option names."""
+    program = _program(words[0])
+    every = _writes_every_word(program, words)
+    found = [word if arrow else _value_of(word) for word, arrow in _pointed(words) if arrow or every]
+    return found + _option_values(program, words)
+
+
+def _not_excluded(given: list[str]) -> list[str]:
+    """The words without the values of options that only leave something out (`--exclude .git`, `/XD .git`)."""
+    found: list[str] = []
+    skip = robocopy_list = False
+    for word in given:
+        lowered = word.lower()
+        if skip:
+            skip = False
+            continue
+        if robocopy_list:
+            if not re.match(r"^/[A-Za-z]+(:\S*)?$", word):
+                continue
+            robocopy_list = False
+        if lowered in ("/xd", "/xf"):
+            robocopy_list = True
+            continue
+        name = re.split(r"[=:]", lowered, maxsplit=1)[0]
+        if name in _EXCLUDING:
+            skip = name == lowered
+            continue
+        found.append(word)
+    return found
+
+
+def _copy_targets(program: str, given: list[str]) -> list[str]:
+    """Where a copying program writes: its destination, not what it copies from."""
+    loose: list[str] = []
+    index = 0
+    while index < len(given):
+        word = given[index]
+        lowered = word.lower()
+        name, colon, _value = lowered.partition(":")
+        if program in ("copy-item", "cpi") and word.startswith("-"):
+            if len(name) >= 5 and "-destination".startswith(name):
+                return [word.split(":", 1)[1] if colon else (given[index + 1] if index + 1 < len(given) else "")]
+            index += 1 if name in ("-recurse", "-force", "-container", "-passthru") else 2
+            continue
+        if word in ("-t",) or lowered.startswith("--target-directory"):
+            return [word.split("=", 1)[1] if "=" in word else (given[index + 1] if index + 1 < len(given) else "")]
+        is_switch = word.startswith("-") or (program in ("copy", "xcopy", "robocopy") and re.match(r"^/[A-Za-z0-9]+(:\S*)?$", word))
+        if not is_switch:
+            loose.append(word)
+        index += 1
+    if program in ("robocopy", "copy-item", "cpi"):
+        return loose[1:2]
+    return loose[-1:] if len(loose) >= 2 else []
+
+
+def _history_words(words: list[str]) -> list[str]:
+    """The words of one command that may lead into the history: as `_changed_words`, but a copy is
+    judged by where it writes and an excluding option's value is no place."""
+    program = _program(words[0])
+    pointed = _pointed(words)
+    arrows = [word for word, arrow in pointed if arrow]
+    every = _writes_every_word(program, words, history=True)
+    given = _not_excluded([word for word, arrow in pointed if not arrow]) if every else []
+    if program in _COPIERS:
+        given = _copy_targets(program, given)
+    return arrows + [_value_of(word) for word in given] + _option_values(program, words)
 
 
 def _workdir(args: dict, base: str) -> str | None:
@@ -231,135 +543,172 @@ def _workdir(args: dict, base: str) -> str | None:
     return os.path.normpath(workdir.strip() if os.path.isabs(workdir.strip()) else os.path.join(base, workdir.strip()))
 
 
-def _changed_words(args: dict) -> list[str]:
-    """The words of a command that name what it changes or runs from: what follows an arrow, and
-    what a changing program, or one that moves the work, is pointed at."""
-    command = args.get("command")
-    if not isinstance(command, str):
-        return []
-    found: list[str] = []
-    for words in _command_words(command):
-        program = _program(words[0])
-        changes = program in _CHANGERS or program in _MOVERS
-        redirected = False
-        for word in words[1:] if changes else words:
-            cut = _REDIRECT.sub("", word)
-            if cut != word:
-                # `> file` and `>file`: what follows the arrow is written to.
-                redirected = cut == ""
-                if cut:
-                    found.append(cut)
-                continue
-            if changes or redirected:
-                found.append(word.split("=", 1)[-1] if word.startswith("-") and "=" in word else word)
-            redirected = False
-    return found
-
-
-def _history_places(args: Any, base: str) -> list[str]:
-    """Every place a terminal command would change or run from, a plain relative word too: the
-    first reading leaves those out, since they cannot lead outside, but they can lead into `.git`."""
+def command_paths(args: Any, base: str) -> list[str]:
+    """The places a terminal command would change or run from, as whole paths, as far as the
+    command itself says. [] when it names none. Reading from a place is not counted."""
     if not isinstance(args, dict):
         return []
     found = [_workdir(args, base)] if _workdir(args, base) else []
-    for word in _changed_words(args):
-        if word.startswith("-") and ":" in word:
-            word = word.split(":", 1)[1]  # PowerShell's `-Path:.git/config`
-        path = _as_path(word, base)
-        plain = word and not word.startswith("-") and "://" not in word and not word.startswith("/dev/")
-        if path is None and plain and word.lower() not in ("nul", "$null"):
-            path = os.path.normpath(os.path.join(base, word))
-        if path:
-            found.append(path)
+    for command in _commands(_command_text(args)):
+        if command.words:
+            found += [path for path in (_as_path(word, base) for word in _changed_words(command.words)) if path]
     return found
 
 
-# git's own settings: a command that writes them plants what the history then runs, without naming `.git`.
+def _place_of(word: str, base: str) -> str | None:
+    """A word as a whole path, a plain relative one too (`.git/config`), which `_as_path` leaves out
+    because it cannot lead outside."""
+    if word.startswith("-") and ":" in word:
+        word = word.split(":", 1)[1]  # PowerShell's `-Path:.git/config`
+    path = _as_path(word, base)
+    if path is None and word and not word.startswith("-") and "://" not in word and word.lower() not in ("nul", "$null"):
+        path = os.path.normpath(os.path.join(base, word))
+    return path
+
+
+def _history_places(args: Any, base: str) -> list[str]:
+    """Every place a terminal command would change or run from that may be in the history."""
+    if not isinstance(args, dict):
+        return []
+    found = [_workdir(args, base)] if _workdir(args, base) else []
+    for command in _commands(_command_text(args)):
+        words = (_history_words(command.words) if command.words else []) + list(command.named)
+        found += [path for path in (_place_of(word, base) for word in words) if path]
+    return found
+
+
+# ── git's own settings and history ───────────────────────────────────────────
+
 _GIT_TAKES = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"})
+_GIT_PLACE_OPTIONS = frozenset({"--output", "--output-directory", "--prefix", "--work-tree", "-o"})
+_GIT_TARGETS = frozenset({"clone", "init", "bundle", "worktree", "submodule"})
 _CONFIG_TAKES = frozenset({"-f", "--file", "--blob", "--type", "--default", "--comment", "--value"})
-_CONFIG_WRITES = frozenset({"--add", "--unset", "--unset-all", "--replace-all", "--rename-section", "--remove-section", "-e", "--edit"})
+_CONFIG_KEYED = frozenset({"--add", "--unset", "--unset-all", "--replace-all"})
 _CONFIG_READS = frozenset({"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--get-color", "--get-colorbool", "--list", "-l"})
 _CONFIG_WRITE_VERBS = frozenset({"set", "unset", "rename-section", "remove-section", "edit"})
 _CONFIG_READ_VERBS = frozenset({"get", "list"})
-SYSTEM_SETTINGS = "git's settings for every user of this PC"
 
 
-def _git_settings(words: list[str], base: str) -> str | None:
-    """Where one git command writes git's own settings, or None when it writes none.
+@dataclass(frozen=True)
+class _GitWrite:
+    place: str
+    kind: str  # "judge": held if in the history; "history": held; "you"/"everyone": git's settings;
+    #           "settings": a settings file, held if outside the folder or `risky`
+    risky: bool = True
 
-    `git config` that sets, adds, unsets, renames or edits a key, and `clone`, `init` or
-    `submodule add` told to keep settings (`-c`, `--config`) or to copy hooks from a template
-    (`--template`). Ordinary git work (commit, add, checkout, merge) writes no setting."""
-    if _program(words[0]) != "git":
-        return None
-    where, git_dir, i = base, None, 1
-    while i < len(words) and words[i].startswith("-"):
-        flag, eq, value = words[i].partition("=")
-        if not eq and flag in _GIT_TAKES and i + 1 < len(words):
-            i += 1
-            value = words[i]
+
+def _unsafe_key(key: str) -> bool:
+    lowered = key.lower()
+    return any(fnmatch.fnmatchcase(lowered, unsafe) for unsafe in UNSAFE_SETTINGS)
+
+
+def _unsafe_section(section: str) -> bool:
+    lowered = section.lower()
+    return any(unsafe.startswith(lowered + ".") or fnmatch.fnmatchcase(lowered + ".x", unsafe) for unsafe in UNSAFE_SETTINGS)
+
+
+def _git(command: _Command, base: str) -> list[_GitWrite]:
+    """What one git command writes that the history rule holds: git's settings, a moved history,
+    or a file whose place an option of its names (`--output`, `--prefix`, `--work-tree`, `-o`).
+    Ordinary git work (commit, add, checkout, merge) is not counted."""
+    words = command.words
+    if not words or _program(words[0]) != "git":
+        return []
+    found: list[_GitWrite] = []
+    where, git_dir, index = base, None, 1
+    while index < len(words) and words[index].startswith("-"):
+        flag, eq, value = words[index].partition("=")
+        if not eq and flag in _GIT_TAKES and index + 1 < len(words):
+            index += 1
+            value = words[index]
         if flag == "-C":
             where = os.path.join(where, value)
         elif flag == "--git-dir":
             git_dir = os.path.join(where, value)
-        i += 1
-    if i >= len(words):
-        return None
-    verb, rest = words[i].lower(), words[i + 1:]
+        elif flag == "--work-tree":
+            found.append(_GitWrite(os.path.join(where, value), "judge"))
+        index += 1
+    if index >= len(words):
+        return found
+    verb, rest = words[index].lower(), words[index + 1:]
     if verb == "config":
-        return _config_written(rest, where, git_dir)
-    if verb == "submodule":
-        if not rest or rest[0].lower() != "add":
-            return None
-        rest = rest[1:]
-    elif verb not in ("clone", "init"):
-        return None
+        written = _config_written(rest, where, git_dir, command.fed)
+        return found + ([written] if written else [])
+    for at, word in enumerate(rest):
+        flag, eq, value = word.partition("=")
+        following = rest[at + 1] if at + 1 < len(rest) else ""
+        if flag == "--separate-git-dir":
+            found.append(_GitWrite(os.path.normpath(os.path.join(where, value if eq else following)), "history"))
+        elif flag in _GIT_PLACE_OPTIONS:
+            found.append(_GitWrite(os.path.join(where, value if eq else following), "judge"))
+        elif word.startswith("-o") and len(word) > 2 and not word.startswith("--"):
+            found.append(_GitWrite(os.path.join(where, word[2:]), "judge"))
+        elif verb in _GIT_TARGETS and not word.startswith("-") and "://" not in word and not word.startswith("git@"):
+            found.append(_GitWrite(os.path.join(where, word), "judge"))  # `git clone url .git/hooks`
+    adding = verb in ("clone", "init") or (verb == "submodule" and rest[:1] and rest[0].lower() == "add")
     keeps = any(
         word in ("-c", "--config", "--template") or word.startswith(("--config=", "--template="))
         or (word.startswith("-c") and not word.startswith("--"))
         for word in rest
     )
-    return os.path.normpath(where) if keeps else None
+    if adding and keeps:
+        found.append(_GitWrite(os.path.normpath(where), "history"))
+    return found
 
 
-def _config_written(rest: list[str], where: str, git_dir: str | None) -> str | None:
-    """Where `git config` with these words writes, or None when it only reads."""
-    writes = reads = False
-    target: str | None = None
+def _config_written(rest: list[str], where: str, git_dir: str | None, fed: bool) -> _GitWrite | None:
+    """What `git config` with these words writes, or None when it only reads."""
+    writes = reads = risky = False
+    target, scope = None, "settings"
     keys: list[str] = []
-    j = 0
-    while j < len(rest):
-        word = rest[j]
+    keyed = section = False
+    index = 0
+    while index < len(rest):
+        word = rest[index]
         if word.startswith("-"):
             flag, eq, value = word.partition("=")
-            if not eq and flag in _CONFIG_TAKES and j + 1 < len(rest):
-                j += 1
-                value = rest[j]
+            if not eq and flag in _CONFIG_TAKES and index + 1 < len(rest):
+                index += 1
+                value = rest[index]
             if flag in ("-f", "--file"):
                 target = os.path.normpath(os.path.join(where, value))
             elif flag == "--global":
-                target = os.path.join(os.path.expanduser("~"), ".gitconfig")
+                scope = "you"
             elif flag == "--system":
-                target = SYSTEM_SETTINGS
-            writes = writes or flag in _CONFIG_WRITES
+                scope = "everyone"
+            keyed = keyed or flag in _CONFIG_KEYED
+            section = section or flag == "--remove-section"
+            writes = writes or flag in _CONFIG_KEYED or flag == "--remove-section"
+            risky = risky or flag in ("--rename-section", "-e", "--edit")
             reads = reads or flag in _CONFIG_READS or flag.startswith("--show-")
         else:
             keys.append(word)
-        j += 1
-    if keys and keys[0].lower() in _CONFIG_WRITE_VERBS:
-        writes = True
-    elif keys and keys[0].lower() in _CONFIG_READ_VERBS:
+        index += 1
+    verb = keys[0].lower() if keys else ""
+    if verb in _CONFIG_WRITE_VERBS:
+        writes, keys = True, keys[1:]
+        risky = risky or verb in ("rename-section", "edit")
+        section = section or verb == "remove-section"
+    elif verb in _CONFIG_READ_VERBS:
         reads = True
-    if not writes and (reads or len(keys) < 2):
+    elif keys and not keyed and not section and (len(keys) >= 2 or fed):
+        writes = True  # `git config key value`; behind `xargs` the value comes from what is fed
+    if not (writes or risky) or (reads and not risky and not writes):
         return None
-    return target or os.path.normpath(os.path.join(git_dir or os.path.join(where, ".git"), "config"))
+    if scope != "settings":
+        return _GitWrite(os.path.join(os.path.expanduser("~"), ".gitconfig") if scope == "you" else SYSTEM_SETTINGS, scope)
+    if not keys:
+        risky = True
+    elif section:
+        risky = risky or _unsafe_section(keys[0])
+    else:
+        risky = risky or _unsafe_key(keys[0])
+    place = target or os.path.normpath(os.path.join(git_dir or os.path.join(where, ".git"), "config"))
+    return _GitWrite(place, "settings", risky=risky or fed)
 
 
-def _settings_written(args: Any, base: str) -> list[str]:
-    command = args.get("command") if isinstance(args, dict) else None
-    if not isinstance(command, str):
-        return []
-    return [place for place in (_git_settings(words, base) for words in _command_words(command)) if place]
+def _git_writes(args: Any, base: str) -> list[_GitWrite]:
+    return [written for command in _commands(_command_text(args)) for written in _git(command, base)]
 
 
 def _real(path: str) -> str:
@@ -390,25 +739,28 @@ def outside(
     if tool_name == "terminal":
         wholes = command_paths(args, base)
         histories = _history_places(args, base)
-        settings = _settings_written(args, base)
+        gits = _git_writes(args, base)
     else:
         wholes = [resolve(path) for path in named_paths(tool_name, args)]
-        histories, settings = wholes, []
-    if not wholes and not histories and not settings:
+        histories, gits = wholes, []
+    if not wholes and not histories and not gits:
         return None
     found = workspace_of(base, workspaces)
     if found is None:
         return None
     name, folder = found
-    for whole in wholes:
+    for whole in wholes + [git.place for git in gits if git.kind == "settings"]:
         if not inside(whole, folder):
             return Outside(workspace=name, folder=folder, path=whole)
-    for whole in histories:
+    for whole in histories + [git.place for git in gits if git.kind == "judge"]:
         for spelled in (whole, _real(whole)):
-            if in_history(spelled, folder):
+            if _history_at(spelled, folder):
                 return Outside(workspace=name, folder=folder, path=spelled, history=True)
-    if settings:
-        return Outside(workspace=name, folder=folder, path=settings[0], history=True)
+    for git in gits:
+        if git.kind == "history" or (git.kind == "settings" and git.risky):
+            return Outside(workspace=name, folder=folder, path=git.place, history=True)
+        if git.kind in ("you", "everyone"):
+            return Outside(workspace=name, folder=folder, path=git.place, history=True, whose=git.kind)
     return None
 
 

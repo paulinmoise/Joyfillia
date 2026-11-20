@@ -542,7 +542,11 @@ def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> folder_ru
     promised to stay; if they are gone, or the store cannot be read, the call is not held and the
     problem is noted: a rule that cannot be checked must not stop all work.
     """
-    tool_name = kwargs.get("tool_name")
+    tool_name, args = kwargs.get("tool_name"), kwargs.get("args")
+    if tool_name == "process_manage":
+        # Typed into a program that is already running: a shell there runs it like any command.
+        typed = args.get("data") if isinstance(args, dict) and args.get("action") in ("write", "submit") else None
+        tool_name, args = ("terminal", {"command": typed}) if isinstance(typed, str) else (None, None)
     if (tool_name not in folder_rules.WRITERS and tool_name != "terminal") or books is None:
         return None
     try:
@@ -551,7 +555,7 @@ def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> folder_ru
             return None
         task_id = str(kwargs.get("task_id") or "")
         return folder_rules.outside(
-            tool_name, kwargs.get("args"), base=folder_rules.hermes_base(task_id),
+            tool_name, args, base=folder_rules.hermes_base(task_id),
             resolve=folder_rules.hermes_resolve(task_id), workspaces=workspaces,
         )
     except Exception as error:
@@ -615,13 +619,18 @@ def before_tool(**kwargs: Any) -> dict | None:
         session_id = str(kwargs.get("session_id") or "")
         send = classify(tool_name, kwargs.get("args"))
         _keep_versions(kwargs, books)
-        held = _outside_workspace(kwargs, books) if send is None else None
+        held = _outside_workspace(kwargs, books)
         if held is not None:
-            # Not a send, but a change outside the folder: the Owner is asked in the same way.
+            # A change outside the folder, or in its hidden history: the Owner is asked in the same
+            # way. A command that also sends is asked about once, on this card, which names the send too.
             args = kwargs.get("args") or {}
+            body = held.explained()
+            if send is not None:
+                body += "\nIt also sends something outside: " + summary(send)
+            typed = args.get("command") if tool_name == "terminal" else args.get("data") if tool_name == "process_manage" else None
             send = Send(
-                kind="folder", to=held.path, subject="", body=held.explained(),
-                command=str(args.get("command") or "") if tool_name == "terminal" else str(tool_name),
+                kind="folder", to=held.path, subject="", body=body,
+                command=str(typed or "") if typed is not None else str(tool_name), headline=held.headline(),
             )
         if send is None:
             # Not a send. It may still hand work to Claude Code or Codex with file tools only:
