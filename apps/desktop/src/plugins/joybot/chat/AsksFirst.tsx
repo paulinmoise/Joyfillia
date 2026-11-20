@@ -3,15 +3,20 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import { call } from '../brain/api'
+import { startOfToday } from '../brain/model'
 import { useSpeaker } from '../conversations'
 import { useDraftSession } from '../draft'
 import { t } from '../i18n'
+import { plansApi, type ThinksOn } from '../plans/api'
 import { cn } from '../ui/cn'
 import { IconCheck, IconChevronDown } from '../ui/components/icons'
 
 const text = t.shell.asks
 const thinks = t.shell.thinks
 const full = t.shell.full
+const thinksOn = t.shell.thinksOn
+const AI_ACCOUNTS = '/ai-accounts'
+const ON: readonly ThinksOn[] = ['plan', 'key']
 /** From here on the dial says the conversation will soon sum itself up. */
 const NEARLY_FULL = 80
 
@@ -169,6 +174,8 @@ export function AsksFirst() {
   const [mode, setMode] = useState<AsksMode | null>(null)
   const [failed, setFailed] = useState(false)
   const level = thinksLevel(useValue(host.thinking.level))
+  // Whether the Agent thinks on the plan or on a key, and whether the plan can be used right now.
+  const [how, setHow] = useState<null | { model: string; on: ThinksOn; usable: boolean }>(null)
   const usage = useValue(host.state.focusedUsage)
   const percent = typeof usage?.context_percent === 'number' ? Math.max(0, Math.min(100, Math.round(usage.context_percent))) : null
 
@@ -177,8 +184,22 @@ export function AsksFirst() {
 
     setMode(null)
     setFailed(false)
+    setHow(null)
 
     if (agentId) {
+      plansApi
+        .plans(startOfToday(new Date()))
+        .then(plans => {
+          const mine = plans.agents[agentId]
+          const usable = plans.chat.installed && plans.chat.signedIn === true && !plans.chat.off
+
+          if (current && mine) {
+            setHow({ model: mine.model, on: mine.on, usable })
+          }
+        })
+        .catch(() => {
+          // Not known: the chip is left out.
+        })
       readAsks(agentId)
         .then(read => current && setMode(read))
         .catch(() => {
@@ -211,6 +232,29 @@ export function AsksFirst() {
     })
   }
 
+  const thinkOn = (next: ThinksOn) => {
+    setFailed(false)
+
+    if (!how || next === how.on) {
+      return
+    }
+
+    if (next === 'plan' && !how.usable) {
+      // The plan is signed in to on its own page.
+      host.navigate(AI_ACCOUNTS)
+
+      return
+    }
+
+    const before = how
+
+    setHow({ ...how, on: next })
+    plansApi.setThinks(agentId, next).catch(() => {
+      setHow(before)
+      setFailed(true)
+    })
+  }
+
   const think = (next: ThinksLevel) => {
     setFailed(false)
 
@@ -223,6 +267,20 @@ export function AsksFirst() {
     <div className="relative flex items-center gap-2 px-1 pt-1.5 text-ink" data-slot="joybot-asks-first">
       <Chip choices={MODES} chosen={mode} label={text.mode[mode].label} note={text.note} onChoose={choose} title={text.title} words={text.mode} />
       <Chip choices={LEVELS} chosen={level} label={thinks.level[level].label} note={thinks.note} onChoose={think} title={thinks.title} words={thinks.level} />
+      {how && (
+        <Chip
+          choices={ON}
+          chosen={how.on}
+          label={thinksOn[how.on].label}
+          note={thinksOn.note}
+          onChoose={thinkOn}
+          title={thinksOn.title}
+          words={{
+            plan: { label: thinksOn.plan.label, hint: how.usable ? thinksOn.plan.hint : thinksOn.plan.hintOff },
+            key: { label: thinksOn.key.label, hint: thinksOn.key.hint(how.on === 'key' ? how.model : '') }
+          }}
+        />
+      )}
       {failed && (
         <span className="text-small font-semibold text-stop-ink" role="alert">
           {text.failed}

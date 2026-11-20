@@ -183,6 +183,20 @@ export const shell = {
     },
     note: 'This is for this conversation.'
   },
+  /** Whether the Agent thinks on the Owner's plan or on a key. */
+  thinksOn: {
+    title: 'How this Agent thinks',
+    plan: {
+      label: 'On your plan',
+      hint: 'Your ChatGPT plan. Costs nothing extra. It works in its folder and sends nothing.',
+      hintOff: 'Sign in on the AI accounts page first. Choosing this takes you there.'
+    },
+    key: {
+      label: 'On a key',
+      hint: (model: string) => (model ? `${model}. Your Budgets count it.` : 'Your Budgets count it.')
+    },
+    note: 'This is the Agent’s setting in all its conversations. A change takes effect with its next Session.'
+  },
   /** What the empty message box says. */
   box: {
     tell: (agent: string) => `Tell ${agent} what you need…`,

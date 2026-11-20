@@ -120,6 +120,24 @@ describe('hire', () => {
     expect(await hire(GANZA, world({ hello: hello as HireDeps['hello'] }).deps)).toEqual({ ok: true, greeted: false })
   })
 
+  it('makes the new Agent think the way new Agents start, once it is hired and before it is asked to say hello', async () => {
+    const order: string[] = []
+
+    const hired = world({
+      startThinking: async id => void order.push(`thinks ${id}`),
+      canAnswer: async () => (order.push('check'), true),
+      hello: async () => (order.push('hello'), true)
+    })
+
+    expect(await hire(GANZA, hired.deps)).toEqual({ ok: true, greeted: true })
+    expect(hired.order.at(-1)).toContain('record ganza')
+    expect(order).toEqual(['thinks ganza', 'check', 'hello'])
+  })
+
+  it('an Agent whose way of thinking could not be set is hired all the same', async () => {
+    expect(await hire(GANZA, world({ startThinking: failing }).deps)).toEqual({ ok: true, greeted: true })
+  })
+
   it('a check that cannot be made is treated as "cannot answer"', async () => {
     expect(await hire(GANZA, world({ canAnswer: failing }).deps)).toEqual({ ok: true, greeted: false, reason: 'no-model' })
   })

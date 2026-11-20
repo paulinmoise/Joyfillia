@@ -496,3 +496,15 @@ The test Workspace, its Session, its files and the three counted hand-offs were 
 **Tried on the real app.** The Owner's real key showed "Working", four Agents and today's amount. A key that Anthropic cannot know was refused in plain words and was not kept. The picker listed 75 models with their prices; a search narrowed them. One Agent was moved to another model: its next reply was counted in the books under the new model. It was moved back and the test message taken out of its conversation again.
 
 **Not tried on the real app.** "Remove", because the only key is the Owner's real one (it uses the engine's own door, as the email key of stage 1 does). A second provider's real key. Pins across a restart of the app.
+
+## Stage 2, step 4, the part that needs no sign-in (20 November 2026)
+
+**Built** (add-on version 44).
+
+- **A third chip under the message box**: "On your plan" or "On a key", beside "Asks first" and "Thinks hard". Its list says what each means; on a key it names the model. While the plan is not signed in, choosing it takes the Owner to the AI accounts page and changes nothing.
+- **A new hire starts the way the Company's new Agents start.** The engine gives a new Agent the first Agent's model; after the hire it is put on the plan or on a key as the AI accounts page says. An Agent that arrives on the plan from the first Agent, and is to be on a key, gets the first Agent's kept model on a key.
+- What is known of the two programs is kept for five minutes, because every asking starts each of them and the chip reads it under every message box. The AI accounts page asks them again when it opens and after everything the Owner does there.
+
+**Tried on the real app.** The chip under an Agent's message box: "On a key", its model in the list, and the plan leading to the AI accounts page while it is not signed in.
+
+**Not built yet, waiting for step 1:** "on your plan" beside the time of a reply, and runs in the place of dollars on Home and in Settings. Both need to know how a turn on the plan is counted, which only a turn on the plan can show.

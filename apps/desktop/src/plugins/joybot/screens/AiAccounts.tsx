@@ -67,7 +67,7 @@ export function AiAccounts() {
     work()
       .then(() => setProblem(done ?? null))
       .catch((error: unknown) => setProblem(saidWhy(error) ?? text.failed))
-      .then(refresh)
+      .then(() => refresh(true))
       .finally(() => setBusy(false))
   }
 

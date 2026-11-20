@@ -12,6 +12,7 @@ import { BotsPane } from '../hermes-bots/roster-pane'
 
 import { asChiefOfStaff, CHIEF_OF_STAFF_ID, type JoyAgent, lookFrom, ownRecord, toAgent } from './agents'
 import { brainApi, type WorkspaceFile } from './brain/api'
+import { startOfToday } from './brain/model'
 import { noteAttach } from './brain/useBrain'
 import { type MessagesSource, setMessagesSource } from './chat/thread'
 import { useNow } from './clock'
@@ -23,6 +24,7 @@ import { t } from './i18n'
 import { type Look, noteSavedLook, syncLooks, useLooks } from './looks'
 import { decideMission as decide, type Done, type MissionDeps, startMission as start } from './missions/actions'
 import { type Mission, missionsApi } from './missions/api'
+import { plansApi } from './plans/api'
 import { type Reach, resolveReach } from './reach'
 import { createSender } from './send'
 import type { ConversationRow } from './sessions'
@@ -704,6 +706,14 @@ const hireDeps: HireDeps = {
 
     if (!workspace.memberIds.includes(id)) {
       await brainApi.saveWorkspace(workspaceId, { memberIds: [...workspace.memberIds, id] })
+    }
+  },
+  startThinking: async id => {
+    const plans = await plansApi.plans(startOfToday(new Date()))
+
+    // The engine gives a new Agent the first Agent's model, which may not be how new Agents start.
+    if (plans.agents[id] && plans.agents[id].on !== plans.newAgents) {
+      await plansApi.setThinks(id, plans.newAgents)
     }
   },
   canAnswer: agentCanAnswer,

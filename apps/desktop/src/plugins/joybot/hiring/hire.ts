@@ -28,6 +28,9 @@ export interface HireDeps {
   /** Connects every Agent to the Brain and gives the ids it failed for. */
   attach: () => Promise<string[]>
   joinWorkspace: (workspaceId: number, id: string) => Promise<void>
+  /** Makes the new Agent think the way the Company's new Agents start: on the plan or on a key.
+   *  Left out, the Agent keeps the model the engine gave it from the first Agent. */
+  startThinking?: (id: string) => Promise<void>
   /** Whether a model is connected that this Agent can use. */
   canAnswer: (id: string) => Promise<boolean>
   /** Asks the Agent to say hello in its own conversation. False when the request did not go out. */
@@ -82,6 +85,13 @@ export async function hire(
     } catch {
       return { ok: false, reached: step }
     }
+  }
+
+  // Not a step of the hire: an Agent whose way of thinking could not be set keeps what it was given.
+  try {
+    await deps.startThinking?.(id)
+  } catch {
+    // The AI accounts page shows how it thinks, and changes it.
   }
 
   let able = false

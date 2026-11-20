@@ -135,11 +135,12 @@ def look(name: str, addon_folder: Path, *, run: Run = _run, which: Callable[[str
 
 
 _LOOKED: dict[str, tuple[float, Program]] = {}
-_LOOK_KEPT_S = 30.0
+_LOOK_KEPT_S = 300.0
 
 
 def looked(name: str, addon_folder: Path, *, fresh: bool = False) -> Program:
-    """`look`, asked at most every half minute: each asking starts the program once or twice."""
+    """`look`, asked at most every five minutes unless `fresh`: each asking starts the program once
+    or twice, and the chips under every message box read this too."""
     kept = _LOOKED.get(name)
     if fresh or kept is None or time.monotonic() - kept[0] > _LOOK_KEPT_S:
         kept = (time.monotonic(), look(name, addon_folder))

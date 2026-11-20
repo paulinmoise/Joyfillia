@@ -805,20 +805,27 @@ def _to_key(agent: str, home: Path, books: Any, fallback: dict | None) -> bool:
     return True
 
 
-def _key_model(homes: dict[str, Path]) -> dict | None:
-    """The first Agent's model on a key: what an Agent goes back to that never had one of its own."""
+def _key_model(homes: dict[str, Path], books: Any) -> dict | None:
+    """The first Agent's model on a key: what an Agent goes back to that never had one of its own.
+    While the first Agent thinks on the plan itself, it is the model that was kept aside for it."""
     attach, plan = _part("attach"), _part("plan")
     try:
         settings = attach.read_settings(homes["default"])
     except Exception:
         return None
     model = settings.get("model")
-    return dict(model) if isinstance(model, dict) and not plan.on_plan(settings) and model.get("default") else None
+    if isinstance(model, dict) and not plan.on_plan(settings) and model.get("default"):
+        return dict(model)
+    try:
+        kept = json.loads(books.setting(plan.before_key("default")) or "null")
+    except ValueError:
+        kept = None
+    return kept if isinstance(kept, dict) and kept.get("default") else None
 
 
 def _everyone_to_key(books: Any) -> list[str]:
     homes = _part("attach").agent_homes(_root())
-    fallback = _key_model(homes)
+    fallback = _key_model(homes, books)
     return [agent for agent, home in homes.items() if _to_key(agent, home, books, fallback)]
 
 
@@ -881,7 +888,7 @@ def set_how_an_agent_thinks(agent_id: str, change: dict = Body(...)) -> dict:
     with _store() as store:
         books = _part("books").Books(store)
         if on == "key":
-            _to_key(agent_id, home, books, _key_model(homes))
+            _to_key(agent_id, home, books, _key_model(homes, books))
         else:
             _plan_usable(books)
             kept: list[dict | None] = []

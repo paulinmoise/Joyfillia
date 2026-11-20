@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const world = vi.hoisted(() => ({ request: vi.fn(), call: vi.fn(), think: vi.fn() }))
+const world = vi.hoisted(() => ({ request: vi.fn(), call: vi.fn(), think: vi.fn(), plans: vi.fn(), setThinks: vi.fn(), navigate: vi.fn() }))
 
 vi.mock('@hermes/plugin-sdk', async () => {
   const { atom } = await import('nanostores')
@@ -10,10 +10,14 @@ vi.mock('@hermes/plugin-sdk', async () => {
   const level = atom('medium')
   const focusedUsage = atom<null | { context_percent?: number }>(null)
 
-  return { useValue: useStore, host: { state: { focusedStoredSessionId, focusedUsage }, request: world.request, thinking: { level, set: world.think } } }
+  return {
+    useValue: useStore,
+    host: { state: { focusedStoredSessionId, focusedUsage }, request: world.request, navigate: world.navigate, thinking: { level, set: world.think } }
+  }
 })
 
 vi.mock('../brain/api', () => ({ call: world.call }))
+vi.mock('../plans/api', () => ({ plansApi: { plans: world.plans, setThinks: world.setThinks } }))
 
 import { host } from '@hermes/plugin-sdk'
 
@@ -32,8 +36,18 @@ const answers = (value: unknown, readsOnly = false) => {
   world.call.mockImplementation(async (_path: string, opts?: { method?: string }) => (opts?.method ? {} : { reads_only: readsOnly }))
 }
 
+/** How Frank thinks, and whether the plan can be used right now. */
+const thinking = (on: 'key' | 'plan', usable = true) =>
+  world.plans.mockResolvedValue({
+    chat: { installed: true, signedIn: usable, off: false },
+    agents: { frank: { on, model: on === 'plan' ? 'gpt-5.5' : 'z-ai/glm-5.3-flash', provider: 'x' } }
+  })
+
 beforeEach(() => {
   answers('manual')
+  // Not known, until a test says: the chip for it is then left out.
+  world.plans.mockRejectedValue(new Error('not asked'))
+  world.setThinks.mockResolvedValue(undefined)
   world.think.mockResolvedValue(undefined)
   setSpeakers({ 'c-frank': { id: 'frank', name: 'Frank' } })
 })
@@ -229,5 +243,73 @@ describe('the dial for how full the conversation is', () => {
     render(<AsksFirst />)
 
     expect((await screen.findByRole('img', { name: 'This conversation is 100% full' })).textContent).toMatch(/sum up the older part/)
+  })
+})
+
+describe('the chip for how the Agent thinks', () => {
+  const open = async (name: string) => {
+    focused.set('c-frank')
+    render(<AsksFirst />)
+    fireEvent.click(await screen.findByRole('button', { name }))
+  }
+
+  it('is left out while it is not known how the Agent thinks', async () => {
+    focused.set('c-frank')
+    render(<AsksFirst />)
+
+    await screen.findByRole('button', { name: 'Asks first' })
+    expect(screen.queryByRole('button', { name: /On (your plan|a key)/ })).toBeNull()
+  })
+
+  it('says the Agent thinks on a key, with its model, and offers the plan', async () => {
+    thinking('key')
+    await open('On a key')
+
+    const items = screen.getAllByRole('menuitemradio')
+
+    expect(items.map(item => item.textContent)).toEqual([
+      'On your planYour ChatGPT plan. Costs nothing extra. It works in its folder and sends nothing.',
+      'On a keyz-ai/glm-5.3-flash. Your Budgets count it.'
+    ])
+    expect(items[1]?.getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole('menu').textContent).toContain('A change takes effect with its next Session.')
+  })
+
+  it('puts the Agent on the plan and shows it at once', async () => {
+    thinking('key')
+    await open('On a key')
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /On your plan/ }))
+
+    expect(world.setThinks).toHaveBeenCalledWith('frank', 'plan')
+    expect(await screen.findByRole('button', { name: 'On your plan' })).toBeTruthy()
+  })
+
+  it('goes back and says so when the change is not taken', async () => {
+    thinking('plan')
+    world.setThinks.mockRejectedValue(new Error('no'))
+    await open('On your plan')
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /On a key/ }))
+
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'On your plan' })).toBeTruthy()
+  })
+
+  it('takes the Owner to the AI accounts page when the plan is not signed in, and changes nothing', async () => {
+    thinking('key', false)
+    await open('On a key')
+
+    expect(screen.getByRole('menuitemradio', { name: /On your plan/ }).textContent).toContain('Sign in on the AI accounts page first.')
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /On your plan/ }))
+
+    expect(world.navigate).toHaveBeenCalledWith('/ai-accounts')
+    expect(world.setThinks).not.toHaveBeenCalled()
+  })
+
+  it('writes nothing when the way that is already on is chosen', async () => {
+    thinking('plan')
+    await open('On your plan')
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /On your plan/ }))
+
+    expect(world.setThinks).not.toHaveBeenCalled()
   })
 })

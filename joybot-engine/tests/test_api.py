@@ -1257,3 +1257,19 @@ def test_each_model_has_its_list_price_or_none_and_never_zero_for_unknown(client
 def test_prices_are_asked_for_a_provider_and_a_list(client):
     assert client.post("/models/prices", json={"provider": "openrouter", "models": "a/cheap"}).status_code == 422
     assert client.post("/models/prices", json={"models": ["a/cheap"]}).status_code == 422
+
+
+def test_a_new_agent_that_was_given_the_first_agents_plan_can_still_be_put_on_a_key(client, root, programs):
+    """The engine gives a new Agent the first Agent's model. With the first Agent on the plan, the
+    new one arrives on the plan too, and has no key model of its own to go back to."""
+    import hermes_yaml as yaml
+
+    first = thinking_on_a_key(root, "default")
+    client.put("/agents/default/thinks", json={"on": "plan"})
+    new = hired(root, "ganza")
+    (new / "config.yaml").write_text(yaml.safe_dump({"model": model_of(first)}), encoding="utf-8")
+
+    client.put("/agents/ganza/thinks", json={"on": "key"})
+
+    assert model_of(new) == KEY_MODEL
+    assert plans(client)["codex"]["agents"] == ["default"]
