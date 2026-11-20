@@ -73,6 +73,25 @@ Note: `.gitattributes` at the top of the folder can select a filter, but a filte
 
 (The worker writes this. 30 lines at most.)
 
+### Send back 1 (21 November 2026, from review 009)
+
+Read `docs/process/briefs/009-review-guard-the-folders-history.md`, "Report": every finding names its place and its examples. I reproduced F1, F2, F3 and F10. Fix, each with tests that use the review's own examples:
+
+1. **F1.** A redirect with no space (`x>.git/config`, `>>`, `>|`, `>&`, `2>`) is read like the spaced one.
+2. **F2.** git's path options whose value lands in the history are held: `--output`, `--prefix`, `--work-tree`, `-o` (`git show`, `git diff`, `git archive`, `git format-patch`, `git checkout-index`). `--separate-git-dir` is held always: it moves the history where the name rule cannot see it. A `.git` file's `gitdir:` target counts as history too, where it is inside the folder.
+3. **F3.** Leading `NAME=value` pairs and the wrappers `env`, `sudo`, `command`, `time`, `nohup`, `xargs`, `wsl`, `Start-Process` (`-ArgumentList`) are looked through before the program is read. A `GIT_DIR` or `GIT_CONFIG*` value in the history counts as naming it.
+4. **F5.** The text after `cmd /c`, `cmd /k`, `powershell`/`pwsh -c`/`-Command`, `bash -c`, `sh -c` is read as a command of its own, quoted or not.
+5. **F6.** A parenthesised or quoted path, `(".git/config")`, is read as a path, not a command.
+6. **F7.** `curl -o`/`--output`, `wget -O`, `Invoke-WebRequest`/`iwr -OutFile`, `Tee-Object`, `perl -i`, `awk -i inplace`, `Export-Csv`, `Set-Item`, `certutil` with a path, and `dd of=` are read as writers.
+7. **F8.** `guard.py`: a terminal call that is also a send is still held to the folder and its history; when both apply the Owner sees one card naming both, or the history card first. Your choice; say which.
+8. **F9.** `guard.py`: `process_manage` with `action=write` is read like a terminal command.
+9. **F10.** Free again: `git config user.name|user.email|pull.rebase|init.defaultBranch|core.autocrlf` (a key outside `UNSAFE_SETTINGS` in `history.py`, written to the folder's own settings), `--exclude=.git`/`--exclude .git`/`/XD .git` as values, copying out of `.git`, and `rm -rf .[a-z]*` / `./.*` are held as outside-the-folder deletes only if they already were before 007, else free of the history card. Keep every setting in `UNSAFE_SETTINGS` held.
+10. **F11.** The card's headline for this case is "An Agent wants to change the hidden history of this folder"; `--global` and `--system` say "git's settings for you" and "git's settings for every user of this PC" without "of this folder"; a `\?\` path to `.git` is read as history.
+
+Not in this send-back: F4 (archives and copies of a whole folder into the root). It is a written limit, answered by a later job that checks the history itself after an Agent's turn. Say so in your report's known gaps.
+
+`guard.py` and `outside.py` are in scope as before. `VERSION` stays 56. This is the first of at most two send-backs. Done when is unchanged.
+
 ## Verification
 
 (The orchestrator writes this.)
