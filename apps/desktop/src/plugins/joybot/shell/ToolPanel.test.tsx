@@ -17,11 +17,17 @@ vi.mock('@hermes/plugin-sdk', () => ({
 }))
 vi.mock('../hermes', () => hermes)
 vi.mock('./FilesPanel', () => ({
-  FilesPanel: ({ changed, onPage, workspace }: { changed: string[]; onPage: () => void; workspace: Workspace }) => (
+  FilesPanel: ({ changed, onPage, onView, workspace }: { changed: string[]; onPage: () => void; onView?: (saves: boolean) => void; workspace: Workspace }) => (
     <div data-testid="files">
       {`${workspace.name} ${changed.length}`}
       <button onClick={onPage} type="button">
         files: as a page
+      </button>
+      <button onClick={() => onView?.(true)} type="button">
+        files: see what changed
+      </button>
+      <button onClick={() => onView?.(false)} type="button">
+        files: back to the files
       </button>
     </div>
   )
@@ -193,5 +199,31 @@ describe('the terminal', () => {
 
     expect(hermes.wantTerminal).not.toHaveBeenCalled()
     expect(screen.queryByTestId('own-terminal')).toBeNull()
+  })
+})
+
+describe('the heading of the Files tool', () => {
+  it('becomes Save and share while that view is open, and Files again after', () => {
+    show('files')
+    expect(screen.getByRole('heading', { name: 'Files' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'files: see what changed' }))
+    expect(screen.getByRole('heading', { name: 'Save and share' })).toBeTruthy()
+    expect(screen.getByText('What changed, in plain words')).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Save and share, beside the conversation' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'files: back to the files' }))
+    expect(screen.getByRole('heading', { name: 'Files' })).toBeTruthy()
+    expect(screen.queryByText('What changed, in plain words')).toBeNull()
+  })
+
+  it('is not carried to another tool', () => {
+    const { rerender } = show('files')
+
+    fireEvent.click(screen.getByRole('button', { name: 'files: see what changed' }))
+    rerender(<ToolPanel agent={FRANK} filled={false} size="desktop" tool="terminal" workspace={CAKES} {...handlers} />)
+    rerender(<ToolPanel agent={FRANK} filled={false} size="desktop" tool="files" workspace={CAKES} {...handlers} />)
+
+    expect(screen.getByRole('heading', { name: 'Files' })).toBeTruthy()
   })
 })

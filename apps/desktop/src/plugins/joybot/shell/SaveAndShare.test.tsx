@@ -1,0 +1,249 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type * as BrainApi from '../brain/api'
+import type * as History from '../history'
+
+const api = vi.hoisted(() => ({ changes: vi.fn(), saves: vi.fn(), save: vi.fn(), undoAll: vi.fn(), bringBack: vi.fn(), start: vi.fn() }))
+
+// Each list is asked for when shown and again on refetch, as the app's data layer does.
+vi.mock('@hermes/plugin-sdk', async () => {
+  const { useCallback, useEffect, useState } = await import('react')
+
+  return {
+    useQuery: ({ queryFn }: { queryFn: () => Promise<unknown> }) => {
+      const [answer, setAnswer] = useState<{ data?: unknown; error?: unknown; isError: boolean }>({ isError: false })
+
+      const refetch = useCallback(
+        () =>
+          queryFn().then(
+            data => setAnswer({ data, isError: false }),
+            (error: unknown) => setAnswer(now => ({ ...now, error, isError: true }))
+          ),
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- one query per mount, as the test means it
+        []
+      )
+
+      useEffect(() => {
+        void refetch()
+      }, [refetch])
+
+      return { ...answer, refetch }
+    }
+  }
+})
+vi.mock('../history', async original => ({ ...(await original<typeof History>()), historyApi: api }))
+
+import { SaveAndShare } from './SaveAndShare'
+
+const CAKES: BrainApi.Workspace = { id: 4, name: 'Kigali Cakes', memberIds: ['frank'], readerIds: [], memoryCount: 0, folder: 'D:\\cakes', tint: null }
+
+const FOUR: History.FolderChange[] = [
+  { path: 'site/index.html', kind: 'changed' },
+  { path: 'site/cake.svg', kind: 'new' },
+  { path: 'old.txt', kind: 'removed' },
+  { path: 'notes/Price list.md', kind: 'renamed', was: 'notes/prices.md' }
+]
+
+const SAVES: History.FolderSave[] = [
+  { id: 'b', line: 'Price list for June', by: 'Shema', at: new Date().toISOString(), shared: false },
+  { id: 'a', line: 'Logo and colours', by: 'Moses', at: '2026-11-17T10:00:00Z', shared: true }
+]
+
+const onBack = vi.fn()
+const show = () => render(<SaveAndShare onBack={onBack} workspace={CAKES} />)
+const changesList = () => screen.findByRole('list', { name: 'What changed since the last save' })
+
+beforeEach(() => {
+  api.changes.mockResolvedValue({ history: true, changes: FOUR })
+  api.saves.mockResolvedValue({ history: true, online: true, saves: SAVES })
+  api.save.mockResolvedValue(SAVES[0])
+  api.undoAll.mockResolvedValue('kept1')
+  api.bringBack.mockResolvedValue(undefined)
+  api.start.mockResolvedValue(undefined)
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('what changed', () => {
+  it('lists each change with its file and its kind, and no made-up sentence', async () => {
+    show()
+    const rows = within(await changesList()).getAllByRole('listitem')
+
+    expect(rows).toHaveLength(4)
+    expect(screen.getByText('4 changes since your last save')).toBeTruthy()
+    expect(within(rows[0]).getByText('index.html')).toBeTruthy()
+    expect(within(rows[0]).getByText('site/index.html')).toBeTruthy()
+    expect(within(rows[0]).getByText('Changed')).toBeTruthy()
+    expect(within(rows[1]).getByText('New')).toBeTruthy()
+    expect(within(rows[2]).getByText('Removed')).toBeTruthy()
+    expect(within(rows[3]).getByText('Renamed')).toBeTruthy()
+    expect(within(rows[3]).getByText('was notes/prices.md')).toBeTruthy()
+    expect(api.changes).toHaveBeenCalledWith(4)
+  })
+
+  it('says so when nothing changed', async () => {
+    api.changes.mockResolvedValue({ history: true, changes: [] })
+    show()
+
+    expect(await screen.findByText('Nothing has changed since your last save.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Undo all' })).toBeNull()
+  })
+})
+
+describe('a save', () => {
+  it('stays off until there is a line', async () => {
+    show()
+    await changesList()
+    const box = screen.getByRole('textbox', { name: 'What this save is about' })
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
+
+    expect((box as HTMLInputElement).value).toBe('')
+    expect(box.getAttribute('placeholder')).toBe('Say in a few words what changed')
+    expect(save.disabled).toBe(true)
+
+    fireEvent.change(box, { target: { value: '   ' } })
+    expect(save.disabled).toBe(true)
+
+    fireEvent.change(box, { target: { value: 'June prices' } })
+    expect(save.disabled).toBe(false)
+  })
+
+  it('calls its door with the line, then reads the lists again', async () => {
+    show()
+    await changesList()
+    fireEvent.change(screen.getByRole('textbox', { name: 'What this save is about' }), { target: { value: 'June prices' } })
+    api.changes.mockResolvedValue({ history: true, changes: [] })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.save).toHaveBeenCalledWith(4, 'June prices'))
+    expect(await screen.findByText('Nothing has changed since your last save.')).toBeTruthy()
+    expect((screen.getByRole('textbox', { name: 'What this save is about' }) as HTMLInputElement).value).toBe('')
+    expect(api.saves).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('undo all', () => {
+  it('asks first, and does nothing when the Owner keeps the changes', async () => {
+    show()
+    await changesList()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo all' }))
+
+    const ask = screen.getByRole('dialog', { name: 'Undo all' })
+
+    expect(within(ask).getByText('Undo every change since the last save? You can bring them back.')).toBeTruthy()
+    fireEvent.click(within(ask).getByRole('button', { name: 'Keep them' }))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(api.undoAll).not.toHaveBeenCalled()
+  })
+
+  it('then offers "Bring them back" until the next change', async () => {
+    show()
+    await changesList()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo all' }))
+    api.changes.mockResolvedValue({ history: true, changes: [] })
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Undo all' })).getByRole('button', { name: 'Undo all' }))
+
+    await waitFor(() => expect(api.undoAll).toHaveBeenCalledWith(4))
+    const back = await screen.findByRole('button', { name: 'Bring them back' })
+
+    api.changes.mockResolvedValue({ history: true, changes: FOUR })
+    fireEvent.click(back)
+
+    await waitFor(() => expect(api.bringBack).toHaveBeenCalledWith(4, 'kept1'))
+    expect(await screen.findByText('4 changes since your last save')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Bring them back' })).toBeNull()
+  })
+
+  it('stops offering "Bring them back" after a save', async () => {
+    show()
+    await changesList()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo all' }))
+    api.changes.mockResolvedValue({ history: true, changes: [] })
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Undo all' })).getByRole('button', { name: 'Undo all' }))
+    await screen.findByRole('button', { name: 'Bring them back' })
+
+    // Something changes again: the offer goes, since what it would bring back would mix.
+    api.changes.mockResolvedValue({ history: true, changes: [FOUR[0]] })
+    fireEvent.change(screen.getByRole('textbox', { name: 'What this save is about' }), { target: { value: 'One more' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.save).toHaveBeenCalled())
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Bring them back' })).toBeNull())
+  })
+})
+
+describe('a folder with no history', () => {
+  it('says so, explains once, and starts one only when asked', async () => {
+    api.changes.mockResolvedValue({ history: false, changes: [] })
+    api.saves.mockResolvedValue({ history: false, online: false, saves: [] })
+    show()
+
+    expect(await screen.findByText('This folder has no history yet.')).toBeTruthy()
+    expect(screen.getAllByText('Joyfillia keeps a history of this folder in a hidden folder inside it.')).toHaveLength(1)
+    expect(screen.queryByRole('textbox', { name: 'What this save is about' })).toBeNull()
+    expect(api.start).not.toHaveBeenCalled()
+
+    api.changes.mockResolvedValue({ history: true, changes: [] })
+    api.saves.mockResolvedValue({ history: true, online: false, saves: [{ ...SAVES[0], line: 'Joyfillia started keeping this folder’s history' }] })
+    fireEvent.click(screen.getByRole('button', { name: 'Start keeping its history' }))
+
+    await waitFor(() => expect(api.start).toHaveBeenCalledWith(4))
+    expect(await screen.findByText('Joyfillia started keeping this folder’s history')).toBeTruthy()
+    expect(screen.queryByText('This folder has no history yet.')).toBeNull()
+  })
+})
+
+describe('a refusal', () => {
+  it('is shown in its own words', async () => {
+    api.save.mockRejectedValue(new Error('Something else is changing this folder’s history right now. Try again in a moment.'))
+    show()
+    await changesList()
+    fireEvent.change(screen.getByRole('textbox', { name: 'What this save is about' }), { target: { value: 'June prices' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Something else is changing this folder’s history right now. Try again in a moment.')
+  })
+
+  it('of the list itself is shown in its words too', async () => {
+    api.changes.mockRejectedValue(new Error('This folder is part of a larger history, kept for a folder around it.'))
+    show()
+
+    expect((await screen.findByRole('alert')).textContent).toBe('This folder is part of a larger history, kept for a folder around it.')
+  })
+})
+
+describe('the saves', () => {
+  it('are listed newest first, each only here or shared, with the count at the foot', async () => {
+    show()
+    const list = await screen.findByRole('list', { name: 'Saved' })
+    const rows = within(list).getAllByRole('listitem')
+
+    expect(within(rows[0]).getByText('Price list for June')).toBeTruthy()
+    expect(within(rows[0]).getByText('Only here')).toBeTruthy()
+    expect(within(rows[0]).getByText(/^Shema · /)).toBeTruthy()
+    expect(within(rows[1]).getByText('Logo and colours')).toBeTruthy()
+    expect(within(rows[1]).getByText('Shared')).toBeTruthy()
+    expect(screen.getByText('Newest first')).toBeTruthy()
+    expect(screen.getByText('1 save is only on this computer.')).toBeTruthy()
+  })
+
+  it('never offer to get the latest, share or ask for a review in this job', async () => {
+    show()
+    await changesList()
+
+    expect(screen.queryByRole('button', { name: /Get the latest|Share them|Ask for a review/ })).toBeNull()
+  })
+
+  it('go back to the files', async () => {
+    show()
+    await changesList()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the files' }))
+
+    expect(onBack).toHaveBeenCalled()
+  })
+})
