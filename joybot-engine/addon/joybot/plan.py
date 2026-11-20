@@ -164,7 +164,7 @@ def write_settings(addon_folder: Path, *, lock: str = WORKS_IN_FOLDER) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     # The file is Joyfillia's alone and is written whole each time: whatever the program added to it
     # by itself (a folder it was told to trust, a switch it turned) is gone again.
-    tables = [_NO_APPS, *([_WINDOWS_LOCK] if _on_windows() else [])]
+    tables = [_NO_APPS, _NO_SKILLS, *([_WINDOWS_LOCK] if _on_windows() else [])]
     (folder / "config.toml").write_text("\n\n".join([_NEVER_ASKS, *tables]) + "\n", encoding="utf-8")
     report = migrate({}, codex_home=folder, discover_plugins=False, default_permission_profile=lock)
     if report.errors or not report.written:
@@ -177,10 +177,33 @@ _NEVER_ASKS = (
     "# and a question that is not answered is a refusal. What its lock forbids simply does not happen.\n"
     'approval_policy = "never"'
 )
+# Every switch of the program that brings the Agent something from outside its folder and the engine's
+# own tools. `apps` is written first, by itself.
+_SWITCHED_OFF = (
+    "plugins",
+    "remote_plugin",
+    "plugin_sharing",
+    "tool_suggest",
+    "skill_mcp_dependency_install",
+    "browser_use",
+    "browser_use_external",
+    "browser_use_full_cdp_access",
+    "in_app_browser",
+    "in_app_local_automation",
+    "computer_use",
+)
 _NO_APPS = (
     "# Written by Joyfillia. The apps connected to the Owner's ChatGPT account (mail, code hosting, drives and\n"
     "# the rest) come with the sign-in. With them an Agent could send without being asked, so they are off.\n"
-    "[features]\napps = false"
+    "[features]\napps = false\n"
+    "# The plugins of the account and of the Owner's own setup, and the program's ways to drive a browser or\n"
+    "# the whole computer, come with the sign-in too. Each is a way out of the folder, so each is off.\n"
+    + "\n".join(f"{switch} = false" for switch in _SWITCHED_OFF)
+)
+_NO_SKILLS = (
+    "# Written by Joyfillia. The program would offer the Agent the skills kept in the Owner's own folders.\n"
+    "# They are his, written for his own work, and no Agent is shown them.\n"
+    "[skills]\ninclude_instructions = false\n\n[skills.bundled]\nenabled = false"
 )
 _WINDOWS_LOCK = (
     "# Written by Joyfillia. On Windows the program has no lock until it is told which one: without this,\n"
@@ -201,7 +224,7 @@ NOT_SHUT_IN = (
 
 def shut_in(addon_folder: Path) -> bool:
     """Whether the settings in Joyfillia's own folder still hold the program in: it asks nobody, it
-    has a lock, the account's connected apps are off, and no connected app of anyone's was added
+    has a lock, the account's connected apps, its plugins and the Owner's own skills are off, and no connected app of anyone's was added
     beside the engine's own tools. Read before every turn on the plan: what is not there, or cannot
     be read, is not shut in."""
     import tomllib
@@ -213,10 +236,13 @@ def shut_in(addon_folder: Path) -> bool:
     features = kept.get("features") if isinstance(kept.get("features"), dict) else {}
     servers = kept.get("mcp_servers") if isinstance(kept.get("mcp_servers"), dict) else {}
     windows = kept.get("windows") if isinstance(kept.get("windows"), dict) else {}
+    skills = kept.get("skills") if isinstance(kept.get("skills"), dict) else {}
     return (
         kept.get("approval_policy") == "never"
         and kept.get("default_permissions") in (WORKS_IN_FOLDER, READS_ONLY)
         and features.get("apps") is False
+        and all(features.get(switch) is False for switch in _SWITCHED_OFF)
+        and skills.get("include_instructions") is False
         and set(servers) <= {"hermes-tools"}
         and not kept.get("plugins")
         and (not _on_windows() or windows.get("sandbox") in ("unelevated", "elevated"))

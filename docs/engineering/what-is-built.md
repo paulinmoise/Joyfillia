@@ -563,3 +563,15 @@ The test Workspace, its Sessions and files, and the nine runs the trial counted 
 **Tried on the real app.** The folder row in his own Workspace, with the folder shown in the file window, and a folder that does not exist answered as gone. His four Agents with four different characters; the picker for one of them with the three worn characters switched off.
 
 **Choosing a Workspace in a narrow window showed nothing.** Below 1,360 wide the list beside the rail is folded away. Pressing a Workspace on Home or on the rail chose it, and the list stayed folded, so nothing came on screen. Choosing a Workspace now brings its list out (`showPlace` in `shell/place.ts`). Tried on the real app at 1,290 wide: no list before the press, the list with the folder row after it.
+
+## A hole in the shutting-in on the plan, found on the Owner's day (20 November 2026)
+
+**What he saw.** He asked the Chief of Staff, on his plan, to look through a folder. It reached for a tool to run script that neither Joyfillia nor the engine gave it, the tool timed out twice, and it answered that it could not list the folder.
+
+**What was wrong.** Switching the account's connected apps off (`apps = false`) was not enough. Measured by asking the program what it is offered, in Joyfillia's own folder: 14 plugins of his account (a drive, notes, two hosting services and others, each with tools of its own) and 134 skills: 89 that came with the plugins, 41 read from his own skills folder outside Joyfillia's, and 4 of the program's. The program fetches the plugins by itself after the sign-in and reads the skills from the user's folder whatever folder it is started in.
+
+**What is written now** (`plan.py`, `_SWITCHED_OFF` and `_NO_SKILLS`): the program's switches for plugins, for plugins fetched from the account, for suggesting tools, for driving a browser and for driving the whole computer are off, and no skill is listed to the Agent. `shut_in` reads all of them before every turn on the plan; one missing and the turn does not start. Measured again: no plugin, no skill, and the tools are the program's own and the engine's.
+
+**Not closed.** An Agent on the plan can still read any file on the computer, his skills folders too, if it goes looking: the lock stops writing outside the folder, not reading. Settings written before this are refused until the Agent is put on the plan again from AI accounts, which writes them anew.
+
+**Also seen, not a fault of the code.** The chat he asked in was the Agent's general chat, which works in his user folder, not a Session in his Workspace's folder; and his new Workspace had no Agent in it. See the Open list of the ledger.

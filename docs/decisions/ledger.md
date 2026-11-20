@@ -248,8 +248,11 @@ Owner, after his day on the plan: "I created the workspace, and I added the fold
 
 Owner: "why nothing happens when I click to workspaces?" Ruling (made for the Owner): in a narrow window, pressing a Workspace on Home or on the rail lays its list over the work, as the bar's button does; pressing outside it takes it away. Cost if wrong: the list covers part of the work once more than he wants; one press beside it closes it.
 
+Owner: "It seems like it's not working. Even the boss inside the folder cannot access the information in the folder." Looking into it showed that on his plan an Agent was offered 14 plugins of his ChatGPT account and 134 skills, 41 of them from his own skills folder. Ruling (made for the Owner): on the plan the program's plugins, its fetching of plugins from the account, its suggesting of tools, its driving of a browser and of the computer are switched off, and no skill is listed to the Agent; a turn on the plan does not start unless every one of these is still as written. This is the approved design ("without the account's connected apps") held to what was meant, not a new one. Cost if wrong: an Agent on the plan lacks a skill or plugin he wanted it to have; each can be given back one at a time, by his word.
+
 ## Open
 
+- Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.
 - The Owner's own first run on a new data folder, with his key, timed against 15 minutes (step 8 of [the plan](../plan/stage-1-plan.md)). The builder's trial of the same path is in [what is built](../engineering/what-is-built.md#stage-1-the-trial-of-the-first-run-path-20-november-2026).
 - Whether a banner shows and a sound plays when an Agent finishes: the checks cannot see or hear them.
 - The folders on the Owner's computer still carry the earlier names; he renames them when no other agent is running in them.

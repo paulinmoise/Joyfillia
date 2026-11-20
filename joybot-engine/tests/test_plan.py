@@ -357,7 +357,9 @@ def test_the_settings_never_ask_have_a_lock_and_leave_the_accounts_connected_app
 
     assert kept["approval_policy"] == "never"
     assert kept["default_permissions"] == ":workspace"
-    assert kept["features"] == {"apps": False}
+    assert kept["features"] == {"apps": False, **dict.fromkeys(plan._SWITCHED_OFF, False)}
+    assert {"plugins", "remote_plugin", "browser_use", "computer_use"} <= set(plan._SWITCHED_OFF)
+    assert kept["skills"] == {"include_instructions": False, "bundled": {"enabled": False}}
     assert kept["windows"] == {"sandbox": "unelevated"}
     assert list(kept["mcp_servers"]) == ["hermes-tools"]
     assert plan.shut_in(tmp_path) is True
@@ -386,7 +388,12 @@ def test_elsewhere_than_windows_nothing_is_said_about_windows(tmp_path, monkeypa
     [
         ('approval_policy = "never"', 'approval_policy = "on-request"'),
         ("apps = false", "apps = true"),
-        ("[features]\napps = false", ""),
+        ("\nplugins = false", "\nplugins = true"),
+        ("remote_plugin = false\n", ""),
+        ("computer_use = false", "computer_use = true"),
+        ("include_instructions = false", "include_instructions = true"),
+        ("[skills]\ninclude_instructions = false", "[skills]"),
+        ("[features]\napps = false", "[features]"),
         ('default_permissions = ":workspace"', 'default_permissions = ":danger-no-sandbox"'),
         ('sandbox = "unelevated"', 'sandbox = "none"'),
         ("[windows]", "[windows]\n\n[mcp_servers.mail]\ncommand = \"mail\"\n\n[other]"),
