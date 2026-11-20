@@ -1,0 +1,574 @@
+"""A copy of a Workspace's folder for one worker, and merging it back into the folder.
+
+A copy is made the engine's way: inside the folder, under `.worktrees/<name>`, with a branch of its
+own (`joyfillia/<name>`), so the hold on the Workspace's folder keeps covering it. It is locked, so a
+plain removal by anyone refuses it, and `.worktrees/` is named in the folder's own list of what git
+leaves out (`.git/info/exclude`, never the Owner's `.gitignore`), so a copy is not a change of the
+folder and a save never takes it in.
+
+What is a copy, and what it holds, is read from git each time, never kept in memory: a copy with
+unmerged work survives the add-on being loaded again and the app being closed. Only the Owner's own
+"Throw this away", with his yes, removes a copy whose work is not merged. A copy is unregistered
+only after its folder is gone, and a copy with files its history leaves out is kept.
+
+A merge is worked out without touching the folder (`merge-tree`), with no attributes read, so a
+setting in the folder cannot make git settle a clash by itself. On a clash nothing in the folder
+was written: its files, its list of staged files and `git status` are as they were, and the two
+versions of each clashing file are given back to be shown. A clean merge is written to the folder
+only when no file is in the way, none is open in another program and no path leads through a link
+out of the folder; if writing still fails part-way, the folder is put back as it was.
+
+Every git call goes through `history._run`, with its careful settings, and every call that touches
+a copy first refuses a copy whose own settings could start a program. One call at a time changes a
+folder: the copy calls here and the Owner's Save, Undo all and Bring back (`one_at_a_time`).
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import types
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+from . import history as _history
+from .history import _changes, _has_a_save, _identity, _kept, _refuse_unsafe_settings, _run, _text
+
+COPIES = ".worktrees"
+"""The hidden folder, inside a Workspace's folder, where the engine and Joyfillia keep copies."""
+BRANCH = "joyfillia/"
+"""Every copy's branch starts with this; only those copies are Joyfillia's."""
+MOST_TEXT = 300_000
+"""The most bytes of one version of a clashing file given back to be read."""
+MOST_CLASHES = 200
+"""The most clashing files given back for one merge."""
+MOST_NAMED = 20
+"""The most kept-out files named when a merged copy is kept for them."""
+_LOCK_REASON = "Joyfillia: work not yet merged"
+_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+_BAD_NAME = "A copy's name is up to 40 small letters, digits and dashes, and starts with a letter or a digit."
+_RESERVED = re.compile(r"(con|prn|aux|nul|com[1-9]|lpt[1-9])")
+_RESERVED_NAME = (
+    "Windows keeps that name for its own use (con, prn, aux, nul, com1 to com9, lpt1 to lpt9), "
+    "so a folder cannot be called that. Choose another name for the copy."
+)
+_EXCLUDED = "/.worktrees/"
+_TRY_AGAIN = _history._TRY_AGAIN
+
+# The add-on is loaded more than once in one process, under different package names (the Owner's
+# doors, the Agents' side). The folders being changed are kept in one place for the whole process,
+# so every copy of this file sees the same ones.
+_SHARED = sys.modules.setdefault("joyfillia_folders_being_changed", types.ModuleType("joyfillia_folders_being_changed"))
+if not hasattr(_SHARED, "busy"):
+    _SHARED.busy, _SHARED.guard = set(), threading.Lock()
+_busy: set[str] = _SHARED.busy
+_busy_guard: threading.Lock = _SHARED.guard
+_BUSY = "Joyfillia is already changing this folder. Try again when that is done."
+
+
+@contextmanager
+def one_at_a_time(folder: str) -> Iterator[None]:
+    """Hold the folder for one call that changes it. Refused in words while another call holds it."""
+    key = os.path.normcase(os.path.realpath(folder))
+    with _busy_guard:
+        if key in _busy:
+            raise ValueError(_BUSY)
+        _busy.add(key)
+    try:
+        yield
+    finally:
+        with _busy_guard:
+            _busy.discard(key)
+
+
+def _same(one: object, other: object) -> bool:
+    """Whether two paths are the same place. A path that is not there is not the same as any."""
+    try:
+        return bool(one) and bool(other) and os.path.samefile(one, other)
+    except (OSError, ValueError):
+        return False
+
+
+def _name(name: object) -> str:
+    if not isinstance(name, str) or not _NAME.fullmatch(name):
+        raise ValueError(_BAD_NAME)
+    if _RESERVED.fullmatch(name):
+        raise ValueError(_RESERVED_NAME)
+    return name
+
+
+def _main_folder(folder: object) -> str:
+    """The folder, with its history, and the main checkout of that history (not a copy)."""
+    whole = _history._folder(folder)
+    if not _kept(whole):
+        raise ValueError("This folder has no history yet. Give it one first.")
+    common = _text(_run(whole, "rev-parse", "--path-format=absolute", "--git-common-dir")).strip()
+    own = os.path.join(whole, ".git")
+    if not os.path.isdir(own) or os.path.islink(own) or not _same(common, own):
+        raise ValueError("This folder is itself a copy of another folder. Make copies from the folder it came from.")
+    return whole
+
+
+def _copies_folder(folder: str) -> Path:
+    """`<folder>/.worktrees`, refused when it leads outside the folder."""
+    place = Path(folder) / COPIES
+    if os.path.lexists(place) and (os.path.islink(place) or place.resolve() != place or not place.is_dir()):
+        raise ValueError("The folder where copies are kept leads outside this Workspace's folder. Joyfillia will not use it.")
+    return place
+
+
+def _leave_out_copies(folder: str) -> None:
+    """Name `.worktrees/` in the folder's own list of what git leaves out, once."""
+    info = Path(folder) / ".git" / "info"
+    exclude = info / "exclude"
+    kept = exclude.read_text(encoding="utf-8", errors="replace") if exclude.is_file() else ""
+    if _EXCLUDED in kept.splitlines():
+        return
+    info.mkdir(exist_ok=True)
+    with open(exclude, "a", encoding="utf-8", newline="\n") as written:
+        written.write(("" if not kept or kept.endswith("\n") else "\n") + _EXCLUDED + "\n")
+
+
+def _listed(folder: str) -> list[dict]:
+    """Joyfillia's copies of the folder, as git lists them: only those at `<folder>/.worktrees/<name>`
+    on the branch `joyfillia/<name>`. Whether a copy's own history is still the folder's is `_admin`."""
+    place = _copies_folder(folder)
+    found = []
+    for record in _text(_run(folder, "worktree", "list", "--porcelain", "-z")).split("\0\0"):
+        fields = dict(
+            (line.split(" ", 1) + [""])[:2] for line in record.split("\0") if line
+        )
+        path, branch = fields.get("worktree", ""), fields.get("branch", "")
+        if not branch.startswith("refs/heads/" + BRANCH):
+            continue
+        name = branch[len("refs/heads/" + BRANCH):]
+        if not _NAME.fullmatch(name) or not path:
+            continue
+        where = place / name
+        if not os.path.isdir(where) or not _same(path, where) or Path(path).resolve() != where:
+            continue
+        found.append({"name": name, "path": str(where), "branch": branch})
+    return found
+
+
+def _admin(folder: str, where: str) -> Path | None:
+    """The copy's own place in the folder's history (`.git/worktrees/<id>`), or None when the copy no
+    longer belongs to it. The copy's `.git` file is read first, as text: it must point at a place
+    under the folder's `.git/worktrees` that points back at this very copy. git is run inside the
+    copy only then."""
+    pointer = Path(where) / ".git"
+    try:
+        if os.path.islink(pointer) or not pointer.is_file():
+            return None
+        said = pointer.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+    if not said.startswith("gitdir:"):
+        return None
+    admin = Path(where, said[len("gitdir:"):].strip()).resolve()
+    copies_of = Path(folder) / ".git" / "worktrees"
+    if not copies_of.is_dir() or not admin.is_dir() or not _same(admin.parent, copies_of):
+        return None
+    try:
+        back = (admin / "gitdir").read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+    if not _same(back, pointer):
+        return None
+    top = _text(_run(where, "rev-parse", "--show-toplevel", check=False)).strip()
+    common = _text(_run(where, "rev-parse", "--path-format=absolute", "--git-common-dir", check=False)).strip()
+    if not _same(top, where) or not _same(common, Path(folder) / ".git"):
+        return None
+    return admin
+
+
+def _copy(folder: str, name: str) -> dict:
+    """One copy, refused in words when there is none of that name, when its history is not the
+    folder's, or when its own settings could start a program."""
+    for one in _listed(folder):
+        if one["name"] == name:
+            admin = _admin(folder, one["path"])
+            if admin is None:
+                raise ValueError("This copy no longer belongs to the folder's history. Joyfillia will not use it.")
+            _refuse_unsafe_settings(one["path"])
+            return {**one, "admin": admin}
+    raise LookupError("There is no copy of that name.")
+
+
+def _described(folder: str, one: dict) -> dict:
+    """A copy as listed. One that no longer belongs to the folder's history is listed as not usable,
+    and nothing is run inside it."""
+    unmerged = int(_text(_run(folder, "rev-list", "--count", f"HEAD..{one['branch']}")).strip() or 0)
+    if _admin(folder, one["path"]) is None:
+        return {"name": one["name"], "path": one["path"], "unmerged": unmerged, "unsaved": None, "usable": False}
+    _refuse_unsafe_settings(one["path"])
+    return {
+        "name": one["name"], "path": one["path"], "unmerged": unmerged,
+        "unsaved": bool(_changes(one["path"])), "usable": True,
+    }
+
+
+def copies(folder: object) -> dict:
+    """Joyfillia's copies of the folder: each with its name, where it is, how many of its saves are not
+    yet merged, and whether it has unsaved changes."""
+    whole = _history._folder(folder)
+    if not _kept(whole) or not _has_a_save(whole):
+        return {"copies": []}
+    whole = _main_folder(whole)
+    return {"copies": [_described(whole, one) for one in _listed(whole)]}
+
+
+def make_copy(folder: object, name: object, line: object = None) -> dict:
+    """A copy of the folder for one worker, at its last save. Refused while the folder has unsaved
+    changes, unless `line` is given: then they are saved first, with that line."""
+    name = _name(name)
+    whole = _main_folder(folder)
+    if not _has_a_save(whole):
+        raise ValueError("This folder has no save yet. Save it once, then make a copy.")
+    with one_at_a_time(whole):
+        place = _copies_folder(whole)
+        if os.path.lexists(place / name) or any(one["name"] == name for one in _listed(whole)):
+            raise ValueError("There is already a copy of that name.")
+        if _run(whole, "rev-parse", "--verify", "-q", f"refs/heads/{BRANCH}{name}", check=False).returncode == 0:
+            raise ValueError("There is already a copy of that name.")
+        _leave_out_copies(whole)  # before any save, so no copy, the engine's included, is saved in
+        if _changes(whole):
+            if line is None:
+                raise ValueError("This folder has unsaved changes. Save them first, then make a copy.")
+            _history.save(whole, line)
+        place.mkdir(exist_ok=True)
+        _copies_folder(whole)
+        _run(
+            whole, "worktree", "add", "-q", "--lock", "--reason", _LOCK_REASON,
+            "-b", f"{BRANCH}{name}", "--", str(place / name), "HEAD", slow=True,
+        )
+        return _described(whole, _copy(whole, name))
+
+
+# ── merging ───────────────────────────────────────────────────────────────────
+
+_EMPTY_TREE = {"sha1": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+               "sha256": "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"}
+_OLDEST_GIT = (2, 42)
+"""`merge-tree --write-tree` came in git 2.38 and `--attr-source` in 2.42."""
+_GITLINK = "160000"
+_no_attributes: str | None = None
+
+
+def _empty_attributes_file() -> str:
+    """An empty file of Joyfillia's own, given to git in place of any file of attributes."""
+    global _no_attributes
+    if _no_attributes is None or not os.path.isfile(_no_attributes) or os.path.getsize(_no_attributes):
+        made, _no_attributes = tempfile.mkstemp(prefix="joyfillia-no-attributes-")
+        os.close(made)
+    return _no_attributes
+
+
+def _new_enough(folder: str) -> None:
+    found = re.search(r"(\d+)\.(\d+)", _text(_run(folder, "version")))
+    if not found or (int(found.group(1)), int(found.group(2))) < _OLDEST_GIT:
+        raise ValueError("The program that keeps a folder's history (git) is too old to merge safely. Update it, then try again.")
+
+
+def _refuse_merge_rules(folder: str) -> None:
+    """Refused in words when the folder's own `.git/info/attributes` names how files merge: git reads
+    it even when every other source of attributes is turned off, and it could settle a clash by
+    itself. The file is left as it is."""
+    rules = Path(folder) / ".git" / "info" / "attributes"
+    if not rules.is_file():
+        return
+    for line in rules.read_text(encoding="utf-8", errors="replace").splitlines():
+        words = line.split()
+        if words and not words[0].startswith("#") and any(word.lstrip("-!").split("=", 1)[0] == "merge" for word in words[1:]):
+            raise ValueError(
+                "This folder's history has a rule in .git/info/attributes that says how files merge. "
+                "Joyfillia will not merge until it is removed."
+            )
+
+
+def _one_version(folder: str, blob: str | None) -> dict:
+    """One side of a clashing file, to be read on screen."""
+    if blob is None:
+        return {"is": "removed", "text": None}
+    if not _history._AN_ID.fullmatch(blob):
+        raise ValueError(_TRY_AGAIN)
+    if int(_text(_run(folder, "cat-file", "-s", blob)).strip() or 0) > MOST_TEXT:
+        return {"is": "too large", "text": None}
+    held = _run(folder, "cat-file", "blob", blob).stdout
+    if b"\0" in held:
+        return {"is": "not text", "text": None}
+    try:
+        return {"is": "text", "text": held.decode("utf-8")}
+    except UnicodeDecodeError:
+        return {"is": "not text", "text": None}
+
+
+def _clashes(folder: str, listed: str) -> list[dict]:
+    """The clashing files from merge-tree's answer: for each, the folder's version and the copy's.
+    A path git names only in its messages (a file against a folder) is given too, with neither
+    version shown."""
+    parts = listed.split("\0")
+    stages: dict[str, dict[str, str]] = {}
+    at = 1
+    while at < len(parts) and parts[at]:
+        about, tab, path = parts[at].partition("\t")
+        fields = about.split(" ")
+        if tab and len(fields) == 3:
+            stages.setdefault(path, {})[fields[2]] = fields[1]
+        at += 1
+    at += 1
+    while at < len(parts) and parts[at].isdigit():
+        count = int(parts[at])
+        for path in parts[at + 1:at + 1 + count]:
+            stages.setdefault(path, {})
+        at += count + 3  # the paths, then the kind of clash and its message
+    found = []
+    for path, held in list(stages.items())[:MOST_CLASHES]:
+        if held:
+            found.append({"path": path, "folder": _one_version(folder, held.get("2")), "copy": _one_version(folder, held.get("3"))})
+        else:
+            found.append({"path": path, "folder": {"is": "not shown", "text": None}, "copy": {"is": "not shown", "text": None}})
+    return found
+
+
+def _what_changes(folder: str, old: str, merged: str) -> list[dict]:
+    """Each path the merge writes, with how (A, M, D or T) and its version at the last save."""
+    parts = _text(_run(folder, "diff-tree", "-r", "-z", "--no-renames", "--raw", old, merged)).split("\0")
+    found = []
+    for header, path in zip(parts[0::2], parts[1::2], strict=False):
+        fields = header.lstrip(":").split(" ")
+        if len(fields) == 5 and path:
+            found.append({"path": path, "how": fields[4][:1], "mode": fields[0], "blob": fields[2]})
+    return found
+
+
+def _in_the_way(folder: str, changing: list[dict]) -> str | None:
+    """Why the merge may not write, before anything is written, or None. A path that leads through a
+    link or junction out of the folder; or a file the folder's history does not keep (an ignored one,
+    such as a file of keys) standing where the merge puts a file or needs a folder: git would
+    overwrite it without a word."""
+    for one in changing:
+        found = _history.leads_outside(folder, one["path"])
+        if found:
+            return f"The merge would write through a link that leads outside this folder: {found}. Nothing was merged."
+    removed = {one["path"] for one in changing if one["how"] in ("D", "T")}
+    for one in changing:
+        if one["how"] != "A":
+            continue
+        kept_out = "A file in the folder that its history does not keep is in the way of this merge: {}. Move it out of the folder, then merge again."
+        if os.path.lexists(os.path.join(folder, one["path"])):
+            return kept_out.format(one["path"])
+        parts = one["path"].split("/")
+        for depth in range(1, len(parts)):
+            above = "/".join(parts[:depth])
+            whole = os.path.join(folder, above)
+            if os.path.lexists(whole) and not os.path.isdir(whole) and above not in removed:
+                return kept_out.format(above)
+    return None
+
+
+def _move(source: str, target: str, tries: int = 5) -> bool:
+    """Move a file or folder, trying again a few times. Whether it moved."""
+    for attempt in range(tries):
+        try:
+            os.rename(source, target)
+            return True
+        except OSError:
+            if attempt + 1 < tries:
+                time.sleep(0.1)
+    return False
+
+
+def _in_use(folder: str, changing: list[dict]) -> str | None:
+    """The first file the merge changes or removes that another program holds open, or None. Windows
+    refuses to move such a file; each is moved aside and back, which leaves it as it was."""
+    for one in changing:
+        if one["how"] == "A":
+            continue
+        here = os.path.join(folder, one["path"])
+        if not os.path.isfile(here):
+            continue
+        aside = here + ".joyfillia-check"
+        if os.path.lexists(aside) or not _move(here, aside, tries=1):
+            return one["path"]
+        if not _move(aside, here):
+            raise ValueError(f"A file could not be put back in its place after a check: {one['path']}. It is at {aside}.")
+    return None
+
+
+def _put_back(folder: str, old: str, changing: list[dict], made: list[str]) -> list[str]:
+    """After a write that failed part-way, bring every path the merge touched back to the last save,
+    file by file and only where it differs, then the list of staged files. Returns what is still
+    not as it was."""
+    for one in changing:
+        if one["how"] == "A":
+            here = os.path.join(folder, one["path"])
+            if os.path.isfile(here) or os.path.islink(here):
+                try:
+                    os.remove(here)
+                except OSError:
+                    pass
+    for above in sorted(made, key=len, reverse=True):
+        try:
+            os.rmdir(above)
+        except OSError:
+            pass
+    for one in changing:
+        if one["how"] == "A" or one["mode"] == _GITLINK or not _history._AN_ID.fullmatch(one["blob"]):
+            continue
+        here = os.path.join(folder, one["path"])
+        wanted = _run(folder, "cat-file", "blob", one["blob"]).stdout
+        try:
+            if os.path.isdir(here) and not os.path.islink(here):
+                for inner, _, _ in sorted(os.walk(here), key=lambda walked: len(walked[0]), reverse=True):
+                    os.rmdir(inner)
+            if os.path.isfile(here):
+                with open(here, "rb") as held:
+                    if held.read() == wanted:
+                        continue
+            os.makedirs(os.path.dirname(here), exist_ok=True)
+            with open(here, "wb") as written:
+                written.write(wanted)
+        except OSError:
+            pass
+    _run(folder, "read-tree", old, check=False)
+    _run(folder, "update-index", "-q", "--refresh", check=False)
+    return [change["path"] for change in _changes(folder)]
+
+
+def _write(folder: str, old: str, merged: str, changing: list[dict]) -> None:
+    """Write the merge into the folder. If git fails part-way, the folder is put back as it was."""
+    made: list[str] = []
+    for one in changing:
+        if one["how"] == "A":
+            parts = one["path"].split("/")
+            for depth in range(1, len(parts)):
+                above = os.path.join(folder, *parts[:depth])
+                if not os.path.lexists(above) and above not in made:
+                    made.append(above)
+    if _run(folder, "read-tree", "-m", "-u", old, merged, slow=True, check=False).returncode == 0:
+        return
+    still = _put_back(folder, old, changing, made)
+    if still:
+        raise ValueError(
+            "The merge stopped part-way, and these files could not be put back as they were: "
+            f"{', '.join(still[:MOST_NAMED])}. Nothing else was changed. Close any program using them, "
+            "then use Undo all to bring the folder back to its last save."
+        )
+    raise ValueError(
+        "The merge stopped part-way, perhaps because a file is open in another program, and the folder "
+        "was put back as it was. Close other programs using its files, then merge again."
+    )
+
+
+def _kept_out(where: str) -> list[str]:
+    """Files in a copy that its history leaves out (ignored ones). Removing the copy would lose them."""
+    listed = _text(_run(where, "status", "--porcelain=v1", "-z", "--ignored", "--untracked-files=all", "--", "."))
+    return sorted(entry[3:] for entry in listed.split("\0") if entry.startswith("!! "))
+
+
+def _remove(folder: str, one: dict, *, with_its_work: bool = False) -> bool:
+    """Remove a copy, then its place in the history, then its branch: never unregistered before its
+    folder is gone. The folder is first moved aside, which Windows refuses while a file in it is in
+    use: then nothing is touched, and the copy stays listed and locked. Whether the copy is gone."""
+    where = one["path"]
+    if not with_its_work and (_changes(where) or _kept_out(where)):
+        return False
+    aside = os.path.join(os.path.dirname(where), f".{one['name']}.removing")
+    if os.path.lexists(aside) or not _move(where, aside, tries=1):
+        return False
+    try:
+        shutil.rmtree(aside)
+    except OSError:
+        if _move(aside, where) and not with_its_work:
+            _run(where, "read-tree", "--reset", "-u", "HEAD", slow=True, check=False)  # what was deleted, back
+        return False
+    admin = Path(one["admin"])
+    if _same(admin.parent, Path(folder) / ".git" / "worktrees"):
+        shutil.rmtree(admin, ignore_errors=True)
+    _run(folder, "branch", "-q", "-D" if with_its_work else "-d", one["branch"][len("refs/heads/"):], check=False)
+    return True
+
+
+def merge_copy(folder: object, name: object, line: object = None) -> dict:
+    """Merge one copy into the folder's current branch, then remove it. On a clash nothing in the
+    folder is changed, the copy is kept, and the clashing files come back with both versions.
+    Refused while the folder has unsaved changes; while the copy has some, unless `line` is given:
+    then they are saved in the copy first, with that line."""
+    name = _name(name)
+    whole = _main_folder(folder)
+    with one_at_a_time(whole):
+        one = _copy(whole, name)
+        if _changes(whole):
+            raise ValueError("This folder has unsaved changes. Save or undo them first, then merge.")
+        if _run(whole, "symbolic-ref", "-q", "HEAD", check=False).returncode != 0:
+            raise ValueError("This folder is not on a branch, so there is nothing to merge into.")
+        if _changes(one["path"]):
+            if line is None:
+                raise ValueError("This copy has unsaved changes. Save them first, then merge.")
+            _history.save(one["path"], line)
+        old = _text(_run(whole, "rev-parse", "--verify", "HEAD^{commit}")).strip()
+        tip = _text(_run(whole, "rev-parse", "--verify", f"{one['branch']}^{{commit}}")).strip()
+        if _run(whole, "merge-base", "--is-ancestor", tip, old, check=False).returncode != 0:
+            _new_enough(whole)
+            _refuse_merge_rules(whole)
+            empty = _EMPTY_TREE.get(_text(_run(whole, "rev-parse", "--show-object-format")).strip())
+            if empty is None:
+                raise ValueError(_TRY_AGAIN)
+            done = _run(
+                whole, f"--attr-source={empty}", "-c", f"core.attributesFile={_empty_attributes_file()}",
+                "-c", "rerere.enabled=false", "merge-tree", "--write-tree", "-z", old, tip, slow=True, check=False,
+            )
+            if done.returncode == 1:
+                return {"merged": False, "removed": False, "clash": _clashes(whole, _text(done))}
+            tree = _text(done).split("\0", 1)[0].strip()
+            if done.returncode != 0 or not _history._AN_ID.fullmatch(tree):
+                raise ValueError(_TRY_AGAIN)
+            merged = _text(_run(
+                whole, *_identity(whole), "commit-tree", tree, "-p", old, "-p", tip, "-m", f"Merged the copy {name}",
+            )).strip()
+            changing = _what_changes(whole, old, merged)
+            why = _in_the_way(whole, changing)
+            if why:
+                raise ValueError(why)
+            busy = _in_use(whole, changing)
+            if busy:
+                raise ValueError(f"A file is open in another program: {busy}. Nothing was merged; close it, then merge again.")
+            _write(whole, old, merged, changing)
+            if _run(whole, "update-ref", "-m", f"Merged the copy {name}", "HEAD", merged, old, check=False).returncode != 0:
+                _put_back(whole, old, changing, [])
+                raise ValueError("Something else changed this folder's history during the merge. Nothing was merged; try again.")
+        kept_out = _kept_out(one["path"])
+        if kept_out:
+            return {
+                "merged": True, "removed": False, "clash": [], "kept_files": kept_out,
+                "note": "Merged. The copy is kept, because it holds files its history leaves out, which would be lost: "
+                        f"{', '.join(kept_out[:MOST_NAMED])}. Throw it away when they are no longer needed.",
+            }
+        if _remove(whole, one):
+            return {"merged": True, "removed": True, "clash": []}
+        return {
+            "merged": True, "removed": False, "clash": [],
+            "note": "Merged. The copy could not be removed yet: something on this computer is using its files. "
+                    "It is kept, still listed; merge it again later to remove it.",
+        }
+
+
+def throw_away(folder: object, name: object, yes: object) -> dict:
+    """Remove a copy and its branch, with its work, saved or not. Only with the Owner's explicit yes:
+    `yes` must be True itself, not a word or a number."""
+    name = _name(name)
+    if yes is not True:
+        raise ValueError("Throwing a copy away loses its work. It needs the Owner's yes.")
+    whole = _main_folder(folder)
+    with one_at_a_time(whole):
+        one = _copy(whole, name)
+        if not _remove(whole, one, with_its_work=True):
+            raise ValueError("The copy could not be removed: something on this computer is using its files. Close it, then try again.")
+        return {"thrown_away": name}

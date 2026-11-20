@@ -430,21 +430,27 @@ def what_changed_in_a_folder(payload: dict = Body(...)) -> dict:
 def save_a_folder(payload: dict = Body(...)) -> dict:
     """Keep every change in a Workspace's folder as one save, with its line."""
     with _store() as store, _refusals():
-        return {"save": _part("history").save(_folder_of(store, payload.get("workspace_id")), payload.get("line"))}
+        folder = _folder_of(store, payload.get("workspace_id"))
+        with _part("history_copies").one_at_a_time(folder):
+            return {"save": _part("history").save(folder, payload.get("line"))}
 
 
 @router.post("/folders/history/undo-all")
 def undo_all_in_a_folder(payload: dict = Body(...)) -> dict:
     """Bring a Workspace's folder back to its last save. What is taken away is kept, to be brought back."""
     with _store() as store, _refusals():
-        return _part("history").undo_all(_folder_of(store, payload.get("workspace_id")))
+        folder = _folder_of(store, payload.get("workspace_id"))
+        with _part("history_copies").one_at_a_time(folder):
+            return _part("history").undo_all(folder)
 
 
 @router.post("/folders/history/bring-back")
 def bring_back_what_was_undone(payload: dict = Body(...)) -> dict:
     """Bring back what one Undo all took away."""
     with _store() as store, _refusals():
-        return _part("history").bring_back(_folder_of(store, payload.get("workspace_id")), payload.get("kept"))
+        folder = _folder_of(store, payload.get("workspace_id"))
+        with _part("history_copies").one_at_a_time(folder):
+            return _part("history").bring_back(folder, payload.get("kept"))
 
 
 @router.post("/folders/history/saves")
@@ -452,6 +458,39 @@ def saves_of_a_folder(payload: dict = Body(...)) -> dict:
     """The saves of a Workspace's folder, newest first, each saying whether it is only on this computer."""
     with _store() as store, _refusals():
         return _part("history").saves(_folder_of(store, payload.get("workspace_id")), payload.get("most", 50))
+
+
+@router.post("/folders/history/copies/make")
+def make_a_copy_of_a_folder(payload: dict = Body(...)) -> dict:
+    """A copy of a Workspace's folder for one worker, inside the folder. With a `line`, unsaved
+    changes are saved first; without one they refuse the copy."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        return {"copy": _part("history_copies").make_copy(folder, payload.get("name"), payload.get("line"))}
+
+
+@router.post("/folders/history/copies/list")
+def copies_of_a_folder(payload: dict = Body(...)) -> dict:
+    """The copies of a Workspace's folder, each with its saves not yet merged. Nothing is changed."""
+    with _store() as store, _refusals():
+        return _part("history_copies").copies(_folder_of(store, payload.get("workspace_id")))
+
+
+@router.post("/folders/history/copies/merge")
+def merge_a_copy_back(payload: dict = Body(...)) -> dict:
+    """Merge one copy into its Workspace's folder, then remove it. A clash changes nothing and comes
+    back with both versions of each clashing file."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        return _part("history_copies").merge_copy(folder, payload.get("name"), payload.get("line"))
+
+
+@router.post("/folders/history/copies/throw-away")
+def throw_a_copy_away(payload: dict = Body(...)) -> dict:
+    """Remove a copy with its work. Refused unless `yes` is true itself: the Owner's own answer."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        return _part("history_copies").throw_away(folder, payload.get("name"), payload.get("yes"))
 
 
 # ── spending, Budgets and Approval requests ──────────────────────────────────
