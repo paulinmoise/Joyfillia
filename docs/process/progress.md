@@ -4,7 +4,7 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
-- The orchestrator and workers system is being set up and proved on one small job ([board](board.md)).
+- The system is written and proved on one job ([board](board.md)). It is on the orchestrator's branch, not pushed.
 
 ## Next
 
@@ -13,7 +13,7 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Done
 
-- (nothing yet under this system)
+- 001: the README says where Joyfillia stands today. Verified on 20 November 2026.
 
 ## Log
 

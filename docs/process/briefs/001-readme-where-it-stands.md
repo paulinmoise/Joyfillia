@@ -62,13 +62,24 @@ Run from the root of your worktree. All four must hold.
 
 (The worker writes this. 30 lines at most.)
 
-- **Built:**
-- **Commands run:**
-- **Files changed:**
-- **Branch and commit:**
-- **Not done:**
-- **Surprising:**
+- **Built:** The "Where it stands" paragraph in `README.md` now starts "20 November 2026." It says stage 1 (the workbench) and stage 2 (your own plan) are built, names what is still open in each, and says the other six stages are ahead. The last sentence is unchanged.
+- **Commands run:** `grep -c "19 November 2026" README.md` → 0; `grep -c "^20 November 2026\." README.md` → 1; `git diff --stat room/set-this-project-up-as-an-orchestrator-a-bi67...HEAD -- . ":(exclude)docs/process/briefs"` → `README.md | 2 +-`; engine diff against `v0.23.1` → empty. No tests or install run (not needed for this job).
+- **Files changed:** `README.md` (one line). This report in the brief file.
+- **Branch and commit:** `room/001-readme-where-it-stands-builder-haiku-hr2z`, commit `c78bb289c3` (README). This report is a separate, later change.
+- **Not done:** Nothing in the scope. The "Done when" check 1 only passes after the commit, so the work is committed.
+- **Surprising:** The `lefthook` pre-commit hook ran and skipped every lint job (no matching staged files). No failures.
 
 ## Verification
 
 (The orchestrator writes this: what was run, the result, the date.)
+
+Run by the orchestrator in the worker's worktree on 20 November 2026.
+
+- Check 1: the diff from the starting branch lists `README.md` only, 1 line in, 1 line out. Passes.
+- Check 2: `grep -c "19 November 2026" README.md` printed `0`. Passes.
+- Check 3: `grep -c "^20 November 2026\." README.md` printed `1`. Passes.
+- Check 4: the engine check printed nothing. Passes.
+- The diff was read: one paragraph, in scope, no test or check touched, no dependency, no secret, no other product named. Its last sentence is unchanged.
+- The fast loop was not run: the change is one paragraph of a document, and the full baseline run was using the computer.
+- One fault of form: the worker left its Report uncommitted in its worktree. The orchestrator copied it here.
+- The README commit was brought to the orchestrator's branch. Nothing was pushed.
