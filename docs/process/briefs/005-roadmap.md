@@ -94,6 +94,16 @@ Desktop: new `roadmap/api.ts`, `roadmap/model.ts` (columns, counts, "N need you"
 **Security:** every door validates its fields, checks the Workspace exists and puts only a Member on a card; no paths, shell or network. An Agent's tool sees only its Workspaces and changes only its own cards (the Chief of Staff any card). A card an Agent wrote becomes the first message of the Session it is handed to: the Owner presses the button and sees the text first, but it is a channel from one Agent to another.
 **Surprising:** the computer restarted mid-job; the environment set itself up again. Nothing in files asked me to do anything.
 
+### Send back 1
+
+**Commits:** `5ee68c0969` (one bar, wider Testing), `7883e73020` (tests use no global `document`).
+**One bar:** the app's bar is the plugin's own `shell/Bar.tsx`, so nothing outside the plugin was touched. On `/roadmap` it shows the grid icon, "Roadmap" and "You and your Agents share this board.", the way Brain's title is set. The bar now holds an empty place (`shell/barSlot.ts`) that the open page fills: the Roadmap draws Any priority, Tidy and New card into it through a React portal. The Roadmap's own second bar is gone. With no bar on screen (tests) the controls fall back to a row on the page.
+**Search:** the page's own search box is removed, and its words filter with it. The bar already has Search (quick actions) and Approvals, which stand where the drawing has Search and Inbox, so the one bar has one search.
+**Testing:** the column is 1.4 times as wide as the others (`grid-cols-[1fr_1fr_1fr_1.4fr_1fr]`), and Try it and Send back sit on one line (`flex-nowrap`).
+**New tests:** controls go into the bar and the page draws no title of its own; the buttons sit on one line in the wider column; the bar names the Roadmap with its line and holds the controls.
+**Done when, run again on 21 Nov 2026 after `5ee68c0969`:** 1. `1428 passed in 295.80s`. 2. typecheck `exit 0`; lint `0 errors`, `exit 0`; joybot vitest `Test Files 68 passed (68)`, `Tests 1052 passed (1052)`. 3. the engine diff printed nothing. After `7883e73020` (tests only): eslint on both files `exit 0` with no warnings, typecheck `exit 0`, both files' tests `15 passed`.
+**Not checked:** the look on the real app (not started from this worktree: it would replace the running engine).
+
 ## Verification
 
 (The orchestrator writes this.)
