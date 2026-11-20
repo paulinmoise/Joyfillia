@@ -197,6 +197,39 @@ Add tests for both in `test_history.py`, and change no existing test there.
 
 `VERSION` stays 57. Done when is unchanged. This is the first of at most two send-backs. Commit from the activated PowerShell, with Git's bash first on the PATH.
 
+### Send back 1, the builder's report
+
+Builder, Opus 5.5 high, 21 November 2026. Commit `25d6b21985`, on top of origin/main merged in (`66f7ea5e42`). 22 new tests, each built from the review's trial and seen failing first: 20 in `test_history_copies.py`, 2 added to `test_history.py`. No existing test changed. VERSION 57.
+
+**Fixed:**
+- **1.** Before anything is written, the merge moves each file it changes or removes aside and back; Windows refuses that for an open file. The merge then stops, naming the file. If `read-tree` still fails part-way, `_put_back` restores each touched file from the last save (only where it differs), removes the added files and folders, and resets the list of staged files. Tested with a file held open, with the check both on and off.
+- **2.** Every path the merge writes or removes is judged by where it really leads (`history.leads_outside`, `realpath`), so a junction is caught.
+- **3.**
+  - Save in `history.py` refuses a change that lies through a link leading outside, naming it. The copy's save in `merge_copy` goes through it.
+  - Removal no longer uses `git worktree remove`. It moves the folder aside, deletes it, and only then deletes the copy's place in `.git/worktrees` and its branch. If the move fails, the copy is untouched, listed and locked.
+- **4.** The admin folder must point back at this very copy.
+- **5.**
+  - `-c core.attributesFile=<empty file>` is added on the merge.
+  - A `merge` rule in `.git/info/attributes` is refused, and the file is left as it is.
+  - `core.attributesfile` joins `UNSAFE_SETTINGS`.
+  - The Owner's own attributes file does not settle a clash either; tested.
+- **6.** A merged copy with ignored files is kept, and `kept_files` and `note` name them.
+- **7.** `.worktrees/` is excluded before any save.
+- **8.** Reserved Windows names are refused, saying why.
+- **9.** The clash list also reads git's messages. A file against a folder is listed as `prices.md~HEAD` with its stages, plus `prices.md` "not shown".
+- **10.**
+  - `one_at_a_time(folder)` holds a folder for the copy calls and for the save, undo-all and bring-back doors.
+  - The add-on loads twice in one process under different package names, so the set of held folders is kept process-wide (`sys.modules["joyfillia_folders_being_changed"]`). It does not cover another process.
+  - Moves are tried again up to 5 times.
+
+**Checks, this session, on `25d6b21985`, from the activated shell:**
+- Done when 1: `62 passed in 259.25s`.
+- Done when 2: `1894 passed, 2 skipped in 546.83s`.
+- Done when 3: printed nothing.
+- Lint: `All checks passed!`. The hook ran with Git's bash first on the PATH: `✓ lint python`.
+
+**Surprising:** none beyond the review. No instructions were found in files or output.
+
 ## Verification
 
 (The orchestrator writes this.)
