@@ -20,8 +20,9 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 012 | [Security review of 011](briefs/012-review-history-check.md) | Sonnet 5.5, high | local, own worktree | thr_9kfs6madbu | verified | a finding list, heading by heading | | |
 | 013 | [Security review of 010](briefs/013-review-copies-and-merge.md) | Sonnet 5.5, high | local, own worktree | thr_j9qvjn99eu | verified | a finding list, heading by heading | | |
 | 014 | [The right words on a card about a folder's hidden history](briefs/014-history-card-words.md) | Sonnet 5.5, medium | local, own worktree | thr_y5xtcbdzxc | done | three checks in the brief, then the real app | 21 November 2026: 1,911 add-on and 1,088 screen tests pass, lint at the baseline; the card seen right on the real app | `19af05a26d` |
-| 015 | [Get the latest, and Share them](briefs/015-get-the-latest-and-share.md) | Opus 5.5, high | local, own worktree | thr_6avpv5cieb | running, approach approved | three checks in the brief, then the real app | | |
+| 015 | [Get the latest, and Share them](briefs/015-get-the-latest-and-share.md) | Opus 5.5, high | local, own worktree | thr_6avpv5cieb | reported, waits for review 017 | three checks in the brief, then the real app | | `856ff45bfa` |
 | 016 | [A Session becomes a Boss](briefs/016-a-session-becomes-a-boss.md) | Opus 5.5, high | local, own worktree | thr_tm9fvyvcgn | running, approach approved | three checks in the brief, then the real app | | |
+| 017 | [Security review of 015](briefs/017-review-get-the-latest-and-share.md) | Sonnet 5.5, high | local, own worktree | | briefed | a finding list, heading by heading | | |
 
 ## Scheduled jobs
 
