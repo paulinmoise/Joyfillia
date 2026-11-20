@@ -9,7 +9,7 @@ It runs on Windows 11. Work, files, the Brain and keys stay on your computer.
 
 ## Where it stands
 
-19 November 2026. The staff side is built and has run on the real app: Agents, the Brain, Approval, Budgets and Missions. The hands-on side, the online service and the public release are ahead, in eight stages. No code is written for a stage before its design is approved.
+20 November 2026. The workbench (stage 1) and your own plan (stage 2) are built, with a few things still open: the Owner's first run on a new data folder with his key, and a full day on his own plan with no key. The other six stages are ahead. No code is written for a stage before its design is approved.
 
 | To know | Read |
 |---|---|
