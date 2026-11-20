@@ -120,7 +120,14 @@ Written 21 November 2026 by the worker (Opus 5.5).
 - `just ruff` fails from PowerShell (its `bash` resolves to WSL with no `/bin/bash`); ruff run directly and the commit hook both work.
 - The refusal for a missing program names it: "(git)", so the person knows what to install. Strike it if no tool may be named on screen.
 - `test_history.py` takes about 2 minutes on Windows (each git call costs about 0.1 s).
-- Risks kept from the approach: a very large first save can pass the 120 s limit (the next start finishes it); a cut-off call can leave git's lock file (later calls refuse in words); the Owner's commit hooks and signing run on a save.
+- Risks kept from the approach: a very large first save can pass the 120 s limit (the next start finishes it); a cut-off call can leave git's lock file (later calls refuse in words); the Owner's commit hooks and signing run on a save. (Hooks: no longer, see Send back 1.)
+
+**Send back 1** (21 November 2026; the security review's finding: the folder's own `.git` settings and hooks could start a program). Fix in commit `6585cdb2df`, `history.py` and `test_history.py` only.
+- `_run` now gives every call `core.fsmonitor=false`, `core.hooksPath=<an empty folder Joyfillia makes in the temp folder>`, `core.sshCommand=false`, `core.editor=true`, `core.pager=cat`, `diff.external=`; every commit has `--no-verify`, and the one `diff` has `--no-ext-diff`. System settings are left on, as asked.
+- `UNSAFE_SETTINGS`, one tuple at the top: the 17 keys of the finding, plus 6 I added: `*.cmd`, `core.gitProxy`, `core.worktree` (could point Undo all at another folder), `core.alternateRefsCommand`, `remote.*.uploadpack`, `remote.*.receivepack`. Read with `git config --local --list --null` (includes not followed; `--worktree` too when that extension is on), before any other call on a kept history; refused with the words asked for.
+- Tests: fsmonitor command, `filter.x.clean` + `.gitattributes`, `include.path` to a file with a filter: each first shown to really run under plain git, then all six functions refuse and the marker never appears. Hooks (`pre-commit`, `commit-msg`, `post-commit`, `reference-transaction`, `post-index-change`) shown to run under plain git, then never run through all six functions. Each of the 17 keys refused; a history with no save yet is checked before its first save; every call carries the settings.
+- Checks, run again: (1) `175 passed, 2 skipped in 129.11s`; (2) `1427 passed, 2 skipped in 375.77s` (1,404 + 23); (3) and (4) printed nothing; ruff `All checks passed!`; hook `✓ lint python`. Typecheck, lint and vitest not run again: no file of the app changed.
+- My slip, nothing came of it: once I sourced the env file in the wrong shell (bash, not PowerShell); it printed nothing and was not written anywhere.
 
 ## Verification
 
