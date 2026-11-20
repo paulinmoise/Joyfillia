@@ -269,6 +269,16 @@ Owner: shown the first proposals of the end-of-session review and asked whether 
 
 Ruling (made for the Owner, at the same word): the set-up is pushed to `main`, so that a new conversation starts from it. This replaces the line above that says it was not pushed. From now on the orchestrator comes back to the Owner only for a critical question: a secret, money, an irreversible or outward step, something only he can do, or a choice that is costly to undo. Everything else is decided by the orchestrator's recommendation and written here. Cost if wrong: he sees a choice later than he would have, and it is changed then.
 
+## 21 November 2026
+
+Owner, on stage 3's design and its three questions: "1. yes 2. yes 3. go with chatGPT". Ruling: stage 3 is approved as designed in [the design](../plan/stage-3-design.md), with the drawings "JF-11 Save and share" and "JF-12 Split this into workers". A Workspace's folder with no history gets one the first time Save, a copy or a team needs it, and Joyfillia says so once. Cost if wrong: none, it is his decision.
+
+Ruling (made for the Owner): "go with chatGPT" is read as both runs of the proof workflow on his ChatGPT plan, each on a different model the plan offers, so that two models are still compared and nothing is spent on a key. Rejected: one run on a key, which he did not choose. Cost if wrong: the comparison has no run on a key; one is added if he asks.
+
+Ruling (made for the Owner): stage 3 is built at tier 3 as a whole, because it runs git in the Workspace's folder, shares to an online copy, and touches the guard, Approval and Budgets. Each brief still says its own tier. Rejected: tier 2 for the parts on screen only, which share code with the rest. Cost if wrong: more review than a part needed.
+
+Ruling (made for the Owner): the drawings JF-11 and JF-12 were made by duplicating JF-06 and JF-02 in the design file and changing the tool panel and the dialog; JF-05's dialog was the pattern. Nothing on a locked drawing was changed. Cost if wrong: none.
+
 ## Open
 
 - Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.

@@ -49,6 +49,8 @@ The Owner sits at the bottom left, across the rail and the list.
 | A new Session, before the first message | [screens/JF-07-new-session.png](screens/JF-07-new-session.png) | Approved on 19 November 2026 |
 | Quick actions, a box over any screen (Ctrl K) | [screens/JF-08-quick-actions.png](screens/JF-08-quick-actions.png) | Approved on 19 November 2026 |
 | The layout for a small laptop, 1280 x 720 | [screens/JF-09-small-laptop.png](screens/JF-09-small-laptop.png) | Approved on 19 November 2026 |
+| Save and share, in the Files tool | [screens/JF-11-save-and-share.png](screens/JF-11-save-and-share.png) | Approved on 21 November 2026 |
+| Split this into workers, a dialog over a Session | [screens/JF-12-set-up-a-team.png](screens/JF-12-set-up-a-team.png) | Approved on 21 November 2026 |
 
 In a window too narrow for the full layout the list folds away and the rail stays; nothing is made smaller.
 

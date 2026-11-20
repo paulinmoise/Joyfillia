@@ -1,6 +1,6 @@
 # Stage 3, Teams: the design
 
-Status: **written for the Owner's yes, 21 November 2026.** No code of stage 3 is written before it. Under it lies what was read first: [the ground](../engineering/stage-3-ground.md).
+Status: **approved by the Owner on 21 November 2026**, with his answers to the three questions at the foot. Under it lies what was read first: [the ground](../engineering/stage-3-ground.md).
 
 Stage 3 ends when the Owner splits one job between three Agents, watches them work side by side without getting in each other's way, and gets one merged result that he saves and shares in plain words.
 
@@ -13,9 +13,9 @@ The words are those of the [glossary](../GLOSSARY.md). The features are in [the 
 | A team at work, with the terminal | ![A team at work](../../design/screens/JF-02-team-terminal.png) | Approved on 19 November 2026 |
 | The Roadmap | ![The Roadmap](../../design/screens/JF-03-roadmap.png) | Approved on 19 November 2026 |
 | Home, with the box that starts a Mission | ![Home](../../design/screens/JF-04-home.png) | Approved on 19 November 2026 |
-| Save and share, in the Files tool | ![Save and share](../../design/screens/JF-11-save-and-share.png) | New, for the Owner's yes |
-| Split this into workers, a dialog over a Session | ![Split this into workers](../../design/screens/JF-12-set-up-a-team.png) | New, for the Owner's yes |
-| "On a copy", a choice under a new Session's message box | Described below, not drawn: one more chip beside "On your plan" on the approved drawing of a new Session | For the Owner's yes |
+| Save and share, in the Files tool | ![Save and share](../../design/screens/JF-11-save-and-share.png) | Approved on 21 November 2026 |
+| Split this into workers, a dialog over a Session | ![Split this into workers](../../design/screens/JF-12-set-up-a-team.png) | Approved on 21 November 2026 |
+| "On a copy", a choice under a new Session's message box | Described below, not drawn: one more chip beside "On your plan" on the approved drawing of a new Session | Approved on 21 November 2026, as described |
 
 ## What the reading decided
 
@@ -87,8 +87,6 @@ The words are those of the [glossary](../GLOSSARY.md). The features are in [the 
 - The proof workflow's two runs are written down with quality and cost.
 - The checks pass for Joyfillia's own parts, and the engine's folders are unchanged.
 
-## For the Owner
+## Answered by the Owner
 
-1. **Yes to this design and the two new screens?**
-2. **A Workspace's folder that has no history yet gets one** (a hidden `.git` folder, made by the engine's own way), the first time Save, a copy or a team is used in it, and Joyfillia says so once. Recommended: yes. Without it there is nothing to save or merge.
-3. **The proof workflow costs money on a key.** Recommended: one run on his ChatGPT plan (no cost) and one on a key with a cheap model, at most $3.00 for that run.
+On 21 November 2026: "1. yes 2. yes 3. go with chatGPT". The design and both new screens are approved. A folder with no history gets one the first time it is needed, and Joyfillia says so once. The proof workflow is run on his ChatGPT plan only, on two of the plan's models, at no cost on a key.
