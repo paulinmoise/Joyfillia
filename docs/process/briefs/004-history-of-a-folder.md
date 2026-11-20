@@ -131,4 +131,9 @@ Written 21 November 2026 by the worker (Opus 5.5).
 
 ## Verification
 
-(The orchestrator writes this.)
+21 November 2026, by the orchestrator, in the worker's folder:
+
+- First report (`a2612ced92`): the four checks pass; all add-on tests 1,404 passed, 2 skipped; the doors take a Workspace's number, never a path; the diff is in scope and no test line was removed.
+- Security review 006 (Sonnet 5.5, high) found one must-fix: git obeyed settings and hooks in the folder's own `.git`, which an Agent can write. Sent back once.
+- After the fix (`6585cdb2df`): the diff touches only `history.py` and its tests; every call carries the safe settings; a folder whose own settings name a program is refused before git is used; all add-on tests 1,427 passed, 2 skipped (run by the orchestrator, 5 min 53 s); the engine is unchanged; no `shell=True`.
+- Verified. Merged to `main`.
