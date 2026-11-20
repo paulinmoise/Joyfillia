@@ -1,7 +1,8 @@
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, Fragment, useEffect, useState } from 'react'
 
 import { CHIEF_OF_STAFF_ID, type JoyAgent } from '../agents'
 import { brainApi, type Workspace } from '../brain/api'
+import { askForTerminal } from '../chat/thread'
 import { useDraftSession } from '../draft'
 import { AgentFace } from '../face'
 import {
@@ -16,6 +17,8 @@ import {
 } from '../hermes'
 import { t } from '../i18n'
 import { closedIn, type ConversationRow, inFolder, inOwnersOrder, moved, type Session, sessionsIn } from '../sessions'
+import { type Team, workerState } from '../team/api'
+import { teamOfSession, useTeams } from '../team/useTeams'
 import { cn } from '../ui/cn'
 import { AGENT_BG } from '../ui/components/agentColor'
 import { AlertBadge, SectionLabel, StatusDot } from '../ui/components/Badge'
@@ -48,6 +51,7 @@ export function Sessions({
   const rows = useConversationRows()
   const live = useLiveStatuses()
   const draft = useDraftSession()
+  const teams = useTeams()
   const [folded, setFolded] = useState(false)
   const [choosing, setChoosing] = useState(false)
   const [failed, setFailed] = useState<null | string>(null)
@@ -137,6 +141,14 @@ export function Sessions({
   }
 
   const nameOf = (agentId: string) => staff.find(agent => agent.id === agentId)?.name ?? agentId
+
+  /** A worker is watched in its Boss's Session, in the Terminal tool. */
+  const openWorker = (session: Session) => {
+    setFailed(null)
+    openSession(session.id, session.agentId)
+      .then(askForTerminal)
+      .catch(() => setFailed(session.id))
+  }
 
   const saveName = (event: FormEvent, session: Session) => {
     event.preventDefault()
@@ -288,11 +300,13 @@ export function Sessions({
               )
             }
 
+            const team = teamOfSession(teams, session.id)?.team
+
             return (
+              <Fragment key={session.id}>
               <li
                 className={cn('group/session relative', over === session.id && dragging !== session.id && 'border-t-2 border-ink')}
                 draggable
-                key={session.id}
                 onDragEnd={() => {
                   setDragging(null)
                   setOver(null)
@@ -329,6 +343,7 @@ export function Sessions({
                   <span className={cn('min-w-0 flex-1 truncate text-body-lg', isOpen || session.state !== 'idle' ? 'font-bold' : 'font-semibold')}>
                     {failed === session.id ? t.shell.roster.openFailed : name}
                   </span>
+                  {team && <span className="shrink-0 rounded-chip bg-ink px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-canvas">{t.team.list.boss}</span>}
                   {session.state === 'needs-owner' ? (
                     <AlertBadge />
                   ) : session.state === 'working' ? (
@@ -394,6 +409,8 @@ export function Sessions({
                   </p>
                 )}
               </li>
+              {team && <Workers boss={name} onOpen={() => openWorker(session)} staff={staff} team={team} />}
+              </Fragment>
             )
           })}
           {sessions.length === 0 && !starting && <li className="px-2 py-1.5 text-small text-ink-quiet">{workspace.folder ? text.none : text.needsFolder}</li>}
@@ -436,5 +453,44 @@ export function Sessions({
         </>
       )}
     </div>
+  )
+}
+
+/** The workers of a Boss's team, folded under its Session: each one's job and how far it is. */
+function Workers({ boss, onOpen, staff, team }: { boss: string; onOpen: () => void; staff: JoyAgent[]; team: Team }) {
+  const words = t.team.list
+
+  return (
+    <li>
+      <ul aria-label={words.workersOf(boss)} className="ml-5 flex flex-col gap-0.5 border-l border-ink/12 pl-2">
+        {team.workers.map(worker => {
+          const name = staff.find(agent => agent.id === worker.agent)?.name ?? worker.agent
+          const state = workerState(worker)
+
+          return (
+            <li key={worker.position}>
+              <button
+                aria-label={words.worker(name, worker.title, words.status[state])}
+                className={cn('flex h-8 w-full items-center gap-2 rounded-row px-2 text-left', state === 'needsYou' ? 'bg-signal/26 hover:bg-signal/36' : 'hover:bg-ink/6')}
+                onClick={onOpen}
+                type="button"
+              >
+                <AgentFace id={worker.agent} size={20} />
+                <span className={cn('min-w-0 flex-1 truncate text-body', state === 'thrownAway' ? 'text-ink-quiet line-through' : 'font-semibold')}>{worker.title}</span>
+                {state === 'needsYou' ? (
+                  <AlertBadge />
+                ) : state === 'working' ? (
+                  <StatusDot className={AGENT_BG[staff.find(agent => agent.id === worker.agent)?.mascot ?? 'frank']} />
+                ) : state === 'merged' || state === 'done' ? (
+                  <IconCheck className={state === 'done' ? 'text-ink-quiet' : 'text-ink'} size={14} />
+                ) : (
+                  <span className="shrink-0 text-small text-ink-quiet">{words.status[state]}</span>
+                )}
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </li>
   )
 }

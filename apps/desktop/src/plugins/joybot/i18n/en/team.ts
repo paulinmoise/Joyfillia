@@ -31,6 +31,7 @@ export const team = {
   list: {
     boss: 'BOSS',
     workersOf: (boss: string) => `Workers of ${boss}`,
+    worker: (name: string, job: string, state: string) => `${name}: ${job}, ${state}`,
     status: {
       working: 'Working',
       waiting: 'Waiting to start',

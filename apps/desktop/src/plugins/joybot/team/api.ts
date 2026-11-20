@@ -70,6 +70,27 @@ export function toTeam(wire: null | undefined | WireTeam): null | Team {
   }
 }
 
+/** How far a worker is, in the words the list and the panes use (`t.team.list.status`). */
+export type WorkerState = 'done' | 'merged' | 'needsYou' | 'stopped' | 'thrownAway' | 'waiting' | 'working'
+
+const STATE_OF: Record<TaskStatus, WorkerState> = {
+  done: 'done',
+  failed: 'needsYou',
+  paused: 'needsYou',
+  ready: 'waiting',
+  running: 'working',
+  stopped: 'stopped',
+  waiting: 'waiting'
+}
+
+export function workerState(worker: TeamWorker): WorkerState {
+  if (worker.copyEnded) {
+    return worker.copyEnded === 'merged' ? 'merged' : 'thrownAway'
+  }
+
+  return worker.status ? STATE_OF[worker.status] : 'waiting'
+}
+
 export const teamApi = {
   /** Starts the team the Owner pressed "Start N workers" for. With `line`, the folder's unsaved
    *  changes are saved first. A team the engine refuses rejects with its own sentence (`saidWhy`). */
