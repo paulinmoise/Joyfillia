@@ -63,7 +63,26 @@ The look on the real app is checked by the orchestrator, beside JF-11.
 
 ## Approach
 
-(The worker writes this, commits it, and stops until it is approved.)
+**Files**
+
+- New `apps/desktop/src/plugins/joybot/history.ts`: the calls to the six doors under `/folders/history/` (`changes`, `saves`, `save`, `undoAll`, `bringBack`, `start`) through `call` from `brain/api.ts`, turning the wire shape into the plugin's (`was`, `by`, `at`, `shared`). Plus two pure helpers: the plain words of a path (`site/index.html` → name "index.html", place "site") and the count of saves only on this computer. `brain/api.ts` itself is not touched.
+- New `shell/SaveAndShare.tsx` and `shell/SaveAndShare.test.tsx`: the view.
+- `shell/FilesPanel.tsx`: a foot as on JF-06, "N files changed" and "See what changed" (count from the `changes` door, read every 4 s like the list; nothing shown when the door fails or there is no history, so the existing tests, which do not mock it, still pass unchanged). "See what changed" swaps the body for `SaveAndShare`; its "Back to the files" returns. New tests added to `FilesPanel.test.tsx`; none changed.
+- `i18n/en/shell.ts`: the words, under `panel.files.saves`.
+
+**The view, top to bottom, as JF-11:** heading row; "Not saved yet" + "N changes since your last save" + "Undo all"; one row per change: file icon, the file's name in bold, its path in mono under it, a tag Changed / New / Removed / Renamed (renamed says "was old/name"); no "who" column and no sentence, until the Agent supplies them. "What this save is about": empty box with the hint, Save off until a line is typed (trimmed), then `save`, the line cleared, both lists read again. "Saved", "Newest first": line, "by · when" (when as the Files tool already writes it: 11:42 today, 19 Nov earlier), tag "Only here" or "Shared". Foot: "N saves are only on this computer" (nothing when 0). Not shown: Get the latest, Share them, Ask for a review.
+
+- **No history** (`history: false`): one sentence "This folder has no history yet.", the explanation once ("Joyfillia keeps a history of this folder in a hidden folder inside it."), and "Start keeping its history" which calls `start`; nothing is started without the press.
+- **Undo all**: the existing `Dialog` part asks "Undo every change since the last save? You can bring them back." On yes, `undoAll`; the `kept` id is held in state and "Bring them back" shows in place of Undo all. It goes away after a save, or when the list of changes is no longer empty (a new change). Pressing it calls `bringBack(kept)`.
+- **Refusals**: every door's error message is shown in a `role="alert"` line in its own words (the add-on's text arrives as the Error's message, as in FilesPanel's `create`).
+
+**Decision needed: the heading.** On JF-11 "Save and share / What changed, in plain words" replaces "Files / Everything in…" in the panel's own header, which is drawn by `shell/ToolPanel.tsx`, outside my scope. (a) In scope: the view draws its heading as the first row inside the white card, under the panel header that still says "Files". Close to the drawing, not the same. (b) Match the drawing: a few lines in `ToolPanel.tsx` (+ one added test) so FilesPanel can tell it which view is shown and the header reads "Save and share". I recommend (b); I build (a) unless told otherwise.
+
+**Order of slices (each: failing test, code, pass):** 1 `history.ts` helpers; 2 the list of changes with kinds; 3 Save off without a line, Save calls its door; 4 Undo all asks, then "Bring them back"; 5 no history and "Start keeping its history"; 6 a refusal in its words; 7 the saves list and foot; 8 the FilesPanel foot and going there and back.
+
+**Risks:** the saves list is cut at 50, so the foot's count could be short on a long history: it asks for 200 (the add-on's most) and says "200 or more" at the cap. Two quick presses of Save: the button is off while a call runs. Undo all on changes the Agent is still making: the add-on handles that; the view only reads again.
+
+**Check:** "Done when" as written, then the fast loop's first five.
 
 ## Report
 
