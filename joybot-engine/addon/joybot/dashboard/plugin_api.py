@@ -410,7 +410,13 @@ def star_a_file(payload: dict = Body(...)) -> dict:
 def start_a_folders_history(payload: dict = Body(...)) -> dict:
     """Give a Workspace's folder a history if it has none, with a first save of what is there."""
     with _store() as store, _refusals():
-        return {"made": _part("history").ensure_history(_folder_of(store, payload.get("workspace_id")))}
+        folder = _folder_of(store, payload.get("workspace_id"))
+        fresh = not os.path.lexists(os.path.join(folder, ".git"))
+        made = _part("history").ensure_history(folder)
+        if fresh:
+            # Joyfillia made this history itself: the watch takes in what is in it, and holds none of it.
+            _part("history_watch").taken_in(_part("books").Books(store), payload.get("workspace_id"))
+        return {"made": made}
 
 
 @router.post("/folders/history/changes")
@@ -534,7 +540,21 @@ def approvals(today_from: str = Query(...)) -> dict:
             pass  # the list is still worth showing; the next call tries again
         waiting = books.requests(waiting=True, limit=_MAX_LIST)
         decided = books.requests(waiting=False, since=today_from, limit=_MAX_LIST)
-    return {"waiting": [asdict(request) for request in waiting], "decided": [asdict(request) for request in decided]}
+        holds = books.holds()
+    # `hold`, on a hold only: a card for what appeared in a folder's hidden history, answered
+    # through /history-holds and not by the engine.
+    def listed(request: Any) -> dict:
+        return {**asdict(request), "hold": True} if request.id in holds else asdict(request)
+
+    return {"waiting": [listed(request) for request in waiting], "decided": [listed(request) for request in decided]}
+
+
+@router.post("/history-holds/{request_id}")
+def answer_a_history_hold(request_id: int, payload: dict = Body(...)) -> dict:
+    """The Owner's answer to a card for what an Agent added to a folder's hidden history, already out
+    of action: "keep" puts it back, "remove" deletes it. Only what Joyfillia itself recorded is touched."""
+    with _store() as store, _refusals():
+        return _part("history_watch").answer(_part("books").Books(store), request_id, payload.get("choice"))
 
 
 # ── the Company and its Agents ───────────────────────────────────────────────

@@ -263,6 +263,57 @@ N4 stays as ruled: a clone or a new remote inside the folder gets a card, and it
 
 `VERSION` stays 58. Done when is unchanged. This is the last send-back: if a check fails again, stop and report. Commit from the activated PowerShell, with Git's bash first on the PATH.
 
+### Report: send back 1
+
+- **Built:** `history_watch.py` is rewritten to the ruling. After the first look, anything new is held at any look, before or after a call. The card says "Something appeared…" and names the last Agent that worked, or the Chief of Staff if there was none.
+  - F1: a file that won't open or parse, or a git run that times out, is itself carded ("Joyfillia could not read …"), and the look goes on. Each Workspace is looked at on its own.
+  - F2: every file is hashed in full.
+  - F4, F9: the allow-list is changed exactly as the send-back lists.
+  - F5: an item that could not be put aside stays on its card, and each look tries again. Decline retries and says plainly when it can't. A blocking `joyfillia-held` file or `config.lock` is named on the card.
+  - F6: watched now are nested `.git` up to 6 levels down (not `node_modules`), `.git/modules/*`, `.git/worktrees/*`, and up to 1000 copies (more is carded as unreadable).
+  - F7: a pointer is followed only inside the folder. One that leads out is renamed aside, and nothing outside is ever changed.
+  - F8: held paths are checked by what they resolve to. A held hook that changed while it waited is not kept: its card is replaced by one that says so.
+  - F10: a hold is known by its record in the store (`books.HOLD_KEY` plus the request's number), kept after the answer. `/approvals` sends `hold: true`, and the screen goes by that alone.
+  - F11 is unchanged, as ruled: a value is stored where its config file already kept it.
+- **Commands run** (21 November 2026, after merging `origin/main` at `44b6737fff`):
+  - Done when 1: `67 passed in 64.98s`.
+  - Done when 2: `1897 passed, 2 skipped in 350.29s`. A first run gave `1 failed` (`test_api.py::test_a_request_shows_who_asks_what_and_to_whom`, from my new `hold` field). Fixed in `90a43595e7`, so the field is sent only on a hold.
+  - Done when 3: printed nothing.
+  - `typecheck`: exit 0. `lint`: `0 errors, 380 warnings`. Screens (`vitest … src/plugins/joybot`): `1084 passed`. Ruff (the hook's config): `All checks passed!`
+- **Speed, measured on this repository as a big Workspace:**
+  - The walk six levels down costs 417 ms, so it is redone at most every 30 s.
+  - A look is then 2.6 ms. A small folder takes 2 ms.
+  - A brand-new nested history is held within 30 s, not at once. It is tested with the interval set to 0.
+- **Branch and commits:** `room/011-history-check-after-a-turn-builder-o-wzrp`. `bd67f47ff3` (send back) and `90a43595e7` (the `hold` field).
+- **Not done or changed from the letter:**
+  - Item 3, "says so to the watch": only the "start a history" door does this (`taken_in`), and only when there was no `.git` before. Save, Undo all and Bring them back write no hook or setting, so they need nothing. Joyfillia has no module of its own that makes copies.
+  - A card about something unreadable that the Owner Approves is remembered until the file changes.
+  - A pointer that leads out, and that was already there at the first look, is known: the history it leads to is not watched.
+  - The tests for this send-back were written alongside the rewrite, not each seen failing first.
+  - Not tried on the real app.
+- **Surprising:** none.
+
+### Report: send back 2
+
+- **Built:**
+  - N1: every folder listing in the look is guarded: `hooks/`, the walk, `.git/modules`, `.git/worktrees` and `.worktrees/`. A folder that cannot be listed is itself carded ("Joyfillia could not read …: it could not be listed"), and the look goes on. A nested folder that cannot be listed is carded too, never skipped.
+  - N2: the "after" look of every call whose tool is not on the guard's list of tools known only to read walks the folders below at once. This is wider than file tools, the terminal and a running shell: it fails toward walking. "Before" looks and reading calls take the last walk, at most 30 s old.
+  - N3: the walk goes 8 levels down and includes each copy under `.worktrees/` and what lies inside it. `node_modules` stays skipped, a written limit. "Too many folders" is a notice: never remembered as known, carried while its card waits, and raised again at the next look once it is answered, however it is answered.
+  - F5's words: the card's last line is one of three true lines: all out of action, some (what is marked is still active), or none.
+  - A card whose held file is no longer where Joyfillia put it closes on any answer. Nothing is touched, and the answer lists it under `not_found`. A request with no hold record at all still returns 404: without the record, nothing says it is a hold (F10).
+  - N4 stays as ruled: a clone or a new remote inside the folder gets a card, and its pull waits until Keep.
+- **Commands run** (21 November 2026, after merging `origin/main` at `7f5bdbc700`):
+  - Done when 1: `79 passed in 48.33s`.
+  - Done when 2: `1909 passed, 2 skipped in 389.50s`.
+  - Done when 3: printed nothing.
+  - `typecheck`: exit 0. `lint`: `0 errors, 380 warnings`. Ruff (the hook's config): `All checks passed!`
+  - Screens (`vitest … src/plugins/joybot`): `71 passed (71) | 1084 passed (1084)`.
+- **Speed, measured on this repository as a big Workspace:** a walk takes 276 ms, paid once per writing call, at its "after" look. Every other look takes 2 ms. A small folder takes 1 ms per look.
+- **Trials as tests:** T13 and T14 (an unlistable folder) are imitated by making `os.scandir` refuse those paths, not by `icacls`. T17b, T4b and T4c (nested plants), T16 (too many folders) and T6 (the stuck card) each have a test.
+- **Branch and commit:** `room/011-history-check-after-a-turn-builder-o-wzrp`, `9b521aaeda`.
+- **Not done:** not tried on the real app. Three of my own earlier tests changed with the new timing, because a nested plant is now held at its own call. I restored this brief's "Report: send back 1", which the copy on main had dropped.
+- **Surprising:** none.
+
 ## Verification
 
 (The orchestrator writes this.)

@@ -178,3 +178,28 @@ describe('the limit of runs on the plan', () => {
     expect(rest.mock.calls.at(-1)?.[1]).toEqual({ method: 'PUT', body: { plan_runs_per_day: 40 } })
   })
 })
+
+describe('a card for what an Agent added to a folder’s hidden history', () => {
+  it('is told apart by the field the add-on sends, never by its call id', async () => {
+    const { isHistoryHold } = await import('./api')
+
+    expect(isHistoryHold({ hold: true })).toBe(true)
+    expect(isHistoryHold({ hold: false })).toBe(false)
+    expect(isHistoryHold({})).toBe(false)
+
+    rest.mockResolvedValue({
+      waiting: [{ ...WIRE_REQUEST, call_id: 'toolu_1:history' }, { ...WIRE_REQUEST, id: 8, hold: true }],
+      decided: []
+    })
+    const { waiting } = await booksApi.approvals(DAY)
+
+    expect(waiting.map(isHistoryHold)).toEqual([false, true])
+  })
+
+  it("sends the Owner's keep or remove to the add-on's own door", async () => {
+    rest.mockResolvedValue({ answered: 'keep' })
+
+    expect(await booksApi.answerHold('12', 'keep')).toBe(true)
+    expect(rest).toHaveBeenCalledWith('/history-holds/12?profile=default', { method: 'POST', body: { choice: 'keep' } })
+  })
+})
