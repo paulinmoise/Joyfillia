@@ -945,6 +945,59 @@ def test_the_owners_change_keeps_the_earlier_version_and_a_file_is_starred(clien
     assert client.post("/folders/file/star", json={"workspace_id": made["id"], "path": "../x", "starred": True}).status_code == 422
 
 
+# ── the history of a Workspace's folder ──────────────────────────────────────
+
+
+@pytest.fixture
+def own_git_settings(tmp_path, monkeypatch):
+    """git's settings for the whole computer, in a temporary file, so the real ones are never touched."""
+    settings = tmp_path / "global.gitconfig"
+    settings.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(settings))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    return settings
+
+
+def test_a_workspaces_folder_gets_a_history_and_is_saved_undone_and_brought_back(client, tmp_path, own_git_settings):
+    cakes = tmp_path / "Kigali Cakes"
+    cakes.mkdir()
+    (cakes / "notes.md").write_text("June", encoding="utf-8")
+    made = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(cakes)}).json()["workspace"]
+    ask = {"workspace_id": made["id"]}
+
+    assert client.post("/folders/history/changes", json=ask).json() == {"history": False, "changes": []}
+    assert client.post("/folders/history/start", json=ask).json() == {"made": True}
+    assert client.post("/folders/history/start", json=ask).json() == {"made": False}
+
+    (cakes / "notes.md").write_text("July", encoding="utf-8")
+    assert client.post("/folders/history/changes", json=ask).json()["changes"] == [{"path": "notes.md", "kind": "changed"}]
+    saved = client.post("/folders/history/save", json={**ask, "line": "July prices"}).json()["save"]
+    assert saved["line"] == "July prices" and saved["shared"] is False
+    assert client.post("/folders/history/save", json={**ask, "line": "Again"}).status_code == 422
+    listed = client.post("/folders/history/saves", json={**ask, "most": 1}).json()
+    assert [one["line"] for one in listed["saves"]] == ["July prices"] and listed["online"] is False
+
+    (cakes / "notes.md").write_text("August", encoding="utf-8")
+    kept = client.post("/folders/history/undo-all", json=ask).json()["kept"]
+    assert (cakes / "notes.md").read_text(encoding="utf-8") == "July"
+    assert client.post("/folders/history/bring-back", json={**ask, "kept": kept}).json() == {"brought_back": kept}
+    assert (cakes / "notes.md").read_text(encoding="utf-8") == "August"
+
+
+def test_the_history_doors_refuse_what_is_not_a_workspaces_folder_or_not_ours(client, bakery, tmp_path, own_git_settings):
+    for door in ["start", "changes", "save", "undo-all", "bring-back", "saves"]:
+        assert client.post(f"/folders/history/{door}", json={"workspace_id": 999}).status_code == 404
+        assert client.post(f"/folders/history/{door}", json={"workspace_id": bakery.id}).status_code == 422
+
+    cakes = tmp_path / "Kigali Cakes"
+    cakes.mkdir()
+    made = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(cakes)}).json()["workspace"]
+    client.post("/folders/history/start", json={"workspace_id": made["id"]})
+    for wrong in ["--output=x", "HEAD", "0" * 40]:
+        assert client.post("/folders/history/bring-back", json={"workspace_id": made["id"], "kept": wrong}).status_code == 404
+    assert client.post("/folders/history/saves", json={"workspace_id": made["id"], "most": "all"}).status_code == 422
+
+
 # ── AI accounts: the Owner's own plans ───────────────────────────────────────
 
 KEY_MODEL = {"provider": "openrouter", "default": "z-ai/glm-5.3-flash"}
