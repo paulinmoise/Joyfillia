@@ -86,4 +86,9 @@ None.
 
 ## Verification
 
-(The orchestrator writes this.)
+21 November 2026, by the orchestrator, on `5cbcd60597`:
+
+- `wc -l` gives 85; the eight questions and the closing section are under their own headings.
+- `git diff --stat c6cdc4e921 5cbcd60597` lists only the document and this brief. The brief named `8ebaf8ee79` as its base, which was the orchestrator's error: the brief itself was committed after it, in `c6cdc4e921`. Against the true base the check passes.
+- Two claims read in the code and found true: Mission Tasks are `scratch` (`board.py:120`); the app's commit stages everything and can push (`git-review-ops.ts:527-544`). No merge call exists in the app's git files.
+- Verified. Merged to `main`.
