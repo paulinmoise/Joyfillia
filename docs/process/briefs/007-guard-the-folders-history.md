@@ -120,6 +120,29 @@ Not in this send-back: F4 (archives and copies of a whole folder into the root).
 
 `guard.py` and `outside.py` are in scope as before. `VERSION` stays 56. This is the first of at most two send-backs. Done when is unchanged.
 
+#### Report, send back 1
+
+Commit `b02a5cccd0` (after merging `origin/main`, nothing else resolved). Items 1 to 10 done, each with the review's examples as tests (148 new cases in `test_folder_history.py`).
+
+- **1 F1.** An unquoted `>` starts a word of its own; `>|`, `>&`, `2>`, `>>` stay one arrow.
+- **2 F2.** `--output`, `--output-directory`, `--prefix`, `--work-tree` (global too), `-o` and `-oX` are judged by the history rule; so is a target folder of `clone`/`init`/`worktree`/`submodule`/`bundle` (`git clone url .git/hooks`). `--separate-git-dir` is always held. A `gitdir:` in the `.git` file of the folder, or of a folder between it and the path, counts as history when it points inside the folder.
+- **3 F3.** `NAME=value`, `env`, `sudo`, `command`, `time`, `nohup`, `xargs` are looked through with the send rule's own `_unwrapped` (`outside.py`), plus `wsl` and `Start-Process`/`saps`/PowerShell's `start` (`-FilePath`, `-ArgumentList`, `-RedirectStandard*`). `GIT_DIR`, `GIT_WORK_TREE`, `GIT_CONFIG*` given as `X=`, `$env:X =`, `export`, `set` count as naming their value. Behind `xargs`, `git config key` counts as a write of an unknown value.
+- **4 F5.** The shell's inner command is read with the send rule's `_shell_command`, three deep.
+- **5 F6.** A quoted path alone in parentheses is read as that path.
+- **6 F7.** Option writers: `curl -o/--output/--output-dir/-D/-c`, `wget -O/-o/-P`, `-OutFile`, `7z -o`, `dd of=`. Every-word writers: `Tee-Object`, `Export-Csv`, `Set-Item`, and `perl -i`/`awk -i inplace`. `certutil` and `Expand-Archive` count for the history only, so reading an archive from outside is not held as outside.
+- **7 F8.** One card: the history (or folder) card, with its headline, plus the line "It also sends something outside: <the send's line>". Refused where nobody can be asked.
+- **8 F9.** `process_manage` with `write`/`submit` is read as a terminal command.
+- **9 F10.** `git config` that writes a key outside `UNSAFE_SETTINGS` to the folder's own settings is free (`--remove-section` too, unless the section holds an unsafe key). `--rename-section` and `edit` stay held, as do `--global` and `--system` with any key. A settings file outside the folder is held as outside. Excluding values (`--exclude[=]`, `-Exclude`, `/XD`, `/XF`) are no place. A copy is judged by its destination. A pattern that also takes `.a` or `.x` (`.*`, `.[a-z]*`) is not aimed at `.git`.
+- **10 F11.** `Send.headline` (new optional field in `outside.py`) is the card's line under the mark; the path is the next line. The first line stays `FOLDER_MARK` and the kind stays `folder`, for the screens. `\\?\`, `//?/` and `\\.\` are read as the plain path.
+- **007 tests changed, all mine from this brief:** F10 moved `--unset-all a.b`, `--replace-all a.b`, `--add alias.x`, `remove-section a`, `--type bool core.bare`, `git config a.b c` from held to free (held cases now use unsafe keys). F11 changed the words in two tests.
+
+**Known gaps:** F4, archives and copies of a whole folder into it (`tar -xf`, `unzip -d .`, `Expand-Archive -DestinationPath .`, `robocopy tpl . /MIR`, `cp -r tpl/. .`). This is a written limit, answered by the later check of the history itself. Also not caught: a program the Agent writes and runs; PowerShell's `-EncodedCommand` and `-File`; a path held in a variable (`$d/config`); bundled short flags (`curl -sSo .git/x`); a subexpression (`(Join-Path . .git)`); a `.git` file below the folder that is not on the path's way and points elsewhere in it. Over-held: `cd .git` followed by a read, and `GIT_DIR=.git git status`. The guard's "declined/ran out" notes still say "outside the Workspace's folder".
+
+Checks, 21 Nov 2026, on `b02a5cccd0`:
+- `& $env:__HERMES_TEST_PYTHON -m pytest joybot-engine/tests -q -p no:cacheprovider` → `1729 passed, 2 skipped in 496.04s` (1581 before).
+- `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` → printed nothing.
+- Commit hook `lint python` → `All checks passed!` (its first try found an unused name, which I fixed).
+
 ## Verification
 
 (The orchestrator writes this.)
