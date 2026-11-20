@@ -60,6 +60,35 @@ What was measured before any design or code of stage 2, on 20 November 2026. Thi
 
 So an Agent on the plan can read any file on the computer that the Owner can read, and can send none of it. What it reads does go to the plan's provider as part of the conversation. This is said on the page in its own words when step 5 looks at the lock again.
 
+## Step 1: a turn on the plan, on the real app (20 November 2026)
+
+The Owner signed in from the AI accounts page. One Agent was put on the plan in a test Workspace and asked for a small page. Four things had to be put right before it worked; each is now in the code.
+
+| What was met | What it was | What is done |
+|---|---|---|
+| "No Codex credentials stored" and the engine's own "connect a provider" sheet | Written as the engine's `openai-codex`, an Agent needs a ChatGPT sign-in held by the engine itself before the turn is handed over | An Agent on the plan is written as provider `openai` with the runtime `codex_app_server`. The engine then hands the turn over and uses no sign-in of its own |
+| "Your request was not processed" | The model name given was one the Owner's plan does not offer. The engine's built-in list of names was out of date | The program is asked which models the plan offers (`model/list`), and the one it names as its default is given |
+| "the file write was rejected" | The program asked for leave to write, and nobody can answer it from an Agent's turn, which counts as no | `approval_policy = "never"` in Joyfillia's own settings: the program asks nobody, and what its lock forbids does not happen |
+| Every command "Rejected" | On Windows the program has no lock until it is told which | `[windows] sandbox = "unelevated"`, which needs no administrator |
+
+**The answers.**
+
+- **The page** was written in the Workspace's folder, 34 to 40 seconds after the request, and the reply ended at about 40 to 65 seconds. The preview opened by itself.
+- **The steps** come as `exec_command` and `apply_patch`, not the engine's own tool names. The screens now read them: the reply says "Wrote 1 file · Ran 2 commands", the Terminal tool lists the commands without the shell the program wraps around each.
+- **A send** (`curl` to a site) printed `000`: nothing went out. A write outside the folder was refused ("Access to the path ... is denied").
+- **No card** appeared, of Joyfillia's or of the engine's.
+- **The run was counted**: each turn as one run on the plan with no amount, on AI accounts and in Settings.
+- **The Brain's briefing reaches the Agent**: it named its Workspace and its colleague. **The Brain's tools do not**: it cannot search or record. The engine's own tools that the program calls back for are six: web search, reading a page, looking at a picture, speech, and two for skills.
+- **The connected apps of the Owner's ChatGPT account came with the sign-in.** The Agent listed 897 tools, among them sending mail, sharing files from a drive, publishing sites and writing to code hosting. None of them passes the guard and the lock does not stop them: they run at the vendor's side. With `[features] apps = false` in Joyfillia's own settings the Agent has 30 tools and none of these; asked on the real app, it said so.
+- **Before every turn on the plan the guard reads Joyfillia's own settings of the program.** If the program may ask, has no lock, has the account's apps on, or has any connected app beside the engine's own tools, the turn does not start.
+
+**Still open.**
+
+- A title for a Session on the plan: the engine makes titles with a helper model, and an Agent on the plan has none, so the bar says "Untitled Session" while the list shows the first words.
+- The program's own web tool (`web.run`) is left on: it reads pages and searches, as the engine's own does for an Agent on a key.
+- A file anywhere on the computer can be read by an Agent on the plan (measured before).
+- Whether the lock can be set for one Agent and not for all.
+
 ## Not measured
 
 - The engine's Codex runtime on the real app: a turn, its steps in the conversation, its card, what it costs in time.

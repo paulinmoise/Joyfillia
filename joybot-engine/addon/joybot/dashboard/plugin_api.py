@@ -762,7 +762,7 @@ def plans(today_from: str = Query(..., description="Local midnight, as a UTC tim
     return {
         "codex": {
             **programs[plan.CODEX], "off": off[plan.CODEX], "signing_in": plan.sign_in_state(),
-            "lock": plan.lock_of(_folder()), "agents": on_plan, "model": plan.MODEL,
+            "lock": plan.lock_of(_folder()), "agents": on_plan,
             "runs_today": sum(spent.on_plan_by_agent.get(agent, 0) for agent in on_plan),
             "runs_by_agent": {agent: spent.on_plan_by_agent.get(agent, 0) for agent in on_plan},
             "handoffs_today": handed.get(plan.CODEX, 0),
@@ -898,12 +898,19 @@ def set_how_an_agent_thinks(agent_id: str, change: dict = Body(...)) -> dict:
             _to_key(agent_id, home, books, _key_model(homes, books))
         else:
             _plan_usable(books)
+            # Asked of the program: a name the plan does not offer would only fail in the Agent's first turn.
+            model = plan.default_model(_folder())
+            try:
+                # Written again, so that a folder from an earlier version has today's settings.
+                plan.write_settings(_folder(), lock=plan.lock_of(_folder()) or plan.WORKS_IN_FOLDER)
+            except Exception:
+                raise HTTPException(status_code=503, detail="The settings of the plan's program could not be written.") from None
             kept: list[dict | None] = []
 
             def edit(settings: dict) -> bool:
                 if plan.on_plan(settings):
                     return False
-                kept.append(plan.to_plan(settings))
+                kept.append(plan.to_plan(settings, model=model))
                 return True
 
             if attach.edit_settings(home, edit) and kept and kept[0]:

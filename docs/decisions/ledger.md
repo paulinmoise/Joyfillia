@@ -236,9 +236,14 @@ Ruling (made for the Owner): "how each Agent thinks" is one list on the AI accou
 
 Ruling (made for the Owner): the limit of runs on his plan is 100 a day for the whole Company until he changes it, and an Agent on the plan is not stopped by a dollar Budget. A run on the plan has no price, so no Budget could ever stop an Agent that runs away there; and a Budget that Agents on a key used up says nothing about work that costs nothing. Cost if wrong: on a busy day his Agents stop at 100 runs until he raises the number in Settings.
 
+Ruling (made for the Owner): the apps connected to his ChatGPT account are switched off for every Agent on his plan. They came with the sign-in: an Agent on the plan could have sent mail from his Gmail, shared files from his drive, published a site or written to his code hosting, with no Approval, and the program's lock does not stop them. They are off in Joyfillia's own settings of the program, and the guard starts no turn on the plan unless they are. His own use of ChatGPT and of the program is not touched. Cost if wrong: an Agent on his plan cannot use those apps at all; connected apps with his Approval come in stage 5, for Agents on a key.
+
+Ruling (made for the Owner): the plan's program is set to ask nobody. It cannot be answered from an Agent's turn, and an unanswered question is a refusal, so every write was refused. Its lock decides alone: files in the Workspace's folder, nothing sent. Cost if wrong: there is no second question before a change inside the folder, which is what "Works in its folder" says.
+
+Ruling (made for the Owner): an Agent put on his plan gets the model the plan's own program names as its default, asked at that moment. Cost if wrong: it is not the model he would have chosen; a picker of the plan's models is still to build.
+
 ## Open
 
 - The Owner's own first run on a new data folder, with his key, timed against 15 minutes (step 8 of [the plan](../plan/stage-1-plan.md)). The builder's trial of the same path is in [what is built](../engineering/what-is-built.md#stage-1-the-trial-of-the-first-run-path-20-november-2026).
 - Whether a banner shows and a sound plays when an Agent finishes: the checks cannot see or hear them.
 - The folders on the Owner's computer still carry the earlier names; he renames them when no other agent is running in them.
-- The Owner signs in to ChatGPT once from the AI accounts page, so that the plan's program can be tried on the real app.

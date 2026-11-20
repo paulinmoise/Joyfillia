@@ -213,7 +213,7 @@ def test_an_agent_put_on_the_plan_thinks_through_the_plans_program_and_its_key_m
     before = plan.to_plan(settings)
 
     assert before == KEY_MODEL
-    assert settings["model"] == {"provider": "openai-codex", "default": plan.MODEL, "openai_runtime": "codex_app_server"}
+    assert settings["model"] == {"provider": "openai", "default": plan.MODEL, "openai_runtime": "codex_app_server"}
     assert plan.on_plan(settings) is True
     assert settings["memory"] == {"provider": "joybot"}
 
@@ -227,7 +227,7 @@ def test_an_agent_already_on_the_plan_has_no_key_model_to_give_back():
 
 def test_the_engines_own_way_of_using_the_plan_is_not_thinking_on_the_plan():
     # Without the plan's program the engine would hold the sign-in itself, which Joyfillia never does.
-    assert plan.on_plan({"model": {"provider": "openai-codex", "default": "gpt-5.5"}}) is False
+    assert plan.on_plan({"model": {"provider": "openai", "default": "gpt-5.5"}}) is False
 
 
 def test_an_agent_goes_back_to_the_model_it_had_on_a_key():
@@ -239,7 +239,7 @@ def test_an_agent_goes_back_to_the_model_it_had_on_a_key():
     assert plan.on_plan(settings) is False
 
 
-@pytest.mark.parametrize("back", [None, {}, {"provider": "openai-codex", "default": "gpt-5.5"}, {"provider": "openrouter"}])
+@pytest.mark.parametrize("back", [None, {}, {"provider": "openai", "default": "gpt-5.5"}, {"provider": "openrouter"}])
 def test_an_agent_with_nothing_on_a_key_to_go_back_to_stays_where_it_is(back):
     settings = {"model": dict(KEY_MODEL)}
     plan.to_plan(settings)
@@ -285,3 +285,126 @@ def test_the_words_when_the_runs_are_used_up_say_where_to_raise_the_limit():
         "I have stopped. Today's limit of 1,500 runs on your plan is used up. "
         "You can raise it in Settings, under Budgets, or I carry on tomorrow."
     )
+
+
+# ── the models the plan offers ───────────────────────────────────────────────
+
+
+@pytest.fixture
+def nothing_remembered(monkeypatch):
+    monkeypatch.setattr(plan, "_MODELS", {})
+
+
+OFFERED = [
+    {"id": "gpt-a", "displayName": "GPT A", "isDefault": False},
+    {"id": "gpt-b", "displayName": "GPT B", "isDefault": True},
+    {"id": "gpt-old", "displayName": "Old", "hidden": True},
+    {"displayName": "nameless"},
+]
+
+
+def test_the_plans_models_are_the_programs_own_list_without_the_hidden_ones(tmp_path, nothing_remembered):
+    assert plan.models(tmp_path, asked=lambda folder: OFFERED) == [
+        {"id": "gpt-a", "name": "GPT A", "default": False},
+        {"id": "gpt-b", "name": "GPT B", "default": True},
+    ]
+
+
+def test_an_agent_put_on_the_plan_gets_the_model_the_program_itself_starts_on(tmp_path, nothing_remembered):
+    assert plan.default_model(tmp_path, asked=lambda folder: OFFERED) == "gpt-b"
+
+
+def test_with_no_default_named_it_is_the_first_the_plan_offers(tmp_path, nothing_remembered):
+    assert plan.default_model(tmp_path, asked=lambda folder: [{"id": "gpt-x"}, {"id": "gpt-y"}]) == "gpt-x"
+
+
+def test_a_program_that_cannot_be_asked_leaves_the_fallback_and_is_asked_again_next_time(tmp_path, nothing_remembered):
+    def broken(folder):
+        raise OSError("the program did not start")
+
+    assert plan.default_model(tmp_path, asked=broken) == plan.MODEL
+    assert plan.default_model(tmp_path, asked=lambda folder: OFFERED) == "gpt-b"
+
+
+def test_the_list_is_asked_for_once_and_then_remembered(tmp_path, nothing_remembered):
+    asked = []
+
+    def listed(folder):
+        asked.append(folder)
+        return OFFERED
+
+    plan.models(tmp_path, asked=listed)
+    plan.models(tmp_path, asked=listed)
+    assert len(asked) == 1
+
+    plan.models(tmp_path, asked=listed, fresh=True)
+    assert len(asked) == 2
+
+
+# ── the settings that hold the program in ────────────────────────────────────
+
+
+@pytest.fixture
+def written(tmp_path, monkeypatch):
+    """Joyfillia's own folder with its settings as they are written on Windows."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setattr(plan, "_on_windows", lambda: True)
+    return plan.write_settings(tmp_path) / "config.toml"
+
+
+def test_the_settings_never_ask_have_a_lock_and_leave_the_accounts_connected_apps_off(tmp_path, written):
+    kept = tomllib.loads(written.read_text(encoding="utf-8"))
+
+    assert kept["approval_policy"] == "never"
+    assert kept["default_permissions"] == ":workspace"
+    assert kept["features"] == {"apps": False}
+    assert kept["windows"] == {"sandbox": "unelevated"}
+    assert list(kept["mcp_servers"]) == ["hermes-tools"]
+    assert plan.shut_in(tmp_path) is True
+
+
+def test_written_again_the_settings_are_the_same_and_what_the_program_added_is_gone(tmp_path, written):
+    first = written.read_text(encoding="utf-8")
+    written.write_text(first + "\n[projects.'c:\\somewhere']\ntrust_level = \"trusted\"\n", encoding="utf-8")
+
+    plan.write_settings(tmp_path)
+
+    assert written.read_text(encoding="utf-8") == first
+
+
+def test_elsewhere_than_windows_nothing_is_said_about_windows(tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setattr(plan, "_on_windows", lambda: False)
+
+    kept = tomllib.loads((plan.write_settings(tmp_path) / "config.toml").read_text(encoding="utf-8"))
+
+    assert "windows" not in kept and plan.shut_in(tmp_path) is True
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('approval_policy = "never"', 'approval_policy = "on-request"'),
+        ("apps = false", "apps = true"),
+        ("[features]\napps = false", ""),
+        ('default_permissions = ":workspace"', 'default_permissions = ":danger-no-sandbox"'),
+        ('sandbox = "unelevated"', 'sandbox = "none"'),
+        ("[windows]", "[windows]\n\n[mcp_servers.mail]\ncommand = \"mail\"\n\n[other]"),
+        ("[windows]", "[plugins.\"github@openai-curated\"]\nenabled = true\n\n[windows]"),
+    ],
+)
+def test_one_setting_changed_and_the_program_is_no_longer_shut_in(tmp_path, written, old, new):
+    text = written.read_text(encoding="utf-8")
+    assert old in text
+    written.write_text(text.replace(old, new), encoding="utf-8")
+
+    assert plan.shut_in(tmp_path) is False
+
+
+def test_settings_that_are_missing_or_cannot_be_read_are_not_shut_in(tmp_path, written):
+    written.write_text("this is [not settings", encoding="utf-8")
+    assert plan.shut_in(tmp_path) is False
+
+    written.unlink()
+    assert plan.shut_in(tmp_path) is False
+

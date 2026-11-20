@@ -973,6 +973,7 @@ def programs(monkeypatch):
         "claude": plan.Program("claude", installed=True, version="2.1.329", signed_in=True),
     }
     monkeypatch.setattr(plan, "looked", lambda name, folder, fresh=False: found[name])
+    monkeypatch.setattr(plan, "default_model", lambda folder: "gpt-5.5")
     plan.cancel_sign_in()
     return found
 
@@ -989,7 +990,7 @@ def test_the_page_shows_both_programs_and_that_every_agent_thinks_on_a_key(clien
 
     assert body["codex"] == {
         "name": "codex", "installed": True, "version": "0.170.0", "signed_in": True, "off": False,
-        "signing_in": "none", "lock": None, "agents": [], "model": "gpt-5.5", "runs_today": 0,
+        "signing_in": "none", "lock": None, "agents": [], "runs_today": 0,
         "runs_by_agent": {}, "handoffs_today": 0,
     }
     assert body["claude"] == {
@@ -1008,8 +1009,8 @@ def test_an_agent_is_put_on_the_plan_and_goes_back_to_the_model_it_had(client, r
 
     put = client.put("/agents/frank/thinks", json={"on": "plan"})
 
-    assert put.json() == {"agent": "frank", "on": "plan", "model": "gpt-5.5", "provider": "openai-codex"}
-    assert model_of(home) == {"provider": "openai-codex", "default": "gpt-5.5", "openai_runtime": "codex_app_server"}
+    assert put.json() == {"agent": "frank", "on": "plan", "model": "gpt-5.5", "provider": "openai"}
+    assert model_of(home) == {"provider": "openai", "default": "gpt-5.5", "openai_runtime": "codex_app_server"}
     assert plans(client)["codex"]["agents"] == ["frank"]
 
     back = client.put("/agents/frank/thinks", json={"on": "key"})
@@ -1076,7 +1077,7 @@ def test_an_agent_that_never_had_a_key_model_goes_back_to_the_first_agents(clien
     thinking_on_a_key(root, "default")
     home = hired(root, "teta")
     (home / "config.yaml").write_text(
-        yaml.safe_dump({"model": {"provider": "openai-codex", "default": "gpt-5.5", "openai_runtime": "codex_app_server"}}),
+        yaml.safe_dump({"model": {"provider": "openai", "default": "gpt-5.5", "openai_runtime": "codex_app_server"}}),
         encoding="utf-8",
     )
 
@@ -1089,7 +1090,7 @@ def test_an_agent_with_no_key_model_anywhere_stays_on_the_plan_and_the_screen_is
     import hermes_yaml as yaml
 
     home = hired(root, "teta")
-    on_plan = {"provider": "openai-codex", "default": "gpt-5.5", "openai_runtime": "codex_app_server"}
+    on_plan = {"provider": "openai", "default": "gpt-5.5", "openai_runtime": "codex_app_server"}
     (home / "config.yaml").write_text(yaml.safe_dump({"model": on_plan}), encoding="utf-8")
 
     refused = client.put("/agents/teta/thinks", json={"on": "key"})
@@ -1285,7 +1286,7 @@ def test_the_limit_of_runs_on_the_plan_is_kept_beside_the_budgets_and_shown_with
     assert saved["plan_runs_per_day"] == 40
     store = BrainStore(root / "joybot")
     api._part("books").Books(store).record_spend(
-        call_id="s1:t1:plan", agent="frank", kind="turn", model="gpt-5.5", provider="openai-codex", tokens={}, cost_usd=None, billing="on_plan",
+        call_id="s1:t1:plan", agent="frank", kind="turn", model="gpt-5.5", provider="openai", tokens={}, cost_usd=None, billing="on_plan",
     )
     store.close()
 

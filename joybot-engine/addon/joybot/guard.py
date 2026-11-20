@@ -405,6 +405,12 @@ def _thinks_on_plan() -> bool:
 def _plan_run(agent: str, task: str, kwargs: dict[str, Any], books: Books | None) -> str | None:
     """Count this turn as one run on the plan, or give the words that stop it when the day's limit
     is used up. Books that cannot be read stop nothing here: a run on the plan costs nothing."""
+    try:
+        if not plan_rules.shut_in(_folder()):
+            return plan_rules.NOT_SHUT_IN
+    except Exception as error:
+        _note("read the settings of the plan's program", error)
+        return plan_rules.NOT_SHUT_IN
     if books is None:
         return None
     try:

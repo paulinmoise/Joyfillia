@@ -24,12 +24,16 @@ from pathlib import Path
 CODEX, CLAUDE = "codex", "claude"
 PROGRAMS = (CODEX, CLAUDE)
 
-PROVIDER = "openai-codex"
-"""The engine's name for "the ChatGPT plan"."""
+PROVIDER = "openai"
+"""How an Agent on the plan is written in the engine's settings. Not the engine's "openai-codex":
+for that one the engine wants a ChatGPT sign-in of its own before it hands the turn over, and
+Joyfillia holds none. With this name and the runtime below, the turn goes to the plan's program,
+which uses the sign-in in Joyfillia's own folder; the engine's own address for this name is never called."""
 RUNTIME = "codex_app_server"
 """The engine's name for "hand the whole turn to the plan's program"."""
 MODEL = "gpt-5.5"
-"""What an Agent on the plan thinks with until the Owner picks another."""
+"""What an Agent on the plan is given only when the program cannot be asked which models the
+Owner's plan offers. The names change with the vendor and with the plan: see `default_model`."""
 
 WORKS_IN_FOLDER, READS_ONLY = ":workspace", ":read-only"
 """The program's own names for its two locks."""
@@ -158,10 +162,65 @@ def write_settings(addon_folder: Path, *, lock: str = WORKS_IN_FOLDER) -> Path:
 
     folder = own_folder(addon_folder)
     folder.mkdir(parents=True, exist_ok=True)
+    # The file is Joyfillia's alone and is written whole each time: whatever the program added to it
+    # by itself (a folder it was told to trust, a switch it turned) is gone again.
+    tables = [_NO_APPS, *([_WINDOWS_LOCK] if _on_windows() else [])]
+    (folder / "config.toml").write_text("\n\n".join([_NEVER_ASKS, *tables]) + "\n", encoding="utf-8")
     report = migrate({}, codex_home=folder, discover_plugins=False, default_permission_profile=lock)
     if report.errors or not report.written:
         raise OSError("The settings of the plan's program could not be written.")
     return folder
+
+
+_NEVER_ASKS = (
+    "# Written by Joyfillia. The program never stops to ask: nobody could answer it from an Agent's turn,\n"
+    "# and a question that is not answered is a refusal. What its lock forbids simply does not happen.\n"
+    'approval_policy = "never"'
+)
+_NO_APPS = (
+    "# Written by Joyfillia. The apps connected to the Owner's ChatGPT account (mail, code hosting, drives and\n"
+    "# the rest) come with the sign-in. With them an Agent could send without being asked, so they are off.\n"
+    "[features]\napps = false"
+)
+_WINDOWS_LOCK = (
+    "# Written by Joyfillia. On Windows the program has no lock until it is told which one: without this,\n"
+    "# every command is refused. This one needs no administrator.\n"
+    '[windows]\nsandbox = "unelevated"'
+)
+
+
+def _on_windows() -> bool:
+    return os.name == "nt"
+
+
+NOT_SHUT_IN = (
+    "I have not started. The settings that keep the plan's program in its folder are not as Joyfillia wrote them. "
+    "Open AI accounts and put this Agent on your plan again, or give it a key."
+)
+
+
+def shut_in(addon_folder: Path) -> bool:
+    """Whether the settings in Joyfillia's own folder still hold the program in: it asks nobody, it
+    has a lock, the account's connected apps are off, and no connected app of anyone's was added
+    beside the engine's own tools. Read before every turn on the plan: what is not there, or cannot
+    be read, is not shut in."""
+    import tomllib
+
+    try:
+        kept = tomllib.loads((own_folder(addon_folder) / "config.toml").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    features = kept.get("features") if isinstance(kept.get("features"), dict) else {}
+    servers = kept.get("mcp_servers") if isinstance(kept.get("mcp_servers"), dict) else {}
+    windows = kept.get("windows") if isinstance(kept.get("windows"), dict) else {}
+    return (
+        kept.get("approval_policy") == "never"
+        and kept.get("default_permissions") in (WORKS_IN_FOLDER, READS_ONLY)
+        and features.get("apps") is False
+        and set(servers) <= {"hermes-tools"}
+        and not kept.get("plugins")
+        and (not _on_windows() or windows.get("sandbox") in ("unelevated", "elevated"))
+    )
 
 
 def lock_of(addon_folder: Path) -> str | None:
@@ -316,3 +375,49 @@ def runs_message(limit: int) -> str:
         f"I have stopped. Today's limit of {limit:,} runs on your plan is used up. "
         "You can raise it in Settings, under Budgets, or I carry on tomorrow."
     )
+
+
+# ── the models the plan offers ────────────────────────────────────────────────────────────────
+
+
+def _asked_models(addon_folder: Path) -> list[dict]:
+    """The program's own list for the plan that is signed in, in Joyfillia's own folder. It starts
+    the program for a moment and starts no turn."""
+    from agent.transports.codex_app_server import CodexAppServerClient
+
+    with CodexAppServerClient(codex_home=str(own_folder(addon_folder))) as client:
+        client.initialize(client_name="joyfillia")
+        answer = client.request("model/list", {}, timeout=20)
+    listed = answer.get("data") if isinstance(answer, dict) else None
+    return [one for one in listed if isinstance(one, dict)] if isinstance(listed, list) else []
+
+
+_MODELS: dict[str, tuple[float, list[dict]]] = {}
+_MODELS_KEPT_S = 3600.0
+
+
+def models(addon_folder: Path, *, asked: Callable[[Path], list[dict]] = _asked_models, fresh: bool = False) -> list[dict]:
+    """The models the Owner's plan offers: `{"id", "name", "default"}`, the program's own order.
+    Empty when the program cannot be asked. Asked at most once an hour."""
+    key = str(addon_folder)
+    kept = _MODELS.get(key)
+    if not fresh and kept and time.monotonic() - kept[0] < _MODELS_KEPT_S:
+        return kept[1]
+    try:
+        found = [
+            {"id": str(one.get("id") or one.get("model") or ""), "name": str(one.get("displayName") or one.get("id") or ""),
+             "default": one.get("isDefault") is True}
+            for one in asked(addon_folder) if not one.get("hidden")
+        ]
+        found = [one for one in found if one["id"]]
+    except Exception:
+        found = []
+    if found:
+        _MODELS[key] = (time.monotonic(), found)
+    return found
+
+
+def default_model(addon_folder: Path, *, asked: Callable[[Path], list[dict]] = _asked_models) -> str:
+    """The model the program itself starts on for this plan, else the first it offers, else `MODEL`."""
+    found = models(addon_folder, asked=asked)
+    return next((one["id"] for one in found if one["default"]), found[0]["id"] if found else MODEL)

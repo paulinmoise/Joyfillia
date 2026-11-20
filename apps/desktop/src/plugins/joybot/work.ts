@@ -34,10 +34,39 @@ function toolCalls(messages: readonly unknown[]): ToolPart[] {
   })
 }
 
+/** Whether a tool runs a command: the engine's own terminal, or the plan's program's. */
+export const runsCommand = (toolName: unknown): boolean => toolName === 'terminal' || toolName === 'exec_command'
+
+/** Whether a tool changes files: the engine's own two, or the plan's program's. */
+export const changesFiles = (toolName: unknown): boolean => toolName === 'write_file' || toolName === 'patch' || toolName === 'apply_patch'
+
+/** A command as the Agent meant it. The plan's program wraps each one in the shell it starts
+ *  (`"…pwsh.exe" -Command '…'`): the wrapping is taken off, the command inside is left as it is. */
+export function plainCommand(command: string): string {
+  const wrapped = /^"?[^"'\n]*(?:pwsh|powershell)(?:\.exe)?"?\s+-Command\s+(['"])(.*)\1\s*$/is.exec(command.trim())
+
+  return (wrapped?.[2] ?? command).trim()
+}
+
+/** The files a finished file-changing call changed, as whole paths. None for one that was refused. */
+export function pathsChanged(toolName: unknown, args: unknown, result: unknown): string[] {
+  const found: unknown[] =
+    toolName === 'apply_patch'
+      ? // The plan's program names what it changes in the call itself, and says in a line whether it did.
+        typeof result === 'string' && /status=completed/.test(result)
+        ? (Array.isArray(record(args).changes) ? (record(args).changes as unknown[]) : []).map(change => record(change).path)
+        : []
+      : Array.isArray(record(result).files_modified)
+        ? (record(result).files_modified as unknown[])
+        : [record(result).resolved_path]
+
+  return found.filter((path): path is string => typeof path === 'string' && path.trim() !== '').map(path => path.trim())
+}
+
 /** The commands the Agent ran, oldest first, the last `most` of them. */
 export function agentCommands(messages: readonly unknown[], most = 40): AgentCommand[] {
   return toolCalls(messages)
-    .filter(part => part.toolName === 'terminal' && words(record(part.args).command).trim() !== '')
+    .filter(part => runsCommand(part.toolName) && words(record(part.args).command).trim() !== '')
     .slice(-most)
     .map((part, index) => {
       const result = record(part.result)
@@ -46,7 +75,7 @@ export function agentCommands(messages: readonly unknown[], most = 40): AgentCom
 
       return {
         id: words(part.toolCallId) || `command-${index}`,
-        command: words(record(part.args).command).trim(),
+        command: plainCommand(words(record(part.args).command)),
         output: (words(result.output) || refused).trimEnd(),
         running,
         failed: !running && (part.isError === true || refused !== '' || (typeof result.exit_code === 'number' && result.exit_code !== 0))
@@ -70,23 +99,11 @@ export function changedFiles(messages: readonly unknown[]): string[] {
   const found = new Set<string>()
 
   for (const part of toolCalls(messages)) {
-    if (part.toolName !== 'write_file' && part.toolName !== 'patch') {
+    if (!changesFiles(part.toolName) || part.isError === true || words(record(part.result).error) !== '') {
       continue
     }
 
-    const result = record(part.result)
-
-    if (part.isError === true || words(result.error) !== '') {
-      continue
-    }
-
-    const changed = result.files_modified
-
-    for (const path of Array.isArray(changed) ? changed : [result.resolved_path]) {
-      if (typeof path === 'string' && path.trim()) {
-        found.add(path.trim())
-      }
-    }
+    pathsChanged(part.toolName, part.args, part.result).forEach(path => found.add(path))
   }
 
   return [...found]

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { agentCommands, changedFiles, fileName, handedTo } from './work'
+import { agentCommands, changedFiles, fileName, handedTo, pathsChanged, plainCommand } from './work'
 
 const call = (toolName: string, args: unknown, result?: unknown, more: Record<string, unknown> = {}) => ({
   type: 'tool-call',
@@ -84,5 +84,47 @@ describe('handedTo', () => {
     expect(handedTo('codex login status')).toBeNull()
     expect(handedTo('git commit -p')).toBeNull()
     expect(handedTo('cat claudette.md -p')).toBeNull()
+  })
+})
+
+describe("the plan's program's own steps", () => {
+  const wrapped = '"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command ' + "'Get-ChildItem -Force -Name'"
+
+  const reply = {
+    parts: [
+      { type: 'tool-call', toolCallId: 'c1', toolName: 'exec_command', args: { command: wrapped, cwd: 'C:/ws' }, result: { exit_code: 0, output: 'notes.md' } },
+      {
+        type: 'tool-call',
+        toolCallId: 'c2',
+        toolName: 'apply_patch',
+        args: { changes: [{ kind: 'add', path: 'C:/ws/index.html' }] },
+        result: 'apply_patch status=completed, 1 change(s)'
+      },
+      {
+        type: 'tool-call',
+        toolCallId: 'c3',
+        toolName: 'apply_patch',
+        args: { changes: [{ kind: 'add', path: 'C:/ws/refused.html' }] },
+        result: 'apply_patch status=declined, 1 change(s)'
+      },
+      { type: 'tool-call', toolCallId: 'c4', toolName: 'exec_command', args: { command: 'curl.exe https://example.com' }, result: { exit_code: 7, output: '' } }
+    ]
+  }
+
+  it('are commands like the terminal\'s, shown without the shell wrapped around them', () => {
+    expect(agentCommands([reply]).map(command => [command.command, command.output, command.failed])).toEqual([
+      ['Get-ChildItem -Force -Name', 'notes.md', false],
+      ['curl.exe https://example.com', '', true]
+    ])
+  })
+
+  it('change the files they say they changed, and none when the change was refused', () => {
+    expect(changedFiles([reply])).toEqual(['C:/ws/index.html'])
+    expect(pathsChanged('apply_patch', { changes: [{ path: 'a.md' }] }, undefined)).toEqual([])
+  })
+
+  it('leave a command alone that is not wrapped in a shell', () => {
+    expect(plainCommand('git status')).toBe('git status')
+    expect(plainCommand('pwsh -Command "Get-Date"')).toBe('Get-Date')
   })
 })

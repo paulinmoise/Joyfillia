@@ -524,3 +524,13 @@ The test Workspace, its Session, its files and the three counted hand-offs were 
 **Proved by tests only, until the Owner has signed in:** that a turn on the plan is counted, and that the third run is refused when the limit is 2. Step 1 tries both on the real app.
 
 **"Take Joyfillia out again", tried on the real app** through its door (the button shows only once signed in): Joyfillia's own folder for the program was gone afterwards, and the Owner's own settings file and sign-in file of the program were byte for byte the same, his own setup still signed in.
+
+## Stage 2, step 1: the first turns on the Owner's plan (20 November 2026)
+
+What was measured, and the four things that had to be put right, are in [the ground](stage-2-ground.md). In the code (add-on version 50):
+
+- `plan.py`: an Agent on the plan is written as provider `openai` with the plan's runtime; `default_model` asks the program which models the plan offers; `write_settings` writes Joyfillia's own settings whole each time (asks nobody, the lock, the account's connected apps off, the Windows lock); `shut_in` reads them back.
+- `guard.py`: no turn starts on the plan unless `shut_in` says yes.
+- The screens read the program's own steps (`exec_command`, `apply_patch`): `work.ts`, `chat/thread.ts`.
+
+**Tried on the real app:** a page asked for in a new Session of an Agent on the plan was written in the Workspace's folder in 34 seconds, the preview opened by itself, the reply said "Wrote 1 file · Ran 2 commands", the run was counted, a send did not go out, and the Agent had none of the account's connected apps.

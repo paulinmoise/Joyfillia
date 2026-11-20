@@ -844,6 +844,7 @@ plan_part = part("plan")
 @pytest.fixture
 def on_plan(monkeypatch):
     monkeypatch.setattr(guard, "_thinks_on_plan", lambda: True)
+    monkeypatch.setattr(plan_part, "shut_in", lambda folder: True)
 
 
 def set_runs(root: Path, limit) -> None:
@@ -922,10 +923,30 @@ def test_whether_an_agent_thinks_on_the_plan_is_read_from_its_own_settings(root,
     import hermes_yaml as yaml
 
     (agent_home / "config.yaml").write_text(
-        yaml.safe_dump({"model": {"provider": "openai-codex", "default": "gpt-5.5", "openai_runtime": "codex_app_server"}}),
+        yaml.safe_dump({"model": {"provider": "openai", "default": "gpt-5.5", "openai_runtime": "codex_app_server"}}),
         encoding="utf-8",
     )
     assert guard._thinks_on_plan() is True
 
     (agent_home / "config.yaml").write_text(yaml.safe_dump({"model": {"provider": "openrouter", "default": "glm"}}), encoding="utf-8")
     assert guard._thinks_on_plan() is False
+
+
+def test_no_turn_starts_on_the_plan_while_its_program_is_not_shut_in(root, agent_home, day, on_plan, monkeypatch):
+    seen = []
+    monkeypatch.setattr(plan_part, "shut_in", lambda folder: seen.append(folder) or False)
+
+    refused = turn("t1")
+
+    assert refused == {"action": "block", "message": plan_part.NOT_SHUT_IN}
+    assert seen == [root / "joybot"]
+    assert today(root).on_plan_calls == 0
+
+
+def test_settings_that_cannot_be_judged_stop_the_turn_too(root, agent_home, day, on_plan, monkeypatch):
+    def broken(folder):
+        raise OSError
+
+    monkeypatch.setattr(plan_part, "shut_in", broken)
+
+    assert turn("t1")["message"] == plan_part.NOT_SHUT_IN

@@ -3,6 +3,8 @@
 // and hands its list of messages in; like `conversations`, this file imports nothing from the app.
 import { useSyncExternalStore } from 'react'
 
+import { pathsChanged, plainCommand, runsCommand } from '../work'
+
 /** Hermes's live list of the messages on screen: read it, and be told when it changes. */
 export interface MessagesSource {
   get: () => readonly unknown[]
@@ -57,8 +59,12 @@ const NOTHING: ReplyWork = { wrote: 0, ran: 0, used: 0, failed: 0, now: '' }
 
 /** What a running tool call is doing, short enough for one line. */
 function doing(toolName: string, args: Fields): string {
-  if (toolName === 'terminal') {
-    return `$ ${words(args.command).trim()}`
+  if (runsCommand(toolName)) {
+    return `$ ${plainCommand(words(args.command))}`
+  }
+
+  if (toolName === 'apply_patch') {
+    return 'write a file'
   }
 
   const path = words(args.path).trim()
@@ -112,11 +118,16 @@ export function replyWork(list: readonly unknown[], ids: readonly string[]): Rep
 
       if (part.isError === true || words(result.error) !== '' || (typeof result.exit_code === 'number' && result.exit_code !== 0)) {
         work.failed += 1
+      } else if (toolName === 'apply_patch' && pathsChanged(toolName, part.args, part.result).length === 0) {
+        // The plan's program says in its answer that the change was not made.
+        work.failed += 1
+      } else if (toolName === 'apply_patch') {
+        pathsChanged(toolName, part.args, part.result).forEach(path => files.add(path))
       } else if (toolName === 'write_file' || toolName === 'patch') {
         const changed = Array.isArray(result.files_modified) ? result.files_modified : [result.resolved_path ?? fields(part.args).path]
 
         changed.forEach(path => typeof path === 'string' && files.add(path))
-      } else if (toolName === 'terminal') {
+      } else if (runsCommand(toolName)) {
         work.ran += 1
       } else {
         work.used += 1
