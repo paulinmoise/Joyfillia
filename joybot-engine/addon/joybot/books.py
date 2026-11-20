@@ -15,6 +15,10 @@ from .store import BrainStore, utc_now
 
 # "unattended": asked from a schedule or another run nobody watches, so it was refused without asking.
 # "in_task": asked from inside a Task of the task board, which never sends anything outside.
+HOLD_KEY = "history_hold:"
+"""Where the store keeps, by a request's own number, what Joyfillia put out of action in a folder's
+hidden history for that card. A request with such a record is a hold: answered by the Owner on
+Joyfillia's own list, never by the engine. The record outlives the answer, so it is always known."""
 OUTCOMES = ("approved", "declined", "timed_out", "cancelled", "lost", "unattended", "in_task", "unasked", "approvals_off")
 SPEND_KINDS = ("turn", "helper")
 BILLING = ("priced", "on_plan", "unknown")
@@ -51,6 +55,13 @@ class Request:
     asked_at: str
     outcome: str | None
     decided_at: str | None
+
+
+# A request is a hold when the store keeps a hold record under its own number.
+_NOT_A_HOLD = (
+    f" AND CAST(id AS TEXT) NOT IN (SELECT substr(key, {len(HOLD_KEY) + 1}) FROM settings"
+    f" WHERE key LIKE '{HOLD_KEY}%')"
+)
 
 
 def _checked_id(call_id: object) -> str:
@@ -250,6 +261,13 @@ class Books:
 
         return self._store.write(work)
 
+    def holds(self) -> set[int]:
+        """The numbers of every request that is a hold, waiting or answered."""
+        rows = self._store.read(
+            "SELECT substr(key, ?) FROM settings WHERE key LIKE ?", (len(HOLD_KEY) + 1, HOLD_KEY + "%")
+        )
+        return {int(row[0]) for row in rows if str(row[0]).isdigit()}
+
     def requests(self, *, waiting: bool, since: str | None = None, limit: int = 100) -> list[Request]:
         """What waits, oldest first; or what was decided (since `since`, when given), newest first."""
         if waiting:
@@ -313,12 +331,12 @@ class Books:
         """Close the waiting requests asked before `asked_before`: nobody can answer them any more.
         They end as `outcome`: lost with the engine that held them, or timed out.
 
-        A card for what an Agent added to a folder's hidden history (its call id ends in ":history")
-        is not one of them: it waits on this list, not in the engine, and is answered from here."""
+        A hold (see `HOLD_KEY`) is not one of them: it waits on this list, not in the engine, and is
+        answered from here."""
         if outcome not in OUTCOMES:
             raise ValueError(_BAD_OUTCOME)
         at = self._now()
-        only = " AND call_id NOT LIKE '%:history'" + ("" if agent is None else " AND agent = ?")
+        only = _NOT_A_HOLD + ("" if agent is None else " AND agent = ?")
         values = (outcome, at, asked_before) if agent is None else (outcome, at, asked_before, agent)
         return self._store.write(
             lambda db: db.execute(

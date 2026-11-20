@@ -40,6 +40,9 @@ export interface ApprovalRequest {
   /** Null while it waits. */
   outcome: null | Outcome
   decidedAt: null | string
+  /** A card for what appeared in a folder's hidden history, already out of action. The add-on's own
+   *  door takes its answer, not the engine. */
+  hold?: boolean
 }
 
 export interface Budgets {
@@ -104,6 +107,8 @@ interface WireRequest {
   asked_at: string
   outcome: null | Outcome
   decided_at: null | string
+  /** Not sent by an add-on from before the history check. */
+  hold?: boolean
 }
 
 /** `planRuns` is left out by an add-on from before runs on a plan were limited: the field is then left out too. */
@@ -129,7 +134,8 @@ function toRequest(wire: WireRequest): ApprovalRequest {
     command: detail.command ?? '',
     askedAt: wire.asked_at,
     outcome: wire.outcome,
-    decidedAt: wire.decided_at
+    decidedAt: wire.decided_at,
+    ...(wire.hold === true ? { hold: true } : {})
   }
 }
 
@@ -191,8 +197,8 @@ export const booksApi = {
   }
 }
 
-/** Whether a request is a card for what an Agent's tool call added to a folder's hidden history.
- *  The add-on gives every such card a call id ending in ":history" (history_watch.HOLD_MARK). */
-export function isHistoryHold(request: Pick<ApprovalRequest, 'callId'>): boolean {
-  return request.callId.endsWith(':history')
+/** Whether a request is a card for what appeared in a folder's hidden history. The add-on says so
+ *  in a field of its own, kept in its store by the request's number: a tool call's id cannot. */
+export function isHistoryHold(request: Pick<ApprovalRequest, 'hold'>): boolean {
+  return request.hold === true
 }

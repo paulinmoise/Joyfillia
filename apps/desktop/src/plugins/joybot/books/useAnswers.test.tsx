@@ -17,7 +17,8 @@ import { useAnswers } from './useAnswers'
 
 const REQUEST: ApprovalRequest = {
   id: '12',
-  callId: 'c2:history',
+  callId: 'c2',
+  hold: true,
   agentId: 'frank',
   sessionId: 's1',
   kind: 'folder',
@@ -57,7 +58,7 @@ describe('useAnswers', () => {
     calls.engine.mockResolvedValue(true)
     const { result } = renderHook(() => useAnswers(vi.fn()))
 
-    await act(async () => result.current.answer({ ...REQUEST, callId: 't1', kind: 'email' }, 'once'))
+    await act(async () => result.current.answer({ ...REQUEST, callId: 't1:history', hold: false, kind: 'email' }, 'once'))
 
     expect(calls.engine).toHaveBeenCalledTimes(1)
     expect(calls.hold).not.toHaveBeenCalled()

@@ -180,11 +180,20 @@ describe('the limit of runs on the plan', () => {
 })
 
 describe('a card for what an Agent added to a folder’s hidden history', () => {
-  it('is told apart by its call id', async () => {
+  it('is told apart by the field the add-on sends, never by its call id', async () => {
     const { isHistoryHold } = await import('./api')
 
-    expect(isHistoryHold({ callId: 'c2:history' })).toBe(true)
-    expect(isHistoryHold({ callId: 't1' })).toBe(false)
+    expect(isHistoryHold({ hold: true })).toBe(true)
+    expect(isHistoryHold({ hold: false })).toBe(false)
+    expect(isHistoryHold({})).toBe(false)
+
+    rest.mockResolvedValue({
+      waiting: [{ ...WIRE_REQUEST, call_id: 'toolu_1:history' }, { ...WIRE_REQUEST, id: 8, hold: true }],
+      decided: []
+    })
+    const { waiting } = await booksApi.approvals(DAY)
+
+    expect(waiting.map(isHistoryHold)).toEqual([false, true])
   })
 
   it("sends the Owner's keep or remove to the add-on's own door", async () => {
