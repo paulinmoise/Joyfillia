@@ -224,6 +224,24 @@ The memory is kept per folder in the store's settings, under `history_watch:<wor
   - A fresh worktree needed `pnpm install --frozen-lockfile` (known issue). The lock file is unchanged.
   - A card from a run nobody watched is named after the Agent that ran it, not the Chief of Staff. Its words say nobody was asked.
 
+### Send back 1 (21 November 2026, from review 012)
+
+Read `docs/process/briefs/012-review-history-check.md`, "Report": every finding names its place and its trial. Fix, test-first with the review's own trials:
+
+1. **F1, fail closed.** A config the look cannot parse, a file it cannot open or read, or a git run that times out is itself held: one card saying Joyfillia could not read this folder's hidden history and what it could not read, and the look goes on for the rest. `before()` and `after()` handle each Workspace on its own, so one failure never stops the look at another.
+2. **F2.** Config files are hashed whatever their size. A hook over 1 MiB is hashed too, or held as unreadable; never compared by size and time alone.
+3. **F3, the ruling (ledger, 21 November 2026).** Drop the difference between "during a call" and "between calls". After the first look, which records what is there, anything new that can run a program is held whenever a look finds it, before or after a call. Only Joyfillia's own history module (Save, Undo all, Bring them back, copies) is taken in, because it says so to the watch. The card says "appeared" rather than "an Agent added", and names the Agent that was last working in the folder, if any.
+4. **F4.** `remote.*.url`, `remote.*.pushurl`, `branch.*.remote` and `branch.*.pushremote` come off the allow-list. A new value is held.
+5. **F5.** When putting aside fails, the item is still carded, and every later look carries it again until it is gone or kept. Decline tries the removal again and says plainly if it could not. A blocking file Joyfillia did not make (a `joyfillia-held` file, a `config.lock`) is named on the card.
+6. **F6.** Watch nested histories below the folder (any `.git` up to 6 levels down, skipping `node_modules` and `.worktrees` themselves), `.git/modules/*`, and worktrees named in `.git/worktrees/*`. Drop the cap of 100 copies; if a cap is needed for speed, more than it is held as unreadable.
+7. **F7.** A `gitdir:` or `commondir` pointer is followed only when it resolves inside the Workspace's folder. A pointer that leads out is itself what is held (the `.git` file), and Joyfillia never moves, unsets or deletes anything outside the folder.
+8. **F8.** `joyfillia-held` and every held path are checked by what they resolve to (no links or junctions, inside that folder's own `.git/joyfillia-held`), at hold, Keep and Remove. The hash of a held hook is stored and checked before Keep; a changed file is not kept, and the card says so. A setting's Keep writes only to the config file it came from, resolved and checked the same way.
+9. **F9.** Add to the allow-list: `remote.*.promisor`, `remote.*.partialclonefilter`, `core.sparsecheckout`, `core.sparsecheckoutcone`, `maintenance.*` except `maintenance.*.command`, `submodule.*.url`, `submodule.*.active`, `branch.*.rebase`, `core.untrackedCache`. `submodule.*.update` stays held.
+10. **F10.** A held card is known by a field of its own in the store, not by the end of its call id.
+11. **F11** stays as it is (a value lives where the config file already held it); say so in the report.
+
+`VERSION` stays 58. Done when is unchanged. This is the first of at most two send-backs. Commit from the activated PowerShell with Git's bash first on the PATH.
+
 ## Verification
 
 (The orchestrator writes this.)
