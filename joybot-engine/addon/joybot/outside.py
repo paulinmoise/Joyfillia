@@ -763,6 +763,21 @@ def card_text(send: Send, redact: Callable[[str], str], request_number: int | No
     return (FOLDER_MARK if send.kind == "folder" else CARD_MARK) + "\n" + "\n".join(lines)
 
 
+HISTORY_HEADLINE = "An Agent's work added something to this folder's hidden history that would make git run a program"
+HISTORY_HELD = "Joyfillia has put it out of action. Approve keeps it, Decline removes it."
+HISTORY_NOT_HELD = "(Joyfillia could not put this one out of action)"
+HISTORY_NOBODY_ASKED = "Found after work nobody was watching. Nobody was asked at the time."
+
+
+def history_send(where: str, places: list[str], *, nobody_asked: bool) -> Send:
+    """The card for what an Agent's work added to a folder's hidden history: what it is and where,
+    and that it is already out of action. Values of settings are never in it: they may hold a key."""
+    lines = [HISTORY_HEADLINE + ":", *places, HISTORY_HELD]
+    if nobody_asked:
+        lines.append(HISTORY_NOBODY_ASKED)
+    return Send(kind="folder", to=where, subject="", body="\n".join(lines), command="")
+
+
 def detail(send: Send, redact: Callable[[str], str]) -> dict[str, str]:
     """What is kept for the Owner to read before answering, with secrets hidden and long text cut."""
     return {

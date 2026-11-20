@@ -311,11 +311,14 @@ class Books:
 
     def lose_waiting(self, *, agent: str | None = None, asked_before: str, outcome: str = "lost") -> int:
         """Close the waiting requests asked before `asked_before`: nobody can answer them any more.
-        They end as `outcome`: lost with the engine that held them, or timed out."""
+        They end as `outcome`: lost with the engine that held them, or timed out.
+
+        A card for what an Agent added to a folder's hidden history (its call id ends in ":history")
+        is not one of them: it waits on this list, not in the engine, and is answered from here."""
         if outcome not in OUTCOMES:
             raise ValueError(_BAD_OUTCOME)
         at = self._now()
-        only = "" if agent is None else " AND agent = ?"
+        only = " AND call_id NOT LIKE '%:history'" + ("" if agent is None else " AND agent = ?")
         values = (outcome, at, asked_before) if agent is None else (outcome, at, asked_before, agent)
         return self._store.write(
             lambda db: db.execute(

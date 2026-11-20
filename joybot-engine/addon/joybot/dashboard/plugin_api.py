@@ -537,6 +537,14 @@ def approvals(today_from: str = Query(...)) -> dict:
     return {"waiting": [asdict(request) for request in waiting], "decided": [asdict(request) for request in decided]}
 
 
+@router.post("/history-holds/{request_id}")
+def answer_a_history_hold(request_id: int, payload: dict = Body(...)) -> dict:
+    """The Owner's answer to a card for what an Agent added to a folder's hidden history, already out
+    of action: "keep" puts it back, "remove" deletes it. Only what Joyfillia itself recorded is touched."""
+    with _store() as store, _refusals():
+        return _part("history_watch").answer(_part("books").Books(store), request_id, payload.get("choice"))
+
+
 # ── the Company and its Agents ───────────────────────────────────────────────
 
 

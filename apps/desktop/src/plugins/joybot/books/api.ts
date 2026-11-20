@@ -180,5 +180,19 @@ export const booksApi = {
     const wire = await call<{ waiting: WireRequest[]; decided: WireRequest[] }>(withQuery('/approvals', { today_from: todayFrom }))
 
     return { waiting: wire.waiting.map(toRequest), decided: wire.decided.map(toRequest) }
+  },
+
+  /** The Owner's answer to a card for what an Agent added to a folder's hidden history. It waits
+   *  on the add-on's list, not in the engine, so the add-on's own door takes the answer. */
+  async answerHold(id: string, choice: 'keep' | 'remove'): Promise<boolean> {
+    await call(`/history-holds/${encodeURIComponent(id)}`, { method: 'POST', body: { choice } })
+
+    return true
   }
+}
+
+/** Whether a request is a card for what an Agent's tool call added to a folder's hidden history.
+ *  The add-on gives every such card a call id ending in ":history" (history_watch.HOLD_MARK). */
+export function isHistoryHold(request: Pick<ApprovalRequest, 'callId'>): boolean {
+  return request.callId.endsWith(':history')
 }

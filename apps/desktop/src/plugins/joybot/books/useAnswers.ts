@@ -3,7 +3,7 @@ import { useState } from 'react'
 
 import { answerApproval } from '../hermes'
 
-import type { ApprovalRequest } from './api'
+import { type ApprovalRequest, booksApi, isHistoryHold } from './api'
 
 const without = (set: Set<string>, id: string) => new Set([...set].filter(other => other !== id))
 
@@ -31,7 +31,14 @@ export function useAnswers(onAnswered: () => void): Answers {
 
     setBusy(now => new Set(now).add(id))
     setFailed(now => without(now, id))
-    answerApproval(request, choice)
+
+    // A card for the folder's hidden history waits on the add-on's list: Approve keeps what was
+    // put out of action, Decline removes it.
+    const sent = isHistoryHold(request)
+      ? booksApi.answerHold(request.id, choice === 'once' ? 'keep' : 'remove')
+      : answerApproval(request, choice)
+
+    sent
       .catch(() => false)
       .then(took => {
         setBusy(now => without(now, id))

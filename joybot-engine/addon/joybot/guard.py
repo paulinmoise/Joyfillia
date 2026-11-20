@@ -19,6 +19,7 @@ from .attach import ADDON_NAME, brain_root
 from .books import Books
 from . import folder as folder_rules
 from . import handoff as handoff_rules
+from . import history_watch
 from . import plan as plan_rules
 from . import versions as version_rules
 from .budget import Reached, pause_message, reached, read_budgets, start_of_day, tool_refusal
@@ -274,8 +275,9 @@ def _ask_again_note(agent: str, session_id: str, books: Books | None) -> str:
     if books is None or not session_id:
         return ""
     try:
+        # A card for what a tool call added to the folder's hidden history was not the Agent's request.
         mine = [r for r in books.requests(waiting=True) + books.requests(waiting=False, limit=20)
-                if r.agent == agent and r.session_id == session_id]
+                if r.agent == agent and r.session_id == session_id and not r.call_id.endswith(history_watch.HOLD_MARK)]
     except Exception as error:
         _note("read the requests", error)
         return ""
@@ -613,6 +615,7 @@ def before_tool(**kwargs: Any) -> dict | None:
             return {"action": "block", "message": plan_rules.switched_off(handed_to.program)}
         call_id = str(kwargs.get("tool_call_id") or "").strip()
         session_id = str(kwargs.get("session_id") or "")
+        _look_before(books, (session_id, call_id))
         send = classify(tool_name, kwargs.get("args"))
         _keep_versions(kwargs, books)
         held = _outside_workspace(kwargs, books) if send is None else None
@@ -717,6 +720,7 @@ def after_tool(**kwargs: Any) -> None:
     list then says so, instead of offering the Owner an answer to something that has gone out.
     """
     key = (str(kwargs.get("session_id") or ""), str(kwargs.get("tool_call_id") or "").strip())
+    _look_after(key, str(kwargs.get("tool_name") or ""))
     if key in _HANDED:
         _HANDED.discard(key)
         with _books() as books:
@@ -731,6 +735,34 @@ def after_tool(**kwargs: Any) -> None:
     with _books() as books:
         if books is not None:
             books.close_request(key[1], "cancelled" if refused else "unasked", session_id=key[0] or None)
+
+
+def _look_before(books: Books | None, key: tuple[str, str]) -> None:
+    """What every Workspace folder's hidden history holds just before a tool call. Never stops it."""
+    if books is None:
+        return
+    try:
+        history_watch.before(books, key)
+    except Exception as error:
+        _note(history_watch.FAILED_TO_LOOK, error)
+
+
+def _look_after(key: tuple[str, str], tool_name: str) -> None:
+    """Whatever a tool call added to a Workspace folder's hidden history that would make git run a
+    program is put out of action at once, and the Owner is asked on the Approvals screen whether to
+    keep it. Where nobody watches (a Task, a schedule, approvals off) the card waits all the same and
+    says so. Never stops the Agent's work: a failure is noted."""
+    try:
+        with _books() as books:
+            if books is None:
+                return
+            history_watch.after(
+                books, key, agent=_agent(), tool=tool_name or "tool",
+                unwatched=bool(_task()) or _unattended() or _approvals_off(),
+                redact=_redactor(), note=_note,
+            )
+    except Exception as error:
+        _note(history_watch.FAILED_TO_LOOK, error)
 
 
 def lose_stale_requests(books: Books, agent: str | None, started_at: str) -> int:

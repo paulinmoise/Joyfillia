@@ -178,3 +178,19 @@ describe('the limit of runs on the plan', () => {
     expect(rest.mock.calls.at(-1)?.[1]).toEqual({ method: 'PUT', body: { plan_runs_per_day: 40 } })
   })
 })
+
+describe('a card for what an Agent added to a folder’s hidden history', () => {
+  it('is told apart by its call id', async () => {
+    const { isHistoryHold } = await import('./api')
+
+    expect(isHistoryHold({ callId: 'c2:history' })).toBe(true)
+    expect(isHistoryHold({ callId: 't1' })).toBe(false)
+  })
+
+  it("sends the Owner's keep or remove to the add-on's own door", async () => {
+    rest.mockResolvedValue({ answered: 'keep' })
+
+    expect(await booksApi.answerHold('12', 'keep')).toBe(true)
+    expect(rest).toHaveBeenCalledWith('/history-holds/12?profile=default', { method: 'POST', body: { choice: 'keep' } })
+  })
+})
