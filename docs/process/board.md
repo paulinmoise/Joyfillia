@@ -7,6 +7,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | ID | Task | Model, effort | Where | Thread | Status | Check | Verified | Commit |
 |---|---|---|---|---|---|---|---|---|
 | 001 | [The README says where Joyfillia stands today](briefs/001-readme-where-it-stands.md) | Haiku 5.5, low | local, own worktree | thr_ascifkhr2z | merged | four commands in the brief | 20 November 2026, all four pass | `c78bb289c3` |
+| 002 | [What the engine and Joyfillia already have for stage 3](briefs/002-stage-3-ground.md) | Sonnet 5.5, medium | local, own worktree | | briefed | `wc -l` and a `git diff --stat` in the brief | | |
+| 003 | [Why five test files of the engine's app fail in the baseline](briefs/003-five-baseline-failures.md) | Opus 5.5, medium | local, own worktree | | briefed | the findings file and a `git diff --stat` in the brief | | |
 
 ## Scheduled jobs
 

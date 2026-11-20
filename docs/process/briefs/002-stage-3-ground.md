@@ -1,0 +1,73 @@
+# 002: what the engine and Joyfillia already have for stage 3, Teams
+
+You are a worker. Your rules are `.claude/agents/builder.md` and "Rules for every thread" in `CLAUDE.md`. This file is the whole job.
+
+- **Tier:** 1. One new document, read-only research, easy to undo
+- **Way of working:** turn-based
+- **Runs on:** Sonnet 5.5 (`claude-sonnet-5-5`), medium effort, local, its own worktree
+- **Base:** `origin/main` at `8ebaf8ee79`
+- **Approach first:** no
+
+## Goal
+
+Stage 3 (Teams) is about to be designed. Before the design is written, the orchestrator needs to know, from the code and not from memory, what already exists that stage 3 can stand on, and what is missing. Write it in `docs/engineering/stage-3-ground.md`, in the shape of `docs/engineering/stage-2-ground.md`.
+
+## Read first
+
+- `docs/plan/roadmap.md`, the row for stage 3 and "Open work that each stage starts with", stage 3
+- `docs/product/features.md` lines 62 to 92: every row marked "(3)"
+- `docs/engineering/stage-2-ground.md`: the shape to copy
+- `docs/engineering/foundations.md`: how the app, the add-on and the engine fit
+- `docs/GLOSSARY.md`: use its words
+- `design/screens/JF-02-team-terminal.png` and `JF-03-roadmap.png`: the two approved drawings of stage 3
+
+## Questions to answer
+
+For each, say what exists (file and line), what it does today, and what is missing. If a thing was not found, say "not found" and where you looked.
+
+1. **Copies of the folder.** Does the engine (Python folders, read only) or its desktop app (`apps/desktop`) make a separate copy of a folder (a git worktree or similar) for one Agent, conversation or Task? How is it made, where does it live, how is it cleaned up? Is there any merge back, and what happens on a clash?
+2. **Missions today.** In `joybot-engine/addon/joybot/` and `apps/desktop/src/plugins/joybot/`: how a Mission, its Boss, its Plan and its Tasks are stored and run; how a worker Agent gets a Task; how a report comes back to the Boss; whether the Boss acts on it by itself. Can a Session (a conversation in a Workspace) become a Boss today?
+3. **Saving and sharing.** Anything in the engine's app or ours that shows what changed in a folder, commits, pulls, merges, pushes or opens a pull request. Name the git calls that already exist and which process runs them.
+4. **The task board.** What the task board Missions use stores (columns, priority, area, who is on a card), and whether a Roadmap page exists in our plugin.
+5. **Budgets.** How the Company and per-Agent Budgets are stored and enforced; what a Budget for one Mission would need.
+6. **Failures.** What happens today when an Agent's run fails or stalls: is anyone told; is there a retry; does the Chief of Staff hear of it?
+7. **A worker on a plan.** Can one Agent of a Mission think on the Owner's plan (stage 2) while another uses a key? What carries the choice?
+8. **The box on Home.** What the message box on Home does today, and what starting a Mission from it would need.
+
+## In scope
+
+- New file `docs/engineering/stage-3-ground.md`, 140 lines at most
+- "Report" in this file
+
+## Not in scope
+
+Every other file. Do not run the app, the engine or any test. Do not install anything. Read only.
+
+## Constraints
+
+- Plain English, short sentences, the glossary's words. Name no other product or company: the engine is "the engine", the vendor programs as `stage-2-ground.md` names them.
+- Point to code as `path:line`. Do not paste code.
+- Never open a data folder.
+- End the document with "What this means for the design": five to ten lines, each a fact the design must respect.
+
+## Skills to load
+
+None.
+
+## Done when
+
+`docs/engineering/stage-3-ground.md` exists, answers the eight questions under their own headings, has the closing section, is 140 lines or fewer (`wc -l`), and `git diff --stat 8ebaf8ee79 -- . ":(exclude)docs/engineering/stage-3-ground.md" ":(exclude)docs/process/briefs/002-stage-3-ground.md"` prints nothing.
+
+## Stop and report if
+
+- the same error or failed check comes a second time
+- something outside the scope must be touched
+- a secret or a permission is needed
+
+## Report
+
+(The worker writes this. 30 lines at most.)
+
+## Verification
+
+(The orchestrator writes this.)
