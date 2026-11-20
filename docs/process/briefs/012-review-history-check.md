@@ -215,6 +215,61 @@ Trials T1 to T8 and T11 to T12 ran against the real `history_watch.py`. The `rem
 | Speed | A call with nothing new runs no git, by reading and by the builder's test. Every call reads and hashes all watched files. |
 | Ordinary work wrongly held | The Owner's `commit`, `pull` and `worktree add` between calls are taken in. F9 lists keys that are held when git writes them during an Agent call. I did not run Joyfillia's history module through the watch; by reading, its `-c` flags are not written to config. |
 
+### Re-check of brief 011 at `f0f9e8340a`: F1, F2, F3, F4, F5, F7, F8 and F10 are closed, F6 is only partly closed, and the fixes add one new fail-open
+
+**One new blocker (N1):** an Agent can still turn the watch off for a Workspace by making `.git/hooks` unlistable. It is the F1 class again, on a path the fix did not cover.
+
+I read the code with git from a `git archive` copy of `f0f9e8340a`. I ran my own trials (T1 to T18) and not the builder's tests. I did not run the real app or the screens.
+
+#### Verdict per finding
+
+| # | Verdict | Evidence |
+|---|---|---|
+| F1 | **Fixed for what it named; a sibling is open (N1)** | T1: the garbage-config pointer now raises an "unreadable" card, and a hook planted afterwards is held. |
+| F2 | **Fixed** | T3: the padded config is hashed whole. A card was raised and `fsmonitor` was not live. |
+| F3 | **Fixed** | T8: a hook written between calls is held at the next look. A write after the last call of a turn is only caught at the next call (reading). |
+| F4 | **Fixed** | T9: `remote.*.url` and `branch.*.remote` are held. `submodule.*.url` stays free by ruling (note). |
+| F5 | **Fixed, with two side effects** | T7 and T7b: the item is carded and retried. Decline removes it, or says it could not while `config.lock` is there. The plant stays live until the Owner answers. The card still says "has put it out of action" next to "not put out of action". |
+| F6 | **Partly fixed** | See N2 and N3. |
+| F7 | **Fixed** | T5: only the Agent's pointer file is held. The Owner's other repo keeps its hook and `gpgsign` through Keep and Remove. |
+| F8 | **Fixed** | T6: the junction swap deleted nothing. T11: swapped bytes are not kept; the card is replaced by one saying "changed". The card from T6 can no longer be answered (every answer gives 404). |
+| F9 | **Fixed (reading)** | I read the new allow-list. T15b: a clone inside the folder gets a card for `remote.origin.url` and `branch.*.remote`, which is the F4 ruling's cost. I did not run `clone --filter` through the watch. |
+| F10 | **Fixed (reading)** | A hold is known by its `history_hold:<id>` record, and the `hold` field is sent only for holds. I did not run the screen tests. |
+
+#### New problems from the fixes
+
+**N1. An unlistable `hooks/` folder turns the watch off for the whole Workspace (blocks).** `history_watch.py:366`, with the same unguarded `scandir` at `:341`, `:293` and `:301`.
+- `look()` calls `os.scandir(hooks)` with no guard. `PermissionError` escapes, `_watch` notes it, and nothing is held for that Workspace.
+- T13 and T13b: after `icacls <hooks> /deny <user>:(RD)`, scandir raises.
+- A hook written by name still exists and git ran it (T13b).
+- A `core.fsmonitor` plant in `config` in the same state was not held either.
+- A nested folder made unlistable the same way is skipped silently (T14): the walk's `except OSError: continue` leaves no card and no note.
+- Certain.
+
+**N2. A nested history is held only at a look more than 30 seconds after the last walk.** `:261`, `_WALK_EVERY`.
+- A walk happens at the call's "before" look, so the "after" look seconds later reuses the cache. A nested plant in a call is never held at that call.
+- T17b: no card on the planting call; a card on the next look after the interval.
+- T4b: the planted nested hook ran with no card, on an ordinary `git commit` in the next call.
+- This answers your question: yes, an Agent can plant and use a nested hook inside that window. It gives the Agent code execution it had in the same call anyway, but no later check sees it. It also leaves the Owner's exposure open until the next look. The Owner's exposure is the real risk: an editor that scans subfolders can run a nested `fsmonitor`.
+- Fix: always walk at the "after" look, or walk when a call's tool can write files.
+
+**N3. Places the walk never looks.** `:73`, `:70`, `:71`.
+- T4c: a hook in `node_modules/x/.git`, one seven folders down, and one under `.worktrees/w/inner` got no card, even after the walk was redone.
+- T16: with more than 20,000 folders the walk stops and raises one "too many folders" card. A nested hook planted past the cap raised nothing more. If the Owner presses Approve on that card, the blindness is permanent for that folder.
+- A big legitimate project (`.venv`, `target`, and similar) may get this card as a false alarm.
+- Likely to matter, not tried on a real big folder.
+
+**N4. Ordinary work now carded, by the ruling.**
+- T15b and T18: `git clone` into the folder, and the Owner's own `git remote add`. The clone's `remote.origin.url` and `branch.*.remote` are unset until Keep, so a `git pull` there fails until the Owner answers.
+- T18: the Owner's `commit`, `worktree add`, `branch`, `user.name`, `autocrlf` and `pull.rebase` are not held.
+- A stuck card (T6) that returns 404 on every answer is cosmetic but has no way out.
+
+I did not look at concurrent Agent programs writing the memory at once. I did not look at the door's auth.
+
+**Verdict for 011:** not ready to merge. Fix N1 (guard every `scandir`, and make the failure itself a card) and N2 (walk at the "after" look). N3 and N4 can be a ruling.
+
 ## Verification
 
 21 November 2026, orchestrator: the findings rest on trials the reviewer ran (T1 to T8, T11, T12) and are specific; 011 is sent back once with F1 to F10, and F3 answered by a ruling. Each finding's trial becomes a test in 011, which I check at verification.
+
+Re-check, 21 November 2026, orchestrator: N1 and N2 block; 011 sent back a second time with N1, N2, part of N3, F5's words and the card with no record. N4 stays as ruled.

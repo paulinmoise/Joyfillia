@@ -305,6 +305,8 @@ Ruling (made for the Owner): the history check after an Agent's tool call (011) 
 
 Ruling (made for the Owner): the history check holds anything new in a folder's hidden history that can run a program whenever it finds it, during an Agent's call or between calls; only Joyfillia's own history module is taken in. Review 012 showed that a write delayed past the end of a call was taken in as the Owner's. Rejected: holding only what changes during a call (a delayed write walks past), and holding between calls only while an Agent's Session is open (a schedule can wake later). Cost if wrong: a card the Owner did not need when he himself adds a git hook or a code-running setting, which a person who does not write code almost never does.
 
+Ruling (made for the Owner): a save or a merge refuses a folder that holds a junction or link leading outside it, and names it; this reaches Joyfillia's own Save, already on `main`. Review 013 showed that git on Windows treats a junction as an ordinary folder, so an Agent's junction can read outside files into the history and let a merge write outside the folder. Rejected: following the junction and saving what it leads to (that copies any folder the Agent can reach into the history); skipping it silently (the Owner would not know his folder is not fully saved). Cost if wrong: a folder that holds a junction on purpose cannot be saved until it is removed or moved outside.
+
 ## Open
 
 - Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.
