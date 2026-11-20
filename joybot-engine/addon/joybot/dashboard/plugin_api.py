@@ -448,6 +448,39 @@ def saves_of_a_folder(payload: dict = Body(...)) -> dict:
         return _part("history").saves(_folder_of(store, payload.get("workspace_id")), payload.get("most", 50))
 
 
+@router.post("/folders/history/copies/make")
+def make_a_copy_of_a_folder(payload: dict = Body(...)) -> dict:
+    """A copy of a Workspace's folder for one worker, inside the folder. With a `line`, unsaved
+    changes are saved first; without one they refuse the copy."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        return {"copy": _part("history_copies").make_copy(folder, payload.get("name"), payload.get("line"))}
+
+
+@router.post("/folders/history/copies/list")
+def copies_of_a_folder(payload: dict = Body(...)) -> dict:
+    """The copies of a Workspace's folder, each with its saves not yet merged. Nothing is changed."""
+    with _store() as store, _refusals():
+        return _part("history_copies").copies(_folder_of(store, payload.get("workspace_id")))
+
+
+@router.post("/folders/history/copies/merge")
+def merge_a_copy_back(payload: dict = Body(...)) -> dict:
+    """Merge one copy into its Workspace's folder, then remove it. A clash changes nothing and comes
+    back with both versions of each clashing file."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        return _part("history_copies").merge_copy(folder, payload.get("name"), payload.get("line"))
+
+
+@router.post("/folders/history/copies/throw-away")
+def throw_a_copy_away(payload: dict = Body(...)) -> dict:
+    """Remove a copy with its work. Refused unless `yes` is true itself: the Owner's own answer."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        return _part("history_copies").throw_away(folder, payload.get("name"), payload.get("yes"))
+
+
 # ── spending, Budgets and Approval requests ──────────────────────────────────
 
 

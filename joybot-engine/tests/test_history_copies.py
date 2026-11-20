@@ -1,0 +1,562 @@
+"""A copy of a Workspace's folder for one worker, and merging it back.
+
+Every test runs on a temporary folder, with git's own settings for the whole computer pointed at a
+temporary file, so the real ones are never read or changed.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+from conftest import part
+
+history = part("history")
+copies = part("history_copies")
+
+
+def git(folder, *args, check: bool = True) -> str:
+    """git, run by the test itself, to look at what the module did."""
+    done = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, timeout=30, check=check)
+    return done.stdout
+
+
+@pytest.fixture(autouse=True)
+def own_git_settings(tmp_path, monkeypatch):
+    """git's settings for the whole computer, in a temporary file with no name and no email."""
+    settings = tmp_path / "global.gitconfig"
+    settings.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(settings))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    return settings
+
+
+@pytest.fixture
+def kept(tmp_path):
+    """A folder whose history is kept, with its first save."""
+    made = tmp_path / "Kigali Cakes"
+    (made / "site").mkdir(parents=True)
+    (made / "site" / "index.html").write_text("<h1>Cakes</h1>\n", encoding="utf-8")
+    (made / "prices.md").write_text("Sponge 10\nCarrot 12\nLemon 14\n", encoding="utf-8")
+    history.ensure_history(str(made))
+    return made
+
+
+def everything(folder) -> dict:
+    """Every file under the folder, outside git's own, with its bytes."""
+    found = {}
+    for here, folders, files in os.walk(folder):
+        folders[:] = [name for name in folders if name != ".git"]
+        for name in files:
+            whole = os.path.join(here, name)
+            with open(whole, "rb") as opened:
+                found[os.path.relpath(whole, folder).replace(os.sep, "/")] = opened.read()
+    return found
+
+
+def branches(folder) -> list[str]:
+    return git(folder, "for-each-ref", "--format=%(refname)", "refs/heads/").split()
+
+
+def names(folder) -> list[str]:
+    return [one["name"] for one in copies.copies(str(folder))["copies"]]
+
+
+def work_in(copy: str, path: str, text: str, line: str) -> None:
+    """A worker's change in its copy, saved there."""
+    whole = Path(copy) / path
+    whole.parent.mkdir(parents=True, exist_ok=True)
+    whole.write_text(text, encoding="utf-8", newline="")
+    history.save(copy, line)
+
+
+# ── making a copy ─────────────────────────────────────────────────────────────
+
+
+def test_a_copy_is_made_inside_the_folder_on_its_own_branch(kept):
+    made = copies.make_copy(str(kept), "pricing")
+
+    where = kept / ".worktrees" / "pricing"
+    assert Path(made["path"]) == where.resolve() and where.is_dir()
+    assert (where / "prices.md").read_text(encoding="utf-8") == "Sponge 10\nCarrot 12\nLemon 14\n"
+    assert "refs/heads/joyfillia/pricing" in branches(kept)
+    assert names(kept) == ["pricing"]
+    listed = copies.copies(str(kept))["copies"][0]
+    assert listed["unmerged"] == 0 and listed["unsaved"] is False
+    # The copy is not a change of the folder, and a save of the folder does not take it in.
+    assert history.changes(str(kept))["changes"] == []
+    assert "/.worktrees/" in (kept / ".git" / "info" / "exclude").read_text(encoding="utf-8").splitlines()
+    assert not (kept / ".gitignore").exists()
+    # Locked, so a plain removal by anyone refuses it.
+    assert "locked" in git(kept, "worktree", "list", "--porcelain")
+    assert subprocess.run(["git", "-C", str(kept), "worktree", "remove", str(where)], capture_output=True, check=False).returncode != 0
+
+
+def test_a_copy_is_refused_without_a_history_or_a_save(tmp_path):
+    bare = tmp_path / "Plain"
+    bare.mkdir()
+    (bare / "a.txt").write_text("a", encoding="utf-8")
+    with pytest.raises(ValueError, match="no history"):
+        copies.make_copy(str(bare), "one")
+
+    git(bare, "init", "-q")
+    with pytest.raises(ValueError, match="no save"):
+        copies.make_copy(str(bare), "one")
+    assert not (bare / ".worktrees").exists()
+
+
+def test_a_copy_is_refused_while_the_folder_has_unsaved_changes_unless_asked_to_save(kept):
+    (kept / "prices.md").write_text("Sponge 11\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="unsaved changes"):
+        copies.make_copy(str(kept), "one")
+    assert not (kept / ".worktrees").exists()
+    assert not any("joyfillia" in one for one in branches(kept))
+
+    made = copies.make_copy(str(kept), "one", line="New sponge price")
+    assert (Path(made["path"]) / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n"
+    assert history.saves(str(kept))["saves"][0]["line"] == "New sponge price"
+
+
+@pytest.mark.parametrize("name", ["-rf", "--output=x", "--help", "", "Big", "a/b", "..", "a" * 41, 7, None])
+def test_a_name_that_could_be_read_as_an_option_or_a_path_is_refused(kept, name):
+    with pytest.raises(ValueError, match="name"):
+        copies.make_copy(str(kept), name)
+    assert not (kept / ".worktrees").exists()
+    assert not any("joyfillia" in one for one in branches(kept))
+    assert git(kept, "worktree", "list", "--porcelain").count("worktree ") == 1
+
+
+def test_two_copies_cannot_share_a_name(kept):
+    copies.make_copy(str(kept), "one")
+    with pytest.raises(ValueError, match="already"):
+        copies.make_copy(str(kept), "one")
+    assert names(kept) == ["one"]
+
+
+# ── merging back ──────────────────────────────────────────────────────────────
+
+
+def test_two_copies_that_change_different_files_both_merge_cleanly_and_are_removed(kept):
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    two = copies.make_copy(str(kept), "site")["path"]
+    work_in(one, "prices.md", "Sponge 11\nCarrot 12\nLemon 14\n", "Sponge up")
+    work_in(two, "site/index.html", "<h1>Kigali Cakes</h1>\n", "Better title")
+
+    first = copies.merge_copy(str(kept), "pricing")
+    assert first["merged"] is True and first["removed"] is True
+    second = copies.merge_copy(str(kept), "site")
+    assert second["merged"] is True and second["removed"] is True
+
+    assert (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 11\nCarrot 12\nLemon 14\n"
+    assert (kept / "site" / "index.html").read_text(encoding="utf-8") == "<h1>Kigali Cakes</h1>\n"
+    assert git(kept, "status", "--porcelain") == ""
+    lines = [save["line"] for save in history.saves(str(kept))["saves"]]
+    assert lines[:2] == ["Merged the copy site", "Merged the copy pricing"]
+
+
+def test_a_merged_copy_is_gone_with_its_branch(kept):
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    work_in(one, "prices.md", "Sponge 11\n", "Sponge up")
+    copies.merge_copy(str(kept), "pricing")
+
+    assert not Path(one).exists()
+    assert not any("joyfillia" in branch for branch in branches(kept))
+    assert names(kept) == []
+    assert git(kept, "worktree", "list", "--porcelain").count("worktree ") == 1
+    with pytest.raises(LookupError):
+        copies.merge_copy(str(kept), "pricing")
+
+
+def test_a_copy_with_nothing_new_is_removed_without_a_save(kept):
+    copies.make_copy(str(kept), "idle")
+    before = git(kept, "rev-parse", "HEAD")
+    done = copies.merge_copy(str(kept), "idle")
+    assert done["merged"] is True and done["removed"] is True
+    assert git(kept, "rev-parse", "HEAD") == before and names(kept) == []
+
+
+def test_file_names_that_look_like_options_merge_as_files(kept):
+    one = copies.make_copy(str(kept), "odd")["path"]
+    (Path(one) / "-rf").write_text("not an option\n", encoding="utf-8")
+    (Path(one) / "--help").write_text("nor this\n", encoding="utf-8")
+    history.save(one, "Odd names")
+
+    assert copies.merge_copy(str(kept), "odd")["merged"] is True
+    assert (kept / "-rf").read_text(encoding="utf-8") == "not an option\n"
+    assert (kept / "--help").read_text(encoding="utf-8") == "nor this\n"
+    assert (kept / "prices.md").exists() and git(kept, "status", "--porcelain") == ""
+
+
+def test_a_merge_is_refused_while_the_folder_has_unsaved_changes(kept):
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    work_in(one, "prices.md", "Sponge 11\n", "Sponge up")
+    (kept / "notes.md").write_text("mine", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="unsaved changes"):
+        copies.merge_copy(str(kept), "pricing")
+    assert (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 10\nCarrot 12\nLemon 14\n"
+    assert names(kept) == ["pricing"]
+
+
+def test_a_copy_with_unsaved_work_is_not_merged_or_removed_unless_asked_to_save_it(kept):
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    (Path(one) / "prices.md").write_text("Sponge 11\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="unsaved changes"):
+        copies.merge_copy(str(kept), "pricing")
+    assert (Path(one) / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n"
+    assert copies.copies(str(kept))["copies"][0]["unsaved"] is True
+
+    assert copies.merge_copy(str(kept), "pricing", line="Sponge up")["merged"] is True
+    assert (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n"
+
+
+# ── a clash ───────────────────────────────────────────────────────────────────
+
+
+def as_it_is(folder) -> dict:
+    """Everything a merge could change in the folder: every file's bytes, `git status`, the list of
+    staged files, the last save, and any sign of a merge under way."""
+    dot = Path(folder) / ".git"
+    return {
+        "files": everything(folder),
+        "status": git(folder, "status", "--porcelain", "--untracked-files=all"),
+        "index": (dot / "index").read_bytes(),
+        "head": git(folder, "rev-parse", "HEAD"),
+        "branch": git(folder, "symbolic-ref", "HEAD"),
+        "merging": sorted(name for name in os.listdir(dot) if name.startswith(("MERGE", "AUTO_MERGE", "ORIG_HEAD"))),
+    }
+
+
+def two_copies_on_the_same_line(kept):
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    two = copies.make_copy(str(kept), "discount")["path"]
+    work_in(one, "prices.md", "Sponge 11\nCarrot 12\nLemon 14\n", "Sponge up")
+    work_in(two, "prices.md", "Sponge 9\nCarrot 12\nLemon 14\n", "Sponge down")
+    return one, two
+
+
+def test_two_copies_on_the_same_lines_stop_at_the_second_and_leave_the_folder_exactly_as_before(kept):
+    _, two = two_copies_on_the_same_line(kept)
+    assert copies.merge_copy(str(kept), "pricing")["merged"] is True
+    before = as_it_is(kept)
+
+    stopped = copies.merge_copy(str(kept), "discount")
+
+    assert stopped["merged"] is False and stopped["removed"] is False
+    assert as_it_is(kept) == before
+    assert before["status"] == "" and before["merging"] == []
+    assert stopped["clash"] == [{
+        "path": "prices.md",
+        "folder": {"is": "text", "text": "Sponge 11\nCarrot 12\nLemon 14\n"},
+        "copy": {"is": "text", "text": "Sponge 9\nCarrot 12\nLemon 14\n"},
+    }]
+    # The copy and its work are kept.
+    assert names(kept) == ["discount"]
+    assert copies.copies(str(kept))["copies"][0]["unmerged"] == 1
+    assert (Path(two) / "prices.md").read_text(encoding="utf-8") == "Sponge 9\nCarrot 12\nLemon 14\n"
+
+
+def test_a_clash_is_not_settled_by_the_folders_own_merge_rules(kept):
+    # A rule that would quietly keep both sides, and git's memory of past clashes, both turned on.
+    (kept / ".gitattributes").write_text("* merge=union\n", encoding="utf-8")
+    history.save(str(kept), "Merge rules")
+    git(kept, "config", "rerere.enabled", "true")
+    git(kept, "config", "rerere.autoUpdate", "true")
+    two_copies_on_the_same_line(kept)
+    copies.merge_copy(str(kept), "pricing")
+    before = as_it_is(kept)
+
+    stopped = copies.merge_copy(str(kept), "discount")
+
+    assert stopped["merged"] is False and [one["path"] for one in stopped["clash"]] == ["prices.md"]
+    assert as_it_is(kept) == before
+
+
+def test_a_clash_where_one_side_removed_the_file_says_so(kept):
+    one = copies.make_copy(str(kept), "gone")["path"]
+    two = copies.make_copy(str(kept), "kept")["path"]
+    (Path(one) / "prices.md").unlink()
+    history.save(one, "No prices")
+    work_in(two, "prices.md", "Sponge 9\n", "Sponge down")
+    copies.merge_copy(str(kept), "gone")
+
+    stopped = copies.merge_copy(str(kept), "kept")
+    assert stopped["clash"] == [{"path": "prices.md", "folder": {"is": "removed", "text": None},
+                                 "copy": {"is": "text", "text": "Sponge 9\n"}}]
+    assert not (kept / "prices.md").exists()
+
+
+def test_a_merge_never_overwrites_a_file_the_folder_does_not_keep(kept):
+    (kept / ".gitignore").write_text(".env\n", encoding="utf-8")
+    history.save(str(kept), "Ignore keys")
+    (kept / ".env").write_text("the Owner's own\n", encoding="utf-8")
+    one = copies.make_copy(str(kept), "keys")["path"]
+    (Path(one) / ".gitignore").write_text("", encoding="utf-8")
+    work_in(one, ".env", "a worker's\n", "Keys file")
+    before = as_it_is(kept)
+
+    with pytest.raises(ValueError, match="in the way"):
+        copies.merge_copy(str(kept), "keys")
+
+    assert as_it_is(kept) == before
+    assert (kept / ".env").read_text(encoding="utf-8") == "the Owner's own\n"
+    assert names(kept) == ["keys"]
+
+
+def test_a_merge_never_replaces_a_kept_out_file_that_stands_where_a_folder_must_go(kept):
+    (kept / ".gitignore").write_text("build\n", encoding="utf-8")
+    history.save(str(kept), "Ignore build")
+    (kept / "build").write_text("the Owner's notes\n", encoding="utf-8")
+    one = copies.make_copy(str(kept), "build")["path"]
+    (Path(one) / ".gitignore").write_text("", encoding="utf-8")
+    work_in(one, "build/out.txt", "made\n", "Build output")
+    before = as_it_is(kept)
+
+    with pytest.raises(ValueError, match="in the way"):
+        copies.merge_copy(str(kept), "build")
+    assert as_it_is(kept) == before
+
+
+# ── keeping work safe ─────────────────────────────────────────────────────────
+
+
+def test_an_unmerged_copy_is_still_listed_after_the_module_is_loaded_again(kept):
+    import importlib
+
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    work_in(one, "prices.md", "Sponge 11\n", "Sponge up")
+    (Path(one) / "draft.md").write_text("not saved yet", encoding="utf-8")
+
+    again = importlib.reload(copies)
+    listed = again.copies(str(kept))["copies"]
+    assert [(c["name"], c["unmerged"], c["unsaved"]) for c in listed] == [("pricing", 1, True)]
+
+
+@pytest.mark.parametrize("yes", [None, False, "yes", 1, "true"])
+def test_throwing_a_copy_away_is_refused_without_an_explicit_yes(kept, yes):
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    work_in(one, "prices.md", "Sponge 11\n", "Sponge up")
+    with pytest.raises(ValueError, match="yes"):
+        copies.throw_away(str(kept), "pricing", yes)
+    assert Path(one).is_dir() and names(kept) == ["pricing"]
+    assert "refs/heads/joyfillia/pricing" in branches(kept)
+
+
+def test_throwing_a_copy_away_with_the_yes_removes_it_and_its_branch_even_with_unsaved_work(kept):
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    work_in(one, "prices.md", "Sponge 11\n", "Sponge up")
+    (Path(one) / "draft.md").write_text("not saved yet", encoding="utf-8")
+    before = everything(kept)
+
+    assert copies.throw_away(str(kept), "pricing", True) == {"thrown_away": "pricing"}
+
+    assert not Path(one).exists() and names(kept) == []
+    assert not any("joyfillia" in branch for branch in branches(kept))
+    assert everything(kept) == {path: held for path, held in before.items() if not path.startswith(".worktrees/")}
+    with pytest.raises(LookupError):
+        copies.throw_away(str(kept), "pricing", True)
+
+
+# ── the threat note ───────────────────────────────────────────────────────────
+
+
+def plant_hooks(folder, marker) -> None:
+    """Hooks in the folder's history that would write `marker` if git ran them."""
+    hooks = Path(folder) / ".git" / "hooks"
+    hooks.mkdir(exist_ok=True)
+    for name in ("post-checkout", "post-merge", "reference-transaction", "pre-commit", "post-commit", "post-rewrite", "pre-auto-gc"):
+        hook = hooks / name
+        hook.write_text(f"#!/bin/sh\necho {name} >> '{Path(marker).as_posix()}'\n", encoding="utf-8", newline="\n")
+        hook.chmod(0o755)
+
+
+def test_no_hook_of_the_shared_history_runs_when_copies_are_made_merged_or_thrown_away(kept, tmp_path):
+    marker = tmp_path / "ran.txt"
+    plant_hooks(kept, marker)
+
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    two = copies.make_copy(str(kept), "site")["path"]
+    work_in(one, "prices.md", "Sponge 11\n", "Sponge up")
+    work_in(two, "site/index.html", "<h1>New</h1>\n", "Title")
+    copies.merge_copy(str(kept), "pricing")
+    copies.merge_copy(str(kept), "site")
+    copies.make_copy(str(kept), "spare")
+    copies.throw_away(str(kept), "spare", True)
+    assert not marker.exists()
+
+    # The hooks are real: git run plainly does run them.
+    git(kept, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "plain")
+    assert marker.exists()
+
+
+def test_a_copy_whose_own_settings_could_start_a_program_is_refused(kept, tmp_path):
+    marker = tmp_path / "ran.txt"
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    work_in(one, "prices.md", "Sponge 11\n", "Sponge up")
+    git(kept, "config", "extensions.worktreeConfig", "true")
+    git(kept, "config", "--worktree", "user.name", "Owner")  # the folder's own, harmless
+    git(one, "config", "--worktree", "core.fsmonitor", f"echo x >> '{marker.as_posix()}'")
+
+    for call in (lambda: copies.copies(str(kept)), lambda: copies.merge_copy(str(kept), "pricing"),
+                 lambda: copies.throw_away(str(kept), "pricing", True)):
+        with pytest.raises(ValueError, match="could start a program"):
+            call()
+    assert not marker.exists()
+    assert Path(one).is_dir() and (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 10\nCarrot 12\nLemon 14\n"
+
+
+def test_a_filter_in_the_shared_settings_is_refused_before_a_copy_is_made_or_merged(kept, tmp_path):
+    marker = tmp_path / "ran.txt"
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    work_in(one, ".gitattributes", "* filter=evil\n", "Attributes")
+    git(kept, "config", "filter.evil.clean", f"echo x >> '{marker.as_posix()}'; cat")
+
+    with pytest.raises(ValueError, match="could start a program"):
+        copies.make_copy(str(kept), "other")
+    with pytest.raises(ValueError, match="could start a program"):
+        copies.merge_copy(str(kept), "pricing")
+    assert not marker.exists() and not (kept / ".worktrees" / "other").exists()
+
+
+def test_a_copy_whose_history_was_pointed_elsewhere_is_not_used(kept, tmp_path):
+    other = tmp_path / "Other"
+    other.mkdir()
+    git(other, "init", "-q")
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    with open(Path(one) / ".git", "r+", encoding="utf-8") as pointer:  # hidden on Windows: written in place
+        pointer.write(f"gitdir: {(other / '.git').as_posix()}\n")
+        pointer.truncate()
+
+    listed = copies.copies(str(kept))["copies"]
+    assert [(c["name"], c["usable"]) for c in listed] == [("pricing", False)]
+    with pytest.raises(ValueError, match="no longer belongs"):
+        copies.merge_copy(str(kept), "pricing")
+    with pytest.raises(ValueError, match="no longer belongs"):
+        copies.throw_away(str(kept), "pricing", True)
+    assert git(other, "for-each-ref") == ""
+
+
+def link_folder(link: Path, target: Path) -> bool:
+    """A link from `link` to the folder `target`: a junction on Windows, else a symbolic link."""
+    try:
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+        return True
+    except (ImportError, OSError):
+        pass
+    try:
+        os.symlink(target, link, target_is_directory=True)
+        return True
+    except OSError:
+        return False
+
+
+def test_a_copy_is_never_made_outside_the_workspaces_folder(kept, tmp_path):
+    outside = tmp_path / "Outside"
+    outside.mkdir()
+    if not link_folder(kept / ".worktrees", outside):
+        pytest.skip("this computer allows no link to a folder")
+
+    with pytest.raises(ValueError, match="outside"):
+        copies.make_copy(str(kept), "pricing")
+    assert list(outside.iterdir()) == []
+    assert not any("joyfillia" in branch for branch in branches(kept))
+
+
+def test_a_workspace_folder_that_is_itself_a_copy_makes_no_copies(kept):
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    with pytest.raises(ValueError, match="itself a copy"):
+        copies.make_copy(one, "inner")
+    assert not (Path(one) / ".worktrees").exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows keeps a file in use from being removed")
+def test_a_merged_copy_that_cannot_be_removed_yet_is_kept_locked_and_said_so(kept):
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    work_in(one, "prices.md", "Sponge 11\n", "Sponge up")
+    with open(Path(one) / "prices.md", "rb"):
+        done = copies.merge_copy(str(kept), "pricing")
+    assert done["merged"] is True and done["removed"] is False and "could not be removed" in done["note"]
+    assert (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n"
+    assert [(c["name"], c["unmerged"]) for c in copies.copies(str(kept))["copies"]] == [("pricing", 0)]
+    assert "locked" in git(kept, "worktree", "list", "--porcelain")
+    # Merging it again removes it.
+    assert copies.merge_copy(str(kept), "pricing")["removed"] is True and names(kept) == []
+
+
+# ── the doors ─────────────────────────────────────────────────────────────────
+
+
+def load_api():
+    """The web API file, imported by itself the way the engine imports it."""
+    import importlib.util
+    import sys
+
+    from conftest import ADDON_DIR
+
+    spec = importlib.util.spec_from_file_location("copies_api_under_test", ADDON_DIR / "dashboard" / "plugin_api.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def client(root, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    app = FastAPI()
+    app.include_router(load_api().router, prefix="/api/plugins/joybot")
+    with TestClient(app) as started:
+        started.base_url = str(started.base_url) + "/api/plugins/joybot"
+        yield started
+
+
+def test_the_copy_doors_make_list_merge_and_throw_away(client, kept):
+    made = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(kept)}).json()["workspace"]
+    ask = {"workspace_id": made["id"]}
+
+    one = client.post("/folders/history/copies/make", json={**ask, "name": "pricing"}).json()["copy"]
+    client.post("/folders/history/copies/make", json={**ask, "name": "spare"})
+    work_in(one["path"], "prices.md", "Sponge 11\n", "Sponge up")
+    listed = client.post("/folders/history/copies/list", json=ask).json()["copies"]
+    assert [(c["name"], c["unmerged"]) for c in listed] == [("pricing", 1), ("spare", 0)]
+
+    merged = client.post("/folders/history/copies/merge", json={**ask, "name": "pricing"}).json()
+    assert merged["merged"] is True and merged["clash"] == []
+    assert (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n"
+
+    refused = client.post("/folders/history/copies/throw-away", json={**ask, "name": "spare", "yes": "yes"})
+    assert refused.status_code == 422 and "yes" in refused.json()["detail"]
+    thrown = client.post("/folders/history/copies/throw-away", json={**ask, "name": "spare", "yes": True})
+    assert thrown.json() == {"thrown_away": "spare"}
+    assert client.post("/folders/history/copies/list", json=ask).json() == {"copies": []}
+
+
+def test_the_copy_doors_refuse_what_is_not_a_workspaces_folder_or_not_a_good_name(client, kept):
+    for door in ["make", "list", "merge", "throw-away"]:
+        assert client.post(f"/folders/history/copies/{door}", json={"workspace_id": 999}).status_code == 404
+    made = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(kept)}).json()["workspace"]
+    for wrong in ["--output=x", "-rf", "../up", 5]:
+        answer = client.post("/folders/history/copies/make", json={"workspace_id": made["id"], "name": wrong})
+        assert answer.status_code == 422 and "name" in answer.json()["detail"]
+    assert client.post("/folders/history/copies/merge", json={"workspace_id": made["id"], "name": "none"}).status_code == 404
+    assert not (kept / ".worktrees").exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows keeps a file in use from being removed")
+def test_a_copy_in_use_is_not_thrown_away_and_stays_whole(kept):
+    one = copies.make_copy(str(kept), "pricing")["path"]
+    work_in(one, "prices.md", "Sponge 11\n", "Sponge up")
+    with open(Path(one) / "prices.md", "rb"):
+        with pytest.raises(ValueError, match="using its files"):
+            copies.throw_away(str(kept), "pricing", True)
+    assert [(c["name"], c["unmerged"], c["usable"]) for c in copies.copies(str(kept))["copies"]] == [("pricing", 1, True)]
+    assert "locked" in git(kept, "worktree", "list", "--porcelain")
+    assert copies.throw_away(str(kept), "pricing", True) == {"thrown_away": "pricing"}
