@@ -100,3 +100,10 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Fix:** put Git's own bash first on the PATH in the shell that commits (`$env:PATH = "C:\Program Files\Git\bin;" + $env:PATH`), then commit from the activated PowerShell. Never skip the hook.
 - **Spot it early:** `Get-Command bash` names `System32` or `WindowsApps`.
 
+## The engine's tidy-up can archive a copy of a folder
+
+- **Symptom:** a copy with unmerged work drops out of Joyfillia's list of copies.
+- **Cause:** where the engine's own copy feature was ever used in a Workspace's folder, the engine's tidy-up also looks at Joyfillia's copies there, takes Joyfillia's lock for an abandoned one, and archives a copy left untouched for 72 hours. It is archived, not deleted, and kept 30 days by default (brief 010).
+- **Fix:** bring the copy back from the engine's archive before the 30 days pass; nothing in Joyfillia does this yet.
+- **Spot it early:** a copy that was listed yesterday and is not today, in a folder where the engine's copies were used.
+
