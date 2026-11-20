@@ -29,7 +29,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from . import outside as sends
-from .history import UNSAFE_SETTINGS
 
 WRITERS = ("write_file", "patch")
 """The tools that change a file and name it."""
@@ -114,8 +113,8 @@ def _moved_histories(path: str, folder: str) -> list[str]:
         try:
             with open(os.path.join(here, ".git"), encoding="utf-8", errors="replace") as file:
                 pointer = _GITDIR.search(file.read(4096))
-        except OSError:
-            continue  # no `.git` file here: none, or a folder
+        except (OSError, ValueError):
+            continue  # no `.git` file here: none, a folder, or a name that cannot be read (held by `_history_at`)
         if pointer:
             target = os.path.normpath(os.path.join(here, pointer.group(1)))
             if inside(target, folder):
@@ -124,8 +123,9 @@ def _moved_histories(path: str, folder: str) -> list[str]:
 
 
 def _history_at(path: str, folder: str) -> bool:
-    """Whether `path` is in the folder's hidden history, by its name or where a `.git` file points."""
-    if in_history(path, folder):
+    """Whether `path` is in the folder's hidden history, by its name or where a `.git` file points.
+    A path that cannot be read (a NUL in it) is taken as in it: it is held, never let through."""
+    if "\x00" in path or in_history(path, folder):
         return True
     return inside(path, folder) and any(inside(path, moved) for moved in _moved_histories(path, folder))
 
@@ -166,11 +166,15 @@ class Outside:
 
     def refusal(self) -> str:
         if self.history:
+            what = {
+                "folder": f"{self.path} is in the hidden history of that folder, so it is",
+                "you": f"{self.path} holds git's settings for you, so it is",
+                "everyone": "Git's settings for every user of this PC are",
+            }[self.whose]
             return (
                 f'JoyBot: this work is in the Workspace "{self.workspace}", whose folder is {self.folder}. '
-                f"{self.path} is {_WHAT[self.whose].replace('this folder', 'that folder')}, so it is not "
-                "changed from here without the Owner. Tell the Owner what you wanted to change there and "
-                "why; do not try another way to change it."
+                f"{what} not changed from here without the Owner. Tell the Owner what you wanted to "
+                "change there and why; do not try another way to change it."
             )
         return refusal_text(self.workspace, self.folder, self.path)
 
@@ -597,14 +601,25 @@ class _GitWrite:
     risky: bool = True
 
 
-def _unsafe_key(key: str) -> bool:
+SAFE_SETTINGS = (
+    "user.name", "user.email", "pull.rebase", "pull.ff", "init.defaultbranch", "core.autocrlf", "core.eol",
+    "core.ignorecase", "core.safecrlf", "merge.ff", "push.default", "push.autosetupremote", "fetch.prune",
+    "color.*", "branch.*.remote", "branch.*.merge",
+)
+"""The settings of a folder's own history an Agent may write without asking: none starts a program or
+points git somewhere else. Every other key waits for the Owner, as `alias.*` and `pager.*` must (a
+list of the bad ones always misses one). Matched without regard to capitals; `*` is any part of a name."""
+
+
+def _safe_key(key: str) -> bool:
     lowered = key.lower()
-    return any(fnmatch.fnmatchcase(lowered, unsafe) for unsafe in UNSAFE_SETTINGS)
+    return any(fnmatch.fnmatchcase(lowered, safe) for safe in SAFE_SETTINGS)
 
 
-def _unsafe_section(section: str) -> bool:
+def _safe_section(section: str) -> bool:
+    """Whether every key a whole section can hold is on the list (`color`, `color.diff`)."""
     lowered = section.lower()
-    return any(unsafe.startswith(lowered + ".") or fnmatch.fnmatchcase(lowered + ".x", unsafe) for unsafe in UNSAFE_SETTINGS)
+    return any(safe.endswith(".*") and fnmatch.fnmatchcase(lowered + ".x", safe) for safe in SAFE_SETTINGS)
 
 
 def _git(command: _Command, base: str) -> list[_GitWrite]:
@@ -632,8 +647,7 @@ def _git(command: _Command, base: str) -> list[_GitWrite]:
         return found
     verb, rest = words[index].lower(), words[index + 1:]
     if verb == "config":
-        written = _config_written(rest, where, git_dir, command.fed)
-        return found + ([written] if written else [])
+        return found + _config_writes(rest, where, git_dir, command.fed)
     for at, word in enumerate(rest):
         flag, eq, value = word.partition("=")
         following = rest[at + 1] if at + 1 < len(rest) else ""
@@ -700,11 +714,21 @@ def _config_written(rest: list[str], where: str, git_dir: str | None, fed: bool)
     if not keys:
         risky = True
     elif section:
-        risky = risky or _unsafe_section(keys[0])
+        risky = risky or not _safe_section(keys[0])
     else:
-        risky = risky or _unsafe_key(keys[0])
+        risky = risky or not _safe_key(keys[0])
     place = target or os.path.normpath(os.path.join(git_dir or os.path.join(where, ".git"), "config"))
     return _GitWrite(place, "settings", risky=risky or fed)
+
+
+def _config_writes(rest: list[str], where: str, git_dir: str | None, fed: bool) -> list[_GitWrite]:
+    """`_config_written`, and a `--file` it writes judged by its place too: config text written
+    over a hook or `.git/HEAD` is a change in the history whatever the key."""
+    written = _config_written(rest, where, git_dir, fed)
+    if written is None:
+        return []
+    named = written.kind == "settings" and any(word.split("=", 1)[0] in ("-f", "--file") for word in rest)
+    return [written] + ([_GitWrite(written.place, "judge")] if named else [])
 
 
 def _git_writes(args: Any, base: str) -> list[_GitWrite]:

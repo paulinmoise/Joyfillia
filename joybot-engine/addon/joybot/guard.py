@@ -626,7 +626,8 @@ def before_tool(**kwargs: Any) -> dict | None:
             args = kwargs.get("args") or {}
             body = held.explained()
             if send is not None:
-                body += "\nIt also sends something outside: " + summary(send)
+                # First, so that a long path cut at the card's length cannot push it off the card.
+                body = "It also sends something outside: " + summary(send) + "\n" + body
             typed = args.get("command") if tool_name == "terminal" else args.get("data") if tool_name == "process_manage" else None
             send = Send(
                 kind="folder", to=held.path, subject="", body=body,
