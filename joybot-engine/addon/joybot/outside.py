@@ -33,6 +33,7 @@ class Send:
     subject: str         # '' when there is none
     body: str            # what is sent, as far as the call shows it
     command: str         # the raw command or the tool's name and arguments, for the Owner to read
+    headline: str = ""   # for a change in a folder: what it is, when "Change <place>" does not say it
 
 
 # ── reading a command line ───────────────────────────────────────────────────
@@ -699,6 +700,8 @@ def _cut(text: str, most: int) -> str:
 def _where(send: Send) -> str:
     to = _one_line(send.to)
     if send.kind == "folder":
+        if send.headline.strip():
+            return _one_line(send.headline)
         return f"Change {to}" if to else "Change outside the folder"
     what = _KINDS.get(send.kind) or send.command.split(" ", 1)[0] or "Tool"
     return f"{what} to {to}" if to else what
@@ -708,6 +711,8 @@ def summary(send: Send, redact: Callable[[str], str] | None = None) -> str:
     """One line saying what goes where: "Email to anna@example.com: Quote for 40 boxes".
     Secrets are hidden before the line is cut, so no part of one is left at the cut."""
     subject = _one_line(send.subject)
+    if send.kind == "folder" and send.headline.strip() and send.to.strip():
+        subject = subject or _one_line(send.to)  # the headline does not name the place: the line does
     line = f"{_where(send)}: {subject}" if subject else _where(send)
     if redact is not None:
         line = _checked(line, redact)

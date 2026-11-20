@@ -301,6 +301,8 @@ Ruling (made for the Owner): reading an Agent's command is a tripwire, not the w
 
 Ruling (made for the Owner): Save and share is accepted with its feet inside the white card, where the drawing puts them below it on the glass. The job that adds "Share them" and "Ask for a review" to that foot moves it. Rejected: sending 008 back for a look that the next job redraws anyway. Cost if wrong: one small layout change later.
 
+Ruling (made for the Owner): the history check after an Agent's tool call (011) compares each call's own before and after, hashes the hook and config files, and answers its card through a new door wired to the existing Approve and Decline, with no new look; a held card is not closed when the engine restarts. Rejected: times and sizes only (an overwrite of the same size slips through), and a card the Owner cannot answer. Cost if wrong: a few small files read on every tool call in a Workspace with a history.
+
 ## Open
 
 - Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.
