@@ -270,3 +270,49 @@ describe('Approvals', () => {
     expect(detail().getByText('Not shown by the request')).toBeTruthy()
   })
 })
+
+describe('Approvals: cards about a folder hidden history', () => {
+  const OUTSIDE = request({
+    callId: 'f1',
+    kind: 'folder',
+    summary: 'Change C:/Other/notes.txt',
+    to: 'C:/Other/notes.txt'
+  })
+  const ASKS = request({
+    callId: 'f2',
+    kind: 'folder',
+    summary: 'An Agent wants to change the hidden history of this folder: C:/Work/.git/config',
+    to: 'C:/Work/.git/config'
+  })
+  const HELD = request({
+    callId: 'f3',
+    kind: 'folder',
+    hold: true,
+    summary: "Something appeared in this folder's hidden history that would make git run a program: .git/hooks/pre-commit",
+    to: ''
+  })
+
+  it("says an Agent wants to change the folder's hidden history, with the tag Hidden history", () => {
+    show({ waiting: [ASKS] })
+
+    expect(screen.getByRole('heading', { name: "Frank wants to change this folder's hidden history" })).toBeTruthy()
+    expect(waitingList().getByText('Hidden history')).toBeTruthy()
+    expect(screen.queryByText('Outside the folder')).toBeNull()
+  })
+
+  it('says something appeared, and names no Agent as wanting anything, on a held card', () => {
+    show({ waiting: [HELD] })
+
+    expect(screen.getByRole('heading', { name: "Something appeared in this folder's hidden history" })).toBeTruthy()
+    expect(waitingList().getByText('Hidden history')).toBeTruthy()
+    expect(screen.queryByText(/wants to/)).toBeNull()
+    expect(screen.queryByText('Outside the folder')).toBeNull()
+  })
+
+  it('keeps its words for a change outside the folder', () => {
+    show({ waiting: [OUTSIDE] })
+
+    expect(screen.getByRole('heading', { name: 'Frank wants to change this' })).toBeTruthy()
+    expect(waitingList().getByText('Outside the folder')).toBeTruthy()
+  })
+})

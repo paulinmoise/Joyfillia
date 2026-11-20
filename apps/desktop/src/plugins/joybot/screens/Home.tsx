@@ -2,7 +2,7 @@ import { type FormEvent, type ReactNode, useRef, useState } from 'react'
 
 import { faceOf, type JoyAgent } from '../agents'
 import type { ApprovalRequest } from '../books/api'
-import { budgetReasons, unpricedReason } from '../books/model'
+import { budgetReasons, historyHead, unpricedReason } from '../books/model'
 import { type Answers, useAnswers } from '../books/useAnswers'
 import { useApprovals, useSpend } from '../books/useBooks'
 import { useNow } from '../clock'
@@ -312,7 +312,7 @@ function WaitingRequest({ answers, from, request }: { answers: Answers; from: Jo
       <Mascot mood="waiting" name={from?.mascot ?? faceOf(request.agentId)} size={44} />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div className="flex flex-col gap-0.5">
-          <div className="text-body-lg leading-[21px] font-bold">{text.needsYou.asks(from?.name ?? request.agentId)}</div>
+          <div className="text-body-lg leading-[21px] font-bold">{historyHead(request, from?.name ?? request.agentId) ?? text.needsYou.asks(from?.name ?? request.agentId)}</div>
           <div className="line-clamp-2 text-small break-words text-ink-quiet">{request.summary}</div>
         </div>
         <div className="flex flex-wrap items-center gap-2">

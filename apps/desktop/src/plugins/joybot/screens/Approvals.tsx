@@ -2,7 +2,7 @@ import { type ReactNode, useId, useState } from 'react'
 
 import { faceOf, type JoyAgent } from '../agents'
 import type { ApprovalRequest } from '../books/api'
-import { agoLabel, kindLabel, outcomeLabel } from '../books/model'
+import { agoLabel, historyHead, outcomeLabel, tagLabel } from '../books/model'
 import { type Answers, useAnswers } from '../books/useAnswers'
 import { useApprovals } from '../books/useBooks'
 import { useNow } from '../clock'
@@ -150,7 +150,7 @@ function WaitingCard({
       <span className="flex min-w-0 flex-1 flex-col gap-[5px]">
         <span className="line-clamp-2 text-body-lg leading-[21px] font-bold break-words">{request.summary}</span>
         <span className="flex items-center gap-2">
-          <Tag>{kindLabel(request.kind)}</Tag>
+          <Tag>{tagLabel(request)}</Tag>
           <span className="truncate text-small text-ink-soft">{text.meta(from.name, agoLabel(request.askedAt, now))}</span>
         </span>
       </span>
@@ -209,9 +209,9 @@ function Detail({
         <Mascot mood="waiting" name={from.mascot} size={66} />
         <div className="flex min-w-0 flex-col gap-[3px]">
           <h2 className="font-display text-heading font-semibold tracking-title" id={headingId}>
-            {request.kind === 'folder' ? text.detail.asksChange(from.name) : text.detail.asks(from.name)}
+            {historyHead(request, from.name) ?? (request.kind === 'folder' ? text.detail.asksChange(from.name) : text.detail.asks(from.name))}
           </h2>
-          <p className="text-body break-words text-ink-soft">{kindLabel(request.kind)}</p>
+          <p className="text-body break-words text-ink-soft">{tagLabel(request)}</p>
         </div>
       </div>
 
