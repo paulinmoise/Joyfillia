@@ -99,7 +99,28 @@ Written 21 November 2026 by the worker (Opus 5.5).
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+21 November 2026, Opus 5.5, high. Code in commit `a2612ced92` on `room/004-history-of-a-folder-builder-opus-hig-d4wu`.
+
+**Built.** `history.py`: `ensure_history`, `changes`, `save(folder, line)` (no paths, as approved), `undo_all` (hidden save under `refs/joyfillia/undone/`, then `reset --hard` and `clean -fd`), `bring_back(folder, kept)`, `saves(folder, most=50)` with `shared` and `online`. Six doors under `/folders/history/` (`start`, `changes`, `save`, `undo-all`, `bring-back`, `saves`). VERSION 53 → 54. 25 tests in `test_history.py`, 2 door tests in `test_api.py`; both files were seen failing before the code.
+
+**Threat note → tests** (`test_history.py`): path outside → `test_a_folder_inside_a_larger_history_is_refused…`, `test_a_folder_that_is_not_there_is_refused`, `test_bring_back_refuses_an_id_that_is_not_one_undo_all_kept`, door test `…refuse_what_is_not_a_workspaces_folder…`; `--output=x` / `-rf` → `test_a_file_whose_name_looks_like_an_option…` (listed, saved, undone, brought back, no file `x`); Undo all undone → `test_what_undo_all_took_away_is_hidden…` (byte for byte); settings → `test_the_owners_git_settings_are_the_same_before_and_after` (global file and `.git/config`, bytes equal) and `test_a_save_is_made_as_joyfillia…`. Tests point git's global settings at a temporary file; the real ones are never read.
+
+**Checks run here, from the root:**
+1. `pytest test_history.py test_api.py` → `152 passed, 2 skipped in 136.29s`
+2. `pytest joybot-engine/tests` → `1404 passed, 2 skipped in 403.00s` (1,377 + 27). The 2 skipped are mine: names with `*` and `:` cannot exist on Windows.
+3. engine `git diff --stat v0.23.1 …` → printed nothing
+4. `git grep -n "shell=True" -- …history.py` → printed nothing
+- ruff on the four files → `All checks passed!`; commit hook `✓ lint python`
+- `pnpm run typecheck` → no errors; `pnpm run lint` → `0 errors, 380 warnings` (baseline 380)
+- `vitest run --project ui src/plugins/joybot` → `Test Files 63 passed (63)`, `Tests 1028 passed (1028)` (`pnpm install --frozen-lockfile` first: `node_modules` was missing)
+
+**Left out, as agreed.** "Who changed it" per file: the add-on does not know it yet; `changes` has no such field.
+
+**Surprising.**
+- `just ruff` fails from PowerShell (its `bash` resolves to WSL with no `/bin/bash`); ruff run directly and the commit hook both work.
+- The refusal for a missing program names it: "(git)", so the person knows what to install. Strike it if no tool may be named on screen.
+- `test_history.py` takes about 2 minutes on Windows (each git call costs about 0.1 s).
+- Risks kept from the approach: a very large first save can pass the 120 s limit (the next start finishes it); a cut-off call can leave git's lock file (later calls refuse in words); the Owner's commit hooks and signing run on a save.
 
 ## Verification
 
