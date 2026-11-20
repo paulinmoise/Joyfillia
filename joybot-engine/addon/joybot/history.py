@@ -246,6 +246,7 @@ def ensure_history(folder: object) -> bool:
         _run(whole, "init", "-q")
     if _has_a_save(whole):
         return False
+    _refuse_links_outside(whole)
     _run(whole, "add", "-A", "--", ".", slow=True)
     _run(whole, *_identity(whole), "commit", "-q", "--no-verify", "--allow-empty", "-m", FIRST_LINE, slow=True)
     return True
@@ -283,6 +284,7 @@ def undo_all(folder: object) -> dict:
     whole = _with_history(folder)
     if not _changes(whole):
         return {"kept": None}
+    _refuse_links_outside(whole)
     with tempfile.TemporaryDirectory(prefix="joyfillia-undo-") as scratch:
         index = os.path.join(scratch, "index")  # the folder's own list of staged files is not touched
         _run(whole, "read-tree", "HEAD", index=index)

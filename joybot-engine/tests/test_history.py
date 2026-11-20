@@ -542,3 +542,35 @@ def test_a_folder_whose_own_settings_name_an_attributes_file_is_refused(kept, tm
     git(kept, "config", "core.attributesFile", str(tmp_path / "rules"))
     with pytest.raises(ValueError, match="could start a program"):
         history.changes(str(kept))
+
+
+# ── send back 2 of brief 010 ──────────────────────────────────────────────────
+
+
+def _outside_with_a_secret(tmp_path):
+    outside = tmp_path / "Outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("not yours", encoding="utf-8")
+    return outside
+
+
+def test_a_first_save_refuses_a_link_that_leads_outside_the_folder_and_names_it(cakes, tmp_path):
+    outside = _outside_with_a_secret(tmp_path)
+    if not _link_folder(cakes / "jn", outside):
+        pytest.skip("this computer allows no link to a folder")
+    with pytest.raises(ValueError, match="link that leads outside it: jn"):
+        history.ensure_history(str(cakes))
+    no_save = subprocess.run(["git", "-C", str(cakes), "rev-parse", "--verify", "-q", "HEAD"], capture_output=True, check=False)
+    assert no_save.returncode != 0
+    assert (outside / "secret.txt").read_text(encoding="utf-8") == "not yours"
+
+
+def test_undo_all_refuses_a_link_that_leads_outside_the_folder_and_names_it(kept, tmp_path):
+    outside = _outside_with_a_secret(tmp_path)
+    if not _link_folder(kept / "jn", outside):
+        pytest.skip("this computer allows no link to a folder")
+    with pytest.raises(ValueError, match="link that leads outside it: jn"):
+        history.undo_all(str(kept))
+    assert git(kept, "for-each-ref", "refs/joyfillia/") == ""
+    assert "secret" not in git(kept, "log", "--all", "--name-only", "--format=")
+    assert (outside / "secret.txt").read_text(encoding="utf-8") == "not yours"
