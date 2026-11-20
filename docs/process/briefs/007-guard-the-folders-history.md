@@ -67,7 +67,22 @@ Note: `.gitattributes` at the top of the folder can select a filter, but a filte
 
 ## Approach
 
-(The worker writes this, commits it, and stops until it is approved.)
+**The rule (folder.py).** A new `in_history(path, folder)`: the path is inside the Workspace's folder and some part of it *below* the folder is a hidden-history name. A part counts when, lower-cased, with trailing dots and spaces cut and anything from a `:` on cut, it is `.git` or `git~<digits>`. So `.git`, `.GIT`, `.git.`, `.git::$INDEX_ALLOCATION` and the short name `GIT~1` count (all of them reach `.git` on Windows); `.gitignore`, `.gitattributes`, `.github` do not. Any depth, so the `.git` file of a copy or a nested project under the folder counts too.
+
+- `Outside` gets `history: bool = False`. `outside()` keeps its first pass (a place outside the folder wins, unchanged), then a second pass: the first place in the folder's history gives `Outside(..., history=True)`.
+- File tools: the paths Hermes's own resolver gives (it already follows `..` and links), so a link that leads into `.git` is caught.
+- Terminal: the same word positions that are read today (a changing program's words, `cd` and its kin, after an arrow, `workdir`). Today a plain relative word (`.git/config`) is skipped because it cannot lead outside; for this pass such a word is joined to the work's folder, and also followed through links with `os.path.realpath`, and judged by `in_history`. The first pass (`command_paths`) is not changed, so nothing new is held as "outside". One small refactor: the word-walking loop moves into a helper both passes share.
+- Work in no Workspace stays unheld, as today.
+
+**The words.** `explained()` for history: `An Agent wants to change the hidden history of this folder: <path>. This work is in the Workspace "<name>", whose folder is <folder>. A change there can make a program run the next time the history is read.` `refusal()` for history tells the Agent the same and not to try another way. The card keeps `FOLDER_MARK` as its first line and kind `folder`: the screens find the card by that line (`approval.tsx:291`, `hermes.tsx:350`) and screens are out of scope. So the card's first line still says "outside the Workspace's folder", with the plain sentence under it. I think that is acceptable for now; a later screen change can add its own mark. guard.py needs no change: it already uses `held.explained()` and `held.refusal()`.
+
+**Slices, each test first.** (1) `in_history` and the names, with `.gitignore`/`.gitattributes`/`.github` free. (2) File tools through `outside()`: write, patch update/add/delete/move into `.git`, `.GIT`, `./sub/../.git`, a junction to `.git` (made with `_winapi.CreateJunction`, no admin needed), a `.git` file of a copy in a sub-folder. (3) Terminal: `echo x > .git/config`, `Set-Content .git/config`, `cp`/`mv`/`Copy-Item` into `.git/hooks/pre-commit`, `cd .git`, `workdir=.git`, through a junction. (4) The guard: asks with the history words on the card; refused in a Task, unattended and with Approvals off; reading `.git/config` not held. (5) VERSION 55 → 56.
+
+**Risks.** `cd .git` followed by a read is held too (cd is counted as "runs from"); rare and cheap. `realpath` touches the disk once per relative word of a changing command; small.
+
+**Known not to be caught (goes in the report).** A program the Agent writes and runs (`python -c "open('.git/config','w')"`), any program not on the changers list that writes a file it is not told by an arrow, and **`git config core.fsmonitor <program>`**, which writes `.git/config` without naming it. That last one is the easiest way around. **Question for the orchestrator:** may I also hold `git config` when it writes (no `--get`, `--get-all`, `--get-regexp`, `--list`/`-l`, `--show-origin`, `--show-scope`), plus `git -c`/`--config` on `clone`/`init`/`submodule`? That widens "what counts" beyond the brief, so I will not add it without a yes.
+
+**The check.** Done-when 1 and 2 as written, then the fast loop's add-on tests and the engine-untouched diff. Screens are untouched, so typecheck, lint and vitest are not needed; I will run them anyway if asked.
 
 ## Report
 
