@@ -204,7 +204,40 @@ Every line of the threat note gets a test against a bare repository in `tmp_path
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Builder, 21 November 2026. Commits `856ff45bfa` (the work) and `c5f3273d11` (one test without `document`).
+
+**What was built.**
+- `history_online.py`: `status`, `get_latest` and `share`, as in the approach.
+- The three doors under `/folders/history/online/`.
+- In `history.ts`: `onlineStatus`, `getLatest` and `share`.
+- In Save and share: "Get the latest" in the heading, and the foot below the card, which holds the count, "Back to the files" and "Share them". A clash is one sentence naming the files.
+- `ToolPanel.tsx`: two places (Q1). Its own status foot steps aside while Save and share is open.
+- VERSION is 61.
+
+**Tests added.**
+- `test_history_online.py`, 49 tests. Every line of the threat note is tested against a bare repository: tags, other branches and force are never sent; `insteadOf`, `pushurl`, `ext::`, `fd::`, a helper, a proxy, `http.*` and a leading `-` or `!` are refused; unsaved work, a clash and a part-way failure leave the folder as it was; a silent online copy cannot hang the call; a refused sign-in gives one sentence with no token; the 401 test runs on the engine's own app.
+- `SaveAndShare.test.tsx` (7), `history.test.ts` (1), new `ToolPanel.places.test.tsx` (2).
+- No existing test was changed. The only edited line is the import line in `SaveAndShare.test.tsx`.
+
+**Checks run (last lines).**
+- Add-on suite: `2024 passed, 2 skipped in 699.83s`. Afterwards the online tests alone, after lint-only edits: `49 passed`.
+- `pnpm run typecheck`: exit 0. `pnpm run lint`: `380 problems (0 errors, 380 warnings)`, the baseline.
+- `vitest … src/plugins/joybot`: `Test Files 72 passed (72)`, `Tests 1094 passed (1094)`.
+- Engine check: printed nothing.
+- Not run: the full `test:ui` (forbidden here), and the real app (the orchestrator's check).
+
+**Differs from the approach.**
+- The time limit now ends the whole tree of git processes (`_run_reaching`, `taskkill /T`). On Windows, `git` is a launcher. Ending only the launcher left git and its helper holding the output, and the call hung. The hang test caught it.
+- A remote with more than one address is refused: two pushurls would push to both. A single plain `pushurl` is honoured, as the brief reads.
+- The 401 test treats the add-on as enabled (the engine's separate consent gate). The sign-in check under test is not touched.
+
+**Not done.** "Ask for a review" and "Show me both" are not built (Q2). After a successful Get the latest or Share nothing is said: the lists update.
+
+**Surprising.**
+- `history._run` has the same Windows hang on its own time limit. It is not fixed here.
+- Known limit (approach): a program an Agent writes can reach the engine's credentials as the same Windows user.
+- Running Prettier rewrapped existing lines. I restored my six files and applied my edits again, without Prettier.
+- Test-first slip: `history.ts` was written before its test.
 
 ## Verification
 
