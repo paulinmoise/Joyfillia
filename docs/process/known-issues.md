@@ -85,3 +85,10 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** each worktree's `.git` file names the main folder by its path. On 21 November 2026 the main folder was renamed to its new name; the links still named the old one.
 - **Fix:** `git -C <the main folder> worktree repair <each worktree's path>`. It rewrites only the links and touches no work. Then tell each worker to go on, with `room-cli thread tell`. Repair only the worktrees of your own threads.
 - **Spot it early:** `git status` fails in a worktree whose files are all there.
+
+## A temporary copy that installs packages breaks every thread's commit hook
+
+- **Symptom:** a commit prints "Can't find lefthook in PATH" and the hook does not run, in every worktree at once.
+- **Cause:** all worktrees share one `.git/hooks/pre-commit`. Installing packages in a temporary worktree (done on 21 November 2026 to push from a clean copy) rewrote that file to name the temporary folder, which was then deleted.
+- **Fix:** from the main folder, `node_modules\.bin\lefthook.cmd install`. Then tell any worker whose commit skipped the hook; run its lint on that diff before accepting it.
+- **Spot it early:** after removing a temporary worktree, look at the path inside `.git/hooks/pre-commit`. Better: push from a worker's or the orchestrator's own worktree, and install nothing in a temporary one.
