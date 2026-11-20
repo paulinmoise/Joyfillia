@@ -68,7 +68,20 @@ The look on the real app is checked by the orchestrator, beside JF-03.
 
 ## Approach
 
-(The worker writes this, commits it, and stops until it is approved.)
+**Files.** Add-on: `store.py` (migration 12: table `roadmap_cards` with id, workspace_id, title, text, column, priority, area, agent, session_id, created_by, created_at, updated_at; CHECKs on column and priority; index by workspace), new `roadmap.py` (`Roadmap(store)`: list/add/change/move/delete for the Owner; `for_agent(agent, workspaces)` that sees only the Workspaces the Agent is a Member of and changes only cards it is on), doors in `plugin_api.py`: `GET /roadmap/{workspace_id}`, `POST /roadmap/{workspace_id}/cards`, `PATCH /roadmap/cards/{id}`, `DELETE /roadmap/cards/{id}`, `POST /roadmap/cards/{id}/handed` (marks In progress, the Agent and Session). The tool: one `roadmap` tool (`list`, `add`, `move`, `change`) in `roadmap.py`, listed in `get_tool_schemas` and routed in `handle_tool_call` of `addon/joybot/__init__.py` (the only way the add-on gives Agents a tool; that file is not named in "In scope", but "the Agents' tool" cannot be added without it: two lines). Tests `tests/test_roadmap.py` and `tests/test_roadmap_tool.py`. `VERSION` 53 -> 55.
+Desktop: new `roadmap/api.ts`, `roadmap/model.ts` (columns, counts, "N need you"), `screens/Roadmap.tsx` with `Roadmap.test.tsx`, a small `screens/CardDialog.tsx` (new and edit card, "Hand to a Session" with a choice of the Workspace's Agents), i18n words in `i18n/en/` (a new `roadmap.ts` joined where the others are), `plugin.tsx` (route `/roadmap`), `shell/Sidebar.tsx` (a "Roadmap" place above Brain when a Workspace is open, trailing "N in progress"; a `JOYBOT:` comment is not needed, it is the plugin).
+
+**Order of slices.** 1 table + `Roadmap` for the Owner (pytest: cards per Workspace, a Workspace's cards not seen from another, bad column/priority refused). 2 the Agent's rules + tool (pytest: an Agent moves its own card, is refused on a card it is not on, cannot see or add in a Workspace it is not a Member of). 3 doors (pytest through the router, like the existing door tests). 4 page: empty state + "New card", five columns with counts, cards with priority · area and who is on it, Testing with "Try it" / "Send back" and yellow "N need you" (vitest). 5 "Hand to a Session" and "Tidy" (vitest with `startSession` and `sendToChiefOfStaff` stood in for). 6 sidebar place with "N in progress". Then Done when and the fast loop.
+
+**Decisions I will take unless corrected.**
+- *Tidy needs the Chief of Staff to move cards it is not on.* The rule "an Agent moves only cards it is on" then blocks Tidy. I propose: the Chief of Staff (`default`) may move any card of any Workspace, as it acts for the Owner; every other Agent only its own. A ledger ruling.
+- *"Hand to a Session" and the first message.* `newChatInFolder` only puts the words in the new Session's message box; nothing sends them. I propose to open the Session with `startSession(agent, folder, words)` and send the words with the existing sender (`createSender`, the way Home sends), falling back to leaving them in the box with the Owner told, as Home does. The card is marked In progress with that Agent when the press is made; the Session id is stored when the sender gives it.
+- "Try it" opens the card's Session (or a new one in the folder when it has none); "Send back" moves the card to In progress. "Any priority", Search and Inbox in the drawing's top bar: Search and "Any priority" filter on the page; Inbox is the existing one if the Bar has it, else left out (stated in the report).
+- Done shows the last 4 and "N more", as drawn.
+
+**Risks.** Brief 004 also raises `VERSION` and may add a migration: if it adds one, the migration numbers collide at merge (whoever merges second renumbers). The sender on a brand-new Session: Home's comment says a fresh conversation can drop a send while connecting; I reuse its waiting, not a new one. No dependency, no engine folder.
+
+**The check.** Done when 1-3 exactly as written, then the fast loop (typecheck, lint, joybot vitest, pytest, the engine diff).
 
 ## Report
 
