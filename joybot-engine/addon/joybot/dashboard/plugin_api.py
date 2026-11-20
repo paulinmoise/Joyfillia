@@ -406,6 +406,48 @@ def star_a_file(payload: dict = Body(...)) -> dict:
         return {"starred": now}
 
 
+@router.post("/folders/history/start")
+def start_a_folders_history(payload: dict = Body(...)) -> dict:
+    """Give a Workspace's folder a history if it has none, with a first save of what is there."""
+    with _store() as store, _refusals():
+        return {"made": _part("history").ensure_history(_folder_of(store, payload.get("workspace_id")))}
+
+
+@router.post("/folders/history/changes")
+def what_changed_in_a_folder(payload: dict = Body(...)) -> dict:
+    """Each file changed, new or removed since the last save. Nothing is changed, and no history is started."""
+    with _store() as store, _refusals():
+        return _part("history").changes(_folder_of(store, payload.get("workspace_id")))
+
+
+@router.post("/folders/history/save")
+def save_a_folder(payload: dict = Body(...)) -> dict:
+    """Keep every change in a Workspace's folder as one save, with its line."""
+    with _store() as store, _refusals():
+        return {"save": _part("history").save(_folder_of(store, payload.get("workspace_id")), payload.get("line"))}
+
+
+@router.post("/folders/history/undo-all")
+def undo_all_in_a_folder(payload: dict = Body(...)) -> dict:
+    """Bring a Workspace's folder back to its last save. What is taken away is kept, to be brought back."""
+    with _store() as store, _refusals():
+        return _part("history").undo_all(_folder_of(store, payload.get("workspace_id")))
+
+
+@router.post("/folders/history/bring-back")
+def bring_back_what_was_undone(payload: dict = Body(...)) -> dict:
+    """Bring back what one Undo all took away."""
+    with _store() as store, _refusals():
+        return _part("history").bring_back(_folder_of(store, payload.get("workspace_id")), payload.get("kept"))
+
+
+@router.post("/folders/history/saves")
+def saves_of_a_folder(payload: dict = Body(...)) -> dict:
+    """The saves of a Workspace's folder, newest first, each saying whether it is only on this computer."""
+    with _store() as store, _refusals():
+        return _part("history").saves(_folder_of(store, payload.get("workspace_id")), payload.get("most", 50))
+
+
 # ── spending, Budgets and Approval requests ──────────────────────────────────
 
 
