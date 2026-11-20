@@ -154,6 +154,36 @@ The re-check is in `docs/process/briefs/009-review-guard-the-folders-history.md`
 
 Everything else in the re-check stays a written limit in your report. `VERSION` stays 56. Done when is unchanged. This is the last send-back: if a check fails again, stop and report.
 
+#### Report, send back 2
+
+Commit `3ced8d1cff`, after merge `220a654681` of `origin/main` at `1b3e48c332`. That merge had two conflicts. In this brief I kept both sections. In `VERSION`, `main` had 55 (from 005); I kept 56, as the brief says. Nothing else changed in the merge.
+
+- **1 N1.** `folder.SAFE_SETTINGS` holds exactly the allow-list given above. A local `git config` write is free only for those keys. `--remove-section` is free only for a section the list covers in full (`color`). Every other key is held, including `alias.*`, `pager.*`, `user.signingkey`, `remote.*` and `branch.<name>.description`. A `--file`/`-f` target is also judged by its place, so `--file .git/hooks/pre-commit user.name x` and `--file .git/config user.name x` are held. `--global`/`--system` stay held for any key. `history.py` is untouched and no longer imported.
+- **2 N2.** The line "It also sends something outside: …" now comes first in the card's body, before the path. A test with a 700-letter path checks that the send stays on the card.
+- **3 N3.** `_moved_histories` catches `ValueError` along with `OSError`. A path with a NUL in it (file tool, patch, `workdir`) is held as history, and is never let through. A test checks this through the guard as well.
+- **4.** The refusals now read, for example: "<path> is in the hidden history of that folder, so it is not changed…", "<path> holds git's settings for you…" and "Git's settings for every user of this PC are not changed…". Each says it once.
+- **Tests:** 50 new cases. Three of my send back 1 cases changed because N1 changes their answer: `--file .git/config user.name X` and `--remove-section user` are now held and moved to the N1 list; `--add remote.origin.fetch` was swapped for `--add color.diff.meta`.
+
+**Written limits:** everything in the re-check outside N1 to N3, plus my own list below.
+- **F4:** archives and whole-folder copies into the folder.
+- **Wrappers not looked through:** `doas`, `gsudo`, `runas`, `busybox`, `script -c`, `flock`, `unbuffer`, `watch`, `chroot`, `parallel`, `builtin cd`.
+- **Code run in ways not read:** `Invoke-Expression`/`iex`, `& { }`, `ForEach-Object { }`, `Invoke-Command`, `eval`, a pipe into a shell, `bash <<<`, `-File`, `-EncodedCommand`, and `sc` as `Set-Content`.
+- **Paths that are built or hidden:** `(Join-Path …)`, joined strings, a path in a variable.
+- **Writers not read:** `sort -o`, `pip install -t`, `npm --prefix`, `zip`/`7z a`/`Compress-Archive` into `.git`, `scp`, `xz`, bundled short flags (`curl -sSo`), and `echo k v | xargs git config`.
+- **Typed in pieces:** text typed into a running shell is read one piece at a time.
+- **`.git` file not followed:** a nested copy's `.git` file that points outside that copy.
+- **Over-held:**
+  - `tar -czf x.tgz .git`, `sed -n p .git/config`, `cd .git && ls`, `GIT_DIR=.git git status`.
+  - Any setting not on the list.
+  - A NUL path gets the history card even when it is not in `.git`.
+- **Free:** `rm -rf .*` can delete `.git`, but it plants nothing.
+- **Wording:** the guard's "declined/ran out" notes still say "outside the Workspace's folder".
+
+Checks, 21 Nov 2026, on `3ced8d1cff`:
+- `& $env:__HERMES_TEST_PYTHON -m pytest joybot-engine/tests -q -p no:cacheprovider` → `1830 passed, 2 skipped in 318.19s`. This count includes the tests that came with `main`, so it can't be compared with 1729.
+- `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` → printed nothing.
+- Lint: the committed files pass ruff (`All checks passed!`). The commit went through the hook from the set-up PowerShell, and the hook would have stopped a failing commit.
+
 ## Verification
 
 (The orchestrator writes this.)
