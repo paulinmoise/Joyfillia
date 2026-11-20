@@ -287,6 +287,12 @@ Ruling (made for the Owner): Joyfillia refuses to save, undo or merge in a Works
 
 Ruling (made for the Owner): "Undo all" first keeps what it undoes as a hidden save that the list does not show, so that it can be brought back. Save takes no list of files: no screen asks to save some files only. Cost if wrong: the hidden saves take a little room in the folder's history.
 
+Ruling (made for the Owner): Joyfillia runs git on a Workspace's folder with every setting that can start a program switched off for that call, skips commit hooks, and refuses a folder whose own settings name a program or pull in another file, saying so in plain words. Found by the security review of brief 004 by a second model: an Agent can write the folder's hidden `.git` with an ordinary in-folder edit, and git would then run what it names when the Owner opens "What changed" or presses Save, outside the guard. Rejected: keeping the history in a folder of Joyfillia's own outside the Workspace, which breaks a project that already has its own history and online copy. Cost if wrong: an Owner whose project uses commit hooks gets no hook on Joyfillia's Save, and one whose project sets a filter is refused until it is removed.
+
+Ruling (made for the Owner): an Agent's write inside a Workspace folder's hidden `.git` waits for the Owner's Approval, built first in phase 2. Cost if wrong: the Owner is asked when an Agent works on the history itself by hand, which is rare.
+
+Ruling (made for the Owner): the message when git is missing names it ("git"), so the person knows what to install. It is a free program a person installs, not a company. Cost if wrong: the word is taken out.
+
 ## Open
 
 - Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.

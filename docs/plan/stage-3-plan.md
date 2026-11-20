@@ -21,6 +21,9 @@ Where the code goes:
 
 ## Phase 2. A copy of the folder, and merging it back
 
+First, in the guard: an Agent's write inside a Workspace folder's hidden `.git` waits for the Owner's Approval, like a change outside the folder (review 006, 21 November 2026). A setting planted there would make any program that reads the history, the Owner's own terminal included, run what it names.
+
+
 A copy for one worker, made inside the Workspace's folder; merging a copy back one at a time; a clash stops the merge and leaves the folder exactly as before, with the two versions kept for "Show me both"; a copy with unmerged work is never removed except by "Throw this away" with the Owner's yes; a merged copy is removed.
 
 **Check.** `pytest joybot-engine/tests/test_history_copies.py`: two copies that change different files merge cleanly; two that change the same lines stop, and `git status` of the folder is clean and its files are byte for byte as before; an unmerged copy survives the add-on being loaded again; "throw away" without the yes is refused.

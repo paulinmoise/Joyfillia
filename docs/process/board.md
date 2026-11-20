@@ -9,9 +9,9 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 001 | [The README says where Joyfillia stands today](briefs/001-readme-where-it-stands.md) | Haiku 5.5, low | local, own worktree | thr_ascifkhr2z | merged | four commands in the brief | 20 November 2026, all four pass | `c78bb289c3` |
 | 002 | [What the engine and Joyfillia already have for stage 3](briefs/002-stage-3-ground.md) | Sonnet 5.5, medium | local, own worktree | thr_4pzkz8kj9k | merged | `wc -l` and a `git diff --stat` in the brief | 21 November 2026, passes against the true base `c6cdc4e921` | `2df7770bc6` |
 | 003 | [Why five test files of the engine's app fail in the baseline](briefs/003-five-baseline-failures.md) | Opus 5.5, medium | local, own worktree | thr_hy7zbjgjye | reported | the findings file and a `git diff --stat` in the brief | 21 November 2026, in part: the diff check passes against the true base; the timing proof waits for a quiet computer | |
-| 004 | [The history of a folder (stage 3, phase 1)](briefs/004-history-of-a-folder.md) | Opus 5.5, high | local, own worktree | thr_smdbt3d4wu | reported | four commands in the brief | 21 November 2026, all four pass (1,404 add-on tests); waits for review 006 | `a2612ced92` |
+| 004 | [The history of a folder (stage 3, phase 1)](briefs/004-history-of-a-folder.md) | Opus 5.5, high | local, own worktree | thr_smdbt3d4wu | sent back (1) | four commands in the brief | 21 November 2026, all four passed; review 006 found one must-fix: git obeys settings an Agent can plant in the folder | `a2612ced92` |
 | 005 | [The Roadmap (stage 3, phase 7)](briefs/005-roadmap.md) | Opus 5.5, medium | local, own worktree | thr_2ygwfjudvj | running, approach approved | three checks in the brief, then the real app | | |
-| 006 | [Security review of 004](briefs/006-review-history-of-a-folder.md) | Sonnet 5.5, high | local, own worktree | | briefed | a finding list, heading by heading | | |
+| 006 | [Security review of 004](briefs/006-review-history-of-a-folder.md) | Sonnet 5.5, high | local, own worktree | thr_23cqw86sew | verified | a finding list, heading by heading | 21 November 2026: one must-fix, read and confirmed | |
 
 ## Scheduled jobs
 

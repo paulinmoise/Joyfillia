@@ -50,8 +50,58 @@ Set up first, in PowerShell, from your worktree's root: `. $env:TEMP\joyfillia-w
 
 ## Report
 
-(The worker writes this. 40 lines at most.)
+Copied by the orchestrator from the reviewer's final message, 21 November 2026.
+
+# Vuln 1: Command execution: `joybot-engine/addon/joybot/history.py:61-64` (`_run`), reached by every `/folders/history/*` door in `plugin_api.py`
+
+* Severity: High
+* Category: `command_injection` / privilege escalation (git config and hooks taken from the folder's own `.git`)
+* Confidence: 9/10, from reading the code. I did not run it.
+* Description: `_run` runs `git -C <workspace folder> …` with no override of repo-local config or hooks. `_kept()` only checks that the toplevel is the folder itself. It does not check that `.git` is trusted. Git reads `<folder>/.git/config` and `<folder>/.git/hooks/` and runs what they name:
+  - `core.fsmonitor=<command>` runs on `status`, `add`, `diff` and `reset`.
+  - `filter.<name>.clean` and `.smudge` run when a `.gitattributes` in the folder selects them, on `add -A` and `status`.
+  - `pre-commit` and `commit-msg` hooks run on `git commit`.
+  
+  Brief 004 notes that "the Owner's own commit hooks … are respected". That covers the Owner's hooks, but it also covers hooks that came with the folder's contents.
+* Exploit Scenario: The folder's content is untrusted by the project's own threat model (an Agent, a downloaded project, a cloned or zipped repo).
+  1. An Agent working in a Workspace folder, or a project folder the Owner downloaded or unzipped that already contains `.git`, has `.git/config` with `[core] fsmonitor = <command>`. It could also have `.git/hooks/pre-commit`, or a `.gitattributes` plus a `filter` entry.
+  2. `.git` sits inside the folder, so an Agent can write it with an ordinary file edit. That edit is an ordinary in-folder write and needs no Approval.
+  3. `safe.directory` does not help. The folder belongs to the Owner, and the check only catches folders owned by someone else.
+  4. The Owner opens the changes list (`/folders/history/changes`, which runs `git status`). Or they press Save or Undo all.
+  5. Git runs the planted command as the Owner, outside the Agent's tool guard, Approvals and Budgets. This is arbitrary code execution on the Owner's PC, and a full escape from the Workspace's folder.
+* Recommendation: Run git with repo-controlled execution switched off, in `_run`, for every call:
+  - Pass `-c core.fsmonitor=false`, `-c core.hooksPath=<empty temp dir>` and `-c core.sshCommand=` (or the equivalent).
+  - Pass `-c core.editor=true`.
+  - Use `--no-verify` on `commit`.
+  - Neutralise filters. Either refuse any folder whose `.git/config` defines `filter.*`, `core.fsmonitor` or `core.hooksPath`, or strip the repo-local config. For example, set `GIT_CONFIG_GLOBAL` to a clean file and use `-c` overrides, or run with `GIT_ATTR_NOSYSTEM` and `--no-ext-diff`.
+  - Alternatively, create the history in a Joyfillia-owned git dir (`--git-dir` outside the folder, `--work-tree` the folder). Then the folder's own `.git` is never read.
+  - Add a test with a planted `core.fsmonitor`, `pre-commit` hook and `filter.*.clean` that writes a marker file. The test asserts the marker never appears after `changes`, `save`, `undo_all` and `ensure_history`.
+
+## Checked, no finding (by heading of "Constraints")
+
+I read the code only. I ran nothing and made no changes.
+
+* **Argument injection into git:** None found.
+  - File names never reach git as arguments; every call uses `-- .` with `--literal-pathspecs`.
+  - The save line goes in as the value of `-m`, so a leading `-` is harmless.
+  - The bring-back id is checked with a full-match regex for 40 or 64 hex characters and then compared to the refs Joyfillia made.
+  - `most` is a bounded int.
+* **Path traversal and links:** None found.
+  - `_folder` resolves the folder, and `_kept` requires the git toplevel to be that same folder.
+  - Git does not follow symlinks inside the folder on `add`, `restore` or `reset`.
+  - A `.git` file or `core.worktree` pointing elsewhere changes the toplevel, which `_kept` then refuses.
+* **Folder inside a larger history:** Refused, through the `samefile` toplevel check.
+* **Hooks and settings in the folder's `.git`:** This is the finding above.
+* **What Undo all can lose:** No unrecoverable loss found.
+  - `clean` has no `-x` and a single `-f`, so ignored files and nested repos are left alone.
+  - What is removed is first committed to a hidden ref through a temporary index.
+  - A failed step part-way leaves the hidden ref in place.
+* **Bring-back id:** Validated and tied to Joyfillia's own refs. The refusal while the folder has changes avoids mixing.
+* **Time limits:** Every call has a timeout of 30 s or 120 s, and it raises words, not git output.
+* **What reaches a message or log:** None found. Git's stderr is never returned. Only fixed phrases are returned.
+* **Identity for a save:** None found. The code reads with `config --get` and writes nothing. It passes `-c user.*` for that one call only when none exists.
+* **Authorization of the doors:** Each door resolves the folder from a Workspace id the store already holds through `_folder_of`, which refuses a missing or invalid folder.
 
 ## Verification
 
-(The orchestrator writes this.)
+21 November 2026: the finding was read against `history.py` and is real: `_run` overrides none of the folder's own settings or hooks, and an Agent's write inside the folder needs no Approval. 004 is sent back once with the fix. The other headings were checked by the reviewer and found clean.
