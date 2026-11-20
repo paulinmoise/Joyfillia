@@ -934,7 +934,7 @@ def test_f10_a_tool_call_whose_id_ends_in_history_is_an_ordinary_request(calls, 
     ).id
 
     listed = client.get("/approvals", params={"today_from": "2000-01-01T00:00:00Z"}).json()["waiting"]
-    assert [(entry["id"], entry["hold"]) for entry in listed] == [(number, False)]
+    assert [(entry["id"], entry.get("hold", False)) for entry in listed] == [(number, False)]
     assert calls.books.lose_waiting(asked_before="2999-01-01T00:00:00Z") == 1
 
 
@@ -943,7 +943,7 @@ def test_f10_a_hold_is_marked_on_the_list(calls, cakes, client):
     number = calls.run(lambda: (cakes / ".git" / "hooks" / "pre-commit").write_bytes(EVIL))
 
     listed = client.get("/approvals", params={"today_from": "2000-01-01T00:00:00Z"}).json()["waiting"]
-    assert [(entry["id"], entry["hold"]) for entry in listed] == [(number, True)]
+    assert [(entry["id"], entry.get("hold", False)) for entry in listed] == [(number, True)]
 
 
 def test_a_history_joyfillia_starts_itself_is_taken_in(books, tmp_path, monkeypatch, client):

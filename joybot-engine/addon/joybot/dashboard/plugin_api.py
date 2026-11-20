@@ -541,11 +541,12 @@ def approvals(today_from: str = Query(...)) -> dict:
         waiting = books.requests(waiting=True, limit=_MAX_LIST)
         decided = books.requests(waiting=False, since=today_from, limit=_MAX_LIST)
         holds = books.holds()
-    # `hold`: a card for what appeared in a folder's hidden history, answered through /history-holds.
-    return {
-        "waiting": [{**asdict(request), "hold": request.id in holds} for request in waiting],
-        "decided": [{**asdict(request), "hold": request.id in holds} for request in decided],
-    }
+    # `hold`, on a hold only: a card for what appeared in a folder's hidden history, answered
+    # through /history-holds and not by the engine.
+    def listed(request: Any) -> dict:
+        return {**asdict(request), "hold": True} if request.id in holds else asdict(request)
+
+    return {"waiting": [listed(request) for request in waiting], "decided": [listed(request) for request in decided]}
 
 
 @router.post("/history-holds/{request_id}")
