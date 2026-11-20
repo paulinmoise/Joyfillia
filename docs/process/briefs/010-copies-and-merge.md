@@ -110,7 +110,42 @@ The tests must show that none of these happens.
 
 ## Approach
 
-(The worker writes this, commits it, and stops until it is approved.)
+Written 21 November 2026 by the builder (Opus 5.5, high).
+
+**Files.** A new `joybot-engine/addon/joybot/history_copies.py` beside `history.py`, which it imports and does not change: every git call goes through `history._run`, so `_careful`, `--literal-pathspecs`, argument lists, time limits and plain-word refusals all hold. Also four doors in `plugin_api.py`, `tests/test_history_copies.py` (module and door tests; `test_api.py` is not touched), and `VERSION` 55 to 57.
+
+**How the engine names and cleans its copies (read, not run).**
+- Desktop app: `<main checkout>/.worktrees/<slug>` on branch `hermes/<slug>` (`git-worktree-ops.ts:332`). Board Tasks: `.worktrees/<task id>` on `wt/<task id>` (`kanban_db_workspace.py:710`).
+- Board clean-up removes a Task's copy only when it is clean and every commit is on a remote (`:426`). The engine's sweep (`worktree_sweep.py`) archives an idle copy that is dirty or unpushed to `refs/hermes/archive/<name>`, removes it and deletes its branch. Idle means 72 hours for a named copy. It treats a lock whose reason does not start with `hermes ` as dead. The sweep reaches a folder only when the engine itself made a copy there (`-w` launches, its web git, a cron job's workdir: `worktree_registry`, `cron/scheduler.py:4033`). Joyfillia's own path never registers a folder.
+- I do not fight it: no spoofed lock or name. See risk 1.
+
+**What I build.**
+- `make_copy(folder, name, line=None)`:
+  - Refused when the folder has no history or no save. Refused when it has unsaved changes, unless `line` is given; then `history.save` runs first.
+  - Refused when the folder is not the main checkout (its `--git-common-dir` must be `<folder>/.git`, a real folder). Refused when `.worktrees` resolves outside the folder (a link).
+  - The name must match `^[a-z0-9][a-z0-9-]{0,39}$`, so `-x` and `--output=x` are refused in words. The path is always absolute and the branch is `joyfillia/<name>`, so neither can start with `-`.
+  - It runs `worktree add --lock --reason "Joyfillia: work not yet merged" -b joyfillia/<name> <folder>/.worktrees/<name> HEAD`. The lock makes a plain `worktree remove` or `prune` refuse.
+  - It adds `/.worktrees/` to `<folder>/.git/info/exclude` once, when missing. Without that, `changes` lists every copy as a new file and Save commits it as an embedded history (seen: `?? .worktrees/`). The Owner's tracked `.gitignore` is not written.
+- `copies(folder)`: read from git itself (`worktree list --porcelain -z` plus branches), so it survives a reload of the add-on and a closed app. Only `joyfillia/` copies whose resolved path is exactly `<folder>/.worktrees/<name>`, and whose own common dir is the folder's `.git`, are listed. A rewritten `.git` file pointing elsewhere is not followed. Each copy shows: name, path, unmerged saves (`rev-list --count HEAD..branch`), and unsaved changes.
+- `merge_copy(folder, name, line=None)`:
+  - One at a time: a module lock. A second call meanwhile is refused in a sentence.
+  - Refused when the folder has unsaved changes, or is not on a branch. Refused when the copy has unsaved changes, unless `line` saves the copy first.
+  - The merge is worked out **without touching the folder**: `git --attr-source=<empty tree> -c rerere.enabled=false merge-tree --write-tree -z --no-messages HEAD refs/heads/joyfillia/<name>`. The empty attribute source matters: a `.gitattributes` with `merge=union` made git merge a real clash silently. I tried it, and with the empty source the clash came back.
+  - **Clash** (exit 1): nothing in the folder was written, so its files, index, `HEAD` and `git status` are as before, and no `MERGE_HEAD` exists. It returns `{"merged": false, "clash": [{"path", "folder": {"is", "text"}, "copy": {"is", "text"}}]}`. `is` is `text`, `removed`, `not text` or `too large` (cap 300 000 bytes, as `files.py`). Both versions are read with `cat-file blob <id>` from merge-tree's stage 2 and 3 ids, so no path reaches git. The copy is kept.
+  - **Clean**: `commit-tree <tree> -p HEAD -p <copy>` with the line "Merged the copy <name>". Then `read-tree -m -u HEAD <new>`, which refuses before writing if any untracked file, ignored ones included, is in the way. So a merge never overwrites an ignored `.env`. Then `update-ref HEAD <new> <old>`; if that fails, `read-tree` back. Then `worktree unlock`, `worktree remove` (no force: git refuses a dirty copy) and `branch -d` (refuses unless merged). If removal fails, the result says `removed: false` in a sentence, and the copy stays listed with 0 unmerged.
+  - A copy with nothing new is just removed.
+- `throw_away(folder, name, yes)`: refused unless `yes is True`. It runs `worktree unlock`, `worktree remove --force`, `branch -D joyfillia/<name>`.
+- Every call that touches a copy first runs `_refuse_unsafe_settings(copy)`, which also reads its `config.worktree` when `extensions.worktreeConfig` is on.
+- Doors: `POST /folders/history/copies/make`, `/list`, `/merge`, `/throw-away`, each through `_folder_of` and `_refusals` like the history doors.
+
+**Slices, each test first.** 1 make and list, and the refusals. 2 clean merge and removal. 3 clash: bytes, index, status and `HEAD` unchanged; the `merge=union` and rerere cases; an ignored file in the way. 4 throw away, and listing after a reload. 5 the threat note: planted `post-checkout`, `post-merge` and `reference-transaction` hooks leave no marker; an fsmonitor in a copy's `config.worktree` and a filter in the shared config are refused; a `.worktrees` link outside the folder; a Workspace folder that is itself a copy; files named `-rf` and `--help` merge fine. 6 doors and VERSION.
+
+**Risks and open points for the orchestrator.**
+1. If the engine's sweep reaches a Workspace folder (only when the engine's own copy feature was used there), an unmerged copy idle for 72 hours is archived (not deleted) and leaves the list; the archive expires after 30 days by default. I propose a known-issue entry now, and listing `refs/hermes/archive/` later if it is ever seen. Say if you want it handled in this brief.
+2. Phase 4: if board Tasks make their own copies (`wt/<task id>`), this module would have to accept those too. As built, a worker's copy is made here and the Task is pointed at it.
+3. `merge-tree --write-tree` needs git 2.38 and `--attr-source` needs 2.42. This computer has 2.54. On an older git, merging is refused in a sentence ("update git"), never done the unsafe way.
+4. "Keep the price list" (take one side, by the Owner's choice) is not here; the brief's clash only stops and shows both. It is a door for phase 4.
+5. The check: Done when 1 to 3, then the fast loop's add-on tests.
 
 ## Report
 
