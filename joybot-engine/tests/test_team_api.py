@@ -1,0 +1,319 @@
+"""A Session becomes a Boss (brief 016): a team of workers started from the Owner's press, each in its
+own copy of the Workspace's folder, and their work merged back one copy at a time.
+
+Against a real store, a real (temporary) task board and real git, on temporary folders.
+"""
+
+from __future__ import annotations
+
+import importlib
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+from conftest import part
+from test_board import finish, start
+from test_mission_api import load_api, serve
+
+store_part = part("store")
+books_part = part("books")
+history = part("history")
+copies = part("history_copies")
+watch = part("history_watch")
+board = part("board")
+guard = part("guard")
+MissionBooks = part("mission_books").MissionBooks
+
+BOSS = "teta"
+WORKERS = [
+    {"agent": "frank", "job": "The pricing page", "effort": "through"},
+    {"agent": "shema", "job": "The questions page", "effort": "quickly"},
+]
+
+
+def git(folder, *args) -> str:
+    return subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, timeout=30, check=True).stdout
+
+
+@pytest.fixture(autouse=True)
+def own_git_settings(tmp_path, monkeypatch):
+    """git's settings for the whole computer, in a temporary file, so the real ones are never read."""
+    settings = tmp_path / "global.gitconfig"
+    settings.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(settings))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+
+@pytest.fixture
+def cakes(tmp_path) -> Path:
+    """The Workspace's folder, with its history kept and a first save."""
+    made = tmp_path / "Kigali Cakes"
+    (made / "site").mkdir(parents=True)
+    (made / "site" / "index.html").write_text("<h1>Cakes</h1>\n", encoding="utf-8")
+    (made / "prices.md").write_text("Sponge 10\nCarrot 12\nLemon 14\n", encoding="utf-8")
+    history.ensure_history(str(made))
+    return made
+
+
+def setup_home(root: Path, monkeypatch, folder: Path) -> Path:
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    for name in ("HERMES_KANBAN_HOME", "HERMES_KANBAN_DB", "HERMES_KANBAN_BOARD", "HERMES_KANBAN_TASK",
+                 "HERMES_KANBAN_ATTACHMENTS_ROOT", "HERMES_KANBAN_WORKSPACES_ROOT"):
+        monkeypatch.delenv(name, raising=False)
+    for agent in ("frank", "shema", "teta", "zola"):
+        (root / "profiles" / agent).mkdir(parents=True)
+        (root / "profiles" / agent / "config.yaml").write_text("")
+    store = store_part.BrainStore(root / "joybot")
+    workspace = store.create_workspace("Bakery", folder=str(folder))
+    store.set_members(workspace.id, ["frank", "shema", "teta"])
+    store.close()
+    monkeypatch.setattr(guard, "_REACHED", {})
+    monkeypatch.setattr(guard, "_STOPPED", set())
+    return root
+
+
+@pytest.fixture
+def home(root: Path, monkeypatch, cakes) -> Path:
+    return setup_home(root, monkeypatch, cakes)
+
+
+@pytest.fixture
+def client(home):
+    with serve(load_api("team_api_under_test")) as started:
+        yield started
+
+
+@pytest.fixture
+def kb(home):
+    from hermes_cli import kanban_db
+
+    return kanban_db
+
+
+@pytest.fixture
+def conn(home, kb):
+    from hermes_cli.kanban_db_connect import connect
+
+    opened = connect(board="default")
+    yield opened
+    opened.close()
+
+
+def in_store(home: Path, work):
+    store = store_part.BrainStore(home / "joybot")
+    try:
+        return work(store)
+    finally:
+        store.close()
+
+
+def asked(**changed) -> dict:
+    return {"workspace_id": 1, "session_id": "boss-session", "lead": BOSS, "sentence": "Launch week", "workers": WORKERS,
+            **changed}
+
+
+def started(client, **changed) -> dict:
+    answer = client.post("/teams", json=asked(**changed))
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def kept_tasks(home: Path, number: int = 1):
+    return in_store(home, lambda store: MissionBooks(store).tasks(number))
+
+
+def copy_names(folder: Path) -> list[str]:
+    return [one["name"] for one in copies.copies(str(folder))["copies"]]
+
+
+def board_tasks(kb, conn, label: str = "mission-1") -> list:
+    return [task for task in kb.list_tasks(conn, tenant=label) if task.status != "archived"]
+
+
+# ── starting a team ──────────────────────────────────────────────────────────
+
+
+def test_a_team_starts_with_the_sessions_agent_as_boss_and_each_worker_in_its_own_copy(client, home, cakes, kb, conn):
+    answer = started(client)
+
+    mission = answer["mission"]
+    assert (mission["id"], mission["lead"], mission["state"]) == (1, BOSS, "working")
+    assert answer["team"]["boss_session"] == "boss-session"
+    assert copy_names(cakes) == ["mission-1-1", "mission-1-2"]
+
+    tasks = kept_tasks(home)
+    assert [(task.agent, task.title, task.kind, task.copy) for task in tasks] == [
+        ("frank", "The pricing page", "task", "mission-1-1"),
+        ("shema", "The questions page", "task", "mission-1-2"),
+    ]
+    # No Review: the Owner brings the work back with Merge what is done.
+    assert {task.kind for task in tasks} == {"task"}
+    on_board = {task.id: task for task in board_tasks(kb, conn)}
+    assert set(on_board) == {task.board_id for task in tasks}
+    for task, effort in zip(tasks, ("medium", "low"), strict=True):
+        made = on_board[task.board_id]
+        where = (cakes / ".worktrees" / task.copy).resolve()
+        assert made.workspace_kind == "dir"
+        assert Path(made.workspace_path).resolve() == where
+        assert made.reasoning_effort == effort
+        assert made.assignee == task.agent
+        assert str(where) in made.body and "git" in made.body
+
+
+def test_the_engine_runs_each_workers_task_in_its_copy_inside_the_folder(client, home, cakes, kb, conn):
+    started(client)
+    folders = []
+    for task in kept_tasks(home):
+        _, folder = start(kb, conn, task.board_id)
+        folders.append(folder.resolve())
+
+    assert folders == [(cakes / ".worktrees" / "mission-1-1").resolve(), (cakes / ".worktrees" / "mission-1-2").resolve()]
+    assert len(set(folders)) == 2
+    for folder in folders:
+        assert folder.is_relative_to(cakes.resolve()) and folder != cakes.resolve()
+
+
+def test_a_team_needs_the_owners_workers_and_nothing_is_made_without_them(client, home, cakes, kb, conn):
+    for workers in (None, [], "frank", [{}]):
+        refused = client.post("/teams", json=asked(workers=workers))
+        assert refused.status_code == 422, refused.text
+
+    assert in_store(home, lambda store: MissionBooks(store).list()) == []
+    assert copy_names(cakes) == []
+    assert board_tasks(kb, conn) == []
+
+
+@pytest.mark.parametrize(
+    ("workers", "words"),
+    [
+        ([{"agent": BOSS, "job": "Do it all", "effort": "hard"}], "Boss"),
+        ([WORKERS[0], {**WORKERS[0], "job": "Again"}], "once"),
+        ([{"agent": "zola", "job": "Help", "effort": "hard"}], "Member"),
+        ([{"agent": "nobody", "job": "Help", "effort": "hard"}], "Agent"),
+        ([{**WORKERS[0], "effort": "furiously"}], "thinks"),
+        ([{**WORKERS[0], "job": " "}], "job"),
+        ([{**WORKERS[0], "job": "x" * 121}], "job"),
+        ([{**WORKERS[0], "agent": f"a{n}"} for n in range(7)], "6"),
+    ],
+)
+def test_a_team_that_breaks_a_rule_is_refused_in_words_and_nothing_is_made(client, home, cakes, workers, words):
+    refused = client.post("/teams", json=asked(workers=workers))
+
+    assert refused.status_code == 422 and words in refused.json()["detail"]
+    assert in_store(home, lambda store: MissionBooks(store).list()) == []
+    assert copy_names(cakes) == []
+
+
+def test_a_boss_that_is_no_agent_or_a_session_that_is_not_named_is_refused(client, cakes):
+    assert client.post("/teams", json=asked(lead="nobody")).status_code == 422
+    assert client.post("/teams", json=asked(session_id="")).status_code == 422
+    assert copy_names(cakes) == []
+
+
+def test_a_folder_with_no_history_is_told_to_start_one_and_nothing_is_made(root, monkeypatch, tmp_path):
+    plain = tmp_path / "Plain"
+    plain.mkdir()
+    (plain / "notes.md").write_text("hello\n", encoding="utf-8")
+    setup_home(root, monkeypatch, plain)
+
+    with serve(load_api("team_api_no_history")) as client:
+        refused = client.post("/teams", json=asked())
+
+    assert refused.status_code == 422
+    assert "This folder has no history yet." in refused.json()["detail"]
+    assert not (plain / ".git").exists() and not (plain / ".worktrees").exists()
+
+
+def test_unsaved_changes_refuse_a_team_unless_the_owner_starts_it_with_a_line(client, home, cakes):
+    (cakes / "prices.md").write_text("Sponge 11\nCarrot 12\nLemon 14\n", encoding="utf-8")
+
+    refused = client.post("/teams", json=asked())
+    assert refused.status_code == 422 and "unsaved" in refused.json()["detail"]
+    assert copy_names(cakes) == []
+
+    started(client, line="Saved before the workers started")
+    assert history.changes(str(cakes))["changes"] == []
+    assert git(cakes, "log", "-1", "--format=%s").strip() == "Saved before the workers started"
+    for name in ("mission-1-1", "mission-1-2"):
+        assert (cakes / ".worktrees" / name / "prices.md").read_text(encoding="utf-8").startswith("Sponge 11")
+
+
+def test_when_the_board_makes_no_tasks_the_copies_are_removed_and_nothing_runs(client, home, cakes, kb, conn, monkeypatch):
+    # The doors load the add-on under a name of their own: the board they use is that one.
+    monkeypatch.setattr(importlib.import_module("joybot_owner_api.board"), "create_team", lambda *args, **kwargs: None)
+
+    refused = client.post("/teams", json=asked())
+
+    assert refused.status_code in (409, 503) and "board" in refused.json()["detail"]
+    assert copy_names(cakes) == []
+    assert not [b for b in git(cakes, "branch", "--list", "joyfillia/*").split() if b != "*"]
+    [mission] = in_store(home, lambda store: MissionBooks(store).list(finished_since="2000-01-01T00:00:00Z"))
+    assert mission.state == "stopped"
+    assert board_tasks(kb, conn) == []
+
+
+def test_making_the_copies_and_a_worker_changing_its_files_raise_no_history_card(client, home, cakes):
+    def look(store):
+        return watch.before(books_part.Books(store), agent="frank", tool="terminal", unwatched=False,
+                            redact=str, note=lambda *_: None)
+
+    assert in_store(home, look) == []  # the first look records what is there
+    started(client)
+    assert in_store(home, look) == []
+    (cakes / ".worktrees" / "mission-1-1" / "prices.md").write_text("Sponge 12\n", encoding="utf-8")
+    (cakes / ".worktrees" / "mission-1-2" / "faq.md").write_text("Q? A.\n", encoding="utf-8")
+
+    def look_after(store):
+        return watch.after(books_part.Books(store), agent="frank", tool="terminal", unwatched=False,
+                           redact=str, note=lambda *_: None)
+
+    assert in_store(home, look_after) == []
+    assert in_store(home, lambda store: books_part.Books(store).requests(waiting=True)) == []
+
+
+def test_a_team_shows_its_boss_session_and_workers_on_the_list_of_missions(client, home):
+    started(client)
+
+    [line] = client.get("/missions", params={"today_from": "2000-01-01T00:00:00Z"}).json()["missions"]
+    team = line["team"]
+    assert team["boss_session"] == "boss-session"
+    assert [(w["position"], w["agent"], w["title"], w["copy"], w["copy_ended"]) for w in team["workers"]] == [
+        (1, "frank", "The pricing page", "mission-1-1", None),
+        (2, "shema", "The questions page", "mission-1-2", None),
+    ]
+    assert {w["status"] for w in team["workers"]} <= {"ready", "waiting", "running"}
+
+
+def test_a_mission_planned_by_a_boss_is_no_team(client, home):
+    client.post("/missions", json={"sentence": "Compare suppliers", "workspace_id": 1, "lead": BOSS})
+
+    [line] = client.get("/missions", params={"today_from": "2000-01-01T00:00:00Z"}).json()["missions"]
+    assert line["team"] is None
+
+
+def test_stopping_a_team_keeps_every_copy(client, home, cakes):
+    started(client)
+    (cakes / ".worktrees" / "mission-1-1" / "prices.md").write_text("Sponge 12\n", encoding="utf-8")
+
+    assert client.post("/missions/1/stop").status_code == 200
+    assert copy_names(cakes) == ["mission-1-1", "mission-1-2"]
+
+
+def test_a_team_is_not_accepted_or_sent_back_like_a_planned_mission(client, home, kb, conn):
+    started(client)
+    for task in kept_tasks(home):
+        finish(kb, conn, task.board_id)
+
+    assert client.get("/missions/1").json()["mission"]["state"] == "for_owner"
+    for call in ("accept", "send-back"):
+        refused = client.post(f"/missions/1/{call}")
+        assert refused.status_code == 409 and "Merge what is done" in refused.json()["detail"]
+
+
+def test_copies_lie_inside_the_folder_and_are_named_from_the_mission_and_the_worker(client, cakes):
+    started(client)
+
+    for one in copies.copies(str(cakes))["copies"]:
+        assert Path(one["path"]).resolve().parent == (cakes / ".worktrees").resolve()
+    assert os.path.isdir(cakes / ".worktrees" / "mission-1-2")

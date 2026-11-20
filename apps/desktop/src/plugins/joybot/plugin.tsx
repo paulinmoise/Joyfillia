@@ -18,6 +18,7 @@ import { Roadmap } from './screens/Roadmap'
 import { Settings } from './screens/Settings'
 import { bindKeyCheck, bindKeysApi, type KeyCheck } from './settings/keys'
 import { Welcome } from './setup/Welcome'
+import { BossStrip } from './team/BossStrip'
 
 const HOME = '/home'
 const BRAIN = '/brain'
@@ -99,6 +100,12 @@ const plugin: HermesPlugin = {
         id: 'asks-first',
         area: COMPOSER_AREAS.bottom,
         render: () => <AsksFirst />
+      },
+      // Above the message box: the split the Agent proposed opens "Split this into workers"; a team's clash card.
+      {
+        id: 'boss-strip',
+        area: COMPOSER_AREAS.top,
+        render: () => <BossStrip />
       }
     ])
 

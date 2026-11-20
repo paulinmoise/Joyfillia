@@ -404,6 +404,12 @@ _SCHEMA = (
         """,
         "CREATE INDEX IF NOT EXISTS roadmap_cards_by_workspace ON roadmap_cards (workspace_id, col)",
     ),
+    # 13: a team's workers (brief 016). Each worker's Task runs in its own copy of the Workspace's
+    # folder, named here, and its copy ends merged or thrown away.
+    (
+        "ALTER TABLE mission_tasks ADD COLUMN copy TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE mission_tasks ADD COLUMN copy_ended TEXT",
+    ),
 )
 
 _COLUMNS = (

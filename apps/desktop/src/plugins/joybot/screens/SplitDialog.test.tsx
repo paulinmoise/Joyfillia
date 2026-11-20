@@ -1,0 +1,204 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { JoyAgent } from '../agents'
+import type { Proposal } from '../team/proposal'
+
+const plans = vi.hoisted(() => ({ plansApi: { plans: vi.fn(), setThinks: vi.fn() } }))
+const history = vi.hoisted(() => ({ historyApi: { changes: vi.fn() } }))
+const team = vi.hoisted(() => ({ teamApi: { start: vi.fn() } }))
+
+vi.mock('../plans/api', () => plans)
+vi.mock('../history', () => history)
+vi.mock('../team/api', () => team)
+vi.mock('../face', () => ({ AgentFace: ({ id }: { id: string }) => <span data-face={id} /> }))
+
+import { SplitDialog } from './SplitDialog'
+
+const agent = (id: string, name: string): JoyAgent => ({
+  id,
+  name,
+  role: '',
+  mascot: 'frank',
+  workspace: null,
+  status: '',
+  state: 'idle',
+  lastActive: '',
+  chatSessionId: null
+})
+
+const STAFF = [agent('default', 'Stella'), agent('frank', 'Frank'), agent('shema', 'Shema'), agent('teta', 'Teta'), agent('zola', 'Zola')]
+const WORKSPACE = { id: 3, name: 'Bakery', memberIds: ['default', 'frank', 'shema', 'teta'], readerIds: [], memoryCount: 0 }
+
+const PROPOSAL: Proposal = {
+  job: 'Launch week',
+  workers: [
+    { agent: 'frank', job: 'The pricing page', effort: 'through' },
+    { agent: 'shema', job: 'The questions page', effort: 'quickly' },
+    { agent: 'teta', job: 'The words for the page', effort: 'through' }
+  ]
+}
+
+const PLANS = {
+  chat: { installed: true, signedIn: true, off: false },
+  agents: {
+    frank: { on: 'plan', model: 'gpt', provider: 'openai' },
+    shema: { on: 'key', model: 'some-model', provider: 'openrouter' },
+    teta: { on: 'plan', model: 'gpt', provider: 'openai' }
+  }
+}
+
+const onClose = vi.fn()
+const onStarted = vi.fn()
+
+const show = (proposal: Proposal = PROPOSAL) =>
+  render(
+    <SplitDialog
+      boss={{ id: 'default', name: 'Stella' }}
+      onClose={onClose}
+      onStarted={onStarted}
+      proposal={proposal}
+      sessionId="boss-1"
+      staff={STAFF}
+      workspace={WORKSPACE}
+    />
+  )
+
+const rows = () => screen.getAllByRole('listitem')
+const row = (name: string) => rows().find(item => within(item).queryByText(name)) as HTMLElement
+const startButton = () => screen.getByRole('button', { name: /^Start \d worker/ }) as HTMLButtonElement
+const select = (name: string, label: string) => within(row(name)).getByRole('combobox', { name: label }) as HTMLSelectElement
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  plans.plansApi.plans.mockResolvedValue(PLANS)
+  plans.plansApi.setThinks.mockResolvedValue(undefined)
+  history.historyApi.changes.mockResolvedValue({ history: true, changes: [] })
+  team.teamApi.start.mockResolvedValue({ missionId: 9, team: null })
+})
+
+afterEach(cleanup)
+
+describe('SplitDialog', () => {
+  it('opens filled in with the Agent’s split: each worker, its job, how it thinks and how hard', async () => {
+    show()
+
+    expect(screen.getByRole('dialog', { name: 'Split this into workers' })).toBeTruthy()
+    expect(screen.getByText(/Stella is the Boss\. Each worker gets its own copy of the folder/)).toBeTruthy()
+    expect(rows().map(item => within(item).getByRole('textbox').getAttribute('value'))).toEqual([
+      'The pricing page',
+      'The questions page',
+      'The words for the page'
+    ])
+    await waitFor(() => expect(select('Frank', 'How Frank thinks').value).toBe('plan'))
+    expect(select('Shema', 'How Shema thinks').value).toBe('key')
+    expect(select('Frank', 'How hard Frank thinks').value).toBe('through')
+    expect(select('Shema', 'How hard Shema thinks').value).toBe('quickly')
+    expect(startButton().textContent).toBe('Start 3 workers')
+    expect(screen.getByText('Work on your plan costs nothing.')).toBeTruthy()
+  })
+
+  it('shows nothing it cannot keep yet: no switch for reports and no Budget field', () => {
+    show()
+
+    expect(screen.queryByText(/acts on reports/)).toBeNull()
+    expect(screen.queryByText(/reports to/)).toBeNull()
+    expect(screen.queryByText(/Budget/)).toBeNull()
+  })
+
+  it('starts nothing until the Owner presses Start', async () => {
+    show()
+    await waitFor(() => expect(select('Frank', 'How Frank thinks').value).toBe('plan'))
+
+    expect(team.teamApi.start).not.toHaveBeenCalled()
+    expect(plans.plansApi.setThinks).not.toHaveBeenCalled()
+  })
+
+  it('leaves out the Boss and anyone who is not a Member, and says who', () => {
+    show({ job: 'Launch', workers: [...PROPOSAL.workers, { agent: 'zola', job: 'Photos', effort: 'hard' }, { agent: 'default', job: 'All', effort: 'hard' }] })
+
+    expect(rows()).toHaveLength(3)
+    expect(screen.getByText('Left out, not Members of Bakery: Zola.')).toBeTruthy()
+  })
+
+  it('starts the workers exactly as the Owner left them, and sets only the programs he changed', async () => {
+    show()
+    await waitFor(() => expect(select('Frank', 'How Frank thinks').value).toBe('plan'))
+
+    fireEvent.change(within(row('Frank')).getByRole('textbox'), { target: { value: 'The price list' } })
+    fireEvent.change(select('Frank', 'How hard Frank thinks'), { target: { value: 'hard' } })
+    fireEvent.change(select('Shema', 'How Shema thinks'), { target: { value: 'plan' } })
+    fireEvent.click(within(row('Teta')).getByRole('button', { name: 'Take Teta off' }))
+    expect(startButton().textContent).toBe('Start 2 workers')
+    fireEvent.click(startButton())
+
+    await waitFor(() => expect(team.teamApi.start).toHaveBeenCalledTimes(1))
+    expect(plans.plansApi.setThinks.mock.calls).toEqual([['shema', 'plan']])
+    expect(team.teamApi.start).toHaveBeenCalledWith({
+      workspaceId: 3,
+      sessionId: 'boss-1',
+      lead: 'default',
+      sentence: 'Launch week',
+      workers: [
+        { agent: 'frank', job: 'The price list', effort: 'hard' },
+        { agent: 'shema', job: 'The questions page', effort: 'quickly' }
+      ]
+    })
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith(9))
+  })
+
+  it('adds a Member who is not yet a worker, never the Boss', async () => {
+    show({ job: 'Launch', workers: [PROPOSAL.workers[0]] })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add a worker' }))
+    const offered = within(screen.getByRole('menu', { name: 'Who else works on it' })).getAllByRole('menuitem')
+    expect(offered.map(item => item.textContent)).toEqual(['Shema', 'Teta'])
+    fireEvent.click(offered[1])
+
+    expect(rows()).toHaveLength(2)
+    expect(within(row('Teta')).getByRole('textbox').getAttribute('value')).toBe('')
+    // A worker needs its job before the team can start.
+    expect(startButton().disabled).toBe(true)
+  })
+
+  it('tells a folder with no history to start one first, and does not start', async () => {
+    history.historyApi.changes.mockResolvedValue({ history: false, changes: [] })
+    show()
+
+    expect(await screen.findByText('This folder has no history yet.')).toBeTruthy()
+    expect(screen.getByText(/Start keeping its history in Save and share/)).toBeTruthy()
+    expect(startButton().disabled).toBe(true)
+  })
+
+  it('says unsaved changes are saved first, and starts with the line that saves them', async () => {
+    history.historyApi.changes.mockResolvedValue({ history: true, changes: [{ path: 'prices.md' }] })
+    show()
+
+    expect(await screen.findByText(/Starting saves them first/)).toBeTruthy()
+    fireEvent.click(startButton())
+
+    await waitFor(() => expect(team.teamApi.start).toHaveBeenCalledTimes(1))
+    expect(team.teamApi.start.mock.calls[0][0].line).toBe('Saved before the workers started')
+  })
+
+  it('shows the engine’s own words when it refuses, and stays open', async () => {
+    team.teamApi.start.mockRejectedValue(new Error('422: {"detail":"Teta is not a Member of this Workspace. Add it on the Brain screen first."}'))
+    show()
+    await waitFor(() => expect(select('Frank', 'How Frank thinks').value).toBe('plan'))
+
+    fireEvent.click(startButton())
+
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Teta is not a Member of this Workspace. Add it on the Brain screen first.')
+    expect(onClose).not.toHaveBeenCalled()
+    expect(onStarted).not.toHaveBeenCalled()
+  })
+
+  it('closes on Cancel without starting anything', () => {
+    show()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(onClose).toHaveBeenCalled()
+    expect(team.teamApi.start).not.toHaveBeenCalled()
+  })
+})

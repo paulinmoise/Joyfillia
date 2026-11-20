@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -34,6 +34,9 @@ WHICH = "Say which Mission the Plan is for, with the number JoyBot gave you."
 PLANNABLE = ("planning", "sent_back")
 """The states in which a Mission waits for a Plan from its Boss: its first, or its next after Send back."""
 
+COPY_ENDS = ("merged", "thrown_away")
+"""How a team worker's copy of the folder can end."""
+
 REFUSALS_MOST = 5
 """How many Plans of one Mission may be refused. Each refusal is a model call the Owner pays for,
 and a Boss that has not got it right by then will not by trying again."""
@@ -56,7 +59,7 @@ _MISSION = (
     "id, sentence, workspace_id, lead, lead_session, model, state, finish_line, reviewer, started_at, planned_at,"
     " ended_at, owners_call, plan_refusal, plan_refusals, round"
 )
-_TASK = "position, board_id, title, agent, kind, what, finish_line, after, paused_for, paused_at"
+_TASK = "position, board_id, title, agent, kind, what, finish_line, after, paused_for, paused_at, copy, copy_ended"
 
 
 @dataclass(frozen=True)
@@ -101,6 +104,10 @@ class MissionTask:
     paused_for: str | None
     """Why JoyBot held it back, when it did: see `missions.PAUSES`."""
     paused_at: str | None
+    copy: str = ""
+    """A team's worker: the name of its copy of the Workspace's folder. '' for a planned Mission's Task."""
+    copy_ended: str | None = None
+    """How a worker's copy ended: 'merged' or 'thrown_away'. None while it is there."""
 
 
 @dataclass(frozen=True)
@@ -417,6 +424,70 @@ class MissionBooks:
                     pass  # the board went away in between: nothing more can be done from here
             return Answer(False, NO_BOARD)
         return Answer(True, ACCEPTED)
+
+    # ── a team (brief 016) ───────────────────────────────────────────────────
+
+    def open_team(self, sentence: object, workspace_id: int, lead: str, lead_session: str) -> Mission:
+        """A team, started by the Owner's press in a Session: the Session's Agent is its Boss. A team
+        has no Plan of a Boss and no Review; it is `planning` until its workers are kept (`keep_team`)."""
+        if not isinstance(lead_session, str) or not lead_session.strip():
+            raise ValueError("A team is started from a Session.")
+        mission = self.open(sentence, workspace_id, lead)
+        self._store.write(
+            lambda db: db.execute("UPDATE missions SET lead_session = ? WHERE id = ?", (lead_session.strip(), mission.id))
+        )
+        return self._existing(mission.id)
+
+    def keep_team(self, mission_id: int, workers: Sequence[tuple[str, str, str, str]]) -> Mission:
+        """Keep a team's workers in order, each as (board id, its job, its Agent, its copy), and set
+        the team to work. All of them are kept, or none."""
+
+        def work(db: sqlite3.Connection) -> None:
+            found = db.execute("SELECT state, round FROM missions WHERE id = ?", (mission_id,)).fetchone()
+            if found is None:
+                raise LookupError(f"There is no Mission {mission_id}.")
+            if found[0] != "planning":
+                raise AlreadyPlanned(found[0])
+            for position, (board_id, job, agent, copy) in enumerate(workers, start=1):
+                db.execute(
+                    "INSERT INTO mission_tasks (mission_id, round, position, board_id, title, agent, kind, what, copy)"
+                    " VALUES (?, ?, ?, ?, ?, ?, 'task', ?, ?)",
+                    (mission_id, found[1], position, board_id, job, agent, job, copy),
+                )
+            db.execute("UPDATE missions SET state = 'working', planned_at = ? WHERE id = ?", (self._now(), mission_id))
+
+        self._store.write(work)
+        return self._existing(mission_id)
+
+    def is_team(self, mission_id: int) -> bool:
+        """Whether the Mission is a team: its Tasks are workers, each in its own copy."""
+        return bool(self._store.read("SELECT 1 FROM mission_tasks WHERE mission_id = ? AND copy != '' LIMIT 1", (mission_id,)))
+
+    def end_copy(self, mission_id: int, position: int, how: str) -> Mission:
+        """A worker's copy ended, `merged` or `thrown_away`. When every worker's copy has ended, the
+        team is finished: accepted when any work was merged, else stopped."""
+        if how not in COPY_ENDS:
+            raise ValueError("A worker's copy ends merged or thrown away.")
+
+        def work(db: sqlite3.Connection) -> None:
+            db.execute(
+                "UPDATE mission_tasks SET copy_ended = ? WHERE mission_id = ? AND position = ? AND copy != ''"
+                " AND copy_ended IS NULL AND round = (SELECT round FROM missions WHERE id = ?)",
+                (how, mission_id, position, mission_id),
+            )
+            ends = [row[0] for row in db.execute(
+                "SELECT copy_ended FROM mission_tasks WHERE mission_id = ? AND copy != ''", (mission_id,)
+            )]
+            if ends and None not in ends:
+                state = "accepted" if "merged" in ends else "stopped"
+                db.execute(
+                    "UPDATE missions SET state = ?, owners_call = CASE WHEN ? = 'accepted' THEN 'accepted' END,"
+                    " ended_at = ? WHERE id = ? AND ended_at IS NULL",
+                    (state, state, self._now(), mission_id),
+                )
+
+        self._store.write(work)
+        return self._existing(mission_id)
 
     # ── as it is now ─────────────────────────────────────────────────────────
 

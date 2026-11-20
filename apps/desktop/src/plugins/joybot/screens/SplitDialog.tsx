@@ -1,0 +1,285 @@
+import { type ReactNode, useEffect, useState } from 'react'
+
+import type { JoyAgent } from '../agents'
+import type { Workspace } from '../brain/api'
+import { startOfToday } from '../brain/model'
+import { AgentFace } from '../face'
+import { historyApi } from '../history'
+import { t } from '../i18n'
+import { saidWhy } from '../missions/api'
+import { plansApi, type ThinksOn } from '../plans/api'
+import { teamApi } from '../team/api'
+import { type Effort, MOST_WORKERS, type Proposal } from '../team/proposal'
+import { cn } from '../ui/cn'
+import { SectionLabel } from '../ui/components/Badge'
+import { Button } from '../ui/components/Button'
+import { Dialog } from '../ui/components/Dialog'
+import { IconChevronDown, IconClose, IconPlus } from '../ui/components/icons'
+
+const text = t.team.dialog
+const EFFORTS: readonly Effort[] = ['quickly', 'through', 'hard']
+const ON: readonly ThinksOn[] = ['plan', 'key']
+/** As the add-on takes a worker's job (`JOB_MAX` in teams.py). */
+const JOB_MAX = 120
+
+interface Row {
+  agent: string
+  job: string
+  effort: Effort
+  /** Unknown until the Agents' settings are read. */
+  on: null | ThinksOn
+}
+
+type Folder = 'clean' | 'no-history' | 'unknown' | 'unsaved'
+
+/**
+ * "Split this into workers" (JF-12): the split the Session's Agent proposed, for the Owner to change
+ * and start. Each row is a worker: its Agent, its job, how it thinks (the Agent's own setting, set the
+ * way the chip under the message box sets it) and how hard. Nothing starts until "Start N workers".
+ * The switch for reports and the Budget of the drawing come with the phases that make them work.
+ */
+export function SplitDialog({
+  boss,
+  onClose,
+  onStarted,
+  proposal,
+  sessionId,
+  staff,
+  workspace
+}: {
+  boss: { id: string; name: string }
+  onClose: () => void
+  onStarted: (missionId: number) => void
+  proposal: Proposal
+  sessionId: string
+  staff: JoyAgent[]
+  workspace: Workspace
+}) {
+  const named = (id: string) => staff.find(agent => agent.id === id)?.name ?? id
+  // Only a Member of the Workspace other than the Boss can be a worker: the engine refuses anyone else.
+  const may = (id: string) => id !== boss.id && workspace.memberIds.includes(id) && staff.some(agent => agent.id === id)
+
+  const [rows, setRows] = useState<Row[]>(() =>
+    proposal.workers.filter(worker => may(worker.agent)).map(worker => ({ ...worker, job: worker.job.slice(0, JOB_MAX), on: null }))
+  )
+
+  const leftOut = proposal.workers.filter(worker => !may(worker.agent) && worker.agent !== boss.id).map(worker => named(worker.agent))
+  const [kept, setKept] = useState<Record<string, ThinksOn>>({})
+  const [planUsable, setPlanUsable] = useState(true)
+  const [folder, setFolder] = useState<Folder>('unknown')
+  const [adding, setAdding] = useState(false)
+  const [starting, setStarting] = useState(false)
+  const [error, setError] = useState<null | string>(null)
+
+  useEffect(() => {
+    let current = true
+
+    plansApi
+      .plans(startOfToday(new Date()))
+      .then(plans => {
+        if (!current) {
+          return
+        }
+
+        const settings = Object.fromEntries(Object.entries(plans.agents).map(([id, thinking]) => [id, thinking.on]))
+        setKept(settings)
+        setPlanUsable(plans.chat.installed && plans.chat.signedIn === true && !plans.chat.off)
+        setRows(now => now.map(row => ({ ...row, on: row.on ?? settings[row.agent] ?? null })))
+      })
+      .catch(() => {
+        // Not known: each worker thinks as its Agent's own setting says, and no chip is shown.
+      })
+    historyApi
+      .changes(workspace.id)
+      .then(found => current && setFolder(!found.history ? 'no-history' : found.changes.length > 0 ? 'unsaved' : 'clean'))
+      .catch(() => current && setFolder('unknown'))
+
+    return () => {
+      current = false
+    }
+  }, [workspace.id])
+
+  const change = (agent: string, next: Partial<Row>) => setRows(now => now.map(row => (row.agent === agent ? { ...row, ...next } : row)))
+  const others = workspace.memberIds.filter(id => may(id) && !rows.some(row => row.agent === id))
+  const ready = rows.length > 0 && rows.every(row => row.job.trim().length > 0) && folder !== 'no-history' && !starting
+
+  const start = async () => {
+    if (!ready) {
+      return
+    }
+
+    setError(null)
+    setStarting(true)
+
+    try {
+      // How an Agent thinks is its own setting: only what the Owner changed here is written.
+      for (const row of rows) {
+        if (row.on && kept[row.agent] && row.on !== kept[row.agent]) {
+          await plansApi.setThinks(row.agent, row.on)
+        }
+      }
+
+      const started = await teamApi.start({
+        workspaceId: workspace.id,
+        sessionId,
+        lead: boss.id,
+        sentence: proposal.job,
+        workers: rows.map(row => ({ agent: row.agent, job: row.job.trim(), effort: row.effort })),
+        ...(folder === 'unsaved' ? { line: text.unsavedLine } : {})
+      })
+
+      onStarted(started.missionId)
+    } catch (failed) {
+      setError(saidWhy(failed) ?? text.failed)
+      setStarting(false)
+    }
+  }
+
+  return (
+    <Dialog className="w-[680px] gap-5 p-8" onClose={onClose} title={text.title}>
+      <p className="-mt-2 text-body-lg leading-[24px] text-ink-soft">{text.lead(boss.name)}</p>
+
+      <div className="flex flex-col gap-2.5">
+        <SectionLabel>{text.workers}</SectionLabel>
+        <ul className="flex flex-col gap-2.5">
+          {rows.map(row => {
+            const name = named(row.agent)
+
+            return (
+              <li className="flex items-center gap-3 rounded-group border-[1.5px] border-white bg-white/80 py-3 pr-3 pl-4" key={row.agent}>
+                <AgentFace id={row.agent} size={44} />
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <span className="text-body-lg font-bold">{name}</span>
+                  <input
+                    aria-label={text.job(name)}
+                    className="min-w-0 rounded-[6px] bg-transparent text-body text-ink-soft outline-none focus-visible:bg-ink/6"
+                    disabled={starting}
+                    maxLength={JOB_MAX}
+                    onChange={event => change(row.agent, { job: event.target.value })}
+                    value={row.job}
+                  />
+                </div>
+                {row.on && (
+                  <Pick label={text.onLabel(name)} onChange={on => change(row.agent, { on: on as ThinksOn })} value={row.on}>
+                    {ON.map(on => (
+                      <option key={on} value={on}>
+                        {text.on[on]}
+                      </option>
+                    ))}
+                  </Pick>
+                )}
+                <Pick label={text.effortLabel(name)} onChange={effort => change(row.agent, { effort: effort as Effort })} value={row.effort}>
+                  {EFFORTS.map(effort => (
+                    <option key={effort} value={effort}>
+                      {text.effort[effort]}
+                    </option>
+                  ))}
+                </Pick>
+                <button
+                  aria-label={text.remove(name)}
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-ink-quiet hover:bg-ink/6 hover:text-ink"
+                  disabled={starting}
+                  onClick={() => setRows(now => now.filter(other => other.agent !== row.agent))}
+                  type="button"
+                >
+                  <IconClose size={13} />
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+
+        {rows.length < MOST_WORKERS && others.length > 0 && (
+          <div className="relative">
+            <button
+              aria-expanded={adding}
+              aria-haspopup="menu"
+              className="flex h-9 items-center gap-2 rounded-field px-2 text-body font-bold hover:bg-ink/6"
+              disabled={starting}
+              onClick={() => setAdding(now => !now)}
+              type="button"
+            >
+              <IconPlus size={15} />
+              {text.add}
+            </button>
+            {adding && (
+              <div
+                aria-label={text.addTitle}
+                className="absolute top-10 left-0 z-10 flex w-[240px] flex-col gap-0.5 rounded-group border-[1.5px] border-white bg-canvas p-1.5 shadow-hero"
+                role="menu"
+              >
+                {others.map(id => (
+                  <button
+                    className="flex items-center gap-2 rounded-row px-2.5 py-2 text-left text-body font-bold hover:bg-ink/6"
+                    key={id}
+                    onClick={() => {
+                      setAdding(false)
+                      setRows(now => [...now, { agent: id, job: '', effort: 'through', on: kept[id] ?? null }])
+                    }}
+                    role="menuitem"
+                    type="button"
+                  >
+                    {named(id)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <Notes>
+        {leftOut.length > 0 && <p>{text.leftOut(leftOut.join(', '), workspace.name)}</p>}
+        {rows.length === 0 && <p>{text.noWorkers}</p>}
+        {rows.some(row => row.on) && <p>{text.onNote}</p>}
+        {!planUsable && rows.some(row => row.on === 'plan') && <p>{text.planOff}</p>}
+        {folder === 'unsaved' && <p>{text.unsaved}</p>}
+        {folder === 'no-history' && (
+          <>
+            <p className="font-bold text-ink">{text.noHistory}</p>
+            <p>{text.noHistoryNote}</p>
+          </>
+        )}
+      </Notes>
+
+      {error && (
+        <p className="text-small font-semibold text-stop-ink" role="alert">
+          {error}
+        </p>
+      )}
+
+      <div className="flex items-center gap-3">
+        <p className="min-w-0 flex-1 text-body text-ink-soft">{text.costs}</p>
+        <Button onClick={onClose} size="md" variant="outline">
+          {text.cancel}
+        </Button>
+        <Button disabled={!ready} onClick={() => void start()} size="md">
+          {starting ? text.starting : text.start(rows.length)}
+        </Button>
+      </div>
+    </Dialog>
+  )
+}
+
+/** A choice on a worker's row, drawn as a chip with its arrow. */
+function Pick({ children, label, onChange, value }: { children: ReactNode; label: string; onChange: (value: string) => void; value: string }) {
+  return (
+    <span className="relative flex shrink-0 items-center">
+      <select
+        aria-label={label}
+        className="h-10 cursor-pointer appearance-none rounded-full bg-ink/6 pr-9 pl-4 text-body font-bold text-ink outline-none hover:bg-ink/10 focus-visible:ring-2 focus-visible:ring-ink"
+        onChange={event => onChange(event.target.value)}
+        value={value}
+      >
+        {children}
+      </select>
+      <IconChevronDown className="pointer-events-none absolute right-3.5" size={14} />
+    </span>
+  )
+}
+
+function Notes({ children }: { children: ReactNode }) {
+  const shown = (Array.isArray(children) ? children : [children]).some(Boolean)
+
+  return shown ? <div className={cn('flex flex-col gap-1.5 rounded-row bg-ink/6 px-4 py-3 text-small leading-[19px] text-ink-soft')}>{children}</div> : null
+}

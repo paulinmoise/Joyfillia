@@ -13,7 +13,9 @@ what it names, outside the guard. Reading the command is a tripwire for the hist
 folder, is not seen here.
 
 Work is "in a Workspace" when the folder it runs in is that Workspace's folder or inside it. Work
-anywhere else (an Agent's standing conversation in the Owner's home folder, a Task) is not held.
+anywhere else (an Agent's standing conversation in the Owner's home folder, a Task in a scratch
+folder) is not held. Work that runs in a copy of the folder (`.worktrees/<name>`, a team's worker)
+is held to that copy: the folder itself and the other copies are outside it.
 
 The rule itself is pure. Where a path leads, and which folder the work runs in, are asked of
 Hermes's own file tools, so that a path is read here exactly as the tool will read it.
@@ -134,6 +136,22 @@ def workspace_of(base: str, workspaces: Iterable[tuple[str, str]]) -> tuple[str,
     """The (name, folder) of the Workspace the folder `base` belongs to: the closest one that holds it."""
     holding = [(name, folder) for name, folder in workspaces if folder and inside(base, folder)]
     return max(holding, key=lambda found: len(_spelled(found[1])), default=None)
+
+
+COPIES = ".worktrees"
+"""Where the copies of a Workspace's folder are kept, inside it (see `history_copies`)."""
+
+
+def held_to(base: str, folder: str) -> str:
+    """The folder that work running in `base` is held to, inside the Workspace's `folder`: the copy
+    it runs in when it runs in one (`<folder>/.worktrees/<name>`), else the folder itself. A worker
+    reads and changes only its own copy: the folder and another worker's copy are outside it."""
+    if not inside(base, folder):
+        return folder
+    parts = os.path.relpath(os.path.normpath(base), os.path.normpath(folder)).split(os.sep)
+    if len(parts) >= 2 and os.path.normcase(parts[0]) == os.path.normcase(COPIES) and parts[1] not in ("", ".", ".."):
+        return os.path.join(folder, parts[0], parts[1])
+    return folder
 
 
 def refusal_text(name: str, folder: str, path: str) -> str:
@@ -773,6 +791,7 @@ def outside(
     if found is None:
         return None
     name, folder = found
+    folder = held_to(base, folder)
     for whole in wholes + [git.place for git in gits if git.kind == "settings"]:
         if not inside(whole, folder):
             return Outside(workspace=name, folder=folder, path=whole)
