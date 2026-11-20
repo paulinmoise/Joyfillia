@@ -13,7 +13,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 005 | [The Roadmap (stage 3, phase 7)](briefs/005-roadmap.md) | Opus 5.5, medium | local, own worktree | thr_2ygwfjudvj | reported | three checks in the brief, then the real app | 21 November 2026: all three checks pass; on the real app two bars where the drawing has one, and Testing's buttons stack | |
 | 006 | [Security review of 004](briefs/006-review-history-of-a-folder.md) | Sonnet 5.5, high | local, own worktree | thr_23cqw86sew | verified | a finding list, heading by heading | 21 November 2026: one must-fix, read and confirmed | |
 | 007 | [The guard asks before an Agent writes in a folder's hidden history](briefs/007-guard-the-folders-history.md) | Opus 5.5, high | local, own worktree | thr_f8yhuj6uyg | sent back (1) | two checks in the brief | 21 November 2026: both pass (1,581 add-on tests); review 009 found ways around (F1 to F11), sent back | `4ff9d83555` |
-| 008 | [Save and share, on screen](briefs/008-save-and-share-panel.md) | Opus 5.5, medium | local, own worktree | thr_uc89v5sayz | reported | two checks in the brief, then the real app | | |
+| 008 | [Save and share, on screen](briefs/008-save-and-share-panel.md) | Opus 5.5, medium | local, own worktree | thr_uc89v5sayz | done | two checks in the brief, then the real app | 21 November 2026: typecheck, lint, 1,048 screen tests, real app beside JF-11 | `80c9c97426` |
 | 009 | [Security review of 007](briefs/009-review-guard-the-folders-history.md) | Sonnet 5.5, high | local, own worktree | thr_ir2rf9r46g | verified | a finding list, heading by heading | 21 November 2026: F1, F2, F3, F10 reproduced | |
 
 ## Scheduled jobs

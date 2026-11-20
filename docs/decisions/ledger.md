@@ -299,6 +299,8 @@ Ruling (made for the Owner): in Save and share the panel's heading changes to "S
 
 Ruling (made for the Owner): reading an Agent's command is a tripwire, not the wall, for the folder's hidden history. Review 009 showed that a command can write `.git` in more ways than a reader of command text can list (archives, copies of a whole folder, programs the Agent writes itself). 007 is sent back to close every way the review found that a reader can see, and a later job adds the wall: after an Agent's turn, Joyfillia looks at the folder's history itself and holds, on a card, a hook or a setting from the unsafe list that was not there before. Rejected: patching the reader until it seems complete (it never is), and dropping the reader (it stops the common cases before they happen). Cost if wrong: until the later job lands, an Agent that extracts an archive into its folder can plant a hook that the Owner's own terminal git would run; Joyfillia's own Save is already safe from it (brief 004).
 
+Ruling (made for the Owner): Save and share is accepted with its feet inside the white card, where the drawing puts them below it on the glass. The job that adds "Share them" and "Ask for a review" to that foot moves it. Rejected: sending 008 back for a look that the next job redraws anyway. Cost if wrong: one small layout change later.
+
 ## Open
 
 - Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.

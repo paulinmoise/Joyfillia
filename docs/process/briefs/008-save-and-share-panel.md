@@ -111,4 +111,10 @@ The look on the real app is checked by the orchestrator, beside JF-11.
 
 ## Verification
 
-(The orchestrator writes this.)
+21 November 2026, orchestrator, in the worker's worktree at `f49cb07bf7`:
+- `pnpm run typecheck`: exit 0. `pnpm run lint`: `380 problems (0 errors, 380 warnings)`, the baseline.
+- `pnpm exec vitest run --project ui src/plugins/joybot`: `Test Files 65 passed (65)`, `Tests 1048 passed (1048)`.
+- The diff touches only the plugin and this brief; the one removed test line widens a mock's props. No engine folder, no dependency, no secret, no debug code.
+- On the real app, Workspace "Zz check" (a folder made for the check): a folder with no history showed the sentence and "Start keeping its history", which made the first save; a changed and a new file were listed with their kinds; Save stayed off until a line was typed and then saved; Undo all asked in the app's own dialog, undid both, showed "Bring them back", which brought both back; a file Shema made from the conversation was listed and saved. Pictures beside JF-11 match it except: the rows show the file's name where the Agent's sentence will go, the feet sit inside the card, and the first save's line is cut short.
+- Not seen on the real app: a refusal (covered by the tests).
+Accepted. The feet are moved below the card in the job that adds Share them and Ask for a review to that foot (ledger, 21 November 2026).
