@@ -20,6 +20,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 012 | [Security review of 011](briefs/012-review-history-check.md) | Sonnet 5.5, high | local, own worktree | thr_9kfs6madbu | verified | a finding list, heading by heading | | |
 | 013 | [Security review of 010](briefs/013-review-copies-and-merge.md) | Sonnet 5.5, high | local, own worktree | thr_j9qvjn99eu | verified | a finding list, heading by heading | | |
 | 014 | [The right words on a card about a folder's hidden history](briefs/014-history-card-words.md) | Sonnet 5.5, medium | local, own worktree | | briefed | three checks in the brief, then the real app | | |
+| 015 | [Get the latest, and Share them](briefs/015-get-the-latest-and-share.md) | Opus 5.5, high | local, own worktree | | briefed | three checks in the brief, then the real app | | |
 
 ## Scheduled jobs
 

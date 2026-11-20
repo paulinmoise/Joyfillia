@@ -309,6 +309,8 @@ Ruling (made for the Owner): a save or a merge refuses a folder that holds a jun
 
 Ruling (made for the Owner): a merged copy that still holds ignored files (build output, a `.env`) is kept and listed, never removed by itself; the Owner's "Throw this away" removes it. Rejected: removing it with its ignored files (a worker's output or a key file is lost without a word), and moving the ignored files into the folder (they may overwrite the folder's own). Cost if wrong: copies pile up until the Owner throws them away; the phase 4 screen shows them.
 
+Ruling (made for the Owner): "Ask for a review" in Save and share waits for stage 5, when the Owner's accounts on other services are connected; phase 3 builds "Get the latest" and "Share them", which use only the folder's own online copy and the Owner's existing git sign-in. Rejected: asking the Owner now for an account on a code-hosting site (stage 5 is where accounts are set up, and he listed it as his). Cost if wrong: the button is missing from JF-11 until stage 5.
+
 ## Open
 
 - Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.
