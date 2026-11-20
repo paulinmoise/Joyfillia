@@ -149,7 +149,27 @@ Written 21 November 2026 by the builder (Opus 5.5, high).
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Builder, Opus 5.5 high, 21 November 2026. Commits: `529cee0d72` (module, doors, tests, VERSION 57), `afe9e66228` (origin/main with 007 merged in; VERSION kept at 57), `084e6ed3f0` (path comparison that cannot throw).
+
+**Built.** `history_copies.py`: `make_copy`, `copies`, `merge_copy`, `throw_away`, all through `history._run`. Doors `POST /folders/history/copies/{make,list,merge,throw-away}`. 42 tests in `test_history_copies.py`, each written and seen failing first, except slice 2: those tests were written before the code, but I did not run them red.
+
+**Checks, run in this session, from the activated shell:**
+- Done when 1, `pytest joybot-engine/tests/test_history_copies.py`: `42 passed in 348.54s`. Run after the merge of main; the file passed again inside both runs below, after `084e6ed3f0`.
+- Done when 2, `pytest joybot-engine/tests`, on `084e6ed3f0`: `1872 passed, 2 skipped in 708.64s`.
+  - An earlier run failed `test_api.py::test_attaching_also_writes_the_companys_own_settings`. That was me: I edited with `perl -pi` during the run, and its temporary file sat in the add-on folder while the test copied it. Re-run alone: `169 passed` (test_api plus mine).
+- Done when 3: prints nothing.
+- Lint (the hook's ruff config): `All checks passed!`. The commit hook ran on every commit and passed.
+
+**Surprising:**
+- My approach said `read-tree -m -u` refuses to overwrite an ignored file. It does not: tried by hand, it replaced an ignored `.env` silently. `merge_copy` now checks every file the merge would add, and every folder above one. If a file the history does not keep stands there, the merge is refused before anything is written. Two tests cover it.
+- When a file of a copy is in use (Windows), `git worktree remove` unregisters the copy, then fails on its folder. That leaves loose files with no copy. Now, before any removal, the copy's folder is moved aside and back. Windows refuses that while a file is in use, so nothing is touched, and the copy stays listed and locked. In that case a merge says so in `note`, and "throw away" refuses with a sentence.
+- `history._refuse_unsafe_settings` refuses a folder with `extensions.worktreeConfig=true` and no `config.worktree` of its own. It says "try again", which is wrong words for a safe refusal. I did not change `history.py`; one test gives the folder its own harmless setting so it reaches the copy's.
+- A copy's `.git` file is read as text first. Git runs inside a copy only when that file points into the folder's own `.git/worktrees`. Otherwise the copy is listed as `usable: false`, and merge and throw-away refuse it.
+- No instructions were found in files or tool output.
+
+**For known issues (as agreed):** the engine's worktree sweep can reach a Workspace folder, but only when the engine's own copy feature (`-w`, its web git, a cron workdir) was used there. It treats Joyfillia's lock as dead. An unmerged copy idle for 72 hours is then archived to `refs/hermes/archive/<name>` (kept 30 days by default), removed, and its branch deleted, so it leaves Joyfillia's list.
+
+**Left for phase 4:** "Keep the price list" (merging with one side chosen by the Owner); pointing a worker's Task at its copy.
 
 ## Verification
 
