@@ -387,7 +387,7 @@ _SCHEMA = (
     # 12: the Roadmap. Each Workspace's cards, in five columns, which the Owner and its Agents share.
     (
         """
-        CREATE TABLE roadmap_cards (
+        CREATE TABLE IF NOT EXISTS roadmap_cards (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             workspace_id INTEGER NOT NULL,
             title TEXT NOT NULL,
@@ -402,7 +402,7 @@ _SCHEMA = (
             updated_at TEXT NOT NULL
         )
         """,
-        "CREATE INDEX roadmap_cards_by_workspace ON roadmap_cards (workspace_id, col)",
+        "CREATE INDEX IF NOT EXISTS roadmap_cards_by_workspace ON roadmap_cards (workspace_id, col)",
     ),
 )
 
