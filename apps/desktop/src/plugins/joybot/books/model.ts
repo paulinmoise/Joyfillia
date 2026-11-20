@@ -1,7 +1,7 @@
 // What the screens say about money and requests, worked out from the data. Pure functions only.
 import { t } from '../i18n'
 
-import type { ApprovalRequest, RequestKind, Spend } from './api'
+import { type ApprovalRequest, isHistoryAsk, isHistoryHold, type RequestKind, type Spend } from './api'
 
 const text = t.approvals
 
@@ -48,6 +48,22 @@ export function agoLabel(at: string, now: number): string {
 
 export function kindLabel(kind: RequestKind): string {
   return text.kinds[kind] ?? text.kinds.tool
+}
+
+type Card = Pick<ApprovalRequest, 'hold' | 'kind' | 'summary'>
+
+/** The tag on a card: both cards about a folder's hidden history are tagged by it, not as outside the folder. */
+export function tagLabel(request: Card): string {
+  return isHistoryHold(request) || isHistoryAsk(request) ? text.kinds.history : kindLabel(request.kind)
+}
+
+/** The head of a card about a folder's hidden history; null for any other card. A held card is no Agent's request. */
+export function historyHead(request: Card, agent: string): null | string {
+  if (isHistoryHold(request)) {
+    return text.detail.appeared
+  }
+
+  return isHistoryAsk(request) ? text.detail.asksHistory(agent) : null
 }
 
 /** What became of a request: "You approved it 2 min ago", "Lost when the engine restarted. Ask again". */

@@ -17,7 +17,9 @@ export const approvals = {
     web: 'Web request',
     tool: 'Connected app',
     handoff: 'Hand-off',
-    folder: 'Outside the folder'
+    folder: 'Outside the folder',
+    /** The tag on a card about a folder's hidden history, whoever it came from. */
+    history: 'Hidden history'
   },
   ago: {
     now: 'just now',
@@ -40,6 +42,8 @@ export const approvals = {
   detail: {
     asks: (agent: string) => `${agent} wants to send this`,
     asksChange: (agent: string) => `${agent} wants to change this`,
+    asksHistory: (agent: string) => `${agent} wants to change this folder's hidden history`,
+    appeared: "Something appeared in this folder's hidden history",
     to: 'To',
     place: 'What it would change',
     why: 'Why you are asked',

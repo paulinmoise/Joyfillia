@@ -642,3 +642,27 @@ def test_item4_git_s_settings_for_every_user_are_named_once(cakes):
     assert "do not try another way" in found.refusal()
     mine = held("terminal", {"command": "git config --global core.fsmonitor evil"}, cakes)
     assert mine.refusal().count("for you") == 1 and mine.path in mine.refusal()
+
+
+def test_after_a_declined_change_to_the_history_the_agent_is_told_so_in_those_words(at_work, cakes, monkeypatch):
+    monkeypatch.setattr(guard, "_DECLINES_TOLD", set())
+    write(cakes / ".git" / "config")
+    guard.after_answer(tool_call_id="t1", choice="deny", session_id="s1")
+
+    said = guard.before_turn(session_id="s1", user_message="do it after all")
+
+    assert said == {"context": guard.HISTORY_AGAIN}
+    assert "hidden history" in guard.HISTORY_AGAIN
+    assert "outside the Workspace's folder" not in guard.HISTORY_AGAIN
+
+
+def test_after_a_change_to_the_history_ran_out_the_agent_is_told_so_in_those_words(at_work, cakes, monkeypatch):
+    monkeypatch.setattr(guard, "_DECLINES_TOLD", set())
+    write(cakes / ".git" / "config")
+    guard.after_answer(tool_call_id="t1", choice="timeout", session_id="s1")
+
+    said = guard.before_turn(session_id="s1", user_message="do it after all")
+
+    assert said == {"context": guard.HISTORY_RAN_OUT}
+    assert "hidden history" in guard.HISTORY_RAN_OUT
+    assert "outside the Workspace's folder" not in guard.HISTORY_RAN_OUT
