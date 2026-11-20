@@ -92,3 +92,18 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** all worktrees share one `.git/hooks/pre-commit`. Installing packages in a temporary worktree (done on 21 November 2026 to push from a clean copy) rewrote that file to name the temporary folder, which was then deleted.
 - **Fix:** from the main folder, `node_modules\.bin\lefthook.cmd install`. Then tell any worker whose commit skipped the hook; run its lint on that diff before accepting it.
 - **Spot it early:** after removing a temporary worktree, look at the path inside `.git/hooks/pre-commit`. Better: push from a worker's or the orchestrator's own worktree, and install nothing in a temporary one.
+
+## The commit hook finds WSL's bash
+
+- **Symptom:** a commit's Python lint fails inside the hook, though ruff passes by hand.
+- **Cause:** the hook runs `just`, which runs `bash`; on this computer `bash` can resolve to WSL's, which does not work here.
+- **Fix:** put Git's own bash first on the PATH in the shell that commits (`$env:PATH = "C:\Program Files\Git\bin;" + $env:PATH`), then commit from the activated PowerShell. Never skip the hook.
+- **Spot it early:** `Get-Command bash` names `System32` or `WindowsApps`.
+
+## The engine's tidy-up can archive a copy of a folder
+
+- **Symptom:** a copy with unmerged work drops out of Joyfillia's list of copies.
+- **Cause:** where the engine's own copy feature was ever used in a Workspace's folder, the engine's tidy-up also looks at Joyfillia's copies there, takes Joyfillia's lock for an abandoned one, and archives a copy left untouched for 72 hours. It is archived, not deleted, and kept 30 days by default (brief 010).
+- **Fix:** bring the copy back from the engine's archive before the 30 days pass; nothing in Joyfillia does this yet.
+- **Spot it early:** a copy that was listed yesterday and is not today, in a folder where the engine's copies were used.
+

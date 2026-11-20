@@ -171,6 +171,32 @@ Builder, Opus 5.5 high, 21 November 2026. Commits: `529cee0d72` (module, doors, 
 
 **Left for phase 4:** "Keep the price list" (merging with one side chosen by the Owner); pointing a worker's Task at its copy.
 
+### Send back 1 (21 November 2026, from review 013)
+
+Read `docs/process/briefs/013-review-copies-and-merge.md`, "Report". Every finding names its place and its trial. Fix, test-first with the review's own trials:
+
+1. **Finding 1, a half-done merge.** Any failure after the first file is written puts the folder back exactly as it was before the merge: its files, its index and its `HEAD`. Then it says in plain words what happened ("a file is open in another program: name"). Use the check-then-write order you already have, and add a real roll-back for a failed `read-tree -m -u`. Its test holds a file open, as the review did.
+2. **Finding 2, writing outside.** A merge refuses before it writes anything if any path it would write passes through a link or a junction, tracked or ignored. Judge this by what the path resolves to, not by `islink`; on Windows a junction is not a link to `islink`.
+3. **Finding 3, outside files read in.** A save or merge refuses when the folder or a copy holds a junction or link that leads outside it, and names it. Do this for the copy's save in `merge_copy`. Removing a copy never unregisters it before its folder is safely gone. If removal fails, the copy stays listed and locked, and the note says so truly.
+4. **Finding 4.** `_belongs` checks that a copy's `.git` file points at that copy's own admin folder, the one named by the copy. Anything else is refused.
+5. **Finding 5.** The merge also neutralises `.git/info/attributes` and `core.attributesFile`, for example with `-c core.attributesFile=<empty file>`. If `info/attributes` exists and names a merge driver, refuse in a sentence; do not overwrite it.
+6. **Finding 6.** Before a copy is removed after a merge, its ignored files are listed. If there are any, the copy is kept, and the result names them, so nothing is lost silently.
+7. **Finding 7.** `_leave_out_copies` runs before any save in `make_copy`.
+8. **Finding 8.** Windows reserved names (`con`, `prn`, `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9`, in any capitals, with or without an extension) are refused by name, with a sentence that says why.
+9. **Finding 9.** A clash with no file stage still returns the paths involved.
+10. **Finding 10.**
+    - `/folders/history/save`, `undo-all` and `bring-back` take the same lock as the copy calls, for the same folder.
+    - A half-done move in `_free` is put back.
+
+**Allowed beyond the first scope, for findings 3 and 5 only:**
+
+- In `history.py`, Joyfillia's own Save refuses a folder holding a junction or link that leads outside it, and names it.
+- `core.attributesFile` joins `UNSAFE_SETTINGS`.
+
+Add tests for both in `test_history.py`, and change no existing test there.
+
+`VERSION` stays 57. Done when is unchanged. This is the first of at most two send-backs. Commit from the activated PowerShell, with Git's bash first on the PATH.
+
 ## Verification
 
 (The orchestrator writes this.)
