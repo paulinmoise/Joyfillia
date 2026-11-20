@@ -78,3 +78,10 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** they are made to be started by a person. Its review also starts reviewers as the harness's own helpers, which Cloudroom cannot see.
 - **Fix:** read the skill's `SKILL.md` in the plugin and follow it. Inside Cloudroom, each reviewer role runs as a child thread that is given the role's file and the spec, and nothing of the chat (ledger, 20 November 2026).
 - **Spot it early:** a plan that says "load the EGM review skill".
+
+## Renaming the main folder breaks every worktree
+
+- **Symptom:** after a restart, `git` in a worker's or the orchestrator's folder says "not a git repository", and the threads stop with an error.
+- **Cause:** each worktree's `.git` file names the main folder by its path. On 21 November 2026 the main folder was renamed to its new name; the links still named the old one.
+- **Fix:** `git -C <the main folder> worktree repair <each worktree's path>`. It rewrites only the links and touches no work. Then tell each worker to go on, with `room-cli thread tell`. Repair only the worktrees of your own threads.
+- **Spot it early:** `git status` fails in a worktree whose files are all there.
