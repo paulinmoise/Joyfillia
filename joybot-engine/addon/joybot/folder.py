@@ -5,7 +5,10 @@ and `patch`), and a command for the terminal as far as the command itself names 
 folder to change, or runs from one. What a program does once it is started is not seen here. The
 page that explains the limit to the Owner says so.
 
-A change outside the folder is not refused out of hand: the Owner is asked (see the guard).
+A change outside the folder is not refused out of hand: the Owner is asked (see the guard). So is
+a change inside the folder's hidden history (`.git`, at any depth) and a git command that writes
+git's own settings: a setting or hook planted there makes any program that reads the history run
+what it names, outside the guard.
 
 Work is "in a Workspace" when the folder it runs in is that Workspace's folder or inside it. Work
 anywhere else (an Agent's standing conversation in the Owner's home folder, a Task) is not held.
@@ -16,6 +19,7 @@ Hermes's own file tools, so that a path is read here exactly as the tool will re
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 from collections.abc import Callable, Iterable
@@ -58,6 +62,28 @@ def inside(path: str, folder: str) -> bool:
     return inner.startswith(outer.rstrip("\\/") + os.sep)
 
 
+_SHORT_NAME = re.compile(r"git~\d+")
+
+
+def _history_name(part: str) -> bool:
+    """Whether one part of a path names a hidden history. Windows reaches `.git` by `.GIT`, `.git.`,
+    `.git ` and `.git::$INDEX_ALLOCATION` too, and by its short name `GIT~1`; a shell pattern that
+    starts with a dot (`.g*`) may reach it as well. `.gitignore` and `.github` are not it."""
+    name = part.split(":", 1)[0].rstrip(". ").lower()
+    if name == ".git" or _SHORT_NAME.fullmatch(name):
+        return True
+    return name.startswith(".") and any(mark in name for mark in "*?[") and fnmatch.fnmatchcase(".git", name)
+
+
+def in_history(path: str, folder: str) -> bool:
+    """Whether `path` is in a hidden history under the folder: some part of it below the folder is
+    `.git`, at any depth (a copy's or a nested project's counts too). Both are whole paths."""
+    if not inside(path, folder):
+        return False
+    below = _spelled(path)[len(_spelled(folder).rstrip("\\/")):]
+    return any(_history_name(part) for part in re.split(r"[\\/]", below) if part)
+
+
 def workspace_of(base: str, workspaces: Iterable[tuple[str, str]]) -> tuple[str, str] | None:
     """The (name, folder) of the Workspace the folder `base` belongs to: the closest one that holds it."""
     holding = [(name, folder) for name, folder in workspaces if folder and inside(base, folder)]
@@ -79,12 +105,26 @@ class Outside:
     workspace: str   # the Workspace's name
     folder: str      # its folder
     path: str        # the first place outside it that the call names, as a whole path
+    history: bool = False  # the place is in the folder's hidden history, or git's own settings, instead
 
     def refusal(self) -> str:
+        if self.history:
+            return (
+                f'JoyBot: this work is in the Workspace "{self.workspace}", whose folder is {self.folder}. '
+                f"{self.path} is the folder's hidden history or git's own settings, so it is not changed "
+                "from here without the Owner. Tell the Owner what you wanted to change there and why; "
+                "do not try another way to change it."
+            )
         return refusal_text(self.workspace, self.folder, self.path)
 
     def explained(self) -> str:
         """For the Owner, on the card that asks."""
+        if self.history:
+            return (
+                f"An Agent wants to change the hidden history of this folder: {self.path}. "
+                f'This work is in the Workspace "{self.workspace}", whose folder is {self.folder}. '
+                "A change there can make a program run the next time the history is read."
+            )
         return (
             f'This work is in the Workspace "{self.workspace}", whose folder is {self.folder}. '
             f"{self.path} is outside that folder."
@@ -176,13 +216,28 @@ def command_paths(args: Any, base: str) -> list[str]:
     command itself says. [] when it names none. Reading from a place is not counted."""
     if not isinstance(args, dict):
         return []
-    found: list[str] = []
+    found = [_workdir(args, base)] if _workdir(args, base) else []
+    for word in _changed_words(args):
+        path = _as_path(word, base)
+        if path:
+            found.append(path)
+    return found
+
+
+def _workdir(args: dict, base: str) -> str | None:
     workdir = args.get("workdir")
-    if isinstance(workdir, str) and workdir.strip():
-        found.append(os.path.normpath(workdir.strip() if os.path.isabs(workdir.strip()) else os.path.join(base, workdir.strip())))
+    if not isinstance(workdir, str) or not workdir.strip():
+        return None
+    return os.path.normpath(workdir.strip() if os.path.isabs(workdir.strip()) else os.path.join(base, workdir.strip()))
+
+
+def _changed_words(args: dict) -> list[str]:
+    """The words of a command that name what it changes or runs from: what follows an arrow, and
+    what a changing program, or one that moves the work, is pointed at."""
     command = args.get("command")
     if not isinstance(command, str):
-        return found
+        return []
+    found: list[str] = []
     for words in _command_words(command):
         program = _program(words[0])
         changes = program in _CHANGERS or program in _MOVERS
@@ -193,16 +248,126 @@ def command_paths(args: Any, base: str) -> list[str]:
                 # `> file` and `>file`: what follows the arrow is written to.
                 redirected = cut == ""
                 if cut:
-                    path = _as_path(cut, base)
-                    if path:
-                        found.append(path)
+                    found.append(cut)
                 continue
             if changes or redirected:
-                path = _as_path(word.split("=", 1)[-1] if word.startswith("-") and "=" in word else word, base)
-                if path:
-                    found.append(path)
+                found.append(word.split("=", 1)[-1] if word.startswith("-") and "=" in word else word)
             redirected = False
     return found
+
+
+def _history_places(args: Any, base: str) -> list[str]:
+    """Every place a terminal command would change or run from, a plain relative word too: the
+    first reading leaves those out, since they cannot lead outside, but they can lead into `.git`."""
+    if not isinstance(args, dict):
+        return []
+    found = [_workdir(args, base)] if _workdir(args, base) else []
+    for word in _changed_words(args):
+        if word.startswith("-") and ":" in word:
+            word = word.split(":", 1)[1]  # PowerShell's `-Path:.git/config`
+        path = _as_path(word, base)
+        plain = word and not word.startswith("-") and "://" not in word and not word.startswith("/dev/")
+        if path is None and plain and word.lower() not in ("nul", "$null"):
+            path = os.path.normpath(os.path.join(base, word))
+        if path:
+            found.append(path)
+    return found
+
+
+# git's own settings: a command that writes them plants what the history then runs, without naming `.git`.
+_GIT_TAKES = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"})
+_CONFIG_TAKES = frozenset({"-f", "--file", "--blob", "--type", "--default", "--comment", "--value"})
+_CONFIG_WRITES = frozenset({"--add", "--unset", "--unset-all", "--replace-all", "--rename-section", "--remove-section", "-e", "--edit"})
+_CONFIG_READS = frozenset({"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--get-color", "--get-colorbool", "--list", "-l"})
+_CONFIG_WRITE_VERBS = frozenset({"set", "unset", "rename-section", "remove-section", "edit"})
+_CONFIG_READ_VERBS = frozenset({"get", "list"})
+SYSTEM_SETTINGS = "git's settings for every user of this PC"
+
+
+def _git_settings(words: list[str], base: str) -> str | None:
+    """Where one git command writes git's own settings, or None when it writes none.
+
+    `git config` that sets, adds, unsets, renames or edits a key, and `clone`, `init` or
+    `submodule add` told to keep settings (`-c`, `--config`) or to copy hooks from a template
+    (`--template`). Ordinary git work (commit, add, checkout, merge) writes no setting."""
+    if _program(words[0]) != "git":
+        return None
+    where, git_dir, i = base, None, 1
+    while i < len(words) and words[i].startswith("-"):
+        flag, eq, value = words[i].partition("=")
+        if not eq and flag in _GIT_TAKES and i + 1 < len(words):
+            i += 1
+            value = words[i]
+        if flag == "-C":
+            where = os.path.join(where, value)
+        elif flag == "--git-dir":
+            git_dir = os.path.join(where, value)
+        i += 1
+    if i >= len(words):
+        return None
+    verb, rest = words[i].lower(), words[i + 1:]
+    if verb == "config":
+        return _config_written(rest, where, git_dir)
+    if verb == "submodule":
+        if not rest or rest[0].lower() != "add":
+            return None
+        rest = rest[1:]
+    elif verb not in ("clone", "init"):
+        return None
+    keeps = any(
+        word in ("-c", "--config", "--template") or word.startswith(("--config=", "--template="))
+        or (word.startswith("-c") and not word.startswith("--"))
+        for word in rest
+    )
+    return os.path.normpath(where) if keeps else None
+
+
+def _config_written(rest: list[str], where: str, git_dir: str | None) -> str | None:
+    """Where `git config` with these words writes, or None when it only reads."""
+    writes = reads = False
+    target: str | None = None
+    keys: list[str] = []
+    j = 0
+    while j < len(rest):
+        word = rest[j]
+        if word.startswith("-"):
+            flag, eq, value = word.partition("=")
+            if not eq and flag in _CONFIG_TAKES and j + 1 < len(rest):
+                j += 1
+                value = rest[j]
+            if flag in ("-f", "--file"):
+                target = os.path.normpath(os.path.join(where, value))
+            elif flag == "--global":
+                target = os.path.join(os.path.expanduser("~"), ".gitconfig")
+            elif flag == "--system":
+                target = SYSTEM_SETTINGS
+            writes = writes or flag in _CONFIG_WRITES
+            reads = reads or flag in _CONFIG_READS or flag.startswith("--show-")
+        else:
+            keys.append(word)
+        j += 1
+    if keys and keys[0].lower() in _CONFIG_WRITE_VERBS:
+        writes = True
+    elif keys and keys[0].lower() in _CONFIG_READ_VERBS:
+        reads = True
+    if not writes and (reads or len(keys) < 2):
+        return None
+    return target or os.path.normpath(os.path.join(git_dir or os.path.join(where, ".git"), "config"))
+
+
+def _settings_written(args: Any, base: str) -> list[str]:
+    command = args.get("command") if isinstance(args, dict) else None
+    if not isinstance(command, str):
+        return []
+    return [place for place in (_git_settings(words, base) for words in _command_words(command)) if place]
+
+
+def _real(path: str) -> str:
+    """Where a path leads once links are followed. The path itself when that cannot be told."""
+    try:
+        return os.path.realpath(path)
+    except (OSError, ValueError):
+        return path
 
 
 def outside(
@@ -213,19 +378,23 @@ def outside(
     resolve: Callable[[str], str],
     workspaces: Iterable[tuple[str, str]],
 ) -> Outside | None:
-    """The first place outside its Workspace's folder that the call would change.
+    """The first place outside its Workspace's folder that the call would change; else the first
+    place in the folder's hidden history, or git's own settings, with `history` set.
 
     None when the call changes no file, when the work is in no Workspace, or when every place it
-    names is inside the folder. `base` is the folder the work runs in; `resolve` turns a path as
-    a file tool names it into the whole path the tool would use.
+    names is inside the folder and outside its history. `base` is the folder the work runs in;
+    `resolve` turns a path as a file tool names it into the whole path the tool would use.
     """
     if not base:
         return None
     if tool_name == "terminal":
         wholes = command_paths(args, base)
+        histories = _history_places(args, base)
+        settings = _settings_written(args, base)
     else:
         wholes = [resolve(path) for path in named_paths(tool_name, args)]
-    if not wholes:
+        histories, settings = wholes, []
+    if not wholes and not histories and not settings:
         return None
     found = workspace_of(base, workspaces)
     if found is None:
@@ -234,6 +403,12 @@ def outside(
     for whole in wholes:
         if not inside(whole, folder):
             return Outside(workspace=name, folder=folder, path=whole)
+    for whole in histories:
+        for spelled in (whole, _real(whole)):
+            if in_history(spelled, folder):
+                return Outside(workspace=name, folder=folder, path=spelled, history=True)
+    if settings:
+        return Outside(workspace=name, folder=folder, path=settings[0], history=True)
     return None
 
 
