@@ -71,7 +71,31 @@ From the root, with the tools active:
 
 ## Approach
 
-(The worker writes this, commits it, and stops until it is approved.)
+Written 21 November 2026 by the worker (Opus 5.5).
+
+**Files.** New `history.py`, new `test_history.py`, six doors and their tests in `plugin_api.py` / `test_api.py`, `VERSION` 53 → 54. Nothing else.
+
+**`history.py`, how it works**
+
+- One runner `_git(folder, *args, timeout=30)`: `subprocess.run(["git", "--literal-pathspecs", "-C", folder, "-c", "core.quotepath=off", *args], capture_output=True, timeout=…)`, never a shell; `GIT_TERMINAL_PROMPT=0` in its environment so nothing waits for a password. Missing program (`FileNotFoundError`) → `ValueError` "This computer cannot keep a folder's history: the program for it is not installed." Time limit → `ValueError` in words. A failure → `ValueError` in words; git's own output is never put in a message or a log (it can name files; it never holds their content, but it is not shown either). `--literal-pathspecs` makes `*.md` a name, not a pattern.
+- **The folder must be the history's own top.** If `rev-parse --show-toplevel` gives a folder *above* the Workspace's folder, every function refuses ("This folder is part of a larger history…"). Otherwise Save would take files outside the folder and Undo all would wipe them. `ensure_history` refuses too, instead of making a history inside another.
+- `ensure_history(folder)`: no history → `git init`, then the first save of what is there (`add -A -- .`, commit "Joyfillia started keeping this folder's history"). A history with no save yet (an earlier start cut short) → the first save is made. Returns `True` only when it made the save now. Read functions never start a history.
+- `changes(folder)`: `status --porcelain=v1 -z --untracked-files=all`; each `{path, kind}` with kind `changed`, `new`, `removed` or `renamed` (with `was`). `-z` means no quoting, so `--output=x` and `-rf` come back as plain names. No history → `{"history": False, "changes": []}`. "Who changed it" is not known to the add-on yet; that field is left out and said so in the report.
+- `save(folder, line, files=None)`: line stripped, one line, 1 to 200 characters. `files=None` saves everything (`add -A -- .`); a list saves only those files, **each through `files._inside`** (reused, not copied) and passed after `--`. This is the one place a path enters from a screen, and it is what the threat test "a path outside is refused" tests; strike it at approval if you would rather have Save take no paths, and I will test the refusal on `bring_back`'s id instead. Nothing to save → refused in words.
+- **Identity.** `config --get user.name` / `user.email` read (all levels, nothing written). If either is missing, that one commit gets `-c user.name=Joyfillia -c user.email=joyfillia@localhost`. The Owner's own settings are never written.
+- `undo_all(folder)`: (1) the hidden save, without touching the real index: a temporary index file (`GIT_INDEX_FILE` in the call's environment), `read-tree HEAD`, `add -A -- .`, `write-tree`, `commit-tree -p HEAD`, kept under `refs/joyfillia/undone/<UTC time>`. Not on the branch, so `saves` never shows it; the ref keeps it from being thrown away by git's clean-up. (2) `reset --hard HEAD`, then `clean -fd` (new files and folders go; ignored files are neither kept nor removed, same rule both ways; a nested history such as an engine copy under `.worktrees` is skipped by git without `-ff`). Returns `{"kept": <id> or None}`; nothing changed → nothing done.
+- `bring_back(folder, kept)`: the id must be 40 or 64 hex letters **and** be the target of a ref under `refs/joyfillia/undone/`; anything else refused. Refused while the folder has changes ("Save or undo what changed first"), so nothing is mixed. Then `restore --source=<id> --worktree -- .`; the ref is removed once back.
+- `saves(folder, most=50)`: `log -n most --format=%H%x00%s%x00%an%x00%cI -z` on the branch; each `{id, line, by, at, shared}`. `shared` = reachable from any `refs/remotes/*` (`rev-list HEAD --not --remotes`, no network). Also `online`: the folder has a remote. `most` held to 1–200.
+
+**Doors** (all POST, `workspace_id` → `_folder_of`, inside `_refusals`): `/folders/history/start`, `/changes`, `/save`, `/undo-all`, `/bring-back`, `/saves`. The Owner's doors only, like the others; Agents do not reach them.
+
+**Slices, each test first:** (1) runner + missing program + start; (2) changes, with odd names; (3) save + identity + settings unchanged + path outside refused; (4) undo all + hidden save + bring back; (5) saves list with a local "online copy" (a bare repo in the temp folder, no network); (6) the larger-history refusal; (7) doors; (8) VERSION, Done when, fast loop.
+
+**Threat-note tests:** path outside refused (`../x`, absolute, link out); files named `--output=x` and `-rf` listed, saved, undone and brought back as files, and no file `x` appears; Undo all then bring back gives the folder byte for byte; folder and global git settings read before and after are equal (global pointed at a temp file with `GIT_CONFIG_GLOBAL`, so the real one is never touched).
+
+**Risks.** A first save of a very large folder can pass the time limit (120 s for `add`/`commit`), leaving a history with no save: the next start finishes it, and the refusal says so. A cut-off call can leave git's lock file; later calls refuse in words. The Owner's own commit hooks and signing settings are respected, so a signing prompt can only cost the time limit. Undo all is the Owner's own press; an Agent cannot reach these doors, so no Approval is added in this job.
+
+**The check:** "Done when" 1 to 4 as written, then the fast loop's Python and engine-untouched lines (no screen changes, so typecheck, lint and vitest are run once as a guard only).
 
 ## Report
 
