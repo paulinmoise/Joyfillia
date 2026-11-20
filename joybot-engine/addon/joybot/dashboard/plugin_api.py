@@ -460,6 +460,32 @@ def saves_of_a_folder(payload: dict = Body(...)) -> dict:
         return _part("history").saves(_folder_of(store, payload.get("workspace_id")), payload.get("most", 50))
 
 
+@router.post("/folders/history/online/status")
+def online_copy_of_a_folder(payload: dict = Body(...)) -> dict:
+    """Whether a Workspace's folder has an online copy: a remote its current branch follows. Nothing
+    is reached over the network."""
+    with _store() as store, _refusals():
+        return _part("history_online").status(_folder_of(store, payload.get("workspace_id")))
+
+
+@router.post("/folders/history/online/get-latest")
+def get_the_latest(payload: dict = Body(...)) -> dict:
+    """Bring in what others shared to the folder's online copy. A clash changes nothing and comes back
+    with both versions of each clashing file. Only the app's own calls reach this door: the engine
+    turns away any call without its credentials, an Agent's included."""
+    with _store() as store, _refusals():
+        return _part("history_online").get_latest(_folder_of(store, payload.get("workspace_id")))
+
+
+@router.post("/folders/history/online/share")
+def share_the_saves(payload: dict = Body(...)) -> dict:
+    """Send the saves only on this computer to the folder's online copy: the current branch only.
+    Only the Owner's own press reaches this door; an Agent that shares from its terminal asks first
+    on the Approvals screen."""
+    with _store() as store, _refusals():
+        return _part("history_online").share(_folder_of(store, payload.get("workspace_id")))
+
+
 @router.post("/folders/history/copies/make")
 def make_a_copy_of_a_folder(payload: dict = Body(...)) -> dict:
     """A copy of a Workspace's folder for one worker, inside the folder. With a `line`, unsaved

@@ -55,7 +55,35 @@ export const historyApi = {
   /** Start keeping the folder's history, with a first save of what is there. */
   async start(workspaceId: number): Promise<void> {
     await post('start', { workspace_id: workspaceId })
+  },
+
+  /** Whether the folder has an online copy: a remote its current branch follows. Nothing goes online. */
+  onlineStatus(workspaceId: number): Promise<{ online: boolean }> {
+    return post('online/status', { workspace_id: workspaceId })
+  },
+
+  /** Bring in what others shared. On a clash nothing is changed, and the clashing files come back. */
+  getLatest(workspaceId: number): Promise<GotTheLatest> {
+    return post('online/get-latest', { workspace_id: workspaceId })
+  },
+
+  /** Send the saves only on this computer to the online copy. Only the Owner's own press calls this. */
+  share(workspaceId: number): Promise<{ shared: number }> {
+    return post('online/share', { workspace_id: workspaceId })
   }
+}
+
+/** One side of a clashing file. `text` is null unless `is` is 'text'. */
+export interface ClashSide {
+  is: 'not shown' | 'not text' | 'removed' | 'text' | 'too large'
+  text: null | string
+}
+
+/** What Get the latest did: how many saves it brought in, whether it joined two lines of work with a save, and any clash. */
+export interface GotTheLatest {
+  brought_in: number
+  saved: boolean
+  clash: { path: string; here: ClashSide; online: ClashSide }[]
 }
 
 /** A path in plain words: the file's name, and the folder it is in ('' at the top). */

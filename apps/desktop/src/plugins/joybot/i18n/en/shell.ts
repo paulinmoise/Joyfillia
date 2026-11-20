@@ -143,7 +143,10 @@ export const shell = {
         startNote: 'Joyfillia keeps a history of this folder in a hidden folder inside it.',
         start: 'Start keeping its history',
         unreachable: "The folder's history could not be read. Trying again…",
-        failed: 'That did not work. Try again.'
+        failed: 'That did not work. Try again.',
+        getLatest: 'Get the latest',
+        share: 'Share them',
+        clash: (paths: readonly string[]) => `This computer and the online copy changed the same lines, so nothing was brought in: ${paths.join(', ')}.`
       }
     },
     terminal: {

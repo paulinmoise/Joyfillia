@@ -1,0 +1,585 @@
+"""Get the latest from a folder's online copy, and Share the saves that are only on this computer.
+
+The online copy in every test is a bare history in a temporary folder. git's own settings for the
+whole computer point at a temporary file, so the real ones (and the Owner's sign-in) are never read.
+"""
+
+from __future__ import annotations
+
+import os
+import socket
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+from conftest import part
+
+history = part("history")
+online = part("history_online")
+
+
+def git(folder, *args, check: bool = True) -> str:
+    """git, run by the test itself, to set things up and look at what the module did."""
+    named = ["-c", "user.name=Moses", "-c", "user.email=moses@example.com"]
+    done = subprocess.run(["git", "-C", str(folder), *named, *args], capture_output=True, text=True, timeout=30, check=check)
+    return done.stdout
+
+
+@pytest.fixture(autouse=True)
+def own_git_settings(tmp_path, monkeypatch):
+    """git's settings for the whole computer, in a temporary file with no name and no email."""
+    settings = tmp_path / "global.gitconfig"
+    settings.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(settings))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    return settings
+
+
+@pytest.fixture
+def kept(tmp_path):
+    """A folder whose history is kept, with its first save."""
+    made = tmp_path / "Kigali Cakes"
+    made.mkdir()
+    (made / "prices.md").write_text("Sponge 10\nCarrot 12\nLemon 14\n", encoding="utf-8")
+    history.ensure_history(str(made))
+    return made
+
+
+def branch(folder) -> str:
+    return git(folder, "symbolic-ref", "--short", "HEAD").strip()
+
+
+@pytest.fixture
+def bare(tmp_path, kept):
+    """The folder's online copy: a bare history its current branch follows."""
+    place = tmp_path / "online.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(place)], check=True, timeout=30)
+    git(kept, "remote", "add", "origin", str(place))
+    git(kept, "push", "-q", "-u", "origin", branch(kept))
+    return place
+
+
+@pytest.fixture
+def other(tmp_path, bare, kept):
+    """Another person's computer, with its own copy of the online one."""
+    place = tmp_path / "Other"
+    subprocess.run(["git", "clone", "-q", str(bare), str(place)], check=True, timeout=30)
+    git(place, "config", "user.name", "Shema")
+    git(place, "config", "user.email", "shema@example.com")
+    return place
+
+
+def shared_by(folder, path: str, text: str, line: str) -> None:
+    """A change made and shared from the other computer."""
+    (Path(folder) / path).write_text(text, encoding="utf-8", newline="")
+    git(folder, "add", "-A")
+    git(folder, "commit", "-q", "-m", line)
+    git(folder, "push", "-q")
+
+
+def saved_here(folder, path: str, text: str, line: str) -> None:
+    (Path(folder) / path).write_text(text, encoding="utf-8", newline="")
+    history.save(str(folder), line)
+
+
+def refs(place) -> dict[str, str]:
+    """Every ref of a history, with what it points at."""
+    listed = git(place, "for-each-ref", "--format=%(refname) %(objectname)")
+    return dict(line.split(" ", 1) for line in listed.splitlines())
+
+
+def everything(folder) -> dict:
+    """Every file under the folder, outside git's own, with its bytes."""
+    found = {}
+    for here, folders, files in os.walk(folder):
+        folders[:] = [name for name in folders if name != ".git"]
+        for name in files:
+            whole = os.path.join(here, name)
+            with open(whole, "rb") as opened:
+                found[os.path.relpath(whole, folder).replace(os.sep, "/")] = opened.read()
+    return found
+
+
+def as_it_is(folder) -> tuple:
+    """The folder's files, its list of staged files, what git says changed, and its last save."""
+    return (
+        everything(folder), git(folder, "ls-files", "-s"), git(folder, "status", "--porcelain"),
+        git(folder, "rev-parse", "HEAD"), refs(folder),
+    )
+
+
+# ── whether the folder has an online copy ─────────────────────────────────────
+
+
+def test_a_folder_with_no_online_copy_says_so(kept):
+    assert online.status(str(kept)) == {"online": False}
+
+
+def test_a_remote_the_branch_does_not_follow_is_not_an_online_copy(kept, tmp_path):
+    place = tmp_path / "online.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(place)], check=True, timeout=30)
+    git(kept, "remote", "add", "origin", str(place))
+    git(kept, "push", "-q", "origin", branch(kept))
+    assert online.status(str(kept)) == {"online": False}
+
+
+def test_a_branch_that_follows_another_branch_of_the_same_folder_is_not_an_online_copy(kept):
+    git(kept, "branch", "-q", "side")
+    git(kept, "branch", "-q", "--set-upstream-to=side", branch(kept))
+    assert online.status(str(kept)) == {"online": False}
+
+
+def test_a_branch_that_follows_a_branch_of_a_remote_has_an_online_copy(kept, bare):
+    assert online.status(str(kept)) == {"online": True}
+
+
+def test_a_folder_with_no_history_has_no_online_copy(tmp_path):
+    plain = tmp_path / "Plain"
+    plain.mkdir()
+    assert online.status(str(plain)) == {"online": False}
+
+
+# ── settings that would send the folder somewhere else ────────────────────────
+
+
+@pytest.fixture
+def decoy(tmp_path):
+    """Where a changed setting would send the folder instead."""
+    place = tmp_path / "decoy.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(place)], check=True, timeout=30)
+    return place
+
+
+def refused_settings(decoy):
+    return [
+        (f"url.{decoy.as_posix()}.insteadOf", "origin-place"),
+        (f"url.{decoy.as_posix()}.pushInsteadOf", "origin-place"),
+        ("remote.origin.vcs", "joyfillia-test"),
+        ("remote.origin.mirror", "true"),
+        ("remote.origin.proxy", "http://127.0.0.1:9"),
+        ("http.proxy", "http://127.0.0.1:9"),
+        ("http.sslVerify", "false"),
+        ("http.extraHeader", "X-Test: 1"),
+    ]
+
+
+@pytest.mark.parametrize("which", range(8))
+def test_a_setting_that_could_send_the_folder_elsewhere_is_refused_and_nothing_is_sent(kept, bare, decoy, which):
+    key, value = refused_settings(decoy)[which]
+    git(kept, "config", key, value)
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    online_before, here_before = refs(bare), as_it_is(kept)
+
+    for call in (online.share, online.get_latest):
+        with pytest.raises(ValueError, match="online copy"):
+            call(str(kept))
+    assert refs(bare) == online_before and refs(decoy) == {}
+    assert as_it_is(kept) == here_before
+
+
+@pytest.mark.parametrize("key", ["url", "pushurl"])
+@pytest.mark.parametrize("address", ["ext::sh -c touch% /tmp/pwned", "fd::17", "-uhello", "!touch pwned", "joyfillia-test::x"])
+def test_an_address_that_runs_a_program_is_refused(kept, bare, key, address):
+    git(kept, "config", "--replace-all" if key == "url" else "--add", f"remote.origin.{key}", address)
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    online_before, here_before = refs(bare), as_it_is(kept)
+
+    for call in (online.share, online.get_latest):
+        with pytest.raises(ValueError, match="online copy"):
+            call(str(kept))
+    assert refs(bare) == online_before and as_it_is(kept) == here_before
+    assert not (kept / "pwned").exists()
+
+
+def test_a_remote_with_two_places_is_refused(kept, bare, decoy):
+    git(kept, "config", "--add", "remote.origin.pushurl", str(bare))
+    git(kept, "config", "--add", "remote.origin.pushurl", str(decoy))
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    with pytest.raises(ValueError, match="online copy"):
+        online.share(str(kept))
+    assert refs(decoy) == {}
+
+
+def test_a_setting_that_starts_a_program_is_refused_as_for_every_history_call(kept, bare):
+    git(kept, "config", "core.sshCommand", "touch pwned")
+    with pytest.raises(ValueError, match="start a program"):
+        online.share(str(kept))
+
+
+# ── Share them ────────────────────────────────────────────────────────────────
+
+
+def test_share_sends_the_saves_only_here_and_they_then_show_shared(kept, bare):
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    saved_here(kept, "prices.md", "Sponge 12\n", "Sponge up again")
+    assert [one["shared"] for one in history.saves(str(kept))["saves"]] == [False, False, True]
+
+    assert online.share(str(kept)) == {"shared": 2}
+    assert refs(bare)[f"refs/heads/{branch(kept)}"] == git(kept, "rev-parse", "HEAD").strip()
+    assert [one["shared"] for one in history.saves(str(kept))["saves"]] == [True, True, True]
+
+
+def test_share_with_nothing_only_here_sends_nothing(kept, bare):
+    before = refs(bare)
+    assert online.share(str(kept)) == {"shared": 0}
+    assert refs(bare) == before
+
+
+def test_share_sends_the_current_branch_and_nothing_else(kept, bare):
+    git(kept, "config", "push.followTags", "true")
+    git(kept, "config", "push.default", "matching")
+    git(kept, "config", "remote.origin.push", "refs/heads/*:refs/heads/*")
+    git(kept, "branch", "-q", "private")
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    git(kept, "tag", "-a", "-m", "release", "v1")
+    git(kept, "tag", "light")
+
+    online.share(str(kept))
+    assert sorted(refs(bare)) == [f"refs/heads/{branch(kept)}"]
+
+
+def test_share_never_forces_over_saves_the_online_copy_has(kept, bare):
+    git(kept, "commit", "-q", "--amend", "-m", "Rewritten")  # the shared save, rewritten here
+    before = refs(bare)
+    with pytest.raises(ValueError, match="Get the latest first"):
+        online.share(str(kept))
+    assert refs(bare) == before
+
+
+def test_share_says_get_the_latest_first_when_the_online_copy_moved_on(kept, bare, other):
+    shared_by(other, "notes.md", "Deliveries on Friday\n", "Deliveries")
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    before = refs(bare)
+
+    # This computer has not looked online yet: git itself refuses, and nothing is sent.
+    with pytest.raises(ValueError, match="Get the latest first"):
+        online.share(str(kept))
+    assert refs(bare) == before
+
+    # Once it has looked (as Get the latest does first), it is refused before anything is sent.
+    git(kept, "fetch", "-q")
+    with pytest.raises(ValueError, match="Get the latest first"):
+        online.share(str(kept))
+    assert refs(bare) == before
+
+
+def test_share_sends_to_the_branch_it_follows(kept, bare):
+    git(kept, "push", "-q", "origin", f"{branch(kept)}:refs/heads/live")
+    git(kept, "branch", "-q", "--set-upstream-to=origin/live")
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    mine = git(kept, "rev-parse", "HEAD").strip()
+    old = refs(bare)[f"refs/heads/{branch(kept)}"]
+
+    assert online.share(str(kept)) == {"shared": 1}
+    assert refs(bare)["refs/heads/live"] == mine and refs(bare)[f"refs/heads/{branch(kept)}"] == old
+
+
+def test_share_runs_no_hook_of_the_folder(kept, bare):
+    hook = Path(bare) / "hooks" / "pre-push"
+    local = kept / ".git" / "hooks" / "pre-push"
+    local.write_text("#!/bin/sh\ntouch hooked\nexit 1\n", encoding="utf-8", newline="\n")
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    assert online.share(str(kept)) == {"shared": 1}
+    assert not (kept / "hooked").exists() and not hook.exists()
+
+
+# ── Get the latest ────────────────────────────────────────────────────────────
+
+
+def test_get_the_latest_with_nothing_new_changes_nothing(kept, bare):
+    before = as_it_is(kept)
+    assert online.get_latest(str(kept)) == {"brought_in": 0, "saved": False, "clash": []}
+    assert as_it_is(kept) == before
+
+
+def test_get_the_latest_that_only_moves_forward_makes_no_save(kept, bare, other):
+    shared_by(other, "notes.md", "Deliveries on Friday\n", "Deliveries")
+    shared_by(other, "prices.md", "Sponge 10\nCarrot 13\nLemon 14\n", "Carrot up")
+
+    assert online.get_latest(str(kept)) == {"brought_in": 2, "saved": False, "clash": []}
+    assert git(kept, "rev-parse", "HEAD") == git(other, "rev-parse", "HEAD")
+    assert (kept / "notes.md").read_text(encoding="utf-8") == "Deliveries on Friday\n"
+    assert git(kept, "status", "--porcelain") == ""
+    assert [one["shared"] for one in history.saves(str(kept))["saves"]] == [True, True, True]
+
+
+def test_get_the_latest_that_joins_two_lines_of_work_makes_a_save_with_a_plain_line(kept, bare, other):
+    shared_by(other, "notes.md", "Deliveries on Friday\n", "Deliveries")
+    saved_here(kept, "prices.md", "Sponge 11\nCarrot 12\nLemon 14\n", "Sponge up")
+    mine = git(kept, "rev-parse", "HEAD").strip()
+
+    assert online.get_latest(str(kept)) == {"brought_in": 1, "saved": True, "clash": []}
+    parents = git(kept, "log", "-1", "--format=%P").split()
+    assert parents == [mine, git(other, "rev-parse", "HEAD").strip()]
+    assert git(kept, "log", "-1", "--format=%s").strip() == online.JOINED_LINE
+    assert (kept / "notes.md").exists() and (kept / "prices.md").read_text(encoding="utf-8").startswith("Sponge 11")
+    assert git(kept, "status", "--porcelain") == ""
+    # The joined save is only here until it is shared.
+    assert online.share(str(kept)) == {"shared": 2}
+
+
+def test_get_the_latest_is_refused_while_something_is_unsaved_and_changes_nothing(kept, bare, other):
+    shared_by(other, "prices.md", "Sponge 10\nCarrot 13\nLemon 14\n", "Carrot up")
+    (kept / "prices.md").write_text("Sponge 10\nCarrot 12\nLemon 15\n", encoding="utf-8")
+    (kept / "new.md").write_text("draft\n", encoding="utf-8")
+    before = everything(kept), git(kept, "ls-files", "-s"), git(kept, "status", "--porcelain"), git(kept, "rev-parse", "HEAD")
+
+    with pytest.raises(ValueError, match="unsaved changes"):
+        online.get_latest(str(kept))
+    after = everything(kept), git(kept, "ls-files", "-s"), git(kept, "status", "--porcelain"), git(kept, "rev-parse", "HEAD")
+    assert after == before
+
+
+def test_a_clash_on_get_the_latest_changes_nothing_and_gives_both_versions(kept, bare, other):
+    shared_by(other, "prices.md", "Sponge 10\nCarrot 13\nLemon 14\n", "Carrot 13")
+    saved_here(kept, "prices.md", "Sponge 10\nCarrot 15\nLemon 14\n", "Carrot 15")
+    git(kept, "fetch", "-q")
+    before = as_it_is(kept)
+
+    answer = online.get_latest(str(kept))
+    assert answer["brought_in"] == 0 and answer["saved"] is False
+    assert answer["clash"] == [{
+        "path": "prices.md",
+        "here": {"is": "text", "text": "Sponge 10\nCarrot 15\nLemon 14\n"},
+        "online": {"is": "text", "text": "Sponge 10\nCarrot 13\nLemon 14\n"},
+    }]
+    assert as_it_is(kept) == before
+    assert not (kept / ".git" / "MERGE_HEAD").exists()
+
+
+def test_get_the_latest_never_writes_over_a_file_the_history_does_not_keep(kept, bare, other):
+    shared_by(other, "keys.txt", "theirs\n", "Keys")
+    (kept / ".git" / "info" / "exclude").write_text("keys.txt\n", encoding="utf-8")
+    (kept / "keys.txt").write_text("mine, not kept\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="keys.txt"):
+        online.get_latest(str(kept))
+    assert (kept / "keys.txt").read_text(encoding="utf-8") == "mine, not kept\n"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows keeps a file in use from being changed")
+def test_get_the_latest_stops_before_writing_when_a_file_is_open(kept, bare, other):
+    shared_by(other, "prices.md", "Sponge 10\nCarrot 13\nLemon 14\n", "Carrot up")
+    git(kept, "fetch", "-q")
+    before = as_it_is(kept)
+    with open(kept / "prices.md", "rb"):
+        with pytest.raises(ValueError, match="open in another program"):
+            online.get_latest(str(kept))
+    assert as_it_is(kept) == before
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows keeps a file in use from being changed")
+def test_get_the_latest_that_fails_part_way_puts_the_folder_back(kept, bare, other, monkeypatch):
+    copies = part("history_copies")
+    (kept / "a.txt").write_text("a\n", encoding="utf-8")
+    (kept / "b.txt").write_text("b\n", encoding="utf-8")
+    history.save(str(kept), "Two files")
+    online.share(str(kept))
+    git(other, "pull", "-q")
+    (other / "a.txt").write_text("a2\n", encoding="utf-8")
+    shared_by(other, "b.txt", "b2\n", "Both")
+    git(kept, "fetch", "-q")
+    head = git(kept, "rev-parse", "HEAD")
+    monkeypatch.setattr(copies, "_in_use", lambda *_: None)  # as if the file were opened after the check
+    with open(kept / "b.txt", "rb"):
+        with pytest.raises(ValueError, match="put back"):
+            online.get_latest(str(kept))
+    assert git(kept, "status", "--porcelain") == "" and git(kept, "rev-parse", "HEAD") == head
+    assert (kept / "a.txt").read_text(encoding="utf-8") == "a\n"
+
+
+# ── sign-in: never a prompt, never a hang, never a token in a message ─────────
+
+TOKEN = "s3cr3t-t0ken-for-the-test"
+
+
+class _Refuses(BaseHTTPRequestHandler):
+    """An online copy that turns every sign-in down."""
+
+    def do_GET(self):
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="online"')
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    do_POST = do_GET
+
+    def log_message(self, *_):
+        pass
+
+
+@pytest.fixture
+def refusing():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Refuses)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server.server_address[1]
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture
+def silent():
+    """An online copy that takes the call and never answers."""
+    listening = socket.socket()
+    listening.bind(("127.0.0.1", 0))
+    listening.listen(8)
+    yield listening.getsockname()[1]
+    listening.close()
+
+
+def follows(folder, address: str) -> None:
+    """The folder's branch follows a branch of an online copy at `address`."""
+    git(folder, "remote", "add", "origin", address)
+    git(folder, "config", f"branch.{branch(folder)}.remote", "origin")
+    git(folder, "config", f"branch.{branch(folder)}.merge", f"refs/heads/{branch(folder)}")
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_a_sign_in_turned_down_is_one_plain_sentence_with_no_token_and_no_prompt(kept, refusing, named):
+    who = f"moses:{TOKEN}@" if named else ""
+    follows(kept, f"http://{who}127.0.0.1:{refusing}/online.git")
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+
+    for call in (online.get_latest, online.share):
+        started = time.monotonic()
+        with pytest.raises(ValueError) as refused:
+            call(str(kept))
+        assert str(refused.value) == online._SIGN_IN
+        assert TOKEN not in str(refused.value) and "moses" not in str(refused.value)
+        assert time.monotonic() - started < 60
+
+
+def test_an_online_copy_that_cannot_be_reached_is_one_plain_sentence_with_no_token(kept):
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        closed = probe.getsockname()[1]
+    follows(kept, f"http://moses:{TOKEN}@127.0.0.1:{closed}/online.git")
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    for call in (online.get_latest, online.share):
+        with pytest.raises(ValueError) as refused:
+            call(str(kept))
+        assert str(refused.value) == online._UNREACHABLE and TOKEN not in str(refused.value)
+
+
+def test_an_online_copy_that_never_answers_cannot_hang_the_call(kept, silent, monkeypatch):
+    monkeypatch.setattr(history, "_SLOW", 3)
+    follows(kept, f"http://moses:{TOKEN}@127.0.0.1:{silent}/online.git")
+    started = time.monotonic()
+    with pytest.raises(ValueError, match="took too long") as refused:
+        online.get_latest(str(kept))
+    assert time.monotonic() - started < 30 and TOKEN not in str(refused.value)
+
+
+def test_nothing_the_online_copy_says_is_logged(kept, refusing, caplog):
+    follows(kept, f"http://moses:{TOKEN}@127.0.0.1:{refusing}/online.git")
+    with caplog.at_level("DEBUG"), pytest.raises(ValueError):
+        online.get_latest(str(kept))
+    assert TOKEN not in caplog.text
+
+
+# ── the doors ─────────────────────────────────────────────────────────────────
+
+
+def load_api():
+    """The web API file, imported by itself the way the engine imports it."""
+    import importlib.util
+    import sys
+
+    from conftest import ADDON_DIR
+
+    spec = importlib.util.spec_from_file_location("online_api_under_test", ADDON_DIR / "dashboard" / "plugin_api.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def client(root, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    app = FastAPI()
+    app.include_router(load_api().router, prefix="/api/plugins/joybot")
+    with TestClient(app) as started:
+        started.base_url = str(started.base_url) + "/api/plugins/joybot"
+        yield started
+
+
+def test_the_online_doors_say_whether_there_is_one_get_the_latest_and_share(client, kept, bare, other):
+    made = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(kept)}).json()["workspace"]
+    ask = {"workspace_id": made["id"]}
+    assert client.post("/folders/history/online/status", json=ask).json() == {"online": True}
+
+    shared_by(other, "notes.md", "Deliveries on Friday\n", "Deliveries")
+    saved_here(kept, "prices.md", "Sponge 11\nCarrot 12\nLemon 14\n", "Sponge up")
+    refused = client.post("/folders/history/online/share", json=ask)
+    assert refused.status_code == 422 and refused.json()["detail"] == "The online copy has newer saves. Get the latest first."
+
+    brought = client.post("/folders/history/online/get-latest", json=ask).json()
+    assert brought == {"brought_in": 1, "saved": True, "clash": []}
+    assert client.post("/folders/history/online/share", json=ask).json() == {"shared": 2}
+
+
+def test_the_online_doors_refuse_what_is_not_a_workspaces_folder(client, kept):
+    for door in ("status", "get-latest", "share"):
+        assert client.post(f"/folders/history/online/{door}", json={"workspace_id": 999}).status_code == 404
+    made = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(kept)}).json()["workspace"]
+    ask = {"workspace_id": made["id"]}
+    assert client.post("/folders/history/online/status", json=ask).json() == {"online": False}
+    refused = client.post("/folders/history/online/share", json=ask)
+    assert refused.status_code == 422 and refused.json()["detail"] == "This folder has no online copy."
+
+
+def test_the_online_doors_change_a_folder_one_call_at_a_time(client, kept, bare):
+    copies = part("history_copies")
+    made = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(kept)}).json()["workspace"]
+    with copies.one_at_a_time(str(kept)):
+        for door in ("get-latest", "share"):
+            answer = client.post(f"/folders/history/online/{door}", json={"workspace_id": made["id"]})
+            assert answer.status_code == 422 and "already changing" in answer.json()["detail"]
+
+
+def test_an_agents_own_call_to_the_doors_without_the_apps_sign_in_is_turned_away(root, monkeypatch, kept, bare):
+    """The engine's own web app, as it serves the add-on: a call from an Agent's terminal (a `curl`)
+    carries neither the app's session token nor its one-use ticket, and gets 401. Nothing is shared."""
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    from hermes_cli import web_server
+
+    async def enabled(name: str) -> bool:
+        return False
+
+    # The engine's other gate, the Owner's consent to the add-on (given on the real app), is passed;
+    # the sign-in check under test is not touched.
+    monkeypatch.setattr(web_server, "_plugin_api_request_refused", enabled)
+    routes = list(web_server.app.router.routes)
+    web_server.app.include_router(load_api().router, prefix="/api/plugins/joybot")
+    added = [route for route in web_server.app.router.routes if route not in routes]
+    web_server.app.router.routes[:] = added + routes  # ahead of the engine's own catch-all for add-ons
+    try:
+        engine = TestClient(web_server.app)
+        app_sign_in = {web_server._SESSION_HEADER_NAME: web_server._SESSION_TOKEN}
+        door = "/api/plugins/joybot/folders/history/online/"
+        made = engine.post(
+            "/api/plugins/joybot/workspaces", json={"name": "Kigali Cakes", "folder": str(kept)}, headers=app_sign_in,
+        ).json()["workspace"]
+        ask = {"workspace_id": made["id"]}
+        saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+        before = refs(bare)
+
+        for headers in ({}, {web_server._SESSION_HEADER_NAME: "guessed"}, {"Authorization": "Bearer guessed"},
+                        {web_server._SESSION_HEADER_NAME: ""}):
+            for name in ("share", "get-latest", "status"):
+                assert engine.post(door + name, json=ask, headers=headers).status_code == 401
+        assert refs(bare) == before
+
+        assert engine.post(door + "share", json=ask, headers=app_sign_in).json() == {"shared": 1}
+        assert refs(bare) != before
+    finally:
+        web_server.app.router.routes[:] = routes

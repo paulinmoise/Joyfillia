@@ -51,3 +51,19 @@ describe("a folder's history, in plain words", () => {
     expect(call).toHaveBeenLastCalledWith('/folders/history/start', { method: 'POST', body: { workspace_id: 4 } })
   })
 })
+
+describe("a folder's online copy", () => {
+  it('asks the online doors for one Workspace, and only by POST', async () => {
+    call.mockResolvedValueOnce({ online: true })
+    expect(await historyApi.onlineStatus(4)).toEqual({ online: true })
+    expect(call).toHaveBeenLastCalledWith('/folders/history/online/status', { method: 'POST', body: { workspace_id: 4 } })
+
+    call.mockResolvedValueOnce({ brought_in: 2, saved: false, clash: [] })
+    expect(await historyApi.getLatest(4)).toEqual({ brought_in: 2, saved: false, clash: [] })
+    expect(call).toHaveBeenLastCalledWith('/folders/history/online/get-latest', { method: 'POST', body: { workspace_id: 4 } })
+
+    call.mockResolvedValueOnce({ shared: 3 })
+    expect(await historyApi.share(4)).toEqual({ shared: 3 })
+    expect(call).toHaveBeenLastCalledWith('/folders/history/online/share', { method: 'POST', body: { workspace_id: 4 } })
+  })
+})

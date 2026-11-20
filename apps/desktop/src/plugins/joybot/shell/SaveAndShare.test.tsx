@@ -34,7 +34,7 @@ vi.mock('@hermes/plugin-sdk', async () => {
 })
 vi.mock('../history', async original => ({ ...(await original<typeof History>()), historyApi: api }))
 
-import { SaveAndShare } from './SaveAndShare'
+import { PanelPlaces, SaveAndShare } from './SaveAndShare'
 
 const CAKES: BrainApi.Workspace = { id: 4, name: 'Kigali Cakes', memberIds: ['frank'], readerIds: [], memoryCount: 0, folder: 'D:\\cakes', tint: null }
 
@@ -245,5 +245,99 @@ describe('the saves', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to the files' }))
 
     expect(onBack).toHaveBeenCalled()
+  })
+})
+
+describe('the online copy', () => {
+  const online = { onlineStatus: vi.fn(), getLatest: vi.fn(), share: vi.fn() }
+  const NEWER = 'The online copy has newer saves. Get the latest first.'
+
+  beforeEach(() => {
+    Object.assign(api, online)
+    online.onlineStatus.mockResolvedValue({ online: true })
+    online.getLatest.mockResolvedValue({ brought_in: 1, saved: false, clash: [] })
+    online.share.mockResolvedValue({ shared: 1 })
+  })
+
+  it('offers neither Get the latest nor Share them when the folder has none', async () => {
+    online.onlineStatus.mockResolvedValue({ online: false })
+    show()
+    await changesList()
+    await waitFor(() => expect(online.onlineStatus).toHaveBeenCalledWith(4))
+
+    expect(screen.queryByRole('button', { name: /Get the latest|Share them/ })).toBeNull()
+    expect(screen.queryByText(/online/i)).toBeNull()
+  })
+
+  it('shares when Share them is pressed, then reads the saves again', async () => {
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Share them' }))
+
+    await waitFor(() => expect(online.share).toHaveBeenCalledWith(4))
+    await waitFor(() => expect(api.saves).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('does not offer Share them when every save is already shared', async () => {
+    api.saves.mockResolvedValue({ history: true, online: true, saves: [SAVES[1]] })
+    show()
+
+    expect(await screen.findByRole('button', { name: 'Get the latest' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Share them' })).toBeNull()
+  })
+
+  it('says "Get the latest first" when the online copy has newer saves', async () => {
+    online.share.mockRejectedValue(new Error(NEWER))
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Share them' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe(NEWER)
+  })
+
+  it('gets the latest, then reads the changes and the saves again', async () => {
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Get the latest' }))
+
+    await waitFor(() => expect(online.getLatest).toHaveBeenCalledWith(4))
+    await waitFor(() => expect(api.changes).toHaveBeenCalledTimes(2))
+    expect(api.saves).toHaveBeenCalledTimes(2)
+  })
+
+  it('names the clashing files in one sentence when Get the latest meets a clash, and opens nothing', async () => {
+    const both = { here: { is: 'text', text: 'Carrot 15' }, online: { is: 'text', text: 'Carrot 13' } }
+    online.getLatest.mockResolvedValue({ brought_in: 0, saved: false, clash: [{ path: 'prices.md', ...both }, { path: 'notes/June.md', ...both }] })
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Get the latest' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'This computer and the online copy changed the same lines, so nothing was brought in: prices.md, notes/June.md.'
+    )
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByText('Carrot 13')).toBeNull()
+  })
+
+  it('puts its foot below the card and Get the latest in the heading, where the panel gives them places', async () => {
+    const heading = document.createElement('div')
+    const foot = document.createElement('div')
+    document.body.append(heading, foot)
+
+    try {
+      const { container } = render(
+        <PanelPlaces.Provider value={{ heading, foot }}>
+          <SaveAndShare onBack={onBack} workspace={CAKES} />
+        </PanelPlaces.Provider>
+      )
+
+      expect(await within(foot).findByRole('button', { name: 'Share them' })).toBeTruthy()
+      expect(within(foot).getByText('1 save is only on this computer.')).toBeTruthy()
+      expect(within(foot).getByRole('button', { name: 'Back to the files' })).toBeTruthy()
+      expect(within(heading).getByRole('button', { name: 'Get the latest' })).toBeTruthy()
+      expect(within(container).queryByText('1 save is only on this computer.')).toBeNull()
+      expect(within(container).queryByRole('button', { name: /Share them|Get the latest|Back to the files/ })).toBeNull()
+    } finally {
+      cleanup()
+      heading.remove()
+      foot.remove()
+    }
   })
 })

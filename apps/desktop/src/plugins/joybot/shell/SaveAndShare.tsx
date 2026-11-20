@@ -1,5 +1,6 @@
 import { useQuery } from '@hermes/plugin-sdk'
-import { type FormEvent, useEffect, useState } from 'react'
+import { createContext, type FormEvent, useContext, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import type { Workspace } from '../brain/api'
 import { type ChangeKind, historyApi, onlyHere, plainPath, whenLabel } from '../history'
@@ -13,6 +14,13 @@ import { IconFile } from '../ui/components/icons'
 const text = t.shell.panel.files.saves
 const REFRESH_MS = 4_000
 
+/**
+ * Places the tool panel gives this view outside its white card: one in the panel's heading row (for
+ * "Get the latest") and one below the card, on the glass (for the foot). Without them, as when the
+ * view is shown on its own, both are drawn inside the view.
+ */
+export const PanelPlaces = createContext<{ foot: HTMLElement | null; heading: HTMLElement | null }>({ foot: null, heading: null })
+
 const KIND_TONE: Record<ChangeKind, TagTone> = { changed: 'info', new: 'ok', removed: 'quiet', renamed: 'quiet' }
 
 /** The add-on's own words when it refused, or ours when it said nothing. */
@@ -22,6 +30,8 @@ const said = (error: unknown) => (error instanceof Error && error.message ? erro
  * The second view of the Files tool (JF-11): what changed in the Workspace's folder since the last
  * save, a save with a line, Undo all (which can be brought back), and the saves, newest first.
  * Each change shows its file and its kind; the sentence and who made it come later from the Agent.
+ * When the folder has an online copy, "Get the latest" and "Share them" (only the Owner's own press
+ * shares; an Agent's share waits on the Approvals screen).
  */
 export function SaveAndShare({ onBack, workspace }: { onBack: () => void; workspace: Workspace }) {
   const changes = useQuery({
@@ -36,6 +46,13 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
     refetchInterval: REFRESH_MS
   })
 
+  const online = useQuery({
+    queryKey: ['joybot', 'history', 'online', workspace.id],
+    queryFn: async () => historyApi.onlineStatus(workspace.id),
+    refetchInterval: REFRESH_MS
+  })
+
+  const places = useContext(PanelPlaces)
   const [line, setLine] = useState('')
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<null | string>(null)
@@ -54,7 +71,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
     }
   }, [kept, changed.length])
 
-  const readAgain = () => Promise.all([changes.refetch(), saves.refetch()])
+  const readAgain = () => Promise.all([changes.refetch(), saves.refetch(), online.refetch()])
 
   const act = (doing: () => Promise<unknown>) => {
     setBusy(true)
@@ -109,8 +126,53 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
       await readAgain()
     })
 
+  const getLatest = () =>
+    void act(async () => {
+      const got = await historyApi.getLatest(workspace.id)
+
+      await readAgain()
+
+      if (got.clash.length > 0) {
+        setFailed(text.clash(got.clash.map(one => one.path)))
+      }
+    })
+
+  const share = () =>
+    void act(async () => {
+      await historyApi.share(workspace.id)
+      await readAgain()
+    })
+
   const unread = changes.isError && !changes.data
   const noHistory = changes.data?.history === false
+  const hasOnline = Boolean(changes.data?.history && online.data?.online)
+
+  const getLatestButton = hasOnline && (
+    <Button disabled={busy} onClick={getLatest} variant="outline">
+      {text.getLatest}
+    </Button>
+  )
+
+  const footParts = (
+    <>
+      <p className="flex min-w-0 flex-1 items-center gap-2 text-small">
+        {foot.count > 0 && (
+          <>
+            <span aria-hidden className="size-2 shrink-0 rounded-full bg-ink-quiet" />
+            <span className="truncate">{text.onlyHereFoot(foot.count, foot.more)}</span>
+          </>
+        )}
+      </p>
+      <Button onClick={onBack} variant="outline">
+        {text.back}
+      </Button>
+      {hasOnline && foot.count > 0 && (
+        <Button disabled={busy} onClick={share}>
+          {text.share}
+        </Button>
+      )}
+    </>
+  )
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -120,6 +182,8 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
             {failed ?? (changes.error instanceof Error && changes.error.message ? changes.error.message : text.unreachable)}
           </p>
         )}
+
+        {getLatestButton && !places.heading && <div className="flex shrink-0 justify-end px-5 pt-3">{getLatestButton}</div>}
 
         {noHistory && (
           <div className="flex flex-col items-start gap-2 px-5 py-5">
@@ -215,19 +279,12 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
         )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-2 border-t border-ink/8 py-2.5 pr-2.5 pl-5">
-        <p className="flex min-w-0 flex-1 items-center gap-2 text-small">
-          {foot.count > 0 && (
-            <>
-              <span aria-hidden className="size-2 shrink-0 rounded-full bg-ink-quiet" />
-              <span className="truncate">{text.onlyHereFoot(foot.count, foot.more)}</span>
-            </>
-          )}
-        </p>
-        <Button onClick={onBack} variant="outline">
-          {text.back}
-        </Button>
-      </div>
+      {places.foot ? (
+        createPortal(<div className="flex min-w-0 flex-1 items-center gap-2">{footParts}</div>, places.foot)
+      ) : (
+        <div className="flex shrink-0 items-center gap-2 border-t border-ink/8 py-2.5 pr-2.5 pl-5">{footParts}</div>
+      )}
+      {getLatestButton && places.heading && createPortal(getLatestButton, places.heading)}
 
       {asking && (
         <Dialog onClose={() => setAsking(false)} title={text.undoTitle}>

@@ -1,0 +1,268 @@
+"""The folder's online copy, for the Owner's own screens: Get the latest, and Share them.
+
+The online copy is the folder's own remote, the one its current branch follows (`branch.<b>.remote`
+and `branch.<b>.merge`, written in the folder's own settings). With none, there is no online copy and
+nothing here does anything.
+
+Every git call goes through `history._run`, with its careful settings. The folder's own settings are
+not trusted (an Agent can write them), so before any call that reaches the online copy, a setting that
+could send the folder somewhere else or start a program is refused: `url.*.insteadOf`, a helper
+(`remote.*.vcs`, an address with `::`), a mirror, a proxy, any `http.*`, an address that starts with
+`-` or `!`, and a remote with more than one address. The network calls add only what they need: no
+`ext::` or `fd::`, ssh that never asks for a password, no housekeeping, no terminal prompt (`_run`),
+and a time limit.
+
+What the online copy or git says is read only to tell a failed sign-in from anything else, and is
+never shown, logged or kept: it can hold an address with a name and a token in it.
+
+Get the latest fetches the followed branch only, then brings it in the way a copy is merged back
+(`history_copies`): worked out without writing, refused while anything is unsaved, nothing written on
+a clash, and the folder put back if writing fails part-way. Share them pushes the current branch to
+the branch it follows and nothing else: no force, no tags, no other branch.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import os
+import re
+import signal
+import subprocess
+
+from . import history as _history
+from . import history_copies as _copies
+from .history import _changes, _identity, _kept, _own_settings, _run, _text
+from .history_copies import one_at_a_time
+
+JOINED_LINE = "Brought in the latest from the online copy"
+"""The line of the save made when getting the latest joins two lines of work."""
+
+_REFUSED = (
+    "url.*.insteadof", "url.*.pushinsteadof", "remote.*.vcs", "remote.*.mirror", "remote.*.proxy", "http.*",
+)
+"""Settings of the folder's own history that could send what is shared, or the Owner's sign-in, to
+another place than the online copy the folder names. Matched without regard to capitals."""
+_NETWORK = (
+    "-c", "protocol.ext.allow=never", "-c", "protocol.fd.allow=never",
+    "-c", "core.sshCommand=ssh -o BatchMode=yes", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
+)
+"""Added to the careful settings of `history._run` for a call that reaches the online copy, and no more."""
+_SIGN_IN_FAILED = re.compile(
+    rb"authentication failed|could not read (username|password)|terminal prompts disabled|permission denied|"
+    rb"invalid username or password|http basic: access denied|403 forbidden|returned error: 40[13]",
+    re.IGNORECASE,
+)
+_SIGN_IN = "The online copy did not accept your sign-in. Sign in to it with git on this computer, then try again."
+_UNREACHABLE = "The online copy could not be reached. Nothing was changed; try again."
+_GET_THE_LATEST_FIRST = "The online copy has newer saves. Get the latest first."
+_ELSEWHERE = (
+    "This folder's history has settings that could send it somewhere other than its online copy. "
+    "Joyfillia will not use the online copy until they are removed."
+)
+
+
+def _setting(folder: str, key: str) -> str:
+    return _text(_run(folder, "config", "--local", "--get", key, check=False)).strip()
+
+
+def _followed(folder: str) -> tuple[str, str, str] | None:
+    """The current branch, the remote it follows and that remote's branch, or None when the folder
+    has no online copy. Read as text from the folder's own settings."""
+    done = _run(folder, "symbolic-ref", "-q", "HEAD", check=False)
+    head = _text(done).strip()
+    if done.returncode != 0 or not head.startswith("refs/heads/"):
+        return None
+    name = head[len("refs/heads/"):]
+    remote = _setting(folder, f"branch.{name}.remote")
+    merge = _setting(folder, f"branch.{name}.merge")
+    if not remote or remote == "." or not merge.startswith("refs/heads/"):
+        return None
+    return name, remote, merge
+
+
+def _addresses(folder: str, remote: str, key: str) -> list[str]:
+    return _text(_run(folder, "config", "--local", "--get-all", f"remote.{remote}.{key}", check=False)).splitlines()
+
+
+def _refuse_elsewhere(folder: str, remote: str) -> None:
+    """Refused in words when the folder's own settings could send it elsewhere (see the top)."""
+    settings = _own_settings(folder, "--local")
+    if ("extensions.worktreeconfig", "true") in settings:
+        settings += _own_settings(folder, "--worktree")
+    for key, _ in settings:
+        if any(fnmatch.fnmatchcase(key, refused) for refused in _REFUSED):
+            raise ValueError(_ELSEWHERE)
+    urls, pushurls = _addresses(folder, remote, "url"), _addresses(folder, remote, "pushurl")
+    if len(urls) != 1 or len(pushurls) > 1:
+        raise ValueError(_ELSEWHERE)
+    for address in urls + pushurls:
+        if not address.strip() or address.startswith(("-", "!")) or "::" in address:
+            raise ValueError(_ELSEWHERE)
+
+
+def _online_folder(folder: object) -> tuple[str, str, str, str]:
+    """The folder and its online copy (branch, remote, remote's branch), refused in words when it has
+    none or when its settings could send it elsewhere."""
+    whole = _history._with_history(folder)
+    followed = _followed(whole)
+    if followed is None:
+        raise ValueError("This folder has no online copy.")
+    _refuse_elsewhere(whole, followed[1])
+    return (whole, *followed)
+
+
+def _end_all(started: subprocess.Popen) -> None:
+    """End git and every program it started. On Windows `git` is often a launcher, and the git
+    under it and its helper for the network outlive it, holding the output open: ending only the
+    launcher would leave the call waiting for ever."""
+    if os.name == "nt":
+        killer = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+        subprocess.run([killer, "/T", "/F", "/PID", str(started.pid)], capture_output=True, timeout=_history._QUICK, check=False)
+    else:
+        try:
+            os.killpg(started.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    started.kill()
+
+
+def _run_reaching(folder: str, *args: str) -> subprocess.CompletedProcess:
+    """git on `folder` as `history._run` runs it (the same careful settings and surroundings), for a
+    call that reaches the online copy. Its time limit ends every program the call started."""
+    environment = {key: value for key, value in os.environ.items() if key not in _history._ELSEWHERE}
+    environment["GIT_TERMINAL_PROMPT"] = "0"
+    command = [_history._PROGRAM, "--literal-pathspecs", "-C", folder, *_history._careful(), *args]
+    try:
+        started = subprocess.Popen(
+            command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment,
+            **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}),
+        )
+    except FileNotFoundError:
+        raise ValueError(
+            "The program that keeps a folder's history (git) is not on this computer. Install it, then try again."
+        ) from None
+    try:
+        stdout, stderr = started.communicate(timeout=_history._SLOW)
+    except subprocess.TimeoutExpired:
+        _end_all(started)
+        started.communicate()
+        raise ValueError("The online copy took too long to answer. Nothing more was done; try again.") from None
+    return subprocess.CompletedProcess(command, started.returncode, stdout, stderr)
+
+
+def _reach(folder: str, *args: str, rejected: str | None = None):
+    """One call that reaches the online copy. What it prints is read only to tell a failed sign-in
+    from anything else, then dropped: it is never shown, logged or kept. A push the online copy
+    turned down because it has newer saves is refused with `rejected`."""
+    done = _run_reaching(folder, *_NETWORK, *args)
+    if done.returncode == 0:
+        return done
+    if rejected is not None and b"\t[rejected]" in done.stdout:
+        raise ValueError(rejected)
+    raise ValueError(_SIGN_IN if _SIGN_IN_FAILED.search(done.stderr) else _UNREACHABLE)
+
+
+def _seen(remote: str, merge: str) -> str:
+    """Where this computer keeps what it last saw of the followed branch."""
+    return f"refs/remotes/{remote}/{merge[len('refs/heads/'):]}"
+
+
+def _commit(folder: str, ref: str) -> str | None:
+    done = _run(folder, "rev-parse", "--verify", "-q", f"{ref}^{{commit}}", check=False)
+    return _text(done).strip() if done.returncode == 0 else None
+
+
+def _within(folder: str, older: str, newer: str) -> bool:
+    return _run(folder, "merge-base", "--is-ancestor", older, newer, check=False).returncode == 0
+
+
+def status(folder: object) -> dict:
+    """Whether the folder has an online copy: a remote that its current branch follows. Nothing is
+    reached over the network."""
+    whole = _history._folder(folder)
+    if not _kept(whole):
+        return {"online": False}
+    return {"online": _followed(whole) is not None}
+
+
+def share(folder: object) -> dict:
+    """Send the saves that are only on this computer to the online copy: the current branch to the
+    branch it follows, and nothing else. No force, no tags, no other branch. Refused with "Get the
+    latest first" when the online copy has saves this computer does not."""
+    whole, name, remote, merge = _online_folder(folder)
+    with one_at_a_time(whole):
+        count = int(_text(_run(whole, "rev-list", "--count", "HEAD", "--not", "--remotes")).strip() or 0)
+        if count == 0:
+            return {"shared": 0}
+        # What was last seen online must be within this computer's saves. When nothing was seen
+        # yet, the online copy itself refuses a push that is not a step forward.
+        seen = _commit(whole, _seen(remote, merge))
+        if seen is not None and not _within(whole, seen, "HEAD"):
+            raise ValueError(_GET_THE_LATEST_FIRST)
+        _reach(
+            whole, "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", "--no-verify",
+            "--no-signed", "--", remote, f"refs/heads/{name}:{merge}", rejected=_GET_THE_LATEST_FIRST,
+        )
+        return {"shared": count}
+
+
+def _joined(folder: str, old: str, theirs: str) -> tuple[str | None, list[dict]]:
+    """Two lines of work joined without touching the folder, as a copy is merged back: the new save,
+    or None and the clashing files with this computer's version and the online one."""
+    _copies._new_enough(folder)
+    _copies._refuse_merge_rules(folder)
+    empty = _copies._EMPTY_TREE.get(_text(_run(folder, "rev-parse", "--show-object-format")).strip())
+    if empty is None:
+        raise ValueError(_history._TRY_AGAIN)
+    done = _run(
+        folder, f"--attr-source={empty}", "-c", f"core.attributesFile={_copies._empty_attributes_file()}",
+        "-c", "rerere.enabled=false", "merge-tree", "--write-tree", "-z", old, theirs, slow=True, check=False,
+    )
+    if done.returncode == 1:
+        clashes = _copies._clashes(folder, _text(done))
+        return None, [{"path": one["path"], "here": one["folder"], "online": one["copy"]} for one in clashes]
+    tree = _text(done).split("\0", 1)[0].strip()
+    if done.returncode != 0 or not _history._AN_ID.fullmatch(tree):
+        raise ValueError(_history._TRY_AGAIN)
+    joined = _text(_run(folder, *_identity(folder), "commit-tree", tree, "-p", old, "-p", theirs, "-m", JOINED_LINE))
+    return joined.strip(), []
+
+
+def get_latest(folder: object) -> dict:
+    """Bring in what others shared to the online copy. Worked out first without writing. Refused
+    while anything is unsaved; on a clash nothing is written and both versions of each clashing file
+    come back; if writing fails part-way the folder is put back. Moving forward makes no save;
+    joining two lines of work makes one, with a plain line."""
+    whole, _, remote, merge = _online_folder(folder)
+    with one_at_a_time(whole):
+        seen = _seen(remote, merge)
+        _reach(
+            whole, "fetch", "--quiet", "--no-tags", "--recurse-submodules=no", "--no-write-fetch-head",
+            "--", remote, f"+{merge}:{seen}",
+        )
+        theirs, old = _commit(whole, seen), _commit(whole, "HEAD")
+        if theirs is None or old is None:
+            raise ValueError(_history._TRY_AGAIN)
+        if _within(whole, theirs, old):
+            return {"brought_in": 0, "saved": False, "clash": []}
+        if _changes(whole):
+            raise ValueError("This folder has unsaved changes. Save or undo them first, then get the latest.")
+        count = int(_text(_run(whole, "rev-list", "--count", f"{old}..{theirs}")).strip() or 0)
+        target, saved = theirs, False
+        if not _within(whole, old, theirs):
+            joined, clash = _joined(whole, old, theirs)
+            if joined is None:
+                return {"brought_in": 0, "saved": False, "clash": clash}
+            target, saved = joined, True
+        changing = _copies._what_changes(whole, old, target)
+        why = _copies._in_the_way(whole, changing)
+        if why:
+            raise ValueError(why)
+        busy = _copies._in_use(whole, changing)
+        if busy:
+            raise ValueError(f"A file is open in another program: {busy}. Nothing was brought in; close it, then try again.")
+        _copies._write(whole, old, target, changing)
+        if _run(whole, "update-ref", "-m", JOINED_LINE, "HEAD", target, old, check=False).returncode != 0:
+            _copies._put_back(whole, old, changing, [])
+            raise ValueError("Something else changed this folder's history at the same time. Nothing was brought in; try again.")
+        return {"brought_in": count, "saved": saved, "clash": []}
