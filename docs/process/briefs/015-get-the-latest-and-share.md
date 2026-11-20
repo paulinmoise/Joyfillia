@@ -108,7 +108,99 @@ The look on the real app is checked by the orchestrator, beside JF-11, with a ba
 
 ## Approach
 
-(The worker writes this, commits it, and stops until it is approved.)
+Written 21 November 2026 by the builder. **Two things need a yes first: Q1 and Q2 at the foot.**
+
+**Where the code goes.** A new `joybot-engine/addon/joybot/history_online.py`, beside `history.py`. It runs every git call through `history._run` with its careful settings, and reuses the merge helpers of `history_copies.py` without editing that file: `_what_changes`, `_in_the_way`, `_in_use`, `_write` (with its put-back), `_clashes`, `_new_enough`, `_refuse_merge_rules`. `history.py` and `history_copies.py` are not changed. `saves` keeps its meaning: an existing test expects `online: true` for any remote, followed or not.
+
+**Three new doors** in `plugin_api.py`, each built like the copy doors (`_store`, `_refusals`, `_folder_of`):
+- `/folders/history/online/status`: `{online}`. True only when the current branch follows a branch of a named remote (`branch.<b>.remote` is not `.`, and `branch.<b>.merge` is set). It reads only; no network.
+- `/folders/history/online/get-latest`: `{brought_in, saved, clash}`.
+- `/folders/history/online/share`: `{shared}`, the number of saves sent.
+The two that change things hold the folder with `one_at_a_time`.
+
+**Who can press: the protection exists, and it is the engine's.** Every `/api/plugins/` call passes the engine's `auth_middleware` (`hermes_cli/web_server.py:459`). It answers 401 unless the call carries the app's session token, or the app's one-use ticket (`dashboard_auth/native_http.py`). Seen today on this computer, on the running engine, without reading any secret:
+- `curl` to `/api/plugins/joybot/folders/history/changes` with no token got **401**.
+- `GET /` got **404**, with no token in the page.
+- `host-desktop-serve.token` does not exist in the engine's lock folder.
+
+The test: a new `joybot-engine/tests/test_history_online.py` mounts the joybot router on the engine's own `hermes_cli.web_server.app`. A POST to the share door with no token, and with a wrong one, gets 401, and the bare repository is unchanged. With the right token, the same call shares. If the engine's app will not load inside our tests, I stop and report rather than test a copy of the middleware.
+
+**Known limit, for the record and not fixed here (it is the engine's).** The engine's own comments say two things:
+- A dashboard started in a mode that serves the token on `GET /` gives it to any program on this computer.
+- The ticket socket is owner-only, so it is open to any program running as the same Windows user.
+
+An Agent's terminal runs as that user, and a program the Agent writes is not read by the guard. So the doors hold against a `curl` from the terminal, but not against a determined program. Every Owner door today has the same limit: Save, Undo all, throw a copy away, and answering a card. I will add it to known issues only if the orchestrator wants that.
+
+**Settings refused before any network call**, beyond `UNSAFE_SETTINGS`. Read as text from the folder's own `--local` and `--worktree` settings:
+- `url.*.insteadof` and `url.*.pushinsteadof`.
+- `remote.*.vcs`: it runs a helper program.
+- `remote.*.mirror`.
+- `remote.*.proxy` and every `http.*`: a proxy, turning off the certificate check, or an extra header could take the Owner's sign-in somewhere else.
+- A `remote.<r>.url` or `pushurl` that starts with `-`, has `::` in it (`ext::`, `fd::` or any helper), or starts with `!`.
+
+Every network call also adds only:
+- `-c protocol.ext.allow=never -c protocol.fd.allow=never`
+- `-c core.sshCommand="ssh -o BatchMode=yes"`: today `_careful` sets `false`, which would make every ssh remote fail. BatchMode means ssh never asks for a password.
+- `-c gc.auto=0 -c maintenance.auto=false`
+- the environment of `_run`: `GIT_TERMINAL_PROMPT=0`, with no `GIT_DIR` and the like.
+- `_SLOW` (120 s) as the time limit.
+
+**Get the latest:**
+1. `fetch --no-tags --recurse-submodules=no <remote> +refs/heads/<b>:refs/remotes/<remote>/<b>`. This changes only the remote-tracking ref, never the folder's files.
+2. Already in: `{brought_in: 0}`.
+3. Any unsaved change, checked after the fetch: "This folder has unsaved changes. Save or undo them first, then get the latest." Nothing written.
+4. Only forward: `_in_the_way`, `_in_use`, `_write(old, theirs)`, then `update-ref HEAD theirs old`. No save is made.
+5. Two lines of work: worked out with `merge-tree` exactly as `merge_copy` does: no attributes read, `rerere` off. On a clash nothing is written, and it returns `clash: [{path, here, online}]`, both versions as `_clashes` gives them. When clean: `commit-tree` with both parents and the line "Brought in the latest from the online copy", then written as above.
+6. A failure part-way puts the folder back (`_write`/`_put_back`). The check is that HEAD, the index and every file are byte for byte as before.
+
+**Share them:**
+1. No save only here: `{shared: 0}`.
+2. If the remote-tracking ref is not an ancestor of HEAD, the answer is "The online copy has newer saves. Get the latest first." Nothing is sent.
+3. Otherwise: `push --porcelain --no-follow-tags --recurse-submodules=no --no-verify --no-signed <remote> refs/heads/<b>:refs/heads/<merge-b>`. No `+`, so there is no force. One refspec only: no tags, no other branch.
+4. A rejection because the online copy moved on in the meantime gives the same "Get the latest first".
+5. Afterwards the saves show "Shared": push updates the remote-tracking ref, and `saves` reads `--not --remotes`.
+
+**What git says is never shown.** stderr is read to sort a failure, then dropped. It can hold a URL with a name and token in it. Two sentences:
+- Sign-in, matched on `Authentication failed`, `could not read Username`, `terminal prompts disabled` or `Permission denied`: "The online copy did not accept your sign-in. Sign in to it with git on this computer, then try again."
+- Anything else: "The online copy could not be reached. Nothing was changed; try again."
+
+A timeout gives the existing "took too long" sentence.
+
+**The screen** (`SaveAndShare.tsx`, `history.ts`, `i18n/en/shell.ts`):
+- `historyApi` gets `onlineStatus`, `getLatest` and `share`. Status is read every 4 s like the rest.
+- With `online: false`, neither button exists.
+- "Get the latest" sits in the panel's heading row, as drawn. The foot sits below the white card, on the glass: the dot, "N saves are only on this computer", and "Share them" on the right. "Share them" shows only when online and the count is over 0. "Back to the files" stays in the foot: existing tests use it, and I put it left of "Share them".
+- A refusal is the one-sentence alert that is already there. A clash adds the sentence and "Show me both", which opens the existing `Dialog` with each clashing file's two versions, "On this computer" and "Online", as plain text.
+- "Ask for a review" is not shown.
+
+**Order of slices**, each a failing test first:
+1. status and the settings refusals.
+2. share: sends one branch only, no tags, no force, "Get the latest first", then "Shared".
+3. get-latest: forward only, two lines of work, unsaved work, a clash, and the put-back.
+4. sign-in: no prompt, the time limit, no token in any message.
+5. the doors, and the 401 test.
+6. `history.ts`.
+7. the screen: hidden with no online copy, Share pressed, "Get the latest first", the clash, the foot below the card.
+8. VERSION to 61.
+
+Every line of the threat note gets a test against a bare repository in `tmp_path`:
+- a tag and a second branch are not on the bare repository after Share.
+- a rewritten line of work is refused, and the bare repository's ref is unchanged.
+- `insteadOf`, `pushurl` to elsewhere, `ext::` and `remote.*.vcs` are refused, and nothing reaches the decoy bare repository.
+- unsaved work and a clash: the folder is unchanged.
+- an https remote to a closed local port, with a fake `user:token@` in its URL: the call ends within the limit, and the token is in no message.
+- an Agent's call: the 401 test.
+
+**Risks:**
+- Git Credential Manager may open its own sign-in window, which is the Owner's sign-in used as it is. It cannot hang the call past 120 s, but its window may outlive the killed git.
+- Pinning `core.sshCommand` replaces a `core.sshCommand` the Owner set for the whole computer, if any.
+- Loading the engine's app in our tests may be slow or need set-up. If it fails I stop (above).
+
+**The check:** "Done when" 1 to 3, then the fast loop.
+
+**Q1. A file outside "In scope".** The white card and the heading row are drawn by `shell/ToolPanel.tsx`, which is not listed. The foot cannot sit below the card, and "Get the latest" cannot sit in the heading, without touching it. I propose a small change: ToolPanel gives two empty places, one in the heading and one below the card, through a React context. SaveAndShare draws its button and its foot into them with `createPortal`. When there is no such place, as in its own tests, it draws them where they are now. Tests are added to `ToolPanel.test.tsx` and none are changed. The Files tool's own foot ("N files changed") stays in the card. Yes?
+
+**Q2. Something not drawn.** The clash's "Show me both" dialog is not on JF-11. It is plain: the existing `Dialog`, one block per file, two read-only texts. Is that acceptable, or should the clash show only the sentence with the files named, until a drawing exists?
 
 ## Report
 
