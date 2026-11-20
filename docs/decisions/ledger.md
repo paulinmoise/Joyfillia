@@ -279,6 +279,14 @@ Ruling (made for the Owner): stage 3 is built at tier 3 as a whole, because it r
 
 Ruling (made for the Owner): the drawings JF-11 and JF-12 were made by duplicating JF-06 and JF-02 in the design file and changing the tool panel and the dialog; JF-05's dialog was the pattern. Nothing on a locked drawing was changed. Cost if wrong: none.
 
+Ruling (made for the Owner): on the Roadmap the Chief of Staff may move any card, because "Tidy" is the Chief of Staff acting for the Owner; every other Agent adds cards and moves or changes only a card it is on. Rejected: "Tidy" only proposing moves, which leaves the Owner to drag every card. Cost if wrong: the Chief of Staff moves a card the Owner placed by hand; he moves it back and says so.
+
+Ruling (made for the Owner): "Hand to a Session" sends the card's words as the new Session's first message, with the sender Home uses; if the send fails the words stay in the box and the Owner is told. Cost if wrong: none.
+
+Ruling (made for the Owner): Joyfillia refuses to save, undo or merge in a Workspace's folder that sits inside a larger history (a folder inside another project), because a save there could take files outside the Workspace's folder and an undo could wipe them. The screen says so in plain words. Cost if wrong: an Owner who keeps a Workspace inside a bigger project cannot use Save there until he picks the bigger folder as the Workspace.
+
+Ruling (made for the Owner): "Undo all" first keeps what it undoes as a hidden save that the list does not show, so that it can be brought back. Save takes no list of files: no screen asks to save some files only. Cost if wrong: the hidden saves take a little room in the folder's history.
+
 ## Open
 
 - Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.
