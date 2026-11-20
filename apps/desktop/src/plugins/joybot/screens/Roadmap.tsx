@@ -293,11 +293,14 @@ function CardDialog({
     }
   }
 
+  /** What the dialog holds now. */
+  const fields = (): CardFields & { title: string } => ({ title: title.trim(), text: body, column, priority, area: area.trim(), agent })
+
   const save = (event: FormEvent) => {
     event.preventDefault()
-    const fields: CardFields & { title: string } = { title: title.trim(), text: body, column, priority, area: area.trim(), agent }
+    const now = fields()
 
-    void run(() => (card ? roadmapApi.change(card.id, fields) : roadmapApi.add(workspace.id, fields)))
+    void run(() => (card ? roadmapApi.change(card.id, now) : roadmapApi.add(workspace.id, now)))
   }
 
   const hand = () => {
@@ -307,7 +310,23 @@ function CardDialog({
 
     const folder = workspace.folder
 
-    void run(() => handToSession(card, handTo, folder))
+    // What the dialog holds is saved first, so the Session is given the words on screen, not older ones.
+    void (async () => {
+      setBusy(true)
+      setError('')
+      let saved: Card
+
+      try {
+        saved = await roadmapApi.change(card.id, fields())
+      } catch {
+        setError(text.dialog.saveFirstFailed)
+        setBusy(false)
+
+        return
+      }
+
+      await run(() => handToSession(saved, handTo, folder))
+    })()
   }
 
   return (

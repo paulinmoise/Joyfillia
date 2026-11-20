@@ -51,6 +51,7 @@ export const roadmap = {
     handing: 'Starting the Session…',
     noFolder: 'This Workspace has no folder yet, so no Session can start in it.',
     noMember: 'This Workspace has no Member to hand it to.',
+    saveFirstFailed: 'The card could not be saved, so it was not handed to a Session. Try again.',
     handFailed: 'The Session started, but the card’s words did not go. They are waiting in its message box.'
   },
   /** The first message of a Session a card is handed to. */

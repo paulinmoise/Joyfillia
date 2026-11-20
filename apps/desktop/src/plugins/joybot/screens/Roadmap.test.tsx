@@ -140,6 +140,7 @@ describe('the Roadmap', () => {
   it('hands a card to a Session with the Agent chosen, in the Workspace folder', async () => {
     const landing = card('Landing page', { text: 'Build it' })
     showing([landing])
+    api.change.mockResolvedValue(landing)
     actions.handToSession.mockResolvedValue({ card: { ...landing, column: 'progress', agent: 'shema' }, sent: true })
     render(<Roadmap />)
 
@@ -150,6 +151,37 @@ describe('the Roadmap', () => {
 
     await waitFor(() => expect(actions.handToSession).toHaveBeenCalledWith(landing, 'shema', 'C:\\Bakery'))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('saves what the dialog holds before handing the card, and sends the saved title and text', async () => {
+    const gift = card('Gift cards')
+    const saved = { ...gift, text: 'A card for 20, 50 or 100 dollars.' }
+    showing([gift])
+    api.change.mockResolvedValue(saved)
+    actions.handToSession.mockResolvedValue({ card: { ...saved, column: 'progress', agent: 'frank' }, sent: true })
+    render(<Roadmap />)
+
+    fireEvent.click(screen.getByRole('button', { name: /Gift cards/ }))
+    const dialog = screen.getByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('What it is'), { target: { value: 'A card for 20, 50 or 100 dollars.' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hand to a Session' }))
+
+    await waitFor(() => expect(actions.handToSession).toHaveBeenCalledWith(saved, 'frank', 'C:\\Bakery'))
+    expect(api.change).toHaveBeenCalledWith(gift.id, expect.objectContaining({ text: 'A card for 20, 50 or 100 dollars.' }))
+    expect(api.change.mock.invocationCallOrder[0]).toBeLessThan(actions.handToSession.mock.invocationCallOrder[0])
+  })
+
+  it('hands nothing and says so plainly when the card cannot be saved first', async () => {
+    showing([card('Gift cards')])
+    api.change.mockRejectedValue(new Error('503'))
+    render(<Roadmap />)
+
+    fireEvent.click(screen.getByRole('button', { name: /Gift cards/ }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Hand to a Session' }))
+
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toBe('The card could not be saved, so it was not handed to a Session. Try again.')
+    expect(actions.handToSession).not.toHaveBeenCalled()
   })
 
   it('cannot hand a card to a Session in a Workspace with no folder', () => {
