@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as BrainApi from '../brain/api'
@@ -317,27 +318,32 @@ describe('the online copy', () => {
   })
 
   it('puts its foot below the card and Get the latest in the heading, where the panel gives them places', async () => {
-    const heading = document.createElement('div')
-    const foot = document.createElement('div')
-    document.body.append(heading, foot)
+    function Placed() {
+      const [heading, setHeading] = useState<HTMLElement | null>(null)
+      const [foot, setFoot] = useState<HTMLElement | null>(null)
 
-    try {
-      const { container } = render(
-        <PanelPlaces.Provider value={{ heading, foot }}>
-          <SaveAndShare onBack={onBack} workspace={CAKES} />
-        </PanelPlaces.Provider>
+      return (
+        <>
+          <div data-testid="heading" ref={setHeading} />
+          <div data-testid="card">
+            <PanelPlaces.Provider value={{ heading, foot }}>
+              <SaveAndShare onBack={onBack} workspace={CAKES} />
+            </PanelPlaces.Provider>
+          </div>
+          <div data-testid="foot" ref={setFoot} />
+        </>
       )
-
-      expect(await within(foot).findByRole('button', { name: 'Share them' })).toBeTruthy()
-      expect(within(foot).getByText('1 save is only on this computer.')).toBeTruthy()
-      expect(within(foot).getByRole('button', { name: 'Back to the files' })).toBeTruthy()
-      expect(within(heading).getByRole('button', { name: 'Get the latest' })).toBeTruthy()
-      expect(within(container).queryByText('1 save is only on this computer.')).toBeNull()
-      expect(within(container).queryByRole('button', { name: /Share them|Get the latest|Back to the files/ })).toBeNull()
-    } finally {
-      cleanup()
-      heading.remove()
-      foot.remove()
     }
+
+    render(<Placed />)
+    const foot = screen.getByTestId('foot')
+    const card = screen.getByTestId('card')
+
+    expect(await within(foot).findByRole('button', { name: 'Share them' })).toBeTruthy()
+    expect(within(foot).getByText('1 save is only on this computer.')).toBeTruthy()
+    expect(within(foot).getByRole('button', { name: 'Back to the files' })).toBeTruthy()
+    expect(within(screen.getByTestId('heading')).getByRole('button', { name: 'Get the latest' })).toBeTruthy()
+    expect(within(card).queryByText('1 save is only on this computer.')).toBeNull()
+    expect(within(card).queryByRole('button', { name: /Share them|Get the latest|Back to the files/ })).toBeNull()
   })
 })
