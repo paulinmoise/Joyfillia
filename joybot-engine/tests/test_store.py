@@ -460,7 +460,8 @@ def test_a_store_from_before_folders_gains_them_and_keeps_its_workspaces(tmp_pat
     db = sqlite3.connect(old / "brain.db")
     db.execute("ALTER TABLE workspaces DROP COLUMN folder")
     db.execute("ALTER TABLE workspaces DROP COLUMN tint")
-    db.execute(f"PRAGMA user_version = {len(store_part._SCHEMA) - 1}")
+    # 10: the version before the folder step (migration 11), whatever migrations come after it.
+    db.execute("PRAGMA user_version = 10")
     db.commit()
     db.close()
 

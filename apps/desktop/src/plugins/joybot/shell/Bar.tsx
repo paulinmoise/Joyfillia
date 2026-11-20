@@ -5,6 +5,7 @@ import { AgentFace } from '../face'
 import { goTo } from '../hermes'
 import { todayLine } from '../home'
 import { t } from '../i18n'
+import { roadmap } from '../i18n/en/roadmap'
 import { cn } from '../ui/cn'
 import {
   IconApprovals,
@@ -19,6 +20,8 @@ import {
   IconTerminal
 } from '../ui/components/icons'
 
+import { setBarSlot } from './barSlot'
+
 const text = t.shell.bar
 const HOME = '/home'
 const BRAIN = '/brain'
@@ -27,6 +30,7 @@ const SETTINGS = '/joybot-settings'
 const AI_ACCOUNTS = '/ai-accounts'
 const WELCOME = '/welcome'
 const MISSION = '/mission'
+const ROADMAP = '/roadmap'
 
 /** How wide the preview shows the page: the whole panel, or the width of a tablet or a phone. */
 export type PreviewSize = 'desktop' | 'phone' | 'tablet'
@@ -88,6 +92,9 @@ function useTitle(
 
     case MISSION:
       return { icon: tile(<IconHome size={17} />), name: text.mission }
+
+    case ROADMAP:
+      return { icon: tile(<IconGrid size={17} />), name: roadmap.title, note: roadmap.subtitle }
   }
 
   // Anything else in the place of the work is a conversation.
@@ -148,6 +155,8 @@ export function Bar({
       ) : (
         <span className="min-w-0 flex-1" />
       )}
+      {/* The open page's own controls, if it has any (the Roadmap's). */}
+      <div className="flex shrink-0 items-center gap-2 empty:hidden [-webkit-app-region:no-drag]" ref={setBarSlot} />
       {tools && (
         <div aria-label={text.tools.label} className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]" role="group">
           {tools.previews > 0 && (

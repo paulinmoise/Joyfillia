@@ -1269,3 +1269,86 @@ def plan_from_the_leads_reply(mission_id: int, reply: dict = Body(...)) -> dict:
             names=names,
         )
         return {"accepted": answer.ok, "words": answer.words, "mission": _mission_fields(books.get(mission_id))}
+
+
+# ── the Roadmap ──────────────────────────────────────────────────────────────
+
+_CARD_FIELDS = ("title", "text", "column", "priority", "area", "agent")
+
+
+def _roadmap(store: Any) -> Any:
+    return _part("roadmap").Roadmap(store)
+
+
+def _card(card: Any) -> dict:
+    return asdict(card)
+
+
+def _card_payload(payload: dict, allowed: tuple[str, ...]) -> dict:
+    unknown = set(payload) - set(allowed)
+    if unknown:
+        raise HTTPException(status_code=422, detail="A card has no " + ", ".join(sorted(unknown)) + ".")
+    return dict(payload)
+
+
+def _on_it_may_be(store: Any, workspace_id: int, agent: Any) -> None:
+    """Only a Member of the card's Workspace, or nobody, is put on a card."""
+    if agent is None or agent == "":
+        return
+    if not isinstance(agent, str):
+        raise ValueError("That is not an Agent.")
+    for workspace in store.workspaces():
+        if workspace.id == workspace_id:
+            if agent not in workspace.member_ids:
+                raise ValueError("Only a Member of this Workspace can be put on its card.")
+            return
+    raise LookupError(f"There is no Workspace {workspace_id}.")
+
+
+@router.get("/roadmap/{workspace_id}")
+def roadmap_cards(workspace_id: int) -> dict:
+    """That Workspace's cards, and only that Workspace's."""
+    with _store() as store, _refusals():
+        if not any(workspace.id == workspace_id for workspace in store.workspaces()):
+            raise LookupError(f"There is no Workspace {workspace_id}.")
+        return {"cards": [_card(card) for card in _roadmap(store).cards(workspace_id)]}
+
+
+@router.post("/roadmap/{workspace_id}/cards")
+def roadmap_new_card(workspace_id: int, payload: dict = Body(...)) -> dict:
+    fields = _card_payload(payload, _CARD_FIELDS)
+    title = fields.pop("title", "")
+    with _store() as store, _refusals():
+        _on_it_may_be(store, workspace_id, fields.get("agent"))
+        return {"card": _card(_roadmap(store).add(workspace_id, title, **fields))}
+
+
+@router.patch("/roadmap/cards/{card_id}")
+def roadmap_change_card(card_id: int, payload: dict = Body(...)) -> dict:
+    fields = _card_payload(payload, _CARD_FIELDS)
+    if not fields:
+        raise HTTPException(status_code=422, detail="Nothing to change.")
+    with _store() as store, _refusals():
+        board = _roadmap(store)
+        _on_it_may_be(store, board.get(card_id).workspace_id, fields.get("agent"))
+        return {"card": _card(board.change(card_id, **fields))}
+
+
+@router.delete("/roadmap/cards/{card_id}")
+def roadmap_delete_card(card_id: int) -> dict:
+    with _store() as store, _refusals():
+        _roadmap(store).delete(card_id)
+        return {"ok": True}
+
+
+@router.post("/roadmap/cards/{card_id}/handed")
+def roadmap_card_handed(card_id: int, payload: dict = Body(...)) -> dict:
+    """The Owner handed the card to a Session with that Agent: it is In progress, with the Agent on it."""
+    fields = _card_payload(payload, ("agent", "session_id"))
+    agent, session = fields.get("agent", ""), fields.get("session_id", "")
+    with _store() as store, _refusals():
+        board = _roadmap(store)
+        if not agent:
+            raise ValueError("Say which Agent the card is handed to.")
+        _on_it_may_be(store, board.get(card_id).workspace_id, agent)
+        return {"card": _card(board.handed(card_id, agent=agent, session_id=session))}
