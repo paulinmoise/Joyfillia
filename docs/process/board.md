@@ -12,8 +12,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 004 | [The history of a folder (stage 3, phase 1)](briefs/004-history-of-a-folder.md) | Opus 5.5, high | local, own worktree | thr_smdbt3d4wu | merged | four commands in the brief | 21 November 2026: passes after one send-back (review 006); 1,427 add-on tests | `6585cdb2df` |
 | 005 | [The Roadmap (stage 3, phase 7)](briefs/005-roadmap.md) | Opus 5.5, medium | local, own worktree | thr_2ygwfjudvj | sent back (1) | three checks in the brief, then the real app | 21 November 2026: all three checks pass; on the real app two bars where the drawing has one, and Testing's buttons stack | |
 | 006 | [Security review of 004](briefs/006-review-history-of-a-folder.md) | Sonnet 5.5, high | local, own worktree | thr_23cqw86sew | verified | a finding list, heading by heading | 21 November 2026: one must-fix, read and confirmed | |
-| 007 | [The guard asks before an Agent writes in a folder's hidden history](briefs/007-guard-the-folders-history.md) | Opus 5.5, high | local, own worktree | | briefed | two checks in the brief | | |
-| 008 | [Save and share, on screen](briefs/008-save-and-share-panel.md) | Opus 5.5, medium | local, own worktree | | briefed | two checks in the brief, then the real app | | |
+| 007 | [The guard asks before an Agent writes in a folder's hidden history](briefs/007-guard-the-folders-history.md) | Opus 5.5, high | local, own worktree | thr_f8yhuj6uyg | running, approach approved | two checks in the brief | | |
+| 008 | [Save and share, on screen](briefs/008-save-and-share-panel.md) | Opus 5.5, medium | local, own worktree | thr_uc89v5sayz | running, approach approved | two checks in the brief, then the real app | | |
 
 ## Scheduled jobs
 

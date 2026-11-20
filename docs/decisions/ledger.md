@@ -293,6 +293,10 @@ Ruling (made for the Owner): an Agent's write inside a Workspace folder's hidden
 
 Ruling (made for the Owner): the message when git is missing names it ("git"), so the person knows what to install. It is a free program a person installs, not a company. Cost if wrong: the word is taken out.
 
+Ruling (made for the Owner): the guard holds an Agent's change inside a folder's hidden history by its path, and also holds `git config` when it writes a setting and the `--config` of `git clone`, `init` and `submodule add`, because these write the history's settings without naming the file. Ordinary git commands that only add to the history (commit, add, merge) are not held. Rejected: holding every git command, which would ask the Owner many times an hour. Cost if wrong: a way of writing a setting that is not on the list goes through; it is added when found. A program an Agent writes and runs itself is not seen, as for every folder rule.
+
+Ruling (made for the Owner): in Save and share the panel's heading changes to "Save and share" while that view is open, as drawn on JF-11; one small change to the tool panel's frame. Cost if wrong: none.
+
 ## Open
 
 - Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.
