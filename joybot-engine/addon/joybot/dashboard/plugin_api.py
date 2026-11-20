@@ -436,6 +436,8 @@ def spend(today_from: str = Query(...)) -> dict:
     with _store() as store:
         books = _part("books").Books(store)
         spent, budgets = books.spent(since=today_from), budget.read_budgets(books.setting)
+        plan = _part("plan")
+        plan_runs = {"limit": plan.read_runs(books.setting), "used": books.plan_runs(since=today_from, provider=plan.PROVIDER)}
     agents = sorted(set(_part("attach").agent_homes(_root())) | set(spent.by_agent))
     paused = {agent: budget.reached(agent, spent, budgets) for agent in agents}
     company = next((found for found in paused.values() if found and found.which == "company"), None)
@@ -452,6 +454,7 @@ def spend(today_from: str = Query(...)) -> dict:
         "budgets": _budgets(budgets),
         "reached": None if company is None else asdict(company),
         "paused_agents": [agent for agent, found in paused.items() if found],
+        "plan_runs": plan_runs,
     }
 
 
@@ -460,14 +463,18 @@ def set_budgets(change: dict = Body(...)) -> dict:
     """Change one Budget or both. A key left out is not changed; null means no limit."""
     budget = _part("budget")
     keys = {"company_per_day": budget.COMPANY_KEY, "agent_per_day": budget.AGENT_KEY}
+    plan = _part("plan")
     with _refusals():
         # Every amount is checked before any is kept: one refused amount changes neither Budget.
         kept = {key: budget.store_value(budget.checked_amount(change[name])) for name, key in keys.items() if name in change}
+        if "plan_runs_per_day" in change:
+            runs = plan.checked_runs(change["plan_runs_per_day"])
+            kept[plan.RUNS_KEY] = "" if runs is None else str(runs)
     with _store() as store:
         books = _part("books").Books(store)
         for key, value in kept.items():
             books.set_setting(key, value)
-        return {"budgets": _budgets(budget.read_budgets(books.setting))}
+        return {"budgets": _budgets(budget.read_budgets(books.setting)), "plan_runs_per_day": plan.read_runs(books.setting)}
 
 
 @router.get("/approvals")

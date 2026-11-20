@@ -19,6 +19,9 @@ export const settings = {
     title: 'Budgets',
     company: 'Whole Company, per day',
     agent: 'Each Agent, per day',
+    planRuns: 'Runs on your plan, per day',
+    planRunsNote: (used: number) =>
+      `A run is one turn of an Agent that thinks on your plan. It costs you nothing extra, so no Budget counts it; this limit stops an Agent that will not stop. ${used} ${used === 1 ? 'run' : 'runs'} today.`,
     noLimit: 'No limit',
     noLimitSet: 'No limit is set.',
     placeholder: 'No limit',

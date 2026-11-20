@@ -234,6 +234,8 @@ Ruling (made for the Owner): keys are added on the AI accounts page for four pro
 
 Ruling (made for the Owner): "how each Agent thinks" is one list on the AI accounts page. The design said "in the Agent's own page", and Joyfillia has no page for one Agent yet. Cost if wrong: the list moves to that page when it exists.
 
+Ruling (made for the Owner): the limit of runs on his plan is 100 a day for the whole Company until he changes it, and an Agent on the plan is not stopped by a dollar Budget. A run on the plan has no price, so no Budget could ever stop an Agent that runs away there; and a Budget that Agents on a key used up says nothing about work that costs nothing. Cost if wrong: on a busy day his Agents stop at 100 runs until he raises the number in Settings.
+
 ## Open
 
 - The Owner's own first run on a new data folder, with his key, timed against 15 minutes (step 8 of [the plan](../plan/stage-1-plan.md)). The builder's trial of the same path is in [what is built](../engineering/what-is-built.md#stage-1-the-trial-of-the-first-run-path-20-november-2026).

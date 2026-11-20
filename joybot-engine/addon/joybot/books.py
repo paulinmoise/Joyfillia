@@ -165,6 +165,14 @@ class Books:
         )
         return {str(provider): float(amount) for provider, amount in rows}
 
+    def plan_runs(self, *, since: str, provider: str) -> int:
+        """How many turns were run on that plan since `since`, by every Agent together."""
+        rows = self._store.read(
+            "SELECT count(*) FROM spend WHERE at >= ? AND billing = 'on_plan' AND kind = 'turn' AND provider = ?",
+            (since, provider),
+        )
+        return int(rows[0][0]) if rows else 0
+
     def has_spend(self) -> bool:
         """Whether any model call was ever counted: a Company that has been used."""
         return bool(self._store.read("SELECT 1 FROM spend LIMIT 1"))

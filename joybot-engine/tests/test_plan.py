@@ -253,3 +253,35 @@ def test_an_agent_on_a_key_is_not_moved():
 
     assert plan.to_key(settings, {"provider": "openrouter", "default": "other"}) is False
     assert settings["model"] == KEY_MODEL
+
+
+# ── how many runs a day ──────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(("given", "kept"), [(None, None), ("", None), ("  ", None), (1, 1), ("250", 250), (40.0, 40), (10000, 10000)])
+def test_a_limit_of_runs_is_a_whole_number_or_no_limit(given, kept):
+    assert plan.checked_runs(given) == kept
+
+
+@pytest.mark.parametrize("given", [0, -3, 2.5, "many", 10001, True, [], float("nan"), float("inf")])
+def test_nonsense_is_not_a_limit_of_runs(given):
+    with pytest.raises(ValueError, match="whole number from 1 to 10,000"):
+        plan.checked_runs(given)
+
+
+def test_a_limit_that_was_never_set_or_cannot_be_read_is_the_default_and_never_no_limit():
+    def broken(key):
+        raise OSError
+
+    assert plan.read_runs(lambda key: None) == 100
+    assert plan.read_runs(broken) == 100
+    assert plan.read_runs(lambda key: "nonsense") == 100
+    assert plan.read_runs(lambda key: "") is None
+    assert plan.read_runs(lambda key: "30") == 30
+
+
+def test_the_words_when_the_runs_are_used_up_say_where_to_raise_the_limit():
+    assert plan.runs_message(1500) == (
+        "I have stopped. Today's limit of 1,500 runs on your plan is used up. "
+        "You can raise it in Settings, under Budgets, or I carry on tomorrow."
+    )

@@ -150,3 +150,31 @@ describe('an add-on installed before requests had a number of their own', () => 
     expect((await booksApi.spend(DAY)).unpricedByAgent).toEqual({})
   })
 })
+
+describe('the limit of runs on the plan', () => {
+  it('comes with the day\'s spending when the engine reports it, and is sent like a Budget', async () => {
+    const rest = vi.fn(async (path: string, opts?: { method?: string; body?: unknown }) =>
+      opts?.method === 'PUT'
+        ? { budgets: { company_per_day: 2, agent_per_day: 1 }, plan_runs_per_day: 40 }
+        : {
+            company: 0,
+            by_agent: {},
+            unpriced_calls: 0,
+            unpriced_models: [],
+            budgets: { company_per_day: 2, agent_per_day: 1 },
+            reached: null,
+            paused_agents: [],
+            plan_runs: { limit: null, used: 7 }
+          }
+    )
+
+    bindBrainApi(rest as never)
+
+    const spend = await booksApi.spend('2026-11-16T15:00:00Z')
+
+    expect(spend.budgets.planRunsPerDay).toBeNull()
+    expect(spend.planRunsUsed).toBe(7)
+    expect((await booksApi.setBudgets({ planRunsPerDay: 40 })).planRunsPerDay).toBe(40)
+    expect(rest.mock.calls.at(-1)?.[1]).toEqual({ method: 'PUT', body: { plan_runs_per_day: 40 } })
+  })
+})

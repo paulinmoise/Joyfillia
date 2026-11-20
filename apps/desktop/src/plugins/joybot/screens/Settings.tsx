@@ -218,6 +218,12 @@ function BudgetsCard({
       <BudgetField amount={spend.budgets.companyPerDay} label={text.budgets.company} name="companyPerDay" onSaved={refresh} />
       <BudgetField amount={spend.budgets.agentPerDay} label={text.budgets.agent} name="agentPerDay" onSaved={refresh} />
       <p className="text-small text-ink-soft">{text.budgets.note}</p>
+      {spend.budgets.planRunsPerDay !== undefined && (
+        <>
+          <BudgetField amount={spend.budgets.planRunsPerDay} label={text.budgets.planRuns} name="planRunsPerDay" onSaved={refresh} />
+          <p className="text-small text-ink-soft">{text.budgets.planRunsNote(spend.planRunsUsed ?? 0)}</p>
+        </>
+      )}
 
       {budgetReasons(spend, names).map(reason => (
         <p className="rounded-row bg-signal/26 px-3.5 py-2.5 text-body font-bold" key={reason} role="status">
@@ -260,11 +266,12 @@ function BudgetsCard({
   )
 }
 
-function shown(amount: null | number): string {
-  return amount === null ? '' : amount.toFixed(2)
+function shown(amount: null | number, runs = false): string {
+  return amount === null ? '' : runs ? String(amount) : amount.toFixed(2)
 }
 
-/** One Budget: a money box that saves on Enter or Save, and a way to take the limit away. */
+/** One Budget: a money box that saves on Enter or Save, and a way to take the limit away.
+ *  The limit of runs on the plan is kept the same way, as a whole number without the "$". */
 function BudgetField({
   amount,
   label,
@@ -273,11 +280,12 @@ function BudgetField({
 }: {
   amount: null | number
   label: string
-  name: 'agentPerDay' | 'companyPerDay'
+  name: 'agentPerDay' | 'companyPerDay' | 'planRunsPerDay'
   onSaved: () => void
 }) {
   const id = useId()
-  const [typed, setTyped] = useState(shown(amount))
+  const runs = name === 'planRunsPerDay'
+  const [typed, setTyped] = useState(shown(amount, runs))
   // While the Owner is typing, a refresh must not put the old amount back.
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -285,9 +293,9 @@ function BudgetField({
 
   useEffect(() => {
     if (!dirty) {
-      setTyped(shown(amount))
+      setTyped(shown(amount, runs))
     }
-  }, [amount, dirty])
+  }, [amount, dirty, runs])
 
   const save = async (value: null | number | string) => {
     setBusy(true)
@@ -296,7 +304,7 @@ function BudgetField({
     try {
       const budgets = await booksApi.setBudgets({ [name]: value })
 
-      setTyped(shown(budgets[name]))
+      setTyped(shown(budgets[name] ?? null, runs))
       setDirty(false)
       setNote({ failed: false, words: text.budgets.saved })
       onSaved()
@@ -320,14 +328,16 @@ function BudgetField({
       </label>
       <div className="flex items-center gap-2">
         <span className={cn(FIELD, 'flex flex-1 items-center gap-1 focus-within:border-ink')}>
-          <span aria-hidden className="text-ink-soft">
-            $
-          </span>
+          {!runs && (
+            <span aria-hidden className="text-ink-soft">
+              $
+            </span>
+          )}
           <input
             autoComplete="off"
             className="min-w-0 flex-1 bg-transparent font-semibold outline-none placeholder:font-normal placeholder:text-placeholder"
             id={id}
-            inputMode="decimal"
+            inputMode={runs ? 'numeric' : 'decimal'}
             onChange={event => {
               setTyped(event.target.value)
               setDirty(true)

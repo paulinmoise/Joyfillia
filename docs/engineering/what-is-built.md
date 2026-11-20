@@ -508,3 +508,17 @@ The test Workspace, its Session, its files and the three counted hand-offs were 
 **Tried on the real app.** The chip under an Agent's message box: "On a key", its model in the list, and the plan leading to the AI accounts page while it is not signed in.
 
 **Not built yet, waiting for step 1:** "on your plan" beside the time of a reply, and runs in the place of dollars on Home and in Settings. Both need to know how a turn on the plan is counted, which only a turn on the plan can show.
+
+## Stage 2, step 5, the limit of runs (20 November 2026)
+
+**Read in the engine first.** On the plan's program the engine does not report its model calls to add-ons, so the books would have counted nothing. It does call the guard before every turn, on the plan too (`pre_llm_call`, before the turn is handed to the program). So a run is counted there.
+
+**Built** (add-on version 45).
+
+- Each turn of an Agent that thinks on the plan is counted as one run, with no amount: it shows as "runs today" on the AI accounts page and in Settings.
+- A limit of runs a day for the whole Company, in Settings under the Budgets. 100 until the Owner changes it; empty for no limit. When it is used up, the next turn does not start and the Agent says so in the words a Budget uses.
+- An Agent on the plan is not stopped by a dollar Budget that others used up: its turns cost nothing.
+
+**Tried on the real app.** The field in Settings: 100 at first, "2.5" refused in the engine's own sentence, 40 saved, put back to 100.
+
+**Proved by tests only, until the Owner has signed in:** that a turn on the plan is counted, and that the third run is refused when the limit is 2. Step 1 tries both on the real app.

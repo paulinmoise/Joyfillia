@@ -369,9 +369,16 @@ def before_turn(**kwargs: Any) -> dict | None:
     """
     agent, task = _agent(), _task()
     was_stopped = agent in _REACHED
+    on_plan = _thinks_on_plan()
     with _books() as books:
         if _stopped_mission(task, books):
             return {"action": "block", "message": MISSION_STOPPED}
+        if on_plan:
+            # A turn on the Owner's plan has no price: no Budget counts it, and a Budget that others
+            # used up does not stop it. The day's limit of runs does.
+            stopped = _plan_run(agent, task, kwargs, books)
+            _note_held_back(task, books, held=stopped is not None)
+            return {"action": "block", "message": stopped} if stopped else None
         found = _reached_now(agent, books, _now())
         _note_held_back(task, books, held=found is not None)
         if found:
@@ -381,6 +388,39 @@ def before_turn(**kwargs: Any) -> dict | None:
         if ask_again:
             notes.append(ask_again)
     return {"context": "\n".join(notes)} if notes else None
+
+
+def _thinks_on_plan() -> bool:
+    """Whether the calling Agent's own settings make it think on the Owner's plan. Not known is
+    taken as not: its turns are then counted and stopped like any other Agent's."""
+    try:
+        from .attach import read_settings
+
+        return plan_rules.on_plan(read_settings(_home()))
+    except Exception as error:
+        _note("read the Agent's settings", error)
+        return False
+
+
+def _plan_run(agent: str, task: str, kwargs: dict[str, Any], books: Books | None) -> str | None:
+    """Count this turn as one run on the plan, or give the words that stop it when the day's limit
+    is used up. Books that cannot be read stop nothing here: a run on the plan costs nothing."""
+    if books is None:
+        return None
+    try:
+        limit = plan_rules.read_runs(books.setting)
+        used = books.plan_runs(since=start_of_day(_now()), provider=plan_rules.PROVIDER)
+        if limit is not None and used >= limit:
+            return plan_rules.runs_message(limit)
+        session = str(kwargs.get("session_id") or "")
+        turn = str(kwargs.get("turn_id") or "") or uuid4().hex
+        books.record_spend(
+            call_id=f"{session}:{turn}:plan", agent=agent, kind="turn", model=str(kwargs.get("model") or ""),
+            provider=plan_rules.PROVIDER, tokens={}, cost_usd=None, billing="on_plan", session_id=session, task=task,
+        )
+    except Exception as error:
+        _note("count a run on the plan", error)
+    return None
 
 
 # ── asking the Owner before a send ───────────────────────────────────────────

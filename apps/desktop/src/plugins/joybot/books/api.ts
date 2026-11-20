@@ -46,6 +46,8 @@ export interface Budgets {
   /** Dollars per day. Null: no limit. */
   companyPerDay: null | number
   agentPerDay: null | number
+  /** How many turns a day the Company's Agents may run on the Owner's plan. Null: no limit. */
+  planRunsPerDay?: null | number
 }
 
 export interface Spend {
@@ -65,6 +67,8 @@ export interface Spend {
   reached: null | { which: 'agent' | 'company'; budget: number; spent: number }
   /** Agents that have reached either Budget. */
   pausedAgents: string[]
+  /** Turns run on the Owner's plan today, by every Agent together. */
+  planRunsUsed?: number
 }
 
 interface WireBudgets {
@@ -84,6 +88,8 @@ interface WireSpend {
   budgets: WireBudgets
   reached: Spend['reached']
   paused_agents: string[]
+  /** Not sent by an add-on installed before runs on a plan were limited. */
+  plan_runs?: { limit: null | number; used: number }
 }
 
 interface WireRequest {
@@ -100,8 +106,11 @@ interface WireRequest {
   decided_at: null | string
 }
 
-function toBudgets(wire: WireBudgets): Budgets {
-  return { companyPerDay: wire.company_per_day, agentPerDay: wire.agent_per_day }
+/** `planRuns` is left out by an add-on from before runs on a plan were limited: the field is then left out too. */
+function toBudgets(wire: WireBudgets, planRuns?: null | number): Budgets {
+  const budgets: Budgets = { companyPerDay: wire.company_per_day, agentPerDay: wire.agent_per_day }
+
+  return planRuns === undefined ? budgets : { ...budgets, planRunsPerDay: planRuns }
 }
 
 function toRequest(wire: WireRequest): ApprovalRequest {
@@ -137,15 +146,16 @@ export const booksApi = {
       unpricedByAgent: wire.unpriced_by_agent ?? {},
       onPlanCalls: wire.on_plan_calls ?? 0,
       onPlanByAgent: wire.on_plan_by_agent ?? {},
-      budgets: toBudgets(wire.budgets),
+      budgets: toBudgets(wire.budgets, wire.plan_runs?.limit),
       reached: wire.reached,
-      pausedAgents: wire.paused_agents
+      pausedAgents: wire.paused_agents,
+      ...(wire.plan_runs ? { planRunsUsed: wire.plan_runs.used } : {})
     }
   },
 
   /** Changes one Budget or both. A Budget left out stays as it is; null means no limit.
    *  An amount the engine refuses rejects with its own sentence (see `refusal`). */
-  async setBudgets(change: { companyPerDay?: unknown; agentPerDay?: unknown }): Promise<Budgets> {
+  async setBudgets(change: { companyPerDay?: unknown; agentPerDay?: unknown; planRunsPerDay?: unknown }): Promise<Budgets> {
     const body: Record<string, unknown> = {}
 
     if ('companyPerDay' in change) {
@@ -156,7 +166,13 @@ export const booksApi = {
       body.agent_per_day = change.agentPerDay
     }
 
-    return toBudgets((await call<{ budgets: WireBudgets }>('/budgets', { method: 'PUT', body })).budgets)
+    if ('planRunsPerDay' in change) {
+      body.plan_runs_per_day = change.planRunsPerDay
+    }
+
+    const saved = await call<{ budgets: WireBudgets; plan_runs_per_day?: null | number }>('/budgets', { method: 'PUT', body })
+
+    return toBudgets(saved.budgets, saved.plan_runs_per_day)
   },
 
   /** Everything that waits, oldest first, and what was decided or lost since `todayFrom`, newest first. */

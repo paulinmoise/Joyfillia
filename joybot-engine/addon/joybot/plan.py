@@ -267,3 +267,52 @@ def to_key(settings: dict, back: dict | None) -> bool:
         return False
     settings["model"] = {name: value for name, value in back.items() if name != "openai_runtime"}
     return True
+
+
+# ── how many runs a day ───────────────────────────────────────────────────────────────────────
+
+RUNS_KEY = "plan.runs_per_day"
+DEFAULT_RUNS = 100
+"""A turn on the plan has no price, so no Budget stops an Agent that runs away there. This does."""
+_MOST_RUNS = 10000
+_RUNS_REFUSAL = "A limit of runs is a whole number from 1 to 10,000, or empty for no limit."
+
+
+def checked_runs(value: object) -> int | None:
+    """A limit the Owner gave. None and '' mean no limit; nonsense is refused in words."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValueError(_RUNS_REFUSAL)
+    try:
+        runs = float(value)
+    except ValueError:
+        raise ValueError(_RUNS_REFUSAL) from None
+    # The range is asked first: it also turns away "not a number" and "without end".
+    if not 1 <= runs <= _MOST_RUNS or runs != int(runs):
+        raise ValueError(_RUNS_REFUSAL)
+    return int(runs)
+
+
+def read_runs(setting: Callable[[str], str | None]) -> int | None:
+    """The limit that is kept. One that cannot be read is the default, never "no limit"."""
+    try:
+        kept = setting(RUNS_KEY)
+    except Exception:
+        return DEFAULT_RUNS
+    if kept is None:
+        return DEFAULT_RUNS
+    if kept == "":
+        return None
+    try:
+        return checked_runs(kept) or DEFAULT_RUNS
+    except ValueError:
+        return DEFAULT_RUNS
+
+
+def runs_message(limit: int) -> str:
+    """What the Agent says to the Owner when the day's runs on the plan are used up."""
+    return (
+        f"I have stopped. Today's limit of {limit:,} runs on your plan is used up. "
+        "You can raise it in Settings, under Budgets, or I carry on tomorrow."
+    )

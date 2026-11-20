@@ -339,6 +339,7 @@ def test_spend_gives_todays_total_per_agent_the_budgets_and_who_is_paused(client
         "on_plan_calls": 0,
         "on_plan_by_agent": {},
         "budgets": {"company_per_day": 2.0, "agent_per_day": 1.0}, "reached": None, "paused_agents": ["frank"],
+        "plan_runs": {"limit": 100, "used": 0},
     }
 
 
@@ -379,6 +380,7 @@ def test_spend_on_a_day_with_nothing_spent_is_zero_with_the_starting_budgets(cli
         "company": 0.0, "by_agent": {}, "unpriced_calls": 0, "unpriced_models": [], "unpriced_by_agent": {},
         "on_plan_calls": 0, "on_plan_by_agent": {},
         "budgets": {"company_per_day": 2.0, "agent_per_day": 1.0}, "reached": None, "paused_agents": [],
+        "plan_runs": {"limit": 100, "used": 0},
     }
 
 
@@ -386,14 +388,14 @@ def test_changing_one_budget_leaves_the_other(client):
     changed = client.put("/budgets", json={"company_per_day": 2.5})
 
     assert changed.status_code == 200
-    assert changed.json() == {"budgets": {"company_per_day": 2.5, "agent_per_day": 1.0}}
+    assert changed.json() == {"budgets": {"company_per_day": 2.5, "agent_per_day": 1.0}, "plan_runs_per_day": 100}
     assert client.get("/spend", params={"today_from": DAY_FROM}).json()["budgets"] == {"company_per_day": 2.5, "agent_per_day": 1.0}
 
 
 def test_emptying_a_budget_removes_the_limit(client):
     changed = client.put("/budgets", json={"agent_per_day": None}).json()
 
-    assert changed == {"budgets": {"company_per_day": 2.0, "agent_per_day": None}}
+    assert changed == {"budgets": {"company_per_day": 2.0, "agent_per_day": None}, "plan_runs_per_day": 100}
 
 
 def test_an_amount_is_kept_to_the_cent(client):
@@ -1273,3 +1275,26 @@ def test_a_new_agent_that_was_given_the_first_agents_plan_can_still_be_put_on_a_
 
     assert model_of(new) == KEY_MODEL
     assert plans(client)["codex"]["agents"] == ["default"]
+
+
+def test_the_limit_of_runs_on_the_plan_is_kept_beside_the_budgets_and_shown_with_what_was_used(client, root):
+    body = client.get("/spend", params={"today_from": TODAY_FROM}).json()
+    assert body["plan_runs"] == {"limit": 100, "used": 0}
+
+    saved = client.put("/budgets", json={"plan_runs_per_day": 40}).json()
+    assert saved["plan_runs_per_day"] == 40
+    store = BrainStore(root / "joybot")
+    api._part("books").Books(store).record_spend(
+        call_id="s1:t1:plan", agent="frank", kind="turn", model="gpt-5.5", provider="openai-codex", tokens={}, cost_usd=None, billing="on_plan",
+    )
+    store.close()
+
+    assert client.get("/spend", params={"today_from": TODAY_FROM}).json()["plan_runs"] == {"limit": 40, "used": 1}
+    assert client.put("/budgets", json={"plan_runs_per_day": ""}).json()["plan_runs_per_day"] is None
+
+
+def test_a_limit_of_runs_that_is_nonsense_changes_nothing(client):
+    refused = client.put("/budgets", json={"plan_runs_per_day": 2.5, "company_per_day": 9})
+
+    assert refused.status_code == 422 and "whole number from 1 to 10,000" in refused.json()["detail"]
+    assert client.get("/spend", params={"today_from": TODAY_FROM}).json()["budgets"]["company_per_day"] == 2.0

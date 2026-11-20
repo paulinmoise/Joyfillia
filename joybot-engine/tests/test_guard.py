@@ -7,7 +7,7 @@ import re
 import sqlite3
 import sys
 import types
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -834,3 +834,98 @@ def test_a_send_from_a_schedule_is_refused_even_when_it_cannot_be_recorded(root,
     break_the_store(monkeypatch)
 
     assert send_mail("t1") == {"action": "block", "message": NOBODY_THERE}
+
+
+# ── an Agent that thinks on the Owner's plan ─────────────────────────────────
+
+plan_part = part("plan")
+
+
+@pytest.fixture
+def on_plan(monkeypatch):
+    monkeypatch.setattr(guard, "_thinks_on_plan", lambda: True)
+
+
+def set_runs(root: Path, limit) -> None:
+    store, books = the_books(root)
+    try:
+        books.set_setting(plan_part.RUNS_KEY, "" if limit is None else str(limit))
+    finally:
+        store.close()
+
+
+def turn(turn_id: str, session: str = "s1"):
+    return guard.before_turn(session_id=session, turn_id=turn_id, model="gpt-5.5", user_message="hello")
+
+
+def test_each_turn_on_the_plan_is_counted_as_one_run_with_no_amount(root, agent_home, day, on_plan):
+    assert turn("t1") is None and turn("t2") is None
+    assert turn("t2") is None                                   # asked about twice, counted once
+
+    spent = today(root)
+    assert (spent.company, spent.on_plan_calls, spent.on_plan_by_agent, spent.unpriced_calls) == (0.0, 2, {"frank": 2}, 0)
+
+
+def test_the_third_run_does_not_start_when_the_limit_is_two_and_says_why(root, agent_home, day, on_plan):
+    set_runs(root, 2)
+    assert turn("t1") is None and turn("t2") is None
+
+    assert turn("t3") == {
+        "action": "block",
+        "message": "I have stopped. Today's limit of 2 runs on your plan is used up. "
+                   "You can raise it in Settings, under Budgets, or I carry on tomorrow.",
+    }
+    assert today(root).on_plan_calls == 2
+
+
+def test_the_limit_is_the_whole_companys_and_starts_again_the_next_day(root, agent_home, day, on_plan, monkeypatch):
+    set_runs(root, 1)
+    assert turn("t1") is None
+    as_agent(root, monkeypatch, "shema")
+    assert turn("t2", "s2")["action"] == "block"
+
+    day.now = day.now + timedelta(days=1)
+    assert turn("t3", "s2") is None
+
+
+def test_no_limit_stops_nothing(root, agent_home, day, on_plan):
+    set_runs(root, None)
+
+    assert all(turn(f"t{n}") is None for n in range(1, 8))
+
+
+def test_a_used_up_budget_does_not_stop_an_agent_on_the_plan(root, agent_home, day, on_plan):
+    set_budgets(root, company=0.05, agent=None)
+    call("r1")
+    call("r2")
+
+    assert turn("t1") is None
+
+
+def test_an_agent_on_a_key_is_not_counted_as_a_run(root, agent_home, day):
+    assert turn("t1") is None
+
+    assert today(root).on_plan_calls == 0
+
+
+def test_books_that_cannot_be_read_do_not_stop_a_run_on_the_plan(root, agent_home, day, on_plan, monkeypatch):
+    def broken(self, **kwargs):
+        raise OSError("the disk is full")
+
+    monkeypatch.setattr(books_part.Books, "plan_runs", broken)
+
+    assert turn("t1") is None
+    assert problems(root)[-1]["operation"] == "count a run on the plan"
+
+
+def test_whether_an_agent_thinks_on_the_plan_is_read_from_its_own_settings(root, agent_home):
+    import hermes_yaml as yaml
+
+    (agent_home / "config.yaml").write_text(
+        yaml.safe_dump({"model": {"provider": "openai-codex", "default": "gpt-5.5", "openai_runtime": "codex_app_server"}}),
+        encoding="utf-8",
+    )
+    assert guard._thinks_on_plan() is True
+
+    (agent_home / "config.yaml").write_text(yaml.safe_dump({"model": {"provider": "openrouter", "default": "glm"}}), encoding="utf-8")
+    assert guard._thinks_on_plan() is False
