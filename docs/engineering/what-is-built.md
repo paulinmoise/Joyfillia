@@ -575,3 +575,23 @@ The test Workspace, its Sessions and files, and the nine runs the trial counted 
 **Not closed.** An Agent on the plan can still read any file on the computer, his skills folders too, if it goes looking: the lock stops writing outside the folder, not reading. Settings written before this are refused until the Agent is put on the plan again from AI accounts, which writes them anew.
 
 **Also seen, not a fault of the code.** The chat he asked in was the Agent's general chat, which works in his user folder, not a Session in his Workspace's folder; and his new Workspace had no Agent in it. See the Open list of the ledger.
+
+## The baseline before the orchestrator and workers (20 November 2026)
+
+Every check, run once at `8400f5a769` from a fresh copy of the folder, before building under the new rules began. Work is compared with this: nothing that passes here may fail later.
+
+| Check | Result |
+|---|---|
+| Install from the lock file | Passes, 4 minutes |
+| The engine's folders against release `v0.23.1` | Unchanged |
+| Types | Pass, 2.5 minutes |
+| Lint | Passes: no errors, 380 warnings |
+| Our own screens' tests | 1,028 pass in 63 files, 2 minutes |
+| The add-on's tests | 1,377 pass, 4 minutes |
+| Every screen test (`test:ui`) | 14,829 tests: 14,819 pass, 2 are skipped, 8 fail in 6 files of the engine's app. It took 68 minutes, with other work on the computer |
+| The platform tests (`test:desktop:platforms`) | 4,207 tests: 3,957 pass, 211 are skipped, 39 fail in 24 files of the engine's app, the same count as the two runs before |
+| Build | Passes, 1.5 minutes |
+| Start the app | It starts and draws Home |
+
+- **The 8 failures of `test:ui`.** One is the known test that starts `sh` (`hermes-bots/cron-prompt`). The other seven are in five files of the engine's app: `use-keybinds-browser`, `terminal-ownership`, `browser-hints`, `sync-defaults` and `gateway-background-reconnect`. Run again by themselves, with the computer at about 64% load, the same seven failed: four ran out of their 15 seconds and three gave a wrong answer. Whether they pass on a quiet computer, or on the engine's own release, is not known. None is in Joyfillia's own folders.
+- **Starting the app from a copy of the folder replaced the engine.** The engine that had been running was gone and the app started a new one from the copy's folder. No Approval was waiting and none was lost. It is written up in [the known issues of the process](../process/known-issues.md).

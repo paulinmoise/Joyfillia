@@ -8,7 +8,9 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Next
 
-- The Owner's choices on the open questions of the set-up.
+- The Owner's answers to the proposals of the first end-of-session review.
+- Find out why five tests of the engine's app fail in the baseline ([known issues](known-issues.md)).
+- Try running only the tests a change can touch, so a full run is rarely needed.
 - What the ledger lists under "Open".
 
 ## Done

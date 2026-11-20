@@ -23,6 +23,20 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Fix:** commit from that shell. Never pass `--no-verify`.
 - **Spot it early:** the job changes code and the thread has not activated the tools. A commit of documents alone does not start the hook.
 
+## Starting the app from a worktree replaces the engine
+
+- **Symptom:** after the app is started from a worktree, the engine that was running is gone and a new one runs from the worktree's folder.
+- **Cause:** one engine serves a data folder, and the app starts its own when the running one is not from its folder. Seen on 20 November 2026; why the first one ended was not found.
+- **Fix:** look at the Approvals screen before starting the app from any worktree: a waiting request is lost by a restart. Start it only when the job needs the real app, and tell the Owner the engine now runs from that folder.
+- **Spot it early:** a brief whose check says "on the real app" and runs in its own worktree.
+
+## Five tests of the engine's app fail in the baseline
+
+- **Symptom:** `test:ui` fails in `use-keybinds-browser`, `terminal-ownership`, `browser-hints`, `sync-defaults` and `gateway-background-reconnect`, as well as the known `cron-prompt`.
+- **Cause:** not known. They failed in the full run and again by themselves under load ([what is built](../engineering/what-is-built.md#the-baseline-before-the-orchestrator-and-workers-20-november-2026)).
+- **Fix:** none yet. A failure in these files is not held against a job; a failure anywhere else is.
+- **Spot it early:** compare the names of the failed files with this list before sending a job back.
+
 ## Two test runs at once fail each other
 
 - **Symptom:** tests of the engine's app run out of time or fail, and pass when run again alone.
