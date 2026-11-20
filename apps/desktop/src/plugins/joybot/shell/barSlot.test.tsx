@@ -38,7 +38,7 @@ describe('the Roadmap in the one bar', () => {
     const { unmount } = render(<Bar conversationId={null} path="/roadmap" waiting={0} />)
     unmount()
 
-    let seen: HTMLElement | null = document.body
+    let seen: HTMLElement | null | 'unread' = 'unread'
 
     function Read() {
       seen = useBarSlot()

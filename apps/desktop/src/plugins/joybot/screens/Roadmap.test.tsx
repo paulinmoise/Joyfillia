@@ -202,8 +202,7 @@ describe('the Roadmap', () => {
   })
 
   it('puts its controls in the app bar when the bar is on screen, and draws no bar of its own', () => {
-    const slot = document.createElement('div')
-    document.body.appendChild(slot)
+    const slot = render(<div />).container
     setBarSlot(slot)
     showing([card('Gift cards')])
 
@@ -217,7 +216,6 @@ describe('the Roadmap', () => {
     } finally {
       cleanup()
       setBarSlot(null)
-      slot.remove()
     }
   })
 
