@@ -683,7 +683,16 @@ def set_reads_only(agent_id: str, change: dict = Body(...)) -> dict:
         raise HTTPException(status_code=422, detail="An Agent reads only or it does not.")
     if agent_id not in _part("attach").agent_homes(_root()):
         raise HTTPException(status_code=404, detail="There is no such Agent.")
+    attach, plan = _part("attach"), _part("plan")
+    home = attach.agent_homes(_root())[agent_id]
     key = _part("guard").reads_only_key(agent_id)
+    # An Agent on the plan is held by its program's own lock: the guard sees none of its steps.
+    try:
+        if plan.on_plan(attach.read_settings(home)):
+            starter = plan.reads_only_starter(_folder()) if wanted else None
+            attach.edit_settings(home, lambda settings: plan.set_reads_only(settings, starter))
+    except Exception:
+        raise HTTPException(status_code=503, detail="That Agent's lock could not be changed.") from None
     with _store() as store:
         _part("books").Books(store).set_setting(key, "1" if wanted else None)
     return {"agent": agent_id, "reads_only": wanted}
@@ -771,6 +780,14 @@ def plans(today_from: str = Query(..., description="Local midnight, as a UTC tim
         "agents": thinking,
         "new_agents": new_agents,
     }
+
+
+@router.get("/plans/runs")
+def runs_of_a_conversation(session_id: str = Query(..., min_length=1, max_length=200)) -> dict:
+    """When each run on the plan started in one conversation, so its replies can say "on your plan"."""
+    plan = _part("plan")
+    with _store() as store:
+        return {"runs": _part("books").Books(store).plan_run_times(session_id=session_id, provider=plan.PROVIDER)}
 
 
 @router.post("/plans/codex/sign-in")
@@ -902,7 +919,10 @@ def set_how_an_agent_thinks(agent_id: str, change: dict = Body(...)) -> dict:
             model = plan.default_model(_folder())
             try:
                 # Written again, so that a folder from an earlier version has today's settings.
-                plan.write_settings(_folder(), lock=plan.lock_of(_folder()) or plan.WORKS_IN_FOLDER)
+                plan.write_settings(_folder())
+                # An Agent the Owner set to read only keeps that on the plan, by its program's lock.
+                reads = books.setting(_part("guard").reads_only_key(agent_id)) == "1"
+                starter = plan.reads_only_starter(_folder()) if reads else None
             except Exception:
                 raise HTTPException(status_code=503, detail="The settings of the plan's program could not be written.") from None
             kept: list[dict | None] = []
@@ -910,7 +930,7 @@ def set_how_an_agent_thinks(agent_id: str, change: dict = Body(...)) -> dict:
             def edit(settings: dict) -> bool:
                 if plan.on_plan(settings):
                     return False
-                kept.append(plan.to_plan(settings, model=model))
+                kept.append(plan.to_plan(settings, model=model, starter=starter))
                 return True
 
             if attach.edit_settings(home, edit) and kept and kept[0]:

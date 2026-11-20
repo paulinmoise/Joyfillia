@@ -485,7 +485,8 @@ export default function JoySidebar() {
         }
       : openRow && !staff.some(agent => agent.chatSessionId === openRow.id)
         ? {
-            title: (openRow.title ?? '').trim() || text.sessions.untitled,
+            // As the list names it: a Session with no title yet goes by its first words.
+            title: (openRow.title ?? '').trim() || (openRow.preview ?? '').trim() || text.sessions.untitled,
             agentId: (openRow.profile ?? '').trim() || 'default',
             note: text.sessions.with(nameOf((openRow.profile ?? '').trim() || 'default'))
           }

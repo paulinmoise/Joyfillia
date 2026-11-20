@@ -171,6 +171,13 @@ export const shell = {
       reads: { label: 'Reads only', hint: 'It reads, searches and answers. It changes no file, runs no command and sends nothing.' }
     },
     note: 'This is the Agent’s setting in all its conversations. Sending anything outside your Company always waits for your Approval.',
+    /** For an Agent that thinks on the Owner's plan: its program's own lock holds it, and there are two. */
+    planMode: {
+      smart: { label: 'Works in its folder', hint: 'It reads, changes files and runs commands in its Workspace’s folder. It cannot send anything.' },
+      manual: { label: 'Works in its folder', hint: 'It reads, changes files and runs commands in its Workspace’s folder. It cannot send anything.' },
+      reads: { label: 'Reads only', hint: 'It reads and answers. It changes no file and sends nothing.' }
+    },
+    planNote: 'On your plan the Agent is held by the plan’s own program: nothing is sent, and you are not asked before a change inside the folder. A change here takes effect with its next Session.',
     failed: "That didn't save. Try again."
   },
   /** How hard the Agent thinks before it answers. */
@@ -316,6 +323,8 @@ export const shell = {
     failed: (count: number) => (count === 1 ? '1 step did not work' : `${count} steps did not work`),
     show: 'Show',
     hide: 'Hide',
-    terminal: 'Open the terminal'
+    terminal: 'Open the terminal',
+    /** Beside the time of a reply that was thought on the Owner's plan. */
+    onPlan: 'on your plan'
   }
 } as const

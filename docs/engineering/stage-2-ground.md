@@ -82,12 +82,17 @@ The Owner signed in from the AI accounts page. One Agent was put on the plan in 
 - **The connected apps of the Owner's ChatGPT account came with the sign-in.** The Agent listed 897 tools, among them sending mail, sharing files from a drive, publishing sites and writing to code hosting. None of them passes the guard and the lock does not stop them: they run at the vendor's side. With `[features] apps = false` in Joyfillia's own settings the Agent has 30 tools and none of these; asked on the real app, it said so.
 - **Before every turn on the plan the guard reads Joyfillia's own settings of the program.** If the program may ask, has no lock, has the account's apps on, or has any connected app beside the engine's own tools, the turn does not start.
 
+**Answered the same day.**
+
+- **The lock can be set for one Agent.** The lock in the settings is the whole Company's. The engine lets each Agent name the program it starts (`model.codex_bin`), so an Agent that only reads names a small starter of Joyfillia's (`<data folder>/joybot/plans/reads-only.cmd`) that starts the same program with `-c default_permissions=:read-only` when it is started to take turns. Tried by itself and on the real app: the Agent read a file, and its write was refused ("Access to the path ... is denied").
+- **A title for a Session on the plan.** The engine makes titles with a helper model, and an Agent on the plan has none. The bar now names such a Session by its first words, as the list already did.
+
 **Still open.**
 
-- A title for a Session on the plan: the engine makes titles with a helper model, and an Agent on the plan has none, so the bar says "Untitled Session" while the list shows the first words.
 - The program's own web tool (`web.run`) is left on: it reads pages and searches, as the engine's own does for an Agent on a key.
-- A file anywhere on the computer can be read by an Agent on the plan (measured before).
-- Whether the lock can be set for one Agent and not for all.
+- A file anywhere on the computer can be read by an Agent on the plan.
+- The Brain's tools do not reach an Agent on the plan: it is briefed, and cannot search or record.
+- A picker for the plan's models: an Agent gets the program's default.
 
 ## Not measured
 

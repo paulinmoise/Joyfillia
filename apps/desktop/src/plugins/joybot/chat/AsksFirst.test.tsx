@@ -313,3 +313,28 @@ describe('the chip for how the Agent thinks', () => {
     expect(world.setThinks).not.toHaveBeenCalled()
   })
 })
+
+describe('how much an Agent on the plan may do', () => {
+  it('offers two levels, in the words of the plan, and never "asks first"', async () => {
+    thinking('plan')
+    focused.set('c-frank')
+    render(<AsksFirst />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Works in its folder' }))
+
+    expect(screen.getAllByRole('menuitemradio').map(item => item.textContent?.split('It ')[0])).toEqual(['Works in its folder', 'Reads only'])
+    expect(screen.getByRole('menu').textContent).toContain('you are not asked before a change inside the folder')
+  })
+
+  it('sets the Agent to read only through the same door as for any Agent', async () => {
+    thinking('plan')
+    focused.set('c-frank')
+    render(<AsksFirst />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Works in its folder' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Reads only/ }))
+
+    expect(await screen.findByRole('button', { name: 'Reads only' })).toBeTruthy()
+    await waitFor(() => expect(world.call).toHaveBeenCalledWith('/agents/frank/reads-only', { method: 'PUT', body: { reads_only: true } }))
+  })
+})

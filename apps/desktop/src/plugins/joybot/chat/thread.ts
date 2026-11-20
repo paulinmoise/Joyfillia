@@ -168,7 +168,7 @@ function subscribe(listener: () => void): () => void {
 }
 
 /** A value read from Hermes's list of messages. The part that reads it is drawn again only when the value changes. */
-export function useFromMessages(read: (list: readonly unknown[]) => string): string {
+export function useFromMessages<T extends boolean | number | string>(read: (list: readonly unknown[]) => T): T {
   const snapshot = () => read(source.get())
 
   return useSyncExternalStore(subscribe, snapshot, snapshot)

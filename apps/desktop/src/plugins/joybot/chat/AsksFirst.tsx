@@ -30,6 +30,8 @@ export type AsksMode = 'manual' | 'reads' | 'smart'
 
 /** From the freest to the most careful, as the drawing lists them. */
 const MODES: readonly AsksMode[] = ['smart', 'manual', 'reads']
+/** On the Owner's plan there is no asking: the program's lock lets the Agent work in its folder, or only read. */
+const PLAN_MODES: readonly AsksMode[] = ['smart', 'reads']
 
 /** The engine keeps this for an Agent, not for one conversation. Its first Agent has no name there. */
 const scoped = (agentId: string, params: Record<string, unknown>) => (agentId === 'default' ? params : { ...params, profile: agentId })
@@ -106,7 +108,7 @@ function Chip<Choice extends string>({
       <button
         aria-expanded={open}
         aria-haspopup="menu"
-        className="flex h-8 items-center gap-1.5 rounded-full bg-ink/6 px-3 text-small font-bold hover:bg-ink/10"
+        className="flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-ink/6 px-3 text-small font-bold whitespace-nowrap hover:bg-ink/10"
         onClick={() => setOpen(now => !now)}
         ref={chip}
         type="button"
@@ -264,8 +266,20 @@ export function AsksFirst() {
   }
 
   return (
-    <div className="relative flex items-center gap-2 px-1 pt-1.5 text-ink" data-slot="joybot-asks-first">
-      <Chip choices={MODES} chosen={mode} label={text.mode[mode].label} note={text.note} onChoose={choose} title={text.title} words={text.mode} />
+    <div className="relative flex flex-wrap items-center gap-2 px-1 pt-1.5 text-ink" data-slot="joybot-asks-first">
+      {how?.on === 'plan' ? (
+        <Chip
+          choices={PLAN_MODES}
+          chosen={mode === 'reads' ? 'reads' : 'smart'}
+          label={text.planMode[mode].label}
+          note={text.planNote}
+          onChoose={choose}
+          title={text.title}
+          words={text.planMode}
+        />
+      ) : (
+        <Chip choices={MODES} chosen={mode} label={text.mode[mode].label} note={text.note} onChoose={choose} title={text.title} words={text.mode} />
+      )}
       <Chip choices={LEVELS} chosen={level} label={thinks.level[level].label} note={thinks.note} onChoose={think} title={thinks.title} words={thinks.level} />
       {how && (
         <Chip

@@ -1,6 +1,8 @@
 import { useSpeaker } from '../conversations'
 import { AgentFace } from '../face'
+import { t } from '../i18n'
 
+import { onPlan, usePlanRuns } from './planRuns'
 import { saidAt, useFromMessages } from './thread'
 
 /**
@@ -11,6 +13,8 @@ import { saidAt, useFromMessages } from './thread'
 export function ReplyHeading({ conversationId, messageId }: { conversationId: null | string; messageId?: string }) {
   const speaker = useSpeaker(conversationId)
   const at = useFromMessages(list => (messageId ? saidAt(list, messageId) : ''))
+  const runs = usePlanRuns(speaker ? conversationId : null, useFromMessages(list => list.length))
+  const plan = useFromMessages(list => (messageId ? onPlan(list, messageId, runs) : false))
 
   if (!speaker) {
     return null
@@ -21,6 +25,7 @@ export function ReplyHeading({ conversationId, messageId }: { conversationId: nu
       <AgentFace id={speaker.id} size={28} />
       <span className="text-body font-bold text-ink">{speaker.name}</span>
       {at && <time className="text-small text-ink-quiet">{at}</time>}
+      {plan && <span className="text-small text-ink-quiet">· {t.shell.reply.onPlan}</span>}
     </div>
   )
 }

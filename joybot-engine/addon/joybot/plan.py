@@ -310,13 +310,55 @@ def model_of(settings: dict) -> str:
     return str(model.get("default") or "") if isinstance(model, dict) else ""
 
 
-def to_plan(settings: dict, *, model: str = MODEL) -> dict | None:
+def to_plan(settings: dict, *, model: str = MODEL, starter: str | None = None) -> dict | None:
     """Make the Agent think on the plan. Gives back the model it had on a key, to be kept for the
-    way back; None when it was on the plan already or had no model."""
+    way back; None when it was on the plan already or had no model. With `starter` (see
+    `reads_only_starter`) the Agent's program is started with the lock that only reads."""
     before = settings.get("model") if isinstance(settings.get("model"), dict) else None
     was_on_plan = on_plan(settings)
     settings["model"] = {"provider": PROVIDER, "default": model, "openai_runtime": RUNTIME}
+    if starter:
+        settings["model"]["codex_bin"] = starter
     return None if was_on_plan or not before else dict(before)
+
+
+def set_reads_only(settings: dict, starter: str | None) -> bool:
+    """Give an Agent on the plan the lock that only reads (`starter`), or the Company's lock again
+    (None). True when its settings changed; False for an Agent that is not on the plan."""
+    if not on_plan(settings):
+        return False
+    model = dict(settings["model"])
+    if (model.get("codex_bin") or None) == starter:
+        return False
+    if starter:
+        model["codex_bin"] = starter
+    else:
+        model.pop("codex_bin", None)
+    settings["model"] = model
+    return True
+
+
+def reads_only_starter(addon_folder: Path, *, which: Callable[[str], str | None] = shutil.which) -> str:
+    """Write the small starter that starts the plan's program with the lock that only reads, and
+    give its path. The lock in the settings is the whole Company's; the engine lets each Agent
+    name the program it starts, so an Agent that only reads names this starter in its place. It
+    adds one setting when the program is started to take turns, and nothing otherwise."""
+    real = which(CODEX)
+    if not real:
+        raise OSError("The plan's program is not on this computer.")
+    folder = addon_folder / "plans"
+    folder.mkdir(parents=True, exist_ok=True)
+    reads = f"-c default_permissions={READS_ONLY}"
+    if _on_windows():
+        starter = folder / "reads-only.cmd"
+        text = f'@echo off\r\nif /I "%~1"=="app-server" ("{real}" %* {reads}) else ("{real}" %*)\r\n'
+        starter.write_text(text, encoding="utf-8", newline="")
+    else:
+        starter = folder / "reads-only.sh"
+        text = f'#!/bin/sh\nif [ "$1" = app-server ]; then exec "{real}" "$@" {reads}; else exec "{real}" "$@"; fi\n'
+        starter.write_text(text, encoding="utf-8", newline="")
+        starter.chmod(0o755)
+    return str(starter)
 
 
 def to_key(settings: dict, back: dict | None) -> bool:

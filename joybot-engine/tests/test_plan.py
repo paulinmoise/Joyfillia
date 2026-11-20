@@ -408,3 +408,53 @@ def test_settings_that_are_missing_or_cannot_be_read_are_not_shut_in(tmp_path, w
     written.unlink()
     assert plan.shut_in(tmp_path) is False
 
+
+# ── one Agent that only reads ────────────────────────────────────────────────
+
+
+def test_the_starter_adds_the_reads_only_lock_only_when_the_program_takes_turns(tmp_path, monkeypatch):
+    monkeypatch.setattr(plan, "_on_windows", lambda: True)
+
+    starter = plan.reads_only_starter(tmp_path, which=lambda name: "C:/bin/codex.exe")
+
+    text = open(starter, encoding="utf-8", newline="").read()
+    assert starter.endswith("reads-only.cmd")
+    assert text == '@echo off\r\nif /I "%~1"=="app-server" ("C:/bin/codex.exe" %* -c default_permissions=:read-only) else ("C:/bin/codex.exe" %*)\r\n'
+
+
+def test_elsewhere_the_starter_is_a_shell_script(tmp_path, monkeypatch):
+    monkeypatch.setattr(plan, "_on_windows", lambda: False)
+
+    starter = plan.reads_only_starter(tmp_path, which=lambda name: "/usr/bin/codex")
+
+    text = open(starter, encoding="utf-8").read()
+    assert starter.endswith("reads-only.sh") and text.startswith("#!/bin/sh\n")
+    assert 'exec "/usr/bin/codex" "$@" -c default_permissions=:read-only' in text
+
+
+def test_no_starter_without_the_program(tmp_path):
+    with pytest.raises(OSError):
+        plan.reads_only_starter(tmp_path, which=lambda name: None)
+
+
+def test_an_agent_on_the_plan_is_given_the_reads_only_lock_and_the_companys_lock_again():
+    settings = {"model": dict(KEY_MODEL)}
+    plan.to_plan(settings, model="gpt-b")
+
+    assert plan.set_reads_only(settings, "C:/joy/reads-only.cmd") is True
+    assert settings["model"] == {"provider": "openai", "default": "gpt-b", "openai_runtime": "codex_app_server", "codex_bin": "C:/joy/reads-only.cmd"}
+    assert plan.on_plan(settings) is True
+    assert plan.set_reads_only(settings, "C:/joy/reads-only.cmd") is False
+
+    assert plan.set_reads_only(settings, None) is True
+    assert "codex_bin" not in settings["model"]
+
+
+def test_an_agent_on_a_key_gets_no_starter_and_going_back_to_a_key_leaves_none():
+    settings = {"model": dict(KEY_MODEL)}
+    assert plan.set_reads_only(settings, "C:/joy/reads-only.cmd") is False and settings["model"] == KEY_MODEL
+
+    before = plan.to_plan(settings, model="gpt-b", starter="C:/joy/reads-only.cmd")
+    assert settings["model"]["codex_bin"] == "C:/joy/reads-only.cmd"
+    plan.to_key(settings, before)
+    assert settings["model"] == KEY_MODEL

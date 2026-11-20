@@ -173,6 +173,15 @@ class Books:
         )
         return int(rows[0][0]) if rows else 0
 
+    def plan_run_times(self, *, session_id: str, provider: str, limit: int = 500) -> list[str]:
+        """When each turn on that plan started in one conversation (UTC), oldest first."""
+        rows = self._store.read(
+            "SELECT at FROM spend WHERE session_id = ? AND billing = 'on_plan' AND kind = 'turn' AND provider = ?"
+            " ORDER BY at DESC LIMIT ?",
+            (session_id, provider, limit),
+        )
+        return sorted(str(row[0]) for row in rows)
+
     def has_spend(self) -> bool:
         """Whether any model call was ever counted: a Company that has been used."""
         return bool(self._store.read("SELECT 1 FROM spend LIMIT 1"))

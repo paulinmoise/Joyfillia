@@ -534,3 +534,22 @@ What was measured, and the four things that had to be put right, are in [the gro
 - The screens read the program's own steps (`exec_command`, `apply_patch`): `work.ts`, `chat/thread.ts`.
 
 **Tried on the real app:** a page asked for in a new Session of an Agent on the plan was written in the Workspace's folder in 34 seconds, the preview opened by itself, the reply said "Wrote 1 file · Ran 2 commands", the run was counted, a send did not go out, and the Agent had none of the account's connected apps.
+
+## Stage 2, the rest of steps 4 and 5 (20 November 2026)
+
+**Built** (add-on version 52).
+
+- **"Asks first" on a plan has two levels**: "Works in its folder" and "Reads only". The first chip under the message box offers these two for an Agent on the plan, and says that nothing is sent and nobody is asked before a change inside the folder. "Reads only" gives that one Agent the program's stricter lock (see [the ground](stage-2-ground.md)); an Agent set to read only keeps it when it is put on the plan.
+- **"on your plan" beside the time of a reply.** A message does not say how it was thought, so the books are asked for the runs of the conversation (`/plans/runs`), and a reply is marked when a run started between the Owner's message and the reply.
+- The bar names a Session without a title by its first words.
+- The chips under the message box no longer break in two lines beside a tool.
+
+**Tried on the real app**, with one Agent on the plan in a test Workspace:
+
+- The first chip said "Works in its folder" and offered the two levels. Set to "Reads only", in the next Session the Agent read a file and its write was refused; no file was written. Put back afterwards.
+- The reply's heading read "Frank 03:59 PM · on your plan".
+- With the limit of runs set to what was already used, the next turn did not start: "I have stopped. Today's limit of 8 runs on your plan is used up. You can raise it in Settings, under Budgets, or I carry on tomorrow." With the limit back at 100 the next turn ran.
+
+The test Workspace, its Sessions and files, and the nine runs the trial counted were removed again, and the Agent was put back on its key. The Owner's own settings file of the program was the same as before his sign-in.
+
+**Not tried on the real app:** two Agents, one on the plan and one on a key, at work in the same Workspace at the same time (each was tried alone); runs in the place of dollars on Home (Home shows no line for the plan yet; Settings and AI accounts do).

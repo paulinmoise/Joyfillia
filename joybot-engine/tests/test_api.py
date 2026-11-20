@@ -1299,3 +1299,52 @@ def test_a_limit_of_runs_that_is_nonsense_changes_nothing(client):
 
     assert refused.status_code == 422 and "whole number from 1 to 10,000" in refused.json()["detail"]
     assert client.get("/spend", params={"today_from": TODAY_FROM}).json()["budgets"]["company_per_day"] == 2.0
+
+
+def test_read_only_for_an_agent_on_the_plan_is_its_programs_own_lock(client, root, programs, monkeypatch):
+    plan = api._part("plan")
+    monkeypatch.setattr(plan, "reads_only_starter", lambda folder: str(folder / "plans" / "reads-only.cmd"))
+    monkeypatch.setattr(plan, "write_settings", lambda folder: folder)
+    home = thinking_on_a_key(root, "frank")
+    client.put("/agents/frank/thinks", json={"on": "plan"})
+    starter = str(root / "joybot" / "plans" / "reads-only.cmd")
+
+    client.put("/agents/frank/reads-only", json={"reads_only": True})
+    assert model_of(home)["codex_bin"] == starter
+    assert client.get("/agents/frank/reads-only").json()["reads_only"] is True
+
+    client.put("/agents/frank/reads-only", json={"reads_only": False})
+    assert "codex_bin" not in model_of(home)
+
+
+def test_an_agent_set_to_read_only_keeps_that_when_it_is_put_on_the_plan(client, root, programs, monkeypatch):
+    plan = api._part("plan")
+    monkeypatch.setattr(plan, "reads_only_starter", lambda folder: "C:/joy/reads-only.cmd")
+    monkeypatch.setattr(plan, "write_settings", lambda folder: folder)
+    home = thinking_on_a_key(root, "frank")
+    client.put("/agents/frank/reads-only", json={"reads_only": True})
+    assert model_of(home) == KEY_MODEL
+
+    client.put("/agents/frank/thinks", json={"on": "plan"})
+
+    assert model_of(home)["codex_bin"] == "C:/joy/reads-only.cmd"
+
+
+def test_the_runs_of_one_conversation_are_given_with_their_times(client, root):
+    store = BrainStore(root / "joybot")
+    books = api._part("books").Books(store)
+    for call, session, billing, provider in [
+        ("s1:t1:plan", "s1", "on_plan", "openai"), ("s1:t2:plan", "s1", "on_plan", "openai"),
+        ("s2:t1:plan", "s2", "on_plan", "openai"), ("r9", "s1", "priced", "openrouter"),
+    ]:
+        books.record_spend(
+            call_id=call, agent="frank", kind="turn", model="m", provider=provider, tokens={},
+            cost_usd=0.01 if billing == "priced" else None, billing=billing, session_id=session,
+        )
+    store.close()
+
+    runs = client.get("/plans/runs", params={"session_id": "s1"}).json()["runs"]
+
+    assert len(runs) == 2 and all(run.endswith("Z") for run in runs)
+    assert client.get("/plans/runs", params={"session_id": "nobody"}).json() == {"runs": []}
+    assert client.get("/plans/runs").status_code == 422

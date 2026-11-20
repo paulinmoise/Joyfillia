@@ -10,7 +10,7 @@ As in stage 1: the step is built, its tests are written with it, it is tried on 
 
 **Needs the Owner:** he signs in to ChatGPT once, from the AI accounts page, into Joyfillia's own folder for the program.
 
-**Done.** On the development data folder, for one Agent only: the runtime is switched on; a Session is started; the Agent is asked for a page.
+**Done on 20 November 2026.** On the development data folder, for one Agent only: the runtime is switched on; a Session is started; the Agent is asked for a page. The answers, and the four things that had to be put right, are in [the ground](../engineering/stage-2-ground.md).
 
 **Measured.** That the page is written in the Workspace's folder and shows in the preview. How long the first step takes. What the Agent's steps look like in the conversation and in the Terminal tool. That a send does not go out, and what the Agent and the screen say. Whether a card appears and whose it is. Whether the run is counted "on plan". Whether the Agent finds a Memory in the Brain. What switching it off again leaves on the computer.
 
@@ -30,13 +30,13 @@ As in stage 1: the step is built, its tests are written with it, it is tried on 
 
 ## Step 4. How each Agent thinks
 
-**Partly done on 20 November 2026**: the choice in the message box and in the list on the AI accounts page, and the Company's default for new hires. The two that follow wait for step 1. The choice in the message box and on the Agent's page. The Company's default. "on your plan" beside the time of a reply. Runs in the place of dollars on Home and in Settings.
+**Done on 20 November 2026**, but for runs on Home, which shows no line for the plan yet. The choice in the message box and on the Agent's page. The Company's default. "on your plan" beside the time of a reply. Runs in the place of dollars on Home and in Settings.
 
 **Done when.** Two Agents, one on the plan and one on a key, work in the same Workspace and each shows what it thinks on.
 
 ## Step 5. "Asks first" on a plan, and the limit of runs
 
-**Partly done on 20 November 2026**: the limit of runs, in Settings. The two levels wait for step 1. Two levels for an Agent on a plan. The engine's setting for the program's lock, set from the chip. A limit of runs a day for each plan, in Settings beside the Budgets, with the same message when it is reached.
+**Done on 20 November 2026**, both tried on the real app. Two levels for an Agent on a plan. The engine's setting for the program's lock, set from the chip. A limit of runs a day for each plan, in Settings beside the Budgets, with the same message when it is reached.
 
 **Done when.** On "Reads only" the Agent changes no file. With the limit at 2 the third run does not start and says why.
 
