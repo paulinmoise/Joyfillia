@@ -4,7 +4,7 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
-- Stage 3, Teams: [the design](../plan/stage-3-design.md) and two new drawings (JF-11, JF-12) wait for the Owner's yes. The plan is drafted meanwhile; no code is written.
+- Stage 3, Teams: approved on 21 November 2026. [The plan](../plan/stage-3-plan.md) has nine phases. Phases 1 (004) and 7 (005) are briefed and running.
 - 003, why five baseline tests fail, is running ([board](board.md)).
 
 ## Next
