@@ -316,4 +316,10 @@ N4 stays as ruled: a clone or a new remote inside the folder gets a card, and it
 
 ## Verification
 
-(The orchestrator writes this.)
+21 November 2026, orchestrator.
+- Review 012 found F1 to F11 (sent back once); its re-check found N1 to N4 (sent back a second time); its final check ran T13, T13b, T14 with real `icacls` denials, T17b, T4b, T4c and T16, all passing, with no blockers.
+- After send back 1, at `f0f9e8340a`: `1897 passed, 2 skipped`; the engine untouched.
+- After send back 2, at `105e4d2333`, in the worker's worktree: `1909 passed, 2 skipped in 349.17s`; the engine diff printed nothing; typecheck exit 0; lint `380 problems (0 errors, 380 warnings)`; joybot vitest `Test Files 71 passed (71)`, `Tests 1084 passed (1084)`. No existing test weakened.
+- Real app, after installing the add-on and restarting the engine (Approvals empty before), in Workspace "Zz check": a call by Shema took the first look; a `pre-commit` hook planted by hand between calls was moved into `.git/joyfillia-held/` at Shema's next call, and one card stood on Approvals: "Something appeared in this folder's hidden history that would make git run a program: hook pre-commit in …\zz-roadmap\.git\hooks. Joyfillia has put it out of action." Decline removed it: `hooks/` and `joyfillia-held/` empty after.
+- Seen wrong on the real app, for a follow-up on screen words: the card's head says "Shema wants to change this" and "Outside the folder"; Shema shows "Waiting for your Approval" in the list and on every Workspace she is in, though she waits for nothing.
+Accepted. Written limits: in the report and in the reviews.
