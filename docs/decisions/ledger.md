@@ -293,6 +293,12 @@ Ruling (made for the Owner): an Agent's write inside a Workspace folder's hidden
 
 Ruling (made for the Owner): the message when git is missing names it ("git"), so the person knows what to install. It is a free program a person installs, not a company. Cost if wrong: the word is taken out.
 
+Ruling (made for the Owner): the guard holds an Agent's change inside a folder's hidden history by its path, and also holds `git config` when it writes a setting and the `--config` of `git clone`, `init` and `submodule add`, because these write the history's settings without naming the file. Ordinary git commands that only add to the history (commit, add, merge) are not held. Rejected: holding every git command, which would ask the Owner many times an hour. Cost if wrong: a way of writing a setting that is not on the list goes through; it is added when found. A program an Agent writes and runs itself is not seen, as for every folder rule.
+
+Ruling (made for the Owner): in Save and share the panel's heading changes to "Save and share" while that view is open, as drawn on JF-11; one small change to the tool panel's frame. Cost if wrong: none.
+
+Ruling (made for the Owner): reading an Agent's command is a tripwire, not the wall, for the folder's hidden history. Review 009 showed that a command can write `.git` in more ways than a reader of command text can list (archives, copies of a whole folder, programs the Agent writes itself). 007 is sent back to close every way the review found that a reader can see, and a later job adds the wall: after an Agent's turn, Joyfillia looks at the folder's history itself and holds, on a card, a hook or a setting from the unsafe list that was not there before. Rejected: patching the reader until it seems complete (it never is), and dropping the reader (it stops the common cases before they happen). Cost if wrong: until the later job lands, an Agent that extracts an archive into its folder can plant a hook that the Owner's own terminal git would run; Joyfillia's own Save is already safe from it (brief 004).
+
 ## Open
 
 - Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.
