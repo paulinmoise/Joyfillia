@@ -10,7 +10,7 @@ import { openBotCanonicalChat } from '../hermes-bots/canonical-chat'
 import { cachedUnionRoster, useRoster } from '../hermes-bots/data'
 import { BotsPane } from '../hermes-bots/roster-pane'
 
-import { asChiefOfStaff, CHIEF_OF_STAFF_ID, type JoyAgent, lookFrom, ownRecord, toAgent } from './agents'
+import { asChiefOfStaff, assignFaces, CHIEF_OF_STAFF_ID, type JoyAgent, lookFrom, ownRecord, setFaces, toAgent } from './agents'
 import { brainApi, type WorkspaceFile } from './brain/api'
 import { startOfToday } from './brain/model'
 import { noteAttach } from './brain/useBrain'
@@ -119,6 +119,9 @@ export function useAgents(): { agents: JoyAgent[]; reach: Reach } {
 
   const agents = useMemo(() => {
     const { rows, waiting } = toProfileRows(localRows(profiles) as EngineProfile[], sessions ?? [])
+
+    // Before any Agent is drawn: each gets a character of its own.
+    setFaces(assignFaces(rows.map(row => ({ id: row.name, saved: looks[row.name]?.mascot ?? ownRecord(row.ui_meta).mascot }))))
 
     return rows.map(shown => {
       const row = { ...shown, ui_meta: { ...shown.ui_meta, joybot: { ...ownRecord(shown.ui_meta), ...looks[shown.name] } } }
@@ -742,6 +745,15 @@ export function RosterKeeper() {
       <BotsPane />
     </div>
   )
+}
+
+/** Shows a folder in the computer's own file window. False when it is not there any more. */
+export async function showFolder(folder: string): Promise<boolean> {
+  try {
+    return (await window.hermesDesktop?.revealPath?.(folder)) === true
+  } catch {
+    return false
+  }
 }
 
 /** The page the window is on, such as `/home`. */

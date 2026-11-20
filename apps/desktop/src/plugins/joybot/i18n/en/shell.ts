@@ -246,6 +246,11 @@ export const shell = {
     staff: 'JoyBot staff',
     noFolder: 'This Workspace has no folder yet. Its Agents need one to work in.',
     giveFolder: 'Choose its folder',
+    /** The row for the Workspace's folder: pressing it shows the folder in the computer's own file window. */
+    folder: (name: string) => `Folder: ${name}`,
+    showFolder: 'Open',
+    changeFolder: 'Choose another folder',
+    folderGone: 'That folder could not be opened. It may have been moved or renamed.',
     close: 'Close the list',
     fold: (section: string) => `Hide ${section}`,
     unfold: (section: string) => `Show ${section}`
@@ -274,6 +279,8 @@ export const shell = {
     role: 'Role',
     rolePlaceholder: 'What this Agent does, in one sentence',
     characters: 'Characters',
+    /** A character that cannot be chosen, because another Agent wears it. */
+    wornBy: (character: string, agent: string) => `${character}, worn by ${agent}`,
     /** What each drawing is called, for the picker. They are the mascots' own names. */
     mascots: {
       stella: 'Stella',

@@ -553,3 +553,11 @@ What was measured, and the four things that had to be put right, are in [the gro
 The test Workspace, its Sessions and files, and the nine runs the trial counted were removed again, and the Agent was put back on its key. The Owner's own settings file of the program was the same as before his sign-in.
 
 **Not tried on the real app:** two Agents, one on the plan and one on a key, at work in the same Workspace at the same time (each was tried alone); runs in the place of dollars on Home (Home shows no line for the plan yet; Settings and AI accounts do).
+
+## Two things the Owner found on his day on the plan (20 November 2026)
+
+**A Workspace's folder could not be seen or opened.** He gave his Workspace a folder, and its list then showed the Brain, the Sessions and the staff, and nothing of the folder. The list now has a row for it: the folder's name, its whole path under it, a press that shows the folder in the computer's own file window, and a pencil to choose another. If the folder is gone it says so.
+
+**Two Agents wore the same character.** Neither had been given one, and the character an Agent gets by itself was worked out from its id alone, so two could land on the same. Now every Agent is given its character among all of them (`assignFaces` in `agents.ts`): what the Owner chose is kept, an Agent named like a character wears that one, and no two wear the same while there are characters left (eight). The picker no longer offers a character another Agent wears, and names who wears it.
+
+**Tried on the real app.** The folder row in his own Workspace, with the folder shown in the file window, and a folder that does not exist answered as gone. His four Agents with four different characters; the picker for one of them with the three worn characters switched off.

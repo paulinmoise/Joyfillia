@@ -73,8 +73,15 @@ function isMascot(value: unknown): value is MascotName {
   return typeof value === 'string' && (MASCOT_NAMES as readonly string[]).includes(value)
 }
 
-/** A stable default mascot for an Agent that has none saved. */
+/** A stable default mascot for an Agent that has none saved, when nothing is known of the other
+ *  Agents. An Agent named like one of the characters wears that character. */
 export function mascotFor(id: string): MascotName {
+  const own = ASSIGNABLE.find(name => name === id.trim().toLowerCase())
+
+  if (own) {
+    return own
+  }
+
   let sum = 0
 
   for (const char of id) {
@@ -84,9 +91,66 @@ export function mascotFor(id: string): MascotName {
   return ASSIGNABLE[sum % ASSIGNABLE.length]
 }
 
-/** The one mascot an Agent wears on every screen. `saved` is what the Owner chose, if anything.
- *  Until the Owner chooses, the Chief of Staff wears Stella and every other Agent a stable default. */
+/**
+ * One character for each Agent, no two alike while there are characters left. What the Owner chose
+ * is kept; where two Agents were given the same one, the first by id keeps it. An Agent with none
+ * gets its stable default if that is free, else the first character nobody wears. Only when there
+ * are more Agents than characters do two share one.
+ */
+export function assignFaces(agents: readonly { id: string; saved?: unknown }[]): Record<string, MascotName> {
+  const faces: Record<string, MascotName> = {}
+  const worn = new Set<MascotName>()
+  const sorted = [...agents].sort((a, b) => a.id.localeCompare(b.id))
+  const later: string[] = []
+
+  const wear = (id: string, face: MascotName) => {
+    faces[id] = face
+    worn.add(face)
+  }
+
+  if (sorted.some(agent => agent.id === CHIEF_OF_STAFF_ID && !isMascot(agent.saved))) {
+    wear(CHIEF_OF_STAFF_ID, 'stella')
+  }
+
+  for (const { id, saved } of sorted) {
+    if (faces[id]) {
+      continue
+    }
+
+    if (isMascot(saved) && !worn.has(saved)) {
+      wear(id, saved)
+    } else {
+      later.push(id)
+    }
+  }
+
+  // Those named like a character first, so that nobody else is given their own one.
+  for (const id of [...later.filter(id => mascotFor(id) === id.toLowerCase()), ...later.filter(id => mascotFor(id) !== id.toLowerCase())]) {
+    const wanted = mascotFor(id)
+    const free = ASSIGNABLE.find(name => !worn.has(name)) ?? MASCOT_NAMES.find(name => !worn.has(name))
+
+    wear(id, worn.has(wanted) ? (free ?? wanted) : wanted)
+  }
+
+  return faces
+}
+
+/** The characters the Agents on this PC wear now, as `assignFaces` gave them. */
+let faces: Record<string, MascotName> = {}
+
+/** Called by the one place that knows every Agent, whenever the list changes. */
+export function setFaces(next: Record<string, MascotName>): void {
+  faces = next
+}
+
+/** The one mascot an Agent wears on every screen: the one it was given among all the Agents, so
+ *  that no two wear the same. Before the Agents are known, `saved` (what the Owner chose) or a
+ *  stable default. */
 export function faceOf(id: string, saved?: unknown): MascotName {
+  if (faces[id]) {
+    return faces[id]
+  }
+
   if (isMascot(saved)) {
     return saved
   }
@@ -256,4 +320,10 @@ export function asChiefOfStaff(agent: JoyAgent, labels: { name: string; role: st
     role: agent.role || labels.role,
     workspace: null
   }
+}
+
+/** Who wears each character, by the Agent's name: for the picker, which does not offer a character twice.
+ *  `except` is the Agent whose character is being chosen. */
+export function wornBy(agents: readonly Pick<JoyAgent, 'id' | 'mascot' | 'name'>[], except?: string): Partial<Record<MascotName, string>> {
+  return Object.fromEntries(agents.filter(agent => agent.id !== except).map(agent => [agent.mascot, agent.name]))
 }

@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
-import { type JoyAgent, placeInWorkspaces, workspaceTint } from '../agents'
+import { type JoyAgent, placeInWorkspaces, workspaceTint, wornBy } from '../agents'
 import { dollars, spentLabel } from '../books/model'
 import { useApprovalReminders } from '../books/reminders'
 import { useApprovals, useSpend } from '../books/useBooks'
@@ -17,6 +17,7 @@ import {
   openHireAgent,
   openSession,
   RosterKeeper,
+  showFolder,
   showToolPanel,
   startSession,
   useAgents,
@@ -58,6 +59,7 @@ import {
 } from '../ui/components/icons'
 import { Mascot } from '../ui/mascots/Mascot'
 import { MASCOT_NAMES, type MascotName } from '../ui/mascots/names'
+import { fileName } from '../work'
 
 import { Bar, type BarSession, type BarTools, type PreviewSize } from './Bar'
 import { useNarrow } from './narrow'
@@ -533,6 +535,7 @@ export default function JoySidebar() {
           </>
         )}
         <NavItem active={path === BRAIN} icon={<IconBrain size={16} />} label={text.nav.brain} onClick={() => goTo(BRAIN)} />
+        {workspace?.folder && <FolderRow folder={workspace.folder} onChange={() => setMaking(workspace)} />}
       </nav>
 
       {workspace && !workspace.folder && (
@@ -553,6 +556,7 @@ export default function JoySidebar() {
       <Staff
         agents={shown}
         empty={reach === 'ready' && agents.length === 0}
+        everyone={agents}
         label={text.list.label(placeName)}
         openId={openId}
         stale={stale}
@@ -798,15 +802,57 @@ function NavItem({
   )
 }
 
+/** The Workspace's folder: its name, its place on the computer, a press to open it, and a way to choose another. */
+function FolderRow({ folder, onChange }: { folder: string; onChange: () => void }) {
+  const [gone, setGone] = useState(false)
+  const name = fileName(folder)
+
+  return (
+    <div className="flex flex-col">
+      <div className="flex items-center gap-1">
+        <button
+          aria-label={text.list.folder(name)}
+          className="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-row px-2.5 text-left hover:bg-ink/6"
+          onClick={() => void showFolder(folder).then(shown => setGone(!shown))}
+          type="button"
+        >
+          <span className="flex size-5 shrink-0 items-center justify-center text-ink">
+            <IconFolder size={16} />
+          </span>
+          <span className="min-w-0 flex-1 truncate text-body-lg font-semibold">{name}</span>
+          <span className="shrink-0 text-small text-ink-quiet">{text.list.showFolder}</span>
+        </button>
+        <button
+          aria-label={text.list.changeFolder}
+          className="flex size-8 shrink-0 items-center justify-center rounded-full text-ink-quiet hover:bg-ink/6 hover:text-ink"
+          onClick={onChange}
+          type="button"
+        >
+          <IconPencil size={14} />
+        </button>
+      </div>
+      <p className="truncate px-2.5 pb-1 text-caption text-ink-quiet">{folder}</p>
+      {gone && (
+        <p className="px-2.5 pb-1.5 text-small font-semibold" role="alert">
+          {text.list.folderGone}
+        </p>
+      )}
+    </div>
+  )
+}
+
 /** The staff of the chosen place, under a heading that folds. */
 function Staff({
   agents,
+  everyone,
   empty,
   label,
   openId,
   stale
 }: {
   agents: JoyAgent[]
+  /** Every Agent of the Company, also those not in this list: no two wear the same character. */
+  everyone: JoyAgent[]
   empty: boolean
   label: string
   openId: null | string
@@ -846,7 +892,7 @@ function Staff({
           data-stale={stale}
         >
           {agents.map(agent => (
-            <AgentRow agent={agent} key={agent.id} open={openId !== null && agent.chatSessionId === openId} />
+            <AgentRow agent={agent} everyone={everyone} key={agent.id} open={openId !== null && agent.chatSessionId === openId} />
           ))}
 
           {empty && (
@@ -861,7 +907,7 @@ function Staff({
   )
 }
 
-function AgentRow({ agent, open: isOpen }: { agent: JoyAgent; open: boolean }) {
+function AgentRow({ agent, everyone, open: isOpen }: { agent: JoyAgent; everyone: JoyAgent[]; open: boolean }) {
   const [failed, setFailed] = useState(false)
   const [customising, setCustomising] = useState(false)
   const [finishing, setFinishing] = useState<'failed' | 'idle' | 'running'>('idle')
@@ -953,7 +999,7 @@ function AgentRow({ agent, open: isOpen }: { agent: JoyAgent; open: boolean }) {
           </button>
         </>
       )}
-      {customising && <AgentLookDialog agent={agent} onClose={() => setCustomising(false)} />}
+      {customising && <AgentLookDialog agent={agent} onClose={() => setCustomising(false)} worn={wornBy(everyone, agent.id)} />}
     </div>
   )
 }

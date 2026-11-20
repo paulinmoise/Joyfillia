@@ -5,6 +5,7 @@ import type { JoyAgent } from '../agents'
 
 const hermes = vi.hoisted(() => ({
   saveAgentLook: vi.fn(),
+  showFolder: vi.fn(async () => true),
   useAgents: vi.fn(),
   openAgentChat: vi.fn(),
   openHireAgent: vi.fn(),

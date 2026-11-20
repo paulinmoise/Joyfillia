@@ -15,7 +15,16 @@ const text = t.shell.look
 /** Give an Agent the name, the role and the character the Owner wants. Nothing about an Agent
  *  is fixed: the Chief of Staff can be renamed and re-dressed like any other. The pick is
  *  shown on the right before it is saved. */
-export function AgentLookDialog({ agent, onClose }: { agent: JoyAgent; onClose: () => void }) {
+export function AgentLookDialog({
+  agent,
+  onClose,
+  worn
+}: {
+  agent: JoyAgent
+  onClose: () => void
+  /** The characters the other Agents wear, by character, with each Agent's name: they are not offered. */
+  worn?: Partial<Record<MascotName, string>>
+}) {
   const [name, setName] = useState(agent.name)
   const [role, setRole] = useState(agent.role)
   const [mascot, setMascot] = useState<MascotName>(agent.mascot)
@@ -52,7 +61,7 @@ export function AgentLookDialog({ agent, onClose }: { agent: JoyAgent; onClose: 
   return (
     <Dialog className="w-[760px]" onClose={onClose} title={text.title(agent.name)}>
       <form className="flex flex-col gap-6 sm:flex-row" onSubmit={save}>
-        <CharacterPicker onChange={setMascot} value={mascot} />
+        <CharacterPicker onChange={setMascot} value={mascot} worn={worn} />
 
         <div className="flex w-full shrink-0 flex-col gap-4 sm:w-[264px]">
           <label className="flex flex-col gap-1.5">

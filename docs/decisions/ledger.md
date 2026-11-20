@@ -244,9 +244,10 @@ Ruling (made for the Owner): an Agent put on his plan gets the model the plan's 
 
 Ruling (made for the Owner): "Reads only" for one Agent on his plan is done with a small starter file of Joyfillia's own in the data folder, which starts the plan's program with its stricter lock. The program's settings hold one lock for everybody, and a second folder would have meant a second sign-in. Cost if wrong: if a later version of the program stops taking that setting when it is started, "Reads only" on a plan stops holding; the trial of step 1 is run again after each update of the program.
 
+Owner, after his day on the plan: "I created the workspace, and I added the folder, but it seems like my folder is nowhere to be found. I can't access it or open it, so please fix that bug." and "please make sure that there is no mascot that has a different name with the same mascot." Ruling: both are done as he said. Ruling (made for the Owner): with more than eight Agents two must share a character, because there are eight drawings; and where two Agents were both given the same character by hand before this, the first by its id keeps it and the other is shown with a free one until he chooses. Cost if wrong: an Agent shows a character he did not pick for it; the pencil beside it changes that.
+
 ## Open
 
 - The Owner's own first run on a new data folder, with his key, timed against 15 minutes (step 8 of [the plan](../plan/stage-1-plan.md)). The builder's trial of the same path is in [what is built](../engineering/what-is-built.md#stage-1-the-trial-of-the-first-run-path-20-november-2026).
 - Whether a banner shows and a sound plays when an Agent finishes: the checks cannot see or hear them.
 - The folders on the Owner's computer still carry the earlier names; he renames them when no other agent is running in them.
-- The Owner works a day on his plan (step 8 of [stage 2's plan](../plan/stage-2-plan.md)).

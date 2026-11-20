@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from 'react'
 
-import { checkedRole, NAME_MAX, ROLE_MAX } from '../agents'
+import { checkedRole, NAME_MAX, ROLE_MAX, wornBy } from '../agents'
 import { useWorkspaces } from '../brain/useBrain'
 import { goTo, hireAgent, useAgents } from '../hermes'
 import { t } from '../i18n'
@@ -93,7 +93,7 @@ export function HireDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog className="w-[760px]" onClose={onClose} title={text.title}>
       <form className="flex flex-col gap-6 sm:flex-row" onSubmit={submit}>
-        <CharacterPicker onChange={locked ? () => {} : setMascot} value={mascot} />
+        <CharacterPicker onChange={locked ? () => {} : setMascot} value={mascot} worn={wornBy(agents)} />
 
         <div className="flex w-full shrink-0 flex-col gap-3.5 sm:w-[264px]">
           <label className="flex flex-col gap-1.5">

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   asChiefOfStaff,
+  assignFaces,
   CHIEF_OF_STAFF_ID,
   faceOf,
   groupByWorkspace,
@@ -10,8 +11,10 @@ import {
   placeInWorkspaces,
   type ProfileRow,
   relativeAge,
+  setFaces,
   toAgent,
-  WORKING_WINDOW_MS
+  WORKING_WINDOW_MS,
+  wornBy
 } from './agents'
 import { MASCOT_NAMES } from './ui/mascots/names'
 
@@ -312,5 +315,61 @@ describe('an Agent whose hiring broke off', () => {
   it('is not marked on any other Agent', () => {
     expect('hiring' in agent({ name: 'frank' })).toBe(false)
     expect('hiring' in agent({ name: 'frank', ui_meta: { joybot: { finished: true, hiring: { workspaceId: 3 } } } })).toBe(false)
+  })
+})
+
+describe('a character for each Agent', () => {
+  const faces = (agents: { id: string; saved?: unknown }[]) => assignFaces(agents)
+
+  it('gives an Agent named like a character that character', () => {
+    expect(faces([{ id: 'shema' }, { id: 'teta' }, { id: 'default' }])).toEqual({ default: 'stella', shema: 'shema', teta: 'teta' })
+  })
+
+  it('gives no two Agents the same character while there are characters left', () => {
+    const given = faces(['a', 'b', 'c', 'd', 'e', 'f', 'default'].map(id => ({ id })))
+
+    expect(new Set(Object.values(given)).size).toBe(7)
+  })
+
+  it('keeps what the Owner chose, and lets nobody else wear it', () => {
+    const given = faces([{ id: 'keza', saved: 'shema' }, { id: 'shema' }, { id: 'teta' }])
+
+    expect(given.keza).toBe('shema')
+    expect(given.teta).toBe('teta')
+    expect(given.shema).not.toBe('shema')
+    expect(new Set(Object.values(given)).size).toBe(3)
+  })
+
+  it('lets the first by id keep a character two Agents were both given', () => {
+    const given = faces([{ id: 'zed', saved: 'frank' }, { id: 'amy', saved: 'frank' }])
+
+    expect(given.amy).toBe('frank')
+    expect(given.zed).not.toBe('frank')
+  })
+
+  it('shares characters only when there are more Agents than characters', () => {
+    const many = Array.from({ length: 10 }, (_, n) => ({ id: `agent${n}` }))
+
+    expect(new Set(Object.values(faces(many))).size).toBe(8)
+  })
+
+  it('is the one every screen asks, once the Agents are known', () => {
+    setFaces({ teta: 'kagabo' })
+    expect(faceOf('teta')).toBe('kagabo')
+    expect(faceOf('teta', 'frank')).toBe('kagabo')
+
+    setFaces({})
+    expect(faceOf('teta')).toBe('teta')
+    expect(faceOf('teta', 'frank')).toBe('frank')
+  })
+
+  it('tells the picker who wears what, but for the Agent being changed', () => {
+    const agents = [
+      { id: 'keza', name: 'Frank', mascot: 'frank' as const },
+      { id: 'shema', name: 'Shema', mascot: 'shema' as const }
+    ]
+
+    expect(wornBy(agents)).toEqual({ frank: 'Frank', shema: 'Shema' })
+    expect(wornBy(agents, 'keza')).toEqual({ shema: 'Shema' })
   })
 })
