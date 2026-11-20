@@ -195,7 +195,34 @@ The memory is kept per folder in the store's settings, under `history_watch:<wor
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Built:**
+  - Before and after every tool call, Joyfillia hashes each Workspace history's hooks and config files, `.worktrees/` copies and includes. git runs only for a changed config file.
+  - What a call adds is put aside (a hook to `joyfillia-held/`, a setting unset with its values kept), with one card on Approvals. Keep or Remove go through `POST /history-holds/{id}`, which Approve and Decline now call.
+  - As the orchestrator ruled, every setting off an allow-list is held, not only a deny-list: `alias.*` with `!` and `pager.*` are caught. Only what is new is held, so a wider net costs only a card.
+- **Commands run** (21 November 2026, after merging `origin/main` at `b881bb98d5`):
+  - Done when 1 `pytest joybot-engine/tests/test_history_watch.py`: `39 passed in 44.27s`.
+  - Done when 2 `pytest joybot-engine/tests`: `1869 passed, 2 skipped in 528.84s`. Before my work: `1478 passed, 2 skipped`.
+  - Done when 3 `git diff --stat v0.23.1 -- agent … ":(top,glob)*.py"`: printed nothing.
+  - `pnpm run typecheck`: exit 0. `pnpm run lint`: `0 errors, 380 warnings`, the same count as before my change.
+  - `vitest run --project ui src/plugins/joybot`: `71 passed (71) | 1084 passed (1084)`.
+- **Threat note to tests:**
+  - Each planted kind gets its own test: hook, `hooksPath`, `fsmonitor`, `sshCommand`, filter, `include.path`, alias, pager. A copy's history and an included file are tested too.
+  - A hook or setting that was there before is untouched. Keep gives back the same SHA-256. Nothing new means no git (`subprocess.run` patched to fail).
+  - Also tested: a same-size overwrite with its time set back is caught.
+- **Files changed:**
+  - `history_watch.py` (new), `guard.py` (one call before and one after, and no "declined, ask again" note for these cards), `outside.py` (card words), `books.py` (`lose_waiting` skips `:history` cards), `plugin_api.py` (the door), `VERSION` to 58.
+  - `test_history_watch.py` (new), `books/api.ts`, `useAnswers.ts`, and their tests.
+- **Branch and commit:** `room/011-history-check-after-a-turn-builder-o-wzrp`. Work in `3ae48c037c`, merge of main in `8fefc8462e`.
+- **Not done:**
+  - A nested `.git` in a subfolder is not watched.
+  - A background command that writes after its call ends is taken in at the next "before" as if it were the Owner's change.
+  - A hook over 1 MB is known by its size, time and file id, not its hash.
+  - After Keep, a setting comes back exactly, but git may move its section within the file.
+  - Not tried on the real app.
+- **Surprising:**
+  - The commit hook's Python lint fails on this PC: `just` runs `bash`, and that resolves to WSL's, which has none. I committed with `C:\Program Files\Git\bin` first on PATH, so the hook ran in full and passed. Nothing was skipped.
+  - A fresh worktree needed `pnpm install --frozen-lockfile` (known issue). The lock file is unchanged.
+  - A card from a run nobody watched is named after the Agent that ran it, not the Chief of Staff. Its words say nobody was asked.
 
 ## Verification
 
