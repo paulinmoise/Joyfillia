@@ -1,0 +1,435 @@
+import { type FormEvent, type ReactNode, useState } from 'react'
+
+import { faceOf, type JoyAgent } from '../agents'
+import type { Workspace } from '../brain/api'
+import { openSession, startSession, useAgents } from '../hermes'
+import { roadmap as text } from '../i18n/en/roadmap'
+import { type Card, type CardFields, type Column, COLUMNS, PRIORITIES, type Priority, roadmapApi } from '../roadmap/api'
+import { byColumn, DONE_SHOWN, type Filter, needYou } from '../roadmap/model'
+import { handToSession, tidy } from '../roadmap/session'
+import { useRoadmap } from '../roadmap/useRoadmap'
+import { usePlace } from '../shell/place'
+import { useAllWorkspaces } from '../shell/workspaces'
+import { cn } from '../ui/cn'
+import { Tag } from '../ui/components/Badge'
+import { Button } from '../ui/components/Button'
+import { ChoiceChips } from '../ui/components/Controls'
+import { Dialog } from '../ui/components/Dialog'
+import { Glass } from '../ui/components/Glass'
+import { IconCheck, IconChevronDown, IconGrid, IconPlus, IconSearch } from '../ui/components/icons'
+import { Mascot } from '../ui/mascots/Mascot'
+
+type Who = Pick<JoyAgent, 'mascot' | 'name'>
+
+/** An Agent as the Owner knows it. One that has left is shown by its id. */
+function who(agentId: string, agents: JoyAgent[]): Who {
+  const agent = agents.find(candidate => candidate.id === agentId)
+
+  return { name: agent?.name ?? agentId, mascot: agent?.mascot ?? faceOf(agentId) }
+}
+
+const FIELD =
+  'glass-field rounded-field px-3.5 py-2.5 text-body-lg leading-[22px] outline-none placeholder:text-placeholder focus-visible:border-ink'
+
+export function Roadmap() {
+  const place = usePlace()
+  const workspaces = useAllWorkspaces()
+  const workspace = place === 'home' ? null : (workspaces.find(candidate => candidate.id === place) ?? null)
+  const { agents } = useAgents()
+  const { cards, unreachable, refresh } = useRoadmap(workspace?.id ?? null)
+  const [filter, setFilter] = useState<Filter>({ priority: 'any', query: '' })
+  const [editing, setEditing] = useState<'new' | Card | null>(null)
+  const [showAllDone, setShowAllDone] = useState(false)
+  const [notice, setNotice] = useState('')
+
+  if (!workspace) {
+    return (
+      <Frame>
+        <Notice>{text.noWorkspace}</Notice>
+      </Frame>
+    )
+  }
+
+  const act = async (work: () => Promise<unknown>) => {
+    setNotice('')
+
+    try {
+      await work()
+    } catch {
+      setNotice(text.failed)
+    } finally {
+      refresh()
+    }
+  }
+
+  const askTidy = () =>
+    void tidy(workspace.name).then(
+      () => setNotice(text.tidySent),
+      () => setNotice(text.tidyFailed)
+    )
+
+  const tryIt = (card: Card) => {
+    if (card.sessionId && card.agent) {
+      void openSession(card.sessionId, card.agent)
+    } else if (workspace.folder) {
+      startSession(card.agent || workspace.memberIds[0] || 'default', workspace.folder)
+    }
+  }
+
+  const columns = byColumn(cards ?? [], filter)
+  const waiting = needYou(cards ?? [])
+
+  return (
+    <Frame>
+      <Glass className="flex flex-wrap items-center gap-3 px-3 py-2.5" level="hero">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-tile bg-ink text-on-ink">
+          <IconGrid size={20} />
+        </span>
+        <h1 className="font-display text-heading font-semibold tracking-title">{text.title}</h1>
+        <p className="min-w-0 flex-1 border-l border-ink/12 pl-3 text-body-lg text-ink-soft">{text.subtitle}</p>
+        <label className="relative flex items-center">
+          <span className="sr-only">{text.priorityFilter}</span>
+          <select
+            className="h-10 appearance-none rounded-full bg-ink/6 pr-9 pl-4 text-body font-bold outline-none"
+            onChange={event => setFilter(current => ({ ...current, priority: event.target.value as Filter['priority'] }))}
+            value={filter.priority}
+          >
+            <option value="any">{text.anyPriority}</option>
+            {PRIORITIES.map(priority => (
+              <option key={priority} value={priority}>
+                {text.priorities[priority]}
+              </option>
+            ))}
+          </select>
+          <IconChevronDown className="pointer-events-none absolute right-3" size={16} />
+        </label>
+        <Button onClick={askTidy} size="md" variant="outline">
+          {text.tidy}
+        </Button>
+        <Button onClick={() => setEditing('new')} size="md">
+          <IconPlus size={16} />
+          {text.newCard}
+        </Button>
+        <label className="glass-field flex h-10 w-[220px] items-center gap-2 rounded-full px-3.5">
+          <IconSearch className="shrink-0 text-ink-soft" size={16} />
+          <input
+            aria-label={text.search}
+            className="min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-placeholder"
+            onChange={event => setFilter(current => ({ ...current, query: event.target.value }))}
+            placeholder={text.search}
+            type="search"
+            value={filter.query}
+          />
+        </label>
+      </Glass>
+
+      {unreachable && cards !== null && <Notice>{text.stale}</Notice>}
+      {notice && <Notice>{notice}</Notice>}
+
+      {cards === null ? (
+        <Notice>{unreachable ? text.unreachable : text.loading}</Notice>
+      ) : (
+        <>
+          {cards.length === 0 && (
+            <Glass className="flex flex-wrap items-center gap-4 self-start px-6 py-5">
+              <p className="max-w-[60ch] text-body-lg text-ink-soft">{text.empty}</p>
+              <Button onClick={() => setEditing('new')} size="md">
+                <IconPlus size={16} />
+                {text.newCard}
+              </Button>
+            </Glass>
+          )}
+
+          <div className="grid min-h-0 flex-1 grid-cols-5 gap-3.5">
+            {COLUMNS.map(column => (
+              <ColumnPanel
+                column={column}
+                count={columns[column].length}
+                key={column}
+                waiting={column === 'testing' ? waiting : 0}
+              >
+                {columns[column].length === 0 && <p className="px-1 text-body text-ink-quiet">{text.emptyColumn}</p>}
+                {column === 'done' ? (
+                  <>
+                    {(showAllDone ? columns.done : columns.done.slice(0, DONE_SHOWN)).map(card => (
+                      <DoneRow card={card} key={card.id} onOpen={() => setEditing(card)} />
+                    ))}
+                    {!showAllDone && columns.done.length > DONE_SHOWN && (
+                      <button
+                        className="self-start px-3 text-body font-semibold text-ink-soft hover:text-ink"
+                        onClick={() => setShowAllDone(true)}
+                        type="button"
+                      >
+                        {text.more(columns.done.length - DONE_SHOWN)}
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  columns[column].map(card => (
+                    <CardTile
+                      agents={agents}
+                      card={card}
+                      key={card.id}
+                      onOpen={() => setEditing(card)}
+                      onSendBack={() => void act(() => roadmapApi.change(card.id, { column: 'progress' }))}
+                      onTry={() => tryIt(card)}
+                    />
+                  ))
+                )}
+              </ColumnPanel>
+            ))}
+          </div>
+        </>
+      )}
+
+      {editing && (
+        <CardDialog
+          agents={agents}
+          card={editing === 'new' ? null : editing}
+          onClose={() => setEditing(null)}
+          onDone={() => {
+            setEditing(null)
+            refresh()
+          }}
+          workspace={workspace}
+        />
+      )}
+    </Frame>
+  )
+}
+
+function ColumnPanel({ column, count, waiting, children }: { column: Column; count: number; waiting: number; children: ReactNode }) {
+  return (
+    <Glass aria-label={text.columns[column]} className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto px-3 pt-4 pb-3" level="panel" role="region">
+      <h2 className="flex items-center gap-2 px-1 font-display text-title font-semibold">
+        {text.columns[column]}
+        {waiting > 0 ? (
+          <Tag tone="signal">{text.needYou(waiting)}</Tag>
+        ) : (
+          <span className="text-body-lg font-normal text-ink-quiet">{count}</span>
+        )}
+      </h2>
+      {children}
+    </Glass>
+  )
+}
+
+function CardTile({
+  card,
+  agents,
+  onOpen,
+  onTry,
+  onSendBack
+}: {
+  card: Card
+  agents: JoyAgent[]
+  onOpen: () => void
+  onTry: () => void
+  onSendBack: () => void
+}) {
+  const on = card.agent ? who(card.agent, agents) : null
+  const must = card.priority === 'must'
+
+  return (
+    <article className="flex flex-col gap-2 rounded-card border border-white/70 bg-white/60 px-3.5 py-3">
+      <button className="flex flex-col gap-1 text-left" onClick={onOpen} type="button">
+        <h3 className="text-strong font-bold break-words">{card.title}</h3>
+        <p className="text-body text-ink-soft">
+          <span className={cn(must && 'font-bold text-ink')}>{text.priorities[card.priority]}</span>
+          {card.area && ` · ${card.area}`}
+        </p>
+      </button>
+      {on && (
+        <p className="flex items-center gap-2 text-body font-semibold">
+          <Mascot name={on.mascot} size={26} />
+          {text.isOn(on.name)}
+        </p>
+      )}
+      {card.column === 'testing' && (
+        <div className="flex flex-wrap gap-2 pt-1">
+          <Button onClick={onTry} size="md">
+            {text.tryIt}
+          </Button>
+          <Button onClick={onSendBack} size="md" variant="outline">
+            {text.sendBack}
+          </Button>
+        </div>
+      )}
+    </article>
+  )
+}
+
+function DoneRow({ card, onOpen }: { card: Card; onOpen: () => void }) {
+  return (
+    <button className="flex items-center gap-2.5 rounded-row bg-ink/6 px-3 py-2.5 text-left text-strong font-semibold" onClick={onOpen} type="button">
+      <span className="flex size-[22px] shrink-0 items-center justify-center rounded-full bg-ok text-on-ink">
+        <IconCheck size={13} strokeWidth={3} />
+      </span>
+      <span className="min-w-0 break-words">{card.title}</span>
+    </button>
+  )
+}
+
+function CardDialog({
+  card,
+  workspace,
+  agents,
+  onClose,
+  onDone
+}: {
+  card: Card | null
+  workspace: Workspace
+  agents: JoyAgent[]
+  onClose: () => void
+  onDone: () => void
+}) {
+  const members = agents.filter(agent => workspace.memberIds.includes(agent.id))
+  const [title, setTitle] = useState(card?.title ?? '')
+  const [body, setBody] = useState(card?.text ?? '')
+  const [column, setColumn] = useState<Column>(card?.column ?? 'idea')
+  const [priority, setPriority] = useState<Priority>(card?.priority ?? 'considering')
+  const [area, setArea] = useState(card?.area ?? '')
+  const [agent, setAgent] = useState(card?.agent ?? '')
+  const [handTo, setHandTo] = useState(card?.agent || members[0]?.id || '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const run = async (work: () => Promise<unknown>) => {
+    setBusy(true)
+    setError('')
+
+    try {
+      await work()
+      onDone()
+    } catch {
+      setError(text.failed)
+      setBusy(false)
+    }
+  }
+
+  const save = (event: FormEvent) => {
+    event.preventDefault()
+    const fields: CardFields & { title: string } = { title: title.trim(), text: body, column, priority, area: area.trim(), agent }
+
+    void run(() => (card ? roadmapApi.change(card.id, fields) : roadmapApi.add(workspace.id, fields)))
+  }
+
+  const hand = () => {
+    if (!card || !workspace.folder || !handTo) {
+      return
+    }
+
+    const folder = workspace.folder
+
+    void run(() => handToSession(card, handTo, folder))
+  }
+
+  return (
+    <Dialog className="w-[560px]" onClose={onClose} title={card ? text.dialog.editTitle : text.dialog.newTitle}>
+      <form className="flex flex-col gap-4" onSubmit={save}>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-small font-bold">{text.dialog.title}</span>
+          <input autoFocus className={FIELD} maxLength={200} onChange={event => setTitle(event.target.value)} value={title} />
+        </label>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-small font-bold">{text.dialog.text}</span>
+          <textarea
+            className={cn(FIELD, 'min-h-[88px] resize-y')}
+            maxLength={4000}
+            onChange={event => setBody(event.target.value)}
+            placeholder={text.dialog.textPlaceholder}
+            value={body}
+          />
+        </label>
+        <ChoiceChips
+          items={COLUMNS.map(id => ({ id, label: text.columns[id] }))}
+          label={text.dialog.column}
+          name="card-column"
+          onChange={setColumn}
+          value={column}
+        />
+        <ChoiceChips
+          items={PRIORITIES.map(id => ({ id, label: text.priorities[id] }))}
+          label={text.dialog.priority}
+          name="card-priority"
+          onChange={setPriority}
+          value={priority}
+        />
+        <label className="flex flex-col gap-1.5">
+          <span className="text-small font-bold">{text.dialog.area}</span>
+          <input
+            className={FIELD}
+            maxLength={30}
+            onChange={event => setArea(event.target.value)}
+            placeholder={text.dialog.areaPlaceholder}
+            value={area}
+          />
+        </label>
+        <ChoiceChips
+          items={[{ id: '', label: text.dialog.nobody }, ...members.map(member => ({ id: member.id, label: member.name, icon: <Mascot name={member.mascot} size={26} /> }))]}
+          label={text.dialog.onIt}
+          name="card-agent"
+          onChange={setAgent}
+          value={agent}
+        />
+
+        {card && (
+          <div className="flex flex-col gap-3 rounded-row bg-ink/6 px-4 py-3">
+            {!workspace.folder ? (
+              <p className="text-small text-ink-soft">{text.dialog.noFolder}</p>
+            ) : members.length === 0 ? (
+              <p className="text-small text-ink-soft">{text.dialog.noMember}</p>
+            ) : (
+              <>
+                <ChoiceChips
+                  items={members.map(member => ({ id: member.id, label: member.name, icon: <Mascot name={member.mascot} size={26} /> }))}
+                  label={text.dialog.handTo}
+                  name="card-hand-to"
+                  onChange={setHandTo}
+                  value={handTo}
+                />
+                <Button className="self-start" disabled={busy || !handTo} onClick={hand} size="md">
+                  {busy ? text.dialog.handing : text.dialog.hand}
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+
+        {error && (
+          <p className="text-small font-semibold text-stop-ink" role="alert">
+            {error}
+          </p>
+        )}
+
+        <div className="flex flex-wrap justify-end gap-2">
+          {card && (
+            <Button className="mr-auto" disabled={busy} onClick={() => void run(() => roadmapApi.remove(card.id))} size="md" variant="outline">
+              {text.dialog.remove}
+            </Button>
+          )}
+          <Button onClick={onClose} size="md" variant="outline">
+            {text.dialog.cancel}
+          </Button>
+          <Button disabled={busy || !title.trim()} size="md" type="submit">
+            {card ? text.dialog.save : text.dialog.add}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+function Frame({ children }: { children: ReactNode }) {
+  return (
+    <div className="canvas-paper @container flex h-full min-h-0 flex-col gap-3.5 overflow-auto p-3 pl-1.5 text-ink">{children}</div>
+  )
+}
+
+function Notice({ children }: { children: ReactNode }) {
+  return (
+    <p className="shrink-0 self-start rounded-field border border-white/70 bg-white/50 px-4 py-2.5 text-body font-semibold text-ink-soft" role="status">
+      {children}
+    </p>
+  )
+}
