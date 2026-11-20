@@ -19,6 +19,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 011 | [The history check after an Agent's tool call](briefs/011-history-check-after-a-turn.md) | Opus 5.5, high | local, own worktree | thr_kvawizwzrp | done | three checks in the brief | 21 November 2026: after send back 2, 1,909 add-on tests and 1,084 screen tests pass; on the real app a planted hook was put aside and carded, and Decline removed it | `9b521aaeda` |
 | 012 | [Security review of 011](briefs/012-review-history-check.md) | Sonnet 5.5, high | local, own worktree | thr_9kfs6madbu | verified | a finding list, heading by heading | | |
 | 013 | [Security review of 010](briefs/013-review-copies-and-merge.md) | Sonnet 5.5, high | local, own worktree | thr_j9qvjn99eu | verified | a finding list, heading by heading | | |
+| 014 | [The right words on a card about a folder's hidden history](briefs/014-history-card-words.md) | Sonnet 5.5, medium | local, own worktree | | briefed | three checks in the brief, then the real app | | |
 
 ## Scheduled jobs
 
