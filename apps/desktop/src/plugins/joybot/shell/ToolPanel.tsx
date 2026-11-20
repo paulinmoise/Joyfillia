@@ -69,6 +69,10 @@ export function ToolPanel({
   const page = pages.find(found => found.id === pageId) ?? pages.at(-1)
   const newest = pages.at(-1)?.id
 
+  // Whether the Files tool shows Save and share in place of the files: its heading then says so.
+  const [savesShown, setSavesShown] = useState(false)
+
+  useEffect(() => setSavesShown(false), [tool, workspace?.id])
   useEffect(() => setPageId(null), [newest])
   useEffect(() => setPictured(null), [tool, page?.id])
 
@@ -99,7 +103,10 @@ export function ToolPanel({
 
   const heading = {
     preview: { title: text.preview.title, note: text.preview.note(agent.name) },
-    files: { title: text.files.title, note: workspace?.folder ? text.files.note : text.files.noWorkspace },
+    files:
+      savesShown && workspace?.folder
+        ? { title: text.files.saves.title, note: text.files.saves.note }
+        : { title: text.files.title, note: workspace?.folder ? text.files.note : text.files.noWorkspace },
     terminal: { title: text.terminal.title, note: text.terminal.note }
   }[tool]
 
@@ -181,7 +188,7 @@ export function ToolPanel({
 
         {tool === 'files' &&
           (workspace?.folder ? (
-            <FilesPanel changed={work.changed} onPage={() => onTool('preview')} open={file} workspace={workspace} />
+            <FilesPanel changed={work.changed} onPage={() => onTool('preview')} onView={setSavesShown} open={file} workspace={workspace} />
           ) : (
             <Quiet>{text.files.noWorkspace}</Quiet>
           ))}

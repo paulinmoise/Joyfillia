@@ -16,7 +16,7 @@ from typing import Any
 
 from agent.memory_provider import MemoryProvider
 
-from . import attach, handoff, missions, plan, recall
+from . import attach, handoff, missions, plan, recall, roadmap
 from .access import home_for, scope_for, target_for, writable_for
 from .attach import ADDON_NAME, brain_root
 from .books import Books
@@ -184,7 +184,7 @@ class BrainProvider(MemoryProvider):
     # ── the Agent's tools ────────────────────────────────────────────────────
 
     def get_tool_schemas(self) -> list[dict[str, Any]]:
-        return [recall.REMEMBER_TOOL, recall.SEARCH_TOOL, missions.PLAN_TOOL]
+        return [recall.REMEMBER_TOOL, recall.SEARCH_TOOL, missions.PLAN_TOOL, roadmap.ROADMAP_TOOL]
 
     def handle_tool_call(self, tool_name: str, args: dict[str, Any], **kwargs: Any) -> str:
         args = args if isinstance(args, dict) else {}
@@ -195,6 +195,8 @@ class BrainProvider(MemoryProvider):
                 return self._search(args)
             if tool_name == "mission_plan":
                 return self._plan(args)
+            if tool_name == "roadmap":
+                return self._roadmap(args)
             return _refusal(f"The Brain has no tool called {tool_name}.")
         except Exception as error:
             self._problem(tool_name, error)
@@ -289,6 +291,18 @@ class BrainProvider(MemoryProvider):
             number, raw, agent=self._agent, session=self._session, board=_board(), names=self._names(store)
         )
         return _answer(ok=True, message=answer.words) if answer.ok else _refusal(answer.words)
+
+    def _roadmap(self, args: dict[str, Any]) -> str:
+        """The Roadmap of the Agent's Workspaces. A refusal comes back in words the Agent can act on."""
+        if self._helper:
+            return _refusal("A Helper does not use the Roadmap. Give what you found to the Agent you work for.")
+        store = self._opened()
+        if store is None:
+            return _refusal(_UNREACHABLE)
+        try:
+            return _answer(ok=True, **roadmap.use_tool(store, self._agent, args))
+        except (PermissionError, ValueError) as refused:
+            return _refusal(str(refused))
 
     # ── the Agent's own notes, mirrored by Hermes ────────────────────────────
 

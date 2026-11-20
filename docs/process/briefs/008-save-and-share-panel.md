@@ -63,12 +63,58 @@ The look on the real app is checked by the orchestrator, beside JF-11.
 
 ## Approach
 
-(The worker writes this, commits it, and stops until it is approved.)
+**Files**
+
+- New `apps/desktop/src/plugins/joybot/history.ts`: the calls to the six doors under `/folders/history/` (`changes`, `saves`, `save`, `undoAll`, `bringBack`, `start`) through `call` from `brain/api.ts`, turning the wire shape into the plugin's (`was`, `by`, `at`, `shared`). Plus two pure helpers: the plain words of a path (`site/index.html` → name "index.html", place "site") and the count of saves only on this computer. `brain/api.ts` itself is not touched.
+- New `shell/SaveAndShare.tsx` and `shell/SaveAndShare.test.tsx`: the view.
+- `shell/FilesPanel.tsx`: a foot as on JF-06, "N files changed" and "See what changed" (count from the `changes` door, read every 4 s like the list; nothing shown when the door fails or there is no history, so the existing tests, which do not mock it, still pass unchanged). "See what changed" swaps the body for `SaveAndShare`; its "Back to the files" returns. New tests added to `FilesPanel.test.tsx`; none changed.
+- `i18n/en/shell.ts`: the words, under `panel.files.saves`.
+
+**The view, top to bottom, as JF-11:** heading row; "Not saved yet" + "N changes since your last save" + "Undo all"; one row per change: file icon, the file's name in bold, its path in mono under it, a tag Changed / New / Removed / Renamed (renamed says "was old/name"); no "who" column and no sentence, until the Agent supplies them. "What this save is about": empty box with the hint, Save off until a line is typed (trimmed), then `save`, the line cleared, both lists read again. "Saved", "Newest first": line, "by · when" (when as the Files tool already writes it: 11:42 today, 19 Nov earlier), tag "Only here" or "Shared". Foot: "N saves are only on this computer" (nothing when 0). Not shown: Get the latest, Share them, Ask for a review.
+
+- **No history** (`history: false`): one sentence "This folder has no history yet.", the explanation once ("Joyfillia keeps a history of this folder in a hidden folder inside it."), and "Start keeping its history" which calls `start`; nothing is started without the press.
+- **Undo all**: the existing `Dialog` part asks "Undo every change since the last save? You can bring them back." On yes, `undoAll`; the `kept` id is held in state and "Bring them back" shows in place of Undo all. It goes away after a save, or when the list of changes is no longer empty (a new change). Pressing it calls `bringBack(kept)`.
+- **Refusals**: every door's error message is shown in a `role="alert"` line in its own words (the add-on's text arrives as the Error's message, as in FilesPanel's `create`).
+
+**Decision needed: the heading.** On JF-11 "Save and share / What changed, in plain words" replaces "Files / Everything in…" in the panel's own header, which is drawn by `shell/ToolPanel.tsx`, outside my scope. (a) In scope: the view draws its heading as the first row inside the white card, under the panel header that still says "Files". Close to the drawing, not the same. (b) Match the drawing: a few lines in `ToolPanel.tsx` (+ one added test) so FilesPanel can tell it which view is shown and the header reads "Save and share". I recommend (b); I build (a) unless told otherwise.
+
+**Order of slices (each: failing test, code, pass):** 1 `history.ts` helpers; 2 the list of changes with kinds; 3 Save off without a line, Save calls its door; 4 Undo all asks, then "Bring them back"; 5 no history and "Start keeping its history"; 6 a refusal in its words; 7 the saves list and foot; 8 the FilesPanel foot and going there and back.
+
+**Risks:** the saves list is cut at 50, so the foot's count could be short on a long history: it asks for 200 (the add-on's most) and says "200 or more" at the cap. Two quick presses of Save: the button is off while a call runs. Undo all on changes the Agent is still making: the add-on handles that; the view only reads again.
+
+**Check:** "Done when" as written, then the fast loop's first five.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Commit:** `80c9c97426` (code). Approach `3eea9cc83c`, approved with (b).
+
+**What was built.** `history.ts`: the six doors and three helpers. `whenLabel` moved here from FilesPanel so both views share it. `shell/SaveAndShare.tsx`: the view of JF-11 without Get the latest, Share them or Ask for a review. FilesPanel's foot shows "N files changed" and "See what changed", which swaps in the view; "Back to the files" (in the view's foot) returns. A file opened from quick actions also returns. ToolPanel's heading reads "Save and share / What changed, in plain words" while the view is open. It resets on another tool or Workspace. The words are in `i18n/en/shell.ts`.
+
+**Tests added.** `history.test.ts` (3), `SaveAndShare.test.tsx` (13): the list of changes with their kinds; Save off without a line; Save calls its door; Undo all asks first, then "Bring them back", gone after a new change or a save; no history and "Start keeping its history"; a refusal in its own words (from Save, and from the list); the saves and the foot. Also 2 in `FilesPanel.test.tsx` and 2 in `ToolPanel.test.tsx`. No existing test was changed. Additions to the existing test files: a `../history` mock in FilesPanel's, and two buttons in ToolPanel's FilesPanel mock.
+
+**Checks, all run in this session, from `apps/desktop` unless said:**
+- `pnpm run typecheck`: `exit: 0`
+- `pnpm run lint`: `✖ 380 problems (0 errors, 380 warnings)`. None of the warnings is in my files.
+- `pnpm exec vitest run --project ui src/plugins/joybot`: `Test Files 65 passed (65) / Tests 1048 passed (1048)`
+- add-on tests (root): `1427 passed, 2 skipped in 566.14s`
+- engine untouched (root): `git diff --stat v0.23.1 -- …` printed nothing
+
+**Not done / differs from the drawing.**
+- No "who changed it" column and no sentence: both wait for the Agent, as the brief says.
+- Both feet (the files' and the view's) are inside the white card. On JF-06 and JF-11 they sit below it, on the glass, which ToolPanel would have to draw.
+- Not looked at on the real app: that is the orchestrator's check.
+
+**Surprising.**
+- My Python edits wrote Windows line endings. I put them back to LF before committing.
+- The commit hook needs the activated shell (`just`). A plain `git commit` fails with exit 127.
+- TDD slip: in slice 1 I wrote `history.ts` before seeing its test fail. Every later slice was seen red first.
 
 ## Verification
 
-(The orchestrator writes this.)
+21 November 2026, orchestrator, in the worker's worktree at `f49cb07bf7`:
+- `pnpm run typecheck`: exit 0. `pnpm run lint`: `380 problems (0 errors, 380 warnings)`, the baseline.
+- `pnpm exec vitest run --project ui src/plugins/joybot`: `Test Files 65 passed (65)`, `Tests 1048 passed (1048)`.
+- The diff touches only the plugin and this brief; the one removed test line widens a mock's props. No engine folder, no dependency, no secret, no debug code.
+- On the real app, Workspace "Zz check" (a folder made for the check): a folder with no history showed the sentence and "Start keeping its history", which made the first save; a changed and a new file were listed with their kinds; Save stayed off until a line was typed and then saved; Undo all asked in the app's own dialog, undid both, showed "Bring them back", which brought both back; a file Shema made from the conversation was listed and saved. Pictures beside JF-11 match it except: the rows show the file's name where the Agent's sentence will go, the feet sit inside the card, and the first save's line is cut short.
+- Not seen on the real app: a refusal (covered by the tests).
+Accepted. The feet are moved below the card in the job that adds Share them and Ask for a review to that foot (ledger, 21 November 2026).

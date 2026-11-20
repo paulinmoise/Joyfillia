@@ -14,6 +14,7 @@ import { Approvals } from './screens/Approvals'
 import { Brain } from './screens/Brain'
 import { Home } from './screens/Home'
 import { Mission } from './screens/Mission'
+import { Roadmap } from './screens/Roadmap'
 import { Settings } from './screens/Settings'
 import { bindKeyCheck, bindKeysApi, type KeyCheck } from './settings/keys'
 import { Welcome } from './setup/Welcome'
@@ -29,6 +30,8 @@ const AI_ACCOUNTS = '/ai-accounts'
 const WELCOME = '/welcome'
 /** One Mission. Hermes's routes are one fixed word each, so its number follows as `?id=` (see `missionPath`). */
 const MISSION = '/mission'
+/** The Roadmap of the Workspace the list shows. */
+const ROADMAP = '/roadmap'
 
 const plugin: HermesPlugin = {
   id: 'joybot',
@@ -84,6 +87,12 @@ const plugin: HermesPlugin = {
         area: ROUTES_AREA,
         data: { path: MISSION } satisfies RouteContribution,
         render: () => <Mission />
+      },
+      {
+        id: 'roadmap',
+        area: ROUTES_AREA,
+        data: { path: ROADMAP } satisfies RouteContribution,
+        render: () => <Roadmap />
       },
       // Under the message box: how much the Agent of this conversation asks.
       {

@@ -4,11 +4,14 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { brainApi, type FileRead, type FileVersion, type Workspace } from '../brain/api'
 import { changedToday, fileRows, matchingFiles, newFilePath, sizeLabel } from '../files'
 import { openAsPage, putInMessageBox } from '../hermes'
+import { historyApi, whenLabel } from '../history'
 import { t } from '../i18n'
 import { cn } from '../ui/cn'
 import { Button } from '../ui/components/Button'
 import { IconChevronDown, IconFile, IconFolder, IconPicture, IconSearch, IconStar } from '../ui/components/icons'
 import { fileName } from '../work'
+
+import { SaveAndShare } from './SaveAndShare'
 
 const text = t.shell.panel.files
 const REFRESH_MS = 4_000
@@ -16,23 +19,16 @@ const REFRESH_MS = 4_000
 /** One spelling of a path, to compare a file of the list with one an Agent's tool named. */
 const spelled = (path: string) => path.replace(/\\/g, '/').toLowerCase()
 
-/** A time of today as "14:05", and an earlier day as "19 Nov". */
-function whenLabel(stamp: string, now: Date): string {
-  const at = new Date(stamp)
-
-  return at.toDateString() === now.toDateString()
-    ? at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    : at.toLocaleDateString([], { day: 'numeric', month: 'short' })
-}
-
 /**
  * The files of a Workspace's folder: the list on the left, one file to read on the right.
  * The Owner can find a file, see what changed today, read a file, change it or make a new one,
  * and hand a file to the conversation. A file an Agent changed in this conversation carries a dot.
+ * Its foot counts what changed since the last save and opens Save and share in its place.
  */
 export function FilesPanel({
   changed,
   onPage,
+  onView,
   open,
   workspace
 }: {
@@ -42,6 +38,8 @@ export function FilesPanel({
   open?: null | string
   /** Called when a file was opened as a page: the preview is then the tool to show. */
   onPage: () => void
+  /** Told when Save and share is opened in place of the files (true) and when the files come back. */
+  onView?: (saves: boolean) => void
   workspace: Workspace
 }) {
   const [typed, setTyped] = useState('')
@@ -52,6 +50,21 @@ export function FilesPanel({
   const [chosen, setChosen] = useState<null | string>(null)
   const [naming, setNaming] = useState<null | string>(null)
   const [nameFailed, setNameFailed] = useState<null | string>(null)
+  const [saving, setSaving] = useState(false)
+
+  const show = (saves: boolean) => {
+    setSaving(saves)
+    onView?.(saves)
+  }
+
+  // Asked for before the files: nothing is shown of it when the folder's history cannot be read.
+  const sinceSave = useQuery({
+    queryKey: ['joybot', 'history', 'changes', workspace.id],
+    queryFn: () => historyApi.changes(workspace.id),
+    refetchInterval: REFRESH_MS
+  })
+
+  const changedCount = sinceSave.data?.history ? sinceSave.data.changes.length : 0
 
   const listed = useQuery({
     queryKey: ['joybot', 'files', workspace.id],
@@ -86,13 +99,17 @@ export function FilesPanel({
     setChosen(null)
     setNaming(null)
     setTyped('')
+    setSaving(false)
   }, [workspace.id])
 
   useEffect(() => {
+    // A file asked for from quick actions is shown, so the files come back from Save and share.
     if (open) {
       setChosen(open)
+      setSaving(false)
+      onView?.(false)
     }
-  }, [open, workspace.id])
+  }, [open, workspace.id, onView])
 
   const create = (event: FormEvent) => {
     event.preventDefault()
@@ -114,6 +131,10 @@ export function FilesPanel({
         void listed.refetch()
       })
       .catch((error: unknown) => setNameFailed(error instanceof Error && error.message ? error.message : text.saveFailed))
+  }
+
+  if (saving) {
+    return <SaveAndShare onBack={() => show(false)} workspace={workspace} />
   }
 
   return (
@@ -227,6 +248,13 @@ export function FilesPanel({
         ) : (
           <p className="m-auto max-w-[260px] px-5 text-center text-body text-ink-soft">{text.pick}</p>
         )}
+      </div>
+
+      <div className="flex shrink-0 items-center justify-end gap-3 border-t border-ink/8 py-2 pr-2.5 pl-5">
+        {changedCount > 0 && <span className="text-small text-ink-soft">{text.changedCount(changedCount)}</span>}
+        <button className="h-8 shrink-0 rounded-field bg-ink/6 px-3 text-small font-bold hover:bg-ink/10" onClick={() => show(true)} type="button">
+          {text.seeWhatChanged}
+        </button>
       </div>
     </div>
   )

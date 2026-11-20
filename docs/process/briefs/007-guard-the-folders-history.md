@@ -143,6 +143,17 @@ Checks, 21 Nov 2026, on `b02a5cccd0`:
 - `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` → printed nothing.
 - Commit hook `lint python` → `All checks passed!` (its first try found an unused name, which I fixed).
 
+### Send back 2 (21 November 2026, from the re-check by review 009; the last)
+
+The re-check is in `docs/process/briefs/009-review-guard-the-folders-history.md`, "Re-check". I reproduced N1: `git config alias.st '!evil'` and `git config pager.log evil` are free at `b02a5cccd0`. Fix, test-first with the re-check's examples:
+
+1. **N1.** In `folder.py`, a `git config` write is free only for keys on an allow-list of harmless keys: `user.name`, `user.email`, `pull.rebase`, `pull.ff`, `init.defaultBranch`, `core.autocrlf`, `core.eol`, `core.ignorecase`, `core.safecrlf`, `merge.ff`, `push.default`, `push.autoSetupRemote`, `fetch.prune`, `color.*`, `branch.<name>.remote`, `branch.<name>.merge`. Every other key is held, `alias.*`, `pager.*` and `user.signingkey` included. A `--file`/`-f` target is always judged by its path with `in_history` as well. `history.py` is not changed.
+2. **N2.** The card puts "It also sends something outside: …" before the path, or cuts the path rather than the send line, so the send is always on the card.
+3. **N3.** `_moved_histories` (and any reading that can meet a NUL) treats `ValueError` like `OSError`, and a path it cannot read is held, never let through.
+4. The `--system` sentence that repeats itself ("… is git's settings for every user of this PC") reads once.
+
+Everything else in the re-check stays a written limit in your report. `VERSION` stays 56. Done when is unchanged. This is the last send-back: if a check fails again, stop and report.
+
 ## Verification
 
 (The orchestrator writes this.)
