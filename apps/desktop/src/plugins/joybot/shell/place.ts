@@ -51,3 +51,22 @@ const read = () => place
 export function usePlace(): Place {
   return useSyncExternalStore(subscribe, read, read)
 }
+
+// Asking to see a Workspace's list. In a narrow window the list is folded away, so choosing a
+// Workspace must also bring it out, even when that Workspace is already the place.
+const askListeners = new Set<() => void>()
+
+/** Choose a Workspace and ask for its list to be on screen. */
+export function showPlace(next: Place): void {
+  setPlace(next)
+  askListeners.forEach(listener => listener())
+}
+
+/** Hear every time a Workspace's list is asked for. Returns how to stop hearing. */
+export function onAskedToShow(listener: () => void): () => void {
+  askListeners.add(listener)
+
+  return () => {
+    askListeners.delete(listener)
+  }
+}

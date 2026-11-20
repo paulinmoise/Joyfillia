@@ -246,6 +246,8 @@ Ruling (made for the Owner): "Reads only" for one Agent on his plan is done with
 
 Owner, after his day on the plan: "I created the workspace, and I added the folder, but it seems like my folder is nowhere to be found. I can't access it or open it, so please fix that bug." and "please make sure that there is no mascot that has a different name with the same mascot." Ruling: both are done as he said. Ruling (made for the Owner): with more than eight Agents two must share a character, because there are eight drawings; and where two Agents were both given the same character by hand before this, the first by its id keeps it and the other is shown with a free one until he chooses. Cost if wrong: an Agent shows a character he did not pick for it; the pencil beside it changes that.
 
+Owner: "why nothing happens when I click to workspaces?" Ruling (made for the Owner): in a narrow window, pressing a Workspace on Home or on the rail lays its list over the work, as the bar's button does; pressing outside it takes it away. Cost if wrong: the list covers part of the work once more than he wants; one press beside it closes it.
+
 ## Open
 
 - The Owner's own first run on a new data folder, with his key, timed against 15 minutes (step 8 of [the plan](../plan/stage-1-plan.md)). The builder's trial of the same path is in [what is built](../engineering/what-is-built.md#stage-1-the-trial-of-the-first-run-path-20-november-2026).

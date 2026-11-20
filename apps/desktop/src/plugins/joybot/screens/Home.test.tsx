@@ -23,7 +23,7 @@ const register = vi.hoisted(() => ({
 }))
 
 const names = vi.hoisted(() => ({ useCompany: vi.fn((): null | { name: string; owner: string; ownerEmail: string } => null) }))
-const place = vi.hoisted(() => ({ setPlace: vi.fn() }))
+const place = vi.hoisted(() => ({ setPlace: vi.fn(), showPlace: vi.fn() }))
 
 vi.mock('../hermes', () => hermes)
 vi.mock('../books/useBooks', () => books)
@@ -356,7 +356,7 @@ describe('Home', () => {
     expect(screen.getByRole('button', { name: 'Show Bakery in the list' }).textContent).toContain('No Agents yet')
 
     fireEvent.click(menya)
-    expect(place.setPlace).toHaveBeenCalledWith(1)
+    expect(place.showPlace).toHaveBeenCalledWith(1)
   })
 
   it('offers to make a new Workspace from its card', () => {

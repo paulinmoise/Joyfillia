@@ -63,7 +63,7 @@ import { fileName } from '../work'
 
 import { Bar, type BarSession, type BarTools, type PreviewSize } from './Bar'
 import { useNarrow } from './narrow'
-import { type Place, setPlace, usePlace } from './place'
+import { onAskedToShow, type Place, setPlace, showPlace, usePlace } from './place'
 import { type QuickAction, QuickActions } from './QuickActions'
 import { Sessions } from './Sessions'
 import { type Tool, ToolPanel } from './ToolPanel'
@@ -123,6 +123,9 @@ export default function JoySidebar() {
   useEffect(() => {
     setListOpen(false)
   }, [narrow, path, conversationId])
+
+  // Choosing a Workspace, on the rail or on Home, brings its list out when the window keeps it folded.
+  useEffect(() => onAskedToShow(() => setListOpen(true)), [])
 
   // What is typed while an Agent works waits its turn, in a conversation made before that was the rule too.
   const running = useRunningConversationId()
@@ -623,7 +626,7 @@ export default function JoySidebar() {
                 fallback={TILE_TINTS[index % TILE_TINTS.length]}
                 key={item.id}
                 onChoose={() => {
-                  setPlace(item.id)
+                  showPlace(item.id)
 
                   // A Workspace from before folders asks for its folder when it is opened.
                   if (!item.folder) {

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { JoyAgent } from '../agents'
@@ -183,7 +183,7 @@ vi.mock('../books/reminders', () => ({ useApprovalReminders: books.useApprovalRe
 
 import { setDraftSession } from '../draft'
 
-import { setPlace } from './place'
+import { setPlace, showPlace } from './place'
 import JoySidebar from './Sidebar'
 import { forgetSavedWorkspaces } from './workspaces'
 
@@ -382,6 +382,21 @@ describe('JoySidebar', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Close the list' }))
     expect(screen.queryByText('Frank')).toBeNull()
+  })
+
+  it('brings the list out in a narrow window when a Workspace is chosen, on the rail or from Home', () => {
+    size.useNarrow.mockReturnValue(true)
+    render(<JoySidebar />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'MenyaAI' }))
+    expect(screen.getByRole('button', { name: 'Brain' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close the list' }))
+    expect(screen.queryByRole('button', { name: 'Brain' })).toBeNull()
+
+    // Home's row for the Workspace that is already the place.
+    act(() => showPlace(1))
+    expect(screen.getByRole('button', { name: 'Brain' })).toBeTruthy()
   })
 
   it('offers no list button in the bar while the window is wide', () => {

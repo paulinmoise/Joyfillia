@@ -1,7 +1,7 @@
 import { dollars } from '../books/model'
 import type { WorkspaceRow } from '../home'
 import { t } from '../i18n'
-import { setPlace } from '../shell/place'
+import { showPlace } from '../shell/place'
 import { cn } from '../ui/cn'
 import { AGENT_BG, AGENT_ON } from '../ui/components/agentColor'
 import { AlertBadge, StatusDot } from '../ui/components/Badge'
@@ -24,7 +24,7 @@ export function HomeWorkspaces({ rows }: { rows: WorkspaceRow[] }) {
           <button
             aria-label={text.show(row.name)}
             className="flex w-full items-center gap-3 rounded-row px-2 py-3 text-left hover:bg-ink/6"
-            onClick={() => setPlace(row.id)}
+            onClick={() => showPlace(row.id)}
             type="button"
           >
             <span className="relative shrink-0">
