@@ -47,6 +47,14 @@ _one_at_a_time = threading.Lock()
 _BUSY = "Joyfillia is already changing this folder's copies. Try again when that is done."
 
 
+def _same(one: object, other: object) -> bool:
+    """Whether two paths are the same place. A path that is not there is not the same as any."""
+    try:
+        return bool(one) and bool(other) and os.path.samefile(one, other)
+    except (OSError, ValueError):
+        return False
+
+
 def _name(name: object) -> str:
     if not isinstance(name, str) or not _NAME.fullmatch(name):
         raise ValueError(_BAD_NAME)
@@ -60,7 +68,7 @@ def _main_folder(folder: object) -> str:
         raise ValueError("This folder has no history yet. Give it one first.")
     common = _text(_run(whole, "rev-parse", "--path-format=absolute", "--git-common-dir")).strip()
     own = os.path.join(whole, ".git")
-    if not os.path.isdir(own) or os.path.islink(own) or not common or not os.path.samefile(common, own):
+    if not os.path.isdir(own) or os.path.islink(own) or not _same(common, own):
         raise ValueError("This folder is itself a copy of another folder. Make copies from the folder it came from.")
     return whole
 
@@ -87,7 +95,7 @@ def _leave_out_copies(folder: str) -> None:
 
 def _listed(folder: str) -> list[dict]:
     """Joyfillia's copies of the folder, as git lists them: only those at `<folder>/.worktrees/<name>`
-    on the branch `joyfillia/<name>`, whose own history is the folder's."""
+    on the branch `joyfillia/<name>`. Whether a copy's own history is still the folder's is `_belongs`."""
     place = _copies_folder(folder)
     found = []
     for record in _text(_run(folder, "worktree", "list", "--porcelain", "-z")).split("\0\0"):
@@ -101,7 +109,7 @@ def _listed(folder: str) -> list[dict]:
         if not _NAME.fullmatch(name) or not path:
             continue
         where = place / name
-        if not os.path.isdir(where) or not os.path.samefile(path, where) or Path(path).resolve() != where:
+        if not os.path.isdir(where) or not _same(path, where) or Path(path).resolve() != where:
             continue
         found.append({"name": name, "path": str(where), "branch": branch})
     return found
@@ -121,11 +129,11 @@ def _belongs(folder: str, where: str) -> bool:
         return False
     admin = Path(where, said[len("gitdir:"):].strip()).resolve()
     copies_of = Path(folder) / ".git" / "worktrees"
-    if not copies_of.is_dir() or not admin.is_dir() or not os.path.samefile(admin.parent, copies_of):
+    if not copies_of.is_dir() or not admin.is_dir() or not _same(admin.parent, copies_of):
         return False
     top = _text(_run(where, "rev-parse", "--show-toplevel", check=False)).strip()
     common = _text(_run(where, "rev-parse", "--path-format=absolute", "--git-common-dir", check=False)).strip()
-    return bool(top and common) and os.path.samefile(top, where) and os.path.samefile(common, Path(folder) / ".git")
+    return _same(top, where) and _same(common, Path(folder) / ".git")
 
 
 def _copy(folder: str, name: str) -> dict:
