@@ -101,8 +101,120 @@ Then a table with one row per heading in "Constraints", saying what was found or
 
 ## Report
 
-(Copied by the orchestrator from the reviewer's final message.)
+### Review of brief 011 (commit range `024a8d0439`, against `b881bb98d5`)
+
+**Not run:** the builder's own tests. I did not check the work out; I ran my own trials on a `git archive` copy in a temp folder, with single test files only.
+
+Trials T1 to T8 and T11 to T12 ran against the real `history_watch.py`. The `remote.*.url` push trial and the allow-list trial ran against plain git. "Read" means I read the code only.
+
+#### Findings, most serious first
+
+**F1. One file can switch the watch off for a whole Workspace.** `history_watch.py:124` (`_settings`), `:237` (`before`), `:296` (`after`).
+- **What goes wrong:**
+  - `_look` raises if any config file it visits is not valid git config. `after` catches that, writes a note and holds nothing for that Workspace.
+  - An Agent can add a `.worktrees/x/.git` file that says `gitdir: ../../junk`, where `junk/config` is garbage. Every later look then fails, and a real hook can be planted at will.
+  - `before()` aborts its whole loop on the first failing folder, so no "before" is stored for any later Workspace.
+  - Other cases:
+    - A hook or config the check cannot open or read (a Windows sharing lock).
+    - A git run that takes longer than 10 seconds.
+  - I did not run those two, but they take the same path.
+- **How shown:** trial T1. The poisoned look raised `ValueError`, and the guard notes it and goes on.
+- **How sure:** certain for the garbage config; likely for locks and timeouts.
+- **Serious:** blocks. The check fails open, and the Agent controls the failure.
+
+**F2. A config padded past 1 MiB can be rewritten without the check noticing.** `:56` (`_HASHED`), `:90` (`_hash`).
+- **What goes wrong:** a file over 1 MiB is known only by size, mtime and inode. The Agent pads `.git/config` with comments in one call. In the next call it overwrites the padding in place with `[core] fsmonitor = evil`, keeping the size, and sets the old mtime back. The files compare equal, so nothing is read.
+- **How shown:** trial T3. `core.fsmonitor=evil` was live and there was no card.
+- **How sure:** certain.
+- **Serious:** blocks.
+
+**F3. A write after the call has ended is taken in as the Owner's.** `:233` (`before`).
+- **What goes wrong:** anything that changes the history between two calls is taken in without a card. A delayed write is enough: `Start-Process`, a scheduled task, or a program that sleeps and then writes. The builder listed this gap, but it is the simplest way past the check.
+- **How shown:** trial T8. A hook written between calls got no card and stayed live.
+- **How sure:** certain.
+- **Serious:** blocks, or at least a ruling by the Owner. Fixing it means treating a between-call change as an Agent's while an Agent session is open. That will produce false cards when the Owner works in the same folder.
+
+**F4. The allow-list lets `remote.*.url` and `branch.*.remote` through, and a push runs code.** `:43` (`ALLOWED`).
+- **What goes wrong:** the Agent writes `remote.origin.url = ../evil.git` into `config`, where `evil.git` is a repo it made with a `pre-receive` hook. The Owner's `git push` runs that hook. `branch.<x>.remote` can name a path the same way. The same keys also let the Agent redirect a push to a server it chooses.
+- **How shown:** a trial with plain git. The push created the file the hook writes. I did not run the add-on on it; by reading, `fnmatch` accepts those keys.
+- **How sure:** certain for the push; certain for the allow-list match.
+- **Serious:** blocks, or at least should fix.
+
+**F5. When the hold fails, the thing stays live, "Remove" does nothing, and the Owner is never reminded.** `:293` (`_put_aside`), `:344` (`answer`).
+- **What goes wrong:**
+  - The Agent makes the hold fail on purpose:
+    - It creates a file named `.git/joyfillia-held`, so the hook cannot move.
+    - It creates `.git/config.lock`, so `git config --unset-all` fails.
+    - It uses a non-UTF-8 key or value.
+  - The card says "could not put out of action", but the item stays live.
+  - Decline filters out items with no `aside`, so it closes the card and removes nothing.
+  - The next `before` takes the live item in as known.
+- **How shown:** trials T7 and T7b. The hook and `fsmonitor` stayed live after Decline, and the next call did not warn again.
+- **How sure:** certain.
+- **Serious:** should fix. The Owner is told once, but the plant is never undone.
+
+**F6. Nested histories, `.git/modules/*` and copies beyond the first 100 are not watched.** `:152` (`_look`), `:55` (`_MOST_COPIES`).
+- **What goes wrong:**
+  - A repo in a subfolder (`sub/.git`) with a `fsmonitor` config or a hook is not seen. An editor that scans subfolders for repos runs it.
+  - Submodule gitdirs under `.git/modules/` are not seen.
+  - Linked worktrees outside `.worktrees/` are not seen.
+  - Anything sorted after the 100th entry of `.worktrees/` is not seen. The Agent pads the folder with 100 empty entries and a `zzz` copy that points at an evil gitdir.
+- **How shown:** trial T4 (nested; no card), trial T12 (copy beyond 100; no card). The rest is by reading.
+- **How sure:** certain. The brief's Constraints name "a nested history".
+- **Serious:** should fix.
+
+**F7. A `.git` pointer aimed at the Owner's other repo makes Joyfillia hold, and possibly delete, that repo's own hooks and settings.** `:100` (`_pointed`), `:293`, `:344`.
+- **What goes wrong:** the Agent writes `.worktrees/x/.git` with `gitdir: <the Owner's other repo>/.git`. Joyfillia sees that repo's hooks and config as "new" and moves its `pre-commit` aside. It also unsets settings such as `commit.gpgsign` there. If the Owner then answers Remove, the hook is deleted. Keep restores values, but not the file's layout.
+- **How shown:** trial T5. The hook and `gpgsign` were gone from the other repo, and after Remove the hook was deleted.
+- **How sure:** certain.
+- **Serious:** should fix. It can lose the Owner's own history data.
+
+**F8. Keep and Remove check the recorded path by its name only, not by what it resolves to or by its content.** `:360` (`_check`), `:354` (`_keep`).
+- **What goes wrong:**
+  - **Remove steered outside the folder.** The Agent replaces `.git/joyfillia-held/<id>` with a junction to another folder. `os.remove(aside)` then deletes a file in that folder, named like the hook. The Agent chooses the hook's name, so it can pick a victim's name. Keep would move such a file into `hooks/`.
+  - **Keep reinstalls swapped bytes.** The held hook's hash is not stored. The Agent edits the held file while the card waits, and Keep reinstalls the edited bytes and then trusts them.
+  - **Settings not checked at all.** `_check` returns at once for settings, and `git config --add` follows a symlinked config path.
+- **How shown:** trial T6 (`report.docx` in another folder was deleted by Remove) and trial T11 (the swapped bytes were installed). The settings part is by reading.
+- **How sure:** certain for T6 and T11. Likely for the settings part.
+- **Serious:** should fix.
+
+**F9. Ordinary git work is wrongly held.** `:43`.
+- **What goes wrong:** keys git itself writes are not on the list. I saw these in real git output:
+  - `git clone --filter` writes `remote.origin.promisor` and `remote.origin.partialclonefilter`.
+  - `git clone --sparse` writes `core.sparsecheckout` and `core.sparsecheckoutcone` to `config.worktree`.
+  - `git maintenance register` writes `maintenance.*`.
+  - By reading: `submodule.*`, `branch.*.rebase`, `branch.*.pushremote` and `core.untrackedCache` are also held.
+- **How shown:** I listed what git wrote and compared it with `ALLOWED`. I did not run these through the watch.
+- **How sure:** likely.
+- **Serious:** note. The cost is a card, and the hold is only for what is new.
+
+**F10. A card is told apart only by the end of its `call_id`.** `books.py:321`, `api.ts` (`isHistoryHold`).
+- **What goes wrong:** a real tool call whose id ends in `:history` is never expired by `lose_waiting`. The screen then sends its answer to the history door, which returns 404, so the Owner cannot answer it. Tool call ids come from the model provider, not from Joyfillia.
+- **How shown:** reading.
+- **How sure:** unsure. A trial with a crafted id would settle it.
+- **Serious:** note.
+
+**F11. Setting values are stored in clear.** `:216` (`_remember`), `:301` (`_put_aside` records).
+- **What goes wrong:** values go into the store's settings (`history_watch:<id>`, `history_hold:<id>`). A value such as `http.extraHeader` may be a secret. The card text itself has no values. Hook names and keys the Agent chose are shown to the Owner as written.
+- **How shown:** reading.
+- **How sure:** likely.
+- **Serious:** note.
+
+#### One row per heading in Constraints
+
+| Heading | Result |
+|---|---|
+| Plants the check can miss | F3 (delayed write), F6 (nested history, `.git/modules`, copies past 100, worktrees elsewhere). `hooks/` is covered by name (every non-`.sample` file). `core.hooksPath`, `include.path` and `includeIf` were not run; by reading, each is held, and an include chain deeper than 5 is cut at its first link, which is held. `config.worktree` and `commondir` are read. A `gitdir:` pointer and `--separate-git-dir` are followed; see F7. |
+| Gaming the check | F1 (a file it cannot read, a garbage config, a timeout), F2 (a very large file). Symlinks in `.git` or `hooks/`: no gap found by reading, only a hash of the link. A race with a running command: F3. |
+| Keep and Remove | F7, F8, F5. Request ids and paths from the request cannot steer them: the record comes from the store. |
+| The new door | `request_id` is an `int`. `choice` is checked in `answer()`. I did not test who can call it; I assume the same dashboard auth as the other doors. Not run. |
+| The `books.py` change | A held card survives a restart. Other kinds are not wrongly kept, except by a tool call id ending in `:history` (F10). |
+| The allow-list of settings | Wrongly free: `remote.*.url`, `branch.*.remote` (F4). Wrongly held: F9. |
+| Where nobody can be asked | The card opens with the "nobody was asked" line. It is named after the Agent, not the Chief of Staff, as the builder said. I did not look at Needs you. |
+| What the log holds | The notes are fixed text. Other `OSError` messages carry a path the Agent can name. Values are not logged. |
+| Speed | A call with nothing new runs no git, by reading and by the builder's test. Every call reads and hashes all watched files. |
+| Ordinary work wrongly held | The Owner's `commit`, `pull` and `worktree add` between calls are taken in. F9 lists keys that are held when git writes them during an Agent call. I did not run Joyfillia's history module through the watch; by reading, its `-c` flags are not written to config. |
 
 ## Verification
 
-(The orchestrator writes this.)
+21 November 2026, orchestrator: the findings rest on trials the reviewer ran (T1 to T8, T11, T12) and are specific; 011 is sent back once with F1 to F10, and F3 answered by a ruling. Each finding's trial becomes a test in 011, which I check at verification.

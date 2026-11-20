@@ -303,6 +303,8 @@ Ruling (made for the Owner): Save and share is accepted with its feet inside the
 
 Ruling (made for the Owner): the history check after an Agent's tool call (011) compares each call's own before and after, hashes the hook and config files, and answers its card through a new door wired to the existing Approve and Decline, with no new look; a held card is not closed when the engine restarts. Rejected: times and sizes only (an overwrite of the same size slips through), and a card the Owner cannot answer. Cost if wrong: a few small files read on every tool call in a Workspace with a history.
 
+Ruling (made for the Owner): the history check holds anything new in a folder's hidden history that can run a program whenever it finds it, during an Agent's call or between calls; only Joyfillia's own history module is taken in. Review 012 showed that a write delayed past the end of a call was taken in as the Owner's. Rejected: holding only what changes during a call (a delayed write walks past), and holding between calls only while an Agent's Session is open (a schedule can wake later). Cost if wrong: a card the Owner did not need when he himself adds a git hook or a code-running setting, which a person who does not write code almost never does.
+
 ## Open
 
 - Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.
