@@ -94,8 +94,24 @@ The look on the real app is checked by the orchestrator.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Commit `19af05a26d` on `room/014-history-card-words-builder-sonnet-dzxc`. All three "Done when" checks pass; the look on the real app is not checked by me.
+
+- **Told apart by:** 011's card by its `hold` field (`isHistoryHold`). 007's card has no field of its own, so by its summary starting "An Agent wants to change the hidden history of this folder" (`isHistoryAsk`, `books/api.ts`; it mirrors `Outside.headline()` in `folder.py`). A change outside the folder reads "Change <place>" and keeps its words. The cards for git's settings (for you, for every user of this PC) also keep the outside words: the brief's words say "this folder's hidden history", which is false for them.
+- **Cards:** 011's card: head "Something appeared in this folder's hidden history", tag "Hidden history", no Agent named. 007's card: head "<Agent> wants to change this folder's hidden history", tag "Hidden history". Yellow unchanged. Words in `i18n/en/approvals.ts`; helpers `tagLabel`, `historyHead` in `books/model.ts`; used in `screens/Approvals.tsx` (list tag, head, sub-line).
+- **Home, one step past the brief:** the "Needs you" card on `screens/Home.tsx` said "<Agent> wants to send this" for both; it now uses the same head. Revert that one line if unwanted.
+- **List status:** `shell/Sidebar.tsx` no longer marks an Agent "Waiting for your Approval" for a held card. 007's card still does (the Agent did ask).
+- **Notes to the Agent:** `guard.py` has `HISTORY_AGAIN` and `HISTORY_RAN_OUT`, chosen when the newest request's summary starts with that same headline. `CHANGE_AGAIN` and `CHANGE_RAN_OUT` are unchanged. `VERSION` 58 to 60, as the brief says.
+- **Tests added:** 3 in `Approvals.test.tsx` (each head and tag, and outside unchanged), 1 in `Sidebar.test.tsx` (held card marks no Agent), 2 in `test_folder_history.py` (each note's words). No existing test changed.
+
+Results:
+- typecheck: no error (last line the `tsc` run, exit 0)
+- lint: `0 errors, 382 warnings` (two new warnings are blank-line style in my test, as in the file's own style; the hook passed)
+- `vitest --project ui src/plugins/joybot`: `Test Files 71 passed (71)`, `Tests 1088 passed (1088)`
+- pytest: `1911 passed, 2 skipped`
+- engine diff against `v0.23.1`: prints nothing
+
+Surprising: a first commit failed because `just` was not on PATH in a plain shell; it passed after `activate.ps1`. The `_DECLINES_TOLD` set leaks between tests, so my two new tests reset it, as `test_guard.py` does.
 
 ## Verification
 
-(The orchestrator writes this.)
+21 November 2026, orchestrator, in the worker's worktree at `0fe8236054`: `1911 passed, 2 skipped`; the engine diff printed nothing; typecheck exit 0; lint `380 problems (0 errors, 380 warnings)`; joybot vitest `Test Files 71 passed (71)`, `Tests 1088 passed (1088)`; no test line removed. On the real app, a hook planted in "Zz check" gave a card headed "Something appeared in this folder's hidden history", tagged "Hidden history", and Shema no longer showed "Waiting for your Approval"; Decline removed the hook. The extra line in `Home.tsx` is accepted. 007's card (an Agent asks) is covered by the tests, not seen. Accepted.

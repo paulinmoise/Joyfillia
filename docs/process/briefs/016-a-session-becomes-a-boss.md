@@ -240,6 +240,40 @@ Not run: the real app, `test:ui` (forbidden here), build. Not tried: whether mer
 
 Left for later as agreed: each worker's own commands (016b), the drawing's "New terminal" button, and the Boss switch.
 
+### Send back 1 (21 November 2026, from review 018)
+
+Read `docs/process/briefs/018-review-a-session-becomes-a-boss.md`, "Report". Fix, test-first with the review's own trials:
+
+1. **Finding 1, the reader.** For work running in a copy, a git command is held when any of these points outside its own copy:
+   - `-C`, `--work-tree`, `--git-dir`, `GIT_DIR` or `GIT_WORK_TREE`
+   - `git worktree` in any form
+   - `git branch` with `-f`, `-d`, `-D` or `-m`
+   - `git update-ref`
+   - `git push` to `.` or to a local path
+
+   Every one of the review's examples is held.
+2. **Finding 1, the wall** (ledger, 21 November 2026). Before and after each tool call of work running in a copy, Joyfillia notes:
+   - the Workspace folder's own state, leaving out `.worktrees/`: what `git status --porcelain` says, and `HEAD` and the branch tips
+   - each other copy's state, the same way
+
+   If any of these changed during the call, one card on Approvals says "A worker changed something outside its own copy", with what and where, in the same way as the history check's cards. Nothing is undone by itself.
+
+   A test for each, including `python -c "open('<folder>/x','w')"`, which the reader cannot see.
+3. **Finding 2.** Both sides of every comparison between a path and a Workspace's folder or a copy are resolved first. That covers a junction, a link, a `subst` drive, a mapped drive and a short name. A test with the review's junction trial.
+4. **Finding 3.** At a team's start, the history check takes in only `.git/worktrees/*` that this start made, and only after a look has run. A test with the review's planted hook.
+5. **Finding 4.**
+   - The Mission's sentence is shown in the dialog, editable, and cut to 200 characters.
+   - A Task's text is built only from what the Owner saw and could change.
+6. **Finding 5.** A worker's call whose base cannot be found is held, never let through. A test with no base.
+7. **Finding 6.** A copy kept after a merge, because it held ignored files, is shown in its worker's pane, with the files named and "Throw this away" (ruling of 21 November 2026).
+8. **Finding 7.** "Keep the folder's version" uses `--literal-pathspecs`, and refuses a worker that has not ended.
+9. **Finding 8.**
+   - A start that fails never merges. A copy with work is kept and named.
+   - "Merge what is done" skips a worker whose copy is gone, with a note, and goes on.
+   - A parked worker (`blocked`, `triage`, `scheduled`) cannot be thrown away.
+
+`VERSION` stays 62. Done when is unchanged. This is the first of at most two send-backs. Commit from the activated PowerShell, with Git's bash first on the PATH.
+
 ## Verification
 
 (The orchestrator writes this.)

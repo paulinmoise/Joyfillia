@@ -199,6 +199,15 @@ export const booksApi = {
 
 /** Whether a request is a card for what appeared in a folder's hidden history. The add-on says so
  *  in a field of its own, kept in its store by the request's number: a tool call's id cannot. */
+/** What the add-on's card says an Agent asked for in a folder's hidden history (`folder.py`, `Outside.headline`).
+ *  A change outside the folder reads "Change <place>", so the two are told apart by it. */
+const HISTORY_ASK = 'An Agent wants to change the hidden history of this folder'
+
+/** Whether a request is an Agent asking to change the hidden history of a Workspace's folder. */
+export function isHistoryAsk(request: Pick<ApprovalRequest, 'hold' | 'kind' | 'summary'>): boolean {
+  return request.kind === 'folder' && request.hold !== true && request.summary.startsWith(HISTORY_ASK)
+}
+
 export function isHistoryHold(request: Pick<ApprovalRequest, 'hold'>): boolean {
   return request.hold === true
 }

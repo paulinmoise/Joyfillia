@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import { type JoyAgent, placeInWorkspaces, workspaceTint, wornBy } from '../agents'
+import { isHistoryHold } from '../books/api'
 import { dollars, spentLabel } from '../books/model'
 import { useApprovalReminders } from '../books/reminders'
 import { useApprovals, useSpend } from '../books/useBooks'
@@ -107,7 +108,7 @@ export default function JoySidebar() {
   const [listOpen, setListOpen] = useState(false)
   // An Agent with a request on the list is waiting for the Owner, whatever the engine reports
   // about its conversation: it lists only the first Agent's conversations as waiting.
-  const asking = new Set(requests.map(request => request.agentId))
+  const asking = new Set(requests.filter(request => !isHistoryHold(request)).map(request => request.agentId))
 
   const staff = placeInWorkspaces(
     agents.map(agent => (asking.has(agent.id) ? { ...agent, state: 'needs-owner' as const, status: text.roster.asking } : agent)),
