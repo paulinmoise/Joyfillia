@@ -148,8 +148,8 @@ What costs time when building, each with how to spot it early. This page is the 
 ## Board Tasks on the plan crash at once
 
 - **Symptom:** every board Task of an Agent on the plan stops within a minute: "Codex app-server turn failed: codex app-server stdout closed". The same Agent answers on the plan in an ordinary Session.
-- **Cause:** not known. It is not Joyfillia's add-on: the add-on from before stage 3 gives the same crash (21 November 2026, probes A to E). The last plan Tasks that worked ran on 19 November 2026. Workers on a key run.
-- **Fix:** none yet. Brief 020 looks for the cause.
+- **Cause:** the engine writes the board's folder into the plan program's settings without escaping its backslashes (`agent/transports/codex_app_server.py:135`), and the program refuses the setting (brief 020). Sessions never get that setting. Board Tasks on the plan have most likely never worked on Windows. Workers on a key run.
+- **Fix:** brief 021, from Joyfillia's side. The one-line fix in the engine waits for the Owner.
 - **Spot it early:** a Mission's Tasks show "!" a minute after starting, with "stdout closed" in `hermes kanban show`.
 
 ## The guard's look can pass the engine's 30 seconds when the computer is busy
