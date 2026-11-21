@@ -35,6 +35,8 @@ vi.mock('@hermes/plugin-sdk', async () => {
 })
 vi.mock('../history', async original => ({ ...(await original<typeof History>()), historyApi: api }))
 
+import { NoAnswer } from '../history'
+
 import { PanelPlaces, SaveAndShare } from './SaveAndShare'
 
 const CAKES: BrainApi.Workspace = { id: 4, name: 'Kigali Cakes', memberIds: ['frank'], readerIds: [], memoryCount: 0, folder: 'D:\\cakes', tint: null }
@@ -346,4 +348,55 @@ describe('the online copy', () => {
     expect(within(card).queryByText('1 save is only on this computer.')).toBeNull()
     expect(within(card).queryByRole('button', { name: /Share them|Get the latest|Back to the files/ })).toBeNull()
   })
+})
+
+describe('while the online copy is asked', () => {
+  const online = { onlineStatus: vi.fn(), getLatest: vi.fn(), share: vi.fn() }
+  const NO_ANSWER = 'The online copy did not answer. Your saves are still on this computer. Try again in a moment.'
+  const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
+
+  beforeEach(() => {
+    Object.assign(api, online)
+    online.onlineStatus.mockResolvedValue({ online: true })
+  })
+
+  for (const [pressed, door] of [
+    ['Share them', 'share'],
+    ['Get the latest', 'getLatest']
+  ] as const) {
+    it(`shows one plain sentence, never the raw text, when ${pressed} gets no answer`, async () => {
+      online[door].mockRejectedValue(new NoAnswer(new Error("Error invoking remote method 'hermes:api': Error: Timed out connecting to Joyfillia backend after 30000ms")))
+      show()
+      fireEvent.click(await screen.findByRole('button', { name: pressed }))
+
+      expect((await screen.findByRole('alert')).textContent).toBe(NO_ANSWER)
+    })
+  }
+
+  for (const [pressed, door, busyWord, answer] of [
+    ['Share them', 'share', 'Sharing…', { shared: 1 }],
+    ['Get the latest', 'getLatest', 'Getting the latest…', { brought_in: 0, saved: false, clash: [] }]
+  ] as const) {
+    it(`shows only ${pressed} as busy, keeps Save's word, and lets nothing else be pressed`, async () => {
+      let answered = (_: unknown) => {}
+      online[door].mockReturnValue(new Promise(resolve => (answered = resolve)))
+      show()
+      await changesList()
+      fireEvent.change(screen.getByRole('textbox', { name: 'What this save is about' }), { target: { value: 'June prices' } })
+      fireEvent.click(await screen.findByRole('button', { name: pressed }))
+
+      expect(button(busyWord).disabled).toBe(true)
+      expect(screen.queryByText('Saving…')).toBeNull()
+      expect(button('Save').disabled).toBe(true)
+      expect(button('Undo all').disabled).toBe(true)
+      expect(button('Back to the files').disabled).toBe(true)
+      expect(button(pressed === 'Share them' ? 'Get the latest' : 'Share them').disabled).toBe(true)
+
+      answered(answer)
+
+      expect(await screen.findByRole('button', { name: pressed })).toBeTruthy()
+      await waitFor(() => expect(button('Save').disabled).toBe(false))
+      expect(button('Back to the files').disabled).toBe(false)
+    })
+  }
 })

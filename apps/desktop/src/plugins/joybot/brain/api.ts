@@ -105,7 +105,14 @@ export interface AttachReport {
 }
 
 /** The plugin SDK's `ctx.rest`: paths are relative to `/api/plugins/joybot`. */
-export type Rest = <T>(path: string, opts?: { method?: string; body?: unknown }) => Promise<T>
+/** How a call is sent. `timeoutMs` replaces the bridge's own limit, for a door that may take longer. */
+export interface CallOptions {
+  method?: string
+  body?: unknown
+  timeoutMs?: number
+}
+
+export type Rest = <T>(path: string, opts?: CallOptions) => Promise<T>
 
 interface WireMemory {
   id: number
@@ -155,7 +162,7 @@ export function bindBrainApi(next: null | Rest): void {
 const BRAIN_KEEPER = 'default'
 
 /** One call to JoyBot's web API in the engine. The books use it too. */
-export async function call<T>(path: string, opts?: { method?: string; body?: unknown }): Promise<T> {
+export async function call<T>(path: string, opts?: CallOptions): Promise<T> {
   if (!rest) {
     throw new Error("the Brain's web API was used before the plugin had started")
   }

@@ -6,7 +6,7 @@ const call = vi.hoisted(() => vi.fn())
 
 vi.mock('./brain/api', async original => ({ ...(await original<typeof BrainApi>()), call }))
 
-import { historyApi, MOST_SAVES, onlyHere, plainPath } from './history'
+import { historyApi, MOST_SAVES, NoAnswer, onlyHere, plainPath } from './history'
 
 afterEach(() => vi.clearAllMocks())
 
@@ -60,10 +60,36 @@ describe("a folder's online copy", () => {
 
     call.mockResolvedValueOnce({ brought_in: 2, saved: false, clash: [] })
     expect(await historyApi.getLatest(4)).toEqual({ brought_in: 2, saved: false, clash: [] })
-    expect(call).toHaveBeenLastCalledWith('/folders/history/online/get-latest', { method: 'POST', body: { workspace_id: 4 } })
+    expect(call).toHaveBeenLastCalledWith('/folders/history/online/get-latest', { method: 'POST', body: { workspace_id: 4 }, timeoutMs: 180_000 })
 
     call.mockResolvedValueOnce({ shared: 3 })
     expect(await historyApi.share(4)).toEqual({ shared: 3 })
-    expect(call).toHaveBeenLastCalledWith('/folders/history/online/share', { method: 'POST', body: { workspace_id: 4 } })
+    expect(call).toHaveBeenLastCalledWith('/folders/history/online/share', { method: 'POST', body: { workspace_id: 4 }, timeoutMs: 180_000 })
+  })
+})
+
+describe('when a door fails', () => {
+  const bridge = (inner: string) => new Error(`Error invoking remote method 'hermes:api': Error: ${inner}`)
+  const TOO_LONG = 'The online copy took too long to answer. Nothing more was done; try again.'
+
+  it("gives the add-on's own sentence, and only that, when it refused", async () => {
+    call.mockRejectedValueOnce(bridge(`422: {"detail":"${TOO_LONG}"}`))
+
+    const failed = await historyApi.share(4).catch((error: unknown) => error)
+
+    expect(failed).toBeInstanceOf(Error)
+    expect(failed).not.toBeInstanceOf(NoAnswer)
+    expect((failed as Error).message).toBe(TOO_LONG)
+  })
+
+  it('says no answer came, without the raw text, when the bridge gave up or broke', async () => {
+    for (const raw of [bridge('Timed out connecting to Joyfillia backend after 30000ms'), bridge('503: {"detail":"x"}'), new Error('fetch failed'), 'gone']) {
+      call.mockRejectedValueOnce(raw)
+
+      const failed = await historyApi.getLatest(4).catch((error: unknown) => error)
+
+      expect(failed).toBeInstanceOf(NoAnswer)
+      expect((failed as Error).message).not.toMatch(/hermes|backend|30000|503|fetch/i)
+    }
   })
 })

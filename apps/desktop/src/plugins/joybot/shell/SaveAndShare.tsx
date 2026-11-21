@@ -3,7 +3,7 @@ import { createContext, type FormEvent, useContext, useEffect, useState } from '
 import { createPortal } from 'react-dom'
 
 import type { Workspace } from '../brain/api'
-import { type ChangeKind, historyApi, onlyHere, plainPath, whenLabel } from '../history'
+import { type ChangeKind, historyApi, NoAnswer, onlyHere, plainPath, whenLabel } from '../history'
 import { t } from '../i18n'
 import { cn } from '../ui/cn'
 import { SectionLabel, Tag, type TagTone } from '../ui/components/Badge'
@@ -23,8 +23,12 @@ export const PanelPlaces = createContext<{ foot: HTMLElement | null; heading: HT
 
 const KIND_TONE: Record<ChangeKind, TagTone> = { changed: 'info', new: 'ok', removed: 'quiet', renamed: 'quiet' }
 
-/** The add-on's own words when it refused, or ours when it said nothing. */
-const said = (error: unknown) => (error instanceof Error && error.message ? error.message : text.failed)
+/** The add-on's own words when it refused, or ours when it said nothing or no answer came. */
+const said = (error: unknown, ours: string = text.failed) =>
+  error instanceof Error && !(error instanceof NoAnswer) && error.message ? error.message : ours
+
+/** What is running, so that only the button pressed shows it: Save, Share them, Get the latest, or another. */
+type Doing = 'getLatest' | 'other' | 'save' | 'share'
 
 /**
  * The second view of the Files tool (JF-11): what changed in the Workspace's folder since the last
@@ -54,7 +58,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
 
   const places = useContext(PanelPlaces)
   const [line, setLine] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [doing, setDoing] = useState<Doing | null>(null)
   const [failed, setFailed] = useState<null | string>(null)
   const [asking, setAsking] = useState(false)
   // What the last Undo all kept, to bring back, until something changes again or is saved.
@@ -73,13 +77,15 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
 
   const readAgain = () => Promise.all([changes.refetch(), saves.refetch(), online.refetch()])
 
-  const act = (doing: () => Promise<unknown>) => {
-    setBusy(true)
+  const busy = doing !== null
+
+  const act = (work: () => Promise<unknown>, what: Doing = 'other', ours?: string) => {
+    setDoing(what)
     setFailed(null)
 
-    return doing()
-      .catch((error: unknown) => setFailed(said(error)))
-      .finally(() => setBusy(false))
+    return work()
+      .catch((error: unknown) => setFailed(said(error, ours)))
+      .finally(() => setDoing(null))
   }
 
   const save = (event: FormEvent) => {
@@ -94,7 +100,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
       setLine('')
       setKept(null)
       await readAgain()
-    })
+    }, 'save')
   }
 
   const undoAll = () => {
@@ -135,13 +141,13 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
       if (got.clash.length > 0) {
         setFailed(text.clash(got.clash.map(one => one.path)))
       }
-    })
+    }, 'getLatest', text.noAnswer)
 
   const share = () =>
     void act(async () => {
       await historyApi.share(workspace.id)
       await readAgain()
-    })
+    }, 'share', text.noAnswer)
 
   const unread = changes.isError && !changes.data
   const noHistory = changes.data?.history === false
@@ -149,7 +155,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
 
   const getLatestButton = hasOnline && (
     <Button disabled={busy} onClick={getLatest} variant="outline">
-      {text.getLatest}
+      {doing === 'getLatest' ? text.gettingLatest : text.getLatest}
     </Button>
   )
 
@@ -163,12 +169,12 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
           </>
         )}
       </p>
-      <Button onClick={onBack} variant="outline">
+      <Button disabled={busy} onClick={onBack} variant="outline">
         {text.back}
       </Button>
       {hasOnline && foot.count > 0 && (
         <Button disabled={busy} onClick={share}>
-          {text.share}
+          {doing === 'share' ? text.sharing : text.share}
         </Button>
       )}
     </>
@@ -179,7 +185,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {(failed || unread) && (
           <p className="px-5 pt-3 text-small font-semibold text-stop-ink" role="alert">
-            {failed ?? (changes.error instanceof Error && changes.error.message ? changes.error.message : text.unreachable)}
+            {failed ?? said(changes.error, text.unreachable)}
           </p>
         )}
 
@@ -251,7 +257,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
                   value={line}
                 />
                 <Button disabled={busy || !line.trim()} size="md" type="submit">
-                  {busy ? text.saving : text.save}
+                  {doing === 'save' ? text.saving : text.save}
                 </Button>
               </div>
               <p className="text-small text-ink-soft">{text.aboutNote}</p>

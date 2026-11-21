@@ -145,7 +145,10 @@ export const shell = {
         unreachable: "The folder's history could not be read. Trying again…",
         failed: 'That did not work. Try again.',
         getLatest: 'Get the latest',
+        gettingLatest: 'Getting the latest…',
         share: 'Share them',
+        sharing: 'Sharing…',
+        noAnswer: 'The online copy did not answer. Your saves are still on this computer. Try again in a moment.',
         clash: (paths: readonly string[]) => `This computer and the online copy changed the same lines, so nothing was brought in: ${paths.join(', ')}.`
       }
     },
