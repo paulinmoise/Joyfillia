@@ -133,7 +133,38 @@ The check before a call is the guard. A fix that makes it faster by skipping wor
 
 ## Report
 
-(The worker writes this. 30 lines at most, plus one line per round.)
+**Commits**, on `room/016c-a-team-works-on-the-real-app-builde-fsc2`: `b964e61b42` merges `origin/main` (conflicts in `history.py` and `ToolPanel.tsx` resolved), `325b8243d8` the approach, `b1a25615f9` the fix, `d3035854a7` the orchestrator's patch, `f3fc3d9570` the dialog. Not pushed.
+
+**Cause:** see "Approach". In short: git started inside a worker got the worker's stdin, the engine's control pipe, and on Windows it hangs there.
+
+**What changed**
+- `history._start_and_wait` documents its empty stdin and takes `ending` and `cwd`; `taskkill` gets an empty stdin; `_run` takes `ending`.
+- `history_watch._git` and `history_online._owners_setting` start git through `_start_and_wait`.
+- The history look has 6 s in all (`LOOK_MOST`), with 1 s per ending step. A config not read in time is held as "took too long to read", and `ran_out()` says so.
+- The wall passes `ENDING` = 1 s, and `before_call` says whether its look was made. `held()` puts a held call on the team's one card.
+- The guard holds the call when either look could not be made: the Agent is told "Joyfillia could not check this step, so it did not run: try it again in a moment." Worst case before a call: about 6 + 2 + 10 + 2 s.
+- `SplitDialog` takes a worker by its id or its name, in any capitals. "Left out, no Member of Zz check is called <name>." is used only when a name matches no Agent. `VERSION` is 63.
+
+**Done when**
+1. Met, Mission 22, 21 November 2026. Shema, Teta and Frank, each on a key, wrote `plants.txt`, `rivers.txt` and `tools.txt` in their own copies. Each check before or after a call took 1.2 to 1.8 s. "Merge what is done" made the commits `3d57320`, `ca2f6af` and `601ba49`; `git worktree list` then shows only the folder. Pictures: `%TEMP%\jf-checks\016c-dialog.png` (Frank came in by his name), `016c-panes.png` (panes and foot), `016c-foot-before-merge.png`, `016c-foot-after-merge.png`, and the item 4 fault before the fix: `016c-dialog-frank-left-out.png`.
+2. `2250 passed, 2 skipped in 1369.62s (0:22:49)`. The baseline after the merge was 2241 passed. `test_worker_stdin.py` is the real case: before the fix the history look and the Owner's settings "did not answer within 60 seconds in a worker" (`2 failed, 1 passed in 130.88s`).
+3. `pnpm run typecheck`: exit 0. `pnpm run lint`: `0 errors, 380 warnings`, none in a file I changed. `vitest run --project ui src/plugins/joybot`: `Test Files 80 passed (80)`, `Tests 1166 passed (1166)`, including 3 new tests of item 4 and the patch's `useTeams.test.ts`.
+4. Prints nothing: 0 lines.
+
+**Rounds**
+- Round 1, Mission 20, this branch before the fix: the three workers wrote their files and the merge worked. 019's empty stdin had already closed the main hole.
+- Round 2, Mission 21, 016's add-on exactly: every worker stalled in the wall's `git for-each-ref`. Stack dump taken; stopped at $0.06; the copies thrown away with the patch.
+- Round 3, Mission 22, the final code: as in Done when 1.
+
+**Surprising**
+- My own mistake: while clearing old logs before round 3, I deleted the hook logs of rounds 1 and 2. The stack is quoted in "Approach"; the loop `%TEMP%\jf-016c\loop\stdin_loop.py` still shows the cause in 6 s.
+- The first message after starting the app was lost ("Gateway ticket bootstrap failed", then "Turn lost during restart"). Retry worked.
+- Approvals holds several "Change Where this work runs could not be told — Refused" entries from earlier today, from before this job.
+- The look's walk through folders and its hashing have no time limit; only its git does.
+- `known-issues.md` "The guard's look can pass the engine's 30 seconds" is very likely this same cause. Its fix is in `b1a25615f9`.
+- The temporary probe (`[DEBUG-016c]`) was never committed. The add-on installed now is the committed code without it.
+
+**State:** the app is closed and the engine stopped. Approvals has nothing waiting. Frank and Stella are on the plan again, Shema and Teta on a key. Team runs: 3 of 4. Mission 21 cost $0.06; the cost of the other two was not read.
 
 ## Verification
 
