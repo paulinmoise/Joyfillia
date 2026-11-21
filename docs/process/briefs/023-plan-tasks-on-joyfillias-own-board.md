@@ -96,3 +96,26 @@ Each of these is shown by a test, and the first two also on the real board. The 
 ## Verification
 
 (The orchestrator writes this.)
+
+## Send back 1 (21 November 2026, the orchestrator, after the stop on 15 s)
+
+**The cause, measured.** The engine's tool server takes the time, and the plan program waits for it because of `required = true`. On this computer, while another suite ran, in an empty home:
+- loading every engine tool (`import model_tools` and its definitions) took about 23 s;
+- loading only the board's tools (`tools.kanban_tools`) and the server library took about 4 s.
+
+The engine allows `thread/start` and `thread/resume` 15 s (`agent/transports/codex_app_server_session.py:292,308`). So `required = true` with the engine's whole server can never be safe, on Sessions or on Tasks.
+
+**The change (ruling made for the Owner):**
+- Sessions on the plan stay exactly as on `main`: the engine's server, no `required`.
+- A board Task on the plan gets Joyfillia's own small tool server from the add-on. It offers only the board tools a Task is told to use: at least `kanban_complete` and `kanban_block`. Add `kanban_heartbeat`, `kanban_show` and `kanban_comment` only if the worker's prompt names them.
+- That server is `required = true`. Only `kanban_complete` and `kanban_block` are `approve`.
+- No new dependency.
+- The rest of 023 stays: Joyfillia's own board, and Task folders outside it.
+
+**Approach first:** before any code, write under "Approach (send back 1)" in this brief:
+- how a board Task's launch gets its own settings without touching a Session's: where the plan program's settings live in a worker process, and what writes them;
+- the files you will change;
+- how long the small server takes to answer `initialize` on this computer;
+- the tests.
+
+Then stop for the orchestrator's yes. Done when is unchanged. This is the first of at most two send-backs.
