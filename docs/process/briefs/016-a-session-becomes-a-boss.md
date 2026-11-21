@@ -274,6 +274,63 @@ Read `docs/process/briefs/018-review-a-session-becomes-a-boss.md`, "Report". Fix
 
 `VERSION` stays 62. Done when is unchanged. This is the first of at most two send-backs. Commit from the activated PowerShell, with Git's bash first on the PATH.
 
+#### Report, send back 1
+
+Merged origin/main in (`2b94d33a9f`). Commits:
+- `5a2d5d83b9`: items 1, 3 and 6.
+- `1882fc6852`: item 2.
+- `d6e9129be0`: items 4 and 5.
+- `c65817340d`: items 7, 8 and 9.
+
+VERSION 62.
+
+What each item does:
+1. **The reader** (`folder._reaches_out`). For work held to a copy, these are held:
+   - `-C`, `--git-dir` or `--work-tree` naming a place outside the copy, and `GIT_DIR` or `GIT_WORK_TREE` naming one
+   - `git worktree` in any form, and `git update-ref`
+   - `git branch` with `-f`, `-d`, `-D`, `-m`, `-M` or `-c`/`-C`, long forms included
+   - `git push` to `.`, `..`, a path, `file:` or a folder that exists
+
+   Each of the review's examples is a case in `test_team_hold.py`. Ordinary git in the copy still runs.
+2. **The wall** (new file `worker_wall.py`, called from `guard.before_tool` and `after_tool` for a worker only). It notes:
+   - the folder's `git status` files, each with its size and time, leaving out `.worktrees/`
+   - `HEAD` and every branch tip except the worker's own
+   - each other copy, or that it is gone
+
+   When any of these changed, one "folder" card with the headline, what and where, and "Nothing was undone". It is answered through the history card's door and an answer only closes it. Tests in `test_worker_wall.py` cover the `python -c "open(...,'w')"` trial, a file changed twice, another copy changed or removed, a branch moved, the folder's history moved, a call inside the copy giving no card, and the card answered without undoing anything.
+3. **Resolving paths.** Every comparison in `folder.outside` resolves both sides with `_real`: the workspaces, the base, the copy and each named path. Tested with the review's junction trial (`mklink /J`).
+4. **The history check at start.** `teams.start` runs `look()` (`history_watch.before`) before it makes anything. It then hands `taken_in` only the `.git/worktrees/<name>` and `.worktrees/<name>` that this start made (`history_watch.taken_in(..., only=)`). The test plants a hook before the start and finds it still reported.
+5. **The whole job.** The dialog shows "The whole job", editable and capped at 200 letters, and Start needs it. The add-on refuses a sentence that is empty or over 200 letters after squeezing spaces. A Task's text is built only from that sentence and the jobs the Owner left in the dialog.
+6. **No base.** A worker is known from its Mission (`teams.worker_copy`), not from where its work seems to run. Its call is held:
+   - when its base is unknown
+   - when its base is outside its copy
+   - when its Workspace has no folder (`NoCopy`)
+   - when reading where it runs fails
+
+   Nothing else changed: other work still fails open on an error, as before.
+7. **Kept copies.** The team data gives `kept_files` for a merged copy that is still there (`history_copies.kept_files`). The pane names them, "Its copy was kept for files its history leaves out: …", and offers "Throw this away".
+8. **Keep the folder's version.** Refused unless the board says done. `--literal-pathspecs` was already on in `history._run`; a test with a file named `[ab].md` now proves it.
+9. **Edge cases.**
+   - A failed start never merges: it throws away only a copy with no saves and no unsaved work, and names any copy it kept in its refusal.
+   - "Merge what is done" skips a gone copy with the note "…'s copy is no longer there, so its work was not merged." and goes on.
+   - `teams.ended()` means done, stopped, or failed because the Task is gone. A parked Task (`blocked`, `triage`, `scheduled`, all read as failed) cannot be thrown away.
+
+Done when, run on 21 November 2026, last lines of the real output:
+1. pytest joybot-engine/tests: PYTEST_RESULT
+2. typecheck: no error printed. lint: `✖ 380 problems (0 errors, 380 warnings)`, the same count as before. vitest src/plugins/joybot: VITEST_RESULT
+3. The engine diff printed nothing.
+
+Please check:
+- The pane still offers "Throw this away" for any failed worker, as before: the existing test for a crashed worker expects it, and existing tests may not change. For a parked Task, which is most failed ones, the door refuses, and the pane shows its sentence: "… is still on this job, or may be set going again. Stop the team first." Hiding the button there would mean changing that test.
+- The wall is a second check, after the call. It sees, it does not stop, as the ruling says. A worker program that changes something and puts it back within one call is not seen.
+- The wall looks at each call of a worker: `git status` in the folder and in every other copy, before and after. With six workers in a large folder that is slow. It is not measured.
+- New file `worker_wall.py`. `history_watch.py` and `history_copies.py` were touched, outside the first file list.
+- `test_team_api.py::test_when_the_board_makes_no_tasks…` (from the first round) and the new `test_a_start_that_fails…` fail when run alone (`No module named 'joybot_owner_api'`). The module is loaded by earlier tests in the file, and both pass in the whole-file run and in the full run. This was there before. Not changed, since existing tests may not change.
+
+Not seen red before the code: the add-on's sentence test, the `[ab].md` test (it already passed), and the kept-files test on the add-on side. All the others failed first, including the three screen tests for item 7.
+
+Not run: the real app, `test:ui` (forbidden here), build.
+
 ## Verification
 
 (The orchestrator writes this.)
