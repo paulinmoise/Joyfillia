@@ -88,6 +88,12 @@ def _found(kb: Any, boards: list[tuple[str, Any]], task_id: str) -> tuple[str, A
     return next(((slug, conn) for slug, conn in boards if kb.get_task(conn, task_id) is not None), boards[0])
 
 
+def _make_board(kb: Any) -> None:
+    """Joyfillia's own board, made the first time a Plan or a team puts Tasks on it."""
+    if not kb.board_exists(BOARD):
+        kb.create_board(BOARD, name=BOARD_NAME, description="The Tasks of Joyfillia's Missions.")
+
+
 def tenant(mission_id: int) -> str:
     """The label every Task of that Mission carries on the board."""
     return f"mission-{mission_id}"
@@ -158,8 +164,8 @@ def create(
                 _archive(kb, conn, [task.id for task in kb.list_tasks(conn, tenant=label) if task.status != "done"])
             # A Mission sent back keeps the board it started on: a Task can wait only for Tasks on its own board.
             on = _found(kb, boards, earlier[0])[0] if earlier else BOARD
-        if on == BOARD and not kb.board_exists(BOARD):
-            kb.create_board(BOARD, name=BOARD_NAME, description="The Tasks of Joyfillia's Missions.")
+        if on == BOARD:
+            _make_board(kb)
 
         def folder() -> dict[str, str]:
             # On the first board a Mission made before keeps working as it did.
@@ -203,6 +209,7 @@ def create_team(
     try:
         kb, connect_closing = _hermes()
         label = tenant(mission_id)
+        _make_board(kb)
         with connect_closing(board=BOARD) as conn:
             _archive(kb, conn, [task.id for task in kb.list_tasks(conn, tenant=label) if task.status != "done"])
             ids: list[str] = []

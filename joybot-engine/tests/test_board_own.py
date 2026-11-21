@@ -117,6 +117,24 @@ def test_a_new_missions_tasks_go_on_joyfillias_own_board_made_for_them_and_not_o
     assert {task.tenant for task in tasks_on(kb, "joyfillia", ids)} == {"mission-1"}
 
 
+def test_a_team_started_before_any_plan_makes_joyfillias_board_and_its_workers_go_there(kb, tmp_path):
+    assert not kb.board_exists("joyfillia")
+    copies = [str(tmp_path / "Bakery" / "copy-1"), str(tmp_path / "Bakery" / "copy-2")]
+
+    ids = board.create_team(
+        [("Write the menu", "Write it.", "frank", "medium", copies[0]),
+         ("Price the cakes", "Price them.", "shema", "low", copies[1])],
+        mission_id=3, lead="default", lead_session=LEAD_SESSION,
+    )
+
+    assert ids is not None and len(ids) == 2
+    assert kb.read_board_metadata("joyfillia")["name"] == "Joyfillia"
+    tasks = tasks_on(kb, "joyfillia", ids)
+    assert [task.workspace_path for task in tasks] == copies
+    assert {task.workspace_kind for task in tasks} == {"dir"}
+    assert tasks_on(kb, "default", ids) == [None, None]
+
+
 def test_each_task_works_in_a_folder_of_its_own_outside_the_boards_folder(kb, home):
     ids = made()
     tasks = tasks_on(kb, "joyfillia", ids)
