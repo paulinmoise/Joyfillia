@@ -1353,8 +1353,13 @@ def start_a_team(asked: dict = Body(...)) -> dict:
             mission, _ = teams.start(
                 asked, folder=folder, workspace=workspace, agents=set(_part("attach").agent_homes(_root())),
                 names=names, books=books, board=_board(), copies=_part("history_copies"), history=_part("history"),
-                # Joyfillia made the copies itself: the history check takes them in, and holds none of it.
-                taken_in=lambda: _part("history_watch").taken_in(_part("books").Books(store), workspace_id),
+                # The history check looks first, so what appeared before the start is held; then it takes
+                # in only what Joyfillia's own copies made.
+                look=lambda: _part("history_watch").before(
+                    _part("books").Books(store), agent=asked.get("lead") or "", tool="team", unwatched=False,
+                    redact=lambda text: text, note=lambda *_: None,
+                ),
+                taken_in=lambda made: _part("history_watch").taken_in(_part("books").Books(store), workspace_id, only=made),
             )
         except teams.NoBoard:
             raise HTTPException(status_code=503, detail=teams.NO_BOARD) from None

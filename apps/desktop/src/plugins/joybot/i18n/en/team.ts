@@ -5,6 +5,7 @@ export const team = {
     title: 'Split this into workers',
     lead: (boss: string) =>
       `${boss} is the Boss. Each worker gets its own copy of the folder, so nobody overwrites anybody. You bring each one back with Merge what is done.`,
+    sentence: 'The whole job',
     workers: 'The workers',
     job: (name: string) => `${name}’s job`,
     remove: (name: string) => `Take ${name} off`,

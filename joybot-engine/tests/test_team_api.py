@@ -532,3 +532,39 @@ def test_throwing_away_every_worker_of_a_finished_team_leaves_it_ended(client, h
     assert client.get("/missions/1").json()["mission"]["state"] == "stopped"
     assert client.post("/teams/1/throw-away", json={"position": 1, "yes": True}).status_code == 422
     assert client.post("/teams/1/throw-away", json={"position": 5, "yes": True}).status_code == 404
+
+
+# ── send back 1: the history check at a team's start (review 018, finding 3) ──
+
+
+def test_a_hook_planted_before_the_start_is_held_and_not_taken_in(client, home, cakes):
+    def look(store):
+        return watch.before(books_part.Books(store), agent="frank", tool="terminal", unwatched=False,
+                            redact=str, note=lambda *_: None)
+
+    assert in_store(home, look) == []  # the first look records what is there
+    hook = cakes / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\necho planted\n", encoding="utf-8")
+
+    started(client)
+
+    cards = in_store(home, lambda store: books_part.Books(store).requests(waiting=True))
+    assert any("pre-commit" in card.detail.get("body", "") for card in cards), cards
+    assert not hook.exists()  # put out of action, as the history check does
+    assert copy_names(cakes) == ["mission-1-1", "mission-1-2"]
+
+
+# ── send back 1: the whole job, as the Owner saw it (review 018, finding 4) ──
+
+
+def test_the_whole_job_is_one_short_line_the_owner_saw(client, home, cakes, kb, conn):
+    for sentence in ("", "   ", None, 7, "x" * 201):
+        refused = client.post("/teams", json=asked(sentence=sentence))
+        assert refused.status_code == 422, refused.text
+    assert copy_names(cakes) == []
+
+    started(client, sentence="  Launch   week\n")
+
+    assert client.get("/missions/1").json()["mission"]["sentence"] == "Launch week"
+    for task in kept_tasks(home):
+        assert '"Launch week"' in kb.get_task(conn, task.board_id).body

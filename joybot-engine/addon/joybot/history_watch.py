@@ -654,15 +654,28 @@ def _place(record: dict) -> str:
 # ── what Joyfillia's own history module made ─────────────────────────────────
 
 
-def taken_in(books, workspace_id: int) -> None:
+def taken_in(books, workspace_id: int, only: list[str] | None = None) -> None:
     """Joyfillia's own history module gave this folder its history just now: what is in it is the
-    module's, and is remembered as known, not held."""
+    module's, and is remembered as known, not held.
+
+    With `only`, Joyfillia made just those places a moment ago (a team's copies, `.git/worktrees/<name>`
+    and `.worktrees/<name>`), after a look had run: only what is under them is taken in, and anything
+    else new waits for the next look, which holds it (review 018)."""
     workspace = next((found for found in _workspaces(books) if found.id == workspace_id), None)
     if workspace is None:
         return
     memory = _memory(books, workspace_id)
     now = _look(workspace.folder, memory)
     items = _items(now)
+    if only is not None:
+        places = [os.path.normcase(os.path.abspath(place)) for place in only]
+        made = {item for item in items if any(
+            os.path.normcase(os.path.abspath(item[1])) == place
+            or os.path.normcase(os.path.abspath(item[1])).startswith(place + os.sep) for place in places)}
+        known = (set() if memory is None else _known(memory) & items) | made
+        memory = memory or {}
+        _remember(books, workspace_id, _with(now, known=known, pending=memory.get("pending", {}), last=memory.get("last", "")))
+        return
     own = os.path.normcase(os.path.join(os.path.abspath(workspace.folder), ".git")) + os.sep
     made = {item for item in items if os.path.normcase(os.path.abspath(item[1])).startswith(own)}
     known = items if memory is None else (_known(memory) & items) | made

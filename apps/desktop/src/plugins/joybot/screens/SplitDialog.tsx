@@ -21,6 +21,8 @@ const EFFORTS: readonly Effort[] = ['quickly', 'through', 'hard']
 const ON: readonly ThinksOn[] = ['plan', 'key']
 /** As the add-on takes a worker's job (`JOB_MAX` in teams.py). */
 const JOB_MAX = 120
+/** As the add-on takes the whole job (`SENTENCE_MAX` in teams.py). Every worker is told it. */
+const SENTENCE_MAX = 200
 
 interface Row {
   agent: string
@@ -63,6 +65,8 @@ export function SplitDialog({
     proposal.workers.filter(worker => may(worker.agent)).map(worker => ({ ...worker, job: worker.job.slice(0, JOB_MAX), on: null }))
   )
 
+  // The whole job is told to every worker: the Owner sees it and can change it (review 018).
+  const [sentence, setSentence] = useState(() => proposal.job.slice(0, SENTENCE_MAX))
   const leftOut = proposal.workers.filter(worker => !may(worker.agent) && worker.agent !== boss.id).map(worker => named(worker.agent))
   const [kept, setKept] = useState<Record<string, ThinksOn>>({})
   const [planUsable, setPlanUsable] = useState(true)
@@ -101,7 +105,9 @@ export function SplitDialog({
 
   const change = (agent: string, next: Partial<Row>) => setRows(now => now.map(row => (row.agent === agent ? { ...row, ...next } : row)))
   const others = workspace.memberIds.filter(id => may(id) && !rows.some(row => row.agent === id))
-  const ready = rows.length > 0 && rows.every(row => row.job.trim().length > 0) && folder !== 'no-history' && !starting
+
+  const ready =
+    rows.length > 0 && rows.every(row => row.job.trim().length > 0) && sentence.trim().length > 0 && folder !== 'no-history' && !starting
 
   const start = async () => {
     if (!ready) {
@@ -123,7 +129,7 @@ export function SplitDialog({
         workspaceId: workspace.id,
         sessionId,
         lead: boss.id,
-        sentence: proposal.job,
+        sentence: sentence.trim(),
         workers: rows.map(row => ({ agent: row.agent, job: row.job.trim(), effort: row.effort })),
         ...(folder === 'unsaved' ? { line: text.unsavedLine } : {})
       })
@@ -138,6 +144,18 @@ export function SplitDialog({
   return (
     <Dialog className="w-[680px] gap-5 p-8" onClose={onClose} title={text.title}>
       <p className="-mt-2 text-body-lg leading-[24px] text-ink-soft">{text.lead(boss.name)}</p>
+
+      <div className="flex flex-col gap-1.5">
+        <SectionLabel>{text.sentence}</SectionLabel>
+        <input
+          aria-label={text.sentence}
+          className="h-10 rounded-field border-[1.5px] border-white bg-white/80 px-4 text-body-lg font-bold outline-none focus-visible:ring-2 focus-visible:ring-ink"
+          disabled={starting}
+          maxLength={SENTENCE_MAX}
+          onChange={event => setSentence(event.target.value)}
+          value={sentence}
+        />
+      </div>
 
       <div className="flex flex-col gap-2.5">
         <SectionLabel>{text.workers}</SectionLabel>

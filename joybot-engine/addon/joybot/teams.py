@@ -20,6 +20,8 @@ from typing import Any
 MOST_WORKERS = 6
 COPIES = ".worktrees"
 JOB_MAX = 120
+SENTENCE_MAX = 200
+"""The whole job in one line, as the Owner saw it and could change it in the dialog (review 018)."""
 EFFORTS = {"quickly": "low", "through": "medium", "hard": "high"}
 """How hard a worker thinks, in the dialog's words ("Thinks quickly", "Thinks it through", "Thinks
 hard"), and as the engine's board takes it for one Task."""
@@ -148,13 +150,15 @@ def start(
     board: Any,
     copies: Any,
     history: Any,
-    taken_in: Callable[[], None],
+    look: Callable[[], None],
+    taken_in: Callable[[list[str]], None],
 ) -> tuple[Any, list[Any]]:
     """Start the team the Owner pressed "Start N workers" for. Returns the Mission and its workers.
 
-    Everything is checked before anything is made. Then the Mission is opened, one copy is made per
-    worker (the folder's unsaved changes saved first, with the Owner's `line`), the history check is
-    told the copies are Joyfillia's own, and one Task per worker is put on the board, each in its copy.
+    Everything is checked before anything is made. Then the history check looks once, so whatever
+    appeared in the folder's history before the start is held; the Mission is opened, one copy is made
+    per worker (the folder's unsaved changes saved first, with the Owner's `line`), the history check
+    takes in only what those copies made, and one Task per worker is put on the board, each in its copy.
     If any step fails, the board's Tasks are taken off, the fresh copies (which hold no work) are
     removed, and the Mission is stopped."""
     lead = asked.get("lead")
@@ -164,6 +168,10 @@ def start(
     if not isinstance(session, str) or not session.strip():
         raise ValueError("A team is started from a Session.")
     workers = checked_workers(asked.get("workers"), agents=agents, members=workspace.member_ids, boss=lead)
+    sentence = asked.get("sentence")
+    sentence = " ".join(sentence.split()) if isinstance(sentence, str) else ""
+    if not sentence or len(sentence) > SENTENCE_MAX:
+        raise ValueError(f"Say the whole job in one line of at most {SENTENCE_MAX} letters.")
     line = asked.get("line")
     if line is not None and not isinstance(line, str):
         raise ValueError("Say in a line what the save before the workers start is about.")
@@ -173,7 +181,8 @@ def start(
     if now["changes"] and not line:
         raise ValueError(UNSAVED)
 
-    mission = books.open_team(asked.get("sentence"), workspace.id, lead, session)
+    look()
+    mission = books.open_team(sentence, workspace.id, lead, session)
     made: list[str] = []
     ids: list[str] = []
     try:
@@ -182,7 +191,8 @@ def start(
             name = copy_name(mission.id, position)
             paths.append(copies.make_copy(folder, name, line if position == 1 else None)["path"])
             made.append(name)
-        taken_in()
+        taken_in([place for name in made for place in (
+            os.path.join(folder, ".git", "worktrees", name), os.path.join(folder, COPIES, name))])
         boss = names.get(lead) or lead
         tasks = [
             (worker.job, worker_body(job=worker.job, sentence=mission.sentence, boss=boss, number=number,
