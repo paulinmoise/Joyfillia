@@ -109,6 +109,10 @@ def state(folder: str, own: str, *, most: float | None = None) -> dict:
     when it takes longer than `most` seconds (`LOOK_MOST`)."""
     deadline = time.monotonic() + (LOOK_MOST if most is None else most)
     folder, own = os.path.realpath(folder), os.path.realpath(own)
+    if not os.path.exists(os.path.join(folder, ".git")):
+        # No history of its own: no copies to watch, and git here would fail or read another folder's.
+        # If a history goes away between two looks, "here" changes and the card says so.
+        return {"folder": folder, "own": own, "here": {"no_history": True}, "tips": {}, "copies": {}}
     own_branch = BRANCH + os.path.basename(own)
     tips = {}
     for line in _git(folder, deadline, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads").splitlines():

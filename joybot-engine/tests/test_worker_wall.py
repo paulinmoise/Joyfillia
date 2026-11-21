@@ -331,7 +331,7 @@ def test_the_walls_look_ends_within_its_limit_even_when_ending_a_stuck_git_is_sl
     import time
 
     stuck = tmp_path / "stuck_git.py"
-    stuck.write_text("import time\ntime.sleep(60)\n", encoding="utf-8")
+    stuck.write_text("import time\ntime.sleep(15)\n", encoding="utf-8")  # past the look's 3 s, and gone soon after
     if os.name == "nt":
         launcher = tmp_path / "stuckgit.cmd"
         launcher.write_text(f'@"{sys.executable}" "{stuck}" %*\r\n', encoding="utf-8")
@@ -377,3 +377,13 @@ def test_a_git_that_fails_is_a_look_that_could_not_be_made(cakes):
 
     with pytest.raises(ValueError):
         wall.state(str(cakes), str(mine(cakes)))
+
+
+def test_a_folder_with_no_history_has_nothing_to_watch(tmp_path):
+    plain = tmp_path / "Plain"
+    (plain / ".worktrees" / "mission-1-1").mkdir(parents=True)
+
+    seen = wall.state(str(plain), str(plain / ".worktrees" / "mission-1-1"))
+
+    assert seen["tips"] == {} and seen["copies"] == {}
+    assert seen["here"] == {"no_history": True}
