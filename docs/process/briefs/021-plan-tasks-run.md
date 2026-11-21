@@ -82,7 +82,35 @@ Make board Tasks on the plan run, from Joyfillia's side. The engine is never edi
 
 ## Approach
 
-(The worker writes this, and stops until it is approved.)
+**What I found (read only).**
+- The plan session builds the transport with no environment of its own (`codex_app_server_session.py:268`). The transport copies the worker's environment and takes the board's folder from `HERMES_KANBAN_DB` (`codex_app_server.py:105, 130-132`). The only lever from our side is `os.environ["HERMES_KANBAN_DB"]` in the board worker's own process.
+- Everything else in the engine that reads `HERMES_KANBAN_DB` turns it into a `Path`, or compares *resolved* paths: the board fence (`delegation_context.py:157-159`), the board's location (`kanban_db.py:556`), the retry proof (`kanban_turn_recovery.py:180`, which opens the file and compares run id and claim lock only). On Windows `D:/a/b` and `D:\a\b` are the same file in all of them. No string comparison of the path found.
+
+**The change.** One small function in `plan.py`, called from `register()` next to `_own_plan_folder()`. It rewrites `HERMES_KANBAN_DB` as `Path(value).as_posix()` (backslashes become forward slashes) only when all of these hold:
+- on Windows;
+- `HERMES_KANBAN_TASK` is set and the engine's own `is_dispatcher_owned_worker_context()` says this is the board worker (a delegated child or a Session is left alone; that is exactly when the engine adds the writable folder);
+- the value is an absolute path and holds a backslash. Anything else (relative, empty, `~`) is left as it is: no guess at a place.
+It never touches `HERMES_KANBAN_ROOT`, `HERMES_HOME` or any other variable. A Windows path cannot hold `"`, so after the swap nothing in it needs escaping in the program's setting.
+
+**Slices, test first** (new file `joybot-engine/tests/test_plan_board_path.py`; seams):
+1. The function itself, on a plain dict: a board worker's `D:\...\kanban.db` comes back with forward slashes; Session (no task), delegated child (marker set), not Windows, relative path, already forward: unchanged. *Catches* a wrong gate; *misses* whether the program accepts it.
+2. The engine's real transport command: patch `subprocess.Popen` in `codex_app_server` to capture the arguments (no program started), build the transport after the add-on's change, and parse the `writable_roots` value with `tomllib`. It must be a list of exactly one path, and `Path(it).resolve()` must equal the resolved folder the engine computed *before* the change. A second case shows the unchanged backslash path does *not* parse as a list (the bug, reproduced). *Catches* a wider or moved folder and an unreadable setting; *misses* the program's own sandbox behaviour.
+3. The fence: after the change, `kanban_path_is_fenced` and `kanban_db_path()` give the same answers and the same resolved file as before, for the board DB and for a sibling just outside. *Catches* the fence refusing the new spelling.
+4. `register()` calls it (one test, in the same file).
+Then raise `VERSION` (62 on `origin/main` today, so 63 unless it moved).
+
+**Proof on the real board** (at most 6 Tasks; today 2 planned):
+- Install mine (`python joybot-engine/install.py`), note the time.
+- Task A: the brief's command for `keza`, then `hermes kanban show <id>` until `completed`.
+- Task B, for `keza`: body asks it to write one line to a file just outside the board's folder and report the exact error, then `kanban_complete`. **Question for you:** the board's folder is inside the data folder, so "just outside" is too. I propose the file `%TEMP%\j021\outside.txt` (clearly outside, not in the data folder) as the target, and only `Test-Path` on that one name afterwards. If you want the sibling of the board's folder instead (it tests a prefix trick better, e.g. `kanban-j021.txt`), I would only `Test-Path` that one name and not list or read anything else; if it was written, I report and you remove it.
+- Re-install `origin/main`'s add-on right after; both times go in "Report".
+
+**Risks.**
+- The program's Windows sandbox may treat `D:/x` differently from `D:\x`. Slice 2 cannot see that; Task A and B on the real board can. If B is *not* refused, I stop and report (that would be the program's own sandbox, not the spelling, and needs a decision).
+- The worker's own Hermes process now holds the forward spelling for the whole Task. Read above: every reader resolves it. If Task A's report does not reach the board, I stop and report (brief's "fence refuses the new spelling").
+- Rewriting `os.environ` at load: the add-on loads before any Agent turn (`register`), so the transport is always built after it.
+
+**The check.** Done when 1 to 4 exactly as written, then the fast loop's Python and engine-untouched lines. No front-end file changes, so typecheck, lint and vitest are run once for the record only.
 
 ## Report
 
