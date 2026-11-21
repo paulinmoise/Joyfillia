@@ -361,5 +361,6 @@ def _own_plan_folder() -> None:
 
 def register(ctx) -> None:
     _own_plan_folder()
+    plan.respell_board_path()
     ctx.register_memory_provider(BrainProvider())
     register_hooks(ctx)
