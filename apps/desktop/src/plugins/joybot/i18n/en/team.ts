@@ -72,7 +72,8 @@ export const team = {
     throwAsk: (name: string) => `Throw away ${name}’s work? It cannot be brought back.`,
     throwYes: 'Yes, throw it away',
     throwNo: 'Keep it',
-    throwFailed: 'That did not work. Try again.'
+    throwFailed: 'That did not work. Try again.',
+    keptFor: (files: readonly string[]) => `Its copy was kept for files its history leaves out: ${files.join(', ')}`
   },
   missionPage: (boss: string) => `This is a team. Its work is brought back with Merge what is done, in ${boss}’s Session.`,
   clash: {

@@ -473,6 +473,18 @@ def _kept_out(where: str) -> list[str]:
     return sorted(entry[3:] for entry in listed.split("\0") if entry.startswith("!! "))
 
 
+def kept_files(folder: object, name: object) -> list[str] | None:
+    """The files a copy still holds that its history leaves out, when the copy is still there: why a
+    merged copy was kept (review 018). None when there is no such copy. Nothing is changed."""
+    name = _name(name)
+    whole = _main_folder(folder)
+    try:
+        one = _copy(whole, name)
+    except LookupError:
+        return None
+    return _kept_out(one["path"])[:MOST_NAMED]
+
+
 def _remove(folder: str, one: dict, *, with_its_work: bool = False) -> bool:
     """Remove a copy, then its place in the history, then its branch: never unregistered before its
     folder is gone. The folder is first moved aside, which Windows refuses while a file in it is in

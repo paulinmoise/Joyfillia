@@ -207,29 +207,44 @@ def start(
             (board_id, worker.job, worker.agent, name)
             for board_id, worker, name in zip(ids, workers, made, strict=True)
         ])
-    except BaseException:
-        _take_back(mission.id, ids, made, folder=folder, books=books, board=board, copies=copies)
+    except BaseException as failed:
+        kept = _take_back(mission.id, ids, made, folder=folder, books=books, board=board, copies=copies)
+        if kept:
+            raise ValueError(
+                f"The workers did not start. {', '.join(kept)} already held work, so Joyfillia kept it: "
+                "look at it in Save and share, then merge it or throw it away there."
+            ) from failed
         raise
     return books.get(mission.id), books.tasks(mission.id)
 
 
-def _take_back(mission_id: int, ids: list[str], made: list[str], *, folder: str, books: Any, board: Any, copies: Any) -> None:
-    """Undo a start that failed part-way: nothing of it may run, and no empty copy is left."""
+def _take_back(mission_id: int, ids: list[str], made: list[str], *, folder: str, books: Any, board: Any, copies: Any) -> list[str]:
+    """Undo a start that failed part-way: nothing of it may run, and no empty copy is left. Nothing is
+    ever merged: a copy that already holds work is kept, and its name comes back (review 018)."""
     if board is not None:
         try:
             board.stop(ids, mission_id=mission_id)
         except Exception:
             pass
+    try:
+        listed = {one["name"]: one for one in copies.copies(folder)["copies"]}
+    except Exception:
+        listed = {}
+    kept = []
     for name in made:
+        one = listed.get(name)
+        if one is None or one.get("unmerged") or one.get("unsaved") is not False:
+            kept.append(name)  # work in it, or it cannot be told: kept, listed, for the Owner
+            continue
         try:
-            # A copy made a moment ago holds no work: merging it changes nothing and removes it.
-            copies.merge_copy(folder, name)
+            copies.throw_away(folder, name, True)  # made a moment ago, with no work in it
         except Exception:
             pass  # kept and listed, with no work in it: the Owner sees it and can throw it away
     try:
         books.set_state(mission_id, "stopped")
     except Exception:
         pass
+    return kept
 
 
 # ── bringing the work back ───────────────────────────────────────────────────
@@ -256,6 +271,9 @@ def merge_done(seen: Any, *, folder: str, books: Any, copies: Any, names: Mappin
         line = f"Work of {name}: {kept.title}"[:LONGEST_LINE]
         try:
             answer = copies.merge_copy(folder, kept.copy, line)
+        except LookupError:
+            notes.append(f"{name}'s copy is no longer there, so its work was not merged.")
+            continue
         except ValueError as refused:
             if not merged:
                 raise
@@ -283,8 +301,25 @@ def worker_at(seen: Any, position: object) -> tuple[Any, Any]:
     raise LookupError(f"There is no worker {position} in this team.")
 
 
-ENDED_TO_THROW = ("done", "failed", "stopped")
-"""The states on the board of a worker whose copy may be thrown away: it will not write there again."""
+def ended(state: Any) -> bool:
+    """Whether the board says a worker's Task has ended for good, so it will not write in its copy again:
+    done, stopped, or gone from the board. A parked Task (`blocked`, `triage`, `scheduled`, all read as
+    failed) may be set going again, so it has not ended (review 018)."""
+    if state is None:
+        return False
+    return state.status in ("done", "stopped") or (state.status == "failed" and state.failed_reason == "missing")
+
+
+def _still(name: str) -> str:
+    return f"{name} is still on this job, or may be set going again. Stop the team first."
+
+
+def keep_folders(seen: Any, position: object, paths: object, *, folder: str, copies: Any, names: Mapping[str, str]) -> dict:
+    """"Keep the folder's ...": only for a worker whose Task is done, into its own copy only."""
+    kept, state = worker_at(seen, position)
+    if state is None or state.status != "done":
+        raise ValueError(_still(names.get(kept.agent) or kept.agent))
+    return copies.keep_folders_version(folder, kept.copy, paths)
 
 
 def throw_away(seen: Any, position: object, yes: object, *, folder: str, books: Any, copies: Any, names: Mapping[str, str]) -> dict:
@@ -303,9 +338,8 @@ def throw_away(seen: Any, position: object, yes: object, *, folder: str, books: 
         raise ValueError("That worker's work was thrown away already.")
     if state is None:
         raise ValueError("The task board cannot be read, so Joyfillia cannot tell whether this worker has stopped. Try again.")
-    if state.status not in ENDED_TO_THROW:
-        name = names.get(kept.agent) or kept.agent
-        raise ValueError(f"{name} is still on this job. Stop the team first, then throw its work away.")
+    if not ended(state):
+        raise ValueError(_still(names.get(kept.agent) or kept.agent) + " Then throw its work away.")
     copies.throw_away(folder, kept.copy, True)
     if kept.copy_ended is None:
         books.end_copy(seen.mission.id, kept.position, "thrown_away")

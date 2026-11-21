@@ -80,3 +80,17 @@ describe('teamApi.throwAway', () => {
     expect(rest).toHaveBeenCalledWith('/teams/4/throw-away?profile=default', { method: 'POST', body: { position: 2, yes: true } })
   })
 })
+
+describe('toTeam, a merged copy kept for files its history leaves out', () => {
+  it('names those files, and only for that worker', () => {
+    const kept: WireTeam = {
+      ...WIRE_TEAM,
+      workers: [{ ...WIRE_TEAM.workers[0], kept_files: ['.env', 'node_modules/'] }, WIRE_TEAM.workers[1]]
+    }
+
+    const team = toTeam(kept)
+
+    expect(team?.workers[0].keptFiles).toEqual(['.env', 'node_modules/'])
+    expect(team?.workers[1].keptFiles).toBeUndefined()
+  })
+})

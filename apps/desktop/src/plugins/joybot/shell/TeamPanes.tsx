@@ -80,7 +80,8 @@ export function TeamPanes({
             <p className="font-sans text-caption font-bold text-on-ink-muted">{text.summary}</p>
             <p className="pb-2 font-sans whitespace-pre-wrap">{summary || text.noSummary}</p>
             <p className="font-sans text-caption text-on-ink-muted">{text.commandsLater}</p>
-            {!worker.copyEnded && (worker.status === 'failed' || worker.status === 'stopped') && (
+            {worker.keptFiles && <p className="pt-3 font-sans">{text.keptFor(worker.keptFiles)}</p>}
+            {(worker.keptFiles || (!worker.copyEnded && (worker.status === 'failed' || worker.status === 'stopped'))) && (
               <ThrowAway missionId={team.missionId} name={name} position={worker.position} />
             )}
           </Pane>
@@ -90,7 +91,8 @@ export function TeamPanes({
   )
 }
 
-/** "Throw this away" for a worker that stopped or did not finish: asked here, never in a browser dialog. */
+/** "Throw this away" for a worker that stopped or did not finish, or a merged copy that was kept: asked here,
+ *  never in a browser dialog. The engine refuses a worker that may be set going again, and says why. */
 function ThrowAway({ missionId, name, position }: { missionId: number; name: string; position: number }) {
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)

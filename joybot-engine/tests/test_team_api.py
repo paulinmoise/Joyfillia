@@ -568,3 +568,106 @@ def test_the_whole_job_is_one_short_line_the_owner_saw(client, home, cakes, kb, 
     assert client.get("/missions/1").json()["mission"]["sentence"] == "Launch week"
     for task in kept_tasks(home):
         assert '"Launch week"' in kb.get_task(conn, task.board_id).body
+
+
+# ── send back 1: Keep the folder's version (review 018, finding 7) ──
+
+
+def test_a_clashing_name_with_a_pattern_in_it_reaches_only_that_file(client, home, cakes, kb, conn):
+    (cakes / "price[s].md").write_text("Sponge 10\n", encoding="utf-8")
+    history.save(str(cakes), "Price list with a bracket")
+    started(client)
+    (in_copy(cakes, 1) / "price[s].md").write_text("Sponge 11\n", encoding="utf-8")
+    (in_copy(cakes, 2) / "price[s].md").write_text("Sponge 15\n", encoding="utf-8")
+    (in_copy(cakes, 2) / "prices.md").write_text("Sponge 15\nCarrot 12\nLemon 14\n", encoding="utf-8")
+    for task in kept_tasks(home):
+        finish(kb, conn, task.board_id)
+    clash = client.post("/teams/1/merge").json()["clash"]
+    assert [one["path"] for one in clash["files"]] == ["price[s].md"]
+
+    assert client.post("/teams/1/keep-folders", json={"position": 2, "paths": ["price[s].md"]}).status_code == 200
+
+    assert (in_copy(cakes, 2) / "price[s].md").read_text(encoding="utf-8") == "Sponge 11\n"
+    assert (in_copy(cakes, 2) / "prices.md").read_text(encoding="utf-8").startswith("Sponge 15")
+
+
+def test_the_folders_version_is_not_kept_for_a_worker_still_at_work(client, home, cakes, kb, conn):
+    started(client)
+    _, second = kept_tasks(home)
+    start(kb, conn, second.board_id)
+
+    refused = client.post("/teams/1/keep-folders", json={"position": 2, "paths": ["prices.md"]})
+
+    assert refused.status_code == 422 and "still" in refused.json()["detail"]
+
+
+# ── send back 1: edge cases (review 018, finding 8) ──
+
+
+def test_a_start_that_fails_never_merges_and_keeps_a_copy_with_work(client, home, cakes, monkeypatch):
+    def board_fails(*args, **kwargs):
+        made = in_copy(cakes, 1)
+        (made / "early.md").write_text("work before the board answered\n", encoding="utf-8")
+        git(made, "add", "-A")
+        git(made, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", "early work")
+
+    monkeypatch.setattr(importlib.import_module("joybot_owner_api.board"), "create_team", board_fails)
+    before = git(cakes, "rev-parse", "HEAD")
+
+    refused = client.post("/teams", json=asked())
+
+    assert refused.status_code >= 400 and "mission-1-1" in refused.json()["detail"]
+    assert git(cakes, "rev-parse", "HEAD") == before
+    assert not (cakes / "early.md").exists()
+    assert copy_names(cakes) == ["mission-1-1"]
+
+
+def test_merge_what_is_done_skips_a_worker_whose_copy_is_gone_and_goes_on(client, home, cakes, kb, conn):
+    started(client)
+    (in_copy(cakes, 2) / "faq.html").write_text("Questions\n", encoding="utf-8")
+    for task in kept_tasks(home):
+        finish(kb, conn, task.board_id)
+    copies.throw_away(str(cakes), "mission-1-1", True)  # as if removed in the Files tool
+
+    answer = client.post("/teams/1/merge").json()
+
+    assert answer["merged"] == [2]
+    assert any("no longer there" in note for note in answer["notes"]), answer
+    assert (cakes / "faq.html").exists()
+
+
+def test_a_parked_worker_is_not_thrown_away(client, home, cakes, kb, conn):
+    from test_board import run_dies
+
+    started(client)
+    first, _ = kept_tasks(home)
+    run_dies(kb, conn, first.board_id)
+    run_dies(kb, conn, first.board_id)  # Hermes parks it now, and may set it going again
+
+    refused = client.post("/teams/1/throw-away", json={"position": 1, "yes": True})
+
+    assert refused.status_code == 422
+    assert copy_names(cakes) == ["mission-1-1", "mission-1-2"]
+
+
+# ── send back 1: a copy kept after its merge (review 018, finding 6) ──
+
+
+def test_a_copy_kept_after_its_merge_is_shown_with_its_files_and_can_be_thrown_away(client, home, cakes, kb, conn):
+    (cakes / ".gitignore").write_text(".env\n", encoding="utf-8")
+    history.save(str(cakes), "Leave out the keys")
+    started(client)
+    (in_copy(cakes, 1) / "pricing.html").write_text("Prices\n", encoding="utf-8")
+    (in_copy(cakes, 1) / ".env").write_text("KEY=not-a-real-one\n", encoding="utf-8")
+    first, _ = kept_tasks(home)
+    finish(kb, conn, first.board_id)
+
+    assert client.post("/teams/1/merge").json()["merged"] == [1]
+
+    worker = team_of(client)["workers"][0]
+    assert worker["copy_ended"] == "merged" and worker["kept_files"] == [".env"]
+    assert team_of(client)["workers"][1]["kept_files"] is None
+
+    assert client.post("/teams/1/throw-away", json={"position": 1, "yes": True}).status_code == 200
+    assert team_of(client)["workers"][0]["kept_files"] is None
+    assert copy_names(cakes) == ["mission-1-2"]

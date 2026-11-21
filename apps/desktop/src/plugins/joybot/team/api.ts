@@ -20,6 +20,8 @@ export interface TeamWorker {
   /** What the task board says of its Task. Null when the board could not be read. */
   status: null | TaskStatus
   failedReason: Failure | null
+  /** A merged copy kept for files its history leaves out: those files. Only while that copy is there. */
+  keptFiles?: string[]
 }
 
 /** A team: the Session whose Agent is the Boss, and its workers in order. */
@@ -73,6 +75,7 @@ interface WireWorker {
   copy_ended: CopyEnded | null
   status: null | TaskStatus
   failed_reason: Failure | null
+  kept_files?: null | string[]
 }
 
 export interface WireTeam {
@@ -95,7 +98,8 @@ export function toTeam(wire: null | undefined | WireTeam): null | Team {
       copy: worker.copy,
       copyEnded: worker.copy_ended,
       status: worker.status,
-      failedReason: worker.failed_reason
+      failedReason: worker.failed_reason,
+      ...(worker.kept_files ? { keptFiles: worker.kept_files } : {})
     }))
   }
 }

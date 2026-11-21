@@ -191,3 +191,30 @@ describe('throwing a worker’s work away', () => {
     expect((await within(teta).findByRole('alert')).textContent).toBe('Teta is still on this job. Stop the team first, then throw its work away.')
   })
 })
+
+describe('a merged worker whose copy was kept', () => {
+  const kept: TeamAtWork = {
+    ...TEAM,
+    team: { ...TEAM.team, workers: [worker(1, 'frank', 'Pricing page', { copyEnded: 'merged', keptFiles: ['.env', 'notes/draft.txt'], status: 'done' })] }
+  }
+
+  it('names the files its copy was kept for, and offers to throw it away', () => {
+    render(<TeamPanes boss={<p>the Boss’s commands</p>} bossDot="bg-agent-stella" bossName="Stella" staff={STAFF} team={kept} />)
+    const frank = screen.getByRole('region', { name: 'Frank · Pricing page' })
+
+    expect(within(frank).getByText('Its copy was kept for files its history leaves out: .env, notes/draft.txt')).toBeTruthy()
+    expect(within(frank).getByRole('button', { name: 'Throw this away' })).toBeTruthy()
+  })
+
+  it('throws the kept copy away on the Owner’s yes', async () => {
+    api.throwAway.mockResolvedValue({ thrown_away: 1 })
+    render(<TeamPanes boss={<p>the Boss’s commands</p>} bossDot="bg-agent-stella" bossName="Stella" staff={STAFF} team={kept} />)
+    const frank = screen.getByRole('region', { name: 'Frank · Pricing page' })
+
+    fireEvent.click(within(frank).getByRole('button', { name: 'Throw this away' }))
+    fireEvent.click(within(frank).getByRole('button', { name: 'Yes, throw it away' }))
+
+    await waitFor(() => expect(api.refreshTeams).toHaveBeenCalled())
+    expect(api.throwAway).toHaveBeenCalledWith(7, 1)
+  })
+})
