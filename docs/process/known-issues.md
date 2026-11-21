@@ -107,3 +107,10 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Fix:** bring the copy back from the engine's archive before the 30 days pass; nothing in Joyfillia does this yet.
 - **Spot it early:** a copy that was listed yesterday and is not today, in a folder where the engine's copies were used.
 
+
+## A test online copy served by git's own server hangs on Share
+
+- **Symptom:** on the real app, Share them waits and then shows an error after 30 s; `git push` to a `git://127.0.0.1` address never ends.
+- **Cause:** on Windows, `git daemon` deadlocks when a push sends its progress on a side channel. The test set-up's fault, not Joyfillia's (found checking 015).
+- **Fix:** in the test folder, `git config sendpack.sideband false` before pushing to a local `git daemon`.
+- **Spot it early:** `git pack-objects` and `git receive-pack` both still running after a push of a few bytes.

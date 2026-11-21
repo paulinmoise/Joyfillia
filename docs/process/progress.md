@@ -5,18 +5,22 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 ## Now
 
 - Stage 3, Teams, approved 21 November 2026; [the plan](../plan/stage-3-plan.md) has nine phases. On `main`: phase 1 (004), phase 2 (007 the guard on a folder's hidden history, 010 copies and merging back, 011 the history check after an Agent's tool call), phase 3's first part (008) and phase 7 (005).
-- 014, the right words on a hidden-history card, is being built.
+- 015, Get the latest and Share them: works on the real app; sent back the last time because a slow push shows raw text after 30 s.
+- 016, a Session becomes a Boss (phase 4): sent back once from review 018 (a wall for workers).
+- 019, a slow git call ends on time on Windows: briefed, starts after 015's merge.
 - 003, why five baseline tests fail, is reported; its proof is run again when the computer is quiet.
 
 ## Next
 
-- Phase 3's rest: Get the latest, Share them and Ask for a review, a share by an Agent waiting on Approvals.
-- Phase 4: a Session becomes a Boss (JF-12), workers in copies, "Merge what is done" and the clash card.
+- 015 and 016 re-checked, seen on the real app, merged.
+- Phases 5, 6 and 8, which build on 016's dialog and Missions.
+- 016b: worker commands in the terminal panes.
 - Try running only the tests a change can touch.
 - Clean up the Workspace "Zz check" and its cards and Sessions when stage 3's real-app checks are done.
 
 ## Done
 
+- 014: the right words on a hidden-history card. Verified and merged on 21 November 2026.
 - 010 and 011, with reviews 012 and 013: copies and merging back; the history check. Verified and merged on 21 November 2026.
 - 007, with review 009: the guard on a folder's hidden history. Verified and merged on 21 November 2026.
 - 005: the Roadmap. Verified and merged on 21 November 2026.
