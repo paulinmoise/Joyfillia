@@ -1228,4 +1228,25 @@ describe('hiring from the sidebar', () => {
 
     expect(screen.queryByRole('button', { name: /^Finish hiring/ })).toBeNull()
   })
+
+  it('does not mark an Agent as waiting for a card about what appeared in a folder history', () => {
+    hermes.useAgents.mockReturnValue({
+      agents: [agent({ id: 'frank', name: 'Frank', status: 'Working on the quote' })],
+      reach: 'ready'
+    })
+    books.useApprovals.mockReturnValue({
+      waiting: [{ callId: 't1', agentId: 'frank', hold: true }] as never,
+      decided: [],
+      known: true,
+      unreachable: false,
+      refresh: () => {}
+    })
+
+    render(<JoySidebar />)
+
+    const row = screen.getByText('Frank').closest('button') as HTMLElement
+
+    expect(row.textContent).not.toContain('Waiting for your Approval')
+    expect(row.querySelector('[aria-label="Needs you"]')).toBeNull()
+  })
 })

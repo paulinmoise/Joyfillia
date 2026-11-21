@@ -264,6 +264,18 @@ CHANGE_RAN_OUT = (
 )
 _CHANGE_AGAIN = {"declined": CHANGE_AGAIN, "timed_out": CHANGE_RAN_OUT}
 
+HISTORY_AGAIN = (
+    "Note from JoyBot: the Owner declined your last request to change the folder's hidden history. "
+    "That answer was for that one change. If the Owner now asks you to make it, call the tool again: the Owner "
+    "will be asked again and can approve."
+)
+HISTORY_RAN_OUT = (
+    "Note from JoyBot: your last request to change the folder's hidden history ran out before the "
+    "Owner answered. If the Owner now asks you to make it, call the tool again: the Owner will be asked again "
+    "and can approve."
+)
+_HISTORY_AGAIN = {"declined": HISTORY_AGAIN, "timed_out": HISTORY_RAN_OUT}
+
 # The refused requests an Agent has already been told it may ask again about.
 _DECLINES_TOLD: set[str] = set()
 
@@ -285,7 +297,13 @@ def _ask_again_note(agent: str, session_id: str, books: Books | None) -> str:
     if not mine:
         return ""
     newest = max(mine, key=lambda request: request.asked_at)
-    note = (_CHANGE_AGAIN if newest.kind == "folder" else _ASK_AGAIN).get(newest.outcome or "", "")
+    if newest.kind != "folder":
+        notes = _ASK_AGAIN
+    elif newest.summary.startswith(folder_rules.Outside("", "", "", history=True).headline()):
+        notes = _HISTORY_AGAIN  # the card was about the folder's hidden history
+    else:
+        notes = _CHANGE_AGAIN
+    note = notes.get(newest.outcome or "", "")
     if not note or newest.call_id in _DECLINES_TOLD:
         return ""
     _DECLINES_TOLD.add(newest.call_id)

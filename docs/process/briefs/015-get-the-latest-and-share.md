@@ -239,6 +239,21 @@ Builder, 21 November 2026. Commits `856ff45bfa` (the work) and `c5f3273d11` (one
 - Running Prettier rewrapped existing lines. I restored my six files and applied my edits again, without Prettier.
 - Test-first slip: `history.ts` was written before its test.
 
+### Send back 1 (21 November 2026, from review 017)
+
+Read `docs/process/briefs/017-review-get-the-latest-and-share.md`, "Report". Fix, test-first with the review's own trials:
+
+1. **Finding 1.** The online copy's address (`url` and `pushurl`) is accepted only over `https://`, `ssh://`, scp-style `user@host:path` and `git://`. These are refused with one sentence: a local path, `file://`, a Windows share (`\\server\share`, `//server/share`), a drive path, and anything else (ledger, 21 November 2026). A test for each, including the review's trial of a bare repository with hooks inside the folder.
+2. **Finding 2.** Set `GCM_INTERACTIVE=never`, beside `GIT_TERMINAL_PROMPT=0`, plus whatever else stops a sign-in window, so a refused sign-in comes back at once with the sign-in sentence. Use a test server that answers 401, as the review did.
+3. **Finding 3.** Share pushes only to the branch of the same name on the online copy. If the branch follows a branch with another name, Share refuses with a sentence naming both, and pushes nothing.
+4. **Finding 4.** Honour `branch.<b>.pushRemote` and `remote.pushDefault`, git's own choice of where to push. The remote they name goes through every refusal in this module, the address rule included.
+5. **Finding 5.** Do not replace the Owner's own `core.sshCommand` from the global config. Set BatchMode only when he has none, for example through `GIT_SSH_COMMAND` when nothing else is set. A first contact with an unknown ssh host is one sentence saying so.
+6. **Finding 6.** `[remote rejected]` and a server hook's refusal say "The online copy declined these saves", not "could not be reached".
+7. **Finding 7.** A refusal of the folder's settings names the setting, for example "the setting http.postBuffer", never its value.
+8. **Finding 9.** The `taskkill` call has its own time limit and its `TimeoutExpired` is caught. `communicate()` after a kill has a time limit too.
+
+Findings 8, 10 and 11 stay as notes; finding 11 is answered by the tests above. `VERSION` stays 61. Done when is unchanged. This is the first of at most two send-backs. Commit from the activated PowerShell, with Git's bash first on the PATH.
+
 ## Verification
 
 (The orchestrator writes this.)
