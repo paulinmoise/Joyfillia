@@ -43,6 +43,8 @@ export interface ApprovalRequest {
   /** A card for what appeared in a folder's hidden history, already out of action. The add-on's own
    *  door takes its answer, not the engine. */
   hold?: boolean
+  /** A card of the wall around a team's worker (it has `hold` too): something changed outside its copy. */
+  wall?: boolean
 }
 
 export interface Budgets {
@@ -109,6 +111,8 @@ interface WireRequest {
   decided_at: null | string
   /** Not sent by an add-on from before the history check. */
   hold?: boolean
+  /** A card of the wall around a team's worker: sent with `hold`. Not sent by an add-on from before it. */
+  wall?: boolean
 }
 
 /** `planRuns` is left out by an add-on from before runs on a plan were limited: the field is then left out too. */
@@ -135,7 +139,8 @@ function toRequest(wire: WireRequest): ApprovalRequest {
     askedAt: wire.asked_at,
     outcome: wire.outcome,
     decidedAt: wire.decided_at,
-    ...(wire.hold === true ? { hold: true } : {})
+    ...(wire.hold === true ? { hold: true } : {}),
+    ...(wire.wall === true ? { wall: true } : {})
   }
 }
 

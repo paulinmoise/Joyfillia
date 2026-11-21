@@ -9,5 +9,6 @@ import { missions } from './en/missions'
 import { settings } from './en/settings'
 import { setup } from './en/setup'
 import { shell } from './en/shell'
+import { team } from './en/team'
 
-export const t = { accounts, approvals, brain, hiring, home, missions, settings, setup, shell } as const
+export const t = { accounts, approvals, brain, hiring, home, missions, settings, setup, shell, team } as const

@@ -50,15 +50,25 @@ export function kindLabel(kind: RequestKind): string {
   return text.kinds[kind] ?? text.kinds.tool
 }
 
-type Card = Pick<ApprovalRequest, 'hold' | 'kind' | 'summary'>
+type Card = Pick<ApprovalRequest, 'hold' | 'kind' | 'summary' | 'wall'>
 
-/** The tag on a card: both cards about a folder's hidden history are tagged by it, not as outside the folder. */
+/** The tag on a card: both cards about a folder's hidden history are tagged by it, not as outside the folder.
+ *  A card of the wall around a team's worker has its own. */
 export function tagLabel(request: Card): string {
+  if (request.wall) {
+    return text.kinds.outsideCopy
+  }
+
   return isHistoryHold(request) || isHistoryAsk(request) ? text.kinds.history : kindLabel(request.kind)
 }
 
-/** The head of a card about a folder's hidden history; null for any other card. A held card is no Agent's request. */
+/** The head of a card about a folder's hidden history, or of the wall around a team's worker; null for any
+ *  other card. A held card is no Agent's request. */
 export function historyHead(request: Card, agent: string): null | string {
+  if (request.wall) {
+    return text.detail.changedOutside(agent)
+  }
+
   if (isHistoryHold(request)) {
     return text.detail.appeared
   }

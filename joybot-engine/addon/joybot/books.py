@@ -261,6 +261,13 @@ class Books:
 
         return self._store.write(work)
 
+    def change_waiting_request(self, request_id: int, *, summary: str, detail: Mapping[str, str]) -> bool:
+        """Say more on a request that still waits. False when it was answered or is not there."""
+        values = (summary, json.dumps(dict(detail)), request_id)
+        return bool(self._store.write(
+            lambda db: db.execute("UPDATE approvals SET summary = ?, detail = ? WHERE id = ? AND outcome IS NULL", values).rowcount
+        ))
+
     def holds(self) -> set[int]:
         """The numbers of every request that is a hold, waiting or answered."""
         rows = self._store.read(

@@ -199,3 +199,14 @@ describe('a send refused because approvals were switched off', () => {
     )
   })
 })
+
+describe('a card of the wall around a team’s worker', () => {
+  it('has its own tag and head, not the hidden history’s', async () => {
+    const { historyHead, tagLabel } = await import('./model')
+    const wall = request({ kind: 'folder', hold: true, wall: true, summary: "Something changed outside Frank's copy while it worked" })
+
+    expect(tagLabel(wall)).toBe('Outside its copy')
+    expect(historyHead(wall, 'Frank')).toBe("Something changed outside Frank's copy while it worked")
+    expect(tagLabel(request({ kind: 'folder', hold: true }))).toBe('Hidden history')
+  })
+})

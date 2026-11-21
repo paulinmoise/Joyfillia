@@ -274,6 +274,63 @@ Read `docs/process/briefs/018-review-a-session-becomes-a-boss.md`, "Report". Fix
 
 `VERSION` stays 62. Done when is unchanged. This is the first of at most two send-backs. Commit from the activated PowerShell, with Git's bash first on the PATH.
 
+#### Report, send back 1
+
+Merged origin/main in (`2b94d33a9f`). Commits:
+- `5a2d5d83b9`: items 1, 3 and 6.
+- `1882fc6852`: item 2.
+- `d6e9129be0`: items 4 and 5.
+- `c65817340d`: items 7, 8 and 9.
+
+VERSION 62.
+
+What each item does:
+1. **The reader** (`folder._reaches_out`). For work held to a copy, these are held:
+   - `-C`, `--git-dir` or `--work-tree` naming a place outside the copy, and `GIT_DIR` or `GIT_WORK_TREE` naming one
+   - `git worktree` in any form, and `git update-ref`
+   - `git branch` with `-f`, `-d`, `-D`, `-m`, `-M` or `-c`/`-C`, long forms included
+   - `git push` to `.`, `..`, a path, `file:` or a folder that exists
+
+   Each of the review's examples is a case in `test_team_hold.py`. Ordinary git in the copy still runs.
+2. **The wall** (new file `worker_wall.py`, called from `guard.before_tool` and `after_tool` for a worker only). It notes:
+   - the folder's `git status` files, each with its size and time, leaving out `.worktrees/`
+   - `HEAD` and every branch tip except the worker's own
+   - each other copy, or that it is gone
+
+   When any of these changed, one "folder" card with the headline, what and where, and "Nothing was undone". It is answered through the history card's door and an answer only closes it. Tests in `test_worker_wall.py` cover the `python -c "open(...,'w')"` trial, a file changed twice, another copy changed or removed, a branch moved, the folder's history moved, a call inside the copy giving no card, and the card answered without undoing anything.
+3. **Resolving paths.** Every comparison in `folder.outside` resolves both sides with `_real`: the workspaces, the base, the copy and each named path. Tested with the review's junction trial (`mklink /J`).
+4. **The history check at start.** `teams.start` runs `look()` (`history_watch.before`) before it makes anything. It then hands `taken_in` only the `.git/worktrees/<name>` and `.worktrees/<name>` that this start made (`history_watch.taken_in(..., only=)`). The test plants a hook before the start and finds it still reported.
+5. **The whole job.** The dialog shows "The whole job", editable and capped at 200 letters, and Start needs it. The add-on refuses a sentence that is empty or over 200 letters after squeezing spaces. A Task's text is built only from that sentence and the jobs the Owner left in the dialog.
+6. **No base.** A worker is known from its Mission (`teams.worker_copy`), not from where its work seems to run. Its call is held:
+   - when its base is unknown
+   - when its base is outside its copy
+   - when its Workspace has no folder (`NoCopy`)
+   - when reading where it runs fails
+
+   Nothing else changed: other work still fails open on an error, as before.
+7. **Kept copies.** The team data gives `kept_files` for a merged copy that is still there (`history_copies.kept_files`). The pane names them, "Its copy was kept for files its history leaves out: …", and offers "Throw this away".
+8. **Keep the folder's version.** Refused unless the board says done. `--literal-pathspecs` was already on in `history._run`; a test with a file named `[ab].md` now proves it.
+9. **Edge cases.**
+   - A failed start never merges: it throws away only a copy with no saves and no unsaved work, and names any copy it kept in its refusal.
+   - "Merge what is done" skips a gone copy with the note "…'s copy is no longer there, so its work was not merged." and goes on.
+   - `teams.ended()` means done, stopped, or failed because the Task is gone. A parked Task (`blocked`, `triage`, `scheduled`, all read as failed) cannot be thrown away.
+
+Done when, run on 21 November 2026, last lines of the real output:
+1. pytest joybot-engine/tests: `2093 passed, 2 skipped in 889.48s (0:14:49)`.
+2. typecheck: no error printed. lint: `✖ 380 problems (0 errors, 380 warnings)`, the same count as before. vitest src/plugins/joybot: `Test Files 78 passed (78)`, `Tests 1141 passed (1141)`.
+3. The engine diff printed nothing.
+
+Please check:
+- The pane still offers "Throw this away" for any failed worker, as before: the existing test for a crashed worker expects it, and existing tests may not change. For a parked Task, which is most failed ones, the door refuses, and the pane shows its sentence: "… is still on this job, or may be set going again. Stop the team first." Hiding the button there would mean changing that test.
+- The wall is a second check, after the call. It sees, it does not stop, as the ruling says. A worker program that changes something and puts it back within one call is not seen.
+- The wall looks at each call of a worker: `git status` in the folder and in every other copy, before and after. With six workers in a large folder that is slow. It is not measured.
+- New file `worker_wall.py`. `history_watch.py` and `history_copies.py` were touched, outside the first file list.
+- `test_team_api.py::test_when_the_board_makes_no_tasks…` (from the first round) and the new `test_a_start_that_fails…` fail when run alone (`No module named 'joybot_owner_api'`). The module is loaded by earlier tests in the file, and both pass in the whole-file run and in the full run. This was there before. Not changed, since existing tests may not change.
+
+Not seen red before the code: the add-on's sentence test, the `[ab].md` test (it already passed), and the kept-files test on the add-on side. All the others failed first, including the three screen tests for item 7.
+
+Not run: the real app, `test:ui` (forbidden here), build.
+
 ### Send back 2 (21 November 2026, from review 018's re-check). The last
 
 Read `docs/process/briefs/018-review-a-session-becomes-a-boss.md`, "Re-check of send back 1" (commit `53a813120f` on the reviewer's branch, `room/018-review-of-016-reviewer-sonnet-high-mcxq`). Fix, test-first with the review's own trials:
@@ -298,6 +355,75 @@ Read `docs/process/briefs/018-review-a-session-becomes-a-boss.md`, "Re-check of 
 **Notes, no work:** the wall cannot see a change and its undoing within one call, ignored files such as `.env`, tags, stash, reflog, or anything outside the folder and its copies. Write this as a known limit in the report.
 
 First merge `origin/main` into your branch, keeping both send-back sections. `VERSION` stays 62. Done when is unchanged. Write "Report, send back 2" below this section. This is the second and last send-back.
+
+#### Report, send back 2
+
+Merged origin/main in (`8e23bf464d`), with both send-back sections kept. VERSION 62.
+
+Commits:
+- `963c9af088`: items 2, 4 and 5.
+- `871a15e1aa`: items 3 and 6.
+- `d125d07ee6`: item 1.
+- `ce038aaa9f`: a fix to `963c9af088`. The first full run failed one existing test, `test_folder_history.py::…[Set-Content -LiteralPath:.git/config x]`. My new helper `_place_of` had the same name as the history check's own and replaced it. Mine is now `_git_place`. No other name in the files I touched is defined twice (checked).
+
+What each item does:
+1. **The wall blames no one it cannot know** (`worker_wall.py`, rewritten).
+   - **Where it counts.** Each worker call marks itself as running in the store's settings (`wall_running:<copy>|<call>`) and notes when it ended (`wall_ended:<copy>`). Every worker's program reads the same store. After a call, a change counts only in the folder itself, and in a copy whose worker had no call running at any time since this call began. A sibling's branch tip is left out the same way.
+   - **The card's words.** "Something changed outside Frank's copy while it worked:", then what and where, then "If it was you or another Agent, nothing needs doing." and "Nothing was undone…". The worker's name comes from its own record (`staff.member`); its id stands in when that cannot be read.
+   - **The card's look.** `GET /approvals` marks a wall card with `wall: true`, and keeps `hold: true` so it is still answered through the history door, where an answer only closes it. On screen it has its own tag, "Outside its copy", and its own head, "Something changed outside <name>'s copy while it worked". No "Hidden history" tag or head.
+   - **One card per team** (`wall_card:<mission>`). Later changes join the open card (`Books.change_waiting_request`). With two workers' calls on it, the headline becomes "Something changed outside the workers' copies while they worked". Once the card is answered, the next change opens a new one. A card tells of its first 20 calls and counts the rest.
+   - **A look that takes too long.** All git runs of one look together get at most 10 seconds (`LOOK_MOST`; `history._run` takes a `timeout` now). When a look runs out of time or fails, the team's card says "The wall could not watch one of Frank's calls: looking took longer than 10 seconds."
+   - **A call refused before it ran** is not left counted as running (`guard.before_tool` tells the wall to forget it).
+   - **Tests** (`test_worker_wall.py`):
+     - two workers writing in their own copies at once raise no card
+     - a sibling's whole call inside a worker's call is not blamed
+     - a change in an idle sibling's copy still counts
+     - the Owner's edit gives one card without blame, and a later change joins it
+     - a new card after an answer
+     - a slow look says so
+     - a refused call is forgotten
+     - the list marks the card `wall`
+     - the cap on calls
+     - screen tests in `books/model.test.ts` and `books/api.test.ts` for the tag and head
+2. **The reader, the rest** (`folder._reaches_out`, `_shares`).
+   - **Home.** `-C`, `--git-dir`, `--work-tree` and a push or fetch target are read with every spelling of home that `_as_path` knows (`~`, `$HOME`, `${HOME}`, `%USERPROFILE%`, `$env:USERPROFILE` and the rest).
+   - **`-c` settings.** I chose an allow-list over a deny-list. `-c` passes only for `user.name`, `user.email`, `commit.gpgsign`, `core.quotepath`, `core.autocrlf`, `core.safecrlf`, `core.pager`, `init.defaultbranch`, `merge.conflictstyle`, `color.*` and `advice.*`. Any other `-c`, and `--config-env`, is held.
+   - **Shared state.** Held:
+     - `git tag` that is not a listing or a check
+     - `git stash` except `list`, `show`, `apply` and `create`
+     - `git gc`, `prune`, `repack`, `pack-refs`, `replace` and `notes`
+     - `git reflog expire` and `git reflog delete`
+     - `git remote` changes
+     - `git fetch` into a local place, like `push`
+   - **Tests.** Each of the review's examples is a case in `REACHING_OUT_TOO`. I moved `git stash` out of my own send-back-1 list of ordinary commands, because a bare `git stash` writes the shared list. In its place: `stash list`, `stash apply`, tag listings, `-c user.name` and `-c color.ui`.
+3. **`taken_in`.** It now remembers the earlier look plus only what is under the places this start made, not the whole fresh look. A hook planted between the look and `taken_in` is therefore new to the next look, which holds it. The test plants it from inside `make_copy`.
+4. **A Session through a link.** For work that is no worker's, `folder.outside` first checks every path as written, as before this job (`_outside_as_written`), and then as resolved. The review's trial (`Cakes\linkdir` a junction, a write beside the folder) is a test, for `write_file` and `echo >`: HELD.
+5. **`worker_copy`.** In `guard._outside_workspace`, a Task counts as a worker until the store has said it is not. A store read that fails holds the call. Tested with `database is locked`.
+6. **The two tests.** They now load the doors' board themselves (`doors_board()` in `test_team_api.py`). Each passes when run alone (`1 passed`, both).
+
+Done when, run on 21 November 2026, last lines of the real output:
+1. pytest joybot-engine/tests: `2136 passed, 2 skipped in 946.58s (0:15:46)`, after `ce038aaa9f`.
+2. typecheck: no error printed. lint: `✖ 380 problems (0 errors, 380 warnings)`, the same count as before. vitest src/plugins/joybot: `Test Files 78 passed (78)`, `Tests 1143 passed (1143)`.
+3. The engine diff printed nothing.
+
+Known limits of the wall, as the brief asks. It cannot see:
+- a change and its undoing within one call
+- an ignored file such as `.env` (`git status` does not list it)
+- tags, the list of stashes, or the reflog (it reads only `refs/heads`)
+- anything outside the folder and its copies, such as the Owner's home
+
+Also, by the ruling: a worker that writes into a sibling's copy while that sibling is also running goes unseen until the merge.
+
+Please check:
+- **The card's buttons.** It still shows the usual Approve and Decline, and both only close it. New words for those buttons would need a drawing.
+- **A crashed worker program.** Its running mark stays until two hours have passed (`STALE_S`, like the hand-offs). Until then, changes in its copy are not blamed on others.
+- **Store writes.** Every worker call now writes three or four store settings.
+- **The reader, still not held:** `git checkout -B`, `git symbolic-ref`, and `git push origin` when that remote is a local path set up earlier. The wall is the second line for these.
+- **Files touched outside the earlier list:** `books.py` (`change_waiting_request`), `history.py` (`timeout`), and in the plugin `books/api.ts`, `books/model.ts` and `i18n/en/approvals.ts`.
+
+Not seen red before the code: the cap on calls (written after the cap), and the wording change in my own owner's-edit test, which first expected one worker's name after a second worker joined. All the other new tests failed first.
+
+Not run: the real app, `test:ui` (forbidden here), build.
 
 ## Verification
 

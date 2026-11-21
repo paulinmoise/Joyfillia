@@ -10,6 +10,7 @@ import {
   canStop,
   costLabel,
   handedBack,
+  isFinished,
   lineLabel,
   pageLine,
   planningStopped,
@@ -171,6 +172,7 @@ export function Mission() {
             <Button onClick={() => goTo(SETTINGS)}>{text.page.changeBudgets}</Button>
           </div>
         )}
+        {page.team && !isFinished(mission.state) && <p className="max-w-[76ch] text-body font-semibold">{t.team.missionPage(lead.name)}</p>}
         {mission.state === 'failed' && <p className="text-body font-semibold">{text.page.failed}</p>}
         {mission.state === 'accepted' && <p className="max-w-[76ch] text-body font-semibold">{text.page.accepted(lead.name)}</p>}
         {/* A Mission that was sent back still shows its earlier Tasks below, so what its new Plan is doing is said here. */}

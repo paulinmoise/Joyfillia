@@ -149,9 +149,8 @@ def _owners_setting(key: str) -> str:
     environment = {name: value for name, value in os.environ.items() if name not in _history._ELSEWHERE}
     for scope in ("--global", "--system"):
         try:
-            done = subprocess.run(
-                [_history._PROGRAM, "config", scope, "--includes", "--get", key],
-                capture_output=True, timeout=_history._QUICK, env=environment, check=False,
+            done = _history._start_and_wait(  # stdin empty: see `_start_and_wait`
+                [_history._PROGRAM, "config", scope, "--includes", "--get", key], environment, _history._QUICK,
             )
         except (OSError, subprocess.TimeoutExpired):
             continue

@@ -606,10 +606,14 @@ def approvals(today_from: str = Query(...)) -> dict:
         waiting = books.requests(waiting=True, limit=_MAX_LIST)
         decided = books.requests(waiting=False, since=today_from, limit=_MAX_LIST)
         holds = books.holds()
+        walls = _part("worker_wall").cards(books)
     # `hold`, on a hold only: a card for what appeared in a folder's hidden history, answered
-    # through /history-holds and not by the engine.
+    # through /history-holds and not by the engine. `wall` too, on a card of the wall around a team's
+    # worker (`worker_wall`): answered the same way, and shown as its own kind of card.
     def listed(request: Any) -> dict:
-        return {**asdict(request), "hold": True} if request.id in holds else asdict(request)
+        if request.id not in holds:
+            return asdict(request)
+        return {**asdict(request), "hold": True, "wall": True} if request.id in walls else {**asdict(request), "hold": True}
 
     return {"waiting": [listed(request) for request in waiting], "decided": [listed(request) for request in decided]}
 
@@ -1133,7 +1137,7 @@ def _mission_fields(mission: Any) -> dict:
 def _task_fields(kept: Any, state: Any) -> dict:
     return {
         "position": kept.position, "title": kept.title, "agent": kept.agent, "kind": kept.kind, "what": kept.what,
-        "finish_line": kept.finish_line, "after": list(kept.after),
+        "finish_line": kept.finish_line, "after": list(kept.after), "copy": kept.copy, "copy_ended": kept.copy_ended,
         # None: the task board could not be read. Never a guess.
         "state": None if state is None else {
             "status": state.status, "started_at": state.started_at, "ended_at": state.ended_at, "result": state.result,
@@ -1151,7 +1155,42 @@ def _spent_fields(spent: Any) -> dict:
     }
 
 
-def _page(seen: Any, books: Any) -> dict:
+def _folders(store: Any) -> dict:
+    return {workspace.id: workspace.folder for workspace in store.workspaces() if workspace.folder}
+
+
+def _kept_after_merge(folder: str | None, kept: Any) -> list[str] | None:
+    """The files a merged worker's copy was kept for, while it is still there; None otherwise."""
+    if kept.copy_ended != "merged" or not folder:
+        return None
+    try:
+        return _part("history_copies").kept_files(folder, kept.copy)
+    except (ValueError, OSError):
+        return None
+
+
+def _team(seen: Any, folders: dict | None = None) -> dict | None:
+    """A team's Boss Session and its workers, each with its copy and how far it is. None for a Mission
+    a Boss planned. Only how far each is: the words a worker handed back are on the Mission's page. A
+    merged copy that was kept, for files its history leaves out, names them (`kept_files`)."""
+    if not any(kept.copy for kept, _ in seen.tasks):
+        return None
+    folder = (folders or {}).get(seen.mission.workspace_id)
+    return {
+        "boss_session": seen.mission.lead_session,
+        "workers": [
+            {
+                "position": kept.position, "agent": kept.agent, "title": kept.title, "copy": kept.copy,
+                "copy_ended": kept.copy_ended, "status": None if state is None else state.status,
+                "failed_reason": None if state is None else state.failed_reason,
+                "kept_files": _kept_after_merge(folder, kept),
+            }
+            for kept, state in seen.tasks
+        ],
+    }
+
+
+def _page(seen: Any, books: Any, folders: dict | None = None) -> dict:
     """One Mission as its page shows it: its Plan, each Task with its state, the Review's verdict,
     what it waits for, and what it cost."""
     return {
@@ -1161,6 +1200,7 @@ def _page(seen: Any, books: Any) -> dict:
         "tasks": [_task_fields(kept, state) for kept, state in seen.tasks],
         "review": None if seen.review is None else _task_fields(*seen.review),
         "verdict": None if seen.verdict is None else asdict(seen.verdict),
+        "team": _team(seen, folders),
         "cost": _spent_fields(books.cost(seen.mission.id)),
         # The rounds before this one, when the Owner sent the Mission back: kept as history.
         "earlier": [
@@ -1175,7 +1215,7 @@ def _page(seen: Any, books: Any) -> dict:
     }
 
 
-def _line(seen: Any) -> dict:
+def _line(seen: Any, folders: dict | None = None) -> dict:
     """One Mission as one line of the list: no Task's own words, only how far it is."""
     states = [state for _, state in [*seen.tasks, *([seen.review] if seen.review else [])] if state is not None]
     return {
@@ -1186,6 +1226,7 @@ def _line(seen: Any) -> dict:
         "tasks_done": sum(1 for _, state in seen.tasks if state is not None and state.status == "done"),
         "working": sorted({state.agent for state in states if state.status == "running"}),
         "reviewer": seen.mission.reviewer,
+        "team": _team(seen, folders),
     }
 
 
@@ -1245,9 +1286,9 @@ def list_missions(today_from: str = Query(..., description="Local midnight, as a
     """Every Mission that is not finished, whatever day it started on, then the ones that finished
     since `today_from`. A Task held back for a Budget is set going again here too, once it may run."""
     with _store() as store:
-        books, board, may_run = _mission_books(store), _board(), _may_run(store)
+        books, board, may_run, folders = _mission_books(store), _board(), _may_run(store), _folders(store)
         lines = [
-            _line(books.look(mission.id, board, may_run=may_run))
+            _line(books.look(mission.id, board, may_run=may_run), folders)
             for mission in books.list(limit=_MAX_LIST, finished_since=today_from)
         ]
     try:
@@ -1263,7 +1304,7 @@ def mission(mission_id: int) -> dict:
     for a Budget is set going again when that Budget is no longer reached."""
     with _store() as store:
         books = _mission_books(store)
-        return _page(_looked(books, mission_id, store), books)
+        return _page(_looked(books, mission_id, store), books, _folders(store))
 
 
 @router.post("/missions/{mission_id}/stop")
@@ -1274,7 +1315,7 @@ def stop_mission(mission_id: int) -> dict:
         books = _mission_books(store)
         if books.stop(mission_id, _board()) is None:
             raise HTTPException(status_code=404, detail=f"There is no Mission {mission_id}.")
-        return _page(_looked(books, mission_id, store), books)
+        return _page(_looked(books, mission_id, store), books, _folders(store))
 
 
 def _freshly_seen(books: Any, mission_id: int, store: Any) -> Any:
@@ -1288,9 +1329,15 @@ def _freshly_seen(books: Any, mission_id: int, store: Any) -> Any:
     return seen
 
 
+_A_TEAM = "Mission {n} is a team: its work is brought back with Merge what is done, in its Boss's Session."
+
+
 def _called(books: Any, mission_id: int, call: str) -> Any:
     """Keep the Owner's call, or answer 409 with why the Mission is not theirs to decide: its
-    Review has not ended, it failed or was stopped, or it was decided already."""
+    Review has not ended, it failed or was stopped, or it was decided already. A team is never
+    accepted or sent back: its work is merged."""
+    if books.is_team(mission_id):
+        raise HTTPException(status_code=409, detail=_A_TEAM.format(n=mission_id))
     try:
         return books.owners_call(mission_id, call)
     except _part("mission_books").NotYours as elsewhere:
@@ -1330,6 +1377,94 @@ def send_mission_back(mission_id: int, plan_as_text: bool = False) -> dict:
             as_text=plan_as_text,
         )
         return {"mission": _mission_fields(sent_back), "brief": brief}
+
+
+# ── a team: a Session becomes a Boss (brief 016) ────────────────────────────
+
+
+@router.post("/teams")
+def start_a_team(asked: dict = Body(...)) -> dict:
+    """The Owner pressed "Start N workers" in a Session: its Agent becomes the Boss, and each worker
+    starts on its job in its own copy of the Workspace's folder. Nothing else starts a team. With a
+    `line`, the folder's unsaved changes are saved first; without one, they refuse the team."""
+    teams = _part("teams")
+    workspace_id = asked.get("workspace_id")
+    if not isinstance(workspace_id, int) or isinstance(workspace_id, bool):
+        raise HTTPException(status_code=422, detail="A team belongs to a Workspace.")
+    with _store() as store, _refusals():
+        folder = _folder_of(store, workspace_id)
+        workspace = next(found for found in store.workspaces() if found.id == workspace_id)
+        names = _names(store)  # the workers are told the Boss by its id when no name can be read
+        books = _mission_books(store)
+        try:
+            mission, _ = teams.start(
+                asked, folder=folder, workspace=workspace, agents=set(_part("attach").agent_homes(_root())),
+                names=names, books=books, board=_board(), copies=_part("history_copies"), history=_part("history"),
+                # The history check looks first, so what appeared before the start is held; then it takes
+                # in only what Joyfillia's own copies made.
+                look=lambda: _part("history_watch").before(
+                    _part("books").Books(store), agent=asked.get("lead") or "", tool="team", unwatched=False,
+                    redact=lambda text: text, note=lambda *_: None,
+                ),
+                taken_in=lambda made: _part("history_watch").taken_in(_part("books").Books(store), workspace_id, only=made),
+            )
+        except teams.NoBoard:
+            raise HTTPException(status_code=503, detail=teams.NO_BOARD) from None
+        seen = _looked(books, mission.id, store)
+        return {"mission": _mission_fields(seen.mission), "team": _team(seen, _folders(store))}
+
+
+def _names(store: Any) -> dict:
+    """Each Agent's name, by its id. Empty when the staff cannot be read: then ids stand in."""
+    try:
+        return {member.agent_id: member.name for member in _staff(store).all()}
+    except Exception:
+        return {}
+
+
+def _a_team(books: Any, mission_id: int, store: Any) -> tuple[Any, str]:
+    """A team as it is now, and its Workspace's folder. 404 for no Mission, 409 for one a Boss planned."""
+    seen = _looked(books, mission_id, store)
+    if not books.is_team(mission_id):
+        raise HTTPException(status_code=409, detail=f"Mission {mission_id} is not a team.")
+    return seen, _folder_of(store, seen.mission.workspace_id)
+
+
+@router.post("/teams/{mission_id}/merge")
+def merge_what_is_done(mission_id: int) -> dict:
+    """The Owner pressed "Merge what is done": every worker the board says is done is merged into the
+    folder, one copy at a time. The first clash stops it and comes back with its worker; nothing that
+    is not done is merged."""
+    with _store() as store, _refusals():
+        books = _mission_books(store)
+        seen, folder = _a_team(books, mission_id, store)
+        return _part("teams").merge_done(seen, folder=folder, books=books, copies=_part("history_copies"), names=_names(store))
+
+
+@router.post("/teams/{mission_id}/keep-folders")
+def keep_the_folders_version(mission_id: int, asked: dict = Body(...)) -> dict:
+    """After a clash, the Owner pressed "Keep the folder's ...": the folder's version of each file the
+    clash named is written into that worker's own copy, and saved there. The folder is not touched;
+    the Owner then presses Merge what is done again."""
+    with _store() as store, _refusals():
+        books = _mission_books(store)
+        seen, folder = _a_team(books, mission_id, store)
+        return _part("teams").keep_folders(
+            seen, asked.get("position"), asked.get("paths"), folder=folder, copies=_part("history_copies"), names=_names(store),
+        )
+
+
+@router.post("/teams/{mission_id}/throw-away")
+def throw_a_workers_work_away(mission_id: int, asked: dict = Body(...)) -> dict:
+    """The Owner pressed "Throw this away" and then "Yes, throw it away": that worker's copy is removed
+    with its work. Refused unless `yes` is true itself, and while the worker's Task has not ended."""
+    with _store() as store, _refusals():
+        books = _mission_books(store)
+        seen, folder = _a_team(books, mission_id, store)
+        return _part("teams").throw_away(
+            seen, asked.get("position"), asked.get("yes"), folder=folder, books=books, copies=_part("history_copies"),
+            names=_names(store),
+        )
 
 
 @router.post("/missions/{mission_id}/plan")
