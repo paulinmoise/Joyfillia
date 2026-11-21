@@ -436,8 +436,6 @@ def _plan_run(agent: str, task: str, kwargs: dict[str, Any], books: Books | None
     """Count this turn as one run on the plan, or give the words that stop it when the day's limit
     is used up. Books that cannot be read stop nothing here: a run on the plan costs nothing."""
     try:
-        # Settings an earlier version wrote get the board rules first, so no turn on the plan stops for them.
-        plan_rules.bring_up_to_date(_folder())
         if not plan_rules.shut_in(_folder()):
             return plan_rules.NOT_SHUT_IN
     except Exception as error:
