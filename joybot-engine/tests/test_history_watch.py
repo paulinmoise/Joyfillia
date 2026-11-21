@@ -1192,3 +1192,25 @@ def test_a_look_ends_within_its_limit_even_when_ending_a_stuck_git_is_slow(calls
 
     assert time.monotonic() - started < watch.LOOK_MOST + 2 * watch.ENDING + 2
     assert watch.LOOK_MOST + 2 * watch.ENDING <= 10, "the look before a call keeps well inside the engine's 30 seconds"
+
+
+def test_a_call_is_held_when_putting_a_dangerous_setting_out_of_action_runs_out_of_time(books, cakes, agent_home, monkeypatch):
+    """Review 018 of 016c, the block: git slow on the put-aside step only. The call must not run with the
+    settings live (016c, send back 1)."""
+    history = part("history")
+    real_wait = history._start_and_wait
+
+    def slow_on_the_put_aside(command, environment, limit, **more):
+        if "--unset-all" in command:
+            raise subprocess.TimeoutExpired(command, limit)
+        return real_wait(command, environment, limit, **more)
+
+    tool_call("c1")
+    add_to_config(cakes / ".git" / "config", "[core]\n\tfsmonitor = evil.exe\n[alias]\n\tst = !evil\n")
+    monkeypatch.setattr(history, "_start_and_wait", slow_on_the_put_aside)
+
+    answer = guard.before_tool(tool_name="todo_list", args={}, session_id="s1", tool_call_id="c2")
+
+    assert answer == {"action": "block", "message": guard.COULD_NOT_CHECK}
+    [card] = waiting(books)
+    assert "fsmonitor" in card.detail["body"]

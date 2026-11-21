@@ -282,3 +282,12 @@ describe('SplitDialog, a worker named by its name', () => {
     expect(screen.queryByText(/not Members of/)).toBeNull()
   })
 })
+
+describe('SplitDialog, the Boss named as a worker', () => {
+  it('says the Boss is left out when the split names it', () => {
+    show({ job: 'Launch', workers: [...PROPOSAL.workers, { agent: 'stella', job: 'All of it', effort: 'hard' }] })
+
+    expect(rows()).toHaveLength(3)
+    expect(screen.getByText('Left out, Stella is the Boss.')).toBeTruthy()
+  })
+})

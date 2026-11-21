@@ -67,12 +67,18 @@ class _TooSlow(Exception):
     pass
 
 
+class _Failed(ValueError):
+    """A git of a look ended with an error: the wall would be blind there (016c, send back 1)."""
+
+
 def _git(where: str, deadline: float, *args: str) -> str:
     left = deadline - time.monotonic()
     if left <= 0:
         raise _TooSlow
     done = _history._run(where, *args, check=False, timeout=left, ending=ENDING)
-    return done.stdout.decode("utf-8", errors="replace") if done.returncode == 0 else ""
+    if done.returncode != 0:
+        raise _Failed(f"git {args[0]} failed in {where}")
+    return done.stdout.decode("utf-8", errors="replace")
 
 
 def _files(where: str, deadline: float, *, leave_out: str = "") -> dict[str, list]:
@@ -214,15 +220,18 @@ def after_call(books, key: str, *, worker: str, agent: str, tool: str, unwatched
     noted = _BEFORE.pop(key, None)
     if noted is None:
         return None
-    now = None
+    now, failed = None, False
     if noted["state"] is not None:
         try:
             now = state(noted["folder"], noted["own"])
+        except _Failed:
+            failed = True
         except (_TooSlow, ValueError, OSError):
             now = None
     try:
         if now is None:
-            told = f"The wall could not watch one of {worker}'s calls: looking took longer than {LOOK_MOST:g} seconds."
+            why = "git could not read the folder or a copy" if failed else f"looking took longer than {LOOK_MOST:g} seconds"
+            told = f"The wall could not watch one of {worker}'s calls: {why}."
             return _tell(books, noted, worker=worker, agent=agent, tool=tool, unwatched=unwatched, redact=redact, told=told, found=[])
         others = {_copy_id(where) for where in set(noted["state"]["copies"]) | set(now["copies"])}
         found = differences(noted["state"], now, _busy(books, others, noted["started"]))

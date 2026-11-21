@@ -82,6 +82,7 @@ export function SplitDialog({
   const [sentence, setSentence] = useState(() => proposal.job.slice(0, SENTENCE_MAX))
   const leftOut = proposed.filter(worker => worker.known && !may(worker.agent) && worker.agent !== boss.id).map(worker => named(worker.agent))
   const nobodyCalled = [...new Set(proposed.filter(worker => !worker.known).map(worker => worker.agent.trim()))]
+  const bossProposed = proposed.some(worker => worker.agent === boss.id)
   const [kept, setKept] = useState<Record<string, ThinksOn>>({})
   const [planUsable, setPlanUsable] = useState(true)
   const [folder, setFolder] = useState<Folder>('unknown')
@@ -262,6 +263,7 @@ export function SplitDialog({
 
       <Notes>
         {leftOut.length > 0 && <p>{text.leftOut(leftOut.join(', '), workspace.name)}</p>}
+        {bossProposed && <p>{text.bossLeftOut(boss.name)}</p>}
         {nobodyCalled.map(name => (
           <p key={name}>{text.nobodyCalled(name, workspace.name)}</p>
         ))}

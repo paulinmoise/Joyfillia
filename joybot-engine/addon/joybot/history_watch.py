@@ -507,7 +507,8 @@ def after(
 
 
 def ran_out() -> bool:
-    """Whether the last look in this thread could not read every config within `LOOK_MOST`."""
+    """Whether the last look in this thread could not finish within `LOOK_MOST`: a config not read, or
+    something not put out of action, in time."""
     return _CLOCK.ran_out
 
 
@@ -619,7 +620,10 @@ def _aside(item: tuple, folder: str, hold_id: str) -> dict:
             record["aside"] = True
     except _InTheWay as refused:
         record["why"] = str(refused)
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, subprocess.TimeoutExpired) as failed:
+        if isinstance(failed, subprocess.TimeoutExpired):
+            # The look could not finish: the call it was made for is held (016c, send back 1).
+            _CLOCK.ran_out = True
         lock = f"{path}.lock"
         record["why"] = (f"something Joyfillia did not make is in the way: {lock}" if os.path.lexists(lock)
                          else "it could not be moved or changed")

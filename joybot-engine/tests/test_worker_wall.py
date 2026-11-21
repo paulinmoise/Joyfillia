@@ -358,3 +358,22 @@ def test_the_walls_look_ends_within_its_limit_even_when_ending_a_stuck_git_is_sl
 
     assert time.monotonic() - started < 1.0 + 2 * wall.ENDING + 3
     assert look_most + 2 * wall.ENDING <= 12, "the wall keeps well inside the engine's 30 seconds"
+
+
+def test_a_worker_call_is_held_when_the_walls_git_fails(worker, cakes):
+    """Review 018 of 016c, should fix: a broken index in the real folder makes git fail. The wall would be
+    blind, so the call is held and the card says so (016c, send back 1)."""
+    (cakes / ".git" / "index").write_bytes(b"this is not an index")
+
+    answer = guard.before_tool(tool_name="write_file", args={"path": "pricing.html", "content": "x"}, tool_call_id="c1", session_id="s1")
+
+    assert answer == {"action": "block", "message": guard.COULD_NOT_CHECK}
+    [card] = [request for request in waiting(worker) if wall.HEADLINE in request.summary or "wall" in request.detail.get("body", "")]
+    assert "held" in card.detail["body"]
+
+
+def test_a_git_that_fails_is_a_look_that_could_not_be_made(cakes):
+    (cakes / ".git" / "index").write_bytes(b"this is not an index")
+
+    with pytest.raises(ValueError):
+        wall.state(str(cakes), str(mine(cakes)))

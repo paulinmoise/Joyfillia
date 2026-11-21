@@ -19,6 +19,7 @@ export const team = {
     planOff: 'Your plan is not signed in. Sign in on the AI accounts page, or choose On a key.',
     leftOut: (names: string, workspace: string) => `Left out, not Members of ${workspace}: ${names}.`,
     nobodyCalled: (name: string, workspace: string) => `Left out, no Member of ${workspace} is called ${name}.`,
+    bossLeftOut: (boss: string) => `Left out, ${boss} is the Boss.`,
     unsaved: 'Your folder has changes that are not saved. Starting saves them first, so every worker starts from them.',
     unsavedLine: 'Saved before the workers started',
     noHistory: 'This folder has no history yet.',
