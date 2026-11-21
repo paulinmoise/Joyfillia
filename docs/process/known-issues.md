@@ -165,3 +165,10 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** the look holds every new setting that is not on its short list (011), whoever wrote it. `remote.*.url` and `branch.*.remote` are not on the list.
 - **Fix:** none yet. Approve keeps the settings.
 - **Spot it early:** a card listing `remote.origin.url` right after an online copy was added.
+
+## An Agent still calls the Company by an earlier name (21 November 2026)
+
+- **Symptom:** on Home, Teta's last message reads "I'm Teta, an AI agent in your …Bot company", using an earlier name.
+- **Cause:** not in our code; a search of the add-on and the plugin finds it nowhere. Most likely the Agent's own words in the data folder (its persona or memory) were written before the rename. Not read, since the data folder is never read.
+- **Fix:** none yet. The Owner, or a guided step in the app, could rewrite each Agent's persona with the new name.
+- **Spot it early:** an Agent introducing itself.
