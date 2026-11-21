@@ -105,6 +105,26 @@ def respell_board_path(*, windows: bool | None = None) -> None:
         os.environ[_BOARD_DB_ENV] = path.as_posix()
 
 
+WIDE_BOARD = (
+    "I have not started. On your plan a Task runs only on Joyfillia's own board, where it can write to its own "
+    "folder and the board alone. This one is on another board."
+)
+
+
+def on_narrow_board(board_folder: Path) -> bool:
+    """Whether this board worker's board file lies right inside `board_folder`, Joyfillia's own board's
+    folder. The engine lets the plan's program write to the folder that holds the board file: for any
+    other board that may be the whole data folder (brief 021). A board worker that names no board
+    file is not on it either."""
+    named = os.environ.get(_BOARD_DB_ENV, "").strip()
+    if not named:
+        return False
+    try:
+        return Path(named).resolve().parent == board_folder.resolve()
+    except (OSError, ValueError):
+        return False
+
+
 def on_this_computer(name: str) -> bool:
     """Whether that program can be started here. Looks on the PATH; starts nothing."""
     return shutil.which(name) is not None

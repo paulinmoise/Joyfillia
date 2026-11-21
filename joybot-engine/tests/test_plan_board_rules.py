@@ -186,3 +186,49 @@ def test_the_plans_program_reads_the_settings(tmp_path, written):
 
     assert done.returncode == 0, done.stderr[-2000:]
     assert "hermes-tools" in done.stdout
+
+
+# ── a board Task on the plan runs only on Joyfillia's own board ───────────────
+
+
+@pytest.fixture
+def board_task(tmp_path, written, monkeypatch):
+    """A board worker of an Agent on the plan, with the settings up to date and the boards in a temporary home."""
+    guard = part("guard")
+    monkeypatch.setattr(guard, "_folder", lambda: tmp_path)
+    monkeypatch.setenv("HERMES_KANBAN_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_j023")
+    return guard
+
+
+def test_a_board_task_on_joyfillias_board_runs_on_the_plan(board_task, tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_KANBAN_DB", (tmp_path / "home" / "kanban" / "boards" / "joyfillia" / "kanban.db").as_posix())
+
+    assert board_task._plan_run("keza", "t_j023", {}, None) is None
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        "kanban.db",  # Hermes's first board: its folder is the whole data folder
+        "kanban/boards/other/kanban.db",
+        "kanban/boards/joyfillia/workspaces/kanban.db",
+        "kanban/boards/joyfillia/../../../kanban.db",
+    ],
+)
+def test_a_board_task_anywhere_else_does_not_start_on_the_plan(board_task, tmp_path, monkeypatch, where):
+    monkeypatch.setenv("HERMES_KANBAN_DB", str(tmp_path / "home" / where))
+
+    assert board_task._plan_run("keza", "t_j023", {}, None) == plan.WIDE_BOARD
+
+
+def test_a_board_task_with_no_board_named_does_not_start_on_the_plan(board_task, monkeypatch):
+    monkeypatch.delenv("HERMES_KANBAN_DB", raising=False)
+
+    assert board_task._plan_run("keza", "t_j023", {}, None) == plan.WIDE_BOARD
+
+
+def test_a_session_on_the_plan_is_not_asked_about_any_board(board_task, monkeypatch):
+    monkeypatch.delenv("HERMES_KANBAN_DB", raising=False)
+
+    assert board_task._plan_run("keza", "", {}, None) is None

@@ -77,6 +77,15 @@ def _folder() -> Path:
     return brain_root(_home()) / ADDON_NAME
 
 
+def _board_folder() -> Path:
+    """The folder of Joyfillia's own board, the only one a Task on the plan may run on."""
+    from hermes_cli import kanban_db
+
+    from .board import BOARD
+
+    return kanban_db.board_dir(BOARD)
+
+
 def _agent() -> str:
     from . import agent_id_for
 
@@ -434,6 +443,12 @@ def _plan_run(agent: str, task: str, kwargs: dict[str, Any], books: Books | None
     except Exception as error:
         _note("read the settings of the plan's program", error)
         return plan_rules.NOT_SHUT_IN
+    try:
+        if task and not plan_rules.on_narrow_board(_board_folder()):
+            return plan_rules.WIDE_BOARD
+    except Exception as error:
+        _note("find the board of a Task on the plan", error)
+        return plan_rules.WIDE_BOARD
     if books is None:
         return None
     try:
