@@ -252,3 +252,31 @@ Then stop for the orchestrator's yes. Done when is unchanged. This is the first 
 - Settings written equal `main`'s; `shut_in` as on `main`.
 
 **Risks.** A wrapper `.cmd` passes `%*` through `cmd.exe`: an `&`, `|`, `<` or `>` in an argument outside quotes would break it (the engine's arguments hold none today); the stand-in test pins this. If the starter is missing or out of date, board Tasks on the plan refuse to start; Sessions are not affected. The engine's server calls tools through `handle_function_call`, which may run tool hooks; the prototype calls the board tools directly. Not checked yet: the build dispatches the same way as the engine's server if hooks run there.
+
+## Send back 2 (21 November 2026, from review 024)
+
+Read "Report" in `docs/process/briefs/024-review-plan-tasks-own-board.md` on review 024's branch. Fix, test-first, each with a test that fails on `a3f0d857bf`:
+
+1. **The guard must act on the small server's calls, whatever the engine loads.**
+   - Plugin discovery in the server's process depends on its environment (`hermes_cli/plugins.py:396`: a safe worker or suppressed discovery loads nothing). The review's trial loaded no Joyfillia hook.
+   - The small server is Joyfillia's own. Before it runs `kanban_complete` or `kanban_block`, it calls Joyfillia's guard itself, as the hook would, and refuses when the guard refuses.
+   - If the guard cannot be loaded or raises, the call is refused (fail closed).
+   - A test without mocking `handle_function_call`: a stopped Mission's Task, a reached Budget and a read-only Agent are refused through the server.
+2. **A plan Task must not be able to write the board's database.**
+   - For a board Task the starter adds `-c sandbox_workspace_write.writable_roots=[]`, after the engine's own setting. The small server runs outside the sandbox, so the Task still reports done.
+   - Show, with the real plan program, that the later setting replaces the engine's. The review did not check this. If it does not replace it, stop and report.
+3. **A board Task's own folder must be Joyfillia's.** Before a board Task's turn on the plan, the guard refuses one whose folder is not a `dir` folder under Joyfillia's Task folders, with a plain sentence for the Owner. Cover a Task made by `kanban_create` with any `workspace_path`.
+4. **Hardening:** the starter tests the flag without expanding its value as a command.
+
+**Done when**, in place of items 1 to 3 of the original:
+- **On the real board,** one Mission with a Boss on a key and one Task for Frank on the plan:
+  - the Task reports done;
+  - the captured launch line shows no writable root but the Task's own folder, and the network off;
+  - a write to the board's `kanban.db` from the Task is refused;
+  - a write into another Task's folder is refused.
+- **Also on the real board,** a `kanban_complete` from a plan Task whose Mission was stopped is refused by Joyfillia's guard. A test may stand in for this if a real stop cannot be timed; say which.
+- A plan Session still answers.
+
+Items 4 and 6 of the original Done when stand: the full add-on suite passes and the engine check prints nothing.
+
+The review's notes stay notes: write them in "Report". This is the second and last send-back. A third failure comes to the orchestrator.
