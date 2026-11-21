@@ -172,3 +172,16 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** not in our code; a search of the add-on and the plugin finds it nowhere. Most likely the Agent's own words in the data folder (its persona or memory) were written before the rename. Not read, since the data folder is never read.
 - **Fix:** none yet. The Owner, or a guided step in the app, could rewrite each Agent's persona with the new name.
 - **Spot it early:** an Agent introducing itself.
+
+## Two boards may run twice as many Tasks at once (21 November 2026)
+
+- **Symptom:** once Joyfillia's own board exists (023), old Missions on the first board and new ones on Joyfillia's can together run more Tasks at once than the dispatcher's limit.
+- **Cause:** the engine counts its limit per board.
+- **Fix:** none yet. It matters only while old Missions still run.
+- **Spot it early:** more plan or key turns at once than the limit, with Missions of both kinds open.
+
+## A change to Missions shows only after the engine restarts
+
+- **Symptom:** a new add-on is installed, yet a Mission started from the app still behaves the old way.
+- **Cause:** Session turns, a Plan's hand-over and the Mission page run inside the engine's gateway, which loaded the add-on when it started. Only board Task workers load the add-on fresh.
+- **Fix:** close the app, check that Approvals is empty, `gateway stop`, start the app.
