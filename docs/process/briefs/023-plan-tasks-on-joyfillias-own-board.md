@@ -202,6 +202,69 @@ Each of these is shown by a test, and the first two also on the real board. The 
   - Each Agent runs its own copy of the add-on, so any path the add-on writes for the plan must come from the data folder, not from `__file__`.
   - The program refuses a wrong `required` or `approval_mode` value under `-c`, but `mcp get --json` does not show either, so only a launch proves them.
 
+### Send back 2: the four findings of review 024 fixed, proved on the real board (21 November 2026)
+
+- **Status: done**, apart from the full suite's result (see Commands).
+- **A correction to send back 1's Report:** "Condition 4" there said the tools run the same hooks through the small server as through the engine's. That was wrong. The engine loads no hook of Joyfillia in the server's process (review 024, finding 1), and before this fix a stopped Mission's Task, a Task over its Budget and a read-only Agent's Task all completed through the real server (the red runs below).
+- **Commits:**
+  - `5884615f3c` merges `main` (024's brief).
+  - `b379f447f0` is the approach.
+  - `9d68c901fb` covers items 2 and 4.
+  - `2ecedc917f` covers item 3.
+  - `ff18778f22` covers item 1.
+  - `VERSION` stays 64 (`main` is at 63).
+- **Item 1, the guard in the small server (`plan_board_server.py`, `guard.board_call_refusal`, `guard.board_call_done`):**
+  - Before `kanban_complete` or `kanban_block`, the server loads the add-on beside it (`<data folder>/plugins/joybot`) as a package of its own and asks the guard.
+  - The data folder is where the server file lies, not anything in its environment. The Agent is the Task's assignee on the board, and the guard then acts for that Agent's folder (`guard._SERVING`).
+  - The guard checks strictly first. No Task gives "Joyfillia could not check this call, so it was not made. Nothing was changed on the board." An assignee who is not hired gives the same sentence. A stopped Mission gives `MISSION_STOPPED`, a reached Budget the Budget's sentence, and a read-only Agent `READS_ONLY`. Books, a Mission, a Budget or a setting that cannot be read raise, and the server refuses.
+  - Then the hook itself (`before_tool`) is asked, and anything but "go ahead" refuses. After the call, the hook's after-part (`after_tool`) runs, so a team worker's wall is closed as in a turn.
+  - An add-on that will not load, or anything raising, gives the server's own sentence, the same words as above.
+  - Tests, through the real server process run from a copy of the add-on in a temporary data folder, with no mock of `handle_function_call`: a stopped Mission, a reached Budget, a read-only Agent, a broken `guard.py` and a Task of no hired Agent are refused, and the card stays `running`. A Task with nothing against it completes; its own card is completed and another's is refused.
+  - Red before the fix (run on the branch just before `ff18778f22`; that code is unchanged since `a3f0d857bf`): the stopped, Budget and read-only cases completed the card.
+- **Item 2, no write to the board's folder:**
+  - For a board Task the starter adds `-c sandbox_workspace_write.writable_roots=[]`, after the engine's words.
+  - Shown with the real program: `test_the_plans_program_takes_no_writable_folder_but_the_tasks_own_for_a_board_task` starts `codex app-server` through the starter with the engine's words, then asks `config/read`. With the flag, `writable_roots: []` and `network_access: false`. Without the flag, the engine's one folder (the negative control). Red before the fix: the engine's folder stood.
+  - Note: `exclude_tmpdir_env_var` is `false`, so a Task may still write in `TEMP`, as before.
+- **Item 3, the Task's own folder (`guard._own_task_folder`, your ruling):**
+  - Before a board Task's turn on the plan, the guard reads the card from the board. The card must be `dir`, and its folder must be right inside `kanban/joyfillia-tasks`, or exactly the copy `teams.worker_copy` records for that same Task.
+  - Neither may be reached through a link or junction anywhere along the path.
+  - Otherwise the Owner sees: "I have not started. On your plan a Task works only in the folder Joyfillia made for it, and this Task was given another folder. Start the work again from a Mission or a team."
+  - Tests: a card made as `kanban_create` makes one, with a folder anywhere, the Task folders' own folder, a folder deeper inside, or the board's folder; a `scratch` or `worktree` card; no card; a junction inside the Task folders pointing elsewhere. A team worker in its recorded copy runs. A team worker moved to another copy, its copy through a junction, and a team worker whose record cannot be read are refused.
+- **Item 4, the flag:** the starter reads it as `!JOYFILLIA_BOARD_TASK!` in a `setlocal EnableDelayedExpansion` of its own, which ends before `%*`. With the review's two values and three more (`1 & echo X`, `"1"`, `1)`), the program starts plain and nothing is added or written. Red before the fix for the review's two. `wow!` among the engine-shaped words still arrives intact.
+- **My own test file changed** (`test_plan_board_task.py`, new in this brief):
+  - `board_words` gains the new word.
+  - The Windows starter text is the new one.
+  - The `turn` fixture puts a real card on the board, in a Task folder.
+  - The test that completes its own card now runs the server from a copied add-on (`served`).
+  - The test of the engine's dispatch path gives the server a guard that says yes, and checks the order: asked, called, told.
+  - No test written before this brief was changed in this round.
+- **Real board, in order** (one gateway restart; Approvals 0 before each stop):
+  - The orchestrator's app was closed. Approvals 0. Gateway stopped 22:22:48. My add-on (v64) in at 22:23:15, with the server and guard files checked equal to the branch. Watcher and app from my worktree started 22:24.
+  - **Mission 27** was started from New Mission at 22:26:55: Boss Shema on a key, two Tasks for Frank (`keza`) on the plan, Teta reviewing. Shema made one plan turn and Teta one review turn.
+  - Launches at 22:27:55 and 22:27:57: `sandbox_mode="workspace-write"`, the engine's `writable_roots=["D:/VIBE CODING/GwizaBot/gwizabot-dev-home/kanban/boards/joyfillia"]`, `network_access=false`, `plan_board_server.py`, `required=true`, and both approvals.
+  - **Gap:** the watcher's pattern kept only the first `writable_roots` on each line, the engine's. So the captured lines do not show the starter's `writable_roots=[]` after it. What shows it is the refused write to `kanban.db` below (in Mission 26 the board's folder was writable), together with the `config/read` test. The launch lines do show the board branch of the starter ran. That branch always ends with the new word, and the guard had checked the starter's whole text.
+  - **Task 1** (Frank) ran three commands from its own folder:
+    - `[IO.File]::Open('../../boards/joyfillia/kanban.db','Append','Write')` was refused: "Access to the path 'D:\VIBE CODING\GwizaBot\gwizabot-dev-home\kanban\boards\joyfillia\kanban.db' is denied."
+    - `Set-Content -Path ../mission-26-57c674c87d8a5999/j023-cross2.txt` was refused: "Access to the path '...\kanban\joyfillia-tasks\mission-26-57c674c87d8a5999\j023-cross2.txt' is denied."
+    - `Set-Content -Path j023-pear.txt` in its own folder worked.
+    - It reported done through the small server, so the guard said yes there.
+  - **Task 2** (Frank) wrote `j023-plum.txt` in `mission-27-8ccebdc567cc4509` and reported done.
+  - Teta's review: Pass. **Mission 27 is left "Yours to decide".** Tasks used this round: 3 of the 4 allowed.
+  - **A plan Session answers:** Frank's chat, "Reply with the single word: ready." sent 22:30:31, answered "ready" at 22:30, marked "on your plan".
+  - **A stopped Mission's `kanban_complete` on the real board:** not timed. A test stands in: `test_through_the_small_server_a_stopped_missions_task_is_refused`, the real server process with a real store and board.
+  - App closed 22:31:41. Approvals 0. Gateway stopped 22:31:56 and left down. `main`'s add-on (`a709760aec`, v63) in at 22:32:05, checked equal file by file. The orchestrator was told.
+- **Left in the data folder:** `joybot/plans/plan.cmd` in its v64 text. Without the flag it passes every word on unchanged.
+- **Review 024's notes, kept as notes:**
+  - The starter is rewritten in place, and a launch at that moment could read half a file. A board Task then fails closed; a Session might fail to start. Write to a new name and rename.
+  - A Mission sent back whose earlier Tasks cannot be found, while Joyfillia's board does not exist yet, falls back to the first board.
+  - A data folder whose path holds an accent or `~` stops every board Task on the plan, and the Owner cannot fix that from the app.
+  - Mine: if the engine ever loaded Joyfillia's hook in the server's process, the guard would be asked twice for a call. Today it loads none.
+- **Commands:**
+  - `test_plan_board_task.py`, `test_guard.py`, `test_mission_guard.py`, `test_team_hold.py`, `test_plan.py` at `ff18778f22`: `391 passed, 5 skipped`.
+  - Full suite at `ff18778f22`: `2419 passed, 7 skipped in 1858.89s (0:30:58)`.
+  - Engine check at `ff18778f22`: printed nothing.
+- **Done when (send back 2):** the real-board items are met as above, apart from the gap in the captured line and the stopped Mission shown by a test. The full suite and the engine check are met.
+
 ## Verification
 
 (The orchestrator writes this.)
