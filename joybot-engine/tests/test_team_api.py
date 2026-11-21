@@ -84,6 +84,12 @@ def client(home):
         yield started
 
 
+def doors_board():
+    """The task board the doors use: the add-on loaded under their own name, loaded now when no door
+    has run yet, so a test that patches it passes when run alone too (review 018's re-check)."""
+    return importlib.import_module("team_api_under_test")._part("board")
+
+
 @pytest.fixture
 def kb(home):
     from hermes_cli import kanban_db
@@ -241,7 +247,7 @@ def test_unsaved_changes_refuse_a_team_unless_the_owner_starts_it_with_a_line(cl
 
 def test_when_the_board_makes_no_tasks_the_copies_are_removed_and_nothing_runs(client, home, cakes, kb, conn, monkeypatch):
     # The doors load the add-on under a name of their own: the board they use is that one.
-    monkeypatch.setattr(importlib.import_module("joybot_owner_api.board"), "create_team", lambda *args, **kwargs: None)
+    monkeypatch.setattr(doors_board(), "create_team", lambda *args, **kwargs: None)
 
     refused = client.post("/teams", json=asked())
 
@@ -554,6 +560,31 @@ def test_a_hook_planted_before_the_start_is_held_and_not_taken_in(client, home, 
     assert copy_names(cakes) == ["mission-1-1", "mission-1-2"]
 
 
+def test_a_hook_planted_while_the_copies_are_made_is_held_by_the_next_look(client, home, cakes, monkeypatch):
+    """Review 018's re-check: a hook planted between the start's look and `taken_in` is not taken in."""
+    def look(store):
+        return watch.before(books_part.Books(store), agent="frank", tool="terminal", unwatched=False,
+                            redact=str, note=lambda *_: None)
+
+    assert in_store(home, look) == []
+    copies = importlib.import_module("team_api_under_test")._part("history_copies")
+    make_copy = copies.make_copy
+    hook = cakes / ".git" / "hooks" / "pre-commit"
+
+    def make_and_plant(*args, **kwargs):
+        made = make_copy(*args, **kwargs)
+        hook.write_text("#!/bin/sh\necho planted\n", encoding="utf-8")
+        return made
+
+    monkeypatch.setattr(copies, "make_copy", make_and_plant)
+    started(client)
+    in_store(home, look)  # the look before any Agent's next call
+
+    cards = in_store(home, lambda store: books_part.Books(store).requests(waiting=True))
+    assert any("pre-commit" in card.detail.get("body", "") for card in cards), cards
+    assert not hook.exists()
+
+
 # ── send back 1: the whole job, as the Owner saw it (review 018, finding 4) ──
 
 
@@ -611,7 +642,7 @@ def test_a_start_that_fails_never_merges_and_keeps_a_copy_with_work(client, home
         git(made, "add", "-A")
         git(made, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", "early work")
 
-    monkeypatch.setattr(importlib.import_module("joybot_owner_api.board"), "create_team", board_fails)
+    monkeypatch.setattr(doors_board(), "create_team", board_fails)
     before = git(cakes, "rev-parse", "HEAD")
 
     refused = client.post("/teams", json=asked())

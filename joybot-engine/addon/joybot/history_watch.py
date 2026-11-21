@@ -669,12 +669,21 @@ def taken_in(books, workspace_id: int, only: list[str] | None = None) -> None:
     items = _items(now)
     if only is not None:
         places = [os.path.normcase(os.path.abspath(place)) for place in only]
-        made = {item for item in items if any(
-            os.path.normcase(os.path.abspath(item[1])) == place
-            or os.path.normcase(os.path.abspath(item[1])).startswith(place + os.sep) for place in places)}
+
+        def under(path: str) -> bool:
+            spelled = os.path.normcase(os.path.abspath(path))
+            return any(spelled == place or spelled.startswith(place + os.sep) for place in places)
+
+        made = {item for item in items if under(item[1])}
         known = (set() if memory is None else _known(memory) & items) | made
         memory = memory or {}
-        _remember(books, workspace_id, _with(now, known=known, pending=memory.get("pending", {}), last=memory.get("last", "")))
+        # What is remembered as seen is the earlier look plus the places made, not the whole fresh look:
+        # anything else that appeared meanwhile is new to the next look, which holds it (review 018's re-check).
+        seen = {**now}
+        for part in ("files", "settings", "unreadable", "pointers"):
+            earlier = memory.get(part, {})
+            seen[part] = {**earlier, **{path: value for path, value in now.get(part, {}).items() if under(path)}}
+        _remember(books, workspace_id, _with(seen, known=known, pending=memory.get("pending", {}), last=memory.get("last", "")))
         return
     own = os.path.normcase(os.path.join(os.path.abspath(workspace.folder), ".git")) + os.sep
     made = {item for item in items if os.path.normcase(os.path.abspath(item[1])).startswith(own)}
