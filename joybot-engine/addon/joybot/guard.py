@@ -432,6 +432,32 @@ def _thinks_on_plan() -> bool:
         return False
 
 
+def _agent_settings() -> dict:
+    from .attach import read_settings
+
+    return read_settings(_home())
+
+
+def _board_task_refusal() -> str | None:
+    """Why a board Task's turn on the plan may not start, or None (brief 023). Every word on the
+    program's launch line must be plain, the Task must be on Joyfillia's own board, and the Agent's
+    program must be Joyfillia's starter as written. A check that cannot be made refuses."""
+    try:
+        board_folder = _board_folder()
+        if not plan_rules.launch_plain(board_folder):
+            return plan_rules.NOT_PLAIN
+        if not plan_rules.on_narrow_board(board_folder):
+            return plan_rules.WIDE_BOARD
+    except Exception as error:
+        _note("find the board of a Task on the plan", error)
+        return plan_rules.WIDE_BOARD
+    try:
+        return plan_rules.board_launch_refusal(_folder(), _agent_settings(), board_folder)
+    except Exception as error:
+        _note("check how a Task on the plan starts its program", error)
+        return plan_rules.NO_BOARD_STARTER
+
+
 def _plan_run(agent: str, task: str, kwargs: dict[str, Any], books: Books | None) -> str | None:
     """Count this turn as one run on the plan, or give the words that stop it when the day's limit
     is used up. Books that cannot be read stop nothing here: a run on the plan costs nothing."""
@@ -441,12 +467,10 @@ def _plan_run(agent: str, task: str, kwargs: dict[str, Any], books: Books | None
     except Exception as error:
         _note("read the settings of the plan's program", error)
         return plan_rules.NOT_SHUT_IN
-    try:
-        if task and not plan_rules.on_narrow_board(_board_folder()):
-            return plan_rules.WIDE_BOARD
-    except Exception as error:
-        _note("find the board of a Task on the plan", error)
-        return plan_rules.WIDE_BOARD
+    if task:
+        stopped = _board_task_refusal()
+        if stopped:
+            return stopped
     if books is None:
         return None
     try:

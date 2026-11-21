@@ -1056,7 +1056,8 @@ def test_the_page_shows_both_programs_and_that_every_agent_thinks_on_a_key(clien
     assert body["new_agents"] == "key"
 
 
-def test_an_agent_is_put_on_the_plan_and_goes_back_to_the_model_it_had(client, root, programs):
+def test_an_agent_is_put_on_the_plan_and_goes_back_to_the_model_it_had(client, root, programs, monkeypatch):
+    monkeypatch.setattr(api._part("plan"), "plan_starter_or_none", lambda folder: None)
     thinking_on_a_key(root, "default")
     home = thinking_on_a_key(root, "frank")
 
@@ -1357,6 +1358,7 @@ def test_a_limit_of_runs_that_is_nonsense_changes_nothing(client):
 def test_read_only_for_an_agent_on_the_plan_is_its_programs_own_lock(client, root, programs, monkeypatch):
     plan = api._part("plan")
     monkeypatch.setattr(plan, "reads_only_starter", lambda folder: str(folder / "plans" / "reads-only.cmd"))
+    monkeypatch.setattr(plan, "plan_starter_or_none", lambda folder: str(folder / "plans" / "plan.cmd"))
     monkeypatch.setattr(plan, "write_settings", lambda folder: folder)
     home = thinking_on_a_key(root, "frank")
     client.put("/agents/frank/thinks", json={"on": "plan"})
@@ -1367,7 +1369,7 @@ def test_read_only_for_an_agent_on_the_plan_is_its_programs_own_lock(client, roo
     assert client.get("/agents/frank/reads-only").json()["reads_only"] is True
 
     client.put("/agents/frank/reads-only", json={"reads_only": False})
-    assert "codex_bin" not in model_of(home)
+    assert model_of(home)["codex_bin"] == str(root / "joybot" / "plans" / "plan.cmd")
 
 
 def test_an_agent_set_to_read_only_keeps_that_when_it_is_put_on_the_plan(client, root, programs, monkeypatch):
