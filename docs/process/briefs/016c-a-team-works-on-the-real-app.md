@@ -176,6 +176,31 @@ Read `docs/process/briefs/018-review-a-session-becomes-a-boss.md`, "Review of 01
 
 The review's other notes stay notes; write them in "Report". In this branch, `VERSION` stays 63. Done when is unchanged, but with no new team run on the real app unless the fix changes what a worker meets. This is the first of at most two send-backs.
 
+## Send back 1: report
+
+**Commits:** `cf0209e6d4` merges `origin/main` at `51057bde55` (clean; the send-back section kept), `96be31f369` the fix, `a244b212bf` a regression of fix 2 put right, together with the stuck git in a new test now sleeping 15 s instead of 60. `VERSION` stays 63. Not pushed.
+
+**Fixes**, each test first, with the review's own trials; each new test was seen to fail first:
+1. **The block.** In `history_watch._aside`, a time-out while putting a setting out of action now sets `ran_out`, so `_look_before` holds the call. Test `test_a_call_is_held_when_putting_a_dangerous_setting_out_of_action_runs_out_of_time`: `core.fsmonitor` and an alias are planted, and git is slow on `--unset-all` only. Before the fix the guard answered `None`; now it answers `COULD_NOT_CHECK`, and the card names `fsmonitor`.
+2. **The should-fix.** `worker_wall._git` raises `_Failed`, a kind of `ValueError`, when git ends with an error, so the look counts as not made. Before the call, the call is held and the team's card says "held". After the call, the card now says "git could not read the folder or a copy" instead of "took longer than 10 seconds". Tests: `test_a_worker_call_is_held_when_the_walls_git_fails` (a broken `.git/index` in the real folder, then a worker's `write_file`) and `test_a_git_that_fails_is_a_look_that_could_not_be_made`.
+   The first full run after fix 2 gave `1 failed, 2252 passed, 2 skipped`: `test_team_hold.py::test_a_worker_in_its_copy_still_works_freely_with_its_task_known` was held with `COULD_NOT_CHECK`. Its Workspace folder has no history at all, so every git of the wall failed. Before, the wall saw nothing there and let the call run. Now `worker_wall.state` returns an empty look for a folder with no `.git` of its own (no copies, `here` is `no_history`) without running git. If a history goes away between two looks, `here` changes and the card should say so; that is from reading `_changed_places`, not from a test. New test `test_a_folder_with_no_history_has_nothing_to_watch`, seen red first. The existing test was not changed.
+3. **The Boss.** When the split names the Boss, the dialog says "Left out, Stella is the Boss." Test `says the Boss is left out when the split names it`: seen red with the line taken out, green with it.
+
+**Done when** (1 unchanged; no new team run, because what a worker meets changes only on a failing or slow git):
+2. The full add-on suite at `a244b212bf`: `2254 passed, 2 skipped in 2205.70s (0:36:45)`, exit 0. The tests that fail the way the review's trials did are in "Fixes".
+3. `pnpm run typecheck`: exit 0. `pnpm run lint`: `0 errors, 380 warnings`, none in a file I changed. `vitest run --project ui src/plugins/joybot`: `Test Files 80 passed (80)`, `Tests 1167 passed (1167)`. All three re-run at `a244b212bf`.
+4. `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` printed nothing (exit 0).
+
+**The review's notes**, kept as notes:
+- A plain exception in `_look_before` or `_wall_before`, and a store error in the wall, still fail open (noted, the call runs). Only a look that runs out of time, a put-aside that runs out of time, or a wall git that fails holds the call. For `known-issues.md`.
+- The walk through a folder's tree and the hashing have no time limit; only git has. A huge tree that is not ignored can push the check toward the engine's 30 s. The cost with six workers is not measured.
+- The history look's 6 s is shared by every Workspace in one look, and it holds ordinary Agents too: under heavy load an Agent may be told "could not check" more often. Worth watching on the real app.
+- Worst case before a call: about 6 + 2 s (history) plus 10 + 2 s (wall) plus the walk.
+- On the history path the Agent gets `COULD_NOT_CHECK`, and the card is the history card that says "took too long to read". On the wall path the team's card says "held".
+- Dialog: two Agents with the same display name pick the first in the list. The same Agent proposed twice (by id and by name) gives two rows, and the door then refuses the duplicate at Start, as before 016c. Agents whose names differ only in capitals are mixed up.
+- New with this send-back: while a copy is being removed (thrown away or merged), another worker's wall git can fail on it, and that worker's call is held once. It says so and the Agent tries again.
+- Still standing from the first report: I deleted the hook logs of rounds 1 and 2.
+
 ## Verification
 
 (The orchestrator writes this.)
