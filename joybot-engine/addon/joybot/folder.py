@@ -794,7 +794,7 @@ def _local_target(word: str, base: str) -> bool:
     return "://" not in word and "@" not in word and os.path.isdir(os.path.join(base, word))
 
 
-def _place_of(word: str, where: str) -> str:
+def _git_place(word: str, where: str) -> str:
     """The whole path a place given to git names, with the Owner's home in any of its spellings."""
     return _real(_as_path(word, where) or os.path.normpath(os.path.join(where, word)))
 
@@ -841,9 +841,9 @@ def _reaches_out(command: _Command, base: str, copy: str) -> bool:
             index += 1
             value = words[index]
         if flag == "-C":
-            where = _place_of(value, where)
+            where = _git_place(value, where)
         elif (
-            (flag in ("--git-dir", "--work-tree") and not inside(_place_of(value, where), copy))
+            (flag in ("--git-dir", "--work-tree") and not inside(_git_place(value, where), copy))
             or flag == "--config-env"
             or (flag == "-c" and not _safe_setting(value))
         ):
