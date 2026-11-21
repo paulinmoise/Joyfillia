@@ -185,3 +185,10 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Symptom:** a new add-on is installed, yet a Mission started from the app still behaves the old way.
 - **Cause:** Session turns, a Plan's hand-over and the Mission page run inside the engine's gateway, which loaded the add-on when it started. Only board Task workers load the add-on fresh.
 - **Fix:** close the app, check that Approvals is empty, `gateway stop`, start the app.
+
+## The wall can be pointed at another history (21 November 2026)
+
+- **Symptom:** none seen. Found while checking 016c's send back 2.
+- **Cause:** the wall checks only that the Workspace's folder has a `.git`. A worker's script could replace that `.git` with a file pointing at another history. Git would then answer about that one, and the wall would see no other worker's changes. The reader of commands holds plain writes to `.git`, but not a script.
+- **Fix:** none yet. The wall is a warning, not a lock; the copies and the hold on a worker's copy are the lock. A later step could require `.git` to be a folder and check that it is the same one the team started with.
+- **Spot it early:** a team's card that stops showing other workers' changes in the middle of a Mission.
