@@ -12,11 +12,13 @@ team is made in one call, or taken back.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 MOST_WORKERS = 6
+COPIES = ".worktrees"
 JOB_MAX = 120
 EFFORTS = {"quickly": "low", "through": "medium", "hard": "high"}
 """How hard a worker thinks, in the dialog's words ("Thinks quickly", "Thinks it through", "Thinks
@@ -46,6 +48,29 @@ SPLIT_BRIEFING = "\n".join(
     ]
 )
 """What every Agent is taught, so the split it proposes fills the dialog of JF-12, on a key or on the plan."""
+
+
+class NoCopy(Exception):
+    """A Task is a team's worker, but where its copy is cannot be told: its every call is held."""
+
+
+def worker_copy(store: Any, task_id: str) -> str | None:
+    """The copy a team's worker runs in, as a whole path, when that Task of the board is one; None
+    for any other work. Raised (`NoCopy`) when it is a worker whose Workspace has no folder."""
+    if not task_id:
+        return None
+    rows = store.read(
+        "SELECT t.copy, m.workspace_id FROM mission_tasks t JOIN missions m ON m.id = t.mission_id"
+        " WHERE t.board_id = ? AND t.copy != '' ORDER BY t.round DESC LIMIT 1",
+        (task_id,),
+    )
+    if not rows:
+        return None
+    copy, workspace_id = rows[0]
+    folder = next((found.folder for found in store.workspaces() if found.id == workspace_id and found.folder), None)
+    if not folder:
+        raise NoCopy(task_id)
+    return os.path.join(folder, COPIES, copy)
 
 
 class NoBoard(Exception):

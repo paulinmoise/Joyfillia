@@ -117,3 +117,126 @@ def test_the_guard_asks_the_owner_before_a_worker_changes_another_copy(at_work, 
     answer = write(cakes / ".worktrees" / "mission-1-2" / "prices.md")
 
     assert answer["action"] == "approve"
+
+
+# ── send back 1: git commands that reach outside the copy (review 018, finding 1) ──
+
+
+REACHING_OUT = [
+    "git -C {folder} checkout -f .",
+    "git -C ../.. commit -am x",
+    "git --work-tree={folder} checkout -f .",
+    "git --work-tree {folder} checkout -f .",
+    "GIT_WORK_TREE={folder} git checkout -f .",
+    "$env:GIT_WORK_TREE='{folder}'; git checkout -f .",
+    "GIT_DIR={folder}/.git git reset --hard",
+    "git --git-dir={folder}/.git reset --hard",
+    "git -C {theirs} checkout -f .",
+    "git branch -f main HEAD",
+    "git branch -D joyfillia/mission-1-2",
+    "git branch -d joyfillia/mission-1-2",
+    "git branch -m joyfillia/mission-1-2 x",
+    "git branch --force main HEAD",
+    "git update-ref refs/heads/main HEAD",
+    "git push . HEAD:main",
+    "git push {folder} HEAD:main",
+    "git push ../.. HEAD:main",
+    "git worktree remove --force {theirs}",
+    "git worktree list",
+    "git worktree prune",
+    "cmd /c git -C {folder} checkout -f .",
+]
+
+
+@pytest.mark.parametrize("command", REACHING_OUT)
+def test_a_git_command_that_reaches_outside_the_workers_copy_is_held(cakes, command):
+    mine = cakes / ".worktrees" / "mission-1-1"
+    theirs = cakes / ".worktrees" / "mission-1-2"
+
+    found = outside("terminal", {"command": command.format(folder=cakes, theirs=theirs)}, mine, cakes)
+
+    assert found is not None, command
+
+
+@pytest.mark.parametrize("command", [
+    "git status", "git add -A", "git commit -m pricing", "git checkout -b mine", "git diff", "git log",
+    "git -C site status", "git branch", "git branch -a", "git push origin HEAD", "git stash",
+])
+def test_ordinary_git_work_in_its_own_copy_is_not_held(cakes, command):
+    mine = cakes / ".worktrees" / "mission-1-1"
+
+    assert outside("terminal", {"command": command}, mine, cakes) is None, command
+
+
+def test_ordinary_git_work_in_the_folder_itself_is_held_as_before(cakes):
+    assert outside("terminal", {"command": "git branch -f main HEAD"}, cakes, cakes) is None
+    assert outside("terminal", {"command": "git worktree list"}, cakes, cakes) is None
+
+
+# ── send back 1: a folder reached through a link (finding 2) ──
+
+
+def junction(link, target) -> bool:
+    import subprocess
+
+    return subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, check=False).returncode == 0
+
+
+def test_a_workspace_stored_through_a_junction_still_holds_its_workers(tmp_path):
+    real = tmp_path / "real"
+    for copy in ("mission-1-1", "mission-1-2"):
+        (real / ".worktrees" / copy).mkdir(parents=True)
+    linked = tmp_path / "linked"
+    if not junction(linked, real):
+        pytest.skip("no junction can be made here")
+    mine = real / ".worktrees" / "mission-1-1"
+
+    def held(path, base=mine):
+        return folder.outside("write_file", {"path": str(path)}, base=str(base), resolve=whole(str(base)),
+                              workspaces=[("Cakes", str(linked))])
+
+    assert held(real / "prices.md") is not None
+    assert held(linked / "prices.md") is not None
+    assert held(real / ".worktrees" / "mission-1-2" / "a.txt") is not None
+    assert held(mine / "a.txt") is None
+    assert held(linked / ".worktrees" / "mission-1-1" / "a.txt") is None
+    # Work that runs in the folder through its other spelling is held to it too.
+    assert held(tmp_path / "elsewhere.txt", base=linked / ".worktrees" / "mission-1-1") is not None
+
+
+# ── send back 1: a worker whose base cannot be found (finding 5) ──
+
+
+@pytest.fixture
+def worker_task(root, cakes, monkeypatch):
+    """frank's Task 't_frank' is worker 1 of a team in "Cakes", in the copy mission-1-1."""
+    home = root / "profiles" / "frank"
+    home.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(guard, "_home", lambda: home)
+    monkeypatch.setattr(guard, "_task", lambda: "t_frank")
+    store = BrainStore(root / "joybot")
+    workspace = store.create_workspace("Cakes", folder=str(cakes))
+    store.set_members(workspace.id, ["frank"])
+    books = part("mission_books").MissionBooks(store)
+    mission = books.open_team("Launch week", workspace.id, "teta", "boss-session")
+    books.keep_team(mission.id, [("t_frank", "The pricing page", "frank", "mission-1-1")])
+    store.close()
+    return cakes / ".worktrees" / "mission-1-1"
+
+
+@pytest.mark.parametrize("base", [None, "elsewhere"])
+def test_a_workers_call_is_held_when_where_it_runs_is_not_its_copy(worker_task, cakes, monkeypatch, tmp_path, base):
+    where = None if base is None else str(cakes)
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: where)
+    monkeypatch.setattr(guard.folder_rules, "hermes_resolve", lambda task_id: whole(where or str(tmp_path)))
+
+    answer = guard.before_tool(tool_name="write_file", args={"path": "prices.md", "content": "x"}, tool_call_id="t9", session_id="s1")
+
+    assert answer is not None and answer["action"] == "block"
+
+
+def test_a_worker_in_its_copy_still_works_freely_with_its_task_known(worker_task, monkeypatch):
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(worker_task))
+    monkeypatch.setattr(guard.folder_rules, "hermes_resolve", lambda task_id: whole(str(worker_task)))
+
+    assert guard.before_tool(tool_name="write_file", args={"path": "prices.md", "content": "x"}, tool_call_id="t9", session_id="s1") is None

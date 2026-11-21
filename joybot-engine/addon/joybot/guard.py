@@ -21,6 +21,7 @@ from . import folder as folder_rules
 from . import handoff as handoff_rules
 from . import history_watch
 from . import plan as plan_rules
+from . import teams
 from . import versions as version_rules
 from .budget import Reached, pause_message, reached, read_budgets, start_of_day, tool_refusal
 from .mission_books import MissionBooks
@@ -570,17 +571,23 @@ def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> folder_ru
         tool_name, args = ("terminal", {"command": typed}) if isinstance(typed, str) else (None, None)
     if (tool_name not in folder_rules.WRITERS and tool_name != "terminal") or books is None:
         return None
+    # A team's worker is held to its copy, known from its Mission. Its hold never fails open.
+    worker = False
     try:
+        held = teams.worker_copy(books.store, _task())
+        worker = held is not None
         workspaces = [(workspace.name, workspace.folder) for workspace in books.store.workspaces() if workspace.folder]
-        if not workspaces:
+        if not workspaces and not worker:
             return None
         task_id = str(kwargs.get("task_id") or "")
         return folder_rules.outside(
             tool_name, args, base=folder_rules.hermes_base(task_id),
-            resolve=folder_rules.hermes_resolve(task_id), workspaces=workspaces,
+            resolve=folder_rules.hermes_resolve(task_id), workspaces=workspaces, held=held,
         )
     except Exception as error:
         _note("hold the Workspace's folder", error)
+        if worker or isinstance(error, teams.NoCopy):
+            return folder_rules.Outside(workspace="", folder="", path=folder_rules.NO_BASE, reach=True)
         return None
 
 

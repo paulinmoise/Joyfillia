@@ -15,7 +15,12 @@ folder, is not seen here.
 Work is "in a Workspace" when the folder it runs in is that Workspace's folder or inside it. Work
 anywhere else (an Agent's standing conversation in the Owner's home folder, a Task in a scratch
 folder) is not held. Work that runs in a copy of the folder (`.worktrees/<name>`, a team's worker)
-is held to that copy: the folder itself and the other copies are outside it.
+is held to that copy: the folder itself and the other copies are outside it. For such work a git
+command is also held when it can reach past the copy (`-C`, `--work-tree`, `--git-dir`, `GIT_DIR` or
+`GIT_WORK_TREE` naming another place, `git worktree`, `git update-ref`, a branch forced, moved or
+deleted, a push to a local path). What still gets past the reader is seen by the wall (`worker_wall`).
+Both sides of every comparison are resolved first: a folder reached through a junction, a link, a
+`subst` or mapped drive, or a short name is the same folder (review 018).
 
 The rule itself is pure. Where a path leads, and which folder the work runs in, are asked of
 Hermes's own file tools, so that a path is read here exactly as the tool will read it.
@@ -177,12 +182,19 @@ class Outside:
     path: str        # the first place the call names that is held, as a whole path
     history: bool = False  # the place is in the folder's hidden history, or git's own settings, instead
     whose: str = "folder"  # for `history`: "folder", or git's settings for "you" or for "everyone"
+    reach: bool = False    # work held to its copy: `path` is a command that can reach past the copy, or why it is held
 
     def headline(self) -> str:
         """The first thing the Owner reads on the card: what this is. '' for a change outside the folder."""
         return f"An Agent wants to change {_WHAT[self.whose]}" if self.history else ""
 
     def refusal(self) -> str:
+        if self.reach:
+            return (
+                f"JoyBot: this work runs in its own copy of the Workspace's folder, {self.folder}. "
+                f"{self.path}: that can change the folder itself or another worker's copy, so it is not done "
+                "from here. Work only inside your copy, and tell the Owner what you wanted to do; do not try another way."
+            )
         if self.history:
             what = {
                 "folder": f"{self.path} is in the hidden history of that folder, so it is",
@@ -198,6 +210,11 @@ class Outside:
 
     def explained(self) -> str:
         """For the Owner, on the card that asks, under the headline."""
+        if self.reach:
+            return (
+                f'This work runs in its own copy of the Workspace "{self.workspace}"\'s folder: {self.folder}. '
+                f"{self.path}: that can change the folder itself or another worker's copy."
+            )
         if self.history:
             when = "the history is read" if self.whose == "folder" else "git is used"
             shown = "" if self.path == SYSTEM_SETTINGS else self.path + "\n"
@@ -753,6 +770,52 @@ def _git_writes(args: Any, base: str) -> list[_GitWrite]:
     return [written for command in _commands(_command_text(args)) for written in _git(command, base)]
 
 
+_BRANCH_MOVES = frozenset({"-f", "--force", "-d", "-D", "--delete", "-m", "-M", "--move", "-c", "-C", "--copy"})
+NO_BASE = "Where this work runs could not be told"
+NOT_ITS_COPY = "This work does not run in its own copy"
+
+
+def _local_target(word: str, base: str) -> bool:
+    """Whether a push's target is a place on this computer, not a remote's name or an address."""
+    if word in (".", "..") or word.startswith(("./", "../", ".\\", "..\\", "/", "\\", "file:")) or _DRIVE.match(word):
+        return True
+    return "://" not in word and "@" not in word and os.path.isdir(os.path.join(base, word))
+
+
+def _reaches_out(command: _Command, base: str, copy: str) -> bool:
+    """Whether one command of work held to `copy` can reach past it with git: another place named for
+    git to work on or in, or a git command that changes what the folder and every copy share."""
+    if any(not inside(_real(os.path.join(base, named)), copy) for named in command.named):
+        return True
+    words = command.words
+    if not words or _program(words[0]) != "git":
+        return False
+    where, index = base, 1
+    while index < len(words) and words[index].startswith("-"):
+        flag, eq, value = words[index].partition("=")
+        if not eq and flag in _GIT_TAKES and index + 1 < len(words):
+            index += 1
+            value = words[index]
+        if flag == "-C":
+            where = os.path.normpath(os.path.join(where, value))
+        elif flag in ("--git-dir", "--work-tree") and not inside(_real(os.path.join(where, value)), copy):
+            return True
+        index += 1
+    if not inside(_real(where), copy):
+        return True
+    if index >= len(words):
+        return False
+    verb, rest = words[index].lower(), words[index + 1:]
+    if verb in ("worktree", "update-ref"):
+        return True
+    if verb == "branch" and any(word.split("=", 1)[0] in _BRANCH_MOVES for word in rest):
+        return True
+    if verb == "push":
+        targets = [word for word in rest if not word.startswith("-")]
+        return bool(targets) and _local_target(targets[0], where)
+    return False
+
+
 def _real(path: str) -> str:
     """Where a path leads once links are followed. The path itself when that cannot be told."""
     try:
@@ -768,6 +831,7 @@ def outside(
     base: str | None,
     resolve: Callable[[str], str],
     workspaces: Iterable[tuple[str, str]],
+    held: str | None = None,
 ) -> Outside | None:
     """The first place outside its Workspace's folder that the call would change; else the first
     place in the folder's hidden history, or git's own settings, with `history` set.
@@ -775,25 +839,44 @@ def outside(
     None when the call changes no file, when the work is in no Workspace, or when every place it
     names is inside the folder and outside its history. `base` is the folder the work runs in;
     `resolve` turns a path as a file tool names it into the whole path the tool would use.
+
+    `held`: the copy a team's worker runs in, known from its Mission, not from where its work seems
+    to run. Such work is held to that copy, and every call of it is held when its base is unknown or
+    not in the copy: a worker's hold never fails open.
     """
+    spaces = [(name, _real(folder)) for name, folder in workspaces if folder]
+    if held is not None:
+        copy = _real(held)
+        name = (workspace_of(copy, spaces) or ("", ""))[0]
+        if not base:
+            return Outside(workspace=name, folder=copy, path=NO_BASE, reach=True)
+        if not inside(_real(base), copy):
+            return Outside(workspace=name, folder=copy, path=f"{NOT_ITS_COPY} ({base})", reach=True)
     if not base:
         return None
+    base = _real(base)
+    found = workspace_of(base, spaces)
+    if found is None:
+        return None
+    name, folder = found
+    folder = _real(held) if held is not None else held_to(base, folder)
+    in_a_copy = held is not None or not _same_place(folder, found[1])
     if tool_name == "terminal":
         wholes = command_paths(args, base)
         histories = _history_places(args, base)
         gits = _git_writes(args, base)
+        if in_a_copy:
+            for command in _commands(_command_text(args)):
+                if _reaches_out(command, base, folder):
+                    said = " ".join(command.words) or " ".join(command.named)
+                    return Outside(workspace=name, folder=folder, path=said[:300], reach=True)
     else:
         wholes = [resolve(path) for path in named_paths(tool_name, args)]
         histories, gits = wholes, []
     if not wholes and not histories and not gits:
         return None
-    found = workspace_of(base, workspaces)
-    if found is None:
-        return None
-    name, folder = found
-    folder = held_to(base, folder)
     for whole in wholes + [git.place for git in gits if git.kind == "settings"]:
-        if not inside(whole, folder):
+        if not inside(_real(whole), folder):
             return Outside(workspace=name, folder=folder, path=whole)
     for whole in histories + [git.place for git in gits if git.kind == "judge"]:
         for spelled in (whole, _real(whole)):
@@ -805,6 +888,10 @@ def outside(
         if git.kind in ("you", "everyone"):
             return Outside(workspace=name, folder=folder, path=git.place, history=True, whose=git.kind)
     return None
+
+
+def _same_place(one: str, other: str) -> bool:
+    return _spelled(one) == _spelled(other)
 
 
 def refusal(
