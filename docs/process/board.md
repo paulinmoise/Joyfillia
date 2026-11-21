@@ -31,6 +31,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 022 | [A narrow sandbox for board Tasks on the plan](briefs/022-a-narrow-sandbox-for-plan-tasks.md) | Opus 5.5, high | local, own worktree | thr_yiegrefkb4 | verified | the approach with a captured sandbox folder | 21 November 2026: the approach accepted, with the decision on Task folders; 023 builds it
 | 023 | [Board Tasks on the plan, on Joyfillia's own board](briefs/023-plan-tasks-on-joyfillias-own-board.md) | Opus 5.5, high | local, own worktree | thr_qhab4nnp28 | sent back (2) | six checks in the brief, the real board | | |
 | 024 | [Security review of 023](briefs/024-review-plan-tasks-own-board.md) | Sonnet 5.5, high | local, own worktree | thr_kdji9aev5s | reported | a finding list and a verdict | | |
+| 025 | [Board Tasks on the plan, the last two gaps](briefs/025-plan-tasks-two-gaps.md) | Opus 5.5, high | local, 023's worktree | thr_qhab4nnp28 | briefed | four checks in the brief, the real board | 21 November 2026: the orchestrator stepped in after 023's two send-backs; review 024's re-check found a sibling Task's folder accepted and the temp folders writable | |
 ## Scheduled jobs
 
 Every scheduled or triggered job that exists, with its prompt, schedule, model, and the day the Owner approved it. None exists.
