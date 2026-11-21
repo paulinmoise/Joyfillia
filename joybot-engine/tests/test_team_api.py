@@ -101,7 +101,7 @@ def kb(home):
 def conn(home, kb):
     from hermes_cli.kanban_db_connect import connect
 
-    opened = connect(board="default")
+    opened = connect(board=kb.create_board("joyfillia")["slug"])
     yield opened
     opened.close()
 
