@@ -74,3 +74,26 @@ def test_an_agent_is_taught_the_layout_of_a_split_and_that_nothing_starts_from_i
 
 def test_a_helper_of_an_agent_is_not_taught_to_split(root, bakery):
     assert teams.SPLIT_BRIEFING not in provider(root, "frank", context="subagent").system_prompt_block()
+
+
+def test_the_team_columns_survive_a_store_put_back_a_step_and_come_to_an_older_one(tmp_path):
+    import sqlite3
+
+    store_part = part("store")
+    for kept_columns in (True, False):
+        where = tmp_path / f"store-{kept_columns}"
+        store_part.BrainStore(where).close()
+        db = sqlite3.connect(where / "brain.db")
+        if not kept_columns:
+            db.execute("ALTER TABLE mission_tasks DROP COLUMN copy_ended")
+            db.execute("ALTER TABLE mission_tasks DROP COLUMN copy")
+        db.execute("PRAGMA user_version = 12")
+        db.commit()
+        db.close()
+
+        store_part.BrainStore(where).close()
+
+        db = sqlite3.connect(where / "brain.db")
+        columns = {row[1] for row in db.execute("PRAGMA table_info(mission_tasks)")}
+        db.close()
+        assert {"copy", "copy_ended"} <= columns
