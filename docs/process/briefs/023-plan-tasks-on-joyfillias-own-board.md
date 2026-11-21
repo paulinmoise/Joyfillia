@@ -91,7 +91,21 @@ Each of these is shown by a test, and the first two also on the real board. The 
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Status: stopped** (the same error twice: `required = true` against the engine's 15 s). Tests pass; the real-board proof was not reached.
+- **Built:** `98b4c5fa09` plan settings get `required = true` and `approve` on `kanban_complete`/`kanban_block`, added before a plan turn (`guard._plan_run`; at load it would read the real data folder from existing tests). `6a5e6b8227` board `joyfillia`, made by the first Plan; each Task in `<root>/kanban/joyfillia-tasks/mission-<id>-<random>` (`dir`); old Missions read, stopped, released on `default`, and kept there when sent back; a Task's named files copied once into the board's attachments (the engine copies only from scratch folders; links out refused). `5d933a74d2` a board Task on the plan starts only if its board file lies right in Joyfillia's board folder, else "I have not started" (closes the data-folder-wide case 021's respelling opens). `VERSION` 63.
+- **The 7 approved test lines:** `test_board.py:49` and `test_mission_api.py:89` `connect(board="default")` -> `connect(board=kb.create_board("joyfillia")["slug"])`; `test_board.py:87` `resolve_workspace(claimed, board="default")` -> `board="joyfillia"`; `test_board.py:125` `== {"scratch"}` -> `== {"dir"}`; `test_board.py:343`, `test_mission_api.py:552`, `:654` `task_attachments_dir(..., board="default")` -> `board="joyfillia"`.
+- **Real app, in order:** Approvals 0 (18:18). Old gateway (36732) already gone at my `gateway stop` (18:19:26). My add-on (v63) in 18:19:46, all three Agents. App from my worktree 18:20. Mission 23 from New Mission (Zz check, Boss Stella, two Tasks for Frank, Teta reviews) 18:26:15. Stella's turn on the plan: `codex app-server method 'thread/resume' timed out after 15s`; Retry 18:31:50: `'thread/start' timed out after 15s`. Stop. App closed 18:32:56; gateway stopped 18:33:18 and left down; `origin/main`'s add-on (`175147b308`, v62) in 18:34:13; the board rules taken back out of the real plan settings 18:35 (script, earlier form checked, nothing printed). Approvals 0 before each stop. Orchestrator told at 18:36.
+- **Seen:** no Task made; board `joyfillia` never made; watcher: 3 plan launches, none a board Task. Tool server to `initialize`: engine's 7.6 to 11 s, empty home.
+- **Commands:** `pytest joybot-engine/tests` -> `2142 passed, 2 skipped in 2588.60s (0:43:08)`. Engine check -> printed nothing. Per-slice runs: 312, 557, 321 passed.
+- **Done when:** 1, 2, 3 not met (stop). 4 met. 5 not run: plugin unchanged. 6 met.
+- **Not done:** Mission 23 waits for a Plan in Zz check: stop it. Stella's chat holds two failed turns.
+- **Files:** `plan.py`, `board.py`, `guard.py`; tests `test_plan_board_rules.py`, `test_board_own.py` (new), the 7 lines above.
+- **Branch:** `room/023-plan-tasks-on-joyfillia-s-own-board-np28`, code at `5d933a74d2`, `origin/main` merged in at `2d30fa3df9`.
+- **Surprising:**
+  - Session turns and a Plan's hand-over run inside the gateway, so a change to Missions shows only after a gateway restart.
+  - `pnpm install` here rewrote the shared commit hook to my worktree's lefthook (known issue): reset it from the main folder.
+  - The dispatcher's limit on Tasks at once counts per board, so two boards may run twice as many.
+  - 022's offline harness had no 15 s limit, which is why it did not see this.
 
 ## Verification
 
@@ -119,3 +133,27 @@ The engine allows `thread/start` and `thread/resume` 15 s (`agent/transports/cod
 - the tests.
 
 Then stop for the orchestrator's yes. Done when is unchanged. This is the first of at most two send-backs.
+
+## Approach (send back 1)
+
+**How a board Task's launch differs from a Session's.** In a board worker the plan program is started from the Agent's `model.codex_bin` (one program path, `hermes_cli/codex_runtime_switch.py:66`), with the worker's environment minus the board's identity keys (`agent/delegation_context.py:122-141`; secrets are stripped by a deny-list, `tools/environments/local.py:376`), and with `CODEX_HOME` that the add-on sets on load (`plan.use_own_folder`): Joyfillia's one folder, which holds both the settings and the sign-in. A second `CODEX_HOME` for Tasks would need a second sign-in, and the program rewrites its sign-in when it refreshes, so a copy or link drifts: rejected. The only argument Joyfillia controls is `codex_bin`, which it already uses for the reads-only starter (`plan.reads_only_starter`). So:
+- **The settings file stays exactly `main`'s.** No `required`, no `approve`, the engine's whole server. Sessions are untouched, and `shut_in` is `main`'s again. Slice 1 (`98b4c5fa09`) is taken back.
+- **One starter for every Agent on the plan** (`plans/plan.cmd`, and `plans/plan.sh` elsewhere), written by the add-on; the reads-only starter becomes the same file with the reads-only lock. Only when the program is started as `app-server` and `JOYFILLIA_BOARD_TASK=1` is set, it adds, for that launch only: `-c mcp_servers.hermes-tools.args=[...]` pointing at Joyfillia's small server, `-c mcp_servers.hermes-tools.required=true`, and `approval_mode="approve"` for `kanban_complete` and `kanban_block`. Everything else on the line is passed on as it came.
+- **Same server name, same command and environment.** Only `args` change, so the engine's per-Task `-c mcp_servers.hermes-tools.env.HERMES_KANBAN_*` (`codex_app_server.py:121-125`) still reaches the server and the board's own ownership checks hold. The path in that `-c` is written by Python, forward slashes, JSON-quoted (the 020 lesson).
+- **The flag** is set by the add-on in the board's own worker only, at the two places 021's respelling runs (load, and the Agent's start), with the same test (`HERMES_KANBAN_TASK` set and `is_dispatcher_owned_worker_context()`).
+- **`codex_bin` for every plan Agent:** set when an Agent goes on the plan (`plugin_api` near line 1052, `plan.to_plan`), switched by the reads-only door (line 819), and for Agents already on the plan where the add-on writes each Agent's settings as the engine comes up (`attach`).
+- **Fail closed, in the guard:** a board Task's turn on the plan starts only if the Agent's `codex_bin` is Joyfillia's starter and the starter's text is exactly as written; else "I have not started". The narrow-board check of `5d933a74d2` stays.
+
+**The small server** (`joybot/plan_board_server.py`): the engine's server library (`mcp.server.MCPServer`) and only `tools.kanban_tools`, offering `kanban_complete`, `kanban_block`, `kanban_heartbeat`, `kanban_show`, `kanban_comment` (all named in the worker's prompt, `agent/prompt_builder.py:271-301`). No new dependency. A prototype answered `initialize` and `tools/list` in **2.4 to 3.0 s** on this computer (3 runs idle, the same with the suite running); the engine's server took 7.6 to 7.8 s idle in the same harness, empty home. **Question:** under `approval_policy = "never"` the three tools without `approve` are always refused (022, case C). Offer only the two approved ones, or also approve `kanban_show` and `kanban_heartbeat` (they only read or touch the Task's own card)? I recommend offering only the two; the worker then goes without the others, as Sessions do.
+
+**Files:** `plan.py` (starter, flag, slice 1 taken back), `plan_board_server.py` (new), `__init__.py` (flag at load and at the Agent's start), `guard.py` (starter check; the up-to-date step removed), `dashboard/plugin_api.py` and `attach.py` or its caller (`codex_bin` for plan Agents), `VERSION` stays 63. Board and folders (`6a5e6b8227`) unchanged.
+
+**Tests, first:**
+- The starter, run with a stand-in program that prints its arguments: unchanged arguments for a Session; for a board Task the four additions, with the engine's real per-Task arguments (quotes, brackets, a path with spaces) passed on intact; nothing added for anything but `app-server`.
+- The real program (skipped where absent): `codex -c ... mcp get hermes-tools --json` through the starter with the flag shows the small server, `required` and the two approvals; without the flag, `main`'s entry.
+- The small server answers `initialize` and lists exactly the offered tools; `kanban_complete` through it on a temporary board completes a Task it owns and is refused for another.
+- The flag is set only in the board's own worker (as 021's respelling tests).
+- The guard refuses a board Task whose Agent has no starter or a changed one; a Session is not asked.
+- Settings written equal `main`'s; `shut_in` as on `main`.
+
+**Risks.** A wrapper `.cmd` passes `%*` through `cmd.exe`: an `&`, `|`, `<` or `>` in an argument outside quotes would break it (the engine's arguments hold none today); the stand-in test pins this. If the starter is missing or out of date, board Tasks on the plan refuse to start; Sessions are not affected. The engine's server calls tools through `handle_function_call`, which may run tool hooks; the prototype calls the board tools directly. Not checked yet: the build dispatches the same way as the engine's server if hooks run there.
