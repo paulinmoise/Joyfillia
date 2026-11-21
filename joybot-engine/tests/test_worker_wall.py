@@ -379,11 +379,18 @@ def test_a_git_that_fails_is_a_look_that_could_not_be_made(cakes):
         wall.state(str(cakes), str(mine(cakes)))
 
 
-def test_a_folder_with_no_history_has_nothing_to_watch(tmp_path):
-    plain = tmp_path / "Plain"
-    (plain / ".worktrees" / "mission-1-1").mkdir(parents=True)
+def test_a_worker_call_after_one_that_took_the_history_away_is_held(worker, cakes):
+    """Review 018's re-check 2 of 016c: one call moves the folder's `.git` away; every later call must be
+    held, not run unwatched (016c, send back 2)."""
+    call(lambda: os.rename(cakes / ".git", cakes / ".git-away"))
 
-    seen = wall.state(str(plain), str(plain / ".worktrees" / "mission-1-1"))
+    answer = guard.before_tool(tool_name="write_file", args={"path": "pricing.html", "content": "x"}, tool_call_id="c2", session_id="s1")
 
-    assert seen["tips"] == {} and seen["copies"] == {}
-    assert seen["here"] == {"no_history": True}
+    assert answer == {"action": "block", "message": guard.COULD_NOT_CHECK}
+
+
+def test_a_folder_with_no_history_of_its_own_is_a_look_that_could_not_be_made(cakes):
+    os.rename(cakes / ".git", cakes / ".git-away")
+
+    with pytest.raises(ValueError):
+        wall.state(str(cakes), str(mine(cakes)))

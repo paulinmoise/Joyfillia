@@ -237,6 +237,8 @@ def test_a_workers_call_is_held_when_where_it_runs_is_not_its_copy(worker_task, 
 
 
 def test_a_worker_in_its_copy_still_works_freely_with_its_task_known(worker_task, monkeypatch):
+    # A team starts only in a folder with a history: give "Cakes" one (016c, send back 2).
+    part("history").ensure_history(str(worker_task.parent.parent))
     monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(worker_task))
     monkeypatch.setattr(guard.folder_rules, "hermes_resolve", lambda task_id: whole(str(worker_task)))
 
