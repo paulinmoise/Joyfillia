@@ -184,3 +184,28 @@ def test_the_add_on_respells_the_board_when_it_loads_in_a_board_worker(board_wor
     load_addon().register(_Loader())
 
     assert board_worker[DB] == "D:/VIBE CODING/j021 test/kanban/kanban.db"
+
+
+@pytest.mark.skipif(not plan._on_windows(), reason="the spelling only changes on Windows")
+def test_the_board_is_respelled_when_the_agent_starts_after_the_engine_binds_the_task(monkeypatch, root):
+    """The engine's managed worker loads the add-on first and only then writes the Task's board into
+    its environment (`gateway/session_kanban.py`, `bind_worker_context`); the Agent starts after that."""
+    from conftest import load_addon
+
+    addon = load_addon()
+    monkeypatch.delenv(TASK, raising=False)
+    monkeypatch.delenv(MARKER, raising=False)
+    monkeypatch.setenv("CODEX_HOME", "put back after the test")
+    addon.register(_Loader())  # loaded: no Task yet
+    monkeypatch.setenv(TASK, "t_j021")  # what bind_worker_context writes, after
+    monkeypatch.setenv(DB, BOARD_DB)
+    home = root / "profiles" / "keza"
+    home.mkdir(parents=True)
+
+    started = addon.BrainProvider()
+    started.initialize("s1", hermes_home=str(home), agent_identity="keza", agent_context="primary", platform="kanban")
+    started.shutdown()
+
+    import os
+
+    assert os.environ[DB] == "D:/VIBE CODING/j021 test/kanban/kanban.db"

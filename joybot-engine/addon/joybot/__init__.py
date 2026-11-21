@@ -93,6 +93,9 @@ class BrainProvider(MemoryProvider):
         return {"brain": ADDON_NAME, "version": _VERSION}
 
     def initialize(self, session_id: str, **kwargs: Any) -> None:
+        # A board Task's turn runs in a process that loads the add-on before the engine writes the
+        # Task's board into it; the Agent starts after that, and before the plan's program does.
+        plan.respell_board_path()
         home = kwargs.get("hermes_home") or ""
         self._agent = agent_id_for(str(kwargs.get("agent_identity") or ""), home)
         self._session = session_id or ""
