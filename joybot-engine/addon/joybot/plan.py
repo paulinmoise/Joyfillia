@@ -197,7 +197,62 @@ def write_settings(addon_folder: Path, *, lock: str = WORKS_IN_FOLDER) -> Path:
     report = migrate({}, codex_home=folder, discover_plugins=False, default_permission_profile=lock)
     if report.errors or not report.written:
         raise OSError("The settings of the plan's program could not be written.")
+    # Only after the engine's writer: written before it, the engine's tools would be taken for
+    # someone else's and their entry dropped (`codex_runtime_plugin_migration`).
+    settings = folder / "config.toml"
+    settings.write_text(_with_board_rules(settings.read_text(encoding="utf-8")), encoding="utf-8")
+    if not shut_in(addon_folder):
+        raise OSError("The settings of the plan's program could not be written.")
     return folder
+
+
+_TOOLS_TABLE = "[mcp_servers.hermes-tools]"
+_BOARD_TOOLS = ("kanban_complete", "kanban_block")
+"""The board's two calls a Mission's Task is told to finish with (`board.task_body`, `guard`)."""
+_BOARD_RULES_MARK = "# Written by Joyfillia. A board Task reports"
+_BOARD_RULES = (
+    _BOARD_RULES_MARK + " with the engine's own tools. The program waits for them (`required`),\n"
+    "# and asks nobody for these two board calls, which nobody could answer. Every other tool keeps its rule.\n"
+    + "\n\n".join(f'[mcp_servers.hermes-tools.tools.{tool}]\napproval_mode = "approve"' for tool in _BOARD_TOOLS)
+)
+
+
+def _with_board_rules(text: str) -> str:
+    """`text`, the program's settings as the engine's writer left them, with the board rules: the
+    program waits for the engine's tools, and asks nobody for the two board calls. Raises OSError when
+    the engine's tools are not written once, as a table of their own."""
+    lines = text.split("\n")
+    if lines.count(_TOOLS_TABLE) != 1:
+        raise OSError("The settings of the plan's program do not name the engine's tools once.")
+    at = lines.index(_TOOLS_TABLE) + 1
+    return "\n".join([*lines[:at], "required = true", *lines[at:]]).rstrip("\n") + "\n\n" + _BOARD_RULES + "\n"
+
+
+def bring_up_to_date(addon_folder: Path) -> bool:
+    """Add the board rules to settings an earlier version wrote, and change nothing else: not the
+    engine's tools, which keep the folder they were written with. Only settings that hold the program
+    in as an earlier version wrote them are touched, never settings changed in any other way. True
+    when they were written."""
+    import tomllib
+
+    settings = own_folder(addon_folder) / "config.toml"
+    try:
+        text = settings.read_text(encoding="utf-8")
+        old = tomllib.loads(text)
+    except (OSError, ValueError):
+        return False
+    tools = (old.get("mcp_servers") or {}).get("hermes-tools")
+    if not _held_as_before(old) or not isinstance(tools, dict) or set(tools) & {"required", "tools", "default_tools_approval_mode"}:
+        return False
+    # Written beside it and put in its place whole, so a program started meanwhile never reads half of it.
+    beside = settings.with_name(f"config.{os.getpid()}.{time.monotonic_ns()}.toml")
+    try:
+        beside.write_text(_with_board_rules(text), encoding="utf-8")
+        os.replace(beside, settings)
+    except OSError:
+        beside.unlink(missing_ok=True)
+        return False
+    return True
 
 
 _NEVER_ASKS = (
@@ -261,6 +316,23 @@ def shut_in(addon_folder: Path) -> bool:
         kept = tomllib.loads((own_folder(addon_folder) / "config.toml").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
+    return _held_as_before(kept) and _board_rules_hold(kept)
+
+
+def _board_rules_hold(kept: dict) -> bool:
+    """The program waits for the engine's tools and asks nobody for exactly the two board calls."""
+    tools = (kept.get("mcp_servers") or {}).get("hermes-tools")
+    if not isinstance(tools, dict):
+        return False
+    return (
+        tools.get("required") is True
+        and "default_tools_approval_mode" not in tools
+        and tools.get("tools") == {tool: {"approval_mode": "approve"} for tool in _BOARD_TOOLS}
+    )
+
+
+def _held_as_before(kept: dict) -> bool:
+    """Every rule that held the program in before the board rules (brief 023)."""
     features = kept.get("features") if isinstance(kept.get("features"), dict) else {}
     servers = kept.get("mcp_servers") if isinstance(kept.get("mcp_servers"), dict) else {}
     windows = kept.get("windows") if isinstance(kept.get("windows"), dict) else {}
