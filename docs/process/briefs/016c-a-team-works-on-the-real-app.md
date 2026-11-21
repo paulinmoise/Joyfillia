@@ -106,7 +106,30 @@ The check before a call is the guard. A fix that makes it faster by skipping wor
 
 ## Approach
 
-(The worker writes this after step 1.)
+**Cause, found 21 November 2026.** A program the add-on starts from inside the engine's worker gets the worker's stdin by default. In a worker, stdin is the engine's control pipe, and a thread of the worker is always blocked reading it (`agent/managed_worker.py`, `read`). On Windows a program that gets that pipe hangs at its start while that read waits. git is such a program.
+
+- In 016's add-on, `history._run` started git with `subprocess.run`, stdin passed down. The wall's first `git for-each-ref` hung, passed its limit, and the wait after the kill had no limit: only the launcher dies, the real git lives on. The hook never returned. The engine refused the call after 30 s, refused every call for 60 s after that, and refused them all once three hooks hung.
+- 019's `_start_and_wait` gives git `DEVNULL` as stdin. That is why `origin/main`, merged first, already works.
+
+**Evidence** (pictures and logs in `%TEMP%\jf-016c`, probe tagged `[DEBUG-016c]`, never committed):
+
+1. Run 1, Mission 20, this branch (016 + `origin/main`): three workers on a key wrote `fruits.txt`, `colours.txt` and `animals.txt` in their copies. Each check before a call took 0.4 to 1.4 s, the wall's look 0.4 to 1.6 s. Every Task was done; "Merge what is done" brought all three into the folder and removed each copy.
+2. Run 2, Mission 21, 016's add-on exactly (`827a941a11`), same team. All three workers' first `write_file` stalled. The stack dumps of the hook thread at 12 s and 25 s are the same: `_before_tool` → `_wall_before` → `worker_wall.state` → `history._run` → `subprocess.run` → `communicate()` with no limit, in the branch after the timeout. Three `mingw64\bin\git.exe ... for-each-ref` were still alive a minute later, their launchers dead. Stopped at $0.06; the copies thrown away from their panes (with item 3's patch).
+3. A loop with no Agent (`%TEMP%\jf-016c\loop\stdin_loop.py`): a child whose stdin is a pipe that a thread is reading. `git --version` with stdin passed down: timed out at 5 s, three runs out of three. With `DEVNULL`: 0.03 s, three out of three.
+
+**What is still open on this branch.** `history_watch._git`, the look at a folder's hidden history before and after every call of every Agent, still uses `subprocess.run` with stdin passed down. It runs only when a config file of a history is new or changed. In a worker it then hangs the same way. That is the likeliest cause of probe G and of the known issue "The guard's look can pass the engine's 30 seconds" ("it took too long to read"), not the load. `_end_all`'s `taskkill` also gets the worker's stdin. And nothing caps the whole check: the history look has 10 s per config with no total, the wall 10 s plus up to 20 s of ending.
+
+**The fix, in slices, each test first:**
+
+1. `history_watch._git` starts git through `history._start_and_wait` (stdin `DEVNULL`, the whole tree ended, the wait after the end limited). `_end_all` gives `taskkill` `DEVNULL`. Test: the real case on Windows, a child process whose stdin is a pipe with a thread reading it, calls `history_watch._settings` on a real config file and `worker_wall.state` on a real folder with a copy; both answer within 5 s. Red before (the first times out), green after.
+2. One limit for the whole check, under 20 s. The history look gets 6 s in all, for every config it reads; a config not read in time is held as "took too long to read", the way a single slow one is now, so a card says so. `_start_and_wait` takes a shorter wait for ending (2 s) from the guard's two looks, so the wall stays within 10 s plus 2. Tests: with a git that sleeps, the history look and the wall each end within their limit, and each says so (the unread config on its card; the wall's "could not watch" card). Worst case for the check before a call: about 6 + 2 + 10 + 2 s.
+3. Item 3: `016c-stopped-team.patch`, applied as it is (already seen working in run 2).
+4. Item 4: `SplitDialog` takes a worker by its id or its name, without regard to capitals. A name that matches no Member: "Left out, no Member of Zz check is called <name>." A known Agent who is not a Member keeps today's words ("Left out, not Members of Bakery: Zola.") so the existing test stays as it is. Tests in `SplitDialog.test.tsx`: "Frank" and "FRANK" become the row of `frank`; "Bob" is left out in the new words.
+5. `VERSION` 63. Then the real app once: a team of three, merge, pictures `016c-*.png`. At most two more team runs.
+
+**Not in scope, for the orchestrator to decide.** `history_online._owners_setting` (the share path, run by the engine, not by a worker) also passes stdin down. A one-line `DEVNULL` there would close the same hole; I do it only with a yes.
+
+**Risks.** A shorter ending wait can leave a stuck git running on its own: it is not waited for, as 019 already accepts. Changing a limit could change words an existing test reads: none reads the history look's limit; the wall's 10 s stays.
 
 ## Report
 
