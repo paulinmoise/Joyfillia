@@ -191,4 +191,5 @@ No new findings that block or should be fixed.
 
 ## Verification
 
-(The orchestrator writes this.)
+22 November 2026, orchestrator: the block and both should-fix findings were fixed (023 send back 2, brief 025) and passed re-check 2. Accepted.
+

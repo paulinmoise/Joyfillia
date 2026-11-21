@@ -4,18 +4,17 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
-- Stage 3, Teams, approved 21 November 2026; [the plan](../plan/stage-3-plan.md) has nine phases. On `main`: phase 1 (004), phase 2 (007 the guard on a folder's hidden history, 010 copies and merging back, 011 the history check after an Agent's tool call), phase 3's first part (008) and phase 7 (005).
-- 016, a Session becomes a Boss (phase 4): its checks pass after two send-backs; on the real app its workers start in their copies but every tool call times out. 016c finds the cause and fixes it.
-- 020: why board Tasks on the plan crash (in the engine, not in our add-on); a diagnosis.
+- Stage 3, Teams, approved 21 November 2026; [the plan](../plan/stage-3-plan.md) has nine phases. On `main`: phases 1, 2, 4 (016 and 016c: a Session becomes a Boss, a team works in copies), 7, phase 3's first part (008 and 015), and board Tasks on the plan (023 and 025), which phase 9 needs.
+- A Boss on the plan cannot make a Plan (known issue): needs its own brief.
 - 003, why five baseline tests fail, is reported; its proof is run again when the computer is quiet.
 
 ## Next
 
-- 016 re-checked, seen on the real app, merged.
-- Phases 5, 6 and 8, which build on 016's dialog and Missions.
-- 016b: worker commands in the terminal panes.
-- Try running only the tests a change can touch.
-- Clean up the Workspace "Zz check" and its cards and Sessions when stage 3's real-app checks are done.
+- A brief: a Boss on the plan can make a Plan.
+- Phases 5 (reports, the Boss acting on them), 6 (Mission Budget, problems to the Chief of Staff), 8 (a Session on its own copy, a Mission from Home), 9 (the proof workflow on the plan).
+- 016b: worker commands in the terminal panes. A fix for the hidden-history card's words when the Owner adds settings himself. Try running only the tests a change can touch.
+- For the Owner: decide Missions 26 to 28 (test Missions, Yours to decide); whether to rotate the model key and messaging token seen in a worker's chat; how Agents get the new Company name.
+- Clean up the Workspace "Zz check", its cards and Sessions, and the probe Tasks, when stage 3's real-app checks are done.
 
 ## Done
 
@@ -40,3 +39,4 @@ One dated line per session, newest last.
 - 21 November 2026, later: the Owner approved stage 3; 004 and 005 were started; the PC restarted, the main folder had been renamed, and every worktree's link was repaired.
 - 21 November 2026, night: 005 and 008 checked on the real app and merged; review 009 found ways around 007's guard, which went back once; 010 and 011 briefed and started.
 - 21 November 2026, morning: phase 2 finished; every security piece went back once or twice from a review by a different model before it was merged; 011 seen on the real app.
+- 22 November 2026: 016 and 016c merged (a team of workers in copies, the wall holds a call it cannot check); board Tasks on the plan merged (023, 025) after review 024's block and two re-checks.

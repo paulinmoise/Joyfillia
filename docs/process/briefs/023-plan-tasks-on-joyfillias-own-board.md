@@ -267,7 +267,13 @@ Each of these is shown by a test, and the first two also on the real board. The 
 
 ## Verification
 
-(The orchestrator writes this.)
+22 November 2026, orchestrator, on `a3f0d857bf`, then send back 2 at `e867f6c14a`, then 025:
+- Read the diff: in scope (add-on and its tests); no key, no debug code; 10 lines removed from existing tests, each one approved in this brief's thread (listed in Report).
+- Review 024 (Sonnet high): block (the guard not loaded in the small server; the board's database writable), fixed in send back 2; re-check 1 found a sibling Task's folder accepted and the temp folders writable, fixed by brief 025; re-check 2: pass.
+- Full add-on suite, run by me on `805b128942` (025's head, which holds all of 023): 2432 passed, 7 skipped. Engine check: printed nothing. Plugin unchanged.
+- Real board: the builder's runs, Missions 26 to 28, not run again by me; the launch lines and refusals are in Report and in 025's Report.
+- Merged to `main` with 025, `VERSION` 64.
+
 
 ## Send back 1 (21 November 2026, the orchestrator, after the stop on 15 s)
 

@@ -74,4 +74,5 @@ A plan Task writes only to its own folder: not the board, not another Task's fol
 
 ## Verification
 
-(The orchestrator writes this.)
+22 November 2026, orchestrator: see the Verification of brief 023, which covers 025. Review 024's re-check 2 (`80b041279a`): pass. Full add-on suite on `805b128942`: 2432 passed, 7 skipped. Merged with 023.
+
