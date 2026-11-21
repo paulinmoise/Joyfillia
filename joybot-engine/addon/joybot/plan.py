@@ -187,12 +187,18 @@ READ_ONLY_TASK = (
 def _board_words(server: Path) -> list[str]:
     """What the starter adds for a board Task: the small server in place of the engine's whole one,
     the program waits for it, and asks nobody for the two board calls. Only `args` change, so the
-    engine's per-Task settings of that server (its board, its Task) still reach it."""
+    engine's per-Task settings of that server (its board, its Task) still reach it.
+
+    Last, no writable folder besides the Task's own: the engine makes the board's folder writable, and
+    that folder holds the board's database, through which a Task could change any card. Coming after
+    the engine's words, this replaces them (the program's own settings say so, send back 2). The small
+    server runs outside the program's lock and makes the board's writes."""
     tools = (f"mcp_servers.hermes-tools.tools.{tool}.approval_mode='approve'" for tool in BOARD_TOOLS)
     return [
         "-c", f"mcp_servers.hermes-tools.args=['-P','{server.as_posix()}']",
         "-c", "mcp_servers.hermes-tools.required=true",
         *(word for setting in tools for word in ("-c", setting)),
+        "-c", "sandbox_workspace_write.writable_roots=[]",
     ]
 
 
@@ -214,7 +220,13 @@ def _plan_starter_text(addon_folder: Path, which: Callable[[str], str | None]) -
         return folder / "plan.cmd", (
             "@echo off\r\nsetlocal DisableDelayedExpansion\r\n"
             'if /I not "%~1"=="app-server" goto plain\r\n'
-            f'if not "%{BOARD_TASK_ENV}%"=="1" goto plain\r\n'
+            # The flag is read late (`!...!`), after cmd.exe has read the line, so a value holding quotes,
+            # & or brackets is never run as a command (review 024). That reading ends before `%*`, where a
+            # `!` in the engine's words must stay as it came.
+            "setlocal EnableDelayedExpansion\r\n"
+            f'if "!{BOARD_TASK_ENV}!"=="1" goto board\r\n'
+            "endlocal\r\ngoto plain\r\n"
+            ":board\r\nendlocal\r\n"
             f'"{real}" %* {added}\r\nexit /b %errorlevel%\r\n'
             f':plain\r\n"{real}" %*\r\nexit /b %errorlevel%\r\n'
         )

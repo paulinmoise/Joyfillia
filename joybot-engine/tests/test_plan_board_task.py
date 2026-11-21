@@ -36,6 +36,9 @@ def board_words(server: Path) -> list[str]:
         "-c", "mcp_servers.hermes-tools.required=true",
         "-c", "mcp_servers.hermes-tools.tools.kanban_complete.approval_mode='approve'",
         "-c", "mcp_servers.hermes-tools.tools.kanban_block.approval_mode='approve'",
+        # After the engine's own writable folder (the board's), so it replaces it: the Task writes only its
+        # own folder, and the board's database only through the small server (send back 2).
+        "-c", "sandbox_workspace_write.writable_roots=[]",
     ]
 
 
@@ -105,6 +108,78 @@ def test_a_board_task_gets_the_small_server_and_every_other_word_as_it_was_given
 @windows_only
 def test_nothing_is_added_when_the_program_is_not_started_to_take_turns(starter, standin):
     assert run(starter, ["mcp", "get", "hermes-tools"], standin, flag=True) == ["get", "hermes-tools"]
+
+
+# Review 024, finding 4: values that cmd.exe would read as commands if it expanded the flag on the line.
+FLAG_COMMANDS = ['X"=="1" (echo hi>"{file}") & rem "', '1" & echo X & "', "1 & echo X", '"1"', "1)"]
+
+
+@windows_only
+@pytest.mark.parametrize("value", FLAG_COMMANDS)
+def test_the_flags_value_is_never_read_as_a_command(starter, standin, tmp_path, value):
+    written = tmp_path / "written by the flag.txt"
+    env = {**os.environ, FLAG: value.format(file=written)}
+    done = subprocess.run(
+        [str(starter), "app-server", "-c", "x=1"], cwd=standin, env=env, capture_output=True, text=True,
+        timeout=60, stdin=subprocess.DEVNULL, check=False,
+    )
+
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert json.loads(done.stdout.strip().splitlines()[-1]) == ["-c", "x=1"]  # started plain, nothing added
+    assert not written.exists()
+    assert "X" not in done.stdout.replace('"x=1"', "")
+
+
+@pytest.mark.skipif(shutil.which("codex") is None, reason="the plan's program is not on this computer")
+def test_the_plans_program_takes_no_writable_folder_but_the_tasks_own_for_a_board_task(tmp_path, monkeypatch):
+    """The real program, started through the starter with the engine's own words for a board Task: the
+    starter's later setting replaces the engine's board folder, and the network stays off. The program
+    is asked its settings (`config/read`); no turn is taken and no sign-in is used."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    data = tmp_path / DATA
+    server = plan.board_server(data / "joybot")
+    server.parent.mkdir(parents=True)
+    server.write_text("#\n", encoding="utf-8")
+    starter = plan.plan_starter(data / "joybot")
+    folder = plan.write_settings(data / "joybot")
+    engine = [
+        "-c", 'sandbox_mode="workspace-write"',
+        "-c", f'sandbox_workspace_write.writable_roots=["{(data / "kanban" / "boards" / "joyfillia").as_posix()}"]',
+        "-c", "sandbox_workspace_write.network_access=false",
+    ]
+
+    def effective(flag: bool) -> dict:
+        env = {**os.environ, "CODEX_HOME": str(folder)}
+        env.pop(FLAG, None)
+        if flag:
+            env[FLAG] = "1"
+        proc = subprocess.Popen([starter, "app-server", *engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env=env)
+        try:
+            def send(message: dict) -> None:
+                proc.stdin.write(json.dumps(message) + "\n")
+                proc.stdin.flush()
+
+            def answer(wanted: int) -> dict:
+                for line in proc.stdout:
+                    message = json.loads(line)
+                    if message.get("id") == wanted:
+                        return message
+                raise AssertionError("the program ended without answering")
+
+            send({"method": "initialize", "id": 0, "params": {"clientInfo": {"name": "joyfillia-test", "version": "0"}}})
+            answer(0)
+            send({"method": "initialized"})
+            send({"method": "config/read", "id": 1, "params": {"includeLayers": False}})
+            return answer(1)["result"]["config"]["sandbox_workspace_write"]
+        finally:
+            proc.kill()
+            proc.wait(timeout=30)
+
+    board_task, session = effective(flag=True), effective(flag=False)
+
+    assert board_task["writable_roots"] == [] and board_task["network_access"] is False
+    assert len(session["writable_roots"]) == 1  # the negative control: without the flag the engine's folder stands
 
 
 class _Captured(Exception):
@@ -199,7 +274,12 @@ def test_the_starter_text_on_windows(tmp_path, server):
     assert text == (
         "@echo off\r\nsetlocal DisableDelayedExpansion\r\n"
         'if /I not "%~1"=="app-server" goto plain\r\n'
-        f'if not "%{FLAG}%"=="1" goto plain\r\n'
+        # The flag is read late (`!...!`), after the line is read, so its value is never a command; that
+        # reading ends before the words are passed on, so a `!` in them stays as it came.
+        "setlocal EnableDelayedExpansion\r\n"
+        f'if "!{FLAG}!"=="1" goto board\r\n'
+        "endlocal\r\ngoto plain\r\n"
+        ":board\r\nendlocal\r\n"
         f'"C:/bin/codex.exe" %* {added}\r\nexit /b %errorlevel%\r\n'
         ':plain\r\n"C:/bin/codex.exe" %*\r\nexit /b %errorlevel%\r\n'
     )
