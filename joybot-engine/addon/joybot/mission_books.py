@@ -145,6 +145,15 @@ class NotYours(Exception):
         self.state = state
 
 
+def _record_folders(db: sqlite3.Connection, folders: Mapping[str, str], at: str) -> None:
+    """Keep which folder was made for which Task of the board (brief 025): a Task on the plan starts
+    only in the folder recorded here for it."""
+    db.executemany(
+        "INSERT OR REPLACE INTO task_folders (board_id, folder, made_at) VALUES (?, ?, ?)",
+        [(board_id, folder, at) for board_id, folder in folders.items()],
+    )
+
+
 class _NoBoard(Exception):
     """The task board made no Tasks, or not the Tasks of the Plan."""
 
@@ -253,6 +262,12 @@ class MissionBooks:
             (board_id,),
         )
         return _mission(rows[0]) if rows else None
+
+    def task_folder(self, board_id: str) -> str | None:
+        """The folder Joyfillia made for that Task of the board (brief 025), or None when it made none:
+        a Task made before, by hand, or a team's worker, whose copy is kept with its Mission."""
+        rows = self._store.read("SELECT folder FROM task_folders WHERE board_id = ?", (board_id,))
+        return rows[0][0] if rows else None
 
     # ── its state ────────────────────────────────────────────────────────────
 
@@ -410,6 +425,8 @@ class MissionBooks:
             if _board_ids(ids, plan) is None:
                 raise _NoBoard
             self._keep_plan(db, mission.id, plan, ids, session)
+            # With the Plan, in the same write: the folder made for each Task. Not recorded, not kept.
+            _record_folders(db, getattr(ids, "folders", None) or {}, self._now())
 
         try:
             self._store.write(work)

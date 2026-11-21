@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 CODEX, CLAUDE = "codex", "claude"
 PROGRAMS = (CODEX, CLAUDE)
@@ -75,6 +76,232 @@ def use_own_folder(addon_folder: Path) -> None:
     """Point this process, and every program it starts, at Joyfillia's own folder. Called when the
     add-on loads: without it the engine would open the Owner's own setup of the program."""
     os.environ[_HOME_ENV] = str(own_folder(addon_folder))
+
+
+_BOARD_DB_ENV = "HERMES_KANBAN_DB"
+
+
+def respell_board_path(*, windows: bool | None = None) -> None:
+    """Inside the board's own worker on Windows, spell the board's file with forward slashes.
+
+    For a board Task the engine lets the program write to the board's folder, and writes that folder
+    into the program's settings without escaping it: a Windows path's backslashes make the setting
+    unreadable and the program stops before it answers (brief 020). Forward slashes name the same
+    file for Windows and for every part of the engine that reads it, which turns each into a path.
+    Only the spelling changes, never the place: a path that is not plainly a whole Windows path is
+    left as it is, and so is every process that is not the board's own worker."""
+    if not (_on_windows() if windows is None else windows):
+        return
+    value = os.environ.get(_BOARD_DB_ENV, "")
+    if "\\" not in value or not os.environ.get("HERMES_KANBAN_TASK"):
+        return
+    if value.startswith(("\\\\?\\", "\\\\.\\")):
+        return  # a device path: after this prefix Windows does not read "/" as "\"
+    try:
+        from agent.delegation_context import is_dispatcher_owned_worker_context
+    except ImportError:
+        return  # without the engine's own test, it cannot be told this is the board's worker
+    path = PureWindowsPath(value)
+    if path.is_absolute() and is_dispatcher_owned_worker_context():
+        os.environ[_BOARD_DB_ENV] = path.as_posix()
+
+
+WIDE_BOARD = (
+    "I have not started. On your plan a Task runs only on Joyfillia's own board, where it can write to its own "
+    "folder and the board alone. This one is on another board."
+)
+
+
+def on_narrow_board(board_folder: Path) -> bool:
+    """Whether this board worker's board file lies right inside `board_folder`, Joyfillia's own board's
+    folder. The engine lets the plan's program write to the folder that holds the board file: for any
+    other board that may be the whole data folder (brief 021). A board worker that names no board
+    file is not on it either."""
+    named = os.environ.get(_BOARD_DB_ENV, "").strip()
+    if not named:
+        return False
+    try:
+        return Path(named).resolve().parent == board_folder.resolve()
+    except (OSError, ValueError):
+        return False
+
+
+BOARD_TASK_ENV = "JOYFILLIA_BOARD_TASK"
+"""'1' only in the board's own worker: the starter then gives the program the small server."""
+
+
+def mark_board_task() -> None:
+    """Flag this process when it is the board's own worker for one Task, and only then: the same
+    test the engine makes before it hands the Task's board to the program. Anywhere else a flag this
+    process was handed is taken away."""
+    owned = False
+    if os.environ.get("HERMES_KANBAN_TASK"):
+        try:
+            from agent.delegation_context import is_dispatcher_owned_worker_context
+
+            owned = is_dispatcher_owned_worker_context()
+        except ImportError:
+            owned = False  # without the engine's own test, it cannot be told this is the board's worker
+    if owned:
+        os.environ[BOARD_TASK_ENV] = "1"
+    else:
+        os.environ.pop(BOARD_TASK_ENV, None)
+
+
+def board_server(addon_folder: Path) -> Path:
+    """The small server of the add-on as the installer places it in the data folder
+    (`<data folder>/plugins/joybot`). Each Agent loads its own copy of the add-on, so the path comes
+    from the data folder, never from the copy running: every copy then writes and checks the same
+    starter (brief 023)."""
+    return addon_folder.parent / "plugins" / addon_folder.name / "plan_board_server.py"
+
+
+BOARD_TOOLS = ("kanban_complete", "kanban_block")
+"""The board's two calls a Mission's Task is told to finish with (`board.task_body`, `guard`)."""
+
+_PLAIN = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -_.:/\\")
+
+
+def plain(text: str) -> bool:
+    """Whether `text` holds only letters, digits, space and - _ . : / \\ . The starter is a Windows
+    command file: cmd.exe reads & ^ % ! < > | and quotes on the line itself, and cuts or changes a
+    word that holds them (brief 023). Letters are the plain English ones: the starter's own text is
+    read by cmd.exe in the computer's old code page."""
+    return all(ch in _PLAIN for ch in text)
+
+
+NOT_PLAIN = (
+    "I have not started. On your plan a Task starts only when the names of the folders it uses hold plain "
+    "letters, digits, spaces and - _ . : / \\ . A folder this Task uses has another sign in its name."
+)
+NO_BOARD_STARTER = (
+    "I have not started. On your plan a Task needs Joyfillia's own way of starting the plan's program, and "
+    "this Agent does not have it as Joyfillia wrote it. Open AI accounts and put this Agent on your plan again."
+)
+NOT_OWN_FOLDER = (
+    "I have not started. On your plan a Task works only in the folder Joyfillia made for it, and this Task "
+    "was given another folder. Start the work again from a Mission or a team."
+)
+READ_ONLY_TASK = (
+    "I have not started. I am set to read only, and on your plan a Task of mine could not report that it is "
+    "done. Switch me back from read only, or give this Task to another Agent."
+)
+
+
+def _board_words(server: Path) -> list[str]:
+    """What the starter adds for a board Task: the small server in place of the engine's whole one,
+    the program waits for it, and asks nobody for the two board calls. Only `args` change, so the
+    engine's per-Task settings of that server (its board, its Task) still reach it.
+
+    Last, no writable folder besides the Task's own: the engine makes the board's folder writable, and
+    that folder holds the board's database, through which a Task could change any card. Coming after
+    the engine's words, this replaces them (the program's own settings say so, send back 2). The small
+    server runs outside the program's lock and makes the board's writes. Nor the Owner's temporary
+    folders (the one TEMP names, and /tmp), which every program of his shares (brief 025)."""
+    tools = (f"mcp_servers.hermes-tools.tools.{tool}.approval_mode='approve'" for tool in BOARD_TOOLS)
+    return [
+        "-c", f"mcp_servers.hermes-tools.args=['-P','{server.as_posix()}']",
+        "-c", "mcp_servers.hermes-tools.required=true",
+        *(word for setting in tools for word in ("-c", setting)),
+        "-c", "sandbox_workspace_write.writable_roots=[]",
+        "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+        "-c", "sandbox_workspace_write.exclude_slash_tmp=true",
+    ]
+
+
+def _plan_starter_text(addon_folder: Path, which: Callable[[str], str | None]) -> tuple[Path, str]:
+    """Where the plan's starter is, and what it says. Raises OSError when the program or the small
+    server is not here, or when the path of either is not plain (`plain`)."""
+    real = which(CODEX)
+    if not real:
+        raise OSError("The plan's program is not on this computer.")
+    server = board_server(addon_folder)
+    if not (plain(real) and plain(str(server))):
+        raise OSError("The path of the plan's program or of Joyfillia's small server holds a sign the starter cannot carry.")
+    if not server.is_file():
+        raise OSError("Joyfillia's small server is not in the data folder.")
+    folder = addon_folder / "plans"
+    words = _board_words(server)
+    if _on_windows():
+        added = " ".join(f'"{word}"' for word in words)
+        return folder / "plan.cmd", (
+            "@echo off\r\nsetlocal DisableDelayedExpansion\r\n"
+            'if /I not "%~1"=="app-server" goto plain\r\n'
+            # The flag is read late (`!...!`), after cmd.exe has read the line, so a value holding quotes,
+            # & or brackets is never run as a command (review 024). That reading ends before `%*`, where a
+            # `!` in the engine's words must stay as it came.
+            "setlocal EnableDelayedExpansion\r\n"
+            f'if "!{BOARD_TASK_ENV}!"=="1" goto board\r\n'
+            "endlocal\r\ngoto plain\r\n"
+            ":board\r\nendlocal\r\n"
+            f'"{real}" %* {added}\r\nexit /b %errorlevel%\r\n'
+            f':plain\r\n"{real}" %*\r\nexit /b %errorlevel%\r\n'
+        )
+    added = " ".join(shlex.quote(word) for word in words)
+    return folder / "plan.sh", (
+        "#!/bin/sh\n"
+        f'if [ "$1" = app-server ] && [ "${{{BOARD_TASK_ENV}:-}}" = 1 ]; then exec "{real}" "$@" {added}; fi\n'
+        f'exec "{real}" "$@"\n'
+    )
+
+
+def plan_starter(addon_folder: Path, *, which: Callable[[str], str | None] | None = None) -> str:
+    """Write the starter every Agent on the plan names as its program, and give its path. It passes
+    every word on as it came; only for a board Task's turn (`app-server` in the board's own worker,
+    see `mark_board_task`) it adds the small server's settings for that launch alone."""
+    starter, text = _plan_starter_text(addon_folder, which or shutil.which)
+    starter.parent.mkdir(parents=True, exist_ok=True)
+    starter.write_text(text, encoding="utf-8", newline="")
+    if not _on_windows():
+        starter.chmod(0o755)
+    return str(starter)
+
+
+def plan_starter_or_none(addon_folder: Path) -> str | None:
+    """`plan_starter`, or None when it cannot be written: the Agent then thinks on the plan without
+    it. Its Sessions are not touched; its board Tasks do not start (`board_launch_refusal`)."""
+    try:
+        return plan_starter(addon_folder)
+    except OSError:
+        return None
+
+
+def launch_plain(board_folder: Path) -> bool:
+    """Whether every value the engine puts on a board Task's launch line besides its own fixed words
+    (`codex_app_server.py`: the Task, its run, its claim, the board's file and name, the board's
+    folder) is plain."""
+    from agent.delegation_context import KANBAN_ENV_KEYS
+
+    words = [os.environ.get(key, "") for key in (*KANBAN_ENV_KEYS, _BOARD_DB_ENV, "HERMES_KANBAN_BOARD")]
+    return all(plain(word) for word in [*words, str(board_folder)])
+
+
+def board_launch_refusal(addon_folder: Path, settings: dict, board_folder: Path, *, which: Callable[[str], str | None] | None = None) -> str | None:
+    """Why a board Task's turn on the plan may not start, or None. It starts only when every word the
+    engine puts on its launch line is plain, the Agent names Joyfillia's plan starter as its program,
+    that starter says exactly what Joyfillia writes today, and this worker is flagged. Asked only of a
+    board Task: a Session is never asked."""
+    if not launch_plain(board_folder):
+        return NOT_PLAIN
+    model = settings.get("model") if isinstance(settings.get("model"), dict) else {}
+    named = str(model.get("codex_bin") or "").strip()
+    which = which or shutil.which
+    real = which(CODEX)
+    if real and not (plain(real) and plain(str(board_server(addon_folder)))):
+        return NOT_PLAIN
+    try:
+        starter, text = _plan_starter_text(addon_folder, which)
+    except OSError:
+        return NO_BOARD_STARTER  # the program or the small server is not here
+    if named and Path(named).name in ("reads-only.cmd", "reads-only.sh") and Path(named).parent == starter.parent:
+        return READ_ONLY_TASK
+    try:
+        same = bool(named) and Path(named).resolve() == starter.resolve() and starter.read_bytes() == text.encode("utf-8")
+    except OSError:
+        same = False
+    if not same or os.environ.get(BOARD_TASK_ENV) != "1":
+        return NO_BOARD_STARTER
+    return None
 
 
 def on_this_computer(name: str) -> bool:

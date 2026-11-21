@@ -421,6 +421,17 @@ _SCHEMA = (
         _NewColumn("mission_tasks", "copy", "TEXT NOT NULL DEFAULT ''"),
         _NewColumn("mission_tasks", "copy_ended", "TEXT"),
     ),
+    # 14: which folder Joyfillia made for which Task on its board (brief 025). A card can be made by hand
+    # naming any folder; a Task on the plan starts only in the folder recorded here for that very Task.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS task_folders (
+            board_id TEXT PRIMARY KEY,
+            folder TEXT NOT NULL,
+            made_at TEXT NOT NULL
+        )
+        """,
+    ),
 )
 
 _COLUMNS = (

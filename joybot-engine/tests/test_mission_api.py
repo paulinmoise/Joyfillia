@@ -86,7 +86,7 @@ def kb(home):
 def conn(home, kb):
     from hermes_cli.kanban_db_connect import connect
 
-    opened = connect(board="default")
+    opened = connect(board=kb.create_board("joyfillia")["slug"])
     yield opened
     opened.close()
 
@@ -549,7 +549,7 @@ def test_only_files_inside_the_companys_folders_are_offered(client, home, kb, co
                      metadata={"artifacts": [str(folder / "report.md"), str(outside), str(key_file)]})
     answer = client.get("/missions/1")
 
-    kept = str((kb.task_attachments_dir(ids[0], board="default") / "report.md").resolve())
+    kept = str((kb.task_attachments_dir(ids[0], board="joyfillia") / "report.md").resolve())
     assert answer.json()["tasks"][0]["state"]["files"] == [kept]
     assert "passwords.txt" not in answer.text and ".env" not in answer.text
 
@@ -651,7 +651,7 @@ def test_accept_gives_the_lead_its_brief_to_email_the_document_to_the_owner(clie
 
     assert answer.status_code == 200
     body = answer.json()
-    kept = str((kb.task_attachments_dir(ids[1], board="default") / "recommendation.md").resolve())
+    kept = str((kb.task_attachments_dir(ids[1], board="joyfillia") / "recommendation.md").resolve())
     assert body["brief"].startswith(f'The Owner accepted Mission 1: "{SENTENCE}".')
     assert "Email the result to moses@example.com" in body["brief"] and kept in body["brief"]
     assert (body["mission"]["state"], body["mission"]["owners_call"]) == ("accepted", "accepted")

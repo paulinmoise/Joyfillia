@@ -59,7 +59,18 @@ A plan Task writes only to its own folder: not the board, not another Task's fol
 
 ## Report
 
-(The worker writes this. 20 lines at most.)
+- **Status: done.** Done when 1 to 4 met. Commits: `bbbcd527d8` (gap 2), `034451c7aa` (gap 1). `VERSION` 64.
+- **Gap 1:** store migration 14 adds `task_folders`. `hand_over` records each Task's folder inside the same store write as the Plan, because `board.create` runs inside that write and a second connection would wait on it. A record that fails takes the Tasks back off the board. The guard (`_own_task_folder`) compares the card's folder, resolved and unlinked, with the record exactly; the team copy is as ruled in 023. No record (a Task made before 025, or by hand) or another folder gives: "I have not started. On your plan a Task works only in the folder Joyfillia made for it, and this Task was given another folder. Start the work again from a Mission or a team."
+- **Gap 2:** for a board Task the starter adds `exclude_tmpdir_env_var=true` and `exclude_slash_tmp=true`. `config/read` through the starter: both `true` with the flag, both `false` without (test, real program; Done when 2).
+- **Tests added:** `test_task_folders.py` (a fresh store and one at 13 upgrade cleanly; a store at 14 reopens; the board gives back each folder; a handed-over Plan records them; a failed record leaves no Task that could run). In `test_plan_board_task.py`, my own file: a card naming another Task's folder (as it is, through `..`, in capitals), a Task with no record, a card moved from its record, books that cannot be read, and the temp settings. No test on `main` changed. The guard, store and temp tests were red before the fix. The board and hand-over record tests were rewritten when the record moved into the hand-over, and were not seen red in that form.
+- **Real board** (one gateway restart, Approvals 0 before each stop):
+  - Gateway stopped 23:37:45; my add-on in 23:38:06. Mission 28 started 23:42:58: Boss Shema on a key, two Tasks for Frank on the plan, Teta reviewing.
+  - Launch lines 23:44:02 and 23:44:07: the engine's `writable_roots=[board folder]`, then `writable_roots=[]`, `network_access=false`, `exclude_tmpdir_env_var=true`, `exclude_slash_tmp=true`, the small server, `required`, both approvals.
+  - Task 1 wrote in `%TEMP%`: refused (`GetContentWriterUnauthorizedAccessError`); its own folder worked; done. Task 2 done. Teta: Pass. **Mission 28 is left "Yours to decide".**
+  - Card `t_ab754626`, made with the board's `kanban create` for Frank naming Mission 27 Task 2's folder: the worker ended before any launch with the sentence above. I then archived it with the board's command.
+  - App closed 23:46:55, gateway stopped 23:47:10 and left down, `main`'s add-on (`d5d7fe6f00`, v63) in 23:47:23, checked equal. Tasks: 3 plus the card, no retry.
+- **Note:** the real store is now at schema 14. `main`'s add-on opens it unchanged; it only upgrades a store that is behind.
+- **Commands:** `test_plan_board_task.py`, `test_task_folders.py`: 143 passed, 5 skipped. Mission, guard and store files: 362 passed. Full suite at `034451c7aa`: `2432 passed, 7 skipped in 1607.62s (0:26:47)`. Engine check: printed nothing.
 
 ## Verification
 

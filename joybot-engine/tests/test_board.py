@@ -46,7 +46,7 @@ def kb(home):
 def conn(home, kb):
     from hermes_cli.kanban_db_connect import connect
 
-    opened = connect(board="default")
+    opened = connect(board=kb.create_board("joyfillia")["slug"])
     yield opened
     opened.close()
 
@@ -84,7 +84,7 @@ def start(kb, conn, task_id):
 
     claimed = kb.claim_task(conn, task_id)
     assert claimed is not None, "the Task was not ready to start"
-    folder = kanban_db_workspace.resolve_workspace(claimed, board="default")
+    folder = kanban_db_workspace.resolve_workspace(claimed, board="joyfillia")
     kanban_db_workspace.set_workspace_path(conn, task_id, folder)
     return kb.get_task(conn, task_id), Path(folder)
 
@@ -122,7 +122,7 @@ def test_a_plan_becomes_one_task_each_and_the_review(kb, conn):
     assert {t.created_by for t in (first, second, review)} == {"default"}
     assert {t.session_id for t in (first, second, review)} == {LEAD_SESSION}
     assert {t.model_override for t in (first, second, review)} == {"strong/model"}
-    assert {t.workspace_kind for t in (first, second, review)} == {"scratch"}
+    assert {t.workspace_kind for t in (first, second, review)} == {"dir"}
 
 
 def test_a_task_is_told_what_to_do_its_finish_line_and_to_record_what_it_learns(kb, conn):
@@ -340,7 +340,7 @@ def test_the_files_a_task_named_are_offered_and_a_file_outside_the_companys_fold
     kb.complete_task(conn, ids[0], summary="Done.", metadata={"artifacts": named}, expected_run_id=running.current_run_id)
     offered = board.states(ids)[ids[0]].files
 
-    kept = kb.task_attachments_dir(ids[0], board="default") / "report.md"
+    kept = kb.task_attachments_dir(ids[0], board="joyfillia") / "report.md"
     assert kept.read_text(encoding="utf-8") == "# The report"       # Hermes kept a copy; the Task's own folder is gone
     assert offered == (str(kept.resolve()), str(own.resolve()))
 

@@ -711,7 +711,36 @@ def attach_agents() -> dict:
         attach.write_company_settings(_root(), memory_gb=attach.installed_memory_gb())
     except Exception:
         pass  # the Agents are attached all the same; the installer writes these too
+    _give_plan_starter(attach)
     return {"attached": report.attached, "unchanged": report.unchanged, "failed": report.failed}
+
+
+def _give_plan_starter(attach) -> None:
+    """The plan's starter is written again (the program may have moved), and Agents on the plan that
+    name no program get it: an Agent put on the plan by an earlier version names none. An Agent that
+    names another program (the reads-only starter) keeps it. What cannot be written leaves the Agent
+    as it is: its Sessions go on, and its board Tasks do not start (see the guard)."""
+    plan = _part("plan")
+    try:
+        homes = [home for home in attach.agent_homes(_root()).values() if plan.on_plan(attach.read_settings(home))]
+        starter = plan.plan_starter_or_none(_folder()) if homes else None
+    except Exception:
+        return
+    if not starter:
+        return
+
+    def edit(settings: dict) -> bool:
+        model = settings.get("model") if isinstance(settings.get("model"), dict) else None
+        if not plan.on_plan(settings) or model.get("codex_bin"):
+            return False
+        settings["model"] = {**model, "codex_bin": starter}
+        return True
+
+    for home in homes:
+        try:
+            attach.edit_settings(home, edit)
+        except Exception:
+            pass  # this Agent's Tasks wait for the next start; the others still get theirs
 
 
 @router.get("/agents/email")
@@ -820,7 +849,7 @@ def set_reads_only(agent_id: str, change: dict = Body(...)) -> dict:
     # An Agent on the plan is held by its program's own lock: the guard sees none of its steps.
     try:
         if plan.on_plan(attach.read_settings(home)):
-            starter = plan.reads_only_starter(_folder()) if wanted else None
+            starter = plan.reads_only_starter(_folder()) if wanted else plan.plan_starter_or_none(_folder())
             attach.edit_settings(home, lambda settings: plan.set_reads_only(settings, starter))
     except Exception:
         raise HTTPException(status_code=503, detail="That Agent's lock could not be changed.") from None
@@ -1053,7 +1082,8 @@ def set_how_an_agent_thinks(agent_id: str, change: dict = Body(...)) -> dict:
                 plan.write_settings(_folder())
                 # An Agent the Owner set to read only keeps that on the plan, by its program's lock.
                 reads = books.setting(_part("guard").reads_only_key(agent_id)) == "1"
-                starter = plan.reads_only_starter(_folder()) if reads else None
+                # Every Agent on the plan names a starter: only through it can a board Task report (brief 023).
+                starter = plan.reads_only_starter(_folder()) if reads else plan.plan_starter_or_none(_folder())
             except Exception:
                 raise HTTPException(status_code=503, detail="The settings of the plan's program could not be written.") from None
             kept: list[dict | None] = []
