@@ -68,8 +68,15 @@ STARTED_AT: str = getattr(sys, _START_MARK)
 _OUTCOMES = {"once": "approved", "session": "approved", "always": "approved", "deny": "declined", "timeout": "timed_out"}
 
 
+_SERVING: list[Path] = []
+"""In Joyfillia's small server only: the folder of the Agent whose Task's call is checked
+(`board_call_refusal`). That process is started for one Task, so it serves one Agent."""
+
+
 def _home() -> Path:
     """The calling Agent's own data folder. Hermes gives a hook no Agent name."""
+    if _SERVING:
+        return _SERVING[0]
     from hermes_constants import get_hermes_home
 
     return Path(get_hermes_home())
@@ -699,6 +706,62 @@ def before_tool(**kwargs: Any) -> dict | None:
     if isinstance(answer, dict) and answer.get("action") == "block":
         _wall_forget(kwargs)
     return answer
+
+
+BOARD_CALL_UNCHECKED = "Joyfillia could not check this call, so it was not made. Nothing was changed on the board."
+
+
+def board_call_refusal(tool_name: str, args: dict[str, Any], call_id: str, *, root: Path) -> str | None:
+    """Joyfillia's guard on a board call a Task on the plan makes through Joyfillia's small server
+    (send back 2, item 1). The engine may load no hook of Joyfillia in that process, so the server asks
+    here first, as the hook would be asked. The words that refuse the call, or None.
+
+    The Agent is the Task's assignee on the board, never a name the environment gives, and the guard
+    then acts for that Agent's own folder in `root`. Stricter than the hook: no Task, no such Agent, and
+    books, a Mission, a Budget or a setting that cannot be read refuse (they raise, and the server
+    refuses). Then the hook itself is asked; anything but "go ahead" refuses, because nobody could
+    answer a question from there."""
+    from hermes_cli import kanban_db
+    from hermes_cli.kanban_db_connect import connect_closing
+
+    from .attach import agent_homes
+
+    task = _task()
+    if not task:
+        return BOARD_CALL_UNCHECKED
+    with connect_closing() as conn:  # the board this Task is on, as the engine named it to the server
+        card = kanban_db.get_task(conn, task)
+    homes = agent_homes(root)
+    if card is None or card.assignee not in homes:
+        return BOARD_CALL_UNCHECKED
+    _SERVING[:] = [homes[card.assignee]]
+    agent = _agent()
+    store = BrainStore(_folder())
+    try:
+        books = Books(store, now=_stamp)
+        mission = MissionBooks(store).mission_of(task)
+        if mission is not None and mission.state == "stopped":
+            return MISSION_STOPPED
+        found = reached(agent, books.spent(since=start_of_day(_now())), read_budgets(books.setting))
+        if found is not None:
+            return tool_refusal(found)
+        if books.setting(reads_only_key(agent)) == "1":
+            return READS_ONLY
+    finally:
+        store.close()
+    answer = before_tool(tool_name=tool_name, args=args, task_id=task, tool_call_id=call_id, session_id="")
+    if isinstance(answer, dict) and answer.get("action"):
+        return str(answer.get("message") or BOARD_CALL_UNCHECKED)
+    return None
+
+
+def board_call_done(tool_name: str, args: dict[str, Any], call_id: str, result: str) -> None:
+    """After a board call the small server made: the hook's after-part, as the engine would run it.
+    Never raises; what fails is noted."""
+    try:
+        after_tool(tool_name=tool_name, args=args, result=result, task_id=_task(), tool_call_id=call_id, session_id="")
+    except Exception as error:
+        _note("finish a board call of the small server", error)
 
 
 def _before_tool(**kwargs: Any) -> dict | None:

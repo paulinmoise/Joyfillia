@@ -666,9 +666,9 @@ def _server_env(home: Path, **extra: str) -> dict[str, str]:
 class _Wire:
     """The small server started as the program starts it, spoken to over its stdio."""
 
-    def __init__(self, env: dict[str, str], cwd: Path):
+    def __init__(self, env: dict[str, str], cwd: Path, *, server: Path = SERVER):
         self.proc = subprocess.Popen(
-            [sys.executable, "-P", str(SERVER)], cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            [sys.executable, "-P", str(server)], cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
         )
         self.next = 0
@@ -715,40 +715,181 @@ def _python(code: str, env: dict[str, str]):
     return json.loads(done.stdout.strip().splitlines()[-1])
 
 
-def test_through_the_small_server_a_task_completes_its_own_card_and_no_other(tmp_path):
-    home = tmp_path / "data folder"
-    home.mkdir()
-    env = {**os.environ, "HERMES_HOME": str(home), "HERMES_KANBAN_HOME": str(home)}
-    code = (
-        "import json\n"
-        "from hermes_cli import kanban_db as kb\n"
-        "from hermes_cli.kanban_db_connect import connect_closing\n"
-        "slug = kb.create_board('joyfillia')['slug']\n"
-        "with connect_closing(board=slug) as conn:\n"
-        "    mine = kb.create_task(conn, title='mine', assignee='keza', board=slug)\n"
-        "    other = kb.create_task(conn, title='other', assignee='keza', board=slug)\n"
-        "    claimed = kb.claim_task(conn, mine, claimer='PC-1:4242')\n"
-        "    print(json.dumps([mine, other, claimed.current_run_id, str(kb.kanban_db_path(board=slug))]))\n"
-    )
-    mine, other, run_id, db = _python(code, env)
-    wire = _Wire(_server_env(home, HERMES_KANBAN_HOME=str(home), HERMES_KANBAN_TASK=mine, HERMES_KANBAN_RUN_ID=str(run_id),
-                             HERMES_KANBAN_CLAIM_LOCK="PC-1:4242", HERMES_KANBAN_DB=db, HERMES_KANBAN_BOARD="joyfillia",
-                             **{MARKER: ""}), tmp_path)
+def test_through_the_small_server_a_task_completes_its_own_card_and_no_other(served):
+    from hermes_cli import kanban_db as kb
+    from hermes_cli.kanban_db_connect import connect_closing
+
+    _root, mine, wire = served
+    with connect_closing(board="joyfillia") as conn:
+        other = kb.create_task(conn, title="other", assignee="keza", board="joyfillia")
+    talk = wire()
     try:
-        wire.start()
-        refused = wire.ask("tools/call", {"name": "kanban_complete", "arguments": {"task_id": other, "summary": "not mine"}})
-        done = wire.ask("tools/call", {"name": "kanban_complete", "arguments": {"summary": "done by j023"}})
+        talk.start()
+        refused = talk.ask("tools/call", {"name": "kanban_complete", "arguments": {"task_id": other, "summary": "not mine"}})
+        done = talk.ask("tools/call", {"name": "kanban_complete", "arguments": {"summary": "done by j023"}})
     finally:
-        wire.close()
+        talk.close()
 
     assert "refusing to mutate" in json.dumps(refused)
     assert done["result"]["isError"] is False
     assert json.loads(done["result"]["content"][0]["text"])["ok"] is True
-    check = (
-        "import json\nfrom hermes_cli import kanban_db as kb\nfrom hermes_cli.kanban_db_connect import connect_closing\n"
-        f"with connect_closing(board='joyfillia') as conn:\n    print(json.dumps([kb.get_task(conn, {mine!r}).status, kb.get_task(conn, {other!r}).status]))\n"
+    with connect_closing(board="joyfillia") as conn:
+        assert [kb.get_task(conn, mine).status, kb.get_task(conn, other).status] == ["done", "ready"]
+
+
+# ── send back 2, item 1: Joyfillia's guard acts on the small server's calls ──
+
+
+@pytest.fixture
+def served(tmp_path, monkeypatch):
+    """A data folder with the add-on installed as the installer places it, keza hired, and keza's
+    Task of Mission 1 claimed on Joyfillia's board. Gives (root, task, wire maker)."""
+    from conftest import ADDON_DIR
+
+    store_part, books_part, missions = part("store"), part("mission_books"), part("missions")
+    root = tmp_path / "data folder"
+    shutil.copytree(ADDON_DIR, root / "plugins" / "joybot", ignore=shutil.ignore_patterns("__pycache__"))
+    (root / "profiles" / "keza").mkdir(parents=True)
+    (root / "profiles" / "keza" / "config.yaml").write_text("", encoding="utf-8")
+    assert "keza" in part("attach").agent_homes(root)
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    monkeypatch.setenv("HERMES_KANBAN_HOME", str(root))
+    for key in ("HERMES_KANBAN_DB", "HERMES_KANBAN_BOARD", TASK):
+        monkeypatch.delenv(key, raising=False)
+    from hermes_cli import kanban_db as kb
+    from hermes_cli.kanban_db_connect import connect_closing
+
+    slug = kb.create_board("joyfillia")["slug"]
+    with connect_closing(board=slug) as conn:
+        task = kb.create_task(conn, title="Find three suppliers", assignee="keza", board=slug)
+        run_id = kb.claim_task(conn, task, claimer="PC-1:4242").current_run_id
+    db = str(kb.kanban_db_path(board=slug))
+
+    store = store_part.BrainStore(root / "joybot")
+    workspace = store.create_workspace("Bakery")
+    store.set_members(workspace.id, ["keza", "frank", "teta"])
+    kept = books_part.MissionBooks(store)
+    kept.open("Compare two cake-box suppliers", workspace.id, "default", "")
+    planned = missions.checked_plan(
+        {"finish_line": "A table.", "reviewer": "teta",
+         "tasks": [{"title": "Find three suppliers", "what": "Search.", "agent": "keza", "finish_line": "Three."},
+                   {"title": "Compare them", "what": "Compare.", "agent": "frank", "finish_line": "A table.", "after": [1]}]},
+        members={"keza", "frank", "teta"}, lead="default", workspace="Bakery",
     )
-    assert _python(check, env) == ["done", "ready"]
+    kept.accept_plan(1, planned, [task, "t_frank", "t_review"])
+    store.close()
+
+    def wire() -> _Wire:
+        env = _server_env(root, HERMES_KANBAN_HOME=str(root), HERMES_KANBAN_TASK=task, HERMES_KANBAN_RUN_ID=str(run_id),
+                          HERMES_KANBAN_CLAIM_LOCK="PC-1:4242", HERMES_KANBAN_DB=db, HERMES_KANBAN_BOARD="joyfillia",
+                          **{MARKER: ""})
+        return _Wire(env, tmp_path, server=root / "plugins" / "joybot" / "plan_board_server.py")
+
+    return root, task, wire
+
+
+def _books_of(root: Path):
+    store = part("store").BrainStore(root / "joybot")
+    return store, part("books").Books(store, now=lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+
+
+def _complete(served) -> tuple[dict, str]:
+    """keza's Task calls kanban_complete through the small server; what it was told, and its card's state."""
+    from hermes_cli import kanban_db as kb
+    from hermes_cli.kanban_db_connect import connect_closing
+
+    _root, task, wire = served
+    talk = wire()
+    try:
+        talk.start()
+        said = talk.ask("tools/call", {"name": "kanban_complete", "arguments": {"summary": "Three suppliers found."}})
+    finally:
+        talk.close()
+    with connect_closing(board="joyfillia") as conn:
+        return said, kb.get_task(conn, task).status
+
+
+def _refusal(said: dict) -> str:
+    return json.loads(said["result"]["content"][0]["text"]).get("error") or ""
+
+
+def test_through_the_small_server_a_task_with_nothing_against_it_completes(served):
+    said, status = _complete(served)
+
+    assert json.loads(said["result"]["content"][0]["text"])["ok"] is True
+    assert status == "done"
+
+
+def test_through_the_small_server_a_stopped_missions_task_is_refused(served):
+    root, _task, _wire = served
+    store, _books = _books_of(root)
+    part("mission_books").MissionBooks(store).set_state(1, "stopped")
+    store.close()
+
+    said, status = _complete(served)
+
+    assert _refusal(said) == part("guard").MISSION_STOPPED
+    assert status == "running"
+
+
+def test_through_the_small_server_a_task_over_its_budget_is_refused(served):
+    budget = part("budget")
+    root, task, _wire = served
+    store, books = _books_of(root)
+    books.set_setting(budget.AGENT_KEY, budget.store_value(0.05))
+    books.record_spend(call_id="r1", agent="keza", kind="turn", model="m", provider="p", tokens={}, cost_usd=0.06, task=task)
+    store.close()
+
+    said, status = _complete(served)
+
+    assert "Budget" in _refusal(said) and "used up" in _refusal(said)
+    assert status == "running"
+
+
+def test_through_the_small_server_a_read_only_agents_task_is_refused(served):
+    root, _task, _wire = served
+    store, books = _books_of(root)
+    books.set_setting(part("guard").reads_only_key("keza"), "1")
+    store.close()
+
+    said, status = _complete(served)
+
+    assert _refusal(said) == part("guard").READS_ONLY
+    assert status == "running"
+
+
+def test_through_the_small_server_a_call_the_guard_cannot_check_is_refused(served):
+    root, _task, _wire = served
+    (root / "plugins" / "joybot" / "guard.py").write_text("raise ImportError('broken on purpose')\n", encoding="utf-8")
+
+    said, status = _complete(served)
+
+    assert _refusal(said) == plan_board_server_module().REFUSED
+    assert status == "running"
+
+
+def test_through_the_small_server_a_task_of_no_hired_agent_is_refused(served):
+    from hermes_cli import kanban_db as kb
+    from hermes_cli.kanban_db_connect import connect_closing
+
+    _root, task, _wire = served
+    with connect_closing(board="joyfillia") as conn:
+        conn.execute("UPDATE tasks SET assignee = 'nobody' WHERE id = ?", (task,))
+        conn.commit()
+
+    said, status = _complete(served)
+
+    assert _refusal(said) == plan_board_server_module().REFUSED
+    assert status == "running"
+
+
+def plan_board_server_module():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("j023_plan_board_server", SERVER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def test_the_small_server_calls_the_board_tools_the_way_the_engines_server_does(monkeypatch):
@@ -765,9 +906,19 @@ def test_the_small_server_calls_the_board_tools_the_way_the_engines_server_does(
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
+    class Yes:
+        """Joyfillia's guard, saying yes; the guard itself is tested through the real server above."""
+
+        def board_call_refusal(self, *args, **kwargs):
+            seen.append("asked")
+
+        def board_call_done(self, *args, **kwargs):
+            seen.append("told")
+
+    monkeypatch.setattr(module, "_guard", lambda: Yes())
     asyncio.run(module.build().call_tool("kanban_block", {"reason": "cannot go on"}))
 
-    assert seen == [("kanban_block", {"reason": "cannot go on"})]
+    assert seen == ["asked", ("kanban_block", {"reason": "cannot go on"}), "told"]
 
 
 # ── a board Task on the plan runs only on Joyfillia's own board ───────────────
