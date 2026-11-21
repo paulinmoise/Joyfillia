@@ -331,6 +331,31 @@ Not seen red before the code: the add-on's sentence test, the `[ab].md` test (it
 
 Not run: the real app, `test:ui` (forbidden here), build.
 
+### Send back 2 (21 November 2026, from review 018's re-check). The last
+
+Read `docs/process/briefs/018-review-a-session-becomes-a-boss.md`, "Re-check of send back 1" (commit `53a813120f` on the reviewer's branch, `room/018-review-of-016-reviewer-sonnet-high-mcxq`). Fix, test-first with the review's own trials:
+
+1. **The wall blames no one it cannot know** (ledger, 21 November 2026, the second ruling on the wall).
+   - **Where it counts.** A change counts against a worker's call only in two places: the Workspace's folder, and each other copy whose own worker had no call running during that call.
+   - **The card's words.** "Something changed outside <worker>'s copy while it worked." Then what changed and where. Then: if it was you or another Agent, nothing needs doing.
+   - **The card's look.** It is not the history check's card: no "Hidden history" tag and no history head. Give it its own tag, for example "Outside its copy".
+   - **One card per team.** A team has at most one open card from the wall; later changes join it.
+   - **A look that takes too long.** The card, or a note, says the wall could not watch that call. It never switches itself off in silence.
+   - **Tests:** two workers writing in their own copies at the same time raise no card; the Owner's edit in the folder raises one card, without blame; a slow look says so.
+2. **The reader, the rest.** For work running in a copy, these are held:
+   - `git -C ~/…` and `git -C $HOME/…`, and every spelling of home the review names
+   - `git -c alias.<x>=…` and `git -c core.worktree=…`
+   - `git tag`, `git stash` and `git gc` when they would act outside the copy
+   - If a short allow-list of `-c` settings is simpler than a deny-list, use it, and say so in the report.
+3. **`taken_in`.** It takes in only the copies this start made, from a look taken after they were made. The review's trial is a hook planted between the look and `taken_in`; it must be held.
+4. **A Session through a link.** An ordinary Session whose folder is reached through a link or junction is held for a write outside the folder, as it was before this job. Use the review's trial: `HELD` on `e81e01c687`, `FREE` on `ae7540aeca`, and `HELD` again after the fix.
+5. **`worker_copy`.** When reading the store fails, the call is held, never let through.
+6. **Your two new tests that fail when run alone.** `test_when_the_board_makes_no_tasks…` and `test_a_start_that_fails…` pass when run on their own, by loading what they need themselves. They are your new tests, so changing them is in scope.
+
+**Notes, no work:** the wall cannot see a change and its undoing within one call, ignored files such as `.env`, tags, stash, reflog, or anything outside the folder and its copies. Write this as a known limit in the report.
+
+First merge `origin/main` into your branch, keeping both send-back sections. `VERSION` stays 62. Done when is unchanged. Write "Report, send back 2" below this section. This is the second and last send-back.
+
 ## Verification
 
 (The orchestrator writes this.)
