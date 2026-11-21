@@ -211,7 +211,34 @@ Nothing outside the plugin, the add-on and this brief. No dependency.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Built the five slices as approved. Commits: S1 `a9ac2126e6` (start from the press, a copy per worker, the hold narrowed to a copy), S2 `e5cf7ba113` (BOSS mark, workers folded under it), S3 `a34b01882c` (team panes, `POST /teams/{id}/merge`), S4 `cd7660ce43` (clash card, `keep_folders_version`, `POST /teams/{id}/keep-folders`), S5 `3e6d1bc002` (`POST /teams/{id}/throw-away`, the inline yes; a team's Mission page has no Accept or Send back), plus fix `204f126c81`. VERSION 62.
+
+Fix: the first full pytest run failed one test, `test_store.py::test_a_store_from_before_folders_gains_them…` (`duplicate column name: copy`). Commit `da2b8b7a44` says migrations after 11 must survive a store put back to version 10. Migration 13 now adds each column only when it is missing (`_NewColumn` in `store.py`), and a new test covers both cases.
+
+Done when, run on 21 November 2026, last lines of the real output:
+1. pytest joybot-engine/tests (after the fix): `2036 passed, 2 skipped in 722.14s (0:12:02)`.
+2. typecheck: `tsc -p . --noEmit && … electron-builder.config.cjs`, no error printed. lint: `✖ 380 problems (0 errors, 380 warnings)`, the same count as before S2. vitest src/plugins/joybot: `Test Files 78 passed (78)`, `Tests 1132 passed (1132)`.
+3. The engine diff printed nothing.
+
+Threat note, one test each: the copy and the hold (`test_the_engine_runs_each_workers_task_in_its_copy…`, `test_team_hold.py`: no write to the folder or another copy without a card), copies inside the folder, nothing starts without Start (`SplitDialog.test.tsx`, only `POST /teams` starts), an unfinished copy is never merged and a clash stops the merge, stopping keeps every copy and throwing away needs `yes: true`, no history card for the copies.
+
+Outside the approach's file list (please check):
+- `team/useTeams.ts`: one shared poll of the Missions list. `Sessions.tsx` cannot use `useMissions` without a QueryClient, which the existing Sessions and Sidebar tests do not give.
+- `team/clash.ts`: the last clash, shared by the panes and the card.
+- `shell/Sidebar.tsx`: passes the team to ToolPanel.
+- One `describe` added at the end of `ToolPanel.test.tsx`. No existing test line changed.
+- `history_copies.merge_copy`: its merge-tree call moved into `_merge_tree`, shared with `keep_folders_version`. All 62 tests in `test_history_copies.py` still pass.
+
+Choices to check:
+- Throw away is allowed only when the board says the worker is done, failed or stopped. That is stricter than "not running", because a ready Task could start in a removed copy.
+- The pane offers "Throw this away" only for failed or stopped workers. A copy merged but kept for ignored files can be thrown away through the door, but the team data does not say it was kept: the merge's note does.
+- A merge refused after some copies merged returns `refused` along with what was merged.
+
+Not seen red before the code: `proposal.ts` and `team/api.ts` (S1), `TeamPanes.test.tsx` (written with the module), the S4 add-on tests. All other new tests failed first.
+
+Not run: the real app, `test:ui` (forbidden here), build. Not tried: whether merging also needs `taken_in`. Merging does not call it, because it adds no hook or setting.
+
+Left for later as agreed: each worker's own commands (016b), the drawing's "New terminal" button, and the Boss switch.
 
 ## Verification
 
