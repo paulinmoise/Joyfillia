@@ -453,10 +453,13 @@ def _unlinked(path: Path) -> bool:
 
 
 def _own_task_folder(task: str, books: Books | None) -> bool:
-    """Whether the board's card of that Task gives it a folder Joyfillia made (send back 2, item 3):
-    a folder of its own right inside Joyfillia's Task folders, or the copy Joyfillia's records give that
-    very Task as a team's worker. Neither may be reached through a link. Anything else, a card made by
-    hand with any folder among it, is not."""
+    """Whether the board's card of that Task gives it the folder Joyfillia made for that very Task:
+    the folder recorded for it when its Plan was handed over (brief 025), right inside Joyfillia's Task
+    folders, or the copy Joyfillia's records give it as a team's worker (023, send back 2). Neither may
+    be reached through a link. Anything else is not: a card made by hand naming any folder, another
+    Task's among them, or a Task made before its folder was recorded."""
+    if books is None:
+        return False
     from hermes_cli import kanban_db
     from hermes_cli.kanban_db_connect import connect_closing
 
@@ -470,9 +473,13 @@ def _own_task_folder(task: str, books: Books | None) -> bool:
     if not folder.is_absolute() or not _unlinked(folder):
         return False
     whole = os.path.normcase(str(folder.resolve()))
-    if os.path.normcase(str(folder.resolve().parent)) == os.path.normcase(str(tasks_root(kanban_db).resolve())):
-        return True
-    copy = teams.worker_copy(books.store, task) if books is not None else None
+    made = MissionBooks(books.store).task_folder(task)
+    if made is not None:
+        return (
+            _unlinked(Path(made)) and whole == os.path.normcase(str(Path(made).resolve()))
+            and os.path.normcase(str(folder.resolve().parent)) == os.path.normcase(str(tasks_root(kanban_db).resolve()))
+        )
+    copy = teams.worker_copy(books.store, task)
     return bool(copy) and _unlinked(Path(copy)) and whole == os.path.normcase(str(Path(copy).resolve()))
 
 

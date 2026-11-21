@@ -74,6 +74,17 @@ def _task_folder(kb: Any, mission_id: int) -> str:
     return str(tasks_root(kb) / f"mission-{mission_id}-{secrets.token_hex(8)}")
 
 
+class MadeTasks(list):
+    """The ids of the Tasks a Plan put on the board, in order, with the folder made for each
+    (`folders`, by id; brief 025). The Mission's books record those folders with the Plan."""
+
+    folders: dict[str, str]
+
+    def __init__(self, ids: Sequence[str], folders: dict[str, str]):
+        super().__init__(ids)
+        self.folders = dict(folders)
+
+
 @contextmanager
 def _boards(kb: Any, connect_closing: Any) -> Iterator[list[tuple[str, Any]]]:
     """Joyfillia's own board, once it was made, then the first board: each with its connection.
@@ -167,11 +178,20 @@ def create(
         if on == BOARD:
             _make_board(kb)
 
+        made: list[tuple[str, str]] = []
+
         def folder() -> dict[str, str]:
             # On the first board a Mission made before keeps working as it did.
             if on != BOARD:
                 return {"workspace_kind": "scratch"}
             return {"workspace_kind": "dir", "workspace_path": _task_folder(kb, mission_id)}
+
+        def put(conn: Any, **fields: Any) -> str:
+            where = folder()
+            task_id = kb.create_task(conn, **fields, **where)
+            if "workspace_path" in where:
+                made.append((task_id, where["workspace_path"]))
+            return task_id
 
         with connect_closing(board=on) as conn:
             shared = {
@@ -182,19 +202,18 @@ def create(
             with kb.write_txn(conn):
                 for number, task in enumerate(plan.tasks, start=1):
                     ids.append(
-                        kb.create_task(
+                        put(
                             conn, title=task.title, body=task_body(plan, task, number, mission_id), assignee=task.agent,
                             parents=[ids[waits_for - 1] for waits_for in task.after] or list(earlier), **shared,
-                            **folder(),
                         )
                     )
                 ids.append(
-                    kb.create_task(
+                    put(
                         conn, title=f"Review of Mission {mission_id}", body=review_brief(plan), assignee=plan.reviewer,
-                        parents=list(ids), **shared, **folder(),
+                        parents=list(ids), **shared,
                     )
                 )
-            return ids
+            return MadeTasks(ids, dict(made))
     except Exception:
         return None
 

@@ -467,7 +467,25 @@ def turn(tmp_path, monkeypatch, server):
     own = data / "kanban" / "joyfillia-tasks" / "mission-1-0123456789abcdef"
     own.mkdir(parents=True)
     put_card(monkeypatch, "t_j023", kind="dir", path=str(own))
+    record_folder(folder, "t_j023", own)  # and Joyfillia's own record of it (brief 025)
     return guard
+
+
+def record_folder(addon_folder: Path, task_id: str, folder: Path) -> None:
+    """Joyfillia's record that it made `folder` for that Task, as a handed-over Plan keeps it."""
+    store = part("store").BrainStore(addon_folder)
+    try:
+        store.write(lambda db: part("mission_books")._record_folders(db, {task_id: str(folder)}, "2026-11-21T00:00:00Z"))
+    finally:
+        store.close()
+
+
+@pytest.fixture
+def its_books(turn):
+    """The books of the Agent's data folder, as the guard opens them for a turn."""
+    store = part("store").BrainStore(turn._folder())
+    yield turn.Books(store, now=lambda: "2026-11-21T00:00:00Z")
+    store.close()
 
 
 def put_card(monkeypatch, task_id: str, *, kind: str, path: str | None) -> None:
@@ -483,8 +501,13 @@ def put_card(monkeypatch, task_id: str, *, kind: str, path: str | None) -> None:
         kanban_db.create_task(conn, title="A Task", assignee="keza", workspace_kind=kind, workspace_path=path, board="joyfillia")
 
 
-def test_a_board_task_with_joyfillias_starter_runs_on_the_plan(turn):
-    assert turn._plan_run("keza", "t_j023", {}, None) is None
+def test_a_board_task_with_joyfillias_starter_runs_on_the_plan(turn, its_books):
+    assert turn._plan_run("keza", "t_j023", {}, its_books) is None
+
+
+def test_a_board_task_is_not_started_when_its_books_cannot_be_read(turn):
+    """Without the books, the record of its folder cannot be read: it does not start (brief 025)."""
+    assert turn._plan_run("keza", "t_j023", {}, None) == plan.NOT_OWN_FOLDER
 
 
 def test_a_board_task_of_an_agent_without_the_starter_does_not_start(turn):
@@ -593,6 +616,47 @@ def test_a_board_task_with_no_card_does_not_start(turn, monkeypatch):
     monkeypatch.setenv(TASK, "t_not_on_the_board")
 
     assert turn._plan_run("keza", "t_not_on_the_board", {}, None) == plan.NOT_OWN_FOLDER
+
+
+# ── brief 025, gap 1: the folder Joyfillia made for that very Task ────────────
+
+
+@pytest.mark.parametrize("spelling", ["as it is", "through another folder and back", "in capitals"])
+def test_a_card_naming_another_tasks_folder_does_not_start(turn, its_books, monkeypatch, spelling):
+    """Review 024's finding 6: a card made with `kanban_create` naming the folder Joyfillia made for
+    another Task, here t_j023's, right inside the Task folders."""
+    root = _tasks_root(turn)
+    theirs = root / "mission-1-0123456789abcdef"
+    path = {
+        "as it is": str(theirs),
+        "through another folder and back": str(root / "mission-2-aaaaaaaaaaaaaaaa" / ".." / theirs.name),
+        "in capitals": str(theirs).upper() if plan._on_windows() else str(theirs),
+    }[spelling]
+    (root / "mission-2-aaaaaaaaaaaaaaaa").mkdir(exist_ok=True)
+    put_card(monkeypatch, "t_sibling", kind="dir", path=path)
+    monkeypatch.setenv(TASK, "t_sibling")
+
+    assert turn._plan_run("keza", "t_sibling", {}, its_books) == plan.NOT_OWN_FOLDER
+
+
+def test_a_task_made_before_its_folder_was_recorded_does_not_start_and_says_why(turn, its_books, monkeypatch):
+    """A Task of a Mission handed over before brief 025: its own folder, but no record of it."""
+    old = _tasks_root(turn) / "mission-9-bbbbbbbbbbbbbbbb"
+    old.mkdir()
+    put_card(monkeypatch, "t_made_before", kind="dir", path=str(old))
+    monkeypatch.setenv(TASK, "t_made_before")
+
+    assert turn._plan_run("keza", "t_made_before", {}, its_books) == plan.NOT_OWN_FOLDER
+
+
+def test_a_task_whose_card_names_another_folder_than_its_record_does_not_start(turn, its_books, monkeypatch):
+    other = _tasks_root(turn) / "mission-1-cccccccccccccccc"
+    other.mkdir()
+    record_folder(turn._folder(), "t_moved", _tasks_root(turn) / "mission-1-dddddddddddddddd")
+    put_card(monkeypatch, "t_moved", kind="dir", path=str(other))
+    monkeypatch.setenv(TASK, "t_moved")
+
+    assert turn._plan_run("keza", "t_moved", {}, its_books) == plan.NOT_OWN_FOLDER
 
 
 def _junction(link: Path, target: Path) -> None:
