@@ -771,6 +771,16 @@ def _git_writes(args: Any, base: str) -> list[_GitWrite]:
 
 
 _BRANCH_MOVES = frozenset({"-f", "--force", "-d", "-D", "--delete", "-m", "-M", "--move", "-c", "-C", "--copy"})
+# `git -c <setting>` for work held to a copy: only these, which change how git shows and records, not where
+# it works or what it runs. Any other setting (`alias.*`, `core.worktree`, `core.hooksPath`…) is held.
+_SAFE_SETTINGS = frozenset({"user.name", "user.email", "commit.gpgsign", "core.quotepath", "core.autocrlf",
+                            "core.safecrlf", "core.pager", "init.defaultbranch", "merge.conflictstyle"})
+_SAFE_SETTING_GROUPS = ("color.", "advice.")
+# What a copy shares with the folder and every other copy: these change it whatever their target.
+_SHARED_VERBS = frozenset({"worktree", "update-ref", "gc", "prune", "repack", "pack-refs", "replace", "notes"})
+_STASH_READS = frozenset({"list", "show", "apply", "create"})
+_TAG_READS = frozenset({"-l", "--list", "-n", "--contains", "--no-contains", "--points-at", "--merged", "--no-merged",
+                        "--sort", "--format", "--column", "--no-column", "-i", "--ignore-case", "-v", "--verify"})
 NO_BASE = "Where this work runs could not be told"
 NOT_ITS_COPY = "This work does not run in its own copy"
 
@@ -779,7 +789,41 @@ def _local_target(word: str, base: str) -> bool:
     """Whether a push's target is a place on this computer, not a remote's name or an address."""
     if word in (".", "..") or word.startswith(("./", "../", ".\\", "..\\", "/", "\\", "file:")) or _DRIVE.match(word):
         return True
+    if _as_path(word, base) is not None:
+        return True
     return "://" not in word and "@" not in word and os.path.isdir(os.path.join(base, word))
+
+
+def _place_of(word: str, where: str) -> str:
+    """The whole path a place given to git names, with the Owner's home in any of its spellings."""
+    return _real(_as_path(word, where) or os.path.normpath(os.path.join(where, word)))
+
+
+def _safe_setting(value: str) -> bool:
+    key = value.split("=", 1)[0].strip().lower()
+    return key in _SAFE_SETTINGS or key.startswith(_SAFE_SETTING_GROUPS)
+
+
+def _shares(verb: str, rest: list[str], where: str) -> bool:
+    """Whether a git command changes what the copy shares with the folder and every other copy."""
+    if verb in _SHARED_VERBS:
+        return True
+    if verb == "branch":
+        return any(word.split("=", 1)[0] in _BRANCH_MOVES for word in rest)
+    if verb == "tag":
+        # Tags are shared. Only listing them, or checking one, leaves them as they are.
+        return bool(rest) and not any(word.split("=", 1)[0] in _TAG_READS for word in rest)
+    if verb == "stash":
+        # The list of stashes is shared: putting one on it, or taking one off, reaches every copy.
+        return not rest or rest[0] not in _STASH_READS
+    if verb == "reflog":
+        return bool(rest) and rest[0] in ("expire", "delete")
+    if verb == "remote":
+        return bool(rest) and rest[0] not in ("-v", "--verbose", "show", "get-url")
+    if verb in ("push", "fetch"):
+        targets = [word for word in rest if not word.startswith("-")]
+        return bool(targets) and _local_target(targets[0], where)
+    return False
 
 
 def _reaches_out(command: _Command, base: str, copy: str) -> bool:
@@ -797,23 +841,19 @@ def _reaches_out(command: _Command, base: str, copy: str) -> bool:
             index += 1
             value = words[index]
         if flag == "-C":
-            where = os.path.normpath(os.path.join(where, value))
-        elif flag in ("--git-dir", "--work-tree") and not inside(_real(os.path.join(where, value)), copy):
+            where = _place_of(value, where)
+        elif (
+            (flag in ("--git-dir", "--work-tree") and not inside(_place_of(value, where), copy))
+            or flag == "--config-env"
+            or (flag == "-c" and not _safe_setting(value))
+        ):
             return True
         index += 1
     if not inside(_real(where), copy):
         return True
     if index >= len(words):
         return False
-    verb, rest = words[index].lower(), words[index + 1:]
-    if verb in ("worktree", "update-ref"):
-        return True
-    if verb == "branch" and any(word.split("=", 1)[0] in _BRANCH_MOVES for word in rest):
-        return True
-    if verb == "push":
-        targets = [word for word in rest if not word.startswith("-")]
-        return bool(targets) and _local_target(targets[0], where)
-    return False
+    return _shares(words[index].lower(), words[index + 1:], where)
 
 
 def _real(path: str) -> str:
@@ -844,6 +884,7 @@ def outside(
     to run. Such work is held to that copy, and every call of it is held when its base is unknown or
     not in the copy: a worker's hold never fails open.
     """
+    workspaces = list(workspaces)
     spaces = [(name, _real(folder)) for name, folder in workspaces if folder]
     if held is not None:
         copy = _real(held)
@@ -854,6 +895,12 @@ def outside(
             return Outside(workspace=name, folder=copy, path=f"{NOT_ITS_COPY} ({base})", reach=True)
     if not base:
         return None
+    if held is None:
+        # Work that is no worker's is held as the paths are written, as before, and as they resolve: a
+        # Session whose folder is reached through a link in it is still held (review 018's re-check).
+        written = _outside_as_written(tool_name, args, base=base, resolve=resolve, workspaces=workspaces)
+        if written is not None:
+            return written
     base = _real(base)
     found = workspace_of(base, spaces)
     if found is None:
@@ -887,6 +934,30 @@ def outside(
             return Outside(workspace=name, folder=folder, path=git.place, history=True)
         if git.kind in ("you", "everyone"):
             return Outside(workspace=name, folder=folder, path=git.place, history=True, whose=git.kind)
+    return None
+
+
+def _outside_as_written(
+    tool_name: Any, args: Any, *, base: str, resolve: Callable[[str], str], workspaces: Iterable[tuple[str, str]],
+) -> Outside | None:
+    """`outside` with every path as it is written, links not followed: the hold as it was before brief 016."""
+    if tool_name == "terminal":
+        wholes = command_paths(args, base)
+        histories = _history_places(args, base)
+        gits = _git_writes(args, base)
+    else:
+        wholes = [resolve(path) for path in named_paths(tool_name, args)]
+        histories, gits = wholes, []
+    if not wholes and not histories and not gits:
+        return None
+    found = workspace_of(base, workspaces)
+    if found is None:
+        return None
+    name, folder = found
+    folder = held_to(base, folder)
+    for whole in wholes + [git.place for git in gits if git.kind == "settings"]:
+        if not inside(whole, folder):
+            return Outside(workspace=name, folder=folder, path=whole)
     return None
 
 

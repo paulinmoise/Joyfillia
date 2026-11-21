@@ -572,8 +572,9 @@ def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> folder_ru
         tool_name, args = ("terminal", {"command": typed}) if isinstance(typed, str) else (None, None)
     if (tool_name not in folder_rules.WRITERS and tool_name != "terminal") or books is None:
         return None
-    # A team's worker is held to its copy, known from its Mission. Its hold never fails open.
-    worker = False
+    # A team's worker is held to its copy, known from its Mission. Its hold never fails open: until the
+    # store has said a Task is no worker, it is held as one (review 018's re-check).
+    worker = bool(_task())
     try:
         held = teams.worker_copy(books.store, _task())
         worker = held is not None

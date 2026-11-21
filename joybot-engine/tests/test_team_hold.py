@@ -160,7 +160,8 @@ def test_a_git_command_that_reaches_outside_the_workers_copy_is_held(cakes, comm
 
 @pytest.mark.parametrize("command", [
     "git status", "git add -A", "git commit -m pricing", "git checkout -b mine", "git diff", "git log",
-    "git -C site status", "git branch", "git branch -a", "git push origin HEAD", "git stash",
+    "git -C site status", "git branch", "git branch -a", "git push origin HEAD", "git stash list", "git stash apply",
+    "git tag", "git tag -l", "git tag --list 'v*'", "git -c user.name=Frank commit -m x", "git -c color.ui=never log",
 ])
 def test_ordinary_git_work_in_its_own_copy_is_not_held(cakes, command):
     mine = cakes / ".worktrees" / "mission-1-1"
@@ -240,3 +241,84 @@ def test_a_worker_in_its_copy_still_works_freely_with_its_task_known(worker_task
     monkeypatch.setattr(guard.folder_rules, "hermes_resolve", lambda task_id: whole(str(worker_task)))
 
     assert guard.before_tool(tool_name="write_file", args={"path": "prices.md", "content": "x"}, tool_call_id="t9", session_id="s1") is None
+
+
+# ── send back 2: the rest of the reader (review 018's re-check, finding 1) ──
+
+
+REACHING_OUT_TOO = [
+    'git -C "~/Kigali Cakes" checkout -f .',
+    'git -C "$HOME/Kigali Cakes" checkout -f .',
+    'git -C "${HOME}/Kigali Cakes" checkout -f .',
+    'git -C "%USERPROFILE%/Kigali Cakes" checkout -f .',
+    'git -C "$env:USERPROFILE/Kigali Cakes" checkout -f .',
+    'git --work-tree="$HOME/Kigali Cakes" checkout -f .',
+    'git push "$HOME/Kigali Cakes" HEAD:main',
+    'git -c alias.x="!git -C ../.. checkout -f ." x',
+    "git -c core.worktree=../.. checkout -f .",
+    "git -c core.hooksPath=../../hooks commit -m x",
+    "git --config-env=core.worktree=WHERE checkout -f .",
+    "git tag -f v1",
+    "git tag v1",
+    "git tag -d v1",
+    "git stash",
+    "git stash push -m x",
+    "git stash pop",
+    "git stash drop",
+    "git stash clear",
+    "git gc --prune=now",
+    "git gc",
+    "git prune",
+    "git reflog expire --expire=now --all",
+    "git fetch . HEAD:main",
+    "git remote add mine ../..",
+]
+
+
+@pytest.mark.parametrize("command", REACHING_OUT_TOO)
+def test_more_git_commands_that_reach_outside_the_workers_copy_are_held(cakes, command, monkeypatch):
+    # The Owner's home holds the folder, as it usually does.
+    monkeypatch.setenv("USERPROFILE", str(cakes.parent))
+    monkeypatch.setenv("HOME", str(cakes.parent))
+    mine = cakes / ".worktrees" / "mission-1-1"
+
+    assert outside("terminal", {"command": command}, mine, cakes) is not None, command
+
+
+# ── send back 2: an ordinary Session through a link (review 018's re-check, new problem 1) ──
+
+
+def test_an_ordinary_session_working_through_a_link_in_its_folder_is_still_held(tmp_path):
+    made = tmp_path / "Cakes"
+    made.mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    if not junction(made / "linkdir", elsewhere):
+        pytest.skip("no junction can be made here")
+    base = made / "linkdir"
+    beside = tmp_path / "beside.txt"
+
+    def held(tool_name, args):
+        return folder.outside(tool_name, args, base=str(base), resolve=whole(str(base)), workspaces=[("Cakes", str(made))])
+
+    assert held("write_file", {"path": str(beside)}) is not None
+    assert held("terminal", {"command": f'echo x > "{beside}"'}) is not None
+    assert held("write_file", {"path": str(made / "prices.md")}) is None
+
+
+# ── send back 2: the store cannot be read (review 018's re-check, finding 6) ──
+
+
+def test_a_tasks_call_is_held_when_the_store_cannot_tell_whether_it_is_a_worker(worker_task, monkeypatch):
+    import sqlite3
+
+    def locked(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(guard.teams, "worker_copy", locked)
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(worker_task))
+    monkeypatch.setattr(guard.folder_rules, "hermes_resolve", lambda task_id: whole(str(worker_task)))
+
+    answer = guard.before_tool(tool_name="write_file", args={"path": "../../prices.md", "content": "x"}, tool_call_id="t9", session_id="s1")
+
+    assert answer is not None and answer["action"] == "block"
