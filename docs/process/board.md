@@ -25,8 +25,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 017 | [Security review of 015](briefs/017-review-get-the-latest-and-share.md) | Sonnet 5.5, high | local, own worktree | thr_xmqad2bqsm | verified | a finding list, heading by heading | | |
 | 018 | [Security review of 016](briefs/018-review-a-session-becomes-a-boss.md) | Sonnet 5.5, high | local, own worktree | thr_ccykdqmcxq | verified | a finding list, heading by heading | | |
 | 019 | [A slow git call ends on time on Windows](briefs/019-history-run-hang.md) | Sonnet 5.5, medium | local, own worktree | thr_j4ikt4pcp3 | merged | four checks in the brief | 21 November 2026: passes; three tests changed only where they spy, approved | (this merge) |
-| 016c | [A team's workers can work on the real app](briefs/016c-a-team-works-on-the-real-app.md) | Opus 5.5, high | local, own worktree | | briefed | four checks in the brief, the real app first | | |
-| 020 | [Why board Tasks on the plan crash](briefs/020-plan-tasks-crash.md) | Opus 5.5, medium | local, own worktree | | briefed | the report names the cause and the fix | | |
+| 016c | [A team's workers can work on the real app](briefs/016c-a-team-works-on-the-real-app.md) | Opus 5.5, high | local, own worktree | thr_ufqm5gfsc2 | running | four checks in the brief, the real app first | | |
+| 020 | [Why board Tasks on the plan crash](briefs/020-plan-tasks-crash.md) | Opus 5.5, medium | local, own worktree | thr_ccumb8pqsu | running | the report names the cause and the fix | | |
 ## Scheduled jobs
 
 Every scheduled or triggered job that exists, with its prompt, schedule, model, and the day the Owner approved it. None exists.

@@ -5,8 +5,8 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 ## Now
 
 - Stage 3, Teams, approved 21 November 2026; [the plan](../plan/stage-3-plan.md) has nine phases. On `main`: phase 1 (004), phase 2 (007 the guard on a folder's hidden history, 010 copies and merging back, 011 the history check after an Agent's tool call), phase 3's first part (008) and phase 7 (005).
-- 016, a Session becomes a Boss (phase 4): sent back the last time from review 018's re-check (the wall blamed the wrong worker).
-- 019, a slow git call ends on time on Windows: briefed, ready to start.
+- 016, a Session becomes a Boss (phase 4): its checks pass after two send-backs; on the real app its workers start in their copies but every tool call times out. 016c finds the cause and fixes it.
+- 020: why board Tasks on the plan crash (in the engine, not in our add-on); a diagnosis.
 - 003, why five baseline tests fail, is reported; its proof is run again when the computer is quiet.
 
 ## Next
@@ -19,6 +19,7 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Done
 
+- 019: a slow git call ends on time on Windows. Verified and merged on 21 November 2026.
 - 015, with review 017: Get the latest and Share them. Verified on the real app and merged on 21 November 2026.
 - 014: the right words on a hidden-history card. Verified and merged on 21 November 2026.
 - 010 and 011, with reviews 012 and 013: copies and merging back; the history check. Verified and merged on 21 November 2026.
