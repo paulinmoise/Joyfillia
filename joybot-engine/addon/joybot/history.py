@@ -92,8 +92,9 @@ def _careful() -> list[str]:
     ]
 
 
-def _run(folder: str, *args: str, slow: bool = False, index: str | None = None, check: bool = True):
-    """git on `folder`. Refused in words when the program is missing, too slow, or fails."""
+def _run(folder: str, *args: str, slow: bool = False, index: str | None = None, check: bool = True, timeout: float | None = None):
+    """git on `folder`. Refused in words when the program is missing, too slow, or fails. `timeout`, in
+    seconds, when it must answer sooner than usual."""
     environment = {key: value for key, value in os.environ.items() if key not in _ELSEWHERE}
     environment["GIT_TERMINAL_PROMPT"] = "0"  # nothing waits for a password nobody can type
     if index is not None:
@@ -101,7 +102,7 @@ def _run(folder: str, *args: str, slow: bool = False, index: str | None = None, 
     try:
         done = subprocess.run(
             [_PROGRAM, "--literal-pathspecs", "-C", folder, *_careful(), *args],
-            capture_output=True, timeout=_SLOW if slow else _QUICK, env=environment, check=False,
+            capture_output=True, timeout=timeout or (_SLOW if slow else _QUICK), env=environment, check=False,
         )
     except FileNotFoundError:
         raise ValueError(

@@ -580,10 +580,14 @@ def approvals(today_from: str = Query(...)) -> dict:
         waiting = books.requests(waiting=True, limit=_MAX_LIST)
         decided = books.requests(waiting=False, since=today_from, limit=_MAX_LIST)
         holds = books.holds()
+        walls = _part("worker_wall").cards(books)
     # `hold`, on a hold only: a card for what appeared in a folder's hidden history, answered
-    # through /history-holds and not by the engine.
+    # through /history-holds and not by the engine. `wall` too, on a card of the wall around a team's
+    # worker (`worker_wall`): answered the same way, and shown as its own kind of card.
     def listed(request: Any) -> dict:
-        return {**asdict(request), "hold": True} if request.id in holds else asdict(request)
+        if request.id not in holds:
+            return asdict(request)
+        return {**asdict(request), "hold": True, "wall": True} if request.id in walls else {**asdict(request), "hold": True}
 
     return {"waiting": [listed(request) for request in waiting], "decided": [listed(request) for request in decided]}
 

@@ -617,7 +617,16 @@ def _keep_versions(kwargs: dict[str, Any], books: Books | None) -> None:
 
 
 def before_tool(**kwargs: Any) -> dict | None:
-    """Before every tool call (`pre_tool_call`).
+    """Before every tool call (`pre_tool_call`): see `_before_tool`. A call refused here never runs,
+    so the wall forgets it: it is not left counted as a worker's call still running."""
+    answer = _before_tool(**kwargs)
+    if isinstance(answer, dict) and answer.get("action") == "block":
+        _wall_forget(kwargs)
+    return answer
+
+
+def _before_tool(**kwargs: Any) -> dict | None:
+    """Before every tool call.
 
     A reached Budget refuses the call. An Agent set to read only is refused every call that is not
     known to read. A call that sends something outside the Company, or would change something outside
@@ -796,13 +805,36 @@ def _wall_before(books: Books | None, kwargs: dict[str, Any]) -> None:
     try:
         own = teams.worker_copy(books.store, _task())
         if own:
-            worker_wall.before_call(_wall_key(kwargs), os.path.dirname(os.path.dirname(own)), own)
+            worker_wall.before_call(books, _wall_key(kwargs), os.path.dirname(os.path.dirname(own)), own)
     except Exception as error:
         _note(WALL_FAILED, error)
 
 
+def _wall_forget(kwargs: dict[str, Any]) -> None:
+    key = _wall_key(kwargs)
+    if not worker_wall.watching(key):
+        return
+    try:
+        with _books() as books:
+            if books is not None:
+                worker_wall.forget(books, key)
+    except Exception as error:
+        _note(WALL_FAILED, error)
+
+
+def _worker_name(agent: str) -> str:
+    """The worker's name as the Owner gave it, for the wall's card; its id when it cannot be read."""
+    try:
+        from . import staff
+
+        return staff.member(agent, _home()).name
+    except Exception:
+        return agent
+
+
 def _wall_after(kwargs: dict[str, Any]) -> None:
-    """After a team's worker's call: one card when anything outside its own copy changed during it."""
+    """After a team's worker's call: the team's one card, raised or joined, when something changed
+    outside its copy where nobody else was working, or when the wall could not watch the call."""
     key = _wall_key(kwargs)
     if not worker_wall.watching(key):
         return
@@ -810,8 +842,9 @@ def _wall_after(kwargs: dict[str, Any]) -> None:
         with _books() as books:
             if books is None:
                 return
+            agent = _agent()
             worker_wall.after_call(
-                books, key, agent=_agent(), tool=str(kwargs.get("tool_name") or "tool"),
+                books, key, worker=_worker_name(agent), agent=agent, tool=str(kwargs.get("tool_name") or "tool"),
                 unwatched=_nobody_watching(), redact=_redactor(),
             )
     except Exception as error:

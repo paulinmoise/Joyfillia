@@ -181,3 +181,129 @@ def test_the_wall_card_is_answered_like_a_history_card_and_only_closes(worker, c
     assert answer["answered"] == "remove"
     assert (cakes / "x").exists()
     assert [request for request in waiting(worker) if request.id == card.id] == []
+
+
+# ── send back 2: the wall blames no one it cannot know (ledger, 21 November 2026, the second ruling) ──
+
+
+@pytest.fixture
+def books(root):
+    store = BrainStore(root / "joybot")
+    yield books_part.Books(store)
+    store.close()
+
+
+def after(books, key, worker="Frank"):
+    return wall.after_call(books, key, worker=worker, agent=worker.lower(), tool="terminal", unwatched=True, redact=str)
+
+
+def walls(books) -> list:
+    return [request for request in books.requests(waiting=True, limit=100) if request.id in wall.cards(books)]
+
+
+def test_two_workers_writing_in_their_own_copies_at_the_same_time_raise_no_card(books, cakes):
+    wall.before_call(books, "a", str(cakes), str(mine(cakes)))
+    wall.before_call(books, "b", str(cakes), str(theirs(cakes)))
+    (mine(cakes) / "pricing.html").write_text("Prices\n", encoding="utf-8")
+    (theirs(cakes) / "faq.html").write_text("Questions\n", encoding="utf-8")
+
+    assert after(books, "a") is None
+    assert after(books, "b", worker="Teta") is None
+    assert walls(books) == []
+
+
+def test_a_siblings_whole_call_inside_a_workers_call_is_not_blamed_on_it(books, cakes):
+    wall.before_call(books, "a", str(cakes), str(mine(cakes)))
+    wall.before_call(books, "b", str(cakes), str(theirs(cakes)))
+    (theirs(cakes) / "faq.html").write_text("Questions\n", encoding="utf-8")
+    assert after(books, "b", worker="Teta") is None
+
+    assert after(books, "a") is None
+
+
+def test_a_change_in_an_idle_siblings_copy_still_counts(books, cakes):
+    wall.before_call(books, "a", str(cakes), str(mine(cakes)))
+    (theirs(cakes) / "prices.md").write_text("Sponge 99\n", encoding="utf-8")
+
+    assert after(books, "a") is not None
+
+
+def test_the_owners_edit_in_the_folder_raises_one_card_without_blame_and_later_changes_join_it(books, cakes):
+    wall.before_call(books, "a", str(cakes), str(mine(cakes)))
+    (cakes / "notes.md").write_text("changed by the Owner\n", encoding="utf-8")
+    first = after(books, "a")
+    [card] = walls(books)
+    assert card.summary.startswith("Something changed outside Frank's copy while it worked")
+
+    wall.before_call(books, "a2", str(cakes), str(theirs(cakes)))
+    (cakes / "later.md").write_text("later\n", encoding="utf-8")
+    second = after(books, "a2", worker="Teta")
+
+    assert first is not None and second == first
+    [card] = walls(books)
+    assert card.summary.startswith("Something changed outside the workers' copies while they worked")
+    body = card.detail["body"]
+    assert "notes.md" in body and "later.md" in body and "Teta" in body
+    assert "If it was you or another Agent, nothing needs doing." in body
+    assert "A worker changed" not in body
+
+
+def test_after_the_card_is_answered_a_new_change_opens_a_new_card(books, cakes):
+    wall.before_call(books, "a", str(cakes), str(mine(cakes)))
+    (cakes / "x").write_text("planted\n", encoding="utf-8")
+    first = after(books, "a")
+    part("history_watch").answer(books, first, "keep")
+
+    wall.before_call(books, "a2", str(cakes), str(mine(cakes)))
+    (cakes / "y").write_text("planted\n", encoding="utf-8")
+
+    assert after(books, "a2") not in (None, first)
+
+
+def test_a_look_that_takes_too_long_says_the_wall_could_not_watch_that_call(books, cakes, monkeypatch):
+    monkeypatch.setattr(wall, "LOOK_MOST", 0)
+
+    wall.before_call(books, "a", str(cakes), str(mine(cakes)))
+    number = after(books, "a")
+
+    assert number is not None
+    [card] = walls(books)
+    assert "could not watch" in card.detail["body"] and "Frank" in card.detail["body"]
+
+
+def test_a_worker_call_refused_before_it_ran_is_not_left_counted_as_running(worker, cakes):
+    answer = guard.before_tool(tool_name="write_file", args={"path": str(cakes / "prices.md"), "content": "x"},
+                               tool_call_id="c2", session_id="s1")
+
+    assert answer is not None and answer["action"] == "block"
+    store = BrainStore(worker / "joybot")
+    try:
+        assert wall._with_prefix(books_part.Books(store), "wall_running:") == []
+    finally:
+        store.close()
+
+
+def test_the_list_on_approvals_marks_a_card_of_the_wall_so_it_is_not_shown_as_a_history_card(worker, cakes, monkeypatch):
+    from test_mission_api import load_api, serve
+
+    monkeypatch.setenv("HERMES_HOME", str(worker))
+    call(lambda: (cakes / "x").write_text("planted\n", encoding="utf-8"))
+
+    with serve(load_api("wall_api_under_test")) as client:
+        waiting = client.get("/approvals", params={"today_from": "2000-01-01T00:00:00Z"}).json()["waiting"]
+
+    [card] = [request for request in waiting if request.get("wall")]
+    assert card["hold"] is True  # still answered through the history check's door, where an answer only closes it
+    assert card["summary"].startswith("Something changed outside Frank's copy while it worked")
+
+
+def test_a_card_left_open_tells_of_its_first_calls_and_counts_the_rest(books, cakes, monkeypatch):
+    monkeypatch.setattr(wall, "MOST_CALLS", 1)
+    for number in range(3):
+        wall.before_call(books, f"a{number}", str(cakes), str(mine(cakes)))
+        (cakes / f"x{number}").write_text("planted\n", encoding="utf-8")
+        after(books, f"a{number}")
+
+    [card] = walls(books)
+    assert "x0" in card.detail["body"] and "x2" not in card.detail["body"]
+    assert "And 2 more calls." in card.detail["body"]
