@@ -34,10 +34,12 @@ import json
 import os
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from uuid import uuid4
 
+from . import history as _history
 from .books import HOLD_KEY
 from .outside import (
     HISTORY_HEADLINE, HISTORY_NOBODY_ASKED, HISTORY_NOT_HELD, HISTORY_TOO_MANY, HISTORY_UNREAD_HEADLINE, detail,
@@ -78,6 +80,22 @@ _MOST_COPIES = 1000
 _SKIPPED = ("node_modules",)
 """Not walked: a written limit (send back 2)."""
 _QUICK = 10
+LOOK_MOST = 6.0
+"""Seconds one look may give git, for every config it reads in every Workspace together. A config not
+read in time is held as one that took too long, and the look says it ran out (`ran_out`): the guard
+then holds the call it was made for (brief 016c)."""
+ENDING = 1.0
+"""Seconds ending a git that took too long may take at each step, within a look."""
+
+
+class _Clock(threading.local):
+    """The time left to the look running in this thread, and whether it ran out."""
+
+    until: float | None = None
+    ran_out: bool = False
+
+
+_CLOCK = _Clock()
 _WALK_EVERY = 30.0
 """Seconds between two walks of a folder for histories below it. The walk is what costs time in a big
 folder; what it found is still hashed on every look."""
@@ -116,12 +134,17 @@ def _plain(path: str) -> bool:
 
 def _git(*args: str) -> subprocess.CompletedProcess:
     """git with a list of arguments, never a shell, with a time limit and none of the settings in the
-    environment that would point it at another history."""
+    environment that would point it at another history. Started the way `history` starts git: stdin
+    empty, and the whole tree ended when the limit passes. Raises subprocess.TimeoutExpired."""
     environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     environment["GIT_TERMINAL_PROMPT"] = "0"
-    return subprocess.run(
-        ["git", *args], capture_output=True, timeout=_QUICK, env=environment, check=False, cwd=tempfile.gettempdir(),
-    )
+    limit, more = _QUICK, {}
+    if _CLOCK.until is not None:
+        left = _CLOCK.until - time.monotonic()
+        if left <= 0:
+            raise subprocess.TimeoutExpired(["git", *args], 0)
+        limit, more = min(_QUICK, left), {"ending": ENDING}
+    return _history._start_and_wait(["git", *args], environment, limit, cwd=tempfile.gettempdir(), **more)
 
 
 def _hash(path: str) -> str:
@@ -342,6 +365,7 @@ class _Looking:
             try:
                 self.settings[path] = _settings(path)
             except subprocess.TimeoutExpired:
+                _CLOCK.ran_out = True
                 self.unread(path, TOO_SLOW)
                 self.settings[path] = self.earlier_settings.get(path, [])
             except ValueError:
@@ -482,15 +506,25 @@ def after(
     return _watch(books, agent=agent, tool=tool, unwatched=unwatched, redact=redact, note=note, walk=writes)
 
 
+def ran_out() -> bool:
+    """Whether the last look in this thread could not finish within `LOOK_MOST`: a config not read, or
+    something not put out of action, in time."""
+    return _CLOCK.ran_out
+
+
 def _watch(books, *, agent: str | None, tool: str, unwatched: bool, redact, note: Note, walk: bool) -> list[int]:
     numbers = []
-    for workspace in _workspaces(books):  # each Workspace on its own: one failure never stops the others
-        try:
-            number = _watch_one(books, workspace, agent=agent, tool=tool, unwatched=unwatched, redact=redact, walk=walk)
-            if number is not None:
-                numbers.append(number)
-        except Exception as error:
-            note(FAILED_TO_LOOK, error)
+    _CLOCK.until, _CLOCK.ran_out = time.monotonic() + LOOK_MOST, False
+    try:
+        for workspace in _workspaces(books):  # each Workspace on its own: one failure never stops the others
+            try:
+                number = _watch_one(books, workspace, agent=agent, tool=tool, unwatched=unwatched, redact=redact, walk=walk)
+                if number is not None:
+                    numbers.append(number)
+            except Exception as error:
+                note(FAILED_TO_LOOK, error)
+    finally:
+        _CLOCK.until = None
     return numbers
 
 
@@ -586,7 +620,10 @@ def _aside(item: tuple, folder: str, hold_id: str) -> dict:
             record["aside"] = True
     except _InTheWay as refused:
         record["why"] = str(refused)
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, subprocess.TimeoutExpired) as failed:
+        if isinstance(failed, subprocess.TimeoutExpired):
+            # The look could not finish: the call it was made for is held (016c, send back 1).
+            _CLOCK.ran_out = True
         lock = f"{path}.lock"
         record["why"] = (f"something Joyfillia did not make is in the way: {lock}" if os.path.lexists(lock)
                          else "it could not be moved or changed")
@@ -654,15 +691,37 @@ def _place(record: dict) -> str:
 # ── what Joyfillia's own history module made ─────────────────────────────────
 
 
-def taken_in(books, workspace_id: int) -> None:
+def taken_in(books, workspace_id: int, only: list[str] | None = None) -> None:
     """Joyfillia's own history module gave this folder its history just now: what is in it is the
-    module's, and is remembered as known, not held."""
+    module's, and is remembered as known, not held.
+
+    With `only`, Joyfillia made just those places a moment ago (a team's copies, `.git/worktrees/<name>`
+    and `.worktrees/<name>`), after a look had run: only what is under them is taken in, and anything
+    else new waits for the next look, which holds it (review 018)."""
     workspace = next((found for found in _workspaces(books) if found.id == workspace_id), None)
     if workspace is None:
         return
     memory = _memory(books, workspace_id)
     now = _look(workspace.folder, memory)
     items = _items(now)
+    if only is not None:
+        places = [os.path.normcase(os.path.abspath(place)) for place in only]
+
+        def under(path: str) -> bool:
+            spelled = os.path.normcase(os.path.abspath(path))
+            return any(spelled == place or spelled.startswith(place + os.sep) for place in places)
+
+        made = {item for item in items if under(item[1])}
+        known = (set() if memory is None else _known(memory) & items) | made
+        memory = memory or {}
+        # What is remembered as seen is the earlier look plus the places made, not the whole fresh look:
+        # anything else that appeared meanwhile is new to the next look, which holds it (review 018's re-check).
+        seen = {**now}
+        for part in ("files", "settings", "unreadable", "pointers"):
+            earlier = memory.get(part, {})
+            seen[part] = {**earlier, **{path: value for path, value in now.get(part, {}).items() if under(path)}}
+        _remember(books, workspace_id, _with(seen, known=known, pending=memory.get("pending", {}), last=memory.get("last", "")))
+        return
     own = os.path.normcase(os.path.join(os.path.abspath(workspace.folder), ".git")) + os.sep
     made = {item for item in items if os.path.normcase(os.path.abspath(item[1])).startswith(own)}
     known = items if memory is None else (_known(memory) & items) | made

@@ -16,7 +16,7 @@ from typing import Any
 
 from agent.memory_provider import MemoryProvider
 
-from . import attach, handoff, missions, plan, recall, roadmap
+from . import attach, handoff, missions, plan, recall, roadmap, teams
 from .access import home_for, scope_for, target_for, writable_for
 from .attach import ADDON_NAME, brain_root
 from .books import Books
@@ -147,7 +147,9 @@ class BrainProvider(MemoryProvider):
         except Exception as error:
             self._problem("briefing", error)
             return ""
-        return told + self._handoff_briefing(store)
+        # A helper of an Agent proposes no team: it hands its findings to the Agent it works for.
+        split = "" if self._helper else "\n\n" + teams.SPLIT_BRIEFING
+        return told + split + self._handoff_briefing(store)
 
     def _handoff_briefing(self, store: BrainStore) -> str:
         """How to hand a Task to Claude Code, while that program is on the computer and the Owner

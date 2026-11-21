@@ -19,6 +19,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import NamedTuple
 
 STORE_FILE = "brain.db"
 PROBLEMS_FILE = "problems.jsonl"
@@ -142,6 +143,16 @@ def last_problem(folder: Path) -> dict | None:
         return json.loads(lines[-1]) if lines else None
     except (OSError, ValueError):
         return None
+
+
+class _NewColumn(NamedTuple):
+    """A column a migration adds only when the table does not have it yet. SQLite has no
+    `ADD COLUMN IF NOT EXISTS`, and a migration after 11 must survive a store put back to an
+    earlier version with its later columns kept (test_store, commit da2b8b7a44)."""
+
+    table: str
+    column: str
+    declaration: str
 
 
 _SCHEMA = (
@@ -404,6 +415,12 @@ _SCHEMA = (
         """,
         "CREATE INDEX IF NOT EXISTS roadmap_cards_by_workspace ON roadmap_cards (workspace_id, col)",
     ),
+    # 13: a team's workers (brief 016). Each worker's Task runs in its own copy of the Workspace's
+    # folder, named here, and its copy ends merged or thrown away.
+    (
+        _NewColumn("mission_tasks", "copy", "TEXT NOT NULL DEFAULT ''"),
+        _NewColumn("mission_tasks", "copy_ended", "TEXT"),
+    ),
 )
 
 _COLUMNS = (
@@ -539,7 +556,10 @@ class BrainStore:
             have = db.execute("PRAGMA user_version").fetchone()[0]
             for step in _SCHEMA[have:]:
                 for statement in step:
-                    db.execute(statement)
+                    if not isinstance(statement, _NewColumn):
+                        db.execute(statement)
+                    elif statement.column not in {row[1] for row in db.execute(f"PRAGMA table_info({statement.table})")}:
+                        db.execute(f"ALTER TABLE {statement.table} ADD COLUMN {statement.column} {statement.declaration}")
             db.execute(f"PRAGMA user_version = {len(_SCHEMA)}")
             db.execute("COMMIT")
         except BaseException:

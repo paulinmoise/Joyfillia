@@ -203,3 +203,15 @@ describe('a card for what an Agent added to a folder’s hidden history', () => 
     expect(rest).toHaveBeenCalledWith('/history-holds/12?profile=default', { method: 'POST', body: { choice: 'keep' } })
   })
 })
+
+describe('a card of the wall around a team’s worker', () => {
+  it('is marked by the field the add-on sends, and still answered as a hold', async () => {
+    const { isHistoryHold } = await import('./api')
+
+    rest.mockResolvedValue({ waiting: [{ ...WIRE_REQUEST, id: 9, hold: true, wall: true }, { ...WIRE_REQUEST, id: 8, hold: true }], decided: [] })
+    const { waiting } = await booksApi.approvals(DAY)
+
+    expect(waiting.map(request => request.wall === true)).toEqual([true, false])
+    expect(waiting.map(isHistoryHold)).toEqual([true, true])
+  })
+})

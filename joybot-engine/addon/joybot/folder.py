@@ -13,7 +13,14 @@ what it names, outside the guard. Reading the command is a tripwire for the hist
 folder, is not seen here.
 
 Work is "in a Workspace" when the folder it runs in is that Workspace's folder or inside it. Work
-anywhere else (an Agent's standing conversation in the Owner's home folder, a Task) is not held.
+anywhere else (an Agent's standing conversation in the Owner's home folder, a Task in a scratch
+folder) is not held. Work that runs in a copy of the folder (`.worktrees/<name>`, a team's worker)
+is held to that copy: the folder itself and the other copies are outside it. For such work a git
+command is also held when it can reach past the copy (`-C`, `--work-tree`, `--git-dir`, `GIT_DIR` or
+`GIT_WORK_TREE` naming another place, `git worktree`, `git update-ref`, a branch forced, moved or
+deleted, a push to a local path). What still gets past the reader is seen by the wall (`worker_wall`).
+Both sides of every comparison are resolved first: a folder reached through a junction, a link, a
+`subst` or mapped drive, or a short name is the same folder (review 018).
 
 The rule itself is pure. Where a path leads, and which folder the work runs in, are asked of
 Hermes's own file tools, so that a path is read here exactly as the tool will read it.
@@ -136,6 +143,22 @@ def workspace_of(base: str, workspaces: Iterable[tuple[str, str]]) -> tuple[str,
     return max(holding, key=lambda found: len(_spelled(found[1])), default=None)
 
 
+COPIES = ".worktrees"
+"""Where the copies of a Workspace's folder are kept, inside it (see `history_copies`)."""
+
+
+def held_to(base: str, folder: str) -> str:
+    """The folder that work running in `base` is held to, inside the Workspace's `folder`: the copy
+    it runs in when it runs in one (`<folder>/.worktrees/<name>`), else the folder itself. A worker
+    reads and changes only its own copy: the folder and another worker's copy are outside it."""
+    if not inside(base, folder):
+        return folder
+    parts = os.path.relpath(os.path.normpath(base), os.path.normpath(folder)).split(os.sep)
+    if len(parts) >= 2 and os.path.normcase(parts[0]) == os.path.normcase(COPIES) and parts[1] not in ("", ".", ".."):
+        return os.path.join(folder, parts[0], parts[1])
+    return folder
+
+
 def refusal_text(name: str, folder: str, path: str) -> str:
     return (
         f'JoyBot: this work is in the Workspace "{name}", whose folder is {folder}. '
@@ -159,12 +182,19 @@ class Outside:
     path: str        # the first place the call names that is held, as a whole path
     history: bool = False  # the place is in the folder's hidden history, or git's own settings, instead
     whose: str = "folder"  # for `history`: "folder", or git's settings for "you" or for "everyone"
+    reach: bool = False    # work held to its copy: `path` is a command that can reach past the copy, or why it is held
 
     def headline(self) -> str:
         """The first thing the Owner reads on the card: what this is. '' for a change outside the folder."""
         return f"An Agent wants to change {_WHAT[self.whose]}" if self.history else ""
 
     def refusal(self) -> str:
+        if self.reach:
+            return (
+                f"JoyBot: this work runs in its own copy of the Workspace's folder, {self.folder}. "
+                f"{self.path}: that can change the folder itself or another worker's copy, so it is not done "
+                "from here. Work only inside your copy, and tell the Owner what you wanted to do; do not try another way."
+            )
         if self.history:
             what = {
                 "folder": f"{self.path} is in the hidden history of that folder, so it is",
@@ -180,6 +210,11 @@ class Outside:
 
     def explained(self) -> str:
         """For the Owner, on the card that asks, under the headline."""
+        if self.reach:
+            return (
+                f'This work runs in its own copy of the Workspace "{self.workspace}"\'s folder: {self.folder}. '
+                f"{self.path}: that can change the folder itself or another worker's copy."
+            )
         if self.history:
             when = "the history is read" if self.whose == "folder" else "git is used"
             shown = "" if self.path == SYSTEM_SETTINGS else self.path + "\n"
@@ -735,6 +770,92 @@ def _git_writes(args: Any, base: str) -> list[_GitWrite]:
     return [written for command in _commands(_command_text(args)) for written in _git(command, base)]
 
 
+_BRANCH_MOVES = frozenset({"-f", "--force", "-d", "-D", "--delete", "-m", "-M", "--move", "-c", "-C", "--copy"})
+# `git -c <setting>` for work held to a copy: only these, which change how git shows and records, not where
+# it works or what it runs. Any other setting (`alias.*`, `core.worktree`, `core.hooksPath`…) is held.
+_SAFE_SETTINGS = frozenset({"user.name", "user.email", "commit.gpgsign", "core.quotepath", "core.autocrlf",
+                            "core.safecrlf", "core.pager", "init.defaultbranch", "merge.conflictstyle"})
+_SAFE_SETTING_GROUPS = ("color.", "advice.")
+# What a copy shares with the folder and every other copy: these change it whatever their target.
+_SHARED_VERBS = frozenset({"worktree", "update-ref", "gc", "prune", "repack", "pack-refs", "replace", "notes"})
+_STASH_READS = frozenset({"list", "show", "apply", "create"})
+_TAG_READS = frozenset({"-l", "--list", "-n", "--contains", "--no-contains", "--points-at", "--merged", "--no-merged",
+                        "--sort", "--format", "--column", "--no-column", "-i", "--ignore-case", "-v", "--verify"})
+NO_BASE = "Where this work runs could not be told"
+NOT_ITS_COPY = "This work does not run in its own copy"
+
+
+def _local_target(word: str, base: str) -> bool:
+    """Whether a push's target is a place on this computer, not a remote's name or an address."""
+    if word in (".", "..") or word.startswith(("./", "../", ".\\", "..\\", "/", "\\", "file:")) or _DRIVE.match(word):
+        return True
+    if _as_path(word, base) is not None:
+        return True
+    return "://" not in word and "@" not in word and os.path.isdir(os.path.join(base, word))
+
+
+def _git_place(word: str, where: str) -> str:
+    """The whole path a place given to git names, with the Owner's home in any of its spellings."""
+    return _real(_as_path(word, where) or os.path.normpath(os.path.join(where, word)))
+
+
+def _safe_setting(value: str) -> bool:
+    key = value.split("=", 1)[0].strip().lower()
+    return key in _SAFE_SETTINGS or key.startswith(_SAFE_SETTING_GROUPS)
+
+
+def _shares(verb: str, rest: list[str], where: str) -> bool:
+    """Whether a git command changes what the copy shares with the folder and every other copy."""
+    if verb in _SHARED_VERBS:
+        return True
+    if verb == "branch":
+        return any(word.split("=", 1)[0] in _BRANCH_MOVES for word in rest)
+    if verb == "tag":
+        # Tags are shared. Only listing them, or checking one, leaves them as they are.
+        return bool(rest) and not any(word.split("=", 1)[0] in _TAG_READS for word in rest)
+    if verb == "stash":
+        # The list of stashes is shared: putting one on it, or taking one off, reaches every copy.
+        return not rest or rest[0] not in _STASH_READS
+    if verb == "reflog":
+        return bool(rest) and rest[0] in ("expire", "delete")
+    if verb == "remote":
+        return bool(rest) and rest[0] not in ("-v", "--verbose", "show", "get-url")
+    if verb in ("push", "fetch"):
+        targets = [word for word in rest if not word.startswith("-")]
+        return bool(targets) and _local_target(targets[0], where)
+    return False
+
+
+def _reaches_out(command: _Command, base: str, copy: str) -> bool:
+    """Whether one command of work held to `copy` can reach past it with git: another place named for
+    git to work on or in, or a git command that changes what the folder and every copy share."""
+    if any(not inside(_real(os.path.join(base, named)), copy) for named in command.named):
+        return True
+    words = command.words
+    if not words or _program(words[0]) != "git":
+        return False
+    where, index = base, 1
+    while index < len(words) and words[index].startswith("-"):
+        flag, eq, value = words[index].partition("=")
+        if not eq and flag in _GIT_TAKES and index + 1 < len(words):
+            index += 1
+            value = words[index]
+        if flag == "-C":
+            where = _git_place(value, where)
+        elif (
+            (flag in ("--git-dir", "--work-tree") and not inside(_git_place(value, where), copy))
+            or flag == "--config-env"
+            or (flag == "-c" and not _safe_setting(value))
+        ):
+            return True
+        index += 1
+    if not inside(_real(where), copy):
+        return True
+    if index >= len(words):
+        return False
+    return _shares(words[index].lower(), words[index + 1:], where)
+
+
 def _real(path: str) -> str:
     """Where a path leads once links are followed. The path itself when that cannot be told."""
     try:
@@ -750,6 +871,7 @@ def outside(
     base: str | None,
     resolve: Callable[[str], str],
     workspaces: Iterable[tuple[str, str]],
+    held: str | None = None,
 ) -> Outside | None:
     """The first place outside its Workspace's folder that the call would change; else the first
     place in the folder's hidden history, or git's own settings, with `history` set.
@@ -757,9 +879,68 @@ def outside(
     None when the call changes no file, when the work is in no Workspace, or when every place it
     names is inside the folder and outside its history. `base` is the folder the work runs in;
     `resolve` turns a path as a file tool names it into the whole path the tool would use.
+
+    `held`: the copy a team's worker runs in, known from its Mission, not from where its work seems
+    to run. Such work is held to that copy, and every call of it is held when its base is unknown or
+    not in the copy: a worker's hold never fails open.
     """
+    workspaces = list(workspaces)
+    spaces = [(name, _real(folder)) for name, folder in workspaces if folder]
+    if held is not None:
+        copy = _real(held)
+        name = (workspace_of(copy, spaces) or ("", ""))[0]
+        if not base:
+            return Outside(workspace=name, folder=copy, path=NO_BASE, reach=True)
+        if not inside(_real(base), copy):
+            return Outside(workspace=name, folder=copy, path=f"{NOT_ITS_COPY} ({base})", reach=True)
     if not base:
         return None
+    if held is None:
+        # Work that is no worker's is held as the paths are written, as before, and as they resolve: a
+        # Session whose folder is reached through a link in it is still held (review 018's re-check).
+        written = _outside_as_written(tool_name, args, base=base, resolve=resolve, workspaces=workspaces)
+        if written is not None:
+            return written
+    base = _real(base)
+    found = workspace_of(base, spaces)
+    if found is None:
+        return None
+    name, folder = found
+    folder = _real(held) if held is not None else held_to(base, folder)
+    in_a_copy = held is not None or not _same_place(folder, found[1])
+    if tool_name == "terminal":
+        wholes = command_paths(args, base)
+        histories = _history_places(args, base)
+        gits = _git_writes(args, base)
+        if in_a_copy:
+            for command in _commands(_command_text(args)):
+                if _reaches_out(command, base, folder):
+                    said = " ".join(command.words) or " ".join(command.named)
+                    return Outside(workspace=name, folder=folder, path=said[:300], reach=True)
+    else:
+        wholes = [resolve(path) for path in named_paths(tool_name, args)]
+        histories, gits = wholes, []
+    if not wholes and not histories and not gits:
+        return None
+    for whole in wholes + [git.place for git in gits if git.kind == "settings"]:
+        if not inside(_real(whole), folder):
+            return Outside(workspace=name, folder=folder, path=whole)
+    for whole in histories + [git.place for git in gits if git.kind == "judge"]:
+        for spelled in (whole, _real(whole)):
+            if _history_at(spelled, folder):
+                return Outside(workspace=name, folder=folder, path=spelled, history=True)
+    for git in gits:
+        if git.kind == "history" or (git.kind == "settings" and git.risky):
+            return Outside(workspace=name, folder=folder, path=git.place, history=True)
+        if git.kind in ("you", "everyone"):
+            return Outside(workspace=name, folder=folder, path=git.place, history=True, whose=git.kind)
+    return None
+
+
+def _outside_as_written(
+    tool_name: Any, args: Any, *, base: str, resolve: Callable[[str], str], workspaces: Iterable[tuple[str, str]],
+) -> Outside | None:
+    """`outside` with every path as it is written, links not followed: the hold as it was before brief 016."""
     if tool_name == "terminal":
         wholes = command_paths(args, base)
         histories = _history_places(args, base)
@@ -773,19 +954,15 @@ def outside(
     if found is None:
         return None
     name, folder = found
+    folder = held_to(base, folder)
     for whole in wholes + [git.place for git in gits if git.kind == "settings"]:
         if not inside(whole, folder):
             return Outside(workspace=name, folder=folder, path=whole)
-    for whole in histories + [git.place for git in gits if git.kind == "judge"]:
-        for spelled in (whole, _real(whole)):
-            if _history_at(spelled, folder):
-                return Outside(workspace=name, folder=folder, path=spelled, history=True)
-    for git in gits:
-        if git.kind == "history" or (git.kind == "settings" and git.risky):
-            return Outside(workspace=name, folder=folder, path=git.place, history=True)
-        if git.kind in ("you", "everyone"):
-            return Outside(workspace=name, folder=folder, path=git.place, history=True, whose=git.kind)
     return None
+
+
+def _same_place(one: str, other: str) -> bool:
+    return _spelled(one) == _spelled(other)
 
 
 def refusal(

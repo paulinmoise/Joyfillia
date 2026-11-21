@@ -42,6 +42,7 @@ import { NewWorkspaceDialog } from '../screens/NewWorkspaceDialog'
 import { sessionsIn, workspaceOfFolder } from '../sessions'
 import { useSetupDone } from '../setup/useSetup'
 import { useCompany } from '../staff/useCompany'
+import { teamOfSession, useTeams } from '../team/useTeams'
 import { cn } from '../ui/cn'
 import { AGENT_BG, AGENT_ON } from '../ui/components/agentColor'
 import { AlertBadge, CountBadge, SectionLabel, StatusDot } from '../ui/components/Badge'
@@ -94,6 +95,7 @@ export default function JoySidebar() {
   const hiring = useHiring()
   const path = useCurrentPath()
   const conversationId = useOpenConversationId()
+  const teams = useTeams()
   const requests = useApprovals().waiting
   const workspaces = useAllWorkspaces()
   // 'new' while a Workspace is being made; a Workspace while it is being given its folder.
@@ -602,6 +604,8 @@ export default function JoySidebar() {
           onSize={setPreviewSize}
           onTool={setTool}
           size={previewSize}
+          staff={staff}
+          team={teamOfSession(teams, openId)}
           tool={tool}
           workspace={workingIn}
         />

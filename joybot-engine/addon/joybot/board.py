@@ -193,6 +193,33 @@ def create(
         return None
 
 
+def create_team(
+    tasks: Sequence[tuple[str, str, str, str, str]], *, mission_id: int, lead: str, lead_session: str
+) -> list[str] | None:
+    """Put a team on the board (brief 016): one Task per worker, given as (title, body, Agent, effort,
+    copy), each run in that worker's own copy of the Workspace's folder (the board's kind `dir`) at its
+    own effort, all free to start at once, with no Review. All in one write. The ids in that order, or
+    None when the board cannot be reached or written."""
+    try:
+        kb, connect_closing = _hermes()
+        label = tenant(mission_id)
+        with connect_closing(board=BOARD) as conn:
+            _archive(kb, conn, [task.id for task in kb.list_tasks(conn, tenant=label) if task.status != "done"])
+            ids: list[str] = []
+            with kb.write_txn(conn):
+                for title, body, agent, effort, copy in tasks:
+                    ids.append(
+                        kb.create_task(
+                            conn, title=title, body=body, assignee=agent, created_by=lead, tenant=label,
+                            session_id=lead_session or None, workspace_kind="dir", workspace_path=copy,
+                            reasoning_effort=effort, project_id="", board=BOARD,
+                        )
+                    )
+            return ids
+    except Exception:
+        return None
+
+
 # ── what the board says of a Task ────────────────────────────────────────────
 
 

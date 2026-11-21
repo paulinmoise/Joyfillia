@@ -1,6 +1,7 @@
 // Calls to the Missions in JoyBot's web API (joybot-engine/addon/joybot/dashboard/plugin_api.py),
 // and the one place their snake_case shapes become the shapes the screens use.
 import { call, withQuery } from '../brain/api'
+import { type Team, toTeam, type WireTeam } from '../team/api'
 
 export type MissionState =
   | 'accepted'
@@ -99,6 +100,8 @@ export interface MissionPage {
   cost: MissionCost
   /** The rounds before this one, oldest first, when the Owner sent the Mission back. */
   earlier: EarlierRound[]
+  /** A team started in a Session (brief 016): its Boss Session and workers. Absent for a Mission a Boss planned. */
+  team?: Team
 }
 
 /** One earlier Plan of a Mission, as its Tasks ended. */
@@ -119,6 +122,8 @@ export interface MissionLine {
   /** The Agents running one of its Tasks now. */
   working: string[]
   reviewer: string
+  /** A team started in a Session (brief 016). Absent for a Mission a Boss planned. */
+  team?: Team
 }
 
 interface WireMission {
@@ -182,6 +187,8 @@ interface WirePage {
   verdict: null | Verdict
   cost: WireCost
   earlier?: { round: number; tasks: WireTask[]; review: null | WireTask; verdict: null | Verdict }[]
+  /** Not sent by an add-on installed before teams. */
+  team?: null | WireTeam
 }
 
 interface WireLine {
@@ -192,6 +199,8 @@ interface WireLine {
   tasks_done: number
   working: string[]
   reviewer: string
+  /** Not sent by an add-on installed before teams. */
+  team?: null | WireTeam
 }
 
 function toMission(wire: WireMission): Mission {
@@ -260,8 +269,16 @@ function toPage(wire: WirePage): MissionPage {
       tasks: before.tasks.map(toTask),
       review: before.review && toTask(before.review),
       verdict: before.verdict
-    }))
+    })),
+    ...teamOf(wire.team)
   }
+}
+
+/** A team's field, only when the Mission is one. */
+function teamOf(wire: null | undefined | WireTeam): { team?: Team } {
+  const team = toTeam(wire)
+
+  return team ? { team } : {}
 }
 
 function toLine(wire: WireLine): MissionLine {
@@ -272,7 +289,8 @@ function toLine(wire: WireLine): MissionLine {
     tasksTotal: wire.tasks_total,
     tasksDone: wire.tasks_done,
     working: wire.working,
-    reviewer: wire.reviewer
+    reviewer: wire.reviewer,
+    ...teamOf(wire.team)
   }
 }
 

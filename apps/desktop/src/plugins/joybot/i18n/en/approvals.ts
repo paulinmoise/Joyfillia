@@ -19,7 +19,9 @@ export const approvals = {
     handoff: 'Hand-off',
     folder: 'Outside the folder',
     /** The tag on a card about a folder's hidden history, whoever it came from. */
-    history: 'Hidden history'
+    history: 'Hidden history',
+    /** The tag on a card of the wall around a team's worker: something changed outside its own copy. */
+    outsideCopy: 'Outside its copy'
   },
   ago: {
     now: 'just now',
@@ -44,6 +46,7 @@ export const approvals = {
     asksChange: (agent: string) => `${agent} wants to change this`,
     asksHistory: (agent: string) => `${agent} wants to change this folder's hidden history`,
     appeared: "Something appeared in this folder's hidden history",
+    changedOutside: (agent: string) => `Something changed outside ${agent}'s copy while it worked`,
     to: 'To',
     place: 'What it would change',
     why: 'Why you are asked',
