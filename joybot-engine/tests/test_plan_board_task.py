@@ -39,6 +39,9 @@ def board_words(server: Path) -> list[str]:
         # After the engine's own writable folder (the board's), so it replaces it: the Task writes only its
         # own folder, and the board's database only through the small server (send back 2).
         "-c", "sandbox_workspace_write.writable_roots=[]",
+        # Nor the Owner's temporary folders, which every program of his shares (brief 025).
+        "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+        "-c", "sandbox_workspace_write.exclude_slash_tmp=true",
     ]
 
 
@@ -130,11 +133,10 @@ def test_the_flags_value_is_never_read_as_a_command(starter, standin, tmp_path, 
     assert "X" not in done.stdout.replace('"x=1"', "")
 
 
-@pytest.mark.skipif(shutil.which("codex") is None, reason="the plan's program is not on this computer")
-def test_the_plans_program_takes_no_writable_folder_but_the_tasks_own_for_a_board_task(tmp_path, monkeypatch):
-    """The real program, started through the starter with the engine's own words for a board Task: the
-    starter's later setting replaces the engine's board folder, and the network stays off. The program
-    is asked its settings (`config/read`); no turn is taken and no sign-in is used."""
+def _sandbox_through_starter(tmp_path, monkeypatch) -> tuple[dict, dict]:
+    """The real program's sandbox settings, started through the starter with the engine's own words for a
+    board Task: with the flag, and without it. The program is asked its settings (`config/read`); no turn
+    is taken and no sign-in is used."""
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     data = tmp_path / DATA
     server = plan.board_server(data / "joybot")
@@ -176,10 +178,28 @@ def test_the_plans_program_takes_no_writable_folder_but_the_tasks_own_for_a_boar
             proc.kill()
             proc.wait(timeout=30)
 
-    board_task, session = effective(flag=True), effective(flag=False)
+    return effective(flag=True), effective(flag=False)
+
+
+needs_the_program = pytest.mark.skipif(shutil.which("codex") is None, reason="the plan's program is not on this computer")
+
+
+@needs_the_program
+def test_the_plans_program_takes_no_writable_folder_but_the_tasks_own_for_a_board_task(tmp_path, monkeypatch):
+    """The starter's later setting replaces the engine's board folder, and the network stays off."""
+    board_task, session = _sandbox_through_starter(tmp_path, monkeypatch)
 
     assert board_task["writable_roots"] == [] and board_task["network_access"] is False
     assert len(session["writable_roots"]) == 1  # the negative control: without the flag the engine's folder stands
+
+
+@needs_the_program
+def test_the_plans_program_gives_a_board_task_no_temporary_folder_of_the_owners(tmp_path, monkeypatch):
+    """Brief 025: neither the folder TEMP names nor /tmp is writable for a board Task; a Session is as before."""
+    board_task, session = _sandbox_through_starter(tmp_path, monkeypatch)
+
+    assert board_task["exclude_tmpdir_env_var"] is True and board_task["exclude_slash_tmp"] is True
+    assert session["exclude_tmpdir_env_var"] is False and session["exclude_slash_tmp"] is False
 
 
 class _Captured(Exception):

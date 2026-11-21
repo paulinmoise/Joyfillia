@@ -196,13 +196,16 @@ def _board_words(server: Path) -> list[str]:
     Last, no writable folder besides the Task's own: the engine makes the board's folder writable, and
     that folder holds the board's database, through which a Task could change any card. Coming after
     the engine's words, this replaces them (the program's own settings say so, send back 2). The small
-    server runs outside the program's lock and makes the board's writes."""
+    server runs outside the program's lock and makes the board's writes. Nor the Owner's temporary
+    folders (the one TEMP names, and /tmp), which every program of his shares (brief 025)."""
     tools = (f"mcp_servers.hermes-tools.tools.{tool}.approval_mode='approve'" for tool in BOARD_TOOLS)
     return [
         "-c", f"mcp_servers.hermes-tools.args=['-P','{server.as_posix()}']",
         "-c", "mcp_servers.hermes-tools.required=true",
         *(word for setting in tools for word in ("-c", setting)),
         "-c", "sandbox_workspace_write.writable_roots=[]",
+        "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+        "-c", "sandbox_workspace_write.exclude_slash_tmp=true",
     ]
 
 
