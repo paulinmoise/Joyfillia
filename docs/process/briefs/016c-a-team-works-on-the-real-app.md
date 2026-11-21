@@ -215,3 +215,23 @@ Items 1, 2, 3 and 5 pass. One block:
 - **The existing test** `test_team_hold.py::test_a_worker_in_its_copy_still_works_freely_with_its_task_known` builds a team in a folder with no history, which the product cannot do. You may change only its set-up, giving that folder a real history. Its assertions stay as they are. Name the changed lines in "Report".
 
 Done when is unchanged. This is the second and last send-back. A third failure comes to the orchestrator.
+
+## Send back 2: report
+
+**Commits:** `aaa9bc7003` merges `origin/main` at `fc7d29f8a0` (clean; only `docs/` came in), `eddcfa7297` the fix. `VERSION` stays 63. Not pushed.
+
+**The fix.** `worker_wall.state` raises `_Failed` again when the Workspace's folder has no `.git` of its own, instead of the empty look `a244b212bf` gave. The wall looks only for a team worker, so an ordinary Agent is not touched. For a worker, the call after the one that took the history away is held with `COULD_NOT_CHECK`, and the team's card says the wall could not look. This is the same path as a git that fails (send back 1, item 2).
+
+**Tests**, each seen red on `a244b212bf` first:
+- `test_worker_wall.py::test_a_worker_call_after_one_that_took_the_history_away_is_held`: one worker call moves `.git` to `.git-away` with `os.rename`, then the next call is a `write_file`. Red: `assert None == {'action': 'block', ...}`. Green after the fix.
+- `test_worker_wall.py::test_a_folder_with_no_history_of_its_own_is_a_look_that_could_not_be_made`: `wall.state` raises. Red: `DID NOT RAISE ValueError`.
+- My own test from `a244b212bf`, `test_a_folder_with_no_history_has_nothing_to_watch`, asserted the behaviour this send-back rules out. It is replaced by the two above.
+
+**The existing test changed, set-up only.** In `joybot-engine/tests/test_team_hold.py`, `test_a_worker_in_its_copy_still_works_freely_with_its_task_known` gains two lines at its start, lines 240 and 241: a comment and `part("history").ensure_history(str(worker_task.parent.parent))`, which gives "Cakes" a real history. Its assertion and its other lines are unchanged.
+
+**Done when** (1 unchanged; no new team run, because a worker meets something different only after a call takes the folder's history away):
+2. The full add-on suite at `eddcfa7297`: `2255 passed, 2 skipped in 2084.94s (0:34:44)`, exit 0, run after 023's suite had ended. Before it: the wall, hold, history, stdin and guard tests together gave `267 passed`.
+3. Not re-run: since send back 1's run (typecheck exit 0, lint `0 errors`, `Test Files 80 passed (80)`, `Tests 1167 passed (1167)`), no file under `apps/` changed, and the merge brought only `docs/`.
+4. `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` printed nothing (exit 0).
+
+**Note:** a call that moves `.git` away still runs once; only the calls after it are held. Putting the history back is for the Owner.
