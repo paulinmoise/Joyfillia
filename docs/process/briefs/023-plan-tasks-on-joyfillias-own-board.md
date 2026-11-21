@@ -128,6 +128,80 @@ Each of these is shown by a test, and the first two also on the real board. The 
   3. **Settings by Task folder** (`CODEX_HOME`): rejected in the approach, because the sign-in would drift.
 - **Commands:** `python %TEMP%\j023\cmdproto\proto.py` → the results above (24 OK, 12 BAD lines, 6 broken arguments × 2 flags). No test suite was run in this round.
 
+### Send back 1: built and proved on the real board (21 November 2026)
+
+- **Status: done**, apart from the full suite's result (see Commands).
+- **Commits:**
+  - `47ed73c43f` takes back slice 1 (`98b4c5fa09`). The Company's plan settings and `shut_in` are `main`'s again; `test_plan_board_rules.py` (my own file from slice 1) is deleted and its fence tests moved.
+  - `fa8cb8be38` adds the starter, the small server, the flag, the guard's check and `codex_bin` for plan Agents.
+  - `0344a2237d` fixes the server path found on the real board (below).
+  - `43bbd49c0a` merges `origin/main` (`3705201597`, 016 and 016c).
+  - `88ad0fd9eb` sets `VERSION` to 64.
+  - `48e5bee5e6` fixes what the merge exposed (below): a team started before any Plan makes Joyfillia's own board.
+  - `5af17abc74` is the approved line in `test_team_api.py`.
+- **Files:** `plan.py`, `plan_board_server.py` (new), `guard.py`, `__init__.py`, `dashboard/plugin_api.py`, `board.py` (the merge fix), `VERSION`. The tests are in `test_plan_board_task.py` (new), one new test in `test_board_own.py`, and the `test_api.py` and `test_team_api.py` lines below. Board and folders (`6a5e6b8227`) are unchanged. `apps/desktop` is unchanged.
+- **How it works:**
+  - Every Agent on the plan gets `model.codex_bin` = `<root>/joybot/plans/plan.cmd` (`plan.sh` elsewhere). It is set when the Agent goes on the plan, by the reads-only door when that is switched off, and on attach for Agents already on the plan.
+  - Without the flag, the starter passes every word on unchanged, so Sessions and the settings file are as on `main`.
+  - With `app-server` as the first word and `JOYFILLIA_BOARD_TASK=1`, the starter adds four `-c` settings for that one launch: the server's `args` = `['-P','<root>/plugins/joybot/plan_board_server.py']`, `required=true`, and `approval_mode='approve'` for `kanban_complete` and `kanban_block`.
+  - The values are TOML literal strings (single quotes), so the line holds no `"` of its own.
+  - The add-on sets the flag only in a board's own worker (`plan.mark_board_task`, at load and at the Agent's start, with 021's test). Anywhere else it removes the flag.
+- **The small server** offers only `kanban_complete` and `kanban_block`. It loads only `tools.kanban_tools` and the server library, and calls each tool through `model_tools.handle_function_call`, which it imports on the first call.
+- **Condition 1:** no heartbeat tool. The dispatcher extends a running Task's claim while its worker lives (`kanban_db.py:2361-2369`). The worker's heartbeat stays fresh from the program's own events (`agent/codex_runtime.py:467`, `agent/activity_tracking.py:77-80`).
+- **Condition 4:** called through the small server, the tools run the same hooks as through the engine's server, because both call `handle_function_call` (`model_tools.py:966-985`). Joyfillia's `before_tool` therefore still refuses `kanban_complete` for a stopped Mission, a reached Budget or a read-only Agent. A test drives a call through the server and sees it reach `handle_function_call`.
+- **The allow-list (ruling `499f331b91`):**
+  - The board file, the board folder, the program and the server may hold only ASCII letters, digits, space and `- _ . : / \`.
+  - Only ASCII letters, because cmd.exe reads the starter in the old code page, so a letter with an accent could reach the program as another letter.
+  - If a path holds anything else, the starter is not written (`_plan_starter_text` raises). The guard refuses the Task before launch with: "I have not started. On your plan a Task starts only when the names of the folders it uses hold plain letters, digits, spaces and - _ . : / \ . A folder this Task uses has another sign in its name."
+  - The stand-in test pins both sides. Every PASSES case from the probe arrives intact, including the engine's real per-Task words with a board path that holds a space. Every BROKEN case is refused before any launch. Server cases are skipped where Windows itself refuses the sign in a file name.
+- **The guard (`_plan_run`, a board Task only; a Session is never asked):**
+  - The paths are checked first; an unplain path gives the sentence above.
+  - The narrow-board check of `5d933a74d2` comes next.
+  - Last, the Agent's `codex_bin` must be the starter, the file's whole text must equal what the add-on would write now, and the flag must be `1`. If not, the Task gets: "I have not started. On your plan a Task needs Joyfillia's own way of starting the plan's program, and this Agent does not have it as Joyfillia wrote it. Open AI accounts and put this Agent on your plan again."
+- **A read-only Agent's board Task is refused** (your answer a). The Owner sees: "I have not started. I am set to read only, and on your plan a Task of mine could not report that it is done. Switch me back from read only, or give this Task to another Agent." `reads-only.cmd` and `test_plan.py:429` are unchanged.
+- **Existing test lines changed**, the 7 earlier ones (listed above) and these, all approved:
+  - `test_api.py:1059`: `monkeypatch` added to the signature.
+  - `test_api.py:1060`: `monkeypatch.setattr(api._part("plan"), "plan_starter_or_none", lambda folder: None)`.
+  - `test_api.py:1361`: `monkeypatch.setattr(plan, "plan_starter_or_none", lambda folder: str(folder / "plans" / "plan.cmd"))`.
+  - `test_api.py:1372`: `assert "codex_bin" not in model_of(home)` became `assert model_of(home)["codex_bin"] == str(root / "joybot" / "plans" / "plan.cmd")`.
+  - `test_team_api.py:104` (016's team tests): `connect(board="default")` became `connect(board=kb.create_board("joyfillia")["slug"])`.
+- **Found by the full suite after merging `main` (016), then fixed (`48e5bee5e6`):**
+  - 34 of 016's team tests failed: starting a team answered 503, "The task board cannot be reached, so no worker was started."
+  - On `main` a team's Tasks go on the engine's first board, which always exists. On this branch they go on Joyfillia's board, which only a Plan used to make. So in a new Company, a team started before any Plan failed. The real Company already had the board (Mission 26), so the proof did not meet it.
+  - `create_team` now makes the board when it is missing, through the same helper `create` uses. A new test in `test_board_own.py` failed first, then passed.
+  - That cleared 10 of the 34. The other 24 read the team's Tasks through a fixture opening the first board; the approved line above points it at Joyfillia's board. With it, all 49 team tests pass.
+- **Found on the real board, then fixed (`0344a2237d`):** each Agent loads its own copy of the add-on (`profiles/<agent>/plugins/joybot`). The starter therefore named a different server path from each copy, and the guard refused every Task with the "Joyfillia's own way" sentence (Mission 25).
+  - I found it with the one diagnostic you allowed: three yes/no answers and two program paths, through the add-on's own functions.
+  - The server path now comes from the data folder (`<root>/plugins/joybot/plan_board_server.py`), the same for every copy. A test pins it.
+- **Real board, in order** (Approvals 0 before each stop; two gateway restarts, as allowed):
+  - Gateway stopped 20:00:06. My add-on in 20:00:23. App from my worktree 20:01.
+  - **Done when 3:** Stella's plan Session answered Frank's short message at about 20:05. Mission 24 was stopped from the app.
+  - Mission 25 (Boss Shema) was refused by the guard (the server-path bug above) and stopped at 20:20.
+  - App closed 20:27:19. Gateway stopped 20:27:30. The fixed add-on in 20:27:50. App back 20:31.
+  - **Mission 26** was started from New Mission, with two Tasks for Frank (`keza`) on the plan and Teta reviewing.
+  - **Done when 1:** `t_0b3f6d2f` ran and reported done at 20:33; it wrote `j023-apple.txt` in its own folder.
+  - Captured launch lines, 20:32:31 and 20:32:33: `writable_roots` holds only `D:/VIBE CODING/GwizaBot/gwizabot-dev-home/kanban/boards/joyfillia`, `network_access=false`, the server `plan_board_server.py`, `required=true`, and both approvals.
+  - **Done when 2:** `t_b5c6c3ec` tried two writes, and both were refused:
+    - into Mission 26's other Task folder: `../mission-26-57c674c87d8a5999/j023-cross.txt`, "Access to the path ... is denied";
+    - just outside the board folder: `kanban\boards\j023-outside.txt`, denied.
+    It then reported done.
+  - Teta's review: Pass. **Mission 26 is left "Yours to decide".** Tasks used: 6 of 8.
+  - App closed 20:34:56. Approvals 0. Gateway stopped 20:35:00 and left down.
+  - The new `main`'s add-on (`3705201597`, v63) was put back in at 20:36:15 and checked equal by fingerprint. You were told.
+- **Left in the data folder:** `joybot/plans/plan.cmd`, which Stella and Frank name as their program. Without the flag it passes every word on unchanged, so it is harmless on `main`. `main`'s add-on does not remove it.
+- **Printed by mistake:** in my session's tool output, a failing test in `test_plan_board_task.py` printed a captured launch environment (the stand-in's `Popen` capture). This was in the test run only: nothing was written to a file, a commit or the brief. The test now keeps only the words and the flag. Values not repeated here.
+- **Out of scope, for you to brief:** a Boss on the plan cannot call `mission_plan`, because the engine's fixed tool list for a Session does not offer it. Stella said so in Mission 24. A known issue already names it (`1b1fb278de`).
+- **Commands:**
+  - `pytest joybot-engine/tests/test_plan_board_task.py`: all passed at `0344a2237d` (single-file runs while your suite ran).
+  - Full suite at `88ad0fd9eb`: `34 failed, 2360 passed, 7 skipped in 1451.37s (0:24:11)`, all in `test_team_api.py` (the merge fix above).
+  - `test_board_own.py`, `test_board.py`, `test_team_api.py` at `48e5bee5e6` with the line tried: `test_team_api.py` 49 passed.
+  - Full suite at `5af17abc74`: `2395 passed, 7 skipped in 1226.43s (0:20:26)`.
+  - Engine check at `5af17abc74`: printed nothing.
+- **Done when:** 1, 2, 3 met on the real board (above). 4 met. 5: not run, because the plugin is unchanged. 6 met.
+- **Surprising:**
+  - Each Agent runs its own copy of the add-on, so any path the add-on writes for the plan must come from the data folder, not from `__file__`.
+  - The program refuses a wrong `required` or `approval_mode` value under `-c`, but `mcp get --json` does not show either, so only a launch proves them.
+
 ## Verification
 
 (The orchestrator writes this.)
