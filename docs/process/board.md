@@ -29,8 +29,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 020 | [Why board Tasks on the plan crash](briefs/020-plan-tasks-crash.md) | Opus 5.5, medium | local, own worktree | thr_ccumb8pqsu | merged | the report names the cause and the fix | 21 November 2026: the engine line read; the cause accepted | (this merge) |
 | 021 | [Board Tasks run on the plan](briefs/021-plan-tasks-run.md) | Opus 5.5, high | local, own worktree | thr_zymquj8iew | dropped | four checks in the brief, the real board | 21 November 2026: parked. The respelling works on the real board, but the sandbox may then write to the whole data folder and the board tool needs an approval; see 022 | |
 | 022 | [A narrow sandbox for board Tasks on the plan](briefs/022-a-narrow-sandbox-for-plan-tasks.md) | Opus 5.5, high | local, own worktree | thr_yiegrefkb4 | verified | the approach with a captured sandbox folder | 21 November 2026: the approach accepted, with the decision on Task folders; 023 builds it
-| 023 | [Board Tasks on the plan, on Joyfillia's own board](briefs/023-plan-tasks-on-joyfillias-own-board.md) | Opus 5.5, high | local, own worktree | thr_qhab4nnp28 | running | six checks in the brief, the real board | | |
-| 024 | [Security review of 023](briefs/024-review-plan-tasks-own-board.md) | Sonnet 5.5, high | local, own worktree | | briefed | a finding list and a verdict | | |
+| 023 | [Board Tasks on the plan, on Joyfillia's own board](briefs/023-plan-tasks-on-joyfillias-own-board.md) | Opus 5.5, high | local, own worktree | thr_qhab4nnp28 | reported | six checks in the brief, the real board | | |
+| 024 | [Security review of 023](briefs/024-review-plan-tasks-own-board.md) | Sonnet 5.5, high | local, own worktree | thr_kdji9aev5s | running | a finding list and a verdict | | |
 ## Scheduled jobs
 
 Every scheduled or triggered job that exists, with its prompt, schedule, model, and the day the Owner approved it. None exists.
