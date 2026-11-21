@@ -192,3 +192,10 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** the wall checks only that the Workspace's folder has a `.git`. A worker's script could replace that `.git` with a file pointing at another history. Git would then answer about that one, and the wall would see no other worker's changes. The reader of commands holds plain writes to `.git`, but not a script.
 - **Fix:** none yet. The wall is a warning, not a lock; the copies and the hold on a worker's copy are the lock. A later step could require `.git` to be a folder and check that it is the same one the team started with.
 - **Spot it early:** a team's card that stops showing other workers' changes in the middle of a Mission.
+
+## A Boss on the plan cannot make a Plan (21 November 2026)
+
+- **Symptom:** a Mission whose Boss is on the plan (Stella, Mission 24) never gets a Plan. The Boss says the planning tool is not available in this session.
+- **Cause:** on the plan, an Agent gets only the engine's fixed list of tools through its tool server. Joyfillia's own tools, such as `mission_plan`, are not on that list. Seen by 023 on the real app.
+- **Fix:** none yet; it needs its own brief. Until then, give a Mission a Boss on a key.
+- **Spot it early:** a Mission that stays at "No Plan yet" with a Boss on the plan.
