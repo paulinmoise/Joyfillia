@@ -29,7 +29,6 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
-import signal
 import subprocess
 
 from . import history as _history
@@ -145,28 +144,6 @@ def _online_folder(folder: object) -> tuple[str, str, str, str]:
     return (whole, *followed)
 
 
-def _end_all(started: subprocess.Popen) -> None:
-    """End git and every program it started. On Windows `git` is often a launcher, and the git
-    under it and its helper for the network outlive it, holding the output open: ending only the
-    launcher would leave the call waiting for ever."""
-    try:
-        if os.name == "nt":
-            killer = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
-            subprocess.run([killer, "/T", "/F", "/PID", str(started.pid)], capture_output=True, timeout=_ENDING, check=False)
-        else:
-            os.killpg(started.pid, signal.SIGKILL)
-    except (OSError, subprocess.TimeoutExpired):
-        pass
-    try:
-        started.kill()
-    except OSError:
-        pass
-
-
-_ENDING = 10
-"""Seconds that ending a call that took too long may itself take, at each step."""
-
-
 def _owners_setting(key: str) -> str:
     """One of the Owner's own git settings for the whole computer (trusted), never the folder's."""
     environment = {name: value for name, value in os.environ.items() if name not in _history._ELSEWHERE}
@@ -204,24 +181,13 @@ def _run_reaching(folder: str, *args: str) -> subprocess.CompletedProcess:
     environment["GIT_SSH_COMMAND"] = _ssh_command()
     command = [_history._PROGRAM, "--literal-pathspecs", "-C", folder, *_history._careful(), *args]
     try:
-        started = subprocess.Popen(
-            command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment,
-            **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}),
-        )
+        return _history._start_and_wait(command, environment, _history._SLOW)
     except FileNotFoundError:
         raise ValueError(
             "The program that keeps a folder's history (git) is not on this computer. Install it, then try again."
         ) from None
-    try:
-        stdout, stderr = started.communicate(timeout=_history._SLOW)
     except subprocess.TimeoutExpired:
-        _end_all(started)
-        try:
-            started.communicate(timeout=_ENDING)
-        except subprocess.TimeoutExpired:
-            pass  # a program that outlived the end still holds the output: it is not waited for
         raise ValueError("The online copy took too long to answer. Nothing more was done; try again.") from None
-    return subprocess.CompletedProcess(command, started.returncode, stdout, stderr)
 
 
 def _reach(folder: str, *args: str, rejected: str | None = None):
