@@ -169,6 +169,26 @@ Scope: the four findings above, read through `git archive` of the branch into a 
 
 **Re-check verdict: should-fix.** Findings 1, 2 and 4 are closed and 3 is closed for a card made by hand or by `kanban_create` with a folder anywhere else; nothing blocks. Findings 6 and 7 are the same kind as 3 (a folder the Task may write that is not its own) and should be fixed or ruled before 023 is called done.
 
+### Re-check 2 (21 November 2026): brief 025, head `034451c7aa`
+
+Scope: findings 6 and 7 of Re-check 1. Read through `git archive` of the branch into a temporary folder (diff `ff18778f22..034451c7aa`: `board.py`, `guard.py`, `mission_books.py`, `plan.py`, `store.py` and tests; the engine's folders unchanged). Read-only; no real board, no real app, no data folder read. Run: `pytest joybot-engine/tests/test_task_folders.py` and `test_plan_board_task.py` (two files, one run, no other): `143 passed, 5 skipped in 147.49s`. Trials are in `%TEMP%\j024\trial` (`folder2_trial.py`, `mig_trial.py`, `cfg_trial.py`, `inject_trial.py`, `starter_trial.py`).
+
+| Finding | State | How shown |
+|---|---|---|
+| 6. A Task's folder may be another Task's | **Closed** | Trial (`folder2_trial.py`): two Missions handed over through the add-on's own `hand_over`, so the records are written the real way; cards made by hand as `kanban_create` makes them; `guard._own_task_folder` called for each. Each recorded Task with its own folder: `True` (also spelled in capitals). A card naming a sibling Task's folder: `False`; the same through `..`: `False`; in capitals: `False`; another Mission's folder: `False`; a new folder inside the Task folders: `False`; any folder elsewhere: `False`. A recorded Task whose card was edited to a sibling's folder: `False`. The recorded folder replaced by a junction: `False`; put back as a real folder: `True`. The Task folders' root itself a junction: `False`. A Task with no record: `False`. No books: `False`. |
+| The record, written with the Plan | **Closed** | Reading: `mission_books.py` `hand_over` calls `_record_folders` inside the same `store.write` as `_keep_plan`, so both are kept or neither; on failure `board.stop(made)` archives the Tasks. The record is keyed by the board's Task id. Test `test_a_plan_whose_folders_cannot_be_recorded_leaves_no_task_that_could_run` passes. Team Tasks are not recorded and fall to `teams.worker_copy` as before. |
+| Migration 14, from 13 and fresh | **Closed** | Trial (`mig_trial.py`): a store made by the old code (`user_version` 13, a Workspace in it) opened by the new code: 14, `task_folders` present, the Workspace kept. Opened again by the old code: no error (it reads 14 as not older than its 13), table untouched. Opened again by the new code: unchanged. A fresh folder: 14 with the table. So putting `main`'s add-on back does not break the store. |
+| 7. The Owner's temporary folders | **Closed** | Trial with the real program (`codex-cli 0.171.0`, `cfg_trial.py`: starter, the engine's words, `app-server`, `config/read`): with the flag `exclude_tmpdir_env_var` = `true`, `exclude_slash_tmp` = `true`, `writable_roots` = `[]`, `network_access` = `false`, the small server and both approvals in place. Without the flag: both `false` and the engine's `writable_roots`, as before. Starter checks repeated: the flag's value is still never run (11 values, no file), `!`, `^`, `%` and quotes in the engine's words arrive intact, and nothing is added for a Session. |
+
+No new findings that block or should be fixed.
+
+**Notes**
+- Not run by me: a plan Task actually working with `TEMP` excluded, and the real board. Brief 025 says to stop and report if a Task cannot work without it.
+- Tasks of a Mission handed over before 025 (for example Mission 26 on the real board) have no record, so they will not start on the plan again; this is what the brief asks and the Owner's sentence says so. The same for a Task made by hand.
+- `_own_task_folder` reads the card's folder, not the `HERMES_KANBAN_WORKSPACE` the program is started in. Hermes has no tool that changes an existing card's folder, and the board's file is no longer writable by a Task, so I found no way to make them differ. Comparing both would make it robust. Low.
+
+**Re-check 2 verdict: pass.** Findings 6 and 7 are closed. Together with Re-check 1 (findings 1 to 4 closed), nothing from review 024 is open.
+
 ## Verification
 
 (The orchestrator writes this.)
