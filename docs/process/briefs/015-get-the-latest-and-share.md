@@ -283,6 +283,32 @@ Builder, 21 November 2026. `origin/main` merged into the branch (`5f2976432d`, V
 - The guard already holds `branch.*.pushRemote` and `remote.pushDefault`: they are not on `history_watch.ALLOWED`.
 - Git's own `sh` puts its own `ssh` ahead of the PATH, so a fake `ssh` on the PATH is not run. The test reads the call's surroundings instead.
 
+### Send back 2 (21 November 2026, from the orchestrator's run on the real app). The last
+
+**What works on the real app.** The online copy was a `git://` address on this computer.
+- Share sent "A price note", and every save then read "Shared".
+- Get the latest brought in a save made in another copy: the file arrived and the save shows in the list.
+
+**What failed.** A push that hangs was made on purpose, by the Windows git daemon deadlocking on a push. Pressing Share then gave this:
+
+1. **The app gives up first.** The bridge that carries the plugin's calls gives up after 30 s by default. The add-on waits up to `history._SLOW` (120 s). After 30 s the panel stops, while git goes on pushing for 90 s more. The Owner cannot know whether his saves went.
+2. **Raw text on the screen.** The panel showed, in red: "Error invoking remote method 'hermes:api': Error: Timed out connecting to Joyfillia backend after 30000ms". That is not plain words, and it names the engine.
+3. **The wrong word while busy.** For the whole wait, the Save button read "Saving…", though nothing was being saved.
+
+**Fix, test-first:**
+
+1. Get the latest and Share pass a time limit longer than the add-on's own, so the add-on's own "took too long" sentence is what the Owner sees.
+   - The bridge already takes one: `request?.timeoutMs`, in `apps/desktop/electron/main.ts` near line 15871.
+   - Add the option to `call` in `brain/api.ts` if it has none.
+   - Plugin code only; the engine's app is not edited.
+2. Any failure that is not the add-on's own sentence shows one plain sentence and never the raw text. Example: "The online copy did not answer. Your saves are still on this computer. Try again in a moment." This covers a failure of the bridge and a time-out. Test it for Share and for Get the latest.
+3. While Share or Get the latest runs:
+   - Only the button pressed shows that it is busy.
+   - Save keeps its own word.
+   - The other buttons cannot be pressed.
+
+First merge `origin/main` into your branch, keeping both send-back sections in this file. `VERSION`: raise it to 62 only if the add-on changes. Done when is unchanged. Write "Send back 2: report" below this section. This is the second and last send-back.
+
 ## Verification
 
 (The orchestrator writes this.)
