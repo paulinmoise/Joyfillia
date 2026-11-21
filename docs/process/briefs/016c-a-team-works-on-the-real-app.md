@@ -112,6 +112,16 @@ The check before a call is the guard. A fix that makes it faster by skipping wor
 
 (The worker writes this. 30 lines at most, plus one line per round.)
 
+## Send back 1 (21 November 2026, from review 018's "Review of 016c")
+
+Read `docs/process/briefs/018-review-a-session-becomes-a-boss.md`, "Review of 016c" (commit `15dfad25c2` on `room/018-review-of-016-reviewer-sonnet-high-mcxq`). Fix, test-first with the review's own trials:
+
+1. **The block.** A time-out while putting a dangerous setting out of action (`_aside`, `_unset`) must count as a look that ran out. The call is then held, and the card says so. The review's trial: `core.fsmonitor` and an alias set, with git made slow on that step only. Today the call runs with both settings live.
+2. **The should-fix.** A git that ends with an error leaves the wall blind, yet the look counts as made. A look whose git fails holds the call and says so, the same way as one that runs out. The review's trial: a broken `.git/index` in the real folder, and a write from a worker's copy.
+3. **A name that matches the Boss** is said in the dialog's "Left out" line, not dropped without a word.
+
+The review's other notes stay notes; write them in "Report". In this branch, `VERSION` stays 63. Done when is unchanged, but with no new team run on the real app unless the fix changes what a worker meets. This is the first of at most two send-backs.
+
 ## Verification
 
 (The orchestrator writes this.)
