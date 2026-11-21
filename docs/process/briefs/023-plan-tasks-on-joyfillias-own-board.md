@@ -280,3 +280,22 @@ Read "Report" in `docs/process/briefs/024-review-plan-tasks-own-board.md` on rev
 Items 4 and 6 of the original Done when stand: the full add-on suite passes and the engine check prints nothing.
 
 The review's notes stay notes: write them in "Report". This is the second and last send-back. A third failure comes to the orchestrator.
+
+## Approach (send back 2)
+
+1. **The guard in the small server.**
+   - The server finds the data folder from where it lies (`<root>/plugins/joybot/plan_board_server.py`), so it does not depend on what environment the program hands it.
+   - It loads the add-on lying beside it as a package of its own and calls a new guard function, `guard.board_call_refusal`, before it runs `kanban_complete` or `kanban_block`.
+   - The Agent is the Task's assignee on the board (`HERMES_KANBAN_TASK`), never a name from the environment. The server sets `HERMES_HOME` to that Agent's own folder, so the guard reads that Agent's settings and books as in its own turn.
+   - `board_call_refusal` checks strictly first: no Task, books that will not open, a Mission that cannot be read or is stopped, a Budget that cannot be checked or is reached, or a read-only Agent all refuse. Then it runs the hook itself (`before_tool`), and refuses on any answer but "go ahead"; nobody could answer an "ask the Owner" from there.
+   - The add-on not loading, an unknown assignee, or anything raising also refuses. The engine's `handle_function_call` still runs after a yes.
+   - Tests: the real server process, run from a copy of the add-on in a temporary data folder's `plugins/joybot`, with no mock of `handle_function_call`. A stopped Mission's Task, a reached Budget and a read-only Agent are refused, and the card stays unfinished. An add-on that will not load is refused. A Task with none of these still completes.
+2. **No write to the board folder.** The starter adds `-c sandbox_workspace_write.writable_roots=[]` after the engine's words.
+   - **Shown with the real program** (`%TEMP%\j023\cfg_probe.py`, empty `CODEX_HOME`, `codex app-server` then `config/read`). With the engine's words only: `writable_roots` = the board folder. With mine after them: `writable_roots: []`. `network_access` stays `false` in both.
+   - A test does the same through the starter with the flag, and is skipped where the program is absent.
+   - Note: `exclude_tmpdir_env_var` is `false`, so the Task may still write in `TEMP`, as before.
+3. **The Task's own folder.** Before a board Task's turn on the plan, the guard reads the card from the board. It refuses unless the card is `dir` and its folder is right inside `joyfillia-tasks`, or is the team copy Joyfillia's own records give for that very Task (`teams.worker_copy`). The Owner sees a new plain sentence. A card made by `kanban_create` with any folder is refused.
+   - **Question:** taken word for word, the send back would refuse every team worker on the plan, because 016's copies lie in the Workspace's folder, and teams put no limit on Agents on the plan. I recommend accepting the recorded team copy as above.
+4. **The flag** is read with delayed expansion in a `setlocal` of its own, which ends before `%*` is passed on, so its value is never read as commands. Tested with the review's two values: no file written, nothing added, the program started plain.
+
+Order: 4, 2, 3, 1, each test-first; then the full suite when you say, then the real board.
