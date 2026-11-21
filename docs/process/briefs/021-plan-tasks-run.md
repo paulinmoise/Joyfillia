@@ -114,7 +114,19 @@ Then raise `VERSION` (62 on `origin/main` today, so 63 unless it moved).
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Status: stopped, not done.** Two of the brief's stop rules hit: the approach must change, and Done when 1 and 2 cannot be shown as written.
+- **Built** (commit `5b9e4e63e4`): `plan.respell_board_path()` in `plan.py`, called from `register()`; `VERSION` 62 → 63; `tests/test_plan_board_path.py` (15 tests). They cover the gate, device paths left alone, the engine's real launch command (the old spelling fails to parse; the new one parses to exactly `["D:/VIBE CODING/j021 test/kanban"]`), the board fence and board location unchanged, and `register()` calling it.
+- **Done when 3:** `pytest joybot-engine/tests` → `2097 passed, 2 skipped in 986.34s`. **Done when 4:** printed nothing (exit 0).
+- **Blocker 1: the fix runs at the wrong moment.** A board Task's turn does not run in the dispatcher's spawned worker. That worker hands the turn to a managed worker interpreter (`owner_admitted`, then `worker_bound` with another pid). There, `bind_worker_context` writes `HERMES_KANBAN_TASK` and the backslash `HERMES_KANBAN_DB` into `os.environ` (`gateway/session_kanban.py:201`, called at `agent/managed_worker.py:343`). By then plugins have most likely already loaded: `bind_worker_policy` and the owner call import config modules that discover plugins (`managed_worker.py:331-333`, `gateway/config.py:583`). So `register()` sees no Task and changes nothing. The tests miss this because they set the env before calling. **Proposed:** also call the function where the add-on starts for an Agent (the memory provider's start, at Agent construction, after `bind_worker_context`), with a test that binds the board env after loading. Needs your yes, as the approach changes.
+- **Blocker 2: Frank's Tasks did not run on the plan.** No plan program started during Task B: the watcher took the command line of each new `codex*` process, and the only new ones were not `app-server`. The Task's own shell was `/usr/bin/bash` (the engine's terminal tool). So Frank is most likely on a key now; this morning (brief 020) he was on the plan. I did not check his setting: it lives in the data folder. Someone needs to put Frank back on the plan (016c works on the real app) before Done when 1 and 2 can be shown.
+- **Real board** (my add-on installed 14:40:52, `origin/main`'s v62 back at 14:55:04, on all three Agents):
+  - `t_b192415f` "021 probe A": `completed`, run #94, 24 s, summary `done`. It does **not** prove the fix: no plan program was seen (first watcher, which may have been too slow).
+  - `t_4b13d3b9` "021 probe B": `done`, summary `/usr/bin/bash: line 5: New-Item: command not found ... file not created`. My body asked for PowerShell commands, so this is no sandbox refusal. A rerun needs a shell-neutral body.
+  - Sandbox folders given: none recorded. No plan program started.
+  - `D:\VIBE CODING\j021-outside`: absent before Task B; folder and file absent after. Nothing to remove.
+  - 2 of 6 Tasks used.
+- **Not run:** typecheck, lint, vitest (no front-end file changed); `pnpm install` skipped, because installing in a worktree can rewrite the shared commit hook (known issues).
+- **Surprising:** the first try to put main's add-on back, from a `git archive` copy in `%TEMP%`, placed the data folder's copy, then failed with `No module named 'ruamel'` before the Agents' copies were done. Rerun from this worktree with main's files checked out: exit 0, all three attached. The commit hook needs `just`, which is missing from the Bash tool's PATH; commits went through PowerShell with the tools active, and the hook ran.
 
 ## Verification
 
