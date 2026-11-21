@@ -19,7 +19,7 @@ import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 CODEX, CLAUDE = "codex", "claude"
 PROGRAMS = (CODEX, CLAUDE)
@@ -75,6 +75,34 @@ def use_own_folder(addon_folder: Path) -> None:
     """Point this process, and every program it starts, at Joyfillia's own folder. Called when the
     add-on loads: without it the engine would open the Owner's own setup of the program."""
     os.environ[_HOME_ENV] = str(own_folder(addon_folder))
+
+
+_BOARD_DB_ENV = "HERMES_KANBAN_DB"
+
+
+def respell_board_path(*, windows: bool | None = None) -> None:
+    """Inside the board's own worker on Windows, spell the board's file with forward slashes.
+
+    For a board Task the engine lets the program write to the board's folder, and writes that folder
+    into the program's settings without escaping it: a Windows path's backslashes make the setting
+    unreadable and the program stops before it answers (brief 020). Forward slashes name the same
+    file for Windows and for every part of the engine that reads it, which turns each into a path.
+    Only the spelling changes, never the place: a path that is not plainly a whole Windows path is
+    left as it is, and so is every process that is not the board's own worker."""
+    if not (_on_windows() if windows is None else windows):
+        return
+    value = os.environ.get(_BOARD_DB_ENV, "")
+    if "\\" not in value or not os.environ.get("HERMES_KANBAN_TASK"):
+        return
+    if value.startswith(("\\\\?\\", "\\\\.\\")):
+        return  # a device path: after this prefix Windows does not read "/" as "\"
+    try:
+        from agent.delegation_context import is_dispatcher_owned_worker_context
+    except ImportError:
+        return  # without the engine's own test, it cannot be told this is the board's worker
+    path = PureWindowsPath(value)
+    if path.is_absolute() and is_dispatcher_owned_worker_context():
+        os.environ[_BOARD_DB_ENV] = path.as_posix()
 
 
 def on_this_computer(name: str) -> bool:
