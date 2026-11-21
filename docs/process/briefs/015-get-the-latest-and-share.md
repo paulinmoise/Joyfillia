@@ -254,6 +254,35 @@ Read `docs/process/briefs/017-review-get-the-latest-and-share.md`, "Report". Fix
 
 Findings 8, 10 and 11 stay as notes; finding 11 is answered by the tests above. `VERSION` stays 61. Done when is unchanged. This is the first of at most two send-backs. Commit from the activated PowerShell, with Git's bash first on the PATH.
 
+### Send back 1: report
+
+Builder, 21 November 2026. `origin/main` merged into the branch (`5f2976432d`, VERSION kept at 61). Fix: `3dfbd8a37e`, in `history_online.py` and its test file only. Each item was seen failing first, except where noted.
+
+| Item | What changed | Shown by |
+|---|---|---|
+| 1 | Only `https://`, `ssh://`, `git://` and scp-style `user@host:path` addresses are used, for `url` and `pushurl` alike. Everything else is refused with one sentence: paths, `file://`, `\\server`, `//server`, drives, `http://`, `ssh://-o…`. | 30 refusals, 6 allowed kinds, and the review's trial (a bare history with five hooks inside the folder: no hook runs) |
+| 2 | `GCM_INTERACTIVE=never`, plus empty `GIT_ASKPASS` and `SSH_ASKPASS`, plus `SSH_ASKPASS_REQUIRE=never` | A credential helper that waits like a window unless it is told `never`. Red: it took the full 40 s limit. Green: the sign-in sentence in under 10 s |
+| 3 | Share pushes only `refs/heads/<b>:refs/heads/<b>`. A branch that follows another name is refused, naming both | The review's trial (`feature` following `main`), and `live` |
+| 4 | `branch.<b>.pushRemote`, then `remote.pushDefault`, are honoured. That remote passes every refusal | A push to the fork, with the followed copy unchanged; a fork with a path or a proxy; a URL given as `pushRemote` |
+| 5 | The `-c core.sshCommand` pin is gone. `GIT_SSH_COMMAND` is set to the Owner's own (his environment, then global or system `core.sshCommand`, then `GIT_SSH`); with none, `ssh -o BatchMode=yes`. "Host key verification failed" gives a sentence of its own | The Owner's ssh program was run, without BatchMode; the default was seen in the call's surroundings; a host-key stand-in |
+| 6 | `[remote rejected]` or "hook declined" gives "The online copy declined these saves." | A `pre-receive` hook that refuses |
+| 7 | A refused setting is named, e.g. "the setting http.postbuffer". A part of the name that is an address shows as `<address>`. A value is never shown | 4 cases, with a password and a token in the values |
+| 8 | `taskkill` has a 10 s limit and its `TimeoutExpired` is caught. `communicate()` after the kill has a 10 s limit | `taskkill` made to time out: the call still ends with "took too long" |
+
+**How the tests reach a bare history now.** The folder names an allowed address. The test's own global settings, standing in for the Owner's trusted ones, map it to the bare history with `insteadOf`.
+
+**Checks run (last lines).**
+- Add-on suite: `2080 passed, 2 skipped in 859.99s`.
+- `pnpm run typecheck`: exit 0. `pnpm run lint`: `380 problems (0 errors, 380 warnings)`.
+- `vitest … src/plugins/joybot`: `Test Files 72 passed (72)`, `Tests 1098 passed (1098)`.
+- Engine check: printed nothing.
+- Not run: the full `test:ui`, and the real app.
+
+**Surprising.**
+- This test environment already sets `GCM_INTERACTIVE=never`, `GIT_ASKPASS=` and `GIT_TERMINAL_PROMPT=0`. That is why real Credential Manager never hung in my first try at item 2. The test clears them, as on the Owner's computer.
+- The guard already holds `branch.*.pushRemote` and `remote.pushDefault`: they are not on `history_watch.ALLOWED`.
+- Git's own `sh` puts its own `ssh` ahead of the PATH, so a fake `ssh` on the PATH is not run. The test reads the call's surroundings instead.
+
 ## Verification
 
 (The orchestrator writes this.)
