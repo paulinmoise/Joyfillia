@@ -316,8 +316,8 @@ What each item does:
    - `teams.ended()` means done, stopped, or failed because the Task is gone. A parked Task (`blocked`, `triage`, `scheduled`, all read as failed) cannot be thrown away.
 
 Done when, run on 21 November 2026, last lines of the real output:
-1. pytest joybot-engine/tests: PYTEST_RESULT
-2. typecheck: no error printed. lint: `✖ 380 problems (0 errors, 380 warnings)`, the same count as before. vitest src/plugins/joybot: VITEST_RESULT
+1. pytest joybot-engine/tests: `2093 passed, 2 skipped in 889.48s (0:14:49)`.
+2. typecheck: no error printed. lint: `✖ 380 problems (0 errors, 380 warnings)`, the same count as before. vitest src/plugins/joybot: `Test Files 78 passed (78)`, `Tests 1141 passed (1141)`.
 3. The engine diff printed nothing.
 
 Please check:
