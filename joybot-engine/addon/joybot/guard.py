@@ -23,6 +23,7 @@ from . import history_watch
 from . import plan as plan_rules
 from . import teams
 from . import versions as version_rules
+from . import worker_wall
 from .budget import Reached, pause_message, reached, read_budgets, start_of_day, tool_refusal
 from .mission_books import MissionBooks
 from .outside import CARD_MARK, UNCHECKED, UNREADABLE, Send, card_text, classify, detail, handoff, handoff_send, rule_key, summary
@@ -646,6 +647,7 @@ def before_tool(**kwargs: Any) -> dict | None:
         call_id = str(kwargs.get("tool_call_id") or "").strip()
         session_id = str(kwargs.get("session_id") or "")
         _look_before(books, str(tool_name or ""))
+        _wall_before(books, kwargs)
         send = classify(tool_name, kwargs.get("args"))
         _keep_versions(kwargs, books)
         held = _outside_workspace(kwargs, books)
@@ -757,6 +759,7 @@ def after_tool(**kwargs: Any) -> None:
     """
     key = (str(kwargs.get("session_id") or ""), str(kwargs.get("tool_call_id") or "").strip())
     _look_after(str(kwargs.get("tool_name") or ""))
+    _wall_after(kwargs)
     if key in _HANDED:
         _HANDED.discard(key)
         with _books() as books:
@@ -775,6 +778,43 @@ def after_tool(**kwargs: Any) -> None:
 
 def _nobody_watching() -> bool:
     return bool(_task()) or _unattended() or _approvals_off()
+
+
+WALL_FAILED = "look at what a worker changed outside its copy"
+
+
+def _wall_key(kwargs: dict[str, Any]) -> str:
+    return f"{kwargs.get('session_id') or ''}:{str(kwargs.get('tool_call_id') or '').strip()}"
+
+
+def _wall_before(books: Books | None, kwargs: dict[str, Any]) -> None:
+    """Before a team's worker's call: the folder's state and each other copy's are noted (the wall,
+    `worker_wall`). Never stops the call: a failure is noted."""
+    if books is None:
+        return
+    try:
+        own = teams.worker_copy(books.store, _task())
+        if own:
+            worker_wall.before_call(_wall_key(kwargs), os.path.dirname(os.path.dirname(own)), own)
+    except Exception as error:
+        _note(WALL_FAILED, error)
+
+
+def _wall_after(kwargs: dict[str, Any]) -> None:
+    """After a team's worker's call: one card when anything outside its own copy changed during it."""
+    key = _wall_key(kwargs)
+    if not worker_wall.watching(key):
+        return
+    try:
+        with _books() as books:
+            if books is None:
+                return
+            worker_wall.after_call(
+                books, key, agent=_agent(), tool=str(kwargs.get("tool_name") or "tool"),
+                unwatched=_nobody_watching(), redact=_redactor(),
+            )
+    except Exception as error:
+        _note(WALL_FAILED, error)
 
 
 def _look_before(books: Books | None, tool_name: str) -> None:
