@@ -309,6 +309,30 @@ Builder, 21 November 2026. `origin/main` merged into the branch (`5f2976432d`, V
 
 First merge `origin/main` into your branch, keeping both send-back sections in this file. `VERSION`: raise it to 62 only if the add-on changes. Done when is unchanged. Write "Send back 2: report" below this section. This is the second and last send-back.
 
+### Send back 2: report
+
+Builder, 21 November 2026. `origin/main` (`f94ef44006`) merged into the branch (`ce020e14c2`), with both send-back sections kept. Fix: `9bc4d602ac`, in the plugin only. The add-on did not change, so `VERSION` stays 61. All 7 new tests were seen failing first.
+
+| Item | What changed | Shown by |
+|---|---|---|
+| 1 | `call` (`brain/api.ts`) takes a `timeoutMs`, and the bridge already uses it. Get the latest and Share pass 180 s. That outlasts the add-on's longest wait: 120 s for git, plus up to 10 s to end it and 10 s to wait for it. So the add-on's own "took too long" sentence is what arrives. The engine's app is not edited; I checked that it does not cap the limit (`resolveTimeoutMs`) | `call` hands the limit to the bridge; both online doors send 180 s |
+| 2 | `history.ts` turns a failure into one of two things. A refusal from the add-on (422) becomes an Error with only its sentence. Anything else becomes `NoAnswer`, which carries no raw text. For a `NoAnswer`, Share and Get the latest show "The online copy did not answer. Your saves are still on this computer. Try again in a moment." The other actions show their usual "That did not work. Try again." | The raw bridge time-out, a 503, a broken fetch and a bare string all give `NoAnswer`, with no raw text. The real 422 shape gives the add-on's sentence. The panel shows the plain sentence for Share and for Get the latest |
+| 3 | One `doing` state replaces `busy`. Only the pressed button changes its word: "Sharing…", "Getting the latest…", or "Saving…" for Save alone. Every other button cannot be pressed meanwhile, Back to the files included | For Share and for Get the latest, while the answer waits: the pressed button reads busy; Save still reads "Save"; Save, Undo all, Back to the files and the other online button are off. All come back afterwards |
+
+**One existing test line changed.** In `history.test.ts`, the two expectations for the get-latest and share doors now include `timeoutMs: 180_000`. Item 1 changes exactly that call, so the old expectation could not stay. Those lines were written in this brief. No test was removed or skipped.
+
+**Checks run (last lines).**
+- Add-on suite: `2080 passed, 2 skipped in 1013.47s`.
+- `pnpm run typecheck`: exit 0. `pnpm run lint`: `380 problems (0 errors, 380 warnings)`, the same as before.
+- `vitest … src/plugins/joybot`: `Test Files 72 passed (72)`, `Tests 1105 passed (1105)`.
+- Engine check: printed nothing.
+- Not run: the full `test:ui`, and the real app with a hanging push.
+
+**Surprising.**
+- The raw text was not only a time-out problem. On the real app, every refusal reaches the panel as "Error invoking remote method 'hermes:api': Error: 422: {…}". Before, the panel showed that whole message. That was true for Save, Undo all and Start too. Since this fix, `history.ts` gives the panel only the add-on's sentence.
+- `refusal()` reads only 422s. A 404 from the add-on, such as a Workspace that is gone, now shows the plain sentence, not the add-on's words.
+- "Sharing…" and "Getting the latest…" are new words on screen. They follow "Saving…", as item 3 asks.
+
 ## Verification
 
 (The orchestrator writes this.)
