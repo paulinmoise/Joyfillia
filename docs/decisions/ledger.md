@@ -317,6 +317,8 @@ Ruling (made for the Owner): in phase 4 the dialog of JF-12 leaves out what is n
 
 Ruling (made for the Owner): a folder's online copy is reached only over https, ssh (with the scp-style form) and `git://`; a local path, `file://` or a Windows share is refused. Review 017 showed that a push to a repository on this computer runs that repository's own hooks, and a share address can start a Windows sign-in towards a computer the folder names. Rejected: allowing a local online copy and turning its hooks off (git does not pass the setting to the receiving side). Cost if wrong: an Owner who keeps his online copy on a USB stick or a shared drive cannot use Get the latest or Share; his own terminal still can.
 
+Ruling (made for the Owner): a worker running in a copy is held to its copy twice: by reading its commands, and by a wall, which notes the Workspace folder's state and each other copy's state before and after every call of that worker and raises a card when anything outside its own copy changed. Review 018 showed that a worker's ordinary git commands and a program it writes can change the real folder or delete another worker's copy, past the reader. Rejected: the reader alone (the reviews of 007 and 016 showed it never sees everything); undoing such a change by itself (it could undo the Owner's own work). Cost if wrong: one or two git runs per worker call; a change by the Owner in the folder during a worker's call gets a card he did not need.
+
 ## Open
 
 - Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.
