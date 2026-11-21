@@ -178,6 +178,10 @@ NO_BOARD_STARTER = (
     "I have not started. On your plan a Task needs Joyfillia's own way of starting the plan's program, and "
     "this Agent does not have it as Joyfillia wrote it. Open AI accounts and put this Agent on your plan again."
 )
+NOT_OWN_FOLDER = (
+    "I have not started. On your plan a Task works only in the folder Joyfillia made for it, and this Task "
+    "was given another folder. Start the work again from a Mission or a team."
+)
 READ_ONLY_TASK = (
     "I have not started. I am set to read only, and on your plan a Task of mine could not report that it is "
     "done. Switch me back from read only, or give this Task to another Agent."

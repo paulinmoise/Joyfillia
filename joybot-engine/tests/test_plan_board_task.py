@@ -443,7 +443,24 @@ def turn(tmp_path, monkeypatch, server):
     settings["model"]["codex_bin"] = plan.plan_starter(folder)
     monkeypatch.setattr(guard, "_agent_settings", lambda: settings)
     monkeypatch.setattr(guard, "settings", settings, raising=False)
+    # Its card, as a Plan puts it on the board: the folder Joyfillia made for it (send back 2, item 3).
+    own = data / "kanban" / "joyfillia-tasks" / "mission-1-0123456789abcdef"
+    own.mkdir(parents=True)
+    put_card(monkeypatch, "t_j023", kind="dir", path=str(own))
     return guard
+
+
+def put_card(monkeypatch, task_id: str, *, kind: str, path: str | None) -> None:
+    """A card on Joyfillia's board with that id, for keza, working in that folder: made as
+    `kanban_create` makes one, with whatever folder it was handed."""
+    from hermes_cli import kanban_db
+    from hermes_cli.kanban_db_connect import connect_closing
+
+    if not kanban_db.board_exists("joyfillia"):
+        kanban_db.create_board("joyfillia", name="Joyfillia")
+    with monkeypatch.context() as patched, connect_closing(board="joyfillia") as conn:
+        patched.setattr(kanban_db, "_new_task_id", lambda: task_id)
+        kanban_db.create_task(conn, title="A Task", assignee="keza", workspace_kind=kind, workspace_path=path, board="joyfillia")
 
 
 def test_a_board_task_with_joyfillias_starter_runs_on_the_plan(turn):
@@ -520,6 +537,119 @@ def test_a_session_on_the_plan_is_never_asked_about_the_starter(turn, monkeypatc
     monkeypatch.setattr(plan, "board_launch_refusal", never)
 
     assert turn._plan_run("keza", "", {}, None) is None
+
+
+# ── send back 2, item 3: a board Task's own folder is one Joyfillia made ──────
+
+
+def _tasks_root(turn) -> Path:
+    return turn._folder().parent / "kanban" / "joyfillia-tasks"
+
+
+@pytest.mark.parametrize("where", ["anywhere", "the tasks folder itself", "deeper inside", "the board folder"])
+def test_a_board_task_whose_folder_is_not_one_joyfillia_made_does_not_start(turn, monkeypatch, tmp_path, where):
+    root = _tasks_root(turn)
+    folder = {
+        "anywhere": tmp_path / "anywhere", "the tasks folder itself": root,
+        "deeper inside": root / "mission-1-0123456789abcdef" / "inner",
+        "the board folder": turn._folder().parent / "kanban" / "boards" / "joyfillia",
+    }[where]
+    folder.mkdir(parents=True, exist_ok=True)
+    put_card(monkeypatch, "t_kanban_create", kind="dir", path=str(folder))
+    monkeypatch.setenv(TASK, "t_kanban_create")
+
+    assert turn._plan_run("keza", "t_kanban_create", {}, None) == plan.NOT_OWN_FOLDER
+
+
+@pytest.mark.parametrize("kind", ["scratch", "worktree"])
+def test_a_board_task_that_is_not_a_folder_of_its_own_does_not_start(turn, monkeypatch, kind):
+    put_card(monkeypatch, "t_other_kind", kind=kind, path=None)
+    monkeypatch.setenv(TASK, "t_other_kind")
+
+    assert turn._plan_run("keza", "t_other_kind", {}, None) == plan.NOT_OWN_FOLDER
+
+
+def test_a_board_task_with_no_card_does_not_start(turn, monkeypatch):
+    monkeypatch.setenv(TASK, "t_not_on_the_board")
+
+    assert turn._plan_run("keza", "t_not_on_the_board", {}, None) == plan.NOT_OWN_FOLDER
+
+
+def _junction(link: Path, target: Path) -> None:
+    if not plan._on_windows():
+        link.symlink_to(target, target_is_directory=True)
+        return
+    import _winapi
+
+    _winapi.CreateJunction(str(target), str(link))
+
+
+def test_a_board_task_whose_folder_is_a_link_to_elsewhere_does_not_start(turn, monkeypatch, tmp_path):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    link = _tasks_root(turn) / "mission-1-fedcba9876543210"
+    _junction(link, elsewhere)
+    put_card(monkeypatch, "t_linked", kind="dir", path=str(link))
+    monkeypatch.setenv(TASK, "t_linked")
+
+    assert turn._plan_run("keza", "t_linked", {}, None) == plan.NOT_OWN_FOLDER
+
+
+@pytest.fixture
+def team(turn, tmp_path):
+    """keza's Task 't_worker' is worker 1 of a team in "Cakes", in the copy mission-1-1, as 016 records it."""
+    store_part, books_part, teams = part("store"), part("mission_books"), part("teams")
+    cakes = tmp_path / "Kigali Cakes"
+    copy = cakes / teams.COPIES / "mission-1-1"
+    copy.mkdir(parents=True)
+    store = store_part.BrainStore(turn._folder())
+    workspace = store.create_workspace("Cakes", folder=str(cakes))
+    store.set_members(workspace.id, ["keza"])
+    books = books_part.MissionBooks(store)
+    mission = books.open_team("Launch week", workspace.id, "default", "boss-session")
+    books.keep_team(mission.id, [("t_worker", "The pricing page", "keza", "mission-1-1")])
+    yield store, copy
+    store.close()
+
+
+def _books(turn, store):
+    return turn.Books(store, now=lambda: "2026-11-21T00:00:00Z")
+
+
+def test_a_team_workers_task_in_its_recorded_copy_runs_on_the_plan(turn, team, monkeypatch):
+    store, copy = team
+    put_card(monkeypatch, "t_worker", kind="dir", path=str(copy))
+    monkeypatch.setenv(TASK, "t_worker")
+
+    assert turn._plan_run("keza", "t_worker", {}, _books(turn, store)) is None
+
+
+def test_a_team_workers_task_moved_to_another_copy_does_not_start(turn, team, monkeypatch):
+    store, copy = team
+    other = copy.parent / "mission-1-2"
+    other.mkdir()
+    put_card(monkeypatch, "t_worker", kind="dir", path=str(other))
+    monkeypatch.setenv(TASK, "t_worker")
+
+    assert turn._plan_run("keza", "t_worker", {}, _books(turn, store)) == plan.NOT_OWN_FOLDER
+
+
+def test_a_team_workers_copy_reached_through_a_link_does_not_start(turn, team, monkeypatch, tmp_path):
+    store, copy = team
+    link = tmp_path / "a link to the copy"
+    _junction(link, copy)
+    put_card(monkeypatch, "t_worker", kind="dir", path=str(link))
+    monkeypatch.setenv(TASK, "t_worker")
+
+    assert turn._plan_run("keza", "t_worker", {}, _books(turn, store)) == plan.NOT_OWN_FOLDER
+
+
+def test_a_team_workers_task_is_not_started_when_its_record_cannot_be_read(turn, team, monkeypatch):
+    _store, copy = team
+    put_card(monkeypatch, "t_worker", kind="dir", path=str(copy))
+    monkeypatch.setenv(TASK, "t_worker")
+
+    assert turn._plan_run("keza", "t_worker", {}, None) == plan.NOT_OWN_FOLDER
 
 
 # ── the small server ──────────────────────────────────────────────────────────

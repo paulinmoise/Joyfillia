@@ -440,10 +440,40 @@ def _agent_settings() -> dict:
     return read_settings(_home())
 
 
-def _board_task_refusal() -> str | None:
+def _unlinked(path: Path) -> bool:
+    """Whether `path` is reached without a link or junction anywhere along it."""
+    return os.path.normcase(os.path.abspath(path)) == os.path.normcase(str(path.resolve()))
+
+
+def _own_task_folder(task: str, books: Books | None) -> bool:
+    """Whether the board's card of that Task gives it a folder Joyfillia made (send back 2, item 3):
+    a folder of its own right inside Joyfillia's Task folders, or the copy Joyfillia's records give that
+    very Task as a team's worker. Neither may be reached through a link. Anything else, a card made by
+    hand with any folder among it, is not."""
+    from hermes_cli import kanban_db
+    from hermes_cli.kanban_db_connect import connect_closing
+
+    from .board import tasks_root
+
+    with connect_closing() as conn:  # the board this worker's Task is on
+        card = kanban_db.get_task(conn, task)
+    if card is None or card.workspace_kind != "dir" or not card.workspace_path:
+        return False
+    folder = Path(card.workspace_path)
+    if not folder.is_absolute() or not _unlinked(folder):
+        return False
+    whole = os.path.normcase(str(folder.resolve()))
+    if os.path.normcase(str(folder.resolve().parent)) == os.path.normcase(str(tasks_root(kanban_db).resolve())):
+        return True
+    copy = teams.worker_copy(books.store, task) if books is not None else None
+    return bool(copy) and _unlinked(Path(copy)) and whole == os.path.normcase(str(Path(copy).resolve()))
+
+
+def _board_task_refusal(task: str, books: Books | None) -> str | None:
     """Why a board Task's turn on the plan may not start, or None (brief 023). Every word on the
-    program's launch line must be plain, the Task must be on Joyfillia's own board, and the Agent's
-    program must be Joyfillia's starter as written. A check that cannot be made refuses."""
+    program's launch line must be plain, the Task must be on Joyfillia's own board, the Agent's
+    program must be Joyfillia's starter as written, and the Task's folder one Joyfillia made. A check
+    that cannot be made refuses."""
     try:
         board_folder = _board_folder()
         if not plan_rules.launch_plain(board_folder):
@@ -454,10 +484,17 @@ def _board_task_refusal() -> str | None:
         _note("find the board of a Task on the plan", error)
         return plan_rules.WIDE_BOARD
     try:
-        return plan_rules.board_launch_refusal(_folder(), _agent_settings(), board_folder)
+        refused = plan_rules.board_launch_refusal(_folder(), _agent_settings(), board_folder)
     except Exception as error:
         _note("check how a Task on the plan starts its program", error)
         return plan_rules.NO_BOARD_STARTER
+    if refused:
+        return refused
+    try:
+        return None if _own_task_folder(task, books) else plan_rules.NOT_OWN_FOLDER
+    except Exception as error:
+        _note("check the folder of a Task on the plan", error)
+        return plan_rules.NOT_OWN_FOLDER
 
 
 def _plan_run(agent: str, task: str, kwargs: dict[str, Any], books: Books | None) -> str | None:
@@ -470,7 +507,7 @@ def _plan_run(agent: str, task: str, kwargs: dict[str, Any], books: Books | None
         _note("read the settings of the plan's program", error)
         return plan_rules.NOT_SHUT_IN
     if task:
-        stopped = _board_task_refusal()
+        stopped = _board_task_refusal(task, books)
         if stopped:
             return stopped
     if books is None:
