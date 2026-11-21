@@ -204,3 +204,14 @@ The review's other notes stay notes; write them in "Report". In this branch, `VE
 ## Verification
 
 (The orchestrator writes this.)
+
+## Send back 2 (21 November 2026, from review 018's "Re-check 2 of 016c", commit `81ef4ed94f`)
+
+Items 1, 2, 3 and 5 pass. One block:
+
+- **`a244b212bf` fails open.** A folder with no `.git` of its own is now "nothing to watch". A team cannot start without a history, so the only way to that state is a call that removes `.git` after the start. The review did it in one call with `python -c "…os.rename(…)"`, and every later call ran unwatched. Before that commit those calls were held.
+- **The fix:** for a team worker, a folder with no `.git` is a look that failed. The call is held and the card says so, as in item 2.
+- **The test:** first a test that removes `.git` in one call and expects the next call held. It must fail on `a244b212bf`.
+- **The existing test** `test_team_hold.py::test_a_worker_in_its_copy_still_works_freely_with_its_task_known` builds a team in a folder with no history, which the product cannot do. You may change only its set-up, giving that folder a real history. Its assertions stay as they are. Name the changed lines in "Report".
+
+Done when is unchanged. This is the second and last send-back. A third failure comes to the orchestrator.

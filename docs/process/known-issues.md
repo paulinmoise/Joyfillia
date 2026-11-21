@@ -149,7 +149,7 @@ What costs time when building, each with how to spot it early. This page is the 
 
 - **Symptom:** every board Task of an Agent on the plan stops within a minute: "Codex app-server turn failed: codex app-server stdout closed". The same Agent answers on the plan in an ordinary Session.
 - **Cause:** the engine writes the board's folder into the plan program's settings without escaping its backslashes (`agent/transports/codex_app_server.py:135`), and the program refuses the setting (brief 020). Sessions never get that setting. Board Tasks on the plan have most likely never worked on Windows. Workers on a key run.
-- **Fix:** brief 021, from Joyfillia's side. The one-line fix in the engine waits for the Owner.
+- **Fix:** none merged. Brief 021's respelling makes the program start, but then its sandbox may write to the whole data folder, and the board's own tool still needs an approval nobody can give. 021 is parked (ledger, 21 November 2026). Brief 022 looks for a narrow folder.
 - **Spot it early:** a Mission's Tasks show "!" a minute after starting, with "stdout closed" in `hermes kanban show`.
 
 ## The guard's look can pass the engine's 30 seconds when the computer is busy
@@ -165,3 +165,10 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** the look holds every new setting that is not on its short list (011), whoever wrote it. `remote.*.url` and `branch.*.remote` are not on the list.
 - **Fix:** none yet. Approve keeps the settings.
 - **Spot it early:** a card listing `remote.origin.url` right after an online copy was added.
+
+## An Agent still calls the Company by an earlier name (21 November 2026)
+
+- **Symptom:** on Home, Teta's last message reads "I'm Teta, an AI agent in your …Bot company", using an earlier name.
+- **Cause:** not in our code; a search of the add-on and the plugin finds it nowhere. Most likely the Agent's own words in the data folder (its persona or memory) were written before the rename. Not read, since the data folder is never read.
+- **Fix:** none yet. The Owner, or a guided step in the app, could rewrite each Agent's persona with the new name.
+- **Spot it early:** an Agent introducing itself.
