@@ -24,7 +24,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 016 | [A Session becomes a Boss](briefs/016-a-session-becomes-a-boss.md) | Opus 5.5, high | local, own worktree | thr_tm9fvyvcgn | sent back (2) | three checks in the brief, then the real app | 21 November 2026: send back 1 re-checked by 018; the wall blamed the wrong worker, and four smaller holes; sent back the last time | `a9ac2126e6` |
 | 017 | [Security review of 015](briefs/017-review-get-the-latest-and-share.md) | Sonnet 5.5, high | local, own worktree | thr_xmqad2bqsm | verified | a finding list, heading by heading | | |
 | 018 | [Security review of 016](briefs/018-review-a-session-becomes-a-boss.md) | Sonnet 5.5, high | local, own worktree | thr_ccykdqmcxq | verified | a finding list, heading by heading | | |
-| 019 | [A slow git call ends on time on Windows](briefs/019-history-run-hang.md) | Sonnet 5.5, medium | local, own worktree | | briefed | four checks in the brief | waits for 015's merge | 015 merged; ready to start
+| 019 | [A slow git call ends on time on Windows](briefs/019-history-run-hang.md) | Sonnet 5.5, medium | local, own worktree | thr_j4ikt4pcp3 | running | waits for 015's merge | 015 merged; ready to start
 
 ## Scheduled jobs
 
