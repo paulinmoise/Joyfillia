@@ -114,3 +114,54 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** on Windows, `git daemon` deadlocks when a push sends its progress on a side channel. The test set-up's fault, not Joyfillia's (found checking 015).
 - **Fix:** in the test folder, `git config sendpack.sideband false` before pushing to a local `git daemon`.
 - **Spot it early:** `git pack-objects` and `git receive-pack` both still running after a push of a few bytes.
+
+## What the wall for workers does not see (brief 016, review 018)
+
+- **Symptom:** a worker of a team changes something outside its own copy, and no card appears.
+- **Cause:** the wall compares the folder and the other copies before and after each worker call (ledger, 21 November 2026). It does not see:
+  - a change undone within the same call;
+  - ignored files such as `.env`, tags, stashes and the reflog;
+  - anything outside the folder and its copies;
+  - a write into a sibling's copy while that sibling's own call runs.
+
+  The reader of commands still lets through:
+  - `git checkout -B` with `--ignore-other-worktrees` or on another branch;
+  - `git symbolic-ref`;
+  - `git -C` with `$env:HOME` or `%HOMEPATH%`.
+
+  The wall catches the first two after the call. A `git push` always asks first.
+- **Fix:** none yet; each reader gap is a one-line hold when it is wanted.
+- **Spot it early:** a merge of a team brings in a change no card spoke of.
+
+## The wall's card: small faults (brief 016, review 018)
+
+- **Symptom:** two cards from one team; a card that blames no one, after a worker's call has ended; a failed look that says "took longer than 10 seconds".
+- **Cause:**
+  - The team's card is updated without a lock, so two workers that end together can open two cards.
+  - A background program a worker left running can write after its call.
+  - Every failed look reads as a slow one.
+  - The `wall_*` setting rows of a team are never deleted.
+  - A crashed worker's "still running" mark lasts two hours.
+- **Fix:** none yet.
+- **Spot it early:** Approvals shows two "Outside its copy" cards for one team.
+
+## Board Tasks on the plan crash at once
+
+- **Symptom:** every board Task of an Agent on the plan stops within a minute: "Codex app-server turn failed: codex app-server stdout closed". The same Agent answers on the plan in an ordinary Session.
+- **Cause:** not known. It is not Joyfillia's add-on: the add-on from before stage 3 gives the same crash (21 November 2026, probes A to E). The last plan Tasks that worked ran on 19 November 2026. Workers on a key run.
+- **Fix:** none yet. Brief 020 looks for the cause.
+- **Spot it early:** a Mission's Tasks show "!" a minute after starting, with "stdout closed" in `hermes kanban show`.
+
+## The guard's look can pass the engine's 30 seconds when the computer is busy
+
+- **Symptom:** an Agent's every tool call is refused with "pre_tool_call plugin callback timed out or is still running"; Approvals shows "Joyfillia could not read … .git/config: it took too long to read".
+- **Cause:** the look at a folder's hidden history before a call (011) runs inside the engine's 30-second limit for that check. When a full test run loads the computer, the look can take longer, and the engine then refuses the call (fail closed).
+- **Fix:** none yet. The look needs a limit of its own, well under 30 seconds.
+- **Spot it early:** the refusal appears while a full test run is going.
+
+## A setting the Owner adds himself raises a hidden-history card with wrong words
+
+- **Symptom:** after the Owner adds an online copy to a folder outside Joyfillia, the next look raises a "Hidden history" card. It names an Agent, says the settings "would make git run a program", and Decline would remove them.
+- **Cause:** the look holds every new setting that is not on its short list (011), whoever wrote it. `remote.*.url` and `branch.*.remote` are not on the list.
+- **Fix:** none yet. Approve keeps the settings.
+- **Spot it early:** a card listing `remote.origin.url` right after an online copy was added.

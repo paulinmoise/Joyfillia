@@ -340,7 +340,7 @@ def test_git_that_takes_too_long_gets_a_refusal_in_words(kept, monkeypatch):
     def too_long(*args, **kwargs):
         raise subprocess.TimeoutExpired(cmd="git", timeout=1)
 
-    monkeypatch.setattr(history.subprocess, "run", too_long)
+    monkeypatch.setattr(history, "_start_and_wait", too_long)
 
     with pytest.raises(ValueError, match="too long"):
         history.changes(str(kept))
@@ -348,21 +348,29 @@ def test_git_that_takes_too_long_gets_a_refusal_in_words(kept, monkeypatch):
 
 def test_git_is_never_run_through_a_shell_and_always_with_a_time_limit(kept, monkeypatch):
     seen = []
-    real = subprocess.run
+    limits = []
+    real = subprocess.Popen
+    real_wait = history._start_and_wait
 
     def watched(args, **kwargs):
         seen.append((args, kwargs))
         return real(args, **kwargs)
 
-    monkeypatch.setattr(history.subprocess, "run", watched)
+    def watched_wait(command, environment, limit):
+        limits.append(limit)
+        return real_wait(command, environment, limit)
+
+    monkeypatch.setattr(history.subprocess, "Popen", watched)
+    monkeypatch.setattr(history, "_start_and_wait", watched_wait)
     (kept / "notes.md").write_text("July", encoding="utf-8")
     history.save(str(kept), "July")
     history.undo_all(str(kept))
 
-    assert seen
+    assert seen and limits
     for args, kwargs in seen:
         assert isinstance(args, list) and args[0] == history._PROGRAM and args[2:4] == ["-C", str(kept.resolve())]
-        assert not kwargs.get("shell") and kwargs["timeout"] > 0
+        assert not kwargs.get("shell")
+    assert all(limit > 0 for limit in limits)
 
 
 def test_nothing_that_holds_a_files_content_is_printed_or_logged(kept, capsys, caplog):
@@ -489,13 +497,13 @@ def test_the_folders_own_hooks_never_run(kept, tmp_path):
 
 def test_every_call_turns_off_what_could_start_a_program(kept, monkeypatch):
     seen = []
-    real = subprocess.run
+    real = subprocess.Popen
 
     def watched(args, **kwargs):
         seen.append(args)
         return real(args, **kwargs)
 
-    monkeypatch.setattr(history.subprocess, "run", watched)
+    monkeypatch.setattr(history.subprocess, "Popen", watched)
     (kept / "notes.md").write_text("July", encoding="utf-8")
     history.save(str(kept), "July")
 
@@ -574,3 +582,73 @@ def test_undo_all_refuses_a_link_that_leads_outside_the_folder_and_names_it(kept
     assert git(kept, "for-each-ref", "refs/joyfillia/") == ""
     assert "secret" not in git(kept, "log", "--all", "--name-only", "--format=")
     assert (outside / "secret.txt").read_text(encoding="utf-8") == "not yours"
+
+
+# ── a call that outlives its time limit ends on time, whatever it started ─────
+
+
+@pytest.fixture
+def git_that_starts_a_helper(tmp_path, monkeypatch):
+    """A stand-in for git that starts a helper holding the output open, and then waits, as a
+    credential helper or ssh would: ending only the program that was started does not end the call."""
+    import sys
+    import threading
+
+    script = tmp_path / "fakegit.py"
+    script.write_text(
+        "import subprocess, sys, time\n"
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        "time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    if os.name == "nt":
+        launcher = tmp_path / "fakegit.cmd"
+        launcher.write_text(f'@"{sys.executable}" "{script}" %*\r\n', encoding="utf-8")
+    else:
+        launcher = tmp_path / "fakegit"
+        launcher.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding="utf-8")
+        launcher.chmod(0o755)
+    monkeypatch.setattr(history, "_PROGRAM", str(launcher))
+    monkeypatch.setattr(history, "_QUICK", 2)
+
+    def call(**more):
+        """What `_run` did, within a limit of its own: (what it raised or returned, seconds taken)."""
+        import time
+
+        outcome: list = []
+
+        def go():
+            try:
+                outcome.append(history._run(str(tmp_path), "status", **more))
+            except BaseException as raised:  # the test reads whatever came
+                outcome.append(raised)
+
+        started = time.monotonic()
+        worker = threading.Thread(target=go, daemon=True)
+        worker.start()
+        worker.join(2 + 15)
+        return (outcome[0] if outcome else None), time.monotonic() - started
+
+    return call
+
+
+def test_a_call_whose_helper_keeps_the_output_open_still_ends_on_time(git_that_starts_a_helper):
+    outcome, taken = git_that_starts_a_helper()
+    assert isinstance(outcome, ValueError), "the call did not end within its limit plus 15 seconds"
+    assert str(outcome) == "The folder's history took too long to answer. Nothing more was done; try again."
+    assert taken < 2 + 15
+
+
+def test_a_call_still_ends_with_the_same_sentence_when_ending_the_tree_itself_times_out(git_that_starts_a_helper, monkeypatch):
+    real_run = subprocess.run
+
+    def taskkill_never_answers(command, *args, **kwargs):
+        if "taskkill" in str(command[0]).lower():
+            raise subprocess.TimeoutExpired(command, kwargs.get("timeout") or 1)
+        return real_run(command, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", taskkill_never_answers)
+    monkeypatch.setattr(history, "_ENDING", 2)
+    outcome, _ = git_that_starts_a_helper()
+    assert isinstance(outcome, ValueError), "the call did not end within its limit plus 15 seconds"
+    assert str(outcome) == "The folder's history took too long to answer. Nothing more was done; try again."

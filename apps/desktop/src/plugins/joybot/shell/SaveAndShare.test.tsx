@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as BrainApi from '../brain/api'
@@ -34,7 +35,9 @@ vi.mock('@hermes/plugin-sdk', async () => {
 })
 vi.mock('../history', async original => ({ ...(await original<typeof History>()), historyApi: api }))
 
-import { SaveAndShare } from './SaveAndShare'
+import { NoAnswer } from '../history'
+
+import { PanelPlaces, SaveAndShare } from './SaveAndShare'
 
 const CAKES: BrainApi.Workspace = { id: 4, name: 'Kigali Cakes', memberIds: ['frank'], readerIds: [], memoryCount: 0, folder: 'D:\\cakes', tint: null }
 
@@ -246,4 +249,154 @@ describe('the saves', () => {
 
     expect(onBack).toHaveBeenCalled()
   })
+})
+
+describe('the online copy', () => {
+  const online = { onlineStatus: vi.fn(), getLatest: vi.fn(), share: vi.fn() }
+  const NEWER = 'The online copy has newer saves. Get the latest first.'
+
+  beforeEach(() => {
+    Object.assign(api, online)
+    online.onlineStatus.mockResolvedValue({ online: true })
+    online.getLatest.mockResolvedValue({ brought_in: 1, saved: false, clash: [] })
+    online.share.mockResolvedValue({ shared: 1 })
+  })
+
+  it('offers neither Get the latest nor Share them when the folder has none', async () => {
+    online.onlineStatus.mockResolvedValue({ online: false })
+    show()
+    await changesList()
+    await waitFor(() => expect(online.onlineStatus).toHaveBeenCalledWith(4))
+
+    expect(screen.queryByRole('button', { name: /Get the latest|Share them/ })).toBeNull()
+    expect(screen.queryByText(/online/i)).toBeNull()
+  })
+
+  it('shares when Share them is pressed, then reads the saves again', async () => {
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Share them' }))
+
+    await waitFor(() => expect(online.share).toHaveBeenCalledWith(4))
+    await waitFor(() => expect(api.saves).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('does not offer Share them when every save is already shared', async () => {
+    api.saves.mockResolvedValue({ history: true, online: true, saves: [SAVES[1]] })
+    show()
+
+    expect(await screen.findByRole('button', { name: 'Get the latest' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Share them' })).toBeNull()
+  })
+
+  it('says "Get the latest first" when the online copy has newer saves', async () => {
+    online.share.mockRejectedValue(new Error(NEWER))
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Share them' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe(NEWER)
+  })
+
+  it('gets the latest, then reads the changes and the saves again', async () => {
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Get the latest' }))
+
+    await waitFor(() => expect(online.getLatest).toHaveBeenCalledWith(4))
+    await waitFor(() => expect(api.changes).toHaveBeenCalledTimes(2))
+    expect(api.saves).toHaveBeenCalledTimes(2)
+  })
+
+  it('names the clashing files in one sentence when Get the latest meets a clash, and opens nothing', async () => {
+    const both = { here: { is: 'text', text: 'Carrot 15' }, online: { is: 'text', text: 'Carrot 13' } }
+    online.getLatest.mockResolvedValue({ brought_in: 0, saved: false, clash: [{ path: 'prices.md', ...both }, { path: 'notes/June.md', ...both }] })
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Get the latest' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'This computer and the online copy changed the same lines, so nothing was brought in: prices.md, notes/June.md.'
+    )
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByText('Carrot 13')).toBeNull()
+  })
+
+  it('puts its foot below the card and Get the latest in the heading, where the panel gives them places', async () => {
+    function Placed() {
+      const [heading, setHeading] = useState<HTMLElement | null>(null)
+      const [foot, setFoot] = useState<HTMLElement | null>(null)
+
+      return (
+        <>
+          <div data-testid="heading" ref={setHeading} />
+          <div data-testid="card">
+            <PanelPlaces.Provider value={{ heading, foot }}>
+              <SaveAndShare onBack={onBack} workspace={CAKES} />
+            </PanelPlaces.Provider>
+          </div>
+          <div data-testid="foot" ref={setFoot} />
+        </>
+      )
+    }
+
+    render(<Placed />)
+    const foot = screen.getByTestId('foot')
+    const card = screen.getByTestId('card')
+
+    expect(await within(foot).findByRole('button', { name: 'Share them' })).toBeTruthy()
+    expect(within(foot).getByText('1 save is only on this computer.')).toBeTruthy()
+    expect(within(foot).getByRole('button', { name: 'Back to the files' })).toBeTruthy()
+    expect(within(screen.getByTestId('heading')).getByRole('button', { name: 'Get the latest' })).toBeTruthy()
+    expect(within(card).queryByText('1 save is only on this computer.')).toBeNull()
+    expect(within(card).queryByRole('button', { name: /Share them|Get the latest|Back to the files/ })).toBeNull()
+  })
+})
+
+describe('while the online copy is asked', () => {
+  const online = { onlineStatus: vi.fn(), getLatest: vi.fn(), share: vi.fn() }
+  const NO_ANSWER = 'The online copy did not answer. Your saves are still on this computer. Try again in a moment.'
+  const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
+
+  beforeEach(() => {
+    Object.assign(api, online)
+    online.onlineStatus.mockResolvedValue({ online: true })
+  })
+
+  for (const [pressed, door] of [
+    ['Share them', 'share'],
+    ['Get the latest', 'getLatest']
+  ] as const) {
+    it(`shows one plain sentence, never the raw text, when ${pressed} gets no answer`, async () => {
+      online[door].mockRejectedValue(new NoAnswer(new Error("Error invoking remote method 'hermes:api': Error: Timed out connecting to Joyfillia backend after 30000ms")))
+      show()
+      fireEvent.click(await screen.findByRole('button', { name: pressed }))
+
+      expect((await screen.findByRole('alert')).textContent).toBe(NO_ANSWER)
+    })
+  }
+
+  for (const [pressed, door, busyWord, answer] of [
+    ['Share them', 'share', 'Sharing…', { shared: 1 }],
+    ['Get the latest', 'getLatest', 'Getting the latest…', { brought_in: 0, saved: false, clash: [] }]
+  ] as const) {
+    it(`shows only ${pressed} as busy, keeps Save's word, and lets nothing else be pressed`, async () => {
+      let answered = (_: unknown) => {}
+      online[door].mockReturnValue(new Promise(resolve => (answered = resolve)))
+      show()
+      await changesList()
+      fireEvent.change(screen.getByRole('textbox', { name: 'What this save is about' }), { target: { value: 'June prices' } })
+      fireEvent.click(await screen.findByRole('button', { name: pressed }))
+
+      expect(button(busyWord).disabled).toBe(true)
+      expect(screen.queryByText('Saving…')).toBeNull()
+      expect(button('Save').disabled).toBe(true)
+      expect(button('Undo all').disabled).toBe(true)
+      expect(button('Back to the files').disabled).toBe(true)
+      expect(button(pressed === 'Share them' ? 'Get the latest' : 'Share them').disabled).toBe(true)
+
+      answered(answer)
+
+      expect(await screen.findByRole('button', { name: pressed })).toBeTruthy()
+      await waitFor(() => expect(button('Save').disabled).toBe(false))
+      expect(button('Back to the files').disabled).toBe(false)
+    })
+  }
 })

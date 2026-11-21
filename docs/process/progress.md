@@ -5,14 +5,13 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 ## Now
 
 - Stage 3, Teams, approved 21 November 2026; [the plan](../plan/stage-3-plan.md) has nine phases. On `main`: phase 1 (004), phase 2 (007 the guard on a folder's hidden history, 010 copies and merging back, 011 the history check after an Agent's tool call), phase 3's first part (008) and phase 7 (005).
-- 015, Get the latest and Share them: works on the real app; sent back the last time because a slow push shows raw text after 30 s.
-- 016, a Session becomes a Boss (phase 4): sent back once from review 018 (a wall for workers).
-- 019, a slow git call ends on time on Windows: briefed, starts after 015's merge.
+- 016, a Session becomes a Boss (phase 4): its checks pass after two send-backs; on the real app its workers start in their copies but every tool call times out. 016c finds the cause and fixes it.
+- 020: why board Tasks on the plan crash (in the engine, not in our add-on); a diagnosis.
 - 003, why five baseline tests fail, is reported; its proof is run again when the computer is quiet.
 
 ## Next
 
-- 015 and 016 re-checked, seen on the real app, merged.
+- 016 re-checked, seen on the real app, merged.
 - Phases 5, 6 and 8, which build on 016's dialog and Missions.
 - 016b: worker commands in the terminal panes.
 - Try running only the tests a change can touch.
@@ -20,6 +19,8 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Done
 
+- 019: a slow git call ends on time on Windows. Verified and merged on 21 November 2026.
+- 015, with review 017: Get the latest and Share them. Verified on the real app and merged on 21 November 2026.
 - 014: the right words on a hidden-history card. Verified and merged on 21 November 2026.
 - 010 and 011, with reviews 012 and 013: copies and merging back; the history check. Verified and merged on 21 November 2026.
 - 007, with review 009: the guard on a folder's hidden history. Verified and merged on 21 November 2026.

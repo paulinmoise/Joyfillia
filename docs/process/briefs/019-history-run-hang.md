@@ -67,8 +67,27 @@ Make `_run` end on time on Windows, the same way `history_online.py` already doe
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Done. Committed.**
+
+Built (test first, red then code):
+- `history.py`: new `_ENDING`, `_end_all`, `_start_and_wait` (Popen, whole tree ended on the limit, limited wait after). `_run` uses it and still raises "The folder's history took too long to answer. Nothing more was done; try again."
+- `history_online.py`: its own copies removed; `_run_reaching` calls `_history._start_and_wait`; its sentences are unchanged.
+- `test_history.py`: two new tests, run on Windows (a helper that keeps the pipes open; the tree kill itself times out). Both failed before the fix. VERSION 61 to 62.
+
+Existing tests changed, with the Owner's condition (only where they spy, no assertion changed), in `test_history.py`:
+- `test_git_that_takes_too_long_gets_a_refusal_in_words`: the stand-in now replaces `history._start_and_wait` (was `history.subprocess.run`). Same `match="too long"`.
+- `test_git_is_never_run_through_a_shell_and_always_with_a_time_limit`: spies `history.subprocess.Popen` for the command and `shell` checks, and wraps `_start_and_wait` for the limit (`> 0`). The old `kwargs["timeout"]` became the `limit` argument.
+- `test_every_call_turns_off_what_could_start_a_program`: spies `Popen` (was `run`). Same assertions.
+Why: `_run` no longer calls `subprocess.run`.
+
+Checks run on Windows, 21 Nov 2026: the 2 new tests and the 3 changed ones together, 5 passed; `pytest joybot-engine/tests` 2082 passed, 2 skipped; the engine diff check printed nothing. The suite ran only when no other suite was running.
 
 ## Verification
 
-(The orchestrator writes this.)
+21 November 2026, orchestrator, in the worker's worktree at `3b8077d08d`: add-on tests `2082 passed, 2 skipped`; the engine diff printed nothing. The diff:
+
+- The three changed tests change only what they spy on, as approved. The time-limit assertion moved to the `limit` argument.
+- No test was skipped or removed, and no dependency was added.
+- `history_online.py`'s sentences are unchanged.
+
+Nothing on screen changes; not seen on the real app. Accepted.

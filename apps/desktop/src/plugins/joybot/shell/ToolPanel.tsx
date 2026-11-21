@@ -13,6 +13,7 @@ import { type AgentCommand, handedTo } from '../work'
 
 import type { PreviewSize } from './Bar'
 import { FilesPanel } from './FilesPanel'
+import { PanelPlaces } from './SaveAndShare'
 import { TeamFoot, TeamPanes } from './TeamPanes'
 
 const text = t.shell.panel
@@ -80,6 +81,9 @@ export function ToolPanel({
 
   // Whether the Files tool shows Save and share in place of the files: its heading then says so.
   const [savesShown, setSavesShown] = useState(false)
+  // The places Save and share draws into, outside the white card: set by React once they are drawn.
+  const [headingPlace, setHeadingPlace] = useState<HTMLElement | null>(null)
+  const [footPlace, setFootPlace] = useState<HTMLElement | null>(null)
 
   useEffect(() => setSavesShown(false), [tool, workspace?.id])
   useEffect(() => setPageId(null), [newest])
@@ -122,6 +126,9 @@ export function ToolPanel({
     terminal: { title: text.terminal.title, note: text.terminal.note }
   }[tool]
 
+  // Save and share draws "Get the latest" into the heading and its foot below the card (JF-11).
+  const savesOpen = tool === 'files' && savesShown && Boolean(workspace?.folder)
+
   return (
     <section
       aria-label={text.label(heading.title)}
@@ -157,6 +164,7 @@ export function ToolPanel({
             </Button>
           </>
         )}
+        <div className="contents" ref={setHeadingPlace} />
         <HeadButton label={filled ? text.unfill : text.fill} onClick={() => onFill(!filled)} pressed={filled}>
           <IconFill size={16} />
         </HeadButton>
@@ -165,7 +173,7 @@ export function ToolPanel({
         </HeadButton>
       </header>
 
-      <div className="mx-3.5 flex min-h-0 flex-1 flex-col overflow-hidden rounded-group border-[1.5px] border-white bg-white/70">
+      <div className="mx-3.5 flex min-h-0 flex-1 flex-col overflow-hidden rounded-group border-[1.5px] border-white bg-white/70" data-joy-tool-card="">
         {tool === 'preview' &&
           (page ? (
             <>
@@ -200,7 +208,9 @@ export function ToolPanel({
 
         {tool === 'files' &&
           (workspace?.folder ? (
-            <FilesPanel changed={work.changed} onPage={() => onTool('preview')} onView={setSavesShown} open={file} workspace={workspace} />
+            <PanelPlaces.Provider value={{ heading: headingPlace, foot: savesOpen ? footPlace : null }}>
+              <FilesPanel changed={work.changed} onPage={() => onTool('preview')} onView={setSavesShown} open={file} workspace={workspace} />
+            </PanelPlaces.Provider>
           ) : (
             <Quiet>{text.files.noWorkspace}</Quiet>
           ))}
@@ -239,19 +249,23 @@ export function ToolPanel({
         )}
       </div>
 
-      <footer className="flex h-[50px] shrink-0 items-center gap-3 pr-5 pl-5 text-small">
-        {teamShown ? (
-          <TeamFoot staff={staff} team={teamShown} />
-        ) : (
-          <>
-        <span aria-hidden className={cn('size-2 shrink-0 rounded-full', agent.working ? agent.dot : 'bg-ink/25')} />
-        <p className="min-w-0 flex-1 truncate" role="status">
-          {pictured ? (pictured === 'sent' ? text.preview.sent : text.preview.failed) : agent.working ? text.working(agent.name) : text.ready(agent.name)}
-        </p>
-        {work.changed.length > 0 && <span className="shrink-0 text-ink-soft">{text.changed(work.changed.length)}</span>}
-          </>
-        )}
-      </footer>
+      {savesOpen ? (
+        <footer className="flex h-[62px] shrink-0 items-center pr-3.5 pl-5" ref={setFootPlace} />
+      ) : (
+        <footer className="flex h-[50px] shrink-0 items-center gap-3 pr-5 pl-5 text-small">
+          {teamShown ? (
+            <TeamFoot staff={staff} team={teamShown} />
+          ) : (
+            <>
+              <span aria-hidden className={cn('size-2 shrink-0 rounded-full', agent.working ? agent.dot : 'bg-ink/25')} />
+              <p className="min-w-0 flex-1 truncate" role="status">
+                {pictured ? (pictured === 'sent' ? text.preview.sent : text.preview.failed) : agent.working ? text.working(agent.name) : text.ready(agent.name)}
+              </p>
+              {work.changed.length > 0 && <span className="shrink-0 text-ink-soft">{text.changed(work.changed.length)}</span>}
+            </>
+          )}
+        </footer>
+      )}
     </section>
   )
 }

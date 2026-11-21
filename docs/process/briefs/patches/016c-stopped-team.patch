@@ -1,0 +1,65 @@
+diff --git a/apps/desktop/src/plugins/joybot/team/useTeams.ts b/apps/desktop/src/plugins/joybot/team/useTeams.ts
+index f3a50f5819..56240ce681 100644
+--- a/apps/desktop/src/plugins/joybot/team/useTeams.ts
++++ b/apps/desktop/src/plugins/joybot/team/useTeams.ts
+@@ -26,10 +26,13 @@ let teams: TeamAtWork[] = NONE
+ const listeners = new Set<() => void>()
+ let timer: null | ReturnType<typeof setInterval> = null
+ 
+-/** The teams among the Missions that are not finished. */
++/**
++ * The teams among the Missions that are not finished, and a stopped one while a worker's copy is still
++ * there: its pane is where the Owner throws that copy away (ledger, 21 November 2026, kept copies).
++ */
+ export function teamsOf(lines: readonly MissionLine[]): TeamAtWork[] {
+   return lines.flatMap(line =>
+-    line.team && !isFinished(line.mission.state)
++    line.team && (!isFinished(line.mission.state) || line.team.workers.some(worker => worker.copyEnded === null))
+       ? [{ missionId: line.mission.id, workspaceId: line.mission.workspaceId, lead: line.mission.lead, sentence: line.mission.sentence, team: line.team }]
+       : []
+   )
+diff --git a/apps/desktop/src/plugins/joybot/team/useTeams.test.ts b/apps/desktop/src/plugins/joybot/team/useTeams.test.ts
+new file mode 100644
+index 0000000000..b1cf40812b
+--- /dev/null
++++ b/apps/desktop/src/plugins/joybot/team/useTeams.test.ts
+@@ -0,0 +1,39 @@
++import { describe, expect, it } from 'vitest'
++
++import type { MissionLine } from '../missions/api'
++
++import type { CopyEnded } from './api'
++import { teamsOf } from './useTeams'
++
++function line(state: string, ended: (CopyEnded | null)[]): MissionLine {
++  return {
++    mission: { id: 18, workspaceId: 12, lead: 'shema', sentence: 'Three files', state },
++    team: {
++      bossSession: 'boss-1',
++      workers: ended.map((copyEnded, at) => ({
++        position: at + 1,
++        agent: `agent-${at}`,
++        title: 'A file',
++        copy: `mission-18-${at + 1}`,
++        copyEnded,
++        status: 'stopped',
++        failedReason: null
++      }))
++    }
++  } as unknown as MissionLine
++}
++
++describe('teamsOf', () => {
++  it('keeps a stopped team on screen while a worker’s copy is still there, so it can be thrown away', () => {
++    expect(teamsOf([line('stopped', [null, 'thrown_away'])]).map(found => found.missionId)).toEqual([18])
++  })
++
++  it('lets a finished team go once every copy is merged or thrown away', () => {
++    expect(teamsOf([line('stopped', ['merged', 'thrown_away'])])).toEqual([])
++    expect(teamsOf([line('accepted', ['merged', 'merged'])])).toEqual([])
++  })
++
++  it('shows a team at work', () => {
++    expect(teamsOf([line('running', [null, null])])).toHaveLength(1)
++  })
++})

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { bindBrainApi, brainApi, refusal, type Rest } from './api'
+import { bindBrainApi, brainApi, call, refusal, type Rest } from './api'
 
 const WIRE_MEMORY = {
   id: 7,
@@ -194,6 +194,16 @@ describe('brainApi', () => {
     bindBrainApi(null)
 
     await expect(brainApi.memories({})).rejects.toThrow(/before/)
+  })
+})
+
+describe('a call that may take long', () => {
+  it('hands its own time limit to the bridge', async () => {
+    rest.mockResolvedValue({ shared: 1 })
+
+    await call('/folders/history/online/share', { method: 'POST', body: { workspace_id: 4 }, timeoutMs: 180_000 })
+
+    expect(rest).toHaveBeenCalledWith('/folders/history/online/share?profile=default', { method: 'POST', body: { workspace_id: 4 }, timeoutMs: 180_000 })
   })
 })
 

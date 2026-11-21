@@ -25,6 +25,7 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
+import signal
 import subprocess
 import tempfile
 from datetime import UTC, datetime
@@ -92,6 +93,47 @@ def _careful() -> list[str]:
     ]
 
 
+_ENDING = 10
+"""Seconds that ending a call that took too long may itself take, at each step."""
+
+
+def _end_all(started: subprocess.Popen) -> None:
+    """End git and every program it started. On Windows `git` is often a launcher, and the git
+    under it and its helper for the network outlive it, holding the output open: ending only the
+    launcher would leave the call waiting for ever."""
+    try:
+        if os.name == "nt":
+            killer = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+            subprocess.run([killer, "/T", "/F", "/PID", str(started.pid)], capture_output=True, timeout=_ENDING, check=False)
+        else:
+            os.killpg(started.pid, signal.SIGKILL)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        started.kill()
+    except OSError:
+        pass
+
+
+def _start_and_wait(command: list[str], environment: dict[str, str], limit: float) -> subprocess.CompletedProcess:
+    """Run `command` for at most `limit` seconds. When the limit passes, the whole tree of programs it
+    started is ended, and the wait after that has a limit too. Raises subprocess.TimeoutExpired."""
+    started = subprocess.Popen(
+        command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment,
+        **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}),
+    )
+    try:
+        stdout, stderr = started.communicate(timeout=limit)
+    except subprocess.TimeoutExpired:
+        _end_all(started)
+        try:
+            started.communicate(timeout=_ENDING)
+        except subprocess.TimeoutExpired:
+            pass  # a program that outlived the end still holds the output: it is not waited for
+        raise
+    return subprocess.CompletedProcess(command, started.returncode, stdout, stderr)
+
+
 def _run(folder: str, *args: str, slow: bool = False, index: str | None = None, check: bool = True, timeout: float | None = None):
     """git on `folder`. Refused in words when the program is missing, too slow, or fails. `timeout`, in
     seconds, when it must answer sooner than usual."""
@@ -100,9 +142,8 @@ def _run(folder: str, *args: str, slow: bool = False, index: str | None = None, 
     if index is not None:
         environment["GIT_INDEX_FILE"] = index
     try:
-        done = subprocess.run(
-            [_PROGRAM, "--literal-pathspecs", "-C", folder, *_careful(), *args],
-            capture_output=True, timeout=timeout or (_SLOW if slow else _QUICK), env=environment, check=False,
+        done = _start_and_wait(
+            [_PROGRAM, "--literal-pathspecs", "-C", folder, *_careful(), *args], environment, timeout or (_SLOW if slow else _QUICK),
         )
     except FileNotFoundError:
         raise ValueError(

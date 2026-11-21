@@ -254,6 +254,35 @@ Read `docs/process/briefs/017-review-get-the-latest-and-share.md`, "Report". Fix
 
 Findings 8, 10 and 11 stay as notes; finding 11 is answered by the tests above. `VERSION` stays 61. Done when is unchanged. This is the first of at most two send-backs. Commit from the activated PowerShell, with Git's bash first on the PATH.
 
+### Send back 1: report
+
+Builder, 21 November 2026. `origin/main` merged into the branch (`5f2976432d`, VERSION kept at 61). Fix: `3dfbd8a37e`, in `history_online.py` and its test file only. Each item was seen failing first, except where noted.
+
+| Item | What changed | Shown by |
+|---|---|---|
+| 1 | Only `https://`, `ssh://`, `git://` and scp-style `user@host:path` addresses are used, for `url` and `pushurl` alike. Everything else is refused with one sentence: paths, `file://`, `\\server`, `//server`, drives, `http://`, `ssh://-o…`. | 30 refusals, 6 allowed kinds, and the review's trial (a bare history with five hooks inside the folder: no hook runs) |
+| 2 | `GCM_INTERACTIVE=never`, plus empty `GIT_ASKPASS` and `SSH_ASKPASS`, plus `SSH_ASKPASS_REQUIRE=never` | A credential helper that waits like a window unless it is told `never`. Red: it took the full 40 s limit. Green: the sign-in sentence in under 10 s |
+| 3 | Share pushes only `refs/heads/<b>:refs/heads/<b>`. A branch that follows another name is refused, naming both | The review's trial (`feature` following `main`), and `live` |
+| 4 | `branch.<b>.pushRemote`, then `remote.pushDefault`, are honoured. That remote passes every refusal | A push to the fork, with the followed copy unchanged; a fork with a path or a proxy; a URL given as `pushRemote` |
+| 5 | The `-c core.sshCommand` pin is gone. `GIT_SSH_COMMAND` is set to the Owner's own (his environment, then global or system `core.sshCommand`, then `GIT_SSH`); with none, `ssh -o BatchMode=yes`. "Host key verification failed" gives a sentence of its own | The Owner's ssh program was run, without BatchMode; the default was seen in the call's surroundings; a host-key stand-in |
+| 6 | `[remote rejected]` or "hook declined" gives "The online copy declined these saves." | A `pre-receive` hook that refuses |
+| 7 | A refused setting is named, e.g. "the setting http.postbuffer". A part of the name that is an address shows as `<address>`. A value is never shown | 4 cases, with a password and a token in the values |
+| 8 | `taskkill` has a 10 s limit and its `TimeoutExpired` is caught. `communicate()` after the kill has a 10 s limit | `taskkill` made to time out: the call still ends with "took too long" |
+
+**How the tests reach a bare history now.** The folder names an allowed address. The test's own global settings, standing in for the Owner's trusted ones, map it to the bare history with `insteadOf`.
+
+**Checks run (last lines).**
+- Add-on suite: `2080 passed, 2 skipped in 859.99s`.
+- `pnpm run typecheck`: exit 0. `pnpm run lint`: `380 problems (0 errors, 380 warnings)`.
+- `vitest … src/plugins/joybot`: `Test Files 72 passed (72)`, `Tests 1098 passed (1098)`.
+- Engine check: printed nothing.
+- Not run: the full `test:ui`, and the real app.
+
+**Surprising.**
+- This test environment already sets `GCM_INTERACTIVE=never`, `GIT_ASKPASS=` and `GIT_TERMINAL_PROMPT=0`. That is why real Credential Manager never hung in my first try at item 2. The test clears them, as on the Owner's computer.
+- The guard already holds `branch.*.pushRemote` and `remote.pushDefault`: they are not on `history_watch.ALLOWED`.
+- Git's own `sh` puts its own `ssh` ahead of the PATH, so a fake `ssh` on the PATH is not run. The test reads the call's surroundings instead.
+
 ### Send back 2 (21 November 2026, from the orchestrator's run on the real app). The last
 
 **What works on the real app.** The online copy was a `git://` address on this computer.
@@ -280,6 +309,46 @@ Findings 8, 10 and 11 stay as notes; finding 11 is answered by the tests above. 
 
 First merge `origin/main` into your branch, keeping both send-back sections in this file. `VERSION`: raise it to 62 only if the add-on changes. Done when is unchanged. Write "Send back 2: report" below this section. This is the second and last send-back.
 
+### Send back 2: report
+
+Builder, 21 November 2026. `origin/main` (`f94ef44006`) merged into the branch (`ce020e14c2`), with both send-back sections kept. Fix: `9bc4d602ac`, in the plugin only. The add-on did not change, so `VERSION` stays 61. All 7 new tests were seen failing first.
+
+| Item | What changed | Shown by |
+|---|---|---|
+| 1 | `call` (`brain/api.ts`) takes a `timeoutMs`, and the bridge already uses it. Get the latest and Share pass 180 s. That outlasts the add-on's longest wait: 120 s for git, plus up to 10 s to end it and 10 s to wait for it. So the add-on's own "took too long" sentence is what arrives. The engine's app is not edited; I checked that it does not cap the limit (`resolveTimeoutMs`) | `call` hands the limit to the bridge; both online doors send 180 s |
+| 2 | `history.ts` turns a failure into one of two things. A refusal from the add-on (422) becomes an Error with only its sentence. Anything else becomes `NoAnswer`, which carries no raw text. For a `NoAnswer`, Share and Get the latest show "The online copy did not answer. Your saves are still on this computer. Try again in a moment." The other actions show their usual "That did not work. Try again." | The raw bridge time-out, a 503, a broken fetch and a bare string all give `NoAnswer`, with no raw text. The real 422 shape gives the add-on's sentence. The panel shows the plain sentence for Share and for Get the latest |
+| 3 | One `doing` state replaces `busy`. Only the pressed button changes its word: "Sharing…", "Getting the latest…", or "Saving…" for Save alone. Every other button cannot be pressed meanwhile, Back to the files included | For Share and for Get the latest, while the answer waits: the pressed button reads busy; Save still reads "Save"; Save, Undo all, Back to the files and the other online button are off. All come back afterwards |
+
+**One existing test line changed.** In `history.test.ts`, the two expectations for the get-latest and share doors now include `timeoutMs: 180_000`. Item 1 changes exactly that call, so the old expectation could not stay. Those lines were written in this brief. No test was removed or skipped.
+
+**Checks run (last lines).**
+- Add-on suite: `2080 passed, 2 skipped in 1013.47s`.
+- `pnpm run typecheck`: exit 0. `pnpm run lint`: `380 problems (0 errors, 380 warnings)`, the same as before.
+- `vitest … src/plugins/joybot`: `Test Files 72 passed (72)`, `Tests 1105 passed (1105)`.
+- Engine check: printed nothing.
+- Not run: the full `test:ui`, and the real app with a hanging push.
+
+**Surprising.**
+- The raw text was not only a time-out problem. On the real app, every refusal reaches the panel as "Error invoking remote method 'hermes:api': Error: 422: {…}". Before, the panel showed that whole message. That was true for Save, Undo all and Start too. Since this fix, `history.ts` gives the panel only the add-on's sentence.
+- `refusal()` reads only 422s. A 404 from the add-on, such as a Workspace that is gone, now shows the plain sentence, not the add-on's words.
+- "Sharing…" and "Getting the latest…" are new words on screen. They follow "Saving…", as item 3 asks.
+
 ## Verification
 
-(The orchestrator writes this.)
+21 November 2026, orchestrator, in the worker's worktree at `24a61dce6f`:
+
+- **Checks.**
+  - Add-on tests: `2080 passed, 2 skipped`.
+  - The engine diff printed nothing.
+  - Typecheck: exit 0.
+  - Lint: `380 problems (0 errors, 380 warnings)`.
+  - Our screens' tests: `Test Files 72 passed (72)`, `Tests 1105 passed (1105)`. A first run had five files that could not start while another worker ran its tests; the run again passed.
+- **The diff.** The only test lines changed are two expectations this brief wrote itself in its first round. No test was skipped or removed, no dependency was added, and no secret is in it.
+- **The real app.** A Workspace with a `git://` online copy on this computer:
+  - Share sent a save, and every save then read "Shared".
+  - Get the latest brought in a save made in another copy: the file arrived, the save is listed and reads "Shared".
+  - With a push made to hang on purpose, only Share read "Sharing…" and Save kept its word.
+  - After 2 minutes the panel said "The online copy took too long to answer. Nothing more was done; try again." No git process was left running.
+  - A Share after that sent the save.
+
+Pictures in the check folder: `015-get-latest.png`, `015-share-slow.png`, `015-share-done.png`. Ask for a review is not part of this brief (ledger). Accepted.
