@@ -136,6 +136,39 @@ Reviewed `room/023-plan-tasks-on-joyfillia-s-own-board-np28` at `a3f0d857bf` (ba
 
 **Block.** Findings 1 and 2 each break a stated bar of 023 (the guard on the two calls; a Task writing only its own folder and the board). Findings 3 and 4 should be fixed with them.
 
+### Re-check 1 (21 November 2026): 023 send back 2, head `ff18778f22`
+
+Scope: the four findings above, read through `git archive` of the branch into a temporary folder (diff `a3f0d857bf..ff18778f22`: add-on `guard.py`, `plan.py`, `plan_board_server.py`, tests and docs only; the engine's folders unchanged). Read-only; no real board, no real app, no data folder read. Run: `pytest joybot-engine/tests/test_plan_board_task.py` on the extracted branch: `130 passed, 5 skipped in 91.44s`. No other suite. Trials are in `%TEMP%\j024\trial` (`cfg_trial.py`, `inject_trial.py`, `starter_trial.py`, `folder_trial.py`).
+
+| Finding | State | How shown |
+|---|---|---|
+| 1. The guard on the small server's calls | **Closed** | Reading: `plan_board_server.py` `_dispatch` loads the add-on beside the file as its own package, calls `guard.board_call_refusal` before `handle_function_call`, and any exception or refusal returns an error and makes no call. The guard takes the Agent from the card's assignee, refuses a stopped Mission, a reached Budget, a read-only Agent, and anything the hook answers but "go ahead". The tests are now the real server process with `handle_function_call` not mocked (`served`; stopped Mission, Budget, read-only, guard that cannot be loaded, no hired Agent; all pass). The one mocked test is kept only for call order. Not re-run by me beyond the test file. |
+| 2. `writable_roots=[]` after the engine's | **Closed** | Trial with the real program (`codex-cli 0.171.0`) through the new starter and the engine's words, `app-server` then `config/read`, empty `CODEX_HOME`: without the flag `writable_roots` = the board folder; with the flag `writable_roots` = `[]`, `network_access` = `false`, `sandbox_mode` = `workspace-write`, the small server and both approvals in place. So the later `-c` replaces the earlier one. Not run: a sandboxed Task writing the database (I did not run `codex sandbox`, which can set up machine-wide accounts). The earlier database trial is moot for a Task now that the folder is not writable; it still shows what a writable folder would allow. |
+| 3. The Task's own folder | **Closed for what was asked; one gap (finding 6)** | Trial (`folder_trial.py`, temporary data folder, board `joyfillia`, cards made with the engine's own `create_task` as `kanban_create` does) calling `guard._own_task_folder`: own folder `True`; the Task folders' root itself, a deeper folder, the board folder, an unrelated folder, the data folder, a relative path, a `scratch` card: all `False`; a junction placed inside the Task folders: `False`. A changed team copy, a team copy through a link and an unreadable record: the tests (`test_a_team_workers_*`) pass; I did not re-run them by hand. |
+| 4. The flag's value | **Closed** | Trial (`inject_trial.py`, `starter_trial.py`): the review's two values and nine others (`" & echo`, `)`, `^`, `%PATH%`, `!PATH!`, `1"`, `1 `, `1!!!`, a lone `"`, empty): no file written, the program started plain, nothing added. With the flag `1` or none, the engine's words with `!x!`, `a^b`, `100%` and a quote arrive intact, and the four settings plus `writable_roots=[]` are added only for the flag `1`. |
+
+**New findings in this round**
+
+**6. A Task's folder may be another Task's folder. Should fix.**
+- Where: `guard.py` `_own_task_folder` (`parent == tasks_root`).
+- What goes wrong: the check is "right inside Joyfillia's Task folders", not "this Task's own folder". A card made with `kanban_create` (any Agent that is not inside a Mission's Task may call it with `board`, `workspace_kind`, `workspace_path`, `assignee`) whose `workspace_path` is the folder of another Task, even in another Mission, passes, and the plan's program may then write there. This is the case 023 and 022 promise cannot happen ("Task folders cannot reach each other").
+- How shown: trial, `folder_trial.py`: card for Task A with Task B's folder `True`, also written as `.../mission-1-aaaa/../mission-2-bbbb` and in upper case.
+- How sure: certain for the guard; likely for the end-to-end path (the card is made the same way the review's finding 3 described).
+- Fix direction: require the folder's name to start with `mission-<this Task's Mission>-` and that no other live card names the same folder; or record the folder against the Task's id when it is made and compare.
+
+**7. The program may still write in the Owner's temporary folder. Should fix (likely).**
+- Where: the program's own settings, shown in the trial: `exclude_tmpdir_env_var: false` and `exclude_slash_tmp: false` next to `writable_roots: []`. 023 says so ("as before").
+- What goes wrong: "writes outside the Task's own folder are limited to the board's folder" in 023's threat note is not true: the Task may write in `TEMP`, which every program of the Owner shares. Anything there that a later program reads or runs (a script, a download, another Agent's working file) can be changed by a plan Task.
+- How shown: reading of the program's own settings from `config/read`; not run in a real sandbox.
+- How sure: likely.
+- Fix direction: the same starter line adds `-c sandbox_workspace_write.exclude_tmpdir_env_var=true` (and `exclude_slash_tmp=true`), after checking a Task can still run in its folder with its own `TEMP`; or say so in the threat note and the ledger.
+
+**Notes**
+- A Budget that others used up does not stop a plan turn (`_plan_run`), but it now refuses the Task's `kanban_complete` and `kanban_block` (`board_call_refusal`), as the hook would. A plan Task in that state works to the end and cannot report; its card waits to be reclaimed and the day's run limit is used. This follows the ruling ("a reached Budget"); the Owner may want the message to say so.
+- The real board was not run for this round by me.
+
+**Re-check verdict: should-fix.** Findings 1, 2 and 4 are closed and 3 is closed for a card made by hand or by `kanban_create` with a folder anywhere else; nothing blocks. Findings 6 and 7 are the same kind as 3 (a folder the Task may write that is not its own) and should be fixed or ruled before 023 is called done.
+
 ## Verification
 
 (The orchestrator writes this.)
