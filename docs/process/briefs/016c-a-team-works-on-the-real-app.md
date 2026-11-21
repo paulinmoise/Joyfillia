@@ -203,7 +203,13 @@ The review's other notes stay notes; write them in "Report". In this branch, `VE
 
 ## Verification
 
-(The orchestrator writes this.)
+21 November 2026, orchestrator, on `191d2ca907` (send back 2):
+- Read the diff of both send-backs. The fix of send back 2 raises a failed look when `.git` is gone; the one existing test changed only in its set-up (approved); the test deleted was 016c's own from send back 1.
+- Review 018 (Sonnet high): send back 1 passed items 1, 2, 3 and 5; item 4 blocked, fixed in send back 2. Not re-reviewed after send back 2; the fix is three lines and its tests were seen failing first by the builder.
+- Engine diff: printed nothing. `pnpm run typecheck`: exit 0. `pnpm run lint`: 0 errors, 380 warnings (baseline). `vitest --project ui src/plugins/joybot`: 1167 passed (on `3dcf3a3235`; no file under `apps/` changed after).
+- Full add-on suite: 1 failed, 2254 passed, 2 skipped. The failure is 015's timing test `test_send_back_1_finding_2_...` (16.6 s against its 10 s), while 023 ran the real app at the same time. That file alone: 103 passed. The builder's own full run: 2255 passed, 2 skipped.
+- Real app: the team of three seen in 016c's first round (Done when 1); not run again, as agreed.
+- Merged to `main` with 016, `VERSION` 63. Left as known issues: the wall can be pointed at another history.
 
 ## Send back 2 (21 November 2026, from review 018's "Re-check 2 of 016c", commit `81ef4ed94f`)
 

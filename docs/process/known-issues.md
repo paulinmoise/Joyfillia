@@ -152,12 +152,12 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Fix:** none merged. Brief 021's respelling makes the program start, but then its sandbox may write to the whole data folder, and the board's own tool still needs an approval nobody can give. 021 is parked (ledger, 21 November 2026). Brief 022 looks for a narrow folder.
 - **Spot it early:** a Mission's Tasks show "!" a minute after starting, with "stdout closed" in `hermes kanban show`.
 
-## The guard's look can pass the engine's 30 seconds when the computer is busy
+## The guard's look can pass the engine's 30 seconds when the computer is busy (fixed)
 
 - **Symptom:** an Agent's every tool call is refused with "pre_tool_call plugin callback timed out or is still running"; Approvals shows "Joyfillia could not read … .git/config: it took too long to read".
 - **Cause:** the look at a folder's hidden history before a call (011) runs inside the engine's 30-second limit for that check. When a full test run loads the computer, the look can take longer, and the engine then refuses the call (fail closed).
-- **Fix:** none yet. The look needs a limit of its own, well under 30 seconds.
-- **Spot it early:** the refusal appears while a full test run is going.
+- **Fix (21 November 2026, merged with 016c):** the main cause was a git child that inherited the worker's input and never ended (fixed with 019's closed input). The wall's look now has its own limit of a few seconds; a look that runs out or fails holds the call and says so.
+- **Spot it early:** the refusal appears while a full test run is going. If it comes back, it is a new cause.
 
 ## A setting the Owner adds himself raises a hidden-history card with wrong words
 
@@ -199,3 +199,9 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** on the plan, an Agent gets only the engine's fixed list of tools through its tool server. Joyfillia's own tools, such as `mission_plan`, are not on that list. Seen by 023 on the real app.
 - **Fix:** none yet; it needs its own brief. Until then, give a Mission a Boss on a key.
 - **Spot it early:** a Mission that stays at "No Plan yet" with a Boss on the plan.
+
+## A timing test of Get the latest fails on a busy computer (21 November 2026)
+
+- **Symptom:** `test_history_online.py::test_send_back_1_finding_2_a_sign_in_window_never_opens_and_the_refusal_comes_at_once` fails with about 16 s against its 10 s.
+- **Cause:** the computer was loaded: the real app and a plan turn ran during the full suite. Alone, the file passes (103 passed).
+- **Fix:** none. Run the full suite with nothing else running; re-run the file alone before calling it a failure.

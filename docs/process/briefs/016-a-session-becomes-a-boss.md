@@ -427,4 +427,4 @@ Not run: the real app, `test:ui` (forbidden here), build.
 
 ## Verification
 
-(The orchestrator writes this.)
+21 November 2026, orchestrator: verified together with 016c, which holds its fixes; see the Verification of `016c-a-team-works-on-the-real-app.md`. Merged to `main` together, `VERSION` 63.
