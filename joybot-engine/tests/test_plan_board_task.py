@@ -51,11 +51,16 @@ def standin(tmp_path):
 
 
 @pytest.fixture
-def server(tmp_path, monkeypatch):
-    """Where the small server is said to be: a path holding a space, as the data folder does."""
+def server(tmp_path):
+    """The small server as the installer places it in the data folder, whose path holds a space. Every
+    Agent's copy of the add-on names this one, so each computes the same starter."""
     path = tmp_path / "data folder" / "plugins" / "joybot" / "plan_board_server.py"
-    monkeypatch.setattr(plan, "BOARD_SERVER", path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# the small server\n", encoding="utf-8")
     return path
+
+
+DATA = "data folder"
 
 
 @pytest.fixture
@@ -146,18 +151,36 @@ BROKEN = ["x & y", "x&y", "%PATH%", "a^b", 'say "hi', "100%", "wow!", "(a)", "[a
 
 @pytest.mark.parametrize("part_of_path", BROKEN)
 def test_no_starter_is_written_for_a_program_outside_the_allow_list(tmp_path, server, part_of_path):
+    folder = tmp_path / DATA / "joybot"
     with pytest.raises(OSError):
-        plan.plan_starter(tmp_path / "joybot", which=lambda name: f"C:/Program {part_of_path}/codex.exe")
+        plan.plan_starter(folder, which=lambda name: f"C:/Program {part_of_path}/codex.exe")
 
-    assert not (tmp_path / "joybot" / "plans").exists() or not any((tmp_path / "joybot" / "plans").iterdir())
+    assert not (folder / "plans").exists() or not any((folder / "plans").iterdir())
 
 
 @pytest.mark.parametrize("part_of_path", BROKEN)
-def test_no_starter_is_written_for_a_server_outside_the_allow_list(tmp_path, monkeypatch, part_of_path):
-    monkeypatch.setattr(plan, "BOARD_SERVER", tmp_path / part_of_path / "plan_board_server.py")
+def test_no_starter_is_written_for_a_server_outside_the_allow_list(tmp_path, part_of_path):
+    data = tmp_path / f"data {part_of_path}"
+    try:
+        (data / "plugins" / "joybot").mkdir(parents=True)
+        (data / "plugins" / "joybot" / "plan_board_server.py").write_text("#\n", encoding="utf-8")
+    except OSError:
+        pytest.skip("this computer does not allow that sign in a folder's name")
 
     with pytest.raises(OSError):
-        plan.plan_starter(tmp_path / "joybot", which=lambda name: "C:/bin/codex.exe")
+        plan.plan_starter(data / "joybot", which=lambda name: "C:/bin/codex.exe")
+
+
+def test_every_agents_copy_of_the_add_on_names_the_same_server(tmp_path, server):
+    """Each Agent loads its own copy of the add-on; the starter one writes is the one another checks."""
+    assert plan.board_server(tmp_path / DATA / "joybot") == server
+
+
+def test_no_starter_is_written_while_the_small_server_is_missing(tmp_path, server):
+    server.unlink()
+
+    with pytest.raises(OSError):
+        plan.plan_starter(tmp_path / DATA / "joybot", which=lambda name: "C:/bin/codex.exe")
 
 
 def test_the_allow_list_is_letters_digits_space_and_five_signs():
@@ -168,7 +191,7 @@ def test_the_allow_list_is_letters_digits_space_and_five_signs():
 
 @windows_only
 def test_the_starter_text_on_windows(tmp_path, server):
-    starter = plan.plan_starter(tmp_path / "joybot", which=lambda name: "C:/bin/codex.exe")
+    starter = plan.plan_starter(tmp_path / DATA / "joybot", which=lambda name: "C:/bin/codex.exe")
 
     text = open(starter, encoding="utf-8", newline="").read()
     assert starter.endswith("plan.cmd")
@@ -185,7 +208,7 @@ def test_the_starter_text_on_windows(tmp_path, server):
 def test_elsewhere_the_plan_starter_is_a_shell_script(tmp_path, server, monkeypatch):
     monkeypatch.setattr(plan, "_on_windows", lambda: False)
 
-    starter = plan.plan_starter(tmp_path / "joybot", which=lambda name: "/usr/bin/codex")
+    starter = plan.plan_starter(tmp_path / DATA / "joybot", which=lambda name: "/usr/bin/codex")
 
     text = open(starter, encoding="utf-8").read()
     assert starter.endswith("plan.sh") and text.startswith("#!/bin/sh\n")
@@ -194,7 +217,7 @@ def test_elsewhere_the_plan_starter_is_a_shell_script(tmp_path, server, monkeypa
 
 def test_no_plan_starter_without_the_program(tmp_path, server):
     with pytest.raises(OSError):
-        plan.plan_starter(tmp_path / "joybot", which=lambda name: None)
+        plan.plan_starter(tmp_path / DATA / "joybot", which=lambda name: None)
 
 
 @pytest.mark.skipif(shutil.which("codex") is None, reason="the plan's program is not on this computer")
@@ -216,10 +239,10 @@ def test_the_plans_program_reads_the_small_servers_settings(tmp_path, monkeypatc
         assert done.returncode == 0, done.stderr[-2000:]
         return json.loads(done.stdout)
 
-    session, board = entry(), entry(*board_words(plan.BOARD_SERVER))
+    session, board = entry(), entry(*board_words(plan.board_server(tmp_path)))
 
     assert session["transport"]["args"] == ["-P", "-m", "agent.transports.hermes_tools_mcp_server"]
-    assert board["transport"]["args"] == ["-P", plan.BOARD_SERVER.as_posix()]
+    assert board["transport"]["args"] == ["-P", plan.board_server(tmp_path).as_posix()]
     assert board["transport"]["command"] == session["transport"]["command"]
     assert board["transport"]["env"] == session["transport"]["env"]
     # The program does not print `required` or a tool's approval, but it reads both under these names:
@@ -374,6 +397,12 @@ def test_a_board_task_whose_starter_is_not_as_written_does_not_start(turn, monke
         monkeypatch.setattr(plan.shutil, "which", lambda name: "C:/new place/codex.exe")
     else:
         starter.unlink()
+
+    assert turn._plan_run("keza", "t_j023", {}, None) == plan.NO_BOARD_STARTER
+
+
+def test_a_board_task_whose_small_server_is_missing_does_not_start(turn, server):
+    server.unlink()
 
     assert turn._plan_run("keza", "t_j023", {}, None) == plan.NO_BOARD_STARTER
 

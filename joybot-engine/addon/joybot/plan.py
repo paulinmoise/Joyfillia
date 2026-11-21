@@ -148,7 +148,14 @@ def mark_board_task() -> None:
         os.environ.pop(BOARD_TASK_ENV, None)
 
 
-BOARD_SERVER = Path(__file__).resolve().with_name("plan_board_server.py")
+def board_server(addon_folder: Path) -> Path:
+    """The small server of the add-on as the installer places it in the data folder
+    (`<data folder>/plugins/joybot`). Each Agent loads its own copy of the add-on, so the path comes
+    from the data folder, never from the copy running: every copy then writes and checks the same
+    starter (brief 023)."""
+    return addon_folder.parent / "plugins" / addon_folder.name / "plan_board_server.py"
+
+
 BOARD_TOOLS = ("kanban_complete", "kanban_block")
 """The board's two calls a Mission's Task is told to finish with (`board.task_body`, `guard`)."""
 
@@ -190,15 +197,18 @@ def _board_words(server: Path) -> list[str]:
 
 
 def _plan_starter_text(addon_folder: Path, which: Callable[[str], str | None]) -> tuple[Path, str]:
-    """Where the plan's starter is, and what it says. Raises OSError when the program is not here, or
-    when its path or the small server's is not plain (`plain`)."""
+    """Where the plan's starter is, and what it says. Raises OSError when the program or the small
+    server is not here, or when the path of either is not plain (`plain`)."""
     real = which(CODEX)
     if not real:
         raise OSError("The plan's program is not on this computer.")
-    if not (plain(real) and plain(str(BOARD_SERVER))):
+    server = board_server(addon_folder)
+    if not (plain(real) and plain(str(server))):
         raise OSError("The path of the plan's program or of Joyfillia's small server holds a sign the starter cannot carry.")
+    if not server.is_file():
+        raise OSError("Joyfillia's small server is not in the data folder.")
     folder = addon_folder / "plans"
-    words = _board_words(BOARD_SERVER)
+    words = _board_words(server)
     if _on_windows():
         added = " ".join(f'"{word}"' for word in words)
         return folder / "plan.cmd", (
@@ -257,10 +267,13 @@ def board_launch_refusal(addon_folder: Path, settings: dict, board_folder: Path,
     model = settings.get("model") if isinstance(settings.get("model"), dict) else {}
     named = str(model.get("codex_bin") or "").strip()
     which = which or shutil.which
+    real = which(CODEX)
+    if real and not (plain(real) and plain(str(board_server(addon_folder)))):
+        return NOT_PLAIN
     try:
         starter, text = _plan_starter_text(addon_folder, which)
     except OSError:
-        return NOT_PLAIN if which(CODEX) else NO_BOARD_STARTER
+        return NO_BOARD_STARTER  # the program or the small server is not here
     if named and Path(named).name in ("reads-only.cmd", "reads-only.sh") and Path(named).parent == starter.parent:
         return READ_ONLY_TASK
     try:
