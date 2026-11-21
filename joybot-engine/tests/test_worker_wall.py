@@ -307,3 +307,54 @@ def test_a_card_left_open_tells_of_its_first_calls_and_counts_the_rest(books, ca
     [card] = walls(books)
     assert "x0" in card.detail["body"] and "x2" not in card.detail["body"]
     assert "And 2 more calls." in card.detail["body"]
+
+
+# ── a look that cannot finish holds the call (brief 016c) ──────────────────
+
+
+def test_a_worker_call_whose_wall_cannot_look_is_held_and_a_card_says_so(worker, cakes, monkeypatch):
+    monkeypatch.setattr(wall, "LOOK_MOST", 0)
+
+    answer = guard.before_tool(tool_name="terminal", args={"command": "python make.py"}, tool_call_id="c1", session_id="s1")
+
+    assert answer == {"action": "block", "message": guard.COULD_NOT_CHECK}
+    [card] = [request for request in waiting(worker) if wall.HEADLINE in request.summary or "wall" in request.detail.get("body", "")]
+    assert "held" in card.detail["body"] and "Frank" in card.detail["body"]
+    store = BrainStore(worker / "joybot")
+    try:
+        assert wall._with_prefix(books_part.Books(store), "wall_running:") == []
+    finally:
+        store.close()
+
+
+def test_the_walls_look_ends_within_its_limit_even_when_ending_a_stuck_git_is_slow(cakes, monkeypatch, tmp_path):
+    import time
+
+    stuck = tmp_path / "stuck_git.py"
+    stuck.write_text("import time\ntime.sleep(60)\n", encoding="utf-8")
+    if os.name == "nt":
+        launcher = tmp_path / "stuckgit.cmd"
+        launcher.write_text(f'@"{sys.executable}" "{stuck}" %*\r\n', encoding="utf-8")
+    else:
+        launcher = tmp_path / "stuckgit"
+        launcher.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{stuck}" "$@"\n', encoding="utf-8")
+        launcher.chmod(0o755)
+    real_run = subprocess.run
+
+    def ending_is_slow(command, *args, **kwargs):
+        if "taskkill" in str(command[0]).lower():
+            time.sleep(kwargs.get("timeout") or 1)
+            raise subprocess.TimeoutExpired(command, kwargs.get("timeout") or 1)
+        return real_run(command, *args, **kwargs)
+
+    look_most = wall.LOOK_MOST
+    monkeypatch.setattr(subprocess, "run", ending_is_slow)
+    monkeypatch.setattr(history, "_PROGRAM", str(launcher))
+    monkeypatch.setattr(wall, "LOOK_MOST", 1.0)
+
+    started = time.monotonic()
+    with pytest.raises((ValueError, wall._TooSlow)):
+        wall.state(str(cakes), str(mine(cakes)))
+
+    assert time.monotonic() - started < 1.0 + 2 * wall.ENDING + 3
+    assert look_most + 2 * wall.ENDING <= 12, "the wall keeps well inside the engine's 30 seconds"

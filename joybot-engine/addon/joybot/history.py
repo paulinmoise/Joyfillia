@@ -97,14 +97,17 @@ _ENDING = 10
 """Seconds that ending a call that took too long may itself take, at each step."""
 
 
-def _end_all(started: subprocess.Popen) -> None:
+def _end_all(started: subprocess.Popen, ending: float) -> None:
     """End git and every program it started. On Windows `git` is often a launcher, and the git
     under it and its helper for the network outlive it, holding the output open: ending only the
     launcher would leave the call waiting for ever."""
     try:
         if os.name == "nt":
             killer = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
-            subprocess.run([killer, "/T", "/F", "/PID", str(started.pid)], capture_output=True, timeout=_ENDING, check=False)
+            subprocess.run(
+                [killer, "/T", "/F", "/PID", str(started.pid)],
+                stdin=subprocess.DEVNULL, capture_output=True, timeout=ending, check=False,
+            )
         else:
             os.killpg(started.pid, signal.SIGKILL)
     except (OSError, subprocess.TimeoutExpired):
@@ -115,28 +118,40 @@ def _end_all(started: subprocess.Popen) -> None:
         pass
 
 
-def _start_and_wait(command: list[str], environment: dict[str, str], limit: float) -> subprocess.CompletedProcess:
+def _start_and_wait(
+    command: list[str], environment: dict[str, str], limit: float, *, ending: float | None = None, cwd: str | None = None,
+) -> subprocess.CompletedProcess:
     """Run `command` for at most `limit` seconds. When the limit passes, the whole tree of programs it
-    started is ended, and the wait after that has a limit too. Raises subprocess.TimeoutExpired."""
+    started is ended, and the wait after that has a limit too: `ending` seconds at each step
+    (`_ENDING`). Raises subprocess.TimeoutExpired.
+
+    stdin is always empty. Inside the engine's worker, stdin is the engine's control pipe, which a
+    thread of the worker is always reading; on Windows a program given that pipe hangs at its start
+    (brief 016c)."""
+    ending = _ENDING if ending is None else ending
     started = subprocess.Popen(
-        command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment,
+        command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment, cwd=cwd,
         **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}),
     )
     try:
         stdout, stderr = started.communicate(timeout=limit)
     except subprocess.TimeoutExpired:
-        _end_all(started)
+        _end_all(started, ending)
         try:
-            started.communicate(timeout=_ENDING)
+            started.communicate(timeout=ending)
         except subprocess.TimeoutExpired:
             pass  # a program that outlived the end still holds the output: it is not waited for
         raise
     return subprocess.CompletedProcess(command, started.returncode, stdout, stderr)
 
 
-def _run(folder: str, *args: str, slow: bool = False, index: str | None = None, check: bool = True, timeout: float | None = None):
+def _run(
+    folder: str, *args: str, slow: bool = False, index: str | None = None, check: bool = True,
+    timeout: float | None = None, ending: float | None = None,
+):
     """git on `folder`. Refused in words when the program is missing, too slow, or fails. `timeout`, in
-    seconds, when it must answer sooner than usual."""
+    seconds, when it must answer sooner than usual; `ending`, when ending it may take less time than
+    usual (`_start_and_wait`)."""
     environment = {key: value for key, value in os.environ.items() if key not in _ELSEWHERE}
     environment["GIT_TERMINAL_PROMPT"] = "0"  # nothing waits for a password nobody can type
     if index is not None:
@@ -144,6 +159,7 @@ def _run(folder: str, *args: str, slow: bool = False, index: str | None = None, 
     try:
         done = _start_and_wait(
             [_PROGRAM, "--literal-pathspecs", "-C", folder, *_careful(), *args], environment, timeout or (_SLOW if slow else _QUICK),
+            **({} if ending is None else {"ending": ending}),
         )
     except FileNotFoundError:
         raise ValueError(

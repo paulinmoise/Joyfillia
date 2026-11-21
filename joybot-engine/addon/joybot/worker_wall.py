@@ -48,6 +48,9 @@ MOST_CALLS = 20
 """The most calls told of on one card."""
 LOOK_MOST = 10.0
 """Seconds one look may take, all its git runs together."""
+ENDING = 1.0
+"""Seconds ending a git that took too long may take at each step, so a look stays within `LOOK_MOST`
+and two of these: well inside the engine's 30 seconds for the check before a call (brief 016c)."""
 STALE_S = 7200
 """A call seen to start and never seen to end stops counting as running after this long."""
 
@@ -68,7 +71,7 @@ def _git(where: str, deadline: float, *args: str) -> str:
     left = deadline - time.monotonic()
     if left <= 0:
         raise _TooSlow
-    done = _history._run(where, *args, check=False, timeout=left)
+    done = _history._run(where, *args, check=False, timeout=left, ending=ENDING)
     return done.stdout.decode("utf-8", errors="replace") if done.returncode == 0 else ""
 
 
@@ -177,8 +180,9 @@ def watching(key: str) -> bool:
     return key in _BEFORE
 
 
-def before_call(books, key: str, folder: str, own: str) -> None:
-    """Before a worker's call: it is marked as running in its copy, and the state outside is noted."""
+def before_call(books, key: str, folder: str, own: str) -> bool:
+    """Before a worker's call: it is marked as running in its copy, and the state outside is noted.
+    False when the look could not be made: the call must then be held (`held`)."""
     started = time.time()
     copy = _copy_id(own)
     books.set_setting(f"{_RUNNING}{copy}|{key}", repr(started))
@@ -188,6 +192,20 @@ def before_call(books, key: str, folder: str, own: str) -> None:
     except (_TooSlow, ValueError, OSError):
         noted["state"] = None
     _BEFORE[key] = noted
+    return noted["state"] is not None
+
+
+def held(books, key: str, *, worker: str, agent: str, tool: str, unwatched: bool, redact: Callable[[str], str]) -> int | None:
+    """A call the wall could not look before is held and never runs (brief 016c, threat note): the
+    team's one card says so, and the call is no longer counted as running. The card's number, or None."""
+    noted = _BEFORE.pop(key, None)
+    if noted is None:
+        return None
+    try:
+        told = f"The wall could not look before one of {worker}'s calls, so that call was held and did not run."
+        return _tell(books, noted, worker=worker, agent=agent, tool=tool, unwatched=unwatched, redact=redact, told=told, found=[])
+    finally:
+        books.set_setting(f"{_RUNNING}{noted['copy']}|{key}", None)
 
 
 def after_call(books, key: str, *, worker: str, agent: str, tool: str, unwatched: bool, redact: Callable[[str], str]) -> int | None:

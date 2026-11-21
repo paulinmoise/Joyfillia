@@ -656,8 +656,9 @@ def _before_tool(**kwargs: Any) -> dict | None:
             return {"action": "block", "message": plan_rules.switched_off(handed_to.program)}
         call_id = str(kwargs.get("tool_call_id") or "").strip()
         session_id = str(kwargs.get("session_id") or "")
-        _look_before(books, str(tool_name or ""))
-        _wall_before(books, kwargs)
+        if not _look_before(books, str(tool_name or "")) or not _wall_before(books, kwargs):
+            # A look that could not be made in time holds the call; its card says so (brief 016c).
+            return {"action": "block", "message": COULD_NOT_CHECK}
         send = classify(tool_name, kwargs.get("args"))
         _keep_versions(kwargs, books)
         held = _outside_workspace(kwargs, books)
@@ -791,23 +792,39 @@ def _nobody_watching() -> bool:
 
 
 WALL_FAILED = "look at what a worker changed outside its copy"
+COULD_NOT_CHECK = "Joyfillia could not check this step, so it did not run: try it again in a moment."
+"""What an Agent is told when the check before its call could not finish in time (brief 016c)."""
 
 
 def _wall_key(kwargs: dict[str, Any]) -> str:
     return f"{kwargs.get('session_id') or ''}:{str(kwargs.get('tool_call_id') or '').strip()}"
 
 
-def _wall_before(books: Books | None, kwargs: dict[str, Any]) -> None:
+def _wall_before(books: Books | None, kwargs: dict[str, Any]) -> bool:
     """Before a team's worker's call: the folder's state and each other copy's are noted (the wall,
-    `worker_wall`). Never stops the call: a failure is noted."""
+    `worker_wall`). False when that look could not be made: the call is then held, and the team's card
+    says so. Any other failure is noted and does not stop the call."""
     if books is None:
-        return
+        return True
     try:
         own = teams.worker_copy(books.store, _task())
-        if own:
-            worker_wall.before_call(books, _wall_key(kwargs), os.path.dirname(os.path.dirname(own)), own)
+        if not own:
+            return True
+        key = _wall_key(kwargs)
+        if worker_wall.before_call(books, key, os.path.dirname(os.path.dirname(own)), own):
+            return True
     except Exception as error:
         _note(WALL_FAILED, error)
+        return True
+    try:
+        agent = _agent()
+        worker_wall.held(
+            books, key, worker=_worker_name(agent), agent=agent, tool=str(kwargs.get("tool_name") or "tool"),
+            unwatched=_nobody_watching(), redact=_redactor(),
+        )
+    except Exception as error:
+        _note(WALL_FAILED, error)
+    return False
 
 
 def _wall_forget(kwargs: dict[str, Any]) -> None:
@@ -851,17 +868,21 @@ def _wall_after(kwargs: dict[str, Any]) -> None:
         _note(WALL_FAILED, error)
 
 
-def _look_before(books: Books | None, tool_name: str) -> None:
+def _look_before(books: Books | None, tool_name: str) -> bool:
     """Just before a tool call: whatever appeared in a Workspace folder's hidden history since the
-    last look, whoever wrote it, is put out of action and the Owner is asked. Never stops the call."""
+    last look, whoever wrote it, is put out of action and the Owner is asked. False when the look could
+    not read everything in its time (`history_watch.LOOK_MOST`): the call is then held, and the card
+    names what took too long. Any other failure is noted and does not stop the call."""
     if books is None:
-        return
+        return True
     try:
         history_watch.before(
             books, agent=_agent(), tool=tool_name or "tool", unwatched=_nobody_watching(), redact=_redactor(), note=_note,
         )
     except Exception as error:
         _note(history_watch.FAILED_TO_LOOK, error)
+        return True
+    return not history_watch.ran_out()
 
 
 def _look_after(tool_name: str) -> None:
