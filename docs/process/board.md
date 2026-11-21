@@ -27,7 +27,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 019 | [A slow git call ends on time on Windows](briefs/019-history-run-hang.md) | Sonnet 5.5, medium | local, own worktree | thr_j4ikt4pcp3 | merged | four checks in the brief | 21 November 2026: passes; three tests changed only where they spy, approved | (this merge) |
 | 016c | [A team's workers can work on the real app](briefs/016c-a-team-works-on-the-real-app.md) | Opus 5.5, high | local, own worktree | thr_ufqm5gfsc2 | sent back (1) | four checks in the brief, the real app first | 21 November 2026: three workers merged on the real app; review 018 found a time-out that lets a dangerous setting live; sent back
 | 020 | [Why board Tasks on the plan crash](briefs/020-plan-tasks-crash.md) | Opus 5.5, medium | local, own worktree | thr_ccumb8pqsu | merged | the report names the cause and the fix | 21 November 2026: the engine line read; the cause accepted | (this merge) |
-| 021 | [Board Tasks run on the plan](briefs/021-plan-tasks-run.md) | Opus 5.5, high | local, own worktree | thr_zymquj8iew | running | four checks in the brief, the real board | starts after 016c's real-app runs | |
+| 021 | [Board Tasks run on the plan](briefs/021-plan-tasks-run.md) | Opus 5.5, high | local, own worktree | thr_zymquj8iew | dropped | four checks in the brief, the real board | 21 November 2026: parked. The respelling works on the real board, but the sandbox may then write to the whole data folder and the board tool needs an approval; see 022 | |
+| 022 | [A narrow sandbox for board Tasks on the plan](briefs/022-a-narrow-sandbox-for-plan-tasks.md) | Opus 5.5, high | local, own worktree | | briefed | the approach with a captured sandbox folder | | |
 ## Scheduled jobs
 
 Every scheduled or triggered job that exists, with its prompt, schedule, model, and the day the Owner approved it. None exists.
