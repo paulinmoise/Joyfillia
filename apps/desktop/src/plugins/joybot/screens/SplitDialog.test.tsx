@@ -228,3 +228,57 @@ describe('the whole job (review 018, finding 4)', () => {
     expect(startButton().disabled).toBe(true)
   })
 })
+
+// An Agent writes the split with the names it knows: Frank's id is keza (brief 016c, item 4).
+describe('SplitDialog, a worker named by its name', () => {
+  const staff = [agent('default', 'Stella'), agent('keza', 'Frank'), agent('shema', 'Shema')]
+  const workspace = { id: 12, name: 'Zz check', memberIds: ['default', 'keza', 'shema'], readerIds: [], memoryCount: 0 }
+
+  const showNamed = (workers: Proposal['workers']) =>
+    render(
+      <SplitDialog
+        boss={{ id: 'default', name: 'Stella' }}
+        onClose={onClose}
+        onStarted={onStarted}
+        proposal={{ job: 'Three files', workers }}
+        sessionId="boss-1"
+        staff={staff}
+        workspace={workspace}
+      />
+    )
+
+  it('takes a worker by its name, without regard to capitals, and starts it by its id', async () => {
+    showNamed([
+      { agent: 'Frank', job: 'animals.txt', effort: 'quickly' },
+      { agent: 'SHEMA', job: 'fruits.txt', effort: 'quickly' }
+    ])
+    await waitFor(() => expect(startButton().disabled).toBe(false))
+
+    expect(rows()).toHaveLength(2)
+    expect(within(row('Frank')).getByRole('textbox').getAttribute('value')).toBe('animals.txt')
+    expect(screen.queryByText(/Left out/)).toBeNull()
+
+    fireEvent.click(startButton())
+
+    await waitFor(() => expect(team.teamApi.start).toHaveBeenCalled())
+    expect(team.teamApi.start.mock.calls[0][0].workers.map((worker: { agent: string }) => worker.agent)).toEqual(['keza', 'shema'])
+  })
+
+  it('takes a worker by its id in capitals', () => {
+    showNamed([{ agent: 'KEZA', job: 'animals.txt', effort: 'quickly' }])
+
+    expect(rows()).toHaveLength(1)
+    expect(row('Frank')).toBeTruthy()
+  })
+
+  it('says a name that matches no Member is left out, in words that are true', () => {
+    showNamed([
+      { agent: 'Frank', job: 'animals.txt', effort: 'quickly' },
+      { agent: 'Bob', job: 'birds.txt', effort: 'quickly' }
+    ])
+
+    expect(rows()).toHaveLength(1)
+    expect(screen.getByText('Left out, no Member of Zz check is called Bob.')).toBeTruthy()
+    expect(screen.queryByText(/not Members of/)).toBeNull()
+  })
+})

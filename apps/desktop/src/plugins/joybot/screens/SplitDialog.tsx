@@ -61,13 +61,27 @@ export function SplitDialog({
   // Only a Member of the Workspace other than the Boss can be a worker: the engine refuses anyone else.
   const may = (id: string) => id !== boss.id && workspace.memberIds.includes(id) && staff.some(agent => agent.id === id)
 
+  // An Agent writes the split with the names it knows: a worker is taken by its id or its name,
+  // without regard to capitals (brief 016c). A name that matches no Agent stays as it was written.
+  const proposed = proposal.workers.map(worker => {
+    const written = worker.agent.trim().toLowerCase()
+
+    const found =
+      staff.find(agent => agent.id.toLowerCase() === written) ?? staff.find(agent => agent.name.trim().toLowerCase() === written)
+
+    return { ...worker, agent: found?.id ?? worker.agent, known: Boolean(found) }
+  })
+
   const [rows, setRows] = useState<Row[]>(() =>
-    proposal.workers.filter(worker => may(worker.agent)).map(worker => ({ ...worker, job: worker.job.slice(0, JOB_MAX), on: null }))
+    proposed
+      .filter(worker => may(worker.agent))
+      .map(({ agent, job, effort }) => ({ agent, job: job.slice(0, JOB_MAX), effort, on: null }))
   )
 
   // The whole job is told to every worker: the Owner sees it and can change it (review 018).
   const [sentence, setSentence] = useState(() => proposal.job.slice(0, SENTENCE_MAX))
-  const leftOut = proposal.workers.filter(worker => !may(worker.agent) && worker.agent !== boss.id).map(worker => named(worker.agent))
+  const leftOut = proposed.filter(worker => worker.known && !may(worker.agent) && worker.agent !== boss.id).map(worker => named(worker.agent))
+  const nobodyCalled = [...new Set(proposed.filter(worker => !worker.known).map(worker => worker.agent.trim()))]
   const [kept, setKept] = useState<Record<string, ThinksOn>>({})
   const [planUsable, setPlanUsable] = useState(true)
   const [folder, setFolder] = useState<Folder>('unknown')
@@ -248,6 +262,9 @@ export function SplitDialog({
 
       <Notes>
         {leftOut.length > 0 && <p>{text.leftOut(leftOut.join(', '), workspace.name)}</p>}
+        {nobodyCalled.map(name => (
+          <p key={name}>{text.nobodyCalled(name, workspace.name)}</p>
+        ))}
         {rows.length === 0 && <p>{text.noWorkers}</p>}
         {rows.some(row => row.on) && <p>{text.onNote}</p>}
         {!planUsable && rows.some(row => row.on === 'plan') && <p>{text.planOff}</p>}
