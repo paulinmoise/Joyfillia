@@ -52,12 +52,27 @@ def branch(folder) -> str:
     return git(folder, "symbolic-ref", "--short", "HEAD").strip()
 
 
+ONLINE = "https://online.example/cakes.git"
+DECOY = "https://decoy.example/cakes.git"
+
+
+def answered_by(address: str, place) -> None:
+    """The Owner's own settings for the whole computer (trusted) send `address` to `place`, so a test
+    reaches a bare history through an address the folder may name."""
+    git(".", "config", "--global", f"url.{Path(place).as_posix()}.insteadOf", address)
+
+
+def a_bare_history(place):
+    subprocess.run(["git", "init", "-q", "--bare", str(place)], check=True, timeout=30)
+    return place
+
+
 @pytest.fixture
 def bare(tmp_path, kept):
-    """The folder's online copy: a bare history its current branch follows."""
-    place = tmp_path / "online.git"
-    subprocess.run(["git", "init", "-q", "--bare", str(place)], check=True, timeout=30)
-    git(kept, "remote", "add", "origin", str(place))
+    """The folder's online copy: a bare history its current branch follows, at an https address."""
+    place = a_bare_history(tmp_path / "online.git")
+    answered_by(ONLINE, place)
+    git(kept, "remote", "add", "origin", ONLINE)
     git(kept, "push", "-q", "-u", "origin", branch(kept))
     return place
 
@@ -66,7 +81,7 @@ def bare(tmp_path, kept):
 def other(tmp_path, bare, kept):
     """Another person's computer, with its own copy of the online one."""
     place = tmp_path / "Other"
-    subprocess.run(["git", "clone", "-q", str(bare), str(place)], check=True, timeout=30)
+    subprocess.run(["git", "clone", "-q", ONLINE, str(place)], check=True, timeout=30)
     git(place, "config", "user.name", "Shema")
     git(place, "config", "user.email", "shema@example.com")
     return place
@@ -148,8 +163,8 @@ def test_a_folder_with_no_history_has_no_online_copy(tmp_path):
 @pytest.fixture
 def decoy(tmp_path):
     """Where a changed setting would send the folder instead."""
-    place = tmp_path / "decoy.git"
-    subprocess.run(["git", "init", "-q", "--bare", str(place)], check=True, timeout=30)
+    place = a_bare_history(tmp_path / "decoy.git")
+    answered_by(DECOY, place)
     return place
 
 
@@ -195,8 +210,8 @@ def test_an_address_that_runs_a_program_is_refused(kept, bare, key, address):
 
 
 def test_a_remote_with_two_places_is_refused(kept, bare, decoy):
-    git(kept, "config", "--add", "remote.origin.pushurl", str(bare))
-    git(kept, "config", "--add", "remote.origin.pushurl", str(decoy))
+    git(kept, "config", "--add", "remote.origin.pushurl", ONLINE)
+    git(kept, "config", "--add", "remote.origin.pushurl", DECOY)
     saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
     with pytest.raises(ValueError, match="online copy"):
         online.share(str(kept))
@@ -266,15 +281,38 @@ def test_share_says_get_the_latest_first_when_the_online_copy_moved_on(kept, bar
     assert refs(bare) == before
 
 
-def test_share_sends_to_the_branch_it_follows(kept, bare):
+def test_send_back_1_finding_3_share_refuses_a_branch_that_follows_one_of_another_name(kept, bare):
     git(kept, "push", "-q", "origin", f"{branch(kept)}:refs/heads/live")
     git(kept, "branch", "-q", "--set-upstream-to=origin/live")
     saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
-    mine = git(kept, "rev-parse", "HEAD").strip()
-    old = refs(bare)[f"refs/heads/{branch(kept)}"]
+    before = refs(bare)
 
+    with pytest.raises(ValueError) as refused:
+        online.share(str(kept))
+    assert str(refused.value) == (
+        f"This branch, {branch(kept)}, follows live on the online copy. "
+        "Joyfillia shares only to the branch of the same name, so nothing was sent."
+    )
+    assert refs(bare) == before
+
+
+def test_send_back_1_finding_3_the_reviews_trial_a_feature_branch_following_main(kept, bare):
+    git(kept, "push", "-q", "origin", f"{branch(kept)}:refs/heads/main")
+    git(kept, "switch", "-q", "-c", "feature")
+    git(kept, "config", "branch.feature.remote", "origin")
+    git(kept, "config", "branch.feature.merge", "refs/heads/main")
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    before = refs(bare)
+
+    with pytest.raises(ValueError, match="feature, follows main"):
+        online.share(str(kept))
+    assert refs(bare) == before
+
+
+def test_send_back_1_finding_3_share_sends_to_the_branch_of_the_same_name(kept, bare):
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
     assert online.share(str(kept)) == {"shared": 1}
-    assert refs(bare)["refs/heads/live"] == mine and refs(bare)[f"refs/heads/{branch(kept)}"] == old
+    assert refs(bare)[f"refs/heads/{branch(kept)}"] == git(kept, "rev-parse", "HEAD").strip()
 
 
 def test_share_runs_no_hook_of_the_folder(kept, bare):
@@ -430,9 +468,12 @@ def silent():
     listening.close()
 
 
-def follows(folder, address: str) -> None:
-    """The folder's branch follows a branch of an online copy at `address`."""
-    git(folder, "remote", "add", "origin", address)
+def follows(folder, served: str) -> None:
+    """The folder's branch follows a branch of an online copy at an https address, which the Owner's
+    own settings send to `served`, a test server on this computer (`http://[who@]127.0.0.1:port/…`)."""
+    who = served.split("//", 1)[1].split("127.0.0.1", 1)[0]
+    git(".", "config", "--global", f"url.{served.rsplit('/', 1)[0]}/.insteadOf", f"https://{who}online.example/")
+    git(folder, "remote", "add", "origin", f"https://{who}online.example/online.git")
     git(folder, "config", f"branch.{branch(folder)}.remote", "origin")
     git(folder, "config", f"branch.{branch(folder)}.merge", f"refs/heads/{branch(folder)}")
 
@@ -478,6 +519,219 @@ def test_nothing_the_online_copy_says_is_logged(kept, refusing, caplog):
     with caplog.at_level("DEBUG"), pytest.raises(ValueError):
         online.get_latest(str(kept))
     assert TOKEN not in caplog.text
+
+
+# ── send back 1, from review 017 ──────────────────────────────────────────────
+
+
+NOT_ONLINE_ADDRESSES = [
+    "./.cache.git", "../elsewhere.git", ".cache.git", "/srv/online.git", "C:/Users/moses/online.git",
+    "C:\\Users\\moses\\online.git", "file:///C:/Users/moses/online.git", "file://server/share/online.git",
+    "\\\\127.0.0.1\\nope\\x.git", "//server/share/online.git", "http://online.example/cakes.git",
+    "ftp://online.example/cakes.git", "ssh://-oProxyCommand=calc/x", "-oProxyCommand=calc:x", "https://",
+]
+
+
+@pytest.mark.parametrize("key", ["url", "pushurl"])
+@pytest.mark.parametrize("address", NOT_ONLINE_ADDRESSES)
+def test_send_back_1_finding_1_an_address_other_than_https_ssh_or_git_is_refused(kept, bare, key, address):
+    git(kept, "config", "--replace-all" if key == "url" else "--add", f"remote.origin.{key}", address)
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    online_before, here_before = refs(bare), as_it_is(kept)
+
+    for call in (online.share, online.get_latest):
+        with pytest.raises(ValueError) as refused:
+            call(str(kept))
+        assert str(refused.value) == online._NOT_AN_ONLINE_ADDRESS
+    assert refs(bare) == online_before and as_it_is(kept) == here_before
+
+
+@pytest.mark.parametrize("address", [
+    "https://online.example/cakes.git", "ssh://git@online.example/cakes.git", "ssh://online.example:2222/cakes.git",
+    "git@online.example:team/cakes.git", "online.example:cakes.git", "git://online.example/cakes.git",
+])
+def test_send_back_1_finding_1_https_ssh_scp_style_and_git_addresses_are_used(kept, bare, address):
+    answered_by(address, bare)
+    git(kept, "remote", "set-url", "origin", address)
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+
+    assert online.share(str(kept)) == {"shared": 1}
+    assert refs(bare)[f"refs/heads/{branch(kept)}"] == git(kept, "rev-parse", "HEAD").strip()
+
+
+def test_send_back_1_finding_1_the_reviews_trial_a_bare_history_with_hooks_inside_the_folder(kept, bare):
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    marker = kept.parent / "hooked.txt"
+    inner = a_bare_history(kept / ".cache.git")
+    for hook in ("pre-receive", "update", "reference-transaction", "post-receive", "post-update"):
+        (inner / "hooks" / hook).write_text(f'#!/bin/sh\necho {hook} >> "{marker.as_posix()}"\n', encoding="utf-8", newline="\n")
+    git(kept, "remote", "set-url", "origin", "./.cache.git")
+
+    for call in (online.share, online.get_latest):
+        with pytest.raises(ValueError) as refused:
+            call(str(kept))
+        assert str(refused.value) == online._NOT_AN_ONLINE_ADDRESS
+    assert not marker.exists() and refs(inner) == {}
+
+
+def test_send_back_1_finding_2_a_sign_in_window_never_opens_and_the_refusal_comes_at_once(kept, refusing, tmp_path, monkeypatch):
+    """The Owner's credential helper stands in for one that opens a sign-in window: it waits, as a
+    window does, unless it is told it may not ask (GCM_INTERACTIVE=never)."""
+    told = tmp_path / "helper-was-told.txt"
+    helper = a_program(
+        tmp_path / "window-helper.sh",
+        f'echo "interactive=$GCM_INTERACTIVE askpass=[$GIT_ASKPASS]" >> "{told.as_posix()}"\n'
+        'if [ "$GCM_INTERACTIVE" != "never" ]; then sleep 60; fi\nexit 0\n',
+    )
+    git(".", "config", "--global", "credential.helper", f"!sh '{helper}'")
+    for name in ("GCM_INTERACTIVE", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_TERMINAL_PROMPT"):
+        monkeypatch.delenv(name, raising=False)  # as on the Owner's computer, not as in this test run
+    monkeypatch.setattr(history, "_SLOW", 40)
+    follows(kept, f"http://127.0.0.1:{refusing}/online.git")
+
+    started = time.monotonic()
+    with pytest.raises(ValueError) as refused:
+        online.get_latest(str(kept))
+    assert str(refused.value) == online._SIGN_IN
+    assert time.monotonic() - started < 10
+    assert "interactive=never askpass=[]" in told.read_text(encoding="utf-8")
+
+
+@pytest.fixture
+def fork(tmp_path):
+    """A second online copy, where the Owner's own settings say this branch is pushed (a fork)."""
+    place = a_bare_history(tmp_path / "fork.git")
+    answered_by("https://fork.example/cakes.git", place)
+    return place
+
+
+@pytest.mark.parametrize("setting", ["branch", "default"])
+def test_send_back_1_finding_4_share_pushes_where_git_itself_would_push(kept, bare, fork, setting):
+    git(kept, "remote", "add", "fork", "https://fork.example/cakes.git")
+    git(kept, "config", f"branch.{branch(kept)}.pushRemote" if setting == "branch" else "remote.pushDefault", "fork")
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    before = refs(bare)
+
+    assert online.share(str(kept)) == {"shared": 1}
+    assert refs(fork)[f"refs/heads/{branch(kept)}"] == git(kept, "rev-parse", "HEAD").strip()
+    assert refs(bare) == before
+
+
+@pytest.mark.parametrize("trouble", [("remote.fork.url", "./.cache.git"), ("remote.fork.proxy", "http://127.0.0.1:9")])
+def test_send_back_1_finding_4_the_remote_shares_go_to_passes_every_refusal(kept, bare, fork, trouble):
+    git(kept, "remote", "add", "fork", "https://fork.example/cakes.git")
+    git(kept, "config", f"branch.{branch(kept)}.pushRemote", "fork")
+    git(kept, "config", "--replace-all", *trouble)
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    before = refs(bare)
+
+    with pytest.raises(ValueError, match="online copy"):
+        online.share(str(kept))
+    assert refs(fork) == {} and refs(bare) == before
+
+
+def test_send_back_1_finding_4_a_push_remote_that_is_not_a_remote_is_refused(kept, bare):
+    git(kept, "config", f"branch.{branch(kept)}.pushRemote", "https://elsewhere.example/cakes.git")
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    before = refs(bare)
+    with pytest.raises(ValueError, match="online copy"):
+        online.share(str(kept))
+    assert refs(bare) == before
+
+
+def an_ssh_online_copy(folder) -> None:
+    git(folder, "remote", "add", "origin", "ssh://git@online.example/cakes.git")
+    git(folder, "config", f"branch.{branch(folder)}.remote", "origin")
+    git(folder, "config", f"branch.{branch(folder)}.merge", f"refs/heads/{branch(folder)}")
+
+
+def a_program(place: Path, body: str) -> str:
+    place.write_text("#!/bin/sh\n" + body, encoding="utf-8", newline="\n")
+    return place.as_posix()
+
+
+def test_send_back_1_finding_5_the_owners_own_ssh_command_is_used_as_it_is(kept, tmp_path):
+    used = tmp_path / "ssh-used.txt"
+    owners = a_program(tmp_path / "owners-ssh.sh", f'echo "$@" > "{used.as_posix()}"\nexit 1\n')
+    git(".", "config", "--global", "core.sshCommand", f"sh '{owners}'")
+    an_ssh_online_copy(kept)
+
+    with pytest.raises(ValueError):
+        online.get_latest(str(kept))
+    assert used.exists() and "online.example" in used.read_text(encoding="utf-8")
+    assert "BatchMode" not in used.read_text(encoding="utf-8")
+
+
+def test_send_back_1_finding_5_with_no_ssh_command_of_his_own_ssh_never_asks(kept, monkeypatch):
+    for name in ("GIT_SSH_COMMAND", "GIT_SSH"):
+        monkeypatch.delenv(name, raising=False)
+    an_ssh_online_copy(kept)
+    started_with: list[dict] = []
+    real_popen = subprocess.Popen
+
+    def watched(command, *args, **kwargs):
+        if "fetch" in command:  # the call that reaches the online copy
+            started_with.append(dict(kwargs["env"]))
+            kwargs["env"] = {**kwargs["env"], "GIT_SSH_COMMAND": "exit 1 #"}  # nothing leaves this computer in the test
+        return real_popen(command, *args, **kwargs)
+
+    monkeypatch.setattr(online.subprocess, "Popen", watched)
+    with pytest.raises(ValueError):
+        online.get_latest(str(kept))
+    assert started_with and started_with[0]["GIT_SSH_COMMAND"] == "ssh -o BatchMode=yes"
+
+
+def test_send_back_1_finding_5_a_first_contact_with_an_unknown_server_is_one_sentence(kept, tmp_path):
+    unknown = a_program(tmp_path / "unknown.sh", 'echo "Host key verification failed." >&2\nexit 255\n')
+    git(".", "config", "--global", "core.sshCommand", f"sh '{unknown}'")
+    an_ssh_online_copy(kept)
+
+    with pytest.raises(ValueError) as refused:
+        online.get_latest(str(kept))
+    assert str(refused.value) == online._UNKNOWN_SERVER
+
+
+def test_send_back_1_finding_6_a_push_the_online_copy_declines_says_so(kept, bare):
+    (bare / "hooks" / "pre-receive").write_text("#!/bin/sh\necho 'this branch is protected' >&2\nexit 1\n", encoding="utf-8", newline="\n")
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    before = refs(bare)
+
+    with pytest.raises(ValueError) as refused:
+        online.share(str(kept))
+    assert str(refused.value) == online._DECLINED
+    assert "declined these saves" in online._DECLINED and refs(bare) == before
+
+
+@pytest.mark.parametrize(("key", "value", "named"), [
+    ("http.postBuffer", "524288000", "the setting http.postbuffer"),
+    (f"url.{DECOY}.insteadOf", "https://online.example/", "the setting url.<address>.insteadof"),
+    ("remote.origin.proxy", "http://moses:pw-1234@127.0.0.1:9", "the setting remote.origin.proxy"),
+    ("http.https://online.example/.extraHeader", "Authorization: Bearer tok-5678", "the setting http.<address>.extraheader"),
+])
+def test_send_back_1_finding_7_a_refused_setting_is_named_and_its_value_never(kept, bare, key, value, named):
+    git(kept, "config", key, value)
+    with pytest.raises(ValueError) as refused:
+        online.share(str(kept))
+    said = str(refused.value)
+    assert named in said and "online copy" in said
+    assert value not in said and "decoy.example" not in said and "pw-1234" not in said and "tok-5678" not in said
+
+
+def test_send_back_1_finding_9_the_clean_up_after_the_time_limit_has_limits_of_its_own(kept, silent, monkeypatch):
+    monkeypatch.setattr(history, "_SLOW", 2)
+    follows(kept, f"http://127.0.0.1:{silent}/online.git")
+    real_run = subprocess.run
+
+    def taskkill_never_answers(command, *args, **kwargs):
+        if "taskkill" in str(command[0]).lower():
+            raise subprocess.TimeoutExpired(command, kwargs.get("timeout") or 1)
+        return real_run(command, *args, **kwargs)
+
+    monkeypatch.setattr(online.subprocess, "run", taskkill_never_answers)
+    started = time.monotonic()
+    with pytest.raises(ValueError, match="took too long"):
+        online.get_latest(str(kept))
+    assert time.monotonic() - started < 30
 
 
 # ── the doors ─────────────────────────────────────────────────────────────────

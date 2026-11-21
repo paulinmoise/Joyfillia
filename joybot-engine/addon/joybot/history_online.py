@@ -6,11 +6,13 @@ nothing here does anything.
 
 Every git call goes through `history._run`, with its careful settings. The folder's own settings are
 not trusted (an Agent can write them), so before any call that reaches the online copy, a setting that
-could send the folder somewhere else or start a program is refused: `url.*.insteadOf`, a helper
-(`remote.*.vcs`, an address with `::`), a mirror, a proxy, any `http.*`, an address that starts with
-`-` or `!`, and a remote with more than one address. The network calls add only what they need: no
-`ext::` or `fd::`, ssh that never asks for a password, no housekeeping, no terminal prompt (`_run`),
-and a time limit.
+could send the folder somewhere else or start a program is refused, by name: `url.*.insteadOf`, a
+helper (`remote.*.vcs`), a mirror, a proxy, any `http.*`, and a remote with more than one address. An
+address is used only when it is https://, ssh://, git:// or scp-style `user@host:path`: a path,
+file:// or a Windows share names a history on this computer or the network, which runs its own hooks.
+The network calls add only what they need: no `ext::` or `fd::`, no housekeeping, no sign-in asked for
+in a terminal or a window, the Owner's own way of starting ssh (or one that never asks), and a time
+limit that ends every program the call started.
 
 What the online copy or git says is read only to tell a failed sign-in from anything else, and is
 never shown, logged or kept: it can hold an address with a name and a token in it.
@@ -18,7 +20,8 @@ never shown, logged or kept: it can hold an address with a name and a token in i
 Get the latest fetches the followed branch only, then brings it in the way a copy is merged back
 (`history_copies`): worked out without writing, refused while anything is unsaved, nothing written on
 a clash, and the folder put back if writing fails part-way. Share them pushes the current branch to
-the branch it follows and nothing else: no force, no tags, no other branch.
+the branch of the same name, on the remote git itself pushes it to (`pushRemote`, `pushDefault`), and
+nothing else: no force, no tags, no other branch.
 """
 
 from __future__ import annotations
@@ -43,10 +46,19 @@ _REFUSED = (
 """Settings of the folder's own history that could send what is shared, or the Owner's sign-in, to
 another place than the online copy the folder names. Matched without regard to capitals."""
 _NETWORK = (
-    "-c", "protocol.ext.allow=never", "-c", "protocol.fd.allow=never",
-    "-c", "core.sshCommand=ssh -o BatchMode=yes", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
+    "-c", "protocol.ext.allow=never", "-c", "protocol.fd.allow=never", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
 )
 """Added to the careful settings of `history._run` for a call that reaches the online copy, and no more."""
+_NO_WINDOW = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_ASKPASS": "", "SSH_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never"}
+"""Nothing asks for a sign-in: not git in a terminal, not a program that asks for a password, not the
+Owner's credential manager in a window. A sign-in he already gave is used as it is."""
+_SSH_NEVER_ASKS = "ssh -o BatchMode=yes"
+"""ssh, when the Owner has no ssh command of his own: it never asks for a password or about a server."""
+_ONLINE_ADDRESS = re.compile(r"(?:https|ssh|git)://(?:[^\s/\\@]+@)?[A-Za-z0-9][^\s/\\@]*(?:/[^\s\\]*)?", re.IGNORECASE)
+_SCP_ADDRESS = re.compile(r"(?:[^\s@/\\:]+@)?[A-Za-z0-9][^\s@/\\:]+:[^\s\\]*")
+"""The only kinds of address an online copy may have: https://, ssh://, git:// and scp-style
+`user@host:path`. A path, file://, a Windows share, a drive and everything else are refused (ledger,
+21 November 2026): a history on this computer runs its own hooks when it is shared to."""
 _SIGN_IN_FAILED = re.compile(
     rb"authentication failed|could not read (username|password)|terminal prompts disabled|permission denied|"
     rb"invalid username or password|http basic: access denied|403 forbidden|returned error: 40[13]",
@@ -55,10 +67,26 @@ _SIGN_IN_FAILED = re.compile(
 _SIGN_IN = "The online copy did not accept your sign-in. Sign in to it with git on this computer, then try again."
 _UNREACHABLE = "The online copy could not be reached. Nothing was changed; try again."
 _GET_THE_LATEST_FIRST = "The online copy has newer saves. Get the latest first."
-_ELSEWHERE = (
-    "This folder's history has settings that could send it somewhere other than its online copy. "
-    "Joyfillia will not use the online copy until they are removed."
+_DECLINED = "The online copy declined these saves."
+_UNKNOWN_SERVER = (
+    "This computer has not met the online copy's server before. Connect to it once with git on this computer, then try again."
 )
+_NOT_AN_ONLINE_ADDRESS = (
+    "This folder's online copy is at an address Joyfillia does not use. It shares only over https, ssh or git addresses."
+)
+_ONE_ADDRESS = "This folder's online copy must have exactly one address. Joyfillia will not use it until it does."
+
+
+def _elsewhere(key: str) -> str:
+    """The refusal of one of the folder's settings, naming the setting and never its value. A part of
+    the name that is itself an address (`url.<address>.insteadOf`) is not shown either."""
+    parts = key.split(".")
+    if parts[0] in ("url", "http") and len(parts) > 2:
+        key = f"{parts[0]}.<address>.{parts[-1]}"
+    return (
+        f"This folder's history has a setting that could send it somewhere other than its online copy: the setting {key}. "
+        "Joyfillia will not use the online copy until it is removed."
+    )
 
 
 def _setting(folder: str, key: str) -> str:
@@ -91,13 +119,19 @@ def _refuse_elsewhere(folder: str, remote: str) -> None:
         settings += _own_settings(folder, "--worktree")
     for key, _ in settings:
         if any(fnmatch.fnmatchcase(key, refused) for refused in _REFUSED):
-            raise ValueError(_ELSEWHERE)
+            raise ValueError(_elsewhere(key))
     urls, pushurls = _addresses(folder, remote, "url"), _addresses(folder, remote, "pushurl")
     if len(urls) != 1 or len(pushurls) > 1:
-        raise ValueError(_ELSEWHERE)
-    for address in urls + pushurls:
-        if not address.strip() or address.startswith(("-", "!")) or "::" in address:
-            raise ValueError(_ELSEWHERE)
+        raise ValueError(_ONE_ADDRESS)
+    if not all(_is_online_address(address) for address in urls + pushurls):
+        raise ValueError(_NOT_AN_ONLINE_ADDRESS)
+
+
+def _is_online_address(address: str) -> bool:
+    """Whether an address is one an online copy may have (see `_SCP_ADDRESS`)."""
+    if _ONLINE_ADDRESS.fullmatch(address):
+        return True
+    return "://" not in address and "::" not in address and bool(_SCP_ADDRESS.fullmatch(address))
 
 
 def _online_folder(folder: object) -> tuple[str, str, str, str]:
@@ -115,22 +149,59 @@ def _end_all(started: subprocess.Popen) -> None:
     """End git and every program it started. On Windows `git` is often a launcher, and the git
     under it and its helper for the network outlive it, holding the output open: ending only the
     launcher would leave the call waiting for ever."""
-    if os.name == "nt":
-        killer = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
-        subprocess.run([killer, "/T", "/F", "/PID", str(started.pid)], capture_output=True, timeout=_history._QUICK, check=False)
-    else:
-        try:
+    try:
+        if os.name == "nt":
+            killer = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+            subprocess.run([killer, "/T", "/F", "/PID", str(started.pid)], capture_output=True, timeout=_ENDING, check=False)
+        else:
             os.killpg(started.pid, signal.SIGKILL)
-        except OSError:
-            pass
-    started.kill()
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        started.kill()
+    except OSError:
+        pass
+
+
+_ENDING = 10
+"""Seconds that ending a call that took too long may itself take, at each step."""
+
+
+def _owners_setting(key: str) -> str:
+    """One of the Owner's own git settings for the whole computer (trusted), never the folder's."""
+    environment = {name: value for name, value in os.environ.items() if name not in _history._ELSEWHERE}
+    for scope in ("--global", "--system"):
+        try:
+            done = subprocess.run(
+                [_history._PROGRAM, "config", scope, "--includes", "--get", key],
+                capture_output=True, timeout=_history._QUICK, env=environment, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        found = done.stdout.decode("utf-8", errors="replace").strip()
+        if done.returncode == 0 and found:
+            return found
+    return ""
+
+
+def _ssh_command() -> str:
+    """How ssh is started: the Owner's own way (his GIT_SSH_COMMAND, core.sshCommand or GIT_SSH) as it
+    is; with none, ssh that never asks. Given as GIT_SSH_COMMAND, which comes before the careful
+    `core.sshCommand=false` every history call carries."""
+    given = os.environ.get("GIT_SSH_COMMAND", "").strip() or _owners_setting("core.sshCommand")
+    if given:
+        return given
+    program = os.environ.get("GIT_SSH", "").strip()
+    return f'"{program}"' if program else _SSH_NEVER_ASKS
 
 
 def _run_reaching(folder: str, *args: str) -> subprocess.CompletedProcess:
     """git on `folder` as `history._run` runs it (the same careful settings and surroundings), for a
-    call that reaches the online copy. Its time limit ends every program the call started."""
+    call that reaches the online copy. Nothing asks for a sign-in, and its time limit ends every
+    program the call started."""
     environment = {key: value for key, value in os.environ.items() if key not in _history._ELSEWHERE}
-    environment["GIT_TERMINAL_PROMPT"] = "0"
+    environment.update(_NO_WINDOW)
+    environment["GIT_SSH_COMMAND"] = _ssh_command()
     command = [_history._PROGRAM, "--literal-pathspecs", "-C", folder, *_history._careful(), *args]
     try:
         started = subprocess.Popen(
@@ -145,7 +216,10 @@ def _run_reaching(folder: str, *args: str) -> subprocess.CompletedProcess:
         stdout, stderr = started.communicate(timeout=_history._SLOW)
     except subprocess.TimeoutExpired:
         _end_all(started)
-        started.communicate()
+        try:
+            started.communicate(timeout=_ENDING)
+        except subprocess.TimeoutExpired:
+            pass  # a program that outlived the end still holds the output: it is not waited for
         raise ValueError("The online copy took too long to answer. Nothing more was done; try again.") from None
     return subprocess.CompletedProcess(command, started.returncode, stdout, stderr)
 
@@ -159,6 +233,10 @@ def _reach(folder: str, *args: str, rejected: str | None = None):
         return done
     if rejected is not None and b"\t[rejected]" in done.stdout:
         raise ValueError(rejected)
+    if b"\t[remote rejected]" in done.stdout or b"hook declined" in done.stderr.lower():
+        raise ValueError(_DECLINED)
+    if b"host key verification failed" in done.stderr.lower():
+        raise ValueError(_UNKNOWN_SERVER)
     raise ValueError(_SIGN_IN if _SIGN_IN_FAILED.search(done.stderr) else _UNREACHABLE)
 
 
@@ -185,23 +263,43 @@ def status(folder: object) -> dict:
     return {"online": _followed(whole) is not None}
 
 
+def _pushed_to(folder: str, name: str, remote: str) -> str:
+    """The remote git itself would push this branch to: `branch.<b>.pushRemote`, then
+    `remote.pushDefault`, then the remote the branch follows."""
+    for key in (f"branch.{name}.pushRemote", "remote.pushDefault"):
+        found = _text(_run(folder, "config", "--get", key, check=False)).strip()
+        if found:
+            return found
+    return remote
+
+
 def share(folder: object) -> dict:
     """Send the saves that are only on this computer to the online copy: the current branch to the
-    branch it follows, and nothing else. No force, no tags, no other branch. Refused with "Get the
-    latest first" when the online copy has saves this computer does not."""
+    branch of the same name, on the remote git itself pushes it to, and nothing else. No force, no
+    tags, no other branch. Refused when the branch follows a branch of another name, and with "Get
+    the latest first" when the online copy has saves this computer does not."""
     whole, name, remote, merge = _online_folder(folder)
+    followed = merge[len("refs/heads/"):]
+    if followed != name:
+        raise ValueError(
+            f"This branch, {name}, follows {followed} on the online copy. "
+            "Joyfillia shares only to the branch of the same name, so nothing was sent."
+        )
+    target = _pushed_to(whole, name, remote)
+    if target != remote:
+        _refuse_elsewhere(whole, target)
     with one_at_a_time(whole):
         count = int(_text(_run(whole, "rev-list", "--count", "HEAD", "--not", "--remotes")).strip() or 0)
         if count == 0:
             return {"shared": 0}
         # What was last seen online must be within this computer's saves. When nothing was seen
         # yet, the online copy itself refuses a push that is not a step forward.
-        seen = _commit(whole, _seen(remote, merge))
+        seen = _commit(whole, _seen(target, f"refs/heads/{name}"))
         if seen is not None and not _within(whole, seen, "HEAD"):
             raise ValueError(_GET_THE_LATEST_FIRST)
         _reach(
             whole, "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", "--no-verify",
-            "--no-signed", "--", remote, f"refs/heads/{name}:{merge}", rejected=_GET_THE_LATEST_FIRST,
+            "--no-signed", "--", target, f"refs/heads/{name}:refs/heads/{name}", rejected=_GET_THE_LATEST_FIRST,
         )
         return {"shared": count}
 
