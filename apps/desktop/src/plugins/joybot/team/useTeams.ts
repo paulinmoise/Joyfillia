@@ -26,10 +26,13 @@ let teams: TeamAtWork[] = NONE
 const listeners = new Set<() => void>()
 let timer: null | ReturnType<typeof setInterval> = null
 
-/** The teams among the Missions that are not finished. */
+/**
+ * The teams among the Missions that are not finished, and a stopped one while a worker's copy is still
+ * there: its pane is where the Owner throws that copy away (ledger, 21 November 2026, kept copies).
+ */
 export function teamsOf(lines: readonly MissionLine[]): TeamAtWork[] {
   return lines.flatMap(line =>
-    line.team && !isFinished(line.mission.state)
+    line.team && (!isFinished(line.mission.state) || line.team.workers.some(worker => worker.copyEnded === null))
       ? [{ missionId: line.mission.id, workspaceId: line.mission.workspaceId, lead: line.mission.lead, sentence: line.mission.sentence, team: line.team }]
       : []
   )
