@@ -107,6 +107,27 @@ Each of these is shown by a test, and the first two also on the real board. The 
   - The dispatcher's limit on Tasks at once counts per board, so two boards may run twice as many.
   - 022's offline harness had no 15 s limit, which is why it did not see this.
 
+### Send back 1: stopped on condition 2 (21 November 2026)
+
+- **Status: stopped**, before any code was committed, because of condition 2 of ruling `eb6aaa56fe`: cmd.exe cannot pass some of the required arguments intact. Taking back slice 1 is staged in `plan.py` and `guard.py` but not committed. Nothing else was changed.
+- **How it was tested:** `%TEMP%\j023\cmdproto\proto.py` writes a `.cmd` starter in the planned form (`setlocal DisableDelayedExpansion`, `goto` rather than brackets, `"<real>" %*`) and starts it the way the engine does: `subprocess.Popen([starter, "app-server", *args])`. The stand-in program is Python running a folder called `app-server` that prints its `sys.argv`. Each case was run with and without the board flag.
+- **Passed intact:** spaces; brackets; `(paren)`; `100%`; `50% & 60%`; `wow!`; the empty string; `a"b`; `tail\`; `q "x" y`; the engine's `writable_roots=["D:/VIBE CODING/(a)/b"]` and `...HERMES_DELEGATED_CHILD=""`.
+- **Broken:**
+  - **`&` inside quotes**, when the argument holds quotes of its own: `say "hi & bye"`, `"a & b"`, and the engine's own `...HERMES_KANBAN_DB="D:/VIBE CODING/x & y/kanban.db"`. The line is cut at the `&` and the rest runs as a second command: `'y' is not recognized as an internal or external command`. Python writes `"` inside an argument as `\"`, and cmd.exe does not read `\` as an escape, so it loses track of what is quoted.
+  - **`%PATH%`**: cmd.exe replaces it with the PATH's value.
+  - **`a^b`** arrives as `ab`.
+  - **`x&y`** (no space, so Python does not quote it) is cut at the `&`.
+- **What this means:** the only free text the engine puts on a board Task's line is the data folder's path, in the board file's path and the board folder. If that path holds `&`, `^`, `%NAME%` or similar, the program would get a broken setting. Worse, a name like `x & program & y` would run `program`. Today's data folder holds none of these. `main`'s `reads-only.cmd` passes `%*` the same way, but no Session puts free text on the line.
+- **Found meanwhile (answers to conditions 1 and 4, not yet in code):**
+  - **No heartbeat needed.** The dispatcher extends the claim of a running Task whose worker is still alive, unless its heartbeat is older than 1 h (`kanban_db.py:2361-2369`). During a plan turn the worker keeps its heartbeat fresh by itself on every event from the program (`agent/codex_runtime.py:467` → `agent/activity_tracking.py:77-80`). So only `kanban_complete` and `kanban_block` are needed.
+  - **Hooks differ if the tools are called directly.** The engine's server calls tools through `model_tools.handle_function_call`, which runs the plugins' `pre_tool_call` and `post_tool_call` (`model_tools.py:966-985`). Plugin discovery runs on `import model_tools` (`:163`). Joyfillia's `before_tool` acts on `kanban_complete`: it refuses it for a stopped Mission, a reached Budget and a read-only Agent (`guard.py:639-652`), and it looks at the hidden history. Calling the registry directly would skip all of that. Plan: the small server imports `model_tools` on its first tool call, not at start, and calls `handle_function_call` exactly as the engine's server does. Start stays fast; only the first call waits for the import, within the 600 s tool limit.
+- **Your two answers are noted for the build:** (a) `reads-only.cmd` and `test_plan.py:429` stay unchanged; (b) `test_api.py:1370` plus one monkeypatch line.
+- **Options (the orchestrator decides):**
+  1. **Recommended:** keep the `.cmd` starter and refuse openly. Before a board Task's turn, the guard checks the board file's path and the board folder (the only free text the engine puts on the line). If either holds a character cmd.exe cannot pass (`& | < > ^ % ! "`, brackets, control characters), the turn does not start and the Owner sees a sentence saying the data folder's name holds a character the plan cannot pass. The starter itself also refuses to be written for a program path or server path with any of them. The stand-in test pins both sides: the cases above that cmd.exe passes arrive intact; the ones it breaks are refused before any launch, never started.
+  2. **Starter as a real program**, not a script: needs a compiler or a new dependency. Not available without the Owner's yes.
+  3. **Settings by Task folder** (`CODEX_HOME`): rejected in the approach, because the sign-in would drift.
+- **Commands:** `python %TEMP%\j023\cmdproto\proto.py` → the results above (24 OK, 12 BAD lines, 6 broken arguments × 2 flags). No test suite was run in this round.
+
 ## Verification
 
 (The orchestrator writes this.)
