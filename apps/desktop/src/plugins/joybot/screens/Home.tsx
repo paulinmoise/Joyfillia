@@ -53,7 +53,7 @@ export function Home() {
   const paused = spend ? [...budgetReasons(spend, names), ...(unpriced ? [unpriced] : [])] : []
   const missions = useMissions()
   // A Mission only the Owner can move on: theirs to decide, failed, or one nobody could plan.
-  // A team also asks when its own Budget is used up, and its Chief of Staff speaks once for each worker that failed twice.
+  // A team also asks when its own Budget is used up, and its Chief of Staff speaks once for each worker that has stopped for good.
   const missionsNeeding = missions.lines.flatMap(line => asksOf(line, now.getTime()).map(ask => ({ line, ask })))
   const needing = requests.length + waiting.length + paused.length + missionsNeeding.length
   const company = useCompany()
@@ -297,7 +297,7 @@ function NeedsYou({
           {missions.map(({ ask, line }) =>
             ask.kind === 'problem' ? (
               <WaitingMission
-                headline={failedTwice(ask.problem.reason)(
+                headline={hasStopped(ask.problem.reason)(
                   chief?.name ?? shell.roster.chiefOfStaff.name,
                   agents.find(agent => agent.id === ask.problem.agent)?.name ?? ask.problem.agent,
                   ask.problem.title
@@ -354,9 +354,9 @@ function WaitingRequest({ answers, from, request }: { answers: Answers; from: Jo
   )
 }
 
-/** The Chief of Staff's words for a worker that failed twice, by why. A reason it does not know is said as a run that stopped. */
-function failedTwice(reason: string) {
-  const said = missionText.needsYou.failedTwice
+/** The Chief of Staff's words for a worker that has stopped for good, by why. A reason it does not know is said as a run that stopped. */
+function hasStopped(reason: string) {
+  const said = missionText.needsYou.stopped
 
   return reason === 'timed_out' || reason === 'could_not_start' ? said[reason] : said.crashed
 }
@@ -369,7 +369,7 @@ function budgetHeadline(line: MissionLine): string {
 }
 
 /** A Mission that is the Owner's to decide, or that cannot go on by itself. Its page is where the Owner acts.
- *  With `headline`, what it asks in other words: its own Budget, or the Chief of Staff on a worker that failed twice. */
+ *  With `headline`, what it asks in other words: its own Budget, or the Chief of Staff on a worker that has stopped for good. */
 function WaitingMission({ headline, lead, line }: { headline?: string; lead: MascotName; line: MissionLine }) {
   const { mission } = line
   const words = missionText.needsYou

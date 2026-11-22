@@ -585,16 +585,16 @@ describe('Home, a team in Needs you', () => {
     expect(hermes.goTo).toHaveBeenCalledWith('/mission?id=5')
   })
 
-  it('has the Chief of Staff say once that a worker failed twice, and not also that the Mission cannot go on', () => {
+  it('has the Chief of Staff say once that a worker has stopped, in words true after one try or two, and not also that the Mission cannot go on', () => {
     hermes.useAgents.mockReturnValue({ agents: STAFF.slice(0, 2), reach: 'ready' })
     listed([teamLine('failed', { problems: [{ position: 1, agent: 'frank', title: 'The pricing page', reason: 'crashed', ownerOnly: false }] })])
     render(<Home />)
 
     const card = needsCard()
-    const said = within(card).getAllByText(/Frank stopped twice/)
+    const said = within(card).getAllByText(/Frank has stopped/)
 
     expect(said).toHaveLength(1)
-    expect(said[0].textContent).toBe('Stella: Frank stopped twice on “The pricing page”. I can try it another way: give the job to another worker, or try it once more.')
+    expect(said[0].textContent).toBe('Stella: Frank has stopped on “The pricing page” and will not try again on its own. I can try it another way: give the job to another worker, or try it once more.')
     expect(within(card).queryByText('Mission 5 cannot go on: a Task failed')).toBeNull()
     expect(card.querySelector('[data-testid="waiting-face"]')?.getAttribute('data-face')).toBe('stella')
     expect(screen.getByText('One thing needs you. Everything else is moving.')).toBeTruthy()
@@ -613,8 +613,8 @@ describe('Home, a team in Needs you', () => {
     render(<Home />)
 
     const card = needsCard()
-    expect(within(card).getByText('Stella: Frank got stuck twice on “The pricing page”. I can try it another way: give the job to another worker, or cut it smaller.')).toBeTruthy()
-    expect(within(card).getByText('Stella: teta could not start twice on “The questions page”. Only you can fix this: teta’s key or plan sign-in does not work. Look at it on the AI accounts page.')).toBeTruthy()
+    expect(within(card).getByText('Stella: Frank got stuck on “The pricing page” and will not try again on its own. I can try it another way: give the job to another worker, or cut it smaller.')).toBeTruthy()
+    expect(within(card).getByText('Stella: teta could not start on “The questions page” and will not try again on its own. Only you can fix this: teta’s key or plan sign-in does not work. Look at it on the AI accounts page.')).toBeTruthy()
     expect(within(card).getAllByRole('button', { name: 'Open the Mission' })).toHaveLength(2)
   })
 

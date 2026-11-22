@@ -1220,7 +1220,7 @@ def _team(seen: Any, folders: dict | None = None, books: Any = None) -> dict | N
     """A team's Boss Session and its workers, each with its copy and how far it is. None for a Mission
     a Boss planned. Only how far each is: the words a worker handed back are on the Mission's page. A
     merged copy that was kept, for files its history leaves out, names them (`kept_files`). With the
-    Mission's books: its own Budget, and the workers that failed twice, for the Chief of Staff."""
+    Mission's books: its own Budget, and the workers that stopped for good, for the Chief of Staff."""
     if not any(kept.copy for kept, _ in seen.tasks):
         return None
     folder = (folders or {}).get(seen.mission.workspace_id)

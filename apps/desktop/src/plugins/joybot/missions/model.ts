@@ -46,8 +46,8 @@ export function needsOwner(line: Pick<MissionLine, 'mission'>, now?: number): bo
 }
 
 /** What one Mission asks of the Owner in Needs you, each on a line of its own (brief 027): the Chief of
- *  Staff once for each worker that failed twice, the team's own Budget when it is used up, and otherwise
- *  the Mission itself when only the Owner can move it on. A team whose workers failed twice is not also
+ *  Staff once for each worker that has stopped for good, the team's own Budget when it is used up, and otherwise
+ *  the Mission itself when only the Owner can move it on. A team whose workers stopped for good is not also
  *  said to be unable to go on: that would be a second line for the same failure. */
 export type Ask = { kind: 'budget' } | { kind: 'mission' } | { kind: 'problem'; problem: TeamProblem }
 

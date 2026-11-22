@@ -319,24 +319,24 @@ def ended(state: Any) -> bool:
 
 # ── problems go to the Chief of Staff (brief 027) ────────────────────────────
 
-FAILED_TWICE = ("crashed", "timed_out", "could_not_start")
-"""Why the engine parks a worker's Task after its second try: its run died, it got stuck, or it could not
-start. The engine tries a failed run once more by itself (`board.WORKER_TRIES`), so a parked Task has
-failed twice."""
+GIVEN_UP = ("crashed", "timed_out", "could_not_start")
+"""Why the engine parks a worker's Task for good: its run died, it got stuck, or it could not start. The
+engine tries a failed run once more by itself (`board.WORKER_TRIES`), but it parks a Task at its first
+failure when the error cannot pass (a key revoked, a model gone), so a parked Task failed once or twice."""
 OWNERS_TO_FIX = ("could_not_start",)
 """A program that cannot start is the Owner's to fix: a key or a plan's sign-in. The rest can be tried
 another way."""
 
 
 def problems(seen: Any) -> list[dict]:
-    """The team's workers that failed twice, in order, each once: what the Chief of Staff tells the Owner
+    """The team's workers that stopped and will not be tried again, in order, each once: what the Chief of Staff tells the Owner
     in Needs you. Worked out from the board each time it is read, never kept, so a worker never has two
     lines. A worker held back by a Budget is paused, not failed; one that asked for help said so itself."""
     found = []
     for kept, state in seen.tasks:
         if not kept.copy or kept.copy_ended is not None or state is None:
             continue
-        if state.status != "failed" or state.failed_reason not in FAILED_TWICE:
+        if state.status != "failed" or state.failed_reason not in GIVEN_UP:
             continue
         found.append({
             "position": kept.position, "agent": kept.agent, "title": kept.title, "reason": state.failed_reason,

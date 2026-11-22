@@ -133,14 +133,14 @@ export const missions = {
     noPlanYet: (n: number) => `Mission ${n} has no Plan yet`,
     budget: (n: number, budget: string) => `Mission ${n}’s Budget of ${budget} is used up: its workers wait`,
     budgetUnread: (n: number) => `Mission ${n}’s Budget cannot be read: its workers wait`,
-    /** The Chief of Staff on a team's worker that failed twice (brief 027): whether it can be tried another way, or what only the Owner can fix. */
-    failedTwice: {
+    /** The Chief of Staff on a team's worker that has stopped and will not be tried again (brief 027): whether it can be tried another way, or what only the Owner can fix. True after one try or two: the engine may park a worker at its first failure. */
+    stopped: {
       crashed: (chief: string, name: string, job: string) =>
-        `${chief}: ${name} stopped twice on “${job}”. I can try it another way: give the job to another worker, or try it once more.`,
+        `${chief}: ${name} has stopped on “${job}” and will not try again on its own. I can try it another way: give the job to another worker, or try it once more.`,
       timed_out: (chief: string, name: string, job: string) =>
-        `${chief}: ${name} got stuck twice on “${job}”. I can try it another way: give the job to another worker, or cut it smaller.`,
+        `${chief}: ${name} got stuck on “${job}” and will not try again on its own. I can try it another way: give the job to another worker, or cut it smaller.`,
       could_not_start: (chief: string, name: string, job: string) =>
-        `${chief}: ${name} could not start twice on “${job}”. Only you can fix this: ${name}’s key or plan sign-in does not work. Look at it on the AI accounts page.`
+        `${chief}: ${name} could not start on “${job}” and will not try again on its own. Only you can fix this: ${name}’s key or plan sign-in does not work. Look at it on the AI accounts page.`
     },
     open: 'Open the Mission'
   }

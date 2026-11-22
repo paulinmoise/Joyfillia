@@ -34,7 +34,7 @@ export interface TeamBudget {
   reached: boolean
 }
 
-/** A worker that failed twice, for the Chief of Staff's line in Needs you (brief 027). */
+/** A worker that has stopped and will not be tried again, for the Chief of Staff's line in Needs you (brief 027). */
 export interface TeamProblem {
   position: number
   agent: string
