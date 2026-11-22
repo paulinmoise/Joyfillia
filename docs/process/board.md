@@ -35,7 +35,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 026 | [A Boss on the plan can make a Plan](briefs/026-a-boss-on-the-plan-makes-a-plan.md) | Opus 5.5, high | local, own worktree | thr_9e7h5jihbp | sent back (1) | five checks in the brief, the real app | | |
 | 027 | [A Budget for one Mission, and problems to the Chief of Staff](briefs/027-a-budget-for-one-mission.md) | Opus 5.5, high | local, own worktree | thr_tcvrtkp4qi | reported | six checks in the brief, the real app | | |
 | 028 | [Security review of 026](briefs/028-review-a-boss-on-the-plan.md) | Sonnet 5.5, high | local, own worktree | thr_yg5vdsh8gj | reported | | |
-| 029 | [Security review of 027](briefs/029-review-a-budget-for-one-mission.md) | Sonnet 5.5, high | local, own worktree | | briefed | a finding list and a verdict | | |
+| 029 | [Security review of 027](briefs/029-review-a-budget-for-one-mission.md) | Sonnet 5.5, high | local, own worktree | thr_swmy9jcv6m | running | a finding list and a verdict | | |
 ## Scheduled jobs
 
 Every scheduled or triggered job that exists, with its prompt, schedule, model, and the day the Owner approved it. None exists.
