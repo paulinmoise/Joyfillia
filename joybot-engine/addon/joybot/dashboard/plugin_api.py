@@ -723,6 +723,16 @@ def _give_plan_starter(attach) -> None:
     plan = _part("plan")
     try:
         homes = [home for home in attach.agent_homes(_root()).values() if plan.on_plan(attach.read_settings(home))]
+    except Exception:
+        return
+    if homes:
+        try:
+            # Written again with the lock they have, so that the settings of an earlier version get today's,
+            # Joyfillia's small server for a Session among them (brief 026). What cannot be written stays.
+            plan.write_settings(_folder(), lock=plan.lock_of(_folder()) or plan.WORKS_IN_FOLDER)
+        except Exception:
+            pass
+    try:
         starter = plan.plan_starter_or_none(_folder()) if homes else None
     except Exception:
         return

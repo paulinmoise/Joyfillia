@@ -113,6 +113,16 @@ class BrainProvider(MemoryProvider):
                 self._problem("seen", error)
             on_agent_loaded(store, self._agent)
 
+    @classmethod
+    def serving(cls, home: Path, session: str) -> BrainProvider:
+        """One Agent's connection for a single call from Joyfillia's small server for a Session on the
+        plan (brief 026): bound as `initialize` binds it, without what loading an Agent does."""
+        provider = cls()
+        provider._agent = agent_id_for("", home)
+        provider._session = session or ""
+        provider._folder = brain_root(home) / ADDON_NAME
+        return provider
+
     def shutdown(self) -> None:
         if self._store is not None:
             self._store.close()
@@ -347,6 +357,31 @@ class BrainProvider(MemoryProvider):
                 )
         except Exception as error:
             self._problem("notes", error)
+
+
+def session_plan_call(args: dict[str, Any], *, home: str, session: str, root: Path) -> str:
+    """A Boss on the plan hands over its Plan through Joyfillia's small server (brief 026). The Agent is
+    the one whose folder the engine handed the plan's program (`home`), and only a hired Agent of `root`;
+    Joyfillia's guard is asked first, then the same code runs as for `mission_plan` on a key. Only words
+    come back."""
+    from uuid import uuid4
+
+    from . import guard
+
+    folder = guard.serve_session(home, root)
+    if folder is None:
+        return _refusal(guard.SESSION_CALL_UNCHECKED)
+    call_id = uuid4().hex
+    refused = guard.session_call_refusal(missions.PLAN_TOOL["name"], args, call_id, session=session)
+    if refused:
+        return _refusal(refused)
+    provider = BrainProvider.serving(folder, session)
+    try:
+        said = provider.handle_tool_call(missions.PLAN_TOOL["name"], args)
+    finally:
+        provider.shutdown()
+    guard.session_call_done(missions.PLAN_TOOL["name"], args, call_id, said, session=session)
+    return said
 
 
 def _names(workspaces: list[Workspace]) -> dict[int, str]:
