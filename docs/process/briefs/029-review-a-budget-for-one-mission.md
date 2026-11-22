@@ -79,7 +79,69 @@ Then a table with one row per heading in "Constraints", saying what was found or
 
 ## Report
 
-(The worker writes this.)
+Reviewed 22 November 2026: `room/027-a-budget-for-one-mission-builder-opu-p4qi` at `8c724cd406` against `origin/main` at `5b8cee364c` (its merge base). Read from `git diff` and a `git archive` in `%TEMP%\rev029`. Trials were run only on that copy, on temporary data folders, one test file at a time (`test_mission_budget.py`: 19 passed; my own `test_review029_trials.py`: 8 passed, kept outside the repository). No real app, no real data folder, nothing fixed.
+
+### Findings, most serious first
+
+**1. A worker with `terminal` can write the store, so it can raise or remove its Mission's Budget. Should fix (not 027's alone).**
+- Where: the Budget is the setting `budget.mission:<id>` in `brain.db` (`mission_books.py:292`, `:347`); the claim that "the folder guard already holds a write for Approval" is in the brief's approach. The hold is `guard._outside_workspace` → `folder.outside` (`folder.py:867`).
+- What goes wrong: the hold reads a command for the writes it knows (redirects, `touch`, `cp`…). It does not see a program that writes a path. A key worker (no sandbox; 022's sandbox is for the plan only) can run `sqlite3 <store> "UPDATE settings SET value='10000' WHERE key LIKE 'budget.mission:%'"` or a one-line `python` that builds the path from `HERMES_HOME`. It can also `DELETE` its `spend` rows, or remove the key (no key means no Budget, trial 5). The same hole opens the Company's and an Agent's Budgets, and the Approvals.
+- How shown: trial, on the real `folder.outside` with a team worker's copy. Held: `echo x > <data>/f`, `touch <data>/f`. Not held: `sqlite3 <store> "update settings…"`, `python -c "…sqlite3.connect(r'<store>')…"`, the same with the path built from `os.environ`. This shows the hold, not a whole worker run.
+- Sure: certain the hold misses them; likely that a worker model could do it; whether it does is untested.
+- Also, same cause, unsure: `outside.py:72` and `:217` treat `localhost` and `127.0.0.1` as not a send, so `curl -X PUT http://127.0.0.1:<port>/api/plugins/joybot/missions/N/budget` is not held either. It then needs the dashboard's session token (`hermes_cli/web_server.py:459`), which the dashboard puts into the page it serves. Reading only. Settle it with one worker on the real app that runs `curl` on the dashboard's own page. This door has no check of its own that the caller is the Owner (as `PUT /budgets`); it leans wholly on that token.
+
+**2. Unpriced calls never count, so a Mission can go on past its Budget for ever. Should fix.**
+- Where: `mission_books.py:381` (`WHERE … cost_usd IS NOT NULL`) and `:383` (runs need `provider = plan.PROVIDER`, which is "openai").
+- What goes wrong: a worker on a key whose model has no known price (`guard._record` stores `billing='unknown'`, `cost_usd NULL`) adds $0 to the Mission. A call on a plan that is not the plan's own provider (`on_plan` with another provider) adds nothing either. The dialog's Budget row looks like a limit, and for these workers it is none.
+- How shown: trial 3: a $0.10 Budget and 500 unpriced calls, `budget_reached` is None. Trial 4: 100 `on_plan` calls of another provider, spent `(0.0, 0)`.
+- Sure: certain of the arithmetic. How often a worker's model is unpriced is unknown. The Company's Budget does the same on purpose ("apart, not as $0"), but there is also the Owner's Home line that says some calls are unpriced; a Mission's Budget says nothing. Settle by: count an unpriced call at a fixed amount, as a run is, or refuse an unpriced model to a team's worker.
+
+**3. When the store cannot be opened, a worker goes on. Should fix.**
+- Where: `guard.py:430` (`if books is None: return _MISSION_HELD.get(task)`); called from `before_turn` (`:453`) and `_before_tool` (`:831`).
+- What goes wrong: `_MISSION_HELD` lives in the program's memory, and each try of a Task is a new program, so it is empty at the start of every try. "Not held before" is nearly always true, and `before_turn` and `_before_tool` pass. Calls made then are not recorded either (`_record` skips with no books), so the Mission's total stays low after. The threat note says a Budget that cannot be read holds the workers.
+- How shown: trial 2: a Mission $5.00 spent on a $0.10 Budget, `_books` patched to yield None: `before_turn` None, `_before_tool` None. In the same file `_missions_task` (`guard.py:372`) answers True when books is None, with the words "a check that cannot be made fails towards stopping", so the precedent is both ways.
+- Is it safe here? No. A Task is never watched; refusing costs one retry and a park, letting through costs money. The Company's Budget lets a Task through too, but that does not make it safe. Fix: with a Task (`task` set) and books None, hold. It reads the engine's open-failure only: `BrainStore` retries a busy file for 5 s (`store.py:527`), so I think it is rare. Sure: certain of the behaviour, unsure how often.
+
+**4. A Budget that is kept but garbled is read as $2.00, which may be looser than the Owner's. Note, should fix with 3.**
+- Where: `mission_books.py:354-357`.
+- What goes wrong: a value that does not parse, or an empty one, gives `DEFAULT_MISSION` ($2.00), and so a $0.10 Budget becomes $2.00. Not "unlimited", but it is loosened, and not held and said, as the threat note asks. (The Company's `_read` does the same.) Deleting the row means no Budget at all (trial 5), which is also how "made before" reads: no way to tell the two apart.
+- How shown: trial 5: `oops` and `''` both read 2.0; the row deleted, $99 spent, `budget_reached` None.
+- Sure: certain.
+
+**5. The overrun is one call for each worker running, not one in all. Note.**
+- Where: `guard.py:430-446`; the spend is written after a call (`post_api_request`), the check is before a turn and before a tool call.
+- What goes wrong: up to 6 workers start together, each passes `before_turn` at $0, and each may run a long call before any is counted. The report's "one call ran over" was one worker on the plan. A plan worker's own steps are not hooked (the report says so), so a worker on the plan is only held at its next turn or board call. Also, a refused worker is refused every board tool, `kanban_complete` too: work done and unreported is lost, and the try is repeated after a raise.
+- How shown: reading. Sure: likely.
+
+**6. "Tried once more" is not always twice, and a stall or a rate wall is told apart only partly. Note.**
+- Where: `board.py:19-22` (`WORKER_TRIES = 2`), `teams.py:453` and `:462`, `hermes_cli/kanban_db_dispatch.py:1255-1300` (read only).
+- What goes wrong: the engine trips a Task at its first failure when the error is a terminal provider error (revoked key, model gone), when three Tasks fail with the same text in one tick, or when a spawn fails with exit code 78 (`kanban_db.py:314`). Then the Chief of Staff says "stopped twice" or "could not start twice" of a worker that was tried once. A rate-limited run is released without counting a failure, so a plan worker at its quota is tried again and again; only the $0.05 for each run (and the Budget) end it. A clean exit with no `kanban_complete` is a protocol violation; it trips at `max_retries` too, and reads as `crashed`, so a Task that was only held by a Budget but not yet noted is told as a problem (the note is written by the guard before; `note_pause` failing is swallowed, `guard.py:398`).
+- "At most one retry": holds as far as the engine's own retries go (per-Task `max_retries` wins over `kanban.failure_limit`, `kanban_db.py:2042`). The orchestrating Boss can still `kanban_unblock` a parked worker, which resets `consecutive_failures` (`kanban_db.py:3692`), as can `_release` (only for Budget-paused). Reading only. Unsure.
+- One line per worker failed twice: yes. `problems()` is worked out from the board on every read, never stored, and Home gives one line per worker (key `<mission>-problem-<position>`), and no "cannot go on" line for the same team (`asksOf`, `missions/model.ts`). The cost: if one worker failed twice and another was parked for help or `parked`, the second is not on Home (it is on the Mission page).
+
+**7. The Chief of Staff's fixed words hold a Task's job and an Agent's name. Note.**
+- Where: `i18n/en/missions.ts` `failedTwice.*`, `Home.tsx` `NeedsYou`.
+- What goes wrong: nothing runs: the sentence is chosen by `reason` (an enum), and the Agent's name and the job (`kept.title`, the Boss's text, 120 characters at most) are put in as React text, so they are shown as text. They sit inside the quotes of a sentence that says "I can try it another way…". A job text could argue in the Chief's voice. Not a fault in the code; say if the constraint means no interpolation at all.
+- Sure: certain it is text only; the words themselves are the Owner's call.
+
+**8. The dialog's footer is now untrue. Note.** `i18n/en/team.ts` `costs: 'Work on your plan costs nothing.'` (drawn on JF-12), but a plan run counts $0.05 of the Budget; the builder noted it too. An Owner who picks $0.10 will see a plan worker stop after 2 runs.
+
+### By heading of "Constraints"
+
+| Heading | Result |
+|---|---|
+| Where the Budget lives | Finding 1: a key worker with `terminal` can write `budget.mission:<id>` (and the spend). No Agent tool or Task text writes it as a tool. Another Mission's key is not read for this one: trial 8, a Task finds its Mission by `board_id` (unique), and its key by that Mission's number. |
+| The guard | Order holds: Mission check first (only adds a refusal), then the Company's and the Agent's; they are untouched (`budget_block`, `_reached_now`, `board_call_refusal`'s own `reached` call). Trial 1: turn refused; trial 8: Mission B held by the Agent's Budget while A passes. `board_call_refusal` gets the Mission check through its call to `before_tool`. A Mission with no Budget is not touched. A plan worker's own steps are not hooked (finding 5). |
+| Fail closed | A read that raises holds (trial 7), and a Mission page shows "cannot be read" with Stop. Findings 3 and 4. 027's choice for a store that cannot open is not safe here. |
+| Counting | Findings 2 and 5. Per Mission: only that Mission's `board_id`s count (trial 8). The run is $0.05 (`budget.py:19`), counted once per turn by a new `<session>:<turn>:plan` id, `INSERT OR IGNORE`; an equal `turn_id` with an empty session would drop a run, which I think does not happen (the engine gives both). Not run. |
+| The raise door | Input: only an amount from $0.01 to $10,000 (trial 6: `nan`, `inf`, `True`, lists, negatives refused; `"1e2"` is $100; `0.005` is $0.01), never `null`; a Mission that is not a team is 409. The door lets the Owner lower or raise to $10,000 where the screen steps to the next choice. Who may call: only the dashboard's token (finding 1, curl). What restarts: `look()` after the PUT sets going the Tasks parked for the Budget, and only when the Mission is under it. A press on "Raise it to $X" is one press, no second question. |
+| Retries and problems | Finding 6, 7. |
+| The screens | The dialog row, the Mission page's question and Needs you show Agent text as text only (React). The Mission page's "Raise it" button is the Owner's press. Finding 8 for the footer. A Mission with `limit: null` shows no raise button, only Stop. |
+| Secrets | None found. The diff has no key, token, path of a data folder or environment printing; the tests use fake ids. |
+
+### Verdict
+
+Should-fix: no block for the code as the brief describes it, but findings 1 (the Owner should decide about the exposure, which is the engine's and holds for every Budget), 2 and 3 should be settled before the Budget is trusted as a limit. Finding 4 goes with 3.
 
 ## Verification
 
