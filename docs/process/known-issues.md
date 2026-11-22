@@ -232,3 +232,10 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Symptom:** after a worker stops, the Chief of Staff's line in Needs you says it can "give the job to another worker, or try it once more", but no button does either.
 - **Cause:** "Try again" was not drawn, so it was not built (ledger, 22 November 2026).
 - **Fix:** none yet; the Owner can ask the Chief of Staff in a Session. A "Try again" button waits for a drawing.
+
+## The app runs elevated on this computer (22 November 2026, brief 031)
+
+- **Symptom:** the engine's gateway runs at High integrity (as administrator). A Workspace's `.git` it made is owned by Administrators, so git run at Low refuses it as "dubious ownership" unless told `safe.directory`.
+- **Cause:** the app, or the shell that starts it, runs as administrator on this computer.
+- **Fix:** none yet. The Owner's app should run as a normal user; a release must not need elevation. 031's review must check that `safe.directory` is never set to `*` for an Agent's git, because that turns off a guard against a planted history.
+- **Spot it early:** "dubious ownership" from git in an Agent's command.
