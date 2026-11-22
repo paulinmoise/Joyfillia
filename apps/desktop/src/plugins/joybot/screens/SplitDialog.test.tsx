@@ -95,7 +95,7 @@ describe('SplitDialog', () => {
     expect(select('Frank', 'How hard Frank thinks').value).toBe('through')
     expect(select('Shema', 'How hard Shema thinks').value).toBe('quickly')
     expect(startButton().textContent).toBe('Start 3 workers')
-    expect(screen.getByText('Work on your plan costs nothing.')).toBeTruthy()
+    expect(screen.getByText('Work on your plan counts as $0.05 a run against this Budget.')).toBeTruthy()
   })
 
   it('shows nothing it cannot keep yet: no switch for reports yet', () => {
@@ -323,10 +323,10 @@ describe('SplitDialog, the Mission’s Budget', () => {
     expect(team.teamApi.start.mock.calls[0][0].budget).toBe(0.1)
   })
 
-  it('keeps the footer as drawn, with no note of its own', () => {
+  it('says in its footer that work on the plan counts against this Budget, as the Owner approved, and no longer that it costs nothing', () => {
     show()
 
-    expect(screen.getByText('Work on your plan costs nothing.')).toBeTruthy()
-    expect(screen.queryByText(/counts as/)).toBeNull()
+    expect(screen.getByText('Work on your plan counts as $0.05 a run against this Budget.')).toBeTruthy()
+    expect(screen.queryByText(/costs nothing/)).toBeNull()
   })
 })
