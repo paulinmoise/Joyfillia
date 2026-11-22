@@ -193,7 +193,7 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Fix:** none yet. The wall is a warning, not a lock; the copies and the hold on a worker's copy are the lock. A later step could require `.git` to be a folder and check that it is the same one the team started with.
 - **Spot it early:** a team's card that stops showing other workers' changes in the middle of a Mission.
 
-## A Boss on the plan cannot make a Plan (21 November 2026)
+## A Boss on the plan cannot make a Plan (21 November 2026; fixed 22 November 2026, brief 026)
 
 - **Symptom:** a Mission whose Boss is on the plan (Stella, Mission 24) never gets a Plan. The Boss says the planning tool is not available in this session.
 - **Cause:** on the plan, an Agent gets only the engine's fixed list of tools through its tool server. Joyfillia's own tools, such as `mission_plan`, are not on that list. Seen by 023 on the real app.
@@ -205,3 +205,24 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Symptom:** `test_history_online.py::test_send_back_1_finding_2_a_sign_in_window_never_opens_and_the_refusal_comes_at_once` fails with about 16 s against its 10 s.
 - **Cause:** the computer was loaded: the real app and a plan turn ran during the full suite. Alone, the file passes (103 passed).
 - **Fix:** none. Run the full suite with nothing else running; re-run the file alone before calling it a failure.
+
+## The board's small server can start slowly under load (22 November 2026)
+
+- **Symptom:** none seen yet. Brief 026 timed 023's board server at 26.7 s to answer, while the computer was loaded; a plan turn has 15 s to start.
+- **Cause:** the board server loads the engine's server library and tool layer; a server on the standard library alone answered in under 0.4 s.
+- **Fix:** none yet; to be briefed: the board server on the standard library, as 026's.
+- **Spot it early:** a board Task on the plan failing with `thread/start timed out after 15s`.
+
+## A Helper on the plan would act as its parent (22 November 2026)
+
+- **Symptom:** none seen. Found by review 028.
+- **Cause:** the plan's small server (026) learns its Agent from the folder the engine hands it, and cannot tell a Helper from the Agent that started it. Today no Helper can run on the plan: `delegate_task` is not offered on the plan, and a key Agent's Helper is never put on the plan. A hand-edited `openai_runtime`, or a `delegation.provider` setting, could change that.
+- **Fix:** none needed today. If Helpers ever run on the plan, the server must refuse them.
+- **Spot it early:** an Agent's settings naming the plan for its Helpers.
+
+## An Agent's script can write Joyfillia's own store (22 November 2026, review 029)
+
+- **Symptom:** none seen. Found by review 029 with a trial on the real folder rule.
+- **Cause:** an Agent on a key with the terminal can run `sqlite3` or a `python -c` line that writes the store in the data folder. The reader of commands holds redirects and plain file commands outside the Workspace, but cannot see inside a script. So such an Agent could raise or remove a Budget (the Company's, an Agent's or a Mission's), or delete its own spend. Agents on the plan cannot: their sandbox allows no write there (023, 025).
+- **Fix:** none yet. A reader rule cannot close it, because a script can build any path. It needs the data folder shut to Agents' programs by Windows itself, or every Agent's terminal in a sandbox. That is a design choice for the Owner (ledger, "Open").
+- **Spot it early:** spend that drops, or a Budget that changes without the Owner's press.

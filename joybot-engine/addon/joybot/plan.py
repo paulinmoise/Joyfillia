@@ -392,11 +392,85 @@ def write_settings(addon_folder: Path, *, lock: str = WORKS_IN_FOLDER) -> Path:
     # The file is Joyfillia's alone and is written whole each time: whatever the program added to it
     # by itself (a folder it was told to trust, a switch it turned) is gone again.
     tables = [_NO_APPS, _NO_SKILLS, *([_WINDOWS_LOCK] if _on_windows() else [])]
+    if session_server(addon_folder).is_file():
+        tables.append(_session_server_table(addon_folder))
     (folder / "config.toml").write_text("\n\n".join([_NEVER_ASKS, *tables]) + "\n", encoding="utf-8")
     report = migrate({}, codex_home=folder, discover_plugins=False, default_permission_profile=lock)
     if report.errors or not report.written:
         raise OSError("The settings of the plan's program could not be written.")
     return folder
+
+
+SESSION_SERVER = "joyfillia"
+"""The name of Joyfillia's small server for a Session on the plan in the program's settings (brief 026)."""
+_SESSION_PASSED_ON = ["HERMES_HOME", "HERMES_SESSION_ID", BOARD_TASK_ENV]
+"""What the program hands the small server from its own environment, by name: the Agent's folder and
+the Session the engine started it for, and the board Task's flag. Nothing else."""
+
+
+def session_server(addon_folder: Path) -> Path:
+    """The small server for a Session on the plan, as the installer places it in the data folder: the
+    same for every Agent's copy of the add-on, like `board_server`."""
+    return board_server(addon_folder).with_name("plan_session_server.py")
+
+
+def _session_server_entry(addon_folder: Path, command: str, pythonpath: str | None) -> dict:
+    """The small server's settings for the program. It is started as the engine's own server is, by the
+    engine's Python with the same `PYTHONPATH`, and the program waits for it (it answers in well under a
+    second). It may offer `mission_plan` alone, which runs without asking: on a key that call is never
+    asked either, and under `approval_policy = "never"` a call that would ask is refused."""
+    return {
+        "command": command,
+        "args": ["-P", session_server(addon_folder).as_posix()],
+        "env_vars": list(_SESSION_PASSED_ON),
+        **({"env": {"PYTHONPATH": pythonpath}} if pythonpath else {}),
+        "enabled_tools": ["mission_plan"],
+        "required": True,
+        "startup_timeout_sec": 10.0,
+        "tool_timeout_sec": 120.0,
+        "tools": {"mission_plan": {"approval_mode": "approve"}},
+    }
+
+
+def _session_server_table(addon_folder: Path) -> str:
+    """`_session_server_entry` as the settings file's text, with the values the engine's writer gives its
+    own server (`sys.executable`, `PYTHONPATH`)."""
+    import sys
+
+    entry = _session_server_entry(addon_folder, sys.executable, os.environ.get("PYTHONPATH") or None)
+    text = json.dumps  # a JSON string is a TOML string
+    lines = [
+        "# Written by Joyfillia. Its own small server, so that a Boss on the plan can hand over its Plan (brief 026).",
+        f"[mcp_servers.{SESSION_SERVER}]",
+        f"command = {text(entry['command'])}",
+        f"args = [{', '.join(text(word) for word in entry['args'])}]",
+        f"env_vars = [{', '.join(text(name) for name in entry['env_vars'])}]",
+        *([f"env = {{ PYTHONPATH = {text(entry['env']['PYTHONPATH'])} }}"] if "env" in entry else []),
+        f"enabled_tools = [{', '.join(text(tool) for tool in entry['enabled_tools'])}]",
+        "required = true",
+        f"startup_timeout_sec = {entry['startup_timeout_sec']}",
+        f"tool_timeout_sec = {entry['tool_timeout_sec']}",
+        "",
+        f"[mcp_servers.{SESSION_SERVER}.tools.mission_plan]",
+        'approval_mode = "approve"',
+    ]
+    return "\n".join(lines)
+
+
+def _session_server_as_written(addon_folder: Path, servers: dict) -> bool:
+    """Whether the small server is absent, or there exactly as Joyfillia writes it beside the engine's,
+    with its file still in the data folder: the program waits for it, and a file that is gone would stop
+    every Session with the engine's own error instead of Joyfillia's words."""
+    if SESSION_SERVER not in servers:
+        return True
+    if not session_server(addon_folder).is_file():
+        return False
+    engine = servers.get("hermes-tools") if isinstance(servers.get("hermes-tools"), dict) else {}
+    command = engine.get("command")
+    env = engine.get("env") if isinstance(engine.get("env"), dict) else {}
+    return isinstance(command, str) and servers[SESSION_SERVER] == _session_server_entry(
+        addon_folder, command, env.get("PYTHONPATH") or None
+    )
 
 
 _NEVER_ASKS = (
@@ -470,7 +544,8 @@ def shut_in(addon_folder: Path) -> bool:
         and features.get("apps") is False
         and all(features.get(switch) is False for switch in _SWITCHED_OFF)
         and skills.get("include_instructions") is False
-        and set(servers) <= {"hermes-tools"}
+        and set(servers) <= {"hermes-tools", SESSION_SERVER}
+        and _session_server_as_written(addon_folder, servers)
         and not kept.get("plugins")
         and (not _on_windows() or windows.get("sandbox") in ("unelevated", "elevated"))
     )
