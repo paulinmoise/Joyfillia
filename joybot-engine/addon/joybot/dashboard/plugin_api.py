@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import ipaddress
 import json
 import os
 import sys
@@ -22,7 +23,8 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from starlette.requests import HTTPConnection
 
 _ADDON_DIR = Path(__file__).resolve().parent.parent
 _PACKAGE = "joybot_owner_api"
@@ -174,7 +176,33 @@ def _agent_list(value: Any, what: str) -> list[str]:
     return value
 
 
-router = APIRouter()
+ONLY_FROM_THE_APP = "Joyfillia's own settings can be changed only from the app."
+
+
+def _from_the_app(conn: HTTPConnection) -> None:
+    """Every route: a program on this computer below Windows' Medium level is refused (review 032). An Agent's
+    command runs at Low, and the engine hands its own sign-in to programs on this computer; the app is Medium.
+    The caller is found from the connection itself, never from anything it sent. One on this computer that
+    cannot be found is refused. Another computer is left to the engine's own sign-in. A caller with no network
+    address (the tests' own client) cannot be a program at Low."""
+    if os.name != "nt":
+        return
+    client, server = conn.scope.get("client"), conn.scope.get("server")
+    if not client or not server:
+        raise HTTPException(status_code=403, detail=ONLY_FROM_THE_APP)
+    try:
+        caller = ipaddress.ip_address(client[0])
+    except ValueError:
+        return
+    caller = getattr(caller, "ipv4_mapped", None) or caller
+    if not caller.is_loopback and str(caller) != server[0]:
+        return
+    level = _part("low").caller_level((str(caller), int(client[1])), (str(server[0]), int(server[1])))
+    if level is None or level < _part("low").MEDIUM:
+        raise HTTPException(status_code=403, detail=ONLY_FROM_THE_APP)
+
+
+router = APIRouter(dependencies=[Depends(_from_the_app)])
 
 
 @router.get("/health")

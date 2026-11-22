@@ -623,3 +623,103 @@ def test_a_whole_command_runs_at_low_in_a_copy_of_gits_shell(stand_in, plain_tmp
     assert result.stdout.strip().splitlines()[-1].replace("\\", "/").lower().endswith("/workspace/sub")
     with closing(sqlite3.connect(data / "store.db")) as conn, conn:
         assert conn.execute("select v from budget").fetchone() == (5,)
+
+
+# ── lint and language servers off for a key Agent (review 032) ───────────────
+
+
+@pytest.fixture
+def unwrapped(monkeypatch):
+    """The engine's lint class as it comes, put back after the test however the add-on wrapped it."""
+    from tools.file_operations_lint import LintMixin
+
+    for name in guard.LINT_PARTS:
+        original = getattr(LintMixin, name)
+        monkeypatch.setattr(LintMixin, name, getattr(original, "__wrapped__", original))
+    return LintMixin
+
+
+class _Ops:
+    """Stands in for the engine's file operations: a shell it must never be asked to use."""
+
+    def __init__(self):
+        self.ran: list[str] = []
+        self.env, self.cwd = None, "."
+
+    def _exec(self, command, **_kwargs):
+        self.ran.append(command)
+        raise AssertionError("a program was started")
+
+
+def test_the_engine_names_the_wrap_relies_on_are_there():
+    """Runtime wrap, not an edit: if an engine update renames these, this test fails and the writes of key
+    Agents are refused (see the next tests) until the wrap is brought up to date."""
+    import inspect
+
+    from tools import file_operations_lint as lint
+
+    assert guard.LINT_PARTS == ("_check_lint", "_lsp_service")
+    assert list(inspect.signature(lint.LintMixin._check_lint).parameters) == ["self", "path", "content"]
+    assert list(inspect.signature(lint.LintMixin._lsp_service).parameters) == ["self"]
+    # Every language-server use of the write tools goes through `_lsp_service`, and only it starts one.
+    source = inspect.getsource(lint)
+    assert source.count("get_service()") == 1
+    assert "get_service()" in inspect.getsource(lint.LintMixin._lsp_service)
+
+
+def test_a_key_agents_write_starts_no_linter_and_no_language_server(key_agent, unwrapped):
+    assert guard.wrap_lint() is True
+    ops = _Ops()
+    for path in ("app.js", "app.ts", "main.go", "lib.rs"):
+        result = unwrapped._check_lint(ops, path, content="x")
+        assert result.skipped is True
+    assert ops.ran == []
+    assert unwrapped._lsp_service(ops) is None
+
+
+def test_a_key_agents_json_is_still_checked_in_process(key_agent, unwrapped):
+    assert guard.wrap_lint() is True
+    result = unwrapped._check_lint(_Ops(), "data.json", content="{not json")
+    assert result.success is False and not result.skipped
+
+
+def test_an_agent_on_the_plan_keeps_the_engines_checks(key_agent, unwrapped, monkeypatch):
+    seen: list[str] = []
+    monkeypatch.setattr(unwrapped, "_check_lint", lambda self, path, content=None: seen.append(path))
+    monkeypatch.setattr(unwrapped, "_lsp_service", lambda self: seen.append("lsp"))
+    assert guard.wrap_lint() is True
+    monkeypatch.setattr(guard, "_thinks_on_plan", lambda: True)
+    unwrapped._check_lint(_Ops(), "app.js")
+    unwrapped._lsp_service(_Ops())
+    assert seen == ["app.js", "lsp"]
+
+
+def test_wrapping_twice_wraps_once(key_agent, unwrapped):
+    assert guard.wrap_lint() is True
+    first = unwrapped._check_lint
+    assert guard.wrap_lint() is True
+    assert unwrapped._check_lint is first
+
+
+@pytest.mark.parametrize("tool", ["write_file", "patch"])
+def test_a_key_agents_write_is_refused_when_the_checks_cannot_be_switched_off(key_agent, monkeypatch, tool):
+    monkeypatch.setattr(guard, "wrap_lint", lambda: False)
+    answer = guard.before_tool(tool_name=tool, args={"path": "a.txt", "content": "x"}, tool_call_id="c1", session_id="s1")
+    assert answer == {"action": "block", "message": guard.LINT_UNWRAPPED}
+
+
+def test_the_add_on_wraps_the_checks_when_it_loads(unwrapped):
+    class Ctx:
+        def register_hook(self, name, callback, **_options):
+            pass
+
+        def register_memory_provider(self, provider):
+            pass
+
+        def register_middleware(self, kind, callback):
+            pass
+
+    from conftest import load_addon
+
+    load_addon().register(Ctx())
+    assert all(getattr(getattr(unwrapped, name), guard.LINT_WRAPPED, False) for name in guard.LINT_PARTS)

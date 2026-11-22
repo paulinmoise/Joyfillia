@@ -312,6 +312,81 @@ def label_medium(folder: str | Path) -> bool:
     return _icacls(str(folder), "/setintegritylevel", "(OI)(CI)medium")
 
 
+# ── who is calling (review 032) ───────────────────────────────────────────────
+
+MEDIUM = 0x2000
+"""Windows' Medium integrity level: the Owner's own programs, the app among them. An Agent's command is Low."""
+
+
+def caller_level(client: tuple[str, int], server: tuple[str, int]) -> int | None:
+    """Windows' integrity level of the program on this computer at the other end of a TCP connection: found
+    from the connection's addresses (the IPv4 table of connections and their processes) and that program's
+    token. None where it cannot be found: another address family, a program gone, a token it may not read."""
+    import ctypes
+    import socket
+    from ctypes import wintypes as w
+
+    try:
+        client_addr, server_addr = (int.from_bytes(socket.inet_aton(host), "little") for host, _ in (client, server))
+    except (OSError, TypeError, ValueError):
+        return None
+
+    class Row(ctypes.Structure):
+        _fields_ = [("state", w.DWORD), ("local_addr", w.DWORD), ("local_port", w.DWORD),
+                    ("remote_addr", w.DWORD), ("remote_port", w.DWORD), ("pid", w.DWORD)]
+
+    iphlpapi = ctypes.WinDLL("iphlpapi")
+    size = w.DWORD(0)
+    iphlpapi.GetExtendedTcpTable(None, ctypes.byref(size), False, 2, 5, 0)  # AF_INET, TCP_TABLE_OWNER_PID_ALL
+    table = ctypes.create_string_buffer(size.value + 4096)  # room for connections opened meanwhile
+    size = w.DWORD(len(table))
+    if iphlpapi.GetExtendedTcpTable(table, ctypes.byref(size), False, 2, 5, 0):
+        return None
+    rows = ctypes.cast(ctypes.addressof(table) + ctypes.sizeof(w.DWORD), ctypes.POINTER(Row))
+    for i in range(w.DWORD.from_buffer(table).value):
+        row = rows[i]
+        ports = (socket.ntohs(row.local_port & 0xFFFF), socket.ntohs(row.remote_port & 0xFFFF))
+        if (row.local_addr, ports[0], row.remote_addr, ports[1]) == (
+                client_addr, client[1], server_addr, server[1]):
+            return _process_level(row.pid)
+    return None
+
+
+def _process_level(pid: int) -> int | None:
+    import ctypes
+    from ctypes import wintypes as w
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32.OpenProcess.restype = w.HANDLE
+    kernel32.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+    kernel32.CloseHandle.argtypes = [w.HANDLE]
+    advapi32.OpenProcessToken.argtypes = [w.HANDLE, w.DWORD, ctypes.POINTER(w.HANDLE)]
+    advapi32.GetTokenInformation.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD, ctypes.POINTER(w.DWORD)]
+    advapi32.GetSidSubAuthorityCount.restype = ctypes.POINTER(ctypes.c_ubyte)
+    advapi32.GetSidSubAuthorityCount.argtypes = [ctypes.c_void_p]
+    advapi32.GetSidSubAuthority.restype = ctypes.POINTER(w.DWORD)
+    advapi32.GetSidSubAuthority.argtypes = [ctypes.c_void_p, w.DWORD]
+    process = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not process:
+        return None
+    token = w.HANDLE()
+    try:
+        if not advapi32.OpenProcessToken(process, 0x0008, ctypes.byref(token)):  # TOKEN_QUERY
+            return None
+        needed = w.DWORD(0)
+        advapi32.GetTokenInformation(token, 25, None, 0, ctypes.byref(needed))  # TokenIntegrityLevel
+        info = ctypes.create_string_buffer(max(needed.value, 1))
+        if not needed.value or not advapi32.GetTokenInformation(token, 25, info, needed, ctypes.byref(needed)):
+            return None
+        sid = ctypes.c_void_p.from_buffer(info).value
+        return advapi32.GetSidSubAuthority(sid, advapi32.GetSidSubAuthorityCount(sid).contents.value - 1).contents.value
+    finally:
+        if token:
+            kernel32.CloseHandle(token)
+        kernel32.CloseHandle(process)
+
+
 # ── the launcher (run as a script) ────────────────────────────────────────────
 
 

@@ -789,6 +789,52 @@ def _shut_at_low() -> bool:
         return True
 
 
+LINT_PARTS = ("_check_lint", "_lsp_service")
+"""The engine's two doors to the programs that check a written file (`tools/file_operations_lint.py`)."""
+LINT_WRAPPED = "_joyfillia_low_wrap"
+LINT_OFF = "Not checked: Joyfillia starts no program on an Agent's files outside the safe level."
+LINT_UNWRAPPED = ("Joyfillia could not switch off the engine's checks of written files, so this file was not "
+                  "written. Nothing was changed.")
+_WRITERS = frozenset({"write_file", "patch"})
+
+
+def wrap_lint() -> bool:
+    """For an Agent whose commands start at Low, `write_file` and `patch` start no linter and no language
+    server (review 032 of brief 031): those programs run at the engine's own level and read the Workspace, an
+    Agent's project settings and packages included. In-process checks (JSON, YAML, TOML, Python syntax) start
+    nothing and stay on.
+
+    A runtime wrap of the engine's class, made when the add-on loads, not an edit of the engine. After an
+    engine update that renames these parts, the wrap cannot be made: the writes of key Agents are refused
+    (`before_tool`) and the add-on's tests name the parts that moved. False when it cannot be made."""
+    import functools
+
+    try:
+        from tools import file_operations_lint as lint
+
+        mixin = lint.LintMixin
+        check, service = (getattr(mixin, name) for name in LINT_PARTS)
+        in_process, result = lint.LINTERS_INPROC, lint.LintResult
+    except Exception as error:
+        _note("switch off the checks of written files", error)
+        return False
+
+    def check_lint(self, path, content=None):
+        if os.path.splitext(str(path))[1].lower() not in in_process and _shut_at_low():
+            return result(skipped=True, message=LINT_OFF)
+        return check(self, path, content)
+
+    def lsp_service(self):
+        return None if _shut_at_low() else service(self)
+
+    for name, original, wrapper in (("_check_lint", check, check_lint), ("_lsp_service", service, lsp_service)):
+        if not getattr(original, LINT_WRAPPED, False):
+            functools.update_wrapper(wrapper, original)
+            setattr(wrapper, LINT_WRAPPED, True)
+            setattr(mixin, name, wrapper)
+    return True
+
+
 def _not_run(words: str) -> str:
     return json.dumps({"error": words}, ensure_ascii=False)
 
@@ -972,6 +1018,8 @@ def _before_tool(**kwargs: Any) -> dict | None:
         if tool_name in low_rules.SHUT_TOOLS and _shut_at_low():
             # They run an Agent's code or clicks outside the terminal, where the data folder is not shut.
             return {"action": "block", "message": low_rules.tool_off(str(tool_name))}
+        if tool_name in _WRITERS and _shut_at_low() and not wrap_lint():
+            return {"action": "block", "message": LINT_UNWRAPPED}
         handed_to = handoff(tool_name, kwargs.get("args"))
         if handed_to is not None and _switched_off(handed_to.program, books):
             return {"action": "block", "message": plan_rules.switched_off(handed_to.program)}
@@ -1355,6 +1403,7 @@ def register_hooks(ctx: Any) -> None:
     register_middleware = getattr(ctx, "register_middleware", None)
     if callable(register_middleware):
         register_middleware("tool_execution", low_terminal)
+    wrap_lint()  # not made: the writes of key Agents are refused in `before_tool`
     try:
         setattr(ctx, _MARK, True)
     except Exception:
