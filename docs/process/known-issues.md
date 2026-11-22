@@ -224,5 +224,5 @@ What costs time when building, each with how to spot it early. This page is the 
 
 - **Symptom:** none seen. Found by review 029 with a trial on the real folder rule.
 - **Cause:** an Agent on a key with the terminal can run `sqlite3` or a `python -c` line that writes the store in the data folder. The reader of commands holds redirects and plain file commands outside the Workspace, but cannot see inside a script. So such an Agent could raise or remove a Budget (the Company's, an Agent's or a Mission's), or delete its own spend. Agents on the plan cannot: their sandbox allows no write there (023, 025).
-- **Fix:** none yet. A reader rule cannot close it, because a script can build any path. It needs the data folder shut to Agents' programs by Windows itself, or every Agent's terminal in a sandbox. That is a design choice for the Owner (ledger, "Open").
+- **Fix:** none yet. A reader rule cannot close it, because a script can build any path. It needs the data folder shut to Agents' programs by Windows itself, or every Agent's terminal in a sandbox. The Owner chose Windows' own permissions on 22 November 2026 (ledger); not built yet.
 - **Spot it early:** spend that drops, or a Budget that changes without the Owner's press.
