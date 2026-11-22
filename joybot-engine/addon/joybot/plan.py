@@ -458,9 +458,13 @@ def _session_server_table(addon_folder: Path) -> str:
 
 
 def _session_server_as_written(addon_folder: Path, servers: dict) -> bool:
-    """Whether the small server is absent, or there exactly as Joyfillia writes it beside the engine's."""
+    """Whether the small server is absent, or there exactly as Joyfillia writes it beside the engine's,
+    with its file still in the data folder: the program waits for it, and a file that is gone would stop
+    every Session with the engine's own error instead of Joyfillia's words."""
     if SESSION_SERVER not in servers:
         return True
+    if not session_server(addon_folder).is_file():
+        return False
     engine = servers.get("hermes-tools") if isinstance(servers.get("hermes-tools"), dict) else {}
     command = engine.get("command")
     env = engine.get("env") if isinstance(engine.get("env"), dict) else {}

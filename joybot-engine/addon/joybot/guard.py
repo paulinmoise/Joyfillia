@@ -796,9 +796,21 @@ def session_call_refusal(tool_name: str, args: dict[str, Any], call_id: str, *, 
     """Joyfillia's guard on a call of the Agent `serve_session` set, made through the small server for a
     Session on the plan: the hook itself is asked, as the engine asks it for the same call on a key, and
     anything but "go ahead" refuses, because nobody could answer a question from there. The words that
-    refuse the call, or None. Nobody set: refused."""
+    refuse the call, or None. Nobody set: refused.
+
+    The Budget is read here first, as for a board call: the hook goes on past books it cannot read,
+    trusting what the gateway remembers, and this process remembers nothing (send back 1, item 2).
+    Books or a Budget that cannot be read raise, and the server refuses."""
     if not _SERVING:
         return SESSION_CALL_UNCHECKED
+    store = BrainStore(_folder())
+    try:
+        books = Books(store, now=_stamp)
+        found = reached(_agent(), books.spent(since=start_of_day(_now())), read_budgets(books.setting))
+    finally:
+        store.close()
+    if found is not None:
+        return tool_refusal(found)
     answer = before_tool(tool_name=tool_name, args=args, task_id="", tool_call_id=call_id, session_id=session)
     if isinstance(answer, dict) and answer.get("action"):
         return str(answer.get("message") or SESSION_CALL_UNCHECKED)

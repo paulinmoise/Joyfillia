@@ -257,6 +257,25 @@ def test_a_call_the_guard_cannot_check_is_refused(served):
     assert _mission(root)[0].state == "planning"
 
 
+def test_a_budget_that_cannot_be_read_refuses_the_call_as_on_the_board(served):
+    """Send back 1, item 2 (review 028, finding 4). The hook notes a spend book it cannot read and goes
+    on, trusting what the gateway remembers; the small server is a new process and remembers nothing.
+    So the call is refused, as a board call is."""
+    import sqlite3
+
+    root, call = served
+    db = sqlite3.connect(root / "joybot" / part("store").STORE_FILE)
+    try:
+        db.executescript("DROP TABLE spend; CREATE TABLE spend (unreadable TEXT);")
+    finally:
+        db.close()
+
+    said = call(root / "profiles" / "stella", PLAN)
+
+    assert said == {"ok": False, "error": part("plan_session_server").REFUSED}
+    assert _mission(root)[0].state == "planning"
+
+
 # ── slice 3: the plan program's settings ──────────────────────────────────────
 
 plan = part("plan")
@@ -355,6 +374,39 @@ def test_the_small_server_changed_in_any_way_is_not_shut_in(installed, change):
     (plan.own_folder(addon_folder) / "config.toml").write_text(text.replace(old, new, 1), encoding="utf-8")
 
     assert plan.shut_in(addon_folder) is False
+
+
+def test_the_server_named_in_the_settings_but_gone_from_the_data_folder_is_not_shut_in(installed):
+    """Send back 1, item 1 (review 028, finding 1). The program waits for a required server; one whose
+    file is gone cannot start, and every Session would fail with the engine's own error. Not shut in:
+    the turn is stopped with Joyfillia's words, and putting the Agent on the plan again writes the
+    settings without the entry."""
+    addon_folder, server = installed
+    plan.write_settings(addon_folder)
+    assert plan.shut_in(addon_folder) is True
+    server.unlink()
+
+    assert plan.shut_in(addon_folder) is False
+    plan.write_settings(addon_folder)
+    assert plan.shut_in(addon_folder) is True
+
+
+def test_no_helper_runs_on_the_plan_so_none_reaches_the_server():
+    """Send back 1, item 3 (review 028, finding 3). The server cannot tell a Helper from its parent: both
+    would hand the program the same folder and Session. So no Helper may run on the plan. A Helper is
+    started by `delegate_task` and runs on the plan only as an Agent on the plan does
+    (`model.openai_runtime`, provider openai). An Agent on the plan is never offered `delegate_task`: the
+    engine's server for the plan does not carry it. An Agent on a key has no `openai_runtime` and is never
+    on provider openai, so its Helper, which takes its provider and settings, is never on the plan."""
+    from agent.transports.hermes_tools_mcp_server import EXPOSED_TOOLS
+
+    assert "delegate_task" not in EXPOSED_TOOLS
+    settings: dict = {}
+    plan.to_plan(settings)
+    assert plan.to_key(settings, {"provider": "anthropic", "default": "a model", "openai_runtime": plan.RUNTIME})
+    assert "openai_runtime" not in settings["model"] and settings["model"]["provider"] != plan.PROVIDER
+    plan.to_plan(settings)
+    assert not plan.to_key(settings, {"provider": plan.PROVIDER, "default": "a model"})
 
 
 # ── through the real program: a Session, a board Task, a folder without the server ──
@@ -514,6 +566,26 @@ def test_without_the_server_installed_a_plan_session_works_as_before(served, pro
     assert turn.final_text == "finished"
     assert "mcp__joyfillia" not in model.offered()
     assert "joyfillia" not in _settings(root / "joybot")["mcp_servers"]
+
+
+@needs_program
+def test_a_server_that_does_not_answer_stops_the_session_inside_the_limit_before_the_model_is_asked(served, program):
+    """Send back 1, item 1 (review 028): the brief's slow server. The program waits for a required server
+    for `startup_timeout_sec`, inside the engine's 15 s, and then the Session does not start: it fails
+    closed, and the model is never asked without the server's tool."""
+    root, _call = served
+    (root / "plugins" / "joybot" / "plan_session_server.py").write_text("import time\ntime.sleep(40)\n", encoding="utf-8")
+    model = FakeModel()
+    started = time.monotonic()
+    try:
+        with pytest.raises(Exception):  # the engine's own error, whatever its type
+            program(model, root / "profiles" / "stella")
+        took = time.monotonic() - started
+    finally:
+        model.close()
+
+    assert took < 20, f"the Session must give up inside the engine's limit; it took {took:.1f} s"
+    assert model.first_tools is None, "the model was asked without the server's tool"
 
 
 # ── slice 4: Agents already on the plan get the server when the app attaches them ──
