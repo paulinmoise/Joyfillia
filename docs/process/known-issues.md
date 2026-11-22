@@ -219,3 +219,10 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** the plan's small server (026) learns its Agent from the folder the engine hands it, and cannot tell a Helper from the Agent that started it. Today no Helper can run on the plan: `delegate_task` is not offered on the plan, and a key Agent's Helper is never put on the plan. A hand-edited `openai_runtime`, or a `delegation.provider` setting, could change that.
 - **Fix:** none needed today. If Helpers ever run on the plan, the server must refuse them.
 - **Spot it early:** an Agent's settings naming the plan for its Helpers.
+
+## An Agent's script can write Joyfillia's own store (22 November 2026, review 029)
+
+- **Symptom:** none seen. Found by review 029 with a trial on the real folder rule.
+- **Cause:** an Agent on a key with the terminal can run `sqlite3` or a `python -c` line that writes the store in the data folder. The reader of commands holds redirects and plain file commands outside the Workspace, but cannot see inside a script. So such an Agent could raise or remove a Budget (the Company's, an Agent's or a Mission's), or delete its own spend. Agents on the plan cannot: their sandbox allows no write there (023, 025).
+- **Fix:** none yet. A reader rule cannot close it, because a script can build any path. It needs the data folder shut to Agents' programs by Windows itself, or every Agent's terminal in a sandbox. That is a design choice for the Owner (ledger, "Open").
+- **Spot it early:** spend that drops, or a Budget that changes without the Owner's press.

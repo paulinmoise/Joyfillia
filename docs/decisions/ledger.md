@@ -337,6 +337,7 @@ Ruling (made for the Owner, 22 November 2026): a Boss on the plan gets `mission_
 
 ## Open
 
+- **Agents on a key can write Joyfillia's own store with a script** (review 029, 22 November 2026). Budgets, spend and Approvals live there. The fix is a design choice: shut the data folder to Agents' programs with Windows' own permissions, or run every Agent's terminal in a sandbox as the plan already does. Needs the Owner.
 - Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.
 - The Owner's own first run on a new data folder, with his key, timed against 15 minutes (step 8 of [the plan](../plan/stage-1-plan.md)). The builder's trial of the same path is in [what is built](../engineering/what-is-built.md#stage-1-the-trial-of-the-first-run-path-20-november-2026).
 - Whether a banner shows and a sound plays when an Agent finishes: the checks cannot see or hear them.
