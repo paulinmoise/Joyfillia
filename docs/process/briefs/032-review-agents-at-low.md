@@ -86,7 +86,56 @@ Then a table with one row per heading in "Constraints", saying what was found or
 
 ## Report
 
-(The worker writes this.)
+Reviewed `room/030-shut-the-store-to-agents-investigati-pcad` at `f6b695452d` (code the same as `4bc3e9300f`; the head only adds 031's report). Changed files: `low.py`, `guard.py`, `install.py`, `dashboard/plugin_api.py`, `VERSION`, two test files. Ran, single files in a temporary copy of that commit: `test_low` 38 passed, `test_low_api` 4, `test_register` 16 (`test_guard` not run). Trials in `%TEMP%\jf032-trial`, a throwaway server on port 9871 with a throwaway home; all removed (folders, worktree, server, BITS jobs). The data folder and the real app were not touched.
+
+### Findings, most serious first
+
+1. **A Low program can read the dashboard's token from `GET /`, and with it call every route of Joyfillia's own API.** Blocks.
+   - Where: `hermes_cli/web_server_dashboard.py:128-146` (the token is served at `/` unless gated or withheld; its own comment calls it "readable by any loopback peer"), `plugin_api.py` (51 mutating routes, none with a check of its own), `plugin_api.py:139-150, 286-297, 327-350`, `low.py:270-298`.
+   - What goes wrong: from a Low process the token gives full API access. That means `PUT /budgets` (`:601`), answering Approvals, and `POST /workspaces` with any `folder`: `label_low` then labels that folder Low (only the data folder, home itself, the Git copy, drives and Windows folders are refused). A folder under home that something runs at the normal level (the Startup folder) becomes writable at Low. Every other file-system shut in 031 is then beside the point.
+   - Shown: **trial, on a throwaway `hermes serve`.** From a launcher-started Low process (`C:\Python314`), `GET /` gave a 43-character token; `/api/config` and `/api/env` went from 401 without it to 200 with it. **Reading, not run:** that Joyfillia's routes accept the same token (the add-on was not installed in the throwaway), and that the real app's backend does not withhold it. 031's report says the token at `/` was "not checked"; the brief's goal names it.
+   - Sure: certain for the engine; likely for the real app (its desktop reads the token the same way, per the code comment).
+
+2. **A file a Low program plants in the Workspace can be run at the normal level by the engine's own helpers.** Should fix; blocks if finding 1 is closed and this is not.
+   - Where: `tools/file_operations_lint.py:174-195` (`npx tsc`, rustfmt, language servers run the Workspace's own toolchain in a "trusted" Workspace: the session's git worktree, `agent/lsp/workspace.py:186`); the engine's `cli-config.yaml.example:610-618` says so.
+   - What goes wrong: a Low command writes `node_modules/.bin/tsc.cmd` (or a `.venv` python, `rust-toolchain.toml`); a later `write_file` of a `.ts` file by the same Agent makes the engine run it at the normal level, where the data folder is writable.
+   - Shown: **trial for the primitive only.** Written at Low into a stand-in Workspace (a git repo), `npx tsc --noEmit x.ts` run from my normal-level shell executed it at `High Mandatory Level`. **Not shown end to end:** through the engine's `ShellFileOperations.write_file` the shell linter was skipped ("LSP server handles .ts") in this setup, and the language server could not be installed, so the engine's own run of the planted file was not reproduced. (A first run of mine looked like a hit and was not: the file came from my own manual `npx`.)
+   - Sure: certain that Low can plant it; unsure that the engine runs it without a language server present.
+
+3. **`browser_cdp` is not turned off for key Agents.** Should fix.
+   - Where: `low.py:36` (`SHUT_TOOLS` names three tools); `tools/browser_cdp_tool.py` is a raw CDP passthrough (`Browser.setDownloadBehavior` plus a download writes a file anywhere at the browser's level), available whenever a CDP endpoint is configured.
+   - Shown: reading only (no browser run). Sure: likely.
+
+4. **Everything the guard holds for a wrapped command depends on one note hitting.** Should fix (small).
+   - Where: `guard.py:754-760` (`before_tool` judges the typed command), but `_tool_fallback` (`guard.py` ~1290, when `before_tool` fails) and every other hook still read the wrapper.
+   - What goes wrong: **trial:** `classify("terminal", wrapper)` returns None for a wrapper of `curl -X POST …` (a plain one returns a Web send). So if the note misses (another hook changing the string) or `before_tool` fails, a wrapped send or outside write is not held.
+   - Sure: likely, small reach (needs a failure).
+
+5. **A wrapper the Agent types itself hides a command from the guard.** Note.
+   - Where: `low.py:127-146`, `guard.py:787-801`. **Trial:** a typed `# list files` + `JOYFILLIA_COMMAND_B64=<send> python -I …/low.py` classifies as None. This is the same result as the existing `echo <b64> | base64 -d | sh`, so no new class; but 031 puts a decoder at a known path. The wrapper is started at Low as typed, once (read and tested by 031).
+
+6. **Smaller.**
+   - `low.py:164`: any "readonly database" in output adds the ask-the-Owner words, even for the Agent's own sqlite file.
+   - A Workspace the Owner picks that holds the engine's checkout (or a venv the engine runs) lets Low edit code that runs at the normal level.
+   - In an Administrator-owned Workspace git needs `safe.directory`; Joyfillia sets none, but Agents type `-c safe.directory=*` themselves (031's report).
+
+### By heading in "Constraints"
+
+| Heading | Found |
+|---|---|
+| The level | Trial: launcher child at `S-1-16-4096`, 1 privilege enabled, Administrators deny-only, from an elevated parent (tests also pass). None found. |
+| What Low cannot do | Trial: `Set-Content`, new file, the off file in an unlabelled stand-in data folder all refused; junction and hard link to it refused; WMI process create, scheduled-task cmdlets and COM, `reg add HKCU…\Run` refused. BITS jobs can be created at Low (owner MIC Low); a notify command did not run in 40 s. `explorer.exe <file>` ran nothing. Not rerun: the engine's pipe and process memory (030's trials); my Startup-folder write test was malformed. **But** findings 1 and 2 give a Low program a way around the shut. |
+| What Low can do | Trial: wrote in the labelled stand-in Workspace; 031's report covers git, Python, Node, pnpm. None found. |
+| The guard's view | Findings 4 and 5. Order read in `tool_executor.py:754-830` (middleware first, hook after on the wrapper); a note cannot be forged without the in-flight wrapper's uuid, and an equal string runs the same command. |
+| Double wrap | None found: the chain runs the middleware twice, the second sees `made_here` (`middleware.py:162-216` read; `test_low` passes). |
+| The three tools | Three are blocked for key Agents, plan Agents as before (read; tests pass). `browser_cdp` is left open: finding 3. |
+| The off file | Low cannot create it (trial). A normal-level file tool needs a held Approval; the hold fails open if the store cannot be read (`guard.py:725-730`, existing). None new. |
+| git | No `safe.directory`, hooks or `fsmonitor` set by the code. The add-on's and the engine's automatic git calls are hardened (`history.py:84-92`, `noninteractive_repo_git_env`), read only. See smaller finding 3. |
+| Labels | Only on create or re-choose; undone on change of folder; no delete exists. But the API takes any folder and, with finding 1, a Low program can call it. |
+| The Git copy | `low.py:47,199-225`: only `bin cmd etc mingw64 usr`, at `%LOCALAPPDATA%\Joyfillia\shell` (normal level; Low cannot write it); swapped in whole. None found. |
+| Secrets | None in the code; `test_low.py` builds `dict(os.environ…)` for children and prints none. None found. |
+
+**Verdict: block.** Finding 1 defeats the goal on a backend that serves its token at `/`; close it (or prove the real app withholds it) before merging.
 
 ## Verification
 

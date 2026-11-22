@@ -37,8 +37,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 028 | [Security review of 026](briefs/028-review-a-boss-on-the-plan.md) | Sonnet 5.5, high | local, own worktree | thr_yg5vdsh8gj | verified | | |
 | 029 | [Security review of 027](briefs/029-review-a-budget-for-one-mission.md) | Sonnet 5.5, high | local, own worktree | thr_swmy9jcv6m | verified | a finding list and a verdict | | |
 | 030 | [Shut the store to Agents' programs](briefs/030-shut-the-store-to-agents.md) | Opus 5.5, high | local, own worktree | thr_rzpf8cpcad | verified | the approach, with trials on throwaway folders | | |
-| 031 | [An Agent on a key runs its commands at Low](briefs/031-agents-on-a-key-run-at-low.md) | Opus 5.5, high | local, 030's worktree | thr_rzpf8cpcad | running | six checks in the brief, the real app | | |
-| 032 | [Security review of 031](briefs/032-review-agents-at-low.md) | Sonnet 5.5, high | local, own worktree | thr_2zef7yrbw5 | running | a finding list and a verdict | | |
+| 031 | [An Agent on a key runs its commands at Low](briefs/031-agents-on-a-key-run-at-low.md) | Opus 5.5, high | local, 030's worktree | thr_rzpf8cpcad | sent back (1) | six checks in the brief, the real app | | |
+| 032 | [Security review of 031](briefs/032-review-agents-at-low.md) | Sonnet 5.5, high | local, own worktree | thr_2zef7yrbw5 | reported | a finding list and a verdict | | |
 ## Scheduled jobs
 
 Every scheduled or triggered job that exists, with its prompt, schedule, model, and the day the Owner approved it. None exists.
