@@ -405,34 +405,33 @@ MISSION_BUDGET_UNREAD = (
 )
 
 
-# The Tasks this program last saw held by their Mission's own Budget, with the words. It is what keeps
-# them held when the books stop opening, as `_REACHED` does for the other Budgets.
-_MISSION_HELD: dict[str, str] = {}
+# What a worker may still do when the store cannot be opened: tell the board it finished or is
+# stuck. Neither spends, and the work done is kept (test_mission_guard.py asks for it).
+_FINISHING = frozenset({"kanban_complete", "kanban_block"})
 
 
-def _mission_budget_refusal(task: str, books: Books | None, *, in_turn: bool) -> str | None:
+def _mission_budget_refusal(task: str, books: Books | None, *, in_turn: bool, tool: object = None) -> str | None:
     """The words that hold a worker whose Mission's own Budget is used up (brief 027), or None. It
     only ever adds a refusal: the Company's and the Agent's Budgets are checked after it as before.
     A Mission or a Budget that cannot be read holds the worker. Books that cannot be opened at all
-    keep held a Task this program saw held, as for the other Budgets. A held Task is noted as held
+    hold every Task, as `_missions_task` does: each try of a Task is a new program, so nothing seen
+    before can be leaned on. Only a finishing board call passes then. A held Task is noted as held
     back by a Budget, so it shows paused and is set going once the Owner raises it."""
     if not task:
         return None
     if books is None:
-        return _MISSION_HELD.get(task)
+        return None if tool in _FINISHING else MISSION_BUDGET_UNREAD
     try:
         kept = MissionBooks(books.store, now=_stamp)
         mission = kept.mission_of(task)
         found = None if mission is None else kept.budget_reached(mission.id)
     except Exception as error:
         _note("read a Mission's Budget", error)
-        found, words = None, MISSION_BUDGET_UNREAD
+        words = MISSION_BUDGET_UNREAD
     else:
         if found is None:
-            _MISSION_HELD.pop(task, None)
             return None
         words = pause_message(found) if in_turn else tool_refusal(found)
-    _MISSION_HELD[task] = words
     _note_held_back(task, books, held=True)
     return words
 
@@ -828,7 +827,7 @@ def _before_tool(**kwargs: Any) -> dict | None:
             return {"action": "block", "message": MISSION_STOPPED}
         if kwargs.get("tool_name") in _NOT_IN_A_MISSION and _missions_task(_task(), books):
             return {"action": "block", "message": OWN_WORK_ONLY}
-        held = _mission_budget_refusal(_task(), books, in_turn=False)
+        held = _mission_budget_refusal(_task(), books, in_turn=False, tool=kwargs.get("tool_name"))
         if held:
             return {"action": "block", "message": held}
         try:

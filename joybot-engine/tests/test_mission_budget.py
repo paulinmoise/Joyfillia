@@ -108,13 +108,13 @@ def test_only_the_missions_own_tasks_count_its_dollars_and_its_runs_on_the_plan(
     spend(root, "e", agent="shema", task="t_shema", cost=None, billing="on_plan", provider="openai", kind="helper")
     spend(root, "boss", agent="teta", task="", cost=1.00, session="boss-session")  # the Boss's own Session
     spend(root, "other", task="t_somebody_elses", cost=5.00)                       # another Mission's Task
-    spend(root, "unknown", cost=None, billing="unknown")                           # no known price: apart
+    spend(root, "unknown", cost=None, billing="unknown")                           # no known price: as a run
 
     dollars, runs = in_store(root, lambda store: MissionBooks(store).budget_spent(number))
 
-    assert dollars == pytest.approx(0.05) and runs == 2
+    assert dollars == pytest.approx(0.05) and runs == 3
     reached = in_store(root, lambda store: MissionBooks(store).budget_reached(number))
-    assert reached.which == "mission" and reached.spent == pytest.approx(0.15)
+    assert reached.which == "mission" and reached.spent == pytest.approx(0.20)
 
 
 def test_a_missions_budget_is_kept_beside_the_companys_and_a_spoilt_one_is_the_default_never_none(root):
@@ -145,7 +145,6 @@ def at_home(root: Path, monkeypatch) -> Path:
     monkeypatch.setattr(guard, "_thinks_on_plan", lambda: False)
     monkeypatch.setattr(guard, "_REACHED", {})
     monkeypatch.setattr(guard, "_STOPPED", set())
-    monkeypatch.setattr(guard, "_MISSION_HELD", {})
     monkeypatch.delenv("HERMES_KANBAN_TASK", raising=False)
     in_store(root, lambda store: [books_part.Books(store).set_setting(key, "100.00")
                                   for key in (budget.COMPANY_KEY, budget.AGENT_KEY)])
@@ -247,14 +246,14 @@ def test_a_worker_seen_held_stays_held_when_the_books_stop_opening(root, at_home
     a_team(root)
     spend(root, "a", cost=0.11)
     monkeypatch.setenv("HERMES_KANBAN_TASK", "t_frank")
-    assert "This Mission's Budget" in turn()["message"]
+    assert "This Mission's Budget of" in turn()["message"]
 
     @contextmanager
     def no_books():
         yield None
 
     monkeypatch.setattr(guard, "_books", no_books)
-    assert "This Mission's Budget" in turn()["message"]
+    assert turn()["message"] == guard.MISSION_BUDGET_UNREAD
     assert tool()["action"] == "block"
     monkeypatch.delenv("HERMES_KANBAN_TASK")
     assert turn("s1") is None
@@ -323,3 +322,53 @@ def test_a_mission_budget_that_cannot_be_read_sets_nothing_going(root, monkeypat
     in_store(root, lambda store: MissionBooks(store).look(number, board, may_run=lambda _agent: True))
 
     assert board.released == []
+
+
+# ── send-back 1 of review 029 ────────────────────────────────────────────────
+
+
+def test_a_call_with_no_price_counts_like_a_run_on_the_plan_so_a_budget_is_reached(root):
+    number = a_team(root, budget_usd=0.10)
+    spend(root, "u1", cost=None, billing="unknown")
+    spend(root, "u2", cost=None, billing="unknown", agent="shema", task="t_shema")
+
+    dollars, counted = in_store(root, lambda store: MissionBooks(store).budget_spent(number))
+
+    assert (dollars, counted) == (0.0, 2)
+    reached = in_store(root, lambda store: MissionBooks(store).budget_reached(number))
+    assert reached is not None and reached.spent == pytest.approx(0.10)
+
+
+def test_a_call_on_another_providers_plan_counts_like_a_run_and_the_plans_own_helpers_do_not_count_twice(root):
+    number = a_team(root, budget_usd=0.10)
+    spend(root, "other-plan", cost=None, billing="on_plan", provider="another-plan")
+    spend(root, "other-plan-helper", cost=None, billing="on_plan", provider="another-plan", kind="helper")
+    run_on_plan(root, "run")
+    spend(root, "plan-helper", cost=None, billing="on_plan", provider=plan_rules.PROVIDER, kind="helper",
+          agent="shema", task="t_shema")
+
+    assert in_store(root, lambda store: MissionBooks(store).budget_spent(number)) == (0.0, 3)
+
+
+def test_a_worker_of_a_mission_is_held_when_the_store_cannot_be_opened_at_all(root, at_home, monkeypatch):
+    a_team(root)
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_frank")  # never seen held: a new program for each try
+
+    def locked(*_args, **_kwargs):
+        raise OSError("the store is locked")
+
+    monkeypatch.setattr(guard, "BrainStore", locked)
+
+    assert turn() == {"action": "block", "message": guard.MISSION_BUDGET_UNREAD}
+    assert tool() == {"action": "block", "message": guard.MISSION_BUDGET_UNREAD}
+    finished = guard.before_tool(tool_name="kanban_complete", args={"summary": "done"}, tool_call_id="c2", session_id="w1")
+    assert finished is None  # it spends nothing and keeps the work done (test_mission_guard.py:390)
+
+
+def test_work_that_is_no_missions_is_as_before_when_the_store_cannot_be_opened(root, at_home, monkeypatch):
+    def locked(*_args, **_kwargs):
+        raise OSError("the store is locked")
+
+    monkeypatch.setattr(guard, "BrainStore", locked)
+
+    assert turn("s1") is None and tool("s1") is None
