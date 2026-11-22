@@ -128,7 +128,24 @@ Setup (the env script, `pnpm install`) is done after the yes, and the orchestrat
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Commits: `98afd6e8f5` (the Mission's Budget and the guard), `7fec889c8d` (Budget at the start, PUT `/missions/{id}/budget`, two tries per worker, `problems`), `38429dcee0` (screens). Add-on VERSION 65, left for the orchestrator to settle at merge.
+
+- **Budget (8).** Kept in the settings table as `budget.mission:<id>`, with no store migration: a migration 15 broke `test_task_folders.py:84,95`, which pin version 14. Spend = the dollars of the Mission's board Tasks + $0.05 for each plan run. The guard checks it in `before_turn` (before the plan branch) and in `_before_tool`, one call each in its own function. A Budget that cannot be read holds the workers and says so. If the store cannot open, a Task already held stays held, and otherwise it passes as before (`test_mission_guard.py:390` asks for that). The Company's and an Agent's Budgets are checked unchanged. A worker has no door that raises its Budget; only the Owner's PUT does.
+- **A plan worker's own program steps are not hooked**, so it is held at its next turn or board call. One call ran over on the real app: $0.114, then $0.115.
+- **Problems (9).** `max_retries=2` on every team Task (wins over the Company's failure limit). After the second failure `problems()` gives one line per worker: crashed, got stuck (timed_out or reclaimed), or could not start (Owner only, sent to the AI accounts page). A Task paused for the Budget is never a problem.
+- **Screens.** The Budget row in the dialog as on JF-12 ($2.00, choices $0.10 to $20). The Mission page asks with the Company's box: "Raise it to $X" or Stop. Needs you gets the Chief of Staff's line and the Budget line, both as the existing Mission line with "Open the Mission".
+- **Test changed, with the orchestrator's yes:** `SplitDialog.test.tsx:101` drops only the Budget assertion and is renamed "no switch for reports yet".
+- **Proposal for a later design:** a "Try again" button on the Chief of Staff's line.
+- **Noticed, not changed (drawn):** the dialog's footer says "Work on your plan costs nothing", but a plan run now counts $0.05 against the Mission's Budget.
+
+Real app (Mission 30, Budget $0.10, one Mission spent, now stopped). The Budget was reached at 2 runs + key spend = $0.114. Shema paused and the page asked. Keza (plan) crashed twice and the Chief of Staff said so once. Keza's crashes were the board server failing its MCP handshake under load during 026's suite (known issue), not a planted failure. Alone, my server answers the handshake in 1.7 s. Pictures in `%TEMP%\jf-checks\`: `027-dialog-budget.png`, `027-budget-asks.png`, `027-budget-home.png` (the same as `027-chief-of-staff.png`: both lines in Needs you). Afterwards: Approvals counted 0, gateway stopped (2 restarts in all), and `main`'s add-on put back (VERSION 64, 32 files equal, nothing extra).
+
+Checks, 22 Nov 2026:
+- add-on suite: `2485 passed, 7 skipped in 1470.14s (0:24:30)`
+- vitest `src/plugins/joybot`: `Test Files 82 passed (82) / Tests 1185 passed (1185)`
+- typecheck exit 0
+- lint `0 errors, 380 warnings`
+- engine diff prints nothing
 
 ## Verification
 
