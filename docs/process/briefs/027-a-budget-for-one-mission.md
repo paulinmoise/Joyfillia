@@ -128,24 +128,21 @@ Setup (the env script, `pnpm install`) is done after the yes, and the orchestrat
 
 ## Report
 
-Commits: `98afd6e8f5` (the Mission's Budget and the guard), `7fec889c8d` (Budget at the start, PUT `/missions/{id}/budget`, two tries per worker, `problems`), `38429dcee0` (screens). Add-on VERSION 65, left for the orchestrator to settle at merge.
+Commits: `98afd6e8f5`, `7fec889c8d` and `38429dcee0` (the build), `8c724cd406` (first Report). Send back 1: `9bb93eac0c` (items 1 and 2), `f75b378326` (3), `737ef16e78` (4), `1dd4ae50db` (the send-back copied here), merge of `origin/main` `d00876f3e4` (clean), VERSION 66 `cd99ca80ad`, migration 15 made safe for a store put back a step `109aae46fe` (the first suite after the merge failed `test_store.py:449` and `test_teams.py:79` on it), footer `0394cd0a53`.
 
-- **Budget (8).** Kept in the settings table as `budget.mission:<id>`, with no store migration: a migration 15 broke `test_task_folders.py:84,95`, which pin version 14. Spend = the dollars of the Mission's board Tasks + $0.05 for each plan run. The guard checks it in `before_turn` (before the plan branch) and in `_before_tool`, one call each in its own function. A Budget that cannot be read holds the workers and says so. If the store cannot open, a Task already held stays held, and otherwise it passes as before (`test_mission_guard.py:390` asks for that). The Company's and an Agent's Budgets are checked unchanged. A worker has no door that raises its Budget; only the Owner's PUT does.
-- **A plan worker's own program steps are not hooked**, so it is held at its next turn or board call. One call ran over on the real app: $0.114, then $0.115.
-- **Problems (9).** `max_retries=2` on every team Task (wins over the Company's failure limit). After the second failure `problems()` gives one line per worker: crashed, got stuck (timed_out or reclaimed), or could not start (Owner only, sent to the AI accounts page). A Task paused for the Budget is never a problem.
-- **Screens.** The Budget row in the dialog as on JF-12 ($2.00, choices $0.10 to $20). The Mission page asks with the Company's box: "Raise it to $X" or Stop. Needs you gets the Chief of Staff's line and the Budget line, both as the existing Mission line with "Open the Mission".
-- **Test changed, with the orchestrator's yes:** `SplitDialog.test.tsx:101` drops only the Budget assertion and is renamed "no switch for reports yet".
-- **Proposal for a later design:** a "Try again" button on the Chief of Staff's line.
-- **Noticed, not changed (drawn):** the dialog's footer says "Work on your plan costs nothing", but a plan run now counts $0.05 against the Mission's Budget.
+- **Budget (8).** Kept as the setting `budget.mission:<id>`, with a mark `missions.has_budget` written in the same write when a team starts (store migration 15). Spend = the dollars of the Mission's board Tasks + $0.05 for each call counted as a run. A run is a plan run, any call with no price, or a call on another provider's plan. The plan's own helper calls are not counted twice. The guard checks in `before_turn` (before the plan branch) and in `_before_tool`, one call each. The Company's and an Agent's Budgets are checked unchanged. Only the Owner's PUT raises a Budget, and it also mends a garbled one.
+- **Fail closed.** These hold the worker with "JoyBot cannot read this Mission's Budget…": a Budget that cannot be read, a marked Budget that is garbled or gone, or a store that cannot be opened. With no store, only `kanban_complete` and `kanban_block` still pass, since they spend nothing (`test_mission_guard.py:390` unchanged, orchestrator's yes). A Mission made before has no mark and runs as today.
+- **Problems (9).** `max_retries=2` on every team Task. `problems()` gives one line per worker that stopped for good: crashed, got stuck, or could not start (Owner only, sent to the AI accounts page). The Chief of Staff now says "{name} has stopped on "{job}" and will not try again on its own", true after one try or two. A Task paused for the Budget is never a problem.
+- **Screens.** The dialog's Budget row as on JF-12. Its footer now reads "Work on your plan counts as $0.05 a run against this Budget." (the Owner's words). The Mission page asks with the Company's box ("Raise it to $X" or Stop), or says it cannot be read. In Needs you, both lines use the existing Mission line.
+- **Existing tests changed, each with the orchestrator's yes:** `SplitDialog.test.tsx:101` (Budget assertion dropped, renamed), `SplitDialog.test.tsx:98` (the footer's new words), `test_task_folders.py:84,95` (14 to 15). My own new tests of this brief that held the old rules were changed to the new ones.
+- **Still open (notes, not built):** the overrun is up to one call per running worker, not one in all. A plan worker's own program steps are not hooked, so it is held at its next turn or board call. An Agent's script can write the store, so it can raise or remove any Budget (known issue). Proposal: a "Try again" button on the Chief of Staff's line.
 
-Real app (Mission 30, Budget $0.10, one Mission spent, now stopped). The Budget was reached at 2 runs + key spend = $0.114. Shema paused and the page asked. Keza (plan) crashed twice and the Chief of Staff said so once. Keza's crashes were the board server failing its MCP handshake under load during 026's suite (known issue), not a planted failure. Alone, my server answers the handshake in 1.7 s. Pictures in `%TEMP%\jf-checks\`: `027-dialog-budget.png`, `027-budget-asks.png`, `027-budget-home.png` (the same as `027-chief-of-staff.png`: both lines in Needs you). Afterwards: Approvals counted 0, gateway stopped (2 restarts in all), and `main`'s add-on put back (VERSION 64, 32 files equal, nothing extra).
+Real app (Mission 30, Budget $0.10, now stopped). The Budget was reached at $0.114 and the page asked. Keza's double crash was the board server failing its handshake under load (known issue), not a planted failure. Pictures in `%TEMP%\jf-checks\`: `027-dialog-budget.png`, `027-budget-asks.png`, `027-budget-home.png` (= `027-chief-of-staff.png`). Send back 1: `027-budget-garbled.png`, the Mission page of a garbled Budget, from a test data folder (needed `hermes pm repair` once; deleted after). Its "A Task failed" is because the test Task is not on any board.
 
-Checks, 22 Nov 2026:
-- add-on suite: `2485 passed, 7 skipped in 1470.14s (0:24:30)`
-- vitest `src/plugins/joybot`: `Test Files 82 passed (82) / Tests 1185 passed (1185)`
-- typecheck exit 0
-- lint `0 errors, 380 warnings`
-- engine diff prints nothing
+Checks, 22 Nov 2026, after send back 1: every new rule's test was red first. Single files and the fast loop below are green.
+- add-on suite (after the merge and the store fix): `2533 passed, 7 skipped in 1389.21s (0:23:09)`
+- vitest `src/plugins/joybot` (with the footer): `Test Files 82 passed (82) / Tests 1185 passed (1185)`
+- typecheck exit 0; lint `0 errors`; engine diff prints nothing
 
 ## Verification
 
