@@ -399,6 +399,44 @@ def _note_held_back(task: str, books: Books | None, *, held: bool) -> None:
         _note("note a Task held back", error)
 
 
+MISSION_BUDGET_UNREAD = (
+    "JoyBot cannot read this Mission's Budget, so its workers wait. Do not call any more tools and do not "
+    "carry on with this Task. End your turn now."
+)
+
+
+# The Tasks this program last saw held by their Mission's own Budget, with the words. It is what keeps
+# them held when the books stop opening, as `_REACHED` does for the other Budgets.
+_MISSION_HELD: dict[str, str] = {}
+
+
+def _mission_budget_refusal(task: str, books: Books | None, *, in_turn: bool) -> str | None:
+    """The words that hold a worker whose Mission's own Budget is used up (brief 027), or None. It
+    only ever adds a refusal: the Company's and the Agent's Budgets are checked after it as before.
+    A Mission or a Budget that cannot be read holds the worker. Books that cannot be opened at all
+    keep held a Task this program saw held, as for the other Budgets. A held Task is noted as held
+    back by a Budget, so it shows paused and is set going once the Owner raises it."""
+    if not task:
+        return None
+    if books is None:
+        return _MISSION_HELD.get(task)
+    try:
+        kept = MissionBooks(books.store, now=_stamp)
+        mission = kept.mission_of(task)
+        found = None if mission is None else kept.budget_reached(mission.id)
+    except Exception as error:
+        _note("read a Mission's Budget", error)
+        found, words = None, MISSION_BUDGET_UNREAD
+    else:
+        if found is None:
+            _MISSION_HELD.pop(task, None)
+            return None
+        words = pause_message(found) if in_turn else tool_refusal(found)
+    _MISSION_HELD[task] = words
+    _note_held_back(task, books, held=True)
+    return words
+
+
 def before_turn(**kwargs: Any) -> dict | None:
     """Before a turn's first model call (`pre_llm_call`). Refuses the turn when a Budget is reached,
     and, inside a Task, when the Owner stopped its Mission.
@@ -412,6 +450,9 @@ def before_turn(**kwargs: Any) -> dict | None:
     with _books() as books:
         if _stopped_mission(task, books):
             return {"action": "block", "message": MISSION_STOPPED}
+        held = _mission_budget_refusal(task, books, in_turn=True)
+        if held:
+            return {"action": "block", "message": held}
         if on_plan:
             # A turn on the Owner's plan has no price: no Budget counts it, and a Budget that others
             # used up does not stop it. The day's limit of runs does.
@@ -787,6 +828,9 @@ def _before_tool(**kwargs: Any) -> dict | None:
             return {"action": "block", "message": MISSION_STOPPED}
         if kwargs.get("tool_name") in _NOT_IN_A_MISSION and _missions_task(_task(), books):
             return {"action": "block", "message": OWN_WORK_ONLY}
+        held = _mission_budget_refusal(_task(), books, in_turn=False)
+        if held:
+            return {"action": "block", "message": held}
         try:
             blocked = budget_block(agent, books, _now())
         except Exception as error:

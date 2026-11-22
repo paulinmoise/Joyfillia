@@ -14,9 +14,11 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from . import budget as budget_rules
 from . import missions
 from .books import Books, Spent
 from .missions import Plan, PlanRefused, TaskState, Verdict
+from .plan import PROVIDER as PLAN_PROVIDER
 from .store import BrainStore, utc_now
 
 SENTENCE_MAX = 2000
@@ -44,6 +46,12 @@ LAST_TRY = (
     " That was the fifth Plan refused for this Mission. Stop now: hand over no other Plan, and tell the Owner "
     "what is unclear."
 )
+
+
+def budget_key(mission_id: int) -> str:
+    """Where a team's own Budget is kept: beside the Company's, one setting per Mission (brief 027).
+    No setting: the Mission has none, as every Mission made before."""
+    return f"budget.mission:{int(mission_id)}"
 
 
 def no_more(mission_id: int) -> str:
@@ -444,15 +452,25 @@ class MissionBooks:
 
     # ── a team (brief 016) ───────────────────────────────────────────────────
 
-    def open_team(self, sentence: object, workspace_id: int, lead: str, lead_session: str) -> Mission:
+    def open_team(
+        self, sentence: object, workspace_id: int, lead: str, lead_session: str, *, budget: float | None = None
+    ) -> Mission:
         """A team, started by the Owner's press in a Session: the Session's Agent is its Boss. A team
-        has no Plan of a Boss and no Review; it is `planning` until its workers are kept (`keep_team`)."""
+        has no Plan of a Boss and no Review; it is `planning` until its workers are kept (`keep_team`).
+        With `budget`, an amount already checked, the team has its own Budget from the start."""
         if not isinstance(lead_session, str) or not lead_session.strip():
             raise ValueError("A team is started from a Session.")
         mission = self.open(sentence, workspace_id, lead)
-        self._store.write(
-            lambda db: db.execute("UPDATE missions SET lead_session = ? WHERE id = ?", (lead_session.strip(), mission.id))
-        )
+
+        def work(db: sqlite3.Connection) -> None:
+            db.execute("UPDATE missions SET lead_session = ? WHERE id = ?", (lead_session.strip(), mission.id))
+            if budget is not None:
+                db.execute(
+                    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                    (budget_key(mission.id), budget_rules.store_value(budget)),
+                )
+
+        self._store.write(work)
         return self._existing(mission.id)
 
     def keep_team(self, mission_id: int, workers: Sequence[tuple[str, str, str, str]]) -> Mission:
@@ -529,7 +547,7 @@ class MissionBooks:
         ids = [task.board_id for task in kept]
         states = _states(board, ids)
         as_it_is: frozenset[str] = frozenset()
-        if states is not None and may_run is not None and not missions.finished(mission.state):
+        if states is not None and may_run is not None and not missions.finished(mission.state) and not self._held(mission_id):
             released, as_it_is = self._release(board, kept, states, may_run)
             if released:
                 kept, states = self.tasks(mission_id), _states(board, ids)
@@ -637,6 +655,64 @@ class MissionBooks:
                 (board_id,),
             ).rowcount > 0
         )
+
+    # ── a team's own Budget (brief 027) ──────────────────────────────────────
+
+    def budget(self, mission_id: int) -> float | None:
+        """The Mission's own Budget, or None when it has none. One that is kept but cannot be read as
+        an amount is the default, never "no limit". A store that cannot be read raises."""
+        rows = self._store.read("SELECT value FROM settings WHERE key = ?", (budget_key(mission_id),))
+        if not rows:
+            return None
+        try:
+            amount = budget_rules.checked_amount(rows[0][0])
+        except ValueError:
+            return budget_rules.DEFAULT_MISSION
+        return budget_rules.DEFAULT_MISSION if amount is None else amount
+
+    def set_budget(self, mission_id: int, amount: object) -> float:
+        """The Owner changes a team's Budget. An amount, never "no limit": a team always has one."""
+        checked = budget_rules.checked_amount(amount)
+        if checked is None:
+            raise ValueError("A Mission's Budget is an amount in dollars from $0.01 to $10,000.")
+        self._existing(mission_id)
+        self._store.write(
+            lambda db: db.execute(
+                "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                (budget_key(mission_id), budget_rules.store_value(checked)),
+            )
+        )
+        return checked
+
+    def budget_spent(self, mission_id: int) -> tuple[float, int]:
+        """What counts against the Mission's Budget: the dollars of the priced calls made inside its
+        workers' own Tasks, in every round, and how many runs on the plan they made. The Boss's own
+        Session is not in it: that is the Owner's conversation, under the other Budgets."""
+        ids = [row[0] for row in self._store.read("SELECT board_id FROM mission_tasks WHERE mission_id = ?", (mission_id,))]
+        if not ids:
+            return 0.0, 0
+        inside = f"task IN ({', '.join('?' * len(ids))})"
+        dollars = self._store.read(f"SELECT sum(cost_usd) FROM spend WHERE {inside} AND cost_usd IS NOT NULL", tuple(ids))
+        # A run is counted as the day's limit of runs counts it (`Books.plan_runs`).
+        runs = self._store.read(
+            f"SELECT count(*) FROM spend WHERE {inside} AND billing = 'on_plan' AND kind = 'turn' AND provider = ?",
+            (*ids, PLAN_PROVIDER),
+        )
+        return float(dollars[0][0] or 0.0), int(runs[0][0] or 0)
+
+    def budget_reached(self, mission_id: int) -> budget_rules.Reached | None:
+        """The Mission's own Budget, when it is used up. None when it is not, or the Mission has none."""
+        limit = self.budget(mission_id)
+        if limit is None:
+            return None
+        return budget_rules.mission_reached(limit, *self.budget_spent(mission_id))
+
+    def _held(self, mission_id: int) -> bool:
+        """Whether the Mission's own Budget holds its workers. One that cannot be read holds them."""
+        try:
+            return self.budget_reached(mission_id) is not None
+        except Exception:
+            return True
 
     # ── what it cost ─────────────────────────────────────────────────────────
 
