@@ -1,4 +1,5 @@
-"""The two daily Budgets: the whole Company's and each Agent's. Rules only; nothing here opens the store."""
+"""The two daily Budgets, the whole Company's and each Agent's, and a team Mission's own Budget (brief
+027). Rules only; nothing here opens the store."""
 
 from __future__ import annotations
 
@@ -13,6 +14,11 @@ COMPANY_KEY = "budget.company_per_day"
 AGENT_KEY = "budget.agent_per_day"
 DEFAULT_COMPANY = 2.00
 DEFAULT_AGENT = 1.00
+DEFAULT_MISSION = 2.00
+"""A team's Budget when the Owner does not change it in the dialog (stage 3, item 8)."""
+RUN_COUNTS_AS = 0.05
+"""What one run on the plan counts against a Mission's Budget: a run has no price, but a Mission's
+workers on the plan must stop somewhere too. $2.00 is 40 runs (ledger, 22 November 2026)."""
 
 _LOWEST = 0.01
 _HIGHEST = 10000.0
@@ -27,7 +33,7 @@ class Budgets:
 
 @dataclass(frozen=True)
 class Reached:
-    which: str                          # 'company' | 'agent'
+    which: str                          # 'company' | 'agent' | 'mission'
     budget: float
     spent: float
 
@@ -96,12 +102,26 @@ def reached(agent: str, spent: Spent, budgets: Budgets) -> Reached | None:
     return None
 
 
+def mission_reached(budget: float | None, dollars: float, runs: int) -> Reached | None:
+    """Whether a Mission's own Budget is used up by what its workers spent on a key and ran on the
+    plan. A Mission with no Budget (one made before brief 027) is never reached by it."""
+    if budget is None:
+        return None
+    spent = round(dollars + runs * RUN_COUNTS_AS, 6)
+    return Reached("mission", budget, spent) if spent >= budget else None
+
+
 def _dollars(amount: float) -> str:
     return f"${amount:,.2f}"
 
 
 def pause_message(reached: Reached) -> str:
     """What the Agent says to the Owner when it stops."""
+    if reached.which == "mission":
+        return (
+            f"I have stopped. This Mission's Budget of {_dollars(reached.budget)} is used up "
+            f"({_dollars(reached.spent)} spent). The Owner can raise it, or stop the Mission."
+        )
     if reached.which == "company":
         stopped = f"Today's Company Budget of {_dollars(reached.budget)} is used up"
     else:

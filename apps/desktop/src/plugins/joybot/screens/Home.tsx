@@ -2,7 +2,7 @@ import { type FormEvent, type ReactNode, useRef, useState } from 'react'
 
 import { faceOf, type JoyAgent } from '../agents'
 import type { ApprovalRequest } from '../books/api'
-import { budgetReasons, historyHead, unpricedReason } from '../books/model'
+import { budgetReasons, dollars, historyHead, unpricedReason } from '../books/model'
 import { type Answers, useAnswers } from '../books/useAnswers'
 import { useApprovals, useSpend } from '../books/useBooks'
 import { useNow } from '../clock'
@@ -10,7 +10,7 @@ import { goTo, missionPath, openAgentChat, openHireAgent, sendToChiefOfStaff, us
 import { greeting, summaryLine, waitingBesides, workspaceRows } from '../home'
 import { t } from '../i18n'
 import type { MissionLine } from '../missions/api'
-import { isFinished, lineLabel, needsOwner, planningStopped } from '../missions/model'
+import { type Ask, asksOf, isFinished, lineLabel, needsOwner, planningStopped } from '../missions/model'
 import { useMissions } from '../missions/useMissions'
 import { setPlace } from '../shell/place'
 import { noteSavedWorkspace, useAllWorkspaces } from '../shell/workspaces'
@@ -53,7 +53,8 @@ export function Home() {
   const paused = spend ? [...budgetReasons(spend, names), ...(unpriced ? [unpriced] : [])] : []
   const missions = useMissions()
   // A Mission only the Owner can move on: theirs to decide, failed, or one nobody could plan.
-  const missionsNeeding = missions.lines.filter(line => needsOwner(line, now.getTime()))
+  // A team also asks when its own Budget is used up, and its Chief of Staff speaks once for each worker that has stopped for good.
+  const missionsNeeding = missions.lines.flatMap(line => asksOf(line, now.getTime()).map(ask => ({ line, ask })))
   const needing = requests.length + waiting.length + paused.length + missionsNeeding.length
   const company = useCompany()
   const workspaces = workspaceRows(useAllWorkspaces(), agents, spend?.byAgent ?? null)
@@ -92,6 +93,7 @@ export function Home() {
               <NeedsYou
                 agents={agents}
                 answers={answers}
+                chief={chief}
                 missions={missionsNeeding}
                 paused={paused}
                 requests={requests}
@@ -247,6 +249,7 @@ function Missions({
 function NeedsYou({
   agents,
   answers,
+  chief,
   missions,
   paused,
   requests,
@@ -254,8 +257,9 @@ function NeedsYou({
 }: {
   agents: JoyAgent[]
   answers: Answers
-  /** The Missions only the Owner can move on. */
-  missions: MissionLine[]
+  chief: JoyAgent | undefined
+  /** What the Missions ask of the Owner, each on a line of its own (`asksOf`). */
+  missions: { ask: Ask; line: MissionLine }[]
   /** One line per Budget that is used up. */
   paused: string[]
   requests: ApprovalRequest[]
@@ -290,13 +294,27 @@ function NeedsYou({
           {waiting.map(agent => (
             <WaitingAgent agent={agent} key={agent.id} />
           ))}
-          {missions.map(line => (
-            <WaitingMission
-              key={line.mission.id}
-              lead={agents.find(agent => agent.id === line.mission.lead)?.mascot ?? faceOf(line.mission.lead)}
-              line={line}
-            />
-          ))}
+          {missions.map(({ ask, line }) =>
+            ask.kind === 'problem' ? (
+              <WaitingMission
+                headline={hasStopped(ask.problem.reason)(
+                  chief?.name ?? shell.roster.chiefOfStaff.name,
+                  agents.find(agent => agent.id === ask.problem.agent)?.name ?? ask.problem.agent,
+                  ask.problem.title
+                )}
+                key={`${line.mission.id}-problem-${ask.problem.position}`}
+                lead={chief?.mascot ?? 'stella'}
+                line={line}
+              />
+            ) : (
+              <WaitingMission
+                headline={ask.kind === 'budget' ? budgetHeadline(line) : undefined}
+                key={`${line.mission.id}-${ask.kind}`}
+                lead={agents.find(agent => agent.id === line.mission.lead)?.mascot ?? faceOf(line.mission.lead)}
+                line={line}
+              />
+            )
+          )}
         </ul>
       )}
     </Card>
@@ -336,24 +354,40 @@ function WaitingRequest({ answers, from, request }: { answers: Answers; from: Jo
   )
 }
 
-/** A Mission that is the Owner's to decide, or that cannot go on by itself. Its page is where the Owner acts. */
-function WaitingMission({ lead, line }: { lead: MascotName; line: MissionLine }) {
+/** The Chief of Staff's words for a worker that has stopped for good, by why. A reason it does not know is said as a run that stopped. */
+function hasStopped(reason: string) {
+  const said = missionText.needsYou.stopped
+
+  return reason === 'timed_out' || reason === 'could_not_start' ? said[reason] : said.crashed
+}
+
+/** What a team's own Budget asks, used up: by the Mission's number, with its amount when it can be read. */
+function budgetHeadline(line: MissionLine): string {
+  const limit = line.team?.budget?.limit
+
+  return limit == null ? missionText.needsYou.budgetUnread(line.mission.id) : missionText.needsYou.budget(line.mission.id, dollars(limit))
+}
+
+/** A Mission that is the Owner's to decide, or that cannot go on by itself. Its page is where the Owner acts.
+ *  With `headline`, what it asks in other words: its own Budget, or the Chief of Staff on a worker that has stopped for good. */
+function WaitingMission({ headline, lead, line }: { headline?: string; lead: MascotName; line: MissionLine }) {
   const { mission } = line
   const words = missionText.needsYou
 
   return (
-    <li className="flex items-start gap-3 border-t border-line py-3.5 last:pb-0">
+    <li className="flex items-start gap-3 border-t border-line py-3.5 last:pb-0" data-face={lead} data-testid="waiting-face">
       <Mascot mood="waiting" name={lead} size={44} />
       <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
         <div className="flex flex-col gap-0.5">
           <div className="text-body-lg leading-[21px] font-bold">
-            {mission.state === 'for_owner'
+            {headline ??
+              (mission.state === 'for_owner'
               ? words.forOwner(mission.id)
               : planningStopped(mission)
                 ? words.planningStopped(mission.id)
                 : mission.state === 'failed'
                   ? words.failed(mission.id)
-                  : words.noPlanYet(mission.id)}
+                  : words.noPlanYet(mission.id))}
           </div>
           <div className="line-clamp-2 text-small break-words text-ink-quiet">{mission.sentence}</div>
         </div>

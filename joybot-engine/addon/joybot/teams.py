@@ -17,6 +17,8 @@ from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from . import budget as budget_rules
+
 MOST_WORKERS = 6
 COPIES = ".worktrees"
 JOB_MAX = 120
@@ -35,6 +37,7 @@ UNSAVED = (
     "worker starts from them."
 )
 NO_BOARD = "The task board cannot be reached, so no worker was started. Nothing was left behind."
+NO_BUDGET = "A Mission's Budget is an amount in dollars from $0.01 to $10,000."
 
 
 SPLIT_BRIEFING = "\n".join(
@@ -175,6 +178,10 @@ def start(
     line = asked.get("line")
     if line is not None and not isinstance(line, str):
         raise ValueError("Say in a line what the save before the workers start is about.")
+    # The team's own Budget, as the dialog set it (brief 027): $2.00 when none is given, never "no limit".
+    budget = budget_rules.checked_amount(asked["budget"]) if "budget" in asked else budget_rules.DEFAULT_MISSION
+    if budget is None:
+        raise ValueError(NO_BUDGET)
     now = history.changes(folder)
     if not now["history"]:
         raise ValueError(NO_HISTORY)
@@ -182,7 +189,7 @@ def start(
         raise ValueError(UNSAVED)
 
     look()
-    mission = books.open_team(sentence, workspace.id, lead, session)
+    mission = books.open_team(sentence, workspace.id, lead, session, budget=budget)
     made: list[str] = []
     ids: list[str] = []
     try:
@@ -308,6 +315,34 @@ def ended(state: Any) -> bool:
     if state is None:
         return False
     return state.status in ("done", "stopped") or (state.status == "failed" and state.failed_reason == "missing")
+
+
+# ── problems go to the Chief of Staff (brief 027) ────────────────────────────
+
+GIVEN_UP = ("crashed", "timed_out", "could_not_start")
+"""Why the engine parks a worker's Task for good: its run died, it got stuck, or it could not start. The
+engine tries a failed run once more by itself (`board.WORKER_TRIES`), but it parks a Task at its first
+failure when the error cannot pass (a key revoked, a model gone), so a parked Task failed once or twice."""
+OWNERS_TO_FIX = ("could_not_start",)
+"""A program that cannot start is the Owner's to fix: a key or a plan's sign-in. The rest can be tried
+another way."""
+
+
+def problems(seen: Any) -> list[dict]:
+    """The team's workers that stopped and will not be tried again, in order, each once: what the Chief of Staff tells the Owner
+    in Needs you. Worked out from the board each time it is read, never kept, so a worker never has two
+    lines. A worker held back by a Budget is paused, not failed; one that asked for help said so itself."""
+    found = []
+    for kept, state in seen.tasks:
+        if not kept.copy or kept.copy_ended is not None or state is None:
+            continue
+        if state.status != "failed" or state.failed_reason not in GIVEN_UP:
+            continue
+        found.append({
+            "position": kept.position, "agent": kept.agent, "title": kept.title, "reason": state.failed_reason,
+            "owner_only": state.failed_reason in OWNERS_TO_FIX,
+        })
+    return found
 
 
 def _still(name: str) -> str:

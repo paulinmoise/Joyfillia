@@ -33,9 +33,9 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 024 | [Security review of 023](briefs/024-review-plan-tasks-own-board.md) | Sonnet 5.5, high | local, own worktree | thr_kdji9aev5s | verified | a finding list and a verdict | | |
 | 025 | [Board Tasks on the plan, the last two gaps](briefs/025-plan-tasks-two-gaps.md) | Opus 5.5, high | local, 023's worktree | thr_qhab4nnp28 | merged | four checks in the brief, the real board | 21 November 2026: the orchestrator stepped in after 023's two send-backs; review 024's re-check found a sibling Task's folder accepted and the temp folders writable | |
 | 026 | [A Boss on the plan can make a Plan](briefs/026-a-boss-on-the-plan-makes-a-plan.md) | Opus 5.5, high | local, own worktree | thr_9e7h5jihbp | merged | five checks in the brief, the real app | | |
-| 027 | [A Budget for one Mission, and problems to the Chief of Staff](briefs/027-a-budget-for-one-mission.md) | Opus 5.5, high | local, own worktree | thr_tcvrtkp4qi | sent back (1) | six checks in the brief, the real app | | |
+| 027 | [A Budget for one Mission, and problems to the Chief of Staff](briefs/027-a-budget-for-one-mission.md) | Opus 5.5, high | local, own worktree | thr_tcvrtkp4qi | merged | six checks in the brief, the real app | | |
 | 028 | [Security review of 026](briefs/028-review-a-boss-on-the-plan.md) | Sonnet 5.5, high | local, own worktree | thr_yg5vdsh8gj | verified | | |
-| 029 | [Security review of 027](briefs/029-review-a-budget-for-one-mission.md) | Sonnet 5.5, high | local, own worktree | thr_swmy9jcv6m | reported | a finding list and a verdict | | |
+| 029 | [Security review of 027](briefs/029-review-a-budget-for-one-mission.md) | Sonnet 5.5, high | local, own worktree | thr_swmy9jcv6m | verified | a finding list and a verdict | | |
 | 030 | [Shut the store to Agents' programs](briefs/030-shut-the-store-to-agents.md) | Opus 5.5, high | local, own worktree | thr_rzpf8cpcad | verified | the approach, with trials on throwaway folders | | |
 | 031 | [An Agent on a key runs its commands at Low](briefs/031-agents-on-a-key-run-at-low.md) | Opus 5.5, high | local, 030's worktree | thr_rzpf8cpcad | running | six checks in the brief, the real app | | |
 ## Scheduled jobs

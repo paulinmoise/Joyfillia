@@ -143,6 +143,23 @@ Reviewed 22 November 2026: `room/027-a-budget-for-one-mission-builder-opu-p4qi` 
 
 Should-fix: no block for the code as the brief describes it, but findings 1 (the Owner should decide about the exposure, which is the engine's and holds for every Budget), 2 and 3 should be settled before the Budget is trusted as a limit. Finding 4 goes with 3.
 
+### Re-check 1 (22 November 2026, 027's send back 1: branch at `28bbcb1bb7`)
+
+Read the commits `9bb93eac0c`, `f75b378326`, `737ef16e78`, `109aae46fe`, `0394cd0a53` and ran trials on a `git archive` of the branch in `%TEMP%ev029b` (my trial file kept outside the repository). Single files, from that copy: `test_mission_budget.py` 32 passed, `test_mission_budget_api.py` 20 passed, `test_team_problems.py` 15 passed, `test_mission_guard.py` 33 passed, `test_task_folders.py` 6 passed, and my own `test_review029b_trials.py` 6 passed. The screens' tests (vitest) are not run by me: the branch cannot be checked out over this tree; the orchestrator's full run covers them.
+
+| Finding | Closed? | How shown |
+|---|---|---|
+| 2. Unpriced calls | Closed | Trial: two unpriced calls (one a helper) count 2 runs; 10 calls on another provider's plan count 10 more: `(0.0, 12)`, a $0.10 Budget reached at $0.60. A $0 priced call adds nothing (a free model, fine). The Boss's own Session and another Mission's Task are not counted. The plan's own helper calls are left out so a run is not counted twice. A proxy: an unpriced call counts $0.05, not what it cost. |
+| 3. No store | Closed | Trial, a Mission under its Budget and `_books` yielding None: the turn and `read_file`, `terminal`, `kanban_heartbeat`, `kanban_comment` are refused with the unread words; `kanban_complete` and `kanban_block` pass (as ruled); a chat turn (no Task) passes as before. `_MISSION_HELD` is gone from the code. A held-up worker cannot heartbeat then; a stall may follow, which I take to be fine. |
+| 4. Garbled or missing Budget | Closed for a marked Mission | Trial: marked, row deleted: turn refused with the unread words. `oops`, `''` and a deleted row all raise `LookupError`, so they hold (and the page shows "cannot be read", `_held` is True). Made before the mark, no row: no Budget, as today (existing test). Remaining, noted: (a) a worker able to write the store can still set `has_budget = 0` and delete the row, which is finding 1, known and open; in my trial the Company's Budget still stopped it, at $99 spent. (b) The Mission page has no raise button when the amount cannot be read (`limit` is null), so the Owner can only Stop; the door `set_budget` mends it (trial 4, and a test), but no screen calls it then. |
+| 6. The Chief of Staff's words | Closed | `GIVEN_UP`, `stopped`/`hasStopped`: "has stopped on “job” and will not try again on its own", true after one try or two. No "twice" is left in the plugin or the add-on (searched). The Home test's words match. A note: the words say "I can try it another way: give the job to another worker, or try it once more", but nothing in the app does that yet (the "Try again" is for a later design). |
+| Migration 15 | Fine | Trial: fresh store at 15 with `has_budget` (test too); a store at 14 with a team and a Budget row but no mark opens at 15, mark 0, the row still read (0.10); put back to 14 with the column kept, reopened twice: opens at 15, no error; the older schema (14 steps) over a store at 15 opens and leaves 15; put back to 13 with the column kept also opens at 15. `_NewColumn` adds the column only when it is missing. |
+
+Also, finding 8 is closed (the footer says "Work on your plan counts as $0.05 a run against this Budget."). Findings 1, 5 and 7 are as before (1 is known and open by the orchestrator's ruling).
+
+Verdict: pass for the four findings; 1 stays open as ruled.
+
 ## Verification
 
-(The orchestrator writes this.)
+22 November 2026, orchestrator: findings 2 to 4, 6 and 8 fixed in 027's send back 1 and passed re-check 1; finding 1 goes to 031 by the Owner's ruling. Accepted.
+
