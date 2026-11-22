@@ -146,7 +146,13 @@ Checks, 22 Nov 2026, after send back 1: every new rule's test was red first. Sin
 
 ## Verification
 
-(The orchestrator writes this.)
+22 November 2026, orchestrator, on `28bbcb1bb7`:
+- Read the diff: in scope; no key, no debug code. Existing test lines changed, each approved: the dialog's footer words (the Owner's), its Budget field, the store version 14 to 15 (two lines). The Company's Budget box on the Mission page is kept.
+- Review 029 (Sonnet high): should-fix (unpriced calls never counted; a store that cannot open let workers go on; a garbled Budget read as $2.00; the words "twice"). Fixed in send back 1; re-check 1: pass. The script hole is the Owner's ruling of 22 November 2026, built as 031.
+- Run by me on `28bbcb1bb7`: add-on suite 2533 passed, 7 skipped; typecheck exit 0; lint 0 errors, 380 warnings (baseline); joybot screens 1185 passed in 82 files; engine check printed nothing.
+- Real app: the builder's run, Mission 30 ($0.10, paused and asked; the Chief of Staff's line), and the picture of a garbled Budget on a test data folder; not run again by me.
+- Merged to `main`, `VERSION` 66, store step 15.
+
 
 ## Send back 1 (22 November 2026, from review 029, commit `0e930afd79`)
 

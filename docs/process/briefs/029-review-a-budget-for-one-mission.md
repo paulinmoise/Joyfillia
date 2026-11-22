@@ -161,4 +161,5 @@ Verdict: pass for the four findings; 1 stays open as ruled.
 
 ## Verification
 
-(The orchestrator writes this.)
+22 November 2026, orchestrator: findings 2 to 4, 6 and 8 fixed in 027's send back 1 and passed re-check 1; finding 1 goes to 031 by the Owner's ruling. Accepted.
+
