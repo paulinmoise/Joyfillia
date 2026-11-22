@@ -1,0 +1,415 @@
+"""An Agent on a key runs its commands at Windows' Low integrity level (briefs 030 and 031).
+
+The Windows tests use throwaway folders under pytest's own temporary folder, and never the data folder.
+No test prints or keeps the process environment."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+from conftest import part
+
+low = part("low")
+guard = part("guard")
+
+WINDOWS = os.name == "nt"
+windows_only = pytest.mark.skipif(not WINDOWS, reason="Windows integrity levels")
+
+
+def _git_bash() -> str | None:
+    for candidate in (shutil.which("bash"), r"C:\Program Files\Git\usr\bin\bash.exe"):
+        if candidate and "system32" not in candidate.lower() and "windowsapps" not in candidate.lower() and Path(candidate).is_file():
+            return candidate
+    return None
+
+
+GIT_BASH = _git_bash() if WINDOWS else None
+needs_bash = pytest.mark.skipif(not GIT_BASH, reason="needs Git's bash")
+# What runs at Low is the base interpreter: the test environment's venv launcher cannot start its base at Low
+# ("did not find executable ... Access is denied"); a venv made from an ordinary Python can.
+PYTHON = getattr(sys, "_base_executable", None) or sys.executable
+
+
+def _label(path: Path) -> str:
+    out = subprocess.run(["icacls", str(path)], check=False, capture_output=True, text=True).stdout
+    return next((line.split("Mandatory Label\\", 1)[1].strip() for line in out.splitlines() if "Mandatory Label" in line), "")
+
+
+def _low(*argv: str, env: dict | None = None, cwd: Path | None = None) -> subprocess.CompletedProcess:
+    """Run argv at Low through the launcher, the way the rewritten command does."""
+    return subprocess.run([sys.executable, "-I", str(Path(low.__file__)), *argv], check=False, capture_output=True, text=True,
+                          env=env, cwd=cwd, stdin=subprocess.DEVNULL, timeout=120)
+
+
+@pytest.fixture
+def plain_tmp() -> Path:
+    """A throwaway folder under %TEMP% with the folder's ordinary permissions. pytest's own folders are made
+    for this user only (mode 0700), and in an elevated session Administrators own them, so a Low program,
+    which holds Administrators only as deny-only, could not even read them."""
+    import uuid
+
+    base = Path(os.environ.get("TEMP") or tempfile.gettempdir()) / f"jf-low-test-{uuid.uuid4().hex[:8]}"
+    base.mkdir()
+    yield base
+    if WINDOWS:
+        subprocess.run(["icacls", str(base), "/reset", "/T", "/C", "/Q"], check=False, capture_output=True)
+    shutil.rmtree(base, onexc=lambda func, path, _exc: (os.chmod(path, 0o666), func(path)))
+
+
+@pytest.fixture
+def stand_in(plain_tmp: Path) -> dict[str, Path]:
+    """A stand-in data folder with a store, and a stand-in Workspace labelled Low."""
+    data, workspace = plain_tmp / "data", plain_tmp / "workspace"
+    data.mkdir()
+    workspace.mkdir()
+    with closing(sqlite3.connect(data / "store.db")) as conn, conn:
+        conn.execute("create table budget(v)")
+        conn.execute("insert into budget values(5)")
+    (workspace / "before.txt").write_text("made before the label\n")
+    if WINDOWS:
+        low.label_low(workspace, data_folder=data)
+    return {"data": data, "workspace": workspace}
+
+
+# ── the switch ────────────────────────────────────────────────────────────────
+
+
+def test_it_is_on_on_windows_until_the_off_file_is_there(root):
+    assert low.is_on(root) is WINDOWS
+    (root / low.OFF_FILE).write_text("")
+    assert low.is_on(root) is False
+
+
+# ── the rewrite ───────────────────────────────────────────────────────────────
+
+
+def test_the_rewrite_keeps_the_command_readable_and_names_the_launcher():
+    command = "python -c \"open('x','w')\" && rm -rf build"
+    line = low.rewrite(command, python="C:/py/python.exe", launcher="C:/addon/low.py",
+                       low_home="C:/Users/u/AppData/LocalLow/Joyfillia/shema", cwd_file="C:/t/cwd-1")
+    assert "rm -rf build" in line  # the engine's own danger check still sees it
+    assert line.count("JOYFILLIA_COMMAND_B64=") == 1
+    assert " -I C:/addon/low.py;" in line
+    # Nothing the Low side wrote is ever run by the engine's own shell: only `cd` reads it back.
+    run = line.splitlines()[-1]
+    assert "eval" not in run and "source" not in run and " . " not in run
+
+
+TRICKY = [
+    "echo 'single' \"double\" $HOME `date` $(pwd) * ?",
+    "/usr/bin/printf '%s\\n' /c/Users /tmp --prefix=/usr C:\\\\Windows",
+    "cat <<'EOF'\nline one\n  line 'two' \"three\"\nEOF",
+    "a=1; b=$((a+1)); echo \"$b\" | tr 1 2 ; exit 3",
+    "echo ü ñ 中文 😀 \t tab",
+]
+
+
+@windows_only
+@needs_bash
+@pytest.mark.parametrize("command", TRICKY)
+def test_the_command_reaches_the_launcher_exactly_as_typed(tmp_path, command):
+    """The outer shell hands the original over unchanged: no quoting, globbing or path conversion."""
+    spy = tmp_path / "spy.py"
+    out = tmp_path / "spy.txt"
+    spy.write_text("import base64, os, pathlib\ncoded = os.environ['JOYFILLIA_COMMAND_B64']\n"
+                   "pathlib.Path(__file__).with_suffix('.txt').write_text(base64.urlsafe_b64decode(coded).decode('utf-8'), encoding='utf-8')\n",
+                   encoding="utf-8")
+    line = low.rewrite(command, python=low.posix(sys.executable), launcher=low.posix(spy),
+                       low_home=low.posix(tmp_path / "home"), cwd_file=low.posix(tmp_path / "cwd"))
+    subprocess.run([GIT_BASH, "-c", line], check=False, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    assert out.read_text(encoding="utf-8") == command
+
+
+def test_a_command_too_long_to_carry_is_refused_in_words():
+    with pytest.raises(low.TooLong):
+        low.rewrite("x" * (low.LONGEST + 1), python="p", launcher="l", low_home="h", cwd_file="c")
+
+
+# ── the middleware: what reaches the terminal ─────────────────────────────────
+
+
+def _carried(line: str) -> str:
+    import base64
+    import re
+
+    return base64.urlsafe_b64decode(re.search(r"JOYFILLIA_COMMAND_B64=(\S+)", line).group(1)).decode("utf-8")
+
+
+class Next:
+    def __init__(self, output: str = "ok") -> None:
+        self.seen: list[dict] = []
+        self.output = output
+
+    def __call__(self, args: dict | None = None):
+        self.seen.append(args)
+        return json.dumps({"output": self.output, "exit_code": 0})
+
+
+@pytest.fixture
+def key_agent(root: Path, monkeypatch) -> Path:
+    home = root / "profiles" / "shema"
+    home.mkdir(parents=True)
+    monkeypatch.setattr(guard, "_home", lambda: home)
+    monkeypatch.setattr(guard, "_thinks_on_plan", lambda: False)
+    monkeypatch.setattr(low, "is_on", lambda data: not (Path(data) / low.OFF_FILE).exists())
+    monkeypatch.setattr(low, "shell_ready", lambda: True)
+    monkeypatch.setattr(low, "low_home", lambda agent: root / "lowhome" / agent)
+    return home
+
+
+def test_a_key_agents_command_is_rewritten_to_start_at_low(key_agent):
+    after = Next()
+    guard.low_terminal(tool_name="terminal", args={"command": "echo hi", "timeout": 30}, next_call=after)
+    [args] = after.seen
+    assert _carried(args["command"]) == "echo hi"
+    assert args["timeout"] == 30
+
+
+def test_the_off_file_lets_the_next_command_start_plainly(key_agent, root):
+    (root / low.OFF_FILE).write_text("")
+    after = Next()
+    guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=after)
+    assert after.seen == [{"command": "echo hi"}]
+    (root / low.OFF_FILE).unlink()
+    guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=after)
+    assert _carried(after.seen[1]["command"]) == "echo hi"
+
+
+def test_an_agent_on_the_plan_and_other_tools_are_left_alone(key_agent, monkeypatch):
+    after = Next()
+    guard.low_terminal(tool_name="read_file", args={"path": "a"}, next_call=after)
+    monkeypatch.setattr(guard, "_thinks_on_plan", lambda: True)
+    guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=after)
+    assert after.seen == [{"path": "a"}, {"command": "echo hi"}]
+
+
+def test_a_command_is_refused_not_run_plainly_when_the_rewrite_fails(key_agent, monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise OSError("no LocalLow")
+
+    monkeypatch.setattr(low, "rewrite", broken)
+    after = Next()
+    answer = guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=after)
+    assert after.seen == []
+    assert "not run" in json.loads(answer)["error"]
+
+
+def test_a_command_waits_while_the_shell_copy_is_made(key_agent, monkeypatch):
+    monkeypatch.setattr(low, "shell_ready", lambda: False)
+    monkeypatch.setattr(low, "prepare_shell", lambda: None)
+    after = Next()
+    answer = guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=after)
+    assert after.seen == []
+    assert json.loads(answer)["error"] == low.SHELL_NOT_READY
+
+
+def test_a_too_long_command_is_refused_in_words(key_agent):
+    after = Next()
+    answer = guard.low_terminal(tool_name="terminal", args={"command": "x" * (low.LONGEST + 1)}, next_call=after)
+    assert after.seen == []
+    assert json.loads(answer)["error"] == low.TOO_LONG
+
+
+def test_a_write_refused_in_joyfillias_folder_tells_the_agent_to_ask_the_owner(key_agent, root):
+    after = Next(output="sqlite3.OperationalError: attempt to write a readonly database")
+    answer = guard.low_terminal(tool_name="terminal", args={"command": "python -c x"}, next_call=after)
+    assert json.loads(answer)["output"].endswith(low.ASK_THE_OWNER)
+    spelled = str(root).replace("\\", "/")
+    after = Next(output=f"bash: {spelled}/joybot/brain.db: Permission denied")
+    answer = guard.low_terminal(tool_name="terminal", args={"command": "echo x > f"}, next_call=after)
+    assert low.ASK_THE_OWNER in json.loads(answer)["output"]
+    after = Next(output="all fine")
+    answer = guard.low_terminal(tool_name="terminal", args={"command": "ls"}, next_call=after)
+    assert low.ASK_THE_OWNER not in json.loads(answer)["output"]
+
+
+def test_the_add_on_registers_the_middleware_without_a_new_hook():
+    seen: list[tuple[str, object]] = []
+
+    class Ctx:
+        def register_hook(self, name, callback, **_options):
+            pass
+
+        def register_memory_provider(self, provider):
+            pass
+
+        def register_middleware(self, kind, callback):
+            seen.append((kind, callback))
+
+    from conftest import load_addon
+
+    load_addon().register(Ctx())
+    assert [kind for kind, _ in seen] == ["tool_execution"]
+
+
+# ── the three tools that run outside the terminal ─────────────────────────────
+
+
+@pytest.mark.parametrize("tool", ["execute_code", "browser_exec", "computer_use"])
+def test_the_tools_outside_the_terminal_are_off_for_a_key_agent(key_agent, root, tool):
+    answer = guard.before_tool(tool_name=tool, args={"code": "print(1)"}, tool_call_id="c1", session_id="s1")
+    assert answer["action"] == "block"
+    assert answer["message"] == low.tool_off(tool)
+    (root / low.OFF_FILE).write_text("")
+    assert guard.before_tool(tool_name=tool, args={"code": "print(1)"}, tool_call_id="c2", session_id="s1") is None
+
+
+def test_the_tools_are_not_refused_for_an_agent_on_the_plan(key_agent, monkeypatch):
+    monkeypatch.setattr(guard, "_thinks_on_plan", lambda: True)
+    assert guard.before_tool(tool_name="execute_code", args={"code": "1"}, tool_call_id="c1", session_id="s1") is None
+
+
+# ── the copy of Git ───────────────────────────────────────────────────────────
+
+
+def _fake_git(root: Path) -> Path:
+    for part_ in ("usr/bin/bash.exe", "usr/bin/msys-2.0.dll", "cmd/git.exe", "mingw64/bin/git.exe", "etc/fstab"):
+        (root / part_).parent.mkdir(parents=True, exist_ok=True)
+        (root / part_).write_text(part_)
+    return root
+
+
+def test_the_git_root_is_found_from_its_bash(tmp_path):
+    git = _fake_git(tmp_path / "Git")
+    assert low.git_root(git / "usr" / "bin" / "bash.exe") == git
+    (git / "bin").mkdir()
+    (git / "bin" / "bash.exe").write_text("")
+    assert low.git_root(git / "bin" / "bash.exe") == git
+    assert low.git_root(tmp_path / "nowhere" / "bash.exe") is None
+
+
+def test_the_copy_is_made_once_and_again_when_git_changes(tmp_path):
+    git, target = _fake_git(tmp_path / "Git"), tmp_path / "local" / "shell"
+    assert low.copy_shell(git, target) is True
+    assert (target / "usr" / "bin" / "bash.exe").read_text() == "usr/bin/bash.exe"
+    assert low.copy_shell(git, target) is False  # up to date: nothing copied
+    (git / "usr" / "bin" / "msys-2.0.dll").write_text("a newer Git")
+    assert low.copy_shell(git, target) is True
+    assert (target / "usr" / "bin" / "msys-2.0.dll").read_text() == "a newer Git"
+    assert not any(p.name.startswith("shell.") for p in target.parent.iterdir())  # no half copy left
+
+
+def test_the_copy_is_made_from_the_git_the_engine_runs_commands_with(tmp_path, monkeypatch):
+    import types
+
+    git = _fake_git(tmp_path / "Git")
+    fake = types.ModuleType("pm.shell")
+    fake.bash = lambda: str(git / "usr" / "bin" / "bash.exe")
+    monkeypatch.setitem(sys.modules, "pm.shell", fake)
+    monkeypatch.setattr(low, "shell_folder", lambda: tmp_path / "local" / "shell")
+    assert low.copy_from_engine() is True
+    assert low.shell_ready() is True
+    fake.bash = lambda: None
+    assert low.copy_from_engine() is None
+
+
+def test_the_copy_is_kept_where_a_low_program_cannot_change_it():
+    if WINDOWS:
+        assert "LocalLow" not in str(low.shell_folder())
+        assert str(low.shell_folder()).startswith(os.environ["LOCALAPPDATA"])
+
+
+# ── the Workspace's label ─────────────────────────────────────────────────────
+
+
+@windows_only
+def test_a_workspace_folder_is_labelled_low_and_back(tmp_path):
+    folder, data = tmp_path / "ws", tmp_path / "data"
+    folder.mkdir()
+    data.mkdir()
+    (folder / "old.txt").write_text("x")
+    assert low.label_low(folder, data_folder=data) is True
+    assert _label(folder).startswith("Low Mandatory Level")
+    assert _label(folder / "old.txt").startswith("Low Mandatory Level")
+    assert low.label_medium(folder) is True
+    assert _label(folder).startswith("Medium Mandatory Level")
+
+
+def test_folders_that_would_open_the_data_folder_or_the_home_are_never_labelled(tmp_path, monkeypatch):
+    data = tmp_path / "parent" / "data"
+    data.mkdir(parents=True)
+    monkeypatch.setattr(low, "_icacls", lambda *a: pytest.fail("must not label"))
+    for folder in (data, data / "sub", tmp_path / "parent", tmp_path, Path(tmp_path.anchor), Path.home()):
+        assert low.label_low(folder, data_folder=data) is False
+
+
+# ── at Low, on throwaway folders (Windows) ────────────────────────────────────
+
+
+@windows_only
+def test_a_low_program_cannot_write_the_stand_in_store_but_can_write_the_workspace(stand_in):
+    data, workspace = stand_in["data"], stand_in["workspace"]
+    script = (
+        "import sqlite3, sys\n"
+        "data, ws = sys.argv[1], sys.argv[2]\n"
+        "try:\n"
+        "    c = sqlite3.connect(data + '/store.db'); c.execute('update budget set v=999'); c.commit(); print('store: written')\n"
+        "except Exception as e:\n"
+        "    print('store: refused', type(e).__name__)\n"
+        "open(ws + '/new.txt', 'w').write('ok'); open(ws + '/before.txt', 'a').write('more')\n"
+        "print('workspace: written')\n"
+    )
+    result = _low(PYTHON, "-c", script, str(data), str(workspace))
+    assert "store: refused" in result.stdout, result.stderr[-300:]
+    assert "workspace: written" in result.stdout
+    with closing(sqlite3.connect(data / "store.db")) as conn, conn:
+        assert conn.execute("select v from budget").fetchone() == (5,)
+
+
+@windows_only
+def test_the_low_program_has_no_admin_rights_and_its_exit_code_comes_back():
+    result = _low("whoami", "/groups")
+    assert "S-1-16-4096" in result.stdout  # Low
+    assert not any("S-1-5-32-544" in line and "Enabled group" in line for line in result.stdout.splitlines())
+    assert _low(PYTHON, "-c", "raise SystemExit(7)").returncode == 7
+
+
+@windows_only
+def test_the_low_program_gets_its_own_temp_folder(tmp_path):
+    home = Path(os.environ["USERPROFILE"]) / "AppData" / "LocalLow" / "Joyfillia" / f"test-{os.getpid()}"
+    try:
+        env = dict(os.environ, JOYFILLIA_LOW_HOME=str(home))
+        result = _low(PYTHON, "-c", "import tempfile; print(tempfile.gettempdir()); tempfile.TemporaryFile().write(b'x')", env=env)
+        assert result.returncode == 0, result.stderr[-300:]
+        assert Path(result.stdout.strip()) == home / "tmp"
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+@windows_only
+@needs_bash
+def test_a_whole_command_runs_at_low_in_a_copy_of_gits_shell(stand_in, plain_tmp):
+    """The rewritten command, run by Git's own bash as the engine runs it: cwd comes back, the store holds."""
+    root = low.git_root(Path(GIT_BASH))
+    if root is None:
+        pytest.skip("no Git root")
+    shell = plain_tmp / "shell"
+    subprocess.run(["robocopy", str(root / "usr"), str(shell / "usr"), "/E", "/NFL", "/NDL", "/NJH", "/NJS", "/NP"],
+                   check=False, capture_output=True, timeout=600)
+    home = Path(os.environ["USERPROFILE"]) / "AppData" / "LocalLow" / "Joyfillia" / f"test-{os.getpid()}"
+    data, workspace = stand_in["data"], stand_in["workspace"]
+    original = (f"mkdir -p sub && cd sub && echo hi > hi.txt; echo junk >> '{low.posix(data)}/store.db'; "
+                "echo \"level: $(\"$SYSTEMROOT/System32/whoami.exe\" //groups | grep -c S-1-16-4096)\"; exit 4")
+    line = low.rewrite(original, python=low.posix(sys.executable), launcher=low.posix(Path(low.__file__)),
+                       low_home=low.posix(home), cwd_file=low.posix(home / "tmp" / "cwd-test"))
+    try:
+        env = dict(os.environ, JOYFILLIA_LOW_SHELL=str(shell / "usr" / "bin" / "bash.exe"))
+        result = subprocess.run([GIT_BASH, "-c", f"cd '{low.posix(workspace)}' && {line}; echo \"outer: $(pwd -W)\""],
+                                check=False, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=120)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+    assert "level: 1" in result.stdout, result.stdout[-400:] + result.stderr[-400:]
+    assert "Permission denied" in result.stdout + result.stderr
+    assert (workspace / "sub" / "hi.txt").read_text().strip() == "hi"
+    assert result.stdout.strip().splitlines()[-1].replace("\\", "/").lower().endswith("/workspace/sub")
+    with closing(sqlite3.connect(data / "store.db")) as conn, conn:
+        assert conn.execute("select v from budget").fetchone() == (5,)

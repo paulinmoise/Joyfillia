@@ -6,6 +6,7 @@ Nothing here raises into a turn: a hook that cannot do its job says so in the pr
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from collections.abc import Callable, Iterator, Mapping
@@ -20,6 +21,7 @@ from .books import Books
 from . import folder as folder_rules
 from . import handoff as handoff_rules
 from . import history_watch
+from . import low as low_rules
 from . import plan as plan_rules
 from . import teams
 from . import versions as version_rules
@@ -715,6 +717,50 @@ def before_tool(**kwargs: Any) -> dict | None:
     return answer
 
 
+def _shut_at_low() -> bool:
+    """Whether the calling Agent's commands start at Low (an Agent on a key, the off file absent).
+    Not known is taken as yes: the shut fails closed."""
+    try:
+        return low_rules.is_on(brain_root(_home())) and not _thinks_on_plan()
+    except Exception as error:
+        _note("tell whether commands start at Low", error)
+        return True
+
+
+def _not_run(words: str) -> str:
+    return json.dumps({"error": words}, ensure_ascii=False)
+
+
+def low_terminal(**kwargs: Any) -> Any:
+    """Tool-execution middleware: a key Agent's terminal command starts at Low (brief 031).
+
+    It runs after `pre_tool_call` and after any Approval, so the guard and the Owner judge the command as
+    typed, and only what runs is rewritten. The engine runs the original when a middleware raises, so
+    nothing here raises: a command that cannot be started at Low is refused, never run plainly."""
+    tool_name, args, next_call = kwargs.get("tool_name"), kwargs.get("args"), kwargs["next_call"]
+    if tool_name != "terminal" or not isinstance(args, dict) or not isinstance(args.get("command"), str):
+        return next_call(args)
+    try:
+        root = brain_root(_home())
+        if not low_rules.is_on(root) or _thinks_on_plan():
+            return next_call(args)
+        if not low_rules.shell_ready():
+            low_rules.prepare_shell()
+            return _not_run(low_rules.SHELL_NOT_READY)
+        own = low_rules.low_home(_agent())
+        (own / "tmp").mkdir(parents=True, exist_ok=True)
+        command = low_rules.rewrite(
+            args["command"], python=low_rules.posix(sys.executable), launcher=low_rules.posix(Path(low_rules.__file__)),
+            low_home=low_rules.posix(own), cwd_file=low_rules.posix(own / "tmp" / f"cwd-{uuid4().hex}"),
+        )
+    except low_rules.TooLong:
+        return _not_run(low_rules.TOO_LONG)
+    except Exception as error:
+        _note("start a command at Low", error)
+        return _not_run(low_rules.NOT_RUN)
+    return low_rules.with_words(next_call({**args, "command": command}), root)
+
+
 BOARD_CALL_UNCHECKED = "Joyfillia could not check this call, so it was not made. Nothing was changed on the board."
 
 
@@ -852,6 +898,9 @@ def _before_tool(**kwargs: Any) -> dict | None:
         tool_name = kwargs.get("tool_name")
         if tool_name not in READERS and _reads_only(agent, books):
             return {"action": "block", "message": READS_ONLY}
+        if tool_name in low_rules.SHUT_TOOLS and _shut_at_low():
+            # They run an Agent's code or clicks outside the terminal, where the data folder is not shut.
+            return {"action": "block", "message": low_rules.tool_off(str(tool_name))}
         handed_to = handoff(tool_name, kwargs.get("args"))
         if handed_to is not None and _switched_off(handed_to.program, books):
             return {"action": "block", "message": plan_rules.switched_off(handed_to.program)}
@@ -1227,6 +1276,10 @@ def register_hooks(ctx: Any) -> None:
         return
     for hook in CALLBACKS:
         ctx.register_hook(hook, _guarded(hook))
+    # Not a hook: a hook can only rewrite a call before its Approval, and only one answer per hook comes back.
+    register_middleware = getattr(ctx, "register_middleware", None)
+    if callable(register_middleware):
+        register_middleware("tool_execution", low_terminal)
     try:
         setattr(ctx, _MARK, True)
     except Exception:

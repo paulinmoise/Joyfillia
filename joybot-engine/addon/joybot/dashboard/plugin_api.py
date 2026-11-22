@@ -139,6 +139,25 @@ def _existing_folder(folder: Any) -> str:
     return str(resolved)
 
 
+def _let_low_work_in(folder: str) -> None:
+    """Label a Workspace's folder so that an Agent's commands, started at Windows' Low level, may write in it
+    (brief 031). Choosing a Workspace's folder again labels a Workspace made before. Never raises: the
+    Workspace is kept even where no label can be set (a drive without permissions); Agents' commands then
+    cannot write there, and say so."""
+    try:
+        _part("low").label_low(Path(folder), data_folder=_root())
+    except Exception:
+        pass
+
+
+def _put_back_to_normal(folder: str) -> None:
+    """Undo `_let_low_work_in` for a folder no Workspace uses any more."""
+    try:
+        _part("low").label_medium(Path(folder))
+    except Exception:
+        pass
+
+
 def _count_files(folder: Path) -> tuple[int, bool]:
     """How many files are in the folder and below it, counted up to _MOST_FILES. (count, there are more)."""
     count = 0
@@ -273,6 +292,8 @@ def create_workspace(payload: dict = Body(...)) -> dict:
         if tint is not None and not isinstance(tint, str):
             raise ValueError("Pick one of the colours.")
         created = store.create_workspace(name if isinstance(name, str) else "", folder=folder, tint=tint)
+        if folder:
+            _let_low_work_in(folder)
         return {"workspace": _workspace(created)}
 
 
@@ -320,7 +341,13 @@ def change_workspace(workspace_id: int, payload: dict = Body(...)) -> dict:
                 raise LookupError(f"There is no Workspace {workspace_id}.")
             _part("books").Books(store).set_setting(f"{_ORDER_KEY}{workspace_id}", json.dumps(order) if order else None)
         if "folder" in payload:
-            store.set_folder(workspace_id, _existing_folder(payload["folder"]))
+            chosen = _existing_folder(payload["folder"])
+            before = next((workspace.folder for workspace in store.workspaces() if workspace.id == workspace_id), None)
+            store.set_folder(workspace_id, chosen)
+            _let_low_work_in(chosen)
+            others = {workspace.folder for workspace in store.workspaces() if workspace.id != workspace_id}
+            if before and before != chosen and before not in others:
+                _put_back_to_normal(before)
         if "tint" in payload:
             store.set_tint(workspace_id, payload["tint"] if isinstance(payload["tint"], str) else "")
         if "name" in payload:
