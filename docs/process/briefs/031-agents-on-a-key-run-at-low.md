@@ -71,3 +71,49 @@ A script a key Agent runs cannot write the data folder (store, Budgets, spend, A
 ## Verification
 
 (The orchestrator writes this.)
+
+## Send back 1 (22 November 2026, from review 032, commit `0f68d36d90`)
+
+Read "Report" in `docs/process/briefs/032-review-agents-at-low.md` on `main`. The verdict is block. Approach first for items 1 and 2: write how you will close each under "Approach (send back 1)" in this brief, with a trial, and stop for the orchestrator's yes. Items 3 to 5 may be built test-first meanwhile.
+
+1. **The dashboard token from Low.** First find, on the real app's backend (not `hermes serve`), whether a Low process can get the token (at `/`, from a file, from the app's settings) and whether Joyfillia's routes accept it. Then propose how a Low process is kept from Joyfillia's API: for example the routes that change Budgets, Approvals or Workspaces refuse a caller that is not the app itself. No engine change.
+2. **A file planted at Low that a normal-level helper runs** (`npx tsc` ran a planted `tsc.cmd` at High). Find which engine helpers run programs from the Workspace at the normal level for a key Agent (lint, language servers, others), and propose how each is closed: off for key Agents, or started at Low through the launcher. No engine change.
+3. **`browser_cdp`** joins the tools turned off for key Agents; a test lists every tool that runs outside the terminal.
+4. **Fail closed on a missed note.** A command that starts Joyfillia's launcher and has no note is held, at every hook that reads the command, not only `before_tool`.
+5. **A wrapper the Agent types itself** is held as such, with a plain sentence.
+6. The ask-the-Owner words follow only a refused write to Joyfillia's own store, not any sqlite error.
+
+Notes for "Report", not to build: a Workspace holding the engine's own checkout; `safe.directory` typed by Agents in an Administrator-owned folder.
+
+No real-app run until the approach is approved. This is the first of at most two send-backs.
+
+## Approach (send back 1)
+
+Trials on 22 November 2026, in `%TEMP%\jf031b` (scripts kept there until the yes); the only touch of the real gateway was a read-only probe from Low that printed no token.
+
+### 1. The dashboard token from Low
+
+Found:
+- The real app's backend is the gateway's own listener (`gateway ensure`, `apps/desktop/electron/main.ts:11639`), not `hermes serve`. That listener never serves the token at `/` (`gateway/run_api.py:83-86`); local clients get one-off tickets over the owner-only control pipe, which Low cannot open (030's trial).
+- Trial, from a launcher-started Low process against the running gateway: web port `GET /` → 404, no token; `/api/plugins/joybot/budgets` → 401 without one. The other port is not HTTP. `spawn-ledger.json` holds host, port and pid only. The app's calls go renderer → IPC → Electron main → HTTP (`preload.ts:358`, `main.ts:15927`).
+- Not checked: the data folder's `.env` (it may provision `HERMES_DASHBOARD_SESSION_TOKEN`; not read by rule) and the app's own storage.
+- A gap: a dev run (`pnpm run dev`) opens renderer debugging on 127.0.0.1:9222 (`electron/dev-cdp.ts`; never in a packaged build). A Low process can reach it and run code in the app's page, so the whole API. On this PC the app runs from source.
+
+Proposal:
+- a. Every route of Joyfillia's API refuses, with 403 and "Joyfillia's own settings can be changed only from the app.", a loopback caller whose process runs below Medium. The caller is found from the connection (`GetExtendedTcpTable`), its level from its token: standard library `ctypes`, Windows only. A loopback caller that cannot be found is refused; a remote caller keeps the engine's own sign-in. One router-level dependency in `plugin_api.py`, so a new route is covered too. Trial (a throwaway server, `peer.py`): from my shell (0x3000) 200; the same call from Low (0x1000) 403. Cost: two system calls a request. If wrong, the app's own calls are refused: shown on the real app after the yes (Approvals and a Budget change work; a Low probe gets 403).
+- b. The dev debugging port, a decision. Recommended: off by default in a dev run, on when `HERMES_DESKTOP_CDP_PORT` is set (a `JOYBOT:` edit in `dev-cdp.ts`; the check scripts then set the variable). Otherwise a known issue, dev runs only.
+
+### 2. Programs from the Workspace that run at the normal level
+
+Found:
+- a. The lint after `write_file` and `patch` (`tools/file_operations_lint.py:20-26, 173-195`): `npx tsc` (the Workspace's `node_modules/.bin`), `rustfmt` (`rust-toolchain.toml`), `go vet` (a `go.mod` toolchain line), `node --check`. They run through the engine's shell, not the terminal tool, so the middleware never sees them, in a "trusted" Workspace, which any Workspace that is a git repository is (`agent/lsp/workspace.py:170-195`).
+- b. Language servers, started by the same two tools only (no Agent-facing LSP tool): the project's `.venv` interpreter, `node_modules` TypeScript, build files.
+- c. The app's own git in the Workspace (`electron/git-ipc.ts:65` repo status for the composer, the review pane, branch and copy lists): `simple-git`, with no `fsmonitor` or hooks hardening found. Trial: Low planted `core.fsmonitor` in a Low-labelled throwaway repository; a normal-level `git status` then ran the planted program. Keeping `.git` at Medium does not hold: Low renamed `.git` through its Low parent (trial), and could then make its own.
+- d. The engine's and the add-on's own git: hardened (`noninteractive_repo_git_env`). No other helper found.
+
+Proposal:
+- a and b: `write_file` and `patch` are refused for key Agents, as the three tools are ("… use the terminal, where it runs at Low"); the Agent writes through the terminal. Cost: edits by shell are clumsier for the model. Rejected: wrapping the engine's lint when the add-on loads (binds to private names, breaks silently on an engine update); `lsp.enabled: false` alone (leaves `npx tsc`).
+- c, a decision. Recommended: the app's git calls run with every key that starts a program emptied, as the engine does: fixed keys (`core.fsmonitor`, `core.hooksPath`, `core.pager`, `core.editor`, `core.sshCommand`, `diff.external`, `credential.helper`, `gpg.program`, …) plus the filter and diff drivers the repository names, found first with `git config --get-regexp` (which runs nothing); a `JOYBOT:` edit in `electron/git-*.ts`. Alternative: the app runs no git in a Low-labelled folder (the composer's repo line goes blank there: a visible change, so a drawing first).
+- The real-app proof of 1a, 2a and 2c after the yes.
+
+Items 3 to 6 are built test-first meanwhile, on this branch.
