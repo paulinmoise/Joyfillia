@@ -183,6 +183,21 @@ Real app:
 - **Files:** `plan_session_server.py` (new), `plan.py`, `guard.py`, `__init__.py`, `dashboard/plugin_api.py`, `VERSION`; tests in `test_plan_session_server.py` (new). No existing test changed.
 - **Surprising:** `pnpm install` here repointed the shared commit hook at this worktree (known issue; orchestrator told). A Mission's brief goes into the Boss's existing conversation, and the plan program lives as long as that conversation, so a per-turn flag could never reach it. Frank's reply shows the time of his earlier reply (10:30 PM) beside the 4:26 PM message.
 
+### Send back 1
+
+From review 028 (22 November 2026). Fix in commit `93d10f3d93`: `plan.py`, `guard.py` and four new tests in `test_plan_session_server.py`. No existing test changed. `VERSION` stays 65.
+- **1. Server file gone:** `_session_server_as_written` now says "not shut in" when the `joyfillia` entry is there and `plan_session_server.py` is not. The turn then stops with Joyfillia's words (`NOT_SHUT_IN`), and putting the Agent on the plan again writes the settings without the entry. Test red on `909cca9447` (`assert True is False`). **Slow server:** through the real program, a server file that sleeps 40 s: the Session fails to start inside the limit and the model is never asked. This test was green on `909cca9447` too, because the program already fails closed. It now guards that behaviour.
+- **2. Budget unreadable:** `session_call_refusal` reads the Budget itself before the hook, as `board_call_refusal` does. Books that cannot be read raise, and the server refuses. Test (the `spend` table replaced by one that cannot be read): red on `909cca9447`, where the Plan was accepted; now refused, and the Mission is still planning.
+- **3. Helper:** settled by reading, pinned by one test. The server cannot tell a Helper from its parent: both hand the program the same folder and Session (`HERMES_SESSION_ID` comes from the gateway's session context). No Helper can run on the plan, for three reasons:
+  - An Agent on the plan is never offered `delegate_task`: the engine's server for the plan leaves it out (`hermes_tools_mcp_server.EXPOSED_TOOLS`).
+  - A Helper takes its parent's provider and settings. An Agent on a key has no `openai_runtime` and is never on provider openai (`plan.to_key`), so its Helper never runs on the plan.
+  - A delegation route in the settings could change that, but Joyfillia writes none.
+
+  Codex's own sub-agents share the Boss's program and server: they are the same Agent. Nothing to refuse, so nothing was built.
+- **Note, rollback to `main`:** `main`'s `shut_in` refuses a settings file that holds `joyfillia`, so every plan Session stops with `NOT_SHUT_IN` until each Agent is put on the plan again. The quicker way back is the one used after the proof: rewrite the settings with `main`'s own `write_settings` (`main`'s attach does not).
+- **Note, session id:** `HERMES_SESSION_ID` is fixed when the program starts. If a conversation's id changes under a running program, the Mission's `lead_session` keeps the old one. That only decides which calls count toward the Mission. It is no authority check. Not shown.
+- **Commands:** before the fix, the first three new tests on `909cca9447` code: 2 failed, 1 passed (the slow server). The Helper test pins what is already true. After: `test_plan_session_server.py` 34 passed; with `test_plan.py`, `test_plan_board_task.py`, `test_guard.py`: `320 passed, 5 skipped`; `test_api.py` 127 passed; ruff check passed; engine check printed nothing. Full suite and real app: not run. The full suite waits for your word. No real-app run, because no fix changes what a working Session meets.
+
 ## Verification
 
 (The orchestrator writes this.)
