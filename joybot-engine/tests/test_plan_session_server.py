@@ -514,3 +514,51 @@ def test_without_the_server_installed_a_plan_session_works_as_before(served, pro
     assert turn.final_text == "finished"
     assert "mcp__joyfillia" not in model.offered()
     assert "joyfillia" not in _settings(root / "joybot")["mcp_servers"]
+
+
+# ── slice 4: Agents already on the plan get the server when the app attaches them ──
+
+from test_api import api, client, thinking_on_a_key  # client is a fixture
+
+
+def _on_the_plan(home: Path) -> None:
+    import hermes_yaml as yaml
+
+    home.mkdir(parents=True)
+    model = {"provider": "openai", "default": "gpt-5.5", "openai_runtime": "codex_app_server"}
+    (home / "config.yaml").write_text(yaml.safe_dump({"model": model}), encoding="utf-8")
+
+
+def _attach_with(root: Path, source: Path, monkeypatch) -> dict:
+    attach, api_plan = api._part("attach"), api._part("plan")
+    attach.place_copy(source, root / "plugins" / "joybot")
+    monkeypatch.setattr(attach, "write_agent_settings", lambda home: False)
+    monkeypatch.setattr(attach, "write_company_settings", lambda home, *, memory_gb: False)
+    monkeypatch.setattr(api_plan, "plan_starter_or_none", lambda folder: str(folder / "plans" / "plan.cmd"))
+    return api_plan
+
+
+def test_attaching_writes_the_plan_settings_again_with_the_server_and_keeps_the_lock(client, root, source, monkeypatch):
+    api_plan = _attach_with(root, source, monkeypatch)
+    _on_the_plan(root / "profiles" / "stella")
+    api_plan.write_settings(root / "joybot", lock=api_plan.READS_ONLY)  # as an earlier version left it
+    (root / "plugins" / "joybot" / "plan_session_server.py").unlink()
+    api_plan.write_settings(root / "joybot", lock=api_plan.READS_ONLY)
+    assert "joyfillia" not in _settings(root / "joybot")["mcp_servers"]
+    api._part("attach").place_copy(source, root / "plugins" / "joybot")
+
+    assert client.post("/agents/attach").status_code == 200
+
+    kept = _settings(root / "joybot")
+    assert sorted(kept["mcp_servers"]) == ["hermes-tools", "joyfillia"]
+    assert kept["default_permissions"] == api_plan.READS_ONLY
+    assert api_plan.shut_in(root / "joybot") is True
+
+
+def test_attaching_with_nobody_on_the_plan_writes_no_plan_settings(client, root, source, monkeypatch):
+    _attach_with(root, source, monkeypatch)
+    thinking_on_a_key(root, "frank")
+
+    assert client.post("/agents/attach").status_code == 200
+
+    assert not (api._part("plan").own_folder(root / "joybot") / "config.toml").exists()
