@@ -239,3 +239,16 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** the app, or the shell that starts it, runs as administrator on this computer.
 - **Fix:** none yet. The Owner's app should run as a normal user; a release must not need elevation. 031's review must check that `safe.directory` is never set to `*` for an Agent's git, because that turns off a guard against a planted history.
 - **Spot it early:** "dubious ownership" from git in an Agent's command.
+
+## The engine's own name shows in a Session (22 November 2026)
+
+- **Symptom:** in a Session, a small line reads "Self-improvement review · Skill 'hermes-agent' written (references/windows-quirks.md)". It names the engine, which the app must never name.
+- **Cause:** the engine's self-improvement step writes a skill under its own name, and the Session shows that event as it comes.
+- **Fix:** none yet; to be briefed: the plugin shows such an event in Joyfillia's words, without the engine's name.
+- **Spot it early:** any line in a Session or a card that names the engine.
+
+## An Agent at Low cannot use the data folder's Python, a venv inside it, or `export` (22 November 2026, brief 031)
+
+- **Symptom:** a key Agent's command that calls the data folder's `python`, a venv kept in the data folder, or relies on `export` from an earlier command, fails.
+- **Cause:** commands at Low cannot start programs whose folders are not labelled for Low, and each command starts a new shell.
+- **Fix:** none needed for Workspace work: `py -3` and venvs in the Workspace work. Tell an Agent that hits it to use the Workspace.
