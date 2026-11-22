@@ -144,6 +144,22 @@ No finding blocks. Four are worth fixing or noting.
 
 Not mine, left alone: `docs/process/progress.md` shows as modified in this worktree; I did not edit it.
 
+### Re-check 1
+
+Scope: 026's send back 1, fix `93d10f3d93`, report `78a3579f07`. The code diff since `909cca9447` is `guard.py`, `plan.py` and tests. Read it, then ran `test_plan_session_server.py` alone on `78a3579f07` in a temporary copy (34 passed, 50 s) and my earlier trials again on the fixed code.
+
+- **Finding 1, `shut_in` with the server file gone: fixed.** `_session_server_as_written` now returns False when the entry is there and `session_server(addon_folder)` is not a file (`plan.py:460`). Trial T12 now prints `False` (it printed `True` before). The new test also shows that writing the settings again drops the entry and `shut_in` is True again. The missing-server test with the real program (the file replaced by a script that sleeps 40 s) passes: the Session gives up in under 20 s and the model is never asked. This closes the "no test of a slow or missing server" gap. The Session still stops while the file is gone, but with Joyfillia's words, not the engine's.
+- **Finding 4, an unreadable Budget: fixed.** `session_call_refusal` (`guard.py:795`) now reads the books and the Budget itself, as `board_call_refusal` does, before it asks the hook. Anything that raises there leaves the server's `except` and refuses. Trial T9 (the `spend` table dropped) now returns "Joyfillia could not check this call", the Mission stays "planning". It was accepted before. A reached Budget still refuses with the Budget's own words (the existing test passes). Parity note, not a new fault: a Budget setting that is only garbage text still reads as "no Budget", on the board path too (T3 still accepts).
+- **Finding 3, "no Helper reaches the plan": the claim holds; the test is a thin pin.** My own reading agrees with its three steps:
+  - An Agent on the plan is never offered `delegate_task`, since the engine's plan server carries no such tool (`EXPOSED_TOOLS`). The test asserts it.
+  - A Helper takes its parent's provider and settings, and the runtime overlay needs `model.openai_runtime` (`runtime_provider.py:345`). `plan.to_key` removes that key, and `to_key` refuses to move an Agent that is already on provider openai. So the Helper of an Agent on a key is never on the plan.
+  - The program's own sub-agents (`multi_agent_v1`) are the same Agent in the same program, which I said in finding 3.
+  The test pins `EXPOSED_TOOLS` and `to_key`, not a Helper actually started. It would stay green if the engine's runtime overlay changed. Two ways it could still happen, both outside Joyfillia's own settings: the Owner hand-edits an Agent's config to give a key Agent `openai_runtime`, or a `delegation.provider` override. I did not run a `delegate_task`, so this is read, not shown. Accept the claim.
+- **Finding 2 (rollback), 5 (session id): not addressed, as agreed in the scope.** Unchanged, notes only.
+- **Regressions looked for:** none seen. The Budget pre-read opens the store a second time in the same call, as the board path does; the call still works for the Boss in every earlier trial (T1, T2, T4, T8 same results). Commands: `test_plan_session_server.py` 34 passed; my trial file, the same lines as before apart from T9 and T12.
+
+**Re-check verdict: pass.**
+
 ## Verification
 
 (The orchestrator writes this.)
