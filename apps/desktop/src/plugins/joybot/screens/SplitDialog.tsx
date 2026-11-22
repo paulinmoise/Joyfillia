@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from 'react'
 
 import type { JoyAgent } from '../agents'
+import { dollars } from '../books/model'
 import type { Workspace } from '../brain/api'
 import { startOfToday } from '../brain/model'
 import { AgentFace } from '../face'
@@ -9,6 +10,7 @@ import { t } from '../i18n'
 import { saidWhy } from '../missions/api'
 import { plansApi, type ThinksOn } from '../plans/api'
 import { teamApi } from '../team/api'
+import { DEFAULT_MISSION_BUDGET, MISSION_BUDGETS } from '../team/budget'
 import { type Effort, MOST_WORKERS, type Proposal } from '../team/proposal'
 import { cn } from '../ui/cn'
 import { SectionLabel } from '../ui/components/Badge'
@@ -38,7 +40,8 @@ type Folder = 'clean' | 'no-history' | 'unknown' | 'unsaved'
  * "Split this into workers" (JF-12): the split the Session's Agent proposed, for the Owner to change
  * and start. Each row is a worker: its Agent, its job, how it thinks (the Agent's own setting, set the
  * way the chip under the message box sets it) and how hard. Nothing starts until "Start N workers".
- * The switch for reports and the Budget of the drawing come with the phases that make them work.
+ * The Mission's Budget is the drawing's row, $2.00 unless changed (brief 027). The switch for reports
+ * comes with the phase that makes it work.
  */
 export function SplitDialog({
   boss,
@@ -89,6 +92,7 @@ export function SplitDialog({
   const [adding, setAdding] = useState(false)
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState<null | string>(null)
+  const [budget, setBudget] = useState<number>(DEFAULT_MISSION_BUDGET)
 
   useEffect(() => {
     let current = true
@@ -146,7 +150,8 @@ export function SplitDialog({
         lead: boss.id,
         sentence: sentence.trim(),
         workers: rows.map(row => ({ agent: row.agent, job: row.job.trim(), effort: row.effort })),
-        ...(folder === 'unsaved' ? { line: text.unsavedLine } : {})
+        ...(folder === 'unsaved' ? { line: text.unsavedLine } : {}),
+        ...(budget !== DEFAULT_MISSION_BUDGET ? { budget } : {})
       })
 
       onStarted(started.missionId)
@@ -259,6 +264,17 @@ export function SplitDialog({
             )}
           </div>
         )}
+      </div>
+
+      <div className="flex items-center gap-3 rounded-group border-[1.5px] border-white bg-white/80 py-3 pr-3 pl-4">
+        <span className="min-w-0 flex-1 text-body-lg font-bold">{text.budget}</span>
+        <Pick label={text.budget} onChange={value => setBudget(Number(value))} value={String(budget)}>
+          {MISSION_BUDGETS.map(choice => (
+            <option key={choice} value={String(choice)}>
+              {dollars(choice)}
+            </option>
+          ))}
+        </Pick>
       </div>
 
       <Notes>

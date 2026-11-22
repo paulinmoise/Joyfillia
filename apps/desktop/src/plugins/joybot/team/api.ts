@@ -3,6 +3,7 @@
 import { call } from '../brain/api'
 import type { Failure, TaskStatus } from '../missions/api'
 
+import { DEFAULT_MISSION_BUDGET } from './budget'
 import type { Effort } from './proposal'
 
 /** How a worker's copy of the folder ended. */
@@ -24,11 +25,35 @@ export interface TeamWorker {
   keptFiles?: string[]
 }
 
+/** A team's own Budget (brief 027) and what counts against it: dollars on a key, and each run on the
+ *  plan at a fixed amount. A Budget that cannot be read has no amounts and is reached. */
+export interface TeamBudget {
+  limit: null | number
+  spent: null | number
+  runs: null | number
+  reached: boolean
+}
+
+/** A worker that failed twice, for the Chief of Staff's line in Needs you (brief 027). */
+export interface TeamProblem {
+  position: number
+  agent: string
+  title: string
+  reason: Failure
+  /** Only the Owner can fix it: its program could not start. Otherwise it can be tried another way. */
+  ownerOnly: boolean
+}
+
 /** A team: the Session whose Agent is the Boss, and its workers in order. */
 export interface Team {
   bossSession: string
   workers: TeamWorker[]
+  /** Null for a team made before Budgets. Absent from an add-on before brief 027. */
+  budget?: null | TeamBudget
+  /** Absent from an add-on before brief 027. */
+  problems?: TeamProblem[]
 }
+
 
 /** One side of a clashing file, as the engine read it to be shown. */
 export interface ClashVersion {
@@ -78,9 +103,20 @@ interface WireWorker {
   kept_files?: null | string[]
 }
 
+interface WireProblem {
+  position: number
+  agent: string
+  title: string
+  reason: Failure
+  owner_only: boolean
+}
+
 export interface WireTeam {
   boss_session: string
   workers: WireWorker[]
+  /** Not sent by an add-on installed before brief 027. */
+  budget?: null | TeamBudget
+  problems?: WireProblem[]
 }
 
 /** The screens' shape of a team. Null for a Mission a Boss planned. */
@@ -100,7 +136,19 @@ export function toTeam(wire: null | undefined | WireTeam): null | Team {
       status: worker.status,
       failedReason: worker.failed_reason,
       ...(worker.kept_files ? { keptFiles: worker.kept_files } : {})
-    }))
+    })),
+    ...(wire.budget !== undefined ? { budget: wire.budget } : {}),
+    ...(wire.problems
+      ? {
+          problems: wire.problems.map(problem => ({
+            position: problem.position,
+            agent: problem.agent,
+            title: problem.title,
+            reason: problem.reason,
+            ownerOnly: problem.owner_only
+          }))
+        }
+      : {})
   }
 }
 
@@ -135,6 +183,8 @@ export const teamApi = {
     sentence: string
     workers: StartWorker[]
     line?: string
+    /** The team's own Budget, in dollars. Left out when it is the engine's own $2.00. */
+    budget?: number
   }): Promise<{ missionId: number; team: null | Team }> {
     const wire = await call<{ mission: { id: number }; team: WireTeam }>('/teams', {
       method: 'POST',
@@ -144,11 +194,17 @@ export const teamApi = {
         lead: asked.lead,
         sentence: asked.sentence,
         workers: asked.workers,
-        ...(asked.line ? { line: asked.line } : {})
+        ...(asked.line ? { line: asked.line } : {}),
+        ...(asked.budget !== undefined && asked.budget !== DEFAULT_MISSION_BUDGET ? { budget: asked.budget } : {})
       }
     })
 
     return { missionId: wire.mission.id, team: toTeam(wire.team) }
+  },
+
+  /** The Owner raises a team's own Budget (brief 027). Its workers held back by it go on again. */
+  async setBudget(missionId: number, budget: number): Promise<void> {
+    await call<unknown>(`/missions/${missionId}/budget`, { method: 'PUT', body: { budget } })
   },
 
   /** "Merge what is done": every worker that is done, one copy at a time, stopping at the first clash. */

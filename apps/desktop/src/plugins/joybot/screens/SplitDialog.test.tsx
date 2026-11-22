@@ -98,12 +98,11 @@ describe('SplitDialog', () => {
     expect(screen.getByText('Work on your plan costs nothing.')).toBeTruthy()
   })
 
-  it('shows nothing it cannot keep yet: no switch for reports and no Budget field', () => {
+  it('shows nothing it cannot keep yet: no switch for reports yet', () => {
     show()
 
     expect(screen.queryByText(/acts on reports/)).toBeNull()
     expect(screen.queryByText(/reports to/)).toBeNull()
-    expect(screen.queryByText(/Budget/)).toBeNull()
   })
 
   it('starts nothing until the Owner presses Start', async () => {
@@ -289,5 +288,45 @@ describe('SplitDialog, the Boss named as a worker', () => {
 
     expect(rows()).toHaveLength(3)
     expect(screen.getByText('Left out, Stella is the Boss.')).toBeTruthy()
+  })
+})
+
+// A Budget for one Mission (brief 027): the row of JF-12, "Budget for this Mission", $2.00 unless changed.
+describe('SplitDialog, the Mission’s Budget', () => {
+  const budget = () => screen.getByRole('combobox', { name: 'Budget for this Mission' }) as HTMLSelectElement
+
+  it('shows the row as drawn, at $2.00, with the dialog’s choices', () => {
+    show()
+
+    expect(screen.getByText('Budget for this Mission')).toBeTruthy()
+    expect(budget().value).toBe('2')
+    expect([...budget().options].map(option => option.textContent)).toEqual([
+      '$0.10',
+      '$0.25',
+      '$0.50',
+      '$1.00',
+      '$2.00',
+      '$5.00',
+      '$10.00',
+      '$20.00'
+    ])
+  })
+
+  it('starts the team with the Budget the Owner chose', async () => {
+    show()
+    await waitFor(() => expect(select('Frank', 'How Frank thinks').value).toBe('plan'))
+
+    fireEvent.change(budget(), { target: { value: '0.1' } })
+    fireEvent.click(startButton())
+
+    await waitFor(() => expect(team.teamApi.start).toHaveBeenCalledTimes(1))
+    expect(team.teamApi.start.mock.calls[0][0].budget).toBe(0.1)
+  })
+
+  it('keeps the footer as drawn, with no note of its own', () => {
+    show()
+
+    expect(screen.getByText('Work on your plan costs nothing.')).toBeTruthy()
+    expect(screen.queryByText(/counts as/)).toBeNull()
   })
 })

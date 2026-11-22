@@ -25,6 +25,7 @@ export const team = {
     noHistory: 'This folder has no history yet.',
     noHistoryNote: 'Start keeping its history in Save and share, in the Files tool. Then the workers can start.',
     noWorkers: 'Add a worker to start.',
+    budget: 'Budget for this Mission',
     costs: 'Work on your plan costs nothing.',
     cancel: 'Cancel',
     start: (count: number) => (count === 1 ? 'Start 1 worker' : `Start ${count} workers`),

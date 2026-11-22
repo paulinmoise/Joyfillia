@@ -1,6 +1,7 @@
 // What the screens say about a Mission, worked out from the data. Pure functions only.
 import { spentLabel } from '../books/model'
 import { t } from '../i18n'
+import type { TeamProblem } from '../team/api'
 
 import type { Mission, MissionCost, MissionLine, MissionPage, MissionState, MissionTask, Verdict } from './api'
 
@@ -42,6 +43,27 @@ export function needsOwner(line: Pick<MissionLine, 'mission'>, now?: number): bo
     planningStopped(mission) ||
     (now !== undefined && planOverdue(mission, now))
   )
+}
+
+/** What one Mission asks of the Owner in Needs you, each on a line of its own (brief 027): the Chief of
+ *  Staff once for each worker that failed twice, the team's own Budget when it is used up, and otherwise
+ *  the Mission itself when only the Owner can move it on. A team whose workers failed twice is not also
+ *  said to be unable to go on: that would be a second line for the same failure. */
+export type Ask = { kind: 'budget' } | { kind: 'mission' } | { kind: 'problem'; problem: TeamProblem }
+
+export function asksOf(line: Pick<MissionLine, 'mission' | 'team'>, now?: number): Ask[] {
+  const problems = line.team?.problems ?? []
+  const asks: Ask[] = problems.map(problem => ({ kind: 'problem', problem }))
+
+  if (line.team?.budget?.reached && !isFinished(line.mission.state)) {
+    asks.push({ kind: 'budget' })
+  }
+
+  if (problems.length === 0 && needsOwner(line, now)) {
+    asks.push({ kind: 'mission' })
+  }
+
+  return asks
 }
 
 function howFar(line: MissionLine, names: Record<string, string>, now?: number): string {

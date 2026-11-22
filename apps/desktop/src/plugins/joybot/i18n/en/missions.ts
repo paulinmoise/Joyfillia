@@ -76,6 +76,12 @@ export const missions = {
     costPlanning: 'Not counted yet',
     budget: 'A Budget is used up, so its Tasks are paused. They carry on when you raise it, or tomorrow.',
     changeBudgets: 'Change Budgets',
+    /** A team's own Budget (brief 027), asked the way the Company's Budget asks. */
+    missionBudget: (budget: string, spent: string) =>
+      `This Mission’s Budget of ${budget} is used up (${spent} spent), so its workers wait. They carry on when you raise it.`,
+    missionBudgetUnread: 'This Mission’s Budget cannot be read, so its workers wait. You can stop the Mission.',
+    raiseTo: (budget: string) => `Raise it to ${budget}`,
+    raiseFailed: 'That did not take. Try again.',
     failed: 'A Task failed, so this Mission cannot go on. You can stop it.',
     sentBack: (name: string) => `You sent this back to ${name}. ${name} is writing a new Plan.`,
     earlier: (round: number) => `Earlier work, round ${round}`
@@ -125,6 +131,17 @@ export const missions = {
     failed: (n: number) => `Mission ${n} cannot go on: a Task failed`,
     planningStopped: (n: number) => `Mission ${n} could not be planned`,
     noPlanYet: (n: number) => `Mission ${n} has no Plan yet`,
+    budget: (n: number, budget: string) => `Mission ${n}’s Budget of ${budget} is used up: its workers wait`,
+    budgetUnread: (n: number) => `Mission ${n}’s Budget cannot be read: its workers wait`,
+    /** The Chief of Staff on a team's worker that failed twice (brief 027): whether it can be tried another way, or what only the Owner can fix. */
+    failedTwice: {
+      crashed: (chief: string, name: string, job: string) =>
+        `${chief}: ${name} stopped twice on “${job}”. I can try it another way: give the job to another worker, or try it once more.`,
+      timed_out: (chief: string, name: string, job: string) =>
+        `${chief}: ${name} got stuck twice on “${job}”. I can try it another way: give the job to another worker, or cut it smaller.`,
+      could_not_start: (chief: string, name: string, job: string) =>
+        `${chief}: ${name} could not start twice on “${job}”. Only you can fix this: ${name}’s key or plan sign-in does not work. Look at it on the AI accounts page.`
+    },
     open: 'Open the Mission'
   }
 } as const

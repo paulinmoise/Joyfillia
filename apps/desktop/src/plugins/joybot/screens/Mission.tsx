@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from 'react'
 
 import { faceOf, type JoyAgent } from '../agents'
+import { dollars } from '../books/model'
 import { useNow } from '../clock'
 import { decideMission, goTo, openAgentChat, useAgents, useMissionId } from '../hermes'
 import { t } from '../i18n'
@@ -19,6 +20,8 @@ import {
   verdictLabel
 } from '../missions/model'
 import { useMission } from '../missions/useMissions'
+import { teamApi, type TeamBudget } from '../team/api'
+import { nextBudget } from '../team/budget'
 import { cn } from '../ui/cn'
 import { AGENT_BG } from '../ui/components/agentColor'
 import { SectionLabel, Tag, type TagTone } from '../ui/components/Badge'
@@ -166,11 +169,15 @@ export function Mission() {
           </div>
         </div>
 
-        {page.waitingReason === 'budget' && (
-          <div className="flex flex-wrap items-center gap-3 rounded-row bg-signal/40 px-4 py-3">
-            <p className="min-w-0 flex-1 text-body font-semibold">{text.page.budget}</p>
-            <Button onClick={() => goTo(SETTINGS)}>{text.page.changeBudgets}</Button>
-          </div>
+        {page.team?.budget?.reached && !isFinished(mission.state) ? (
+          <MissionBudgetAsks budget={page.team.budget} missionId={mission.id} onRaised={refresh} />
+        ) : (
+          page.waitingReason === 'budget' && (
+            <div className="flex flex-wrap items-center gap-3 rounded-row bg-signal/40 px-4 py-3">
+              <p className="min-w-0 flex-1 text-body font-semibold">{text.page.budget}</p>
+              <Button onClick={() => goTo(SETTINGS)}>{text.page.changeBudgets}</Button>
+            </div>
+          )
         )}
         {page.team && !isFinished(mission.state) && <p className="max-w-[76ch] text-body font-semibold">{t.team.missionPage(lead.name)}</p>}
         {mission.state === 'failed' && <p className="text-body font-semibold">{text.page.failed}</p>}
@@ -296,6 +303,49 @@ function Files({ paths }: { paths: string[] }) {
 
 /** Accept and Send back while it is the Owner's to decide; Stop until the Mission is finished.
  *  Each is asked of the engine once, and Stop only after the Owner said so a second time. */
+/** A team's own Budget, used up (brief 027): asked the way the Company's Budget asks, in the Mission's
+ *  words. The Owner raises it one step here, or stops the Mission with Stop. */
+function MissionBudgetAsks({ budget, missionId, onRaised }: { budget: TeamBudget; missionId: number; onRaised: () => void }) {
+  const [raising, setRaising] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const { limit, spent } = budget
+  const next = limit === null ? null : nextBudget(limit)
+
+  const raise = () => {
+    if (next === null) {
+      return
+    }
+
+    setRaising(true)
+    setFailed(false)
+    teamApi
+      .setBudget(missionId, next)
+      .then(onRaised)
+      .catch(() => setFailed(true))
+      .finally(() => setRaising(false))
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-3 rounded-row bg-signal/40 px-4 py-3">
+        <p className="min-w-0 flex-1 text-body font-semibold">
+          {limit === null ? text.page.missionBudgetUnread : text.page.missionBudget(dollars(limit), dollars(spent ?? 0))}
+        </p>
+        {next !== null && (
+          <Button disabled={raising} onClick={raise}>
+            {text.page.raiseTo(dollars(next))}
+          </Button>
+        )}
+      </div>
+      {failed && (
+        <p className="text-small font-semibold text-stop-ink" role="alert">
+          {text.page.raiseFailed}
+        </p>
+      )}
+    </div>
+  )
+}
+
 function Actions({
   leadName,
   onChanged,
