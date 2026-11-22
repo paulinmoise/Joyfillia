@@ -200,7 +200,13 @@ From review 028 (22 November 2026). Fix in commit `93d10f3d93`: `plan.py`, `guar
 
 ## Verification
 
-(The orchestrator writes this.)
+22 November 2026, orchestrator, on `076a0ff441`:
+- Read the diff: in scope (add-on and its tests, 951 lines added, 2 removed, none from an existing test); no key, no debug code.
+- Review 028 (Sonnet high): should-fix (a missing server file still read as shut in; an unreadable Budget let through; the Helper question). Fixed in send back 1; re-check 1: pass. The Helper claim is accepted as read (known issue).
+- Full add-on suite, run by me on `076a0ff441`: 2466 passed, 7 skipped. Engine check: printed nothing. Plugin unchanged.
+- Real app: the builder's run, Mission 29 (Stella on the plan as Boss, Plan accepted, both Tasks done), not run again by me.
+- Merged to `main`, `VERSION` 65.
+
 
 ## Send back 1 (22 November 2026, from review 028, commit `21cd6884f4`)
 

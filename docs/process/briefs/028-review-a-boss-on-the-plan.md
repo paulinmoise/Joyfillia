@@ -162,4 +162,5 @@ Scope: 026's send back 1, fix `93d10f3d93`, report `78a3579f07`. The code diff s
 
 ## Verification
 
-(The orchestrator writes this.)
+22 November 2026, orchestrator: finding 1 and the two notes fixed in 026's send back 1; re-check 1 passed. Accepted.
+

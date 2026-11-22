@@ -193,7 +193,7 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Fix:** none yet. The wall is a warning, not a lock; the copies and the hold on a worker's copy are the lock. A later step could require `.git` to be a folder and check that it is the same one the team started with.
 - **Spot it early:** a team's card that stops showing other workers' changes in the middle of a Mission.
 
-## A Boss on the plan cannot make a Plan (21 November 2026)
+## A Boss on the plan cannot make a Plan (21 November 2026; fixed 22 November 2026, brief 026)
 
 - **Symptom:** a Mission whose Boss is on the plan (Stella, Mission 24) never gets a Plan. The Boss says the planning tool is not available in this session.
 - **Cause:** on the plan, an Agent gets only the engine's fixed list of tools through its tool server. Joyfillia's own tools, such as `mission_plan`, are not on that list. Seen by 023 on the real app.
