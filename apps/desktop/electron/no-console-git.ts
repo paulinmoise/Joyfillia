@@ -7,6 +7,9 @@
 // spawned from that host with the same flag, and the git argv is forwarded
 // unchanged. simple-git cannot take a creation flag, so its binary tuple is
 // [python, this host script].
+//
+// JOYBOT: the host also puts the settings in HERMES_GIT_CAREFUL in front of
+// git's arguments, each after -c (git-careful.ts, review 032 of brief 031).
 
 import { type ChildProcess, execFile, execFileSync, spawn, type SpawnOptions } from 'node:child_process'
 import fs from 'node:fs'
@@ -17,7 +20,8 @@ export const CREATE_NO_WINDOW = 0x08000000
 
 export const NO_CONSOLE_GIT_SCRIPT = `import json, os, subprocess, sys
 git = json.loads(os.environ["HERMES_GIT_ARGV0"])
-argv = [git, *sys.argv[1:]]
+careful = json.loads(os.environ.get("HERMES_GIT_CAREFUL") or "[]")
+argv = [git, *[part for setting in careful for part in ("-c", setting)], *sys.argv[1:]]
 kwargs = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
 if sys.platform == "win32" or os.environ.get("HERMES_GIT_NO_CONSOLE") == "1":
     kwargs["creationflags"] = 0x08000000

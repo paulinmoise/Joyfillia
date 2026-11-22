@@ -17,7 +17,12 @@
  *  - no HERMES_DESKTOP_DEV_SERVER → closed (an unpackaged `electron .` against
  *    dist/ is how the packaged app gets smoke tested; it should behave like
  *    the packaged app).
- *  - otherwise                    → open on 9222, or HERMES_DESKTOP_CDP_PORT.
+ *  - no HERMES_DESKTOP_CDP_PORT  → closed. JOYBOT: an Agent's command runs on
+ *    this computer at Windows' Low level, and anything on loopback can reach
+ *    this port and run code in the renderer, which holds the app's own access
+ *    to the engine (review 032 of brief 031). Asked for, never by default.
+ *  - otherwise                    → open on HERMES_DESKTOP_CDP_PORT (9222 is
+ *    what the scripts reach for).
  *
  * `HERMES_DESKTOP_CDP_PORT=off` (or `0` / `false`) opts out for anyone who
  * wants the port closed on a dev run.
@@ -28,7 +33,7 @@
  */
 
 /** Why the port is closed, for a one-line log the developer can act on. */
-type ClosedReason = 'packaged' | 'no-dev-server' | 'opted-out' | 'invalid-port'
+type ClosedReason = 'packaged' | 'no-dev-server' | 'not-asked' | 'opted-out' | 'invalid-port'
 
 type DevCdpDecision = { port: number; reason: null } | { port: null; reason: ClosedReason }
 
@@ -66,8 +71,9 @@ function resolveDevCdpPort({ env, isPackaged, devServer }: DevCdpInput): DevCdpD
 
   const requested = (env.HERMES_DESKTOP_CDP_PORT ?? '').trim()
 
+  // JOYBOT: closed unless asked for (see the list above).
   if (!requested) {
-    return { port: DEFAULT_PORT, reason: null }
+    return { port: null, reason: 'not-asked' }
   }
 
   if (OPT_OUT.has(requested.toLowerCase())) {
@@ -100,6 +106,8 @@ function describeDevCdpDecision(decision: DevCdpDecision): string | null {
     case 'packaged':
 
     case 'no-dev-server':
+
+    case 'not-asked':
       return null
   }
 }

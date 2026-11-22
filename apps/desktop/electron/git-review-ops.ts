@@ -11,6 +11,7 @@ import path from 'node:path'
 import { isGitEnvKey } from '@simple-git/argv-parser'
 import { simpleGit } from 'simple-git'
 
+import { CAREFUL_GIT_ENV, carefulGitArgs, carefulGitConfig } from './git-careful'
 import { resolveRequestedPathForIpc } from './hardening'
 import { execGit, noConsoleGitEnv, simpleGitBinary, windowsGitHost } from './no-console-git'
 
@@ -122,7 +123,11 @@ function gitFor(cwd, gitBin) {
     unsafe: { ...SIMPLE_GIT_ALLOWED_ENV_UNSAFE, ...(unsafeBinary ? { allowUnsafeCustomBinary: true } : {}) }
   })
 
-  return Array.isArray(binary) ? git.env(simpleGitHostEnv(process.env, gitBin || 'git')) : git
+  // JOYBOT: through the host, git starts no program the folder's history names
+  // (git-careful.ts). simple-git would refuse these settings on its own command line.
+  return Array.isArray(binary)
+    ? git.env({ ...simpleGitHostEnv(process.env, gitBin || 'git'), [CAREFUL_GIT_ENV]: JSON.stringify(carefulGitConfig()) })
+    : git
 }
 
 // simple-git reports renames as `old => new` (and `dir/{old => new}/f`); resolve
@@ -425,7 +430,7 @@ async function reviewDiff(repoPath, filePath, scope, baseRef, staged, gitBin) {
   // Untracked file: no worktree diff exists, so synthesize an all-add diff via
   // --no-index (exits non-zero by design when files differ, so go around
   // simple-git's reject-on-nonzero with a raw execFile).
-  return execGit(gitBin || 'git', ['diff', '--no-index', '--', '/dev/null', filePath], {
+  return execGit(gitBin || 'git', carefulGitArgs(['diff', '--no-index', '--', '/dev/null', filePath]), {
     cwd,
     timeoutMs: 30_000
   }).then(
@@ -462,7 +467,7 @@ async function fileDiffVsHead(repoPath, filePath, gitBin) {
     return ''
   }
 
-  return execGit(gitBin || 'git', ['diff', '--no-index', '--', '/dev/null', filePath], {
+  return execGit(gitBin || 'git', carefulGitArgs(['diff', '--no-index', '--', '/dev/null', filePath]), {
     cwd,
     timeoutMs: 30_000
   }).then(
