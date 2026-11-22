@@ -33,13 +33,15 @@ LONGEST = 24_000
 """The longest command carried to the launcher: it travels in one environment variable (Windows: 32,767),
 base64-coded, which makes it a third longer."""
 _LONGEST_CODED = 32_000
-SHUT_TOOLS = frozenset({"execute_code", "browser_exec", "computer_use"})
-"""Tools that run an Agent's code or clicks outside the terminal, at the engine's own level."""
+SHUT_TOOLS = frozenset({"execute_code", "browser_exec", "browser_cdp", "computer_use"})
+"""Tools that run an Agent's code, a page's script or clicks outside the terminal, at the engine's own level."""
 
 NOT_RUN = "Joyfillia could not start this command at the safe level, so it was not run. Nothing was changed."
 TOO_LONG = ("This command is too long for Joyfillia to start safely, so it was not run. Split it into shorter "
             "commands, or write the long part into a file in the Workspace first.")
 SHELL_NOT_READY = "Joyfillia is still making the Agents' own copy of Git, so this command was not run. Try it again in a minute."
+LAUNCHER_TYPED = ("This command starts Joyfillia's own launcher, which only Joyfillia may do, so it was not run. "
+                  "Type the command itself: Joyfillia starts it at the safe level.")
 ASK_THE_OWNER = ("Joyfillia's own folder belongs to the Owner, and no Agent's program may change it. If you need more "
                  "Budget, stop and ask the Owner, who raises it in Settings, under Budgets.")
 
@@ -146,12 +148,18 @@ def rewrite(command: str, *, python: str, launcher: str, low_home: str, cwd_file
     )
 
 
-def with_words(result, data_folder: str | Path):
-    """The terminal's result, with ASK_THE_OWNER added when Windows refused a write in Joyfillia's folder."""
+def starts_launcher(command: str) -> bool:
+    """Whether a command hands something to Joyfillia's launcher (Windows reads names in any case)."""
+    return "joyfillia_command" in command.lower()
+
+
+def with_words(result, data_folder: str | Path, command: str = ""):
+    """The terminal's result, with ASK_THE_OWNER added when Windows refused a write in Joyfillia's folder:
+    a refusal, and that folder named in what the command said or in the command itself."""
     try:
         body = json.loads(result) if isinstance(result, str) else None
         output = body.get("output") if isinstance(body, dict) else None
-        if not isinstance(output, str) or not _refused_in(output, data_folder):
+        if not isinstance(output, str) or not _refused_in(output, data_folder, command):
             return result
         body["output"] = output.rstrip() + "\n\n" + ASK_THE_OWNER
         return json.dumps(body, ensure_ascii=False)
@@ -159,12 +167,11 @@ def with_words(result, data_folder: str | Path):
         return result
 
 
-def _refused_in(output: str, data_folder: str | Path) -> bool:
+def _refused_in(output: str, data_folder: str | Path, command: str = "") -> bool:
     said = output.lower()
-    if "readonly database" in said:
-        return True
-    if not any(marker in said for marker in _REFUSED):
+    if "readonly database" not in said and not any(marker in said for marker in _REFUSED):
         return False
+    said += "\n" + command.lower()
     folder = str(data_folder).lower().rstrip("\\/")
     spellings = {folder, folder.replace("\\", "/")}
     if len(folder) > 1 and folder[1] == ":":

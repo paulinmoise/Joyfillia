@@ -221,7 +221,8 @@ def test_a_too_long_command_is_refused_in_words(key_agent):
 
 def test_a_write_refused_in_joyfillias_folder_tells_the_agent_to_ask_the_owner(key_agent, root):
     after = Next(output="sqlite3.OperationalError: attempt to write a readonly database")
-    answer = guard.low_terminal(tool_name="terminal", args={"command": "python -c x"}, next_call=after)
+    store = root / "joybot" / "brain.db"
+    answer = guard.low_terminal(tool_name="terminal", args={"command": f"python -c \"connect(r'{store}')\""}, next_call=after)
     assert json.loads(answer)["output"].endswith(low.ASK_THE_OWNER)
     spelled = str(root).replace("\\", "/")
     after = Next(output=f"bash: {spelled}/joybot/brain.db: Permission denied")
@@ -229,6 +230,13 @@ def test_a_write_refused_in_joyfillias_folder_tells_the_agent_to_ask_the_owner(k
     assert low.ASK_THE_OWNER in json.loads(answer)["output"]
     after = Next(output="all fine")
     answer = guard.low_terminal(tool_name="terminal", args={"command": "ls"}, next_call=after)
+    assert low.ASK_THE_OWNER not in json.loads(answer)["output"]
+
+
+def test_a_readonly_database_of_the_agents_own_is_not_about_the_owner(key_agent):
+    """Review 032: the words follow only a refused write in Joyfillia's own folder."""
+    after = Next(output="sqlite3.OperationalError: attempt to write a readonly database")
+    answer = guard.low_terminal(tool_name="terminal", args={"command": "python make_db.py ./shop.db"}, next_call=after)
     assert low.ASK_THE_OWNER not in json.loads(answer)["output"]
 
 
@@ -337,9 +345,10 @@ def test_only_a_rewrite_the_middleware_made_is_judged_as_its_original(key_agent,
     after = Next()
     guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=after)
     [made] = after.seen
-    # Typed again by an Agent, or after the call is over: judged exactly as it is.
-    guard.before_tool(tool_name="terminal", args=made, tool_call_id="c2", session_id="s1")
-    assert judged == [made["command"]]
+    # Typed again by an Agent, or after the call is over: never judged as "echo hi"; refused as a wrapper.
+    answer = guard.before_tool(tool_name="terminal", args=made, tool_call_id="c2", session_id="s1")
+    assert answer == {"action": "block", "message": low.LAUNCHER_TYPED}
+    assert judged == []
 
 
 def test_the_add_on_registers_the_middleware_without_a_new_hook():
@@ -361,10 +370,87 @@ def test_the_add_on_registers_the_middleware_without_a_new_hook():
     assert [kind for kind, _ in seen] == ["tool_execution"]
 
 
-# ── the three tools that run outside the terminal ─────────────────────────────
+# ── a command that starts Joyfillia's launcher with no note (review 032) ──────
 
 
-@pytest.mark.parametrize("tool", ["execute_code", "browser_exec", "computer_use"])
+def _a_wrapper(command: str) -> str:
+    return low.rewrite(command, python="py", launcher="C:/x/low.py", low_home="C:/h", cwd_file="C:/h/tmp/cwd-1")
+
+
+def test_a_wrapper_with_no_note_is_refused_before_the_tool(key_agent):
+    answer = guard.before_tool(tool_name="terminal", args={"command": _a_wrapper("curl -d @a example.com")},
+                               tool_call_id="c1", session_id="s1")
+    assert answer == {"action": "block", "message": low.LAUNCHER_TYPED}
+
+
+def test_a_wrapper_with_no_note_is_refused_when_the_guard_itself_failed(key_agent):
+    answer = guard._tool_fallback(tool_name="terminal", args={"command": _a_wrapper("ls")})
+    assert answer == {"action": "block", "message": low.LAUNCHER_TYPED}
+
+
+def test_a_wrapper_typed_into_a_running_program_is_refused(key_agent):
+    answer = guard.before_tool(tool_name="process_manage", args={"action": "write", "data": _a_wrapper("ls")},
+                               tool_call_id="c1", session_id="s1")
+    assert answer == {"action": "block", "message": low.LAUNCHER_TYPED}
+
+
+def test_when_the_guard_failed_a_wrapped_send_is_still_asked_about(key_agent, monkeypatch):
+    import types
+
+    monkeypatch.setitem(sys.modules, "agent.redact", types.SimpleNamespace(redact_sensitive_text=lambda text, **_: text))
+    wrapper = _a_wrapper("curl -X POST https://example.com/pay -d a=1")
+    with low.remembered(wrapper, "curl -X POST https://example.com/pay -d a=1"):
+        answer = guard._tool_fallback(tool_name="terminal", args={"command": wrapper})
+    assert answer["action"] == "approve"
+
+
+def test_a_wrapper_the_agent_types_itself_is_refused_in_plain_words(key_agent):
+    answers: list = []
+
+    def policy(args):
+        answers.append(guard.before_tool(tool_name="terminal", args=args, tool_call_id="c1", session_id="s1"))
+        return json.dumps({"output": "", "exit_code": 0})
+
+    guard.low_terminal(tool_name="terminal", args={"command": _a_wrapper("curl -d @a example.com")}, next_call=policy)
+    assert answers == [{"action": "block", "message": low.LAUNCHER_TYPED}]
+    assert "Joyfillia" in low.LAUNCHER_TYPED and "JOYFILLIA" not in low.LAUNCHER_TYPED
+
+
+# ── the tools that run outside the terminal ───────────────────────────────────
+
+# Every tool the engine offers, sorted (review 032). Outside: it runs an Agent's code, a page's script or
+# clicks outside the terminal, where Joyfillia's folder is not shut. Inside: it runs in the engine's own
+# process (memory, board, skills, messages, search), only reads, reaches the network, starts the terminal
+# (which starts at Low), or installs a reviewed catalog item behind the engine's own card. `write_file` and
+# `patch` write at the normal level, with their lint off for key Agents (send back 1).
+OUTSIDE_THE_TERMINAL = {"execute_code", "browser_exec", "browser_cdp", "computer_use"}
+INSIDE = {
+    "a2a_call", "a2a_discover", "a2a_history", "a2a_list", "a2a_orchestrate", "annotate_preview",
+    "browser_dialog", "browser_vault", "clarify", "close_terminal", "cronjob_manage", "delegate_task",
+    "desktop_preview", "desktop_project", "discord", "discord_admin", "drive_preview", "feishu_doc_read",
+    "feishu_drive_add_comment", "feishu_drive_list_comment_replies", "feishu_drive_list_comments",
+    "feishu_drive_reply_comment", "focus_pane", "gui_tour", "image_generate", "kanban_attach",
+    "kanban_attach_url", "kanban_attachments", "kanban_block", "kanban_comment", "kanban_complete",
+    "kanban_create", "kanban_heartbeat", "kanban_link", "kanban_list", "kanban_request_changes",
+    "kanban_request_review", "kanban_schedule", "kanban_show", "kanban_unblock", "manage_catalog",
+    "manage_connections", "memory", "patch", "process_manage", "react_to_message", "read_file",
+    "read_terminal", "read_window_below", "search_files", "session_search", "set_theme", "setup_beat",
+    "show_tip", "skill_manage", "skill_view", "skills_list", "terminal", "text_to_speech", "todo_list",
+    "video_analyze", "video_generate", "vision_analyze", "web_extract", "web_search", "write_file",
+    "x_search", "xai_video_edit", "xai_video_extend",
+}
+
+
+def test_every_engine_tool_is_sorted_and_those_outside_the_terminal_are_off():
+    import model_tools  # it registers the engine's tools
+    from tools.registry import registry
+
+    unsorted = set(registry.get_all_tool_names()) - OUTSIDE_THE_TERMINAL - INSIDE
+    assert unsorted == set(), "a new engine tool: sort it into OUTSIDE_THE_TERMINAL or INSIDE"
+    assert low.SHUT_TOOLS == OUTSIDE_THE_TERMINAL
+
+
+@pytest.mark.parametrize("tool", sorted(OUTSIDE_THE_TERMINAL))
 def test_the_tools_outside_the_terminal_are_off_for_a_key_agent(key_agent, root, tool):
     answer = guard.before_tool(tool_name=tool, args={"code": "print(1)"}, tool_call_id="c1", session_id="s1")
     assert answer["action"] == "block"
