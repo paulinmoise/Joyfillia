@@ -92,3 +92,12 @@ The add-on and its tests (add tests). The plugin only if a screen must change; a
 ## Verification
 
 (The orchestrator writes this.)
+
+## Send back 1 (22 November 2026, from review 028, commit `21cd6884f4`)
+
+Test-first, each test red on `909cca9447`:
+1. `shut_in` says "not shut in" when the `joyfillia` entry is in the settings but `plan_session_server.py` is missing (`plan.py:460`, `522`). Add the tests for a missing server and a slow server, as the brief's constraints asked.
+2. A Budget that cannot be read inside the `mission_plan` hook refuses the call, as the board path does (fail closed).
+3. Settle whether a Helper's own plan program would reach the server as its parent, with one test or a reading of `delegate_task`. If it could, refuse a Helper.
+
+The review's other notes go in "Report". No real-app run unless a fix changes what a Session meets. This is the first of at most two send-backs.
