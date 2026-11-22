@@ -23,6 +23,8 @@ import shutil
 import subprocess
 import sys
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 OFF_FILE = "joybot-low-off"
@@ -50,6 +52,30 @@ _INNER = ('export PATH="/usr/bin:/mingw64/bin:$PATH"; '
 
 class TooLong(ValueError):
     """The command cannot be carried to the launcher."""
+
+
+_TYPED: dict[str, str] = {}
+_TYPED_LOCK = threading.Lock()
+
+
+@contextmanager
+def remembered(rewritten: str, typed: str) -> Iterator[None]:
+    """While the rewritten command is on its way, what the Agent typed is known for it.
+
+    The engine may ask the guard after the rewrite; the guard then judges the command as typed. Only a
+    rewrite made here is known: a wrapper an Agent types itself is judged as it is."""
+    with _TYPED_LOCK:
+        _TYPED[rewritten] = typed
+    try:
+        yield
+    finally:
+        with _TYPED_LOCK:
+            _TYPED.pop(rewritten, None)
+
+
+def as_typed(command: str) -> str:
+    with _TYPED_LOCK:
+        return _TYPED.get(command, command)
 
 
 def tool_off(tool: str) -> str:

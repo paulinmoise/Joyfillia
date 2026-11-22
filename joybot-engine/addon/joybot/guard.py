@@ -711,6 +711,12 @@ def _keep_versions(kwargs: dict[str, Any], books: Books | None) -> None:
 def before_tool(**kwargs: Any) -> dict | None:
     """Before every tool call (`pre_tool_call`): see `_before_tool`. A call refused here never runs,
     so the wall forgets it: it is not left counted as a worker's call still running."""
+    args = kwargs.get("args")
+    if kwargs.get("tool_name") == "terminal" and isinstance(args, dict) and isinstance(args.get("command"), str):
+        # The engine may ask after `low_terminal` rewrote the command: judge what the Agent typed.
+        typed = low_rules.as_typed(args["command"])
+        if typed != args["command"]:
+            kwargs = {**kwargs, "args": {**args, "command": typed}}
     answer = _before_tool(**kwargs)
     if isinstance(answer, dict) and answer.get("action") == "block":
         _wall_forget(kwargs)
@@ -734,9 +740,10 @@ def _not_run(words: str) -> str:
 def low_terminal(**kwargs: Any) -> Any:
     """Tool-execution middleware: a key Agent's terminal command starts at Low (brief 031).
 
-    It runs after `pre_tool_call` and after any Approval, so the guard and the Owner judge the command as
-    typed, and only what runs is rewritten. The engine runs the original when a middleware raises, so
-    nothing here raises: a command that cannot be started at Low is refused, never run plainly."""
+    The engine's main path runs it before `pre_tool_call` and any Approval: while the rewrite is on its
+    way, `before_tool` judges the command as typed (`low.remembered`). The engine runs the original when a
+    middleware raises, so nothing here raises: a command that cannot be started at Low is refused, never
+    run plainly."""
     tool_name, args, next_call = kwargs.get("tool_name"), kwargs.get("args"), kwargs["next_call"]
     if tool_name != "terminal" or not isinstance(args, dict) or not isinstance(args.get("command"), str):
         return next_call(args)
@@ -758,7 +765,9 @@ def low_terminal(**kwargs: Any) -> Any:
     except Exception as error:
         _note("start a command at Low", error)
         return _not_run(low_rules.NOT_RUN)
-    return low_rules.with_words(next_call({**args, "command": command}), root)
+    with low_rules.remembered(command, args["command"]):
+        result = next_call({**args, "command": command})
+    return low_rules.with_words(result, root)
 
 
 BOARD_CALL_UNCHECKED = "Joyfillia could not check this call, so it was not made. Nothing was changed on the board."

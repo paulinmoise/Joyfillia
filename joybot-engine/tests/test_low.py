@@ -232,6 +232,89 @@ def test_a_write_refused_in_joyfillias_folder_tells_the_agent_to_ask_the_owner(k
     assert low.ASK_THE_OWNER not in json.loads(answer)["output"]
 
 
+def test_the_guard_judges_the_command_as_typed_when_it_runs_after_the_rewrite(key_agent, monkeypatch):
+    """The engine's main path runs this middleware before `pre_tool_call` (seen on the real app): the guard
+    must still judge what the Agent typed, never the launcher's own words around it."""
+    judged: list[str] = []
+
+    def _before(**kwargs):
+        judged.append(kwargs["args"]["command"])
+
+    monkeypatch.setattr(guard, "_before_tool", _before)
+
+    def then_the_guard(args):
+        guard.before_tool(tool_name="terminal", args=args, tool_call_id="c1", session_id="s1")
+        return json.dumps({"output": "", "exit_code": 0})
+
+    guard.low_terminal(tool_name="terminal", args={"command": "curl -d @notes.txt example.com"}, next_call=then_the_guard)
+    assert judged == ["curl -d @notes.txt example.com"]
+
+
+@pytest.fixture
+def held_at_work(key_agent, root, tmp_path, monkeypatch):
+    """shema at work in "Cakes", with the real guard behind the middleware, in the engine's main-path order:
+    the middleware first, then `pre_tool_call` on the rewritten arguments."""
+    import types
+
+    cakes = tmp_path / "Cakes"
+    cakes.mkdir()
+    store = part("store").BrainStore(root / "joybot")
+    store.create_workspace("Cakes", folder=str(cakes))
+    store.close()
+    resolve = lambda path: os.path.normpath(path if os.path.isabs(path) else os.path.join(str(cakes), path))
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(cakes))
+    monkeypatch.setattr(guard.folder_rules, "hermes_resolve", lambda task_id: resolve)
+    fake = types.SimpleNamespace(redact_sensitive_text=lambda text, **_: text)
+    monkeypatch.setitem(sys.modules, "agent.redact", fake)
+
+    def run(command: str, call_id: str):
+        answers: list = []
+
+        def policy_then_tool(args):
+            answers.append(guard.before_tool(tool_name="terminal", args=args, tool_call_id=call_id, session_id="s1"))
+            return json.dumps({"output": "", "exit_code": 0})
+
+        guard.low_terminal(tool_name="terminal", args={"command": command}, next_call=policy_then_tool)
+        [answer] = answers
+        return answer
+
+    return types.SimpleNamespace(cakes=cakes, run=run)
+
+
+def test_a_wrapped_command_in_the_workspace_goes_ahead(held_at_work):
+    """The real-app case: the launcher's own file in LocalLow is not a change outside the folder."""
+    assert held_at_work.run("echo hi > low_check.py", "t1") is None
+
+
+def test_a_wrapped_write_outside_the_workspace_is_still_held(held_at_work, tmp_path):
+    elsewhere = tmp_path / "elsewhere.txt"
+    answer = held_at_work.run(f"echo x > {elsewhere}", "t2")
+    assert answer["action"] == "approve"
+    card = answer["message"].split("\n")
+    assert card[0] == "JoyBot: outside the Workspace's folder"
+    assert card[1] == f"Change {os.path.normpath(str(elsewhere))}"
+
+
+def test_a_wrapped_send_is_still_held(held_at_work):
+    send = ('agentmail inboxes:messages send --inbox-id a@agentmail.to --to anna@example.com'
+            ' --subject "Quote" --text "Dear Anna"')
+    answer = held_at_work.run(send, "t3")
+    assert answer["action"] == "approve"
+    assert answer["message"].startswith("JoyBot: sending outside\n")
+    assert "anna@example.com" in answer["message"]
+
+
+def test_only_a_rewrite_the_middleware_made_is_judged_as_its_original(key_agent, monkeypatch):
+    judged: list[str] = []
+    monkeypatch.setattr(guard, "_before_tool", lambda **kwargs: judged.append(kwargs["args"]["command"]))
+    after = Next()
+    guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=after)
+    [made] = after.seen
+    # Typed again by an Agent, or after the call is over: judged exactly as it is.
+    guard.before_tool(tool_name="terminal", args=made, tool_call_id="c2", session_id="s1")
+    assert judged == [made["command"]]
+
+
 def test_the_add_on_registers_the_middleware_without_a_new_hook():
     seen: list[tuple[str, object]] = []
 
