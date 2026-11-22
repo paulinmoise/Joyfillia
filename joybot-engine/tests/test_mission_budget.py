@@ -444,3 +444,16 @@ def test_a_store_at_14_gains_the_mark_and_its_missions_made_before_have_none(roo
                 store.read("SELECT has_budget, sentence FROM missions WHERE id = ?", (made.id,)))
 
     assert in_store(root, work) == ([(15,)], None, [(0, "Compare two suppliers")])
+
+
+def test_a_store_put_back_to_14_with_the_mark_kept_opens_at_15_and_keeps_the_mark(root):
+    import sqlite3
+
+    number = a_team(root, budget_usd=0.10)
+    db = sqlite3.connect(root / "joybot" / "brain.db")
+    db.execute("PRAGMA user_version = 14")
+    db.commit()
+    db.close()
+
+    assert in_store(root, lambda store: store.read("PRAGMA user_version")) == [(15,)]
+    assert has_budget(root, number) == 1
