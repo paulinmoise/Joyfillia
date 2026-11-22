@@ -255,3 +255,262 @@ def test_a_call_the_guard_cannot_check_is_refused(served):
 
     assert said == {"ok": False, "error": part("plan_session_server").REFUSED}
     assert _mission(root)[0].state == "planning"
+
+
+# ── slice 3: the plan program's settings ──────────────────────────────────────
+
+plan = part("plan")
+
+
+@pytest.fixture
+def installed(tmp_path, monkeypatch):
+    """A data folder whose add-on folder is `joybot`, with the small server installed beside it as the
+    installer places it. Gives (addon folder, server path)."""
+    root = tmp_path / "data folder"
+    server = root / "plugins" / "joybot" / "plan_session_server.py"
+    server.parent.mkdir(parents=True)
+    server.write_bytes(SERVER.read_bytes())
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    monkeypatch.setattr(plan, "_on_windows", lambda: True)
+    return root / "joybot", server
+
+
+def _settings(addon_folder: Path) -> dict:
+    import tomllib
+
+    return tomllib.loads((plan.own_folder(addon_folder) / "config.toml").read_text(encoding="utf-8"))
+
+
+def _expected(server: Path, command: str, pythonpath: str | None) -> dict:
+    return {
+        "command": command,
+        "args": ["-P", server.as_posix()],
+        "env_vars": ["HERMES_HOME", "HERMES_SESSION_ID", "JOYFILLIA_BOARD_TASK"],
+        **({"env": {"PYTHONPATH": pythonpath}} if pythonpath else {}),
+        "enabled_tools": ["mission_plan"],
+        "required": True,
+        "startup_timeout_sec": 10.0,
+        "tool_timeout_sec": 120.0,
+        "tools": {"mission_plan": {"approval_mode": "approve"}},
+    }
+
+
+@pytest.mark.parametrize("pythonpath", [None, "C:/the engine's own folder"])
+def test_with_the_server_installed_the_settings_name_it_beside_the_engines_server(installed, monkeypatch, pythonpath):
+    addon_folder, server = installed
+    if pythonpath:
+        monkeypatch.setenv("PYTHONPATH", pythonpath)
+    else:
+        monkeypatch.delenv("PYTHONPATH", raising=False)
+
+    plan.write_settings(addon_folder)
+
+    servers = _settings(addon_folder)["mcp_servers"]
+    assert sorted(servers) == ["hermes-tools", "joyfillia"]
+    assert servers["joyfillia"] == _expected(server, sys.executable, pythonpath)
+    assert servers["joyfillia"]["command"] == servers["hermes-tools"]["command"]
+    assert plan.shut_in(addon_folder) is True
+
+
+def test_without_the_server_installed_the_settings_are_as_before(installed):
+    addon_folder, server = installed
+    server.unlink()
+
+    plan.write_settings(addon_folder)
+
+    assert list(_settings(addon_folder)["mcp_servers"]) == ["hermes-tools"]
+    assert plan.shut_in(addon_folder) is True
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "the Agent's folder fixed in the settings",
+        "another tool let through",
+        "another tool approved",
+        "every tool approved",
+        "another server file",
+        "not waited for",
+        "another variable passed on",
+        "another program",
+        "something more",
+    ],
+)
+def test_the_small_server_changed_in_any_way_is_not_shut_in(installed, change):
+    addon_folder, _server = installed
+    plan.write_settings(addon_folder)
+    text = (plan.own_folder(addon_folder) / "config.toml").read_text(encoding="utf-8")
+    old, new = {
+        "the Agent's folder fixed in the settings": ("required = true", 'required = true\nenv = { HERMES_HOME = "C:/other" }'),
+        "another tool let through": ('enabled_tools = ["mission_plan"]', 'enabled_tools = ["mission_plan", "roadmap"]'),
+        "another tool approved": ("[mcp_servers.joyfillia.tools.mission_plan]", '[mcp_servers.joyfillia.tools.roadmap]\napproval_mode = "approve"\n\n[mcp_servers.joyfillia.tools.mission_plan]'),
+        "every tool approved": ("required = true", 'required = true\ndefault_tools_approval_mode = "approve"'),
+        "another server file": ("plan_session_server.py", "plan_board_server.py"),
+        "not waited for": ("required = true", "required = false"),
+        "another variable passed on": ('"JOYFILLIA_BOARD_TASK"]', '"JOYFILLIA_BOARD_TASK", "OPENAI_API_KEY"]'),
+        "another program": ("[mcp_servers.joyfillia]\ncommand = ", '[mcp_servers.joyfillia]\ncommand = "C:/other/python.exe"\nx_was = '),
+        "something more": ("required = true", "required = true\ncwd = \"C:/\""),
+    }[change]
+    assert old in text
+    (plan.own_folder(addon_folder) / "config.toml").write_text(text.replace(old, new, 1), encoding="utf-8")
+
+    assert plan.shut_in(addon_folder) is False
+
+
+# ── through the real program: a Session, a board Task, a folder without the server ──
+
+needs_program = pytest.mark.skipif(__import__("shutil").which("codex") is None, reason="the plan's program is not on this computer")
+
+
+class FakeModel:
+    """A model endpoint on this computer, as brief 022's offline check: it keeps the tools the program
+    offered in its first request and the tool outputs it was sent, and answers the first request with a
+    call to `mission_plan` (when `plan` is given) or a plain message."""
+
+    def __init__(self, plan: dict | None = None):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        self.first_tools: list | None = None
+        self.outputs: list[str] = []
+        model = self
+
+        def sse(events: list[dict]) -> bytes:
+            return "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events).encode()
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
+                if model.first_tools is None:
+                    model.first_tools = body.get("tools", [])
+                given = [i.get("output") for i in body.get("input", []) if isinstance(i, dict) and i.get("type") == "function_call_output"]
+                model.outputs.extend(str(out) for out in given)
+                if plan is not None and not given:
+                    item = {"type": "function_call", "namespace": "mcp__joyfillia", "name": "mission_plan",
+                            "arguments": json.dumps(plan), "call_id": "c1"}
+                else:
+                    item = {"type": "message", "role": "assistant", "id": "m1", "content": [{"type": "output_text", "text": "finished"}]}
+                usage = {"input_tokens": 1, "input_tokens_details": None, "output_tokens": 1, "output_tokens_details": None, "total_tokens": 2}
+                data = sse([
+                    {"type": "response.created", "response": {"id": "r1"}},
+                    {"type": "response.output_item.done", "item": item},
+                    {"type": "response.completed", "response": {"id": "r1", "usage": usage}},
+                ])
+                self.send_response(200)
+                self.send_header("content-type", "text/event-stream")
+                self.send_header("content-length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def offered(self) -> dict[str, list[str]]:
+        """The tools of the first request, by namespace ('' for the program's own)."""
+        found: dict[str, list[str]] = {}
+        for tool in self.first_tools or []:
+            if tool.get("type") == "namespace":
+                found[tool.get("name")] = sorted(t.get("name") for t in tool.get("tools", []))
+            else:
+                found.setdefault("", []).append(tool.get("name") or tool.get("type"))
+        return found
+
+    def close(self) -> None:
+        self.server.shutdown()
+
+
+@pytest.fixture
+def program(served, monkeypatch):
+    """The plan's program, started through Joyfillia's starter by the engine's own session code, with
+    Joyfillia's settings for the data folder of `served` and a model on this computer. Gives
+    `launch(model, home, *, board_task)` -> (seconds to start, the turn's result)."""
+    from agent.transports.codex_app_server_session import CodexAppServerSession
+
+    root, _call = served
+    addon_folder = root / "joybot"
+    repo = str(Path(__file__).resolve().parents[2])
+    monkeypatch.setenv("PYTHONPATH", repo)  # the engine's writer passes it on to its own server, as here
+    work = root / "Bakery"
+    work.mkdir()
+    monkeypatch.setenv("JOYFILLIA_J026_MODEL_KEY", "not a key")
+    for key in ("HERMES_SESSION_ID", FLAG, "HERMES_KANBAN_TASK"):
+        monkeypatch.delenv(key, raising=False)
+    sessions: list = []
+
+    def launch(model: FakeModel, home: Path, *, board_task: bool = False):
+        folder = plan.write_settings(addon_folder)
+        starter = plan.plan_starter(addon_folder)
+        with open(folder / "config.toml", "a", encoding="utf-8") as settings:
+            settings.write(
+                f'\n[model_providers.mock]\nname = "mock"\nbase_url = "http://127.0.0.1:{model.port}/v1"\n'
+                'wire_api = "responses"\nenv_key = "JOYFILLIA_J026_MODEL_KEY"\n'
+            )
+        monkeypatch.setenv("HERMES_HOME", str(home))
+        monkeypatch.setenv("HERMES_SESSION_ID", "s-026-real")
+        if board_task:
+            monkeypatch.setenv(FLAG, "1")
+        session = CodexAppServerSession(
+            cwd=str(work), codex_bin=starter, codex_home=str(folder), model="mock-model", model_provider="mock",
+        )
+        sessions.append(session)
+        started = time.monotonic()
+        session.ensure_started()  # the engine's own 15 s limit on thread/start applies here
+        took = time.monotonic() - started
+        return took, session.run_turn("Plan Mission 1.", turn_timeout=180)
+
+    yield launch
+    for session in sessions:
+        session.close()
+
+
+@needs_program
+def test_a_plan_session_sees_mission_plan_and_hands_over_the_plan_through_the_program(served, program):
+    root, _call = served
+    model = FakeModel(plan=PLAN)
+    try:
+        took, turn = program(model, root / "profiles" / "stella")
+    finally:
+        model.close()
+
+    assert turn.error is None, turn.error
+    assert model.offered().get("mcp__joyfillia") == ["mission_plan"]
+    assert took < 15
+    assert part("mission_books").ACCEPTED in model.outputs[0]
+    mission, tasks = _mission(root)
+    assert mission.state == "working" and mission.lead_session == "s-026-real" and len(tasks) >= 2
+
+
+@needs_program
+def test_a_board_tasks_launch_offers_no_mission_plan_and_starts_inside_the_limit(served, program):
+    root, _call = served
+    model = FakeModel()
+    try:
+        took, turn = program(model, root / "profiles" / "keza", board_task=True)
+    finally:
+        model.close()
+
+    assert turn.error is None, turn.error
+    offered = model.offered()
+    assert "mission_plan" not in json.dumps(offered)
+    assert offered.get("mcp__hermes_tools") == ["kanban_block", "kanban_complete"]
+    assert took < 15, f"both required servers must answer inside the engine's 15 s; the start took {took:.1f} s"
+
+
+@needs_program
+def test_without_the_server_installed_a_plan_session_works_as_before(served, program):
+    root, _call = served
+    (root / "plugins" / "joybot" / "plan_session_server.py").unlink()
+    model = FakeModel()
+    try:
+        _took, turn = program(model, root / "profiles" / "frank")
+    finally:
+        model.close()
+
+    assert turn.error is None, turn.error
+    assert turn.final_text == "finished"
+    assert "mcp__joyfillia" not in model.offered()
+    assert "joyfillia" not in _settings(root / "joybot")["mcp_servers"]
