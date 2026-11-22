@@ -150,3 +150,16 @@ Checks, 22 Nov 2026:
 ## Verification
 
 (The orchestrator writes this.)
+
+## Send back 1 (22 November 2026, from review 029, commit `0e930afd79`)
+
+Read "Report" in `docs/process/briefs/029-review-a-budget-for-one-mission.md` on `main`. Fix, test-first, each test red on `8c724cd406`:
+
+1. **Unpriced calls count.** A worker's call with no price, or on the plan from a provider other than the plan's, counts like a run on the plan ($0.05). A Budget of $0.10 with unpriced calls is reached.
+2. **Fail closed for a Mission's worker.** When the store cannot be opened at all, a worker of a Mission is held, as `_missions_task` already does. The Company's Budget for work that is not a Mission's stays as it is. If an existing test must change for this, ask first.
+3. **A garbled or missing Budget holds and says so.** Keep a mark on the Mission itself that it has a Budget, written when the team starts. A Mission with that mark whose Budget value is garbled or gone holds its workers and says so on the Mission page. A Mission made before has no mark and runs as today.
+4. **The Chief of Staff's words** do not claim "twice" when the engine parked the worker after one failure. Use words that are true either way, such as "Frank has stopped and will not try again on its own".
+
+Notes for "Report", not to build: the overrun of one call per running worker, and the script hole (known issue "An Agent's script can write Joyfillia's own store"). Leave the dialog's footer as drawn; the Owner decides it.
+
+No new real-app run unless a fix changes what the Owner sees; item 3's words do, so one picture of the Mission page with a garbled Budget, made with a test store, is enough. This is the first of at most two send-backs.
