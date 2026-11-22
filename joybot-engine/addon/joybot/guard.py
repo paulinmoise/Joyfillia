@@ -747,6 +747,9 @@ def low_terminal(**kwargs: Any) -> Any:
     tool_name, args, next_call = kwargs.get("tool_name"), kwargs.get("args"), kwargs["next_call"]
     if tool_name != "terminal" or not isinstance(args, dict) or not isinstance(args.get("command"), str):
         return next_call(args)
+    if low_rules.made_here(args["command"]):
+        # Another registration of this middleware already started it at Low (seen on the real app).
+        return next_call(args)
     try:
         root = brain_root(_home())
         if not low_rules.is_on(root) or _thinks_on_plan():

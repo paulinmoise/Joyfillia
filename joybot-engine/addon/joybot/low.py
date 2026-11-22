@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import types
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -54,8 +55,9 @@ class TooLong(ValueError):
     """The command cannot be carried to the launcher."""
 
 
-_TYPED: dict[str, str] = {}
-_TYPED_LOCK = threading.Lock()
+# What the Agent typed, for each rewrite on its way. One note for the whole program, kept in the engine's
+# memory only: the engine may load the add-on twice (seen: the middleware ran twice), and every copy reads it.
+_NOTE = sys.modules.setdefault("joyfillia_low_typed", types.SimpleNamespace(typed={}, lock=threading.Lock()))
 
 
 @contextmanager
@@ -63,19 +65,25 @@ def remembered(rewritten: str, typed: str) -> Iterator[None]:
     """While the rewritten command is on its way, what the Agent typed is known for it.
 
     The engine may ask the guard after the rewrite; the guard then judges the command as typed. Only a
-    rewrite made here is known: a wrapper an Agent types itself is judged as it is."""
-    with _TYPED_LOCK:
-        _TYPED[rewritten] = typed
+    rewrite made here is known: a wrapper an Agent types itself is judged, and started at Low, as it is."""
+    with _NOTE.lock:
+        _NOTE.typed[rewritten] = typed
     try:
         yield
     finally:
-        with _TYPED_LOCK:
-            _TYPED.pop(rewritten, None)
+        with _NOTE.lock:
+            _NOTE.typed.pop(rewritten, None)
 
 
 def as_typed(command: str) -> str:
-    with _TYPED_LOCK:
-        return _TYPED.get(command, command)
+    with _NOTE.lock:
+        return _NOTE.typed.get(command, command)
+
+
+def made_here(command: str) -> bool:
+    """Whether the command is a rewrite on its way: already started at Low, not to be wrapped again."""
+    with _NOTE.lock:
+        return command in _NOTE.typed
 
 
 def tool_off(tool: str) -> str:
