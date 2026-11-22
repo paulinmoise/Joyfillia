@@ -298,6 +298,20 @@ def test_the_copy_is_made_once_and_again_when_git_changes(tmp_path):
     assert not any(p.name.startswith("shell.") for p in target.parent.iterdir())  # no half copy left
 
 
+def test_only_gits_own_folders_are_copied(tmp_path):
+    """Other programs leave files in Git's folder (a cookies file was seen): those are not copied."""
+    git, target = _fake_git(tmp_path / "Git"), tmp_path / "local" / "shell"
+    (git / "etc" / "profile").write_text("profile")
+    (git / "cookies.txt").write_text("someone else's")
+    (git / "fakeapps").mkdir()
+    (git / "fakeapps" / "x.exe").write_text("")
+    low.copy_shell(git, target)
+    assert (target / "etc" / "profile").is_file()
+    assert (target / "usr" / "bin" / "bash.exe").is_file()
+    assert not (target / "cookies.txt").exists()
+    assert not (target / "fakeapps").exists()
+
+
 def test_the_copy_is_made_from_the_git_the_engine_runs_commands_with(tmp_path, monkeypatch):
     import types
 

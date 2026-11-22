@@ -41,6 +41,7 @@ ASK_THE_OWNER = ("Joyfillia's own folder belongs to the Owner, and no Agent's pr
                  "Budget, stop and ask the Owner, who raises it in Settings, under Budgets.")
 
 _MARKER = "joyfillia-copy.txt"
+_GIT_FOLDERS = ("bin", "cmd", "etc", "mingw64", "usr")
 _REFUSED = ("permission denied", "access is denied", "unauthorizedaccess", "errno 13", "winerror 5", "error 5")
 _INNER = ('export PATH="/usr/bin:/mingw64/bin:$PATH"; '
           "trap 'builtin pwd -W > \"$JOYFILLIA_CWD_FILE\" 2>/dev/null' EXIT; "
@@ -174,7 +175,12 @@ def copy_shell(source: Path, target: Path) -> bool:
     old = target.parent / f"{target.name}.old-{os.getpid()}"
     shutil.rmtree(fresh, ignore_errors=True)
     try:
-        shutil.copytree(source, fresh, symlinks=True)
+        # Git's own folders only: other programs leave files in Git's folder (a cookies file was seen).
+        for name in _GIT_FOLDERS:
+            if (source / name).is_dir():
+                shutil.copytree(source / name, fresh / name, symlinks=True)
+        for name in ("dev", "tmp"):
+            (fresh / name).mkdir(parents=True, exist_ok=True)
         (fresh / _MARKER).write_text(stamp, encoding="utf-8")
         if target.exists():
             target.rename(old)
