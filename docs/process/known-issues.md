@@ -212,3 +212,10 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** the board server loads the engine's server library and tool layer; a server on the standard library alone answered in under 0.4 s.
 - **Fix:** none yet; to be briefed: the board server on the standard library, as 026's.
 - **Spot it early:** a board Task on the plan failing with `thread/start timed out after 15s`.
+
+## A Helper on the plan would act as its parent (22 November 2026)
+
+- **Symptom:** none seen. Found by review 028.
+- **Cause:** the plan's small server (026) learns its Agent from the folder the engine hands it, and cannot tell a Helper from the Agent that started it. Today no Helper can run on the plan: `delegate_task` is not offered on the plan, and a key Agent's Helper is never put on the plan. A hand-edited `openai_runtime`, or a `delegation.provider` setting, could change that.
+- **Fix:** none needed today. If Helpers ever run on the plan, the server must refuse them.
+- **Spot it early:** an Agent's settings naming the plan for its Helpers.
