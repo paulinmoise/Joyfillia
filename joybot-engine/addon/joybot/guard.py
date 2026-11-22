@@ -771,6 +771,49 @@ def board_call_done(tool_name: str, args: dict[str, Any], call_id: str, result: 
         _note("finish a board call of the small server", error)
 
 
+SESSION_CALL_UNCHECKED = "Joyfillia could not check this call, so it was not made. No Plan was handed over."
+"""Kept the same as `plan_session_server.REFUSED`."""
+
+
+def serve_session(home: str, root: Path) -> Path | None:
+    """In Joyfillia's small server for a Session on the plan (brief 026): act for the hired Agent whose
+    own folder is `home`, the folder the engine handed the plan's program, and give that folder. None,
+    and nobody is acted for, when `home` is empty, not a whole path, or no hired Agent's folder in `root`."""
+    from .attach import agent_homes
+
+    _SERVING[:] = []
+    if not home.strip() or not Path(home).is_absolute():
+        return None
+    wanted = os.path.normcase(str(Path(home).resolve()))
+    for folder in agent_homes(root).values():
+        if os.path.normcase(str(folder.resolve())) == wanted:
+            _SERVING[:] = [folder]
+            return folder
+    return None
+
+
+def session_call_refusal(tool_name: str, args: dict[str, Any], call_id: str, *, session: str) -> str | None:
+    """Joyfillia's guard on a call of the Agent `serve_session` set, made through the small server for a
+    Session on the plan: the hook itself is asked, as the engine asks it for the same call on a key, and
+    anything but "go ahead" refuses, because nobody could answer a question from there. The words that
+    refuse the call, or None. Nobody set: refused."""
+    if not _SERVING:
+        return SESSION_CALL_UNCHECKED
+    answer = before_tool(tool_name=tool_name, args=args, task_id="", tool_call_id=call_id, session_id=session)
+    if isinstance(answer, dict) and answer.get("action"):
+        return str(answer.get("message") or SESSION_CALL_UNCHECKED)
+    return None
+
+
+def session_call_done(tool_name: str, args: dict[str, Any], call_id: str, result: str, *, session: str) -> None:
+    """After a call the small server for a Session made: the hook's after-part, as the engine would run
+    it. Never raises; what fails is noted."""
+    try:
+        after_tool(tool_name=tool_name, args=args, result=result, task_id="", tool_call_id=call_id, session_id=session)
+    except Exception as error:
+        _note("finish a call of the small server for a Session", error)
+
+
 def _before_tool(**kwargs: Any) -> dict | None:
     """Before every tool call.
 
