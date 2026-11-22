@@ -86,8 +86,19 @@ def test_only_a_team_that_exists_has_a_budget_to_raise(client, home):
 def test_a_team_made_before_budgets_shows_none(client, home):
     started(client)
     in_store(home, lambda store: books_part.Books(store).set_setting(part("mission_books").budget_key(1), None))
+    in_store(home, lambda store: store.write(lambda db: db.execute("UPDATE missions SET has_budget = 0 WHERE id = 1")))
 
     assert client.get("/missions/1").json()["team"]["budget"] is None
+
+
+def test_a_team_whose_budget_is_gone_or_garbled_shows_it_cannot_be_read(client, home):
+    started(client)
+    unread = {"limit": None, "spent": None, "runs": None, "reached": True}
+    in_store(home, lambda store: books_part.Books(store).set_setting(part("mission_books").budget_key(1), None))
+    assert client.get("/missions/1").json()["team"]["budget"] == unread
+
+    in_store(home, lambda store: books_part.Books(store).set_setting(part("mission_books").budget_key(1), "oops"))
+    assert client.get("/missions/1").json()["team"]["budget"] == unread
 
 
 def test_a_worker_that_failed_twice_is_one_problem_on_the_line_and_the_page(client, home, kb, conn):

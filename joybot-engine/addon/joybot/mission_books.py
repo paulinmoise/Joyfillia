@@ -465,6 +465,7 @@ class MissionBooks:
         def work(db: sqlite3.Connection) -> None:
             db.execute("UPDATE missions SET lead_session = ? WHERE id = ?", (lead_session.strip(), mission.id))
             if budget is not None:
+                db.execute("UPDATE missions SET has_budget = 1 WHERE id = ?", (mission.id,))
                 db.execute(
                     "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
                     (budget_key(mission.id), budget_rules.store_value(budget)),
@@ -659,16 +660,23 @@ class MissionBooks:
     # ── a team's own Budget (brief 027) ──────────────────────────────────────
 
     def budget(self, mission_id: int) -> float | None:
-        """The Mission's own Budget, or None when it has none. One that is kept but cannot be read as
-        an amount is the default, never "no limit". A store that cannot be read raises."""
+        """The Mission's own Budget, or None when it has none: a Mission made before, with no mark and
+        no amount kept. A Mission marked as having one whose amount is garbled or gone, or an amount
+        kept that is garbled, raises `LookupError`: it is never read as looser, and its workers wait.
+        A store that cannot be read raises too."""
         rows = self._store.read("SELECT value FROM settings WHERE key = ?", (budget_key(mission_id),))
+        marked = self._store.read("SELECT has_budget FROM missions WHERE id = ?", (mission_id,))
         if not rows:
+            if marked and marked[0][0]:
+                raise LookupError(f"Mission {mission_id}'s Budget is gone.")
             return None
         try:
             amount = budget_rules.checked_amount(rows[0][0])
         except ValueError:
-            return budget_rules.DEFAULT_MISSION
-        return budget_rules.DEFAULT_MISSION if amount is None else amount
+            amount = None
+        if amount is None:
+            raise LookupError(f"Mission {mission_id}'s Budget cannot be read.")
+        return amount
 
     def set_budget(self, mission_id: int, amount: object) -> float:
         """The Owner changes a team's Budget. An amount, never "no limit": a team always has one."""
@@ -676,12 +684,15 @@ class MissionBooks:
         if checked is None:
             raise ValueError("A Mission's Budget is an amount in dollars from $0.01 to $10,000.")
         self._existing(mission_id)
-        self._store.write(
-            lambda db: db.execute(
+
+        def work(db: sqlite3.Connection) -> None:
+            db.execute("UPDATE missions SET has_budget = 1 WHERE id = ?", (mission_id,))
+            db.execute(
                 "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
                 (budget_key(mission_id), budget_rules.store_value(checked)),
             )
-        )
+
+        self._store.write(work)
         return checked
 
     def budget_spent(self, mission_id: int) -> tuple[float, int]:

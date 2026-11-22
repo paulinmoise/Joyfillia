@@ -117,13 +117,14 @@ def test_only_the_missions_own_tasks_count_its_dollars_and_its_runs_on_the_plan(
     assert reached.which == "mission" and reached.spent == pytest.approx(0.20)
 
 
-def test_a_missions_budget_is_kept_beside_the_companys_and_a_spoilt_one_is_the_default_never_none(root):
+def test_a_missions_budget_is_kept_beside_the_companys_and_a_spoilt_one_cannot_be_read(root):
     number = a_team(root, budget_usd=0.10)
     key = part("mission_books").budget_key(number)
 
     assert in_store(root, lambda store: books_part.Books(store).setting(key)) == "0.10"
     in_store(root, lambda store: books_part.Books(store).set_setting(key, "lots"))
-    assert in_store(root, lambda store: MissionBooks(store).budget(number)) == budget.DEFAULT_MISSION
+    with pytest.raises(LookupError):
+        in_store(root, lambda store: MissionBooks(store).budget(number))
 
 
 def test_a_mission_under_its_budget_or_with_none_is_not_reached(root):
@@ -372,3 +373,74 @@ def test_work_that_is_no_missions_is_as_before_when_the_store_cannot_be_opened(r
     monkeypatch.setattr(guard, "BrainStore", locked)
 
     assert turn("s1") is None and tool("s1") is None
+
+
+def has_budget(root: Path, number: int) -> int:
+    return in_store(root, lambda store: store.read("SELECT has_budget FROM missions WHERE id = ?", (number,)))[0][0]
+
+
+def test_a_team_started_with_a_budget_is_marked_and_one_started_without_is_not(root):
+    marked = a_team(root, budget_usd=0.10)
+
+    def without(store):
+        return MissionBooks(store).open_team("Another week", store.workspaces()[0].id, "teta", "boss-2").id
+
+    assert has_budget(root, marked) == 1
+    assert has_budget(root, in_store(root, without)) == 0
+
+
+@pytest.mark.parametrize("spoilt", ["oops", "", None])
+def test_a_marked_missions_budget_that_is_garbled_or_gone_holds_its_workers(root, at_home, monkeypatch, spoilt):
+    number = a_team(root, budget_usd=0.10)
+    key = part("mission_books").budget_key(number)
+    if spoilt is None:
+        in_store(root, lambda store: store.write(lambda db: db.execute("DELETE FROM settings WHERE key = ?", (key,))))
+    else:
+        in_store(root, lambda store: books_part.Books(store).set_setting(key, spoilt))
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_frank")
+
+    assert turn() == {"action": "block", "message": guard.MISSION_BUDGET_UNREAD}
+    assert tool() == {"action": "block", "message": guard.MISSION_BUDGET_UNREAD}
+    with pytest.raises(LookupError):
+        in_store(root, lambda store: MissionBooks(store).budget_reached(number))
+
+
+def test_the_owner_setting_a_budget_mends_a_garbled_one(root):
+    number = a_team(root, budget_usd=0.10)
+    key = part("mission_books").budget_key(number)
+    in_store(root, lambda store: books_part.Books(store).set_setting(key, "oops"))
+
+    in_store(root, lambda store: MissionBooks(store).set_budget(number, 0.25))
+
+    assert in_store(root, lambda store: MissionBooks(store).budget(number)) == 0.25
+
+
+def test_a_mission_made_before_the_mark_has_none_and_runs_as_today(root, at_home, monkeypatch):
+    number = a_team(root, budget_usd=None)
+    spend(root, "a", cost=50.0)
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_frank")
+
+    assert in_store(root, lambda store: MissionBooks(store).budget(number)) is None
+    assert turn() is None and tool() is None
+
+
+def test_a_fresh_store_is_at_15_with_the_mark(root):
+    assert in_store(root, lambda store: store.read("PRAGMA user_version")) == [(15,)]
+    columns = in_store(root, lambda store: [row[1] for row in store.read("PRAGMA table_info(missions)")])
+    assert "has_budget" in columns
+
+
+def test_a_store_at_14_gains_the_mark_and_its_missions_made_before_have_none(root, monkeypatch):
+    with monkeypatch.context() as earlier:
+        earlier.setattr(store_part, "_SCHEMA", store_part._SCHEMA[:14])
+        old = store_part.BrainStore(root / "joybot")
+        workspace = old.create_workspace("Bakery")
+        made = MissionBooks(old).open("Compare two suppliers", workspace.id, "teta")
+        assert old.read("PRAGMA user_version") == [(14,)]
+        old.close()
+
+    def work(store):
+        return (store.read("PRAGMA user_version"), MissionBooks(store).budget(made.id),
+                store.read("SELECT has_budget, sentence FROM missions WHERE id = ?", (made.id,)))
+
+    assert in_store(root, work) == ([(15,)], None, [(0, "Compare two suppliers")])
