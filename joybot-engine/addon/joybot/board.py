@@ -52,7 +52,12 @@ _STATUS = {
     "done": "done", "archived": "stopped", "blocked": "failed", "triage": "failed",
 }
 # Why Hermes gave up on a Task after its tries, by how the last try ended.
-_GAVE_UP = {"crashed": "crashed", "timed_out": "timed_out", "spawn_failed": "could_not_start"}
+_GAVE_UP = {"crashed": "crashed", "timed_out": "timed_out", "spawn_failed": "could_not_start", "reclaimed": "timed_out"}
+# A worker's run that stalls (no sign of life) is reclaimed by the engine: for the Owner it got stuck (brief 027).
+
+WORKER_TRIES = 2
+"""A team worker's Task is tried once more after a run that failed or stalled, and then parked for the
+Chief of Staff to tell the Owner (brief 027). Set on each Task, so the engine's own setting cannot change it."""
 
 
 def _hermes() -> tuple[Any, Any]:
@@ -238,7 +243,7 @@ def create_team(
                         kb.create_task(
                             conn, title=title, body=body, assignee=agent, created_by=lead, tenant=label,
                             session_id=lead_session or None, workspace_kind="dir", workspace_path=copy,
-                            reasoning_effort=effort, project_id="", board=BOARD,
+                            reasoning_effort=effort, project_id="", board=BOARD, max_retries=WORKER_TRIES,
                         )
                     )
             return ids

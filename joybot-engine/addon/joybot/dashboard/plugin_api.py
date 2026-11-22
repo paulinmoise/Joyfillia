@@ -1209,15 +1209,35 @@ def _kept_after_merge(folder: str | None, kept: Any) -> list[str] | None:
         return None
 
 
-def _team(seen: Any, folders: dict | None = None) -> dict | None:
+def _team_budget(books: Any, mission_id: int) -> dict | None:
+    """A team's own Budget and what counts against it (brief 027). None for a team made before. One
+    that cannot be read is shown reached, with no amount, as the guard holds its workers then."""
+    budget = _part("budget")
+    try:
+        limit = books.budget(mission_id)
+        if limit is None:
+            return None
+        dollars, runs = books.budget_spent(mission_id)
+    except Exception:
+        return {"limit": None, "spent": None, "runs": None, "reached": True}
+    return {
+        "limit": limit, "spent": round(dollars + runs * budget.RUN_COUNTS_AS, 6), "runs": runs,
+        "reached": budget.mission_reached(limit, dollars, runs) is not None,
+    }
+
+
+def _team(seen: Any, folders: dict | None = None, books: Any = None) -> dict | None:
     """A team's Boss Session and its workers, each with its copy and how far it is. None for a Mission
     a Boss planned. Only how far each is: the words a worker handed back are on the Mission's page. A
-    merged copy that was kept, for files its history leaves out, names them (`kept_files`)."""
+    merged copy that was kept, for files its history leaves out, names them (`kept_files`). With the
+    Mission's books: its own Budget, and the workers that stopped for good, for the Chief of Staff."""
     if not any(kept.copy for kept, _ in seen.tasks):
         return None
     folder = (folders or {}).get(seen.mission.workspace_id)
     return {
         "boss_session": seen.mission.lead_session,
+        "budget": None if books is None else _team_budget(books, seen.mission.id),
+        "problems": _part("teams").problems(seen),
         "workers": [
             {
                 "position": kept.position, "agent": kept.agent, "title": kept.title, "copy": kept.copy,
@@ -1240,7 +1260,7 @@ def _page(seen: Any, books: Any, folders: dict | None = None) -> dict:
         "tasks": [_task_fields(kept, state) for kept, state in seen.tasks],
         "review": None if seen.review is None else _task_fields(*seen.review),
         "verdict": None if seen.verdict is None else asdict(seen.verdict),
-        "team": _team(seen, folders),
+        "team": _team(seen, folders, books),
         "cost": _spent_fields(books.cost(seen.mission.id)),
         # The rounds before this one, when the Owner sent the Mission back: kept as history.
         "earlier": [
@@ -1255,7 +1275,7 @@ def _page(seen: Any, books: Any, folders: dict | None = None) -> dict:
     }
 
 
-def _line(seen: Any, folders: dict | None = None) -> dict:
+def _line(seen: Any, folders: dict | None = None, books: Any = None) -> dict:
     """One Mission as one line of the list: no Task's own words, only how far it is."""
     states = [state for _, state in [*seen.tasks, *([seen.review] if seen.review else [])] if state is not None]
     return {
@@ -1266,7 +1286,7 @@ def _line(seen: Any, folders: dict | None = None) -> dict:
         "tasks_done": sum(1 for _, state in seen.tasks if state is not None and state.status == "done"),
         "working": sorted({state.agent for state in states if state.status == "running"}),
         "reviewer": seen.mission.reviewer,
-        "team": _team(seen, folders),
+        "team": _team(seen, folders, books),
     }
 
 
@@ -1328,7 +1348,7 @@ def list_missions(today_from: str = Query(..., description="Local midnight, as a
     with _store() as store:
         books, board, may_run, folders = _mission_books(store), _board(), _may_run(store), _folders(store)
         lines = [
-            _line(books.look(mission.id, board, may_run=may_run), folders)
+            _line(books.look(mission.id, board, may_run=may_run), folders, books)
             for mission in books.list(limit=_MAX_LIST, finished_since=today_from)
         ]
     try:
@@ -1355,6 +1375,21 @@ def stop_mission(mission_id: int) -> dict:
         books = _mission_books(store)
         if books.stop(mission_id, _board()) is None:
             raise HTTPException(status_code=404, detail=f"There is no Mission {mission_id}.")
+        return _page(_looked(books, mission_id, store), books, _folders(store))
+
+
+@router.put("/missions/{mission_id}/budget")
+def change_mission_budget(mission_id: int, change: dict = Body(...)) -> dict:
+    """The Owner changes a team's own Budget (brief 027), when it is reached or at any time. An amount,
+    never "no limit". Its workers held back by it are set going again as the Mission is looked at."""
+    with _store() as store:
+        books = _mission_books(store)
+        if books.get(mission_id) is None:
+            raise HTTPException(status_code=404, detail=f"There is no Mission {mission_id}.")
+        if not books.is_team(mission_id):
+            raise HTTPException(status_code=409, detail=f"Mission {mission_id} is not a team: it has no Budget of its own.")
+        with _refusals():
+            books.set_budget(mission_id, change.get("budget"))
         return _page(_looked(books, mission_id, store), books, _folders(store))
 
 
@@ -1451,7 +1486,7 @@ def start_a_team(asked: dict = Body(...)) -> dict:
         except teams.NoBoard:
             raise HTTPException(status_code=503, detail=teams.NO_BOARD) from None
         seen = _looked(books, mission.id, store)
-        return {"mission": _mission_fields(seen.mission), "team": _team(seen, _folders(store))}
+        return {"mission": _mission_fields(seen.mission), "team": _team(seen, _folders(store), books)}
 
 
 def _names(store: Any) -> dict:

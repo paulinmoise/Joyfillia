@@ -553,3 +553,75 @@ describe('Home', () => {
     expect(screen.queryByText('Teta is waiting for you')).toBeNull()
   })
 })
+
+// A Budget for one Mission, and problems to the Chief of Staff (brief 027): the existing Mission line of
+// Needs you, with "Open the Mission", in their own words. One line for each worker that failed twice.
+describe('Home, a team in Needs you', () => {
+  const worker = (position: number, agentId: string, title: string) => ({
+    position,
+    agent: agentId,
+    title,
+    copy: `mission-5-${position}`,
+    copyEnded: null,
+    status: 'failed' as const,
+    failedReason: 'crashed' as const
+  })
+
+  const teamLine = (state: MissionState, team: Partial<NonNullable<MissionLine['team']>>) =>
+    mission(5, state, {
+      team: { bossSession: 'boss-1', workers: [worker(1, 'frank', 'The pricing page'), worker(2, 'teta', 'The questions page')], budget: null, problems: [], ...team }
+    })
+
+  const needsCard = () => screen.getByRole('heading', { name: 'Needs you' }).closest('section') as HTMLElement
+
+  it('asks about a Mission whose own Budget is used up, by its number and its sentence, and opens it', () => {
+    listed([teamLine('working', { budget: { limit: 0.1, spent: 0.11, runs: 0, reached: true } })])
+    render(<Home />)
+
+    expect(within(needsCard()).getByText('Mission 5’s Budget of $0.10 is used up: its workers wait')).toBeTruthy()
+    expect(within(needsCard()).getByText('Sentence of Mission 5')).toBeTruthy()
+    fireEvent.click(within(needsCard()).getByRole('button', { name: 'Open the Mission' }))
+
+    expect(hermes.goTo).toHaveBeenCalledWith('/mission?id=5')
+  })
+
+  it('has the Chief of Staff say once that a worker has stopped, in words true after one try or two, and not also that the Mission cannot go on', () => {
+    hermes.useAgents.mockReturnValue({ agents: STAFF.slice(0, 2), reach: 'ready' })
+    listed([teamLine('failed', { problems: [{ position: 1, agent: 'frank', title: 'The pricing page', reason: 'crashed', ownerOnly: false }] })])
+    render(<Home />)
+
+    const card = needsCard()
+    const said = within(card).getAllByText(/Frank has stopped/)
+
+    expect(said).toHaveLength(1)
+    expect(said[0].textContent).toBe('Stella: Frank has stopped on “The pricing page” and will not try again on its own. I can try it another way: give the job to another worker, or try it once more.')
+    expect(within(card).queryByText('Mission 5 cannot go on: a Task failed')).toBeNull()
+    expect(card.querySelector('[data-testid="waiting-face"]')?.getAttribute('data-face')).toBe('stella')
+    expect(screen.getByText('One thing needs you. Everything else is moving.')).toBeTruthy()
+  })
+
+  it('says what only the Owner can fix, and gives each worker that failed twice its own line', () => {
+    hermes.useAgents.mockReturnValue({ agents: STAFF.slice(0, 2), reach: 'ready' })
+    listed([
+      teamLine('failed', {
+        problems: [
+          { position: 1, agent: 'frank', title: 'The pricing page', reason: 'timed_out', ownerOnly: false },
+          { position: 2, agent: 'teta', title: 'The questions page', reason: 'could_not_start', ownerOnly: true }
+        ]
+      })
+    ])
+    render(<Home />)
+
+    const card = needsCard()
+    expect(within(card).getByText('Stella: Frank got stuck on “The pricing page” and will not try again on its own. I can try it another way: give the job to another worker, or cut it smaller.')).toBeTruthy()
+    expect(within(card).getByText('Stella: teta could not start on “The questions page” and will not try again on its own. Only you can fix this: teta’s key or plan sign-in does not work. Look at it on the AI accounts page.')).toBeTruthy()
+    expect(within(card).getAllByRole('button', { name: 'Open the Mission' })).toHaveLength(2)
+  })
+
+  it('shows nothing for a team at work under its Budget', () => {
+    listed([teamLine('working', { budget: { limit: 2, spent: 0.11, runs: 0, reached: false } })])
+    render(<Home />)
+
+    expect(within(needsCard()).queryByText(/Mission 5/)).toBeNull()
+  })
+})
