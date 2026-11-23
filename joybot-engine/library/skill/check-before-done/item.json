@@ -1,0 +1,11 @@
+{
+  "id": "check-before-done",
+  "kind": "skill",
+  "name": "Check before calling it done",
+  "line": "Your Agent opens and checks its work before it says it is finished.",
+  "adds": [
+    "SKILL.md"
+  ],
+  "skills": [],
+  "prompts": []
+}

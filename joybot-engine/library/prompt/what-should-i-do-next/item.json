@@ -1,0 +1,14 @@
+{
+  "id": "what-should-i-do-next",
+  "kind": "prompt",
+  "name": "What should I do next?",
+  "line": "Asks your Agent for the one next step, and what can wait.",
+  "adds": [],
+  "skills": [],
+  "prompts": [
+    {
+      "name": "What should I do next?",
+      "words": "Look at what we have done so far in this Workspace. Tell me the one thing I should do next and why. Then tell me what can wait."
+    }
+  ]
+}
