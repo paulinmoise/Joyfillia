@@ -109,8 +109,47 @@ Both start conditions hold on `main` (`20813685c0`): the stand-in answers `GET /
   - The repo's commit hook needs `just` and ruff 0.15.22: I committed inside `scripts/run-in-hermes-env`, hook passing.
 - **Next change:** easier. Phases build on the names above without reading inside, and stage 5 replaces only `credits_source()`.
 - **Debt** (owner: phase 12, revisit when stage 5 lands):
-  - Charges are asked inside the turn, after the model answers (5 s limit). A charge missed is retried after the next credits call for a day, then left unpriced.
+  - ~~Charges are asked inside the turn~~: since send back 1, read on a thread after the call (below). A charge missed is retried after the next credits call for a day, then stays at its estimate.
   - `note_credits_call` scans up to two days of records on each call.
+
+### Send back 1 (review 124): what changed
+
+Each fix was test-first. I saw each new test fail: by running it before the code, or, where I had written the code first, by taking that code out for one run and putting it back.
+
+1. **No exception.** `_strip_token_pointers` has no address case any more. Every setting naming the token goes, everywhere outside `providers.joyfillia-credits`. Tests: the reviewer's entry (two address keys); and each address key the engine reads (`api`, `url`, `base_url`), in every order, in four places (48 cases). One test of my own from this brief now expects the pointer gone even beside the credits address.
+2. **The token's name kept from an Agent's programs.** What I found: the engine has **no setting** and **no plugin hook** that adds a name to what it scrubs from a child.
+   - Its lists are fixed in `tools/environments/local_env_policy.py`.
+   - The only hook is a whole terminal backend (`register_terminal_environment_provider` with `strip_env_keys`). It would appear in the pickers, so I did not use it.
+   - Checked on the engine: with the name in the environment, a `LocalEnvironment` child's `env | grep -ci` counts it.
+   - So the add-on removes the name, in any case, from its own environment: at every Agent's start (`online.keep_token_out_of_environment`, the first line of `_keep_credits_at_start`, before any check) and before every model call (in the wrapper).
+   - Stage 5 must never hand the token through the environment. The engine reads `key_env` from `os.environ` (`agent/secret_scope.get_secret`), and its own secret sources write `os.environ`. The way the engine allows: the entry's `key_cmd`, a Joyfillia helper that prints the token from the Vault, in files an Agent's program cannot read (stage 5's labels), with `key_env` dropped. This is written in the `CreditsSource` docstring.
+   - Today a source that wrote the environment would only leave credits without a key.
+   - Tests: a child started through the engine's `LocalEnvironment` counts 0 after an Agent's start (2 before it); a name put back after the start is gone before the next model call.
+3. **A call whose charge is not read is not free.**
+   - `load_credits` keeps each model's credits per usual turn (`Books.keep_credits_prices`, setting `credits.prices`).
+   - The wrapper notes the call with that estimate. A model not in the list counts at the dearest, because it is a call on credits all the same.
+   - `record_spend` uses the charge when it is known. Otherwise it uses the engine's amount. Where the engine cannot price the model, it uses the estimate × $0.01, as "priced", so it counts in the Budgets. When the charge arrives, `settle_credits` replaces the amount.
+   - Tests: a Company Budget of $0.01 pauses the Agent with the charge unreadable, with the engine's estimate ($0.05) and with no engine price (2 credits = $0.02). The engine-estimate case passed before this change too: the engine's amount was already counted.
+4. **When the engine reads the entry.**
+   - The runtime provider is resolved in `tui_gateway/agent_factory.py` (`resolve_runtime_provider`, ~line 516) before `AIAgent(...)` is built (~666).
+   - The add-on's start (`BrainProvider.initialize`) runs inside that build, after the read. **No hook of ours runs before it.**
+   - So the wrapper fails closed:
+     - At start, before the repair, `online.note_turned_at_start(home)` keeps every address of a setting naming the token, other than the credits address.
+     - Before each call, `check_model_call` refuses a call to such an address, kept at start or present now.
+     - Settings that cannot be read refuse every call but one to the credits address.
+   - The engine makes the call anyway if a wrapper raises (`hermes_cli/middleware.py`). So the refusal is an answer object and the model is never called. The engine's chat-completions reader takes it as an ordinary answer (checked).
+   - The Owner reads: "Joyfillia did not make this call: its settings sent Joyfillia credits to an address that is not Joyfillia's. Joyfillia has put them back. Close Joyfillia and open it again to carry on."
+   - The addresses kept at start last for the life of the program, because an Agent built before the repair keeps what it read. That is why the sentence says to reopen Joyfillia.
+   - Tests: a turned `providers` entry (with `api`), `model` and `custom_providers`, each refused with no call. A setting turned after the start is refused. Calls to the credits address and to another provider are made. Unreadable settings are refused.
+   - Cost: each model call reads the settings through the engine's cached reader (`read_config_doc_readonly`, which re-reads only when the file changed).
+5. **A request id pays once.**
+   - A second call showing an id already kept is flagged `repeated`, noted ("a request id came back twice"), and counts at its own estimate. `settle_credits` applies a charge to the earliest record of an id only, and only while none is paid.
+   - The 5-second wait left the turn. The engine has a `post_llm_call` hook, but adding a hook changes `test_guard`'s pinned hook list, an existing test I may not change.
+   - So the read runs on a thread of its own, started after the model answers (`books._settle_later`). The turn never waits for it.
+   - Tests: a repeated id pays once and the second call counts at its own estimate; the wrapper notes it; the call returns before the read ends and the estimate counts meanwhile (Events).
+   - My own wrapper tests from this brief now wait for that thread (`wait_for_settling`) before they look at the charge. That is a change to tests this brief added, not to tests on `main`.
+
+**Commands run (send back 1, 23 November 2026):** see the list below the commits.
 
 ## Verification
 
