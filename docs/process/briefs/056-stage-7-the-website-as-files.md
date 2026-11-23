@@ -63,7 +63,17 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase 15 as written, with these departures and fillings-in, none of them to the owner module, files or check:
+
+- **Where.** `joybot-engine/online/site/` stands for `joyfillia-online/site/` until the Owner's yes to the new folders. Nothing in it is part of the add-on, so `addon/joybot/VERSION` is not raised.
+- **Files built now:** `docs/` (an index and one page per subject), `privacy.html`, `terms.html`, `site.css`, `check_site.py`; the test is `joybot-engine/tests/test_site.py`. `index.html` and `prices.html` wait for D5; until then the header and foot link only to pages that exist, and the check fails on a link to a missing one.
+- **"The tokens, copied at build from the kit":** `python check_site.py --build` copies the colour, type and radius values of `design/kit/src/styles/tokens.css` into a marked block at the top of `site.css`; the check fails if that block differs from the kit. No font files are copied: the pages fall back to the system's fonts (debt, named in the report).
+- **"Every price and limit equals Free and Pro":** the check reads `docs/product/free-and-pro.md`; any table on a page marked `data-source="free-and-pro"` must equal its rows, and every dollar amount on any page must be one that file names. Prices themselves are the Prices page's (D5); the documents carry the limits table only.
+- **"No other product is named":** a list in `check_site.py` of names that must not appear (the engine and its maker, the vendors not yet chosen in the design's vendor table, the engine app's framework). The pages say "the AI company you chose" and "the vendor's own program", not names.
+- **"Served on this computer's own address":** the check starts the standard library's file server on 127.0.0.1 on a free port, fetches every page and every file a page links to, and expects each to answer.
+- **No network:** the check refuses any `http:`/`https:`, `//`, `@import`, `url(` to elsewhere, `<script`, `<iframe` or `<form` in a page or `site.css`.
+- **Privacy and Terms** open with "Draft for the Owner to read; not published." They say what the app does today (on the computer; no account; no online service of Joyfillia's yet; no usage statistics; what leaves only goes where the Owner set it up to go) and, apart, what the service will and will never hold, from the design's interface section.
+- **Order of slices:** the check script against a failing test of each rule (planted bad pages in a temporary folder); then the pages; then the real site passing.
 
 ## Report
 
