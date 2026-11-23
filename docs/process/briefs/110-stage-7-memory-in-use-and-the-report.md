@@ -65,7 +65,13 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase 5 as written; only where it is silent:
+
+- **Which processes.** The engine is the add-on's own process and its children. An Agent's program is a process of this user whose command line is the engine's (`hermes`, `hermes_cli.main`, `tui_gateway`, matched by whole token) and selects a hired Agent's profile (`-p`/`--profile`), with its children. The app is the nearest ancestor named `Joyfillia` or `electron`, with its children that are neither. Command lines are read only to match, never kept; no process's environment is read. A figure that cannot be read is "not read", never guessed.
+- **Which log.** The last 200 lines of the data folder's `logs/errors.log` (warnings and errors only, the least words of a conversation). Order on the press: the engine's `redact_sensitive_text(force=True)`, then `secretscan.check_text`; a line with a finding is left out with its sentence; a finding without a line, a second finding after that, a line over 2,000 characters, or a removal that cannot run leaves out every line. The final text is checked once more. No Vault match yet (stage 5).
+- **Agent names stay out of the report** (shown on Help only): the report says "Agent 1: 310 MB".
+- **Doors:** `GET /health` (memory) and `GET /health/report?logs=` in one block of `plugin_api.py`.
+- **Departure, not built:** Help must be mounted on the Settings screen (`screens/Settings.tsx`, one import and one line), a file the plan does not name. Left for the orchestrator's yes; `settings/Help.tsx` is built and tested on its own.
 
 ## Report
 
