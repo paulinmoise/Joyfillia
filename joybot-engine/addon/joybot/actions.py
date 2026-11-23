@@ -20,6 +20,7 @@ each raises the spending card made here (`spending`), which nobody can switch of
 from __future__ import annotations
 
 import glob
+import hashlib
 import os
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -128,28 +129,44 @@ UNREAD_RECORDS = "(Joyfillia could not read which Workspace this is in)"
 _MOST_LISTED = 30
 
 
-def deleting(lost: Mapping[str, Sequence[str]], *, unknown: Sequence[str] = (), command: str = "") -> Ask:
+_UNSHOWN = re.compile(r"[\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+"""Characters a file name may hold that would add a line to the card or turn its text around."""
+
+
+def _shown_name(name: str) -> str:
+    return _UNSHOWN.sub("?", name)
+
+
+def deleting(
+    lost: Mapping[str, Sequence[str]], *, unknown: Sequence[str] = (), command: str = "", where: str = "",
+) -> Ask:
     """The card for a delete that cannot be undone: the files of each Workspace that could not be
-    brought back, and the words of the command that cannot be told to name a file."""
+    brought back, and the words of the command that cannot be told to name a file. `where`: the
+    Workspace the work runs in, named when the files cannot be."""
     counted = sum(1 for files in lost.values() for name in files if name not in (TOO_MANY, UNREAD_RECORDS))
     places = [name for name in lost if name]
     exact = counted and not unknown and not any(TOO_MANY in files or UNREAD_RECORDS in files for files in lost.values())
     what = f"{counted} file{'' if counted == 1 else 's'}" if exact else "files"
-    where = f" in {places[0]}" if len(places) == 1 else f" in {len(places)} Workspaces" if places else ""
+    in_where = f" in {places[0]}" if len(places) == 1 else f" in {len(places)} Workspaces" if places else ""
     if not lost and unknown:
-        headline = "Delete files Joyfillia cannot name"
+        headline = f"Delete files in {where} that Joyfillia cannot name" if where else "Delete files Joyfillia cannot name"
     else:
-        headline = f"Delete {what}{where}"
+        headline = f"Delete {what}{in_where}"
     lines: list[str] = []
     if lost:
         lines.append("These cannot be brought back from the last save or an earlier version:")
-        listed = [f"{name}: {file}" if len(lost) > 1 and name else file for name, files in lost.items() for file in files]
+        listed = [_shown_name(f"{name}: {file}" if len(lost) > 1 and name else file)
+                  for name, files in lost.items() for file in files]
         lines += listed[:_MOST_LISTED]
+        # Always said, so a list cut short is never read as the whole of it.
         if len(listed) > _MOST_LISTED:
-            lines.append(f"and {len(listed) - _MOST_LISTED} more")
+            lines.append(f"and {len(listed) - _MOST_LISTED} more not listed")
+        else:
+            lines.append(f"All {len(listed)} file{' is' if len(listed) == 1 else 's are'} listed.")
     if unknown:
-        lines.append("Joyfillia cannot tell which files these name: " + " ".join(unknown))
-    return Ask(kind="delete", headline=headline, to=places[0] if len(places) == 1 else "", body="\n".join(lines), command=command)
+        lines.append("Joyfillia cannot tell which files these name: " + " ".join(_shown_name(word) for word in unknown))
+    to = places[0] if len(places) == 1 else "" if places else where
+    return Ask(kind="delete", headline=headline, to=to, body="\n".join(lines), command=command)
 
 
 _REFUSALS = {
@@ -270,14 +287,37 @@ _PACKAGES = (".msi", ".msix", ".msixbundle", ".appx", ".appxbundle")
 _JS_MANAGERS = {"npm", "pnpm", "yarn", "bun"}
 _JS_INSTALLS = {"install", "i", "add", "link", "update", "upgrade", "up"}
 _GLOBAL = {"-g", "--global", "--location=global"}
-_FROM_THE_WEB = re.compile(
-    r"\b(curl|wget|irm|iwr|invoke-restmethod|invoke-webrequest)\b[^|;&\n]*\|\s*(sudo\s+)?"
-    r"(sh|bash|zsh|dash|iex|invoke-expression|python3?|pwsh|powershell)\b",
+_FETCHES = re.compile(
+    r"\b(curl|wget|irm|iwr|invoke-restmethod|invoke-webrequest|downloadstring|downloadfile|downloaddata|"
+    r"start-bitstransfer)\b",
     re.IGNORECASE,
 )
-_RUN_FROM_THE_WEB = re.compile(
-    r"\b(iex|invoke-expression)\b.*\b(irm|iwr|invoke-restmethod|invoke-webrequest|downloadstring)\b", re.IGNORECASE,
-)
+_RUNS_TEXT = re.compile(r"\b(iex|invoke-expression)\b|<\(", re.IGNORECASE)
+_SCRIPT_SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish", "pwsh", "powershell", "cmd", "source", "."})
+_INTERPRETERS = re.compile(r"^(python[\d.]*|py|node|nodejs|perl|ruby|php|deno|bun)$")
+
+
+def _runs_from_the_web(text: str) -> bool:
+    """Whether a command line fetches something from the web and runs a script in the same line: piped
+    into a shell, an expression runner or an interpreter reading its script from what it is fed, run
+    from a substitution (`sh -c "$(curl …)"`, `bash <(curl …)`), or downloaded and then run by a shell."""
+    if not _FETCHES.search(text):
+        return False
+    if _RUNS_TEXT.search(text):
+        return True
+    for command in folder_rules._commands(text):
+        words = command.words
+        if not words:
+            continue
+        program = folder_rules._program(words[0])
+        if program in _SCRIPT_SHELLS:
+            return True
+        if _INTERPRETERS.match(program):
+            flags = [word for word in words[1:] if word.startswith("-")]
+            plain = [word for word in words[1:] if not word.startswith("-")]
+            if "-m" not in flags and (not plain or "-" in words[1:] or {"-c", "-e"} & set(flags)):
+                return True
+    return False
 
 
 def _plain(words: Sequence[str]) -> list[str]:
@@ -374,6 +414,7 @@ def _install_scope(words: list[str], base: str | None) -> str | None:
     return None
 
 
+_SKILL_WRITES = frozenset({"create", "write_file", "edit", "patch"})
 _READING_ACTIONS = ("list", "search", "status", "get", "show", "read", "find")
 
 
@@ -385,7 +426,8 @@ def installs(tool: object, args: object, *, base: str | None = None) -> str | No
     if tool == "skill_manage":
         operations = readable.get("operations")
         given = operations if isinstance(operations, list) else [readable]
-        made = any(isinstance(one, Mapping) and one.get("action") in ("create", "write_file") for one in given)
+        # Editing an installed skill rewrites the instructions an Agent follows: it counts as installing one.
+        made = any(isinstance(one, Mapping) and one.get("action") in _SKILL_WRITES for one in given)
         return "skill" if made else None
     if tool == "manage_catalog":
         if readable.get("action") != "install":
@@ -401,7 +443,7 @@ def installs(tool: object, args: object, *, base: str | None = None) -> str | No
     text = _command(readable)
     if not text:
         return None
-    if _FROM_THE_WEB.search(text) or _RUN_FROM_THE_WEB.search(text):
+    if _runs_from_the_web(text):
         return "computer"
     for command in folder_rules._commands(text):
         if command.words:
@@ -420,7 +462,15 @@ _PATH_PARAMETERS = ("-path", "-literalpath")
 _VALUE_PARAMETERS = frozenset({"-include", "-exclude", "-filter", "-stream", "-credential"})
 _GIT_TAKES = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace"})
 _DELETED_BY_PATCH = re.compile(r"^\*\*\*\s*Delete\s+File:\s*(.+)$", re.MULTILINE)
-_MOVERS = frozenset({"cd", "chdir", "pushd", "set-location", "sl"})
+_MOVERS = frozenset({"cd", "chdir", "pushd", "set-location", "sl", "push-location", "pushl"})
+_BACK = frozenset({"popd", "pop-location", "popl"})
+"""Go back to a folder Joyfillia does not follow: what runs after is in an uncertain folder."""
+_BRACES = re.compile(r"\{[^{}]*(,|\.\.)[^{}]*\}")
+_MAKERS = (folder_rules._CHANGERS | {"git", "tee", "tee-object", "expand-archive", "7z"}) - _DELETERS
+"""Programs that make, move or change names: a delete after one of them in the same line may take
+a file that is not what Joyfillia sees now."""
+MOST_MATCHES = 2000
+"""The most places one pattern is expanded to. Beyond it, the pattern asks."""
 
 
 @dataclass(frozen=True)
@@ -437,16 +487,36 @@ def _is_parameter(word: str, names: Iterable[str]) -> bool:
     return len(name) >= 3 and any(full.startswith(name) for full in names)
 
 
+def _git_verb(words: list[str]) -> tuple[str, list[str]]:
+    """git's verb and the words after it, past its own options."""
+    index = 1
+    while index < len(words) and words[index].startswith("-"):
+        index += 2 if words[index] in _GIT_TAKES else 1
+    rest = words[index:]
+    return (rest[0].lower(), rest[1:]) if rest else ("", [])
+
+
+def _deletes_unseen(program: str, words: list[str]) -> bool:
+    """A program that deletes what Joyfillia cannot list: `git clean`, `robocopy /MIR` or `/PURGE`,
+    `rsync --delete`, `find -delete`."""
+    lowered = [word.lower() for word in words[1:]]
+    if program == "git":
+        verb, rest = _git_verb(words)
+        return verb == "clean" and not any(word in ("-n", "--dry-run") or re.match(r"^-[a-z]*n", word) for word in rest)
+    if program == "robocopy":
+        return any(word in ("/mir", "/purge") for word in lowered)
+    if program == "rsync":
+        return any(word == "--del" or word.startswith("--delete") for word in lowered)
+    return program == "find" and "-delete" in lowered
+
+
 def _targets(program: str, words: list[str]) -> list[str] | None:
     """The words a deleting program is pointed at. None when the command deletes nothing."""
     if program == "git":
-        index = 1
-        while index < len(words) and words[index].startswith("-"):
-            index += 2 if words[index] in _GIT_TAKES else 1
-        rest = words[index:]
-        if rest[:1] != ["rm"] or "--cached" in rest:
+        verb, rest = _git_verb(words)
+        if verb != "rm" or "--cached" in rest:
             return None
-        return [word for word in rest[1:] if not word.startswith("-")]
+        return [word for word in rest if not word.startswith("-")]
     if program == "find":
         if "-delete" not in words:
             return None
@@ -481,14 +551,18 @@ def _targets(program: str, words: list[str]) -> list[str] | None:
             continue
         else:
             found.append(word)
-    # PowerShell takes a list: `Remove-Item a.txt, b.txt`.
-    return [part for word in found for part in word.split(",") if part.strip()]
+    # PowerShell takes a list (`Remove-Item a.txt, b.txt`), a Unix shell one name (`a.txt,b.txt`): both are named.
+    named: list[str] = []
+    for word in found:
+        parts = [part for part in word.split(",") if part.strip()]
+        named += [word, *parts] if len(parts) > 1 or word.endswith(",") else [word]
+    return [word.rstrip(",") for word in named if word.rstrip(",")]
 
 
 def _place(word: str, here: str | None) -> str | None:
     """A word as a whole path, from the folder the step runs in. None when it cannot be told."""
     word = word.strip()
-    if not word or _UNREADABLE_WORD.search(word):
+    if not word or _UNREADABLE_WORD.search(word) or _BRACES.search(word):
         return None
     if word.startswith("~"):
         word = os.path.expanduser(word)
@@ -497,21 +571,136 @@ def _place(word: str, here: str | None) -> str | None:
     return None if here is None else os.path.normpath(os.path.join(here, word))
 
 
-def _expanded(path: str) -> list[str]:
+def _expanded(path: str) -> list[str] | None:
     """A pattern as the places it matches now, hidden ones too: PowerShell's `Remove-Item * -Force` takes
-    `.git`, and with it the last save that would bring the other files back. A plain path as itself."""
+    `.git`, and with it the last save that would bring the other files back. A plain path as itself.
+    None when the pattern matches more than `MOST_MATCHES`."""
     if not any(mark in path for mark in "*?["):
         return [path]
-    return sorted(os.path.normpath(found) for found in glob.glob(path, include_hidden=True))
+    found: list[str] = []
+    for match in glob.iglob(path, include_hidden=True):
+        found.append(os.path.normpath(match))
+        if len(found) > MOST_MATCHES:
+            return None
+    return sorted(found)
+
+
+_SPLIT_AT = ";\n&|()`"
+
+
+def _segments(text: str) -> list[tuple[str, str, int]]:
+    """The command line cut where one command ends, quotes honoured: each piece with what stood before
+    it (`|` for a pipe, `||`, `&&`, `;`, `(`...) and how deep in parentheses it is."""
+    text = folder_rules._PARENTHESISED.sub(r" \1 ", text)
+    pieces: list[tuple[str, str, int]] = []
+    piece: list[str] = []
+    quote, before, depth, index = "", "", 0, 0
+    while index < len(text):
+        ch = text[index]
+        if quote:
+            quote = "" if ch == quote else quote
+            piece.append(ch)
+        elif ch in "'\"":
+            quote = ch
+            piece.append(ch)
+        elif ch in _SPLIT_AT and not (ch in "|&" and piece and folder_rules._AN_ARROW_SO_FAR.match("".join(piece).split()[-1] if "".join(piece).split() else "")):
+            pieces.append(("".join(piece), before, depth))
+            piece = []
+            doubled = ch in "|&" and text[index + 1: index + 2] == ch
+            before = ch * 2 if doubled else ch
+            index += 1 if doubled else 0
+            depth += 1 if ch == "(" else -1 if ch == ")" and depth else 0
+        else:
+            piece.append(ch)
+        index += 1
+    pieces.append(("".join(piece), before, depth))
+    return [found for found in pieces if found[0].strip()]
+
+
+_NOWHERE = frozenset({"/dev/null", "nul", "$null"})
+
+
+def _writes_a_file(words: list[str]) -> bool:
+    """Whether a redirect of the command writes a file: not `2>&1`, not into nothing."""
+    for index, word in enumerate(words[1:], 1):
+        arrow = folder_rules._REDIRECT.match(word)
+        if not arrow:
+            continue
+        target = word[arrow.end():] or (words[index + 1] if index + 1 < len(words) else "")
+        if not (target.startswith("&") or arrow.group(0).endswith("&") or target.lower() in _NOWHERE):
+            return True
+    return False
+
+
+@dataclass
+class _Reading:
+    here: str | None
+    made: bool = False          # an earlier command of the line made, moved or changed names
+    paths: list[str] = field(default_factory=list)
+    unknown: list[str] = field(default_factory=list)
+
+
+def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 0) -> None:
+    """Read one command line into `reading`, following where the work goes (`cd`)."""
+    substituted = "`" in text or "$(" in text
+    for piece, before, parens in _segments(text):
+        for words in folder_rules._command_words(piece):
+            command = folder_rules._looked_through(words)
+            words = command.words
+            if not words:
+                continue
+            program = folder_rules._program(words[0])
+            piped = fed or command.fed or before == "|"
+            if program in sends._SHELLS and depth < folder_rules._MAX_DEPTH:
+                inner = sends._shell_command(program, words)
+                if inner:
+                    shell = _Reading(here=reading.here, made=reading.made)
+                    _read_line(inner, shell, fed=piped, depth=depth + 1)
+                    reading.paths += shell.paths
+                    reading.unknown += shell.unknown
+                    reading.made = reading.made or shell.made
+                continue
+            if program in _MOVERS or program in _BACK:
+                plain = [word for word in words[1:] if not word.startswith("-") and not _CMD_SWITCH.match(word)]
+                if program in _BACK or not plain or plain[0] == "-" or parens > 0:
+                    reading.here = None  # back to a folder not followed, or a group whose folder is left behind
+                else:
+                    reading.here = _place(plain[0], reading.here)
+                continue
+            if _deletes_unseen(program, words):
+                reading.unknown.append(" ".join(words))
+            targets = _targets(program, words)
+            if targets is None:
+                if not _deletes_unseen(program, words) and (program in _MAKERS or _writes_a_file(words)):
+                    reading.made = True
+                continue
+            if piped or (substituted and not targets):
+                reading.unknown.append(" ".join(words))
+                continue
+            for word in targets:
+                whole = _place(word, reading.here)
+                if whole is None or reading.made:
+                    reading.unknown.append(word if whole is None else whole)
+                    continue
+                matched = _expanded(whole)
+                if matched is None:
+                    reading.unknown.append(whole)
+                else:
+                    reading.paths += matched
 
 
 def deleted(tool: object, args: object, *, base: str | None, resolve: Callable[[str], str] | None = None) -> Deleted:
     """What a terminal command, a command typed into a running shell, or a patch deletes. `base` is the
-    folder the work runs in; `resolve` reads a file tool's path as the tool would."""
+    folder the work runs in; `resolve` reads a file tool's path as the tool would.
+
+    A delete whose targets cannot be told exactly is unknown, so it asks: fed by a pipe, `xargs` or
+    `find`, a pattern in braces, a folder that is uncertain after `cd -`, `popd` or a group in
+    parentheses, a name an earlier command of the line may have made or moved, or a program that
+    deletes what cannot be listed (`git clean`, `robocopy /MIR`, `rsync --delete`)."""
     tool, readable = _typed(tool, args)
-    paths: list[str] = []
-    unknown: list[str] = []
     if tool == "patch":
+        paths: list[str] = []
+        unknown: list[str] = []
         text = readable.get("patch")
         for named in _DELETED_BY_PATCH.findall(text if isinstance(text, str) else ""):
             named = named.strip()
@@ -524,31 +713,24 @@ def deleted(tool: object, args: object, *, base: str | None, resolve: Callable[[
     workdir = readable.get("workdir")
     if isinstance(workdir, str) and workdir.strip():
         here = _place(workdir, base)
-    text = _command(readable)
-    # What `…` or $(…) prints is cut away as a command of its own: a deleter left with no target was handed it.
-    substituted = "`" in text or "$(" in text
-    for command in folder_rules._commands(text):
+    reading = _Reading(here=here)
+    _read_line(_command(readable), reading)
+    return Deleted(paths=reading.paths, unknown=reading.unknown)
+
+
+def hides_changes(tool: object, args: object) -> bool:
+    """Whether a command marks files so git stops looking at their changes (`git update-index
+    --skip-worktree` or `--assume-unchanged`): a file changed after it would look saved."""
+    tool, readable = _typed(tool, args)
+    if tool != "terminal":
+        return False
+    for command in folder_rules._commands(_command(readable)):
         words = command.words
-        if not words:
-            continue
-        program = folder_rules._program(words[0])
-        if program in _MOVERS:
-            moved = next((word for word in words[1:] if not word.startswith("-")), "~")
-            here = _place(moved, here)
-            continue
-        targets = _targets(program, words)
-        if targets is None:
-            continue
-        if command.fed or (substituted and not targets):
-            unknown.append(" ".join(words))
-            continue
-        for word in targets:
-            whole = _place(word, here)
-            if whole is None:
-                unknown.append(word)
-            else:
-                paths += _expanded(whole)
-    return Deleted(paths=paths, unknown=unknown)
+        if words and folder_rules._program(words[0]) == "git":
+            verb, rest = _git_verb(words)
+            if verb == "update-index" and any(word in ("--skip-worktree", "--assume-unchanged") for word in rest):
+                return True
+    return False
 
 
 # ── deleting: what cannot be brought back ────────────────────────────────────
@@ -588,22 +770,65 @@ def _same(path: str) -> str:
     return os.path.normcase(path.replace("\\", "/"))
 
 
-def _unchanged_in_last_save(folder: str, names: list[str]) -> set[str]:
-    """The names (from the folder, with /) that are in the folder's last save and unchanged since.
-    Nothing, when the history is not kept, has no save, or cannot be read."""
+_TEXT_MOST = 16_000_000
+"""The largest file also compared with its line endings as git keeps them (CRLF read as LF)."""
+
+
+def _blob_ids(content_size: int, chunks: Iterable[bytes], algorithm: str) -> str:
+    digest = hashlib.new(algorithm)
+    digest.update(b"blob %d\0" % content_size)
+    for chunk in chunks:
+        digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _same_as_saved(whole: str, mode: str, saved_id: str) -> bool:
+    """Whether the file holds what its blob in the last save holds: its bytes hashed the way git hashes a
+    blob, as they are and with CRLF read as LF (a checkout with autocrlf). Never from git's index, which
+    `update-index --skip-worktree` or `--assume-unchanged` can make lie."""
+    algorithm = "sha256" if len(saved_id) == 64 else "sha1"
+    if mode == "120000":
+        if not os.path.islink(whole):
+            return False
+        target = os.readlink(whole).encode("utf-8", "surrogateescape")
+        return _blob_ids(len(target), [target], algorithm) == saved_id
+    if mode not in ("100644", "100755") or os.path.islink(whole) or not os.path.isfile(whole):
+        return False
+    size = os.path.getsize(whole)
+    with open(whole, "rb") as file:
+        if _blob_ids(size, iter(lambda: file.read(1 << 20), b""), algorithm) == saved_id:
+            return True
+    if size > _TEXT_MOST:
+        return False
+    held = Path(whole).read_bytes().replace(b"\r\n", b"\n")
+    return _blob_ids(len(held), [held], algorithm) == saved_id
+
+
+def _unchanged_in_last_save(folder: str, files: list[tuple[str, str]]) -> set[str]:
+    """Of (name from the folder with /, whole path), the names whose file is in the folder's last save
+    and holds what it held there. Nothing, when the history is not kept, has no save, or cannot be read."""
     try:
         whole = _history._folder(folder)
         if not _history._kept(whole) or not _history._has_a_save(whole):
             return set()
-        listed = _history._text(_history._run(
-            whole, "ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD", timeout=_QUICK))
-        saved = {_same(name) for name in listed.split("\0") if name}
-        changed: set[str] = set()
-        for change in _history._changes(whole):
-            changed |= {_same(change["path"]), _same(change.get("was") or "")}
+        listed = _history._text(_history._run(whole, "ls-tree", "-r", "-z", "--full-tree", "HEAD", timeout=_QUICK))
+        saved: dict[str, tuple[str, str]] = {}
+        for entry in listed.split("\0"):
+            info, tab, name = entry.partition("\t")
+            parts = info.split()
+            if tab and len(parts) == 3 and parts[1] == "blob":
+                saved[_same(name)] = (parts[0], parts[2])
     except Exception:
         return set()
-    return {name for name in names if _same(name) in saved and _same(name) not in changed}
+    found: set[str] = set()
+    for name, path in files:
+        kept = saved.get(_same(name))
+        try:
+            if kept is not None and _same_as_saved(path, *kept):
+                found.add(name)
+        except OSError:
+            continue
+    return found
 
 
 def _kept_as_version(home: Path, workspace_id: int, name: str, whole: str) -> bool:
@@ -656,7 +881,7 @@ def lost(
         if ident not in found and ident not in too_many:
             continue
         files = found.get(ident, [])
-        saved = _unchanged_in_last_save(folder, [rel for rel, _ in files])
+        saved = _unchanged_in_last_save(folder, files)
         gone = sorted({rel for rel, whole in files if rel not in saved and not _kept_as_version(home, ident, rel, whole)})
         if ident in too_many:
             gone.append(TOO_MANY)
@@ -702,15 +927,22 @@ def _deleting(call: Call, tool: object, readable: Mapping, base: str | None, sho
     gone = lost(found.paths, workspaces=spaces, home=call.home, copy=copy)
     # A word that cannot be told asks only for work in a Workspace's folder, outside any worker's copy.
     here = os.path.realpath(base) if base else ""
-    in_a_folder = not here or (
-        not (copy and folder_rules.inside(here, os.path.realpath(copy)))
-        and any(folder_rules.inside(here, os.path.realpath(folder)) and _outside_copies(here, os.path.realpath(folder))
-                for _, _, folder in spaces)
-    )
+    holding = [] if not here or (copy and folder_rules.inside(here, os.path.realpath(copy))) else [
+        (len(os.path.realpath(folder)), name) for _, name, folder in spaces
+        if folder_rules.inside(here, os.path.realpath(folder)) and _outside_copies(here, os.path.realpath(folder))
+    ]
+    in_a_folder = not here or bool(holding)
     unknown = found.unknown if in_a_folder else []
     if not gone and not unknown:
         return None
-    return deleting(dict(gone), unknown=unknown, command=shown)
+    return deleting(dict(gone), unknown=unknown, command=shown, where=max(holding)[1] if holding else "")
+
+
+HIDES = Ask(
+    kind="delete", headline="Stop the folder's history from seeing a file's changes",
+    body=("After this, a file that is changed and then deleted would look saved, and be deleted without asking. "
+          "Approve only if you expected it."),
+)
 
 
 def check(call: Call) -> Ask | None:
@@ -724,6 +956,8 @@ def check(call: Call) -> Ask | None:
     scope = installs(tool, readable, base=base)
     if scope:
         asks.append(installing(scope, command=shown))
+    if hides_changes(tool, readable):
+        asks.append(replace(HIDES, command=shown))
     if tool in ("terminal", "patch"):
         removal = _deleting(call, tool, readable, base, shown)
         if removal is not None:
@@ -732,10 +966,13 @@ def check(call: Call) -> Ask | None:
 
 
 def at_a_glance(tool: object, args: object) -> Ask | None:
-    """When the guard itself failed: an install, or any delete, read without looking at the disk."""
+    """When the guard itself failed: an install, any delete, or a mark that hides a file's changes from
+    the history, read without looking at the disk."""
     try:
         tool, readable = _typed(tool, args)
         shown = _command(readable) if tool == "terminal" else str(tool)
+        if hides_changes(tool, readable):
+            return replace(HIDES, command=shown)
         scope = installs(tool, readable)
         if scope:
             return installing(scope, command=shown)

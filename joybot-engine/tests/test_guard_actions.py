@@ -331,3 +331,36 @@ def test_when_the_guard_itself_fails_an_install_still_waits_for_the_owner(at_wor
     assert answer["action"] == "approve"
     assert answer["message"].split("\n")[:2] == ["JoyBot: sending outside", "Install a program for the whole computer"]
     assert hook(tool_name="terminal", args={"command": "rm saved.txt"}, tool_call_id="t2", session_id="s1")["action"] == "approve"
+
+
+# ── after the security review (brief 066) ───────────────────────────────────
+
+
+def test_review_5_marking_a_file_so_git_stops_looking_at_it_is_held(at_work, root):
+    answer = run("git update-index --skip-worktree saved.txt")
+
+    assert answer["action"] == "approve"
+    [request] = requests(root, waiting=True)
+    assert request.kind == "delete" and "saved.txt" in request.detail["command"]
+
+
+def test_review_1_a_listing_piped_into_remove_item_asks(at_work):
+    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+
+    answer = run("Get-ChildItem | Remove-Item -Recurse -Force")
+
+    assert answer["action"] == "approve"
+    assert answer["message"].split("\n")[1] == "Delete files in MenyaAI that Joyfillia cannot name"
+
+
+def test_review_mutation_with_books_that_will_not_open_a_delete_still_asks(at_work, monkeypatch):
+    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+
+    def closed(_folder):
+        raise OSError("the books will not open")
+
+    monkeypatch.setattr(guard, "BrainStore", closed)
+
+    answer = run("rm draft.txt")
+
+    assert answer["action"] == "approve" and answer["message"].split("\n")[1].startswith("Delete")
