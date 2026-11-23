@@ -63,7 +63,25 @@ None beyond the Paper guide.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Done, 23 November 2026, commit `bac26161408` (`git diff --stat origin/main...`: the four pictures and `design/README.md`, 5 files, 4 insertions). Merged `origin/main` first. Four new artboards in a row under stage 5's, each a named duplicate of an approved one; no approved artboard touched. Each exported at 2x and read back as 2880 x 1800:
+
+- `design/screens/JF-22-plugin-may-reach.png`: copy of JF-12, its dialog layer kept and the sheet made 560 wide in the brightest glass. Icon 48 px, "Exchange rates", "from git.example.org/ana/rates", version and a 12-character commit; "What it may reach" with its own box, "Talks to api.example.com" and its small line, "Saves a file where you choose"; "What Agents may do with it", two actions on "Asks first" with the three-way choice and the note; the grey key line, "Don't install" and "Install and allow api.example.com".
+- `design/screens/JF-23-new-plugin.png`: copy of JF-12 (its size and frame). "New plugin", the line, "What should it do?" with a two-line sample, the four tiles with Simple chosen, the builder picker (Frank, the Session's Agent, chosen; Shema, Teta), "Cancel" and "Start".
+- `design/screens/JF-24-preview-board.png`: copy of JF-01, the preview filled to the work (Fill shown pressed, the conversation hidden). Size choice and "One page" · "Board" with Board chosen, "4 pages open"; four frames side by side at Desktop, each with its title strip and ×, "Delivery" on "Loading…", a horizontal scroll bar.
+- `design/screens/JF-25-comments-on-a-page.png`: copy of JF-01. "Picture" and "Comment" (pressed, dark) in the preview's header; the strip "3 comments", "Send to Frank", "Clear"; three numbered ink pins, one with the 260 px card ("Your comment", "Delete"); the cross pointer.
+
+Not on the pictures (other states of the same screen; each is a duplicate with one part changed):
+- JF-22: the rows for an account and a checkout (the sample plugin has neither), the "Made in <Workspace>" and "Joyfillia" maker lines, "Reaches nothing outside its box." for a plugin with no reach, and the update marks ("New since the version you have", the struck reach, "Changed since the version you have").
+- JF-23: "Your own account" greyed with "Comes with the Vault" (drawn as available, since stage 5 builds the Vault first).
+- JF-24: pressing a frame's title back to "One page".
+
+Smallest changes where frame and design met:
+- JF-24: the frames' pages are drawn small by hand, since the design tool does not scale a copy of the page.
+- JF-25: the preview's header has no room beside the new buttons in JF-01's panel width, so the back and reload arrows are taken out and the address reads "index.html"; JF-01's "Comment" chip in the panel's foot is removed (the button is now in the header); Frank's live pointer is removed (the pointer is the cross in comment mode).
+- JF-22 sits over JF-12's Session (the design says "over the window"); the design names no window.
+- Sample text I made up, in the sample names only: the plugin "Exchange rates", its address, version, commit and two actions; the New plugin request; the comment text; the Cakes and Contact pages' contents.
+
+Two questions. Today: stage 6's builders have a picture for each new screen. Next change: the install sheet, the tile picker, the board frame and the comment pin are clonable parts for stage 7's store screens.
 
 ## Verification
 

@@ -462,6 +462,47 @@ _SCHEMA = (
         )
         """,
     ),
+    # The Inbox (stage 5): the notes of "For your info". What waits on the Owner is read from where it
+    # lives and kept nowhere here; a note is read when `read_at` is set, and is forgotten 30 days later.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS inbox_notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL,
+            line TEXT NOT NULL,
+            link TEXT NOT NULL DEFAULT '',
+            agent TEXT NOT NULL DEFAULT '',
+            made_at TEXT NOT NULL,
+            read_at TEXT
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS inbox_notes_by_time ON inbox_notes (read_at, made_at)",
+    ),
+    # Saved prompts (stage 4, brief 045): each Workspace's, the Owner's alone, a name and the words.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS saved_prompts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            workspace_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            words TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS saved_prompts_by_workspace ON saved_prompts (workspace_id, created_at)",
+    ),
+    # Stage 7, phase 2b (brief 061): the highest serial of a signed thing seen for each purpose, so an
+    # older one cannot be played again after a newer one (`signing.py`).
+    (
+        """
+        CREATE TABLE IF NOT EXISTS signed_serials (
+            purpose TEXT PRIMARY KEY,
+            serial INTEGER NOT NULL,
+            seen_at TEXT NOT NULL
+        )
+        """,
+    ),
 )
 
 _COLUMNS = (
