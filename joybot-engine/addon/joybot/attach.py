@@ -13,7 +13,7 @@ import os
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterable
 
 ADDON_NAME = "joybot"
 """The add-on's folder name, the name Hermes selects it by, and the name of its web API."""
@@ -229,8 +229,45 @@ def installed_memory_gb() -> float:
         return 0.0
 
 
-def _company_settings(settings: dict, *, memory_gb: float) -> bool:
-    """Bring the settings of the whole Company (kept with the first Agent) to what JoyBot needs."""
+# ── light mode ────────────────────────────────────────────────────────────────
+# For a PC with 8 GB: two Agents at work at once, the others wait their turn. This is where the
+# rule lives; the screens only show it and ask for it to be switched (stage 7, phase 6).
+
+LIGHT_BELOW_GB = 9
+"""A PC that reports less than this is an "8 GB" PC: Windows reports an 8 GB laptop as 7.4 to 7.9."""
+LIGHT_AGENTS = 2
+"""Agents at work at once with light mode on: the Chief of Staff and one more."""
+LIGHT_TASKS = LIGHT_AGENTS
+"""Board Tasks at once with light mode on."""
+_LIGHT_SECTION = "joybot"
+_LIGHT_KEY = "light_mode"
+
+
+def _chosen(settings: dict) -> bool | None:
+    """The Owner's switch as it is written: True, False, or None when it was never set (or is not a yes or no)."""
+    chosen = _section(settings, _LIGHT_SECTION).get(_LIGHT_KEY)
+    return chosen if isinstance(chosen, bool) else None
+
+
+def light_mode_on(settings: dict, memory_gb: float) -> bool:
+    """Whether light mode is on: the Owner's switch if he set one, else on for a PC of 8 GB or less.
+    A PC whose memory could not be read (0) counts as small."""
+    chosen = _chosen(settings)
+    return chosen if chosen is not None else memory_gb < LIGHT_BELOW_GB
+
+
+def _tasks_limit(settings: dict, memory_gb: float) -> int:
+    return LIGHT_TASKS if light_mode_on(settings, memory_gb) else tasks_at_once(memory_gb)
+
+
+def agents_at_work(working: Iterable[object]) -> int:
+    """How many Agents are at work, from the ids the screens say are: each counted once."""
+    return len({name.strip() for name in working if isinstance(name, str) and name.strip()})
+
+
+def _company_settings(settings: dict, *, memory_gb: float, switched: bool = False) -> bool:
+    """Bring the settings of the whole Company (kept with the first Agent) to what JoyBot needs.
+    `switched`: the Owner has just moved the light mode switch."""
     before = {name: _section(settings, name) for name in ("onboarding", "kanban")}
     # JoyBot has its own first run; Hermes's setup chat, which also signs the user up for
     # Nous's free service, never starts.
@@ -238,12 +275,60 @@ def _company_settings(settings: dict, *, memory_gb: float) -> bool:
     kanban = dict(before["kanban"])
     # A limit the Owner set by hand is kept. So is a choice about Hermes splitting Tasks by
     # itself; left unset, JoyBot switches that off: in a Mission the Boss writes the Plan.
-    if kanban.get("max_in_progress") is None:
-        kanban["max_in_progress"] = tasks_at_once(memory_gb)
+    # The switch moves a limit only when it is one of JoyBot's own two numbers (light mode's, or
+    # the memory's); any other number is the Owner's.
+    current = kanban.get("max_in_progress")
+    ours = {LIGHT_TASKS, tasks_at_once(memory_gb)}
+    if current is None or ((switched or _chosen(settings) is not None) and current in ours):
+        kanban["max_in_progress"] = _tasks_limit(settings, memory_gb)
     kanban.setdefault("auto_decompose", False)
     changed = settings.get("onboarding") != onboarding or settings.get("kanban") != kanban
     settings.update(onboarding=onboarding, kanban=kanban)
     return changed
+
+
+def read_light_mode(root: Path, *, memory_gb: float | None = None, working: Iterable[object] | None = None) -> dict:
+    """Light mode as the screens need it. `working`: the ids of the Agents the screens know are at
+    work (the add-on does not see the engine's Sessions); given, the count and how many wait come back."""
+    memory = installed_memory_gb() if memory_gb is None else memory_gb
+    found: list[dict] = []
+
+    def look(settings: dict) -> bool:
+        found.append({"on": light_mode_on(settings, memory), "chosen": _chosen(settings), "tasks_at_once": _tasks_limit(settings, memory)})
+        return False  # nothing is written
+
+    _edit_settings(root, look)
+    state = found[0] if found else {"on": memory < LIGHT_BELOW_GB, "chosen": None, "tasks_at_once": tasks_at_once(memory)}
+    state["memory_gb"] = memory
+    state["agents_at_once"] = LIGHT_AGENTS if state["on"] else None
+    if working is not None:
+        state["at_work"] = agents_at_work(working)
+        state["waiting"] = max(0, state["at_work"] - LIGHT_AGENTS) if state["on"] else 0
+    return state
+
+
+def write_light_mode(root: Path, on: bool | None, *, memory_gb: float | None = None) -> bool:
+    """Switch light mode on or off, or give it back to the PC's memory (None). The limit of Tasks
+    follows at once, unless the Owner set one by hand. False when nothing changed."""
+    if on is not None and not isinstance(on, bool):
+        raise ValueError("light mode is on, off, or left to the PC's memory")
+    memory = installed_memory_gb() if memory_gb is None else memory_gb
+
+    def change(settings: dict) -> bool:
+        before = copy.deepcopy(settings)
+        section = _section(settings, _LIGHT_SECTION)
+        if on is None:
+            section.pop(_LIGHT_KEY, None)
+        else:
+            section[_LIGHT_KEY] = on
+        if section:
+            settings[_LIGHT_SECTION] = section
+        else:
+            settings.pop(_LIGHT_SECTION, None)
+        _company_settings(settings, memory_gb=memory, switched=True)
+        return settings != before
+
+    return _edit_settings(root, change)
 
 
 def write_company_settings(root: Path, *, memory_gb: float) -> bool:
