@@ -817,6 +817,7 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
   // may start later than the box, so it tries again until it is heard.
   function tellPaused(attempt: number): void {
     const key = doorKey()
+
     const told = key
       ? options.callAddon({ method: 'POST', path: ADDON_PAUSED_PATH, body: { key, paused: sandboxOff() } })
       : Promise.reject(new Error('no door key yet'))

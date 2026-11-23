@@ -1066,7 +1066,7 @@ describe('the door and the kit (phase 3)', () => {
         throw new Error('403')
       }
 
-      return { ok: true }
+      return { ok: true, echo: null }
     })
 
     const answer = await post(sessionOf('joyfillia-plugin-notepad-4'), 'joyfillia-plugin://notepad/door/data.list', {})
