@@ -77,7 +77,33 @@ No departure from the plan's owner module, files or check. Where the plan is sil
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Status: stopped. Two existing tests break because of what the plan asks for. Changing them needs the orchestrator's yes.** Code `e9e9d2dfb6f`, merged with origin/main (`493dd2a855e`), VERSION 68 (`10538d37dba`).
+
+- **Done when 1:** `pytest joybot-engine/tests/test_notes.py` gives `65 passed in 46.11s`, after the merge. It covers every case in the phase's Check, the doors, the two routes and `keep_out`.
+- **Done when 2:** `-k "history or recall or store or brain"` gives `2 failed, 798 passed, 2 skipped, 1816 deselected in 1310.68s`:
+  - `test_recall.py::test_the_tools_ask_for_what_the_provider_reads` asserts the tool takes exactly `{"text", "stated_by_owner", "workspace"}`. The plan adds `page`. Proposed fix: add `"page"` to that set.
+  - `test_books.py::test_a_store_from_plan_2_gains_the_books_and_keeps_its_memories` runs today's `record()` against a store held at schema step 3. `memories.page` does not exist there, so the insert fails. Any new column on `memories` breaks this test. Proposed fix: write the old row with plain SQL instead of `record()`. Bending `store.py` to skip a column that is missing would be the wrong fix.
+- **Done when 3:** the engine check prints nothing (after the merge).
+- Not run: the plugin checks (no plugin change; `pnpm install` not run), lint (no ruff in the environment), the whole add-on suite. The real-app check is the orchestrator's.
+- **TDD, honestly:** tests were written before the code, but the first run came after the code because the environment was still installing. Their first red was not seen.
+
+**Interface for phases 3, 4, 5** (`notes.py`):
+- Names: `MARKER`, `FOLDER_NAMES`, `PAGES`, `NAMED`, `MAX_TOPICS`.
+- `page_name(asked)` (pure; `''` is Notes) and `page_for(store, ws, asked)` (with existing topics and the limit).
+- `pages(memories) -> [Page(name, memories, count, .file)]` and `render(pages, name, names) -> {file: text}`; `line(memory, names)` for one line.
+- `notes_folder(folder)`, `kept_out(folder)`, `notes_of(store, ws) -> Notes`, `refresh(store, ws) -> changed files | None`, `after_change(store, *ws_ids)`, which never raises and notes a problem.
+- Store: `Memory.page`, `record(page=)`, `set_page`, `in_workspace`, `folder`.
+- History: `keep_out(folder, name)`, `ensure_history(folder, kept_out=)`.
+- Routes: `GET /notes?workspace_id`, `GET /notes/page?workspace_id&page`. Memory routes take `page` (POST, PATCH).
+- Phase 3 can map a line to its Memory by its place: a page's lines follow `Page.memories` in order.
+
+**The two questions.** It solves today's problem (notes exist). The next change is easier: one owner module, and `after_change` is the one call each door makes. Tidy (phase 5) calls `refresh` per Workspace.
+
+**Debt.** Taking away an old topic page judges by its header. Phase 3's fingerprints should replace that (owner: phase 3). Another program holding a note open can make a write fail. The Memory is still kept, the problem is noted, and the next change writes the note again.
+
+**Security.** Checked by tests: page-name path traversal and reserved names, a junction or link in place of the notes folder, a linked `info/exclude`, Company memory never written, writes atomic. Not checked: whether the Files tool renders note Markdown as HTML. Agents can already write `.md` files into the folder, so this adds no new door.
+
+**Surprising.** On this computer, `python3` in Git Bash writes CRLF in text mode; I fixed this in my own files. The `-k` run takes about 22 minutes here.
 
 ## Verification
 
