@@ -3,7 +3,7 @@ export const shell = {
   nav: {
     label: 'Main',
     home: 'Home',
-    approvals: 'Approvals',
+    approvals: 'Inbox',
     waiting: (n: number) => `${n} waiting for you`,
     brain: 'Brain',
     settings: 'Settings'
@@ -20,7 +20,8 @@ export const shell = {
   /** The one bar over the work. */
   bar: {
     home: 'Home',
-    approvals: 'Approvals',
+    approvals: 'Inbox',
+    inboxNote: 'What waits on you, and what your Agents did',
     brain: 'Brain',
     settings: 'Settings',
     mission: 'Mission',
@@ -38,7 +39,7 @@ export const shell = {
     },
     /** The button that brings the folded list back over the work. */
     list: 'Show the list',
-    waiting: (n: number) => `Approvals: ${n} waiting for you`
+    waiting: (n: number) => `Inbox: ${n} waiting for you`
   },
   /** The tool panel beside a conversation: the preview, the files, the terminal. */
   panel: {
@@ -276,7 +277,7 @@ export const shell = {
     file: (workspace: string) => `File · ${workspace}`,
     home: 'Home',
     homeHint: (n: number) => (n === 0 ? 'nothing needs you' : n === 1 ? '1 thing needs you' : `${n} things need you`),
-    approvals: 'Approvals',
+    approvals: 'Inbox',
     brain: 'Brain',
     settings: 'Settings',
     accounts: 'AI accounts',
