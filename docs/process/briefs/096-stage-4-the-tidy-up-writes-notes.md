@@ -77,7 +77,26 @@ The plan is silent on where the note writing lives once tidy's changes exist; th
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Status: done.** Code `da6dbd5d23`, Approach `ad404a8e40`, VERSION 76 (one above main's 75). Branch pushed.
+
+- **Built:** `tidy.run` writes every Workspace's notes through `notes.refresh` by default. `tidy.answer` ends in `notes.after_change` for the Workspaces of the Memories it changed, on "merge" and "move" only. A note that fails to write is caught per Workspace. It never undoes or blocks the change, it goes into `Night.notes_failed`, and it leaves one line in the Brain's problem log (`note_problem`, operation `notes`, the kind of error only). The route and the coming night script call `tidy.run(store)` and `tidy.answer(...)` and pass nothing.
+- **The one place** is `tidy.py`, as the Approach says. Every other door that changes a Memory (the Agent's tools, the Owner's doors) already ends in `notes.after_change`. The guard changes no Memory. Nothing calls `tidy.run` yet, so slice b's `tidy_night.py` only has to call it.
+- **Done when 1, tests seen failing first:** 7 new tests failed before the code (wrong `notes_failed`, no log line, notes never written: `7 failed, 88 passed`). After the code: `pytest test_tidy.py test_notes.py` gives `95 passed in 7.64s`. The tests: after a merging night the note holds the Owner's text and not the Agent's copy; after "Merge" it holds the kept text and not the other; after "Move" neither Workspace's note holds it; "Keep both" writes no file; a broken writer still lets the night and the Merge happen, with a log line `operation=notes, error=OSError`; the default writer is `notes.refresh` and `write_notes=None` writes none.
+- **Done when 2, whole add-on suite, Linux:** mine `19 failed, 3619 passed, 74 skipped`; `origin/main` `17 failed, 3614 passed, 74 skipped`. Five failed only on mine (`test_history_copies` x2, `test_team_api` clash x3) and three only on main. Run alone twice on each side, they flip: mine gave 1 then 4 failed, main 1 then 2. These are flaky git-clash tests and touch neither tidy nor notes. All the other failures are the same on both sides (junctions, `\\?\` paths, git). **None are mine.**
+- **Done when 3:** the engine check printed nothing.
+- **Lint:** `ruff check --config ruff.pre-commit.toml` on the three files: `All checks passed!`
+
+**Interface for later phases (4b, 5b night, 11):** `tidy.run(store, *, night=None, write_notes=<notes by default>) -> Night`. It writes the notes itself. `Night.notes_failed` lists the Workspace ids whose notes failed. `tidy.answer(store, id, given)` writes notes itself. Callers never call `notes` for the tidy-up. No new `_SCHEMA` step and no new route.
+
+**The two questions.** Today: a night and the Owner's Merge or Move now rewrite the notes. Next change: easier, because the night script and the cards need no notes wiring.
+
+**Debt:** each door outside the tidy-up still calls `after_change` itself (phase 1's rule). Making the store emit "changed" once would be the real single place, but it would put `notes` under `store`. Owner: the orchestrator, if a fourth door appears.
+
+**Security:** no new door or input. Notes are written only through `notes.refresh`, which already refuses unsafe folders and names. The log keeps only the error's kind.
+
+**Not done:** nothing here needs Windows. The real-app check and slice b's night job belong to other briefs.
+
+**Surprising:** nothing.
 
 ## Verification
 
