@@ -756,6 +756,8 @@ def _keep_versions(kwargs: dict[str, Any], books: Books | None) -> None:
 
 _BUDGET_NOTED: set[int] = set()
 """The Workspaces whose wall ran out of budget, noted once while this program runs."""
+_LEFT_OUT_NOTED: set[int] = set()
+"""The Workspaces whose wall left out files that hold secrets, noted once while this program runs."""
 
 
 def _keep_unsaved(kwargs: dict[str, Any], books: Books | None) -> None:
@@ -780,9 +782,15 @@ def _keep_unsaved(kwargs: dict[str, Any], books: Books | None) -> None:
         ident, folder = max(holding, key=lambda found: len(found[1]))
         if not actions._outside_copies(here, folder):
             return
-        if version_rules.keep_unsaved(_folder(), ident, folder).ended_early and ident not in _BUDGET_NOTED:
-            _BUDGET_NOTED.add(ident)  # once per Workspace while this program runs, not on every command
+        done = version_rules.keep_unsaved(_folder(), ident, folder)
+        # Each noted once per Workspace while this program runs, not on every command.
+        if done.ended_early and ident not in _BUDGET_NOTED:
+            _BUDGET_NOTED.add(ident)
             _note("keep versions before a command", version_rules.BudgetEnded())
+        if done.left_out and ident not in _LEFT_OUT_NOTED:
+            _LEFT_OUT_NOTED.add(ident)
+            _note(f"keep versions before a command: {done.left_out} file{'' if done.left_out == 1 else 's'} that hold secrets left out",
+                  version_rules.SecretsLeftOut())
     except Exception as error:
         _note("keep versions before a command", error)
 

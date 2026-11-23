@@ -633,3 +633,41 @@ def test_reading_the_data_folder_or_writing_beside_it_is_not_held_by_this_rule(d
 def test_reading_the_engines_settings_into_a_settings_file_is_held(data):
     assert changes("terminal", {"command": "hermes config show > config.yaml"}, data, data) is not None
     assert changes("terminal", {"command": "hermes config get model > notes.txt"}, data, data) is None
+
+
+# ── the word splitter is linear (brief 085, the orchestrator's answer 2) ──
+
+
+@pytest.mark.parametrize("size", [32_000, 100_000], ids=["32kb", "100kb"])
+def test_one_long_word_is_split_in_under_two_seconds(size):
+    import time
+
+    started = time.process_time()
+    found = folder._command_words("echo " + "a" * size)
+
+    assert time.process_time() - started < 2
+    assert found == [["echo", "a" * size]]
+
+
+_SPLIT = [
+    ("echo a>b", [["echo", "a", ">b"]]),
+    ("ls 2>&1 | grep x", [["ls", "2>&1"], ["grep", "x"]]),
+    ("x>|y", [["x", ">|y"]]),
+    ("cmd >&2", [["cmd", ">&2"]]),
+    ("a  'b c'\"d\" ;e", [["a", "b cd"], ["e"]]),
+    ('cp ("a b") c', [["cp", "a b", "c"]]),
+    ("*>out", [["*>out"]]),
+    ("echo 12>x", [["echo", "12", ">x"]]),
+    ("a>>b>c", [["a", ">>b", ">c"]]),
+    ("''", [[""]]),
+    ("echo '' x", [["echo", "", "x"]]),
+    ("a|b&&c||d", [["a"], ["b"], ["c"], ["d"]]),
+    ("x 2>>&1", [["x", "2>>&1"]]),
+    ("rm -rf site\\\nnext", [["rm", "-rf", "site\\"], ["next"]]),
+    ('echo "un closed', [["echo", "un closed"]]),
+]
+
+
+@pytest.mark.parametrize("text, words", _SPLIT, ids=[f"s{n}" for n in range(len(_SPLIT))])
+def test_the_splitter_returns_what_it_always_returned(text, words):
+    assert folder._command_words(text) == words

@@ -225,3 +225,44 @@ def test_the_wall_looks_at_files_near_the_top_before_a_deep_tree_never_saved(roo
     versions.keep_unsaved(root, 4, str(saved))
 
     assert shelf(root, "zeta.txt") == "the owner's"
+
+
+# ── the wall leaves out the files that hold secrets (brief 085, the orchestrator's answer 3) ──
+
+
+_SECRETS = [".env", ".env.local", "server.pem", "server.key", "cert.pfx", "cert.p12", "id_rsa", "id_rsa.pub",
+            "id_ed25519", "vault.kdbx"]
+
+
+def test_the_wall_keeps_no_ignored_file_that_holds_secrets_and_counts_them(root, saved):
+    (saved / ".gitignore").write_text("*.log\nbuild/\n" + "\n".join(_SECRETS) + "\n", encoding="utf-8")
+    for name in _SECRETS:
+        (saved / name).write_text("a secret", encoding="utf-8")
+
+    done = versions.keep_unsaved(root, 4, str(saved))
+
+    assert [name for name in _SECRETS if versions.listed(root, 4, name)] == []
+    assert done.left_out == len(_SECRETS)
+    assert shelf(root, "today.log") == "ignored, never saved"
+
+
+def test_a_secrets_name_that_git_does_not_ignore_is_kept_like_any_text(root, saved):
+    (saved / "notes.key").write_text("a note the owner keeps", encoding="utf-8")
+
+    done = versions.keep_unsaved(root, 4, str(saved))
+
+    assert shelf(root, "notes.key") == "a note the owner keeps" and done.left_out == 0
+
+
+def test_without_a_history_a_secrets_name_is_left_out_too(root, cakes):
+    (cakes / ".env").write_text("KEY=x", encoding="utf-8")
+
+    done = versions.keep_unsaved(root, 4, str(cakes))
+
+    assert versions.listed(root, 4, ".env") == [] and done.left_out == 1
+
+
+def test_what_a_file_tool_keeps_of_one_file_is_unchanged(root, cakes):
+    (cakes / ".env").write_text("KEY=x", encoding="utf-8")
+
+    assert versions.keep(root, 4, str(cakes), str(cakes / ".env")) is True

@@ -10,11 +10,13 @@ The wall (ledger, 23 November 2026): before an Agent's terminal command runs in 
 `keep_unsaved` keeps every text file there that is not in the folder's last save or changed since it,
 as the folder's history tells (`history.py`). Whatever the command then does, by any spelling, the
 Owner can bring the text back. A folder the history ignores whole (`node_modules`, `build/`) is not
-kept; a file it ignores is. It stops at a budget of files and of CPU time, and says so.
+kept; a file it ignores is, except one whose name says it holds secrets (`SECRETS`), which is left
+out and counted. It stops at a budget of files and of CPU time, and says so.
 """
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -75,8 +77,23 @@ _NEVER = (".git", ".worktrees")
 """Never kept: the history itself, and the workers' copies."""
 
 
+SECRETS = (".env", ".env.*", "*.pem", "*.key", "*.pfx", "*.p12", "id_rsa*", "id_ed25519*", "*.kdbx")
+"""Names of files that hold secrets. The wall leaves such a file out when git ignores it, or when the
+folder has no history to say (ledger, the orchestrator's answer on brief 085): a copy on the shelf would
+be one more place the secret lies. Cost: such a file deleted by a command cannot be brought back."""
+
+
 class BudgetEnded(Exception):
     """The wall stopped at its budget: some files were not looked at. Only its name is noted."""
+
+
+class SecretsLeftOut(Exception):
+    """The wall left out files that hold secrets. Only its name, and how many, are noted."""
+
+
+def _holds_secrets(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1].lower()
+    return any(fnmatch.fnmatchcase(name, pattern) for pattern in SECRETS)
 
 
 @dataclass(frozen=True)
@@ -86,11 +103,12 @@ class Kept:
     kept: int          # versions kept now
     looked: int        # files looked at
     ended_early: bool  # the budget ended before every file was looked at
+    left_out: int = 0  # files that hold secrets, not kept (`SECRETS`)
 
 
-def _status(folder: str) -> list[str] | None:
+def _status(folder: str) -> list[tuple[str, bool]] | None:
     """The files of the folder not in its last save or changed since it, by the history: changed and new
-    ones first, then those it ignores; never a folder it ignores whole. None when the folder has no
+    ones first, then those it ignores (each with True); never a folder it ignores whole. None when the folder has no
     history kept by itself, or one `history.py` will not use: every file then counts."""
     try:
         whole = _history._folder(folder)
@@ -113,7 +131,8 @@ def _status(folder: str) -> list[str] | None:
             continue
         (ignored if code == "!!" else changed).append(path)
     # The Owner's own files sit near the top; a tree of packages never saved sits deep.
-    return sorted(changed, key=lambda path: path.count("/")) + sorted(ignored, key=lambda path: path.count("/"))
+    return [(path, False) for path in sorted(changed, key=lambda path: path.count("/"))] + [
+        (path, True) for path in sorted(ignored, key=lambda path: path.count("/"))]
 
 
 def _every_file(folder: str):
@@ -121,28 +140,33 @@ def _every_file(folder: str):
         if os.path.samefile(where, folder):
             folders[:] = [name for name in folders if name not in _NEVER]
         for name in sorted(names):
-            yield os.path.relpath(os.path.join(where, name), folder).replace("\\", "/")
+            yield os.path.relpath(os.path.join(where, name), folder).replace("\\", "/"), True  # nothing says it is saved
 
 
 def keep_unsaved(root: Path, workspace_id: int, folder: str) -> Kept:
     """The wall: keep a version of every text file of the folder that is not in its last save or changed
     since it, before a command runs. A file whose newest version holds the same bytes is not kept again.
-    Stops after `MOST_FILES_LOOKED` files or `MOST_CPU_SECONDS` of CPU time (`ended_early`)."""
+    Stops after `MOST_FILES_LOOKED` files or `MOST_CPU_SECONDS` of CPU time (`ended_early`). A file git
+    ignores, or any file of a folder without a history, whose name is in `SECRETS` is left out and
+    counted (`left_out`)."""
     started = time.process_time()
     listed = _status(folder)
     names = iter(listed) if listed is not None else _every_file(folder)
-    kept = looked = 0
-    for name in names:
+    kept = looked = left_out = 0
+    for name, ignored in names:
         if name.split("/", 1)[0] in _NEVER:
             continue
+        if ignored and _holds_secrets(name):
+            left_out += 1
+            continue
         if looked >= MOST_FILES_LOOKED or time.process_time() - started > MOST_CPU_SECONDS:
-            return Kept(kept=kept, looked=looked, ended_early=True)
+            return Kept(kept=kept, looked=looked, ended_early=True, left_out=left_out)
         looked += 1
         try:
             kept += keep(root, workspace_id, folder, os.path.join(folder, name))
         except OSError:
             continue
-    return Kept(kept=kept, looked=looked, ended_early=False)
+    return Kept(kept=kept, looked=looked, ended_early=False, left_out=left_out)
 
 
 def _when(name: str) -> str:

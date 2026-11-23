@@ -617,3 +617,27 @@ def test_net_none_of_the_ordinary_commands_asks(at_work, root):
 
     assert asked == []
     assert len(_ORDINARY) >= 50
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["echo " + "a" * 32_000, "echo " + "2>&1 " * 5000,
+     "bash -c " + repr("bash -c " + repr("bash -c " + repr("echo " + "x " * 12_000)))],
+    ids=["one-word-32kb", "arrows-25kb", "nested-shells-24kb"],
+)
+def test_net_the_whole_hook_answers_a_long_command_in_under_two_seconds(at_work, command):
+    assert cpu_seconds(lambda: run(command)) < 2
+
+
+def test_the_wall_says_how_many_files_holding_secrets_it_left_out(at_work, root, monkeypatch):
+    (at_work / ".gitignore").write_text(".env\nid_rsa\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(at_work), "add", ".gitignore"], check=True, stdin=subprocess.DEVNULL)
+    (at_work / ".env").write_text("KEY=x", encoding="utf-8")
+    (at_work / "id_rsa").write_text("a key", encoding="utf-8")
+    monkeypatch.setattr(guard, "_LEFT_OUT_NOTED", set())
+
+    assert run("ls") is None
+
+    assert versions.listed(guard._folder(), 1, ".env") == []
+    noted = [line for line in problems(root) if line["error"] == "SecretsLeftOut"]
+    assert len(noted) == 1 and "2 files" in noted[0]["operation"]

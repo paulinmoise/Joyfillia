@@ -428,7 +428,9 @@ def _command_words(text: str) -> list[list[str]]:
     quote = ""
     started = False
     for ch in _PARENTHESISED.sub(r" \1 ", text):
-        so_far = "".join(word)
+        # Only a word of three characters or fewer can be an arrow so far: a longer one is never joined
+        # here, so a long word costs its length, not its square (brief 085).
+        short = "".join(word) if len(word) <= 3 else None
         if quote:
             if ch == quote:
                 quote = ""
@@ -436,14 +438,14 @@ def _command_words(text: str) -> list[list[str]]:
                 word.append(ch)
         elif ch in "'\"":
             quote, started = ch, True
-        elif ch == ">" and not _BEFORE_AN_ARROW.match(so_far):
-            words.append(so_far)  # `x>file`: the arrow begins a word of its own
+        elif ch == ">" and not (short is not None and _BEFORE_AN_ARROW.match(short)):
+            words.append("".join(word))  # `x>file`: the arrow begins a word of its own
             word, started = [ch], True
-        elif ch in "|&" and started and _AN_ARROW_SO_FAR.match(so_far):
+        elif ch in "|&" and started and short is not None and _AN_ARROW_SO_FAR.match(short):
             word.append(ch)  # `>|`, `>&`, `2>&1` are one arrow
         elif ch in " \t\r" or ch in _SEPARATORS:
             if started:
-                words.append(so_far)
+                words.append("".join(word))
             word, started = [], False
             if ch in _SEPARATORS and words:
                 commands.append(words)
