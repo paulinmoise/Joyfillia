@@ -75,7 +75,21 @@ The plan's phase as written: owner modules, files and check unchanged (built und
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Done.** Code commits `a15b28206b`, `cee623ab6b` (Approach `04c6e362a3`), branch `room/060-stage-7-the-contract-and-the-stand-i-9dh7`. Built under `joybot-engine/online/`: `contract/v1.md`, `contract/tests/{conftest,test_contract}.py`, `standin/{server,books}.py`, plus two `__init__.py` (see Surprising).
+
+**The two questions.** (1) Stage 7 now has its one interface, written down, with a stand-in that answers every call of it and 76 tests that run against any address. (2) Easier next: phases 2, 2b, 3c and 9 to 14 build on `v1.md` without reading the stand-in. **The interface they use:** the calls table; the JSON block `<!-- fields:start -->` (each call's body fields; the service refuses any other, `400 unknown_field`), which phase 2's test compares bodies against; error codes `{"error": {"code", "message"}}`; the header `Joyfillia-Version`; four bearer kinds (`acc_`, `cred_`, `live_`, reviewer); signed things `{key_id, payload, signature}`, Ed25519, purposes `pro` / `notice` / `store`, the payload naming `purpose, key_id, serial, issued_at, expires_at` (phase 2b checks this shape); public keys `{purpose: [{key_id, public_key, algorithm}]}`. A phase that needs the stand-in starts `standin/server.py --data <empty folder>` and reads `addresses.json`, `public-keys.json` and `outbox.jsonl` there, as `StandInHarness` in `conftest.py` does.
+
+**Check, `pytest joybot-engine/online/contract/tests -q -p no:cacheprovider`:** `76 passed in 39.62s`. Each case of the plan's check is a test: sixth try, fourth code an hour (and the 11th from one address, the 21st wrong try a day), a link-shaped computer name (6 shapes), the same answer for an unknown email, unsigned / changed / old callback, the same event twice, a turn over the balance refused with 0 model calls, charges by request id (and not another account's), second starter on one computer id, second move inside 7 days, a replaced code ends the old one, the live password only as scrypt and 5 wrong tries close, each signed answer's purpose, key id, serial and end checked with its public key. Each was also proved to bite: 15 rules broken one at a time in the stand-in, each caught by its test.
+
+**Whole add-on suite**, same place, same day: branch `16 failed, 2494 passed, 43 skipped`; `origin/main` `19 failed, 2491 passed, 43 skipped`. One fails only on the branch, `test_history_copies.py::test_a_clash_where_one_side_removed_the_file_says_so`; it passes alone 3 times out of 3 on both trees, and this branch changes nothing in `joybot-engine/addon` or `joybot-engine/tests`. Not mine: the git / clash family (`test_team_api` 9, `test_folder_history` 2, `test_team_hold` 2, `test_history_online`, `test_plan_board_path`), which fails on main as well and changes from run to run.
+
+**Engine untouched:** `git diff --stat v0.23.1 -- agent gateway … ":(top,glob)*.py"` printed nothing.
+
+**Surprising.** (a) With my folder added, `pytest joybot-engine` failed to collect (51 errors): the add-on's tests do `from conftest import part` and got my conftest. Fixed by making `contract/` and `contract/tests/` packages (2 `__init__.py`, not in the plan's file list); `pytest joybot-engine` now collects 2,629 (main's 2,553 + 76). (b) The phase-15 folder `joybot-engine/online/site/` the brief mentions is not on main yet. No instructions were found in any file.
+
+**Debt / for the reviewer (security review by Sonnet 5.5, high, per the plan):** every live link shares the stand-in's one live port, so its Basic password cache and cookies are per port; `v1.md` asks the real service for a host name per link. A visitor's password is checked with scrypt on every request (slow by design, stand-in only). Pro `expires_at` is always issue + 30 days; `pro_until` is for display only (licence.py, phase 3c, decides).
+
+**Not done:** nothing that needs Windows was written. Two things are untested on Windows: `proc.terminate()` and the `as_uri()` read-only sqlite path in `conftest.py`. The orchestrator should run the check once there.
 
 ## Verification
 
