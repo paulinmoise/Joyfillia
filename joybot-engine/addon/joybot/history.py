@@ -532,10 +532,17 @@ _HIDDEN_SAVE_SETTINGS = (
     "-c", "credential.helper=", "-c", "core.askpass=", "-c", "commit.gpgSign=false", "-c", "sequence.editor=true",
 )
 
-_SECRET_NAMES = (".env*", "*.env", ".npmrc", ".netrc", ".pypirc", ".git-credentials", ".htpasswd", "*.pem", "*.key",
-                 "*.pfx", "*.p12", "*.ppk", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", "*.kdbx", "credentials*",
-                 "creds*.json", "service-account*.json", "google-credentials*.json", "client_secret*.json", "*.jks",
-                 "*.keystore", "secrets.*", "*.tfvars", "kubeconfig", "*.kubeconfig")
+_SECRET_NAMES = (
+    # `.env` and what follows it but a letter (`.env.local`, `.env~`, `.env copy`), so `.environment.md` is kept.
+    ".env", ".env[!a-z]*", ".envrc", "*.env", "env.local",
+    ".npmrc", ".netrc", ".pypirc", ".git-credentials", ".htpasswd", ".dockercfg", ".docker/config.json", ".kube/config",
+    "kubeconfig", "*.kubeconfig", "*.pem", "*.key", "*.pfx", "*.p12", "*.ppk", "*.jks", "*.keystore", "*.kdbx",
+    "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", "credentials*", "creds*.json", "service-account*.json",
+    "google-credentials*.json", "client_secret*.json", "*.tfvars", "token.txt", "secret.txt",
+    # `secrets` as data, never as source (`secrets.py` is kept).
+    "secrets", *(f"secrets.{ending}" for ending in ("json", "yaml", "yml", "toml", "env", "ini", "txt", "xml",
+                                                    "properties")),
+)
 _BACKUP_ENDINGS = ("~", ".bak", ".old")
 SECRETS = _SECRET_NAMES + tuple(name + ending for name in _SECRET_NAMES for ending in _BACKUP_ENDINGS
                                 if not name.endswith("*"))
@@ -585,9 +592,10 @@ class _Found:
 
 
 def holds_secrets(name: str) -> bool:
-    """Whether a file's name says it holds secrets (`SECRETS`)."""
-    name = name.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower()
-    return any(fnmatch.fnmatchcase(name, pattern) for pattern in SECRETS)
+    """Whether a file's name says it holds secrets (`SECRETS`): its own name, or for a name given with its
+    folder (`.kube/config`), as many of the last parts of its path."""
+    parts = name.replace("\\", "/").rstrip("/").lower().split("/")
+    return any(fnmatch.fnmatchcase("/".join(parts[-(pattern.count("/") + 1):]), pattern) for pattern in SECRETS)
 
 
 def _secret_patterns(magic: str) -> list[str]:
@@ -1282,6 +1290,7 @@ def unsaved_holds(folder: str, files: list[tuple[str, str]]) -> set[str]:
 
 
 _NOT_HELD = "The hidden saves do not hold that file."
+_IN_THE_WAY = "The file there now cannot be kept first. Move or rename it, then bring this back."
 _LONGEST_NAMES = 8000
 """Letters of names given to one call of git on its command line (Windows refuses one over 32 767)."""
 _FILE_MODES = ("100644", "100755", "120000")
@@ -1375,7 +1384,7 @@ def _keep_present(whole: str, name: str) -> None:
     if os.path.isdir(path) and not os.path.islink(path):
         raise ValueError("A folder of that name is in the folder now. Move or rename it first, then bring this back.")
     if holds_secrets(name) or (not os.path.islink(path) and os.path.getsize(path) > UNSAVED_LARGEST):
-        raise ValueError("The file there now cannot be kept first. Move or rename it, then bring this back.")
+        raise ValueError(_IN_THE_WAY)
 
     def git(*args: str, **more):
         return _run(whole, *_HIDDEN_SAVE_SETTINGS, *args, **more)
@@ -1423,7 +1432,11 @@ def bring_back_unsaved(folder: object, path: object, version: object = None) -> 
     if leads_outside(whole, name):
         raise ValueError("The way to that file leads outside the folder through a link, so it is not brought back.")
     if os.path.lexists(os.path.join(whole, *parts)):
-        if same_as_saved(os.path.join(whole, *parts), mode, blob):
+        try:
+            unchanged = same_as_saved(os.path.join(whole, *parts), mode, blob)
+        except OSError:
+            raise ValueError(_IN_THE_WAY) from None  # nobody may read it: it cannot be kept first
+        if unchanged:
             raise ValueError("That file is in the folder now, exactly as it was then.")
         _keep_present(whole, name)
     _run(whole, *_HIDDEN_SAVE_SETTINGS, "restore", f"--source={save}", "--worktree", "--pathspec-from-file=-",

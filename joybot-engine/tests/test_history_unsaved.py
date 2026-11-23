@@ -883,3 +883,55 @@ def test_108c_one_file_deep_in_an_ignored_folder_is_made_again_like_the_folder(p
     """Review 117, nit: asked alone, a file two folders deep made git's own listing fail."""
     assert history.regenerable(str(project), ["node_modules/left-pad/index.js"]) == {"node_modules/left-pad/index.js"}
     assert history.regenerable(str(project), ["dist/app.js"]) == {"dist/app.js"}
+
+
+# ── brief 108, after re-check 117: the secrets list both ways; an unreadable file in the way ──
+
+_HOLD_SECRETS = [
+    ".env", ".env.local", ".env.production", ".env~", ".env copy", ".env-prod", ".env_dev", ".envrc", "app.env",
+    "secrets", "secrets.json", "secrets.yaml", "secrets.yml", "secrets.toml", "secrets.env", "secrets.ini",
+    "secrets.txt", "secrets.xml", "secrets.properties", "secrets.json.bak", ".dockercfg", ".docker/config.json",
+    "home/.docker/config.json", ".kube/config", "token.txt", "secret.txt", "env.local", ".netrc", ".npmrc", ".pypirc",
+    "kubeconfig", "id_rsa", "server.pem~",
+]
+_NOT_SECRETS = [
+    ".environment.md", ".envy", ".envelope.txt", "secrets.py", "secrets.ts", "secrets.md", "secrets.go",
+    "secrets_test.py", "my_secrets.rs", "config.json", "docker/config.json", "kube/config", ".kube/cache.json",
+    "tokens.txt", "token.py", "environment.ts", "README.md",
+]
+
+
+@pytest.mark.parametrize("name", _HOLD_SECRETS)
+def test_108d_these_names_hold_secrets(name):
+    assert history.holds_secrets(name)
+
+
+@pytest.mark.parametrize("name", _NOT_SECRETS)
+def test_108d_source_and_text_files_like_them_do_not(name):
+    assert not history.holds_secrets(name)
+
+
+def test_108d_the_hidden_save_follows_the_list_both_ways(kept, place):
+    for name in _HOLD_SECRETS + _NOT_SECRETS:
+        (kept / name).parent.mkdir(parents=True, exist_ok=True)
+        (kept / name).write_text(f"text of {name}", encoding="utf-8")
+
+    done = history.keep_unsaved(str(kept), place)
+
+    assert done.whole and done.left_out == len(_HOLD_SECRETS)
+    assert [name for name in _HOLD_SECRETS if hidden(kept, name) is not None] == []
+    assert [name for name in _NOT_SECRETS if hidden(kept, name) != f"text of {name}"] == []
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="a mode of 000 shuts nobody out on Windows or for root")
+def test_108d_a_file_in_the_way_nobody_may_read_is_refused_in_the_same_words(kept, place):
+    (kept / "draft.txt").write_text("kept words", encoding="utf-8")
+    history.keep_unsaved(str(kept), place)
+    (kept / "draft.txt").write_text("other words", encoding="utf-8")
+    (kept / "draft.txt").chmod(0)
+    try:
+        with pytest.raises(ValueError, match="cannot be kept first"):
+            history.bring_back_unsaved(str(kept), "draft.txt")
+    finally:
+        (kept / "draft.txt").chmod(0o644)
+    assert (kept / "draft.txt").read_text(encoding="utf-8") == "other words"

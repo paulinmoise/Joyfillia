@@ -397,3 +397,15 @@ def test_send_back_2_the_one_list_of_secrets_leaves_out_creds_and_service_accoun
     assert [name for name in names if versions.listed(root, 4, name)] == []
     assert done.left_out == len(names)
     assert versions.SECRETS is part("history").SECRETS
+
+
+def test_108d_a_secret_known_by_its_folder_is_left_out_of_a_folder_with_no_history(root, cakes):
+    """`.kube/config` and `.docker/config.json` are on the secrets list by their path, not their name alone."""
+    for name in (".kube/config", ".docker/config.json"):
+        (cakes / name).parent.mkdir(parents=True, exist_ok=True)
+        (cakes / name).write_text("a secret", encoding="utf-8")
+
+    done = versions.keep_unsaved(root, 4, str(cakes))
+
+    assert done.left_out == 2
+    assert versions.listed(root, 4, ".kube/config") == [] and versions.listed(root, 4, ".docker/config.json") == []

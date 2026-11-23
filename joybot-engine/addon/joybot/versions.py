@@ -181,7 +181,7 @@ def _walk(folder: str, start: str, listing: _Listing, budget: Budget) -> None:
                     if entry.is_dir(follow_symlinks=False):
                         if not _left_out_folder(name, listing):
                             waiting.append(name)
-                    elif _holds_secrets(entry.name):
+                    elif _holds_secrets(name):  # with its folders: `.kube/config`
                         listing.left_out += 1
                     else:
                         _add(folder, name, listing, budget)
