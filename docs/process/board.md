@@ -53,7 +53,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 043 | [Notes from the store (stage 4, phase 1)](briefs/043-stage-4-notes-from-the-store.md) | Opus 5.5, medium | local, own worktree | thr_faypmecv33 | running | three checks in the brief; the real app by the orchestrator | | |
 | 044 | [The nightly tidy-up, its rules (stage 4, phase 5a)](briefs/044-stage-4-tidy-up-rules.md) | Opus 5.5, high | local, own worktree | thr_49vhtbpbb8 | running | three checks in the brief | | |
 | 045 | [Saved prompts (stage 4, phase 9)](briefs/045-stage-4-saved-prompts.md) | Sonnet 5.5, high | local, own worktree | thr_vs88grh8vm | running | three checks in the brief; the real app by the orchestrator | | |
-| 046 | [The first Library (stage 4, phase 10)](briefs/046-stage-4-the-first-library.md) | Sonnet 5.5, high | local, own worktree | thr_74gpvntrwv | running | three checks in the brief; the orchestrator reads every item | | |
+| 046 | [The first Library (stage 4, phase 10)](briefs/046-stage-4-the-first-library.md) | Sonnet 5.5, high | local, own worktree | thr_74gpvntrwv | merged | three checks in the brief; the orchestrator reads every item | 23 November 2026: 13 passed on the orchestrator's run; engine check empty; the diff holds only the shelf, its test and the brief; every item's name and line, one skill and one guided instruction read. The words wait for the Owner's eye; the pages were not opened by the orchestrator | `e92af19ca4` |
 
 | 047 | [The box a plugin runs in (stage 6, phase 1)](briefs/047-stage-6-the-box.md) | Opus 5.5, high | local, own worktree | | briefed | four checks in the brief; the hostile fixture on the real app | | |
 | 048 | [The shelf of plugins (stage 6, phase 2)](briefs/048-stage-6-the-shelf.md) | Opus 5.5, high | local, own worktree | thr_fyxn3cccxv | running | two checks in the brief | | |
@@ -64,9 +64,9 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 
 | 052 | [The five drawings of stage 5 (JF-17 to JF-21)](briefs/052-drawings-for-stage-5.md) | Opus 5.5, medium | local, 042's worktree, the design file | thr_tfj4rdryk4 | running | three checks in the brief; the orchestrator looks at each picture | | |
 
-| 053 | [Stage 5's design and plan, corrected](briefs/053-stage-5-design-corrected.md) | Opus 5.5, high | cloud | | briefed | four checks in the brief; the orchestrator reads the changes | | |
-| 054 | [Stage 6's design and plan, corrected](briefs/054-stage-6-design-corrected.md) | Opus 5.5, high | cloud | | briefed | four checks in the brief; the orchestrator reads the changes | | |
-| 055 | [Stage 7's and 8's designs and plans, corrected](briefs/055-stage-7-design-corrected.md) | Opus 5.5, high | cloud | | briefed | four checks in the brief; the orchestrator reads the changes | | |
+| 053 | [Stage 5's design and plan, corrected](briefs/053-stage-5-design-corrected.md) | Opus 5.5, high | cloud | thr_2c2262ssvm | running | four checks in the brief; the orchestrator reads the changes | | |
+| 054 | [Stage 6's design and plan, corrected](briefs/054-stage-6-design-corrected.md) | Opus 5.5, high | cloud | thr_e54g9ry5ea | running | four checks in the brief; the orchestrator reads the changes | | |
+| 055 | [Stage 7's and 8's designs and plans, corrected](briefs/055-stage-7-design-corrected.md) | Opus 5.5, high | cloud | thr_kfnhjks4nx | running | four checks in the brief; the orchestrator reads the changes | | |
 
 ## Scheduled jobs
 
