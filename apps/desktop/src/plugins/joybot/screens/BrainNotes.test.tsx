@@ -270,3 +270,21 @@ describe('Map', () => {
     expect(await screen.findByRole('region', { name: 'Prices' })).toBeTruthy()
   })
 })
+
+describe('the right column’s cards (slice b)', () => {
+  const NIGHT = { night: '2026-11-23', ranAt: '2026-11-23T01:00:00Z', merged: 3, proposed: 0, line: '' }
+
+  it('stand above the layers in Notes and Map, and not in the List', async () => {
+    api.tidy.mockResolvedValue({ night: NIGHT, proposals: [] })
+    show()
+
+    expect(await screen.findByRole('region', { name: 'Last night’s tidy-up' })).toBeTruthy()
+    expect(api.noteChanges).toHaveBeenCalledWith(2)
+
+    fireEvent.click(switchButton('Map'))
+    expect(await screen.findByRole('region', { name: 'Last night’s tidy-up' })).toBeTruthy()
+
+    fireEvent.click(switchButton('List'))
+    expect(screen.queryByRole('region', { name: 'Last night’s tidy-up' })).toBeNull()
+  })
+})

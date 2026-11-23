@@ -16,6 +16,7 @@ import { Glass } from '../ui/components/Glass'
 import { IconPlus, IconSearch } from '../ui/components/icons'
 import { Mascot } from '../ui/mascots/Mascot'
 
+import { BrainCards } from './BrainCards'
 import { BrainNotes, type BrainView } from './BrainNotes'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
@@ -135,7 +136,19 @@ export function Brain() {
       {offered.workspace && shown !== 'list' ? (
         <div className={cn('flex min-h-0 flex-1', stale && 'opacity-60')}>
           <BrainNotes
-            aside={right}
+            aside={
+              <>
+                {/* Stage 4, phase 4b: each card only when its route has something. */}
+                <BrainCards
+                  onChanged={() => {
+                    refreshMemories()
+                    refreshSummary()
+                  }}
+                  workspaceId={offered.workspace.id}
+                />
+                {right}
+              </>
+            }
             company={summary.company}
             key={offered.workspace.id}
             names={names}
