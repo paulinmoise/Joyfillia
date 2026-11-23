@@ -838,3 +838,56 @@ def test_1_a_yes_its_call_did_not_take_within_a_minute_is_gone(frank, home):
 
     assert json.loads(add_card(frank, {"title": "Rye"}))["ok"] is False
     assert put_on_the_list(home) == []
+
+
+# ── the re-check of review 128 ──────────────────────────────────────────────
+
+
+def test_r1_a_plugin_made_in_a_workspace_the_agent_is_not_in_is_no_plugin_to_it(frank, layoffs, home):
+    unknown = refused(use(plugin="no-such-plugin"))
+    hidden = refused(use(plugin="hr-tool"))
+
+    assert hidden == unknown.replace("no-such-plugin", "hr-tool")  # the same words: nothing tells which ids exist
+    said = json.loads(frank.handle_tool_call("plugin_use", {"plugin": "hr-tool", "action": "list_cards", "input": {}}))
+    assert said["error"] == hidden
+    assert put_on_the_list(home) == []
+
+
+@pytest.mark.parametrize(
+    "unseen",
+    ["\ufe0f", "\ufe00", "\U000e0100", "\u180b", "\u034f", "\u115f", "\u1160", "\u3164", "\uffa0", "\u2800"],
+    ids=["vs16", "vs1", "vs17", "mongolian-fvs", "cgj", "hangul-choseong", "hangul-jungseong", "hangul-filler",
+         "halfwidth-filler", "braille-blank"],
+)
+def test_r2_the_card_writes_more_that_the_eye_cannot_see_visibly(unseen):
+    text = door_part.visible(f"a{unseen}b")
+    assert unseen not in text and f"[U+{ord(unseen):04X}]" in text
+
+
+@pytest.mark.parametrize("mark", ["\u0301", "\u20dd", "\u0336"], ids=["acute", "enclosing-circle", "strike"])
+def test_r2_a_combining_mark_standing_alone_at_the_start_is_written_visibly(mark):
+    assert door_part.visible(f"{mark}Rye").startswith(f"[U+{ord(mark):04X}]")
+    on_card = door_part._shown({"title": f"{mark}Rye"})  # at the start of the text of a field, after its quote
+    assert mark not in on_card and f"[U+{ord(mark):04X}]" in on_card
+
+
+def test_r2_a_combining_mark_on_a_letter_is_left_as_it_is():
+    assert door_part.visible("Cafe\u0301") == "Cafe\u0301"
+
+
+def test_r3_one_agent_s_yes_does_not_pay_for_another_s_same_call(company, home, root, frank):
+    (root / "profiles" / "shema").mkdir(parents=True)
+    (root / "profiles" / "shema" / "config.yaml").write_text("")
+    store = store_part.BrainStore(home)
+    store.set_members(company, ["frank", "shema"])
+    store.close()
+    ask_and_answer(home, {"title": "Rye"})  # frank's card, the Owner's yes
+
+    shema = provider(root, "shema")
+    said = json.loads(add_card(shema, {"title": "Rye"}))
+
+    assert said["ok"] is False and "yes" in said["error"]
+    assert put_on_the_list(home) == []
+    with Box(home, company, {"ok": True}) as box:
+        assert add_card(frank, {"title": "Rye"}).endswith(door_part.FRAME_CLOSE)  # frank's yes is still his
+    assert len(box.taken) == 1

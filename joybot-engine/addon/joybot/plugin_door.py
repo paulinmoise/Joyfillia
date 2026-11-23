@@ -741,6 +741,13 @@ _UNSEEN = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
 """Kinds of character the eye cannot see or cannot trust on a card: controls (DEL and C1 among them), format
 characters (bidi overrides and isolates, zero-width ones, tag characters), surrogates, private and unassigned ones,
 line and paragraph separators. Each is written on the card as its code in brackets."""
+_UNSEEN_CODES = frozenset(
+    {0x034F, 0x115F, 0x1160, 0x180B, 0x180C, 0x180D, 0x180F, 0x2800, 0x3164, 0xFFA0}
+    | set(range(0xFE00, 0xFE10))
+    | set(range(0xE0100, 0xE01F0))
+)
+"""Characters of other kinds that show nothing or change nothing the eye sees: the combining grapheme joiner, the
+Hangul fillers, the Mongolian free variation selectors, the blank braille pattern and every variation selector."""
 YES_FOR_S = 60.0
 """How long the Owner's yes for one call waits for the tool to take it. Hermes runs the tool as soon as the card is
 answered, so a yes still there after a minute was not used by its call and goes."""
@@ -754,6 +761,8 @@ _YES_LOCK = threading.Lock()
 _CHOICES_THAT_LET_THROUGH = ("allowed", "asks_first")
 
 COULD_NOT_JUDGE = "Joyfillia could not check this plugin call, so it was not made. Nothing was done."
+NO_PLUGIN = "There is no plugin {id}. plugins_list names the installed ones."
+"""For an id not installed and for a plugin made in a Workspace the Agent is not in alike: nothing tells which exist."""
 UNCHECKABLE = (
     "Joyfillia could not check this input for secrets before showing it to the Owner, so it was not asked and not "
     "made. Try again in a moment."
@@ -867,9 +876,20 @@ class Verdict:
 
 
 def visible(text: str) -> str:
-    """`text` with every character of `_UNSEEN` written as its code in brackets, [U+202E]: what the Owner reads is
-    all there is. Also no character a reader could take for the end of a line is left raw."""
-    return "".join(f"[U+{ord(c):04X}]" if unicodedata.category(c) in _UNSEEN else c for c in text)
+    """`text` with every character of `_UNSEEN` and `_UNSEEN_CODES` written as its code in brackets, [U+202E], and a
+    combining mark that stands on nothing (at the start, after a space, a quote or a character written so): what the
+    Owner reads is all there is. No character a reader could take for the end of a line is left raw."""
+    out: list[str] = []
+    base = False
+    for c in text:
+        kind = unicodedata.category(c)
+        if kind in _UNSEEN or ord(c) in _UNSEEN_CODES or (kind.startswith("M") and not base):
+            out.append(f"[U+{ord(c):04X}]")
+            base = False
+        else:
+            out.append(c)
+            base = base if kind.startswith("M") else not (c.isspace() or c == '"')
+    return "".join(out)
 
 
 def _shown(value: Any) -> str:
@@ -935,10 +955,15 @@ def _judged(
     door = Door(store, home)
     if door.paused():
         raise Refused(PAUSED)
+    if not isinstance(agent, str) or not agent:
+        raise Refused(COULD_NOT_JUDGE)
+    workspaces = store.workspaces()
     try:
         installed = Shelf(store, home).get(plugin)
     except LookupError:
-        raise Refused(f"There is no plugin {plugin}. plugins_list names the installed ones.") from None
+        raise Refused(NO_PLUGIN.format(id=plugin)) from None
+    if installed.came_from == "workspace" and installed.workspace_id not in writable_for(agent, workspaces).workspace_ids:
+        raise Refused(NO_PLUGIN.format(id=plugin))  # made in a Workspace it is not in, as `listed` hides it
     manifest = installed.manifest
     action = next((a for a in manifest.actions if isinstance(args["action"], str) and a.name == args["action"]), None)
     if action is None:
@@ -947,9 +972,6 @@ def _judged(
     named = args.get("workspace")
     if named is not None and not isinstance(named, str):
         raise Refused("The Workspace is named by its name.")
-    if not isinstance(agent, str) or not agent:
-        raise Refused(COULD_NOT_JUDGE)
-    workspaces = store.workspaces()
     try:
         layer, workspace = target_for(agent, workspaces, named)
     except PermissionError as refused:
