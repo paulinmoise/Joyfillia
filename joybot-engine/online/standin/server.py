@@ -1738,8 +1738,8 @@ def main(argv=None) -> int:
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     print("ready", flush=True)
     stop.wait()
-    for srv in servers.values():
-        srv.shutdown()
+    with service.lock:  # no request is half-written; the daemon threads end with the process
+        service.db.close()
     return 0
 
 

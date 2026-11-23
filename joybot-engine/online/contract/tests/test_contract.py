@@ -504,7 +504,7 @@ def test_no_starter_credit_for_a_throwaway_email_domain(service):
 
 def test_a_daily_cap_stops_spending(service):
     _account, credits = _credits(service, product="credits_pack_25", amount=2500)
-    service.harness.set_input("models", [QUICK, {**LARGE, "name": "dear-model", "output_credits_per_1k": 150}])
+    service.harness.set_input("models", [QUICK, LARGE, {**LARGE, "name": "dear-model", "output_credits_per_1k": 150}])
     answer = turn(service, credits, "dear-model", max_tokens=4000)  # could cost 600 credits; the cap is 500
     assert answer.status == 402 and answer.error == "daily_cap"
     assert service.harness.model_calls() == 0
