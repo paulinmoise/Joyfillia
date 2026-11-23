@@ -1952,3 +1952,75 @@ def online_state() -> dict:
     """Whether the online service can be called, whether it is the test service on this computer, and
     if it is off, the sentence why. Never the address's secrets: there are none; never a token."""
     return _part("online").state()
+
+
+# ── stage 6, phase 2: the shelf of plugins (brief 048) ──────────────────────
+
+_FIRST_SET = _ADDON_DIR / "first_set"
+"""Joyfillia's own plugins, installed at the first start (plugin_shelf.Shelf.install_first_set)."""
+
+
+def _shelf(store: Any) -> Any:
+    return _part("plugin_shelf").Shelf(store, _folder())
+
+
+def _plugin(shelf: Any, installed: Any) -> dict:
+    return installed.as_dict(shelf.choices(installed.manifest.id))
+
+
+@router.get("/plugins")
+def plugins() -> dict:
+    """The installed plugins, with each action's choice. The first set is installed here, once per
+    plugin, the first time the app asks; never again for one the Owner removed."""
+    with _store() as store, _refusals():
+        shelf = _shelf(store)
+        shelf.install_first_set(_FIRST_SET)
+        return {"plugins": [_plugin(shelf, installed) for installed in shelf.listed()]}
+
+
+@router.post("/plugins/look")
+def look_at_a_plugin(payload: dict = Body(...)) -> dict:
+    """What the install sheet shows for a plugin in a Workspace's folder, from a copy on the shelf
+    the Agent can no longer change. `staged` is that copy; the yes installs exactly it."""
+    with _store() as store, _refusals():
+        folder = _part("plugin_shelf").folder_in(_folder_of(store, payload.get("workspace_id")), payload.get("path"))
+        return _shelf(store).stage(folder, came_from="workspace")
+
+
+@router.post("/plugins/install")
+def install_a_plugin(payload: dict = Body(...)) -> dict:
+    """The Owner's yes on the install sheet: install the copy he looked at."""
+    seen = payload.get("seen")
+    if seen is not None and not isinstance(seen, str):
+        raise HTTPException(status_code=422, detail="seen must be the fingerprint the sheet showed.")
+    with _store() as store, _refusals():
+        shelf = _shelf(store)
+        installed = shelf.install_staged(payload.get("staged"), seen=seen)
+        return {"plugin": _plugin(shelf, installed), "new": installed.new, "removed": installed.removed}
+
+
+@router.post("/plugins/{plugin_id}/copy")
+def copy_a_plugin(plugin_id: str, payload: dict = Body(...)) -> dict:
+    """Copy to change it: the plugin's files into the Workspace's folder, with a new id."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        copied = _shelf(store).copy(plugin_id, folder)
+        return {"id": copied.name, "path": copied.relative_to(Path(folder).resolve()).as_posix()}
+
+
+@router.post("/plugins/{plugin_id}/remove")
+def remove_a_plugin(plugin_id: str, payload: dict = Body(...)) -> dict:
+    """Remove a plugin. Its data is kept unless `keep_data` is false."""
+    keep_data = payload.get("keep_data", True)
+    if not isinstance(keep_data, bool):
+        raise HTTPException(status_code=422, detail="keep_data must be true or false.")
+    with _store() as store, _refusals():
+        _shelf(store).remove(plugin_id, keep_data=keep_data)
+        return {"ok": True}
+
+
+@router.put("/plugins/{plugin_id}/actions/{action}")
+def set_a_plugin_action_s_choice(plugin_id: str, action: str, payload: dict = Body(...)) -> dict:
+    """The Owner's choice for one action, for all Agents: allowed, asks_first or not_allowed."""
+    with _store() as store, _refusals():
+        return {"choices": _shelf(store).set_choice(plugin_id, action, payload.get("choice"))}
