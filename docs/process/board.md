@@ -106,6 +106,13 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 091 | [Review of 088: one signed format](briefs/091-review-of-088.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
 | 092 | [Re-check of 081: the Library's shelf](briefs/092-re-check-of-081.md) | Opus 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
 | 093 | [Review of 085: the guard reads commands as a net](briefs/093-review-of-085.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
+| 094 | [Reading back what changes in a note (stage 4, phase 3)](briefs/094-stage-4-reading-back-a-note.md) | Opus 5.5, medium | cloud | | briefed | the checks in the brief, run again; a review by Opus high | | |
+| 095 | [The Library's screen (stage 4, phase 7)](briefs/095-stage-4-the-library-screen.md) | Sonnet 5.5, medium | local | | briefed | the checks in the brief, run again; the real app and a picture | | |
+| 096 | [The tidy-up and a Merge answer write the notes (stage 4, phase 5b)](briefs/096-stage-4-the-tidy-up-writes-notes.md) | Opus 5.5, medium | cloud | | briefed | the checks in the brief, run again; run again on Windows | | |
+| 097 | [Get Pro and the Pro code (stage 7, phase 3c)](briefs/097-stage-7-get-pro.md) | Opus 5.5, high | cloud | | briefed | the checks in the brief, run again; a security review by Sonnet high; the real app | | |
+| 098 | [Sign in, and Your account (stage 7, phase 9)](briefs/098-stage-7-sign-in-and-your-account.md) | Opus 5.5, high | cloud | | briefed | the checks in the brief, run again; a security review by Sonnet high; the real app | | |
+| 099 | [A vendor program switched off for everyone (stage 7, phase 13)](briefs/099-stage-7-a-vendor-program-switched-off.md) | Sonnet 5.5, high | cloud | | briefed | the checks in the brief, run again; a security review by Opus medium | | |
+| 100 | [The add-on inside the package (stage 7, phase 7b)](briefs/100-stage-7-the-add-on-inside-the-package.md) | Opus 5.5, high | local | | briefed | the checks in the brief, run again; a security review by Sonnet high | | |
 
 ## Scheduled jobs
 
