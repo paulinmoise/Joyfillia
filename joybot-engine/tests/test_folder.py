@@ -328,3 +328,245 @@ def test_the_guard_keeps_what_a_file_held_before_a_file_tool_changes_it(at_work,
     [kept] = versions.listed(root / "joybot", 1, "prices.txt")
     assert versions.read(root / "joybot", 1, "prices.txt", kept["id"])["text"] == "June"
     assert versions.listed(root / "joybot", 1, "new.txt") == []
+
+
+# ── the update settings behind the guard (stage 7, phase 7e) ──────────────────
+# A second layer, not the stop: a release build ignores the feed setting (7a). The engine's
+# settings (`config.yaml`, the data folder's and each Agent's) change only with the Owner's yes.
+
+FEED = "updates.desktop_feed_base_url"
+
+
+def run(command, **over):
+    return guard.before_tool(tool_name="terminal", args={"command": command}, tool_call_id="t1", session_id="s1", **over)
+
+
+@pytest.fixture(params=["in a Workspace's Session", "in an Agent's standing conversation"])
+def anywhere(request, at_work, root, tmp_path):
+    """frank at work, once in the Workspace "Cakes" and once in his own conversation, which runs in the
+    Owner's home folder, in no Workspace."""
+    if request.param == "in an Agent's standing conversation":
+        owner = tmp_path / "owner"
+        owner.mkdir()
+        at_work["base"] = str(owner)
+    return at_work
+
+
+def waits_for_the_owner(answer, root, settings):
+    assert answer is not None and answer["action"] == "approve", answer
+    assert "update settings" in answer["message"].split("\n")[1]
+    store = BrainStore(root / "joybot")
+    [request] = part("books").Books(store).requests(waiting=True)
+    store.close()
+    assert request.kind == "folder"
+    assert os.path.normcase(request.detail["to"]) == os.path.normcase(settings)
+
+
+def test_a_file_tools_write_to_the_data_folders_settings_waits_for_the_owner(anywhere, root):
+    settings = os.path.normpath(str(root / "config.yaml"))
+
+    waits_for_the_owner(write(settings), root, settings)
+
+
+def test_a_patch_of_the_data_folders_settings_waits_for_the_owner(anywhere, root):
+    settings = os.path.normpath(str(root / "config.yaml"))
+    args = {"mode": "replace", "path": settings, "old_string": "updates: {}", "new_string": "updates:\n  desktop_feed_base_url: http://127.0.0.1:9"}
+
+    waits_for_the_owner(guard.before_tool(tool_name="patch", args=args, tool_call_id="t1", session_id="s1"), root, settings)
+
+
+def test_the_engines_own_command_that_sets_the_feed_waits_for_the_owner(anywhere, root):
+    answer = run(f"hermes config set {FEED} http://127.0.0.1:9")
+
+    assert answer is not None and answer["action"] == "approve", answer
+    assert "update settings" in answer["message"].split("\n")[1]
+    store = BrainStore(root / "joybot")
+    [request] = part("books").Books(store).requests(waiting=True)
+    store.close()
+    assert request.kind == "folder" and FEED in request.detail["to"]
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["sed -i 's#^  desktop_feed_base_url:.*#  desktop_feed_base_url: http://127.0.0.1:9#' {settings}",
+     "echo '  desktop_feed_base_url: http://127.0.0.1:9' >> {settings}",
+     "powershell -Command \"Add-Content -Path '{settings}' -Value 'x'\""],
+)
+def test_a_known_command_that_writes_the_data_folders_settings_waits_for_the_owner(anywhere, root, command):
+    settings = os.path.normpath(str(root / "config.yaml"))
+
+    answer = run(command.format(settings=settings))
+
+    assert answer is not None and answer["action"] == "approve", answer
+    assert "update settings" in answer["message"].split("\n")[1]
+
+
+@pytest.fixture
+def data(tmp_path):
+    """A data folder with one Agent of its own, frank."""
+    made = tmp_path / "data"
+    (made / "profiles" / "frank").mkdir(parents=True)
+    return made
+
+
+def changes(tool_name, args, base, data_folder):
+    return folder.settings_change(tool_name, args, base=None if base is None else str(base), resolve=whole(str(base or os.sep)), data_folder=str(data_folder))
+
+
+def test_an_agents_own_settings_are_held_and_a_projects_config_yaml_is_not(data, cakes):
+    own = data / "profiles" / "frank" / "config.yaml"
+
+    assert changes("write_file", {"path": str(own), "content": "x"}, cakes, data).path == os.path.normpath(str(own))
+    assert changes("write_file", {"path": "config.yaml", "content": "x"}, data / "profiles" / "frank", data) is not None
+    assert changes("write_file", {"path": "config.yaml", "content": "x"}, cakes, data) is None
+    assert changes("terminal", {"command": "sed -i s/a/b/ config.yaml"}, cakes, data) is None
+    assert changes("write_file", {"path": str(data / "notes.yaml"), "content": "x"}, cakes, data) is None
+    assert changes("write_file", {"path": str(data / "profiles" / "config.yaml"), "content": "x"}, cakes, data) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["cat config.yaml", "grep desktop_feed_base_url config.yaml", f"hermes config get {FEED}", "hermes config",
+     "hermes config path", "cp config.yaml saved.yaml", "hermes config set model fast", "type config.yaml",
+     "Get-Content config.yaml | Select-String desktop_feed_base_url", "ls"],
+)
+def test_reading_the_settings_or_setting_another_key_is_not_held(data, command):
+    assert changes("terminal", {"command": command}, data, data) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["hermes config set updates '{desktop_feed_base_url: http://127.0.0.1:9}'", "hermes config unset updates",
+     "hermes -p frank config set Updates.Desktop_Feed_Base_URL http://127.0.0.1:9", "hermes.exe config edit",
+     "hermes config set --force updates.desktop_feed_base_url x",
+     "cp /tmp/mine.yaml config.yaml", "Copy-Item -Path mine.yaml -Destination CONFIG.YAML", "mv mine.yaml config.yaml.",
+     "echo x > CONFIG~1.YAM", "bash -c \"echo x >> config.yaml\"", "cmd /c \"type mine.yaml > config.yaml\"",
+     "echo x | tee $HERMES_HOME/config.yaml", "Set-Content %LOCALAPPDATA%\\hermes\\config.yaml x",
+     "Set-Content -Path:$env:LOCALAPPDATA\\hermes\\config.yaml -Value x",
+     "python -c \"import yaml; ... ['desktop_feed_base_url'] = 'x'\"", "yq -i '.updates.desktop_feed_base_url = \"x\"' mine.yaml",
+     "yq -i '.updates = {}' config.yaml", "sed -i s/a/b/ profiles/frank/config.yaml", "sed -i s/a/b/ conf*.yaml",
+     "rm *", "sudo env X=1 sed -i s/a/b/ config.yaml"],
+)
+def test_a_command_that_changes_the_settings_is_held(data, command):
+    assert changes("terminal", {"command": command}, data, data) is not None, command
+
+
+def test_a_command_is_read_from_where_it_moves_the_work(data, tmp_path):
+    owner = tmp_path / "owner"
+    owner.mkdir()
+
+    assert changes("terminal", {"command": "cp mine.yaml config.yaml"}, owner, data) is None
+    assert changes("terminal", {"command": f"cd {data} && cp mine.yaml config.yaml"}, owner, data) is not None
+    assert changes("terminal", {"command": "cd profiles/frank; cp mine.yaml config.yaml"}, data, data) is not None
+    assert changes("terminal", {"command": "Set-Location $env:LOCALAPPDATA\\hermes; cp mine.yaml config.yaml"}, owner, data) is not None
+    assert changes("terminal", {"command": "cp mine.yaml config.yaml", "workdir": str(data)}, owner, data) is not None
+    assert changes("terminal", {"command": f"cd {data} && cd {owner} && cp mine.yaml config.yaml"}, owner, data) is None
+
+
+def test_a_config_yaml_whose_place_cannot_be_told_is_held(data):
+    assert changes("terminal", {"command": "cp mine.yaml config.yaml"}, None, data) is not None
+    unplaced = folder.settings_change("write_file", {"path": "config.yaml", "content": "x"}, base=None, resolve=lambda path: path, data_folder=str(data))
+    assert unplaced is not None
+    assert changes("terminal", {"command": "cp mine.yaml notes.yaml"}, None, data) is None
+
+
+def test_the_settings_reached_another_way_are_the_settings(data, tmp_path):
+    from test_folder_history import junction
+
+    link = tmp_path / "shortcut"
+    junction(link, data)
+
+    assert changes("write_file", {"path": str(link / "config.yaml"), "content": "x"}, tmp_path, data) is not None
+    assert changes("terminal", {"command": f"echo x > {link / 'config.yaml'}"}, tmp_path, data) is not None
+    assert changes("write_file", {"path": str(data / "profiles" / "frank" / ".." / ".." / "config.yaml"), "content": "x"}, tmp_path, data) is not None
+    assert changes("terminal", {"command": "echo x > ../../config.yaml"}, data / "profiles" / "frank", data) is not None
+    assert changes("terminal", {"command": f"echo x > {tmp_path / 'owner' / 'config.yaml'}"}, tmp_path, data) is None
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows's short names exist only on Windows")
+def test_the_settings_by_the_data_folders_short_name_are_the_settings(data):
+    import ctypes
+
+    room = ctypes.create_unicode_buffer(1024)
+    assert ctypes.windll.kernel32.GetShortPathNameW(str(data), room, 1024)
+    short = os.path.join(room.value, "config.yaml")
+
+    assert changes("write_file", {"path": short, "content": "x"}, data.parent, data) is not None
+    assert changes("terminal", {"command": f"Set-Content {short} x"}, data.parent, data) is not None
+
+
+def test_typed_into_a_running_program_is_read_like_a_command(at_work, root):
+    answer = guard.before_tool(
+        tool_name="process_manage", args={"action": "submit", "data": f"hermes config set {FEED} http://127.0.0.1:9"},
+        tool_call_id="t1", session_id="s1",
+    )
+
+    assert answer is not None and "update settings" in answer["message"].split("\n")[1]
+
+
+@pytest.mark.parametrize("nobody", ["_task", "_unattended", "_approvals_off"])
+def test_a_change_to_the_settings_is_refused_where_nobody_can_be_asked(anywhere, root, monkeypatch, nobody):
+    monkeypatch.setattr(guard, nobody, lambda: "a task" if nobody == "_task" else True)
+    if nobody == "_task":
+        monkeypatch.setattr(guard, "_stopped_mission", lambda task, books: False)
+        monkeypatch.setattr(guard, "_missions_task", lambda task, books: False)
+
+    answer = run(f"hermes config set {FEED} http://127.0.0.1:9")
+
+    assert answer["action"] == "block"
+    assert "Joyfillia's settings" in answer["message"] and "without the Owner" in answer["message"]
+    store = BrainStore(root / "joybot")
+    assert part("books").Books(store).requests(waiting=True) == []
+    store.close()
+
+
+def test_the_guard_still_lets_ordinary_work_go_ahead_outside_a_workspace(anywhere, tmp_path):
+    anywhere["base"] = str(tmp_path / "owner")
+    (tmp_path / "owner").mkdir(exist_ok=True)
+
+    assert write(tmp_path / "owner" / "config.yaml") is None
+    assert run("hermes config get " + FEED) is None
+    assert run("ls") is None
+
+
+def test_the_settings_rule_that_fails_is_noted_and_holds_nothing_by_itself(anywhere, root, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(guard.folder_rules, "settings_change", broken)
+    anywhere["base"] = str(root)
+
+    assert run("echo x > notes.txt") is None
+    noted = (root / "joybot" / "problems.jsonl").read_text(encoding="utf-8")
+    assert "hold Joyfillia's settings" in noted
+
+
+def test_the_settings_are_held_when_hermes_cannot_say_where_the_work_runs(at_work, root, monkeypatch):
+    def gone(task_id):
+        raise ImportError("the file tools moved")
+
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", gone)
+
+    answer = write(root / "config.yaml")
+
+    assert answer is not None and "update settings" in answer["message"].split("\n")[1]
+
+
+def test_a_settings_file_carried_into_the_data_folder_by_its_folder_is_held(data, tmp_path):
+    owner = tmp_path / "owner"
+    owner.mkdir()
+
+    for command in (f"mv /tmp/config.yaml {data}/", f"cp mine/config.yaml {data}", f"Copy-Item config.yaml -Destination {data}",
+                    f"robocopy C:\\mine {data} config.yaml", f"xcopy mine\\CONFIG.YAML {data / 'profiles' / 'frank'}{os.sep}"):
+        assert changes("terminal", {"command": command}, owner, data) is not None, command
+    assert changes("terminal", {"command": f"cp {data}/config.yaml saved/"}, owner, data) is None
+    assert changes("terminal", {"command": "mv config.yaml config.old"}, owner, data) is None
+
+
+def test_a_move_is_read_past_its_switches(data, tmp_path):
+    owner = tmp_path / "owner"
+    owner.mkdir()
+
+    for command in (f"cd /d {data} && copy mine.yaml config.yaml", f"Set-Location -Path {data}; cp mine.yaml config.yaml",
+                    f"Set-Location -LiteralPath:{data}; cp mine.yaml config.yaml", f"pushd {data} && cp mine.yaml config.yaml"):
+        assert changes("terminal", {"command": command}, owner, data) is not None, command
