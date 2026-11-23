@@ -710,3 +710,25 @@ def test_without_the_store_the_tool_is_refused_in_words(frank, root, sent, monke
 
     assert said["ok"] is False
     assert sent == []
+
+
+# ── with sign in on main (brief 098): the real account ───────────────────────
+
+
+def test_the_doors_account_is_signed_in_by_phase_9_and_publishes(site, client, standin, store, sent, monkeypatch):
+    vault = online.MemoryVault()
+    monkeypatch.setattr(online, "account_vault", lambda: vault)
+    signed_out = publish.account_for(store)
+    with pytest.raises(online.Problem) as refused:
+        publish.publish(signed_out, publish.check(site, ["index.html"]).id, "Title")
+    assert refused.value.code == "signed_out" and requests_to_links(sent) == []
+
+    asked = signed_out.ask_code("maya@example.com")
+    signed_out.sign_in(asked["request_id"], standin.code_for("maya@example.com"))
+    account = publish.account_for(store)
+
+    assert isinstance(account, online.Account)
+    link = publish.publish(account, publish.check(site, ["index.html"]).id, "Our prices")
+    assert page(standin, link, "index.html").raw == (site / "index.html").read_bytes()
+    token = vault.take(online.ACCOUNT_TOKEN)
+    assert token and token not in json.dumps(link)

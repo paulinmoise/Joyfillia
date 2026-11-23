@@ -291,7 +291,7 @@ def links(account, *, store=None) -> dict:
 
 
 def account_for(store):
-    """The account by brief 098's interface (`online.Account`); signed out until that is in `online.py`."""
+    """The account of phase 9 (`online.Account`, brief 098). Should `online` lack it, every call is signed out."""
     make = getattr(online, "Account", None)
     vault = getattr(online, "account_vault", None)
     if make is None or vault is None:
