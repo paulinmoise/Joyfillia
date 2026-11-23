@@ -595,3 +595,215 @@ def test_a_folder_swapped_for_a_link_after_it_is_listed_is_refused(tmp_path, mon
     packed = scan.pack(folder)
     assert packed.data is None
     assert "link" in kinds(packed)
+
+
+# --- After the review (brief 070) --------------------------------------------------------------
+# Every shape is put together from parts at run time; none is a real key.
+
+UPPER_DIGITS = string.ascii_uppercase + string.digits
+URLSAFE = ALNUM + "-_"
+
+
+def every_shape() -> dict[str, str]:
+    return {
+        "anthropic": "sk-" + "ant-api03-" + made_up(90, URLSAFE),
+        "openai": "sk-" + "proj-" + made_up(60, URLSAFE) + "7",
+        "google": "AI" + "za" + made_up(35, URLSAFE),
+        "github": "gh" + "p_" + made_up(36),
+        "aws": "AK" + "IA" + made_up(16, UPPER_DIGITS),
+        "slack": "xo" + "xb-" + made_up(30, ALNUM + "-"),
+        "rsa": "-----BEGIN " + "RSA PRIVATE KEY-----",
+        "six-dashes": "------BEGIN " + "PRIVATE KEY------",
+        "pgp": "-----BEGIN " + "PGP PRIVATE KEY BLOCK-----",
+        "npm": "np" + "m_" + made_up(36),
+        "pypi": "py" + "pi-" + "AgEIcHlwaS5vcmc" + made_up(60, URLSAFE),
+        "mail": "S" + "G." + made_up(22, URLSAFE) + "." + made_up(43, URLSAFE),
+        "cloud-sign-in": "GOC" + "SPX-" + made_up(28, URLSAFE),
+        "bot": made_up(9, string.digits) + ":" + "AA" + made_up(33, URLSAFE),
+        "jwt": a_jwt(),
+        "sign-in": a_sign_in(),
+    }
+
+
+@pytest.mark.parametrize("name", list(every_shape()))
+@pytest.mark.parametrize("before", ["\n", "\t", "%20", "a", "0", "_"])
+def test_a_shape_is_found_whatever_stands_before_it(tmp_path, name, before):
+    shape = every_shape()[name]
+    write(tmp_path, "a.json", json.dumps({"msg": "x" + before + shape}))
+    packed = scan.pack(tmp_path)
+    assert packed.findings and packed.data is None, name
+    assert shape not in everything_said(packed)
+
+
+def test_the_reviewers_json_example_is_found(tmp_path):
+    write(tmp_path, "a.json", json.dumps({"msg": "x\n" + "sk-" + "proj-" + made_up(60, URLSAFE) + "7"}))
+    assert "key" in kinds(scan.pack(tmp_path))
+
+
+def a_pdf_with(dictionary: bytes, body: bytes, end: bytes = b"\nendstream\nendobj\n") -> bytes:
+    return b"%PDF-1.4\n1 0 obj\n<< " + dictionary + b" >>\nstream\n" + body + end + b"trailer\n<< /Root 1 0 R >>\n%%EOF\n"
+
+
+def test_a_pdf_stream_is_opened_whatever_stands_in_its_dictionary(tmp_path):
+    key = a_key()
+    hidden = zlib.compress(b"(" + key.encode() + b") Tj")
+    write(tmp_path, "a.pdf", a_pdf_with(b"/Filter /FlateDecode /Z (obj)", hidden))
+    write(tmp_path, "b.pdf", a_pdf_with(b"/Filter /FlateDecode /Pad (" + b"x" * 5000 + b")", hidden))
+    write(tmp_path, "c.pdf", a_pdf_with(b"/Pad <<" + b" /A 1" * 2000 + b" >> /Filter /FlateDecode", hidden))
+    packed = scan.pack(tmp_path)
+    assert {f.path for f in packed.findings if f.kind == "key"} == {"a.pdf", "b.pdf", "c.pdf"}
+    assert key not in everything_said(packed)
+
+
+@pytest.mark.parametrize(
+    "pdf",
+    [
+        a_pdf_with(b"/Filter /FlateDecode", zlib.compress(b"hello"), end=b"\nendobj\n"),  # no end to the stream
+        a_pdf_with(b"/Filter 5 0 R", zlib.compress(b"hello")),  # a filter that cannot be read here
+        a_pdf_with(b"/Filter /LZWDecode", b"\x80\x0b"),  # a filter Joyfillia does not open
+        a_pdf_with(b"/Length 999 /Filter /FlateDecode", zlib.compress(b"hello")),  # a length that is not the stream's
+    ],
+)
+def test_a_pdf_stream_that_cannot_be_read_to_its_end_is_refused(tmp_path, pdf):
+    write(tmp_path, "a.pdf", pdf)
+    packed = scan.pack(tmp_path)
+    assert {f.kind for f in packed.findings} == {"unreadable"} and packed.data is None
+
+
+def test_the_reviewers_repeated_word_is_checked_in_under_a_second():
+    started = time.perf_counter()
+    scan.check_text("x", "pass" * 25_000)
+    assert time.perf_counter() - started < 1
+
+
+def worst(rule: str, size: int) -> bytes:
+    """The worst bytes Joyfillia's builder could find for one rule, `size` long."""
+    def fill(unit: bytes, head: bytes = b"") -> bytes:
+        return (head + unit * (size // len(unit) + 1))[:size]
+
+    if rule.startswith("pdf"):
+        unit = {"pdf-dict": b"<<", "pdf-string": b"(", "pdf-hex": b"<a", "pdf-stream": b"<<>>stream\n"}[rule]
+        return fill(unit, b"%PDF-1.4\n")
+    if rule == "jpeg-fill":
+        return fill(b"\xff", b"\xff\xd8")
+    if rule == "jpeg-stuffed":
+        return fill(b"\xff\x00", b"\xff\xd8\xff\xda\x00\x02")
+    if rule == "jpeg-segments":
+        return fill(b"\xff\xfe\x00\x02", b"\xff\xd8")
+    if rule == "png-chunks":
+        return fill(chunk(b"tEXt", b""), a_png()[:33])
+    if rule == "gif-blocks":
+        return fill(b"\x01a", a_gif()[:19] + b"\x21\xfe")
+    if rule == "many-findings":
+        return fill(("AK" + "IA" + made_up(16, UPPER_DIGITS) + "\n").encode())
+    if rule == "long-line-names":
+        return fill(b"password=" + made_up(8).encode() + b" ")
+    if rule == "random":
+        return fill(b"=" + made_up(300).encode())
+    return fill(rule.encode())
+
+
+WORST = [
+    "pass", "token", "auth", "secret", "password", "api_key", 'password="', "password: ", "PASSWORD=",
+    "eyJ", "eyJa.", "eyJaaaaaaaa.eyJaaaaaaaa.", "sk-", "sk-a", "ya29.", "1//0", '"refresh_token":"', "://a:", "://", "-----BEGIN ", ":AA", "SG.",
+    "gh" + "p_", "= ", "=:", "\n", "random", "many-findings", "long-line-names",
+    "pdf-dict", "pdf-string", "pdf-hex", "pdf-stream", "jpeg-fill", "jpeg-stuffed", "jpeg-segments",
+    "png-chunks", "gif-blocks",
+]
+
+
+@pytest.mark.parametrize("rule", WORST)
+def test_25_mb_of_the_worst_input_for_each_rule_is_checked_in_under_5_seconds(tmp_path, rule):
+    write(tmp_path, "worst.bin", worst(rule, 25 * 1000 * 1000))
+    started = time.perf_counter()
+    scan.pack(tmp_path)
+    took = time.perf_counter() - started
+    assert took < 5, f"{rule}: {took:.1f} s"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'const password = "Pa$$w0rd!xyz";',
+        "DB_PASSWORD=Tr0ub4dor&3$x9",
+        'password: "abc(def)ghi12"',
+        "secret = '<b>bold9</b>'",
+    ],
+)
+def test_a_password_with_symbols_is_a_finding(tmp_path, line):
+    write(tmp_path, "a.txt", line + "\n")
+    assert "named" in kinds(scan.pack(tmp_path))
+
+
+@pytest.mark.parametrize(
+    "line",
+    ['password = "${DB_PASSWORD}"', "DB_PASSWORD=$DB_PASS", 'password: "%DB_PASSWORD%"', 'token: "{{ secrets.TOKEN }}"',
+     "PASSWORD=$(cat /run/secret)", 'password = "<your password>"'],
+)
+def test_a_reference_by_a_form_with_a_name_is_not_a_finding(tmp_path, line):
+    write(tmp_path, "a.txt", line + "\n")
+    assert scan.pack(tmp_path).findings == ()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="off Windows a ':' in a name is an ordinary file, so the rule is tried")
+def test_a_chosen_name_with_a_colon_is_refused_even_when_the_file_is_there(tmp_path):
+    write(tmp_path, "notes.txt:hidden", "x")
+    with pytest.raises(ValueError, match="stream"):
+        scan.pack(tmp_path, ["notes.txt:hidden"])
+
+
+def test_a_png_with_a_chunk_joyfillia_does_not_know_is_refused(tmp_path):
+    key = a_key()
+    write(tmp_path, "a.png", a_png([chunk(b"prVt", zlib.compress(key.encode()))]))
+    packed = scan.pack(tmp_path)
+    assert {f.kind for f in packed.findings} == {"unreadable"}
+
+
+def test_a_key_in_an_animated_pngs_frame_is_found(tmp_path):
+    key = a_key()
+    frame = chunk(b"fcTL", b"\0" * 26) + chunk(b"fdAT", b"\0\0\0\1" + zlib.compress(key.encode()))
+    write(tmp_path, "a.png", a_png([chunk(b"acTL", b"\0\0\0\1\0\0\0\0")])[:-12] + frame + chunk(b"IEND", b""))
+    packed = scan.pack(tmp_path)
+    assert "key" in kinds(packed) and key not in everything_said(packed)
+
+
+def test_a_zip_with_bytes_its_list_does_not_name_is_refused(tmp_path):
+    archive = a_zip({"a.txt": "hi"})
+    start = archive.index(b"PK\x01\x02")
+    hidden = zlib.compress(a_key().encode())
+    patched = archive[:start] + hidden + archive[start:]
+    # move the list's place on by the bytes put in, so the zip still opens
+    end = patched.rindex(b"PK\x05\x06")
+    offset = struct.unpack("<I", patched[end + 16:end + 20])[0] + len(hidden)
+    patched = patched[:end + 16] + struct.pack("<I", offset) + patched[end + 20:]
+    write(tmp_path, "a.zip", patched)
+    assert {f.kind for f in scan.pack(tmp_path).findings} == {"unreadable"}
+
+
+def test_a_chosen_name_given_alone_is_one_name(tmp_path):
+    write(tmp_path, "site/index.html", "<p>hi</p>")
+    assert list(scan.unpacked(scan.pack(tmp_path, "site").data)) == ["site/index.html"]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="a named pipe made this way exists only off Windows")
+def test_a_named_pipe_is_refused_and_does_not_hang(tmp_path):
+    os.mkfifo(tmp_path / "pipe")
+    assert [(f.path, f.kind) for f in scan.pack(tmp_path).findings] == [("pipe", "special")]
+
+
+def test_a_text_with_a_lone_surrogate_is_checked_not_a_crash():
+    found = scan.check_text("log", "a \ud800 b\nsent " + a_key() + "\n")
+    assert [(f.line, f.kind) for f in found] == [(2, "key")]
+
+
+def test_packing_works_where_the_python_has_no_junction_test(tmp_path, monkeypatch):
+    monkeypatch.delattr(os.path, "isjunction", raising=False)
+    write(tmp_path, "a.txt", "hi")
+    assert scan.pack(tmp_path).ok
+
+
+def test_very_many_findings_are_listed_up_to_a_limit(tmp_path):
+    write(tmp_path, "a.txt", "".join("AK" + "IA" + made_up(16, UPPER_DIGITS) + "\n" for _ in range(5000)))
+    packed = scan.pack(tmp_path)
+    assert len(packed.findings) <= scan.MOST_FINDINGS + 1
+    assert packed.findings[-1].kind == "many" and not packed.findings[-1].waivable

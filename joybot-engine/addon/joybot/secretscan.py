@@ -10,6 +10,10 @@ PNG are opened and checked; a picture passes only when its structure reads to it
 nothing after it; any other binary file is refused. A value held in the Vault is found through the
 Vault's match call, handed in, which says where a value stands without giving it.
 
+Every rule runs in time that grows with the bytes and no faster: each pattern starts with its own
+letters, every repeat that is followed by something is bounded and does not give back, and every
+structure is walked once with a limit on how many parts it may have. A deadline is the backstop.
+
 A finding is a file, a line and a kind. It never holds the value, and neither does any log line.
 """
 
@@ -17,6 +21,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import bisect
 import hashlib
 import hmac
 import io
@@ -27,6 +32,7 @@ import re
 import secrets
 import stat
 import struct
+import time
 import zipfile
 import zlib
 from collections import Counter
@@ -43,12 +49,19 @@ MOST_BYTES = 25 * 1024 * 1024
 """The most one pack holds: the contract's limit for a published copy."""
 MOST_INSIDE = 64 * 1024 * 1024
 """The most one archive member or one compressed stream may unpack to. More is refused, not read."""
-MOST_OPENED = 256 * 1024 * 1024
+MOST_OPENED = 100 * 1024 * 1024
 """The most all archives and streams of one pack may unpack to, together."""
 MOST_DEPTH = 3
-MOST_MEMBERS = 10_000
-"""The most files one archive may hold to be checked."""
 """Archives inside archives are opened this deep, and refused deeper."""
+MOST_MEMBERS = 10_000
+"""The most files all the archives of one pack may hold, together."""
+MOST_PARTS = 100_000
+"""The most parts one file's structure may have: a picture's chunks, blocks or segments, a PDF's
+words outside its streams. A real file has far fewer; more is refused."""
+MOST_FINDINGS = 1000
+"""Findings are listed up to here; past it one more says there are more."""
+MOST_SECONDS = 30.0
+"""The backstop: a check that has not finished by then refuses the pack."""
 
 SENTENCES = {
     "key": "Looks like a key.",
@@ -64,6 +77,8 @@ SENTENCES = {
     "special": "Not a plain file.",
     "unreadable": "Joyfillia cannot check this kind of file.",
     "too-large": "More than Joyfillia sends at once.",
+    "many": "More findings than Joyfillia lists. Remove these first.",
+    "too-slow": "Joyfillia could not finish checking this in time.",
 }
 WAIVABLE = frozenset({"key", "sign-in", "jwt", "password", "named", "random", "env-file"})
 """What only looks like a secret, and the Owner may let through one at a time. Never a Vault value."""
@@ -110,18 +125,21 @@ class Packed:
 
 
 # --- The shapes ---------------------------------------------------------------------------------
+# A shape is found wherever it stands, whatever comes before it: after an escaped newline, a
+# percent-escape or a letter. A false finding costs the Owner one press; a key that leaves cannot
+# be called back.
 
-_TOKEN = rb"[A-Za-z0-9_\-]"
+_T = rb"[A-Za-z0-9_\-]"
 _SHAPES: tuple[tuple[str, re.Pattern[bytes]], ...] = tuple(
     # Each starts with its own letters, so each is one fast search; the first kind named wins a span.
     (kind, re.compile(pattern)) for kind, pattern in (
-        ("sign-in", rb"sk-ant-o[ar]t\d\d-[A-Za-z0-9_\-]{20,}"),
-        ("sign-in", rb"ya29\.[A-Za-z0-9_\-]{20,}"),
-        ("sign-in", rb"1//0[A-Za-z0-9_\-]{30,}"),
-        *(("sign-in", rb'"' + name + rb'"[ \t]*:[ \t]*"[^"\s]{16,}"') for name in (b"refresh_token", b"access_token", b"id_token")),
-        ("jwt", rb"eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"),
-        ("key", rb"sk-[A-Za-z0-9_\-]{20,}"),
-        ("key", rb"AIza[0-9A-Za-z_\-]{35}"),
+        ("sign-in", rb"sk-ant-o[ar]t\d\d-" + _T + rb"{20,}"),
+        ("sign-in", rb"ya29\." + _T + rb"{20,}"),
+        ("sign-in", rb"1//0" + _T + rb"{30,}"),
+        *(("sign-in", rb'"' + name + rb'"[ \t]{0,16}+:[ \t]{0,16}+"[^"\s]{16,4096}+"')
+          for name in (b"refresh_token", b"access_token", b"id_token")),
+        ("key", rb"sk-" + _T + rb"{20,}"),
+        ("key", rb"AIza" + _T + rb"{35}"),
         *(("key", b"gh" + c + rb"_[A-Za-z0-9]{36,}") for c in (b"p", b"o", b"u", b"s", b"r")),
         ("key", rb"github_pat_[A-Za-z0-9_]{22,}"),
         ("key", rb"AKIA[0-9A-Z]{16}"),
@@ -132,54 +150,109 @@ _SHAPES: tuple[tuple[str, re.Pattern[bytes]], ...] = tuple(
         ("key", rb"hf_[A-Za-z0-9]{30,}"),
         ("key", rb"gsk_[A-Za-z0-9]{40,}"),
         ("key", rb"xai-[A-Za-z0-9]{40,}"),
-        ("key", rb"glpat-[A-Za-z0-9_\-]{20,}"),
-        ("key", rb"-----BEGIN [A-Z ]{0,20}PRIVATE KEY-----"),
-        ("password", rb"://[^\s:/@\"'<>]{1,64}:[^\s/@\"'<>]{3,128}@"),
+        ("key", rb"glpat-" + _T + rb"{20,}"),
+        ("key", rb"npm_[A-Za-z0-9]{36}"),
+        ("key", rb"pypi-AgEIcHlwaS5vcmc" + _T + rb"{50,}"),
+        ("key", rb"SG\." + _T + rb"{22}\." + _T + rb"{43}"),
+        ("key", rb"GOCSPX-" + _T + rb"{28}"),
+        ("key", rb":AA" + _T + rb"{33}"),  # a messaging bot's token, after its digits (checked below)
+        ("key", rb"-----BEGIN (?:[A-Z0-9]{1,12} ){0,3}PRIVATE KEY"),
+        ("password", rb"://[^\s:/@\"'<>]{1,64}+:[^\s/@\"'<>]{3,128}+@"),
     )
 )
 _RANK = {"sign-in": 0, "jwt": 1, "key": 2, "password": 3}
+_DOT_JWT = re.compile(rb"(?<=[A-Za-z0-9_\-]{11})\.eyJ[A-Za-z0-9_\-]{8}")  # enough letters on both sides
+_JWT_HEAD = re.compile(rb"[A-Za-z0-9_\-]{0,4096}+")
+_JWT_REST = re.compile(rb"eyJ" + _T + rb"{8,}+\." + _T + rb"{8,}+")
+_BOT_DIGITS = re.compile(rb"\d{8,10}\Z")
+_A_DIGIT = re.compile(rb"\d")
 
 
-def _shapes(data: bytes) -> list[tuple[int, int, str]]:
-    """Every span of a key's, a token's or a sign-in's shape; where two overlap, the first kind's."""
-    found = []
+def _jwts(data: bytes, room: int) -> Iterable[tuple[int, int]]:
+    """Every JWT: found at the dot before its middle part, so a long run of letters is read once."""
+    for dot in _DOT_JWT.finditer(data):
+        if room <= 0:
+            return
+        start = dot.start()
+        window = 32
+        while True:  # the run of letters before the dot, read backwards; the window grows only with the run
+            head = _JWT_HEAD.match(data[max(0, start - window):start][::-1])
+            if head.end() < window or window >= 4096 or head.end() >= start:
+                break
+            window *= 4
+        run = data[start - head.end():start]
+        at = run.find(b"eyJ")
+        if at < 0 or len(run) - at < 11:
+            continue
+        rest = _JWT_REST.match(data, start + 1)
+        if rest:
+            room -= 1
+            yield start - head.end() + at, rest.end()
+
+
+def _shapes(data: bytes) -> tuple[list[tuple[int, int, str]], bool]:
+    """Every span of a key's, a token's or a sign-in's shape, and whether there were too many to list.
+    Where two overlap, the first kind's."""
+    found: list[tuple[int, int, str]] = []
+    many = False
     for kind, pattern in _SHAPES:
+        room = MOST_FINDINGS + 1
         for match in pattern.finditer(data):
-            start = match.start()
-            if kind == "key" and start and re.match(_TOKEN, data[start - 1:start]):
-                continue  # inside a longer word: not the start of a key
-            if kind == "key" and data[start:start + 3] == b"sk-" and not re.search(rb"\d", match.group()):
+            start, end = match.span()
+            if kind == "key" and data[start:start + 3] == b"sk-" and not _A_DIGIT.search(data, start, end):
                 continue  # a word with hyphens, such as a style's name
-            found.append((start, match.end(), kind))
+            if kind == "key" and data[start:start + 3] == b":AA":
+                digits = _BOT_DIGITS.search(data[max(0, start - 10):start])
+                if not digits:
+                    continue
+                start -= len(digits.group())
+            found.append((start, end, kind))
+            room -= 1
+            if room <= 0:
+                many = True
+                break
+    jwt = list(_jwts(data, MOST_FINDINGS + 1))
+    many = many or len(jwt) > MOST_FINDINGS
+    found.extend((start, end, "jwt") for start, end in jwt)
     found.sort(key=lambda span: (span[0], _RANK[span[2]]))
     kept: list[tuple[int, int, str]] = []
-    for span in found:
-        if not any(s < span[1] and span[0] < e for s, e, _ in kept):
+    for span in found:  # kept spans do not overlap, so their ends rise: only the last can overlap
+        if not kept or span[0] >= kept[-1][1]:
             kept.append(span)
-    return kept
+    return kept, many
 
 
 _WORD = rb"(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_\-]?key|private[_\-]?key|access[_\-]?key|auth|credentials?)"
 _NAMED = re.compile(
     # a secret's name, found by its word in the lowered bytes, then what it is given: "quoted" or bare
-    _WORD + rb"[a-z0-9_\-.]*(?P<close>[\"']?)(?P<sep>[ \t]*(?:=>|=|:)[ \t]*)"
-    rb"(?:[\"'`](?P<quoted>[^\"'`\s]{6,200})[\"'`]|(?P<bare>[^\s#;\"'`][^\s#;]{3,}))"
+    _WORD + rb"[a-z0-9_\-.]{0,64}+(?P<close>[\"']?)(?P<sep>[ \t]{0,16}+(?:=>|=|:)[ \t]{0,16}+)"
+    rb"(?:[\"'`](?P<quoted>[^\"'`\s]{6,200}+)[\"'`]|(?P<bare>[^\s#;\"'`][^\s#;]{3,}+))"
 )
-_LINE_START = re.compile(rb"[ \t]*(?:export[ \t]+|set[ \t]+|\$env:)?[\"']?[A-Za-z0-9_\-.]*")
-_RANDOM = re.compile(rb"[=:][ \t]*[\"'`]?(?P<random>[A-Za-z0-9+/_\-]{32,256}={0,2})(?![A-Za-z0-9+/_\-=])")
+_LINE_START = re.compile(rb"[ \t]{0,32}(?:export[ \t]+|set[ \t]+|\$env:)?[\"']?[A-Za-z0-9_\-.]{0,64}")
+_LINE_REST = re.compile(rb"[ \t]{0,64}(?:\r?\n|\Z)")
+_RANDOM = re.compile(rb"[=:][ \t]{0,16}+[\"'`]?(?P<random>[A-Za-z0-9+/_\-]{32,256}+={0,2}+)(?![A-Za-z0-9+/_\-=])")
 
 _NOT_SECRET = frozenset(
     {b"true", b"false", b"null", b"none", b"yes", b"no", b"required", b"optional", b"undefined", b"changeme",
      b"password", b"xxxxxx", b"secret", b"string"}
 )
-_REFERENCE = re.compile(rb"[$%{}()<>\[\]]")
+_REFERENCE = re.compile(
+    # Only these whole forms stand for a value kept elsewhere:
+    rb"\$\{[^}]*\}"            # ${NAME}, ${NAME:-x}
+    rb"|\$[A-Za-z_][A-Za-z0-9_]*"  # $NAME
+    rb"|\$\(.*\)?"             # $(a command), cut short where a bare value meets a space
+    rb"|%[A-Za-z_][A-Za-z0-9_]*%"  # %NAME%
+    rb"|\{\{.*\}\}"            # {{ a template's name }}
+    rb"|<[A-Za-z0-9 _\-.]+>"   # <a placeholder>
+)
 _NAME_OF_SOMETHING = re.compile(rb"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+[,;]?$|[,;]$")
 
 
 def _a_value(value: bytes, bare: bool = False) -> bool:
-    """Whether what follows a secret's name is a value, not a reference or a word of the page. A bare
-    one that reads as the name of something else in code (`passwordInput.value`) is not."""
-    if value.lower() in _NOT_SECRET or len(set(value)) <= 2 or _REFERENCE.search(value):
+    """Whether what follows a secret's name is a value. Not when it is exactly a reference by a form
+    named in _REFERENCE, a word that means no value, or, bare, the name of something else in code
+    (`passwordInput.value`)."""
+    if value.lower() in _NOT_SECRET or len(set(value)) <= 2 or _REFERENCE.fullmatch(value):
         return False
     return not (bare and _NAME_OF_SOMETHING.search(value))
 
@@ -187,9 +260,8 @@ def _a_value(value: bytes, bare: bool = False) -> bool:
 def _random(value: bytes) -> bool:
     if re.match(rb"sha\d+-", value):
         return False  # a file's fingerprint, as package locks write it
-    has = (any(c.isupper() for c in value.decode()), any(c.islower() for c in value.decode()),
-           any(c.isdigit() for c in value.decode()))
-    if not all(has):
+    text = value.decode()
+    if not (any(c.isupper() for c in text) and any(c.islower() for c in text) and any(c.isdigit() for c in text)):
         return False
     counts = Counter(value)
     entropy = -sum(n / len(value) * math.log2(n / len(value)) for n in counts.values())
@@ -204,14 +276,15 @@ def _contexts(data: bytes) -> Iterable[tuple[int, int, str]]:
                 yield *match.span("quoted"), "named"
             continue
         value, sep = data[match.start("bare"):match.end("bare")], match.group("sep")
-        line_start = data.rfind(b"\n", 0, match.start()) + 1
+        line_start = data.rfind(b"\n", max(0, match.start() - 128), match.start()) + 1
+        if line_start == 0 and match.start() > 128:
+            continue  # too far from a line's start
         if not _LINE_START.fullmatch(data, line_start, match.start()):
             continue  # a bare value counts only at the start of a line, as in .env or YAML
-        line_end = data.find(b"\n", match.end())
-        rest = data[match.end():len(data) if line_end < 0 else line_end]
         if sep == b"=" and not match.group("close") and _a_value(value):  # NAME=value
             yield *match.span("bare"), "named"
-        elif sep.strip() == b":" and sep != b":" and not rest.strip() and len(value) >= 6 and _a_value(value, bare=True):
+        elif (sep.strip() == b":" and sep != b":" and _LINE_REST.match(data, match.end()) and len(value) >= 6
+              and _a_value(value, bare=True)):
             yield *match.span("bare"), "named"  # name: value, the whole of the line
     for match in _RANDOM.finditer(data):
         if _random(match.group("random")):
@@ -221,25 +294,53 @@ def _contexts(data: bytes) -> Iterable[tuple[int, int, str]]:
 # --- Finding in one run of bytes ----------------------------------------------------------------
 
 
+class _TooSlow(Exception):
+    """The deadline passed."""
+
+
+class _Unreadable(Exception):
+    """This file cannot be checked to its end."""
+
+
 class _Run:
-    """One pack's findings, and what has been unpacked so far."""
+    """One pack's findings, what has been unpacked so far, and its deadline."""
 
     def __init__(self, vault_match: VaultMatch | None):
         self.vault_match = vault_match
         self.findings: list[Finding] = []
+        self.many = False
         self.opened = 0
+        self.members = 0
+        self.deadline = time.monotonic() + MOST_SECONDS
+
+    def on_time(self) -> None:
+        if time.monotonic() > self.deadline:
+            raise _TooSlow
 
     def add(self, path: str, inside: str, line: int, kind: str, matched: bytes = b"") -> None:
-        mark = hmac.new(_KEY, f"{path}\0{inside}\0{line}\0{kind}\0".encode("utf-8", "surrogateescape") + matched, hashlib.sha256)
+        if len(self.findings) >= MOST_FINDINGS:
+            self.many = True
+            return
+        place = f"{path}\0{inside}\0{line}\0{kind}\0".encode("utf-8", "surrogatepass")
+        mark = hmac.new(_KEY, place + matched, hashlib.sha256)
         self.findings.append(Finding(path, inside, line, kind, kind in WAIVABLE, mark.hexdigest()[:32]))
 
     def spans(self, data: bytes, text: str | None = None) -> list[tuple[int, int, str, bool]]:
         """Every span in `data` that holds a secret: (start, end, kind, in text offsets)."""
-        found: list[tuple[int, int, str, bool]] = []
-        found.extend((start, end, kind, False) for start, end, kind in _shapes(data))
+        shapes, many = _shapes(data)
+        self.many = self.many or many
+        found = [(start, end, kind, False) for start, end, kind in shapes]
+        starts = [start for start, _, _ in shapes]
+        listed = 0
         for start, end, kind in _contexts(data):
-            if not any(s < end and start < e for s, e, _, _ in found):  # not found already by its shape
-                found.append((start, end, kind, False))
+            before = bisect.bisect_left(starts, end) - 1  # the last shape that starts before this ends
+            if before >= 0 and shapes[before][1] > start:
+                continue  # found already by its shape
+            found.append((start, end, kind, False))
+            listed += 1
+            if listed > MOST_FINDINGS:
+                self.many = True
+                break
         if self.vault_match is not None:
             if text is None:
                 text = data.decode("utf-8", "surrogateescape")
@@ -254,27 +355,35 @@ class _Run:
         return found
 
     def scan(self, path: str, inside: str, data: bytes, text: str | None = None) -> None:
-        for start, end, kind, in_text in self.spans(data, text):
+        self.on_time()
+        spans = sorted(self.spans(data, text), key=lambda span: (span[3], span[0]))
+        source = None
+        at = {False: 0, True: 0}
+        line = {False: 1, True: 1}
+        for start, end, kind, in_text in spans:
             if kind == "vault-error":
                 self.add(path, inside, 0, kind)
                 continue
             if in_text:
-                source = text if text is not None else data.decode("utf-8", "surrogateescape")
-                line = source.count("\n", 0, start) + 1
-                matched = source[start:end].encode("utf-8", "surrogateescape")
+                if source is None:
+                    source = text if text is not None else data.decode("utf-8", "surrogateescape")
+                line[True] += source.count("\n", at[True], start)
+                matched = source[start:end].encode("utf-8", "surrogatepass")
             else:
-                line = data.count(b"\n", 0, start) + 1
+                line[False] += data.count(b"\n", at[False], start)
                 matched = data[start:end]
-            self.add(path, inside, line, kind, matched)
+            at[in_text] = start
+            self.add(path, inside, line[in_text], kind, matched)
+        self.on_time()
 
     def name(self, name: str, path: str | None = None, inside: str = "", note: bool = True) -> str:
         """`name` with any secret in it hidden. A name is sent too, so what it holds is noted as found
         in `path` (the name itself when None), unless `note` is off."""
-        raw = name.encode("utf-8", "surrogateescape")
+        raw = name.encode("utf-8", "surrogatepass")
         hidden: list[tuple[int, int, str]] = []
         for start, end, kind, in_text in self.spans(raw, name):
             if in_text:  # offsets in the text: to the bytes'
-                start, end = len(name[:start].encode("utf-8", "surrogateescape")), len(name[:end].encode("utf-8", "surrogateescape"))
+                start, end = len(name[:start].encode("utf-8", "surrogatepass")), len(name[:end].encode("utf-8", "surrogatepass"))
             hidden.append((start, end, kind))
         if not hidden:
             return raw.decode("utf-8", "replace")
@@ -294,9 +403,10 @@ class _Run:
     # --- One file, whatever it is ---------------------------------------------------------------
 
     def check(self, path: str, inside: str, data: bytes, depth: int = 0) -> None:
+        self.on_time()
         text = _text(data)
         if text is not None:
-            plain = data if not data.startswith((b"\xff\xfe", b"\xfe\xff")) else text.encode("utf-8", "surrogateescape")
+            plain = data if not data.startswith((b"\xff\xfe", b"\xfe\xff")) else text.encode("utf-8", "surrogatepass")
             self.scan(path, inside, plain, text)
             return
         self.scan(path, inside, data)  # every byte, whatever it turns out to be
@@ -334,8 +444,10 @@ class _Run:
             raise _Unreadable
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             members = archive.infolist()
-            if len(members) > MOST_MEMBERS:
+            self.members += len(members)
+            if self.members > MOST_MEMBERS:
                 raise _Unreadable
+            _every_byte_listed(data, archive)
             for member in members:
                 if member.is_dir():
                     continue
@@ -353,47 +465,110 @@ class _Run:
                 self.check(path, where, content, depth + 1)
 
     def _pdf(self, path: str, inside: str, data: bytes) -> None:
+        """Walks the PDF once, outside its strings and comments, and opens every stream by the
+        dictionary that stands right before it."""
         if b"/Encrypt" in data:
             raise _Unreadable
         end = data.rfind(b"%%EOF")
         if end < 0 or data[end + 5:].strip():
             raise _Unreadable
-        for n, match in enumerate(re.finditer(rb">>\s*stream(?:\r\n|\n|\r)", data), 1):
-            head = data[max(0, match.start() - 4096):match.start()]
-            head = head[head.rfind(b"obj") + 3:] if b"obj" in head else head
-            named = re.search(rb"/Filter\s*(\[[^\]]*\]|/[A-Za-z0-9]+)", head)
-            if not named:
-                continue
-            body_end = data.find(b"endstream", match.end())
-            if body_end < 0:
+        at, n, steps = 0, 0, 0
+        opened: list[int] = []
+        last: tuple[int, int] | None = None
+        while True:
+            word = _PDF_NEXT.search(data, at)
+            if not word:
+                break
+            steps += 1
+            if steps > MOST_PARTS:
                 raise _Unreadable
-            body = data[match.end():body_end]
-            for name in re.findall(rb"/([A-Za-z0-9]+)", named.group(1)):
-                if name in (b"FlateDecode", b"Fl"):
-                    body = self._unpacked(body)
-                elif name in (b"ASCIIHexDecode", b"AHx"):
-                    hexed = re.sub(rb"\s", b"", body).split(b">")[0]
-                    body = binascii.unhexlify(hexed + b"0" * (len(hexed) % 2))
-                elif name in (b"ASCII85Decode", b"A85"):
-                    body = base64.a85decode(re.sub(rb"\s", b"", body).split(b"~>")[0])
-                elif name in (b"DCTDecode", b"DCT", b"JPXDecode", b"CCITTFaxDecode", b"CCF", b"JBIG2Decode"):
-                    break  # a picture's own code: its bytes were read with the rest
-                else:
+            token, at = word.group(), word.end()
+            if token == b"(":
+                at = _pdf_string_end(data, at)
+            elif token == b"<<":
+                opened.append(word.start())
+                if len(opened) > 64:
                     raise _Unreadable
-            self.scan(path, _where(inside, f"stream {n}"), body)
+            elif token == b">>":
+                if not opened:
+                    raise _Unreadable
+                start = opened.pop()
+                if not opened:
+                    last = (start, word.end())
+            elif token == b"<":
+                close = data.find(b">", at)
+                if close < 0:
+                    raise _Unreadable
+                at = close + 1
+            elif token == b"%":
+                line_end = _PDF_LINE_END.search(data, at)
+                at = line_end.end() if line_end else len(data)
+            elif token == b"endstream":
+                raise _Unreadable  # a stream's end with no stream before it
+            else:  # the word "stream": its dictionary must stand right before it
+                if opened or last is None or data[last[1]:word.start()].strip():
+                    raise _Unreadable
+                self.on_time()
+                n += 1
+                body, at = self._pdf_stream(data, data[last[0] + 2:last[1] - 2], at)
+                last = None
+                self.scan(path, _where(inside, f"stream {n}"), body)
+
+    def _pdf_stream(self, data: bytes, dictionary: bytes, start: int) -> tuple[bytes, int]:
+        """One stream's bytes, decoded, and where reading goes on after it. Refused when its end, its
+        length or its filters cannot be read."""
+        top = _pdf_top_level(dictionary)
+        length = re.search(rb"/Length\s+(\d+)(\s+\d+\s+R)?", top)
+        if length and not length.group(2):
+            body = data[start:start + int(length.group(1))]
+            close = _PDF_STREAM_END.match(data, start + int(length.group(1)))
+            if len(body) != int(length.group(1)) or not close:
+                raise _Unreadable
+            after = close.end()
+        else:
+            close_at = data.find(b"endstream", start)
+            if close_at < 0:
+                raise _Unreadable
+            body, after = data[start:close_at], close_at + len(b"endstream")
+        if b"/Filter" not in top:
+            return body, after
+        named = re.search(rb"/Filter\s*(\[[^\]]*\]|/[A-Za-z0-9]+)", top)
+        if not named or not re.fullmatch(rb"\[?(\s*/[A-Za-z0-9]+)*\s*\]?", named.group(1)):
+            raise _Unreadable  # a filter given another way (such as "5 0 R") cannot be read here
+        for name in re.findall(rb"/([A-Za-z0-9]+)", named.group(1)):
+            if name in (b"FlateDecode", b"Fl"):
+                body = self._unpacked(body)
+            elif name in (b"ASCIIHexDecode", b"AHx"):
+                hexed = re.sub(rb"\s", b"", body).split(b">")[0]
+                body = binascii.unhexlify(hexed + b"0" * (len(hexed) % 2))
+            elif name in (b"ASCII85Decode", b"A85"):
+                body = base64.a85decode(re.sub(rb"\s", b"", body).split(b"~>")[0])
+            elif name in (b"DCTDecode", b"DCT", b"JPXDecode", b"CCITTFaxDecode", b"CCF", b"JBIG2Decode"):
+                break  # a picture's own code: its bytes were read with the rest
+            else:
+                raise _Unreadable
+        return body, after
 
     def _png(self, path: str, inside: str, data: bytes) -> None:
-        at, pixels, n = 8, [], 0
+        at, pixels, frames, n = 8, [], [], 0
         first = True
-        while True:
+        for _ in range(MOST_PARTS):
             (length,) = struct.unpack(">I", data[at:at + 4])
             kind, body = data[at + 4:at + 8], data[at + 8:at + 8 + length]
             (crc,) = struct.unpack(">I", data[at + 8 + length:at + 12 + length])
             if len(body) != length or zlib.crc32(kind + body) != crc or (first and kind != b"IHDR"):
                 raise _Unreadable
+            if kind not in _PNG_CHUNKS:
+                raise _Unreadable  # a chunk Joyfillia does not know may hold anything
             first, at = False, at + 12 + length
             if kind == b"IDAT":
                 pixels.append(body)
+            elif kind == b"fcTL":
+                frames.append([])
+            elif kind == b"fdAT":
+                if not frames:
+                    raise _Unreadable
+                frames[-1].append(body[4:])
             elif kind in (b"zTXt", b"iCCP"):
                 n += 1
                 self.scan(path, _where(inside, f"{kind.decode()} {n}"), self._unpacked(body[body.index(b"\0") + 2:]))
@@ -406,26 +581,32 @@ class _Run:
                     self.scan(path, _where(inside, f"iTXt {n}"), self._unpacked(rest[rest.index(b"\0") + 1:]))
             elif kind == b"IEND":
                 break
+        else:
+            raise _Unreadable
         if at != len(data) or not pixels:
             raise _Unreadable
         self.scan(path, _where(inside, "pixels"), self._unpacked(b"".join(pixels)))
+        for number, frame in enumerate(frames, 1):
+            if frame:
+                self.scan(path, _where(inside, f"frame {number}"), self._unpacked(b"".join(frame)))
 
     def _gif(self, path: str, inside: str, data: bytes) -> None:
         flags = data[10]
         at = 13 + (3 * 2 ** ((flags & 7) + 1) if flags & 0x80 else 0)
         said = []
+        parts = [0]
         while True:
             block = data[at]
             if block == 0x3B:
                 at += 1
                 break
             if block == 0x21:
-                at, words = _sub_blocks(data, at + 2)
+                at, words = _sub_blocks(data, at + 2, parts)
                 said.append(words)
             elif block == 0x2C:
                 local = data[at + 9]
                 at += 10 + (3 * 2 ** ((local & 7) + 1) if local & 0x80 else 0) + 1
-                at, _ = _sub_blocks(data, at)
+                at, _ = _sub_blocks(data, at, parts)
             else:
                 raise _Unreadable
         if at != len(data):
@@ -434,8 +615,75 @@ class _Run:
             self.scan(path, _where(inside, "words"), b"\n".join(said))
 
 
-class _Unreadable(Exception):
-    """This file cannot be checked to its end."""
+_PDF_NEXT = re.compile(rb"\(|<<|>>|<|%|(?<![A-Za-z0-9])endstream(?![A-Za-z0-9])|(?<![A-Za-z0-9])stream(?:\r\n|\n|\r)")
+_PDF_STRING = re.compile(rb"[()\\]")
+_PDF_INNER = re.compile(rb"\(|<<|>>|<")
+_PDF_LINE_END = re.compile(rb"[\r\n]")
+_PDF_STREAM_END = re.compile(rb"[\r\n \t]{0,4}endstream")
+_PNG_CHUNKS = frozenset(
+    {b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"cHRM", b"gAMA", b"iCCP", b"sBIT", b"sRGB", b"cICP", b"mDCV",
+     b"cLLI", b"tEXt", b"zTXt", b"iTXt", b"bKGD", b"hIST", b"pHYs", b"sPLT", b"eXIf", b"tIME", b"acTL", b"fcTL",
+     b"fdAT"}
+)
+"""The PNG chunks Joyfillia reads: each is either plain bytes, read with the rest, or opened here."""
+
+
+def _pdf_string_end(data: bytes, at: int) -> int:
+    """Where a PDF string that opened just before `at` closes: brackets nest, a backslash escapes."""
+    depth = 1
+    for _ in range(MOST_PARTS):
+        sign = _PDF_STRING.search(data, at)
+        if not sign:
+            raise _Unreadable
+        if data[sign.start()] == 0x5C:
+            at = sign.start() + 2
+            continue
+        depth += 1 if data[sign.start()] == 0x28 else -1
+        at = sign.end()
+        if depth == 0:
+            return at
+    raise _Unreadable
+
+
+def _pdf_top_level(dictionary: bytes) -> bytes:
+    """A dictionary's own words: its strings, hex strings and inner dictionaries left out."""
+    kept, at, depth = [], 0, 0
+    while True:
+        sign = _PDF_INNER.search(dictionary, at)
+        if not sign:
+            if depth == 0:
+                kept.append(dictionary[at:])
+            return b" ".join(kept)
+        if depth == 0:
+            kept.append(dictionary[at:sign.start()])
+        token, at = sign.group(), sign.end()
+        if token == b"(":
+            at = _pdf_string_end(dictionary, at)
+        elif token == b"<<":
+            depth += 1
+        elif token == b">>":
+            depth -= 1
+            if depth < 0:
+                raise _Unreadable
+        else:
+            close = dictionary.find(b">", at)
+            if close < 0:
+                raise _Unreadable
+            at = close + 1
+
+
+def _every_byte_listed(data: bytes, archive: zipfile.ZipFile) -> None:
+    """Refuses a zip that holds bytes its own list does not name: anything could hide there."""
+    at = 0
+    for member in sorted(archive.infolist(), key=lambda m: m.header_offset):
+        if member.header_offset != at or data[at:at + 4] != b"PK\x03\x04":
+            raise _Unreadable
+        name_length, extra_length = struct.unpack("<HH", data[at + 26:at + 30])
+        at += 30 + name_length + extra_length + member.compress_size
+        if member.flag_bits & 0x8:  # the sizes follow the data
+            at += 16 if data[at:at + 4] == b"PK\x07\x08" else 12
+    if at != archive.start_dir:
+        raise _Unreadable
 
 
 def _where(inside: str, part: str) -> str:
@@ -467,9 +715,12 @@ def _text(data: bytes) -> str | None:
     return text if not data.startswith(b"\xef\xbb\xbf") else data.decode("utf-8")
 
 
-def _sub_blocks(data: bytes, at: int) -> tuple[int, bytes]:
+def _sub_blocks(data: bytes, at: int, parts: list[int]) -> tuple[int, bytes]:
     words = []
     while True:
+        parts[0] += 1
+        if parts[0] > MOST_PARTS:
+            raise _Unreadable
         size = data[at]
         if size == 0:
             return at + 1, b"".join(words)
@@ -477,14 +728,18 @@ def _sub_blocks(data: bytes, at: int) -> tuple[int, bytes]:
         at += 1 + size
 
 
+_JPEG_MARKER = re.compile(rb"\xff+(?=[^\x00\xff])")
+_JPEG_CODED_END = re.compile(rb"\xff+(?![\x00\xd0-\xd7\xff])")
+
+
 def _jpeg(data: bytes) -> None:
     """Reads a JPEG's segments to its end mark; refuses it when anything follows."""
     at = 2
-    while True:
-        if data[at] != 0xFF:
+    for _ in range(MOST_PARTS):
+        marker_at = _JPEG_MARKER.match(data, at)
+        if not marker_at:
             raise _Unreadable
-        while data[at] == 0xFF:
-            at += 1
+        at = marker_at.end()
         marker = data[at]
         at += 1
         if marker == 0xD9:
@@ -496,13 +751,12 @@ def _jpeg(data: bytes) -> None:
             raise _Unreadable
         at += length
         if marker == 0xDA:  # the picture's coded data runs to the next marker that is not a restart
-            while True:
-                at = data.index(b"\xff", at)
-                following = data[at + 1]
-                if following == 0x00 or 0xD0 <= following <= 0xD7 or following == 0xFF:
-                    at += 1 if following == 0xFF else 2
-                    continue
-                break
+            coded_end = _JPEG_CODED_END.search(data, at)
+            if not coded_end:
+                raise _Unreadable
+            at = coded_end.start()
+    else:
+        raise _Unreadable
     if at != len(data):
         raise _Unreadable
 
@@ -512,7 +766,9 @@ def _webp(data: bytes) -> None:
     if size + 8 != len(data):
         raise _Unreadable
     at = 12
-    while at < len(data):
+    for _ in range(MOST_PARTS):
+        if at >= len(data):
+            break
         (length,) = struct.unpack("<I", data[at + 4:at + 8])
         at += 8 + length + (length & 1)
     if at != len(data):
@@ -524,7 +780,10 @@ def _webp(data: bytes) -> None:
 
 def _linked(path: str, about: os.stat_result) -> bool:
     """Whether `path` leads elsewhere: a link, a junction, or any reparse point on Windows."""
-    if stat.S_ISLNK(about.st_mode) or os.path.isjunction(path):
+    if stat.S_ISLNK(about.st_mode):
+        return True
+    junction = getattr(os.path, "isjunction", None)  # Python 3.12 on; before, the attribute below says it
+    if junction is not None and junction(path):
         return True
     return bool(getattr(about, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
 
@@ -550,7 +809,7 @@ def _chosen(base: str, name: object) -> str:
 
 def _read(path: str, about: os.stat_result, room: int) -> bytes | None:
     """The file's bytes, read once, or None when it is not the plain file it was a moment ago."""
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         handle = os.open(path, flags)
     except OSError:
@@ -585,7 +844,7 @@ def _same_folder(path: str, parent: tuple[int, int] | None) -> bool:
 
 def pack(
     folder: str | os.PathLike,
-    chosen: Iterable[str] | None = None,
+    chosen: str | Iterable[str] | None = None,
     *,
     vault_match: VaultMatch | None = None,
     waived: Iterable[str] = (),
@@ -602,6 +861,8 @@ def pack(
         raise ValueError("That folder is not there.") from None
     if _linked(base, about) or not stat.S_ISDIR(about.st_mode):
         raise ValueError("Say which folder.")
+    if isinstance(chosen, str):
+        chosen = [chosen]
     names = sorted({_chosen(base, name) for name in chosen}) if chosen is not None else [""]
 
     run = _Run(vault_match)
@@ -662,20 +923,25 @@ def pack(
 
     # The check reads the packed bytes back: what it checks is what is sent.
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        for member in archive.infolist():
-            shown = run.name(member.filename)
-            if _env_file(member.filename):
-                run.add(shown, "", 0, "env-file")
-            run.check(shown, "", archive.read(member))
+        try:
+            for member in archive.infolist():
+                shown = run.name(member.filename)
+                if _env_file(member.filename):
+                    run.add(shown, "", 0, "env-file")
+                run.check(shown, "", archive.read(member))
+        except _TooSlow:
+            run.findings.append(Finding("", "", 0, "too-slow", False, "too-slow"))
 
     let_through = set(waived)
-    findings = tuple(f for f in run.findings if not (f.waivable and f.id in let_through))
+    findings = [f for f in run.findings if not (f.waivable and f.id in let_through)]
+    if run.many:
+        findings.append(Finding("", "", 0, "many", False, "many"))
     logger.info(
         "key check: %d files, %d bytes, %d findings %s, %d let through",
         len(files), size, len(findings), dict(sorted(Counter(f.kind for f in findings).items())),
-        len(run.findings) - len(findings),
+        len(run.findings) - len(findings) + (1 if run.many else 0),
     )
-    return Packed(findings, None if findings else data, len(files), size)
+    return Packed(tuple(findings), None if findings else data, len(files), size)
 
 
 class _Full(Exception):
@@ -689,8 +955,13 @@ def unpacked(data: bytes) -> dict[str, bytes]:
 
 
 def check_text(name: str, text: str, vault_match: VaultMatch | None = None) -> tuple[Finding, ...]:
-    """The findings in a text that is not a file, such as log lines before they are shown and copied."""
+    """The findings in a text that is not a file, such as log lines before they are shown and copied.
+    A text too slow to check gives one finding that says so."""
     run = _Run(vault_match)
-    run.scan(name, "", text.encode("utf-8", "surrogateescape"), text)
+    try:
+        run.scan(name, "", text.encode("utf-8", "surrogatepass"), text)
+    except _TooSlow:
+        return (*run.findings, Finding(name, "", 0, "too-slow", False, "too-slow"))
+    if run.many:
+        return (*run.findings, Finding(name, "", 0, "many", False, "many"))
     return tuple(run.findings)
-
