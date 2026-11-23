@@ -62,7 +62,14 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase stands as written: owner `inbox.py`, the files and the check are not departed from. Where the plan is silent:
+
+- **Interface for the phases after mine** (12a the screen, 6 Loops, 7 keys, 10b apps): `Inbox(store, *, board=None, labels=None, now=utc_now)` with `add_note(kind, line, link="", agent="")`, `mark_read(note_id)`, `look(today_from, waiting_agents=())` (the three sections with counts) and `forget()`. One pure rule, `section(kind, answered=...)`, says where anything belongs. `NOTE_KINDS` is the shared list of note kinds. A note's `link` is an address inside the app (starts with one `/`), never an outside address. The two doors are `GET /inbox` and `POST /inbox/notes/{id}/read`; no door makes a note (only add-on code does).
+- **Reads what exists:** waiting requests from `Books`, used-up Budgets from `budget.reached` over the day's spending, what Missions ask from `MissionBooks` (the rule of `asksOf` in `missions/model.ts`, moved here). "Agents waiting" is the engine's session state, which the add-on's store does not hold: the screen passes those Agents' names in (`waiting_agent`), and one that already has a waiting request is not listed twice.
+- **Done:** answered requests, finished Missions, and notes once read, each kept 30 days from when it ended (a read note: from when it was read). Unread notes stay in For your info; the table is capped so a runaway Loop cannot fill it.
+- **The router seam:** `dashboard/inbox_api.py` has `make_router(...)` and is loaded through the add-on's package by `_part("dashboard.inbox_api")`; `plugin_api.py` gets one block with one line.
+- **Not buildable as written:** "every door refuses a caller below Medium, as 031's routes do". 031 is not on `main`, so there is no such check to join. My doors sit behind the gateway's credentials like every other door. Debt: the orchestrator adds the Medium check to every new door when 031 merges.
+
 
 ## Report
 
