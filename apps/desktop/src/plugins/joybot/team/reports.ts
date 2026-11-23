@@ -146,6 +146,11 @@ export function useTeamReports(): TeamReports[] {
   )
 }
 
+/** The fence lines of the reports the add-on sent or is sending, in every team at work. */
+export function sentFences(teams: readonly TeamReports[]): ReadonlySet<string> {
+  return new Set(teams.flatMap(team => team.reports.flatMap(report => (report.fence ? [report.fence] : []))))
+}
+
 /** How many reports of that team wait to reach the Boss: by itself, or by the Owner's click. */
 export function waitingOf(team: TeamReports | undefined): number {
   return team ? team.reports.filter(report => report.reports && (report.state === 'waiting' || report.state === 'unsure')).length : 0

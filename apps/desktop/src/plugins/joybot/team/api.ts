@@ -98,6 +98,8 @@ export interface TeamReport {
   reports: boolean
   /** How many files changed in its copy. */
   files: number
+  /** The fence line it was sent in, once claimed: how the conversation knows a message is this report. */
+  fence?: null | string
 }
 
 /** A team at work with its workers' reports, as the watcher sees it. Never a worker's words. */
@@ -122,7 +124,16 @@ interface WireTeamReports {
   budget_reached: boolean
   cap: { used: number; most: number; free_at: null | string }
   workers?: Array<{ position: number; reports: boolean }>
-  reports: Array<{ board_id: string; position: number; agent: string; title: string; state: ReportState; reports: boolean; files: number }>
+  reports: Array<{
+    board_id: string
+    position: number
+    agent: string
+    title: string
+    state: ReportState
+    reports: boolean
+    files: number
+    fence?: null | string
+  }>
 }
 
 export function toTeamReports(wire: WireTeamReports): TeamReports {
@@ -141,7 +152,8 @@ export function toTeamReports(wire: WireTeamReports): TeamReports {
       title: one.title,
       state: one.state,
       reports: one.reports,
-      files: one.files
+      files: one.files,
+      fence: one.fence ?? null
     }))
   }
 }

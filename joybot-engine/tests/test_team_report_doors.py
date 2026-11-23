@@ -107,7 +107,8 @@ def test_a_reports_words_change_no_switch(client, home, cakes, kb, conn):
 
     text = client.post(f"/teams/1/reports/{board_id}/claim", json={"by": "owner"}).json()["text"]
 
-    assert text.count(reports.FENCE) == 2
+    fence = next(line for line in text.splitlines() if line.startswith(reports.FENCE))
+    assert [line for line in text.splitlines() if line == fence] == [fence, fence]
     team = team_reports(client)
     assert team["acts_by_itself"] is False and team["cap"]["most"] == 6
 

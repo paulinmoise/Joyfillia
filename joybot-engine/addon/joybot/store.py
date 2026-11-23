@@ -449,9 +449,17 @@ _SCHEMA = (
             state TEXT NOT NULL CHECK (state IN ('waiting', 'unreadable', 'sending', 'unsure', 'sent')),
             seen_at TEXT NOT NULL,
             claimed_at TEXT,
-            claimed_by TEXT CHECK (claimed_by IN ('boss', 'owner'))
+            claimed_by TEXT CHECK (claimed_by IN ('boss', 'owner')),
+            files TEXT NOT NULL DEFAULT 'null',
+            fence TEXT,
+            unsure INTEGER NOT NULL DEFAULT 0
         )
         """,
+        # The files changed, read once when the report is first kept (JSON; null: could not be read); the
+        # fence its words were sent in, once it was claimed; whether it may have gone once (review 076).
+        _NewColumn("team_reports", "files", "TEXT NOT NULL DEFAULT 'null'"),
+        _NewColumn("team_reports", "fence", "TEXT"),
+        _NewColumn("team_reports", "unsure", "INTEGER NOT NULL DEFAULT 0"),
         "CREATE INDEX IF NOT EXISTS team_reports_by_mission ON team_reports (mission_id, claimed_by, claimed_at)",
     ),
 )
