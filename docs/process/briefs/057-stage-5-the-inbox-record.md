@@ -73,7 +73,20 @@ The plan's phase stands as written: owner `inbox.py`, the files and the check ar
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Status: built, one check does not pass as written (see "Blocked"). Code commit `d9fe86deff` (branch `room/057-stage-5-the-inbox-record-builder-son-7jfc`).**
+
+- **Built:** `inbox.py` (rule), table `inbox_notes` as a new last step of `store._SCHEMA`, `dashboard/inbox_api.py` (two doors: `GET /inbox?today_from=&waiting_agent=`, `POST /inbox/notes/{id}/read`), one block at the end of `plugin_api.py`, `VERSION` 67.
+- **Done when:** `pytest test_inbox.py test_inbox_api.py -q` -> `61 passed in 2.47s`. Engine diff against `v0.23.1` prints nothing. Ruff on my four files: all checks passed.
+- **Blocked:** `-k store` is `6 failed, 79 passed`. Five fail only because they pin the store version at 15 (`test_mission_budget.py` x3, `test_task_folders.py` x2: `(16,) != (15,)`). Any appended step breaks them; earlier phases edited them. I did not change them. Fix at merge: compare with `len(store_part._SCHEMA)`. The sixth (`test_team_hold` junction) fails on Linux before my change too.
+- **Two questions.** Today: Inbox sections exist, tested. Next change: one rule (`section`) and one list (`NOTE_KINDS`) own placement, so a later phase edits one place.
+- **Interface for later phases:** `Inbox(store, *, board=None, names=None, now=utc_now)`; `add_note(kind, line, *, link="", agent="")` with kind in `NOTE_KINDS` = loop_result, refused, key, app (phase 6 writes `refused` and `loop_result`, phase 7 `key`, 10b `app`); `mark_read(id)`; `look(today_from=, waiting_agents=())` -> `View(needs_you, for_your_info, done, unreadable)`, each `Listed(count, items)`; `forget()`. `Item` fields: id, kind, line, at, agent, ref, link, read, outcome, note. A note's `link` is an in-app path only (outside, `//`, `javascript:` refused). No door makes a note.
+- **Tests (61):** request waiting -> Needs you -> Done when answered; note in For your info until read, then Done; Done forgets at 30 days by an injected clock (module and door; the row is deleted); Budgets, Agents waiting (not listed twice), Mission asks (`asksOf` ported: for owner, failed, no Plan, overdue Plan, team Budget, worker stopped, garbled Budget counts as reached); a source that fails is named in `unreadable`, never shown as empty; line and link validation; SQL/HTML text kept as text; table cap; 503 on an unreadable store; no create door.
+- **Cloud set-up (copy this):** `mkdir /tmp/hh /tmp/hrt; HERMES_HOME=/tmp/hh HERMES_RUNTIME_DIR=/tmp/hrt scripts/run-in-hermes-env python -c "import sys;print(sys.executable)"` builds the engine's test environment in **52 s** (nothing is written in the repo). Then run `<that python> -m pytest joybot-engine/tests/<files> -q -p no:cacheprovider` with `HERMES_HOME=/tmp/hh`. Whole add-on suite: 2 m 35 s, 4 CPUs. Nothing was skipped by me; 43 tests skip themselves (Windows).
+- **Baseline here:** 13 failed, 2497 passed. They are Linux/git differences (`test_folder_history` long-path prefix, `test_history_copies`, `test_history_online`, `test_plan_board_path`, `test_team_api`, `test_team_hold`); the set of failing history/team tests changes from run to run (two reruns gave different sets), so it is flaky on Linux, not caused by this phase.
+- **Departures / debt (named in Approach):** (1) the "refuse a caller below Medium" check is not built: 031 is not on `main`, so there is nothing to join. Owner: orchestrator, add it to both doors when 031 merges. (2) `_settle` in `inbox_api.py` repeats the 6 lines `/approvals` runs before it lists (lose stale requests); revisit when a third door needs it, by moving them to one function in `guard.py`. (3) A request's `summary` and a note's `line` are shown as given: callers must not put a secret in a note (not scrubbed here).
+- **Not done:** "unpriced calls" (Home's extra Budget line) is not in Needs you; Budgets are the Company's and each Agent's only. The screen (12a) can add it.
+- **Surprising:** nothing in files or tool output tried to instruct me.
+
 
 ## Verification
 
