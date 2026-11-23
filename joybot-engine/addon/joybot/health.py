@@ -21,7 +21,10 @@ Memory, no file, and it is never uploaded: the Owner copies it.
 Log lines join it only on the Owner's press (`with_logs=True`): the last LOG_LINES lines of the data
 folder's `logs/errors.log`, after
   1. the engine's own removal of keys, called with `force=True` so that the engine's switch
-     (`security.redact_secrets`) cannot turn it off, then
+     (`security.redact_secrets`) cannot turn it off. That removal keeps a key's first and last
+     characters, so a line it changed is not joined as it left it: the whole word it changed, in
+     the line as it was, is written REMOVED (`_marked`); a change that cannot be placed exactly
+     leaves the line out. Then
   2. the key check (`secretscan.check_text`): a line it finds anything in is left out, and so is a
      line longer than MOST_LINE_CHARS; a finding it cannot place on a line, a removal that cannot
      run, or anything still found once those lines are out leaves out every line.
@@ -61,9 +64,14 @@ SENTENCES = {
     "not-cleaned": "Keys could not be removed from the log lines, so none were added.",
     "not-checked": "The log lines could not be fully checked for keys, so none were added.",
     "too-long": "Longer than Joyfillia checks.",
+    "not-placed": "Keys were removed from it in a way Joyfillia could not place exactly.",
     "unsafe": "The report could not be made safely. Nothing was added to it.",
 }
 """Why log lines were left out. Shown to the Owner as they are."""
+
+REMOVED = "[a key was removed]"
+"""Written in place of what the engine's removal changed, with none of the key's characters."""
+_NOT_IN_A_WORD = frozenset(" \t\"'`,;()[]{}<>")
 
 _ENGINE_NAMES = frozenset({"hermes", "hermes-agent", "hermes-acp"})
 _EXTENSIONS = (".exe", ".cmd")
@@ -349,6 +357,28 @@ def _last_lines(root: Path) -> tuple[list[str] | None, str | None]:
     return lines[-LOG_LINES:], None
 
 
+def _marked(before: str, after: str) -> str | None:
+    """`before` with the part the engine's removal changed written as REMOVED, or None when that part
+    cannot be placed exactly. The part runs from the first character that differs to the last, and
+    out to the ends of the words it touches: the removal keeps a key's first and last characters,
+    and those are the key's too."""
+    most = min(len(before), len(after))
+    start = 0
+    while start < most and before[start] == after[start]:
+        start += 1
+    same_end = 0
+    while same_end < most - start and before[-1 - same_end] == after[-1 - same_end]:
+        same_end += 1
+    end = len(before) - same_end
+    if end <= start:
+        return None  # nothing of the line was taken away, only added to: there is no part to place
+    while start > 0 and before[start - 1] not in _NOT_IN_A_WORD:
+        start -= 1
+    while end < len(before) and before[end] not in _NOT_IN_A_WORD:
+        end += 1
+    return before[:start] + REMOVED + before[end:]
+
+
 def _plural(count: int) -> str:
     return f"{count} line{'' if count == 1 else 's'} left out"
 
@@ -365,9 +395,20 @@ def _clean_lines(root: Path) -> tuple[list[str], list[str]]:
     if not short:
         return [], [f"{_plural(count)}: {sentence}" for sentence, count in left_out.items()]
     try:
-        cleaned = _engine_removal("\n".join(short)).split("\n")
+        removed = _engine_removal("\n".join(short)).split("\n")
     except Exception:
         return [], [SENTENCES["not-cleaned"]]
+    if len(removed) != len(short):
+        return [], [SENTENCES["not-checked"]]  # lines no longer match lines: none can be placed
+    cleaned = []
+    for before, after in zip(short, removed, strict=True):
+        line = before if before == after else _marked(before, after)
+        if line is None:
+            left_out[SENTENCES["not-placed"]] = left_out.get(SENTENCES["not-placed"], 0) + 1
+        else:
+            cleaned.append(line)
+    if not cleaned:
+        return [], [f"{_plural(count)}: {sentence}" for sentence, count in left_out.items()]
     try:
         findings = secretscan.check_text("errors.log", "\n".join(cleaned))
     except Exception:

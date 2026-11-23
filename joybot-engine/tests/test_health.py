@@ -286,3 +286,66 @@ def test_the_door_gives_the_report_and_log_lines_only_when_asked(api, data, monk
     assert "WARNING seen" not in without["text"] and without["log_lines"] == 0
     assert "WARNING seen" in with_logs["text"]
     assert key not in without["text"] + with_logs["text"] + " ".join(with_logs["left_out"])
+
+
+# ── no part of a key reaches the report (ruling of the orchestrator, brief 110) ──
+
+
+def _removal_on(data, monkeypatch):
+    pass
+
+
+def _removal_off_in_config(data, monkeypatch):
+    switch_redaction_off(data, monkeypatch)
+
+
+def _removal_does_nothing(data, monkeypatch):
+    monkeypatch.setattr(health, "_engine_removal", lambda text: text)
+
+
+@pytest.mark.parametrize("removal", [_removal_on, _removal_off_in_config, _removal_does_nothing], ids=["on", "off", "nothing"])
+def test_no_end_of_a_planted_key_is_in_the_report(data, monkeypatch, removal):
+    removal(data, monkeypatch)
+    write_log(data, ["WARNING start", "WARNING end"])
+    baseline = health.make_report(data, with_logs=True).text
+    key = made_up_key()
+    while key[-4:] in baseline or key[-4:].lower() in baseline.lower():
+        key = made_up_key()
+    write_log(data, ["WARNING start", f"ERROR call failed with {key} after 3 tries", "WARNING end"])
+
+    text = health.make_report(data, with_logs=True).text
+
+    assert key[:6] not in text
+    assert key[-4:] not in text
+    assert "WARNING start" in text and "WARNING end" in text
+
+
+def test_a_removed_key_is_written_as_plain_words(data):
+    key = made_up_key()
+    write_log(data, [f"ERROR call failed with {key} after 3 tries"])
+
+    report = health.make_report(data, with_logs=True)
+
+    assert "ERROR call failed with [a key was removed] after 3 tries" in report.text
+    assert report.log_lines == 1
+
+
+def test_a_line_the_removal_changed_in_a_way_that_cannot_be_placed_is_left_out(data, monkeypatch):
+    monkeypatch.setattr(health, "_engine_removal", lambda text: text.replace("WARNING b", "WARNING b "))
+    write_log(data, ["WARNING a", "WARNING b", "WARNING c"])
+
+    report = health.make_report(data, with_logs=True)
+
+    assert report.log_lines == 2
+    assert "WARNING b" not in report.text
+    assert report.left_out == ("1 line left out: " + health.SENTENCES["not-placed"],)
+
+
+def test_lines_are_all_left_out_when_the_removal_changes_their_count(data, monkeypatch):
+    monkeypatch.setattr(health, "_engine_removal", lambda text: text.replace("\n", " ", 1))
+    write_log(data, ["WARNING a", "WARNING b"])
+
+    report = health.make_report(data, with_logs=True)
+
+    assert report.log_lines == 0
+    assert report.left_out == (health.SENTENCES["not-checked"],)
