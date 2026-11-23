@@ -435,6 +435,25 @@ _SCHEMA = (
     # 15: a mark that a team was started with a Budget of its own (brief 027). It tells a Budget that
     # was kept and then garbled or lost, which holds the team's workers, from a Mission made before.
     (_NewColumn("missions", "has_budget", "INTEGER NOT NULL DEFAULT 0"),),
+    # 16: reports, and the Boss acting on them (brief 039). Whether the Boss acts on its workers' reports
+    # by itself (off for a team made before), whether each worker reports at all, and each report, kept
+    # once with when it was claimed, so none is sent twice and the cap of 6 an hour outlives a restart.
+    (
+        _NewColumn("missions", "acts_by_itself", "INTEGER NOT NULL DEFAULT 0"),
+        _NewColumn("mission_tasks", "reports", "INTEGER NOT NULL DEFAULT 1"),
+        """
+        CREATE TABLE IF NOT EXISTS team_reports (
+            board_id TEXT PRIMARY KEY,
+            mission_id INTEGER NOT NULL,
+            position INTEGER NOT NULL,
+            state TEXT NOT NULL CHECK (state IN ('waiting', 'unreadable', 'sending', 'unsure', 'sent')),
+            seen_at TEXT NOT NULL,
+            claimed_at TEXT,
+            claimed_by TEXT CHECK (claimed_by IN ('boss', 'owner'))
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS team_reports_by_mission ON team_reports (mission_id, claimed_by, claimed_at)",
+    ),
 )
 
 _COLUMNS = (
