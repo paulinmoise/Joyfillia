@@ -11,6 +11,7 @@ import { library } from '../i18n/en/library'
 import { plugins } from '../i18n/en/plugins'
 import { roadmap } from '../i18n/en/roadmap'
 import { PluginsIcon } from '../plugins/PluginsIcon'
+import { OutOfSightBoxes, PluginsButton } from '../plugins/PluginTabs'
 import { cn } from '../ui/cn'
 import {
   IconBook,
@@ -27,6 +28,7 @@ import {
 } from '../ui/components/icons'
 
 import { setBarSlot } from './barSlot'
+import type { Tool as PanelTool } from './ToolPanel'
 
 const text = t.shell.bar
 const HOME = '/home'
@@ -49,13 +51,13 @@ export type PreviewSize = 'desktop' | 'phone' | 'tablet'
 /** The tools beside the conversation on screen, as the bar offers them. One is shown at a time. */
 export interface BarTools {
   /** The tool the panel shows now, if it shows one. */
-  shown: 'files' | 'preview' | 'terminal' | null
+  shown: PanelTool | null
   /** How many pages there are to preview. The Preview button is shown only when there is one. */
   previews: number
   /** Whether the conversation is in a Workspace: only then are there files to show. */
   files: boolean
   /** Show that tool, or fold the panel away when it is the one showing. */
-  onShow: (tool: 'files' | 'preview' | 'terminal') => void
+  onShow: (tool: PanelTool) => void
 }
 
 /** The Session on screen, as the bar names it. */
@@ -186,8 +188,12 @@ export function Bar({
             <Tool icon={<IconFolder size={17} />} label={text.tools.files} on={tools.shown === 'files'} onClick={() => tools.onShow('files')} />
           )}
           <Tool icon={<IconTerminal size={17} />} label={text.tools.terminal} on={tools.shown === 'terminal'} onClick={() => tools.onShow('terminal')} />
+          {/* Stage 6, phase 5a (brief 125): the Plugins button and its menu. */}
+          <PluginsButton onShow={tools.onShow} shown={tools.shown} />
         </div>
       )}
+      {/* Stage 6, phase 5a: the boxes opened out of sight for an Agent's action, whichever page is open. */}
+      <OutOfSightBoxes />
       {onSearch && (
         <button
           aria-keyshortcuts="Control+K"
