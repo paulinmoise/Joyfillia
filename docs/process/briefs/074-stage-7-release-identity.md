@@ -66,7 +66,14 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan is followed. Where it is silent, and one departure that waits for a yes:
+
+- **Release or not, decided once at build.** `JOYFILLIA_RELEASE=1` makes a release build. `identity.cjs` gives `releaseValues(env)`: for a release, Joyfillia's Name, its Publisher (a placeholder that throws) and the feed address in the file (empty, so it throws too: no feed, no release); for any other build, the test Name `Joyfillia.JoyfilliaTest`, the test Publisher `CN=Joyfillia Test`, no feed. No other setting is read. The build config calls it under markers; the engine's `CLOUDFLARE_R2_PUBLIC_URL` and the GitHub fallback no longer give Joyfillia a feed.
+- **The running app reads the same values from the install stamp**, field `joyfillia` (`release`, `feedBaseUrl`, `packageName`, `publisher`), through one reader in `feed-config.ts`. A stamped build with no such field counts as a release with no feed: updates are refused, never opened (fails closed). Unstamped (dev, tests) is non-release. Phase 2's `backend-env.ts` reads the release flag from the same reader.
+- **Departure, waiting for the orchestrator's yes:** nothing in the plan writes that field into the stamp. It needs two marked lines in `apps/desktop/scripts/write-build-stamp.mjs` (`buildStampPayload` adds `joyfillia: releaseValues(env)`), a test in `write-build-stamp.test.mjs`, and the optional field's type in `apps/desktop/electron/install-stamp.ts`. Until that yes, everything else is built and the stamp lines are not.
+- **The descriptor check** lives in `app-installer.ts` as a strict reader of the small `.appinstaller` grammar (no DOCTYPE, comments, entities beyond the five, prefixes or text), run on every downloaded descriptor before App Installer opens it: root `Uri` equals the address it was fetched from, exactly one `MainPackage`/`MainBundle` with the stamp's Name and Publisher and a `Uri` on the same origin, and nothing else: no `UpdateSettings` either, so Windows never updates by itself around this check (7d's descriptor writer must write none). main.ts wraps `installer.prepare` with it for both strategies; old tests stay as they are.
+- **The scheme** comes from `identity.cjs` (`joyfillia`, `joyfillia-dev` in dev) through `deep-link-protocol.ts`; main.ts, the build config's `protocols` and the Copilot key fragment use it. The relaunch waiter gets the stamp's package Name, so a test build finds itself.
+- **Check script scope:** it loads the config three ways (test build; release with the placeholder, which must fail; release with a stand-in Publisher and feed swapped in memory, which must load), scans every value for the maker's name, repository, publisher and the `hermes` scheme, and greps the main bundle (`dist/electron-main.mjs`, or a dev bundle built to a temp folder) for the `hermes` scheme and the maker's publisher. The main bundle still names the maker elsewhere (About box, portal, bootstrap address): out of 7a, reported.
 
 ## Report
 
