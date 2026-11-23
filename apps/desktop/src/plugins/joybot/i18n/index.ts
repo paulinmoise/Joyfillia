@@ -6,9 +6,10 @@ import { brain } from './en/brain'
 import { hiring } from './en/hiring'
 import { home } from './en/home'
 import { missions } from './en/missions'
+import { prompts } from './en/prompts'
 import { settings } from './en/settings'
 import { setup } from './en/setup'
 import { shell } from './en/shell'
 import { team } from './en/team'
 
-export const t = { accounts, approvals, brain, hiring, home, missions, settings, setup, shell, team } as const
+export const t = { accounts, approvals, brain, hiring, home, missions, prompts, settings, setup, shell, team } as const
