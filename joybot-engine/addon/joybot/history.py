@@ -296,12 +296,54 @@ def _refuse_links_outside(folder: str) -> None:
                 raise ValueError(f"This folder holds a link that leads outside it: {found}. Remove the link, then save again.")
 
 
-def ensure_history(folder: object) -> bool:
+_PLAIN_NAME = re.compile(r"[^\\/:*?\"<>|\[\]!#\x00-\x1f]+")
+
+
+def keep_out(folder: object, name: object) -> bool:
+    """Keep the folder `name`, at the top of `folder`, out of the folder's history: one line in the
+    history's local list of ignored files (`info/exclude`), which is never shared. So Save, Undo all,
+    sharing and the wall for workers all pass it by. Written once. False when the folder's history is
+    not kept by the folder itself: there is nothing to keep it out of yet (`ensure_history` takes it).
+
+    Only a plain folder name is taken: no slash, no pattern, nothing git would read as more."""
+    if not isinstance(name, str) or not _PLAIN_NAME.fullmatch(name) or name.strip(". ") == "" or name != name.strip():
+        raise ValueError("Only a folder at the top of the Workspace's folder can be kept out of its history.")
+    whole = _folder(folder)
+    own = os.path.join(whole, ".git")
+    if os.path.isdir(own) and not os.path.islink(own) and not os.path.isjunction(own):
+        exclude = os.path.join(own, "info", "exclude")
+    elif os.path.isfile(own):
+        # A copy's history lives elsewhere; git says where its list is (shared by all its copies).
+        if not _kept(whole):
+            return False
+        exclude = os.path.join(whole, _text(_run(whole, "rev-parse", "--git-path", "info/exclude")).strip())
+    else:
+        return False
+    if os.path.islink(exclude) or os.path.isjunction(os.path.dirname(exclude)) or os.path.islink(os.path.dirname(exclude)):
+        return False  # a list that leads somewhere else is not this folder's to write
+    line = f"/{name}/"
+    try:
+        with open(exclude, encoding="utf-8") as kept:
+            listed = kept.read()
+    except FileNotFoundError:
+        listed = ""
+    if line in listed.splitlines():
+        return True
+    os.makedirs(os.path.dirname(exclude), exist_ok=True)
+    with open(exclude, "a", encoding="utf-8", newline="\n") as kept:
+        kept.write(("" if not listed or listed.endswith("\n") else "\n") + line + "\n")
+    return True
+
+
+def ensure_history(folder: object, kept_out: tuple[str, ...] | list[str] = ()) -> bool:
     """Give the folder a history if it has none: start one, then a first save of what is there.
-    Returns whether the first save was made now. A folder whose history is already kept is left alone."""
+    Returns whether the first save was made now. A folder whose history is already kept is left alone.
+    The folders named in `kept_out` are kept out of the history before anything is saved."""
     whole = _folder(folder)
     if not _kept(whole):
         _run(whole, "init", "-q")
+    for name in kept_out:
+        keep_out(whole, name)
     if _has_a_save(whole):
         return False
     _refuse_links_outside(whole)

@@ -11,7 +11,8 @@ const repoRoot = resolve(import.meta.dirname, '../../..')
 
 // Evaluate the one identity module in a fresh process. Its CJS cache and the
 // caller's environment must not carry a previous variant into this artifact.
-function productIdentity(source, stamp) {
+// JOYBOT: exported so a test can prove Joyfillia's bundled identity is baked from the stamp (stage 7, 7a).
+export function productIdentity(source, stamp) {
   const variant = stamp.updateMechanism === 'microsoft-store' ? 'store'
     : stamp.payload === 'bootstrap' ? '' : stamp.payload
   if (!['', 'bundled', 'light', 'store'].includes(variant)) {
@@ -22,7 +23,9 @@ function productIdentity(source, stamp) {
     env: { ...process.env, HERMES_DESKTOP_VARIANT: variant, HERMES_PAYLOAD_TAG: stamp.tag || '',
       // Commit builds stamp source='commit-build'; the display name carries
       // the short SHA (see product-identity.cjs). Tagged builds pass ''.
-      HERMES_BUILD_COMMIT: stamp.source === 'commit-build' ? (stamp.commit || '') : '' },
+      HERMES_BUILD_COMMIT: stamp.source === 'commit-build' ? (stamp.commit || '') : '',
+      // JOYBOT: Joyfillia's bundled build is named from its stamp, never from the caller's environment.
+      JOYFILLIA_BUNDLED: stamp.payload === 'bundled' && stamp.joyfillia ? '1' : '' },
     encoding: 'utf8',
   }).trim()
 }

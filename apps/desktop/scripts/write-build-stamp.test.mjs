@@ -139,3 +139,30 @@ test('commit builds retain exact provenance without entering an update channel',
   }
 })
 
+
+// JOYBOT: stage 7, 7a. Joyfillia's own builds carry their release values in the stamp; the
+// running app reads release or not, the feed and the package identity from there only.
+test("Joyfillia's own builds stamp their release values; the engine's variants do not", () => {
+  const source = buildStampPayload(baseStamp, {})
+  assert.deepEqual(source.joyfillia, { release: false, packageName: 'Joyfillia.JoyfilliaTest', publisher: 'CN=Joyfillia Test', feedBaseUrl: '', serviceUrl: '', publicKeys: null })
+
+  const bundled = buildStampPayload(baseStamp, { HERMES_DESKTOP_VARIANT: 'bundled', JOYFILLIA_BUNDLED: '1' }, 'win32', { runtime })
+  assert.equal(bundled.payload, 'bundled')
+  assert.equal(bundled.updateMechanism, 'app-installer')
+  assert.equal(bundled.joyfillia.release, false)
+  assert.equal(bundled.joyfillia.packageName, 'Joyfillia.JoyfilliaTest')
+
+  for (const variant of ['bundled', 'light', 'store']) {
+    const env = { HERMES_DESKTOP_VARIANT: variant, HERMES_PAYLOAD_TAG: variant === 'store' ? 'v1.2.3' : '' }
+    assert.equal(buildStampPayload(baseStamp, env, 'win32', { runtime }).joyfillia, undefined)
+  }
+})
+
+test('a Joyfillia release stamp fails while the Publisher is the placeholder, on every Joyfillia variant', () => {
+  assert.throws(() => buildStampPayload(baseStamp, { JOYFILLIA_RELEASE: '1' }), /placeholder/)
+  assert.throws(
+    () => buildStampPayload(baseStamp, { HERMES_DESKTOP_VARIANT: 'bundled', JOYFILLIA_BUNDLED: '1', JOYFILLIA_RELEASE: '1' }, 'win32', { runtime }),
+    /placeholder/
+  )
+  assert.throws(() => buildStampPayload(baseStamp, { HERMES_DESKTOP_VARIANT: 'bundled', JOYFILLIA_RELEASE: '1' }, 'win32', { runtime }), /engine variant/)
+})

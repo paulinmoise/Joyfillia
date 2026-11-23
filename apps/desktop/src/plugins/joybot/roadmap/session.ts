@@ -4,6 +4,7 @@ import { host } from '@hermes/plugin-sdk'
 
 import { sendToChiefOfStaff, startSession } from '../hermes'
 import { roadmap as words } from '../i18n/en/roadmap'
+import { LimitMet } from '../licence/model'
 import { createSender } from '../send'
 
 import { type Card, roadmapApi } from './api'
@@ -16,8 +17,9 @@ const ID_WAIT_MS = 30_000
 const ID_RETRY_MS = 250
 
 export interface HandDeps {
-  /** Opens a new, empty Session with that Agent in that folder. */
-  start: (agentId: string, folder: string) => void
+  /** Opens a new, empty Session with that Agent in that folder. Gives Free's sentence back when there was
+   *  no room for one more, and then nothing was opened. */
+  start: (agentId: string, folder: string) => Promise<null | string | void> | null | string | void
   /** Sends the words as its first message. Rejects when they did not go; they are then left in its box. */
   send: (text: string) => Promise<void>
   /** The new Session's id once the engine has given it one, or '' when it has not in time. */
@@ -34,7 +36,12 @@ export async function handToSession(
   folder: string,
   deps: HandDeps = defaultHandDeps()
 ): Promise<{ card: Card; sent: boolean }> {
-  deps.start(agentId, folder)
+  const full = await deps.start(agentId, folder)
+
+  if (full) {
+    throw new LimitMet(full)
+  }
+
   let sent = true
 
   try {

@@ -5,6 +5,7 @@ import { faceOf, type JoyAgent } from '../agents'
 import type { Workspace } from '../brain/api'
 import { openSession, startSession, useAgents } from '../hermes'
 import { roadmap as text } from '../i18n/en/roadmap'
+import { LimitMet } from '../licence/model'
 import { type Card, type CardFields, type Column, COLUMNS, PRIORITIES, type Priority, roadmapApi } from '../roadmap/api'
 import { byColumn, DONE_SHOWN, type Filter, needYou } from '../roadmap/model'
 import { handToSession, tidy } from '../roadmap/session'
@@ -287,8 +288,9 @@ function CardDialog({
     try {
       await work()
       onDone()
-    } catch {
-      setError(text.failed)
+    } catch (failure) {
+      // Free's own sentence when there was no room for one more Session.
+      setError(failure instanceof LimitMet ? failure.message : text.failed)
       setBusy(false)
     }
   }

@@ -78,7 +78,13 @@ import {
 import { createBackendConnectionState } from './backend-connection-state'
 import { assertDescriptorStillOwned, forgetFailedDescriptor } from './backend-descriptor-cache'
 import { BackendDialClaims } from './backend-dial-claim'
-import { buildDesktopBackendEnv, profileBackendParentEnv } from './backend-env'
+// JOYBOT: withJoyfilliaOnlineEnv hands the add-on's online service its four values at every engine start.
+import {
+  buildDesktopBackendEnv,
+  profileBackendParentEnv,
+  setJoyfilliaAppVersion,
+  withJoyfilliaOnlineEnv
+} from './backend-env'
 import { isReauthRequiredError, waitForHermesReady } from './backend-health'
 import {
   backendCommandMatches,
@@ -219,7 +225,8 @@ import { liveWindowState, overlayWindowState } from './connection-window-state'
 import { describeCrashReason, installCrashForensics } from './crash-forensics'
 import { adoptServedDashboardToken } from './dashboard-token'
 import { resolveDesktopHermesHome, resolveDesktopUserData } from './data-paths'
-import { registerDeepLinkProtocol as registerDeepLinkProtocolWith } from './deep-link-protocol'
+// JOYBOT: the link scheme is Joyfillia's (stage 7, 7a); deep-link-protocol.ts reads it from identity.cjs.
+import { deepLinkProtocol, deepLinkSchemes, registerDeepLinkProtocol as registerDeepLinkProtocolWith } from './deep-link-protocol'
 import { loadOrCreateInstallationId, sshOwnershipId } from './desktop-installation'
 import { formatDesktopLogLine, formatLogStamp } from './desktop-log-line'
 import {
@@ -648,6 +655,8 @@ import {
 } from './updater-process'
 import { AppInstallerStrategy } from './updater/app-installer'
 import { createChannelAppInstallerStrategy } from './updater/app-installer'
+// JOYBOT: every downloaded descriptor is checked against this build's identity (stage 7, 7a).
+import { withJoyfilliaDescriptorCheck } from './updater/app-installer'
 import { ChannelResolver, type ChannelTarget } from './updater/channel'
 import { inspectRunningChannelApp } from './updater/channel-native'
 import { ChannelStrategy } from './updater/channel-strategy'
@@ -655,7 +664,8 @@ import { verifyPreparedChannelInstaller } from './updater/channel-windows-host'
 import { type CheckoutStrategy, createCheckoutStrategy } from './updater/checkout'
 import { readSourceUpdate, sourceChannelName, type SourceUpdate } from './updater/checkout-source'
 import { ExternalStrategy } from './updater/external'
-import { readUpdatesFeedBaseFromConfig, resolveFeedBaseUrl } from './updater/feed-config'
+// JOYBOT: a release reads its feed only from its stamp (stage 7, 7a).
+import { type JoyfilliaRelease, joyfilliaReleaseFromStamp, resolveJoyfilliaFeedBaseUrl } from './updater/feed-config'
 import { createChannelMacStrategy, createMacStrategy } from './updater/mac-client'
 import { UpdateOperation } from './updater/operation'
 import {
@@ -781,6 +791,8 @@ if (process.env.HERMES_DESKTOP_TMPDIR) {
 
 const DEV_SERVER = process.env.HERMES_DESKTOP_DEV_SERVER
 const IS_PACKAGED = app.isPackaged || Boolean(process.env.HERMES_DESKTOP_IS_PACKAGED)
+// JOYBOT: the version handed to the add-on's online service is the app's own (brief 089), set before any start.
+setJoyfilliaAppVersion(app.getVersion())
 const IS_MAC = process.platform === 'darwin'
 const IS_WINDOWS = process.platform === 'win32'
 const IS_WSL = isWslEnvironment()
@@ -873,8 +885,9 @@ if (IS_WINDOWS) {
   }
 }
 
-// Renderer debugging port. On for dev-server runs (`hgui` / `pnpm run dev`) so
-// the CDP tooling in scripts/ can attach; never for a packaged build — see
+// Renderer debugging port. JOYBOT: on for a dev-server run only when
+// HERMES_DESKTOP_CDP_PORT asks for it (review 032 of brief 031), so the CDP
+// tooling in scripts/ can attach; never for a packaged build — see
 // electron/dev-cdp.ts. Must run before app `ready` like the switches above;
 // Chromium binds it at launch.
 const DEV_CDP = resolveDevCdpPort({ env: process.env, isPackaged: IS_PACKAGED, devServer: DEV_SERVER })
@@ -3518,10 +3531,16 @@ function createNativePackagedStrategy(
       channel: resolveUpdaterChannelFromStamp(),
       light: isLightVariant(),
       feedBaseUrl: resolveDesktopFeedBaseUrl(),
-      installer: {
-        prepare: url => stageAppInstallerFile(url, path.join(app.getPath('userData'), 'updates')),
-        open: file => shell.openPath(file)
-      },
+      // JOYBOT: a descriptor that does not name this build's package, at the feed's own address
+      // and nothing else, is refused before App Installer can open it (stage 7, 7a).
+      installer: withJoyfilliaDescriptorCheck(
+        {
+          prepare: url => stageAppInstallerFile(url, path.join(app.getPath('userData'), 'updates')),
+          open: file => shell.openPath(file)
+        },
+        joyfilliaRelease(),
+        resolveDesktopFeedBaseUrl()
+      ),
       teardownBundledBackend,
       restoreBundledBackend,
       emitUpdateProgress,
@@ -3538,7 +3557,8 @@ function createNativePackagedStrategy(
           // script is staged to a temp dir and resolved absolutely so
           // nothing inherited from the package holds the swap open.
           relaunch: () =>
-            startUpdateRelaunchWaiter(PRODUCT_IDENTITY.msixAppIdWithOrg, process.resourcesPath, rememberLog)
+            // JOYBOT: the package Name this build was made with (a test build has the test Name).
+            startUpdateRelaunchWaiter(joyfilliaRelease().packageName, process.resourcesPath, rememberLog)
         })
     }
 
@@ -3662,13 +3682,19 @@ function resolveCheckoutUpdateStrategy(): CheckoutStrategy {
   })
 }
 
+// JOYBOT: the release values this artifact was stamped with (stage 7, 7a).
+function joyfilliaRelease(): JoyfilliaRelease {
+  return joyfilliaReleaseFromStamp(INSTALL_STAMP)
+}
+
 /**
- * The App Installer feed base URL for a bundled MSIX install: config.yaml's
- * `updates.desktop_feed_base_url`, else Windows' registered App Installer
- * source.
+ * The feed base URL for a bundled install, Windows and the Mac. JOYBOT: a build
+ * stamped release reads only its stamp's feed and ignores config.yaml's
+ * `updates.desktop_feed_base_url`; a non-release build reads that setting, else
+ * Windows' registered App Installer source (stage 7, 7a).
  */
 function resolveDesktopFeedBaseUrl(): string {
-  return resolveFeedBaseUrl(readUpdatesFeedBaseFromConfig(path.join(HERMES_HOME, 'config.yaml')))
+  return resolveJoyfilliaFeedBaseUrl(joyfilliaRelease(), path.join(HERMES_HOME, 'config.yaml'))
 }
 
 /** The updater channel from the baked install stamp ('canary' vs 'stable'). */
@@ -4826,7 +4852,16 @@ function writeDefaultProjectDir(dir) {
 
 const installedRuntimeGate = createInstalledRuntimeGate(process.env, rememberLog)
 
+// JOYBOT: every engine start hands the add-on the same four values for Joyfillia's online service
+// (stage 7, phase 2; brief 089). Some paths below spawn with an empty env (the HERMES_DESKTOP_HERMES
+// launcher, the bootstrap sentinel), so the values are written last, over whatever a path built, in one
+// place: callers use resolveHermesBackend, never resolveHermesBackendPath.
 async function resolveHermesBackend(backendArgs: string[]): Promise<ResolvedHermesBackend> {
+  return withJoyfilliaOnlineEnv(await resolveHermesBackendPath(backendArgs))
+}
+
+// JOYBOT: renamed from resolveHermesBackend; reached only through the wrapper above.
+async function resolveHermesBackendPath(backendArgs: string[]): Promise<ResolvedHermesBackend> {
   const payload = bundledPayload(process.resourcesPath)
 
   if (payload) {
@@ -17357,9 +17392,10 @@ ipcMain.handle('hermes:vscode-theme:search', async (_event, query) => searchMark
 // running app. Three delivery paths: macOS 'open-url',
 // Win/Linux running-app 'second-instance' (argv), Win/Linux cold-start argv.
 // ---------------------------------------------------------------------------
-const HERMES_PROTOCOL = DEV_SERVER ? 'hermes-dev' : 'hermes'
+// JOYBOT: joyfillia:// (joyfillia-dev:// from source), never the engine's hermes:// (stage 7, 7a).
+const HERMES_PROTOCOL = deepLinkProtocol(Boolean(DEV_SERVER))
 /** Schemes accepted when parsing inbound URLs (dev accepts both). */
-const DEEPLINK_SCHEMES = DEV_SERVER ? ['hermes-dev', 'hermes'] : ['hermes']
+const DEEPLINK_SCHEMES = deepLinkSchemes(Boolean(DEV_SERVER))
 let _pendingDeepLink = null
 let _rendererReadyForDeepLink = false
 // Set by sendOpenUpdatesRequested() when the renderer cannot hear it yet.
@@ -17533,7 +17569,8 @@ if (!isPrimaryInstance) {
     // SSH-started sessions). Checked before deep links so a carried `hermes://`
     // URL still routes normally when no flag is present.
     if (hasClosePreviewFlag(argv)) {
-      handleDeepLink('hermes://close-preview')
+      // JOYBOT: the app's own scheme, which handleDeepLink accepts (stage 7, 7a).
+      handleDeepLink(`${HERMES_PROTOCOL}://close-preview`)
     }
 
     const url = _extractDeepLink(argv)
