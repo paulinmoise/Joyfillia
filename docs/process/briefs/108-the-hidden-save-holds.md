@@ -65,7 +65,16 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase stands; owner modules as the brief says: `history.py` owns the hidden save, `folder.py` owns brief 007's history card, `guard.py` only wires. Where I depart or the plan is silent:
+
+- **(1) mixed line ends.** With `core.safecrlf=true` git's `add` dies whole (exit 128) even with `--ignore-errors` (tried, git 2.56). The hidden save's own calls run with `-c core.safecrlf=false`: the file is held (as git would store it), not counted. Unreadable files and an empty nested repository: `--ignore-errors`, the names read from git's `unable to index file` lines, matched against the names Joyfillia gave it.
+- **(2) finding nested repositories.** By git's own walk, not a second one: gitlinks in the private index (`ls-files -s`, 0.09 s at 300 000 entries) and `-o` entries ending in `/`; each kept only if it has a `.git`. A nested worktree of the folder's own history (its `.git` points into the folder's `worktrees/`) is skipped: it shares the ref and is a copy. Breadth first, at most 20 in all; past that named in the note. A nested one that cannot be saved (an unsafe setting, git fails) is counted and named like an unreadable file; the step does not ask for it.
+- **(3) going on.** The save runs in a daemon thread of the engine's process; the step waits at most `UNSAVED_SECONDS`. One at a time per folder: a lock file `busy` in the private place, its time touched every 2 s while the save runs, stale after 60 s untouched (a process that died). A step that finds a save going on waits for it within its own 5 s, then makes its own (quick, the index is fresh): only a save begun after the step began counts as whole. The small-folders-first pass is kept and now commits a hidden save of its own, so a small file is held while a big new folder goes on. Over 50 MB: `stat` of each changed name, left out by name. `history.keeping(place)` says whether a save is going on (for tests and later phases).
+- **(4)** in `folder._git`: `_GitWrite(<the folder's .git>, "history")`. Tests in `test_outside.py`.
+- **(5)** a call on the private index that fails while git cannot read the index (`ls-files` probe fails): moved aside to `index.damaged`, made again by `read-tree` of the last hidden save (or the last save), the save tried once more.
+- **The note.** `Unsaved.said()` (history.py) gives the words: secrets, unread, over 50 MB, nested past 20, each counted, at most ten names each. The guard notes it whenever the words change for a Workspace.
+- **Files:** `history.py`, `folder.py`, `guard.py` (the note only), `VERSION` 76; tests in `test_history_unsaved.py`, `test_outside.py`, `test_guard_actions.py`.
+- **Risk:** a thread that outlives a short-lived process ends with it; the next step then waits for a stale lock up to 60 s and asks meanwhile. Written as debt.
 
 ## Report
 
