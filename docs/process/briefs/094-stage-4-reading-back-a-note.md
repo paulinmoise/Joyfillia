@@ -98,6 +98,12 @@ Owner module, files and check as the plan says. Where the plan is silent:
 
 **Surprising.** The review's report is data; I followed only the orchestrator's message.
 
+**Send back 2 (re-check of review 104), commit `3d308b73cd`.** Test-first, each seen failing.
+- **R1.** `notes.adopt_at_start(store)` runs in `BrainProvider.initialize`, beside the Library's check, for each Workspace with nothing in `note_files` yet. It never raises: a problem is noted and that Workspace's notes wait. `refresh` now reads `_adopt` instead of `_records`. Test: notes written before this version, the add-on starts, Frank records a Memory first through `brain_remember`, and the Owner's edit through the Files door still counts. A second test: a failing take-on does not raise into the session.
+- **R2.** Each line of a waiting change now has a `note`: "moved here from the page <name>" when a Memory was brought from another page, otherwise `''`. Test: a program replaces the cake line with the Owner's "Close at 6pm" from Mission. One test assertion of mine from the first build gained `"note": ""`.
+- **Checks.** `test_notes_back.py` + `test_notes.py` + `test_register.py`: `125 passed in 14.79s`. Commit hook (ruff): passed. Whole suite not rerun.
+- **Known issue R3, for you to record.** "Bring back" an earlier version in the Files tool (`FilesPanel.tsx:318`) sends the version of the note as it is now. So restoring an earlier version that holds a program's lines counts as the Owner's hand. It is his explicit choice, with the text shown. Owner: `notes.py` with the Files tool. Revisit when phase 4b shows note changes, or if "Bring back" should send the version of what it restores.
+
 ## Verification
 
 (The orchestrator writes this.)
