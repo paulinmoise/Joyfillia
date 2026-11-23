@@ -71,7 +71,7 @@ The names on the drawings were changed on 19 November 2026, when the app became 
 
 ## Not designed yet
 
-- The rest of the hands-on side: files, plugins, the Vault, setting up a Workspace. Stage 1's design names the ones it needs.
+- The rest of the hands-on side: files, plugins, setting up a Workspace. Stage 1's design names the ones it needs.
 - A Mission's page, the Missions card and the "New Mission" dialog follow no drawing. They were given Mission Control's look in code, and the Owner has not said yes to them.
 - The first run and Settings in the four-part window: they open as they are until their own stage.
 
