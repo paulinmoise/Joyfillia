@@ -5,6 +5,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 
 import { call } from '../brain/api'
 
+import { renewPro } from './getPro'
 import { type Licence, type LimitKind, mayStart, toLicence } from './model'
 
 const REFRESH_MS = 10_000
@@ -74,6 +75,8 @@ const read = () => current
  *  (pass the number of Workspaces) and every few seconds. */
 export function useLicence(watch?: unknown): Licence | null {
   useEffect(() => {
+    // Every screen with a Free line has this: the add-on renews Pro here when it is due (phase 3c).
+    renewPro()
     void refreshLicence()
 
     const timer = setInterval(() => void refreshLicence(), REFRESH_MS)

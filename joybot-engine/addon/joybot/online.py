@@ -46,6 +46,8 @@ once; the other layers are asked of the engine's loader (`launch_dotenv_keys`, `
   anything is sent: in a release, never this computer or a private network, whatever the name resolved to.
 - `computer_id(store)` is this computer's random id, made once and kept in the store's `settings`.
 - `handed()` reads the four values with every check; `/online` shows its answer.
+- `page(name)` is the address of one of the service's own pages (`PAGES`: `pro`), for a screen to open
+  in the person's browser; None when the service is off.
 - `handed_keys_text()` is the keys' text after the same check of where the values came from, or `None`
   when none were handed. It needs no flag and no address: a Pro token is checked without a connection.
   A refusal is `Problem("env")`, with `extra` `{"name", "where"}` when a layer named one of the four.
@@ -786,6 +788,24 @@ def _kept_extra(code: str, error: dict) -> dict:
 
 def _refused(code: str, status: int, extra: dict):
     raise Problem(code, sentence_for(code), status=status, extra=extra)
+
+
+PAGES = ("pro",)
+"""The service's own pages a screen may open in the person's browser: `pro`, where Pro is bought. The
+contract names no website address, so a page is the handed service address and its name, and nothing else
+(brief 097; phases 1 and 16 to name it in the contract)."""
+
+
+def page(name: str, *, home: Path | None = None, homes: Iterable[Path] | None = None,
+         environ: Mapping[str, str] | None = None) -> str | None:
+    """The address of one of the service's `PAGES`, from the handed address after every check; None when
+    the online service is off or the page is not one of them."""
+    if name not in PAGES:
+        return None
+    try:
+        return f"{handed(home=home, homes=homes, environ=environ).url}/{name}"
+    except Problem:
+        return None
 
 
 def state(*, home: Path | None = None, homes: Iterable[Path] | None = None,
