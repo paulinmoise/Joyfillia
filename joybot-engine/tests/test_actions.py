@@ -309,7 +309,9 @@ def test_a_version_older_than_what_the_file_holds_now_does_not_bring_it_back(fol
 
 
 def test_a_history_git_will_not_use_keeps_nothing(saved, root):
-    git(saved, "config", "core.fsmonitor", "evil")
+    """Changed by send back 2 of brief 108 (review 117, should-fix 4): `core.fsmonitor` is now switched off on
+    the hidden save's own command line, so the example of a setting that sets the history aside is a filter."""
+    git(saved, "config", "filter.x.clean", "evil")
 
     assert lost([saved / "notes.txt"], saved, root) == ["notes.txt"]
 

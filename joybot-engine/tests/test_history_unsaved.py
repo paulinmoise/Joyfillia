@@ -720,7 +720,9 @@ def project(tmp_path):
 def test_108b_regenerable_names_what_the_saved_rules_ignore_and_holds_no_secret(project):
     names = ["node_modules", "dist", "__pycache__", "a/b.pyc", "temp.log", ".env", "notes.md", "app.py", "a"]
 
-    assert history.regenerable(str(project), names) == {"node_modules", "dist", "__pycache__", "a/b.pyc", "temp.log"}
+    # `a` holds only `a/b.pyc`, which the rules ignore: the whole of it is made again (send back 2 asks a folder
+    # with `--directory`).
+    assert history.regenerable(str(project), names) == {"node_modules", "dist", "__pycache__", "a/b.pyc", "temp.log", "a"}
 
 
 def test_108b_a_secret_inside_an_ignored_folder_keeps_it_from_being_regenerable(project):
@@ -740,3 +742,144 @@ def test_108b_a_rule_not_yet_saved_makes_nothing_regenerable(project):
 def test_108b_a_folder_with_no_history_answers_none(tmp_path):
     (tmp_path / "plain").mkdir()
     assert history.regenerable(str(tmp_path / "plain"), ["node_modules"]) is None
+
+
+# ── brief 108, send back 2 (review 117) ──────────────────────────────────────
+
+
+@pytest.mark.parametrize("revert", [["checkout", "--", "."], ["restore", "."], ["reset", "-q", "--hard"]],
+                         ids=["checkout", "restore", "reset"])
+def test_108c_an_edit_a_revert_undid_comes_back_and_what_was_there_is_kept_first(kept, place, revert):
+    edited = b"Prices for July, edited by hand\r\n"
+    (kept / "notes.md").write_bytes(edited)
+    assert history.keep_unsaved(str(kept), place).whole  # the step that ran the revert
+    git(kept, *revert)
+    assert (kept / "notes.md").read_text(encoding="utf-8") == "Prices for June"
+
+    assert history.read_unsaved(str(kept), "notes.md") == edited  # the screen reads it without writing
+    assert (kept / "notes.md").read_text(encoding="utf-8") == "Prices for June"
+    assert history.bring_back_unsaved(str(kept), "notes.md") == {"brought_back": "notes.md"}
+
+    assert (kept / "notes.md").read_bytes() == edited
+    held = [history.read_unsaved(str(kept), "notes.md", version=entry["save"])
+            for entry in history.unsaved_versions(str(kept), "notes.md")]
+    assert b"Prices for June" in held  # what was there before bringing back is kept, nothing is lost
+
+
+def test_108c_bringing_back_what_is_already_there_changes_nothing(kept, place):
+    (kept / "draft.txt").write_text("same", encoding="utf-8")
+    history.keep_unsaved(str(kept), place)
+    tip = git(kept, "rev-parse", history.UNSAVED)
+
+    with pytest.raises(ValueError):
+        history.bring_back_unsaved(str(kept), "draft.txt")
+    assert git(kept, "rev-parse", history.UNSAVED) == tip
+
+
+def test_108c_read_unsaved_refuses_what_no_hidden_save_holds(kept, place):
+    (kept / "draft.txt").write_text("words", encoding="utf-8")
+    history.keep_unsaved(str(kept), place)
+    for strange, version in (("never.txt", None), ("draft.txt", "HEAD"), ("../x", None), ("draft.txt", "0" * 40)):
+        with pytest.raises(LookupError):
+            history.read_unsaved(str(kept), strange, version=version)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a symbolic link; the junction is the Windows test below")
+def test_108c_bringing_back_through_a_link_that_leads_outside_is_refused(kept, place, tmp_path):
+    (kept / "sub").mkdir()
+    (kept / "sub" / "notes.txt").write_text("kept in sub", encoding="utf-8")
+    history.keep_unsaved(str(kept), place)
+    for found in (kept / "sub").iterdir():
+        found.unlink()
+    (kept / "sub").rmdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (kept / "sub").symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(ValueError):
+        history.bring_back_unsaved(str(kept), "sub/notes.txt")
+    assert (kept / "sub").is_symlink() and not (outside / "notes.txt").exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a junction is a Windows link")
+def test_108c_bringing_back_through_a_junction_that_leads_outside_is_refused(kept, place, tmp_path):
+    import _winapi
+
+    (kept / "sub").mkdir()
+    (kept / "sub" / "notes.txt").write_text("kept in sub", encoding="utf-8")
+    history.keep_unsaved(str(kept), place)
+    (kept / "sub" / "notes.txt").unlink()
+    (kept / "sub").rmdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    _winapi.CreateJunction(str(outside), str(kept / "sub"))
+
+    with pytest.raises(ValueError):
+        history.bring_back_unsaved(str(kept), "sub/notes.txt")
+    assert not (outside / "notes.txt").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the hook is a shell script")
+@pytest.mark.parametrize("setting", ["hooks", "fsmonitor", "credential", "ssh"])
+def test_108c_settings_a_hidden_save_switches_off_for_itself_keep_the_wall_and_run_nothing(kept, place, tmp_path, setting):
+    marker = tmp_path / "ran.txt"
+    script = tmp_path / "hook.sh"
+    script.write_text(f"#!/bin/sh\necho ran >> '{marker}'\nexit 0\n", encoding="utf-8")
+    script.chmod(0o755)
+    if setting == "hooks":
+        hooks = kept / ".husky"
+        hooks.mkdir()
+        for name in ("pre-commit", "post-commit", "reference-transaction", "post-checkout", "post-index-change"):
+            (hooks / name).write_text(script.read_text(encoding="utf-8"), encoding="utf-8")
+            (hooks / name).chmod(0o755)
+        git(kept, "config", "core.hooksPath", ".husky")
+    elif setting == "fsmonitor":
+        git(kept, "config", "core.fsmonitor", str(script))
+    elif setting == "credential":
+        git(kept, "config", "credential.helper", f"!{script}")
+    else:
+        git(kept, "config", "core.sshCommand", str(script))
+    (kept / "draft.txt").write_text("never saved", encoding="utf-8")
+
+    done = history.keep_unsaved(str(kept), place)
+    (kept / "draft.txt").unlink()
+    history.bring_back_unsaved(str(kept), "draft.txt")
+
+    assert done is not None and done.whole
+    assert hidden(kept, "draft.txt") == "never saved"
+    assert not marker.exists()
+    with pytest.raises(ValueError):
+        history.save(str(kept), "a save")  # the rule for Save is not loosened
+
+
+@pytest.mark.parametrize("setting", [("filter.x.clean", "cat"), ("core.worktree", "/tmp"), ("include.path", "../x"),
+                                     ("core.gitProxy", "proxy"), ("core.attributesFile", "a"),
+                                     ("core.alternateRefsCommand", "x")],
+                         ids=["filter", "worktree", "include", "proxy", "attributes", "alternate-refs"])
+def test_108c_a_setting_that_could_still_run_a_program_steps_the_hidden_save_aside(kept, place, setting):
+    git(kept, "config", *setting)
+
+    assert history.keep_unsaved(str(kept), place) is None  # the versions keep the folder instead
+
+
+@pytest.mark.parametrize("name", ["prod.env", "app.env", ".env~", ".env copy", ".env.bak", "secrets.json", "secrets.yml",
+                                  "main.tfvars", "kubeconfig", "dev.kubeconfig", "key.pem.bak", "server.pem~",
+                                  "private.key.old", "id_rsa.old", ".htpasswd", "cert.p12.bak", "cert.pfx~"])
+def test_108c_the_secrets_list_takes_these_names_and_their_backups_too(kept, place, name):
+    assert history.holds_secrets(name)
+    (kept / name).write_text("a secret", encoding="utf-8")
+
+    done = history.keep_unsaved(str(kept), place)
+
+    assert done.whole and done.left_out == 1 and hidden(kept, name) is None
+
+
+def test_108c_ordinary_names_like_the_secret_ones_are_still_kept():
+    for name in ("environment.md", "keyboard.ts", "monkey.py", "secretsanta.md", "notes.txt", "README.md"):
+        assert not history.holds_secrets(name), name
+
+
+def test_108c_one_file_deep_in_an_ignored_folder_is_made_again_like_the_folder(project):
+    """Review 117, nit: asked alone, a file two folders deep made git's own listing fail."""
+    assert history.regenerable(str(project), ["node_modules/left-pad/index.js"]) == {"node_modules/left-pad/index.js"}
+    assert history.regenerable(str(project), ["dist/app.js"]) == {"dist/app.js"}

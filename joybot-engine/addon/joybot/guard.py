@@ -784,8 +784,9 @@ def _keep_unsaved(kwargs: dict[str, Any], books: Books | None) -> actions.Ask | 
         copy = teams.worker_copy(books.store, _task())
         if here and copy and folder_rules.inside(here, os.path.realpath(copy)):
             return None
+        # A Workspace whose folder is gone (moved, deleted, a drive unplugged) has nothing to keep (review 117).
         spaces = [(space.id, space.name, os.path.realpath(space.folder))
-                  for space in books.store.workspaces() if space.folder]
+                  for space in books.store.workspaces() if space.folder and os.path.isdir(space.folder)]
         if here and any(folder_rules.inside(here, folder) and not actions._outside_copies(here, folder)
                         for _, _, folder in spaces):
             return None  # in a copy under a Workspace's `.worktrees`

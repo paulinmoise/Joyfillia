@@ -1128,3 +1128,34 @@ def test_108b_pip_installing_the_folder_itself_does_not_ask_but_a_package_from_t
     for command in ("pip install requests", "pip install -e . requests", "pip install -r requirements.txt",
                     "pip install -e git+https://example.com/x.git#egg=x"):
         assert run(command)["action"] == "approve", command
+
+
+# ── brief 108, send back 2 (review 117) ──────────────────────────────────────
+
+
+@pytest.fixture
+def gone(root, tmp_path):
+    """A second Workspace, "Gone", whose folder was moved away."""
+    folder = tmp_path / "Gone"
+    folder.mkdir()
+    store = BrainStore(root / "joybot")
+    store.create_workspace("Gone", folder=str(folder))
+    store.close()
+    folder.rmdir()
+    return folder
+
+
+@pytest.mark.parametrize("command", ["python script.py", "npm test", "npm run build", "make", "cd .. && ls"],
+                         ids=["python", "npm-test", "npm-build", "make", "cd-up"])
+def test_108c_a_workspace_whose_folder_is_gone_is_left_out_of_the_wall_without_a_card(at_work, gone, command):
+    (at_work / "script.py").write_text("print(1)", encoding="utf-8")
+    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+
+    answer = run(command)
+
+    if command.startswith("cd .."):
+        # Leaving the folder is the folder's own hold (stage 3), with or without "Gone"; the wall adds nothing.
+        assert actions.UNKEPT not in answer["message"] and "Gone" not in answer["message"]
+    else:
+        assert answer is None
+    assert shelf("draft.txt") == "never saved"

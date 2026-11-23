@@ -207,7 +207,7 @@ def _folder(folder: object) -> str:
     return str(Path(folder).resolve())
 
 
-def _kept(folder: str, timeout: float | None = None) -> bool:
+def _kept(folder: str, timeout: float | None = None, *, hidden: bool = False) -> bool:
     """Whether the folder's history is kept, by the folder itself. Refused when it is part of a larger one."""
     done = _run(folder, "rev-parse", "--show-toplevel", check=False, timeout=timeout)
     if done.returncode != 0:
@@ -220,7 +220,7 @@ def _kept(folder: str, timeout: float | None = None) -> bool:
             "This folder is part of a larger history, kept for a folder around it. "
             "Joyfillia only keeps the history of a Workspace's own folder."
         )
-    _refuse_unsafe_settings(folder, timeout)
+    _refuse_unsafe_settings(folder, timeout, hidden=hidden)
     return True
 
 
@@ -238,13 +238,32 @@ def _own_settings(folder: str, scope: str, timeout: float | None = None) -> list
     return found
 
 
-def _refuse_unsafe_settings(folder: str, timeout: float | None = None) -> None:
-    """Refused in words when the folder's own history has a setting that can start a program."""
+HIDDEN_SAVE_UNSAFE = (
+    "filter.*",                    # a clean filter runs on every file `update-index` takes in
+    "core.worktree",               # the files would be read from, and brought back to, another folder
+    "include.path", "includeif.*",  # another settings file, read by git and not by Joyfillia: anything at all
+    "core.attributesfile",         # attributes from elsewhere can name a filter of the computer's settings
+    "core.gitproxy",               # a program; not run by these calls, but nothing gains from allowing it
+    "core.alternaterefscommand", "*.command", "*.cmd",  # programs of names not all known here: refused
+)
+"""The settings of a folder's own history that set the hidden save aside (the versions keep the folder then).
+Every other setting of `UNSAFE_SETTINGS` is switched off for its own calls on their command line
+(`_careful`, `_HIDDEN_SAVE_SETTINGS`), so a folder with Husky's hooks or a credential helper keeps the wall:
+hooks (`core.hooksPath`), `core.fsmonitor`, `core.sshCommand`, `core.askpass`, `credential.*`, the pager and
+editors, `diff.external`, and signing (`gpg.*`: no hidden save is signed). A text converter, a merge driver
+and `remote.*.uploadpack` are not used by the calls a hidden save makes (`update-index`, `ls-files`,
+`write-tree`, `commit-tree`, `update-ref`, `read-tree`, `log --no-textconv --no-ext-diff`, `cat-file`,
+`restore`). The rule for Save is not loosened (`UNSAFE_SETTINGS`)."""
+
+
+def _refuse_unsafe_settings(folder: str, timeout: float | None = None, *, hidden: bool = False) -> None:
+    """Refused in words when the folder's own history has a setting that can start a program; for the
+    hidden save and its readers (`hidden`), only one that could still do so (`HIDDEN_SAVE_UNSAFE`)."""
     settings = _own_settings(folder, "--local", timeout)
     if ("extensions.worktreeconfig", "true") in settings:
         settings += _own_settings(folder, "--worktree", timeout)
     for key, _ in settings:
-        if any(fnmatch.fnmatchcase(key, unsafe) for unsafe in UNSAFE_SETTINGS):
+        if any(fnmatch.fnmatchcase(key, unsafe) for unsafe in (HIDDEN_SAVE_UNSAFE if hidden else UNSAFE_SETTINGS)):
             raise ValueError(_UNSAFE)
 
 
@@ -509,13 +528,19 @@ _HIDDEN_SAVE_SETTINGS = (
     # would leave it out.
     "-c", "index.skipHash=false",
     "-c", "advice.addEmbeddedRepo=false",
+    # What `HIDDEN_SAVE_UNSAFE` does not set aside, switched off here as `_careful` does the rest.
+    "-c", "credential.helper=", "-c", "core.askpass=", "-c", "commit.gpgSign=false", "-c", "sequence.editor=true",
 )
 
-SECRETS = (".env", ".env.*", ".envrc", ".npmrc", ".netrc", ".pypirc", ".git-credentials", "*.pem", "*.key", "*.pfx",
-           "*.p12", "*.ppk", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", "*.kdbx", "credentials*",
-           "creds*.json", "service-account*.json", "google-credentials*.json", "client_secret*.json", "*.jks",
-           "*.keystore")
-"""Names of files that hold secrets, matched without regard to capitals at any depth. A hidden save, and
+_SECRET_NAMES = (".env*", "*.env", ".npmrc", ".netrc", ".pypirc", ".git-credentials", ".htpasswd", "*.pem", "*.key",
+                 "*.pfx", "*.p12", "*.ppk", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", "*.kdbx", "credentials*",
+                 "creds*.json", "service-account*.json", "google-credentials*.json", "client_secret*.json", "*.jks",
+                 "*.keystore", "secrets.*", "*.tfvars", "kubeconfig", "*.kubeconfig")
+_BACKUP_ENDINGS = ("~", ".bak", ".old")
+SECRETS = _SECRET_NAMES + tuple(name + ending for name in _SECRET_NAMES for ending in _BACKUP_ENDINGS
+                                if not name.endswith("*"))
+"""Names of files that hold secrets, and the copies an editor leaves of them (`_BACKUP_ENDINGS`), matched
+without regard to capitals at any depth. One list. A hidden save, and
 the versions the wall keeps of a folder with no history (`versions.py`), never hold such a file: a copy
 would be one more place the secret lies. Cost: such a file deleted by a command cannot be brought back."""
 
@@ -754,7 +779,7 @@ def _in_background(whole: str, place: str, now: datetime | None, box: dict) -> N
     beating.start()
     try:
         try:
-            kept = _kept(whole)
+            kept = _kept(whole, hidden=True)
         except ValueError:
             kept = False  # a history this module will not use: the versions cover it
         if kept:
@@ -783,7 +808,7 @@ def _keep_all(whole: str, place: str, now: datetime | None) -> Unsaved:
             left.append(name)
             continue
         try:
-            if not _kept(inner):
+            if not _kept(inner, hidden=True):
                 raise ValueError(_TRY_AGAIN)
             own = _keep_one(inner, os.path.join(place, "nested", hashlib.sha256(name.encode("utf-8", "surrogateescape"))
                                                 .hexdigest()[:24]), now)
@@ -967,7 +992,7 @@ def _commit(git, index: str, last: str | None, now: datetime | None) -> str:
     if last and _text(git("rev-parse", f"{last}^{{tree}}")).strip() == tree:
         return last
     dated = None if now is None else f"@{int(now.timestamp())} +0000"
-    kept = _text(git("-c", f"user.name={_NAME}", "-c", f"user.email={_EMAIL}", "commit-tree", tree,
+    kept = _text(git("-c", f"user.name={_NAME}", "-c", f"user.email={_EMAIL}", "commit-tree", "--no-gpg-sign", tree,
                      *(["-p", last] if last else []), "-m", UNSAVED_LINE, dated=dated)).strip()
     git("update-ref", UNSAVED, kept, last or "")
     return kept
@@ -1029,7 +1054,7 @@ def _thin(git, now: datetime) -> None:
         days.add(day)
     parent = None
     for tree, seconds in reversed(chosen):
-        parent = _text(git("-c", f"user.name={_NAME}", "-c", f"user.email={_EMAIL}", "commit-tree", tree,
+        parent = _text(git("-c", f"user.name={_NAME}", "-c", f"user.email={_EMAIL}", "commit-tree", "--no-gpg-sign", tree,
                            *(["-p", parent] if parent else []), "-m", UNSAVED_LINE, dated=f"@{seconds} +0000")).strip()
     git("update-ref", UNSAVED, parent, tip)
 
@@ -1079,7 +1104,8 @@ def _holds(folder: str, files: list[tuple[str, str]], saved: str) -> set[str]:
     what it held there. Nothing, when the history is not kept, has no such save, or cannot be read."""
     try:
         whole = _folder(folder)
-        if not _kept(whole) or _run(whole, "rev-parse", "--verify", "-q", f"{saved}^{{commit}}", check=False).returncode:
+        if not _kept(whole, hidden=True) or _run(whole, "rev-parse", "--verify", "-q", f"{saved}^{{commit}}",
+                                                 check=False).returncode:
             return set()
         listed = _text(_run(whole, "ls-tree", "-r", "-z", "--full-tree", saved, timeout=_QUICK))
         known: dict[str, tuple[str, str]] = {}
@@ -1125,7 +1151,7 @@ def regenerable(folder: object, names: Iterable[str]) -> set[str] | None:
     `versions.DEPENDENCIES`); nothing when git cannot answer: then each is judged as any file."""
     try:
         whole = _folder(folder)
-        if not _kept(whole):
+        if not _kept(whole, hidden=True):
             return None
     except ValueError:
         return None
@@ -1151,9 +1177,15 @@ def regenerable(folder: object, names: Iterable[str]) -> set[str] | None:
             with os.fdopen(made, "w", encoding="utf-8") as opened:
                 opened.write(rules)
             listed: set[str] = set()
-            for batch in _batches(wanted):
-                listed |= set(_names(git("ls-files", "-z", "-o", "-i", "--directory", f"--exclude-from={path}",
-                                         "--", *batch)))
+            folders_named = [name for name in wanted if os.path.isdir(os.path.join(whole, *name.split("/")))
+                             and not os.path.islink(os.path.join(whole, *name.split("/")))]
+            files_named = [name for name in wanted if name not in folders_named]
+            # A folder is asked with `--directory`, so a whole ignored one is one answer; a file without it:
+            # given a lone file deep in an ignored folder, `--directory` makes git's own listing fail (review 117).
+            for given, collapse in ((folders_named, ["--directory"]), (files_named, [])):
+                for batch in _batches(given):
+                    listed |= set(_names(git("ls-files", "-z", "-o", "-i", *collapse, f"--exclude-from={path}",
+                                             "--", *batch)))
         finally:
             os.remove(path)
         folders = tuple(name for name in listed if name.endswith("/"))
@@ -1220,7 +1252,7 @@ def _held_earlier(folder: str, files: list[tuple[str, str]]) -> set[str]:
         return set()
     try:
         whole = _folder(folder)
-        if not _kept(whole):
+        if not _kept(whole, hidden=True):
             return set()
         versions = _chain_versions(whole, [name for name, _ in files])
     except Exception:
@@ -1290,9 +1322,9 @@ def _chain_versions(whole: str, names: list[str]) -> dict[str, list[tuple[str, i
 
 def unsaved_versions(folder: object, path: object) -> list[dict]:
     """The versions of one file the hidden saves hold, newest first: the save that holds it (`save`, for
-    `bring_back_unsaved`), when (`at`, UTC, ISO 8601) and its size in bytes. A file of a nested history, from
+    `bring_back_unsaved` and `read_unsaved`), when (`at`, UTC, ISO 8601) and its size in bytes. A file of a nested history, from
     that one's own. [] when none holds it."""
-    whole = _with_history(folder)
+    whole = _with_hidden_saves(folder)
     name = _file_name(path)
     inner, there = _innermost(whole, name)
     if inner != whole:
@@ -1306,38 +1338,94 @@ def unsaved_versions(folder: object, path: object) -> list[dict]:
             for (save, seconds, _, _), size in zip(versions, sizes, strict=True)]
 
 
+def _with_hidden_saves(folder: object) -> str:
+    """The folder, refused in words when the hidden save does not keep its history (`HIDDEN_SAVE_UNSAFE`)."""
+    whole = _folder(folder)
+    if not _kept(whole, hidden=True):
+        raise ValueError("This folder has no history yet.")
+    return whole
+
+
+def _chosen(whole: str, name: str, version: object) -> tuple[str, str, str]:
+    """(save, mode, blob) of the newest version the hidden saves hold of `name`, or of the save `version`."""
+    versions = [entry for entry in _chain_versions(whole, [name])[name] if entry[2] in _FILE_MODES]
+    chosen = versions[:1] if version is None else [entry for entry in versions if entry[0] == version]
+    if not chosen or not _AN_ID.fullmatch(chosen[0][3]):
+        raise LookupError(_NOT_HELD)
+    return chosen[0][0], chosen[0][2], chosen[0][3]
+
+
+def read_unsaved(folder: object, path: object, version: object = None) -> bytes:
+    """What one file held in the hidden saves, as bringing it back would write it, without writing anything:
+    the newest version, or the one of the save `version` (`unsaved_versions`). LookupError when none holds it."""
+    whole = _with_hidden_saves(folder)
+    name = _file_name(path)
+    inner, there = _innermost(whole, name)
+    if inner != whole:
+        return read_unsaved(inner, there, version)
+    _, _, blob = _chosen(whole, name, version)
+    # As a checkout writes it (line ends, by the attributes of its name); the name is one word given whole.
+    return _run(whole, *_HIDDEN_SAVE_SETTINGS, "cat-file", "--filters", f"--path={name}", blob, slow=True).stdout
+
+
+def _keep_present(whole: str, name: str) -> None:
+    """A hidden save of the file as it is now, after the last one, before bringing back writes over it: so
+    bringing back loses nothing. Refused in words when what is there cannot be kept."""
+    path = os.path.join(whole, *name.split("/"))
+    if os.path.isdir(path) and not os.path.islink(path):
+        raise ValueError("A folder of that name is in the folder now. Move or rename it first, then bring this back.")
+    if holds_secrets(name) or (not os.path.islink(path) and os.path.getsize(path) > UNSAVED_LARGEST):
+        raise ValueError("The file there now cannot be kept first. Move or rename it, then bring this back.")
+
+    def git(*args: str, **more):
+        return _run(whole, *_HIDDEN_SAVE_SETTINGS, *args, **more)
+
+    if os.path.islink(path):
+        mode = "120000"
+        blob = _text(git("hash-object", "-w", "--stdin", feed=os.readlink(path).encode("utf-8", "surrogateescape")))
+    else:
+        mode = "100755" if os.name != "nt" and os.access(path, os.X_OK) else "100644"
+        blob = _text(git("hash-object", "-w", "--stdin-paths", feed=name.encode("utf-8", "surrogateescape") + b"\n"))
+    blob = blob.strip()
+    if not _AN_ID.fullmatch(blob):
+        raise ValueError(_TRY_AGAIN)
+    last = _text(git("rev-parse", "--verify", "-q", f"{UNSAVED}^{{commit}}", check=False)).strip() or None
+    made, index = tempfile.mkstemp(prefix="joyfillia-index-")
+    os.close(made)
+    os.remove(index)  # git makes it
+    try:
+        if last:
+            git("read-tree", f"{last}^{{tree}}", index=index)
+        git("update-index", "--add", "-z", "--index-info", index=index,
+            feed=f"{mode} {blob}\t".encode() + name.encode("utf-8", "surrogateescape") + b"\0")
+        _commit(git, index, last, None)
+    finally:
+        for leftover in (index, index + ".lock"):
+            if os.path.exists(leftover):
+                os.remove(leftover)
+
+
 def bring_back_unsaved(folder: object, path: object, version: object = None) -> dict:
     """Bring one file back from the hidden saves into the folder, where it was: the newest version they hold,
-    or the one of the save `version` (from `unsaved_versions`). Refused when a file of that name is there now,
-    so nothing is overwritten; LookupError when no hidden save holds it (or not that save). A file of a
-    nested history comes back from that one's own."""
-    whole = _with_history(folder)
+    or the one of the save `version` (from `unsaved_versions`). When a file of that name is there with other
+    bytes (an edit `git restore .` or `git reset --hard` undid), what is there is kept first in a hidden save
+    of its own, so nothing is lost. ValueError when it already holds exactly that version, or the way to it
+    leads outside the folder through a link; LookupError when no hidden save holds it (or not that save). A
+    file of a nested history comes back from that one's own."""
+    whole = _with_hidden_saves(folder)
     name = _file_name(path)
     parts = name.split("/")
     inner, there = _innermost(whole, name)
     if inner != whole:
         bring_back_unsaved(inner, there, version)
         return {"brought_back": name}
-    versions = [entry for entry in _chain_versions(whole, [name])[name] if entry[2] in _FILE_MODES]
-    chosen = versions[:1] if version is None else [entry for entry in versions if entry[0] == version]
-    if not chosen:
-        raise LookupError(_NOT_HELD)
-    if os.path.lexists(os.path.join(whole, *parts)):
-        raise ValueError("A file of that name is in the folder now. Move or rename it first, then bring this back.")
+    save, mode, blob = _chosen(whole, name, version)
     if leads_outside(whole, name):
         raise ValueError("The way to that file leads outside the folder through a link, so it is not brought back.")
-    _run(whole, "restore", f"--source={chosen[0][0]}", "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul",
-         feed=_nul([name]), slow=True)
-    return {"brought_back": name}
-    if _run(whole, "rev-parse", "--verify", "-q", f"{UNSAVED}^{{commit}}", check=False).returncode:
-        raise LookupError("The last hidden save does not hold that file.")
-    found = _text(_run(whole, "cat-file", "--batch-check", feed=f"{UNSAVED}:{name}\n".encode("utf-8", "surrogateescape")))
-    if found.split()[1:2] != ["blob"]:
-        raise LookupError("The last hidden save does not hold that file.")
     if os.path.lexists(os.path.join(whole, *parts)):
-        raise ValueError("A file of that name is in the folder now. Move or rename it first, then bring this back.")
-    if leads_outside(whole, name):
-        raise ValueError("The way to that file leads outside the folder through a link, so it is not brought back.")
-    _run(whole, "restore", f"--source={UNSAVED}", "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul",
-         feed=_nul([name]), slow=True)
+        if same_as_saved(os.path.join(whole, *parts), mode, blob):
+            raise ValueError("That file is in the folder now, exactly as it was then.")
+        _keep_present(whole, name)
+    _run(whole, *_HIDDEN_SAVE_SETTINGS, "restore", f"--source={save}", "--worktree", "--pathspec-from-file=-",
+         "--pathspec-file-nul", feed=_nul([name]), slow=True)
     return {"brought_back": name}
