@@ -80,6 +80,20 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 **For Windows, added:** `writeText`, `rename` and `trash` on `.door-key` before and after fix A; the short name; a hard link to the key.
 
+### Re-check 2 (head `c630d6d8fe`, the delta since `b117d081f9`)
+
+**Verdict: PASS WITH SHOULD-FIX.** Finding A is closed by the ruling's own terms: a key written into the file gains nothing.
+- **Attacker's key never accepted.** `plugin_door.py` `key_matches` compares only with `_KEYS` (memory); the file is read only to decide a heal. Tests: attacker's key refused, true key passes after the file is trashed, at the function and at the route (`test_at_the_door_route_…`). Box tests: 135 add-on tests and 138 vitest pass; the same 2 hardening mode tests fail as on `origin/main`.
+- **Heal cannot learn or set.** It writes the in-memory key, at most once a minute (`HEAL_EVERY_S`), only after a refused call; the 403 carries no key; nothing is read from the caller. A spammer of wrong keys gets one file write a minute. An attacker who can overwrite or trash the file gets a pause until the next refused call: the ruling's price.
+- **The box takes a key only from its file read.** `createDoorKeys(read)` is given `readDoorKey` alone; the plugin's `key` field stays inside `inputJson` (tested); it rereads once after a 403, then gives 503 with a fixed sentence, never the key.
+- **The five removed tests** have replacements at least as strict (memory-only key, attacker file, trashed file, heal rate, no-log; the box's learn-after-refusal, give-up, paused-with-key). One gap, note: no test now says a file that is not 64 hex is read as no key (`DOOR_KEY_RE`).
+
+**S1. Should fix. Plugins are not paused until told.** `Door.paused()` is false when no row exists, and the first tell waits 15 s with no key file (`tellPaused`). So for the first 15 s or more (or while the add-on is down), with the sandbox off, the screens and `put` say "not paused" and an Agent's action waits 20 s then times out. No plugin runs (the box opens none with the sandbox off), so this is wording and a slow refusal, not a breach. Smallest fix: `paused()` true until the box has told once.
+
+**S2. Should fix. First use makes two keys under threads.** `ensure_door_key` has no lock: 8 threads on a fresh folder gave different keys or a file unlike memory in 11 of 200 runs (scratch script). It heals on the next refused call (so one extra 503 at start), and no attacker gains: add a `threading.Lock`.
+
+**Windows:** `fs-ipc` refusal on `DOOR-K~1` and a hard link; `os.replace` of the key file while the box reads it.
+
 ## Verification
 
 (The orchestrator writes this.)
