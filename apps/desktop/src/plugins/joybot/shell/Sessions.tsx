@@ -16,6 +16,9 @@ import {
   useLiveStatuses
 } from '../hermes'
 import { t } from '../i18n'
+import { openGetPro } from '../licence/getPro'
+import { mayStart } from '../licence/model'
+import { useLicenceFor } from '../licence/useLicence'
 import { closedIn, type ConversationRow, inFolder, inOwnersOrder, moved, type Session, sessionsIn } from '../sessions'
 import { type Team, workerState } from '../team/api'
 import { teamOfSession, useTeams } from '../team/useTeams'
@@ -60,6 +63,8 @@ export function Sessions({
   const [renaming, setRenaming] = useState<null | { id: string; name: string }>(null)
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const [actionFailed, setActionFailed] = useState<null | string>(null)
+  // Free's sentence when the Owner pressed "+" and this Workspace has all the open Sessions Free allows.
+  const [full, setFull] = useState<null | string>(null)
 
   // The Owner's order while a move is on its way to the store, the row a dragged one is over, and
   // the closed Sessions: the engine's list of them, whether it is unfolded, and one being opened again.
@@ -77,6 +82,12 @@ export function Sessions({
     sessionsIn(workspace.folder, rows, { live, standing }).filter(session => !closed.has(session.id)),
     ownOrder ?? workspace.sessionOrder ?? []
   )
+
+  // The add-on counts the limit; it is handed the open Sessions here, which only this list knows.
+  const room = mayStart(useLicenceFor({ openSessions: sessions.length }), 'sessions')
+
+  // The sentence goes away with the count that caused it: a Session closed makes room.
+  useEffect(() => setFull(null), [sessions.length, workspace.id])
 
   const closedSessions = closedIn(workspace.folder, archived, standing).filter(session => !reopened.has(session.id))
   const closedCount = closed.size
@@ -128,6 +139,15 @@ export function Sessions({
   }
 
   const add = () => {
+    if (!room.may) {
+      setChoosing(false)
+      setFull(room.sentence)
+
+      return
+    }
+
+    setFull(null)
+
     if (candidates.length === 1) {
       start(candidates[0])
     } else {
@@ -245,6 +265,15 @@ export function Sessions({
           </button>
         )}
       </div>
+
+      {full && (
+        <p className="mb-1 flex flex-col items-start gap-1 rounded-row bg-white/55 px-2.5 py-2 text-small text-ink-soft" role="status">
+          {full}
+          <button className="font-bold text-ink underline decoration-1" onClick={() => openGetPro(full)} type="button">
+            {t.licence.getPro}
+          </button>
+        </p>
+      )}
 
       {choosing && (
         <div aria-label={text.withWhom} className="mb-1 flex flex-col gap-0.5 rounded-row bg-white/55 p-1" role="menu">

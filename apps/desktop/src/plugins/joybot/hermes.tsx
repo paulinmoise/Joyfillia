@@ -21,6 +21,7 @@ import { setDraftSession } from './draft'
 import { type EngineLiveSession, type EngineProfile, toProfileRows } from './engine'
 import { hire, type Hired, type HireDeps, type HireRequest, type Step } from './hiring/hire'
 import { t } from './i18n'
+import { refusalBefore } from './licence/useLicence'
 import { type Look, noteSavedLook, syncLooks, useLooks } from './looks'
 import { decideMission as decide, type Done, type MissionDeps, startMission as start } from './missions/actions'
 import { type Mission, missionsApi } from './missions/api'
@@ -667,6 +668,8 @@ export function useHiring(): boolean {
 }
 
 const hireDeps: HireDeps = {
+  // Free's limit on Agents (stage 7): a check before the Agent is made, not a wall.
+  mayHire: () => refusalBefore('agents'),
   soulFor: (name, role) => staffApi.soulFor(name, role),
   // A new Agent, not a copy of the first one: the engine gives it the first Agent's model and
   // keys, and none of its notes. `no_alias`: no command named after the Agent is left on the PC.

@@ -69,7 +69,22 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+(Sonnet 5.5, 23 November 2026. Set up: `pnpm install --frozen-lockfile` was run, so the shared commit hook is rewritten.)
+
+**Built, test-first, in thin slices.** Where the rule lives: the add-on decides (`licence.py`); `licence/` only shows and asks.
+- `licence/model.ts`: reads `GET /licence` (a bad shape reads as "no answer"), words the two lines (`freeLine` for JF-04, `willBeLine` for JF-05), `mayStart` for steps the plugin runs itself (null answer = may: a check, not a wall), `limitSentence` for a 402 from a door.
+- `licence/useLicence.ts`: `useLicence(watch)` (shared, no provider), `useLicenceFor({openSessions})`, `refusalBefore(kind, asked)`, `askLicence`. `licence/getPro.ts`: `openGetPro(why?)`, **an empty body: 3c replaces it**, no caller changes.
+- Home: "2 of 3 Workspaces on Free", and "See Pro" only once no more may be made (wording from the locked drawing JF-04; the design's "Get Pro for more" is the add-on's sentence). New Workspace: "This will be 3 of 3 Workspaces on Free"; at the limit the add-on's sentence and Get Pro stand where the form was (covers the rail "+", Home "New" and quick actions in one place), and a 402 from the door shows the same.
+- Agents: `hire.ts` asks `mayHire` before `create` (not when finishing a half-hired Agent); `Hired` has `limit` for the sentence; `HireDialog` shows it with Get Pro and keeps the form.
+- Sessions: the "+" in `shell/Sessions.tsx` is handed the open Sessions of the Workspace and starts nothing at the limit. Workers: `SplitDialog` asks before anything is written, and shows a 402 from `/teams`.
+
+**Interface for later phases (3c and on):** `openGetPro(why?)` in `licence/getPro.ts` (3c fills it in); `Licence`/`Limit` and `mayStart` in `licence/model.ts`; `refusalBefore(kind, {openSessions?, workers?})`. 3c's "I have a Pro code" and "Buy on the website" are not drawn here (the dialog is 3c's); Get Pro and See Pro are buttons with no action yet.
+
+**Departures from the plan's file list (needed for the messages to show or the checks to run):** `hermes.tsx` (one line: `mayHire`), `hiring/HireDialog.tsx`, `shell/Sessions.tsx`, `screens/SplitDialog.tsx`. Nothing outside the plugin; no existing test changed (the new ones are beside them, `*.licence.test.tsx`).
+
+**Not done, and why:** a Session started elsewhere (`startSession` from Roadmap, prompts, Sidebar quick action) has no count of the Workspace's open Sessions, so it is not checked; the plan calls it a check, not a wall. A single place for it would be `startSession` in `hermes.tsx`; proposed as a follow-up. "On the real app" and the picture beside JF-04 wait for the orchestrator.
+
+**Ran:** `vitest run --project ui src/plugins/joybot`: 98 files, 1286 tests passed. `pnpm run typecheck`: exit 0. `pnpm run lint`: 0 errors (380 warnings, all in files not touched). Engine diff against v0.23.1: prints nothing. Not run: the add-on's pytest (no add-on file changed), the full suites, the real app.
 
 ## Verification
 
