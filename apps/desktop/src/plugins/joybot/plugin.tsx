@@ -13,6 +13,7 @@ import { AiAccounts } from './screens/AiAccounts'
 import { Brain } from './screens/Brain'
 import { Home } from './screens/Home'
 import { Inbox } from './screens/Inbox'
+import { Library } from './screens/Library'
 import { Mission } from './screens/Mission'
 import { Roadmap } from './screens/Roadmap'
 import { Settings } from './screens/Settings'
@@ -34,6 +35,8 @@ const WELCOME = '/welcome'
 const MISSION = '/mission'
 /** The Roadmap of the Workspace the list shows. */
 const ROADMAP = '/roadmap'
+/** The Library of ready-made things to add to a Workspace. */
+const LIBRARY = '/library'
 
 const plugin: HermesPlugin = {
   id: 'joybot',
@@ -95,6 +98,12 @@ const plugin: HermesPlugin = {
         area: ROUTES_AREA,
         data: { path: ROADMAP } satisfies RouteContribution,
         render: () => <Roadmap />
+      },
+      {
+        id: 'library',
+        area: ROUTES_AREA,
+        data: { path: LIBRARY } satisfies RouteContribution,
+        render: () => <Library />
       },
       // Under the message box: how much the Agent of this conversation asks.
       {

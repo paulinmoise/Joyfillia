@@ -1270,4 +1270,17 @@ describe('hiring from the sidebar', () => {
     expect(row.textContent).not.toContain('Waiting for your Approval')
     expect(row.querySelector('[aria-label="Needs you"]')).toBeNull()
   })
+
+  it('has the Library as a book in the foot of the list, marked while the Library is open', () => {
+    const view = render(<JoySidebar />)
+
+    expect(screen.getByRole('button', { name: 'Library' }).getAttribute('aria-current')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Library' }))
+    expect(hermes.goTo).toHaveBeenCalledWith('/library')
+
+    hermes.useCurrentPath.mockReturnValue('/library')
+    view.rerender(<JoySidebar />)
+
+    expect(screen.getByRole('button', { name: 'Library' }).getAttribute('aria-current')).toBe('page')
+  })
 })
