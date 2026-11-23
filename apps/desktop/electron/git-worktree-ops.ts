@@ -5,13 +5,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { carefulGitArgs } from './git-careful'
+import { carefulGitArgsIn } from './git-careful'
 import { resolveRequestedPathForIpc } from './hardening'
 import { execGit } from './no-console-git'
 
-function runGit(gitBin, args, cwd): Promise<string> {
-  // JOYBOT: git starts no program the folder's history names (git-careful.ts).
-  return execGit(gitBin, carefulGitArgs(args), { cwd, timeoutMs: 30_000 }).then(result => {
+async function runGit(gitBin, args, cwd): Promise<string> {
+  // JOYBOT: git starts no program the folder's history names, its filters included (git-careful.ts).
+  return execGit(gitBin, await carefulGitArgsIn(gitBin, cwd, args), { cwd, timeoutMs: 30_000 }).then(result => {
     if (result.code !== 0) {
       const error = new Error(result.stderr || `git exited ${result.code}`) as Error & { stderr?: string }
 
