@@ -313,3 +313,9 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** the binding is kept by Session id.
 - **Fix:** read the engine's record of which Session continued which, and carry the binding over. Owner: the orchestrator. Revisit: before 040 is called done on the real app.
 - **Spot it early:** a long Session on a copy whose "Merge" strip disappears.
+## A file that is not text can be lost to an unusual command with no card (briefs 058, 085)
+
+- **Symptom:** none seen. An Agent's command that deletes by a spelling the guard does not read (a script, a variable, another program) raises no card. Text never saved has a kept version; a picture, an archive or a text file over 300 KB has none.
+- **Cause:** the command reader is a net, not a wall (ledger, 23 November 2026); versions hold text of a size the screen can show.
+- **Fix:** keep a copy of any unsaved file, of any kind, within a size budget per Workspace. Owner: the orchestrator. Revisit: before stage 5 is called done.
+- **Spot it early:** an Owner who says a picture is gone and Versions has nothing.
