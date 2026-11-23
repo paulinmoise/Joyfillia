@@ -922,3 +922,16 @@ def test_every_kind_that_refuses_is_named_in_the_modules_first_lines():
 def test_a_pdf_stream_dictionary_longer_than_any_real_one_refuses_the_file(tmp_path):
     write(tmp_path, "a.pdf", a_pdf_with(b"/Filter /FlateDecode " + b"/A 1 " * (scan.MOST_DICTIONARY // 5 + 1), zlib.compress(b"hi")))
     assert {f.kind for f in scan.pack(tmp_path).findings} == {"unreadable"}
+
+
+def test_a_pdf_stream_whose_last_byte_is_a_carriage_return_is_still_opened(tmp_path):
+    key = a_key()
+    for n in range(512):  # a compressed stream that happens to end in \r, as one in 256 does
+        hidden = zlib.compress(b"(" + key.encode() + b") Tj % " + b"!" * n)
+        if hidden.endswith(b"\r"):
+            break
+    assert hidden.endswith(b"\r")
+    write(tmp_path, "a.pdf", a_pdf_with(b"/Filter /FlateDecode", hidden))
+    packed = scan.pack(tmp_path)
+    assert [(f.kind, bool(f.inside)) for f in packed.findings if f.kind == "key"] == [("key", True)]
+    assert "unreadable" not in kinds(packed)

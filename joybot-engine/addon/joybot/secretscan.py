@@ -574,8 +574,9 @@ class _Run:
             close_at = data.find(b"endstream", start)
             if close_at < 0:
                 raise _Unreadable
+            # the line's end before "endstream" is left on: compressed data may itself end in \r, and
+            # each filter below allows white space after its own end
             body, after = data[start:close_at], close_at + len(b"endstream")
-            body = body[:-2] if body.endswith(b"\r\n") else body[:-1] if body.endswith((b"\n", b"\r")) else body
         else:
             raise _Unreadable
         given = entries.get(b"/Filter")
@@ -602,7 +603,7 @@ class _Run:
                     raise _Unreadable
                 body = base64.a85decode(re.sub(rb"\s", b"", coded))
             elif name in (b"/DCTDecode", b"/DCT") and number == len(names) - 1:
-                _jpeg(body, self.on_time)  # a picture: walked to its end, its bytes searched with the rest
+                _jpeg(body.rstrip(b"\r\n \t"), self.on_time)  # a picture, which ends in FF D9: walked to its end
             else:
                 raise _Unreadable  # not one of the filters Joyfillia opens
         return body, after
