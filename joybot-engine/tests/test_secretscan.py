@@ -3,6 +3,7 @@ they are. Every key here is made up at test time; none is real, and no test prin
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import logging
@@ -692,6 +693,11 @@ def worst(rule: str, size: int) -> bytes:
     def fill(unit: bytes, head: bytes = b"") -> bytes:
         return (head + unit * (size // len(unit) + 1))[:size]
 
+    if rule == "jpeg-ff-run":  # the re-check's: a run of 0xFF in a picture's coded data, then 0x00
+        return b"\xff\xd8\xff\xda\x00\x02" + b"\xff" * (size - 7) + b"\x00"
+    if rule == "pdf-filter-array":  # the re-check's: "/Filter [ " again and again, never closed
+        tail = b" >>\nstream\nx\nendstream\nendobj\n%%EOF\n"
+        return fill(b"/Filter [ ", b"%PDF-1.4\n1 0 obj\n<< ")[: size - len(tail)] + tail
     if rule.startswith("pdf"):
         unit = {"pdf-dict": b"<<", "pdf-string": b"(", "pdf-hex": b"<a", "pdf-stream": b"<<>>stream\n"}[rule]
         return fill(unit, b"%PDF-1.4\n")
@@ -719,7 +725,7 @@ WORST = [
     "eyJ", "eyJa.", "eyJaaaaaaaa.eyJaaaaaaaa.", "sk-", "sk-a", "ya29.", "1//0", '"refresh_token":"', "://a:", "://", "-----BEGIN ", ":AA", "SG.",
     "gh" + "p_", "= ", "=:", "\n", "random", "many-findings", "long-line-names",
     "pdf-dict", "pdf-string", "pdf-hex", "pdf-stream", "jpeg-fill", "jpeg-stuffed", "jpeg-segments",
-    "png-chunks", "gif-blocks",
+    "png-chunks", "gif-blocks", "jpeg-ff-run", "pdf-filter-array",
 ]
 
 
@@ -816,3 +822,103 @@ def test_very_many_findings_are_listed_up_to_a_limit(tmp_path):
     packed = scan.pack(tmp_path)
     assert len(packed.findings) <= scan.MOST_FINDINGS + 1
     assert packed.findings[-1].kind == "many" and not packed.findings[-1].waivable
+
+
+
+# --- After the re-check (brief 070) ------------------------------------------------------------
+# Refusing is always allowed; passing must be earned.
+
+
+def test_an_ascii_only_pdf_has_its_streams_opened(tmp_path):
+    key = a_key()
+    a85 = base64.a85encode(key.encode()) + b"~>"
+    write(tmp_path, "a.pdf", a_pdf_with(b"/Filter /ASCII85Decode", a85))
+    write(tmp_path, "b.pdf", a_pdf_with(b"/Filter /ASCIIHexDecode", key.encode().hex().encode() + b">"))
+    write(tmp_path, "c.pdf", a_pdf_with(b"/Filter [/ASCII85Decode /FlateDecode]", base64.a85encode(zlib.compress(key.encode())) + b"~>"))
+    write(tmp_path, "d.txt", a_pdf_with(b"/Filter /ASCII85Decode", a85))  # a PDF by its first bytes, whatever its name
+    packed = scan.pack(tmp_path)
+    assert {f.path for f in packed.findings if f.kind == "key" and f.inside} == {"a.pdf", "b.pdf", "c.pdf", "d.txt"}
+    assert key not in everything_said(packed)
+
+
+def test_a_file_named_like_a_pdf_or_a_picture_that_is_not_one_is_refused(tmp_path):
+    write(tmp_path, "a.pdf", "just words\n")
+    write(tmp_path, "b.png", "just words\n")
+    write(tmp_path, "c.jpg", a_png())
+    packed = scan.pack(tmp_path)
+    assert {(f.path, f.kind) for f in packed.findings} == {("a.pdf", "unreadable"), ("b.png", "unreadable"), ("c.jpg", "unreadable")}
+
+
+@pytest.mark.parametrize(
+    "dictionary",
+    [
+        b"/Fi#6Cter /FlateDecode",  # a name written with #, which a reader decodes
+        b"/Filter /FlateDecode /DecodeParms << /Pre#64ictor 12 >>",  # # in an inner dictionary
+        b"/Filter /RunLengthDecode",  # a filter Joyfillia does not open
+        b"/Filter /JPXDecode",
+        b"/Filter /Crypt",
+        b"/Filter [ /FlateDecode",  # a dictionary that does not read to its end
+        b"/Filter",
+        b"5 /Filter /FlateDecode",
+        b"/Filter [ /FlateDecode 5 ]",
+    ],
+)
+def test_a_pdf_stream_dictionary_that_is_not_read_to_its_end_refuses_the_file(tmp_path, dictionary):
+    write(tmp_path, "a.pdf", a_pdf_with(dictionary, zlib.compress(a_key().encode())))
+    packed = scan.pack(tmp_path)
+    assert "unreadable" in kinds(packed) and packed.data is None
+
+
+def test_a_pdf_picture_stream_is_walked_to_its_end(tmp_path):
+    write(tmp_path, "a.pdf", a_pdf_with(b"/Filter /DCTDecode", a_jpeg()))
+    assert scan.pack(tmp_path).findings == ()
+    write(tmp_path, "a.pdf", a_pdf_with(b"/Filter /DCTDecode", a_jpeg() + b"more"))
+    assert "unreadable" in kinds(scan.pack(tmp_path))
+
+
+def test_a_picture_segment_joyfillia_does_not_know_refuses_it(tmp_path):
+    jpeg = a_jpeg()
+    write(tmp_path, "a.jpg", jpeg[:2] + b"\xff\xc8\x00\x04ab" + jpeg[2:])  # a segment kind kept for later use
+    gif = a_gif()
+    write(tmp_path, "b.gif", gif[:19] + b"\x21\x77\x03abc\x00" + gif[19:])  # an extension of an unknown kind
+    webp = b"WEBP" + b"ZZZZ" + struct.pack("<I", 4) + b"abcd"
+    write(tmp_path, "c.webp", b"RIFF" + struct.pack("<I", len(webp)) + webp)
+    packed = scan.pack(tmp_path)
+    assert {(f.path, f.kind) for f in packed.findings} == {("a.jpg", "unreadable"), ("b.gif", "unreadable"), ("c.webp", "unreadable")}
+
+
+def test_a_second_compressed_stream_after_a_pngs_pixels_refuses_it(tmp_path):
+    rows = b"".join(b"\x00" + b"\x10\x20\x30" * 4 for _ in range(4))
+    png = a_png()
+    idat = png.index(b"IDAT") - 4
+    end = png.index(b"IEND") - 4
+    two = chunk(b"IDAT", zlib.compress(rows) + zlib.compress(a_key().encode()))
+    write(tmp_path, "a.png", png[:idat] + two + png[end:])
+    assert {f.kind for f in scan.pack(tmp_path).findings} == {"unreadable"}
+
+
+@pytest.mark.parametrize("rule", ["jpeg-ff-run", "pdf-filter-array"])
+def test_the_re_checks_two_inputs_are_checked_in_under_a_second_at_320_kb(tmp_path, rule):
+    write(tmp_path, "worst.bin", worst(rule, 320 * 1000))
+    assert cpu_seconds(lambda: scan.pack(tmp_path), 1) < 1
+
+
+def test_a_zip_member_named_like_a_folder_that_holds_bytes_is_read(tmp_path):
+    write(tmp_path, "a.zip", a_zip({"d/": "the key " + a_key()}))
+    assert "key" in kinds(scan.pack(tmp_path))
+
+
+def test_an_address_with_escaped_slashes_is_read_as_an_address(tmp_path):
+    write(tmp_path, "a.json", '{"db": "postgres:\\/\\/user:' + made_up(10) + '@host/db"}\n')
+    assert "password" in kinds(scan.pack(tmp_path))
+
+
+def test_every_kind_that_refuses_is_named_in_the_modules_first_lines():
+    head = scan.__doc__
+    for kind in set(scan.SENTENCES) - scan.WAIVABLE:
+        assert f"`{kind}`" in head, kind
+
+
+def test_a_pdf_stream_dictionary_longer_than_any_real_one_refuses_the_file(tmp_path):
+    write(tmp_path, "a.pdf", a_pdf_with(b"/Filter /FlateDecode " + b"/A 1 " * (scan.MOST_DICTIONARY // 5 + 1), zlib.compress(b"hi")))
+    assert {f.kind for f in scan.pack(tmp_path).findings} == {"unreadable"}

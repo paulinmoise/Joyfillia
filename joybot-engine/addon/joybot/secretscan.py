@@ -1,20 +1,47 @@
-"""The key check: what leaves this computer is packed once, the packed bytes are checked for keys
-and passwords, and the caller sends exactly those bytes (`publish.py`, `sync.py`, a store
-submission). So a file an Agent changes after the check is not what goes out.
+"""The key check.
 
-Packing takes nothing from outside the folder: a link, a junction, a hard link, a name that points
-at an alternate data stream, and anything that is not a plain file are refused. The check reads
-every byte of every file and skips nothing by its name or its first bytes. Archives (zip, and what
-is built on it: docx, xlsx, pptx) are opened and their files checked; compressed streams in PDF and
-PNG are opened and checked; a picture passes only when its structure reads to its end mark with
-nothing after it; any other binary file is refused. A value held in the Vault is found through the
-Vault's match call, handed in, which says where a value stands without giving it.
+THE RULE: a file the check cannot read to its end, with nothing left unexplained, is refused.
+Refusing is always allowed; passing must be earned.
 
-Every rule runs in time that grows with the bytes and no faster: each pattern starts with its own
-letters, every repeat that is followed by something is bounded and does not give back, and every
-structure is walked once with a limit on how many parts it may have. A deadline is the backstop.
+"Refused" is a normal answer, not an error. Every caller (phase 5's report, phase 10's publish,
+phase 14's store and sync) must show each refusal to the Owner in plain words, by its sentence in
+SENTENCES, and send nothing. What refuses, by kind (none of these can be waved through):
+  `vault`        the bytes hold a value kept in the Vault;
+  `vault-error`  the Vault could not be asked;
+  `link`         a link, junction or hard link, or a folder swapped while packing;
+  `special`      not a plain file (a pipe, a device);
+  `unreadable`   not read to its end, or larger in a part than any real file: a binary of a kind
+                 not opened here; a file whose name and first
+                 bytes disagree; a picture with a segment, chunk or block outside the known list or
+                 bytes after its end; a PDF with a filter outside the few opened, a name written
+                 with `#` in a stream's dictionary, a dictionary or stream that does not read to its
+                 end, or encryption; an archive locked, too deep, too full, or holding bytes its list
+                 does not name; compressed data with anything after its end; a name that is not text;
+  `too-large`    more than a pack may hold;
+  `many`         more findings than are listed;
+  `too-slow`     not finished within MOST_SECONDS.
+What only looks like a secret (a key's shape, a JWT, a plan's sign-in, a password in an address, a
+secret's name with a value, a long random value, a .env file) blocks too, and the Owner may let
+each through, one at a time.
+
+What a file is, is decided by its first bytes and its name together: PDF, PNG, GIF, JPEG, WebP and
+zip (docx, xlsx, pptx and the like) are read by their own readers; anything else must be text
+(UTF-8, or UTF-16 with its mark). The PDF filters opened are FlateDecode, ASCIIHexDecode and
+ASCII85Decode, and DCTDecode last in a chain (walked as a JPEG). Pictures are walked by their
+lengths, never searched by a pattern.
+
+What leaves this computer is packed once, the packed bytes are checked, and the caller sends exactly
+those bytes (`publish.py`, `sync.py`, a store submission). Packing takes nothing from outside the
+folder. Every byte of every file is searched for secrets, whatever the file is. A value held in the
+Vault is found through the Vault's match call, handed in, which says where a value stands without
+giving it. Every rule runs in time that grows with the bytes and no faster, and every loop over
+input checks the deadline.
 
 A finding is a file, a line and a kind. It never holds the value, and neither does any log line.
+
+Not found, by design (keys hidden by hand): a key written as a PDF hex string or in a font's
+code, a base64 data address in a page, deflated bytes in a picture's metadata, a key split by an
+invisible character.
 """
 
 from __future__ import annotations
@@ -58,6 +85,8 @@ MOST_MEMBERS = 10_000
 MOST_PARTS = 100_000
 """The most parts one file's structure may have: a picture's chunks, blocks or segments, a PDF's
 words outside its streams. A real file has far fewer; more is refused."""
+MOST_DICTIONARY = 64 * 1024
+"""The longest a PDF stream's dictionary may be. A real one is a few hundred bytes; longer refuses."""
 MOST_FINDINGS = 1000
 """Findings are listed up to here; past it one more says there are more."""
 MOST_SECONDS = 30.0
@@ -158,6 +187,8 @@ _SHAPES: tuple[tuple[str, re.Pattern[bytes]], ...] = tuple(
         ("key", rb":AA" + _T + rb"{33}"),  # a messaging bot's token, after its digits (checked below)
         ("key", rb"-----BEGIN (?:[A-Z0-9]{1,12} ){0,3}PRIVATE KEY"),
         ("password", rb"://[^\s:/@\"'<>]{1,64}+:[^\s/@\"'<>]{3,128}+@"),
+        # the same address written with escaped slashes, as JSON may write it: read as plain slashes
+        ("password", rb":\\/\\/[^\s:/@\"'<>\\]{1,64}+:[^\s/@\"'<>\\]{3,128}+@"),
     )
 )
 _RANK = {"sign-in": 0, "jwt": 1, "key": 2, "password": 3}
@@ -406,54 +437,63 @@ class _Run:
     # --- One file, whatever it is ---------------------------------------------------------------
 
     def check(self, path: str, inside: str, data: bytes, depth: int = 0) -> None:
+        """One file. Every byte is searched for secrets; then the file must be read to its end as what
+        its first bytes and its name say it is, or it is refused."""
         self.on_time()
         text = _text(data)
-        if text is not None:
-            plain = data if not data.startswith((b"\xff\xfe", b"\xfe\xff")) else text.encode("utf-8", "surrogatepass")
-            self.scan(path, inside, plain, text)
-            return
-        self.scan(path, inside, data)  # every byte, whatever it turns out to be
+        plain = text.encode("utf-8", "surrogatepass") if text is not None and data.startswith((b"\xff\xfe", b"\xfe\xff")) else data
+        self.scan(path, inside, plain, text)
+        name = (inside or path).rsplit("/", 1)[-1].lower()
+        by_bytes, by_name = _kind_by_bytes(data), _KIND_BY_NAME.get(os.path.splitext(name)[1])
+        kind = by_bytes or by_name
         try:
-            if data.startswith((b"PK\x03\x04", b"PK\x05\x06")):
+            if by_bytes and by_name and by_bytes != by_name:
+                raise _Unreadable  # named one thing, made as another
+            if kind is None:
+                if text is None:
+                    raise _Unreadable
+                return
+            if kind == "zip":
                 self._archive(path, inside, data, depth)
-            elif data.startswith(b"%PDF-"):
+            elif kind == "pdf":
                 self._pdf(path, inside, data)
-            elif data.startswith(b"\x89PNG\r\n\x1a\n"):
+            elif kind == "png":
                 self._png(path, inside, data)
-            elif data.startswith((b"GIF87a", b"GIF89a")):
+            elif kind == "gif":
                 self._gif(path, inside, data)
-            elif data.startswith(b"\xff\xd8"):
-                _jpeg(data)
-            elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-                _webp(data)
+            elif kind == "jpeg":
+                _jpeg(data, self.on_time)
             else:
-                raise _Unreadable
+                _webp(data, self.on_time)
         except (_Unreadable, zipfile.BadZipFile, zlib.error, struct.error, EOFError, ValueError,
-                NotImplementedError, IndexError, binascii.Error, RuntimeError, OSError):
+                NotImplementedError, IndexError, binascii.Error, RuntimeError, OSError, KeyError):
             self.add(path, inside, 0, "unreadable")
 
-    def _unpacked(self, compressed: bytes) -> bytes:
-        """`compressed` inflated, within the limits, or refused."""
+    def _unpacked(self, compressed: bytes, space_after: bool = False) -> bytes:
+        """`compressed` inflated to its end, within the limits, or refused. Anything after the end
+        refuses it too (`space_after`: but white space, as a PDF stream may end), so a second
+        compressed stream cannot hide behind the first."""
         room = min(MOST_INSIDE, MOST_OPENED - self.opened)
         inflater = zlib.decompressobj()
         out = inflater.decompress(compressed, room + 1)
-        if len(out) > room or (inflater.unconsumed_tail and not inflater.eof):
+        if len(out) > room or not inflater.eof:
+            raise _Unreadable
+        rest = inflater.unused_data
+        if rest and not (space_after and not rest.strip()):
             raise _Unreadable
         self.opened += len(out)
         return out
 
     def _archive(self, path: str, inside: str, data: bytes, depth: int) -> None:
-        if depth >= MOST_DEPTH:
+        if depth >= MOST_DEPTH or not data.startswith((b"PK\x03\x04", b"PK\x05\x06")):
             raise _Unreadable
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             members = archive.infolist()
             self.members += len(members)
             if self.members > MOST_MEMBERS:
                 raise _Unreadable
-            _every_byte_listed(data, archive)
-            for member in members:
-                if member.is_dir():
-                    continue
+            _every_byte_listed(data, archive, self.on_time)
+            for member in members:  # a folder's entry is read too: it may hold bytes
                 if member.flag_bits & 0x1:
                     raise _Unreadable  # locked with a password: cannot be read
                 room = min(MOST_INSIDE, MOST_OPENED - self.opened)
@@ -470,24 +510,22 @@ class _Run:
     def _pdf(self, path: str, inside: str, data: bytes) -> None:
         """Walks the PDF once, outside its strings and comments, and opens every stream by the
         dictionary that stands right before it."""
-        if b"/Encrypt" in data:
+        if not data.startswith(b"%PDF-") or b"/Encrypt" in data:
             raise _Unreadable
         end = data.rfind(b"%%EOF")
         if end < 0 or data[end + 5:].strip():
             raise _Unreadable
-        at, n, steps = 0, 0, 0
+        at, n = 0, 0
         opened: list[int] = []
         last: tuple[int, int] | None = None
-        while True:
+        for _ in range(MOST_PARTS):
+            self.on_time()
             word = _PDF_NEXT.search(data, at)
             if not word:
                 break
-            steps += 1
-            if steps > MOST_PARTS:
-                raise _Unreadable
             token, at = word.group(), word.end()
             if token == b"(":
-                at = _pdf_string_end(data, at)
+                at = _pdf_string_end(data, at, self.on_time)
             elif token == b"<<":
                 opened.append(word.start())
                 if len(opened) > 64:
@@ -511,51 +549,71 @@ class _Run:
             else:  # the word "stream": its dictionary must stand right before it
                 if opened or last is None or data[last[1]:word.start()].strip():
                     raise _Unreadable
-                self.on_time()
                 n += 1
                 body, at = self._pdf_stream(data, data[last[0] + 2:last[1] - 2], at)
                 last = None
                 self.scan(path, _where(inside, f"stream {n}"), body)
+        else:
+            raise _Unreadable
 
     def _pdf_stream(self, data: bytes, dictionary: bytes, start: int) -> tuple[bytes, int]:
-        """One stream's bytes, decoded, and where reading goes on after it. Refused when its end, its
-        length or its filters cannot be read."""
-        top = _pdf_top_level(dictionary)
-        length = re.search(rb"/Length\s+(\d+)(\s+\d+\s+R)?", top)
-        if length and not length.group(2):
-            body = data[start:start + int(length.group(1))]
-            close = _PDF_STREAM_END.match(data, start + int(length.group(1)))
-            if len(body) != int(length.group(1)) or not close:
+        """One stream's bytes, opened, and where reading goes on after it. Refused when its
+        dictionary, its end, its length or its filters cannot be read."""
+        entries = _pdf_dictionary(dictionary, self.on_time)
+        length = entries.get(b"/Length")
+        if length is not None and len(length) == 1:
+            if not _PDF_INT.fullmatch(length[0]):
+                raise _Unreadable
+            size = int(length[0])
+            body = data[start:start + size]
+            close = _PDF_STREAM_END.match(data, start + size)
+            if len(body) != size or not close:
                 raise _Unreadable
             after = close.end()
-        else:
+        elif length is None or (len(length) == 3 and length[2] == b"R"):
             close_at = data.find(b"endstream", start)
             if close_at < 0:
                 raise _Unreadable
             body, after = data[start:close_at], close_at + len(b"endstream")
-        if b"/Filter" not in top:
+            body = body[:-2] if body.endswith(b"\r\n") else body[:-1] if body.endswith((b"\n", b"\r")) else body
+        else:
+            raise _Unreadable
+        given = entries.get(b"/Filter")
+        if given is None:
             return body, after
-        named = re.search(rb"/Filter\s*(\[[^\]]*\]|/[A-Za-z0-9]+)", top)
-        if not named or not re.fullmatch(rb"\[?(\s*/[A-Za-z0-9]+)*\s*\]?", named.group(1)):
-            raise _Unreadable  # a filter given another way (such as "5 0 R") cannot be read here
-        for name in re.findall(rb"/([A-Za-z0-9]+)", named.group(1)):
-            if name in (b"FlateDecode", b"Fl"):
-                body = self._unpacked(body)
-            elif name in (b"ASCIIHexDecode", b"AHx"):
-                hexed = re.sub(rb"\s", b"", body).split(b">")[0]
+        if len(given) == 1:
+            names = given
+        elif given[0] == b"[" and given[-1] == b"]":
+            names = given[1:-1]
+        else:
+            raise _Unreadable  # a filter given another way, such as "5 0 R", cannot be read here
+        for number, name in enumerate(names):
+            if name in (b"/FlateDecode", b"/Fl"):
+                body = self._unpacked(body, space_after=True)
+            elif name in (b"/ASCIIHexDecode", b"/AHx"):
+                hexed, _, rest = body.partition(b">")
+                if rest.strip():
+                    raise _Unreadable
+                hexed = re.sub(rb"\s", b"", hexed)
                 body = binascii.unhexlify(hexed + b"0" * (len(hexed) % 2))
-            elif name in (b"ASCII85Decode", b"A85"):
-                body = base64.a85decode(re.sub(rb"\s", b"", body).split(b"~>")[0])
-            elif name in (b"DCTDecode", b"DCT", b"JPXDecode", b"CCITTFaxDecode", b"CCF", b"JBIG2Decode"):
-                break  # a picture's own code: its bytes were read with the rest
+            elif name in (b"/ASCII85Decode", b"/A85"):
+                coded, _, rest = body.partition(b"~>")
+                if rest.strip():
+                    raise _Unreadable
+                body = base64.a85decode(re.sub(rb"\s", b"", coded))
+            elif name in (b"/DCTDecode", b"/DCT") and number == len(names) - 1:
+                _jpeg(body, self.on_time)  # a picture: walked to its end, its bytes searched with the rest
             else:
-                raise _Unreadable
+                raise _Unreadable  # not one of the filters Joyfillia opens
         return body, after
 
     def _png(self, path: str, inside: str, data: bytes) -> None:
+        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise _Unreadable
         at, pixels, frames, n = 8, [], [], 0
         first = True
         for _ in range(MOST_PARTS):
+            self.on_time()
             (length,) = struct.unpack(">I", data[at:at + 4])
             kind, body = data[at + 4:at + 8], data[at + 8:at + 8 + length]
             (crc,) = struct.unpack(">I", data[at + 8 + length:at + 12 + length])
@@ -594,28 +652,53 @@ class _Run:
                 self.scan(path, _where(inside, f"frame {number}"), self._unpacked(b"".join(frame)))
 
     def _gif(self, path: str, inside: str, data: bytes) -> None:
+        if not data.startswith((b"GIF87a", b"GIF89a")):
+            raise _Unreadable
         flags = data[10]
         at = 13 + (3 * 2 ** ((flags & 7) + 1) if flags & 0x80 else 0)
         said = []
         parts = [0]
-        while True:
+        for _ in range(MOST_PARTS):
+            self.on_time()
             block = data[at]
             if block == 0x3B:
                 at += 1
                 break
             if block == 0x21:
-                at, words = _sub_blocks(data, at + 2, parts)
+                if data[at + 1] not in _GIF_EXTENSIONS:
+                    raise _Unreadable  # an extension Joyfillia does not know may hold anything
+                at, words = _sub_blocks(data, at + 2, parts, self.on_time)
                 said.append(words)
             elif block == 0x2C:
                 local = data[at + 9]
                 at += 10 + (3 * 2 ** ((local & 7) + 1) if local & 0x80 else 0) + 1
-                at, _ = _sub_blocks(data, at, parts)
+                at, _ = _sub_blocks(data, at, parts, self.on_time)
             else:
                 raise _Unreadable
+        else:
+            raise _Unreadable
         if at != len(data):
             raise _Unreadable
         if said:
             self.scan(path, _where(inside, "words"), b"\n".join(said))
+
+
+_SIGNATURES = (
+    (b"%PDF-", "pdf"), (b"\x89PNG\r\n\x1a\n", "png"), (b"GIF87a", "gif"), (b"GIF89a", "gif"),
+    (b"\xff\xd8", "jpeg"), (b"PK\x03\x04", "zip"), (b"PK\x05\x06", "zip"),
+)
+_KIND_BY_NAME = {
+    ".pdf": "pdf", ".png": "png", ".apng": "png", ".gif": "gif", ".jpg": "jpeg", ".jpeg": "jpeg", ".jpe": "jpeg",
+    ".jfif": "jpeg", ".webp": "webp", ".zip": "zip", ".docx": "zip", ".xlsx": "zip", ".pptx": "zip", ".odt": "zip",
+    ".ods": "zip", ".odp": "zip", ".epub": "zip",
+}
+
+
+def _kind_by_bytes(data: bytes) -> str | None:
+    for head, kind in _SIGNATURES:
+        if data.startswith(head):
+            return kind
+    return "webp" if data[:4] == b"RIFF" and data[8:12] == b"WEBP" else None
 
 
 _PDF_NEXT = re.compile(rb"\(|<<|>>|<|%|(?<![A-Za-z0-9])endstream(?![A-Za-z0-9])|(?<![A-Za-z0-9])stream(?:\r\n|\n|\r)")
@@ -623,18 +706,30 @@ _PDF_STRING = re.compile(rb"[()\\]")
 _PDF_INNER = re.compile(rb"\(|<<|>>|<")
 _PDF_LINE_END = re.compile(rb"[\r\n]")
 _PDF_STREAM_END = re.compile(rb"[\r\n \t]{0,4}endstream")
+_PDF_INT = re.compile(rb"\d{1,12}")
+_PDF_PLAIN = re.compile(rb"(?:\s|/[^\s/<>\[\]()%{}]{0,127}|\[|\]|[^\s/<>\[\]()%{}]{1,127})*+")
+"""What may stand in a dictionary between its strings and inner dictionaries: names, words,
+brackets and white space. Anything else (a comment, a brace, a stray bracket) refuses it."""
+_PDF_WORD = re.compile(rb"/[^\s/<>\[\]()%{}]{0,127}|\[|\]|[^\s/<>\[\]()%{}]{1,127}")
 _PNG_CHUNKS = frozenset(
     {b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"cHRM", b"gAMA", b"iCCP", b"sBIT", b"sRGB", b"cICP", b"mDCV",
      b"cLLI", b"tEXt", b"zTXt", b"iTXt", b"bKGD", b"hIST", b"pHYs", b"sPLT", b"eXIf", b"tIME", b"acTL", b"fcTL",
      b"fdAT"}
 )
-"""The PNG chunks Joyfillia reads: each is either plain bytes, read with the rest, or opened here."""
+"""The PNG chunks Joyfillia reads: each is either plain bytes, searched with the rest, or opened here."""
+_GIF_EXTENSIONS = frozenset({0xF9, 0xFE, 0x01, 0xFF})
+"""Graphic control, comment, plain text, application."""
+_WEBP_CHUNKS = frozenset({b"VP8 ", b"VP8L", b"VP8X", b"ALPH", b"ANIM", b"ANMF", b"ICCP", b"EXIF", b"XMP "})
+_JPEG_SEGMENTS = frozenset(set(range(0xC0, 0xD0)) - {0xC8} | {0xDA, 0xDB, 0xDC, 0xDD, 0xFE} | set(range(0xE0, 0xF0)))
+"""Frame, table, restart-interval, scan, comment and application segments. Anything else refuses."""
+_JPEG_MOST_FILL = 64
 
 
-def _pdf_string_end(data: bytes, at: int) -> int:
+def _pdf_string_end(data: bytes, at: int, tick: Callable[[], None]) -> int:
     """Where a PDF string that opened just before `at` closes: brackets nest, a backslash escapes."""
     depth = 1
     for _ in range(MOST_PARTS):
+        tick()
         sign = _PDF_STRING.search(data, at)
         if not sign:
             raise _Unreadable
@@ -648,37 +743,76 @@ def _pdf_string_end(data: bytes, at: int) -> int:
     raise _Unreadable
 
 
-def _pdf_top_level(dictionary: bytes) -> bytes:
-    """A dictionary's own words: its strings, hex strings and inner dictionaries left out."""
-    kept, at, depth = [], 0, 0
+def _pdf_dictionary(dictionary: bytes, tick: Callable[[], None]) -> dict[bytes, list[bytes]]:
+    """A stream's dictionary, read to its end: each key and its value as words. Strings stand as
+    "(", hex strings as "<", inner dictionaries as "<<". Refused when a name holds `#` anywhere in it
+    (a reader would decode it, and so could hide a filter), or when any part cannot be read."""
+    if len(dictionary) > MOST_DICTIONARY:
+        raise _Unreadable
+    words: list[bytes] = []
+    at, depth = 0, 0
     while True:
+        tick()
         sign = _PDF_INNER.search(dictionary, at)
-        if not sign:
-            if depth == 0:
-                kept.append(dictionary[at:])
-            return b" ".join(kept)
+        segment = dictionary[at:sign.start() if sign else len(dictionary)]
+        if b"#" in segment or not _PDF_PLAIN.fullmatch(segment):
+            raise _Unreadable
         if depth == 0:
-            kept.append(dictionary[at:sign.start()])
+            words.extend(_PDF_WORD.findall(segment))
+        if not sign:
+            break
         token, at = sign.group(), sign.end()
         if token == b"(":
-            at = _pdf_string_end(dictionary, at)
+            at = _pdf_string_end(dictionary, at, tick)
         elif token == b"<<":
             depth += 1
         elif token == b">>":
             depth -= 1
-            if depth < 0:
-                raise _Unreadable
         else:
             close = dictionary.find(b">", at)
             if close < 0:
                 raise _Unreadable
             at = close + 1
+        if depth < 0:
+            raise _Unreadable
+        if depth == 0 or (depth == 1 and token == b"<<"):
+            words.append(token)
+    if depth:
+        raise _Unreadable
+    words = [w for w in words if w != b">>"]
+    entries: dict[bytes, list[bytes]] = {}
+    i = 0
+    while i < len(words):
+        key = words[i]
+        if not key.startswith(b"/") or i + 1 >= len(words):
+            raise _Unreadable
+        i += 1
+        if words[i] == b"[":
+            j, level = i + 1, 1
+            while j < len(words) and level:
+                level += 1 if words[j] == b"[" else -1 if words[j] == b"]" else 0
+                j += 1
+            if level:
+                raise _Unreadable
+            value, i = words[i:j], j
+            if key == b"/Filter" and not all(w.startswith(b"/") for w in value[1:-1]):
+                raise _Unreadable
+        elif words[i] == b"]":
+            raise _Unreadable
+        elif (i + 2 < len(words) and _PDF_INT.fullmatch(words[i]) and _PDF_INT.fullmatch(words[i + 1])
+              and words[i + 2] == b"R"):
+            value, i = words[i:i + 3], i + 3
+        else:
+            value, i = [words[i]], i + 1
+        entries[key] = value
+    return entries
 
 
-def _every_byte_listed(data: bytes, archive: zipfile.ZipFile) -> None:
+def _every_byte_listed(data: bytes, archive: zipfile.ZipFile, tick: Callable[[], None]) -> None:
     """Refuses a zip that holds bytes its own list does not name: anything could hide there."""
     at = 0
     for member in sorted(archive.infolist(), key=lambda m: m.header_offset):
+        tick()
         if member.header_offset != at or data[at:at + 4] != b"PK\x03\x04":
             raise _Unreadable
         name_length, extra_length = struct.unpack("<HH", data[at + 26:at + 30])
@@ -718,9 +852,10 @@ def _text(data: bytes) -> str | None:
     return text if not data.startswith(b"\xef\xbb\xbf") else data.decode("utf-8")
 
 
-def _sub_blocks(data: bytes, at: int, parts: list[int]) -> tuple[int, bytes]:
+def _sub_blocks(data: bytes, at: int, parts: list[int], tick: Callable[[], None]) -> tuple[int, bytes]:
     words = []
     while True:
+        tick()
         parts[0] += 1
         if parts[0] > MOST_PARTS:
             raise _Unreadable
@@ -731,49 +866,66 @@ def _sub_blocks(data: bytes, at: int, parts: list[int]) -> tuple[int, bytes]:
         at += 1 + size
 
 
-_JPEG_MARKER = re.compile(rb"\xff+(?=[^\x00\xff])")
-_JPEG_CODED_END = re.compile(rb"\xff+(?![\x00\xd0-\xd7\xff])")
-
-
-def _jpeg(data: bytes) -> None:
-    """Reads a JPEG's segments to its end mark; refuses it when anything follows."""
+def _jpeg(data: bytes, tick: Callable[[], None]) -> None:
+    """Walks a JPEG's segments by their lengths to its end mark, in one pass; refuses a segment of a
+    kind not in _JPEG_SEGMENTS, and anything after the end. A scan's coded data has no length: its
+    end is the first 0xFF that is not a stuffed byte or a restart, found in a copy where those are
+    blanked, made once."""
+    if not data.startswith(b"\xff\xd8"):
+        raise _Unreadable
+    coded: bytes | None = None
     at = 2
     for _ in range(MOST_PARTS):
-        marker_at = _JPEG_MARKER.match(data, at)
-        if not marker_at:
+        tick()
+        fill = 0
+        while data[at] == 0xFF:
+            at += 1
+            fill += 1
+            if fill > _JPEG_MOST_FILL:
+                raise _Unreadable
+        if fill == 0:
             raise _Unreadable
-        at = marker_at.end()
         marker = data[at]
         at += 1
         if marker == 0xD9:
             break
-        if 0xD0 <= marker <= 0xD7 or marker == 0x01:
-            continue
-        (length,) = struct.unpack(">H", data[at:at + 2])
-        if length < 2:
+        if marker not in _JPEG_SEGMENTS:
             raise _Unreadable
+        (length,) = struct.unpack(">H", data[at:at + 2])
         at += length
-        if marker == 0xDA:  # the picture's coded data runs to the next marker that is not a restart
-            coded_end = _JPEG_CODED_END.search(data, at)
-            if not coded_end:
+        if length < 2 or at > len(data):
+            raise _Unreadable
+        if marker == 0xDA:
+            if coded is None:
+                coded = data.replace(b"\xff\x00", b"\x00\x00")
+                for restart in range(0xD0, 0xD8):
+                    coded = coded.replace(bytes((0xFF, restart)), bytes((0x00, restart)))
+            at = coded.find(b"\xff", at)
+            if at < 0:
                 raise _Unreadable
-            at = coded_end.start()
     else:
         raise _Unreadable
     if at != len(data):
         raise _Unreadable
 
 
-def _webp(data: bytes) -> None:
+def _webp(data: bytes, tick: Callable[[], None]) -> None:
+    if not (data[:4] == b"RIFF" and data[8:12] == b"WEBP"):
+        raise _Unreadable
     (size,) = struct.unpack("<I", data[4:8])
     if size + 8 != len(data):
         raise _Unreadable
     at = 12
     for _ in range(MOST_PARTS):
+        tick()
         if at >= len(data):
             break
+        if data[at:at + 4] not in _WEBP_CHUNKS:
+            raise _Unreadable  # a chunk Joyfillia does not know may hold anything
         (length,) = struct.unpack("<I", data[at + 4:at + 8])
         at += 8 + length + (length & 1)
+    else:
+        raise _Unreadable
     if at != len(data):
         raise _Unreadable
 
