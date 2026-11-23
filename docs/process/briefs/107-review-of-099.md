@@ -63,6 +63,39 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 **For Windows:** none specific. The phase touches no paths or commands. Running the whole add-on suite on Windows once after fix 1 is enough.
 
+## Re-check
+
+**Verdict on head `c18c5a93d2`: pass with should-fix.** Opus 5.5, medium, cloud, Linux, 24 November 2026.
+
+**The earlier findings**
+- **Blocker 1: fixed.** `guard._plan_run` asks `plan.off(CODEX)` (`_plan_switched_off`) and fails closed when the read raises. `/plans` now gives `new_agents: key` while Codex is off. Removing the check fails 3 tests.
+- **Should-fix 2 (race): fixed.** The new race test fails when the serial check in `work` is removed (the builder saw this; I did not repeat it).
+- **Should-fix 3 (no way out): fixed.** The way out is `again=true`, below.
+- **Note 4 (unknown names in the kept value): fixed.**
+- **Note 5 (briefing test): fixed.**
+- **Note 6 (no caller): partly fixed.** The read now runs at the add-on's start. The daily read still needs the app's caller.
+
+**What the fixes added**
+- **Should fix: a store that will not open lets a plan turn through.** In `guard._plan_run`, `books is None` returns None before `plan.off` is asked. This breaks the brief's rule that a store which cannot be asked switches every program off. When `books.setting` raises, the turn is refused, but when the store will not open at all, the turn passes. The gap matters because the Owner's switch was also enforced by moving Agents, and a notice moves nobody. An Agent able to break the store's opening already defeats Budgets as well, so this is not a new route in, but the vendor's "no" is not kept. `test_plan_board_task` pins the old behaviour, and the brief forbids changing an existing test. The orchestrator should rule whether that test may change. Smallest fix: when `books is None`, return `cannot_read_what_was_switched_off(CODEX)`.
+- **The read at start (background thread): holds.** It is a daemon thread with its own store connection and wraps every exception into `_problem`. It never joins the session. The network call happens outside any store transaction, so it holds no lock while it waits, and the client has its own timeout. Helpers skip the read. A failing read or a raising thread does not reach the session; the test fails when the thread is broken.
+  - **The race:** yes, the first turn or turns of a session can run before the read applies a new "off". This is acceptable: the design reads at start and once a day (ruling 18), so a new "off" can already take up to an hour or a day to arrive.
+- **"Read the notice again" (`again=true`): acceptable.**
+  - **Who may call it:** only someone holding the app's token, because the door sits behind `_from_the_app`, the same as the Owner's other doors. It asks the service at most once a minute. It removes only a kept value that cannot be read, never a readable one, and the start and daily reads never remove anything. Each of these rules fails a test when broken.
+  - **The unsigned `null`:** forging it needs two things at once: something that already damaged the kept value, and someone on the connection, which is TLS in a release. Even then it only undoes that damage.
+  - **To sign "no notice":** have the service always answer a signed notice with `programs_off: []` and a rising serial. `accept` already takes that body, and a trusted empty notice already mends an unreadable value. Then `null` could mend nothing and `_clear_unreadable` could go. The cost is one line in the contract and in the stand-in.
+- **Unknown names ignored one by one: right.** A trusted notice is the service's whole current list, and a newer one replaces the older anyway. A notice naming only an unknown program means the service lists nothing this copy knows, which is the same as a notice that leaves Codex out. The one risk is the service renaming a program, which would silently lift a hold on older copies. Fix the names in the contract as `plan.PROGRAMS` (a note for the contract, not this code).
+
+**Rules I broke on `c18c5a93d2` (all restored, all caught)**
+- The plan turn's check removed: 3 failures.
+- The mend clearing a readable value: 1 failure.
+- The mend running on the daily read: 1 failure.
+- `AGAIN_GAP` set to 0: 1 failure.
+- The start read changed to `start=False`: 1 failure.
+
+**Tests:** baseline `test_online_notices`, `test_plan`, `test_guard`, `test_guard_notes`, `test_provider` and `test_plan_board_task`: 394 passed, 34 skipped. I did not run the whole suite.
+
+**For Windows:** none specific. Run the whole add-on suite there once.
+
 ## Verification
 
 (The orchestrator writes this.)
