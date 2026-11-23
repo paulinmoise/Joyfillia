@@ -96,7 +96,7 @@ Both start conditions hold on `main` (`20813685c0`): the stand-in answers `GET /
   - vitest joybot: `Test Files 122 passed`, `Tests 1477 passed`. Typecheck: exit 0 (needed `NODE_OPTIONS=--max-old-space-size=5500`: tsc ran out of Node's default heap in the 7 GB sandbox). `pnpm run lint`: `0 errors, 381 warnings`, none in my files.
   - The engine check against `v0.23.1` printed nothing.
 - **Files changed:** add-on: `books.py`, `online.py`, `folder.py`, `guard.py` (registration), `__init__.py` (call at start), `dashboard/plugin_api.py` (one block), `VERSION` 83; tests: `test_books.py`, `test_folder.py` (appended), `test_online_credits.py` (new); plugin: `screens/AccountCard.tsx` (+test), `AccountAgents.tsx`, `AiAccounts.tsx` (one line), `i18n/en/accounts.ts`. No existing test changed.
-- **Branch and commit:** `room/123-stage-7-credits-on-the-app-side-buil-3c35`; `b5270eef96`, `fbc526aba0`, `6b35ecd5da`, `612e308683`.
+- **Branch and commit:** `room/123-stage-7-credits-on-the-app-side-buil-3c35`; `b4b11ca052`, `a5ff3d8002`, `5ff9db5e1d`, `13fe4c2a9e` (rebased on `main` `8560cd6b01`).
 - **Not done:**
   - Windows only: `test_a_caller_below_medium_gets_403_from_each_credits_door` (skips off Windows).
   - Real app: the "Not available yet" row and its picture (no Windows here).
