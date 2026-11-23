@@ -166,8 +166,9 @@ def install(root: Path, *, copy_git: bool) -> int:
                                           None: "no Git found; key Agents' commands are refused until there is one"}[copied])
         # Programs at Low may not read the data folder, where the keys are (after the real-app round of
         # 24 November). Each key Agent's command checks it again before it starts, and runs nothing if it is open.
+        # It also opens the tools store again where 031's first label walked into it (review 118).
         low = part("low")
-        print("Data folder shut to programs at Low: " + ("yes" if low.reads_shut(root) or low.shut_reads(root) else
+        print("Data folder shut to programs at Low: " + ("yes" if low.shut_reads(root) and low.reads_shut(root) else
                                                           "no; key Agents' commands are refused until it is"))
 
     report = attach.attach_all(root, installed, write_setting=attach.write_agent_settings)
