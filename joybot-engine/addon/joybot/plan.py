@@ -22,6 +22,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 
+from . import online
+
 CODEX, CLAUDE = "codex", "claude"
 PROGRAMS = (CODEX, CLAUDE)
 
@@ -50,6 +52,57 @@ def off_key(program: str) -> str:
 def switched_off(program: str) -> str:
     """What an Agent is told when it reaches for a program the Owner switched off."""
     return f"{NAMES.get(program, program)} is switched off for this Company. Do this part yourself."
+
+
+def switched_off_for_everyone(program: str) -> str:
+    """What an Agent is told when the online service switched the program off for everyone (stage 7,
+    phase 13). Fixed text: nothing a notice carries ever reaches an Agent."""
+    return (f"Joyfillia's online service has switched {NAMES.get(program, program)} off for everyone, so it is not used."
+            " Do this part yourself.")
+
+
+def cannot_read_what_was_switched_off(program: str) -> str:
+    """The same, when what the service switched off was kept but cannot be read: every program is off
+    until it is read again. Says what to do; only the Owner's door reads it again."""
+    return (f"Joyfillia cannot read what its online service switched off, so {NAMES.get(program, program)} is not used"
+            " until it is read again. The Owner can press \"Read the notice again\" in Settings. Do this part yourself.")
+
+
+OWNER, NOTICE = "owner", "notice"
+
+
+@dataclass(frozen=True)
+class Off:
+    """Why a program is off: `by` is `owner` (his switch) or `notice` (the service's, for everyone)."""
+
+    by: str
+    sentence: str
+
+
+def off_by_notice(books, program: str) -> Off | None:
+    """Whether the last trusted notice switched the program off. What was kept and cannot be fully read
+    switches every program off, and so does a store that cannot be asked: never a way through."""
+    try:
+        held = online.held_programs_off(books.setting)
+    except Exception:  # the store could not be asked: not known is not "not switched off"
+        return Off(NOTICE, cannot_read_what_was_switched_off(program))
+    if not held.readable:
+        return Off(NOTICE, cannot_read_what_was_switched_off(program))
+    if program in held.programs:
+        return Off(NOTICE, switched_off_for_everyone(program))
+    return None
+
+
+def off(books, program: str) -> Off | None:
+    """The one answer to "is this vendor's program switched off for the whole Company": the service's
+    notice first, then the Owner's own switch. A notice never writes the Owner's switch and the Owner
+    cannot lift a notice. None when neither says off."""
+    found = off_by_notice(books, program)
+    if found is not None:
+        return found
+    if books.setting(off_key(program)) == "1":
+        return Off(OWNER, switched_off(program))
+    return None
 
 
 def before_key(agent: str) -> str:

@@ -65,11 +65,66 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+**Owner modules as the plan has them.** `online.py` reads (`refresh_notices`), `signing.py` checks (`check(..., accept=)`), `plan.py` owns the switch (`plan.off(books, program)`). No new store table: the notice's state is two rows in the store's existing `settings` table (`online.notices`, `online.notices_tried`), like `computer_id`.
+
+**One departure, named:** the plan lists `online.py`, its test and `plan.py`. The switch's four readers (`guard.py`, `__init__.py`, `dashboard/plugin_api.py` twice) read `plan_off:<program>` themselves, so a change in `plan.py` alone would switch nothing. I change each to ask `plan.off(...)` instead, one line each, plus one door block under a phase-13 comment in `plugin_api.py` (`GET /online/notices`, `POST /online/notices/read`) and `VERSION`. Nothing else.
+
+**Rules.**
+- A notice is applied only when `signing.check(store, "notice", text, accept=...)` passes. `accept` refuses (so the serial is not raised) any body with a field other than `programs_off`, `lowest_version`, `issued_at`; a `programs_off` that is not a list of known program names (`plan.PROGRAMS`); a bad `lowest_version`/`issued_at`.
+- The notice's state is its own: it never writes `plan_off:<program>`. A program is off if the Owner's switch OR the held notice says so. A newer trusted notice may list fewer programs (the vendor said yes again); an unsigned/old/expired/Pro-key/unknown-program/null/unreachable answer changes nothing.
+- Held state is read fail-closed: a stored value that cannot be fully read means every program is off.
+- The Owner cannot switch a program on while a notice holds it (the door says 409 with the sentence).
+- The sentence is fixed text in `plan.py`; nothing from the notice reaches an Agent.
+- Reading is rate-limited by the store (start: 1 hour apart; daily: 24 h) so many Agent processes do not each call the service.
+
+**Slices (test first):** 1 read and apply (signed, tamper, replay, Pro key, expired, unknown program, switch-on fields, null, away); 2 `plan.off` and the four readers; 3 the doors.
+**Check:** the plan's check plus the add-on suite against `origin/main`'s.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Code commit `94f67b24a7` on `room/099-stage-7-a-vendor-program-switched-of-4vnr`. Sonnet 5.5, high, cloud, Linux.
+
+**Done when**
+- `pytest test_online_notices.py test_plan.py`: `141 passed in 4.87s` (69 new tests; each "Check" line is one: signed notice turns it off with the sentence; unsigned/changed, older-after-newer, Pro token (and a Pro-key line labelled notice), expired, null, service away, unknown program, switch-on or extra fields, unreadable answers: each changes nothing).
+- Whole add-on suite, same machine: mine `16 failed, 3684 passed, 74 skipped`; `origin/main` `17 failed, 3614 passed, 74 skipped`. No failure of mine: the failing sets differ only in git-clash tests (`test_history_copies`, `test_team_api[paths*]`) that flip from run to run on Linux (two re-runs of those files: 9 and 7 failures, different ones each time). Constant on both: junction, `\\?\`, `cmd` tests.
+- Engine untouched: `git diff --stat v0.23.1 -- agent gateway ...` prints nothing.
+
+**Interface for the phases after (9, 12, 14, 17)**
+- `online.read_notice(store, client=None)` / `online.refresh_notices(store, start=False)` (once an hour at start, once a day; the last try is kept in the store). Result `NoticeRead(outcome, reason)`.
+- `online.held_programs_off(setting) -> Held(programs, readable)`: what the last trusted notice switched off (store settings row `online.notices`; no new table, no schema step).
+- `plan.off(books, program) -> Off(by, sentence) | None` is the one answer to "is it off"; `plan.off_by_notice`. Fixed sentences `plan.switched_off_for_everyone`; nothing from a notice reaches an Agent.
+- Doors: `GET /online/notices`, `POST /online/notices/read?start=`. `VERSION` 76.
+
+**Rules held:** `signing.check(..., accept=)`: a body with any field but `programs_off`, `lowest_version`, `issued_at`, or a name not in `plan.PROGRAMS`, is refused before its serial is remembered. A notice never writes `plan_off:*`; the Owner cannot switch on what a notice holds (409 with the sentence), and his own switch is untouched when a notice lifts. A kept value that cannot be read, or a store that cannot be asked, means every program is off. What a trusted notice switched off outlasts its own end date until a newer trusted notice.
+
+**Departure from the plan's files (named in Approach):** four readers of the switch had to ask `plan.off` or the notice would switch nothing: `guard.py` (`_switched_off` now returns the sentence), `__init__.py` (briefing), `dashboard/plugin_api.py` (`/plans`, the off door, `_plan_usable`, plus one door block under a phase-13 comment). Existing tests unchanged.
+
+**Not done**
+- The caller: nothing in the add-on starts the read. The app (or plugin) must `POST /online/notices/read?start=true` at start and without `start` once a day. TypeScript not built; not in this brief's files.
+- Screens do not yet show the sentence (they can read it from `GET /online/notices`).
+- `lowest_version` is checked for shape only, not used (not this phase).
+- Windows-only tests: none added. Real app: not run (not needed).
+
+**Debt:** none taken. **Surprising:** none.
+
+
+**Send back 1 (after review 107).** Merged `origin/main` (VERSION stays 76: main's 75 plus one). Each item test-first and seen failing; 82 tests in `test_online_notices.py` now.
+1. **A turn on the plan asks `plan.off`:** `guard._plan_run` stops with the notice's sentence (not counted as a run); with a newer notice that does not name Codex the turn runs. `/plans`: `new_agents` is `key` while Codex is off, and `codex.notice` / `claude.notice` carry the sentence only when a notice holds it (so the existing exact-keys test is unchanged). Where there are no books at all (store would not open) `_plan_run` still returns None as before: existing tests (`test_plan_board_task`) fix that, and nothing else can be asked then either.
+   **Every reader of "is this program usable":** `guard._plan_run` (turn on the plan, new), `guard._switched_off` (hand-off to a program, via `plan.off`), `__init__._handoff_briefing` (via `plan.off`), `plugin_api` `/plans` (`plan.off`, `off_by_notice`), `PUT /plans/{p}/off` (409 on switch-on), `_plan_usable` (`plan.off`; used by setting an Agent to the plan and new Agents). Searched `off_key`, `CODEX`, `CLAUDE`, `on_plan`, `to_plan`, `looked`, `NEW_AGENTS_KEY`: the rest only read or write how an Agent is set up, not whether to use the program; the only `off_key` left is the Owner's own write.
+2. **Race test:** another reader keeps serial 2 between this reader's check and write; serial 1 does not overwrite it. Removing the check fails it.
+3. **Way out:** `POST /online/notices/read?again=true` (the Owner's button; a minute apart at most): a trusted answer replaces the unreadable value; a service with no notice (`null`) removes only a value that cannot be read, never a readable one, and the start/daily reads never remove anything. The sentence says to press "Read the notice again" in Settings. Note: `null` is not signed (the contract's answer for "none"), so someone on the connection could forge it at the press, but only after something has already damaged the kept value; the damage is then what the press undoes. The button itself is the app's (not built).
+4. **Unknown names:** left out for that name only, in a trusted notice and in the kept value; a list that is not a list of text, longer than 16, or any other field is still refused whole. **This reverses the first Done-when line for names:** a notice naming only an unknown program now applies and switches nothing off (and so lifts an older hold); the old "unknown program changes nothing" tests became "left out for that name only".
+5. **Briefing test:** reverting `__init__.py` to the Owner's switch fails it.
+6. **Read at start:** `BrainProvider.initialize` starts a daemon thread (own store connection, never raising, helpers and a failed store skipped) calling `online.refresh_notices(start=True)`, so the one-hour and one-day limits decide how often. Tests: called once with `start=True`; a raising read does not reach the session; a helper does not read.
+
+Done when: `test_online_notices.py test_plan.py test_guard.py test_guard_notes.py test_provider.py`: `286 passed`. Whole add-on suite: `17 failed, 3696 passed, 74 skipped`; main's was `17 failed, 3614 passed`; the failing names differ only in the git-clash tests that flip run to run (re-run alone: 1, 2, 1 of 3 failing). Engine check prints nothing. Mutations seen failing: race check removed, briefing reverted, guard check removed.
+
+
+**Send back 2 (after the re-check in review 107).**
+1. **No books, no plan turn** (ruling of 24 November 2026): `guard._plan_run` with no books refuses with `plan.cannot_read_what_was_switched_off("codex")`. The one assert in `test_plan_board_task.py` that fixed the old behaviour changed: `test_a_session_on_the_plan_is_never_asked_about_the_starter` (`is None` became the sentence; the "never asked about the starter" part is untouched). The other 16 of its `_plan_run(..., None)` tests did not change: their refusals come first.
+2. **"No notice" is signed.** The stand-in always answers a signed notice (`programs_off: []`, serial one above the highest real one served, so a withdrawn notice lifts); `v1.md` says so and says never `null`. The contract test `test_no_notice_is_no_notice` (which asserted `{"notice": None}`) became `test_no_notice_is_a_signed_notice_naming_no_program`. In the add-on `_clear_unreadable` and `mend` are gone; an unsigned `null` repairs nothing, even at the Owner's press (test). "Read the notice again" stays: a trusted answer, including the signed "no program", replaces an unreadable value (tests, and the door against the stand-in).
+3. **One sentence in the contract** (`v1.md`, `notice` body): program names are fixed (`plan.PROGRAMS`) and never renamed.
+Checks: contract tests `94 passed`; `test_online_notices` (83), `test_plan`, `test_guard*`, `test_provider`, `test_plan_board_task`, `test_online`: pass. Whole add-on suite `17 failed, 3697 passed, 74 skipped` (main: 17 failed, 3614 passed); the only names not in main's list are `test_history_copies` git-clash tests that flip from run to run.
 
 ## Verification
 

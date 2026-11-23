@@ -26,11 +26,34 @@ export const team = {
     noHistoryNote: 'Start keeping its history in Save and share, in the Files tool. Then the workers can start.',
     noWorkers: 'Add a worker to start.',
     budget: 'Budget for this Mission',
+    reportsTo: (boss: string) => `Each one reports to ${boss} when it is done`,
+    acts: (boss: string) => `${boss} acts on reports by itself`,
+    actsNote: 'At most 6 times an hour. Off: each report waits for your click.',
     costs: 'Work on your plan counts as $0.05 a run against this Budget.',
     cancel: 'Cancel',
     start: (count: number) => (count === 1 ? 'Start 1 worker' : `Start ${count} workers`),
     starting: 'Starting…',
     failed: 'The workers did not start. Try again.'
+  },
+  reports: {
+    boss: 'Boss',
+    acts: 'Acts on its workers’ reports by itself',
+    actsLabel: (boss: string) => `${boss} acts on reports by itself`,
+    next: (name: string, title: string) => `Report from ${name}: ${title} is done`,
+    done: (title: string, name: string) => `${title} is done · ${name}`,
+    line: (title: string, name: string, files: number) => `${title} is done · ${name} · ${files === 1 ? '1 file' : `${files} files`}`,
+    send: (boss: string) => `Send to ${boss}`,
+    sending: 'Sending…',
+    unreadable: (name: string) => `${name}’s report cannot be read, so it is not sent.`,
+    budget: 'This Mission’s Budget is used up, so its reports wait for your click.',
+    refused: 'This report was not sent. It may have gone already, or its worker no longer reports.',
+    notOnScreen: 'It did not reach the message box. Try again.',
+    unsure: 'It may have gone already. Look at the conversation before you send it again.',
+    sentForYou: 'A worker’s report, sent for you',
+    reportsTo: (boss: string) => `Reports to ${boss}`,
+    reportsLabel: (name: string, boss: string) => `${name} reports to ${boss}`,
+    switchFailed: 'Not changed. Try again.',
+    waiting: (count: number) => (count === 1 ? '1 report waits' : `${count} reports wait`)
   },
   list: {
     boss: 'BOSS',
@@ -94,5 +117,13 @@ export const team = {
     keeping: 'Keeping…',
     kept: 'Kept. Press Merge what is done to bring the rest in.',
     failed: 'That did not work. Try again.'
+  },
+  /** The Chief of Staff's card for a request on Home that is a job for a team (brief 040). */
+  fromHome: {
+    title: (workspace: string) => `This is a job for a team. Start a Mission in ${workspace}?`,
+    lead: 'Nothing starts, and nothing is paid for, until you start it in the next step.',
+    worker: (name: string, job: string) => `${name}: ${job}`,
+    setUp: 'Set it up',
+    notNow: 'Not now'
   }
 } as const

@@ -16,6 +16,10 @@ Read-only flags look into the store instead of installing:
     python joybot-engine/install.py --contains TEXT    yes or no: do those bytes occur anywhere in the store's files
     python joybot-engine/install.py --spend            what was spent today, per Agent, against the Budgets
     python joybot-engine/install.py --requests         what Agents asked to send outside: waiting, then decided
+
+The packaged app runs it at every start, before the engine (stage 7, phase 7b):
+
+    python joybot-engine/install.py --if-needed        install only when the add-on is missing or older
 """
 
 from __future__ import annotations
@@ -117,28 +121,36 @@ def show_requests(folder: Path) -> int:
     return 0
 
 
-def main() -> int:
-    from hermes_constants import get_default_hermes_root
+def version_of(folder: Path) -> int | None:
+    """The add-on's version in `folder`; None when it is missing, unreadable or behind a link, which is never trusted."""
+    try:
+        if folder.is_symlink() or os.path.isjunction(folder):
+            return None
+        return int((folder / "VERSION").read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
 
-    parser = argparse.ArgumentParser(description="Install the Brain add-on, or look into its store.")
-    parser.add_argument("--list", action="store_true", help="print the Memories instead of installing")
-    parser.add_argument("--contains", metavar="TEXT", help="print yes or no: do these bytes occur in the store's files")
-    parser.add_argument("--spend", action="store_true", help="print today's spending against the Budgets")
-    parser.add_argument("--requests", action="store_true", help="print what Agents asked to send outside")
-    options = parser.parse_args()
 
+def install_if_needed(root: Path) -> int:
+    """What the packaged app runs at every start, before the engine: install only when the data folder's add-on is
+    missing or older than this one. An equal or newer one is left as it is, never downgraded."""
+    ours = version_of(SOURCE)
+    theirs = version_of(root / "plugins" / part("attach").ADDON_NAME)
+    if ours is None:
+        print("add-on: this app's copy has no version; nothing installed")
+        return 1
+    if theirs is not None and theirs >= ours:
+        state = "already up to date" if theirs == ours else "newer than this app's"
+        print(f"add-on: {state} (version {theirs})")
+        return 0
+    # The Agents' copy of Git (about 400 MB) is left to the guard, which makes it in the background when first needed.
+    return install(root, copy_git=False)
+
+
+def install(root: Path, *, copy_git: bool) -> int:
+    """Copy the add-on and the Library into the data folder and attach every Agent. Running it again changes nothing."""
     attach = part("attach")
-    root = Path(get_default_hermes_root())
     installed = root / "plugins" / attach.ADDON_NAME
-    if options.list:
-        return list_memories(root / attach.ADDON_NAME)
-    if options.contains is not None:
-        return contains(root / attach.ADDON_NAME, options.contains)
-    if options.spend:
-        return show_spend(root / attach.ADDON_NAME)
-    if options.requests:
-        return show_requests(root / attach.ADDON_NAME)
-
     print(f"data folder: {root}")
     print("add-on: " + ("installed" if attach.place_copy(SOURCE, installed) else "already up to date"))
     print("Library: " + ("installed" if install_shelf(root) else "already up to date"))
@@ -147,7 +159,7 @@ def main() -> int:
     changed = attach.write_company_settings(root, memory_gb=memory_gb)
     print("Company settings: " + ("written" if changed else "already right") + f" ({attach.tasks_at_once(memory_gb)} Tasks at once)")
 
-    if os.name == "nt":
+    if copy_git and os.name == "nt":
         # Agents on a key run their commands at Low, in a copy of Git of their own (brief 031). About 400 MB.
         copied = part("low").copy_from_engine()
         print("Agents' copy of Git: " + {True: "made", False: "already up to date",
@@ -166,6 +178,34 @@ def main() -> int:
     for failure in report.failed:
         print(f"{failure['agent']}: FAILED ({failure['reason']})")
     return 1 if report.failed else 0
+
+
+def main() -> int:
+    from hermes_constants import get_default_hermes_root
+
+    parser = argparse.ArgumentParser(description="Install the Brain add-on, or look into its store.")
+    parser.add_argument("--list", action="store_true", help="print the Memories instead of installing")
+    parser.add_argument("--contains", metavar="TEXT", help="print yes or no: do these bytes occur in the store's files")
+    parser.add_argument("--spend", action="store_true", help="print today's spending against the Budgets")
+    parser.add_argument("--requests", action="store_true", help="print what Agents asked to send outside")
+    parser.add_argument("--if-needed", action="store_true",
+                        help="install only when the add-on is missing or older (what the packaged app runs at start)")
+    options = parser.parse_args()
+
+    attach = part("attach")
+    root = Path(get_default_hermes_root())
+    if options.list:
+        return list_memories(root / attach.ADDON_NAME)
+    if options.contains is not None:
+        return contains(root / attach.ADDON_NAME, options.contains)
+    if options.spend:
+        return show_spend(root / attach.ADDON_NAME)
+    if options.requests:
+        return show_requests(root / attach.ADDON_NAME)
+
+    if options.if_needed:
+        return install_if_needed(root)
+    return install(root, copy_git=True)
 
 
 if __name__ == "__main__":

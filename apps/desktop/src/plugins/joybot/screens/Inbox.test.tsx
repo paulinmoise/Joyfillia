@@ -24,7 +24,12 @@ const hermes = vi.hoisted(() => ({
 }))
 
 vi.mock('../books/useBooks', () => ({ useApprovals: books.useApprovals }))
-vi.mock('../books/inbox', () => ({ useInbox: books.useInbox, inboxApi: { markRead: books.markRead } }))
+// The rule for a note's address is the real one: only the calls and the hook are stood in for.
+vi.mock('../books/inbox', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useInbox: books.useInbox,
+  inboxApi: { markRead: books.markRead }
+}))
 vi.mock('../hermes', () => hermes)
 vi.mock('../clock', () => ({ useNow: () => NOW }))
 
@@ -237,6 +242,67 @@ describe('the Inbox', () => {
     // The engine's lists can be a moment apart: the card is shown, but not answered blind.
     fireEvent.click(list('What needs you').getByText(MAIL.summary))
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+  })
+
+  it('says plainly when a request is no longer waiting, and does not count it', () => {
+    show(inboxOf(), { waiting: [] })
+
+    fireEvent.click(list('What needs you').getByText(MAIL.summary))
+
+    expect(detail(/Quote for 40 boxes/).getByText('This request is no longer waiting for you.')).toBeTruthy()
+    expect(list('What needs you').getByText(/No longer waiting/)).toBeTruthy()
+    // Two in Needs you, one of them gone: the tab counts one.
+    expect(tab(/^Needs you/).textContent).toBe('Needs you1')
+  })
+})
+
+describe('the request the Owner is reading', () => {
+  const NEWER: ApprovalRequest = { ...MAIL, id: '9', callId: 't9', summary: 'Email to carl@example.com: Invoice', to: 'carl@example.com', askedAt: '2026-11-16T09:59:00Z' }
+  const NEWER_ITEM = item({ id: 'request:9', kind: 'request', line: NEWER.summary, agentId: 'frank', ref: '9', at: NEWER.askedAt })
+  const OLDER: ApprovalRequest = { ...MAIL, id: '3', callId: 't3', summary: 'Email to dora@example.com: Hello', to: 'dora@example.com', askedAt: '2026-11-16T09:00:00Z' }
+  const OLDER_ITEM = item({ id: 'request:3', kind: 'request', line: OLDER.summary, agentId: 'frank', ref: '3', at: OLDER.askedAt })
+
+  const needing = (...items: InboxItem[]) => inboxOf({ needsYou: { count: items.length, items } })
+
+  it('is the oldest waiting request at first, as on Approvals', () => {
+    show(needing(NEWER_ITEM, REQUEST_ITEM, BUDGET_ITEM), { waiting: [MAIL, NEWER] })
+
+    expect(detail(/wants to send this$/).getByText('anna@example.com')).toBeTruthy()
+  })
+
+  it('does not change when a newer request arrives, and Approve answers the one shown', async () => {
+    const view = show(needing(REQUEST_ITEM), { waiting: [MAIL] })
+
+    books.useInbox.mockReturnValue({ inbox: needing(NEWER_ITEM, REQUEST_ITEM), unreachable: false, refresh: books.refreshInbox })
+    books.useApprovals.mockReturnValue({ waiting: [NEWER, MAIL], decided: [], known: true, unreachable: false, refresh: books.refreshApprovals })
+    view.rerender(<Inbox />)
+
+    expect(detail(/wants to send this$/).getByText('anna@example.com')).toBeTruthy()
+    fireEvent.click(detail(/wants to send this$/).getByRole('button', { name: 'Approve' }))
+
+    await waitFor(() => expect(hermes.answerApproval).toHaveBeenCalledTimes(1))
+    expect(hermes.answerApproval).toHaveBeenCalledWith(MAIL, 'once')
+  })
+
+  it('does not change when an older item arrives', () => {
+    const view = show(needing(REQUEST_ITEM), { waiting: [MAIL] })
+
+    books.useInbox.mockReturnValue({ inbox: needing(REQUEST_ITEM, OLDER_ITEM), unreachable: false, refresh: books.refreshInbox })
+    books.useApprovals.mockReturnValue({ waiting: [MAIL, OLDER], decided: [], known: true, unreachable: false, refresh: books.refreshApprovals })
+    view.rerender(<Inbox />)
+
+    expect(detail(/wants to send this$/).getByText('anna@example.com')).toBeTruthy()
+  })
+
+  it('moves only when the Owner picks another, or the one shown is answered', async () => {
+    show(needing(NEWER_ITEM, REQUEST_ITEM), { waiting: [MAIL, NEWER] })
+
+    fireEvent.click(list('What needs you').getByText(NEWER.summary))
+    expect(detail(/wants to send this$/).getByText('carl@example.com')).toBeTruthy()
+
+    fireEvent.click(detail(/wants to send this$/).getByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(hermes.answerApproval).toHaveBeenCalledWith(NEWER, 'once'))
+    await waitFor(() => expect(detail(/wants to send this$/).getByText('anna@example.com')).toBeTruthy())
   })
 })
 

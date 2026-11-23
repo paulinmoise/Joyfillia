@@ -9,12 +9,15 @@ export function Dialog({
   title,
   onClose,
   children,
-  className
+  className,
+  lead
 }: {
   title: string
   onClose: () => void
   children: ReactNode
   className?: string
+  /** Drawn before the title, on its line: a mascot, as on Get Pro (JF-27). */
+  lead?: ReactNode
 }) {
   const titleId = useId()
 
@@ -46,9 +49,18 @@ export function Dialog({
         onKeyDown={onKeyDown}
         role="dialog"
       >
-        <h2 className="font-display text-title font-semibold" id={titleId}>
-          {title}
-        </h2>
+        {lead ? (
+          <div className="flex items-start gap-5">
+            {lead}
+            <h2 className="min-w-0 font-display text-title font-semibold" id={titleId}>
+              {title}
+            </h2>
+          </div>
+        ) : (
+          <h2 className="font-display text-title font-semibold" id={titleId}>
+            {title}
+          </h2>
+        )}
         {children}
       </div>
     </div>,

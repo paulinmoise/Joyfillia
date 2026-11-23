@@ -10,7 +10,7 @@ vi.mock('../brain/api', () => ({
   brainApi: api,
   refusal: (error: unknown) => (error as { refusal?: string } | null)?.refusal ?? null
 }))
-vi.mock('../licence/getPro', () => getPro)
+vi.mock('../licence/proDialog', () => getPro)
 
 import { WorkspaceDialog } from './WorkspaceDialog'
 

@@ -23,6 +23,7 @@ from . import handoff as handoff_rules
 from . import history_watch
 from . import low as low_rules
 from . import plan as plan_rules
+from . import session_copies
 from . import teams
 from . import versions as version_rules
 from . import worker_wall
@@ -336,6 +337,11 @@ def _ask_again_note(agent: str, session_id: str, books: Books | None) -> str:
     return note
 
 
+COPY_UNKNOWN = (
+    "JoyBot could not tell which copy of the Workspace's folder this Session works on, so this turn did not run. "
+    "Try again in a moment."
+)
+
 MISSION_STOPPED = (
     "JoyBot: the Owner stopped this Mission. Do not call any more tools and do not carry on with this Task. "
     "End your turn now."
@@ -455,6 +461,12 @@ def before_turn(**kwargs: Any) -> dict | None:
     was_stopped = agent in _REACHED
     on_plan = _thinks_on_plan()
     with _books() as books:
+        try:
+            on_a_copy = _on_a_copy_note(kwargs, books)
+        except Exception as error:
+            # A first turn whose binding could not be kept does not run: its calls would not be held.
+            _note("bind a Session to its copy", error)
+            return {"action": "block", "message": COPY_UNKNOWN}
         if _stopped_mission(task, books):
             return {"action": "block", "message": MISSION_STOPPED}
         held = _mission_budget_refusal(task, books, in_turn=True)
@@ -465,7 +477,9 @@ def before_turn(**kwargs: Any) -> dict | None:
             # used up does not stop it. The day's limit of runs does.
             stopped = _plan_run(agent, task, kwargs, books)
             _note_held_back(task, books, held=stopped is not None)
-            return {"action": "block", "message": stopped} if stopped else None
+            if stopped:
+                return {"action": "block", "message": stopped}
+            return {"context": on_a_copy} if on_a_copy else None
         found = _reached_now(agent, books, _now())
         _note_held_back(task, books, held=found is not None)
         if found:
@@ -474,6 +488,8 @@ def before_turn(**kwargs: Any) -> dict | None:
         ask_again = _ask_again_note(agent, str(kwargs.get("session_id") or ""), books)
         if ask_again:
             notes.append(ask_again)
+        if on_a_copy:
+            notes.append(on_a_copy)
     return {"context": "\n".join(notes)} if notes else None
 
 
@@ -559,9 +575,24 @@ def _board_task_refusal(task: str, books: Books | None) -> str | None:
         return plan_rules.NOT_OWN_FOLDER
 
 
+def _plan_switched_off(books: Books) -> str | None:
+    """The sentence that stops a turn on the plan while its program is switched off for everyone, else None."""
+    try:
+        found = plan_rules.off(books, plan_rules.CODEX)
+    except Exception as error:
+        _note("read whether the plan's program is switched off", error)
+        return plan_rules.cannot_read_what_was_switched_off(plan_rules.CODEX)
+    return None if found is None else found.sentence
+
+
 def _plan_run(agent: str, task: str, kwargs: dict[str, Any], books: Books | None) -> str | None:
     """Count this turn as one run on the plan, or give the words that stop it when the day's limit
-    is used up. Books that cannot be read stop nothing here: a run on the plan costs nothing."""
+    is used up. Books that cannot be read stop nothing here: a run on the plan costs nothing.
+
+    Except that a program the Owner or the online service switched off for the whole Company does not
+    run, and neither does one whose switch cannot be read (`plan.off`): the Owner's switch moves every
+    Agent to a key, a notice writes nothing, so the turn itself asks. Where there are no books at all
+    (the store would not open) nothing can be asked: the turn is refused, as for every program."""
     try:
         if not plan_rules.shut_in(_folder()):
             return plan_rules.NOT_SHUT_IN
@@ -572,8 +603,11 @@ def _plan_run(agent: str, task: str, kwargs: dict[str, Any], books: Books | None
         stopped = _board_task_refusal(task, books)
         if stopped:
             return stopped
-    if books is None:
-        return None
+    if books is None:  # nothing can be asked, and a store that cannot be asked switches everything off
+        return plan_rules.cannot_read_what_was_switched_off(plan_rules.CODEX)
+    refused = _plan_switched_off(books)
+    if refused is not None:
+        return refused
     try:
         limit = plan_rules.read_runs(books.setting)
         used = books.plan_runs(since=start_of_day(_now()), provider=plan_rules.PROVIDER)
@@ -684,16 +718,18 @@ def _reads_only(agent: str, books: Books | None) -> bool:
         return False
 
 
-def _switched_off(program: str, books: Books | None) -> bool:
-    """Whether the Owner switched that vendor's program off for the whole Company. Not known is
-    taken as not switched off, and noted."""
+def _switched_off(program: str, books: Books | None) -> str | None:
+    """The sentence for an Agent when that vendor's program is switched off for the whole Company, by
+    the Owner or by the online service's notice (`plan.off`), else None. The Owner's switch not known
+    is taken as not switched off, and noted; what the service switched off, not known, is off."""
     if books is None:
-        return False
+        return None
     try:
-        return books.setting(plan_rules.off_key(program)) == "1"
+        found = plan_rules.off(books, program)
     except Exception as error:
         _note("read the Company's settings", error)
-        return False
+        return None
+    return None if found is None else found.sentence
 
 
 def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> folder_rules.Outside | None:
@@ -720,6 +756,14 @@ def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> folder_ru
         if not workspaces and not worker:
             return None
         task_id = str(kwargs.get("task_id") or "")
+        if held is None and not _task():
+            # A Session on its own copy is held to it, by the copy it is bound to (brief 040). Its hold
+            # never fails open either: a binding that cannot be read holds the call (review 077).
+            try:
+                held = session_copies.held_copy(books, _session_of(kwargs), None, workspaces)
+            except Exception as error:
+                _note("read which copy a Session works on", error)
+                return folder_rules.Outside(workspace="", folder="", path=folder_rules.NO_BASE, reach=True)
         return folder_rules.outside(
             tool_name, args, base=folder_rules.hermes_base(task_id),
             resolve=folder_rules.hermes_resolve(task_id), workspaces=workspaces, held=held,
@@ -1035,8 +1079,9 @@ def _before_tool(**kwargs: Any) -> dict | None:
         if tool_name in _WRITERS and _shut_at_low() and not wrap_lint():
             return {"action": "block", "message": LINT_UNWRAPPED}
         handed_to = handoff(tool_name, kwargs.get("args"))
-        if handed_to is not None and _switched_off(handed_to.program, books):
-            return {"action": "block", "message": plan_rules.switched_off(handed_to.program)}
+        off_sentence = None if handed_to is None else _switched_off(handed_to.program, books)
+        if off_sentence is not None:
+            return {"action": "block", "message": off_sentence}
         call_id = str(kwargs.get("tool_call_id") or "").strip()
         session_id = str(kwargs.get("session_id") or "")
         if not _look_before(books, str(tool_name or "")) or not _wall_before(books, kwargs):
@@ -1194,7 +1239,7 @@ def _wall_before(books: Books | None, kwargs: dict[str, Any]) -> bool:
     if books is None:
         return True
     try:
-        own = teams.worker_copy(books.store, _task())
+        own = teams.worker_copy(books.store, _task()) or _session_copy(books, kwargs)
         if not own:
             return True
         key = _wall_key(kwargs)
@@ -1212,6 +1257,58 @@ def _wall_before(books: Books | None, kwargs: dict[str, Any]) -> bool:
     except Exception as error:
         _note(WALL_FAILED, error)
     return False
+
+
+def _session_of(kwargs: dict[str, Any]) -> str:
+    return str(kwargs.get("session_id") or "").strip()
+
+
+def _session_copy(books: Books, kwargs: dict[str, Any], *, may_bind: bool = False) -> str | None:
+    """The copy a Session with no Task is held to (brief 040), or None. Only a Session's first turn
+    (`may_bind`) can bind it to the copy it starts in (review 077); a tool call never does."""
+    if _task():
+        return None
+    workspaces = [(workspace.name, workspace.folder) for workspace in books.store.workspaces() if workspace.folder]
+    if not workspaces:
+        return None
+    base = folder_rules.hermes_base(str(kwargs.get("task_id") or "")) if may_bind else None
+    return session_copies.held_copy(books, _session_of(kwargs), base, workspaces, may_bind=may_bind)
+
+
+def _on_a_copy_note(kwargs: dict[str, Any], books: Books | None) -> str | None:
+    """What a Session on its own copy is told at each turn, or None; the first turn binds it. Raised
+    when the binding cannot be read or kept at a first turn; noted, and None, at any later one."""
+    first = bool(kwargs.get("is_first_turn"))
+    if not _task():
+        # A sub-agent's turn names the Session that started it: the child is held as its parent is
+        # (review 077, finding 2). Kept in this program before the store, so a store that will not
+        # take it still leaves the child held here.
+        try:
+            session_copies.bind_child(books, _session_of(kwargs), str(kwargs.get("parent_session_id") or "").strip())
+        except Exception as error:
+            _note("keep which Session started a sub-agent", error)
+    try:
+        if books is None:
+            raise RuntimeError("the books will not open")
+        copy = _session_copy(books, kwargs, may_bind=first)
+    except Exception as error:
+        # Only a first turn that starts in a place named like a Session's copy cannot do without it.
+        if first and _starts_named_like_a_copy(kwargs):
+            raise
+        if books is not None:
+            _note("read which copy a Session works on", error)
+        return None
+    return session_copies.note(copy) if copy else None
+
+
+def _starts_named_like_a_copy(kwargs: dict[str, Any]) -> bool:
+    if _task():
+        return False
+    try:
+        base = folder_rules.hermes_base(str(kwargs.get("task_id") or ""))
+    except Exception:
+        return True
+    return session_copies.named_like_one(base)
 
 
 def _wall_forget(kwargs: dict[str, Any]) -> None:

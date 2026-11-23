@@ -11,7 +11,7 @@ const getPro = vi.hoisted(() => ({ openGetPro: vi.fn() }))
 vi.mock('../hermes', () => hermes)
 vi.mock('../brain/api', async original => ({ ...(await original<typeof BrainApi>()), brainApi: api }))
 vi.mock('../licence/useLicence', () => licence)
-vi.mock('../licence/getPro', () => getPro)
+vi.mock('../licence/proDialog', () => getPro)
 
 import { toLicence } from '../licence/model'
 

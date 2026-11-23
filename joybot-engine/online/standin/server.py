@@ -1502,13 +1502,24 @@ def broker_call(s: Service, req) -> dict:
 # ---- notices ----
 
 
+NOTICE_LIFE = 7 * 24 * 3600
+
+
 def notices(s: Service, _req) -> dict:
+    """The answer is always a signed notice (`v1.md`, "Signed answers"): the one the operator put in
+    `notice.json`, or, when there is none, a notice naming no program with a serial one above the highest
+    real one served, so a computer holding an older one is told it was withdrawn. Never `null`."""
     notice = s._input("notice.json", None)
+    row = s.db.execute("SELECT last FROM serials WHERE purpose = 'notice'").fetchone()
+    last = row[0] if row else 0
     if notice is None:
-        return {"notice": None}
+        body = {"programs_off": [], "lowest_version": None}
+        now = s.now()
+        return {"notice": s.signer.sign("notice", last + 1, now, now + NOTICE_LIFE, body)}
+    serial = int(notice["serial"])
+    s.db.execute("INSERT OR REPLACE INTO serials (purpose, last) VALUES ('notice', ?)", (max(last, serial),))
     body = {"programs_off": notice.get("programs_off", []), "lowest_version": notice.get("lowest_version")}
-    signed = s.signer.sign("notice", int(notice["serial"]), int(notice.get("issued_at", s.now())),
-                           int(notice["expires_at"]), body)
+    signed = s.signer.sign("notice", serial, int(notice.get("issued_at", s.now())), int(notice["expires_at"]), body)
     return {"notice": signed}
 
 
