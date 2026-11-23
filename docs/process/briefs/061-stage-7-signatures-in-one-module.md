@@ -85,6 +85,14 @@ Interface for 3c, 13, 14a: `signing.check(store, purpose, text, *, keys=None, no
 - **Debt:** until `online.py` lands, `signing.py` makes the `.env` refusal itself (both the launch and the active data folder). Owner: phase 2; then `signing.py` takes the handed values from `online.py`.
 - **Surprising:** the engine loads more than the data folder's `.env` into the environment (`.op.env`, external secret sources, a project `.env` next to the install, `hermes_cli/env_loader.py:652-720`). Any of them could set `JOYFILLIA_PUBLIC_KEYS`; only `.env` is refused, as the design says. For phase 2 and the security review. The skills `tdd` and `agent-skills:security-and-hardening` were not in this session's list; worked test-first without them.
 
+**After the review (069)**
+
+- **Finding 1, fixed.** The `.env` refusal now reads the file with the engine's own reader, `hermes_cli.env_loader._dotenv_assignments` (`env_loader.py:454-481`: BOM stripped, UTF-16 rewritten, NULs dropped, its dotenv parser at `:350-364`), imported without editing the engine. A name counts in upper case on every system (Windows has one variable for every case, `:159-164`; elsewhere it refuses a little more). Anything unreadable or unparsable, or that reader missing, refuses everything. New tests: BOM, single-quoted, lower-case, tabs, `export` with a tab, UTF-16, an unreadable `.env`, and an ordinary BOM `.env` that refuses nothing. Before the fix, 4 of the 6 forms passed the check (seen failing); the folding and fail-closed lines each fail a test when removed.
+- **Written in `signing.py`'s header for 2, 3c, 13 and 14a:** any exception from `check()` means not trusted; one serial high-water mark per purpose, so the service signs when it serves, and `check()` raises the mark before the caller's own checks; expiry reads this computer's clock (a limit, for phase 16); the other loader layers that can set the variable (a `.env` beside the install, external secret sources, the managed `.env`; `.op.env` only fills), with phase 2 to check the variable's source.
+- **Check:** `test_signing.py` `55 passed in 1.60s`. Whole suite, Linux: `22 failed, 2543 passed, 43 skipped`, all in the same six git, junction and path files as `origin/main`'s failures; `test_team_api.py` alone gave 11 and 8 failures here, 9 and 7 on `origin/main` (cb6685177d), so it flakes on both. Engine diff against `v0.23.1`: empty. VERSION 68 (`origin/main` is at 67).
+- **New coupling:** `_dotenv_assignments` is a private function of the engine. If an engine update renames it, every signed thing is refused (fail closed) and `test_signing.py` fails. It belongs in foundations' "Engine functions that are not promised to stay" (the orchestrator's file).
+- **For Windows:** the `bom` and `lower-case` cases, plus a real BOM `.env` written by Notepad or PowerShell 5.1.
+
 ## Verification
 
 (The orchestrator writes this.)
