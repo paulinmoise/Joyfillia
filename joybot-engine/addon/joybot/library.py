@@ -22,7 +22,10 @@ import os
 import re
 import sqlite3
 import stat
+import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -48,6 +51,7 @@ SHELF = "library"
 MAX_ITEM_JSON = 64 * 1024
 MAX_FILE = 1024 * 1024
 MAX_FILES = 50
+_PIECE = 64 * 1024
 MAX_PATH = 200
 MAX_LINE = 300
 MAX_STEP = 300
@@ -311,25 +315,43 @@ def read_shelf(shelf: Path) -> Shelf:
 
 def skill_digest(skill: Path) -> str | None:
     """SHA-256 over every file's path and bytes in a skill folder. None when it is not a plain folder
-    of plain files (a link or junction anywhere, a special file, or it cannot be read)."""
+    of plain files (a link or junction anywhere, a special file, or it cannot be read), and when it is
+    past the shelf's own limits (`MAX_FILES` files, `MAX_FILE` bytes each): then it is changed, never an
+    error. Read in pieces, so a file can cost no more than its limit."""
     skill = Path(skill)
     try:
         if _is_link(skill) or not skill.is_dir():
             return None
-        found: list[tuple[str, Path]] = []
+        found: list[tuple[str, Path, int]] = []
         for here, folders, names in os.walk(skill, followlinks=False, onerror=_raise):
             for name in folders + names:
                 if _is_link(Path(here) / name):
                     return None
             for name in names:
                 whole = Path(here) / name
-                if not stat.S_ISREG(os.lstat(whole).st_mode):
+                about = os.lstat(whole)
+                if not stat.S_ISREG(about.st_mode):
                     return None
-                found.append((whole.relative_to(skill).as_posix(), whole))
+                if about.st_size > MAX_FILE or len(found) >= MAX_FILES:
+                    log.warning("Library: %s is past the shelf's limits: its skill counts as changed", whole)
+                    return None
+                found.append((whole.relative_to(skill).as_posix(), whole, about.st_size))
         digest = hashlib.sha256()
-        for relative, whole in sorted(found):
-            name, data = relative.encode("utf-8"), whole.read_bytes()
-            digest.update(len(name).to_bytes(8, "big") + name + len(data).to_bytes(8, "big") + data)
+        for relative, whole, size in sorted(found):
+            name = relative.encode("utf-8")
+            digest.update(len(name).to_bytes(8, "big") + name + size.to_bytes(8, "big"))
+            read = 0
+            with open(whole, "rb") as file:
+                while read <= size:
+                    piece = file.read(min(_PIECE, size + 1 - read))
+                    if not piece:
+                        break
+                    read += len(piece)
+                    if read > size:
+                        return None  # it grew while being read
+                    digest.update(piece)
+            if read != size:
+                return None  # it shrank while being read
         return digest.hexdigest()
     except (OSError, ValueError):
         return None
@@ -345,6 +367,54 @@ def _digest_of(files: dict[str, bytes]) -> str:
         name, data = relative.encode("utf-8"), files[relative]
         digest.update(len(name).to_bytes(8, "big") + name + len(data).to_bytes(8, "big") + data)
     return digest.hexdigest()
+
+
+# ── one trust update at a time ───────────────────────────────────────────────
+
+TRUST_LOCK = "library-trust.lock"
+TRUST_LOCK_WAIT_S = 30.0
+
+
+@contextmanager
+def _trust_lock(root: Path) -> Iterator[None]:
+    """Hold `<data folder>/joybot/library-trust.lock` for one check and write of the trust lists, across
+    every process of the engine. Not taken within TRUST_LOCK_WAIT_S: TimeoutError (the session's start
+    then takes the Library off its Agent)."""
+    folder = Path(root) / attach.ADDON_NAME
+    folder.mkdir(parents=True, exist_ok=True)
+    handle = os.open(folder / TRUST_LOCK, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
+    try:
+        deadline = time.monotonic() + TRUST_LOCK_WAIT_S
+        while True:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+
+                    os.lseek(handle, 0, os.SEEK_SET)
+                    msvcrt.locking(handle, msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise TimeoutError("the Library's trust lock is held") from None
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                import msvcrt
+
+                os.lseek(handle, 0, os.SEEK_SET)
+                msvcrt.locking(handle, msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle, fcntl.LOCK_UN)
+    finally:
+        os.close(handle)
 
 
 # ── writing into a Workspace's folder ────────────────────────────────────────
@@ -483,7 +553,11 @@ class Library:
             if present != set(recorded):
                 return None
             for name, (_, digest) in recorded.items():
-                if skill_digest(skills / name) != digest:
+                try:
+                    if skill_digest(skills / name) != digest:
+                        return None
+                except Exception as error:  # anything not understood: untrusted, and said where
+                    log.warning("Library: %s could not be checked (%s): not trusted", skills / name, type(error).__name__)
                     return None
             return str(base)
         except OSError:
@@ -494,7 +568,11 @@ class Library:
         a Member of that have only the Library's skills, unchanged."""
         wanted: dict[str, list[str]] = {}
         for workspace in self._store.workspaces():
-            folder = self.trusted_folder(workspace.id)
+            try:
+                folder = self.trusted_folder(workspace.id)
+            except Exception as error:  # one Workspace that cannot be checked costs only its own trust
+                log.warning("Library: %s could not be checked (%s): not trusted", workspace.folder, type(error).__name__)
+                folder = None
             if folder is None:
                 continue
             for member in workspace.member_ids:
@@ -502,8 +580,11 @@ class Library:
         return wanted
 
     def trust(self, root: Path) -> attach.TrustReport:
-        """Write each Agent's trust list from `trust_by_agent`. Call after anything that can change it."""
-        return attach.write_library_trust(Path(root), self.trust_by_agent())
+        """Write each Agent's trust list from `trust_by_agent`. Call after anything that can change it.
+        Checking and writing are one step under `_trust_lock`: two Agents starting at once cannot write
+        back what the first checked before a skill changed."""
+        with _trust_lock(Path(root)):
+            return attach.write_library_trust(Path(root), self.trust_by_agent())
 
     # ── adding ──
 
@@ -667,9 +748,8 @@ class Library:
                 where = _plain_folder(base, parents, make=False)
                 if where is None or not os.path.lexists(where / name):
                     continue
-                if path in written and not _is_link(where / name) and _file_digest(base, path) == written[path]:
-                    (where / name).unlink()
-                else:
+                if not (path in written and not _is_link(where / name) and _file_digest(base, path) == written[path]
+                        and _unlink_inside(base, parents, name)):
                     kept.append(path)
 
         def work(db: sqlite3.Connection) -> None:
@@ -679,6 +759,43 @@ class Library:
 
         self._store.write(work)
         return kept
+
+
+def _unlink_inside(base: Path, parents: list[str], name: str) -> bool:
+    """Delete `base/parents.../name`, only while every parent is a real folder and the file a plain file at
+    the moment of the delete. Where the system allows it, each folder is opened refusing a link and the
+    file is deleted through that handle, so a folder swapped for a link in between is not followed.
+    False, and nothing deleted, otherwise."""
+    can_hold = os.unlink in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY")
+    if not can_hold:
+        where = _plain_folder(base, parents, make=False)
+        if where is None or _is_link(where / name) or not (where / name).is_file():
+            return False
+        try:
+            if not (where / name).resolve().is_relative_to(base.resolve()):
+                return False
+            (where / name).unlink()
+            return True
+        except OSError:
+            return False
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        handle = os.open(base, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        return False
+    try:
+        for part in parents:
+            inner = os.open(part, flags, dir_fd=handle)
+            os.close(handle)
+            handle = inner
+        if not stat.S_ISREG(os.stat(name, dir_fd=handle, follow_symlinks=False).st_mode):
+            return False
+        os.unlink(name, dir_fd=handle)
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(handle)
 
 
 def _file_digest(base: Path, path: str) -> str | None:

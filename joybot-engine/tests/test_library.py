@@ -674,3 +674,142 @@ def test_an_error_in_the_trust_update_does_not_hide_the_real_refusal(client, mon
     monkeypatch.setattr(owner_library.Library, "trust", broken)
     answer = client.post("/library/add", json={"workspace_id": BAKERY, "item_id": "nowhere"})
     assert answer.status_code == 404
+
+
+# ── send-back 2 (re-check 092) ───────────────────────────────────────────────
+
+
+def test_a_skill_past_the_shelfs_byte_limit_is_changed_never_an_error(tmp_path, caplog):
+    folder = tmp_path / "s"
+    folder.mkdir()
+    (folder / "SKILL.md").write_text("a\n")
+    with open(folder / "big", "wb") as big:
+        big.truncate(library.MAX_FILE + 1)
+    with caplog.at_level(logging.WARNING):
+        assert library.skill_digest(folder) is None
+    assert str(folder / "big") in caplog.text
+
+
+def test_a_skill_past_the_shelfs_file_limit_is_changed(tmp_path):
+    folder = tmp_path / "s"
+    folder.mkdir()
+    for number in range(library.MAX_FILES + 1):
+        (folder / f"f{number}.md").write_text("x\n")
+    assert library.skill_digest(folder) is None
+
+
+def test_a_skill_at_the_limits_is_still_hashed(tmp_path):
+    folder = tmp_path / "s"
+    folder.mkdir()
+    with open(folder / "SKILL.md", "wb") as file:
+        file.write(b"x" * library.MAX_FILE)
+    for number in range(library.MAX_FILES - 1):
+        (folder / f"f{number}.md").write_text("x\n")
+    assert library.skill_digest(folder) is not None
+
+
+def two_workspaces(store, lib, tmp_path):
+    """Bakery (frank, shema) and Garden (teta), each with the Library's skill `plain`."""
+    garden_folder = tmp_path / "Garden"
+    (garden_folder / ".git").mkdir(parents=True)
+    garden = store.create_workspace("Garden", folder=str(garden_folder))
+    store.set_members(garden.id, ["teta"])
+    lib.add(BAKERY, "plain")
+    lib.add(garden.id, "plain")
+    return garden_folder
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="a 1 TB sparse file is cheap only on Linux and macOS")
+def test_one_huge_sparse_file_in_one_workspace_leaves_another_workspace_trusted(lib, store, home, workspace_folder, tmp_path):
+    garden_folder = two_workspaces(store, lib, tmp_path)
+    with open(workspace_folder / ".agents" / "skills" / "plain" / "x", "wb") as big:
+        big.truncate(1 << 40)
+    start_session(home, "teta").shutdown()
+    assert trusted(home, "teta") == [as_trusted(garden_folder)]
+    assert trusted(home, "frank") == [] and trusted(home, "shema") == []
+
+
+def test_any_error_while_checking_one_workspace_leaves_it_untrusted_and_the_others_checked(lib, store, home, workspace_folder, tmp_path, monkeypatch, caplog):
+    garden_folder = two_workspaces(store, lib, tmp_path)
+    real = library.skill_digest
+
+    def broken_in_bakery(skill):
+        if Path(skill).resolve().is_relative_to(workspace_folder.resolve()):
+            raise RuntimeError("something nobody foresaw")
+        return real(skill)
+
+    monkeypatch.setattr(library, "skill_digest", broken_in_bakery)
+    with caplog.at_level(logging.WARNING):
+        report = lib.trust(home)
+    assert report.failed == []
+    assert trusted(home, "teta") == [as_trusted(garden_folder)]
+    assert trusted(home, "frank") == [] and trusted(home, "shema") == []
+    assert str(workspace_folder / ".agents" / "skills" / "plain") in caplog.text
+
+
+def test_two_trust_updates_at_once_do_not_overlap(lib, store, home, monkeypatch):
+    import threading
+    import time
+
+    lib.add(BAKERY, "plain")
+    seen: list[str] = []
+    real_by_agent, real_write = library.Library.trust_by_agent, attach.write_library_trust
+
+    def slow_by_agent(self):
+        seen.append("check")
+        time.sleep(0.2)
+        return real_by_agent(self)
+
+    def write(root, by_agent):
+        report = real_write(root, by_agent)
+        seen.append("write")
+        return report
+
+    monkeypatch.setattr(library.Library, "trust_by_agent", slow_by_agent)
+    monkeypatch.setattr(attach, "write_library_trust", write)
+    second_store = store_part.BrainStore(home / "joybot")
+    try:
+        other = library.Library(second_store, lib.shelf)
+        runs = [threading.Thread(target=lib.trust, args=(home,)), threading.Thread(target=other.trust, args=(home,))]
+        for run in runs:
+            run.start()
+        for run in runs:
+            run.join()
+    finally:
+        second_store.close()
+    assert seen == ["check", "write", "check", "write"]
+
+
+def test_a_trust_lock_that_cannot_be_taken_takes_the_library_off_at_session_start(lib, home, workspace_folder, monkeypatch):
+    lib.add(BAKERY, "plain")
+    lib.trust(home)
+
+    def held(root):
+        raise TimeoutError("the trust lock is held")
+
+    monkeypatch.setattr(library, "_trust_lock", held)
+    start_session(home, "frank").shutdown()
+    assert trusted(home, "frank") == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="making a link needs a right a test does not have on Windows")
+def test_replacing_a_pack_does_not_delete_through_a_folder_swapped_for_a_link(lib, workspace_folder, tmp_path, monkeypatch):
+    lib.add(BAKERY, "warm")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "Design.md").write_text("# orange\n")
+    (outside / "style.css").write_text("body { color: orange; }\n")
+    real = library._file_digest
+
+    def swap_after_the_check(base, path):
+        found = real(base, path)
+        pack = workspace_folder / "design-pack"
+        if not pack.is_symlink():
+            pack.rename(tmp_path / "moved-pack")
+            pack.symlink_to(outside, target_is_directory=True)
+        return found
+
+    monkeypatch.setattr(library, "_file_digest", swap_after_the_check)
+    lib.add(BAKERY, "calm", replace=True)
+    assert (outside / "Design.md").read_text() == "# orange\n"
+    assert (outside / "style.css").read_text() == "body { color: orange; }\n"
