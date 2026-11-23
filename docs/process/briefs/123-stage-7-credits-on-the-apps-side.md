@@ -149,7 +149,14 @@ Each fix was test-first. I saw each new test fail: by running it before the code
    - Tests: a repeated id pays once and the second call counts at its own estimate; the wrapper notes it; the call returns before the read ends and the estimate counts meanwhile (Events).
    - My own wrapper tests from this brief now wait for that thread (`wait_for_settling`) before they look at the charge. That is a change to tests this brief added, not to tests on `main`.
 
-**Commands run (send back 1, 23 November 2026):** see the list below the commits.
+**Commits (send back 1):** `5f0c43a006` (fix 1), `bdecee2871` (fixes 2 to 5), `f4fb5ede36` (this report), merge of `origin/main` `6e5d040a9e` (the fourth wave) as `2a86754aef`, with VERSION 85 (main was at 84; the only conflict).
+
+**Commands run (send back 1, 23 November 2026, on the merged tree):**
+- pytest `test_books`, `test_folder`, `test_online_credits`, `test_low`, `test_low_api`, `test_guard`: `459 passed, 26 skipped in 26.60s`. Every skip is Windows-only (the integrity level of a caller).
+- ruff check with the hook's config (`ruff.pre-commit.toml`) on the add-on and its tests: `All checks passed!`. The commit hook passed too.
+- vitest joybot: `Test Files 128 passed (128)`, `Tests 1543 passed (1543)`. Typecheck: exit 0 (`NODE_OPTIONS=--max-old-space-size=5500`). `pnpm run lint`: exit 0, `0 errors, 382 warnings`, none in my files. Send back 1 touched no TS.
+- The engine check against `v0.23.1` printed nothing.
+- Not run on Windows: the Low door test and the real app.
 
 ## Verification
 
