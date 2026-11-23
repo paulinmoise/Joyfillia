@@ -67,6 +67,17 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 **For Windows and the real app (orchestrator)**: an out-of-sight guest cannot take focus or keystrokes through `inert` (guest `window.focus()`); it plays no sound; the tab's title stays the manifest's while the page sets `document.title` and a favicon; `persist:` and a src-first webview refused on the real `will-attach-webview`; the JF-01 picture.
 
+## Re-check
+
+**Verdict: pass with should-fix** (one note, no block). Re-checked `aff0fff18b..912987cd93` (`c310d4d1be`), Opus 5.5, high.
+- **Block 1 fixed.** `PluginsTool` (`PluginTabs.tsx`) draws the hidden boxes, the dot and the Stop menu together, in one place on every page. It returns null only when there is no conversation and no hidden box. Scratch test on `/brain`: one webview, the dot, one menu button, and Stop removes the webview. On a conversation page there is one button. Going from a conversation to `/brain` keeps the same webview element, so nothing is drawn twice or reloaded. The button gained `no-drag`. It now sits after the Tools group, not inside it: nothing found hidden.
+- **Block 2 fixed.** Stop (the hidden box's, and a tab's with its Workspace) and the 10-minute close set `stoppedUntil` for 10 minutes. Scratch tests: a stopped box stays closed across 299 looks and opens again at 10 minutes; the close at 600 s is not undone at 602 s. An Agent cannot un-stop a plugin: only `openPlugin` clears a stop, and it is called only by the Owner's presses (the menu and `Shelf.tsx:219`). An Agent cannot keep a plugin stopped for good either: no Agent path sets a stop, and a stop only extends to now plus 10 minutes. The worst an Agent's busy actions do is run a box for 10 minutes and rest it 10, half the time, against its own use.
+- **Should-fixes 3 and 4 fixed.** At most 3 hidden boxes; only plugins the shelf lists; scratch test with 11 rows gives 3 boxes and no unknown id. The close by age runs on every tick before `busy`; with a hung request the box is gone at 10 minutes.
+- **New note (should fix, small):** with 3 busy plugins holding every slot, a fourth plugin's action waits up to 10 minutes (it times out at 20 s each time). The waiting rows come back sorted by id, so the same 3 come back first. Fair enough for now. Consider rotating the order in phase 8a.
+- **Mute:** renderer-only (`Box.tsx`, on `did-attach` and `dom-ready`). On the real app, `setAudioMuted` before `dom-ready` may throw (caught by nothing, harmless), and a script in the page's head can start sound before `dom-ready`. Add both to the Windows list.
+- **Rules broken, all caught, each put back:** Stop not recorded (2 tests red), no cap, no close on the tick, plugins not on the list allowed, sign hidden off a conversation (5 red), the 10-minute close not sticky (2 red).
+- **Ran:** joybot ui `136 files, 1686 passed`; typecheck exit 0; lint `0 errors, 411 warnings` (15 in 125's files, all warnings); engine diff and `joybot-engine`, `package.json` and lock diffs empty. The test edits are renames to `PluginsTool` and stronger checks. No test was weakened.
+
 ## Verification
 
 (The orchestrator writes this.)
