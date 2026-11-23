@@ -58,6 +58,20 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 **For Windows:** a Low caller (an Agent's terminal) gets 403 on each of `/online/links/*` (check, publish, PUT, DELETE, GET); a Medium non-app caller on the engine port; a file name with a short name (`PROGRA~1`), junction or alternate stream chosen at the check door; a folder with two names differing by case; vitest `share/` and the dialog's real look against JF-28 and JF-28-b; signed-out and offline Owner presses Publish and sees the sentence, pack kept.
 
 
+### Re-check (head 5a70a1fc72, 24 November 2026)
+
+**Verdict: PASS WITH SHOULD-FIX.** `test_publish`, `test_outside`, `test_mission_tool`: 208 passed. Vitest not run here. The only tests removed are the builder's own earlier ones, changed by the ruling; no main test touched.
+
+**Closed.** Block 1 (card hides files): the card lists whole names or says it cannot be approved, and at the yes `_packed_paths` must equal the card's names; I broke that line and 3 tests failed (folder named, file became a folder, file left out). Block 2 (title): `check_text` on the title, and the card's title must equal the sent one; broken, 4 and 2 tests failed. Should-fix 3: `check` takes no `waived`; `check_again` takes one id, and only one that check showed with `waivable` and a kind in `WAIVABLE`. Tried here: an unseen id, a list of two, an int: all refused; chained single calls work. Dropping the `WAIVABLE` test fails the Vault test. Should-fix 4: both missing tests now fail when the rule is removed (workspace match, case).
+
+**The new door.** `POST /online/links/check/again` is on the same `router`, so it has the Medium check; `test_every_links_door_has_the_callers_check` lists it. Unknown or old id: "check again". Records hold no bytes, 32 at most, ids random.
+
+**Look-alike names.** A `..`, `.`, empty part, `:` or an outside link is refused by `secretscan._chosen`; non-ASCII, a trailing space or dot, and two names differing by case by `_bad_names`; a folder or a file the pack left out by the equality. All fail closed. `bearer <token>.txt` is shown on the card and packs fine, which is right.
+
+**Should fix (new, small).** `publish.py` `_SEGMENT` allows `~`, so an Agent can name a Windows short name (`PAYROL~1.XLS`); the card shows the short name, the Owner cannot tell which file it is. Refuse a part matching `~\d` in an Agent's names (or compare to the file's real name). Cannot be shown on Linux: Windows test below.
+
+**Notes.** `_card_redactor` (force) may differ from the guard's own `_redactor`: it fails closed without the engine's hider, and any name it hid also failed the pack's key check in every case I tried. `check_again` records are not expired by time. The Windows list from my first report still holds, plus: a short name (`PROGRA~1`, `PAYROL~1.XLS`) named by an Agent is shown and refused; Low caller gets 403 on `/online/links/check/again`.
+
 ## Verification
 
 (The orchestrator writes this.)
