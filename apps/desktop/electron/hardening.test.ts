@@ -1107,3 +1107,50 @@ test('missingFileResult builds the structured missing-file IPC answer', () => {
   const url = 'file:///tmp/gone.txt'
   assert.equal(missingFileResult(url, { code: 'ENOTDIR' }).path, url)
 })
+
+// JOYBOT: Joyfillia's plugin door key (brief 112, review 116): the renderer's file reads never reach it.
+test("the renderer's file reads refuse Joyfillia's plugin door key, however its name is spelled", async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'joyfillia-door-key-'))
+  const plugins = path.join(tempDir, 'joybot', 'plugins')
+
+  try {
+    fs.mkdirSync(plugins, { recursive: true })
+    const key = path.join(plugins, '.door-key')
+    fs.writeFileSync(key, 'ab'.repeat(32))
+    await rejectsWithCode(resolveReadableFileForIpc(key, { purpose: 'File preview' }), 'sensitive-file')
+    await rejectsWithCode(readFileDataUrlForIpc(key, { mimeType: 'text/plain', purpose: 'File preview' }), 'sensitive-file')
+
+    // A link under an innocent name: its real path is the key, and the real path is checked too.
+    const innocent = path.join(tempDir, 'notes.txt')
+
+    try {
+      fs.symlinkSync(key, innocent)
+    } catch {
+      return // no links on this computer: the spellings below still hold
+    }
+
+    await rejectsWithCode(resolveReadableFileForIpc(innocent, { purpose: 'File preview' }), 'sensitive-file')
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true })
+  }
+})
+
+test('sensitiveFileBlockReason names the door key in any case, with trailing dots or spaces and as a stream', () => {
+  for (const spelled of [
+    '/data/joybot/plugins/.door-key',
+    'C:\\Users\\me\\AppData\\Local\\joyfillia\\joybot\\plugins\\.door-key',
+    'C:/data/joybot/plugins/.DOOR-KEY',
+    'C:/data/joybot/plugins/.door-key.',
+    'C:/data/joybot/plugins/.door-key . .',
+    'C:/data/joybot/plugins/.door-key::$DATA',
+    'C:/data/joybot/plugins/.door-key:secret',
+    // the add-on writes a new key through a temp file of this name before it moves it into place
+    '/data/joybot/plugins/.door-key.0123456789abcdef0123456789abcdef'
+  ]) {
+    assert.match(String(sensitiveFileBlockReason(spelled)), /door key/, spelled)
+  }
+
+  for (const other of ['/data/joybot/plugins/door-key', '/data/.door-keys', '/data/my.door-key.txt']) {
+    assert.equal(sensitiveFileBlockReason(other), null, other)
+  }
+})
