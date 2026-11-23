@@ -122,6 +122,10 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 107 | [Review of 099: a vendor program switched off](briefs/107-review-of-099.md) | Opus 5.5, medium | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
 | 108 | [The hidden save holds (takes over 085)](briefs/108-the-hidden-save-holds.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, run again on Windows; one last review on plain use; the real app | | |
 | 109 | [Join the third wave of 24 November](briefs/109-join-the-third-wave.md) | Opus 5.5, medium | local, the verify checkout | (starting) | running | the whole add-on suite, the screens and the platform tests on the joined branch, by the orchestrator | | |
+| 110 | [Memory in use, and the report to copy (stage 7, phase 5)](briefs/110-stage-7-memory-in-use-and-the-report.md) | Opus 5.5, medium | cloud | (starting) | running | the checks in the brief, run again on Windows; a review by another model; the real app | | |
+| 111 | [Published links (stage 7, phase 10)](briefs/111-stage-7-published-links.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, run again on Windows; a review by another model; the real app | | |
+| 112 | [The door and the data of a plugin (stage 6, phase 3)](briefs/112-stage-6-the-door-and-the-data.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, run again on Windows; a review by another model; the real app | | |
+| 113 | [Guided Sessions (stage 4, phase 8)](briefs/113-stage-4-guided-sessions.md) | Opus 5.5, medium | cloud | (starting) | running | the checks in the brief, run again on Windows; a review by another model; the real app | | |
 
 ## Scheduled jobs
 
