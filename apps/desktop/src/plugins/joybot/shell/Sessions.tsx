@@ -16,7 +16,7 @@ import {
   useLiveStatuses
 } from '../hermes'
 import { t } from '../i18n'
-import { openGetPro } from '../licence/getPro'
+import { openGetPro } from '../licence/proDialog'
 import { closedIn, type ConversationRow, inFolder, inOwnersOrder, moved, type Session, sessionsIn } from '../sessions'
 import { type Team, workerState } from '../team/api'
 import { reportsOfSession, useTeamReports, waitingOf } from '../team/reports'

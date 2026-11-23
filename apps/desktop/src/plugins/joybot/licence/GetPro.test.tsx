@@ -10,8 +10,8 @@ vi.mock('../brain/api', () => brain)
 
 import { t } from '../i18n'
 
-import { closeGetPro, forgetRenewal, openGetPro, renewPro } from './getPro'
 import { dateOf, GetPro, toProScreen } from './GetPro'
+import { closeGetPro, forgetRenewal, openGetPro, renewPro } from './proDialog'
 
 const text = t.licence.dialog
 const FULL = 'On Free, you can have 3 Workspaces. Get Pro for more.'

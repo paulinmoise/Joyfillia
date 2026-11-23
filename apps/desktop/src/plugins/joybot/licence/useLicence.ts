@@ -5,8 +5,8 @@ import { useEffect, useSyncExternalStore } from 'react'
 
 import { call } from '../brain/api'
 
-import { renewPro } from './getPro'
 import { type Licence, type LimitKind, mayStart, toLicence } from './model'
+import { renewPro } from './proDialog'
 
 const REFRESH_MS = 10_000
 
