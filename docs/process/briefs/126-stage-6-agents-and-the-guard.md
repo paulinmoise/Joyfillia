@@ -96,6 +96,8 @@ The plan's phase is kept: `plugin_door.judge` owns the judging, `guard.py` only 
 - Whole suite, last run: mine `20 failed, 4687 passed, 93 skipped`; `origin/main`, earlier, `20 failed, 4590 passed`. The only failures not on main's list are 4 git `history_copies`/`team_api` tests. Rerun 3 times on each tree, they fail at random on main too. None is mine; `test_mission_tool` passes.
 - *Two questions:* today's problem is solved: Agents see and use plugins only as the Owner allowed, and an ask runs only on his yes for that exact input. Next change: one owner (`judge`, `use`); the guard only holds the call, the card and the yes.
 
+**Re-check of 128, `aca7ad9411`, test-first, each seen failing.** `plugin_use` refuses a plugin made in a Workspace the Agent is not in with `NO_PLUGIN`, the same words as an id that does not exist. The card also writes visibly: variation selectors, U+034F, the Hangul fillers, U+2800, the Mongolian selectors, and a combining mark standing on nothing (at the start, after a space or a quote). Two Agents' same call: one's yes does not pay for the other's. `test_plugin_guard.py` `113 passed`. Ruff passed. With the door, shelf, guard, mission-tool, provider and prompts tests: `2 failed, 591 passed` (the 2 Windows junction tests). Mutations: hidden plugin 1, codes 10, lone mark 3, Agent in the key 1. The whole suite was not run again; the last run is above.
+
 **Not done.**
 - The real-app check (Board on Asks first, waiting on Approvals, with a picture): not run.
 - Not proven: that Agents run in the process the box told. A Task's own process answers paused, so `plugin_use` is refused there.
