@@ -66,7 +66,24 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+Both start conditions hold on `main` (`20813685c0`): the stand-in answers `GET /v1/credits/charges` by request id (`online/standin/server.py:955`, route `:1543`); 065 is merged (`4f6734f4a1`), `folder.py:1205` waits for phase 12's entry.
+
+**Stopped: the plan needs three files it does not name.** The rest follows the plan as written.
+
+1. **The request id never reaches the add-on's spend hook.** The engine's `post_api_request` payload gives model, usage, `upstream_provider`, but not the response's `id` (`agent/turn_response_intake.py:66-104`, `agent/api_request_hooks.py:142-161`). Its `api_request_id` is the engine's own (`turn:api:N`, `agent/conversation_loop.py:1769`), never sent to the provider. The design's "books.py reads the credits charged back by that id" has nothing to read. **What the engine does offer, unedited:** an `llm_execution` middleware that wraps the provider call and returns its response (`hermes_cli/middleware.py:136-141`, called at `agent/turn_api_call.py:138-142`). The add-on already registers `tool_execution` middleware the same way (`guard.py:1509-1511`). The plan: `books.py` owns `credits_call(next_call, base_url, api_request_id, …)`. For a call to the credits entry's address only, it reads `response.id`, accepts only the `req_` shape (a streamed stub id `stream-…` is refused), and keeps engine id → request id. **This needs one line in `guard.register_hooks`: `guard.py`, not in the plan's files.**
+2. **"At every load" needs a call site.** The plan names none. I would use `BrainProvider.initialize` in `addon/joybot/__init__.py`, the way phase 13 reads the notice at start: in the background, never raising into a session. It writes the entry in that Agent's own `config.yaml` through the engine's reader and writer (`attach._edit_settings`). **`__init__.py` is not in the plan's files.**
+3. **The doors.** `AccountCard.tsx` and the picker read the add-on, never the service, so they need doors under `/online/credits`: the credits state (balance, or "Not available yet") and the prices. The plan's shared-files line lists 12 among the phases that touch `plugin_api.py`, but phase 12's own "Files" does not. I would add one block under a phase 12 comment. The picker is `ModelDialog` in `screens/AccountAgents.tsx` ("the picker's credits line").
+
+**Where the plan is silent, and what I would do:**
+
+- **Converge in both orders.** The middleware returns before the hook records the call, so `books.py` keeps each charge (store `settings`, key `credits_call:<engine id>`, the way `HOLD_KEY` is kept: no `_SCHEMA` step). Whichever comes second wins: `record_spend` of a call with a known charge books `credits × $0.01` as `priced`; a charge read after the row exists `UPDATE`s it. A charge that cannot be read leaves the call unpriced, never $0. It is tried again for that Agent's unsettled calls (at most 100) after its next credits call.
+- **The entry**, `providers.joyfillia-credits`: `api` is the handed address + `/v1/models`, `key_env: JOYFILLIA_CREDITS_TOKEN`, transport chat completions, no `api_key`. With the service off, it is removed. At load, `key_env: JOYFILLIA_CREDITS_TOKEN` in any other entry is removed too: otherwise another entry could carry the token elsewhere.
+- **The guard.** `folder.py` appends `providers.joyfillia-credits` to `GUARDED_SETTINGS`. It also holds a `hermes config set` that names the token's variable anywhere in its words, so `providers.other.key_env JOYFILLIA_CREDITS_TOKEN` waits too. Stricter only; no 7e test changes.
+- **Stage 5's secret source, assumed:** `CreditsSource` Protocol, `offer(name, value)` / `withdraw(name)`. `online.py` gets a `cred_` token through `Account.call` and offers it; sign out withdraws it. Until stage 5 lands, an in-memory fake: the engine never sees the token, which matches "Not available yet".
+- **Open** means the online state is on and `GET /v1/credits/prices` lists models.
+- **Tests.** `test_online_credits.py` gets the token from the fake source and makes the turn with the engine's own `openai` client against the stand-in's models endpoint. That client is the `next_call`; then it fires `guard.on_api_request` with the same engine id. Then: the row equals the charge read back, not the estimate; a low Company Budget pauses (`guard.before_turn`); a changed entry is written back at the next load; an Agent's write waits; the token is in no file of the data folder, its `.env`, `config.yaml` or the log.
+
+**Asked:** yes to touching `guard.py` (one registration line), `__init__.py` (the call at load) and `plugin_api.py` (one block of doors). Without the first, the plan's check "priced at the credits charged, read back by its request id" cannot pass with the engine as it is.
 
 ## Report
 
