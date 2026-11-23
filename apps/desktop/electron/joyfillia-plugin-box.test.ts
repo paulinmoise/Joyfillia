@@ -832,6 +832,14 @@ describe('serving its files', () => {
       '/PROGRA~1/x.js',
       '/APP.JS',
       '/files.json',
+      // Phase 3 serves /kit/joyfillia.js and nothing else under /kit/, and nothing that climbs out of it.
+      '/kit/other.js',
+      '/kit/../files.json',
+      '/kit/%2e%2e/files.json',
+      '/kit/..%2f..%2f.door-key',
+      '/kit%5cjoyfillia.js',
+      '/kit//joyfillia.js',
+      '/KIT/joyfillia.js',
       '/%E0%A4%A'
     ]) {
       const answer = await fetchIn(ses, `joyfillia-plugin://notepad${spelled}`)
@@ -1145,11 +1153,26 @@ describe('the door and the kit (phase 3)', () => {
     expect(fromNotepad.status).toBe(200)
     expect(fromNotepad.headers.get('content-type')).toMatch(/^text\/javascript/)
     expect(fromNotepad.headers.get('content-security-policy')).toBe(contentPolicy([]))
+    expect(fromNotepad.headers.get('x-dns-prefetch-control')).toBe('off')
+    expect(fromNotepad.headers.get('x-content-type-options')).toBe('nosniff')
     const text = await fromNotepad.text()
     expect(text).toContain('window')
     expect(await fromBoard.text()).toBe(text)
 
-    for (const other of ['/kit/', '/kit/other.js', '/kit/joyfillia.js.map', '/kit/JOYFILLIA.JS']) {
+    for (const other of [
+      '/kit/',
+      '/kit/other.js',
+      '/kit/joyfillia.js.map',
+      '/kit/JOYFILLIA.JS',
+      '/KIT/joyfillia.js',
+      '/kit//joyfillia.js',
+      '/kit%5cjoyfillia.js',
+      '/kit/..%2findex.html',
+      '/kit/%2e%2e%2f%2e%2e%2f.door-key',
+      '/kit/../files.json',
+      '/kit/%2e%2e/files.json',
+      '/kit/joyfillia.js/..'
+    ]) {
       expect((await fetchIn(sessionOf('joyfillia-plugin-notepad-4'), `joyfillia-plugin://notepad${other}`)).status, other).toBe(404)
     }
 

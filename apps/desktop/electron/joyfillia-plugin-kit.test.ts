@@ -1,6 +1,6 @@
 import vm from 'node:vm'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { answerKit, findIcons, iconSvg, KIT_MAX_BODY, KIT_SCRIPT, KIT_SCRIPT_PATH, kitFile, loadIconSet } from './joyfillia-plugin-kit'
 
@@ -153,6 +153,33 @@ describe('kit.icons', () => {
 
   it('answers nothing, not an error, when the icons cannot be read', async () => {
     expect(await answerKit('kit.icons', bytes({ words: 'home' }), () => null)).toEqual({ ok: true, value: { icons: [] } })
+  })
+
+  it('answers nothing, not an error, in a packaged app where @tabler/icons cannot be found', async () => {
+    // The packaged app ships no node_modules, and @tabler/icons is not a direct dependency (brief 112, debt).
+    vi.resetModules()
+    vi.doMock('node:module', () => ({
+      createRequire: () =>
+        Object.assign(
+          () => {
+            throw new Error("Cannot find module '@tabler/icons'")
+          },
+          {
+            resolve: () => {
+              throw new Error("Cannot find module '@tabler/icons-react/package.json'")
+            }
+          }
+        )
+    }))
+
+    try {
+      const packaged = await import('./joyfillia-plugin-kit')
+      expect(packaged.loadIconSet()).toBeNull()
+      expect(await packaged.answerKit('kit.icons', bytes({ words: 'home' }))).toEqual({ ok: true, value: { icons: [] } })
+    } finally {
+      vi.doUnmock('node:module')
+      vi.resetModules()
+    }
   })
 
   it('refuses a body that is not its shape', async () => {
