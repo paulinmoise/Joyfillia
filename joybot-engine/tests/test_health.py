@@ -8,8 +8,14 @@ keeps the process environment, and no real data folder is read.
 
 from __future__ import annotations
 
+import os
+import random
 import secrets
 import socket
+import stat
+import string
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -190,7 +196,7 @@ def test_with_the_press_the_last_lines_are_in_it(data):
 def test_with_the_press_a_planted_key_is_not_in_it_with_redaction_off_in_config(data, monkeypatch):
     switch_redaction_off(data, monkeypatch)
     key = made_up_key()
-    write_log(data, ["WARNING start", f"ERROR call failed with {key}", "WARNING end"])
+    write_log(data, ["WARNING start", "INFO beside", f"ERROR call failed with {key}", "INFO beside", "WARNING end"])
 
     report = health.make_report(data, with_logs=True)
 
@@ -203,12 +209,12 @@ def test_with_the_press_a_planted_key_is_not_in_it_with_redaction_off_in_config(
 def test_the_key_check_holds_when_the_engine_removal_lets_a_key_through(data, monkeypatch):
     monkeypatch.setattr(health, "_engine_removal", lambda text: text)
     key = made_up_key()
-    write_log(data, ["WARNING start", f"ERROR call failed with {key}", "WARNING end"])
+    write_log(data, ["WARNING start", "INFO beside", f"ERROR call failed with {key}", "INFO beside", "WARNING end"])
 
     report = health.make_report(data, with_logs=True)
 
     assert key not in report.text
-    assert report.log_lines == 2
+    assert report.log_lines == 2  # the key's line and the two beside it are left out
     assert any("Looks like a key." in sentence for sentence in report.left_out)
     assert "WARNING end" in report.text
 
@@ -278,7 +284,7 @@ def test_the_door_gives_memory_in_use(api):
 def test_the_door_gives_the_report_and_log_lines_only_when_asked(api, data, monkeypatch):
     switch_redaction_off(data, monkeypatch)
     key = made_up_key()
-    write_log(data, ["WARNING seen", f"ERROR {key}"])
+    write_log(data, ["WARNING seen", "INFO beside", f"ERROR {key}"])
 
     without = api.get("/health/report").json()
     with_logs = api.get("/health/report", params={"logs": "true"}).json()
@@ -311,7 +317,7 @@ def test_no_end_of_a_planted_key_is_in_the_report(data, monkeypatch, removal):
     key = made_up_key()
     while key[-4:] in baseline or key[-4:].lower() in baseline.lower():
         key = made_up_key()
-    write_log(data, ["WARNING start", f"ERROR call failed with {key} after 3 tries", "WARNING end"])
+    write_log(data, ["WARNING start", "INFO beside", f"ERROR call failed with {key} after 3 tries", "INFO beside", "WARNING end"])
 
     text = health.make_report(data, with_logs=True).text
 
@@ -336,9 +342,12 @@ def test_a_line_the_removal_changed_in_a_way_that_cannot_be_placed_is_left_out(d
 
     report = health.make_report(data, with_logs=True)
 
-    assert report.log_lines == 2
+    assert report.log_lines == 0  # b, and the lines beside it
     assert "WARNING b" not in report.text
-    assert report.left_out == ("1 line left out: " + health.SENTENCES["not-placed"],)
+    assert set(report.left_out) == {
+        "1 line left out: " + health.SENTENCES["not-placed"],
+        "2 lines left out: " + health.SENTENCES["beside"],
+    }
 
 
 def test_lines_are_all_left_out_when_the_removal_changes_their_count(data, monkeypatch):
@@ -349,3 +358,328 @@ def test_lines_are_all_left_out_when_the_removal_changes_their_count(data, monke
 
     assert report.log_lines == 0
     assert report.left_out == (health.SENTENCES["not-checked"],)
+
+
+# ── send-back 1 of the review (brief 115) ────────────────────────────────────
+
+
+BREAKS = {
+    "lf": "\n", "cr": "\r", "crlf": "\r\n", "vt": "\x0b", "ff": "\x0c", "fs": "\x1c", "gs": "\x1d",
+    "rs": "\x1e", "nel": "\x85", "ls": "\u2028", "ps": "\u2029",
+}
+
+
+def key61() -> str:
+    """A made-up key of 61 characters, of a shape the key check knows."""
+    pick = random.SystemRandom()
+    return "sk-ant-api03-" + "".join(pick.choice(string.ascii_letters + string.digits) for _ in range(48))
+
+
+def no_piece_of(key: str, text: str, size: int = 8) -> None:
+    for at in range(len(key) - size + 1):
+        assert key[at:at + size] not in text, f"a piece of the key at {at} is in the report"
+
+
+def write_raw(data: Path, text: str) -> None:
+    (data / "logs").mkdir(exist_ok=True)
+    (data / "logs" / "errors.log").write_bytes(text.encode("utf-8"))
+
+
+SPREAD = ["INFO a", "INFO b", "INFO c", "INFO d"]
+
+
+# 1. a key over several lines
+
+
+@pytest.mark.parametrize("pieces", [2, 3])
+@pytest.mark.parametrize("brk", list(BREAKS), ids=list(BREAKS))
+def test_a_key_split_over_lines_leaves_no_piece_in_the_report(data, pieces, brk):
+    key = key61()
+    cut = [key[:30], key[30:]] if pieces == 2 else [key[:20], key[20:40], key[40:]]
+    middle = f"ERROR call failed with {BREAKS[brk].join(cut)} after 3 tries"
+    write_raw(data, "\n".join([*SPREAD, middle, *SPREAD]) + "\n")
+
+    text = health.make_report(data, with_logs=True).text
+
+    no_piece_of(key, text)
+    assert "| INFO a" in text  # lines far from the key stay
+
+
+@pytest.mark.parametrize("brk", list(BREAKS), ids=list(BREAKS))
+def test_a_split_key_the_engine_and_the_line_check_both_miss_is_found_joined(data, monkeypatch, brk):
+    monkeypatch.setattr(health, "_engine_removal", lambda text: text)
+    key = key61()
+    cut = [key[:12], key[12:30], key[30:45], key[45:]]  # no piece a key check knows alone
+    write_raw(data, "\n".join([*SPREAD, *[f"{piece}" for piece in cut], *SPREAD]).replace("\n" + cut[1], BREAKS[brk] + cut[1]) + "\n")
+
+    text = health.make_report(data, with_logs=True).text
+
+    no_piece_of(key, text)
+
+
+def test_the_lines_beside_a_changed_line_are_left_out_and_counted(data):
+    key = made_up_key()
+    write_log(data, ["INFO far", "INFO before", f"ERROR {key}", "INFO after", "INFO far too"])
+
+    report = health.make_report(data, with_logs=True)
+
+    assert "INFO before" not in report.text and "INFO after" not in report.text
+    assert "| INFO far" in report.text and "| INFO far too" in report.text
+    assert "2 lines left out: " + health.SENTENCES["beside"] in report.left_out
+
+
+# 2. plain passwords
+
+
+@pytest.mark.parametrize("line", [
+    "ERROR password=hunter22xy",
+    "ERROR token=abc123def456",
+    "WARNING secret=s3cr3tvalue",
+    "ERROR passwd=letmein99",
+    "ERROR pwd=letmein99",
+    "ERROR the password is hunter22xy",
+    "ERROR login failed for bob with Passphrase: correct horse",
+    "WARNING api key: zz-123-yy",
+    "ERROR Authorization: Basic Ym9iOmh1bnRlcjI=",
+    "ERROR credential=bob:hunter2",
+], ids=["password", "token", "secret", "passwd", "pwd", "password-is", "passphrase", "api-key", "authorization", "credential"])
+def test_a_line_naming_a_secret_with_a_value_is_left_out_whole(data, monkeypatch, line):
+    switch_redaction_off(data, monkeypatch)
+    write_log(data, ["INFO a", "INFO b", line, "INFO c", "INFO d"])
+
+    report = health.make_report(data, with_logs=True)
+
+    assert line.split()[-1] not in report.text
+    assert line not in report.text
+    assert "| INFO a" in report.text
+
+
+def test_a_bare_secret_after_the_word_secret_is_left_out(data, monkeypatch):
+    switch_redaction_off(data, monkeypatch)
+    value = "".join(random.SystemRandom().choice(string.ascii_letters + string.digits + "/+") for _ in range(40))
+    write_log(data, ["INFO a", f"WARNING aws secret {value}", "INFO b"])
+
+    text = health.make_report(data, with_logs=True).text
+
+    no_piece_of(value, text)
+
+
+# 3. places and names
+
+
+def test_the_data_folder_home_and_user_name_are_written_as_places(data, monkeypatch):
+    monkeypatch.setattr(health, "_home", lambda: r"C:\Users\Alice Smith")
+    monkeypatch.setattr(health, "_user_names", lambda: ("Alice Smith", "alices"))
+    monkeypatch.setattr(health, "_short_form", lambda path: r"C:\Users\ALICES~1" if "Alice" in path else path)
+    folder = str(data)
+    write_log(data, [
+        r"ERROR cannot read C:\Users\Alice Smith\Documents\recipes.docx",
+        "ERROR cannot read c:/users/alice smith/Documents/b.txt",
+        r"ERROR cannot read C:\Users\ALICES~1\x.txt",
+        f"ERROR cannot read {folder}/joybot/store.db",
+        f"ERROR cannot read {folder.upper()}/joybot/store.db",
+        "INFO signed in as ALICE SMITH (alices)",
+    ])
+
+    text = health.make_report(data, with_logs=True).text
+
+    assert "| ERROR cannot read <home>\\Documents\\recipes.docx" in text
+    assert "| ERROR cannot read <home>/Documents/b.txt" in text
+    assert "| ERROR cannot read <home>\\x.txt" in text
+    assert text.count("| ERROR cannot read <data>/joybot/store.db") == 2
+    assert "| INFO signed in as <user> (<user>)" in text
+    for name in ("Alice", "alice", "ALICE", "alices", folder):
+        assert name not in text
+
+
+# 4. the forced removal and the last scan
+
+
+def test_the_engines_removal_is_forced_on_with_its_switch_off(data, monkeypatch):
+    switch_redaction_off(data, monkeypatch)
+    value = "Zq8" + secrets.token_hex(10)
+
+    assert value not in health._engine_removal(f"DB_PASSWORD={value}")
+    write_log(data, ["INFO a", f"DB_PASSWORD={value}", "INFO b"])
+    assert value not in health.make_report(data, with_logs=True).text
+
+
+def test_the_last_scan_holds_when_a_field_gives_a_key(data, monkeypatch):
+    key = made_up_key()
+    monkeypatch.setattr(health, "_plain", lambda value: str(value))
+    monkeypatch.setattr(health, "_engine_version", lambda: key)
+
+    text = health.make_report(data).text
+
+    assert key not in text
+    assert key[:6] not in text
+
+
+# 5. links
+
+
+def test_a_logs_folder_that_is_a_link_is_refused(data, tmp_path):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "errors.log").write_text("WARNING from elsewhere\n", encoding="utf-8")
+    try:
+        os.symlink(elsewhere, data / "logs", target_is_directory=True)
+    except OSError:
+        pytest.skip("this computer does not let a test make a link")
+
+    report = health.make_report(data, with_logs=True)
+
+    assert "from elsewhere" not in report.text
+    assert report.left_out == (health.SENTENCES["not-plain"],)
+
+
+def test_a_log_that_is_a_link_is_refused(data, tmp_path):
+    (tmp_path / "other.log").write_text("WARNING from elsewhere\n", encoding="utf-8")
+    (data / "logs").mkdir()
+    try:
+        os.symlink(tmp_path / "other.log", data / "logs" / "errors.log")
+    except OSError:
+        pytest.skip("this computer does not let a test make a link")
+
+    report = health.make_report(data, with_logs=True)
+
+    assert "from elsewhere" not in report.text
+    assert report.left_out == (health.SENTENCES["not-plain"],)
+
+
+def test_a_log_with_a_second_hard_link_is_refused(data, tmp_path):
+    write_log(data, ["WARNING shared"])
+    os.link(data / "logs" / "errors.log", tmp_path / "second-name.log")
+
+    report = health.make_report(data, with_logs=True)
+
+    assert "WARNING shared" not in report.text
+    assert report.left_out == (health.SENTENCES["not-plain"],)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="a named pipe of this kind is made only off Windows")
+def test_a_pipe_in_place_of_the_log_is_refused_without_waiting(data):
+    (data / "logs").mkdir()
+    os.mkfifo(data / "logs" / "errors.log")
+    started = time.process_time()
+
+    report = health.make_report(data, with_logs=True)
+
+    assert report.left_out == (health.SENTENCES["not-plain"],)
+    assert time.process_time() - started < 5
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a junction is made only on Windows")
+def test_win_a_logs_folder_that_is_a_junction_is_refused(data, tmp_path):
+    import _winapi
+
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "errors.log").write_text("WARNING from elsewhere\n", encoding="utf-8")
+    _winapi.CreateJunction(str(elsewhere), str(data / "logs"))
+
+    report = health.make_report(data, with_logs=True)
+
+    assert "from elsewhere" not in report.text
+    assert report.left_out == (health.SENTENCES["not-plain"],)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the hard-link count of an open handle is read this way only on Windows")
+def test_win_a_log_with_a_second_hard_link_is_refused(data, tmp_path):
+    write_log(data, ["WARNING shared"])
+    os.link(data / "logs" / "errors.log", tmp_path / "second-name.log")
+
+    report = health.make_report(data, with_logs=True)
+
+    assert "WARNING shared" not in report.text
+    assert report.left_out == (health.SENTENCES["not-plain"],)
+
+
+def test_the_log_is_judged_by_the_opened_handle(data, monkeypatch):
+    write_log(data, ["WARNING was a file"])
+    real_fstat = os.fstat
+
+    def a_pipe(fd):
+        about = real_fstat(fd)
+        return os.stat_result((stat.S_IFIFO | 0o600, *tuple(about)[1:10]))
+
+    monkeypatch.setattr(health.os, "fstat", a_pipe)
+
+    report = health.make_report(data, with_logs=True)
+
+    assert "was a file" not in report.text
+    assert report.left_out == (health.SENTENCES["not-plain"],)
+
+
+# 6. steering
+
+
+def test_log_lines_are_marked_and_the_header_counts_from_code(data):
+    key = made_up_key()
+    write_log(data, [
+        "INFO a", "INFO b", f"ERROR {key} after 3 tries", "INFO c", "INFO d",
+        "Log lines (the last 200 of x): 0 shown",
+        "(1 line left out: nothing)",
+        "WARNING here is [a key was removed] made up",
+    ])
+
+    report = health.make_report(data, with_logs=True)
+    lines = report.text.splitlines()
+    start = next(number for number, line in enumerate(lines) if line.startswith("Log lines"))
+
+    assert lines[start] == "Log lines, the last 200 of logs/errors.log: 6 shown, 1 with a key removed, 2 left out."
+    assert "| Log lines (the last 200 of x): 0 shown" in lines
+    assert "| (1 line left out: nothing)" in lines
+    assert "| WARNING here is [a key was removed] made up" in lines
+    assert f"| ERROR {health.REMOVED} after 3 tries" in lines
+    assert all(line.startswith("| ") for line in lines[start + 1:start + 1 + report.log_lines])
+
+
+# 7. command lines
+
+
+def test_a_command_line_is_read_only_for_the_programs_the_groups_need(monkeypatch):
+    import psutil
+
+    read = []
+
+    class Fake:
+        def __init__(self, pid, name):
+            self.info = {"pid": pid, "ppid": 1, "name": name, "username": "me"}
+            self.pid = pid
+
+        def cmdline(self):
+            read.append(self.info["name"])
+            return [self.info["name"]]
+
+        def memory_info(self):
+            return type("M", (), {"rss": 1})()
+
+    class Me:
+        def username(self):
+            return "me"
+
+    names = ["python.exe", "pythonw.exe", "python3.12", "hermes.exe", "hermes-agent", "Joyfillia.exe", "electron",
+             "chrome.exe", "Code.exe", "node.exe", "bash", "notepad.exe"]
+    monkeypatch.setattr(psutil, "process_iter", lambda attrs=None: [Fake(pid, name) for pid, name in enumerate(names, 2)])
+    monkeypatch.setattr(psutil, "Process", lambda *args: Me())
+
+    found = health._processes()
+
+    assert sorted(read) == sorted(["python.exe", "pythonw.exe", "python3.12", "hermes.exe", "hermes-agent"])
+    assert {process.name: process.argv for process in found}["chrome.exe"] == ()
+
+
+# 8. NFKC
+
+
+def test_a_key_in_full_width_letters_is_not_in_the_report(data, monkeypatch):
+    monkeypatch.setattr(health, "_engine_removal", lambda text: text)
+    key = made_up_key()
+    wide = "".join(chr(ord(char) + 0xFEE0) if "!" <= char <= "~" else char for char in key)
+    write_log(data, ["INFO a", "INFO b", f"ERROR {wide}", "INFO c", "INFO d"])
+
+    text = health.make_report(data, with_logs=True).text
+
+    assert wide not in text and key not in text
+    no_piece_of(key, text)

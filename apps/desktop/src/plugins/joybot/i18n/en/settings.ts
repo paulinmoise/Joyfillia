@@ -111,7 +111,8 @@ export const settings = {
     copied: 'Copied. Paste it in a message to whoever helps you. It holds no keys and no words of your conversations.',
     copiedWithLogs: 'Copied, with the log lines you read above. Keys were taken out of them.',
     logsTitle: 'The report, with the last log lines',
-    logsNote: 'Read it before you copy it: log lines can hold what your Agents worked on. Keys were taken out of them.',
+    logsNote:
+      'Read it before you copy it: log lines can hold what your Agents worked on. What you and your Agents wrote may be in these lines. Keys were taken out of them.',
     leftOut: 'Left out',
     copyThis: 'Copy this report',
     leaveOut: 'Leave the log lines out',

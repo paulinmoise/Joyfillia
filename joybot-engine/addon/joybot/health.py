@@ -10,26 +10,34 @@ Memory in use. Read with the engine's process library (psutil), for this user's 
     Agent's profile with `-p` or `--profile`, with its children;
   - the app: the nearest process above the engine named in APP_NAMES, with its children that are
     neither of the above.
-A command line is read only to match it; it is never kept or shown. No process's environment is
-read. A figure that cannot be read is None, "not read", never a guess.
+A command line is read only for a program named python* or hermes*, and only to match it; it is
+never kept or shown. No process's environment is read. A figure that cannot be read is None, "not read", never a guess.
 
 The report. Made on this computer from named fields only: versions, memory, settings that are not
 secret. Every value is checked against a narrow form first (`_plain`), and one it cannot read is
 written "not read". Agents are numbered in it, not named. It holds no words of a conversation, no
 Memory, no file, and it is never uploaded: the Owner copies it.
 
-Log lines join it only on the Owner's press (`with_logs=True`): the last LOG_LINES lines of the data
-folder's `logs/errors.log`, after
-  1. the engine's own removal of keys, called with `force=True` so that the engine's switch
-     (`security.redact_secrets`) cannot turn it off. That removal keeps a key's first and last
-     characters, so a line it changed is not joined as it left it: the whole word it changed, in
-     the line as it was, is written REMOVED (`_marked`); a change that cannot be placed exactly
-     leaves the line out. Then
-  2. the key check (`secretscan.check_text`): a line it finds anything in is left out, and so is a
-     line longer than MOST_LINE_CHARS; a finding it cannot place on a line, a removal that cannot
-     run, or anything still found once those lines are out leaves out every line.
-What was left out is said in SENTENCES, in plain words; a left-out line is never shown in part.
-The screen shows the Owner the whole text before he copies it.
+Log lines join it only on the Owner's press (`with_logs=True`), and the screen shows him the whole
+text before he copies it. The last LOG_LINES lines of the data folder's `logs/errors.log`:
+  0. read only from a plain folder and a plain file with one name, judged on the opened handle
+     (`_read_log`); made NFKC and split on every break Python knows;
+  1. the data folder, the home folder and the user's name written `<data>`, `<home>`, `<user>`;
+  2. a line longer than MOST_LINE_CHARS left out whole, never cut;
+  3. the engine's own removal of keys, called with `force=True` so that its switch
+     (`security.redact_secrets`) cannot turn it off. It keeps a key's first and last characters,
+     so the whole word it changed, in the line as it was, is written REMOVED (`_marked`); a change
+     that cannot be placed exactly leaves the line out;
+  4. a line naming a password, token, secret, key or credential with a value (`_NAMED_VALUE`) left
+     out whole, whatever the engine and the key check say;
+  5. the key check (`secretscan.check_text`): a line it finds anything in is left out;
+  6. the lines beside a line of 3 or 5 are left out, and every run of lines that holds a key only
+     when read joined with no break (`_joined_runs`);
+  7. what is left is checked again; a finding there, a finding with no line, a removal that cannot
+     run or that changes the count of lines leaves out every line.
+Every log line is written after LOG_MARK, and the header gives the counts, from code. What was left
+out is said in SENTENCES. A line of what the Owner or an Agent wrote can still be in it: the screen
+says so before he copies.
 
 Written debt: no Vault match yet (stage 5's interface joins here as `vault_match`); a process whose
 parent's id was taken again by another program may be counted with the wrong one (the figures are
@@ -39,9 +47,15 @@ same user and the same Agent's id, would be counted as this one's.
 
 from __future__ import annotations
 
+import contextlib
+import errno
+import getpass
 import os
 import platform
 import re
+import stat
+import sys
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -66,12 +80,29 @@ SENTENCES = {
     "too-long": "Longer than Joyfillia checks.",
     "not-placed": "Keys were removed from it in a way Joyfillia could not place exactly.",
     "unsafe": "The report could not be made safely. Nothing was added to it.",
+    "not-plain": "The log is not a plain file of its own (a link, a junction, a second name or a pipe), so no lines were added.",
+    "named": "Names a password, a token or a secret with a value.",
+    "beside": "Beside a line a key was found in or removed from.",
+    "split": "Part of a key cut over several lines.",
 }
 """Why log lines were left out. Shown to the Owner as they are."""
 
 REMOVED = "[a key was removed]"
 """Written in place of what the engine's removal changed, with none of the key's characters."""
 _NOT_IN_A_WORD = frozenset(" \t\"'`,;()[]{}<>")
+
+LOG_MARK = "| "
+"""Begins every log line in the report, so no log line can pass for the report's own words."""
+JOINED_REACH = 160
+"""The log is also read joined with no breaks, this many characters on each side of every break."""
+_NAMED_VALUE = re.compile(
+    r"(?:pass\w*|pwd|secret\w*|token\w*|api[\W_]{0,2}key\w*|auth\w*|credential\w*)\W{0,3}\S", re.IGNORECASE
+)
+"""A secret's name followed within three characters by a value, anywhere in a line."""
+_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+_COMMAND_LINE_NAMES = ("python", "hermes")
+"""A process's command line is read only when its program's name starts so: the engine and the
+Agents' programs. The app is known by its name, the engine by its id."""
 
 _ENGINE_NAMES = frozenset({"hermes", "hermes-agent", "hermes-acp"})
 _EXTENSIONS = (".exe", ".cmd")
@@ -181,15 +212,16 @@ def _processes() -> list[Proc]:
             info = process.info
             if info.get("username") != me:
                 continue
-            try:
-                argv = tuple(str(token) for token in process.cmdline())
-            except Exception:
-                argv = ()
+            name = str(info.get("name") or "")
+            argv: tuple[str, ...] = ()
+            if _stem(name).startswith(_COMMAND_LINE_NAMES):
+                with contextlib.suppress(Exception):
+                    argv = tuple(str(token) for token in process.cmdline())
             try:
                 rss = int(process.memory_info().rss)
             except Exception:
                 rss = None
-            found.append(Proc(int(info["pid"]), int(info.get("ppid") or 0), str(info.get("name") or ""), argv, rss))
+            found.append(Proc(int(info["pid"]), int(info.get("ppid") or 0), name, argv, rss))
         except Exception:
             continue  # gone, or not ours to read
     return found
@@ -338,23 +370,152 @@ def _engine_removal(text: str) -> str:
     return cleaned
 
 
-def _last_lines(root: Path) -> tuple[list[str] | None, str | None]:
-    """The log's last lines, or None and the sentence why not."""
-    path = root / LOG_FILE
+def _is_link(about: os.stat_result) -> bool:
+    """A link, or on Windows any reparse point: a junction, a mount, a link of any kind."""
+    return stat.S_ISLNK(about.st_mode) or bool(getattr(about, "st_file_attributes", 0) & _REPARSE_POINT)
+
+
+def _same(one: os.stat_result, other: os.stat_result) -> bool:
+    return (one.st_dev, one.st_ino) == (other.st_dev, other.st_ino)
+
+
+def _read_log(root: Path) -> tuple[bytes | None, bool, str | None]:
+    """The end of the log: its bytes, whether the first line may be cut, or None and the reason why not.
+    The folder `logs` must be a plain folder and the log a plain file with one name: no link, no
+    junction, no second hard link, no pipe or device. The file is opened without following a link
+    and without waiting, and the opened handle is what is judged, not the path."""
+    folder = root / LOG_FILE.parent
     try:
-        if not path.is_file() or path.is_symlink():
-            return None, "no-log" if not path.exists() else "unreadable"
-        with path.open("rb") as log:
-            log.seek(0, os.SEEK_END)
-            size = log.tell()
-            log.seek(max(0, size - MOST_LOG_BYTES))
-            data = log.read(MOST_LOG_BYTES)
+        folder_about = os.lstat(folder)
+    except FileNotFoundError:
+        return None, False, "no-log"
     except OSError:
-        return None, "unreadable"
-    lines = data.decode("utf-8", "replace").splitlines()
-    if size > MOST_LOG_BYTES and lines:
+        return None, False, "unreadable"
+    if _is_link(folder_about) or not stat.S_ISDIR(folder_about.st_mode):
+        return None, False, "not-plain"
+    flags = os.O_RDONLY | _flag("O_NOFOLLOW") | _flag("O_NONBLOCK") | _flag("O_BINARY") | _flag("O_NOINHERIT") | _flag("O_CLOEXEC")
+    folder_fd = fd = None
+    try:
+        try:
+            if os.open in os.supports_dir_fd and hasattr(os, "O_DIRECTORY"):
+                folder_fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | _flag("O_NOFOLLOW") | _flag("O_CLOEXEC"))
+                if not _same(os.fstat(folder_fd), folder_about):
+                    return None, False, "not-plain"  # the folder was swapped after it was looked at
+                fd = os.open(LOG_FILE.name, flags, dir_fd=folder_fd)
+            else:  # Windows: no opening beside a handle, so the names are looked at before and after
+                file_about = os.lstat(root / LOG_FILE)
+                if _is_link(file_about) or not stat.S_ISREG(file_about.st_mode):
+                    return None, False, "not-plain"
+                fd = os.open(root / LOG_FILE, flags)
+                folder_after = os.lstat(folder)
+                if _is_link(folder_after) or not _same(folder_after, folder_about) or not _same(os.fstat(fd), file_about):
+                    return None, False, "not-plain"
+        except FileNotFoundError:
+            return None, False, "no-log"
+        except OSError as error:
+            return None, False, "not-plain" if error.errno in (errno.ELOOP, errno.EMLINK, errno.ENXIO) else "unreadable"
+        about = os.fstat(fd)
+        if not stat.S_ISREG(about.st_mode) or about.st_nlink != 1 or _is_link(about):
+            return None, False, "not-plain"
+        start = max(0, about.st_size - MOST_LOG_BYTES)
+        os.lseek(fd, start, os.SEEK_SET)
+        pieces, room = [], MOST_LOG_BYTES
+        while room > 0:
+            piece = os.read(fd, min(room, 64 * 1024))
+            if not piece:
+                break
+            pieces.append(piece)
+            room -= len(piece)
+        return b"".join(pieces), start > 0, None
+    except OSError:
+        return None, False, "unreadable"
+    finally:
+        for handle in (fd, folder_fd):
+            if handle is not None:
+                os.close(handle)
+
+
+def _flag(name: str) -> int:
+    return getattr(os, name, 0)
+
+
+def _last_lines(root: Path) -> tuple[list[str] | None, str | None]:
+    """The log's last lines, made NFKC first (so letters written wide or in another form are read as
+    the plain ones), split on every break Python knows; or None and the reason why not."""
+    data, cut, why = _read_log(root)
+    if data is None:
+        return None, why
+    lines = unicodedata.normalize("NFKC", data.decode("utf-8", "replace")).splitlines()
+    if cut and lines:
         lines = lines[1:]  # the first may be cut
     return lines[-LOG_LINES:], None
+
+
+# ── places and names ─────────────────────────────────────────────────────────
+
+
+def _home() -> str:
+    return str(Path.home())
+
+
+def _user_names() -> tuple[str, ...]:
+    """The user's name as the system gives it, and as the home folder is named."""
+    names = []
+    with contextlib.suppress(Exception):
+        names.append(getpass.getuser())
+    with contextlib.suppress(Exception):
+        names.append(Path(_home()).name)
+    return tuple(name for name in names if name and name.strip())
+
+
+def _short_form(path: str) -> str:
+    """Windows' short 8.3 form of a folder (`C:\\Users\\ALICES~1`); the path itself elsewhere."""
+    if sys.platform != "win32":
+        return path
+    import ctypes
+
+    buffer = ctypes.create_unicode_buffer(1024)
+    length = ctypes.windll.kernel32.GetShortPathNameW(path, buffer, len(buffer))
+    return buffer.value if 0 < length < len(buffer) else path
+
+
+def _path_forms(path: str) -> set[str]:
+    """A folder as a log may write it: either slash, doubled backslashes, and its short form."""
+    forms = set()
+    for one in {path, _short_form(path)}:
+        one = one.rstrip("/\\")
+        if not one:
+            continue
+        forward, back = one.replace("\\", "/"), one.replace("/", "\\")
+        forms |= {one, forward, back, back.replace("\\", "\\\\")}
+    return forms
+
+
+def _places(root: Path) -> tuple[re.Pattern[str], dict[str, str]] | None:
+    """One pattern for the data folder, the home folder and the user's name, longest first, without
+    case, and the word each is written as: `<data>`, `<home>`, `<user>`. None when there is nothing."""
+    words: dict[str, str] = {}
+    for path, word in ((str(root), "<data>"), (_home(), "<home>")):
+        for form in _path_forms(path):
+            words.setdefault(form.casefold(), word)
+    for name in _user_names():
+        words.setdefault(name.casefold(), "<user>")
+    words = {form: word for form, word in words.items() if form}
+    if not words:
+        return None
+    pattern = re.compile("|".join(re.escape(form) for form in sorted(words, key=len, reverse=True)), re.IGNORECASE)
+    return pattern, words
+
+
+def _placed(line: str, places: tuple[re.Pattern[str], dict[str, str]] | None) -> str:
+    """The line with every place and name written as its word, in one pass, so no word is read again."""
+    if places is None:
+        return line
+    pattern, words = places
+    return pattern.sub(lambda match: words.get(match.group(0).casefold(), "<user>"), line)
+
+
+# ── which lines may join the report ──────────────────────────────────────────
 
 
 def _marked(before: str, after: str) -> str | None:
@@ -379,55 +540,147 @@ def _marked(before: str, after: str) -> str | None:
     return before[:start] + REMOVED + before[end:]
 
 
+def _kinds(findings: Iterable[secretscan.Finding]) -> list[str]:
+    return sorted(finding.kind for finding in findings)
+
+
+def _split_across(lines: list[str], first: int, last: int) -> bool:
+    """Whether lines `first` to `last`, joined with no break, hold a finding they do not hold with
+    every break kept: a key cut over breaks."""
+    window = lines[first:last + 1]
+    return _kinds(secretscan.check_text("joined", "".join(window))) != _kinds(secretscan.check_text("joined", "\n".join(window)))
+
+
+def _found(lines: list[str], first: int, last: int) -> frozenset[str]:
+    """The findings of lines `first` to `last` joined with no break, by id: an id names the value found,
+    so a line whose loss changes the set holds part of a key."""
+    return frozenset(finding.id for finding in secretscan.check_text("joined", "".join(lines[first:last + 1])))
+
+
+def _joined_runs(lines: list[str]) -> set[int] | None:
+    """The lines of every run that holds a key only when read joined with no break; None when that
+    could not be checked. A run starts as the lines within JOINED_REACH characters of a break, then
+    loses a line at either end only while what is found, value for value, stays the same."""
+    starts, at = [], 0
+    for line in lines:
+        starts.append(at)
+        at += len(line)
+    out: set[int] = set()
+    try:
+        for break_at in range(1, len(lines)):
+            here = starts[break_at]
+            first = break_at - 1
+            while first > 0 and starts[first] + len(lines[first]) > here - JOINED_REACH and starts[first] > here - JOINED_REACH:
+                first -= 1
+            last = break_at
+            while last < len(lines) - 1 and starts[last + 1] < here + JOINED_REACH:
+                last += 1
+            if not _split_across(lines, first, last):
+                continue
+            found = _found(lines, first, last)
+            while first < last - 1 and _found(lines, first + 1, last) == found:
+                first += 1
+            while last > first + 1 and _found(lines, first, last - 1) == found:
+                last -= 1
+            out.update(range(first, last + 1))
+    except Exception:
+        return None
+    return out
+
+
 def _plural(count: int) -> str:
     return f"{count} line{'' if count == 1 else 's'} left out"
 
 
-def _clean_lines(root: Path) -> tuple[list[str], list[str]]:
-    """The log lines that may join the report, and the sentences for what was left out."""
+@dataclass(frozen=True)
+class _Lines:
+    kept: tuple[str, ...]
+    removed: int
+    """How many of `kept` had a key removed."""
+    left: int
+    """How many lines were left out."""
+    left_out: tuple[str, ...]
+
+
+def _none(why: str, left: int = 0) -> _Lines:
+    return _Lines((), 0, left, (SENTENCES[why],))
+
+
+def _clean_lines(root: Path) -> _Lines:
+    """The log lines that may join the report, and what was left out, why."""
     lines, why = _last_lines(root)
     if lines is None:
-        return [], [SENTENCES[why]]
-    left_out: dict[str, int] = {}
-    short = [line for line in lines if len(line) <= MOST_LINE_CHARS]
-    if len(short) < len(lines):
-        left_out[SENTENCES["too-long"]] = len(lines) - len(short)
-    if not short:
-        return [], [f"{_plural(count)}: {sentence}" for sentence, count in left_out.items()]
+        return _none(why)
+    every = len(lines)
+    places = _places(root)
+    lines = [_placed(line, places) for line in lines]
+    out: dict[int, str] = {}  # line -> why it is left out; the first reason stands
+
+    def leave(number: int, sentence: str) -> None:
+        out.setdefault(number, sentence)
+
+    for number, line in enumerate(lines):
+        if len(line) > MOST_LINE_CHARS:
+            leave(number, SENTENCES["too-long"])
+    looked_at = [number for number in range(every) if number not in out]
     try:
-        removed = _engine_removal("\n".join(short)).split("\n")
+        after = _engine_removal("\n".join(lines[number] for number in looked_at)).split("\n")
     except Exception:
-        return [], [SENTENCES["not-cleaned"]]
-    if len(removed) != len(short):
-        return [], [SENTENCES["not-checked"]]  # lines no longer match lines: none can be placed
-    cleaned = []
-    for before, after in zip(short, removed, strict=True):
-        line = before if before == after else _marked(before, after)
-        if line is None:
-            left_out[SENTENCES["not-placed"]] = left_out.get(SENTENCES["not-placed"], 0) + 1
+        return _none("not-cleaned", every)
+    if len(after) != len(looked_at):
+        return _none("not-checked", every)  # lines no longer match lines: none can be placed
+    shown: dict[int, str] = {}
+    changed: set[int] = set()
+    for number, cleaned in zip(looked_at, after, strict=True):
+        if cleaned == lines[number]:
+            shown[number] = cleaned
+            continue
+        changed.add(number)
+        marked = _marked(lines[number], cleaned)
+        if marked is None:
+            leave(number, SENTENCES["not-placed"])
         else:
-            cleaned.append(line)
-    if not cleaned:
-        return [], [f"{_plural(count)}: {sentence}" for sentence, count in left_out.items()]
+            shown[number] = marked
+    for number in shown:
+        if _NAMED_VALUE.search(lines[number]):
+            leave(number, SENTENCES["named"])
+    order = [number for number in shown if number not in out]
     try:
-        findings = secretscan.check_text("errors.log", "\n".join(cleaned))
+        findings = secretscan.check_text("errors.log", "\n".join(shown[number] for number in order))
     except Exception:
-        return [], [SENTENCES["not-checked"]]
-    if any(not 1 <= finding.line <= len(cleaned) for finding in findings):
-        return [], [SENTENCES["not-checked"]]
-    found_on: dict[int, str] = {}
+        return _none("not-checked", every)
+    if any(not 1 <= finding.line <= len(order) for finding in findings):
+        return _none("not-checked", every)
+    found = set()
     for finding in findings:
-        found_on.setdefault(finding.line, secretscan.SENTENCES.get(finding.kind, SENTENCES["not-checked"]))
-    for sentence in found_on.values():
-        left_out[sentence] = left_out.get(sentence, 0) + 1
-    kept = [line for number, line in enumerate(cleaned, 1) if number not in found_on]
+        number = order[finding.line - 1]
+        found.add(number)
+        leave(number, secretscan.SENTENCES.get(finding.kind, SENTENCES["not-checked"]))
+    for number in sorted(changed | found):
+        for beside in (number - 1, number + 1):
+            if 0 <= beside < every:
+                leave(beside, SENTENCES["beside"])
+    runs = _joined_runs(lines)
+    if runs is None:
+        return _none("not-checked", every)
+    for number in sorted(runs):
+        leave(number, SENTENCES["split"])
+    kept = [number for number in range(every) if number in shown and number not in out]
     try:
-        again = secretscan.check_text("errors.log", "\n".join(kept)) if kept else ()
+        again = secretscan.check_text("errors.log", "\n".join(shown[number] for number in kept)) if kept else ()
     except Exception:
         again = (None,)
     if again:
-        return [], [SENTENCES["not-checked"]]
-    return kept, [f"{_plural(count)}: {sentence}" for sentence, count in left_out.items()]
+        return _none("not-checked", every)
+    counts: dict[str, int] = {}
+    for sentence in out.values():
+        counts[sentence] = counts.get(sentence, 0) + 1
+    return _Lines(
+        kept=tuple(shown[number] for number in kept),
+        removed=sum(1 for number in kept if number in changed),
+        left=len(out),
+        left_out=tuple(f"{_plural(count)}: {sentence}" for sentence, count in counts.items()),
+    )
 
 
 def make_report(root: Path, *, with_logs: bool = False, memory: Memory | None = None) -> Report:
@@ -435,9 +688,11 @@ def make_report(root: Path, *, with_logs: bool = False, memory: Memory | None = 
     memory = memory_in_use(root) if memory is None else memory
     fields = _fields(root, memory)
     if with_logs:
-        kept, left_out = _clean_lines(root)
-        logs = [f"Log lines (the last {LOG_LINES} of {LOG_FILE.as_posix()}, keys removed): {len(kept)}", *kept]
-        report = _checked(fields + logs + [f"({sentence})" for sentence in left_out], len(kept), tuple(left_out))
+        lines = _clean_lines(root)
+        header = (f"Log lines, the last {LOG_LINES} of {LOG_FILE.as_posix()}: {len(lines.kept)} shown, "
+                  f"{lines.removed} with a key removed, {lines.left} left out.")
+        logs = [header, *(LOG_MARK + line for line in lines.kept), *(f"({sentence})" for sentence in lines.left_out)]
+        report = _checked(fields + logs, len(lines.kept), lines.left_out)
         if report is not None:
             return report
         fields = fields + ["Log lines: not added.", f"({SENTENCES['not-checked']})"]
