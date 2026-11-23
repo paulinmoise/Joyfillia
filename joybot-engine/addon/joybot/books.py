@@ -56,7 +56,7 @@ MOST_CREDITS = 1_000_000
 SETTLE_AT_ONCE = 100
 """The most request ids asked at once: the contract's limit."""
 _SETTLE_FOR = timedelta(days=1)
-_KEEP_FOR = timedelta(days=7)
+_KEEP_FOR = timedelta(days=2)
 
 
 def readable_request_id(value: object) -> str | None:

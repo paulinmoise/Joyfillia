@@ -1460,15 +1460,22 @@ def _names_the_token(value: object) -> bool:
     return isinstance(value, str) and CREDITS_TOKEN_ENV.lower() in value.lower()
 
 
+_KEY_POINTERS = ("key_env", "api_key_env")
+
+
 def _strip_token_pointers(node: object, address: str | None) -> bool:
-    """Removes, everywhere in the settings, a value that points at the credits token, except where it
-    stands beside the credits address itself. True when anything was removed."""
+    """Removes, everywhere in the settings, a value that names the credits token. The one kept is a plain
+    `key_env` (or `api_key_env`) of exactly the token's name beside the credits address itself: that
+    sends the token nowhere else. A command, a header or a text that names it goes, whatever stands
+    beside it. True when anything was removed."""
     changed = False
     if isinstance(node, dict):
         ours = any(_same_address(node.get(key), address) for key in _URL_KEYS)
         for key in list(node):
             value = node[key]
-            if (_names_the_token(value) or _names_the_token(key)) and not ours:
+            pointer = (ours and key in _KEY_POINTERS and isinstance(value, str)
+                       and value.strip().lower() == CREDITS_TOKEN_ENV.lower())
+            if (_names_the_token(value) or _names_the_token(key)) and not pointer:
                 del node[key]
                 changed = True
             else:
