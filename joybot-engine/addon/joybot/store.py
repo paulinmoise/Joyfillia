@@ -435,6 +435,74 @@ _SCHEMA = (
     # 15: a mark that a team was started with a Budget of its own (brief 027). It tells a Budget that
     # was kept and then garbled or lost, which holds the team's workers, from a Mission made before.
     (_NewColumn("missions", "has_budget", "INTEGER NOT NULL DEFAULT 0"),),
+    # Stage 4, phase 5: the nightly tidy-up (brief 044). What it asks the Owner and his answers, and
+    # one line per night. A proposal names its Memories by id and keeps none of their words: a Memory
+    # deleted on the Brain screen must not live on here. `about` makes a proposal the same one from
+    # night to night: the pair's ids, or a digest of the shared words.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS tidy_proposals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL CHECK (kind IN ('same', 'company')),
+            about TEXT NOT NULL,
+            memory_ids TEXT NOT NULL,
+            made_at TEXT NOT NULL,
+            answer TEXT CHECK (answer IN ('merge', 'keep-both', 'move', 'leave')),
+            answered_at TEXT,
+            UNIQUE (kind, about)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS tidy_nights (
+            night TEXT PRIMARY KEY,
+            ran_at TEXT NOT NULL,
+            merged INTEGER NOT NULL,
+            proposed INTEGER NOT NULL,
+            line TEXT NOT NULL
+        )
+        """,
+    ),
+    # The Inbox (stage 5): the notes of "For your info". What waits on the Owner is read from where it
+    # lives and kept nowhere here; a note is read when `read_at` is set, and is forgotten 30 days later.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS inbox_notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL,
+            line TEXT NOT NULL,
+            link TEXT NOT NULL DEFAULT '',
+            agent TEXT NOT NULL DEFAULT '',
+            made_at TEXT NOT NULL,
+            read_at TEXT
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS inbox_notes_by_time ON inbox_notes (read_at, made_at)",
+    ),
+    # Saved prompts (stage 4, brief 045): each Workspace's, the Owner's alone, a name and the words.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS saved_prompts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            workspace_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            words TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS saved_prompts_by_workspace ON saved_prompts (workspace_id, created_at)",
+    ),
+    # Stage 7, phase 2b (brief 061): the highest serial of a signed thing seen for each purpose, so an
+    # older one cannot be played again after a newer one (`signing.py`).
+    (
+        """
+        CREATE TABLE IF NOT EXISTS signed_serials (
+            purpose TEXT PRIMARY KEY,
+            serial INTEGER NOT NULL,
+            seen_at TEXT NOT NULL
+        )
+        """,
+    ),
 )
 
 _COLUMNS = (
@@ -454,6 +522,11 @@ def _memory(row: tuple) -> Memory:
         stated_by_owner=bool(row[5]), source_kind=row[6], source_ref=row[7], recorded_at=row[8], edited_at=row[9],
         owner_reported=bool(row[10]),
     )
+
+
+def _as_read(memory: Memory) -> tuple:
+    """The values that say a Memory is still as it was read: its id, words and place."""
+    return (memory.id, memory.text, memory.layer, memory.workspace_id)
 
 
 def _checked_text(text: str) -> str:
@@ -695,6 +768,26 @@ class BrainStore:
             self._wipe_log()
         return removed
 
+    def delete_copies(self, keep: Memory, drop: Iterable[Memory]) -> int:
+        """Delete `drop`, copies of `keep`, for real, as one transaction: only those still worded and
+        placed as they were read, and nothing at all if `keep` has changed or gone since (the Owner may
+        have corrected or deleted it meanwhile). How many were deleted."""
+
+        def work(db: sqlite3.Connection) -> int:
+            where = "id = ? AND text = ? AND layer = ? AND workspace_id IS ?"
+            if db.execute(f"SELECT 1 FROM memories WHERE {where}", _as_read(keep)).fetchone() is None:
+                return 0
+            return sum(
+                db.execute(f"DELETE FROM memories WHERE {where}", _as_read(memory)).rowcount
+                for memory in drop
+                if memory.id != keep.id
+            )
+
+        removed = self.write(work)
+        if removed:
+            self._wipe_log()
+        return removed
+
     def _wipe_log(self) -> bool:
         """Fold the write-ahead file into the store and empty it, so replaced or deleted words do not
         linger there. Another program in the middle of a read holds it up; that lasts milliseconds,
@@ -777,6 +870,12 @@ class BrainStore:
                 f"SELECT {columns} FROM memories m WHERE {where} ORDER BY m.recorded_at DESC, m.id DESC LIMIT ?",
                 (*values, int(limit)),
             ).fetchall()
+        return [_memory(row) for row in rows]
+
+    def every_memory(self) -> list[Memory]:
+        """Every Memory in the store, oldest first. For the nightly tidy-up, which reads them all."""
+        with self._lock:
+            rows = self._db.execute(f"SELECT {_COLUMNS} FROM memories ORDER BY recorded_at, id").fetchall()
         return [_memory(row) for row in rows]
 
     def same(self, text: str, *, layer: str, workspace_id: int | None) -> Memory | None:

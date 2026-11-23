@@ -55,6 +55,20 @@ The Owner sits at the bottom left, across the rail and the list.
 | The Brain as a map | [screens/JF-14-brain-map.png](screens/JF-14-brain-map.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
 | The Library | [screens/JF-15-library.png](screens/JF-15-library.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
 | A guided Session, before it starts | [screens/JF-16-guided-session.png](screens/JF-16-guided-session.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| The Inbox | [screens/JF-17-inbox.png](screens/JF-17-inbox.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| Connected apps | [screens/JF-18-connected-apps.png](screens/JF-18-connected-apps.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| One app's permissions | [screens/JF-19-app-permissions.png](screens/JF-19-app-permissions.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| The Vault | [screens/JF-20-vault.png](screens/JF-20-vault.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| Loops | [screens/JF-21-loops.png](screens/JF-21-loops.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| What this plugin may reach (the install sheet) | [screens/JF-22-plugin-may-reach.png](screens/JF-22-plugin-may-reach.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| New plugin | [screens/JF-23-new-plugin.png](screens/JF-23-new-plugin.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| The preview board | [screens/JF-24-preview-board.png](screens/JF-24-preview-board.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| Comments on a page | [screens/JF-25-comments-on-a-page.png](screens/JF-25-comments-on-a-page.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| Your account | [screens/JF-26-your-account.png](screens/JF-26-your-account.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| Get Pro | [screens/JF-27-get-pro.png](screens/JF-27-get-pro.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| Share to the web | [screens/JF-28-share-to-the-web.png](screens/JF-28-share-to-the-web.png); when the key check finds something: [screens/JF-28-share-to-the-web-b.png](screens/JF-28-share-to-the-web-b.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| The store, in the Library | [screens/JF-29-store.png](screens/JF-29-store.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| The website: home and prices | [screens/JF-30-website.png](screens/JF-30-website.png); prices: [screens/JF-30-website-b.png](screens/JF-30-website-b.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
 
 In a window too narrow for the full layout the list folds away and the rail stays; nothing is made smaller.
 
@@ -66,7 +80,7 @@ The names on the drawings were changed on 19 November 2026, when the app became 
 
 ## Not designed yet
 
-- The rest of the hands-on side: files, the Brain as notes, plugins, the Library, the Vault, setting up a Workspace. Stage 1's design names the ones it needs.
+- The rest of the hands-on side: files, plugins, setting up a Workspace. Stage 1's design names the ones it needs.
 - A Mission's page, the Missions card and the "New Mission" dialog follow no drawing. They were given Mission Control's look in code, and the Owner has not said yes to them.
 - The first run and Settings in the four-part window: they open as they are until their own stage.
 
