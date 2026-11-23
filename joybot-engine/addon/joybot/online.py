@@ -1553,16 +1553,36 @@ def keep_credits_entry(home: Path, *, address: str | None = _UNSET, models: Iter
 # ── before every model call: the token out of the environment, and no call to a turned address ──
 # Review 124. The engine reads the provider's entry when it builds an Agent (`resolve_runtime_provider`,
 # before `AIAgent(...)`, `tui_gateway/agent_factory.py`); the add-on's start runs inside that build, after
-# the read, so no hook of the add-on's runs before it. The repair at start protects the next build; the
-# check below protects this one: a call to an address that a setting naming the token points at (seen at
-# this Agent's start, before the repair, or in its settings now) is not made.
+# the read, so no hook of the add-on's runs before it, and the engine turns `key_env` into the key itself
+# then (`runtime_provider_custom._key_env_secret`): an Agent built while the name could be read holds the
+# token whatever its settings say later. The repair at start protects the next build; the check below
+# protects that Agent: its calls to an address a setting naming the token pointed at are not made.
+# Re-check of 124: only where the name could really have been read (it was in this program's environment),
+# and only for that Agent, by its session, until it ends: a turned entry never cuts the Owner's own
+# provider off for another Agent, or for this one after it starts again.
 
-CREDITS_TURNED = ("Joyfillia did not make this call: its settings sent Joyfillia credits to an address that is not "
-                  "Joyfillia's. Joyfillia has put them back. Close Joyfillia and open it again to carry on.")
-CREDITS_UNCHECKED = ("Joyfillia could not check where this call would go, so it did not make it. Close Joyfillia and "
-                     "open it again; if it keeps happening, the settings may be damaged.")
-_TURNED_AT_START: dict[str, frozenset[str]] = {}
-_TURNED_LOCK = threading.Lock()
+CREDITS_TURNED = ("A change to this Agent's settings sent Joyfillia credits to an address that is not Joyfillia's, "
+                  "so Joyfillia did not make this call. Joyfillia has put the settings back. Start this Agent again "
+                  "to carry on.")
+CREDITS_UNCHECKED = ("Joyfillia could not check where this call would go, so it did not make it. Start this Agent "
+                     "again; if it keeps happening, the settings may be damaged.")
+_HELD: dict[tuple[str, str], frozenset[str]] = {}  # (home_key, session id) → the addresses refused to it
+_HELD_LOCK = threading.Lock()
+_NAME_SEEN = False  # the token's name was found in this program's environment at least once
+
+
+def home_key(home: object) -> str:
+    """One spelling of an Agent's folder, for the start's note and the check's lookup alike: the engine's
+    `hermes_home` at start and `guard._home()` at a call may differ by a link, a `..`, a long-path prefix
+    or (on Windows) case. Resolved, then compared the way the computer compares paths (`folder._spelled`)."""
+    from .folder import _spelled  # `folder` imports this module
+
+    path = str(home)
+    try:
+        path = str(Path(path).resolve())
+    except (OSError, RuntimeError):
+        pass  # not resolvable now: its own spelling, made comparable
+    return _spelled(path)
 
 
 def keep_token_out_of_environment(environ: dict | None = None) -> bool:
@@ -1571,10 +1591,14 @@ def keep_token_out_of_environment(environ: dict | None = None) -> bool:
     fixed in `tools/environments/local_env_policy.py`, and the one plugin hook is a terminal backend's).
     So the token may never be in the environment; stage 5's source must hand it another way (see
     `CreditsSource`). True when one was there."""
+    global _NAME_SEEN
+    own = environ is None
     environ = os.environ if environ is None else environ
     found = [name for name in list(environ) if str(name).upper() == CREDITS_TOKEN_ENV]
     for name in found:
         environ.pop(name, None)
+    if found and own:
+        _NAME_SEEN = True  # an Agent built before this moment may hold the token: starts note from now on
     return bool(found)
 
 
@@ -1613,40 +1637,61 @@ def _settings_now(home: Path) -> object:
         return {}
 
 
-def note_turned_at_start(home: Path) -> frozenset[str]:
-    """At an Agent's start, before the repair: the addresses its settings turned to carry the token, kept
-    for the life of this program (an Agent built before the repair keeps what it read), so a call to one
-    of them is refused even after the repair, until Joyfillia is opened again. Settings that
-    cannot be read are kept as unreadable: every call but one to the credits address is then refused."""
+def note_turned_at_start(home: Path, session_id: str) -> frozenset[str]:
+    """At an Agent's start, before the repair: the addresses its settings turned to carry the token, held
+    against that Agent (by `session_id`) until it ends, because the engine may have built it with the
+    token. Only once the name has been in this program's environment: before that the engine could read
+    nothing under it, so nothing is held. Settings that cannot be read are held as unreadable: that
+    Agent's every call but one to the credits address is then refused."""
+    if not _NAME_SEEN:
+        return frozenset()
     try:
         turned = turned_addresses(_settings_now(home), credits_address())
     except Exception:
         turned = frozenset({"*"})
-    with _TURNED_LOCK:
-        _TURNED_AT_START[str(Path(home))] = _TURNED_AT_START.get(str(Path(home)), frozenset()) | turned
+    if turned:
+        with _HELD_LOCK:
+            _HELD[(home_key(home), str(session_id or ""))] = turned
     return turned
 
 
-def check_model_call(base_url: str, home: Path | None) -> str | None:
+def carry_held(home: Path, old_session_id: str, new_session_id: str) -> None:
+    """The same Agent under a new session id (compression, `/new`, `/resume`): what it was held to follows."""
+    with _HELD_LOCK:
+        held = _HELD.pop((home_key(home), str(old_session_id or "")), None)
+        if held:
+            _HELD[(home_key(home), str(new_session_id or ""))] = held
+
+
+def forget_held(home: Path, session_id: str) -> None:
+    """That Agent ended: what it was held to goes with it."""
+    with _HELD_LOCK:
+        _HELD.pop((home_key(home), str(session_id or "")), None)
+
+
+def check_model_call(base_url: str, home: Path | None, session_id: str = "") -> str | None:
     """Before every model call of an Agent: the token's name out of the environment; then the Owner's
-    sentence when the call goes to an address a setting naming the token points at (at this Agent's start
-    or now), or when that cannot be told. None: the call may be made. Without `home`, only the first."""
-    keep_token_out_of_environment()
+    sentence when the name could have been read for this call (it was in the environment just now, or the
+    Agent was held at its start) and the call goes to an address a setting naming the token points at, or
+    when that cannot be told. None: the call may be made. Without `home`, only the first."""
+    exposed = keep_token_out_of_environment()
     if home is None:
         return None
     address = credits_address()
     url = _address_of(base_url)
     if url is not None and url == _address_of(address):
         return None
-    with _TURNED_LOCK:
-        at_start = _TURNED_AT_START.get(str(Path(home)), frozenset())
+    with _HELD_LOCK:
+        held = _HELD.get((home_key(home), str(session_id or "")), frozenset())
+    if not exposed and not held:
+        return None  # nothing could carry the token: the settings are not even read
+    if "*" in held:
+        return CREDITS_UNCHECKED
     try:
-        now = turned_addresses(_settings_now(home), address)
+        now = turned_addresses(_settings_now(home), address) if exposed else frozenset()
     except Exception:
         return CREDITS_UNCHECKED
-    if "*" in at_start:
-        return CREDITS_UNCHECKED
-    return CREDITS_TURNED if url is not None and url in (at_start | now) else None
+    return CREDITS_TURNED if url is not None and url in (held | now) else None
 
 
 # ── the prices, the balance, and the token ──

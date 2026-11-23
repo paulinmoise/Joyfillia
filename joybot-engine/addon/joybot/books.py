@@ -159,7 +159,7 @@ def refused_answer(sentence: str, model: object = "") -> object:
 def credits_middleware(open_books, note=None, *, is_credits=None, fetch=None, check=None, home=None):
     """The wrapper round the engine's call to a model (its `llm_execution` middleware).
 
-    Before the call: `check(base_url, home)` (`online.check_model_call` by default) keeps the token's name
+    Before the call: `check(base_url, home, session_id)` (`online.check_model_call` by default) keeps the token's name
     out of this program's environment and says whether the call goes to an address the settings turned
     to carry the credits token; such a call is not made, and the Owner is given its sentence. A check that
     fails refuses too. Without `home` (tests), the settings are not read.
@@ -175,8 +175,8 @@ def credits_middleware(open_books, note=None, *, is_credits=None, fetch=None, ch
     answer, or its failure, goes back to the engine as it came: nothing here raises into the turn."""
 
     def credits_call(next_call=None, request=None, base_url: str = "", api_request_id: str = "", model: str = "",
-                     **_context):
-        sentence = _refusal(base_url)
+                     session_id: str = "", **_context):
+        sentence = _refusal(base_url, session_id)
         if sentence is not None:
             return refused_answer(sentence, model)
         response = next_call()
@@ -187,12 +187,12 @@ def credits_middleware(open_books, note=None, *, is_credits=None, fetch=None, ch
                 note("read a call on credits", error)
         return response
 
-    def _refusal(base_url) -> str | None:
+    def _refusal(base_url, session_id) -> str | None:
         from . import online
 
         try:
             where = home() if home is not None else None
-            return (check or online.check_model_call)(str(base_url or ""), where)
+            return (check or online.check_model_call)(str(base_url or ""), where, str(session_id or ""))
         except Exception as error:
             if note is not None:
                 note("check a model call", error)

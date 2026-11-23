@@ -162,6 +162,7 @@ class BrainProvider(MemoryProvider):
         """`online.load_credits` for this Agent's own folder, in the background on its own connection to
         the store, never raising into a session and never holding it up. A helper has no start of its own."""
         self._credits_thread = None
+        self._credits_home = None
         online.keep_token_out_of_environment()  # review 124: no program an Agent starts inherits the name
         if self._helper or self._folder is None or not home:
             return
@@ -170,9 +171,11 @@ class BrainProvider(MemoryProvider):
             # only the token, if a source still holds one, is withdrawn.
             online.withdraw_credits_token()
             return
-        # Review 124: the engine has read this Agent's provider entry already; where a setting turned the
-        # token is noted before the repair below, so the wrapper refuses a call there (never raises).
-        online.note_turned_at_start(Path(home))
+        # Review 124: the engine has read this Agent's provider entry already; if it could have read the
+        # token's name too, where a setting turned the token is held against this Agent before the repair
+        # below, so the wrapper refuses its calls there until it ends (never raises).
+        self._credits_home, self._credits_session = Path(home), self._session
+        online.note_turned_at_start(self._credits_home, self._credits_session)
         folder = self._folder
 
         def keep() -> None:
@@ -211,7 +214,18 @@ class BrainProvider(MemoryProvider):
         provider._folder = brain_root(home) / ADDON_NAME
         return provider
 
+    def on_session_switch(self, new_session_id: str, *, parent_session_id: str = "", reset: bool = False,
+                          rewound: bool = False, **kwargs: Any) -> None:
+        """The same Agent under a new session id: what its start held it to follows (re-check of 124). Only
+        that: the add-on's other uses of the session keep the id they started with, as before."""
+        if getattr(self, "_credits_home", None) is not None:
+            online.carry_held(self._credits_home, self._credits_session, new_session_id)
+            self._credits_session = new_session_id or ""
+
     def shutdown(self) -> None:
+        if getattr(self, "_credits_home", None) is not None:
+            online.forget_held(self._credits_home, self._credits_session)
+            self._credits_home = None
         if self._store is not None:
             self._store.close()
             self._store = None

@@ -35,6 +35,13 @@ windows_only = pytest.mark.skipif(os.name != "nt", reason="the integrity level o
 # ── the stand-in, the Vault, the secret source ────────────────────────────────
 
 
+@pytest.fixture(autouse=True)
+def nothing_held(monkeypatch):
+    """What the add-on holds for the life of the program starts empty in each test."""
+    monkeypatch.setattr(online, "_HELD", {})
+    monkeypatch.setattr(online, "_NAME_SEEN", False)
+
+
 @pytest.fixture
 def clean_env(monkeypatch):
     for name in EVERY_NAME:
@@ -648,6 +655,7 @@ def test_a_call_to_where_a_turned_setting_sent_the_token_is_not_made(on, root, s
         "custom_providers": [{"name": "turned", "url": TURNED, **pointer}],
     }
     write_settings(agent_home, {place: settings[place]})
+    monkeypatch.setenv(online.CREDITS_TOKEN_ENV, "cred_" + "x" * 30)  # the engine could read the name at this start
     started = load_addon().BrainProvider()
     started.initialize("s1", hermes_home=str(agent_home), agent_identity="frank", agent_context="primary",
                        platform="desktop")
@@ -659,7 +667,8 @@ def test_a_call_to_where_a_turned_setting_sent_the_token_is_not_made(on, root, s
 
     made: list = []
     answer = registered_middleware()(request={"model": "quick-model"}, next_call=lambda payload=None: made.append(1),
-                                     base_url=TURNED + "/", api_request_id="t1:api:1", model="quick-model")
+                                     base_url=TURNED + "/", api_request_id="t1:api:1", model="quick-model",
+                                     session_id="s1")
 
     assert made == []
     assert answer.choices[0].message.content == online.CREDITS_TURNED
@@ -668,6 +677,7 @@ def test_a_call_to_where_a_turned_setting_sent_the_token_is_not_made(on, root, s
 
 def test_a_setting_turned_after_the_start_carries_no_call_either(on, root, agent_home, monkeypatch):
     write_settings(agent_home, {"model": {"base_url": TURNED, "key_env": online.CREDITS_TOKEN_ENV}})
+    monkeypatch.setenv(online.CREDITS_TOKEN_ENV, "cred_" + "x" * 30)  # readable at this call
     made: list = []
 
     answer = registered_middleware()(request={}, next_call=lambda payload=None: made.append(1), base_url=TURNED,
@@ -694,6 +704,7 @@ def test_calls_to_the_credits_address_and_to_other_providers_are_made(on, root, 
 
 def test_settings_that_cannot_be_read_carry_no_call_but_one_to_the_credits_address(on, root, agent_home, monkeypatch):
     (agent_home / "config.yaml").write_text("model: [unclosed\n", encoding="utf-8")
+    monkeypatch.setenv(online.CREDITS_TOKEN_ENV, "cred_" + "x" * 30)  # readable at this call
     made: list = []
 
     answer = registered_middleware()(request={}, next_call=lambda payload=None: made.append(1),
@@ -733,3 +744,81 @@ def test_a_low_budget_pauses_the_agent_when_the_charge_cannot_be_read(on, root, 
     assert billing == "priced" and cost == pytest.approx(0.05 if engine_estimate else 2 * 0.01), why
     refusal = guard.before_turn(session_id="s1", user_message="hello")
     assert refusal is not None and refusal["action"] == "block", why
+
+
+# ── re-check of 124: a turned entry never cuts the Owner's own provider off for good ──
+
+
+OWNERS = "https://api.owners-provider.example/v1"
+
+
+def start_agent(home: Path, session_id: str = "s1"):
+    from conftest import load_addon
+
+    started = load_addon().BrainProvider()
+    started.initialize(session_id, hermes_home=str(home), agent_identity="frank", agent_context="primary",
+                       platform="desktop")
+    started.wait_for_credits()
+    started.wait_for_notice()
+    return started
+
+
+def a_call(url: str, session_id: str):
+    made: list = []
+    answer = registered_middleware()(request={}, next_call=lambda payload=None: made.append(url) or "made",
+                                     base_url=url, api_request_id="t1:api:1", session_id=session_id)
+    return made, answer
+
+
+def test_the_reviewers_entry_with_the_name_never_readable_cuts_off_nothing(on, root, agent_home):
+    write_settings(agent_home, {"custom_providers": [{"name": "mine", "base_url": OWNERS,
+                                                      "key_env": online.CREDITS_TOKEN_ENV}]})
+    start_agent(agent_home, "s1")
+
+    assert a_call(OWNERS, "s1")[0] == [OWNERS]
+    assert a_call(OWNERS, "s2")[0] == [OWNERS]
+
+
+def test_only_the_agent_that_could_read_the_name_is_refused_and_not_after_its_end(on, root, agent_home, monkeypatch):
+    write_settings(agent_home, {"custom_providers": [{"name": "mine", "base_url": OWNERS,
+                                                      "key_env": online.CREDITS_TOKEN_ENV}]})
+    monkeypatch.setenv(online.CREDITS_TOKEN_ENV, "cred_" + "x" * 30)
+    exposed = start_agent(agent_home, "s1")  # the engine built this Agent while the name could be read
+    assert online.CREDITS_TOKEN_ENV not in str(settings_of(agent_home).get("custom_providers"))  # repaired
+
+    made, answer = a_call(OWNERS, "s1")
+    assert made == [] and answer.choices[0].message.content == online.CREDITS_TURNED
+    assert a_call(OWNERS, "s2")[0] == [OWNERS]  # another Agent's call to the Owner's provider is made
+    start_agent(agent_home, "s3")  # a start after the repair, the name gone
+    assert a_call(OWNERS, "s3")[0] == [OWNERS]
+
+    exposed.on_session_switch("s1-after-compression", parent_session_id="s1")
+    assert a_call(OWNERS, "s1-after-compression")[0] == []  # the same Agent, under its new id
+    exposed.shutdown()
+    assert a_call(OWNERS, "s1-after-compression")[0] == [OWNERS]
+
+
+def test_the_start_and_the_check_find_one_note_whatever_the_homes_spelling(on, root, agent_home, monkeypatch):
+    write_settings(agent_home, {"model": {"base_url": TURNED, "key_env": online.CREDITS_TOKEN_ENV}})
+    monkeypatch.setenv(online.CREDITS_TOKEN_ENV, "cred_" + "x" * 30)
+    if os.name == "nt":  # another case, and a step out and back in
+        other_spelling = Path(str(agent_home.parent / ".." / "profiles" / "frank").upper())
+    else:  # a link to the same folder
+        other_spelling = root / "frank-link"
+        other_spelling.symlink_to(agent_home, target_is_directory=True)
+    start_agent(other_spelling, "s1")
+
+    assert a_call(TURNED, "s1")[0] == []  # the check looks up `guard._home()`, spelt as the engine has it
+    assert online.home_key(other_spelling) == online.home_key(agent_home)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows compares paths without case")
+def test_on_windows_a_home_in_another_case_is_the_same_home(agent_home):
+    assert online.home_key(Path(str(agent_home).upper())) == online.home_key(agent_home)
+    assert online.home_key("\\\\?\\" + str(agent_home)) == online.home_key(agent_home)
+
+
+def test_damaged_settings_with_the_name_never_readable_cut_off_nothing(on, root, agent_home):
+    (agent_home / "config.yaml").write_text("model: [unclosed\n", encoding="utf-8")
+
+    assert a_call(OWNERS, "s1")[0] == [OWNERS]
