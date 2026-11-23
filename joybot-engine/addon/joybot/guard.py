@@ -559,9 +559,24 @@ def _board_task_refusal(task: str, books: Books | None) -> str | None:
         return plan_rules.NOT_OWN_FOLDER
 
 
+def _plan_switched_off(books: Books) -> str | None:
+    """The sentence that stops a turn on the plan while its program is switched off for everyone, else None."""
+    try:
+        found = plan_rules.off(books, plan_rules.CODEX)
+    except Exception as error:
+        _note("read whether the plan's program is switched off", error)
+        return plan_rules.cannot_read_what_was_switched_off(plan_rules.CODEX)
+    return None if found is None else found.sentence
+
+
 def _plan_run(agent: str, task: str, kwargs: dict[str, Any], books: Books | None) -> str | None:
     """Count this turn as one run on the plan, or give the words that stop it when the day's limit
-    is used up. Books that cannot be read stop nothing here: a run on the plan costs nothing."""
+    is used up. Books that cannot be read stop nothing here: a run on the plan costs nothing.
+
+    Except that a program the Owner or the online service switched off for the whole Company does not
+    run, and neither does one whose switch cannot be read (`plan.off`): the Owner's switch moves every
+    Agent to a key, a notice writes nothing, so the turn itself asks. Where there are no books at all
+    (the store would not open) nothing can be asked, and the turn goes on as it did."""
     try:
         if not plan_rules.shut_in(_folder()):
             return plan_rules.NOT_SHUT_IN
@@ -574,6 +589,9 @@ def _plan_run(agent: str, task: str, kwargs: dict[str, Any], books: Books | None
             return stopped
     if books is None:
         return None
+    refused = _plan_switched_off(books)
+    if refused is not None:
+        return refused
     try:
         limit = plan_rules.read_runs(books.setting)
         used = books.plan_runs(since=start_of_day(_now()), provider=plan_rules.PROVIDER)

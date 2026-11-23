@@ -1108,18 +1108,22 @@ def plans(today_from: str = Query(..., description="Local midnight, as a UTC tim
         books = _part("books").Books(store)
         spent, handed = books.spent(since=today_from), books.handoffs_since(today_from)
         off = {name: plan.off(books, name) is not None for name in plan.PROGRAMS}
-        new_agents = "plan" if books.setting(plan.NEW_AGENTS_KEY) == "1" else "key"
+        # No new Agent starts on a program that is switched off, by the Owner or by the service's notice.
+        new_agents = "plan" if books.setting(plan.NEW_AGENTS_KEY) == "1" and not off[plan.CODEX] else "key"
+        held = {name: plan.off_by_notice(books, name) for name in plan.PROGRAMS}
+        notice = {name: {} if found is None else {"notice": found.sentence} for name, found in held.items()}
     programs = {name: asdict(plan.looked(name, _folder(), fresh=fresh)) for name in plan.PROGRAMS}
     on_plan = sorted(agent for agent, how in thinking.items() if how["on"] == "plan")
     return {
         "codex": {
-            **programs[plan.CODEX], "off": off[plan.CODEX], "signing_in": plan.sign_in_state(),
+            **programs[plan.CODEX], "off": off[plan.CODEX], **notice[plan.CODEX], "signing_in": plan.sign_in_state(),
             "lock": plan.lock_of(_folder()), "agents": on_plan,
             "runs_today": sum(spent.on_plan_by_agent.get(agent, 0) for agent in on_plan),
             "runs_by_agent": {agent: spent.on_plan_by_agent.get(agent, 0) for agent in on_plan},
             "handoffs_today": handed.get(plan.CODEX, 0),
         },
-        "claude": {**programs[plan.CLAUDE], "off": off[plan.CLAUDE], "handoffs_today": handed.get(plan.CLAUDE, 0)},
+        "claude": {**programs[plan.CLAUDE], "off": off[plan.CLAUDE], **notice[plan.CLAUDE],
+                   "handoffs_today": handed.get(plan.CLAUDE, 0)},
         "agents": thinking,
         "new_agents": new_agents,
     }
@@ -1988,11 +1992,13 @@ def online_notices() -> dict:
 
 
 @router.post("/online/notices/read")
-def online_notices_read(start: bool = False) -> dict:
+def online_notices_read(start: bool = False, again: bool = False) -> dict:
     """Ask the service for its notice if it is time, and say what is held now. An answer that is not
-    trusted changes nothing, whatever it says."""
+    trusted changes nothing, whatever it says. `again` is the Owner's button "Read the notice again"
+    (the app's only: no Agent has a button): it asks at most a minute apart, and when the service then
+    has no notice it takes away a kept value that cannot be read, so not every program stays off."""
     with _store() as store:
-        read = _part("online").refresh_notices(store, start=start)
+        read = _part("online").refresh_notices(store, start=start, again=again)
         return {"outcome": read.outcome, **_held_by_notice(_part("books").Books(store))}
 
 

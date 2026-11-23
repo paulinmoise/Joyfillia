@@ -248,10 +248,9 @@ def test_with_no_public_keys_handed_nothing_is_trusted(store, books, made, clean
 
 
 @pytest.mark.parametrize("programs", [
-    ["claude", "gemini"], ["unknown"], ["Claude"], ["claude "], [""], [1], [None], ["claude", ["codex"]], "claude",
-    None, {"claude": True}, ["claude"] * 40,
-], ids=["extra-name", "unknown", "case", "space", "empty-name", "int", "null", "nested", "string", "null-list", "dict", "forty"])
-def test_a_notice_with_an_unknown_program_or_a_list_it_cannot_read_changes_nothing(store, books, made, keys, programs):
+    [1], [None], ["claude", ["codex"]], "claude", None, {"claude": True}, ["claude"] * 40,
+], ids=["int", "null", "nested", "string", "null-list", "dict", "forty"])
+def test_a_notice_whose_list_it_cannot_read_in_full_changes_nothing(store, books, made, keys, programs):
     text = notice(made, serial=9, body=body_of(programs=()) | {"programs_off": programs})
 
     assert read(store, keys, text).outcome == "ignored"
@@ -259,6 +258,21 @@ def test_a_notice_with_an_unknown_program_or_a_list_it_cannot_read_changes_nothi
     assert off(books, "claude") is None and off(books, "codex") is None
     # The serial was not raised by it: a good notice with a lower serial still counts.
     assert read(store, keys, notice(made, serial=8, programs=("claude",))).outcome == "applied"
+
+
+@pytest.mark.parametrize("programs", [["claude", "gemini"], ["gemini", "claude"], ["claude", "Claude", "", "claude "]],
+                         ids=["after", "before", "odd-spellings"])
+def test_a_name_the_add_on_does_not_know_is_left_out_for_that_name_only(store, books, made, keys, programs):
+    assert read(store, keys, notice(made, serial=1, programs=programs)).outcome == "applied"
+
+    assert off(books, "claude").by == "notice" and off(books, "codex") is None
+    assert online.held_programs_off(books.setting) == online.Held(frozenset({"claude"}), True)
+
+
+def test_a_notice_that_names_only_a_program_the_add_on_does_not_know_switches_nothing_off(store, books, made, keys):
+    assert read(store, keys, notice(made, programs=("gemini",))).outcome == "applied"
+
+    assert off(books, "claude") is None and off(books, "codex") is None
 
 
 @pytest.mark.parametrize("more", [
@@ -296,9 +310,9 @@ def test_the_fixed_sentence_carries_nothing_from_the_notice(store, books, made, 
 # ── what is held is read fail-closed ─────────────────────────────────────────
 
 
-@pytest.mark.parametrize("value", ["", "{", "[]", "null", '{"programs_off": "claude"}', '{"programs_off": ["nope"]}',
+@pytest.mark.parametrize("value", ["", "{", "[]", "null", '{"programs_off": "claude", "serial": 1}', '{"programs_off": [1], "serial": 1}',
                                    '{"serial": 1}', '{"programs_off": [], "extra": 1}'],
-                         ids=["empty", "broken", "list", "null", "string", "unknown", "no-list", "extra"])
+                         ids=["empty", "broken", "list", "null", "string", "int-name", "no-list", "extra"])
 def test_a_held_value_that_cannot_be_fully_read_switches_every_program_off(store, books, value):
     books.set_setting(online.NOTICES_KEY, value)
 
@@ -397,7 +411,7 @@ def test_a_notice_from_the_stand_in_switches_a_program_off_and_a_later_one_lifts
     assert off(books, "claude") is None
 
 
-def test_a_notice_from_the_stand_in_with_an_unknown_program_changes_nothing(standin, clean_env, root, store, books):
+def test_a_notice_from_the_stand_in_with_an_unknown_program_switches_nothing_off(standin, clean_env, root, store, books):
     hand(clean_env, release="0", url=standin.url)
     keys = signing.keys_from_text(json.dumps(standin.harness.public_keys()))
     standin.harness.set_input("notice", {"serial": 1, "expires_at": standin.harness.now() + 3600, "programs_off": ["gemini"]})
@@ -405,7 +419,7 @@ def test_a_notice_from_the_stand_in_with_an_unknown_program_changes_nothing(stan
     found = online.read_notice(store, online.Client(home=root), keys=keys,
                                now=lambda: datetime.fromtimestamp(standin.harness.now(), UTC))
 
-    assert (found.outcome, off(books, "claude"), off(books, "codex")) == ("ignored", None, None)
+    assert (found.outcome, off(books, "claude"), off(books, "codex")) == ("applied", None, None)
 
 
 # ── the readers of the switch ────────────────────────────────────────────────
@@ -443,10 +457,10 @@ from test_api import client, programs, thinking_on_a_key
 TODAY_FROM = "2026-11-16T15:00:00Z"
 
 
-def held_in(root, made, keys, programs_off):
+def held_in(root, made, keys, programs_off, serial=1):
     opened = store_part.BrainStore(root / "joybot")
     try:
-        read(opened, keys, notice(made, programs=programs_off))
+        read(opened, keys, notice(made, serial=serial, programs=programs_off))
     finally:
         opened.close()
 
@@ -499,3 +513,182 @@ def test_a_notice_is_ignored_when_the_data_folders_env_names_the_public_keys(sto
     found = online.read_notice(store, Says({"notice": notice(made)}), home=root, now=lambda: NOW)
 
     assert (found.outcome, found.reason, off(books, "claude")) == ("ignored", "env", None)
+
+
+def test_a_kept_list_with_a_name_this_copy_does_not_know_still_holds_the_names_it_knows(books):
+    books.set_setting(online.NOTICES_KEY, '{"serial": 3, "programs_off": ["claude", "a-later-program"]}')
+
+    assert online.held_programs_off(books.setting) == online.Held(frozenset({"claude"}), True)
+    assert off(books, "claude").by == "notice" and off(books, "codex") is None
+
+
+# ── a turn on the plan, and every other reader ───────────────────────────────
+
+from test_guard import agent_home, day, on_plan, today, turn
+
+
+def test_a_turn_on_the_plan_does_not_run_when_a_notice_switched_its_program_off(root, agent_home, day, on_plan, made, keys):
+    assert turn("t1") is None
+    opened = store_part.BrainStore(root / "joybot")
+    try:
+        read(opened, keys, notice(made, serial=1, programs=("codex",)))
+        assert turn("t2") == {"action": "block", "message": plan.switched_off_for_everyone("codex")}
+        assert today(root).on_plan_calls == 1  # the blocked turn was not counted as a run
+
+        read(opened, keys, notice(made, serial=2, programs=("claude",)))  # a newer notice that does not name it
+        assert turn("t3") is None
+    finally:
+        opened.close()
+
+
+def test_a_turn_on_the_plan_does_not_run_when_what_the_service_switched_off_cannot_be_read(root, agent_home, day, on_plan):
+    opened = store_part.BrainStore(root / "joybot")
+    try:
+        books_part.Books(opened).set_setting(online.NOTICES_KEY, "{")
+    finally:
+        opened.close()
+
+    refused = turn("t1")
+
+    assert refused == {"action": "block", "message": plan.cannot_read_what_was_switched_off("codex")}
+    assert "Read the notice again" in refused["message"]
+
+
+def test_a_turn_on_the_plan_does_not_run_when_the_books_cannot_be_asked(root, agent_home, day, on_plan, monkeypatch):
+    def broken(self, key):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(books_part.Books, "setting", broken)
+
+    assert turn("t1")["message"] == plan.cannot_read_what_was_switched_off("codex")
+
+
+def test_the_page_says_no_new_agent_starts_on_a_program_a_notice_switched_off_and_why(client, root, programs, made, keys):
+    client.put("/plans/new-agents", json={"on": "plan"})
+    assert client.get("/plans", params={"today_from": TODAY_FROM}).json()["new_agents"] == "plan"
+
+    held_in(root, made, keys, ("codex",))
+    body = client.get("/plans", params={"today_from": TODAY_FROM}).json()
+
+    assert (body["new_agents"], body["codex"]["off"], body["codex"]["notice"]) == ("key", True, plan.switched_off_for_everyone("codex"))
+    assert "notice" not in body["claude"]
+    held_in(root, made, keys, (), serial=2)  # a newer notice that names nothing: the Owner's own setting is as he left it
+    assert client.get("/plans", params={"today_from": TODAY_FROM}).json()["new_agents"] == "plan"
+
+
+def test_the_briefing_about_handing_a_task_to_claude_code_is_left_out_while_a_notice_switched_it_off(root, bakery, made, keys, monkeypatch):
+    monkeypatch.setattr(plan, "on_this_computer", lambda name: True)
+    assert "Claude Code" in provider(root, "frank").system_prompt_block()
+    held_in(root, made, keys, ("claude",))
+
+    assert "Claude Code" not in provider(root, "frank").system_prompt_block()
+
+    held_in(root, made, keys, ("codex",), serial=2)  # a newer notice that does not name it
+    assert "## Handing a Task to Claude Code" in provider(root, "frank").system_prompt_block()
+
+
+# ── two readers at once, and a way out of "everything off" ───────────────────
+
+
+def test_a_newer_notice_kept_by_another_reader_in_between_is_not_overwritten_by_an_older_one(store, books, made, keys, monkeypatch):
+    real = signing.check
+
+    def another_reader_gets_in_first(store_, purpose, text, **kw):
+        found = real(store_, purpose, text, **kw)  # this reader's notice (serial 1) passed...
+        read(store_, keys, notice(made, serial=2, programs=("codex",)))  # ...and another's, serial 2, is kept before it writes
+        return found
+
+    monkeypatch.setattr(signing, "check", another_reader_gets_in_first)
+
+    read(store, keys, notice(made, serial=1, programs=("claude",)))
+
+    assert off(books, "codex").by == "notice" and off(books, "claude") is None
+    assert json.loads(books.setting(online.NOTICES_KEY))["serial"] == 2
+
+
+def asked_again(store, keys, answer, **kw):
+    return online.refresh_notices(store, Says(answer), keys=keys, again=True, now=lambda: NOW, **kw)
+
+
+def test_pressing_read_the_notice_again_mends_an_unreadable_value_from_a_trusted_notice(store, books, made, keys):
+    books.set_setting(online.NOTICES_KEY, "{")
+    assert off(books, "codex").by == "notice"
+
+    found = asked_again(store, keys, {"notice": notice(made, serial=1, programs=("claude",))})
+
+    assert found.outcome == "applied"
+    assert off(books, "codex") is None and off(books, "claude").by == "notice"
+
+
+def test_pressing_it_when_the_service_has_no_notice_takes_away_only_a_value_that_cannot_be_read(store, books, made, keys):
+    books.set_setting(online.NOTICES_KEY, "{")
+
+    found = asked_again(store, keys, {"notice": None})
+
+    assert (found.outcome, found.reason) == ("none", "cleared")
+    assert books.setting(online.NOTICES_KEY) is None and off(books, "codex") is None
+
+
+def test_a_value_that_can_be_read_is_never_taken_away_by_a_service_with_no_notice(store, books, made, keys):
+    read(store, keys, notice(made, serial=1, programs=("claude",)))
+
+    assert asked_again(store, keys, {"notice": None}).reason is None
+    assert off(books, "claude").by == "notice"
+
+    # and the daily and start reads never take away even an unreadable one: only the Owner's press does
+    books.set_setting(online.NOTICES_KEY, "{")
+    online.refresh_notices(store, Says({"notice": None}), keys=keys, now=lambda: NOW + timedelta(days=2))
+    assert books.setting(online.NOTICES_KEY) == "{"
+
+
+def test_the_owners_press_asks_the_service_a_minute_apart_at_most(store, keys):
+    service = Says({"notice": None})
+    ask = lambda at: online.refresh_notices(store, service, keys=keys, again=True, now=lambda: at)
+
+    ask(NOW)
+    assert ask(NOW + timedelta(seconds=20)).outcome == "not_due" and service.asked == 1
+    assert ask(NOW + timedelta(seconds=70)).outcome == "none" and service.asked == 2
+
+
+def test_the_door_for_pressing_it_again_mends_and_the_page_then_says_so(client, standin, clean_env, root, programs):
+    opened = store_part.BrainStore(root / "joybot")
+    books_part.Books(opened).set_setting(online.NOTICES_KEY, "{")
+    opened.close()
+    hand(clean_env, release="0", url=standin.url)
+    clean_env.setenv("JOYFILLIA_PUBLIC_KEYS", json.dumps(standin.harness.public_keys()))
+    assert client.get("/online/notices").json()["off"]["claude"] == plan.cannot_read_what_was_switched_off("claude")
+
+    body = client.post("/online/notices/read", params={"again": "true"}).json()
+
+    assert body["outcome"] == "none" and body["off"] == {"codex": None, "claude": None}
+
+
+# ── the read is called at the add-on's start ─────────────────────────────────
+
+from test_provider import bakery, provider
+
+
+def test_the_notice_is_read_when_an_agent_loads_the_add_on_and_never_raises_into_the_session(root, bakery, monkeypatch):
+    asked = []
+    monkeypatch.setattr(online, "refresh_notices", lambda store, **kw: asked.append(kw) or online.NoticeRead("none"))
+
+    started = provider(root, "frank")
+    started.wait_for_notice()
+
+    assert asked == [{"start": True}]
+
+    def broken(store, **kw):
+        raise RuntimeError("no way")
+
+    monkeypatch.setattr(online, "refresh_notices", broken)
+    again = provider(root, "shema")  # does not raise
+    again.wait_for_notice()
+
+
+def test_a_helper_does_not_read_the_notice(root, bakery, monkeypatch):
+    asked = []
+    monkeypatch.setattr(online, "refresh_notices", lambda store, **kw: asked.append(kw))
+
+    provider(root, "frank", context="subagent").wait_for_notice()
+
+    assert asked == []

@@ -62,9 +62,10 @@ def switched_off_for_everyone(program: str) -> str:
 
 
 def cannot_read_what_was_switched_off(program: str) -> str:
-    """The same, when what the service switched off was kept but cannot be read: every program is off."""
-    return (f"Joyfillia cannot read what its online service switched off, so {NAMES.get(program, program)} is not used."
-            " Do this part yourself.")
+    """The same, when what the service switched off was kept but cannot be read: every program is off
+    until it is read again. Says what to do; only the Owner's door reads it again."""
+    return (f"Joyfillia cannot read what its online service switched off, so {NAMES.get(program, program)} is not used"
+            " until it is read again. The Owner can press \"Read the notice again\" in Settings. Do this part yourself.")
 
 
 OWNER, NOTICE = "owner", "notice"

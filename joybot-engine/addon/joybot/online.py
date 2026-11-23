@@ -808,6 +808,8 @@ NOTICES_KEY = "online.notices"
 NOTICES_TRIED_KEY = "online.notices_tried"
 """When the service was last asked for the notice, so many Agents starting at once ask it once."""
 START_GAP = timedelta(hours=1)
+AGAIN_GAP = timedelta(minutes=1)
+"""How soon the Owner's "Read the notice again" may ask the service again."""
 DAILY_GAP = timedelta(hours=24)
 _MOST_NAMES = 16
 _NOTICE_FIELDS = frozenset({"issued_at", "programs_off", "lowest_version"})
@@ -833,21 +835,18 @@ class NoticeRead:
 
 
 def _program_names(value: Any) -> frozenset[str] | None:
-    """A list of program names the add-on knows, or None when it is anything else. One name it does
-    not know, or a list it cannot read in full, is the whole list refused."""
+    """The programs the add-on knows by name in a list, or None when the list is not one it can read in
+    full (not a list, too long, a name that is not text). A name it does not know is left out, for that
+    name only: it cannot switch anything else off or on, and a newer service naming a program this copy
+    has not heard of does not make this copy miss the one it has."""
     from . import plan
 
-    if type(value) is not list or len(value) > _MOST_NAMES:
+    if type(value) is not list or len(value) > _MOST_NAMES or any(type(name) is not str for name in value):
         return None
-    if any(type(name) is not str or name not in plan.PROGRAMS for name in value):
-        return None
-    return frozenset(value)
+    return frozenset(name for name in value if name in plan.PROGRAMS)
 
 
-def held_programs_off(setting) -> Held:
-    """What the last trusted notice switched off, from `setting(key)` (the store's settings). Nothing
-    kept is "nothing switched off"; something kept that cannot be fully read is `readable=False`."""
-    value = setting(NOTICES_KEY)
+def _held_from(value: str | None) -> Held:
     if value is None:
         return Held(frozenset(), True)
     try:
@@ -860,6 +859,12 @@ def held_programs_off(setting) -> Held:
     except (ValueError, TypeError, RecursionError):
         return Held(frozenset(), False)
     return Held(names, True)
+
+
+def held_programs_off(setting) -> Held:
+    """What the last trusted notice switched off, from `setting(key)` (the store's settings). Nothing
+    kept is "nothing switched off"; something kept that cannot be fully read is `readable=False`."""
+    return _held_from(setting(NOTICES_KEY))
 
 
 def _notice_names(body: dict) -> frozenset[str] | None:
@@ -875,7 +880,8 @@ def _notice_names(body: dict) -> frozenset[str] | None:
     return _program_names(body["programs_off"])
 
 
-def read_notice(store, client: Client | None = None, *, keys=None, home: Path | None = None, now=None) -> NoticeRead:
+def read_notice(store, client: Client | None = None, *, keys=None, home: Path | None = None, now=None,
+                mend: bool = False) -> NoticeRead:
     """Ask the service for its notice and keep what a trusted one switches off. `signing.py` checks it
     with the notice key, and its `accept` here refuses a body this module does not fully understand,
     before the serial is remembered. An answer that is anything less than that changes nothing: what the
@@ -890,7 +896,7 @@ def read_notice(store, client: Client | None = None, *, keys=None, home: Path | 
         return NoticeRead("ignored", "unreadable")
     text = answer["notice"]
     if text is None:
-        return NoticeRead("none")
+        return NoticeRead("none", _clear_unreadable(store) if mend else None)
     if not isinstance(text, str):
         return NoticeRead("ignored", "unreadable")
     try:
@@ -922,14 +928,32 @@ def read_notice(store, client: Client | None = None, *, keys=None, home: Path | 
     return NoticeRead("applied")
 
 
-def refresh_notices(store, client: Client | None = None, *, start: bool = False, keys=None,
-                    home: Path | None = None, now=None) -> NoticeRead:
+def _clear_unreadable(store) -> str | None:
+    """The Owner pressed "Read the notice again" and the service has no notice: a kept value that cannot
+    be read is taken away (so it no longer switches everything off). A value that can be read is never
+    touched here. `cleared` when it was taken away."""
+    def work(db) -> bool:
+        row = db.execute("SELECT value FROM settings WHERE key = ?", (NOTICES_KEY,)).fetchone()
+        if row is None or _held_from(row[0]).readable:
+            return False
+        db.execute("DELETE FROM settings WHERE key = ?", (NOTICES_KEY,))
+        return True
+
+    try:
+        return "cleared" if store.write(work) else None
+    except Exception:
+        return None
+
+
+def refresh_notices(store, client: Client | None = None, *, start: bool = False, again: bool = False,
+                    keys=None, home: Path | None = None, now=None) -> NoticeRead:
     """`read_notice`, at most once an hour at a start and once a day otherwise, counting a try the
-    service did not answer. The time of the last try is kept in the store, so every Agent's copy of the
+    service did not answer. `again` is the Owner's press of "Read the notice again": a minute apart at
+    most, and when the service then has no notice, a kept value that cannot be read is taken away. The time of the last try is kept in the store, so every Agent's copy of the
     add-on shares it. A last try far ahead of this computer's clock (a clock once wrong) does not hold
     the reading back."""
     at = (now or (lambda: datetime.now(UTC)))()
-    gap = START_GAP if start else DAILY_GAP
+    gap = AGAIN_GAP if again else START_GAP if start else DAILY_GAP
 
     def due(db) -> bool:
         row = db.execute("SELECT value FROM settings WHERE key = ?", (NOTICES_TRIED_KEY,)).fetchone()
@@ -950,4 +974,4 @@ def refresh_notices(store, client: Client | None = None, *, start: bool = False,
             return NoticeRead("not_due")
     except Exception:
         return NoticeRead("ignored", "store")
-    return read_notice(store, client, keys=keys, home=home, now=now)
+    return read_notice(store, client, keys=keys, home=home, now=now, mend=again)
