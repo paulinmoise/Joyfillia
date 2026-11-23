@@ -65,7 +65,13 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+Owner module, files and check as the plan says. Where the plan is silent:
+
+- **What is remembered** (one `_SCHEMA` step, `note_files`): per Workspace and file, the file's fingerprint, when, and per non-blank line its fingerprint and the Memory it shows (none for the header, the links and the Front page). No words of a Memory are kept, so a deleted Memory does not live on here. Read and written by `notes.py` through `store.read`/`store.write`.
+- **Reading a change**: the file now is compared line by line (blank lines aside) with what was written. A removed Memory line deletes it; a changed one, in a block of as many lines as it replaces, corrects it; a new `- ` line on a page records one there. Anything else (a header or link line changed, a line that is not `- text`, a block of unequal size, a Memory gone or moved since, the Front page, a file not valid text) cannot be read: **nothing of that file is taken in** and the whole change waits. Never part of it.
+- **The Owner's door** takes a note in at once only if it was as Joyfillia wrote it just before his write; a note already changed by another program stays waiting after his write (his save must not launder another program's lines into his hand). Only files Joyfillia wrote are read; a file of the Owner's own in the notes folder stays his.
+- **"Keep the change"** names the fingerprint of the change the Owner was shown; a file changed again since is refused. It records as `source_kind` `folder` (new in `store.SOURCE_KINDS`), never `stated_by_owner`. **"Put it back"** writes the file again from the store. A note deleted on disk is written again, never read as deleting its Memories. A topic page with no Memory left is taken away only while unchanged.
+- **Interface for later phases** (4b, 5, 11): `notes.waiting(store, ws)`, `notes.keep(store, ws, file, digest)`, `notes.put_back(store, ws, file)`, `notes.owner_writes(store, ws, path)`; routes `GET /notes/changes`, `POST /notes/changes/keep`, `POST /notes/changes/put-back`.
 
 ## Report
 
