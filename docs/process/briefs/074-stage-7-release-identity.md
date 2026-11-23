@@ -77,7 +77,24 @@ The plan is followed. Where it is silent, and one departure that waits for a yes
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Built:** `joybot-engine/release/identity.cjs` holds Joyfillia's Name, placeholder Publisher, test Name/Publisher, feed, scheme and titles; the build config takes them under markers for Joyfillia's own product identity (a release with the placeholder or no feed fails; a release of an engine variant fails). The running app registers only `joyfillia://`; the Copilot key opens it. A release-stamped build reads its feed only from its stamp; every downloaded descriptor is checked (Name, Publisher, own address, same origin, nothing else, no `UpdateSettings`) and a refused one is deleted, never opened.
+- **Commands run** (23 Nov 2026, tools active):
+  - `node joybot-engine/release/check-identity.mjs`: 11 `ok` lines, last `check-identity: all checks passed`, exit 0.
+  - vitest `feed-config.test.ts`, `app-installer-strategy.test.ts`, `deep-link-protocol.test.ts`: all pass (8, 37, 2). The whole `electron/updater` folder: 3 fail, all 3 fail the same on the base code (`checkout-source`, `state-db-preflight`, `system-proxy-env`).
+  - 29 engine test files that load the config, `before-build.mjs` or the scheme: 5 fail, the same 5 as on the base code (mac-sign needs `HERMES_PYTHON`, commit-bundles, a channel manifest test, checkout-source, side-by-side.windows at load).
+  - `pnpm run typecheck`: exit 0. `pnpm run lint`: exit 0, `0 errors`; my files clean.
+  - Engine untouched: prints nothing. `git grep -n "JOYBOT:"` lists each change in the nine files.
+  - Our screens' tests: `Tests 1204 passed (1204)`. The add-on's tests: `2568 passed, 7 skipped in 2172.96s` (not touched by this job).
+  - `pnpm install --frozen-lockfile` was run at set-up (it rewrites the shared commit hook).
+- **Files changed:** the plan's list, plus `joybot-engine/release/identity.d.cts` (types for the app's TypeScript). The deep-link test's import line gained two names; no existing assertion changed.
+- **Branch and commit:** `room/074-stage-7-release-identity-builder-opu-nvbs`, `569668435b3` (approach `0a64386fc78`).
+- **Not done, waits for the orchestrator's yes:** the departure under Approach: writing `joyfillia: releaseValues(env)` into the install stamp (two marked lines in `write-build-stamp.mjs`, gated by `isJoyfilliaBuild`, a test, the type in `install-stamp.ts`). Until then every stamped build counts as a release with no feed and does not update by itself (fails closed). `test:desktop:platforms` and the real app: the orchestrator's.
+- **Surprising:**
+  - Joyfillia's identity lives only in product-identity's default variant; the engine's `bundled` variant (the one with Python inside and the App Installer updater) is still named for the engine maker. 7b–7d need a bundled Joyfillia build: a plan gap for `product-identity.cjs`. The engine's own tests pin the bundled variant to `hermes`, so I kept the engine variants unchanged rather than edit them.
+  - The main bundle still names the maker elsewhere (About box copyright, portal and docs addresses, bootstrap's GitHub address). The check greps only the scheme and the publisher. The Mac disk image background is `nous-dmg-2b.tiff` (stage 8).
+  - The engine's connector gateway returns on `hermes://connections/done`; on Joyfillia that link no longer reaches the app (the next poll still reads the accounts). The engine's CLI alias is still `hermes`.
+  - `side-by-side.windows.test.mjs` copies a fixed list of files; once its base failure is fixed it also needs `identity.cjs`.
+- **Next change:** easier. Interface for 7b, 7d, phase 2 and stage 8: `identity.cjs` (`identity`, `releaseValues(env)`, `isJoyfilliaBuild`); `feed-config.ts` (`joyfilliaReleaseFromStamp(stamp)`: the one reader of release or not, for `backend-env.ts` too; `resolveJoyfilliaFeedBaseUrl`); `app-installer.ts` (`verifyJoyfilliaDescriptor`, `withJoyfilliaDescriptorCheck`); `deep-link-protocol.ts` (`deepLinkProtocol`, `deepLinkSchemes`). 7d's descriptor writer must write the self `Uri` `<feed>/win32/<channel>/<channel>.appinstaller`, one main package, no `UpdateSettings`. No debt beyond the waiting stamp lines.
 
 ## Verification
 
