@@ -1704,6 +1704,33 @@ def working_folder(hook: Mapping[str, Any]) -> str | None:
     return os.path.realpath(here) if here else None
 
 
+def reaches(hook: Mapping[str, Any], base: str | None) -> list[str] | None:
+    """The places a terminal step names, as whole paths, read from where it starts and from every folder
+    it goes to (`cd`): the wall (`versions.keep_unsaved`) runs for each Workspace they reach. None when the
+    command is not read whole: it may reach any Workspace."""
+    tool, readable = _typed(hook.get("tool_name"), hook.get("args"))
+    if tool != "terminal":
+        return []
+    text = _command(readable)
+    if len(text) > MOST_READ:
+        return None
+    read = _as_commands(text)
+    if not _simple(read):
+        return None
+    places: list[str] = [base] if base else []
+    for command in _commands(read):
+        for word in command.words:
+            for given in (word, word.split("=", 1)[-1]) if "=" in word else (word,):
+                if not given or given.startswith("-"):
+                    continue
+                for here in dict.fromkeys(places[:1] + places[-1:]):
+                    whole = _place(given, here)
+                    if whole is not None:
+                        places.append(whole)
+                        break
+    return list(dict.fromkeys(places))
+
+
 def _base(call: Call) -> str | None:
     try:
         return folder_rules.hermes_base(str(call.hook.get("task_id") or ""))

@@ -662,3 +662,60 @@ def test_send_back_1_a_command_over_32_kb_is_not_read_for_a_handoff_or_a_send(at
     monkeypatch.setattr(guard, "classify", never)
 
     assert run("echo " + "x " * 20_000)["message"].split("\n")[1] == actions.TOO_LONG.headline
+
+
+# ── send back 1 (review 093, finding 5): the wall covers every Workspace a step can reach ──
+
+
+@pytest.fixture
+def from_elsewhere(at_work, monkeypatch, tmp_path):
+    """Shema's terminal starts outside every Workspace; MenyaAI holds a never-saved draft."""
+    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(elsewhere))
+    return elsewhere
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["cd {ws} && python3 -c \"import os; os.remove('draft.txt')\"", "python3 tidy.py {ws}/draft.txt",
+     "cd ../MenyaAI && python3 tidy.py"],
+    ids=["after-cd", "as-an-argument", "relative-cd"],
+)
+def test_send_back_1_the_wall_runs_for_a_workspace_the_command_names(from_elsewhere, at_work, command):
+    run(command.format(ws=at_work))
+
+    assert shelf("draft.txt") == "never saved"
+
+
+def test_send_back_1_a_command_not_read_whole_walls_every_workspace(from_elsewhere, at_work, root, tmp_path):
+    other = tmp_path / "Kigali"
+    other.mkdir()
+    (other / "menu.txt").write_text("never saved either", encoding="utf-8")
+    store = BrainStore(root / "joybot")
+    second = store.create_workspace("Kigali", folder=str(other)).id
+    store.close()
+
+    run('eval "$TIDY"')
+
+    assert shelf("draft.txt") == "never saved"
+    found = versions.listed(guard._folder(), second, "menu.txt")
+    assert found and versions.read(guard._folder(), second, "menu.txt", found[0]["id"])["text"] == "never saved either"
+
+
+def test_send_back_1_a_command_read_whole_that_names_no_workspace_walls_none(from_elsewhere, at_work):
+    run("ls -la && python3 tidy.py notes.txt")
+
+    assert shelf("draft.txt") is None
+
+
+def test_send_back_1_the_note_counts_the_folders_of_packages_left_out(at_work, root, monkeypatch):
+    (at_work / "node_modules").mkdir()
+    (at_work / "node_modules" / "x.js").write_text("a package", encoding="utf-8")
+    monkeypatch.setattr(guard, "_LEFT_OUT_NOTED", set())
+
+    assert run("ls") is None
+
+    noted = [line for line in problems(root) if line["error"] == "FoldersLeftOut"]
+    assert len(noted) == 1 and "1 folder" in noted[0]["operation"]

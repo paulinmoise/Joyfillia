@@ -762,35 +762,38 @@ _LEFT_OUT_NOTED: set[int] = set()
 
 def _keep_unsaved(kwargs: dict[str, Any], books: Books | None) -> None:
     """The wall (ledger, 23 November 2026): before a terminal command, or one typed into a running
-    program, whose working folder is in a Workspace's folder and not in a worker's copy, keep every text
-    file there that is not in the last save or changed since it (`versions.keep_unsaved`). Never stops
-    the call: what fails, and a budget that ended early, are noted."""
+    program, keep every text file not in the last save or changed since it (`versions.keep_unsaved`) in
+    each Workspace the step can reach: the one it starts in, each one it names (`actions.reaches`), and,
+    for a command not read whole, every Workspace with a folder; one budget for them all. Never in a
+    worker's copy. Never stops the call: what fails, a budget that ended early, and what was left out are
+    noted, once per Workspace while this program runs."""
     tool_name, _args = actions._typed(kwargs.get("tool_name"), kwargs.get("args"))
     if tool_name != "terminal" or books is None:
         return
     try:
         here = actions.working_folder(kwargs)
-        if not here:
-            return
         copy = teams.worker_copy(books.store, _task())
-        if copy and folder_rules.inside(here, os.path.realpath(copy)):
+        if here and copy and folder_rules.inside(here, os.path.realpath(copy)):
             return
-        holding = [(space.id, os.path.realpath(space.folder)) for space in books.store.workspaces()
-                   if space.folder and folder_rules.inside(here, os.path.realpath(space.folder))]
-        if not holding:
-            return
-        ident, folder = max(holding, key=lambda found: len(found[1]))
-        if not actions._outside_copies(here, folder):
-            return
-        done = version_rules.keep_unsaved(_folder(), ident, folder)
-        # Each noted once per Workspace while this program runs, not on every command.
-        if done.ended_early and ident not in _BUDGET_NOTED:
-            _BUDGET_NOTED.add(ident)
-            _note("keep versions before a command", version_rules.BudgetEnded())
-        if done.left_out and ident not in _LEFT_OUT_NOTED:
-            _LEFT_OUT_NOTED.add(ident)
-            _note(f"keep versions before a command: {done.left_out} file{'' if done.left_out == 1 else 's'} that hold secrets left out",
-                  version_rules.SecretsLeftOut())
+        spaces = [(space.id, os.path.realpath(space.folder)) for space in books.store.workspaces() if space.folder]
+        if here and any(folder_rules.inside(here, folder) and not actions._outside_copies(here, folder)
+                        for _, folder in spaces):
+            return  # in a copy under a Workspace's `.worktrees`
+        named = actions.reaches(kwargs, here)
+        reached = [(ident, folder) for ident, folder in spaces if named is None or any(
+            folder_rules.inside(place, folder) or folder_rules.inside(folder, place) for place in named)]
+        budget = version_rules.Budget()
+        for ident, folder in reached:
+            done = version_rules.keep_unsaved(_folder(), ident, folder, budget=budget)
+            if done.ended_early and ident not in _BUDGET_NOTED:
+                _BUDGET_NOTED.add(ident)
+                _note("keep versions before a command", version_rules.BudgetEnded())
+            if (done.left_out or done.folders_left_out) and ident not in _LEFT_OUT_NOTED:
+                _LEFT_OUT_NOTED.add(ident)
+                files = f"{done.left_out} file{'' if done.left_out == 1 else 's'} that hold secrets"
+                folders = f"{done.folders_left_out} folder{'' if done.folders_left_out == 1 else 's'} of packages or builds"
+                _note(f"keep versions before a command: {files} and {folders} left out",
+                      version_rules.SecretsLeftOut() if done.left_out else version_rules.FoldersLeftOut())
     except Exception as error:
         _note("keep versions before a command", error)
 

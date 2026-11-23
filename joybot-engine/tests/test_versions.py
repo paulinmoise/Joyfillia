@@ -246,12 +246,14 @@ def test_the_wall_keeps_no_ignored_file_that_holds_secrets_and_counts_them(root,
     assert shelf(root, "today.log") == "ignored, never saved"
 
 
-def test_a_secrets_name_that_git_does_not_ignore_is_kept_like_any_text(root, saved):
+def test_a_secrets_name_that_git_does_not_ignore_is_left_out_too(root, saved):
+    # Changed by send back 1 of brief 085 (review 093, finding 1): a secrets name is left out whether or
+    # not git ignores it. It said: kept like any text.
     (saved / "notes.key").write_text("a note the owner keeps", encoding="utf-8")
 
     done = versions.keep_unsaved(root, 4, str(saved))
 
-    assert shelf(root, "notes.key") == "a note the owner keeps" and done.left_out == 0
+    assert versions.listed(root, 4, "notes.key") == [] and done.left_out == 1
 
 
 def test_without_a_history_a_secrets_name_is_left_out_too(root, cakes):
@@ -266,3 +268,120 @@ def test_what_a_file_tool_keeps_of_one_file_is_unchanged(root, cakes):
     (cakes / ".env").write_text("KEY=x", encoding="utf-8")
 
     assert versions.keep(root, 4, str(cakes), str(cakes / ".env")) is True
+
+
+# ── send back 1 (review 093): secrets anywhere, folders git prints as one line, the budget ──
+
+
+def test_send_back_1_secrets_never_reach_the_shelf_at_any_depth_ignored_or_not(root, saved):
+    names = [".env", "sub/.env.local", "creds.pem", "id_rsa", "id_ecdsa", "a/b/.npmrc", ".netrc", ".envrc",
+             "putty.ppk", "credentials.json", "deep/er/server.key"]
+    for name in names:
+        (saved / name).parent.mkdir(parents=True, exist_ok=True)
+        (saved / name).write_text("a secret", encoding="utf-8")
+
+    done = versions.keep_unsaved(root, 4, str(saved))
+
+    assert [name for name in names if versions.listed(root, 4, name)] == []
+    assert done.left_out == len(names)
+    assert shelf(root, "draft.txt") == "never saved"
+
+
+def test_send_back_1_a_link_to_a_file_that_holds_secrets_is_left_out(root, saved):
+    import os
+
+    (saved / ".gitignore").write_text("*.log\nbuild/\n.env\n", encoding="utf-8")
+    (saved / ".env").write_text("KEY=x", encoding="utf-8")
+    os.symlink(".env", saved / "notes.txt")
+
+    done = versions.keep_unsaved(root, 4, str(saved))
+
+    assert versions.listed(root, 4, "notes.txt") == [] and done.left_out == 2
+
+
+@pytest.mark.parametrize("rule", ["drafts/", "*/"], ids=["ignored-folder", "every-folder"])
+def test_send_back_1_a_folder_git_prints_as_one_line_is_walked(root, saved, rule):
+    (saved / ".gitignore").write_text(rule + "\n", encoding="utf-8")
+    (saved / "drafts").mkdir()
+    (saved / "drafts" / "a.txt").write_text("a draft", encoding="utf-8")
+
+    versions.keep_unsaved(root, 4, str(saved))
+
+    assert shelf(root, "drafts/a.txt") == "a draft"
+
+
+def test_send_back_1_a_repository_inside_the_folder_is_walked_but_not_its_history(root, saved):
+    (saved / "proj").mkdir()
+    git(saved / "proj", "init", "-q")
+    (saved / "proj" / "a.txt").write_text("in a nested history", encoding="utf-8")
+
+    versions.keep_unsaved(root, 4, str(saved))
+
+    assert shelf(root, "proj/a.txt") == "in a nested history"
+    assert versions.listed(root, 4, "proj/.git/HEAD") == []
+
+
+def test_send_back_1_dependency_folders_are_left_out_by_name_and_counted(root, saved):
+    for name in versions.DEPENDENCIES:
+        if name == ".git":
+            continue
+        (saved / "sub" / name).mkdir(parents=True, exist_ok=True)
+        (saved / "sub" / name / "x.js").write_text("a package", encoding="utf-8")
+
+    done = versions.keep_unsaved(root, 4, str(saved))
+
+    assert [name for name in versions.DEPENDENCIES if versions.listed(root, 4, f"sub/{name}/x.js")] == []
+    assert done.folders_left_out >= len(versions.DEPENDENCIES) - 1
+    assert set(versions.DEPENDENCIES) >= {"node_modules", ".venv", "venv", "__pycache__", ".git", "dist", "build",
+                                         "target", ".next", ".cache"}
+
+
+def test_send_back_1_sixty_thousand_package_files_do_not_starve_the_owners_file(root, cakes):
+    git(cakes, "init", "-q")
+    git(cakes, "add", "-A")
+    git(cakes, "commit", "-q", "-m", "first")  # no .gitignore, as `history.ensure_history` leaves it
+    packages = cakes / "node_modules"
+    for n in range(600):
+        folder = packages / f"p{n}"
+        folder.mkdir(parents=True)
+        for m in range(100):
+            (folder / f"f{m}.js").write_bytes(b"x")
+    (cakes / "src" / "a" / "b").mkdir(parents=True)
+    (cakes / "src" / "a" / "b" / "mine.ts").write_text("the owner's", encoding="utf-8")
+
+    versions.keep_unsaved(root, 4, str(cakes))
+
+    assert shelf(root, "src/a/b/mine.ts") == "the owner's"
+
+
+def test_send_back_1_the_budget_goes_to_the_newest_change_and_reaches_every_file_in_turn(root, cakes, monkeypatch):
+    import os
+
+    for n in range(10):
+        (cakes / f"d{n}.txt").write_text(str(n), encoding="utf-8")
+        os.utime(cakes / f"d{n}.txt", (1_000_000 + n, 1_000_000 + n))
+    os.utime(cakes / "site" / "index.html", (500_000, 500_000))
+    monkeypatch.setattr(versions, "MOST_FILES_LOOKED", 3)
+
+    versions.keep_unsaved(root, 4, str(cakes))
+    assert [n for n in range(10) if versions.listed(root, 4, f"d{n}.txt")] == [7, 8, 9]
+
+    for _ in range(4):
+        versions.keep_unsaved(root, 4, str(cakes))
+
+    assert [n for n in range(10) if not versions.listed(root, 4, f"d{n}.txt")] == []
+
+
+def test_send_back_1_walls_in_one_step_share_one_budget(root, tmp_path, monkeypatch):
+    first, second = tmp_path / "one", tmp_path / "two"
+    for place in (first, second):
+        place.mkdir()
+        for n in range(3):
+            (place / f"d{n}.txt").write_text(str(n), encoding="utf-8")
+    monkeypatch.setattr(versions, "MOST_FILES_LOOKED", 4)
+    budget = versions.Budget()
+
+    one = versions.keep_unsaved(root, 1, str(first), budget=budget)
+    two = versions.keep_unsaved(root, 2, str(second), budget=budget)
+
+    assert one.looked + two.looked == 4 and two.ended_early
