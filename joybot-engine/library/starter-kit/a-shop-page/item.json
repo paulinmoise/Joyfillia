@@ -1,0 +1,16 @@
+{
+  "id": "a-shop-page",
+  "kind": "starter-kit",
+  "name": "A shop page",
+  "line": "A one-page shop with products, prices and an order button.",
+  "adds": [
+    "site/index.html",
+    "site/style.css",
+    "notes/Products.md",
+    "notes/How to order.md"
+  ],
+  "skills": [
+    "plain-words"
+  ],
+  "prompts": []
+}

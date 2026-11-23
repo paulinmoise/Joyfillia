@@ -1,0 +1,14 @@
+{
+  "id": "break-it-into-steps",
+  "kind": "prompt",
+  "name": "Break it into steps",
+  "line": "Cuts a big job into small steps in order.",
+  "adds": [],
+  "skills": [],
+  "prompts": [
+    {
+      "name": "Break it into steps",
+      "words": "Break this job into small steps I can finish one at a time. Put them in order and say roughly how long each one takes."
+    }
+  ]
+}

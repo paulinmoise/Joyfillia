@@ -7,7 +7,9 @@ const world = vi.hoisted(() => ({
   call: vi.fn(),
   plans: vi.fn(),
   getDraft: vi.fn(),
-  newChatInFolder: vi.fn()
+  newChatInFolder: vi.fn(),
+  notify: vi.fn(),
+  refusal: vi.fn()
 }))
 
 vi.mock('@hermes/plugin-sdk', async () => {
@@ -17,17 +19,19 @@ vi.mock('@hermes/plugin-sdk', async () => {
   return {
     useValue: useStore,
     host: {
-      state: { focusedStoredSessionId: atom<null | string>(null), focusedUsage: atom(null), connectionId: atom('local') },
+      state: { focusedStoredSessionId: atom<null | string>(null), focusedUsage: atom(null), connectionId: atom('local'), sessions: atom([]) },
       request: world.request,
       navigate: vi.fn(),
       thinking: { level: atom('medium'), set: vi.fn() },
       composer: { getDraft: world.getDraft },
-      newChatInFolder: world.newChatInFolder
+      newChatInFolder: world.newChatInFolder,
+      notify: world.notify
     }
   }
 })
 
 vi.mock('../brain/api', () => ({ call: world.call }))
+vi.mock('../licence/useLicence', () => ({ refusalBefore: world.refusal }))
 vi.mock('../plans/api', () => ({ plansApi: { plans: world.plans, setThinks: vi.fn() } }))
 
 import { setSpeakers } from '../conversations'
@@ -56,6 +60,7 @@ beforeEach(() => {
   world.request.mockResolvedValue({ value: 'manual' })
   world.plans.mockRejectedValue(new Error('not asked'))
   world.getDraft.mockResolvedValue('Build a page for the prices')
+  world.refusal.mockResolvedValue(null)
   doors()
 })
 
@@ -103,6 +108,20 @@ describe('the chip "In the folder / On a copy"', () => {
     expect(await screen.findByRole('alert')).toBeTruthy()
     expect(world.newChatInFolder).not.toHaveBeenCalled()
     expect(await chip('In the folder')).toBeTruthy()
+  })
+
+  it('drops the new copy and starts nothing when Free has no room for another Session', async () => {
+    world.refusal.mockResolvedValue('Free keeps 3 Sessions open in a folder.')
+    setDraftSession({ agentId: 'frank', folder: CAKES })
+    render(<AsksFirst />)
+
+    fireEvent.click(await chip('In the folder'))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /On a copy/ }))
+
+    await waitFor(() => expect(world.call).toHaveBeenCalledWith('/sessions/copies/drop-unused', { method: 'POST', body: { copy: COPY } }))
+    expect(world.refusal).toHaveBeenCalledWith('sessions', { openSessions: 0 })
+    expect(world.newChatInFolder).not.toHaveBeenCalled()
+    expect(world.notify).toHaveBeenCalledWith({ kind: 'error', message: 'Free keeps 3 Sessions open in a folder.' })
   })
 
   it('goes back to the folder and drops the copy, which has had no message', async () => {

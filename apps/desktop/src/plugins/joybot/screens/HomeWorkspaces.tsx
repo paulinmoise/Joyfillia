@@ -1,6 +1,9 @@
 import { dollars } from '../books/model'
 import type { WorkspaceRow } from '../home'
 import { t } from '../i18n'
+import { openGetPro } from '../licence/getPro'
+import { freeLine } from '../licence/model'
+import { useLicence } from '../licence/useLicence'
 import { showPlace } from '../shell/place'
 import { cn } from '../ui/cn'
 import { AGENT_BG, AGENT_ON } from '../ui/components/agentColor'
@@ -13,11 +16,18 @@ const text = t.home.workspaces
  * hear about, and what it spent today. A row shows that Workspace in the list beside the rail.
  */
 export function HomeWorkspaces({ rows }: { rows: WorkspaceRow[] }) {
+  // Asked again when a Workspace is made, so the line moves with the list.
+  const licence = useLicence(rows.length)
+
   if (rows.length === 0) {
     return <p className="border-t border-ink/12 pt-3 text-body text-ink-soft">{text.none}</p>
   }
 
+  const line = freeLine(licence)
+  const full = licence?.workspaces.sentence ?? null
+
   return (
+    <>
     <ul className="-mx-2 flex flex-col">
       {rows.map(row => (
         <li className="border-t border-ink/12 first:border-t-0" key={row.id}>
@@ -63,5 +73,17 @@ export function HomeWorkspaces({ rows }: { rows: WorkspaceRow[] }) {
         </li>
       ))}
     </ul>
+    {/* Free's line, as drawn on JF-04: where the Owner stands, and Pro once no more may be made. */}
+    {line && (
+      <p className="flex items-baseline justify-between gap-3 border-t border-ink/12 pt-3 text-body text-ink-soft">
+        <span>{line}</span>
+        {full && (
+          <button className="shrink-0 font-bold text-ink" onClick={() => openGetPro(full)} type="button">
+            {t.licence.seePro}
+          </button>
+        )}
+      </p>
+    )}
+    </>
   )
 }

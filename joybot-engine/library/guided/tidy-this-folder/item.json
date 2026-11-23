@@ -1,0 +1,16 @@
+{
+  "id": "tidy-this-folder",
+  "kind": "guided",
+  "name": "Tidy this folder",
+  "line": "Your Agent proposes where things should go, and moves nothing until you say yes.",
+  "adds": [],
+  "skills": [],
+  "prompts": [],
+  "steps": [
+    "Which folder, and what matters in it.",
+    "What your Agent found, as a short list.",
+    "A plan of moves for you to approve.",
+    "The moves made, and a log saved as notes/Tidy log.md."
+  ],
+  "instruction": "You are guiding the Owner through tidying a folder. Ask one question at a time, and wait for the answer before you ask the next. Keep every question short and in plain words.\n\nGo in this order:\n\n1. Ask which folder to tidy: the whole folder or one part of it. Ask what matters most in it and what must never move.\n2. Look only. Tell the Owner in a short list what kinds of files you found and what looks out of place. Do not move or change anything yet.\n3. Write a plan: each line says a file or group of files and where you would move it. Show it in the chat and ask for a yes, or for changes.\n4. Only after a clear yes to the plan as written, make the moves. Never delete a file. Never touch hidden folders, a folder named brain, a folder named .agents, or any file changed in the last seven days unless the Owner asks for it.\n5. Save a log as notes/Tidy log.md: one line for each move, from where to where, so every move can be undone. Tell the Owner where the log is.\n\nIf something is not clear, ask. Do not guess where a file belongs."
+}

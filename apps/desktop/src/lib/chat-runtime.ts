@@ -7,6 +7,9 @@ import type { ClientSessionState } from '@/app/types'
 import { formatRefValue } from '@/components/assistant-ui/directive-text'
 import { type ChatMessage, type ChatMessagePart, chatMessageText, textPart } from '@/lib/chat-messages'
 import { foldPersonalityName } from '@/lib/personalities'
+// JOYBOT: every message of every Session passes `toRuntimeMessage`; the app's own lines are put in
+// Joyfillia's words there, once, so the engine's name never shows (see where it is called below).
+import { inJoyfilliasWords } from '@/plugins/joybot/chat/words'
 import type { ComposerAttachment } from '@/store/composer'
 import type { SessionInfo } from '@/types/hermes'
 
@@ -433,7 +436,10 @@ function contentRefusedMeta(
   return message.contentRefused ? { contentRefused: message.contentRefused } : {}
 }
 
-export function toRuntimeMessage(message: ChatMessage): ThreadMessage {
+export function toRuntimeMessage(stored: ChatMessage): ThreadMessage {
+  // JOYBOT: the one call; see the import above.
+  const message = inJoyfilliasWords(stored)
+
   const role =
     message.role === 'user' || message.role === 'assistant' || message.role === 'system' ? message.role : 'assistant'
 

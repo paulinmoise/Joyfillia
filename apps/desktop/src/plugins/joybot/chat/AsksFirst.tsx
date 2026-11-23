@@ -5,9 +5,10 @@ import { createPortal } from 'react-dom'
 import { call } from '../brain/api'
 import { startOfToday } from '../brain/model'
 import { useSpeaker } from '../conversations'
-import { type DraftSession, startSession, useDraftSession } from '../draft'
+import { type DraftSession, useDraftSession } from '../draft'
 import { t } from '../i18n'
 import { plansApi, type ThinksOn } from '../plans/api'
+import { startSession } from '../startSession'
 import { cn } from '../ui/cn'
 import { IconCheck, IconChevronDown } from '../ui/components/icons'
 
@@ -341,13 +342,18 @@ function CopyChip({ draft }: { draft: DraftSession }) {
       if (next === 'copy') {
         const copy = await copiesApi.make(draft.folder)
 
-        startSession(draft.agentId, copy.path, words)
+        // Free's limit on open Sessions is checked there; a Session that may not start leaves its copy unused.
+        if (await startSession(draft.agentId, copy.path, words)) {
+          void copiesApi.dropUnused(copy.path).catch(() => undefined)
+
+          return
+        }
 
         if (copy.historyStarted) {
           setSaid(onACopy.historyStarted)
         }
       } else if (copyOf) {
-        startSession(draft.agentId, copyOf[1], words)
+        await startSession(draft.agentId, copyOf[1], words)
         // The copy has had no message: dropped when nothing in it can be lost, kept otherwise.
         void copiesApi.dropUnused(draft.folder).catch(() => undefined)
       }

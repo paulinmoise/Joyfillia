@@ -16,7 +16,7 @@ from typing import Any
 
 from agent.memory_provider import MemoryProvider
 
-from . import attach, handoff, missions, plan, recall, roadmap, teams
+from . import attach, handoff, library, missions, notes, plan, recall, roadmap, teams
 from .access import CHIEF_OF_STAFF, home_for, scope_for, target_for, writable_for
 from .attach import ADDON_NAME, brain_root
 from .books import Books
@@ -112,6 +112,9 @@ class BrainProvider(MemoryProvider):
                 # Only the "is connected" mark failed. The Agent keeps the Brain.
                 self._problem("seen", error)
             on_agent_loaded(store, self._agent)
+        # Stage 4, phase 6: a folder's skills are trusted only while they are what the Library wrote,
+        # checked when they are used. Fails closed: this Agent loses the Library's entries.
+        library.trust_at_start(store, brain_root(home), self._agent, Path(home) if home else None)
 
     @classmethod
     def serving(cls, home: Path, session: str) -> BrainProvider:
@@ -245,6 +248,8 @@ class BrainProvider(MemoryProvider):
         if known is not None:
             return _answer(ok=True, id=known.id, where=where, already_known=True)
 
+        asked = args.get("page")
+        page = notes.page_for(store, workspace_id, asked) if workspace_id is not None and asked is not None else ""
         memory = store.record(
             text=text,
             layer=layer,
@@ -255,8 +260,12 @@ class BrainProvider(MemoryProvider):
             owner_reported=args.get("stated_by_owner") is True,
             source_kind="conversation",
             source_ref=self._session,
+            page=page,
         )
-        return _answer(ok=True, id=memory.id, where=where)
+        notes.after_change(store, workspace_id, agent=self._agent)
+        if asked is None or workspace_id is None:  # Company memory has no pages
+            return _answer(ok=True, id=memory.id, where=where)
+        return _answer(ok=True, id=memory.id, where=where, page=page or notes.NOTES)
 
     def _search(self, args: dict[str, Any]) -> str:
         store = self._opened()
@@ -345,9 +354,11 @@ class BrainProvider(MemoryProvider):
                 return  # an Agent in no Workspace keeps its notes to itself
             if action == "replace":
                 old = (metadata or {}).get("old_text")
-                if isinstance(old, str) and store.replace_note(
+                replaced = isinstance(old, str) and store.replace_note(
                     recorded_by=self._agent, old_text=old, new_text=text, within=writable_for(self._agent, workspaces)
-                ):
+                )
+                if replaced:
+                    notes.after_change(store, replaced.workspace_id, agent=self._agent)
                     return
             if store.same(text, layer=layer, workspace_id=workspace_id) is None:
                 store.record(
@@ -358,6 +369,7 @@ class BrainProvider(MemoryProvider):
                     stated_by_owner=False,
                     source_kind="notes",
                 )
+                notes.after_change(store, workspace_id, agent=self._agent)
         except Exception as error:
             self._problem("notes", error)
 

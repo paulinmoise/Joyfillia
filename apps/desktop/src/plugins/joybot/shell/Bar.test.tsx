@@ -29,7 +29,7 @@ describe('the bar over the work', () => {
   })
 
   it.each([
-    ['/approvals', 'Approvals'],
+    ['/approvals', 'Inbox'],
     ['/brain', 'Brain'],
     ['/joybot-settings', 'Settings'],
     ['/mission', 'Mission'],
@@ -119,7 +119,7 @@ describe('the bar over the work', () => {
 
   it('opens Approvals, and is yellow only while something waits', () => {
     const view = render(<Bar conversationId={null} path="/home" waiting={0} />)
-    const quiet = screen.getByRole('button', { name: 'Approvals' })
+    const quiet = screen.getByRole('button', { name: 'Inbox' })
 
     expect(quiet.className).not.toContain('bg-signal')
     fireEvent.click(quiet)
@@ -127,10 +127,10 @@ describe('the bar over the work', () => {
 
     view.rerender(<Bar conversationId={null} path="/home" waiting={2} />)
 
-    const asking = screen.getByRole('button', { name: 'Approvals: 2 waiting for you' })
+    const asking = screen.getByRole('button', { name: 'Inbox: 2 waiting for you' })
 
     expect(asking.className).toContain('bg-signal')
-    expect(asking.textContent).toBe('Approvals2')
+    expect(asking.textContent).toBe('Inbox2')
   })
 
   it('offers to bring the list back only while it is folded away', () => {
@@ -145,9 +145,16 @@ describe('the bar over the work', () => {
     expect(onList).toHaveBeenCalledTimes(1)
   })
 
+  it('names the Inbox with its tray and its line, as drawn', () => {
+    render(<Bar conversationId={null} path="/approvals" waiting={0} />)
+
+    expect(screen.getByRole('heading', { name: 'Inbox' })).toBeTruthy()
+    expect(screen.getByText('What waits on you, and what your Agents did')).toBeTruthy()
+  })
+
   it('marks its button while Approvals is the page', () => {
     render(<Bar conversationId={null} path="/approvals" waiting={0} />)
 
-    expect(screen.getByRole('button', { name: 'Approvals' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('button', { name: 'Inbox' }).getAttribute('aria-current')).toBe('page')
   })
 })

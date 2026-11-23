@@ -8,10 +8,15 @@ import { test } from 'vitest'
 import {
   appendUniquePathEntries,
   buildDesktopBackendEnv,
+  joyfilliaOnlineEnv,
+  type JoyfilliaOnlineRelease,
+  joyfilliaOnlineReleaseFromStamp,
   normalizeHermesHomeRoot,
   pathEnvKey,
   POSIX_SANE_PATH_ENTRIES,
-  profileBackendParentEnv
+  profileBackendParentEnv,
+  setJoyfilliaAppVersion,
+  withJoyfilliaOnlineEnv
 } from './backend-env'
 import { applyLoginShellPath } from './shell-path'
 
@@ -273,4 +278,198 @@ test('Windows matches profile homes and dotenv names case-insensitively', () => 
 
   assert.deepEqual(scoped('default'), currentEnv)
   assert.deepEqual(scoped('urbot'), { HERMES_HOME: currentEnv.HERMES_HOME, Path: 'C:\\Windows' })
+})
+
+// JOYBOT: the release values handed to the add-on's online service (stage 7, phase 2, briefs 078 and 089).
+// The stamp's `joyfillia` block is read only by feed-config.ts's joyfilliaReleaseFromStamp (brief 074);
+// these tests give its result directly, in the shape it will have once it carries serviceUrl and publicKeys.
+const PUBLIC_KEYS = { pro: [{ id: 'pro-1', key: 'AAAA' }], notice: [], store: [] }
+
+const RELEASE: JoyfilliaOnlineRelease = {
+  release: true,
+  serviceUrl: 'https://service.joyfillia.example',
+  publicKeys: PUBLIC_KEYS
+}
+
+const RELEASE_VALUES = {
+  JOYFILLIA_RELEASE: '1',
+  JOYFILLIA_SERVICE_URL: 'https://service.joyfillia.example',
+  JOYFILLIA_PUBLIC_KEYS: JSON.stringify(PUBLIC_KEYS),
+  JOYFILLIA_APP_VERSION: '1.0.0'
+}
+
+const SHELL = {
+  JOYFILLIA_RELEASE: '0',
+  JOYFILLIA_SERVICE_URL: 'http://127.0.0.1:1',
+  JOYFILLIA_PUBLIC_KEYS: '{"pro":[]}',
+  JOYFILLIA_APP_VERSION: '9.9.9',
+  PATH: '/usr/bin'
+}
+
+test('a release hands its address, its public keys and the app\'s own version', () => {
+  assert.deepEqual(joyfilliaOnlineEnv(RELEASE, SHELL, '1.0.0'), RELEASE_VALUES)
+})
+
+test('the version handed is always the app\'s own, never the environment\'s', () => {
+  assert.equal(joyfilliaOnlineEnv(RELEASE, SHELL, '').JOYFILLIA_APP_VERSION, '')
+  assert.equal(
+    joyfilliaOnlineEnv({ release: false, serviceUrl: '', publicKeys: null }, SHELL, '0.0.0').JOYFILLIA_APP_VERSION,
+    '0.0.0'
+  )
+})
+
+test('a release with nothing in it hands a release with nothing, whatever the shell had', () => {
+  assert.deepEqual(joyfilliaOnlineEnv({ release: true, serviceUrl: '', publicKeys: null }, SHELL, '1.0.0'), {
+    JOYFILLIA_RELEASE: '1',
+    JOYFILLIA_SERVICE_URL: '',
+    JOYFILLIA_PUBLIC_KEYS: '',
+    JOYFILLIA_APP_VERSION: '1.0.0'
+  })
+})
+
+test('a non-release build hands its own values, else the developer\'s for the stand-in, all four written', () => {
+  const stamped = joyfilliaOnlineEnv(
+    { release: false, serviceUrl: 'http://127.0.0.1:8700', publicKeys: PUBLIC_KEYS },
+    SHELL,
+    '1.0.0-test.1'
+  )
+
+  assert.deepEqual(stamped, {
+    JOYFILLIA_RELEASE: '0',
+    JOYFILLIA_SERVICE_URL: 'http://127.0.0.1:8700',
+    JOYFILLIA_PUBLIC_KEYS: JSON.stringify(PUBLIC_KEYS),
+    JOYFILLIA_APP_VERSION: '1.0.0-test.1'
+  })
+  assert.deepEqual(joyfilliaOnlineEnv({ release: false, serviceUrl: '', publicKeys: null }, SHELL, '0.0.0'), {
+    JOYFILLIA_RELEASE: '0',
+    JOYFILLIA_SERVICE_URL: 'http://127.0.0.1:1',
+    JOYFILLIA_PUBLIC_KEYS: '{"pro":[]}',
+    JOYFILLIA_APP_VERSION: '0.0.0'
+  })
+  assert.deepEqual(joyfilliaOnlineEnv({ release: false, serviceUrl: '', publicKeys: null }, {}, '0.0.0'), {
+    JOYFILLIA_RELEASE: '0',
+    JOYFILLIA_SERVICE_URL: '',
+    JOYFILLIA_PUBLIC_KEYS: '',
+    JOYFILLIA_APP_VERSION: '0.0.0'
+  })
+})
+
+test('the release comes from the stamp through its one reader: no stamp is non-release, no block is offline', () => {
+  assert.deepEqual(joyfilliaOnlineReleaseFromStamp(null), { release: false, serviceUrl: '', publicKeys: null })
+  assert.deepEqual(joyfilliaOnlineReleaseFromStamp(undefined), { release: false, serviceUrl: '', publicKeys: null })
+
+  for (const stamp of [
+    { schemaVersion: 1 },
+    { schemaVersion: 1, joyfillia: null },
+    { schemaVersion: 1, joyfillia: { release: false, serviceUrl: 'http://127.0.0.1:1', publicKeys: PUBLIC_KEYS } }
+  ]) {
+    assert.deepEqual(joyfilliaOnlineReleaseFromStamp(stamp), { release: true, serviceUrl: '', publicKeys: null })
+  }
+
+  // A stamped non-release (trial) build: its block's own service address on this computer, and its keys.
+  const trial = {
+    schemaVersion: 1,
+    joyfillia: {
+      release: false,
+      feedBaseUrl: '',
+      packageName: 'Joyfillia.Test',
+      publisher: 'CN=Test',
+      serviceUrl: 'http://127.0.0.1:8700',
+      publicKeys: PUBLIC_KEYS
+    }
+  }
+
+  const read = joyfilliaOnlineReleaseFromStamp(trial)
+
+  assert.equal(read.release, false)
+  assert.match(read.serviceUrl, /^http:\/\/127\.0\.0\.1:8700\/?$/)
+  assert.deepEqual(read.publicKeys, PUBLIC_KEYS)
+  assert.equal(joyfilliaOnlineEnv(read, SHELL, '1.0.0-test.1').JOYFILLIA_PUBLIC_KEYS, JSON.stringify(PUBLIC_KEYS))
+})
+
+test('the backend env carries the release values over any the shell had', () => {
+  setJoyfilliaAppVersion('1.0.0')
+
+  try {
+    const env = buildDesktopBackendEnv({
+      currentEnv: SHELL,
+      platform: 'linux',
+      homedir: '/home/u',
+      stamp: { schemaVersion: 1 }
+    })
+
+    const spawned: NodeJS.ProcessEnv = { ...SHELL, ...env }
+
+    assert.equal(spawned.JOYFILLIA_RELEASE, '1')
+    assert.equal(spawned.JOYFILLIA_SERVICE_URL, '')
+    assert.equal(spawned.JOYFILLIA_PUBLIC_KEYS, '')
+    assert.equal(spawned.JOYFILLIA_APP_VERSION, '1.0.0')
+  } finally {
+    setJoyfilliaAppVersion('')
+  }
+})
+
+test('the backend env of a run from source says non-release', () => {
+  const env = buildDesktopBackendEnv({ currentEnv: { PATH: '/usr/bin' }, platform: 'linux', homedir: '/home/u', stamp: null })
+
+  assert.equal(env.JOYFILLIA_RELEASE, '0')
+  assert.equal(env.JOYFILLIA_SERVICE_URL, '')
+})
+
+// JOYBOT: every way main.ts starts the engine hands the same four values (send-back 1, brief 089).
+function spawnedEnv(backend: { env?: NodeJS.ProcessEnv }): NodeJS.ProcessEnv {
+  // How the start paths spawn: the parent env first, the backend's env over it (local-gateway.ts).
+  return { ...SHELL, ...withJoyfilliaOnlineEnv(backend, RELEASE, SHELL, '1.0.0').env }
+}
+
+function pick(env: NodeJS.ProcessEnv) {
+  return Object.fromEntries(Object.keys(RELEASE_VALUES).map(name => [name, env[name]]))
+}
+
+test('the installed-launcher start (HERMES_DESKTOP_HERMES, env {}) hands the four values', () => {
+  const backend = { kind: 'command', command: '/usr/bin/hermes', args: [], env: {}, bootstrap: false, shell: false }
+
+  assert.deepEqual(pick(spawnedEnv(backend)), RELEASE_VALUES)
+  assert.equal(withJoyfilliaOnlineEnv(backend, RELEASE, SHELL, '1.0.0').kind, 'command')
+})
+
+test('the bootstrap start (nothing installed yet, env {}) hands the four values', () => {
+  const backend = { kind: 'bootstrap-needed', command: null, args: [], env: {}, bootstrap: true, shell: false }
+
+  assert.deepEqual(pick(spawnedEnv(backend)), RELEASE_VALUES)
+})
+
+test('the bundled and source starts keep their env and hand the four values over it', () => {
+  const backend = {
+    kind: 'python',
+    env: { HERMES_RUNTIME_DIR: '/tools', JOYFILLIA_SERVICE_URL: 'http://127.0.0.1:2', PYTHONPATH: '' }
+  }
+
+  const env = spawnedEnv(backend)
+
+  assert.deepEqual(pick(env), RELEASE_VALUES)
+  assert.equal(env.HERMES_RUNTIME_DIR, '/tools')
+})
+
+test('main.ts passes every engine start through one function, with the app\'s own version', () => {
+  const source = fs.readFileSync(new URL('./main.ts', import.meta.url), 'utf8')
+  const wrappers = source.match(/async function resolveHermesBackend\(/g) || []
+
+  assert.equal(wrappers.length, 1)
+  assert.match(
+    source,
+    /async function resolveHermesBackend\(backendArgs: string\[\]\): Promise<ResolvedHermesBackend> \{\s*return withJoyfilliaOnlineEnv\(await resolveHermesBackendPath\(backendArgs\)\)\s*\}/
+  )
+  // Only the wrapper calls the paths themselves; every start goes through it.
+  assert.equal((source.match(/resolveHermesBackendPath\(/g) || []).length, 2) // its definition and the wrapper's call
+  // The two paths that spawn with an empty env are inside the wrapped function.
+  const start = source.indexOf('async function resolveHermesBackendPath(')
+  const pathBody = source.slice(start, source.indexOf('\ninterface ResolvedHermesBackend', start))
+
+  assert.match(pathBody, /process\.env\.HERMES_DESKTOP_HERMES\b/)
+  assert.match(pathBody, /kind: 'bootstrap-needed'/)
+  assert.equal((pathBody.match(/env: \{\},/g) || []).length, 2)
+  // The version handed is the app's own, set once before any start.
+  assert.match(source, /^setJoyfilliaAppVersion\(app\.getVersion\(\)\)$/m)
+  assert.ok(source.indexOf('setJoyfilliaAppVersion(app.getVersion())') < source.indexOf('async function resolveHermesBackend('))
 })

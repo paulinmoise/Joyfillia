@@ -6,6 +6,7 @@ Nothing here raises into a turn: a hook that cannot do its job says so in the pr
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from collections.abc import Callable, Iterator, Mapping
@@ -20,6 +21,7 @@ from .books import Books
 from . import folder as folder_rules
 from . import handoff as handoff_rules
 from . import history_watch
+from . import low as low_rules
 from . import plan as plan_rules
 from . import session_copies
 from . import teams
@@ -295,6 +297,10 @@ HISTORY_RAN_OUT = (
 )
 _HISTORY_AGAIN = {"declined": HISTORY_AGAIN, "timed_out": HISTORY_RAN_OUT}
 
+SKILLS_AGAIN = HISTORY_AGAIN.replace("the folder's hidden history", "the folder's skills")
+SKILLS_RAN_OUT = HISTORY_RAN_OUT.replace("the folder's hidden history", "the folder's skills")
+_SKILLS_AGAIN = {"declined": SKILLS_AGAIN, "timed_out": SKILLS_RAN_OUT}
+
 # The refused requests an Agent has already been told it may ask again about.
 _DECLINES_TOLD: set[str] = set()
 
@@ -318,6 +324,8 @@ def _ask_again_note(agent: str, session_id: str, books: Books | None) -> str:
     newest = max(mine, key=lambda request: request.asked_at)
     if newest.kind != "folder":
         notes = _ASK_AGAIN
+    elif newest.summary.startswith(folder_rules.SKILLS_HEADLINE):
+        notes = _SKILLS_AGAIN  # the card was about the folder's skills
     elif newest.summary.startswith(folder_rules.Outside("", "", "", history=True).headline()):
         notes = _HISTORY_AGAIN  # the card was about the folder's hidden history
     else:
@@ -773,10 +781,128 @@ def _keep_versions(kwargs: dict[str, Any], books: Books | None) -> None:
 def before_tool(**kwargs: Any) -> dict | None:
     """Before every tool call (`pre_tool_call`): see `_before_tool`. A call refused here never runs,
     so the wall forgets it: it is not left counted as a worker's call still running."""
-    answer = _before_tool(**kwargs)
+    kwargs = _as_typed(kwargs)
+    answer = _launcher_held(kwargs) or _before_tool(**kwargs)
     if isinstance(answer, dict) and answer.get("action") == "block":
         _wall_forget(kwargs)
     return answer
+
+
+def _as_typed(kwargs: dict[str, Any]) -> dict[str, Any]:
+    """The call as the Agent typed it: the engine may ask after `low_terminal` rewrote the command."""
+    args = kwargs.get("args")
+    if kwargs.get("tool_name") == "terminal" and isinstance(args, dict) and isinstance(args.get("command"), str):
+        typed = low_rules.as_typed(args["command"])
+        if typed != args["command"]:
+            return {**kwargs, "args": {**args, "command": typed}}
+    return kwargs
+
+
+def _launcher_held(kwargs: dict[str, Any]) -> dict | None:
+    """A command that still hands something to Joyfillia's launcher once judged as typed: a rewrite whose note
+    was missed, or a wrapper the Agent typed itself. The guard cannot see what it would run: refused."""
+    args = kwargs.get("args") if isinstance(kwargs.get("args"), dict) else {}
+    text = args.get("command") if kwargs.get("tool_name") == "terminal" else (
+        args.get("data") if kwargs.get("tool_name") == "process_manage" else None)
+    if isinstance(text, str) and low_rules.starts_launcher(text):
+        return {"action": "block", "message": low_rules.LAUNCHER_TYPED}
+    return None
+
+
+def _shut_at_low() -> bool:
+    """Whether the calling Agent's commands start at Low (an Agent on a key, the off file absent).
+    Not known is taken as yes: the shut fails closed."""
+    try:
+        return low_rules.is_on(brain_root(_home())) and not _thinks_on_plan()
+    except Exception as error:
+        _note("tell whether commands start at Low", error)
+        return True
+
+
+LINT_PARTS = ("_check_lint", "_lsp_service")
+"""The engine's two doors to the programs that check a written file (`tools/file_operations_lint.py`)."""
+LINT_WRAPPED = "_joyfillia_low_wrap"
+LINT_OFF = "Not checked: Joyfillia starts no program on an Agent's files outside the safe level."
+LINT_UNWRAPPED = ("Joyfillia could not switch off the engine's checks of written files, so this file was not "
+                  "written. Nothing was changed.")
+_WRITERS = frozenset({"write_file", "patch"})
+
+
+def wrap_lint() -> bool:
+    """For an Agent whose commands start at Low, `write_file` and `patch` start no linter and no language
+    server (review 032 of brief 031): those programs run at the engine's own level and read the Workspace, an
+    Agent's project settings and packages included. In-process checks (JSON, YAML, TOML, Python syntax) start
+    nothing and stay on.
+
+    A runtime wrap of the engine's class, made when the add-on loads, not an edit of the engine. After an
+    engine update that renames these parts, the wrap cannot be made: the writes of key Agents are refused
+    (`before_tool`) and the add-on's tests name the parts that moved. False when it cannot be made."""
+    import functools
+
+    try:
+        from tools import file_operations_lint as lint
+
+        mixin = lint.LintMixin
+        check, service = (getattr(mixin, name) for name in LINT_PARTS)
+        in_process, result = lint.LINTERS_INPROC, lint.LintResult
+    except Exception as error:
+        _note("switch off the checks of written files", error)
+        return False
+
+    def check_lint(self, path, content=None):
+        if os.path.splitext(str(path))[1].lower() not in in_process and _shut_at_low():
+            return result(skipped=True, message=LINT_OFF)
+        return check(self, path, content)
+
+    def lsp_service(self):
+        return None if _shut_at_low() else service(self)
+
+    for name, original, wrapper in (("_check_lint", check, check_lint), ("_lsp_service", service, lsp_service)):
+        if not getattr(original, LINT_WRAPPED, False):
+            functools.update_wrapper(wrapper, original)
+            setattr(wrapper, LINT_WRAPPED, True)
+            setattr(mixin, name, wrapper)
+    return True
+
+
+def _not_run(words: str) -> str:
+    return json.dumps({"error": words}, ensure_ascii=False)
+
+
+def low_terminal(**kwargs: Any) -> Any:
+    """Tool-execution middleware: a key Agent's terminal command starts at Low (brief 031).
+
+    The engine's main path runs it before `pre_tool_call` and any Approval: while the rewrite is on its
+    way, `before_tool` judges the command as typed (`low.remembered`). The engine runs the original when a
+    middleware raises, so nothing here raises: a command that cannot be started at Low is refused, never
+    run plainly."""
+    tool_name, args, next_call = kwargs.get("tool_name"), kwargs.get("args"), kwargs["next_call"]
+    if tool_name != "terminal" or not isinstance(args, dict) or not isinstance(args.get("command"), str):
+        return next_call(args)
+    if low_rules.made_here(args["command"]):
+        # Another registration of this middleware already started it at Low (seen on the real app).
+        return next_call(args)
+    try:
+        root = brain_root(_home())
+        if not low_rules.is_on(root) or _thinks_on_plan():
+            return next_call(args)
+        if not low_rules.shell_ready():
+            low_rules.prepare_shell()
+            return _not_run(low_rules.SHELL_NOT_READY)
+        own = low_rules.low_home(_agent())
+        (own / "tmp").mkdir(parents=True, exist_ok=True)
+        command = low_rules.rewrite(
+            args["command"], python=low_rules.posix(sys.executable), launcher=low_rules.posix(Path(low_rules.__file__)),
+            low_home=low_rules.posix(own), cwd_file=low_rules.posix(own / "tmp" / f"cwd-{uuid4().hex}"),
+        )
+    except low_rules.TooLong:
+        return _not_run(low_rules.TOO_LONG)
+    except Exception as error:
+        _note("start a command at Low", error)
+        return _not_run(low_rules.NOT_RUN)
+    with low_rules.remembered(command, args["command"]):
+        result = next_call({**args, "command": command})
+    return low_rules.with_words(result, root, args["command"])
 
 
 BOARD_CALL_UNCHECKED = "Joyfillia could not check this call, so it was not made. Nothing was changed on the board."
@@ -919,6 +1045,11 @@ def _before_tool(**kwargs: Any) -> dict | None:
         tool_name = kwargs.get("tool_name")
         if tool_name not in READERS and _reads_only(agent, books):
             return {"action": "block", "message": READS_ONLY}
+        if tool_name in low_rules.SHUT_TOOLS and _shut_at_low():
+            # They run an Agent's code or clicks outside the terminal, where the data folder is not shut.
+            return {"action": "block", "message": low_rules.tool_off(str(tool_name))}
+        if tool_name in _WRITERS and _shut_at_low() and not wrap_lint():
+            return {"action": "block", "message": LINT_UNWRAPPED}
         handed_to = handoff(tool_name, kwargs.get("args"))
         if handed_to is not None and _switched_off(handed_to.program, books):
             return {"action": "block", "message": plan_rules.switched_off(handed_to.program)}
@@ -929,7 +1060,11 @@ def _before_tool(**kwargs: Any) -> dict | None:
             return {"action": "block", "message": COULD_NOT_CHECK}
         send = classify(tool_name, kwargs.get("args"))
         _keep_versions(kwargs, books)
-        held = _outside_workspace(kwargs, books)
+        outside = _outside_workspace(kwargs, books)
+        if outside is not None and outside.notes:
+            return {"action": "block", "message": outside.refusal()}  # never asked, never listed (stage 4, phase 2)
+        # Stage 7, 7e: a change to Joyfillia's settings waits for the Owner, in a Workspace or outside one.
+        held = folder_rules.settings_held(kwargs, brain_root(_home()), _note) or outside
         if held is not None:
             # A change outside the folder, or in its hidden history: the Owner is asked in the same
             # way. A command that also sends is asked about once, on this card, which names the send too.
@@ -1301,6 +1436,10 @@ def _turn_fallback(**_kwargs: Any) -> dict | None:
 def _tool_fallback(**kwargs: Any) -> dict | None:
     """When `before_tool` itself failed: a reached Budget still refuses, and a send still waits for
     the Owner. It is asked about in the conversation only: nothing could be put on the list."""
+    kwargs = _as_typed(kwargs)
+    held = _launcher_held(kwargs)
+    if held is not None:
+        return held
     if _task() in _STOPPED:
         return {"action": "block", "message": MISSION_STOPPED}
     found = _remembered()
@@ -1346,6 +1485,11 @@ def register_hooks(ctx: Any) -> None:
         return
     for hook in CALLBACKS:
         ctx.register_hook(hook, _guarded(hook))
+    # Not a hook: a hook can only rewrite a call before its Approval, and only one answer per hook comes back.
+    register_middleware = getattr(ctx, "register_middleware", None)
+    if callable(register_middleware):
+        register_middleware("tool_execution", low_terminal)
+    wrap_lint()  # not made: the writes of key Agents are refused in `before_tool`
     try:
         setattr(ctx, _MARK, True)
     except Exception:

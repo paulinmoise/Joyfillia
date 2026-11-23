@@ -44,6 +44,11 @@ const sameSpeakers = (a: Readonly<Record<string, Speaker>>, b: Record<string, Sp
   return ids.length === Object.keys(a).length && ids.every(id => a[id]?.id === b[id].id && a[id]?.name === b[id].name)
 }
 
+/** The stored ids of the Agents' standing conversations: those are reached from the staff and are not Sessions. */
+export function standingIds(): ReadonlySet<string> {
+  return new Set(Object.keys(speakers))
+}
+
 /** Replaces the list of Sessions' Agents, by each Session's stored id. */
 export function setSessionSpeakers(next: Record<string, Speaker>): void {
   if (sameSpeakers(sessionSpeakers, next)) {

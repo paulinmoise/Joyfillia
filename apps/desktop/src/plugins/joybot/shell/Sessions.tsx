@@ -16,6 +16,7 @@ import {
   useLiveStatuses
 } from '../hermes'
 import { t } from '../i18n'
+import { openGetPro } from '../licence/getPro'
 import { closedIn, type ConversationRow, inFolder, inOwnersOrder, moved, type Session, sessionsIn } from '../sessions'
 import { type Team, workerState } from '../team/api'
 import { teamOfSession, useTeams } from '../team/useTeams'
@@ -60,6 +61,8 @@ export function Sessions({
   const [renaming, setRenaming] = useState<null | { id: string; name: string }>(null)
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const [actionFailed, setActionFailed] = useState<null | string>(null)
+  // Free's sentence when the Owner pressed "+" and this Workspace has all the open Sessions Free allows.
+  const [full, setFull] = useState<null | string>(null)
 
   // The Owner's order while a move is on its way to the store, the row a dragged one is over, and
   // the closed Sessions: the engine's list of them, whether it is unfolded, and one being opened again.
@@ -77,6 +80,9 @@ export function Sessions({
     sessionsIn(workspace.folder, rows, { live, standing }).filter(session => !closed.has(session.id)),
     ownOrder ?? workspace.sessionOrder ?? []
   )
+
+  // The sentence goes away with the count that caused it: a Session closed makes room.
+  useEffect(() => setFull(null), [sessions.length, workspace.id])
 
   const closedSessions = closedIn(workspace.folder, archived, standing).filter(session => !reopened.has(session.id))
   const closedCount = closed.size
@@ -107,14 +113,23 @@ export function Sessions({
   // A Workspace nobody was added to yet can still be worked in: any Agent may start.
   const candidates = members.length > 0 ? members : staff
 
-  const start = (agent: JoyAgent) => {
+  const start = async (agent: JoyAgent) => {
     setChoosing(false)
 
     if (!workspace.folder) {
       return
     }
 
-    startSession(agent.id, workspace.folder)
+    // `startSession` checks Free's limit; it gives the sentence back when there is no room for one more.
+    const refused = await startSession(agent.id, workspace.folder)
+
+    if (refused) {
+      setFull(refused)
+
+      return
+    }
+
+    setFull(null)
 
     // An Agent that works in a Workspace reads and writes its memory. The Chief of Staff belongs to the whole Company.
     if (agent.id !== CHIEF_OF_STAFF_ID && !workspace.memberIds.includes(agent.id)) {
@@ -129,7 +144,7 @@ export function Sessions({
 
   const add = () => {
     if (candidates.length === 1) {
-      start(candidates[0])
+      void start(candidates[0])
     } else {
       setChoosing(open => !open)
     }
@@ -246,13 +261,22 @@ export function Sessions({
         )}
       </div>
 
+      {full && (
+        <p className="mb-1 flex flex-col items-start gap-1 rounded-row bg-white/55 px-2.5 py-2 text-small text-ink-soft" role="status">
+          {full}
+          <button className="font-bold text-ink underline decoration-1" onClick={() => openGetPro(full)} type="button">
+            {t.licence.getPro}
+          </button>
+        </p>
+      )}
+
       {choosing && (
         <div aria-label={text.withWhom} className="mb-1 flex flex-col gap-0.5 rounded-row bg-white/55 p-1" role="menu">
           {candidates.map(agent => (
             <button
               className="flex h-9 items-center gap-2 rounded-row px-2 text-left text-body font-semibold hover:bg-ink/6"
               key={agent.id}
-              onClick={() => start(agent)}
+              onClick={() => void start(agent)}
               role="menuitem"
               type="button"
             >

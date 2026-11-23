@@ -20,21 +20,22 @@ import { setSpeakers } from './conversations'
 import { type EngineLiveSession, type EngineProfile, toProfileRows } from './engine'
 import { hire, type Hired, type HireDeps, type HireRequest, type Step } from './hiring/hire'
 import { t } from './i18n'
+import { refusalBefore } from './licence/useLicence'
 import { type Look, noteSavedLook, syncLooks, useLooks } from './looks'
 import { decideMission as decide, type Done, type MissionDeps, startMission as start } from './missions/actions'
 import { type Mission, missionsApi } from './missions/api'
 import { plansApi } from './plans/api'
 import { type Reach, resolveReach } from './reach'
 import { createSender } from './send'
-import type { ConversationRow } from './sessions'
+import { type ConversationRow } from './sessions'
 import { keysApi } from './settings/keys'
 import { staffApi } from './staff/api'
 import { type IdentityDeps, tellAgent, tellEveryAgent as tellEach, type Told } from './staff/identity'
 import { type AgentCommand, agentCommands, changedFiles } from './work'
 
-// Start a Session: kept beside the draft it sets, so the chip under a new Session's box can start it on a copy (brief 040).
-export { startSession } from './draft'
 export type { Reach } from './reach'
+// Every new Session starts there; kept apart so the chip under a new Session's box can start one without this file (brief 040).
+export { startSession } from './startSession'
 
 // JoyBot's lines in the conversation (who spoke when, what a reply wrote and ran) read the
 // messages from here: the conversation screen is Hermes's and does not hand them over itself.
@@ -661,6 +662,8 @@ export function useHiring(): boolean {
 }
 
 const hireDeps: HireDeps = {
+  // Free's limit on Agents (stage 7): a check before the Agent is made, not a wall.
+  mayHire: () => refusalBefore('agents'),
   soulFor: (name, role) => staffApi.soulFor(name, role),
   // A new Agent, not a copy of the first one: the engine gives it the first Agent's model and
   // keys, and none of its notes. `no_alias`: no command named after the Agent is left on the PC.

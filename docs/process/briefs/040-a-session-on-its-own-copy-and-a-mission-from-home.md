@@ -176,6 +176,17 @@ Written 23 November 2026 by the worker (Opus 5.5, high). Nothing is built yet.
 
 **Small leftover.** `sessions.copyOf` is now used only by its test.
 
+### Merge of main (24 November 2026)
+
+`origin/main` at `0d86e459884` was merged in. Three files conflicted:
+- `VERSION`: set to 77.
+- `__init__.py`: both import lines kept (`library` and `notes` from main, `CHIEF_OF_STAFF` from 040).
+- `hermes.tsx`: main's `startSession`, which checks Free's limit, was kept. It now lives in its own `startSession.ts`, unchanged, and `hermes.tsx` re-exports it. The chip imports it from there, because importing `hermes.tsx` pulls in the whole app and the chip's test suites would not load. My copy of `startSession` in `draft.ts` is gone; `draft.ts` is main's again. When Free refuses a Session on a copy, the chip now drops the copy it just made. `CopyChip.test.tsx` has a fake list of Sessions, a fake licence, and a test for that refusal.
+
+`plugin_api.py`, `guard.py`, `folder.py`, `plugin.tsx` and `shell.ts` merged by themselves. 040 adds no store step.
+
+**Checks after the merge.** vitest joybot `106 files, 1343 passed`. typecheck exit 0. eslint on the four app files touched by the merge: clean. pytest session_hold + home_mission + guard `114 passed`. session_copies + worker_wall run together: `51 passed, 1 failed`. The failure was `test_a_siblings_whole_call_inside_a_workers_call_is_not_blamed_on_it`. The merge did not change `worker_wall.py` or that test. Run alone it passed (`1 passed`), and the whole file alone passed (`24 passed`). It looks like a timing flake when it runs after the slow git tests.
+
 ## Verification
 
 (The orchestrator writes this.)

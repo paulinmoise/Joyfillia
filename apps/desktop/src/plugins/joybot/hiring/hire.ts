@@ -31,13 +31,18 @@ export interface HireDeps {
   /** Makes the new Agent think the way the Company's new Agents start: on the plan or on a key.
    *  Left out, the Agent keeps the model the engine gave it from the first Agent. */
   startThinking?: (id: string) => Promise<void>
+  /** Whether Free has room for one more Agent: null when it has, else the add-on's sentence. Asked before
+   *  `create`, the one step that makes an Agent, because the engine's door for it is not the add-on's.
+   *  A check, not a wall: when it cannot be answered the hire goes on. Left out, no check is made. */
+  mayHire?: () => Promise<null | string>
   /** Whether a model is connected that this Agent can use. */
   canAnswer: (id: string) => Promise<boolean>
   /** Asks the Agent to say hello in its own conversation. False when the request did not go out. */
   hello: (id: string) => Promise<boolean>
 }
 
-export type Hired = { ok: false; reached: Step } | { ok: true; greeted: boolean; reason?: 'no-model' }
+/** `limit` is Free's own sentence when the hire stopped because there is no room; nothing was created. */
+export type Hired = { ok: false; reached: Step; limit?: string } | { ok: true; greeted: boolean; reason?: 'no-model' }
 
 /** Hires one Agent. Never throws.
  *
@@ -78,6 +83,14 @@ export async function hire(
 
   // 'record': the Agent exists already, and every step after its creation is run again.
   for (const step of ORDER.slice(options.from === 'record' ? ORDER.indexOf('create') + 1 : 0)) {
+    if (step === 'create') {
+      const limit = await deps.mayHire?.().catch(() => null)
+
+      if (limit) {
+        return { ok: false, reached: 'create', limit }
+      }
+    }
+
     options.onStep?.(step)
 
     try {

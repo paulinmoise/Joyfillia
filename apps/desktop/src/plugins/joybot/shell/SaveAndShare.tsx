@@ -56,6 +56,16 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
     refetchInterval: REFRESH_MS
   })
 
+  const hasOnlineCopy = Boolean(changes.data?.history && online.data?.online)
+
+  // The site's own page for a new review request. Asked only when there is an online copy; nothing goes online.
+  const review = useQuery({
+    queryKey: ['joybot', 'history', 'review', workspace.id],
+    queryFn: async () => historyApi.reviewAddress(workspace.id),
+    enabled: hasOnlineCopy,
+    refetchInterval: REFRESH_MS
+  })
+
   const places = useContext(PanelPlaces)
   const [line, setLine] = useState('')
   const [doing, setDoing] = useState<Doing | null>(null)
@@ -75,7 +85,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
     }
   }, [kept, changed.length])
 
-  const readAgain = () => Promise.all([changes.refetch(), saves.refetch(), online.refetch()])
+  const readAgain = () => Promise.all([changes.refetch(), saves.refetch(), online.refetch(), review.refetch()])
 
   const busy = doing !== null
 
@@ -149,9 +159,18 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
       await readAgain()
     }, 'share', text.noAnswer)
 
+  // Opens the page in the Owner's browser; the address is the add-on's, and only https is ever opened.
+  const reviewPage = review.data?.address?.startsWith('https://') ? review.data.address : null
+
+  const askForReview = () => {
+    if (reviewPage) {
+      void act(() => window.hermesDesktop.openExternal(reviewPage))
+    }
+  }
+
   const unread = changes.isError && !changes.data
   const noHistory = changes.data?.history === false
-  const hasOnline = Boolean(changes.data?.history && online.data?.online)
+  const hasOnline = hasOnlineCopy
 
   const getLatestButton = hasOnline && (
     <Button disabled={busy} onClick={getLatest} variant="outline">
@@ -175,6 +194,11 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
       {hasOnline && foot.count > 0 && (
         <Button disabled={busy} onClick={share}>
           {doing === 'share' ? text.sharing : text.share}
+        </Button>
+      )}
+      {hasOnline && foot.count === 0 && listed.length > 0 && reviewPage && (
+        <Button disabled={busy} onClick={askForReview}>
+          {text.askForReview}
         </Button>
       )}
     </>

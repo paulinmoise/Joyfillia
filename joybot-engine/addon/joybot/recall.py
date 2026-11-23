@@ -45,6 +45,13 @@ REMEMBER_TOOL = {
                 "type": "string",
                 "description": "Only if you are a Member of several Workspaces: the name of the one this belongs to.",
             },
+            "page": {
+                "type": "string",
+                "description": (
+                    "The page of the Workspace's notes it belongs on: Mission, Goals, How we work or Decisions, "
+                    "or a short topic such as Prices. Leave it out and it goes on Notes."
+                ),
+            },
         },
         "required": ["text"],
     },
