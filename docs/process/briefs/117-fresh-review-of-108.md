@@ -42,7 +42,38 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 ## Report
 
-(The worker writes this.)
+**Verdict: BLOCK, one narrow finding (f); two should-fix that I would take in the same round.** Reviewed branch 108 at `b46450c1f7` (code `7fa42b330e`) on Linux, git 2.56. Everything measured; scratch scripts live outside the repo.
+
+**Block**
+1. **(f) A second Workspace whose folder is gone makes every code-running step ask.** `guard.py:788` builds `spaces` with `if space.folder` only. A step that runs code (`python x.py`, `npm test`, `npm run build`, `make`, `node -e`, about 8 of my 67 harmless lines) or starts outside every Workspace walls every Workspace (`reached = spaces`). For the one with a moved, deleted or unplugged folder, `history.keep_unsaved` raises "no folder" at `history.py:203`, and the guard turns that into the "could not keep a copy" card. Measured: with Workspace "Gone" (folder removed) beside a healthy one, `python script.py`, `npm test`, `npm run build`, `make` and `cd .. && ls` all ask; `ls`, `cat`, `pytest -q`, `git status` do not. An Owner meets it as soon as a project folder is renamed. Fix: in `spaces`, keep a Workspace only if `os.path.isdir(space.folder)`; add a test with a removed folder.
+
+**Should fix**
+2. **(d, borderline) A changed tracked file reverted by `git restore .`, `git checkout -- .` or `git reset --hard` gets no card, is held, and `bring_back_unsaved` refuses it** (`history.py:1326`, "A file of that name is in the folder now"). Measured: edit `saved.txt`, `git restore .`, two more steps: `unsaved_versions` lists the 105-byte edit, `bring_back_unsaved("saved.txt")` raises ValueError. It comes back only after the Owner moves the file aside (the message says so). Read literally, (d) is met; I judged a rename-then-bring-back not a loss. Smallest fix: allow it when the file now holds the bytes of HEAD or of a hidden save (nothing unsaved is overwritten), or add an `as_name` argument.
+3. **Rule without a test:** removing the `leads_outside` check from `bring_back_unsaved` (`history.py:1325`) fails no test. On Linux git replaces a link on the path itself (I tried), so only a Windows junction is at risk. Add a test that skips off Windows.
+4. **Local settings that Husky, credential helpers and scalar write refuse the hidden save.** `UNSAFE_SETTINGS` (`history.py:72`) holds `core.hooksPath`, `credential.*`, `core.fsmonitor`, `core.sshCommand`; `_careful()` already overrides the first, third and fourth in every call. Measured: each makes `keep_unsaved` return None, so the folder falls to the versions path (text only, 2 000 files, 0.5 s): `rm pic.png` then asks, `git restore .` loses a tracked picture, `rm -rf` of 3 000 text files asks. Safe direction, but a common JS repo loses the main wall. Fix: for the hidden save, skip the refusal for keys `_careful()` neutralises and for `credential.*`.
+5. **Secrets list has gaps** (by design a list; (e) is not met as a block): saved in a hidden save, secret text found in blobs: `prod.env`, `app.env`, `.env~`, `.env copy`, `env.local`, `secrets.json`, `*.tfvars`, `.htpasswd`, `kubeconfig`, `.kube/config`, `token.txt`, `key.pem.bak`, `server.pem~`, `private.key.old`. Smallest fix: `*.env`, `.env*` in place of `.env.*`, `secrets.*`, `*.tfvars`, `.htpasswd`, and the listed names with a `~`, `.bak`, `.old` tail.
+6. Nits: `bring_back_unsaved` has a dead second body after its `return` (`history.py:1332-1343`); `rm node_modules/p/f0.js` (a file two levels in an ignored folder) asks while `rm dist/f1.js` does not (`regenerable` of a lone deep name returns empty); a file named with a backslash (legal on Linux) is refused by `_file_name`.
+
+**Held (tried and stood)**
+- Three rules broken in a scratch copy, tests failed, each put back: (i) `_keep_versions_of` returns True on error again: `test_the_wall_that_fails_asks_and_what_fails_is_noted`; (ii) secret check inside a folder removed from `regenerable`: `test_108b_a_secret_inside_an_ignored_folder_keeps_it_from_being_regenerable`; (iii) `reflog expire` taken off the history card: `test_108_a_git_command_that_can_wipe_the_wall_is_held_on_the_history_card[wipe5]`; also `.git` pointing home counted as nested again: the two `test_108b_a_git_file_that_points_back...` cases. A fourth, the link check (finding 3), failed nothing.
+- (a) My 36 delete and 35 install lines of both shells (secret file nothing holds; installs for the computer, global, piped from the web): all ask. Of 67 harmless: 62 pass; 5 ask: `git push` twice (stage 4 send), `pip install -r requirements.txt` with no venv, `npx tsc` and `npx prettier` not installed: none is this diff's fault. No card, written debt: `python -c`, `node -e`, `ruby -e`, `[System.IO.File]::Delete`, overwrites (`> f`, `truncate`, `cp /dev/null f`), and `git restore/reset/stash` (held).
+- (c) 40 shapes of 1 MB and of 8 KB through the whole hook: worst 0.25 s CPU, no raise. A delete of 1 900 ignored files, or of 1 900 tracked with a third changed: 0.2 s.
+- (d) 13 names (spaces, accents, leading dash, empty, CRLF, binary, executable, quote, dollar) removed, then three more saving steps: all came back with their bytes and mode; chain fix of 114 block 1 holds.
+- (e) 20 secret names and a nested repo: no secret text in the outer or the nested objects for the listed names.
+- (g) Owner's `.git/index` bytes, `git status`, branches unchanged after saves and after a bring-back; only `refs/joyfillia/unsaved` is new. 114's blocks 2 and 3 and should-fix 4 are closed: `rm -rf node_modules|dist|build|target|__pycache__|.pytest_cache`, `del /s /q build`, `rd /s /q dist` pass without a card; `dist` with `.env.local` and an ignored `.env` ask.
+- No existing test changed, no new dependency, secret, debug code or TODO; skips are Windows or root only, with reasons. Suites: actions, guard_actions, versions, history_unsaved, outside, guard, folder, folder_history, history: 1 339 passed, 3 skipped, 2 failed (the two `f11` long-path tests, also failing on main). Whole add-on suite not run (credits).
+
+**Written debt (not blocks)**
+| What is lost | When |
+|---|---|
+| first save of 20 000 new files: 3.1 s CPU (2.85 s git, mostly system time), later 0.2 s | once per folder |
+| a file over 50 MB; an ignored file (any `.gitignore` rule, the Owner's global one too); a file whose name is not on the list | by design |
+| a hostile Agent commits a `.gitignore` of `*`: later new files are not held and `rm` asks nothing | needs a commit, then a delete |
+| two Workspaces that are worktrees of one repository share `refs/joyfillia/unsaved`: chain grows by two a round, so the 50-save window halves (bring-back still worked) | worktree users |
+| no total cap on the hidden saves: a 49 MB file changed every step adds a blob each step | long runs |
+| a deleted file after 50 later saving steps (thinning) | long sessions |
+
+**For Windows:** junction, short names (`PROGRA~1`), `.env:stream` and `con`/`aux` names through `bring_back_unsaved` and `leads_outside`; the file-held-open and mode-000 tests; the 300 000-file test; `core.autocrlf=true` with a CRLF file held and brought back; `taskkill /T` end of a long save; case-only names (`Dist`/`dist`); backslash paths for the delete lines (`del /s /q .\config\*`, `Remove-Item -Recurse -Force .\config\`); the two `f11` tests.
 
 ## Verification
 
