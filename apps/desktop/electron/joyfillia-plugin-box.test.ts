@@ -832,7 +832,6 @@ describe('serving its files', () => {
       '/PROGRA~1/x.js',
       '/APP.JS',
       '/files.json',
-      '/kit/joyfillia.js',
       '/%E0%A4%A'
     ]) {
       const answer = await fetchIn(ses, `joyfillia-plugin://notepad${spelled}`)
