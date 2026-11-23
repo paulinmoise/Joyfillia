@@ -723,3 +723,333 @@ def test_the_add_on_wraps_the_checks_when_it_loads(unwrapped):
 
     load_addon().register(Ctx())
     assert all(getattr(getattr(unwrapped, name), guard.LINT_WRAPPED, False) for name in guard.LINT_PARTS)
+
+
+# ── after the real-app round of 24 November: reads, and git at Low ────────────
+#
+# The round found a Low program could list the data folder and open its files (031 had shut writes only:
+# Windows lets Low read by default), and that git at Low refused a Workspace whose `.git` an elevated
+# program made ("dubious ownership"). These tests run on Windows only, on throwaway folders.
+
+_READ_AT_LOW = ("import os, sys\n"
+                "folder, file = sys.argv[1], sys.argv[2]\n"
+                "try:\n    os.listdir(folder); a = 'listed'\nexcept OSError:\n    a = 'refused'\n"
+                "try:\n    open(file, 'rb').close(); b = 'opened'\nexcept OSError:\n    b = 'refused'\n"
+                "print(a, b)\n")
+
+
+@windows_only
+def test_a_data_folder_open_to_low_reads_is_found_and_shut(plain_tmp):
+    data = plain_tmp / "data"
+    (data / "profiles").mkdir(parents=True)
+    (data / "config.yaml").write_text("made before the label\n")
+    assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(data), str(data / "config.yaml")).stdout.split() == ["listed", "opened"]
+    assert low.reads_shut(data) is False
+
+    assert low.shut_reads(data) is True
+
+    assert low.reads_shut(data) is True
+    assert "NR" in _label(data) and "NR" in _label(data / "config.yaml")
+    assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(data), str(data / "config.yaml")).stdout.split() == ["refused", "refused"]
+    # A file the engine replaces later, and a new one, are shut too (the label is inherited).
+    (data / "next.yaml").write_text("new\n")
+    os.replace(data / "next.yaml", data / "config.yaml")
+    (data / "profiles" / "fresh.txt").write_text("new\n")
+    assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(data / "profiles"), str(data / "config.yaml")).stdout.split() == ["refused", "refused"]
+    assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(data), str(data / "profiles" / "fresh.txt")).stdout.split() == ["refused", "refused"]
+    # The app's own level still reads it.
+    assert (data / "profiles" / "fresh.txt").read_text() == "new\n"
+
+
+@windows_only
+def test_a_file_with_its_own_label_open_to_low_is_found(plain_tmp):
+    data = plain_tmp / "data"
+    data.mkdir()
+    (data / "config.yaml").write_text("x\n")
+    assert low.shut_reads(data) is True
+    subprocess.run(["icacls", str(data / "config.yaml"), "/setintegritylevel", "medium"], check=True, capture_output=True)
+    assert low.reads_shut(data) is False
+
+
+@windows_only
+def test_the_data_folder_is_shut_before_a_key_agents_first_command(key_agent, plain_tmp, monkeypatch):
+    # A data folder with the folder's ordinary permissions: pytest's own are closed to Low already.
+    data = plain_tmp / "data"
+    home = data / "profiles" / "shema"
+    home.mkdir(parents=True)
+    monkeypatch.setattr(guard, "_home", lambda: home)
+    assert guard.brain_root(home) == data
+    assert low.reads_shut(data) is False
+    after = Next()
+
+    guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=after)
+
+    assert len(after.seen) == 1
+    assert low.reads_shut(data) is True
+
+
+def test_a_command_is_not_run_when_the_data_folder_stays_open_to_low(key_agent, monkeypatch):
+    monkeypatch.setattr(low, "reads_shut", lambda folder: False)
+    monkeypatch.setattr(low, "shut_reads", lambda folder: False)
+    after = Next()
+
+    result = guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=after)
+
+    assert after.seen == []
+    assert json.loads(result) == {"error": low.DATA_FOLDER_OPEN}
+
+
+def test_a_failed_check_of_the_data_folder_does_not_run_the_command(key_agent, monkeypatch):
+    def broken(folder):
+        raise OSError("cannot look")
+
+    monkeypatch.setattr(low, "reads_shut", broken)
+    after = Next()
+
+    result = guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=after)
+
+    assert after.seen == []
+    assert json.loads(result) == {"error": low.NOT_RUN}
+
+
+def _repository(base: Path, owner: str) -> Path:
+    repo = base / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True, capture_output=True)
+    (repo / "work.txt").write_text("x\n")
+    subprocess.run(["icacls", str(repo / ".git"), "/setowner", owner, "/T", "/C", "/Q"], check=False, capture_output=True)
+    # icacls says 0 even when it changed nothing: look at the owner itself.
+    if low._owner_sid(repo / ".git") != owner.lstrip("*"):
+        pytest.skip("setting the owner of .git needs an elevated window")
+    return repo
+
+
+GIT = shutil.which("git") if WINDOWS else None
+
+
+@windows_only
+@pytest.mark.skipif(not GIT, reason="needs git")
+def test_git_at_low_works_in_a_repository_an_elevated_program_made(plain_tmp):
+    repo = _repository(plain_tmp, "*S-1-5-32-544")  # BUILTIN\Administrators, as an elevated window makes it
+
+    plain = subprocess.run([GIT, "-c", "safe.directory=", "status", "--short"], check=False, cwd=repo, capture_output=True, text=True)
+    done = _low(GIT, "status", "--short", cwd=repo)
+
+    assert done.returncode == 0, done.stderr[-300:]
+    assert "work.txt" in done.stdout
+    assert "dubious" not in done.stderr
+    assert plain.returncode == 0  # the app's own level was never refused
+
+
+@windows_only
+@pytest.mark.skipif(not GIT, reason="needs git")
+def test_git_at_low_still_refuses_a_repository_of_another_account(plain_tmp, monkeypatch):
+    """Only a repository of the Owner or of his Administrators is trusted. Making one owned by another
+    account needs a right Windows will not switch on inside this test, so the owner is stood in for."""
+    repo = plain_tmp / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True, capture_output=True)
+    monkeypatch.setattr(low, "_owner_sid", lambda path: "S-1-5-18")  # SYSTEM: neither the Owner nor his Administrators
+    monkeypatch.chdir(repo)
+    for name in [name for name in os.environ if name.startswith("GIT_CONFIG_")]:
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "0")
+
+    low._trust_own_repository()
+
+    assert os.environ["GIT_CONFIG_COUNT"] == "0"
+    assert not [name for name in os.environ if name.startswith("GIT_CONFIG_KEY_")]
+
+
+@windows_only
+@pytest.mark.skipif(not GIT, reason="needs git")
+def test_the_trust_is_for_that_one_repository_only(plain_tmp):
+    repo = _repository(plain_tmp, "*S-1-5-32-544")
+    probe = ("import json, os; n = int(os.environ.get('GIT_CONFIG_COUNT') or 0); "
+             "print(json.dumps([[os.environ[f'GIT_CONFIG_KEY_{i}'], os.environ[f'GIT_CONFIG_VALUE_{i}']] for i in range(n)]))")
+    before = json.loads(subprocess.run([PYTHON, "-I", "-c", probe], check=True, cwd=repo, capture_output=True, text=True).stdout)
+
+    after = json.loads(_low(PYTHON, "-I", "-c", probe, cwd=repo).stdout)
+
+    # The settings already there are kept; one is added, for this repository's exact path.
+    assert after == [*before, ["safe.directory", low.posix(repo)]]
+
+
+def test_a_command_waits_while_a_large_data_folder_is_shut(key_agent, monkeypatch):
+    """The first label of a real data folder walks every file in it (27 minutes on the real one): the command
+    is refused in words meanwhile, and runs once the folder is shut."""
+    import threading
+
+    shut, release = {"done": False}, threading.Event()
+
+    def slow(folder):
+        release.wait(30)
+        shut["done"] = True
+        return True
+
+    monkeypatch.setattr(low, "reads_shut", lambda folder: shut["done"])
+    monkeypatch.setattr(low, "shut_reads", slow)
+    monkeypatch.setattr(low, "SHUT_WAIT", 0.2)
+    after = Next()
+
+    first = guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=after)
+    again = guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=after)
+    release.set()
+    for _ in range(100):
+        if shut["done"]:
+            break
+        threading.Event().wait(0.05)
+    last = guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=after)
+
+    assert json.loads(first) == {"error": low.DATA_FOLDER_SHUTTING}
+    assert json.loads(again) == {"error": low.DATA_FOLDER_SHUTTING}
+    assert len(after.seen) == 1 and json.loads(last)["exit_code"] == 0
+
+
+# ── after review 118: every entry of the data folder, fail closed, and Agents keep their tools ──────────
+#
+# A file or folder moved into the data folder keeps the label it had, so every top-level entry is opened
+# from Low, not four names. The engine's tools store (`<data folder>/tools`) holds programs and no secret:
+# it is left readable from Low (ruling of 24 November), except the names in it that can hold an index
+# password. The exception is that one exact folder; a link or junction there is shut like the rest.
+
+
+def _tools_python(data: Path) -> Path:
+    """A copy of this Python, the program, its DLLs and its library, in the data folder's tools store."""
+    base, store = Path(sys.base_prefix), data / "tools" / "python"
+    store.mkdir(parents=True)
+    for item in base.iterdir():
+        if item.is_file() and item.suffix.lower() in (".exe", ".dll"):
+            shutil.copy2(item, store / item.name)
+    shutil.copytree(base / "DLLs", store / "DLLs")
+    shutil.copytree(base / "Lib", store / "Lib", ignore=shutil.ignore_patterns(
+        "site-packages", "test", "tests", "idlelib", "tkinter", "turtledemo", "ensurepip", "__pycache__"))
+    return store / "python.exe"
+
+
+def _hold(path: Path) -> int:
+    """Open `path` with no sharing, so any other open of it fails with a sharing violation."""
+    import ctypes
+    from ctypes import wintypes as w
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, ctypes.c_void_p, w.DWORD, w.DWORD, w.HANDLE]
+    kernel32.CreateFileW.restype = w.HANDLE
+    handle = kernel32.CreateFileW(str(path), 0x80000000, 0, None, 3, 0, None)  # GENERIC_READ, no sharing
+    assert handle not in (None, w.HANDLE(-1).value), ctypes.get_last_error()
+    return handle
+
+
+def _let_go(handle: int) -> None:
+    import ctypes
+
+    ctypes.WinDLL("kernel32").CloseHandle(ctypes.c_void_p(handle))
+
+
+@windows_only
+def test_a_file_or_folder_moved_into_the_data_folder_is_found_and_shut(plain_tmp):
+    data = plain_tmp / "data"
+    data.mkdir()
+    (data / "config.yaml").write_text("x\n")
+    assert low.shut_reads(data) is True
+    (plain_tmp / "dirc").mkdir()
+    (plain_tmp / "dirc" / "sec.json").write_text("x\n")
+    (plain_tmp / "state_b.db").write_text("x\n")
+    os.replace(plain_tmp / "dirc", data / "dirc")  # a move keeps the label it had
+    os.replace(plain_tmp / "state_b.db", data / "state_b.db")
+    assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(data / "dirc"), str(data / "state_b.db")).stdout.split() == ["listed", "opened"]
+
+    assert low.reads_shut(data) is False
+    assert low.shut_reads(data) is True
+
+    assert low.reads_shut(data) is True
+    assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(data / "dirc"), str(data / "dirc" / "sec.json")).stdout.split() == ["refused", "refused"]
+    assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(data), str(data / "state_b.db")).stdout.split() == ["refused", "refused"]
+
+
+@windows_only
+def test_an_entry_low_cannot_open_for_another_reason_counts_as_open(plain_tmp):
+    """Only "access is denied" is a refusal. A file moved in and held open with no sharing gives a sharing
+    violation instead: the read is not known to be refused, so the folder counts as still open."""
+    data = plain_tmp / "data"
+    data.mkdir()
+    assert low.shut_reads(data) is True
+    (plain_tmp / "held.db").write_text("x\n")
+    os.replace(plain_tmp / "held.db", data / "held.db")
+    handle = _hold(data / "held.db")
+    try:
+        assert low.reads_shut(data) is False
+    finally:
+        _let_go(handle)
+
+
+@windows_only
+def test_a_low_program_runs_the_tools_stores_python_and_still_cannot_read_the_keys(plain_tmp):
+    data = plain_tmp / "data"
+    (data / "joybot").mkdir(parents=True)
+    (data / ".env").write_text("KEY=x\n")
+    (data / "joybot" / "brain.db").write_text("x\n")
+    python = _tools_python(data)
+    assert low.shut_reads(data) is True
+    (plain_tmp / "moved.db").write_text("x\n")
+    os.replace(plain_tmp / "moved.db", data / "moved.db")
+    assert low.shut_reads(data) is True
+    probe = ("import json, os, sys\nprint(sys.version.split()[0], json.__file__)\n"
+             "for p in sys.argv[1:]:\n    try:\n        os.listdir(p) if os.path.isdir(p) else open(p, 'rb').close(); print('opened')\n"
+             "    except OSError:\n        print('refused')\n")
+
+    done = _low(str(python), "-I", "-c", probe, str(data), str(data / ".env"), str(data / "joybot" / "brain.db"), str(data / "moved.db"))
+
+    version, library, *reads = done.stdout.split()
+    assert version == sys.version.split()[0], done.stderr[-300:]
+    assert library.lower().startswith(str(python.parent).lower())  # its own library, read from the tools store
+    assert reads == ["refused", "refused", "refused", "refused"]
+
+
+@windows_only
+def test_a_pip_or_npm_config_in_the_tools_store_is_shut(plain_tmp):
+    data = plain_tmp / "data"
+    (data / "tools" / "python").mkdir(parents=True)
+    (data / "tools" / "node" / "etc").mkdir(parents=True)
+    (data / "tools" / "python" / "pip.ini").write_text("[global]\nindex-url = https://user:secret@example.invalid/simple\n")
+    (data / "tools" / "node" / "etc" / "npmrc").write_text("//example.invalid/:_authToken=secret\n")
+    (data / "tools" / "python" / "readme.txt").write_text("x\n")
+
+    assert low.shut_reads(data) is True
+
+    assert low.reads_shut(data) is True
+    tools = data / "tools"
+    assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(tools / "python"), str(tools / "python" / "readme.txt")).stdout.split() == ["listed", "opened"]
+    assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(tools), str(tools / "python" / "pip.ini")).stdout.split() == ["listed", "refused"]
+    assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(tools / "node"), str(tools / "node" / "etc" / "npmrc")).stdout.split() == ["listed", "refused"]
+
+
+@windows_only
+def test_a_tools_store_shut_by_the_first_walk_is_opened_again(plain_tmp):
+    """031's first label walked the whole data folder, the tools store with it."""
+    data = plain_tmp / "data"
+    (data / "tools" / "python").mkdir(parents=True)
+    (data / "tools" / "python" / "readme.txt").write_text("x\n")
+    (data / ".env").write_text("KEY=x\n")
+    assert low._label(data, shut=True, walk=True) is True
+    assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(data / "tools"), str(data / "tools" / "python" / "readme.txt")).stdout.split() == ["refused", "refused"]
+
+    assert low.shut_reads(data) is True
+
+    assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(data / "tools"), str(data / "tools" / "python" / "readme.txt")).stdout.split() == ["listed", "opened"]
+    assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(data), str(data / ".env")).stdout.split() == ["refused", "refused"]
+
+
+@windows_only
+def test_a_junction_at_the_tools_path_opens_nothing(plain_tmp):
+    data = plain_tmp / "data"
+    (data / "keys").mkdir(parents=True)
+    (data / "keys" / "key.txt").write_text("secret\n")
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(data / "tools"), str(data / "keys")], check=True, capture_output=True)
+
+    assert low.shut_reads(data) is True
+
+    assert low.reads_shut(data) is True
+    assert low._tools_store(data) is None
+    assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(data / "tools"), str(data / "tools" / "key.txt")).stdout.split() == ["refused", "refused"]
+    assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(data / "keys"), str(data / "keys" / "key.txt")).stdout.split() == ["refused", "refused"]

@@ -915,6 +915,14 @@ def low_terminal(**kwargs: Any) -> Any:
         if not low_rules.shell_ready():
             low_rules.prepare_shell()
             return _not_run(low_rules.SHELL_NOT_READY)
+        # A Low program must not read the data folder, where the keys are (after the real-app round of
+        # 24 November): shut it when it is open, and run nothing until it is shut.
+        if not low_rules.reads_shut(root):
+            done = low_rules.shut_reads_soon(root)
+            if done is None:
+                return _not_run(low_rules.DATA_FOLDER_SHUTTING)
+            if not done or not low_rules.reads_shut(root):
+                return _not_run(low_rules.DATA_FOLDER_OPEN)
         own = low_rules.low_home(_agent())
         (own / "tmp").mkdir(parents=True, exist_ok=True)
         command = low_rules.rewrite(
