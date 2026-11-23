@@ -43,7 +43,25 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 ## Report
 
-(The reviewer writes this.)
+**Verdict: block.** One rule the notice exists for is not kept; the fix is small. Reviewed `origin/main...edb424eef4`. Opus 5.5, medium, cloud, Linux.
+
+**Findings**
+1. **Blocks: a notice that switches Codex off leaves every Agent already on the plan thinking on it.** `guard.py:456-468` (`before_turn`, then `_plan_run` at 562): a turn on the plan never asks `plan.off`. The Owner's switch kept this rule by moving everyone to a key (`plugin_api.py:1227`, `_everyone_to_key`). A notice must not write settings, so nothing moves them, and `_plan_run` lets the turn through. Also `/plans` still says `new_agents: "plan"` (`plugin_api.py:1111`). Who gains: the vendor said no and the Company keeps using its plan. No attacker is needed; it is a fail-open. The tests miss it because test 465 checks only that no *new* Agent is put on the plan. Smallest fix: at the start of `_plan_run`, `found = plan_rules.off(books, plan_rules.CODEX)`; if it is not None, return `found.sentence`, and on an exception refuse with the "cannot read" sentence. Add a test: an Agent on the plan, then a signed Codex notice, then `before_turn`, which must block with the sentence. Have `/plans` report `new_agents` as `key` while `plan.off(CODEX)` holds.
+2. **Should fix: there is no test for the race between two reads.** `online.py` `read_notice.work` keeps the higher serial when two processes read at once. `signing.commit` and this write are separate transactions. I replaced the check with `newer = False` and all 141 tests passed. Without the check, an older notice could overwrite a newer "off" and switch the program back on. Add a test that writes serial N+1 into `online.notices` between `signing.check` and `store.write`, then asserts it stays.
+3. **Should fix: once the kept value cannot be read, every program stays off with no way out.** `plan.off_by_notice` returns off, the Owner cannot switch anything on (409), and only a notice with a *higher* serial mends the value. If the service answers "no notice", nothing ever mends it. Anything that can write the store's `settings` table can stop all plan work this way. An Agent behind the existing wall cannot write the store, and a full disk cannot tear a SQLite row. The Owner is told in plain words ("cannot read what its online service switched off"), but nothing tells them what to do. Smallest fix: on `none` from the service, or from an Owner's door, clear only a value that cannot be read; never clear one that can. At least give the sentence a next step.
+4. **Note: an older add-on that reads a kept list naming a program it does not know switches everything off** (after a downgrade, or once a later version adds a program). `held_programs_off` refuses the whole list. Better: keep the known names and ignore unknown ones only in the *kept* value, which was already trusted when it was written.
+5. **Note: no test covers the briefing reader.** I reverted `__init__.py:173` to the Owner's switch and all 69 notice tests still passed.
+6. **Note, today's problem only half solved:** nothing calls `POST /online/notices/read`, so in the real app no notice is ever read. The builder states this under "Not done", and the app's caller needs a brief.
+
+**Three rules I broke (each restored with `git checkout`)**
+- Allowing extra fields in a notice (`_notice_names`): 9 failures, `test_a_notice_that_tries_to_switch_on_or_carry_anything_else_changes_nothing[*]`.
+- Removing the 409 on switch-on: `test_the_page_says_a_program_is_off_and_why_and_the_owner_cannot_switch_it_on`.
+- An unreadable kept value failing open: 8 failures, `test_a_held_value_that_cannot_be_fully_read_switches_every_program_off[*]`.
+- Two more: the guard reader reverted was caught (`test_no_hand_off_starts_to_a_program_a_notice_switched_off`). The serial race (finding 2) and the briefing reader (finding 5) were not caught.
+
+**What held:** `accept` refuses unknown fields, unknown programs and bad types before the serial is remembered. The notice key is checked per purpose, so a Pro token is refused. Replay and expiry are refused by `signing.check`, and an equal serial is idempotent. No text from a notice reaches an Agent, a card or a door (fixed sentences in `plan.py`; the door returns only `outcome`). A notice never writes `plan_off:*`. The request carries only `Joyfillia-Version` and no token. Reads are rate-limited in the store, with the try recorded before the call, and a door call with `start=true` reaches the service at most once an hour. A store that cannot be asked fails closed. Every addon reader of `off_key` now goes through `plan.off`: the only remaining use is the Owner's write. No test, CI file or dependency changed, and there is no secret, TODO or debug code. The engine check prints nothing. Tests: `test_online_notices` and `test_plan` 141 passed; guard, handoff, provider, plan_usage, signing* and online* 480 passed. I did not run the whole suite.
+
+**For Windows:** none specific. The phase touches no paths or commands. Running the whole add-on suite on Windows once after fix 1 is enough.
 
 ## Verification
 
