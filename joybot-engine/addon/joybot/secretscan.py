@@ -161,7 +161,8 @@ _SHAPES: tuple[tuple[str, re.Pattern[bytes]], ...] = tuple(
     )
 )
 _RANK = {"sign-in": 0, "jwt": 1, "key": 2, "password": 3}
-_DOT_JWT = re.compile(rb"(?<=[A-Za-z0-9_\-]{11})\.eyJ[A-Za-z0-9_\-]{8}")  # enough letters on both sides
+_DOT_JWT = re.compile(rb"\.eyJ[A-Za-z0-9_\-]{8}")  # starts with its own letters: one fast search
+_ELEVEN = re.compile(rb"[A-Za-z0-9_\-]{11}")
 _JWT_HEAD = re.compile(rb"[A-Za-z0-9_\-]{0,4096}+")
 _JWT_REST = re.compile(rb"eyJ" + _T + rb"{8,}+\." + _T + rb"{8,}+")
 _BOT_DIGITS = re.compile(rb"\d{8,10}\Z")
@@ -174,6 +175,8 @@ def _jwts(data: bytes, room: int) -> Iterable[tuple[int, int]]:
         if room <= 0:
             return
         start = dot.start()
+        if start < 11 or not _ELEVEN.fullmatch(data, start - 11, start):
+            continue  # too few letters before the dot for a JWT's first part
         window = 32
         while True:  # the run of letters before the dot, read backwards; the window grows only with the run
             head = _JWT_HEAD.match(data[max(0, start - window):start][::-1])
@@ -225,7 +228,7 @@ def _shapes(data: bytes) -> tuple[list[tuple[int, int, str]], bool]:
 _WORD = rb"(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_\-]?key|private[_\-]?key|access[_\-]?key|auth|credentials?)"
 _NAMED = re.compile(
     # a secret's name, found by its word in the lowered bytes, then what it is given: "quoted" or bare
-    _WORD + rb"[a-z0-9_\-.]{0,64}+(?P<close>[\"']?)(?P<sep>[ \t]{0,16}+(?:=>|=|:)[ \t]{0,16}+)"
+    _WORD + rb"[a-z0-9_\-.]{0,32}+(?P<close>[\"']?)(?P<sep>[ \t]{0,16}+(?:=>|=|:)[ \t]{0,16}+)"
     rb"(?:[\"'`](?P<quoted>[^\"'`\s]{6,200}+)[\"'`]|(?P<bare>[^\s#;\"'`][^\s#;]{3,}+))"
 )
 _LINE_START = re.compile(rb"[ \t]{0,32}(?:export[ \t]+|set[ \t]+|\$env:)?[\"']?[A-Za-z0-9_\-.]{0,64}")
