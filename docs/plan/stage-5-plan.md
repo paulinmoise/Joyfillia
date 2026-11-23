@@ -237,26 +237,32 @@ The design's "How it is known to be done", each on the real app. The Owner's own
 
 ## The order and who builds
 
-```
-day one:  1   3   4   5   6   14          (and the drawings JF-17 to JF-21)
-           \   \   \   \   \
-            2   \   \   \   12b (after 6 and JF-21)
-           / \   \   \   12a (after 5 and JF-17)
-          7   8   \   \
-          |   |    10a (after 2, 4)
-          9   |    10b (after 4, 9, 10a, JF-18, JF-19)
-              |      \
-              13      11a, 11b (after 4, 10b)
-          (after 2, 3, 8)
-                        15 (after the Owner's yes, 3, 6)
-                          \
-                           16 (after 15, 10b, 12a)
-                             \
-                              17
-```
+| Phase | Waits on | Wave |
+|---|---|---|
+| 1. Measuring | 031 on `main` | day one |
+| 3. Spending, deleting, installing | nothing | day one |
+| 4. The rules for apps | nothing | day one |
+| 5. The Inbox's record | nothing | day one |
+| 6. The rules for Loops | nothing (3 joins at merge) | day one |
+| 14. Ask for a review | nothing | day one |
+| The drawings JF-17 to JF-21 | nothing | day one |
+| 2. The Vault | 1, 031 | second |
+| 10a. Mail | 2, 4 | third |
+| 12a. The Inbox on screen | 5, JF-17 | second |
+| 12b. Loops on screen | 6, JF-21 | second |
+| 7. Keys moved into the Vault | 1, 2, 031 | third |
+| 8. A secret by name | 2, 031 | third |
+| 9. The Vault on screen | 2, JF-20 (its last card: 7) | third |
+| 10b. Connected apps on screen | 4, 9, 10a, JF-18, JF-19 | fourth |
+| 11a. The chip and `@` | 4, 10b | fifth |
+| 11b. Found on this computer | 4 (its card: 10b) | fifth |
+| 13. Joyfillia's browser | 2, 3, 8, 031 (its rules' screen: 10b) | fourth |
+| 15. The five checks | the Owner's yes to the driver, 3, 6, 031 | last |
+| 16. The computer | 15 passed, 10b, 12a | last |
+| 17. The end of the stage | every phase | last |
 
 - **Start together on day one:** phases 1, 3, 4, 5, 6 and 14, and the five drawings. That is six builders: within the Owner's standing eight. Phase 1 needs 031 on `main`; if 031 is not merged that day, phase 1 starts the day it is, and the other five go ahead.
-- **Second wave:** 2 (after 1), 10a (after 2 and 4), 12a and 12b (after their drawings).
-- **Third wave:** 7, 8, 9, 10b. **Fourth:** 11a, 11b, 13. **Last:** 15, 16, 17.
+- **Second wave:** 2 (after 1), 12a and 12b (after their drawings).
+- **Third wave:** 7, 8, 9, 10a. **Fourth:** 10b, 13. **Fifth:** 11a, 11b. **Last:** 15, 16, 17. Phase 11b's module can start in the second wave beside 4's merge; only its card waits.
 - **One user of the real app at a time.** Proofs on the real app are queued by the orchestrator; a builder tells it before one, and checks Approvals is empty before any engine restart.
 - **Shared files** (`guard.py`, `store.py`, `plugin_api.py`, `plugin.tsx`, `shell/Sidebar.tsx`, `VERSION`) are merged in the order phases finish; each phase changes them by a few lines only, as said under "Where the code goes".
