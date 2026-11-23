@@ -80,7 +80,22 @@ Risk: the TS part needs Node 26 and pnpm 12 (fetched into `/tmp`, not the repo);
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Commits.** This branch: `d15bd9a272` (add-on: `plugin_door.py`, store step, routes, `checked_id`, VERSION 78), `b7dc2e12c4` + `3cf65a3f1f` (the kit, not yet wired). **Waiting for a yes**, on `room/112-stage-6-the-door-and-the-data-builde-992h-box` (this branch plus 3 commits): `d7c4ffaa09` + `3b80f74d9f` wire the box (door key in each call, `actions.answer` to the answer route, paused told at start with retries, a draft's close drops its data, `/kit/joyfillia.js` served, `kit.*` answered in the main process); `6716874a1d` removes one line of phase 1's test, which listed `/kit/joyfillia.js` among refused paths. An existing test changes, so I stopped there (brief: ask first). Every other existing box test is unchanged and passes: a call goes without `key` when the box cannot read one, and the add-on refuses it.
+
+**Checks, seen in this session.** `pytest test_plugin_door.py`: `114 passed in 8.90s`. Each of these is refused with a sentence and changes nothing (the store's rows are checked after): another plugin's data, another Workspace, an unknown verb, a body that is not the shape, one over the cap. A call without the door key gets 403 on all four key routes, with or without a sign-in header. Nine mutations of the rules (key, draft table, frame, numeric ids, 20 MB, rate, shape, answer by another, 8,000 cut) each turned tests red. The kit and box vitest: `77 passed` on the `-box` branch, `69 passed` here. Whole add-on suite: mine `20 failed, 4084 passed, 76 skipped`; `origin/main` in `/tmp` `18 failed, 3972 passed`. The 15 shared failures are junction, `cmd` and Windows-path tests. The 8 that differ are git `history_copies`/`team_api`/`history_online` tests; rerun 3 to 8 times each, every one also fails on main. None is mine. Typecheck: exit 0 (it needed `NODE_OPTIONS=--max-old-space-size=8192`; the default heap ran out). Lint: 0 errors, none of the 381 warnings in my files. `vitest --project ui src/plugins/joybot`: `1349 passed`. The engine diff prints nothing.
+
+**The interface for phases 4, 6, 8a and 9** (`plugin_door.py`): `Stamp(plugin, workspace, draft)`; `Door(store, home).put(stamp, action, input, manifest=None) -> call`, `.wait(call) -> {"output"}|{"error"}` (still the plugin's words) or `NoAnswer`; `frame(plugin_id, value)`, the only way a plugin's words reach an Agent; `fit_input(action, input)` for the guard; `shape_answer`; `Door.call(stamp, verb, input_json)`; `PAUSED`. In `joyfillia.js`: `data.get/set/list/remove`, `actions.on`, `kit.qr`, `kit.icons`. Later verbs (`files.*`, `checkout`, `look`) go in `_VERBS` and the kit script. The door answers 200 with `{ok, value|error}`, because `callAddon` loses a 4xx's words.
+
+**Two questions answered.** Today's problem: the door, the data and the kit exist, behind the key. Next change: each rule has one owner (`plugin_door.py`, `joyfillia-plugin-kit.ts`), and the shelf's id rule now matches the box's.
+
+**Not done.**
+1. On the real app (Windows only): the fixture's door call for another id's data, and whether the `hermesDesktop` bridge can read `.door-key`. Not run.
+2. Packaged icons: `@tabler/icons` is not a direct dependency of `apps/desktop`. Under pnpm the kit reaches it at run time through `@tabler/icons-react` (dev and tests). The bundle ships no `node_modules`, so a packaged app answers `kit.icons` with nothing (no error). Fix: declare `"@tabler/icons": "3.49.0"` in `apps/desktop/package.json` (same version, already in the lock file, MIT) and import its two JSON files. That is a package and lock file change, so it needs the Owner's yes.
+3. No Windows-only tests were added.
+
+**Debt (known issues).** A draft's data left after a crash stays until its box next closes. Phase 6, which opens draft boxes, should drop it when one opens.
+
+**Surprising.** The box's first test listed `/kit/joyfillia.js` as refused, as a placeholder for this phase. pnpm 12.15.0 and Node 26 were fetched into `/tmp` (not the repo) for the install, which took 16 s. A Low-level process can read `.door-key` the way it can read the sign-in (design: accepted). But `_below_medium` refuses its calls on Windows, so the key alone gets it nothing.
 
 ## Verification
 
