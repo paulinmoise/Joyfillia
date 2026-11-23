@@ -65,7 +65,27 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+**The two formats, side by side.** `signing.py` (stays, reviewed) against the contract and stand-in (moves):
+
+| | `signing.py` (the one format) | `v1.md` and the stand-in today |
+|---|---|---|
+| A signed thing | one line, `<key id>.<payload>.<signature>` | a JSON object `{key_id, payload, signature}` |
+| Encoding | base64url, no padding, the one canonical form | base64 with padding |
+| Payload | exactly `{purpose, key, serial, ends, body}` | `{purpose, key_id, serial, issued_at, expires_at, …}`, the purpose's fields flat beside them |
+| End date | `ends`, ISO 8601 with a zone | `expires_at`, whole seconds |
+| Keys handed | `{"pro": [{"id", "key"}], …}`, `key` base64url of the 32 bytes | `{"pro": [{"key_id", "public_key", "algorithm"}], …}`, base64 |
+
+**What moves.** Only the contract and the stand-in. `pro_token`, `notice` and `signed` become the line (a string). `issued_at` and each purpose's fields go into `body`; times in `body` stay whole seconds, the contract's own rule, so only `ends` is ISO 8601 (it is `signing.py`'s). `public-keys.json` is written in exactly the shape of `JOYFILLIA_PUBLIC_KEYS`, so a test hands its text as the app would. The stand-in keeps its own small signer and reader written from `v1.md` (it stands for the service and does not import the add-on); the whole-way tests prove the two agree.
+
+**Where the plan is silent, decided here:**
+
+- **Store packages are signed when served, not at admission.** `signing.py` keeps one high-water serial per purpose and says the service must sign when it serves; a package signed at admission and served later would be refused after a newer one. The stand-in does what `signing.py` requires.
+- **The keys from `online.py`.** `online.handed()` refuses when the flag or the address is missing, but a Pro token must be checked with no connection, and with no address handed. So `online.py` gets `handed_keys_text()`: the same source refusal (`.env` and the loader's other layers, any of the four values), then the keys' text or `None`. `handed()` uses it for `keys_text`, so the rule is written once. `signing.handed_keys()` calls it and drops its own `.env` reader. An `online.Problem` with code `env` becomes `Refused("env")` with `signing.py`'s sentence naming the value and where (`online` adds `name` and `where` to that problem's `extra`); anything else that goes wrong is a refusal too. Stricter than today: a `.env` naming any of the four, or another layer of the loader naming one, now refuses everything signed.
+- **Existing tests.** `test_signing.py` and `test_online.py` stay as they are. In `test_contract.py`, four places read the old format: the `verify()` helper, the one-byte edit, the 30- and 7-day arithmetic, and the key field's name. They must change to read the line (the ruling's own cost: "the contract's tests are rewritten once more"); what each one claims stays.
+
+**Order of slices (each test seen failing first):** whole-way tests in `test_signing.py` (pro, notice, store; a token for another purpose; a changed byte; an ended date; a serial seen before; an unknown key id) → the stand-in's signer, keys file and store-at-serve → `test_contract.py`'s helpers and `v1.md` → `online.handed_keys_text()` and `signing.py` taking it (a test: another layer naming the keys refuses `check`) → `VERSION` 70.
+
+**The check:** the brief's "Done when", as written.
 
 ## Report
 
