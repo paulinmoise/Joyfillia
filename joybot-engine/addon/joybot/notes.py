@@ -173,7 +173,7 @@ def who_label(memory: Memory, names: Mapping[str, str]) -> str:
     if memory.stated_by_owner:
         return "The Owner corrected" if memory.edited_at else "The Owner said"
     if memory.source_kind == "folder":
-        return "Taken from the folder" if memory.recorded_by == FROM_FOLDER else "Changed in the folder"
+        return "Changed in the folder" if memory.edited_at else "Taken from the folder"
     noted = f"{_name(memory.recorded_by, names)} noted"
     return f"{noted}, as said by the Owner" if memory.owner_reported else noted
 
@@ -572,6 +572,21 @@ def _read(store: BrainStore, notes: Notes, name: str, record: _Record | None, da
     readable = page is not None
     shown: list[tuple[str, str]] = []
     steps: list[tuple] = []
+    matcher = difflib.SequenceMatcher(None, [sign for _, sign in old], [_line_digest(kept) for kept in new], autojunk=False)
+    blocks = [block for block in matcher.get_opcodes() if block[0] != "equal"]
+
+    # A line whose words are a Memory's of this Workspace is that Memory, wherever it now stands: moving,
+    # reordering or copying a line never changes who a Memory is by. On this page first, then the oldest.
+    by_words: dict[str, Memory] = {}
+    for memory in sorted(store.in_workspace(notes.workspace.id), key=lambda m: (m.id not in current, m.id)):
+        by_words.setdefault(" ".join(memory.text.split()), memory)
+    known: dict[int, Memory] = {}
+    for _, _, _, j1, j2 in blocks:
+        for at in range(j1, j2):
+            words = _words(new[at], None, names)
+            if words is not None and words in by_words:
+                known[at] = by_words[words]
+    present = {memory.id for memory in known.values()}
 
     def add(raw: str) -> None:
         nonlocal readable
@@ -582,11 +597,16 @@ def _read(store: BrainStore, notes: Notes, name: str, record: _Record | None, da
             steps.append(("add", words))
         shown.append(("", words if words is not None else raw))
 
-    matcher = difflib.SequenceMatcher(None, [sign for _, sign in old], [_line_digest(kept) for kept in new], autojunk=False)
-    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
-        if tag == "equal":
+    for tag, i1, i2, j1, j2 in blocks:
+        for at in range(j1, j2):
+            if at in known and known[at].id not in current and page is not None:
+                steps.append(("page", known[at]))  # brought here from another page: it moves, as it is
+                shown.append((known[at].text, known[at].text))
+        gone = [(ident, sign) for ident, sign in old[i1:i2] if ident not in present]
+        came = [new[at] for at in range(j1, j2) if at not in known]
+        if not gone and not came:
             continue
-        gone, came = old[i1:i2], new[j1:j2]
+        tag = "replace" if gone and came else ("delete" if gone else "insert")
         if tag == "replace" and all(ident is None and sign == empty for ident, sign in gone):
             gone, tag = (), "insert"  # new lines in place of "Nothing on this page yet."
         memories = [memory_of(ident, sign) for ident, sign in gone]
@@ -618,7 +638,7 @@ def _read(store: BrainStore, notes: Notes, name: str, record: _Record | None, da
                 shown.append((memory.text, ""))
         for raw in came:
             add(raw)
-    return Change(name, page, digest, moment, readable, tuple(shown), tuple(steps) if readable else ())
+    return Change(name, page, digest, moment, readable, tuple(shown), tuple(dict.fromkeys(steps)) if readable else ())
 
 
 def waiting(store: BrainStore, workspace_id: int) -> list[Change]:
@@ -627,7 +647,7 @@ def waiting(store: BrainStore, workspace_id: int) -> list[Change]:
     notes = notes_of(store, workspace_id)
     if notes.folder is None:
         return []
-    records = _records(store, workspace_id)
+    records = _adopt(store, notes)
     found = []
     for name in sorted(set(records) | set(notes.files)):
         there, data = _on_disk(notes.folder / name)
@@ -648,9 +668,36 @@ def _waiting_one(store: BrainStore, workspace_id: int, name: object) -> Change:
     raise LookupError("No change of that note is waiting.")
 
 
+def _adopt(store: BrainStore, notes: Notes) -> dict[str, _Record]:
+    """What is remembered of a Workspace's notes, after taking on a note written before this version
+    (nothing remembered of it) when, and only when, it is exactly what Joyfillia would write from the store
+    now. Any other such note is a change from another program, and waits."""
+    records = _records(store, notes.workspace.id)
+    if notes.folder is None:
+        return records
+    names = None
+    for page in notes.pages:
+        if page.file in records:
+            continue
+        data = notes.files[page.file].encode("utf-8")
+        if _on_disk(notes.folder / page.file)[1] == data:
+            names = _names(store) if names is None else names
+            _remember(store, notes.workspace.id, page.file, data, _shape(page, notes.files[page.file], names))
+            records[page.file] = _Record(_digest(data), None)
+    return _records(store, notes.workspace.id) if names is not None else records
+
+
+def fingerprint(text: object) -> str | None:
+    """The version of a file as the Files tool opened it: sent back with a save, so the save counts as the
+    Owner's hand only when what he opened is the very note Joyfillia wrote (`owner_writes`)."""
+    return _digest(text.encode("utf-8")) if isinstance(text, str) else None
+
+
 def _take_in(store: BrainStore, workspace_id: int, change: Change, *, by_the_owner: bool) -> None:
     for step in change.steps:
-        if step[0] == "delete":
+        if step[0] == "page":
+            store.set_page(step[1].id, change.page or "")
+        elif step[0] == "delete":
             store.delete(step[1].id)
         elif step[0] == "correct":
             if by_the_owner:
@@ -684,43 +731,51 @@ def put_back(store: BrainStore, workspace_id: int, name: object) -> list[str] | 
     return refresh(store, workspace_id, put_back=change.file)
 
 
-def _note_at(store: BrainStore, workspace_id: object, path: object) -> tuple[int, Path, str] | None:
-    """The Workspace, its notes folder and the name of the note Joyfillia wrote that `path` (from the
-    Workspace's folder) names, if it names one. None for every other file, a file of the Owner's own in the notes folder too."""
+def _note_at(store: BrainStore, workspace_id: object, path: object) -> tuple[Notes, _Record, str] | None:
+    """The notes of the Workspace, what is remembered of the note Joyfillia wrote that `path` (from the
+    Workspace's folder) names, and its name, if it names one. None for every other file, a file of the
+    Owner's own in the notes folder too."""
     if not isinstance(workspace_id, int) or not isinstance(path, str) or not path.strip():
         return None
-    workspace = next((w for w in store.workspaces() if w.id == workspace_id), None)
-    found = notes_folder(workspace.folder) if workspace is not None else None
-    if found is None:
+    try:
+        notes = notes_of(store, workspace_id)
+    except LookupError:
         return None
-    named = Path(workspace.folder) / path.strip()
-    if os.path.normcase(os.path.realpath(named.parent)) != os.path.normcase(os.path.realpath(found)):
+    if notes.folder is None:
         return None
-    for name in _records(store, workspace_id):
+    named = Path(notes.workspace.folder) / path.strip()
+    if os.path.normcase(os.path.realpath(named.parent)) != os.path.normcase(os.path.realpath(notes.folder)):
+        return None
+    for name, record in _adopt(store, notes).items():
         if os.path.normcase(name) == os.path.normcase(named.name):
-            return workspace_id, found, name
+            return notes, record, name
     return None
 
 
 @contextmanager
-def owner_writes(store: BrainStore, workspace_id: object, path: object) -> Iterator[None]:
-    """Around the Owner's own file door: a note he changes there counts at once as his hand. Only a note
-    that was as Joyfillia wrote it just before: one already changed by another program keeps waiting, so
-    his save never turns another program's lines into his own. A change that cannot be read whole waits."""
+def owner_writes(store: BrainStore, workspace_id: object, path: object, text: object, opened: object) -> Iterator[None]:
+    """Around the Owner's own file door: a note he changes there counts at once as his hand, read from
+    the words he sent (`text`), never from the file afterwards. Only when the version he opened (`opened`,
+    the `fingerprint` the door gave him) is the very note Joyfillia last wrote, by the store's own record:
+    a note another program changed, even changed back since, keeps waiting, so his save never turns a
+    program's lines into his own. And only when the file, after his save, is still byte for byte his words:
+    a program that writes in between makes it wait. A change that cannot be read whole waits."""
     note = _note_at(store, workspace_id, path)
-    if note is not None:
-        ident, found, name = note
-        if not _as_written(_records(store, ident).get(name), _on_disk(found / name)[1]):
-            note = None
+    his = text.encode("utf-8") if isinstance(text, str) else None
+    if note is not None and (his is None or not isinstance(opened, str) or opened != note[1].digest):
+        note = None
     yield
     if note is None:
         return
+    notes, record, name = note
     try:
-        change = next((c for c in waiting(store, ident) if c.file == name), None)
-        if change is None or not change.readable:
+        if _on_disk(notes.folder / name)[1] != his:
+            return  # written over in between: what is there now is not his words, and waits
+        change = _read(store, notes, name, record, his)
+        if not change.readable:
             return
-        _take_in(store, ident, change, by_the_owner=True)
-        refresh(store, ident, put_back=change.file)
+        _take_in(store, notes.workspace.id, change, by_the_owner=True)
+        refresh(store, notes.workspace.id, put_back=name)
     except Exception as error:
         note_problem(store.folder, agent=OWNER, operation="notes", error=error)
 

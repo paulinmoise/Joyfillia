@@ -522,7 +522,9 @@ def files_of_a_workspace(payload: dict = Body(...)) -> dict:
 def read_a_file(payload: dict = Body(...)) -> dict:
     """One file of a Workspace's folder, to read on screen."""
     with _store() as store, _refusals():
-        return _part("files").read_file(_folder_of(store, payload.get("workspace_id")), payload.get("path"))
+        answer = _part("files").read_file(_folder_of(store, payload.get("workspace_id")), payload.get("path"))
+        # Stage 4, phase 3: the version opened, sent back with a save (`notes.owner_writes`).
+        return {**answer, "opened": _part("notes").fingerprint(answer.get("text"))}
 
 
 @router.post("/folders/file/write")
@@ -537,9 +539,13 @@ def write_a_file(payload: dict = Body(...)) -> dict:
                 _part("versions").keep(_folder(), payload.get("workspace_id"), folder, str(Path(folder) / path.strip()))
             except Exception:
                 pass  # a version that cannot be kept must not stop the Owner's own change
-        # Stage 4, phase 3: a note Joyfillia wrote, changed here, counts at once as the Owner's own hand.
-        with _part("notes").owner_writes(store, payload.get("workspace_id"), path):
-            return _part("files").write_file(folder, path, payload.get("text"), new=payload.get("new") is True)
+        # Stage 4, phase 3: a note Joyfillia wrote, changed here, counts at once as the Owner's own hand,
+        # when the version he opened is the one Joyfillia wrote.
+        notes = _part("notes")
+        with notes.owner_writes(store, payload.get("workspace_id"), path, payload.get("text"), payload.get("opened")):
+            _part("files").write_file(folder, path, payload.get("text"), new=payload.get("new") is True)
+        answer = _part("files").read_file(folder, path)
+        return {**answer, "opened": notes.fingerprint(answer.get("text"))}
 
 
 @router.post("/folders/file/versions")

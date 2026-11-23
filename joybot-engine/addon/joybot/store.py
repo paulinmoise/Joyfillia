@@ -853,11 +853,13 @@ class BrainStore:
 
     def reword_from_folder(self, memory_id: int, text: str) -> Memory:
         """Words taken from a note changed outside Joyfillia, kept by the Owner: they replace the old, and
-        are nobody's own hand, the Owner's least of all (stage 4, phase 3)."""
+        are the folder's from now on, nobody's own hand: not the Owner's, not the Agent that first recorded
+        it, who never wrote them (stage 4, phase 3)."""
         text = _checked_text(text)
         self._change(
-            memory_id, "text = ?, stated_by_owner = 0, owner_reported = 0, source_kind = 'folder', edited_at = ?",
-            (text, self._now()),
+            memory_id,
+            "text = ?, recorded_by = ?, stated_by_owner = 0, owner_reported = 0, source_kind = 'folder', edited_at = ?",
+            (text, FROM_FOLDER, self._now()),
         )
         self._wipe_log()
         return self._existing(memory_id)
