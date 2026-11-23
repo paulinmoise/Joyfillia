@@ -42,7 +42,30 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 ## Report
 
-(The worker writes this.)
+**Verdict: block** (two blocks, the brief's own list; both fixes are small). Reviewed `2c13e6f92d..0f343fc099` (125's own commits) at Opus 5.5, high; read 121's `plugins/api.ts`.
+
+**Blocks**
+1. `shell/Bar.tsx:182-196`: `<OutOfSightBoxes />` is drawn on every page, but `<PluginsButton>` (dot, menu, Stop) only inside `{tools && …}`, which `Sidebar.tsx:238` gives only while a conversation is the page. Attacker: an Agent puts a plugin action while the Owner is on Home, the Plugins page, Approvals or the Brain. Gain: a plugin page runs out of sight for up to 10 minutes with no dot, no menu line and no Stop. Proved by a scratch test (one webview, no `[data-joy-plugins-dot]`, no menu button). The builder's test `Bar.pluginTool.test.tsx:57` is named "on any page" but renders a conversation; `:68` checks only that the box exists. Fix: draw the Plugins button (or the dot plus a menu with the Stop lines) outside the tools group when `outOfSight` is not empty, and test the dot and Stop with `conversationId={null}`.
+2. `plugins/api.ts:543` and `:509-525`: Stop out of sight does not stick. `stopOutOfSight` only drops the row; the next look 2 s later opens it again while the action waits. The same happens to the 10-minute close (the Report's debt 2): `closed` lasts only one look. Attacker: an Agent keeps putting actions (60 a minute allowed). Gain: the Owner cannot stop the box, and a busy page runs with a 2 s gap every 10 minutes, the "busy loop never closes" case choice 23 rejected. Proved by scratch tests (Stop, then a look at +2 s: 1 box; close at 600 s, look at 602 s: 1 box). Fix: keep a `stoppedUntil` per `(id, workspace)`, set by Stop and by the 10-minute close (for example until the list stops naming it, or 10 minutes), skipped by `lookAtWaiting`; a tab's Stop (`stopPlugin`) should set it too, since an out-of-sight box opens 2 s after a tab is stopped.
+
+**Should fix**
+3. `plugins/api.ts:513-525`: one look opens a box for every row, with no cap and no check that the shelf lists the plugin (`open.plugins.has`). Scratch test: 200 rows, 200 webviews. The add-on only lists installed plugins (`plugin_door.py` `put`), so the real bound is installed plugins times Workspaces, each a renderer process. Fix: skip ids not in `open.plugins`; cap out of sight at 3 or 4.
+4. `PluginTabs.tsx:131-142`: the closing rule runs only when a look ends. A slow or hung `/plugins/waiting` (`busy`) holds every out-of-sight box open past 10 minutes until the bridge's own timeout. Fix: prune by `openedAt` and `lastWaiting` on every tick before `if (busy)`.
+5. Note: an out-of-sight box can play sound (no mute, and the box file sets no autoplay rule). Consider `setAudioMuted(true)` for out-of-sight guests (phase 8a or the box file).
+
+**What held**
+- Renderer and main rule compared character by character: `[a-z0-9-]{3,40}`, `/^([0-9]+|0x[0-9a-f]*)$/`, `[1-9][0-9]{0,15}`, `joyfillia-plugin-${id}-${workspace}`, `joyfillia-plugin://${id}/`. They match. The renderer is stricter (safe integer, no draft family). Round trip is unique (the Workspace has no dash).
+- Box: attributes are exactly `class, partition, src`, partition before `src`, no `persist:`, no listener on the page. Main-side (047) holds even if the renderer is wrong: preferences and params overwritten, preload deleted, family and exact `src` checked, `persist:` or wrong scheme refused, `setWindowOpenHandler` deny, navigation and redirect refused, permissions except sanitized write refused, `will-download` cancelled, nothing while the sandbox is off. Renderer-only: the title and maker, the dot and menu, the idle and 10-minute caps, the count, off screen with `inert`.
+- Paused: no box unless the list said `paused: false`. The add-on says true until the box told this process. Paused clears out-of-sight boxes and hides tab boxes. Ids and Workspaces from the list pass `isPluginId`/`isWorkspaceId`; path uses go through `encodeURIComponent`. No markup: no `innerHTML`, no title or favicon read.
+- No existing test changed, no new dependency, no secret, no debug code or TODO. Engine diff since `v0.23.1`: empty. No `joybot-engine/` change, so no add-on suite was needed.
+
+**Rules broken (each put back)**: `allowpopups` added in `Box.tsx` → 2 Box tests red; idle rule removed → "closes one idle for a minute" red; tab boxes before pause known (`!== true`) → "opens no box before the shelf has said…" red; `isPluginId` dropped from `waiting()` → its row test red.
+
+**Ran** (Node 26.13.1, pnpm 12): joybot ui `136 files, 1672 passed`; box and kit electron `82 passed`; typecheck exit 0; lint `0 errors, 406 warnings`.
+
+**Two questions**: it solves today's problem; one owner (`api.ts`) and one webview maker (`Box.tsx`) make the next change easier. Debt: a shared pure module for the id and partition rule.
+
+**For Windows and the real app (orchestrator)**: an out-of-sight guest cannot take focus or keystrokes through `inert` (guest `window.focus()`); it plays no sound; the tab's title stays the manifest's while the page sets `document.title` and a favicon; `persist:` and a src-first webview refused on the real `will-attach-webview`; the JF-01 picture.
 
 ## Verification
 
