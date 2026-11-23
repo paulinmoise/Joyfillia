@@ -64,7 +64,14 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's owner module, files and check, unchanged. Where the plan is silent:
+
+- **Is it held today?** No (read from `folder.py:867-937`, then shown by the first test): only work in a Workspace is held, and `hermes config set …` names no path. So the rule is added.
+- **Which files.** The data folder's `config.yaml` (the app reads the feed setting from it, `main.ts:3667`) and every Agent's own `profiles/<id>/config.yaml` (phase 12's provider entry is in the engine's settings too, and `hermes config set` from a profile Agent writes its own). A file tool's write to any of them waits for the Owner, whatever it writes: a whole-file write can set any key, and a list of safe edits always misses one (as `SAFE_SETTINGS` says for git).
+- **Which commands.** Held when a command, past the shells it hands work to: points an arrow at a settings file; gives a settings file, or a guarded key's name, to a program that is not a known reader (copies judged by where they write); names a `config.yaml` through a variable or with no known folder; or is the engine's `hermes config set|unset` on a guarded key, a parent or a child of one, or `hermes config edit`.
+- **The interface** (`folder.py`): `GUARDED_SETTINGS` (phase 12 appends its key), `settings_change(tool, args, *, base, resolve, data_folder)` (pure) and `settings_held(kwargs, data_folder)` (what the guard calls), returning a `Settings` with the `path`, `headline()`, `explained()` and `refusal()` the guard already uses for a held call. Guard: one line in `_before_tool`, before the Workspace's hold.
+- **When it cannot be checked**: Hermes's base and resolver are not there → the rule still runs on whole paths and command text; it never stops all work.
+- **Not seen** (a tripwire, as `folder.py` says): a program the Agent writes and runs, an encoded command, `execute_code`. The stop is 7a's.
 
 ## Report
 
