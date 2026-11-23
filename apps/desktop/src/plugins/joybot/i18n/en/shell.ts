@@ -377,5 +377,12 @@ export const shell = {
     terminal: 'Open the terminal',
     /** Beside the time of a reply that was thought on the Owner's plan. */
     onPlan: 'on your plan'
+  },
+  /** Lines the app words itself in a Session (chat/words.ts). */
+  event: {
+    /** The engine's "Self-improvement review" line: an Agent saved a note for itself. */
+    learned: 'Noted something it learned',
+    /** Stands where the engine's own name would show in such a line. */
+    engineName: 'Joyfillia'
   }
 } as const
