@@ -7,7 +7,7 @@ const getPro = vi.hoisted(() => ({ openGetPro: vi.fn() }))
 
 vi.mock('../hermes', () => hermes)
 vi.mock('../brain/useBrain', () => brain)
-vi.mock('../licence/getPro', () => getPro)
+vi.mock('../licence/proDialog', () => getPro)
 vi.mock('../ui/mascots/Mascot', () => ({ Mascot: ({ name }: { name: string }) => <span data-mascot={name} /> }))
 
 import { HireDialog } from './HireDialog'

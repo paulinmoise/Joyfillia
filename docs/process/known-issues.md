@@ -333,3 +333,17 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** not looked for yet.
 - **Fix:** one brief for (a), one for (b) and (c) after reproducing each the way a person would. Owner: the orchestrator. Revisit: before stage 5 is called done.
 - **Spot it early:** the pictures `103-*.png` of the round.
+
+## Debts written down by the builders of 24 November (briefs 100, 108, 110, 111, 112)
+
+- **Symptom:** (a) a file over 50 MB that a command deletes cannot be brought back, and a file git ignores that a command deletes gets no card and no copy; (b) if the engine stops in the middle of a hidden save, the next step can ask for up to 60 seconds; (c) in a packaged app the plugin kit's icons answer nothing; (d) checked packs for a published link live in memory, so after an engine restart the files are checked again; the key check gets no Vault match until stage 5 gives it one, in publish and in the report; (e) the report drops ordinary log lines that hold words like "passed" or "author"; (f) the stand-in refuses 411 and 413 before reading the body, so a client on Windows can see "unreachable" where it should see "too large"; (g) `joybot-engine/release/README.md` says `dist:bundled`, which overwrites what `stage.mjs` staged: the right command is `cross-env HERMES_DESKTOP_VARIANT=bundled JOYFILLIA_BUNDLED=1 pnpm run dist`, with `HERMES_PYTHON` and a `UV_CACHE_DIR` of its own, and more than 30 minutes; (h) `startGuided` loads `startSession` only when called, because a plain import broke the NewSession tests; (i) the whole typecheck needs `NODE_OPTIONS=--max-old-space-size=6144` on a small machine.
+- **Cause:** each is a limit the builder chose and wrote in its brief's Report.
+- **Fix:** (a) and (b) owner `history.py`, revisit with stage 5 phase 4; (c) waits for the Owner's yes to `@tabler/icons` as a direct package; (d) owner `publish.py` and `health.py`, revisit when the Vault lands; (e) owner `health.py`; (f) owner the stand-in, revisit in stage 7 phase 16; (g) fix in 7c; (h) owner `chat/GuidedSession.tsx`, revisit when NewSession's tests are next touched.
+- **Spot it early:** the Reports of those briefs.
+
+## Two file names that differ only by case are one file on Windows
+
+- **Symptom:** typecheck fails and a test file fails after a merge, on Windows only; the builder on Linux saw nothing.
+- **Cause:** brief 097 made `licence/GetPro.tsx` and `licence/getPro.ts`. Git on Windows keeps only one of them on disk.
+- **Fix:** renamed to `licence/proDialog.ts` on 24 November. Briefs for cloud builders now say: no two files in a folder may differ only by case.
+- **Spot it early:** `git ls-files | sort -f | uniq -di` prints nothing.

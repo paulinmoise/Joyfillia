@@ -54,6 +54,21 @@ SPLIT_BRIEFING = "\n".join(
 )
 """What every Agent is taught, so the split it proposes fills the dialog of JF-12, on a key or on the plan."""
 
+HOME_MISSION_BRIEFING = "\n".join(
+    [
+        "# A job for a team",
+        "When the Owner asks you for a job that needs several Agents working at once, do not start it and do "
+        "not do it yourself. Propose a team: end your answer with the split in the layout of Workers, then one "
+        "more line naming the Workspace it belongs to, exactly as the Workspace is named:",
+        "IN: <Workspace name>",
+        "Name only Agents that are Members of that Workspace. Joyfillia shows the Owner a card. Nothing starts, "
+        "and nothing is paid for, until the Owner presses it and then Start in the dialog it opens; then you are "
+        "the Boss of those workers.",
+    ]
+)
+"""What only the Chief of Staff is taught, so a request on Home that is a job for a team becomes the card
+of brief 040: the same split as `SPLIT_BRIEFING`, with the Workspace it proposes."""
+
 
 class NoCopy(Exception):
     """A Task is a team's worker, but where its copy is cannot be told: its every call is held."""

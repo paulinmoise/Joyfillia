@@ -82,6 +82,16 @@ function toItem(wire: WireItem): InboxItem {
 
 const toSection = (wire: WireSection): InboxSection => ({ count: wire.count, items: wire.items.map(toItem) })
 
+/** A note's address: the add-on's own rule (`inbox.py`, `_LINK` and `MAX_LINK`), one slash and then the
+ *  characters of a path, a query and a fragment. The add-on refuses any other when the note is made;
+ *  the screen checks again before it follows one. */
+const INSIDE_LINK = /^\/(?!\/)[A-Za-z0-9._~!$&'()*+,;=:@%/?#-]*$/
+const MAX_LINK = 200
+
+export function isInsideLink(link: string): boolean {
+  return link.length <= MAX_LINK && INSIDE_LINK.test(link)
+}
+
 export const inboxApi = {
   /** `todayFrom` is local midnight as a UTC time; `waitingAgents` are the Agents the engine says wait for the Owner. */
   async look(todayFrom: string, waitingAgents: string[]): Promise<Inbox> {
