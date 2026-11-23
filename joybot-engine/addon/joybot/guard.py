@@ -294,6 +294,10 @@ HISTORY_RAN_OUT = (
 )
 _HISTORY_AGAIN = {"declined": HISTORY_AGAIN, "timed_out": HISTORY_RAN_OUT}
 
+SKILLS_AGAIN = HISTORY_AGAIN.replace("the folder's hidden history", "the folder's skills")
+SKILLS_RAN_OUT = HISTORY_RAN_OUT.replace("the folder's hidden history", "the folder's skills")
+_SKILLS_AGAIN = {"declined": SKILLS_AGAIN, "timed_out": SKILLS_RAN_OUT}
+
 # The refused requests an Agent has already been told it may ask again about.
 _DECLINES_TOLD: set[str] = set()
 
@@ -317,6 +321,8 @@ def _ask_again_note(agent: str, session_id: str, books: Books | None) -> str:
     newest = max(mine, key=lambda request: request.asked_at)
     if newest.kind != "folder":
         notes = _ASK_AGAIN
+    elif newest.summary.startswith(folder_rules.SKILLS_HEADLINE):
+        notes = _SKILLS_AGAIN  # the card was about the folder's skills
     elif newest.summary.startswith(folder_rules.Outside("", "", "", history=True).headline()):
         notes = _HISTORY_AGAIN  # the card was about the folder's hidden history
     else:
@@ -906,6 +912,8 @@ def _before_tool(**kwargs: Any) -> dict | None:
         send = classify(tool_name, kwargs.get("args"))
         _keep_versions(kwargs, books)
         held = _outside_workspace(kwargs, books)
+        if held is not None and held.notes:
+            return {"action": "block", "message": held.refusal()}  # never asked, never listed (stage 4, phase 2)
         if held is not None:
             # A change outside the folder, or in its hidden history: the Owner is asked in the same
             # way. A command that also sends is asked about once, on this card, which names the send too.
