@@ -152,6 +152,11 @@ def main() -> int:
         copied = part("low").copy_from_engine()
         print("Agents' copy of Git: " + {True: "made", False: "already up to date",
                                           None: "no Git found; key Agents' commands are refused until there is one"}[copied])
+        # Programs at Low may not read the data folder, where the keys are (after the real-app round of
+        # 24 November). Each key Agent's command checks it again before it starts, and runs nothing if it is open.
+        low = part("low")
+        print("Data folder shut to programs at Low: " + ("yes" if low.reads_shut(root) or low.shut_reads(root) else
+                                                          "no; key Agents' commands are refused until it is"))
 
     report = attach.attach_all(root, installed, write_setting=attach.write_agent_settings)
     for agent in report.attached:

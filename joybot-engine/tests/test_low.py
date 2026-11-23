@@ -723,3 +723,143 @@ def test_the_add_on_wraps_the_checks_when_it_loads(unwrapped):
 
     load_addon().register(Ctx())
     assert all(getattr(getattr(unwrapped, name), guard.LINT_WRAPPED, False) for name in guard.LINT_PARTS)
+
+
+# ── after the real-app round of 24 November: reads, and git at Low ────────────
+#
+# The round found a Low program could list the data folder and open its files (031 had shut writes only:
+# Windows lets Low read by default), and that git at Low refused a Workspace whose `.git` an elevated
+# program made ("dubious ownership"). These tests run on Windows only, on throwaway folders.
+
+_READ_AT_LOW = ("import os, sys\n"
+                "folder, file = sys.argv[1], sys.argv[2]\n"
+                "try:\n    os.listdir(folder); a = 'listed'\nexcept OSError:\n    a = 'refused'\n"
+                "try:\n    open(file, 'rb').close(); b = 'opened'\nexcept OSError:\n    b = 'refused'\n"
+                "print(a, b)\n")
+
+
+@windows_only
+def test_a_data_folder_open_to_low_reads_is_found_and_shut(plain_tmp):
+    data = plain_tmp / "data"
+    (data / "profiles").mkdir(parents=True)
+    (data / "config.yaml").write_text("made before the label\n")
+    assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(data), str(data / "config.yaml")).stdout.split() == ["listed", "opened"]
+    assert low.reads_shut(data) is False
+
+    assert low.shut_reads(data) is True
+
+    assert low.reads_shut(data) is True
+    assert "NR" in _label(data) and "NR" in _label(data / "config.yaml")
+    assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(data), str(data / "config.yaml")).stdout.split() == ["refused", "refused"]
+    # A file the engine replaces later, and a new one, are shut too (the label is inherited).
+    (data / "next.yaml").write_text("new\n")
+    os.replace(data / "next.yaml", data / "config.yaml")
+    (data / "profiles" / "fresh.txt").write_text("new\n")
+    assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(data / "profiles"), str(data / "config.yaml")).stdout.split() == ["refused", "refused"]
+    assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(data), str(data / "profiles" / "fresh.txt")).stdout.split() == ["refused", "refused"]
+    # The app's own level still reads it.
+    assert (data / "profiles" / "fresh.txt").read_text() == "new\n"
+
+
+@windows_only
+def test_a_file_with_its_own_label_open_to_low_is_found(plain_tmp):
+    data = plain_tmp / "data"
+    data.mkdir()
+    (data / "config.yaml").write_text("x\n")
+    assert low.shut_reads(data) is True
+    subprocess.run(["icacls", str(data / "config.yaml"), "/setintegritylevel", "medium"], check=True, capture_output=True)
+    assert low.reads_shut(data) is False
+
+
+@windows_only
+def test_the_data_folder_is_shut_before_a_key_agents_first_command(key_agent, plain_tmp, monkeypatch):
+    # A data folder with the folder's ordinary permissions: pytest's own are closed to Low already.
+    data = plain_tmp / "data"
+    home = data / "profiles" / "shema"
+    home.mkdir(parents=True)
+    monkeypatch.setattr(guard, "_home", lambda: home)
+    assert guard.brain_root(home) == data
+    assert low.reads_shut(data) is False
+    after = Next()
+
+    guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=after)
+
+    assert len(after.seen) == 1
+    assert low.reads_shut(data) is True
+
+
+def test_a_command_is_not_run_when_the_data_folder_stays_open_to_low(key_agent, monkeypatch):
+    monkeypatch.setattr(low, "reads_shut", lambda folder: False)
+    monkeypatch.setattr(low, "shut_reads", lambda folder: False)
+    after = Next()
+
+    result = guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=after)
+
+    assert after.seen == []
+    assert json.loads(result) == {"error": low.DATA_FOLDER_OPEN}
+
+
+def test_a_failed_check_of_the_data_folder_does_not_run_the_command(key_agent, monkeypatch):
+    def broken(folder):
+        raise OSError("cannot look")
+
+    monkeypatch.setattr(low, "reads_shut", broken)
+    after = Next()
+
+    result = guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=after)
+
+    assert after.seen == []
+    assert json.loads(result) == {"error": low.NOT_RUN}
+
+
+def _repository(base: Path, owner: str) -> Path:
+    repo = base / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True, capture_output=True)
+    (repo / "work.txt").write_text("x\n")
+    done = subprocess.run(["icacls", str(repo / ".git"), "/setowner", owner, "/T", "/C", "/Q"], check=False, capture_output=True, text=True)
+    if done.returncode != 0:
+        pytest.skip(f"setting the owner of .git needs an elevated window: {done.stdout.strip()[:120]}")
+    return repo
+
+
+GIT = shutil.which("git") if WINDOWS else None
+
+
+@windows_only
+@pytest.mark.skipif(not GIT, reason="needs git")
+def test_git_at_low_works_in_a_repository_an_elevated_program_made(plain_tmp):
+    repo = _repository(plain_tmp, "*S-1-5-32-544")  # BUILTIN\Administrators, as an elevated window makes it
+
+    plain = subprocess.run([GIT, "-c", "safe.directory=", "status", "--short"], check=False, cwd=repo, capture_output=True, text=True)
+    done = _low(GIT, "status", "--short", cwd=repo)
+
+    assert done.returncode == 0, done.stderr[-300:]
+    assert "work.txt" in done.stdout
+    assert "dubious" not in done.stderr
+    assert plain.returncode == 0  # the app's own level was never refused
+
+
+@windows_only
+@pytest.mark.skipif(not GIT, reason="needs git")
+def test_git_at_low_still_refuses_a_repository_of_another_account(plain_tmp):
+    repo = _repository(plain_tmp, "*S-1-5-18")  # SYSTEM: neither the Owner nor his Administrators
+
+    done = _low(GIT, "status", "--short", cwd=repo)
+
+    assert done.returncode != 0
+    assert "dubious ownership" in done.stderr
+
+
+@windows_only
+@pytest.mark.skipif(not GIT, reason="needs git")
+def test_the_trust_is_for_that_one_repository_only(plain_tmp):
+    repo = _repository(plain_tmp, "*S-1-5-32-544")
+    probe = ("import json, os; n = int(os.environ.get('GIT_CONFIG_COUNT') or 0); "
+             "print(json.dumps([[os.environ[f'GIT_CONFIG_KEY_{i}'], os.environ[f'GIT_CONFIG_VALUE_{i}']] for i in range(n)]))")
+    before = json.loads(subprocess.run([PYTHON, "-I", "-c", probe], check=True, cwd=repo, capture_output=True, text=True).stdout)
+
+    after = json.loads(_low(PYTHON, "-I", "-c", probe, cwd=repo).stdout)
+
+    # The settings already there are kept; one is added, for this repository's exact path.
+    assert after == [*before, ["safe.directory", low.posix(repo)]]
