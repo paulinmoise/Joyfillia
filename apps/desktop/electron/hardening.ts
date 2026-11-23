@@ -332,6 +332,15 @@ function sensitiveFileBlockReason(filePath) {
     return `${basename} is blocked because it may include auth credentials.`
   }
 
+  // JOYBOT: Joyfillia's plugin door key (<data folder>/joybot/plugins/.door-key) is for the main process's plugin
+  // box alone: with it the renderer, or a runtime plugin, could speak as any plugin (brief 112, review 116). Windows
+  // opens the same file under a trailing dot or space and as its `::$DATA` stream, so those spellings are refused
+  // too, and so is the temp file a new key is written through; a short 8.3 name or a link is caught when the real
+  // path is checked again (resolveReadableFileForIpc).
+  if (/^\.door-key(?:\.[0-9a-f]{32})?$/.test(basename.replace(/:.*$/, '').replace(/[. ]+$/, ''))) {
+    return "Joyfillia's plugin door key is blocked."
+  }
+
   return null
 }
 

@@ -2068,6 +2068,8 @@ def _door_call(payload: Any, *, answering: bool) -> dict:
             value = door_part.Door(store, _folder()).call(stamp, verb, body)
         except (ValueError, LookupError) as refused:
             return {"ok": False, "error": str(refused)}
+        except ArithmeticError:  # OverflowError and the like: a number the door could not hold (review 116)
+            return {"ok": False, "error": "A number in the call is too large."}
         return {"ok": True, "value": value}
 
 

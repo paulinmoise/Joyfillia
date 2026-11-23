@@ -591,3 +591,87 @@ def test_a_closed_draft_box_drops_its_data(client, key, workspaces):
     assert closed.json() == {"ok": True}
     got = client.post("/plugins/door", json=door_call(key, bakery, "data.get", {"key": "a"}, draft=True)).json()
     assert got == {"ok": True, "value": {"value": None}}
+
+
+# ── send back 1 of review 116: huge numbers, and the cut measured as the Agent gets it ──────────
+
+
+HUGE = "9" * 400
+
+
+@pytest.mark.parametrize(
+    ("verb", "body"),
+    [
+        ("actions.answer", '{"call": 1000000000000000000000000000000, "output": {}}'),
+        ("actions.answer", '{"call": 1, "output": {"count": ' + HUGE + "}}"),
+        ("actions.answer", '{"call": 1, "output": {"count": -' + HUGE + "}}"),
+        ("data.set", '{"key": "a", "value": ' + HUGE + "}"),
+        ("data.set", '{"key": "a", "value": [' + "9" * 5000 + "]}"),
+        ("data.set", '{"key": "a", "value": 1e999}'),
+    ],
+    ids=["call-id", "output", "negative", "value", "5000-digits", "1e999"],
+)
+def test_a_huge_number_from_a_plugin_is_refused_with_a_sentence(door, workspaces, verb, body):
+    bakery, _ = workspaces
+    me = stamp("jam-jar", bakery)
+    door.put(me, "add_jar", {"flavour": "plum"})
+    door.take(me)
+    with pytest.raises(Refused, match="number"):
+        door.call(me, verb, body)
+    assert door.keys(me) == []
+
+
+def test_a_huge_call_id_is_refused_by_the_door_itself(door, workspaces):
+    bakery, _ = workspaces
+    with pytest.raises(Refused):
+        door.answer(stamp("jam-jar", bakery), 10**30, output={})
+
+
+@pytest.mark.parametrize("number", [10**400, -(10**400), 2**53 + 1, float("inf")], ids=["huge", "negative", "past-2-53", "inf"])
+def test_a_huge_number_in_an_agent_s_input_is_refused_with_a_sentence(number):
+    action = shelf_part.Action(name="count", says="Count", input={"n": {"type": "number"}}, output={}, changes=False)
+    with pytest.raises(Refused, match="number"):
+        door_part.fit_input(action, {"n": number})
+
+
+def test_the_door_route_refuses_a_huge_number_with_a_sentence_not_a_500(client, key, workspaces):
+    bakery, _ = workspaces
+    body = door_call(key, bakery, "data.set", {})
+    body["inputJson"] = '{"key": "a", "value": ' + HUGE + "}"
+    answer = client.post("/plugins/door", json=body)
+    assert answer.status_code == 200 and answer.json()["ok"] is False and "number" in answer.json()["error"]
+    body = door_call(key, bakery, "actions.answer", {})
+    body["inputJson"] = '{"call": 1000000000000000000000000000000, "output": {}}'
+    answer = client.post("/plugins/door/answer", json=body)
+    assert answer.status_code == 200 and answer.json()["ok"] is False
+
+
+def framed_inside(framed: str, plugin: str = "jam-jar") -> str:
+    return framed.split(f'<plugin-data plugin="{plugin}">\n', 1)[1].rsplit("\n</plugin-data>", 1)[0]
+
+
+@pytest.mark.parametrize("letter", ["\U0001f600", "é", "<"], ids=["emoji", "accent", "angle"])
+def test_the_cut_measures_what_the_agent_receives(letter):
+    action = shelf_part.Action(
+        name="say",
+        says="Say",
+        input={},
+        output={"a": {"type": "text", "longest": 4000}, "b": {"type": "text", "longest": 4000}},
+        changes=False,
+    )
+    shaped = door_part.shape_answer(action, {"a": letter * 4000, "b": letter * 4000})  # 8,000 of them
+    inside = framed_inside(door_part.frame("jam-jar", shaped))
+    assert len(inside) <= door_part.MOST_ANSWER
+    assert json.loads(inside) == shaped
+    assert len(shaped["a"]) + len(shaped["b"]) > 400  # cut to fit, not emptied
+
+
+def test_an_overflow_anywhere_behind_the_door_is_a_refusal_not_a_500(client, key, workspaces, monkeypatch, api):
+    bakery, _ = workspaces
+
+    def overflow(*_args, **_kwargs):
+        raise OverflowError("int too large to convert to float")
+
+    monkeypatch.setattr(api._part("plugin_door").Door, "call", overflow)  # the route's own copy of the add-on
+    answer = client.post("/plugins/door", json=door_call(key, bakery, "data.list", {}))
+    assert answer.status_code == 200 and answer.json() == {"ok": False, "error": "A number in the call is too large."}
