@@ -56,11 +56,11 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 046 | [The first Library (stage 4, phase 10)](briefs/046-stage-4-the-first-library.md) | Sonnet 5.5, high | local, own worktree | thr_74gpvntrwv | running | three checks in the brief; the orchestrator reads every item | | |
 
 | 047 | [The box a plugin runs in (stage 6, phase 1)](briefs/047-stage-6-the-box.md) | Opus 5.5, high | local, own worktree | | briefed | four checks in the brief; the hostile fixture on the real app | | |
-| 048 | [The shelf of plugins (stage 6, phase 2)](briefs/048-stage-6-the-shelf.md) | Opus 5.5, high | local, own worktree | | briefed | two checks in the brief | | |
+| 048 | [The shelf of plugins (stage 6, phase 2)](briefs/048-stage-6-the-shelf.md) | Opus 5.5, high | local, own worktree | thr_fyxn3cccxv | running | two checks in the brief | | |
 
-| 049 | [A second reading of stage 5's design](briefs/049-review-stage-5-design.md) | Fable 5.2, high | cloud | | briefed | a verdict and a finding list | | |
-| 050 | [A second reading of stage 6's design](briefs/050-review-stage-6-design.md) | Fable 5.2, high | cloud | | briefed | a verdict and a finding list | | |
-| 051 | [A second reading of stages 7 and 8's designs](briefs/051-review-stages-7-and-8-design.md) | Fable 5.2, high | cloud | | briefed | a verdict and a finding list | | |
+| 049 | [A second reading of stage 5's design](briefs/049-review-stage-5-design.md) | Fable 5.2, high | cloud | thr_6nitk8r9bc | running | a verdict and a finding list | | |
+| 050 | [A second reading of stage 6's design](briefs/050-review-stage-6-design.md) | Fable 5.2, high | cloud | thr_nuvmuk4qba | running | a verdict and a finding list | | |
+| 051 | [A second reading of stages 7 and 8's designs](briefs/051-review-stages-7-and-8-design.md) | Fable 5.2, high | cloud | thr_3iv37f2ksk | running | a verdict and a finding list | | |
 
 ## Scheduled jobs
 
