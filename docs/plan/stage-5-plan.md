@@ -110,13 +110,13 @@ The guard finds `$VAULT_<NAME>` in a key Agent's command, asks `vault.py` whethe
 
 ## Phase 9. The Vault on screen
 
-JF-16: the page, "Add to the Vault" (a key, a password, a saved login with its site), "Change", "Remove", the "Keys from before" card with "Move them into the Vault" and "Put them back", the list of names in the Workspace dialog, the button on Settings, the line in quick actions. A field for a value is never filled back and is cleared at once after sending.
+JF-20: the page, "Add to the Vault" (a key, a password, a saved login with its site), "Change", "Remove", the "Keys from before" card with "Move them into the Vault" and "Put them back", the list of names in the Workspace dialog, the button on Settings, the line in quick actions. A field for a value is never filled back and is cleared at once after sending.
 
 - **Owner module:** the plugin's `settings/vault.ts` (calls to the doors); the rules stay in `vault.py`.
 - **Files:** `apps/desktop/src/plugins/joybot/screens/Vault.tsx`, `screens/VaultAddDialog.tsx`, `screens/WorkspaceDialog.tsx`, `screens/Settings.tsx`, `settings/vault.ts`, `i18n/en/vault.ts`, `plugin.tsx`, `shell/Sidebar.tsx` (quick action), their tests.
-- **Check:** typecheck, lint and the joybot vitest pass, with tests that no value is ever rendered or kept in state after sending. On the real app: a made-up key added, its name listed, the value never shown; a picture beside JF-16.
+- **Check:** typecheck, lint and the joybot vitest pass, with tests that no value is ever rendered or kept in state after sending. On the real app: a made-up key added, its name listed, the value never shown; a picture beside JF-20.
 - **Tier:** 3. **Model:** Opus 5.5, medium. **Review:** Sonnet 5.5, high.
-- **Waits on:** phase 2; the "Keys from before" card on phase 7; the drawing JF-16. **Without the real app:** yes up to the picture.
+- **Waits on:** phase 2; the "Keys from before" card on phase 7; the drawing JF-20. **Without the real app:** yes up to the picture.
 
 ## Phase 10. Connected apps on screen, and Mail
 
@@ -130,13 +130,13 @@ Two briefs that run side by side.
 - **Tier:** 3. **Model:** Opus 5.5, high. **Review:** security review by Sonnet 5.5, high.
 - **Waits on:** phases 2 and 4. **Without the real app:** yes.
 
-**10b. The page.** JF-14 and JF-15: the apps with their levels, the catalogue from the engine's `/api/mcp/catalog`, "Add by address" (checked by phase 4's door), sign-in through the engine's `/api/mcp/servers/{name}/auth` in the Owner's browser, two accounts under two names, "Who may use it", the actions list, "What was done", "Remove this app". Adding writes the connector into each allowed Agent's settings through the engine's own routes, marked `trust: untrusted` so the engine's own gate also asks.
+**10b. The page.** JF-18 and JF-19: the apps with their levels, the catalogue from the engine's `/api/mcp/catalog`, "Add by address" (checked by phase 4's door), sign-in through the engine's `/api/mcp/servers/{name}/auth` in the Owner's browser, two accounts under two names, "Who may use it", the actions list, "What was done", "Remove this app". Adding writes the connector into each allowed Agent's settings through the engine's own routes, marked `trust: untrusted` so the engine's own gate also asks.
 
 - **Owner module:** the plugin's `apps/` client (`apps/desktop/src/plugins/joybot/apps/`); the rules stay in `apps.py`.
 - **Files:** `screens/ConnectedApps.tsx`, `screens/AppDialog.tsx`, `screens/AddAppDialog.tsx`, `apps/client.ts`, `i18n/en/apps.ts`, `plugin.tsx`, `screens/Settings.tsx`, `shell/Sidebar.tsx` (quick action), their tests.
-- **Check:** typecheck, lint, the joybot vitest. On the real app: a catalogue app added and its level set (the sign-in itself is the Owner's, see Needs the Owner); Mail added with a test account the orchestrator runs on loopback; an Agent's send at "Read only" refused; pictures beside JF-14 and JF-15.
+- **Check:** typecheck, lint, the joybot vitest. On the real app: a catalogue app added and its level set (the sign-in itself is the Owner's, see Needs the Owner); Mail added with a test account the orchestrator runs on loopback; an Agent's send at "Read only" refused; pictures beside JF-18 and JF-19.
 - **Tier:** 3. **Model:** Opus 5.5, medium. **Review:** Sonnet 5.5, high.
-- **Waits on:** phase 4; Mail's row on 10a; the drawings JF-14 and JF-15; the Mail password field on phase 9. **Without the real app:** yes up to the pictures.
+- **Waits on:** phase 4; Mail's row on 10a; the drawings JF-18 and JF-19; the Mail password field on phase 9. **Without the real app:** yes up to the pictures.
 
 ## Phase 11. Apps in a conversation, and found on this computer
 
@@ -162,21 +162,21 @@ Two briefs that run side by side.
 
 Two briefs that run side by side.
 
-**12a. The Inbox** (JF-13): three tabs, the cards, the chosen item at the right, Approve and Decline as today. "Inbox" replaces "Approvals" in the list and in the bar; `/approvals` opens it. Needs you on Home stays.
+**12a. The Inbox** (JF-17): three tabs, the cards, the chosen item at the right, Approve and Decline as today. "Inbox" replaces "Approvals" in the list and in the bar; `/approvals` opens it. Needs you on Home stays.
 
 - **Owner module:** the plugin's `screens/Inbox.tsx`; sections are `inbox.py`'s.
 - **Files:** `screens/Inbox.tsx`, `screens/Approvals.tsx` (its parts reused), `shell/Sidebar.tsx`, `shell/Bar.tsx`, `plugin.tsx`, `i18n/en/inbox.ts`, `i18n/en/shell.ts`, `books/` (one call), their tests.
-- **Check:** the joybot vitest; on the real app a send waits in Needs you, moves to Done when approved, and a Loop's note is in For your info; a picture beside JF-13.
+- **Check:** the joybot vitest; on the real app a send waits in Needs you, moves to Done when approved, and a Loop's note is in For your info; a picture beside JF-17.
 - **Tier:** 2. **Model:** Opus 5.5, medium. **Review:** Sonnet 5.5, high.
-- **Waits on:** phase 5; the drawing JF-13. The picture card of a computer step joins in phase 15.
+- **Waits on:** phase 5; the drawing JF-17. The picture card of a computer step joins in phase 15.
 
-**12b. Loops** (JF-17): the week, the runs, a row per Loop with "Pause" and "Go on", "New Loop".
+**12b. Loops** (JF-21): the week, the runs, a row per Loop with "Pause" and "Go on", "New Loop".
 
 - **Owner module:** the plugin's `loops/` client; rules are `loops.py`'s.
 - **Files:** `screens/Loops.tsx`, `screens/NewLoopDialog.tsx`, `loops/client.ts`, `i18n/en/loops.ts`, `shell/Sidebar.tsx` (the "Loops" row), `plugin.tsx`, their tests.
-- **Check:** the joybot vitest; on the real app a Loop made every five minutes for the check appears on the calendar, runs, pauses and goes on; a picture beside JF-17; the Loop is removed after.
+- **Check:** the joybot vitest; on the real app a Loop made every five minutes for the check appears on the calendar, runs, pauses and goes on; a picture beside JF-21; the Loop is removed after.
 - **Tier:** 2. **Model:** Opus 5.5, medium. **Review:** Sonnet 5.5, high.
-- **Waits on:** phase 6; the drawing JF-17.
+- **Waits on:** phase 6; the drawing JF-21.
 
 **Without the real app:** both, up to the pictures.
 
@@ -185,7 +185,7 @@ Two briefs that run side by side.
 `browser_server.py`: a small server of Joyfillia's own, on the standard library and the engine's `websockets`, that starts the browser Windows 11 comes with in a profile of its own (in a folder Low cannot write) and offers: open, read, click, type, choose, upload, sign in with a saved login, go back. `browser_rules.py` says for each step whether it asks: paying, signing in, sending a form (design choice 21), deleting, personal details; sites always allowed and blocked; uploads only from the Workspace's folder, each asking; private and cloud addresses refused. Every step that runs is written in "What it did". A saved login is typed by the server from `vault.py`, only on the exact site it was saved for, its value scrubbed (phase 8's hook) and never in a picture; the first use per Agent asks.
 
 - **Owner module:** `browser_rules.py` (what asks); `browser_server.py` (doing it).
-- **Files:** `joybot-engine/addon/joybot/browser_server.py`, `browser_rules.py`, `guard.py` (one entry), `vault.py` (the page-field call), `store.py` (migration `browser`), `dashboard/apps_api.py` (the browser's rules), `tests/test_browser_rules.py`, `test_browser_server.py`, `VERSION`; the "Rules" list on JF-14 in `screens/ConnectedApps.tsx`.
+- **Files:** `joybot-engine/addon/joybot/browser_server.py`, `browser_rules.py`, `guard.py` (one entry), `vault.py` (the page-field call), `store.py` (migration `browser`), `dashboard/apps_api.py` (the browser's rules), `tests/test_browser_rules.py`, `test_browser_server.py`, `VERSION`; the "Rules" list on JF-18 in `screens/ConnectedApps.tsx`.
 - **Check:** `pytest joybot-engine/tests/test_browser_rules.py test_browser_server.py`, the server against pages served on loopback inside the test: a form's submit asks; typing into an email field asks; a blocked site is never opened; a saved login is refused on a look-alike site; its value is in no result. On the real app: Frank (on a key) opens a page and reads it without a card; a sign-in asks first; a picture of the card.
 - **Tier:** 3. **Model:** Opus 5.5, high. **Review:** security review by Sonnet 5.5, high; final review by Opus 5.5, high.
 - **Waits on:** phases 2, 3 and 8, 031; the rules' screen on 10b. **Without the real app:** yes up to the proof.
@@ -218,11 +218,11 @@ Run only after the Owner's yes to the driver (Needs the Owner), on the real app,
 
 ## Phase 16. An Agent controls this computer
 
-`computer_rules.py`: one Agent at a time holds the computer; every step but a picture asks; the card shows a picture of the spot taken just before, the app's name and the step in words; refused in a Loop, a Task, or with approvals off; refused for an Agent that was not switched on. The switch on JF-14's "This computer" row; the card in the Inbox (JF-13). Off in code until the five checks are recorded as passed: the switch is not offered while a constant in `computer_rules.py` says otherwise, and that constant changes only in this phase's reviewed commit.
+`computer_rules.py`: one Agent at a time holds the computer; every step but a picture asks; the card shows a picture of the spot taken just before, the app's name and the step in words; refused in a Loop, a Task, or with approvals off; refused for an Agent that was not switched on. The switch on JF-18's "This computer" row; the card in the Inbox (JF-17). Off in code until the five checks are recorded as passed: the switch is not offered while a constant in `computer_rules.py` says otherwise, and that constant changes only in this phase's reviewed commit.
 
 - **Owner module:** `computer_rules.py`.
 - **Files:** `joybot-engine/addon/joybot/computer_rules.py`, `guard.py` (one entry), `tests/test_computer_rules.py`, `screens/ConnectedApps.tsx`, `screens/Inbox.tsx`, `i18n/en/inbox.ts`, `i18n/en/apps.ts`, their tests, `VERSION`.
-- **Check:** `pytest joybot-engine/tests/test_computer_rules.py test_guard.py`; the joybot vitest; on the real app the test Agent's click waits on a card with its picture, is refused in a Loop and a Task, and a second Agent cannot be switched on while the first holds the computer; a picture beside JF-13.
+- **Check:** `pytest joybot-engine/tests/test_computer_rules.py test_guard.py`; the joybot vitest; on the real app the test Agent's click waits on a card with its picture, is refused in a Loop and a Task, and a second Agent cannot be switched on while the first holds the computer; a picture beside JF-17.
 - **Tier:** 3. **Model:** Opus 5.5, high. **Review:** security review by Sonnet 5.5, high; final review by Opus 5.5, high.
 - **Waits on:** phase 15 passed; phases 10b and 12a. **Without the real app:** the tests yes.
 
@@ -238,13 +238,13 @@ The design's "How it is known to be done", each on the real app. The Owner's own
 ## The order and who builds
 
 ```
-day one:  1   3   4   5   6   14          (and the drawings JF-13 to JF-17)
+day one:  1   3   4   5   6   14          (and the drawings JF-17 to JF-21)
            \   \   \   \   \
-            2   \   \   \   12b (after 6 and JF-17)
-           / \   \   \   12a (after 5 and JF-13)
+            2   \   \   \   12b (after 6 and JF-21)
+           / \   \   \   12a (after 5 and JF-17)
           7   8   \   \
           |   |    10a (after 2, 4)
-          9   |    10b (after 4, 9, 10a, JF-14, JF-15)
+          9   |    10b (after 4, 9, 10a, JF-18, JF-19)
               |      \
               13      11a, 11b (after 4, 10b)
           (after 2, 3, 8)

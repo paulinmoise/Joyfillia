@@ -12,11 +12,11 @@ The frame of every new page is the approved four-part window of JF-04 and JF-10:
 
 | Screen | How it is made | Pattern or drawing |
 |---|---|---|
-| The Inbox | **Needs a drawing: JF-13** | Described below |
-| Connected apps | **Needs a drawing: JF-14** | Described below |
-| One app's permissions, a dialog over Connected apps | **Needs a drawing: JF-15** | Described below |
-| The Vault | **Needs a drawing: JF-16** | Described below |
-| Loops, with the calendar | **Needs a drawing: JF-17** | Described below |
+| The Inbox | **Needs a drawing: JF-17** | Described below |
+| Connected apps | **Needs a drawing: JF-18** | Described below |
+| One app's permissions, a dialog over Connected apps | **Needs a drawing: JF-19** | Described below |
+| The Vault | **Needs a drawing: JF-20** | Described below |
+| Loops, with the calendar | **Needs a drawing: JF-21** | Described below |
 | Add an app by its address, a dialog | The design system only | "Add a key" in `screens/AccountKeys.tsx`: a name field, one more field, a line of help, "Cancel" and "Add" |
 | Add to the Vault, a dialog | The design system only | "Add a key" in `screens/AccountKeys.tsx`, with a kind chosen first ("A key", "A password", "A saved login") |
 | The Vault's names a Workspace may use | The design system only | The member list of `screens/WorkspaceDialog.tsx`: one row per name, each with a tick |
@@ -27,7 +27,7 @@ The frame of every new page is the approved four-part window of JF-04 and JF-10:
 | "Ask for a review" in Save and share | The design system only | Already on JF-11 |
 | Reaching Connected apps and the Vault | The design system only | Two buttons on Settings beside "AI accounts" (`screens/Settings.tsx`), and two lines in quick actions |
 
-### JF-13, the Inbox
+### JF-17, the Inbox
 
 Copies JF-10. In the list, the row "Inbox" is the active one (white), with its yellow count. The bar reads "Inbox" with the tray icon, and beside it "What waits on you, and what your Agents did". The bar's yellow "Inbox 2" button stays.
 
@@ -40,7 +40,7 @@ The work has two columns, as the Approvals page has today:
 
 The "For your info" tab, not chosen, would show cards such as: "The Monday sales summary is ready" (Loop, "Read it"), "Your Anthropic key does not answer" ("Check it"), "Mail signed out. Sign in again" ("Sign in"). "Done" shows what was answered and finished, with a tick or a cross, as "Earlier" does today.
 
-### JF-14, Connected apps
+### JF-18, Connected apps
 
 Copies JF-10. The bar reads "Connected apps" and beside it "The apps your Agents may use, and what they may do there". The list is Home's, with no row active.
 
@@ -54,9 +54,9 @@ Copies JF-10. The bar reads "Connected apps" and beside it "The apps your Agents
   2. "Found on this computer", line "Apps you already set up in Claude Code or Codex. Nothing is copied until you press Add." One row: "Task tracker · from Codex" with "Add". When nothing was looked for yet: the button "Look on this computer".
   3. "The browser and this computer", two rows. "The browser · Frank may use it" with a chip "Rules ▾". "This computer · Off for everyone" with a button "Turn on for one Agent". Small soft line under it: "Each step asks you first. Never in a Loop."
 
-### JF-15, one app's permissions
+### JF-19, one app's permissions
 
-Copies JF-12's dialog over JF-14 (dimmed behind). Heading "Mail (work)", line "Signed in as you@work.example · added 23 November".
+Copies JF-12's dialog over JF-18 (dimmed behind). Heading "Mail (work)", line "Signed in as you@work.example · added 23 November".
 
 - A row of three choices, the second chosen (dark): "Read only" · "Read and write" · "Everything". Under it, one soft line that changes with the choice: "Your Agents may look, search and draft. Nothing leaves without you."
 - A switch, on: "Ask before it sends or deletes". Under it: "Paying always asks."
@@ -65,7 +65,7 @@ Copies JF-12's dialog over JF-14 (dimmed behind). Heading "Mail (work)", line "S
 - "What was done", the last three lines with times: "Mutoni searched for "delivery" · 18:30", "Mutoni read 4 messages · 18:31", "Stella drafted a reply · 18:40", then "See all".
 - The foot: "Remove this app" as a quiet red link at the left; "Cancel" and "Save" at the right.
 
-### JF-16, the Vault
+### JF-20, the Vault
 
 Copies JF-10. The bar reads "The Vault" and beside it "Keys and passwords, kept by Windows. No Agent ever reads them."
 
@@ -78,7 +78,7 @@ Copies JF-10. The bar reads "The Vault" and beside it "Keys and passwords, kept 
   1. "Add to the Vault", with the link "Add" at the right. Line: "A key, a password, or a login for a site."
   2. "Keys from before", line "3 keys are still in an older file that any program on this computer can read." The button "Move them into the Vault". After the move the card reads "All keys are in the Vault" with the quiet link "Put them back".
 
-### JF-17, Loops
+### JF-21, Loops
 
 Copies JF-03 (the Roadmap). The bar reads "Loops" and beside it "Work that repeats". The list row "Loops" is active with "2 today".
 
@@ -97,11 +97,11 @@ Copies JF-03 (the Roadmap). The bar reads "Loops" and beside it "Work that repea
 
 ## What stage 5 builds
 
-**1. Connectors: a built-in set, any other by its address.** The Connected apps page (JF-14) offers the engine's catalogue of ready apps and a Mail of Joyfillia's own (paragraph 2). "Add by address" takes an https address and nothing else: no address on this computer or a private network, no program to start. The only programs a connector runs here are Joyfillia's own two, Mail and the browser, shipped inside the add-on. Signing in happens in the Owner's own browser, through the engine's own sign-in. Only the Owner adds, removes or changes an app, with his own press; an Agent that wants an app asks in words.
+**1. Connectors: a built-in set, any other by its address.** The Connected apps page (JF-18) offers the engine's catalogue of ready apps and a Mail of Joyfillia's own (paragraph 2). "Add by address" takes an https address and nothing else: no address on this computer or a private network, no program to start. The only programs a connector runs here are Joyfillia's own two, Mail and the browser, shipped inside the add-on. Signing in happens in the Owner's own browser, through the engine's own sign-in. Only the Owner adds, removes or changes an app, with his own press; an Agent that wants an app asks in words.
 
 **2. Mail, connected once.** A connector of Joyfillia's own, on the standard library's mail modules: it reads (search, read a message, list folders) and it sends and drafts. The Owner types his mail address and an app password from his mail provider into the dialog; the password goes straight into the Vault. The Mail server reads it from the Vault itself when it connects; it is never in a setting, an argument or the environment. Its tools follow the same rules as any app's. It starts at "Read only".
 
-**3. What an Agent may do in each app.** Each app has a level: "Read only", "Read and write" or "Everything" (JF-15). A switch "Ask before it sends or deletes", on by default, holds every send and every delete in that app for the Owner's Approval, at any level. Paying always asks. Single actions are switched off in the app's list. "Who may use it" names the Agents allowed. "What was done" lists every call made in that app, with the Agent and the time. The guard owns all of it.
+**3. What an Agent may do in each app.** Each app has a level: "Read only", "Read and write" or "Everything" (JF-19). A switch "Ask before it sends or deletes", on by default, holds every send and every delete in that app for the Owner's Approval, at any level. Paying always asks. Single actions are switched off in the app's list. "Who may use it" names the Agents allowed. "What was done" lists every call made in that app, with the Agent and the time. The guard owns all of it.
 
 **4. Connectors in a conversation.** An app is on in every conversation of an Agent allowed to use it. The "Apps" chip under the message box lists them, each with a switch: off pauses that app in this conversation only. Typing `@` offers the apps by name; `@Mail` in a message tells the Agent to use that app for it. An app the Agent is not allowed is not offered, and a paused one says "Paused in this conversation".
 
@@ -114,7 +114,7 @@ Copies JF-03 (the Roadmap). The bar reads "Loops" and beside it "Work that repea
 - **Installing software:** "Shema wants to install a program for the whole computer", with the command. A program put inside the Workspace's folder (a project's own packages) does not ask. A program for the whole computer or for the Owner's user, a skill, a plugin or a connector asks.
 Where nobody can answer (a Task, a Loop, approvals off), each is refused in Joyfillia's words and kept for the Owner, as a send is today.
 
-**7. The Vault.** One place for keys, passwords, tokens and saved logins (JF-16), kept by Windows' data protection for the Owner's Windows user, in files in the data folder that no program at Low can read. A value is typed in once and never shown again, to anyone: "Change" replaces it. Each name is chosen per Workspace (the Workspace dialog's list of names); an Agent working in a Workspace can use only that Workspace's names. A model never receives a value.
+**7. The Vault.** One place for keys, passwords, tokens and saved logins (JF-20), kept by Windows' data protection for the Owner's Windows user, in files in the data folder that no program at Low can read. A value is typed in once and never shown again, to anyone: "Change" replaces it. Each name is chosen per Workspace (the Workspace dialog's list of names); an Agent working in a Workspace can use only that Workspace's names. A model never receives a value.
 
 **8. Keys moved into the Vault.** "Move them into the Vault" takes every model key and AgentMail key out of the engine's `.env` files into the Vault. The engine then gets each one through a secret source the add-on registers, at the start of each Agent's work. "Put them back" undoes it. A key leaves `.env` only after the Vault gives back the same value; a stop half way leaves every key in one place or the other. It is proved without showing a key: tests plant made-up keys and search every output for them; on a real data folder the proof is that `.env` holds none of the names, each key still answers its provider, and "Put them back" brings every line back ([the plan](stage-5-plan.md), phase 7).
 
@@ -122,13 +122,13 @@ Where nobody can answer (a Task, a Loop, approvals off), each is refused in Joyf
 
 **10. Saved logins typed into the page.** In Joyfillia's browser (paragraph 12) the Agent asks to sign in with a saved login by its name. Joyfillia types the password into the page only when the page's site is exactly the one the login was saved for. The Agent sees that it was done, never the password. The first use per Agent asks (paragraph 6).
 
-**11. One Inbox: Needs you, For your info, Done** (JF-13). "Inbox" takes the place of "Approvals" in the list and in the bar, as drawn; the old address opens it. Needs you holds everything that waits on the Owner: requests for Approval, Budgets used up, Agents waiting, what Missions ask. For your info holds what needs no answer: a Loop's result, a key that stopped answering, an app that signed out, an action refused in a run nobody watched. Done holds what was answered and finished, for 30 days. Needs you on Home stays, as the first section in short.
+**11. One Inbox: Needs you, For your info, Done** (JF-17). "Inbox" takes the place of "Approvals" in the list and in the bar, as drawn; the old address opens it. Needs you holds everything that waits on the Owner: requests for Approval, Budgets used up, Agents waiting, what Missions ask. For your info holds what needs no answer: a Loop's result, a key that stopped answering, an app that signed out, an action refused in a run nobody watched. Done holds what was answered and finished, for 30 days. Needs you on Home stays, as the first section in short.
 
 **12. An Agent browses for the Owner.** A browser of Joyfillia's own, in its own window and its own profile, that an Agent drives one step at a time: open a page, read it, click, type, choose, upload a file, sign in with a saved login, go back. It always asks before paying, signing in, sending a form, deleting, and giving personal details (a name, an address, a phone number, an email address, a card). Every other step runs and is written in "What it did", which the Owner reads from the browser's rules. The rules: sites always allowed (a form there is sent without asking; paying and personal details still ask), sites blocked (never opened), and uploads (off until switched on; each upload asks, and only files inside the Workspace's folder). The browser is given per Agent ("Who may use it").
 
-**13. Loops, with the calendar, quiet runs and Pause** (JF-17). A Loop is a sentence, an Agent, a schedule, a model of its own ("Thinks quickly on your plan" by default), a Budget per run ($0.50 unless changed; a run on the plan counts as $0.05, as for a Mission), and where its result goes: "Quietly, in For your info" by default, or a Session. The calendar shows the week's runs. "Pause" stops a Loop until "Go on". A run missed while the computer was off runs once at the next start. In a Loop's run nothing is sent, spent, deleted beyond what can be brought back, installed or clicked on the computer: each is refused and noted in For your info. An Agent that makes a Loop itself asks first.
+**13. Loops, with the calendar, quiet runs and Pause** (JF-21). A Loop is a sentence, an Agent, a schedule, a model of its own ("Thinks quickly on your plan" by default), a Budget per run ($0.50 unless changed; a run on the plan counts as $0.05, as for a Mission), and where its result goes: "Quietly, in For your info" by default, or a Session. The calendar shows the week's runs. "Pause" stops a Loop until "Go on". A run missed while the computer was off runs once at the next start. In a Loop's run nothing is sent, spent, deleted beyond what can be brought back, installed or clicked on the computer: each is refused and noted in For your info. An Agent that makes a Loop itself asks first.
 
-**14. An Agent controls this computer, each step behind Approval.** Off for every Agent. The Owner turns it on for one Agent at a time (JF-14). Every click, typing, drag, scroll and key raises a card with a picture of the spot taken just before, the app's name, and what the step does in words (JF-13). Never in a Loop, never in a Task. It is built last, and it stays switched off in code until decision 0005's five checks have passed on the real app.
+**14. An Agent controls this computer, each step behind Approval.** Off for every Agent. The Owner turns it on for one Agent at a time (JF-18). Every click, typing, drag, scroll and key raises a card with a picture of the spot taken just before, the app's name, and what the step does in words (JF-17). Never in a Loop, never in a Task. It is built last, and it stays switched off in code until decision 0005's five checks have passed on the real app.
 
 **15. "Ask for a review" in Save and share.** After Share, the button opens the code-hosting site's own page for a new review request, in the Owner's browser, for the branch just shared. Joyfillia asks for no account.
 
