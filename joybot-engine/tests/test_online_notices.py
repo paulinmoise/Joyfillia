@@ -400,7 +400,8 @@ def test_a_notice_from_the_stand_in_switches_a_program_off_and_a_later_one_lifts
     now = standin.harness.now()
     at = lambda: datetime.fromtimestamp(standin.harness.now(), UTC)
 
-    assert online.read_notice(store, client, keys=keys, now=at).outcome == "none"
+    assert online.read_notice(store, client, keys=keys, now=at).outcome == "applied"  # the signed "no program"
+    assert off(books, "claude") is None
     standin.harness.set_input("notice", {"serial": 4, "expires_at": now + 86400, "programs_off": ["claude"],
                                          "lowest_version": None})
     assert online.read_notice(store, client, keys=keys, now=at).outcome == "applied"
@@ -620,25 +621,24 @@ def test_pressing_read_the_notice_again_mends_an_unreadable_value_from_a_trusted
     assert off(books, "codex") is None and off(books, "claude").by == "notice"
 
 
-def test_pressing_it_when_the_service_has_no_notice_takes_away_only_a_value_that_cannot_be_read(store, books, made, keys):
+def test_an_unsigned_null_repairs_nothing_even_when_the_owner_presses(store, books, made, keys):
     books.set_setting(online.NOTICES_KEY, "{")
 
     found = asked_again(store, keys, {"notice": None})
 
-    assert (found.outcome, found.reason) == ("none", "cleared")
-    assert books.setting(online.NOTICES_KEY) is None and off(books, "codex") is None
-
-
-def test_a_value_that_can_be_read_is_never_taken_away_by_a_service_with_no_notice(store, books, made, keys):
-    read(store, keys, notice(made, serial=1, programs=("claude",)))
-
-    assert asked_again(store, keys, {"notice": None}).reason is None
-    assert off(books, "claude").by == "notice"
-
-    # and the daily and start reads never take away even an unreadable one: only the Owner's press does
-    books.set_setting(online.NOTICES_KEY, "{")
+    assert (found.outcome, found.reason) == ("none", None)
+    assert books.setting(online.NOTICES_KEY) == "{" and off(books, "codex").by == "notice"
     online.refresh_notices(store, Says({"notice": None}), keys=keys, now=lambda: NOW + timedelta(days=2))
     assert books.setting(online.NOTICES_KEY) == "{"
+
+
+def test_a_signed_notice_that_names_no_program_repairs_it_and_nothing_is_switched_off(store, books, made, keys):
+    books.set_setting(online.NOTICES_KEY, "{")
+
+    found = asked_again(store, keys, {"notice": notice(made, serial=1, programs=())})
+
+    assert found.outcome == "applied"
+    assert off(books, "codex") is None and off(books, "claude") is None
 
 
 def test_the_owners_press_asks_the_service_a_minute_apart_at_most(store, keys):
@@ -650,7 +650,7 @@ def test_the_owners_press_asks_the_service_a_minute_apart_at_most(store, keys):
     assert ask(NOW + timedelta(seconds=70)).outcome == "none" and service.asked == 2
 
 
-def test_the_door_for_pressing_it_again_mends_and_the_page_then_says_so(client, standin, clean_env, root, programs):
+def test_the_door_for_pressing_it_again_mends_from_the_signed_no_notice_and_the_page_then_says_so(client, standin, clean_env, root, programs):
     opened = store_part.BrainStore(root / "joybot")
     books_part.Books(opened).set_setting(online.NOTICES_KEY, "{")
     opened.close()
@@ -660,7 +660,7 @@ def test_the_door_for_pressing_it_again_mends_and_the_page_then_says_so(client, 
 
     body = client.post("/online/notices/read", params={"again": "true"}).json()
 
-    assert body["outcome"] == "none" and body["off"] == {"codex": None, "claude": None}
+    assert body["outcome"] == "applied" and body["off"] == {"codex": None, "claude": None}
 
 
 # ── the read is called at the add-on's start ─────────────────────────────────
@@ -692,3 +692,19 @@ def test_a_helper_does_not_read_the_notice(root, bakery, monkeypatch):
     provider(root, "frank", context="subagent").wait_for_notice()
 
     assert asked == []
+
+
+def test_the_stand_ins_no_notice_is_a_signed_one_with_a_higher_serial_so_it_lifts_a_hold(standin, clean_env, root, store, books):
+    hand(clean_env, release="0", url=standin.url)
+    keys = signing.keys_from_text(json.dumps(standin.harness.public_keys()))
+    client = online.Client(home=root)
+    at = lambda: datetime.fromtimestamp(standin.harness.now(), UTC)
+    standin.harness.set_input("notice", {"serial": 7, "expires_at": standin.harness.now() + 3600, "programs_off": ["codex"]})
+    assert online.read_notice(store, client, keys=keys, now=at).outcome == "applied"
+    assert off(books, "codex").by == "notice"
+
+    (standin.harness.inputs / "notice.json").unlink()  # the service withdraws it: it signs "no program" with a higher serial
+    found = online.read_notice(store, client, keys=keys, now=at)
+
+    assert found.outcome == "applied"
+    assert off(books, "codex") is None and json.loads(books.setting(online.NOTICES_KEY))["serial"] == 8

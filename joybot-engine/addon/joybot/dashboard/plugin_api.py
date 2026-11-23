@@ -1995,8 +1995,8 @@ def online_notices() -> dict:
 def online_notices_read(start: bool = False, again: bool = False) -> dict:
     """Ask the service for its notice if it is time, and say what is held now. An answer that is not
     trusted changes nothing, whatever it says. `again` is the Owner's button "Read the notice again"
-    (the app's only: no Agent has a button): it asks at most a minute apart, and when the service then
-    has no notice it takes away a kept value that cannot be read, so not every program stays off."""
+    (the app's only: no Agent has a button): it asks at most a minute apart, and a trusted answer
+    replaces a kept value that cannot be read, so not every program stays off."""
     with _store() as store:
         read = _part("online").refresh_notices(store, start=start, again=again)
         return {"outcome": read.outcome, **_held_by_notice(_part("books").Books(store))}

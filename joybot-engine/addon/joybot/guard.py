@@ -576,7 +576,7 @@ def _plan_run(agent: str, task: str, kwargs: dict[str, Any], books: Books | None
     Except that a program the Owner or the online service switched off for the whole Company does not
     run, and neither does one whose switch cannot be read (`plan.off`): the Owner's switch moves every
     Agent to a key, a notice writes nothing, so the turn itself asks. Where there are no books at all
-    (the store would not open) nothing can be asked, and the turn goes on as it did."""
+    (the store would not open) nothing can be asked: the turn is refused, as for every program."""
     try:
         if not plan_rules.shut_in(_folder()):
             return plan_rules.NOT_SHUT_IN
@@ -587,8 +587,8 @@ def _plan_run(agent: str, task: str, kwargs: dict[str, Any], books: Books | None
         stopped = _board_task_refusal(task, books)
         if stopped:
             return stopped
-    if books is None:
-        return None
+    if books is None:  # nothing can be asked, and a store that cannot be asked switches everything off
+        return plan_rules.cannot_read_what_was_switched_off(plan_rules.CODEX)
     refused = _plan_switched_off(books)
     if refused is not None:
         return refused

@@ -880,8 +880,7 @@ def _notice_names(body: dict) -> frozenset[str] | None:
     return _program_names(body["programs_off"])
 
 
-def read_notice(store, client: Client | None = None, *, keys=None, home: Path | None = None, now=None,
-                mend: bool = False) -> NoticeRead:
+def read_notice(store, client: Client | None = None, *, keys=None, home: Path | None = None, now=None) -> NoticeRead:
     """Ask the service for its notice and keep what a trusted one switches off. `signing.py` checks it
     with the notice key, and its `accept` here refuses a body this module does not fully understand,
     before the serial is remembered. An answer that is anything less than that changes nothing: what the
@@ -895,8 +894,8 @@ def read_notice(store, client: Client | None = None, *, keys=None, home: Path | 
     if type(answer) is not dict or "notice" not in answer:
         return NoticeRead("ignored", "unreadable")
     text = answer["notice"]
-    if text is None:
-        return NoticeRead("none", _clear_unreadable(store) if mend else None)
+    if text is None:  # nobody signed this: it is no notice, and it repairs nothing (the service signs "no program")
+        return NoticeRead("none")
     if not isinstance(text, str):
         return NoticeRead("ignored", "unreadable")
     try:
@@ -928,28 +927,12 @@ def read_notice(store, client: Client | None = None, *, keys=None, home: Path | 
     return NoticeRead("applied")
 
 
-def _clear_unreadable(store) -> str | None:
-    """The Owner pressed "Read the notice again" and the service has no notice: a kept value that cannot
-    be read is taken away (so it no longer switches everything off). A value that can be read is never
-    touched here. `cleared` when it was taken away."""
-    def work(db) -> bool:
-        row = db.execute("SELECT value FROM settings WHERE key = ?", (NOTICES_KEY,)).fetchone()
-        if row is None or _held_from(row[0]).readable:
-            return False
-        db.execute("DELETE FROM settings WHERE key = ?", (NOTICES_KEY,))
-        return True
-
-    try:
-        return "cleared" if store.write(work) else None
-    except Exception:
-        return None
-
-
 def refresh_notices(store, client: Client | None = None, *, start: bool = False, again: bool = False,
                     keys=None, home: Path | None = None, now=None) -> NoticeRead:
     """`read_notice`, at most once an hour at a start and once a day otherwise, counting a try the
     service did not answer. `again` is the Owner's press of "Read the notice again": a minute apart at
-    most, and when the service then has no notice, a kept value that cannot be read is taken away. The time of the last try is kept in the store, so every Agent's copy of the
+    most. What mends a kept value that cannot be read is a trusted notice, nothing less: the service
+    answers a signed notice naming no program when it has none. The time of the last try is kept in the store, so every Agent's copy of the
     add-on shares it. A last try far ahead of this computer's clock (a clock once wrong) does not hold
     the reading back."""
     at = (now or (lambda: datetime.now(UTC)))()
@@ -974,4 +957,4 @@ def refresh_notices(store, client: Client | None = None, *, start: bool = False,
             return NoticeRead("not_due")
     except Exception:
         return NoticeRead("ignored", "store")
-    return read_notice(store, client, keys=keys, home=home, now=now, mend=again)
+    return read_notice(store, client, keys=keys, home=home, now=now)

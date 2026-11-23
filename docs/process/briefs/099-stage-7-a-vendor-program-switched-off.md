@@ -119,6 +119,13 @@ Code commit `94f67b24a7` on `room/099-stage-7-a-vendor-program-switched-of-4vnr`
 
 Done when: `test_online_notices.py test_plan.py test_guard.py test_guard_notes.py test_provider.py`: `286 passed`. Whole add-on suite: `17 failed, 3696 passed, 74 skipped`; main's was `17 failed, 3614 passed`; the failing names differ only in the git-clash tests that flip run to run (re-run alone: 1, 2, 1 of 3 failing). Engine check prints nothing. Mutations seen failing: race check removed, briefing reverted, guard check removed.
 
+
+**Send back 2 (after the re-check in review 107).**
+1. **No books, no plan turn** (ruling of 24 November 2026): `guard._plan_run` with no books refuses with `plan.cannot_read_what_was_switched_off("codex")`. The one assert in `test_plan_board_task.py` that fixed the old behaviour changed: `test_a_session_on_the_plan_is_never_asked_about_the_starter` (`is None` became the sentence; the "never asked about the starter" part is untouched). The other 16 of its `_plan_run(..., None)` tests did not change: their refusals come first.
+2. **"No notice" is signed.** The stand-in always answers a signed notice (`programs_off: []`, serial one above the highest real one served, so a withdrawn notice lifts); `v1.md` says so and says never `null`. The contract test `test_no_notice_is_no_notice` (which asserted `{"notice": None}`) became `test_no_notice_is_a_signed_notice_naming_no_program`. In the add-on `_clear_unreadable` and `mend` are gone; an unsigned `null` repairs nothing, even at the Owner's press (test). "Read the notice again" stays: a trusted answer, including the signed "no program", replaces an unreadable value (tests, and the door against the stand-in).
+3. **One sentence in the contract** (`v1.md`, `notice` body): program names are fixed (`plan.PROGRAMS`) and never renamed.
+Checks: contract tests `94 passed`; `test_online_notices` (83), `test_plan`, `test_guard*`, `test_provider`, `test_plan_board_task`, `test_online`: pass. Whole add-on suite `17 failed, 3697 passed, 74 skipped` (main: 17 failed, 3614 passed); the only names not in main's list are `test_history_copies` git-clash tests that flip from run to run.
+
 ## Verification
 
 (The orchestrator writes this.)
