@@ -435,7 +435,7 @@ def test_an_agents_publish_with_a_finding_sends_nothing_and_says_where_in_plain_
     planted = a_key()
     (site / "config.js").write_text(f"\nkey = '{planted}'\n", encoding="utf-8")
 
-    said = publish.use_tool(store, "frank", {"workspace": "Launch week", "title": "Our prices"}, account=account)
+    said = publish.use_tool(store, "frank", {"workspace": "Launch week", "files": ["config.js"], "title": "Our prices"}, account=account)
 
     answer = json.loads(said)
     assert answer["ok"] is False
@@ -448,7 +448,7 @@ def test_an_agent_cannot_let_a_finding_through(frank, site, account, sent, store
     (site / "config.js").write_text(f"key = '{a_key()}'\n", encoding="utf-8")
     finding = publish.check(site).findings[0]
 
-    said = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "title": "T", "waived": [finding.id]},
+    said = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "files": ["config.js"], "title": "T", "waived": [finding.id]},
                                        account=account))
 
     assert said["ok"] is False
@@ -463,7 +463,7 @@ def test_an_agent_publishes_only_from_a_workspace_it_is_a_member_of(frank, store
     theirs = store.create_workspace("Bakery", folder=str(other))
     store.set_members(theirs.id, ["anna"])
 
-    said = json.loads(publish.use_tool(store, "frank", {"workspace": "Bakery", "title": "T"}, account=account))
+    said = json.loads(publish.use_tool(store, "frank", {"workspace": "Bakery", "files": ["index.html"], "title": "T"}, account=account))
 
     assert said["ok"] is False
     assert sent == []
@@ -483,11 +483,11 @@ def test_an_agent_updates_only_a_link_published_from_its_workspace(frank, store,
     not_mine = publish.publish(account, publish.check(site, ["index.html"]).id, "Not mine")
     before = len(requests_to_links(sent))
 
-    refused = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "title": "T", "link": not_mine["id"]},
+    refused = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "files": ["index.html"], "title": "T", "link": not_mine["id"]},
                                           account=account))
     assert refused["ok"] is False and len(requests_to_links(sent)) == before
 
-    done = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "title": "T", "link": mine["id"]},
+    done = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "files": ["index.html"], "title": "T", "link": mine["id"]},
                                        account=account))
     assert done["ok"] is True and done["id"] == mine["id"]
 
@@ -807,7 +807,7 @@ def test_a_key_in_the_title_refuses_in_the_dialogs_door_and_never_shows_it(site,
 def test_a_key_in_the_title_refuses_the_agents_publish(frank, account, sent, store):
     planted = a_key()
 
-    said = publish.use_tool(store, "frank", {"workspace": "Launch week", "title": f"Report {planted}"}, account=account)
+    said = publish.use_tool(store, "frank", {"workspace": "Launch week", "files": ["index.html"], "title": f"Report {planted}"}, account=account)
 
     assert json.loads(said) == {"ok": False, "error": publish.TITLE_SECRET}
     assert planted not in said and requests_to_links(sent) == []
@@ -862,7 +862,7 @@ def test_a_title_the_card_would_hide_part_of_is_not_sent(frank, account, sent, s
     monkeypatch.setitem(sys.modules, "agent.redact",
                         types.SimpleNamespace(redact_sensitive_text=lambda text, **_: text.replace("hush", "[hidden]")))
 
-    said = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "title": "Prices hush"}, account=account))
+    said = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "files": ["index.html"], "title": "Prices hush"}, account=account))
 
     assert said == {"ok": False, "error": publish.TITLE_NOT_SHOWN}
     assert requests_to_links(sent) == []
@@ -871,7 +871,7 @@ def test_a_title_the_card_would_hide_part_of_is_not_sent(frank, account, sent, s
 def test_without_the_engines_hider_the_agents_title_is_not_sent(frank, account, sent, store, monkeypatch):
     monkeypatch.setitem(sys.modules, "agent.redact", None)  # importing it fails
 
-    said = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "title": "Prices"}, account=account))
+    said = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "files": ["index.html"], "title": "Prices"}, account=account))
 
     assert said == {"ok": False, "error": publish.TITLE_NOT_SHOWN}
     assert requests_to_links(sent) == []
@@ -928,7 +928,7 @@ def test_an_agent_updates_no_link_of_another_workspace_it_belongs_to(frank, stor
     theirs = publish.publish(account, publish.check(other, workspace_id=bakery.id).id, "Bakery", store=store)
     before = len(requests_to_links(sent))
 
-    said = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "title": "T", "link": theirs["id"]},
+    said = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "files": ["index.html"], "title": "T", "link": theirs["id"]},
                                        account=account))
 
     assert said == {"ok": False, "error": publish.NOT_THIS_WORKSPACES}
@@ -959,3 +959,79 @@ def test_two_file_names_that_differ_only_by_case_stop_the_publish(site, account,
     with pytest.raises(online.Problem):
         publish.publish(account, checked.id, "T")
     assert requests_to_links(sent) == []
+
+
+# ── an Agent publishes named files only (the orchestrator's ruling, B) ───────
+
+
+def test_an_agents_whole_folder_is_refused_and_the_card_says_so(frank, account, sent, store):
+    args = {"workspace": "Launch week", "title": "Everything"}
+
+    asked = guard.before_tool(tool_name=publish.TOOL_NAME, args=args, tool_call_id="b1", session_id="s1")
+    said = json.loads(publish.use_tool(store, "frank", args, account=account))
+
+    assert asked["message"].splitlines()[1] == outside.PUBLISH_FOLDER_CARD
+    assert said == {"ok": False, "error": outside.PUBLISH_FILES_ONLY}
+    assert sent == []
+
+
+def test_an_agent_naming_a_folder_is_refused_at_the_yes(frank, account, sent, store):
+    args = {"workspace": "Launch week", "files": ["css"], "title": "Styles"}
+
+    asked = guard.before_tool(tool_name=publish.TOOL_NAME, args=args, tool_call_id="b2", session_id="s1")
+    said = json.loads(publish.use_tool(store, "frank", args, account=account))
+
+    assert "css" in asked["message"]
+    assert said == {"ok": False, "error": outside.PUBLISH_FILES_ONLY}
+    assert "Share dialog" in outside.PUBLISH_FILES_ONLY
+    assert sent == []
+
+
+def test_a_named_file_that_became_a_folder_after_the_card_is_refused(frank, site, account, sent, store):
+    args = {"workspace": "Launch week", "files": ["index.html"], "title": "Ours"}
+    guard.before_tool(tool_name=publish.TOOL_NAME, args=args, tool_call_id="b3", session_id="s1")
+    (site / "index.html").unlink()
+    (site / "index.html").mkdir()
+    (site / "index.html" / "secret-plan.txt").write_bytes(b"plan")
+
+    said = json.loads(publish.use_tool(store, "frank", args, account=account))
+
+    assert said == {"ok": False, "error": outside.PUBLISH_FILES_ONLY}
+    assert sent == []
+
+
+def test_a_named_file_the_pack_leaves_out_is_refused(frank, site, account, sent, store):
+    (site / "Thumbs.db").write_bytes(b"x")
+    args = {"workspace": "Launch week", "files": ["index.html", "Thumbs.db"], "title": "Ours"}
+
+    said = json.loads(publish.use_tool(store, "frank", args, account=account))
+
+    assert said == {"ok": False, "error": outside.PUBLISH_FILES_ONLY}
+    assert sent == []
+
+
+def test_named_files_go_exactly_as_listed(frank, site, account, standin, sent, store):
+    args = {"workspace": "Launch week", "files": ["index.html", "css/style.css", "index.html"], "title": "Ours"}
+
+    said = json.loads(publish.use_tool(store, "frank", args, account=account))
+
+    assert said["ok"] is True and said["files"] == 2
+    [request] = [r for r in sent if r["path"] == "/v1/links/publish"]
+    assert sorted(f["path"] for f in json.loads(request["body"])["files"]) == ["css/style.css", "index.html"]
+
+
+def test_the_send_rule_a_file_changed_after_the_card_goes_as_it_is_at_the_yes_after_the_key_check(
+        frank, site, account, standin, sent, store):
+    args = {"workspace": "Launch week", "files": ["index.html"], "title": "Ours"}
+    guard.before_tool(tool_name=publish.TOOL_NAME, args=args, tool_call_id="b4", session_id="s1")
+    (site / "index.html").write_bytes(b"<h1>changed after the card</h1>")
+
+    said = json.loads(publish.use_tool(store, "frank", args, account=account))
+    assert page(standin, said, "index.html").raw == b"<h1>changed after the card</h1>"
+
+    planted = a_key()
+    (site / "index.html").write_text(f"<script>k='{planted}'</script>", encoding="utf-8")
+    before = len(requests_to_links(sent))
+    refused = publish.use_tool(store, "frank", args, account=account)
+    assert json.loads(refused)["ok"] is False and planted not in refused
+    assert len(requests_to_links(sent)) == before

@@ -22,9 +22,11 @@ the key check's own sentence with its file and line, and the names the web copy 
 **An Agent's publish** is the tool `publish_copy` (`PUBLISH_TOOL`, handled by `use_tool`). `outside.py`
 reads it as a send, so the guard asks the Owner on the Approvals screen and nothing runs before the yes.
 At the yes the files are packed and checked then, and any finding refuses: nothing is sent, and the
-Agent is told each file, line and kind in plain words. The yes counts only for what the card showed: a
-call whose files the card could not list whole (`outside.publish_shown_whole`), or whose title the card
-would show otherwise than it is sent, is refused. An Agent publishes only from a Workspace it is a
+Agent is told each file, line and kind in plain words. The yes counts only for what the card showed: an
+Agent names files one by one (never a folder or the whole folder), and nothing is sent unless the pack
+holds exactly the names the card listed; a call whose files the card could not list whole
+(`outside.publish_shown_whole`), or whose title the card would show otherwise than it is sent, is refused.
+A file changed between the card and the yes goes as it is at the yes, after the key check. An Agent publishes only from a Workspace it is a
 Member of, and updates only a link published from that Workspace.
 
 **The account** is phase 9's `online.Account`: every call is `account.call(work)`, with `work(client,
@@ -399,8 +401,8 @@ def links_of(store, workspace_id: int) -> list[str]:
 PUBLISH_TOOL = {
     "name": TOOL_NAME,
     "description": (
-        "Publish a copy of files from your Workspace's folder at a link anyone can open, or update a copy you "
-        "published from it. The Owner is asked first. Joyfillia checks the files for keys and passwords when it "
+        "Publish a copy of files you name one by one from your Workspace's folder (not folders) at a link anyone "
+        "can open, or update a copy you published from it. The Owner is asked first. Joyfillia checks the files for keys and passwords when it "
         "sends them; if it finds one, nothing is sent and you are told where: remove it, then ask again."
     ),
     "parameters": {
@@ -408,11 +410,11 @@ PUBLISH_TOOL = {
         "properties": {
             "workspace": {"type": "string", "description": "The Workspace's name. Needed when you are in several."},
             "files": {"type": "array", "items": {"type": "string"},
-                      "description": "Files or folders, as paths inside the Workspace's folder. Leave out for all of it."},
+                      "description": "Each file by its path inside the Workspace's folder, one by one. Not folders."},
             "title": {"type": "string", "description": "A short title for the copy."},
             "link": {"type": "string", "description": "The id of a link published from this Workspace, to update it."},
         },
-        "required": ["title"],
+        "required": ["title", "files"],
     },
 }
 
@@ -448,6 +450,18 @@ def _finding_words(finding: scan.Finding) -> str:
     return f"{finding.sentence} In {where}."
 
 
+def _packed_paths(check_id: str) -> list[str]:
+    """The paths in a held pack, as they would be sent; none when it is not held."""
+    with _HELD_LOCK:
+        held = _HELD.get(check_id)
+    return list(scan.unpacked(held[2])) if held and held[2] is not None else []
+
+
+def _sent(check_id: str) -> None:
+    with _HELD_LOCK:
+        _HELD.pop(check_id, None)
+
+
 def _card_redactor():
     """The engine's way of hiding secrets, as the guard uses it for the card; without it, nothing is shown."""
     try:
@@ -460,6 +474,8 @@ def _card_redactor():
 def use_tool(store, agent: str, args: object, *, account=None) -> str:
     """The Agent's `publish_copy`, run after the Owner's yes. Packs and checks now; any finding refuses."""
     args = args if isinstance(args, dict) else {}
+    if args.get("files") is None:
+        return _refusal(outside.PUBLISH_FILES_ONLY)  # an Agent names files one by one: never a whole folder
     if not outside.publish_shown_whole(args):
         return _refusal(outside.PUBLISH_FROM_DIALOG)  # the Owner's yes was on a card that did not list every file
     try:
@@ -482,6 +498,9 @@ def use_tool(store, agent: str, args: object, *, account=None) -> str:
             words += [_finding_words(finding) for finding in checked.findings]
             words += [f"This name cannot go on the web: {name}." for name in checked.names]
             return _refusal(" ".join(words))
+        if set(_packed_paths(checked.id)) != set(outside.publish_names(files) or ()):
+            _sent(checked.id)  # a folder, or a name left out: not what the card listed, and never sent
+            return _refusal(outside.PUBLISH_FILES_ONLY)
         account = account if account is not None else account_for(store)
         if link_id is not None:
             link = update(account, link_id, checked.id, title=title)

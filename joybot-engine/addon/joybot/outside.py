@@ -692,6 +692,11 @@ PUBLISH_CHECKED = ("Joyfillia checks the files for keys and passwords when it se
                    " nothing is sent.")
 PUBLISH_NOT_WHOLE = ("Publish a copy: not every file fits on this card, so this cannot be approved here."
                      " Nothing will be sent.")
+PUBLISH_FOLDER_CARD = ("Publish a copy: an Agent publishes only files it names one by one, so a whole folder cannot"
+                       " be approved here. Nothing will be sent.")
+PUBLISH_FILES_ONLY = ("An Agent publishes only the files the Approval card names, one by one, so nothing was sent."
+                      " To publish a folder, ask the Owner to publish it from the Share dialog, where every file is"
+                      " listed.")
 PUBLISH_FROM_DIALOG = ("Not every file could be shown to the Owner on the Approval card, so nothing was sent. Name"
                        " fewer files, or ask the Owner to publish from the Share dialog, where every file is listed.")
 
@@ -707,7 +712,7 @@ def publish_card_subject(title: object, redact: Callable[[str], str]) -> str:
     return _checked(publish_title(title), redact)
 
 
-def _publish_names(files: object) -> list[str] | None:
+def publish_names(files: object) -> list[str] | None:
     """The names an Agent gave, each once, in the form the pack reads them (`\\` as `/`, no spaces around);
     None when they cannot be read."""
     if not isinstance(files, list) or not files or not all(isinstance(one, str) and one.strip() for one in files):
@@ -728,10 +733,10 @@ def _publish_body(args: Mapping) -> tuple[str, bool]:
     workspace = _plain_text(args.get("workspace")) or "its Workspace"
     link = _plain_text(args.get("link"))
     files = args.get("files")
-    if files is None:
-        what, whole = f"the whole folder of {workspace}.", True
+    if files is None:  # an Agent names files one by one: refused at the tool (`publish.py`)
+        what, whole = f"the whole folder of {workspace}.", False
     else:
-        names = _publish_names(files)
+        names = publish_names(files)
         if names is None:
             what, whole = f"files of {workspace} that could not be read.", False
         else:
@@ -752,8 +757,10 @@ def _publish_body(args: Mapping) -> tuple[str, bool]:
 
 
 def publish_shown_whole(args: object) -> bool:
-    """Whether the card for this `publish_copy` call shows every file that would go. When not, the Owner's
-    yes on it is not enough: `publish.py` refuses with PUBLISH_FROM_DIALOG."""
+    """Whether the card for this `publish_copy` call names every file that would go, one by one. When not,
+    the Owner's yes on it is not enough: `publish.py` refuses (PUBLISH_FILES_ONLY for no names,
+    PUBLISH_FROM_DIALOG otherwise). That a name is a file and not a folder is known only at the pack:
+    `publish.py` sends nothing unless the pack holds exactly the names listed here (`publish_names`)."""
     try:
         return _publish_body(args if isinstance(args, Mapping) else {})[1]
     except Exception:
@@ -769,8 +776,9 @@ def publish_send(args: Mapping, command: str) -> Send:
     to be unread, never left out: the call is a send whatever its arguments are. When not every file can
     be shown, the card's first line says so (PUBLISH_NOT_WHOLE)."""
     body, whole = _publish_body(args)
+    headline = "" if whole else PUBLISH_FOLDER_CARD if args.get("files") is None else PUBLISH_NOT_WHOLE
     return Send(kind="publish", to=PUBLISH_TO, subject=publish_title(args.get("title")), body=body,
-                command=command, headline="" if whole else PUBLISH_NOT_WHOLE)
+                command=command, headline=headline)
 
 
 # ── what the Owner is shown ──────────────────────────────────────────────────

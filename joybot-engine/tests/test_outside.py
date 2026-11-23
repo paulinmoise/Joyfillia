@@ -362,7 +362,8 @@ def test_an_agents_publish_of_a_whole_folder_or_an_update_says_so():
     whole = classify("publish_copy", {"workspace": "Launch week", "title": "All"})
     update = classify("publish_copy", {"workspace": "Launch week", "title": "All", "link": "abc123"})
 
-    assert "the whole folder" in whole.body
+    assert outside.card_text(whole, same).splitlines()[1] == outside.PUBLISH_FOLDER_CARD
+    assert outside.publish_shown_whole({"workspace": "Launch week", "title": "All"}) is False
     assert "abc123" in update.body and "Updates" in update.body
 
 
