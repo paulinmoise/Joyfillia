@@ -76,25 +76,28 @@ Where it departs from the plan or the plan is silent (owner module and files unc
 
 ## Report
 
-**Status: stopped at one question; everything else built.** Code commit `ff7be42ba21`, approach `985ac530e9e`. `pnpm install --frozen-lockfile` was run (it rewrites the shared commit hook).
+**Status: built.** Commits: approach `985ac530e9e`, the screen `ff7be42ba21`, the rename and count `0c8bf11181a`. `pnpm install --frozen-lockfile` was run (it rewrites the shared commit hook).
 
-**Built.** `screens/Inbox.tsx`: three tabs (Needs you with a yellow count, For your info with a grey count, Done with none), one card per item (face, bold line, soft line, short time at the right), the chosen item at the right. A request is shown and answered by Approvals' own `Detail` and `useAnswers`, so Approve and Decline are unchanged; it leaves Needs you at once. A Budget sends to Settings, an Agent waiting to its conversation, a Mission ask to the Mission. A note opens its in-app address and is marked read; an address that is not inside the app is never followed. Done lists with a tick or a cross. Loading, unreachable, stale and "part could not be read" each say so; nothing reads as empty. `/approvals` renders the Inbox. `books/inbox.ts`: `inboxApi.look`, `inboxApi.markRead`, `useInbox`. Words in `i18n/en/inbox.ts`.
+**Built.** `screens/Inbox.tsx` at `/approvals`: three tabs (Needs you with a yellow count, For your info with a grey count, Done), one card per item (face, bold line, soft line, time at the right), the chosen item at the right. A request uses Approvals' own `Detail` and `useAnswers`: Approve and Decline unchanged, and the request leaves at once. A Budget opens Settings, an Agent waiting its conversation, a Mission ask the Mission. A note opens its in-app address and is marked read; an address leaving the app is never followed. Done shows a tick or a cross. Loading, unreachable, stale and "part unreadable" each say so. "Inbox" with a tray icon and its line replaces "Approvals" in the list, the bar, quick actions and the tool panel's list. The count on the list's row and the bar's button is now all of Needs you (`useInbox`), the waiting requests until the Inbox is known: the debt is closed.
 
-**The question (stop rule: an existing test must change).** The plan says "Inbox" replaces "Approvals" in the list and the bar. That changes asserted strings in `shell/Bar.test.tsx` (lines 32, 120-133, 148-151) and `shell/Sidebar.test.tsx` (1039-1069, and `/^Approvals/` at 279): 'Approvals' → 'Inbox', 'Approvals: 2 waiting for you' → 'Inbox: 2 waiting for you', no behaviour weakened. May I change them? Then `Sidebar.tsx`, `Bar.tsx` (title "Inbox", note, tray icon) and `i18n/en/shell.ts` follow in one commit. Not done yet.
+**Changed test lines, the orchestrator's ruling, 23 November 2026** (the label only, 'Approvals' → 'Inbox'):
+- `shell/Bar.test.tsx`: 32; 122; 130 ('Inbox: 2 waiting for you'); 133 ('Inbox2'); 158 (was 151)
+- `shell/Sidebar.test.tsx`: 289 (was 279); 1051, 1053, 1064 (was 1041, 1043, 1054); 1083, 1089 (was 1062, 1068). Added: a mock of `books/inbox` beside the existing `useBooks` mock, and its reset in `beforeEach`
+- Added tests: Sidebar "counts everything in Needs you…" (list row and bar both get 3 when requests are 1); Bar "names the Inbox with its tray and its line"
 
-**Interface for later phases.** `InboxItem` (`id`, `kind`, `line`, `at`, `agentId`, `ref`, `link`, `read`, `outcome`, `note`) mirrors `inbox.py`'s `Item`; sections come only from the add-on. A new kind of card (phase 15's computer step) adds: its kind to `InboxKind`, its soft line in `text.kinds`, and its detail branch in `Inbox.tsx`. `Detail` and `OutcomeMark` are now exports of `Approvals.tsx`.
+**Interface for later phases.** `InboxItem` (`id`, `kind`, `line`, `at`, `agentId`, `ref`, `link`, `read`, `outcome`, `note`) mirrors `inbox.py`'s `Item`; sections come only from the add-on. A new card kind (phase 15) adds its kind to `InboxKind`, its soft line in `text.kinds` and its detail branch in `Inbox.tsx`. `useInbox(waitingAgents)` is shared by the list and the page (one query). `Detail` and `OutcomeMark` are exports of `Approvals.tsx`.
 
-**Debt.** (1) The bar's and the list's count stays the waiting requests, not the whole Needs you (their tests mock `useBooks` without `useInbox`); owner: the next Inbox phase, revisit with the rename. (2) `i18n/index.ts` and `books/useBooks.ts` (one `export`) changed by one line each, outside the plan's file list.
+**Outside the plan's file list (accepted or small):** `i18n/index.ts`, `books/useBooks.ts` (one `export`), `ui/components/icons.tsx` (`IconInbox`). The reminder's "Open Approvals" button (`i18n/en/approvals.ts`) still says Approvals: left, not in scope.
 
-**Checks run, 23 Nov 2026** (from `apps/desktop`, tools active):
-- `pnpm exec vitest run --project ui src/plugins/joybot`: `Test Files 92 passed (92)`, `Tests 1256 passed (1256)`
-- `pnpm run typecheck`: no errors. `pnpm run lint`: `✖ 380 problems (0 errors, 380 warnings)`
+**Checks run, 23 Nov 2026** (from `apps/desktop`, tools active, after the last code change):
+- `pnpm exec vitest run --project ui src/plugins/joybot`: `Test Files 92 passed (92)`, `Tests 1258 passed (1258)`
+- `pnpm run typecheck`: no errors. `pnpm run lint`: `0 errors and 85 warnings potentially fixable` (380 warnings, none new errors)
 - engine diff `git diff --stat v0.23.1 -- agent gateway … ":(top,glob)*.py"`: printed nothing
-- TDD honesty: tests were written before the code, but the screen's were not run red first (the install was still running). Mutation check instead: loosening the inside-address rule and dropping the Approvals refresh made 2 tests fail; restored.
+- The new shell tests were seen red first (6 failed), then green. The screen's tests were not run red first; a mutation check made 2 of them fail, then the code was restored.
 
-**Not run:** the real-app check and the picture beside JF-17 (orchestrator's, per the brief). The picture of a computer step is phase 15's; JF-17's "Allow this step / Stop" buttons are not built.
+**Not run:** the real-app check and the picture beside JF-17 (the orchestrator's). JF-17's computer-step picture and "Allow this step / Stop" are phase 15's.
 
-**Two questions.** Today's problem: the Inbox now exists on screen. The next change: easier; one module owns the sections, and a new card kind is three small additions.
+**Two questions.** Today's problem: the Inbox exists on screen and in the list and bar. The next change: easier; the add-on alone decides sections, and a new card kind is three small additions.
 
 ## Verification
 
