@@ -1772,3 +1772,16 @@ def prompts_delete(prompt_id: int) -> dict:
     with _store() as store, _refusals():
         _prompts(store).delete(prompt_id)
         return {"ok": True}
+
+
+# ── Stage 7, phase 2: the online service (brief 078) ─────────────────────────
+# `online.py` owns every call to the online service and the values the app hands for it. The screens
+# never call the service: they call doors under `/online`, which call `online.py`. Phases 9 to 14 add
+# their doors here, each in this block.
+
+
+@router.get("/online")
+def online_state() -> dict:
+    """Whether the online service can be called, whether it is the test service on this computer, and
+    if it is off, the sentence why. Never the address's secrets: there are none; never a token."""
+    return _part("online").state()

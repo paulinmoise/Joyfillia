@@ -8,6 +8,7 @@ import { test } from 'vitest'
 import {
   appendUniquePathEntries,
   buildDesktopBackendEnv,
+  joyfilliaOnlineEnv,
   normalizeHermesHomeRoot,
   pathEnvKey,
   POSIX_SANE_PATH_ENTRIES,
@@ -273,4 +274,76 @@ test('Windows matches profile homes and dotenv names case-insensitively', () => 
 
   assert.deepEqual(scoped('default'), currentEnv)
   assert.deepEqual(scoped('urbot'), { HERMES_HOME: currentEnv.HERMES_HOME, Path: 'C:\\Windows' })
+})
+
+// JOYBOT: the release values handed to the add-on's online service (stage 7, phase 2, brief 078).
+const PUBLIC_KEYS = { pro: [{ id: 'pro-1', key: 'AAAA' }], notice: [], store: [] }
+
+function stamped(joyfillia: unknown) {
+  return { schemaVersion: 1, payload: 'bundled', updateMechanism: 'app-installer', joyfillia } as any
+}
+
+test('a stamped release hands the add-on its release flag, address, public keys and version', () => {
+  const env = joyfilliaOnlineEnv(
+    stamped({ release: true, serviceUrl: 'https://service.joyfillia.example', publicKeys: PUBLIC_KEYS, version: '1.0.0' })
+  )
+
+  assert.deepEqual(env, {
+    JOYFILLIA_RELEASE: '1',
+    JOYFILLIA_SERVICE_URL: 'https://service.joyfillia.example',
+    JOYFILLIA_PUBLIC_KEYS: JSON.stringify(PUBLIC_KEYS),
+    JOYFILLIA_APP_VERSION: '1.0.0'
+  })
+})
+
+test('a stamped test build hands non-release with its own values', () => {
+  const env = joyfilliaOnlineEnv(
+    stamped({ release: false, serviceUrl: 'http://127.0.0.1:8700', publicKeys: PUBLIC_KEYS, version: '1.0.0-test.1' })
+  )
+
+  assert.equal(env.JOYFILLIA_RELEASE, '0')
+  assert.equal(env.JOYFILLIA_SERVICE_URL, 'http://127.0.0.1:8700')
+})
+
+test('an unstamped build hands non-release and nothing else', () => {
+  assert.deepEqual(joyfilliaOnlineEnv(null), { JOYFILLIA_RELEASE: '0' })
+  assert.deepEqual(joyfilliaOnlineEnv({ schemaVersion: 1 } as any), { JOYFILLIA_RELEASE: '0' })
+})
+
+test('a stamp whose block cannot be read hands a release with nothing in it', () => {
+  for (const bad of [
+    null,
+    'yes',
+    { release: 'true', serviceUrl: 'https://s.example', publicKeys: PUBLIC_KEYS, version: '1.0.0' },
+    { release: true, serviceUrl: 'https://s.example', publicKeys: [], version: '1.0.0' },
+    { release: true, serviceUrl: 'https://s.example', publicKeys: PUBLIC_KEYS },
+    { release: false, publicKeys: PUBLIC_KEYS, version: '1.0.0' }
+  ]) {
+    assert.deepEqual(joyfilliaOnlineEnv(stamped(bad)), {
+      JOYFILLIA_RELEASE: '1',
+      JOYFILLIA_SERVICE_URL: '',
+      JOYFILLIA_PUBLIC_KEYS: '',
+      JOYFILLIA_APP_VERSION: ''
+    })
+  }
+})
+
+test('the backend env carries the release values over any the shell had', () => {
+  const env = buildDesktopBackendEnv({
+    currentEnv: { PATH: '/usr/bin', JOYFILLIA_RELEASE: '0', JOYFILLIA_SERVICE_URL: 'http://127.0.0.1:1' },
+    platform: 'linux',
+    homedir: '/home/u',
+    stamp: stamped({ release: true, serviceUrl: 'https://service.joyfillia.example', publicKeys: PUBLIC_KEYS, version: '1.0.0' })
+  })
+
+  const spawned = { PATH: '/usr/bin', JOYFILLIA_RELEASE: '0', JOYFILLIA_SERVICE_URL: 'http://127.0.0.1:1', ...env }
+
+  assert.equal(spawned.JOYFILLIA_RELEASE, '1')
+  assert.equal(spawned.JOYFILLIA_SERVICE_URL, 'https://service.joyfillia.example')
+})
+
+test('the backend env of a run from source says non-release', () => {
+  const env = buildDesktopBackendEnv({ currentEnv: { PATH: '/usr/bin' }, platform: 'linux', homedir: '/home/u' })
+
+  assert.equal(env.JOYFILLIA_RELEASE, '0')
 })
