@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket
 from fastapi.testclient import TestClient
 from test_api import load_api
 
@@ -166,4 +167,118 @@ def test_a_real_command_at_low_cannot_reach_a_route_and_a_normal_program_can(roo
         assert "only from the app" in result.stdout
     finally:
         server.should_exit = True
+        thread.join(timeout=10)
+
+
+# ── the engine's own routes and sockets, and its token at `/` (send back 2) ──────
+
+
+def _engine():
+    """Stands in for the engine's web server module: its app, with a token page, a config route and a socket."""
+    import types
+
+    app = FastAPI()
+
+    @app.get("/")
+    def index():
+        return {"page": "with the token unless withheld"}
+
+    @app.put("/api/config/raw")
+    def config_raw():
+        return {"ok": True}
+
+    @app.websocket("/api/ws")
+    async def socket(ws: WebSocket):
+        await ws.accept()
+        await ws.send_text("hello")
+        await ws.close()
+
+    return types.SimpleNamespace(app=app)
+
+
+def test_loading_the_routes_withholds_the_engines_token(monkeypatch):
+    server = _engine()
+    monkeypatch.setitem(sys.modules, "hermes_cli.web_server", server)
+    api._guard_the_engine_on_load()
+    assert server.app.state.withhold_session_token is True
+
+
+def test_an_engine_that_is_not_loaded_is_left_alone(monkeypatch):
+    monkeypatch.delitem(sys.modules, "hermes_cli.web_server", raising=False)
+    assert api._guard_the_engine_on_load() is False
+
+
+@windows_only
+def test_the_whole_engine_refuses_a_program_below_medium(root, monkeypatch):
+    from starlette.websockets import WebSocketDisconnect
+
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    monkeypatch.setattr(low, "caller_level", lambda client, server: 0x1000)
+    server = _engine()
+    assert api.guard_the_engine(server) is True
+    client = TestClient(server.app, client=("127.0.0.1", 50124))
+    for answer in (client.get("/"), client.put("/api/config/raw", content="x")):
+        assert answer.status_code == 403
+        assert answer.json()["detail"] == api.ONLY_FROM_THE_APP
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect("/api/ws") as ws:
+        ws.receive_text()
+
+
+@windows_only
+def test_the_whole_engine_lets_the_app_in(root, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    monkeypatch.setattr(low, "caller_level", lambda client, server: 0x2000)
+    server = _engine()
+    assert api.guard_the_engine(server) is True
+    client = TestClient(server.app, client=("127.0.0.1", 50125))
+    assert client.get("/").status_code == 200
+    assert client.put("/api/config/raw", content="x").status_code == 200
+    with client.websocket_connect("/api/ws") as ws:
+        assert ws.receive_text() == "hello"
+
+
+def test_an_engine_already_started_still_withholds_its_token():
+    server = _engine()
+    with TestClient(server.app) as started:
+        started.get("/")  # the app has built its middleware: no check can be added any more
+        assert api.guard_the_engine(server) is False
+    assert server.app.state.withhold_session_token is True
+
+
+@windows_only
+def test_a_real_command_at_low_cannot_rewrite_the_engines_config(root, monkeypatch):
+    """A real server on 127.0.0.1 with the stand-in engine guarded: this process 200, a Low program 403."""
+    import asyncio
+    import socket
+    import threading
+    import time
+    import urllib.request
+
+    import uvicorn
+
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    server = _engine()
+    assert api.guard_the_engine(server) is True
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    url = f"http://127.0.0.1:{sock.getsockname()[1]}/api/config/raw"
+    running = uvicorn.Server(uvicorn.Config(server.app, log_level="warning", lifespan="off"))
+    thread = threading.Thread(target=lambda: asyncio.run(running.serve(sockets=[sock])), daemon=True)
+    thread.start()
+    try:
+        for _ in range(100):
+            if running.started:
+                break
+            time.sleep(0.05)
+        with urllib.request.urlopen(urllib.request.Request(url, data=b"x", method="PUT"), timeout=10) as answer:
+            assert answer.status == 200
+        script = ("import sys, urllib.request, urllib.error\n"
+                  "try:\n    print(urllib.request.urlopen(urllib.request.Request(sys.argv[1], data=b'x', method='PUT'), timeout=10).status)\n"
+                  "except urllib.error.HTTPError as e:\n    print(e.code, e.read().decode())\n")
+        python = getattr(sys, "_base_executable", None) or sys.executable
+        result = subprocess.run([sys.executable, "-I", str(Path(low.__file__)), python, "-c", script, url],
+                                check=False, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+        assert result.stdout.startswith("403"), result.stderr[-300:]
+    finally:
+        running.should_exit = True
         thread.join(timeout=10)

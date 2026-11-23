@@ -17,7 +17,7 @@ import ipaddress
 import json
 import os
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -25,6 +25,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from starlette.requests import HTTPConnection
+from starlette.responses import JSONResponse
 
 _ADDON_DIR = Path(__file__).resolve().parent.parent
 _PACKAGE = "joybot_owner_api"
@@ -179,30 +180,79 @@ def _agent_list(value: Any, what: str) -> list[str]:
 ONLY_FROM_THE_APP = "Joyfillia's own settings can be changed only from the app."
 
 
-def _from_the_app(conn: HTTPConnection) -> None:
-    """Every route: a program on this computer below Windows' Medium level is refused (review 032). An Agent's
-    command runs at Low, and the engine hands its own sign-in to programs on this computer; the app is Medium.
-    The caller is found from the connection itself, never from anything it sent. One on this computer that
-    cannot be found is refused. Another computer is left to the engine's own sign-in. A caller with no network
-    address (the tests' own client) cannot be a program at Low."""
+def _below_medium(scope: Mapping[str, Any]) -> bool:
+    """Whether a connection comes from a program on this computer below Windows' Medium level (review 032).
+    An Agent's command runs at Low; the app is Medium. The caller is found from the connection itself, never
+    from anything it sent. One on this computer that cannot be found counts as below. Another computer is left
+    to the engine's own sign-in. A caller with no network address (the tests' own client) cannot be a program
+    at Low."""
     if os.name != "nt":
-        return
-    client, server = conn.scope.get("client"), conn.scope.get("server")
+        return False
+    client, server = scope.get("client"), scope.get("server")
     if not client or not server:
-        raise HTTPException(status_code=403, detail=ONLY_FROM_THE_APP)
+        return True
     try:
         caller = ipaddress.ip_address(client[0])
     except ValueError:
-        return
+        return False
     caller = getattr(caller, "ipv4_mapped", None) or caller
     if not caller.is_loopback and str(caller) != server[0]:
-        return
+        return False
     level = _part("low").caller_level((str(caller), int(client[1])), (str(server[0]), int(server[1])))
-    if level is None or level < _part("low").MEDIUM:
+    return level is None or level < _part("low").MEDIUM
+
+
+def _from_the_app(conn: HTTPConnection) -> None:
+    """Every Joyfillia route refuses a caller below Medium (`_below_medium`)."""
+    if _below_medium(conn.scope):
         raise HTTPException(status_code=403, detail=ONLY_FROM_THE_APP)
 
 
+class _OnlyFromTheApp:
+    """The same check in front of the engine's whole app: every route and socket, `/` and the engine's own
+    settings included (send back 2 of brief 031)."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] in ("http", "websocket") and _below_medium(scope):
+            if scope["type"] == "websocket":
+                await send({"type": "websocket.close", "code": 1008})
+            else:
+                await JSONResponse({"detail": ONLY_FROM_THE_APP}, status_code=403)(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
+
+
+def guard_the_engine(server: Any) -> bool:
+    """Brief 031, send back 2: the engine's page at `/` stops handing its session token to anyone (the engine's
+    own `withhold_session_token`; the app is given the token when it starts the engine), and the engine's whole
+    app refuses a caller below Medium. Not an edit of the engine: its app object is changed in memory while it
+    is being built, which is when the engine loads this file. False when the check could not be added (an app
+    already started); the token is withheld either way."""
+    app = getattr(server, "app", None)
+    if app is None:
+        return False
+    app.state.withhold_session_token = True
+    if any(getattr(entry, "cls", None) is _OnlyFromTheApp for entry in getattr(app, "user_middleware", [])):
+        return True
+    try:
+        app.add_middleware(_OnlyFromTheApp)
+    except RuntimeError:  # "Cannot add middleware after an application has started"
+        return False
+    return True
+
+
+def _guard_the_engine_on_load() -> bool:
+    """Guard the engine that is loading this file, if it is the engine's web server (not a test, not the
+    plugin host, which serves only this router)."""
+    server = sys.modules.get("hermes_cli.web_server")
+    return server is not None and guard_the_engine(server)
+
+
 router = APIRouter(dependencies=[Depends(_from_the_app)])
+_guard_the_engine_on_load()
 
 
 @router.get("/health")
