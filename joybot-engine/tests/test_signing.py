@@ -110,7 +110,8 @@ def test_a_thing_signed_by_a_key_nobody_shipped_is_refused(store, keys):
     assert refused(store, signing.PRO, token, keys) == "signature"
 
 
-@pytest.mark.parametrize("text", ["", "a.b", "a.b.c.d", "pro-1..", "x" * 300_000, "pro-1.e30.!!"])
+@pytest.mark.parametrize("text", ["", "a.b", "a.b.c.d", "pro-1..", "x" * 300_000, "pro-1.e30.!!"],
+                         ids=["empty", "two-parts", "four-parts", "empty-parts", "too-long", "not-base64"])
 def test_text_that_is_not_a_signed_thing_is_refused(store, keys, text):
     assert refused(store, signing.PRO, text, keys) in {"form", "key"}
 
@@ -181,8 +182,9 @@ def test_a_refused_thing_does_not_raise_the_highest_serial(store, made, keys):
     signing.check(store, signing.PRO, a_pro_token(made, serial=2), keys=keys, now=lambda: NOW)
     expired = a_pro_token(made, serial=99, ends=NOW - timedelta(seconds=1))
     assert refused(store, signing.PRO, expired, keys) == "ended"
-    forged = a_pro_token(made, serial=99)[:-2] + "AA"
-    assert refused(store, signing.PRO, forged, keys) in {"signature", "form"}
+    good = a_pro_token(made, serial=99)
+    forged = good[:-10] + ("B" if good[-10] != "B" else "C") + good[-9:]  # inside the signature, always changed
+    assert refused(store, signing.PRO, forged, keys) == "signature"
 
     assert signing.check(store, signing.PRO, a_pro_token(made, serial=3), keys=keys, now=lambda: NOW).serial == 3
 
