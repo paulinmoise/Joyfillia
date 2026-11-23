@@ -1,0 +1,14 @@
+{
+  "id": "find-whats-missing",
+  "kind": "prompt",
+  "name": "Find what is missing",
+  "line": "Lists what is not done yet, and what you forgot to ask for.",
+  "adds": [],
+  "skills": [],
+  "prompts": [
+    {
+      "name": "Find what is missing",
+      "words": "Compare what we have with what I asked for at the start. List everything that is not done yet, and anything I forgot to ask for."
+    }
+  ]
+}

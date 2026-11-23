@@ -1,0 +1,13 @@
+{
+  "id": "calm-and-plain",
+  "kind": "design-pack",
+  "name": "Calm and plain",
+  "line": "Quiet colours and clear type for plans, reports and anything serious.",
+  "adds": [
+    ".agents/skills/follow-the-design-pack/SKILL.md",
+    "design-pack/Design.md",
+    "design-pack/style.css"
+  ],
+  "skills": [],
+  "prompts": []
+}

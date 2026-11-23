@@ -252,3 +252,24 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Symptom:** a key Agent's command that calls the data folder's `python`, a venv kept in the data folder, or relies on `export` from an earlier command, fails.
 - **Cause:** commands at Low cannot start programs whose folders are not labelled for Low, and each command starts a new shell.
 - **Fix:** none needed for Workspace work: `py -3` and venvs in the Workspace work. Tell an Agent that hits it to use the Workspace.
+
+## An Agent can add a connector or a schedule by itself (23 November 2026, brief 036)
+
+- **Symptom:** none seen. Found reading the engine for stage 5.
+- **Cause:** the engine gives Agents `manage_connections`, `manage_catalog` and `cronjob_manage`, and the guard checks none of them. A connector added this way could send without Approval; a schedule could run with nobody watching.
+- **Fix:** stage 5's phases 4 (the rules for apps) and 6 (the rules for Loops) refuse or card them. Owner of the debt: the orchestrator; closed when both are on `main`.
+- **Spot it early:** a connector or a scheduled job the Owner did not make.
+
+## This computer holds about ten workers at once (23 November 2026)
+
+- **Symptom:** a command fails with "ENOMEM: not enough memory, uv_spawn"; a worker's program ends with code 3221226505.
+- **Cause:** each thread holds about 1.2 GB with its tools, beside the Owner's own programs; with eleven running, committed memory ran out.
+- **Fix:** at most ten workers at once here (ledger). Reading-only jobs go to the cloud. Archive a thread when its work is merged.
+- **Spot it early:** `(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory` under 2 GB.
+
+## A packaged Joyfillia would carry the engine's names and no add-on (23 November 2026, brief 038)
+
+- **Symptom:** none yet; no installer has been built. Found reading the build set-up.
+- **Cause:** the package's publisher, link scheme and update feed are the engine maker's, and nothing runs `install.py` inside the package.
+- **Fix:** stage 7's phases 7a and 7b. No installer is given to anyone before both are on `main`.
+- **Spot it early:** an installer built before those phases.

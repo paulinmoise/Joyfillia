@@ -1,0 +1,14 @@
+{
+  "id": "explain-it-simply",
+  "kind": "prompt",
+  "name": "Explain it simply",
+  "line": "Asks your Agent to explain its last step in plain words.",
+  "adds": [],
+  "skills": [],
+  "prompts": [
+    {
+      "name": "Explain it simply",
+      "words": "Explain what you just did as if I had never done this kind of work. Use plain words and one short example."
+    }
+  ]
+}

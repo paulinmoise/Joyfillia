@@ -1,0 +1,14 @@
+{
+  "id": "write-the-reply",
+  "kind": "prompt",
+  "name": "Write the reply",
+  "line": "Drafts a short reply to a message in two versions.",
+  "adds": [],
+  "skills": [],
+  "prompts": [
+    {
+      "name": "Write the reply",
+      "words": "Here is a message I received: [paste it here]. Write a short, friendly reply in my voice. Give me two versions: one warm, one brief."
+    }
+  ]
+}

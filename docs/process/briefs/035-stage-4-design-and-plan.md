@@ -69,7 +69,22 @@ Any code, test or config. The engine's folders. The ledger, the board, progress,
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Built:** the ground (what the engine and Joyfillia have, with paths and lines), the design (4 screens to draw as JF-13 to JF-16, 5 that follow the design system; 9 numbered paragraphs; 23 choices ready for the ledger; 3 things that wait for the Owner, none blocking) and the plan (phases 0 to 11, each with owner module, files, check, tier, model, waits on, real app or not; the graph: 0, 1, 2, 5a, 9 and 10 start on day one).
+- **Commands run:**
+  - `git diff --stat origin/main` → `docs/engineering/stage-4-ground.md | 73`, `docs/plan/stage-4-design.md | 185`, `docs/plan/stage-4-plan.md | 139`, `3 files changed, 397 insertions(+)` (before this brief's own commit)
+  - `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` → printed nothing, exit 0
+  - The six "(4)" rows of `features.md` (lines 33, 34, 88, 89, 90, 126) are paragraphs 8, 7, 1, 4, 5 and 6 of the design. Every phase of the plan has its Tier line (12 of 12).
+  - The fast loop was not run: no code changed.
+- **Files changed:** the three above, and this Report.
+- **Branch and commit:** `room/035-stage-4-design-and-plan-opus-medium-p9ke`, `995967db305`, rebased on `origin/main` at `fb803a29b7c`.
+- **Not done:** the drawings (phase 0 of the plan). Nothing was run on the real app; the ground is a reading. Not measured: whether the engine loads a folder's skills for a Session Joyfillia starts, and whether the engine's job command can make a job with no Agent (phase 5b finds out first).
+- **Surprising:**
+  - The engine already has skills per folder (`<root>/.agents/skills`), loaded only for a folder in each Agent's trust list. The Library stands on it; an Agent's write there must wait for Approval (choice 17), or it could write itself trusted instructions.
+  - Library skills cannot reach an Agent on the plan: Joyfillia's own ruling of 20 November turned all skills off there. Not an engine limit, so not a stop; the design says so on screen (choice 22).
+  - The tidy-up runs with the app's window closed (the scheduler lives in the engine, which keeps running), not with the computer off; a missed night runs once at the next start.
+  - Notes written into the folder would raise the workers' wall and be caught by Save and Undo all; keeping them out of the history answers all three (choice 7).
+  - No instruction was found in any file read.
+- **Next change:** easier. Each rule has one owner module named in the plan; shared files (`store.py`, `plugin_api.py`, `VERSION`, `NewSession.tsx`) have a merge rule. No debt left. Watch: the schema step numbers are given at merge, so tests must not name them.
 
 ## Verification
 
