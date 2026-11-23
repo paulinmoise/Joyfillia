@@ -82,7 +82,30 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Code commit `c9f29911cd` on `room/099-stage-7-a-vendor-program-switched-of-4vnr`. Sonnet 5.5, high, cloud, Linux.
+
+**Done when**
+- `pytest test_online_notices.py test_plan.py`: `141 passed in 4.87s` (69 new tests; each "Check" line is one: signed notice turns it off with the sentence; unsigned/changed, older-after-newer, Pro token (and a Pro-key line labelled notice), expired, null, service away, unknown program, switch-on or extra fields, unreadable answers: each changes nothing).
+- Whole add-on suite, same machine: mine `16 failed, 3684 passed, 74 skipped`; `origin/main` `17 failed, 3614 passed, 74 skipped`. No failure of mine: the failing sets differ only in git-clash tests (`test_history_copies`, `test_team_api[paths*]`) that flip from run to run on Linux (two re-runs of those files: 9 and 7 failures, different ones each time). Constant on both: junction, `\\?\`, `cmd` tests.
+- Engine untouched: `git diff --stat v0.23.1 -- agent gateway ...` prints nothing.
+
+**Interface for the phases after (9, 12, 14, 17)**
+- `online.read_notice(store, client=None)` / `online.refresh_notices(store, start=False)` (once an hour at start, once a day; the last try is kept in the store). Result `NoticeRead(outcome, reason)`.
+- `online.held_programs_off(setting) -> Held(programs, readable)`: what the last trusted notice switched off (store settings row `online.notices`; no new table, no schema step).
+- `plan.off(books, program) -> Off(by, sentence) | None` is the one answer to "is it off"; `plan.off_by_notice`. Fixed sentences `plan.switched_off_for_everyone`; nothing from a notice reaches an Agent.
+- Doors: `GET /online/notices`, `POST /online/notices/read?start=`. `VERSION` 76.
+
+**Rules held:** `signing.check(..., accept=)`: a body with any field but `programs_off`, `lowest_version`, `issued_at`, or a name not in `plan.PROGRAMS`, is refused before its serial is remembered. A notice never writes `plan_off:*`; the Owner cannot switch on what a notice holds (409 with the sentence), and his own switch is untouched when a notice lifts. A kept value that cannot be read, or a store that cannot be asked, means every program is off. What a trusted notice switched off outlasts its own end date until a newer trusted notice.
+
+**Departure from the plan's files (named in Approach):** four readers of the switch had to ask `plan.off` or the notice would switch nothing: `guard.py` (`_switched_off` now returns the sentence), `__init__.py` (briefing), `dashboard/plugin_api.py` (`/plans`, the off door, `_plan_usable`, plus one door block under a phase-13 comment). Existing tests unchanged.
+
+**Not done**
+- The caller: nothing in the add-on starts the read. The app (or plugin) must `POST /online/notices/read?start=true` at start and without `start` once a day. TypeScript not built; not in this brief's files.
+- Screens do not yet show the sentence (they can read it from `GET /online/notices`).
+- `lowest_version` is checked for shape only, not used (not this phase).
+- Windows-only tests: none added. Real app: not run (not needed).
+
+**Debt:** none taken. **Surprising:** none.
 
 ## Verification
 
