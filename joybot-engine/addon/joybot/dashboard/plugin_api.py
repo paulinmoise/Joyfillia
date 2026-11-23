@@ -374,6 +374,25 @@ def delete_memory(memory_id: int) -> dict:
         return {"deleted": True}
 
 
+# ── Stage 7, phase 5: memory in use, and the report to copy (brief 110) ───────
+# `health.py` owns both: which processes are whose, every field of the report, and which log lines may
+# join it. The report is never uploaded: the screen shows it and the Owner copies it. Log lines only
+# when the Owner pressed for them, after the engine's own removal (forced on) and the key check.
+# `GET /health` itself stays the add-on's version check, as it was.
+
+
+@router.get("/health/memory")
+def health_memory() -> dict:
+    """Memory in use: the app, the engine and each Agent at work, by its id; None for "not read"."""
+    return _part("health").memory_in_use(_root()).as_dict()
+
+
+@router.get("/health/report")
+def health_report(logs: bool = Query(False, description="The Owner pressed to add the last log lines.")) -> dict:
+    """The report to copy, its count of log lines, and why any were left out."""
+    return _part("health").make_report(_root(), with_logs=logs).as_dict()
+
+
 # ── Free's limits (stage 7, phase 3a) ─────────────────────────────────────────
 # `licence.py` owns every number and every sentence. A door that makes more asks it first and refuses
 # with 402 and the sentence as `detail`, which is how a screen tells "get Pro" from a mistake (422).
