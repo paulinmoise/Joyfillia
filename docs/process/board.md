@@ -90,6 +90,11 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 075 | [The five drawings of stage 7 (JF-26 to JF-30)](briefs/075-drawings-jf-26-to-30.md) | Opus 5.5, medium | local | thr_tfj4rdryk4, after 072 | merged, 23 Nov; all seven pictures looked at | the orchestrator looks at each picture beside the design | | |
 | 076 | [Review of 039: reports and the Boss acting on them (stage 3, phase 5)](briefs/076-review-of-039.md) | Sonnet 5.5, high | cloud | thr_29qgpdqkdg | reported, pass with should-fix: sent back to 039 | the verdict is read; each finding is tried here | | |
 | 077 | [Review of 040: a Session on its own copy, a Mission from Home (stage 3, phase 8)](briefs/077-review-of-040.md) | Sonnet 5.5, high | cloud | thr_fsse8miik8 | reported, pass with should-fix: sent back to 040 | the verdict is read; each finding is tried here | | |
+| 078 | [The add-on's one client (stage 7, phase 2)](briefs/078-stage-7-the-one-client.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, run again on Windows; a security review by another model | | |
+| 079 | [Free's limits on screen (stage 7, phase 3b)](briefs/079-stage-7-free-on-screen.md) | Sonnet 5.5, high | local | (starting) | running | the checks in the brief, run again; the real app | | |
+| 080 | [The Inbox on screen (stage 5, phase 12a)](briefs/080-stage-5-the-inbox-on-screen.md) | Opus 5.5, medium | local | (starting) | running | the checks in the brief, run again; the real app; a review by another thread | | |
+| 081 | [The Library's shelf and adding (stage 4, phase 6)](briefs/081-stage-4-the-library-shelf.md) | Opus 5.5, medium | cloud | (starting) | running | the checks in the brief, run again on Windows; a review by Opus high | | |
+| 082 | [Review of 048: the shelf of plugins](briefs/082-review-of-048.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
 
 ## Scheduled jobs
 
