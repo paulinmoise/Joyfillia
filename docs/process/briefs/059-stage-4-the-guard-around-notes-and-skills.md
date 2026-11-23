@@ -64,7 +64,14 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as written: owner module, files and check unchanged. Where it is silent:
+
+- **Which folder is the notes folder** is answered in `folder.py` (`notes_folder(folder)`): `brain`, unless a `brain` without the marker `.joyfillia-notes` is already there (the Owner's own), then `Brain notes`. While no `brain` exists, `brain` is held, so an Agent cannot make one first and push the notes aside. Phase 1's writer should ask this function, not decide again.
+- **What counts as changing it**: the places the history rule already reads (file tools' paths; a command's arrows, what a changing program is pointed at, a copy's destination, writing options, `workdir`, a move into the folder with `cd`). Copying out of it, `cat`, `type` and `read_file` are free. Only the notes folder at the top of the Workspace's folder, or of the copy the work is held to.
+- **Skills**: `.agents/skills` and `.hermes/skills` (the engine's two, `agent/skill_utils.py:517`), and `.agents` or `.hermes` themselves, at any depth, as `.git` is: a copy's root and a nested project's root load their own.
+- **Any spelling**: case, trailing dots and spaces, `::$INDEX_ALLOCATION`, an 8.3 short name, a shell pattern aimed at the name, and the path with links followed (`os.path.realpath`), as `in_history` reads them.
+- **Refuse wins**: the notes check runs before every other, so a command that also changes something the Owner is asked about is refused, never approved with the note write inside it. Skills are asked after the history, on the same card kind (`Outside(skills=True)`, its own headline).
+- **guard.py**: one `if` that blocks with `Outside.refusal()` when `notes` is set (no request recorded: ruling 8, no card), and one line choosing the "ask again" note for a skills card. Nothing else.
 
 ## Report
 
