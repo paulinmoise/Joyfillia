@@ -1647,3 +1647,36 @@ def roadmap_card_handed(card_id: int, payload: dict = Body(...)) -> dict:
             raise ValueError("Say which Agent the card is handed to.")
         _on_it_may_be(store, board.get(card_id).workspace_id, agent)
         return {"card": _card(board.handed(card_id, agent=agent, session_id=session))}
+
+
+# ── stage 4, phase 5: the nightly tidy-up (brief 044) ───────────────────────
+
+
+def _tidy_now(store: Any) -> dict:
+    tidy = _part("tidy")
+    night = tidy.last_night(store)
+    return {
+        "night": None if night is None else asdict(night),
+        "proposals": [
+            {"id": p.id, "kind": p.kind, "memories": [_memory(m) for m in p.memories], "made_at": p.made_at}
+            for p in tidy.waiting(store)
+        ],
+    }
+
+
+@router.get("/tidy")
+def tidy_last_night() -> dict:
+    """The last night's line, and what waits for the Owner's answer."""
+    with _store() as store:
+        return _tidy_now(store)
+
+
+@router.post("/tidy/proposals/{proposal_id}")
+def tidy_answer(proposal_id: int, payload: dict = Body(...)) -> dict:
+    """The Owner's answer: "merge" or "keep-both"; "move" (to Company memory) or "leave"."""
+    given = payload.get("answer")
+    if not isinstance(given, str):
+        raise HTTPException(status_code=422, detail="Say which answer.")
+    with _store() as store, _refusals():
+        _part("tidy").answer(store, proposal_id, given)
+        return _tidy_now(store)

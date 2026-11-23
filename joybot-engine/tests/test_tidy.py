@@ -300,3 +300,75 @@ def test_a_question_whose_memory_was_deleted_since_is_not_shown_and_answering_it
     with pytest.raises(LookupError):
         tidy.answer(store, asked.id, "merge")
     assert store.get(other.id) is not None
+
+
+# ── the Owner's doors ────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def client(root: Path, monkeypatch):
+    """The web API over a store with Bakery (1) and Lending (2)."""
+    from test_mission_api import load_api, serve
+
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    brain = store_part.BrainStore(root / "joybot")
+    for name in ("Bakery", "Lending"):
+        brain.create_workspace(name)
+    brain.close()
+    with serve(load_api("tidy_api_under_test")) as started:
+        yield started
+
+
+def opened(root: Path):
+    return store_part.BrainStore(root / "joybot")
+
+
+def test_before_the_first_night_there_is_no_line_and_nothing_to_answer(client):
+    answer = client.get("/tidy")
+    assert answer.status_code == 200 and answer.json() == {"night": None, "proposals": []}
+
+
+def test_the_last_night_and_its_proposals_with_their_memories(client, root):
+    brain = opened(root)
+    one = agent_says(brain, "Orders before noon")
+    other = agent_says(brain, "Orders not before noon")
+    tidy.run(brain, night=NIGHT)
+    brain.close()
+
+    shown = client.get("/tidy").json()
+
+    assert shown["night"]["line"] == "1 thing to look at" and shown["night"]["night"] == NIGHT
+    [asked] = shown["proposals"]
+    assert asked["kind"] == "same"
+    assert [m["text"] for m in asked["memories"]] == [one.text, other.text]
+
+
+def test_the_owner_answers_move_to_company_memory_through_the_door(client, root):
+    brain = opened(root)
+    in_bakery = agent_says(brain, "Moses prefers a phone call to email.")
+    agent_says(brain, "Moses prefers a phone call to email", LENDING, agent="teta")
+    tidy.run(brain, night=NIGHT)
+    brain.close()
+    asked = client.get("/tidy").json()["proposals"][0]
+
+    answered = client.post(f"/tidy/proposals/{asked['id']}", json={"answer": "move"})
+
+    assert answered.status_code == 200 and answered.json()["proposals"] == []
+    brain = opened(root)
+    assert (brain.get(in_bakery.id).layer, brain.get(in_bakery.id).workspace_id) == ("company", None)
+    brain.close()
+
+
+def test_a_wrong_missing_or_unknown_answer_is_refused_in_words(client, root):
+    brain = opened(root)
+    agent_says(brain, "Orders before noon")
+    agent_says(brain, "Orders not before noon")
+    tidy.run(brain, night=NIGHT)
+    brain.close()
+    asked = client.get("/tidy").json()["proposals"][0]
+
+    assert client.post(f"/tidy/proposals/{asked['id']}", json={"answer": "move"}).status_code == 422
+    assert client.post(f"/tidy/proposals/{asked['id']}", json={}).status_code == 422
+    assert client.post(f"/tidy/proposals/{asked['id']}", json={"answer": ["merge"]}).status_code == 422
+    assert client.post("/tidy/proposals/999", json={"answer": "merge"}).status_code == 404
+    assert len(client.get("/tidy").json()["proposals"]) == 1
