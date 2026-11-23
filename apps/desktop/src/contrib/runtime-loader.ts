@@ -676,7 +676,8 @@ async function readFolderIdentity(
 
   return {
     // A unified package's desktop half ships opt-in, like its agent half.
-    defaultEnabled: marker ? false : undefined,
+    // JOYBOT: every plugin of this folder starts switched off: it runs with the whole app's authority (ledger, 23 November 2026).
+    defaultEnabled: false,
     packageName: marker?.package,
     packageOrigin: marker ? marker.origin : standalone?.catalogName ? standalone : undefined,
     sourceFile: marker?.linkedSource ? `${marker.linkedSource}/plugin.js` : undefined
