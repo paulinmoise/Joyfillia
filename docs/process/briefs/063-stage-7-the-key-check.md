@@ -106,6 +106,7 @@ The plan's phase 4 as written: one module, `secretscan.py`, owns packing and the
 - **Also from the notes:** `chosen` given as one string is one name. A swapped-in pipe cannot block, because files open with `O_NONBLOCK`. A lone surrogate does not crash `check_text`. Junctions are still found on Python 3.11, without `isjunction`.
 - **Not done:** the reviewer's Windows list (names ending in dots or spaces, short names, `CON`/`NUL`, a real stream, a junction swapped mid-pack). The race in note 8 stays as named above. `check_text` gives a finding instead of raising, but phase 5 must still refuse on any finding. Waiver ids must never reach a door an Agent can call; that is for phase 10.
 - **Checks:** `test_secretscan.py` gives `213 passed, 2 skipped in 58.30s`. Whole add-on suite: `15 failed, 2708 passed, 45 skipped`. All 15 are in the same git-merge and junction files that flip from run to run on `main`, and none is in `secretscan`. Ruff: all checks passed.
+- **After the Windows run, commit `04168dd2aa`:** the three timing tests now measure the process's own CPU time (`time.process_time`). A case over its limit is measured once more, and the smaller time counts. The limits are unchanged: 5 s, and 1 s for the repeated word. Two rules are faster. The JWT search now starts on its own letters `.eyJ` (0.61 s less on repeated words), and a secret's name is read at most 32 characters past its word. Slowest case here: `pass`, 1.85 s of CPU, down from about 2.0. `213 passed, 2 skipped`.
 
 ## Verification
 
