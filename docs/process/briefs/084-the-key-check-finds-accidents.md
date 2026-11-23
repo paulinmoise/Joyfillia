@@ -77,7 +77,19 @@ The plan's phase as the ruling corrects it; owner module, files and check unchan
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Built:** `secretscan.py` to the ruling: every file searched as plain bytes and UTF-16 LE/BE at both alignments; zip members (any depth to 32, within the budget), PDF streams (Flate, predictors 2 and 10-15, ASCII hex/85, `#` names decoded, a key written twice read each way, a stream that is a zip/PDF opened) and PNG text/pixels opened and searched; one list `NAMED_KINDS` passes, other binaries refused; `.DS_Store`, `Thumbs.db`, `desktop.ini`, `.git` left out into `Packed.left_out`; patterns on 256 KB pieces overlapping 8 KB, deadline in every loop and while packing. Code for "nothing left unexplained" deleted (JPEG/GIF/WebP walkers, zip byte accounting, name/bytes agreement, `MOST_PARTS`).
+- **Interface for phases 5, 10, 14:** `pack(folder, chosen, *, vault_match, waived, most_bytes) -> Packed(findings, data, files, size, left_out)`, `.ok`; `Finding(path, inside, line, kind, waivable, id)` + `.sentence`; `check_text(name, text, vault_match)`; `unpacked(data)`; `SENTENCES`, `WAIVABLE`, `NAMED_KINDS`, `LEFT_OUT`, `VaultMatch`. New since 063: `Packed.left_out` (show it), `NAMED_KINDS`, `LEFT_OUT`.
+- **Commands run:**
+  - `pytest joybot-engine/tests/test_secretscan.py`: `314 passed, 2 skipped in 87.64s` (before: 236). Re-check 2's findings 1-5 seen failing on 063's code first (commit `6ead9e4d2c`: 63 failed).
+  - Worst inputs, CPU: `jpeg-ff-run` and `pdf-filter-array` 0.02-0.06 s at 320 KB, 1.5 s at 25 MB; every 25 MB worst input 1.5-2.8 s; 24 MB of text 1.5 s; a PDF of 100 000 objects + 40 000 streams passes.
+  - Whole add-on suite: branch `16 failed, 3376 passed, 51 skipped`; `origin/main` `19 failed, 3059 passed, 49 skipped`. Two branch-only names (`test_history_copies::...unsaved_work...`, `test_team_api::...clash_named...[paths1]`) flip run to run on main as well (4-5 of 7 fail alone in both trees); none is mine. Nothing imports `secretscan`.
+  - `git diff --stat v0.23.1 -- agent gateway ...`: prints nothing. `ruff check`: all passed.
+- **Tests changed, ruling of 23 Nov 2026 (084) as the reason:** PNG/JPEG bytes after the end; PDF stream not read to its end; unknown PNG chunk; zip bytes its list does not name; kind by name; PDF dictionary not read to its end (split: `#` names decoded / unopened filters searched raw); DCT stream with trailing bytes; unknown JPEG/GIF/WebP part; second zlib stream after IDAT (now opened); long PDF dictionary; `test_no_finding_and_no_log_line_holds_a_value` takes its `unreadable` from a binary of no kind, not a PNG. Each now: searched, passes, a planted key found.
+- **Files changed:** `secretscan.py`, `test_secretscan.py`, `VERSION` (69), this brief.
+- **Branch and commit:** `room/084-the-key-check-finds-accidents-builde-tsbd`, code `1acadf9028`.
+- **Not done:** Windows-only, skipped here: the junction and alternate-stream tests; timing on Windows (limits are 5 s, Linux spends up to 2.8 s). Old `.doc`/`.xls` still refused (not in the ruling's list).
+- **Surprising:** the walker's regex with groups lost the engine's fast prefix scan (1.5 s per 25 MB of plain text); plain literals fixed it. My first deadline test swapped the process clock and flaked once; replaced.
+- **Next change:** easier: one list, one opener per kind, members searched not judged. Debt (owner `secretscan.py`, revisit when the Owner asks for more than accidents): text in a PDF's embedded-font codes (a page printed from a browser) is not found, the largest accidental gap left; a key Word splits across two runs; `.gz`/`.7z` inside a zip searched unopened; Average/Paeth predictors run ~0.3 s/MB, so a PDF of huge PNG-style pictures can end in `too-slow`.
 
 ## Verification
 
