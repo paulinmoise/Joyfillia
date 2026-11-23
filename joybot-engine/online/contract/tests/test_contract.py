@@ -62,7 +62,7 @@ def renew(service, token, computer):
 
 
 def test_every_call_of_the_written_contract_is_answered(service):
-    calls = re.findall(r"^\| `(GET|POST|PUT|DELETE) (/[^`]+)` \|", CONTRACT.read_text(encoding="utf-8"), re.M)
+    calls = re.findall(r"^\| `(GET|POST|PUT|DELETE) (/[^`]+)` \|", CONTRACT.read_text(encoding="utf-8"), re.MULTILINE)
     assert len(calls) >= 40
     for method, path in calls:
         concrete = re.sub(r"\{[a-z_]+\}", "abcdefgh12", path)

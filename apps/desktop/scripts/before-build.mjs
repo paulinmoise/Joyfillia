@@ -15,7 +15,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { appIdentity, nativeManifestTemplate, storeManifestTemplate } from '../../../scripts/msix-shared.mjs'
+import { appIdentity, channelBuildRequest, nativeManifestTemplate, storeManifestTemplate } from '../../../scripts/msix-shared.mjs'
 
 
 const require = createRequire(import.meta.url)
@@ -26,8 +26,22 @@ const {
   appNamePascal,
   artifactNamePascal
 } = require('../product-identity.cjs')
+// JOYBOT: the Copilot key opens Joyfillia's own scheme, not the engine's hermes:// (stage 7, 7a).
+const joyfilliaRelease = require('../../../joybot-engine/release/identity.cjs')
+const joyfillia = joyfilliaRelease.identity
+
+// JOYBOT: the package must agree with the install stamp the build step wrote on whether it is a
+// release, and on its Name, Publisher and feed (stage 7, 7a; review 086). Otherwise an app stamped
+// non-release could ship in a release package and read its feed from the data folder's settings.
+export function checkJoyfilliaStamp(desktopDir, env = process.env, values = joyfillia) {
+  const file = path.join(desktopDir, 'build/install-stamp.json')
+  const stamp = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
+  joyfilliaRelease.assertStampAgrees(stamp, env, channelBuildRequest(env), values)
+}
 
 export default async function beforeBuild() {
+  // JOYBOT: refuse to package when the stamp and this step disagree on release (stage 7, 7a).
+  checkJoyfilliaStamp(path.join(import.meta.dirname, '..'))
   stageMsixAssets()
   writeMsixExtensions()
   if (store) stageStoreManifest(path.join(import.meta.dirname, '..'), process.env.HERMES_PAYLOAD_TAG)
@@ -98,7 +112,7 @@ function writeMsixExtensions() {
       template.replace('</Applications>', `${applications}\n  </Applications>`))
   }
   // The uap3:AppExtension fragment that registers the app as a Windows
-  // Copilot hardware key provider. The press activates hermes://copilot-key/start.
+  // Copilot hardware key provider. The press activates joyfillia://copilot-key/start.
   //
   // Content rules (violations are an opaque makeappx 0x80080204):
   //   * xmlns:uap3 rides on the fragment root — the stock manifest template
@@ -120,9 +134,9 @@ function writeMsixExtensions() {
       Description="Launch ${xmlAttribute(displayName)} with the Copilot key"
       PublicFolder="Public">
     <uap3:Properties>
-      <SingleTap>hermes://copilot-key/start?state=Tap</SingleTap>
-      <PressAndHoldStart>hermes://copilot-key/start?state=Down</PressAndHoldStart>
-      <PressAndHoldStop>hermes://copilot-key/stop?state=Up</PressAndHoldStop>
+      <SingleTap>${joyfillia.scheme}://copilot-key/start?state=Tap</SingleTap>
+      <PressAndHoldStart>${joyfillia.scheme}://copilot-key/start?state=Down</PressAndHoldStart>
+      <PressAndHoldStop>${joyfillia.scheme}://copilot-key/stop?state=Up</PressAndHoldStop>
     </uap3:Properties>
   </uap3:AppExtension>
 </uap3:Extension>

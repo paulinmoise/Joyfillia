@@ -156,7 +156,7 @@ def kit_tokens() -> dict[str, str]:
     """Every value of the kit's @theme block, in its order; the switch-offs (`initial`) left out."""
     text = _repo_file("design/kit/src/styles/tokens.css").read_text(encoding="utf-8")
     block = text[text.index("@theme {") : text.index("\n}", text.index("@theme {"))]
-    found = re.findall(r"^\s*(--[a-z0-9-]+):\s*([^;]+);", block, flags=re.M)
+    found = re.findall(r"^\s*(--[a-z0-9-]+):\s*([^;]+);", block, flags=re.MULTILINE)
     return {name: value.strip() for name, value in found if value.strip() != "initial" and "*" not in name}
 
 
@@ -201,7 +201,7 @@ def _check_css(root: Path) -> list[str]:
         own = css.replace(block, "")
     if re.search(r"@import|https?:|url\(\s*['\"]?\s*(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//)", css):
         problems.append("site.css: calls something outside the site")
-    for colour in _COLOUR.findall(re.sub(r"/\*.*?\*/", "", own, flags=re.S)):
+    for colour in _COLOUR.findall(re.sub(r"/\*.*?\*/", "", own, flags=re.DOTALL)):
         problems.append(f"site.css: {colour} is not a token")
     if names := _names_in(css):
         problems.append(f"site.css: names another product: {', '.join(names)}")
@@ -234,7 +234,7 @@ def check(root: Path = SITE, serve: bool = True) -> list[str]:
         raw = page.read_text(encoding="utf-8")
         parsed = read[page.resolve()]
         text = " ".join(" ".join(parsed.text).split())
-        if re.search(r"https?:|@import", raw, flags=re.I):
+        if re.search(r"https?:|@import", raw, flags=re.IGNORECASE):
             problems.append(f"{name}: names a web address or imports a file")
         for tag in sorted(parsed.tags & {"script", "iframe", "form", "object", "embed", "base"}):
             problems.append(f"{name}: has a <{tag}>")
