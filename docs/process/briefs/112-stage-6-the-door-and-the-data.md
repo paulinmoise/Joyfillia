@@ -65,7 +65,18 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as written: owner `plugin_door.py` (add-on) and `joyfillia-plugin-kit.ts` (main process); files as listed. Where the plan is silent:
+
+1. **The key travels in the body, not a header.** `callAddon` (main.ts's `handleHermesApiRequest`) forwards only method, path and body, so the box sends `{key, plugin, workspace, draft, verb, inputJson}`; the add-on compares the key in constant time before it reads anything else. No change to main.ts.
+2. **The door answers 200 with `{ok, value}` or `{ok: false, error: <sentence>}`** for everything the plugin did wrong, because `callAddon` throws on a 4xx and the box would lose the sentence. Only a missing or wrong key is a 403.
+3. **Routes**, in one block of `plugin_api.py`: `POST /plugins/door` and `POST /plugins/door/answer` (the box sends `actions.answer` there), `POST /plugins/door/paused` (the box's start, with the key), `POST /plugins/door/closed` (a draft box closed: its data dropped), all four behind the key; `GET /plugins/waiting` for the renderer (which plugin, which Workspace, nothing more); the shelf's list gains `paused`.
+4. **Verbs** the add-on knows: `data.get/set/list/remove`, `actions.take`, `actions.answer`. Every other verb is refused in words (`files.*`, `checkout` are later phases; `kit.*` and `look` never reach the add-on). Each body must be exactly its shape: an extra field (a `plugin` or `workspace` named in the body included) is refused.
+5. **Waiting actions live in the store** (`plugin_waiting`), because `plugin_use` runs in the Agent's process and the door in the web server's. `put` checks the input against the action and the 60-a-minute cap; `wait` polls until the answer or 20 s, then removes the call. Phase 4 calls `put`, `wait` and `frame`.
+6. **The key is made at the add-on's first use in a process** (a new one each start, written atomically to `plugins/.door-key`), never at import, so loading `plugin_api.py` in a test never writes into a real data folder. The box reads the file on every door call.
+7. **The kit's `qr` and `icons`** are answered in the main process as the plan says; it parses only those two tiny bodies (capped at 4 KB), never a call that goes to the add-on.
+8. `checked_id` refuses all-digit and `0x` ids, matching the box.
+
+Risk: the TS part needs Node 26 and pnpm 12 (fetched into `/tmp`, not the repo); if the install or the electron vitest project does not run here in 15 minutes, the kit is left under "Not done".
 
 ## Report
 
