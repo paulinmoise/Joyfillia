@@ -79,6 +79,8 @@ Owner module, files and check as the plan says. Where the plan is silent, chosen
 
 ## Report
 
+**After the fix on main (c4fb3e32e1), merged as `10af1e7189b`, all three pass:** 1 `22 passed in 4.01s`; 2 `131 passed, 2444 deselected in 20.14s`; 3 printed nothing. The two test files are unchanged against `origin/main`. `VERSION` is 67 (main is 66). The text below is the first report, kept as it was.
+
 **Stopped on "Done when" 2.** Built and committed: `7fe459ab290` (the rules), `fb68b7afd23` (the run, the store step, the answers), `ba788bc64d0` (routes, `VERSION` 67). The plugin was not touched; `pnpm install` not run.
 
 - **Done when 1:** `22 passed in 6.64s`.
