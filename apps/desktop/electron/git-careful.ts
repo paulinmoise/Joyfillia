@@ -4,12 +4,15 @@
 // add-on's (`joybot-engine/addon/joybot/history.py`, `_careful`), kept so the app's commit and push
 // still work: ssh is the plain `ssh`, and the credential helper (the Owner's sign-in for push) is left
 // alone. No transport may run a command (`protocol.ext.allow=never`). The diff commands pass
-// `--no-ext-diff` instead of an empty `diff.external`, which breaks `git diff` on git 2.54.
+// `--no-ext-diff` instead of an empty `diff.external`, which breaks `git diff` on git 2.54, and
+// `--no-textconv`, so no textconv a folder names runs.
 //
 // Filters a folder names itself cannot be listed ahead: their names are read from git's config first
 // (reading runs nothing) and each filter's commands are emptied, with required=false, before git runs;
-// if the names cannot be read, git is not run. carefulGitArgsIn does it for the app's own git calls,
-// the no-console host for simple-git's. Textconv and merge drivers are not covered here.
+// if the names cannot be read, git is not run. git splits `-c name=value` at the first `=`, so a name
+// holding `=` (or a line break) cannot be emptied: such a folder is refused and git is not run (send
+// back 3 of brief 031). carefulGitArgsIn does it for the app's own git calls, the no-console host for
+// simple-git's. Merge drivers are not covered here.
 //
 // simple-git refuses these settings on its command line unless its own guards are switched off, so for
 // simple-git they travel in CAREFUL_GIT_ENV to the app's no-console git host (no-console-git.ts), which
@@ -69,7 +72,13 @@ export function carefulGitEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.Pro
 // The same pattern the no-console host reads (no-console-git.ts).
 export const FILTER_KEYS = '^filter\\..*\\.(clean|smudge|process)$'
 
-// `git config -z --name-only` output to the settings that empty each filter it names.
+// What the Owner reads when a folder names a filter that cannot be emptied. The no-console host
+// (no-console-git.ts) writes the same sentence.
+export const FILTER_REFUSED =
+  "This folder's git settings name a filter Joyfillia cannot switch off safely, so git was not run. Remove that filter from the folder's git settings to use the folder here again."
+
+// `git config -z --name-only` output to the settings that empty each filter it names. Throws, so git is
+// not run, when a name holds `=` or a line break.
 export function filterPins(keys: string): string[] {
   const names = new Set(
     keys
@@ -77,6 +86,10 @@ export function filterPins(keys: string): string[] {
       .filter(Boolean)
       .map(key => key.slice('filter.'.length, key.lastIndexOf('.')))
   )
+
+  if ([...names].some(name => /[=\r\n]/.test(name))) {
+    throw new Error(FILTER_REFUSED)
+  }
 
   return [...names]
     .sort()

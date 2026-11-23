@@ -13,7 +13,9 @@
 // When that variable is set it first reads, with `git config`, which filters
 // the folder's config names (reading runs nothing), and empties each one's
 // commands with required=false, so no filter the folder names runs. If the
-// names cannot be read, git is not run (send back 2 of brief 031).
+// names cannot be read, git is not run (send back 2 of brief 031). A name
+// holding `=` or a line break cannot be emptied (git splits `-c` at the first
+// `=`): the folder is refused and git is not run (send back 3).
 
 import { type ChildProcess, execFile, execFileSync, spawn, type SpawnOptions } from 'node:child_process'
 import fs from 'node:fs'
@@ -40,6 +42,9 @@ if "HERMES_GIT_CAREFUL" in os.environ:
         sys.stderr.write("joyfillia: the folder's git filters could not be read; git was not run\\n")
         raise SystemExit(128)
     names = sorted({key[len("filter."):].rsplit(".", 1)[0] for key in keys})
+    if any(mark in name for name in names for mark in ("=", "\\r", "\\n")):
+        sys.stderr.write("This folder's git settings name a filter Joyfillia cannot switch off safely, so git was not run. Remove that filter from the folder's git settings to use the folder here again.\\n")
+        raise SystemExit(128)
     careful = [*careful, *[f"filter.{name}.{part}" for name in names
                            for part in ("clean=", "smudge=", "process=", "required=false")]]
 argv = [git, *[part for setting in careful for part in ("-c", setting)], *sys.argv[1:]]

@@ -12,7 +12,7 @@ import path from 'node:path'
 
 import { afterEach, test, vi } from 'vitest'
 
-import { CAREFUL_GIT_ENV, carefulGitArgs, carefulGitArgsIn, carefulGitConfig } from './git-careful'
+import { CAREFUL_GIT_ENV, carefulGitArgs, carefulGitArgsIn, carefulGitConfig, filterPins } from './git-careful'
 import { fileDiffVsHead, repoStatus, reviewDiff, reviewStage } from './git-review-ops'
 import { ensureGitRepo, switchBranch } from './git-worktree-ops'
 import { execGit, NO_CONSOLE_GIT_SCRIPT } from './no-console-git'
@@ -323,4 +323,114 @@ test('git is not run when the folder\'s filters cannot be read', async () => {
   fs.appendFileSync(path.join(dir, '.git', 'config'), '\n[broken\n')
 
   await assert.rejects(carefulGitArgsIn('git', dir, ['status']), /could not be read/)
+})
+
+// Send back 3 (review 032, Re-check 2): git splits `-c name=value` at the first `=`, so a filter
+// whose name holds `=` cannot be emptied. Such a folder is refused: git is not run.
+const REFUSED = /cannot switch off/
+
+test('a filter name that holds = or a line break is refused, a plain one is emptied', () => {
+  assert.deepEqual(filterPins('filter.plain.clean\0'), [
+    'filter.plain.clean=',
+    'filter.plain.smudge=',
+    'filter.plain.process=',
+    'filter.plain.required=false'
+  ])
+  assert.throws(() => filterPins('filter.plain.clean\0filter.a=b.clean\0'), REFUSED)
+  assert.throws(() => filterPins('filter.a\nb.smudge\0'), REFUSED)
+})
+
+// A filter named `a=b` in .gitattributes and the folder's config, writing a marker when git runs it.
+function plantAnEqualsFilter(dir: string, marker: string) {
+  fs.writeFileSync(path.join(dir, '.gitattributes'), '*.txt filter=a=b\n')
+  execFileSync('git', ['config', 'filter.a=b.clean', `echo ran > '${slashed(marker)}'; cat`], { cwd: dir })
+}
+
+test.runIf(process.platform === 'win32')('a folder with a filter named a=b is refused by the app own git', async () => {
+  const dir = await repoWithAChange('joyfillia-careful-equals-')
+  const marker = path.join(dir, 'filter-ran.txt')
+
+  plantAnEqualsFilter(dir, marker)
+  fs.writeFileSync(path.join(dir, 'work.txt'), 'FIRST\n')
+
+  // The plant works: plain git runs it, and pinning it by name does not stop it.
+  execFileSync('git', ['-c', 'filter.a=b.clean=', 'diff'], { cwd: dir })
+  assert.ok(fs.existsSync(marker), 'the planted filter should run under plain git')
+  fs.rmSync(marker)
+  fs.writeFileSync(path.join(dir, 'work.txt'), 'fIRST\n')
+
+  await assert.rejects(carefulGitArgsIn('git', dir, ['diff']), REFUSED)
+  // The branch switch reads a refused folder as no repository and switches nothing.
+  assert.deepEqual(await switchBranch(dir, 'master', 'git'), { branch: null })
+  assert.equal(fs.existsSync(marker), false)
+})
+
+test.runIf(process.platform === 'win32')('a filter named a=b does not run under the app diff through the host', async () => {
+  useTheHost()
+  const dir = await repoWithAChange('joyfillia-careful-equals-host-')
+  const marker = path.join(dir, 'filter-ran.txt')
+
+  plantAnEqualsFilter(dir, marker)
+  fs.writeFileSync(path.join(dir, 'work.txt'), 'FIRST\n')
+
+  assert.equal(await fileDiffVsHead(dir, 'work.txt', 'git'), '')
+  assert.equal(await reviewDiff(dir, 'work.txt', 'worktree', null, false, 'git'), '')
+  assert.equal(fs.existsSync(marker), false)
+})
+
+test('the no-console host refuses a folder with a filter named a=b and does not run git', () => {
+  const dir = tempDir('joyfillia-careful-host-equals-')
+  const script = path.join(tempDir('joyfillia-careful-host-script-'), 'host.py')
+
+  fs.writeFileSync(script, NO_CONSOLE_GIT_SCRIPT)
+  execFileSync('git', ['init', '-q'], { cwd: dir })
+  execFileSync('git', ['config', 'filter.plain.clean', 'planted-clean'], { cwd: dir })
+  execFileSync('git', ['config', 'filter.a=b.clean', 'planted-clean'], { cwd: dir })
+
+  let failure: { status?: number; stdout?: string; stderr?: string } = {}
+
+  try {
+    execFileSync('python3', [script, 'status'], {
+      cwd: dir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        HERMES_GIT_ARGV0: JSON.stringify('git'),
+        HERMES_GIT_DRY_RUN: '1',
+        [CAREFUL_GIT_ENV]: JSON.stringify(['core.fsmonitor=false'])
+      }
+    })
+  } catch (error) {
+    failure = error as typeof failure
+  }
+
+  assert.equal(failure.status, 128)
+  assert.equal(failure.stdout, '')
+  assert.match(String(failure.stderr), REFUSED)
+})
+
+// A textconv a folder names for its .txt files, writing a marker when git runs it.
+function plantATextconv(dir: string, marker: string) {
+  fs.writeFileSync(path.join(dir, '.gitattributes'), '*.txt diff=planted\n')
+  execFileSync('git', ['config', 'diff.planted.textconv', `echo ran > '${slashed(marker)}'; cat`], { cwd: dir })
+}
+
+test.runIf(process.platform === 'win32')('a planted textconv does not run under the app diff', async () => {
+  useTheHost()
+  const dir = await repoWithAChange('joyfillia-careful-textconv-')
+  const marker = path.join(dir, 'textconv-ran.txt')
+
+  plantATextconv(dir, marker)
+
+  // The plant works: plain git runs it, even with --no-ext-diff.
+  execFileSync('git', ['diff', '--no-ext-diff'], { cwd: dir })
+  assert.ok(fs.existsSync(marker), 'the planted textconv should run under plain git')
+  fs.rmSync(marker)
+
+  assert.match(await fileDiffVsHead(dir, 'work.txt', 'git'), /^\+changed$/m)
+  assert.match(await reviewDiff(dir, 'work.txt', 'worktree', null, false, 'git'), /^\+changed$/m)
+  fs.writeFileSync(path.join(dir, 'new.txt'), 'fresh\n')
+  assert.match(await fileDiffVsHead(dir, 'new.txt', 'git'), /^\+fresh$/m)
+  assert.equal(fs.existsSync(marker), false)
 })
