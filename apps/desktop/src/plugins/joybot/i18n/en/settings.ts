@@ -93,5 +93,30 @@ export const settings = {
     title: 'Other keys',
     note: 'The keys for built-in tools are in the engine settings.',
     open: 'Open engine settings'
+  },
+  /** Memory in use, and the report to copy (stage 7, phase 5). The add-on writes the report itself. */
+  help: {
+    title: 'Help',
+    notRead: 'not read',
+    /** "Memory in use: Joyfillia 820 MB, the engine 410 MB, 2 Agents at work (Stella 310 MB, Frank 290 MB). In all 1.8 GB of 16 GB." */
+    memory: (app: string, engine: string, agents: { name: string; size: string }[], inUse: string, total: null | string) =>
+      `Memory in use: Joyfillia ${app}, the engine ${engine}, ${agents.length} ${agents.length === 1 ? 'Agent' : 'Agents'} at work${
+        agents.length ? ` (${agents.map(agent => `${agent.name} ${agent.size}`).join(', ')})` : ''
+      }. In all ${inUse}${total ? ` of ${total}` : ''}.`,
+    memoryUnknown: 'Memory in use cannot be read right now.',
+    reading: 'Reading…',
+    copy: 'Copy a report',
+    addLogs: 'Add the last log lines',
+    note: 'The report holds the versions, the memory in use and settings that are not secret. It is made on this computer and never sent anywhere.',
+    copied: 'Copied. Paste it in a message to whoever helps you. It holds no keys and no words of your conversations.',
+    copiedWithLogs: 'Copied, with the log lines you read above. Keys were taken out of them.',
+    logsTitle: 'The report, with the last log lines',
+    logsNote:
+      'Read it before you copy it: log lines can hold what your Agents worked on. What you and your Agents wrote may be in these lines. Keys were taken out of them.',
+    leftOut: 'Left out',
+    copyThis: 'Copy this report',
+    leaveOut: 'Leave the log lines out',
+    failed: "The report couldn't be made. Try again.",
+    notCopied: "It couldn't be put on the clipboard. Try again."
   }
 } as const

@@ -64,11 +64,32 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's approach holds: `library.py` already reads `instruction` as written (never stripped or changed) and the screen is `chat/GuidedSession.tsx`. Where the plan is silent:
+
+- `library/api.ts` gains `guidedOf(item)`: the guided parts of an item (`name`, `line`, `steps`, `instruction`) only when the kind is `guided`, there are steps and the instruction is non-empty words; anything else is null and nothing guided is shown (fail closed). The screen takes only what `guidedOf` gives.
+- `chat/GuidedSession.tsx` owns the waiting guided start: `startGuided(item, agentId, folder)` keeps the item for that folder and Agent, then calls `startSession` (Free's limit: its sentence is returned, and nothing is kept). `NewSession` asks `useGuided(draft)` and draws `GuidedSession` in its place. "Start" sends `instruction` through `host.composer.submit` unchanged; "Change it first" puts it in the box with `setDraft` and the Session is ordinary; both forget the item. The instruction is a React text node in a `pre-wrap` box, never HTML.
+- `shell/QuickActions.tsx` gains a `useGuidedActions` hook beside `usePromptActions`: the shelf's guided items as "Do" rows for the Workspace the list shows.
+- A new test `joybot-engine/tests/test_library_guided.py` holds the owner's half: the instruction comes off the shelf byte for byte (spaces, line breaks, non-Latin letters).
+- **Departure (waits for a yes):** "Start a Session with it" on the Library screen calls `startSession` directly in `screens/Library.tsx` (phase 7's file, not named in this phase). Opening JF-16 from the Library needs that one call to become `startGuided` for a guided item. I build everything else first and stop before touching that file.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Status: built.** Code commits `ed49e1aaeb` and `52495fccc8`. The second is the Library's start, changed on the orchestrator's yes for the departure in Approach.
+
+- **Today's problem:** a guided item from Quick actions now opens as JF-16. You see the title, the line, "The steps", and "Show the exact instruction" with "Copy" and "Change it first". "Start" sends `instruction` unchanged through `host.composer.submit(null, …)`. "Change it first" puts it in the box with `setDraft`, sends nothing, and the Session becomes ordinary. The instruction is a React text node in a `pre-wrap` box, never HTML.
+- **The Library (on the yes):** "Start a Session with it" in `screens/Library.tsx` calls `startGuided` when `guidedOf(item)` gives something; anything else opens as before. New test `screens/Library.guided.test.tsx` (2 tests), seen failing first; the existing Library tests are unchanged. After it: vitest `Test Files 109 passed (109)`, `Tests 1366 passed (1366)`; typecheck printed no error; eslint on both files printed nothing; the engine diff printed nothing.
+- **Interface for the phases after mine (P11):** `library/api.ts` `guidedOf(item) -> Guided | null` (`id, name, line, steps, instruction`). It gives null unless the kind is `guided`, there are steps and the instruction is words. `chat/GuidedSession.tsx` gives `startGuided(item, agentId, folder) -> Promise<null | string>` (null means started; otherwise the sentence from Free's limit or "cannot be read", already shown). It also gives `useGuided(draft)`, `forgetGuided()` and `<GuidedSession>`. `shell/QuickActions.tsx` gives `useGuidedActions()`. `library.py` is unchanged: it already reads the instruction as written. `test_library_guided.py` holds that.
+- **Next change:** easier. The guided start lives in one module. The Library needs one call.
+- **Debt:** (1) `startGuided` loads `../hermes` with a dynamic import, so the new Session's page never loads the SDK (the existing NewSession tests mock only `host.composer`). Owner: this module. Revisit if `startSession` moves out of `hermes.tsx`. (2) Leaving the guided screen forgets the item one tick later, so a strict-mode double draw keeps it.
+- **Checks, run here:**
+  - `pnpm exec vitest run --project ui src/plugins/joybot`: `Test Files 108 passed (108)`, `Tests 1364 passed (1364)`. New tests: GuidedSession 12 (byte-for-byte send, "Change it first" sends nothing, Copy, markup shown as text, Free's refusal, folder/Agent match) and QuickActions.guided 3.
+  - `pnpm run typecheck` (with `NODE_OPTIONS=--max-old-space-size=6144`; without it tsc ran out of heap here): exit 0. `pnpm run lint`: `0 errors, 381 warnings`, none in my files (`eslint` on them printed nothing).
+  - `pytest joybot-engine/tests/test_library_guided.py`: `9 passed`. They passed at once, because phase 6 had built the owner.
+  - Whole add-on suite, branch `17 failed, 3982 passed, 76 skipped`; origin/main `18 failed, 3972 passed, 76 skipped`. The failures are in test_history_copies, test_team_api, test_folder_history, test_team_hold, test_plugin_shelf, test_plan_board_path, test_history_online and test_secretscan. The failing set changes between three reruns on both trees, so none are mine.
+  - `git diff --stat v0.23.1 -- agent gateway … ":(top,glob)*.py"`: printed nothing.
+- **After merging origin/main `f11793273e`** (clean, no conflicts; VERSION left at main's because I change no add-on code): vitest `Test Files 124 passed (124)`, `Tests 1480 passed (1480)`. Typecheck printed no error. Lint `0 errors, 381 warnings`. The engine diff printed nothing. `test_library_guided.py` and `test_library.py`: `99 passed, 1 skipped`. Whole add-on suite: `21 failed, 4345 passed, 91 skipped`. The failures are in the same Linux git files as before, plus `test_session_copies.py`, which flips on origin/main too (2 of 5 runs failed). My add-on diff from main is only `test_library_guided.py`. No two paths in the repository differ only by case.
+- **Not done:** the real-app checks (no app here). These are: a guided Session's first message compared with `library/guided/plan-a-launch-week/item.json`, a picture beside JF-16,. VERSION is not raised, since phase 8 changes no add-on code. There are no Windows-only tests.
+- **Surprising:** `pnpm install` needs Node 26 and pnpm 12.15.0 from `source ./activate`. The pre-commit hook needs ruff 0.15.22, which I installed with the repo's uv into `/tmp`.
 
 ## Verification
 

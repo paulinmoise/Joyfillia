@@ -374,6 +374,25 @@ def delete_memory(memory_id: int) -> dict:
         return {"deleted": True}
 
 
+# ── Stage 7, phase 5: memory in use, and the report to copy (brief 110) ───────
+# `health.py` owns both: which processes are whose, every field of the report, and which log lines may
+# join it. The report is never uploaded: the screen shows it and the Owner copies it. Log lines only
+# when the Owner pressed for them, after the engine's own removal (forced on) and the key check.
+# `GET /health` itself stays the add-on's version check, as it was.
+
+
+@router.get("/health/memory")
+def health_memory() -> dict:
+    """Memory in use: the app, the engine and each Agent at work, by its id; None for "not read"."""
+    return _part("health").memory_in_use(_root()).as_dict()
+
+
+@router.get("/health/report")
+def health_report(logs: bool = Query(False, description="The Owner pressed to add the last log lines.")) -> dict:
+    """The report to copy, its count of log lines, and why any were left out."""
+    return _part("health").make_report(_root(), with_logs=logs).as_dict()
+
+
 # ── Free's limits (stage 7, phase 3a) ─────────────────────────────────────────
 # `licence.py` owns every number and every sentence. A door that makes more asks it first and refuses
 # with 402 and the sentence as `detail`, which is how a screen tells "get Pro" from a mistake (422).
@@ -2459,7 +2478,10 @@ def plugins() -> dict:
     with _store() as store, _refusals():
         shelf = _shelf(store)
         shelf.install_first_set(_FIRST_SET)
-        return {"plugins": [_plugin(shelf, installed) for installed in shelf.listed()]}
+        return {
+            "plugins": [_plugin(shelf, installed) for installed in shelf.listed()],
+            "paused": _part("plugin_door").Door(store, _folder()).paused(),
+        }
 
 
 @router.post("/plugins/look")
@@ -2508,6 +2530,84 @@ def set_a_plugin_action_s_choice(plugin_id: str, action: str, payload: dict = Bo
     """The Owner's choice for one action, for all Agents: allowed, asks_first or not_allowed."""
     with _store() as store, _refusals():
         return {"choices": _shelf(store).set_choice(plugin_id, action, payload.get("choice"))}
+
+
+# ── stage 6, phase 3: the door and the data of a plugin (brief 112) ─────────
+# `plugin_door.py` owns every rule. The door routes take who is asking only from the main process's stamp
+# and refuse any call without the door key, which only the main process's box holds: the app's sign-in is
+# not enough, as the renderer and the engine app's own plugins hold it too. A plugin's mistakes come back as
+# 200 with {"ok": false, "error": <sentence>}, because the box's caller of this address throws away the words
+# of a 4xx; only a missing or wrong key is a 403. The renderer may read only which plugins have calls waiting.
+
+NOT_THE_BOX = "Only Joyfillia's plugin box may call the door."
+
+
+def _from_the_box(payload: Any) -> None:
+    if not isinstance(payload, dict) or not _part("plugin_door").key_matches(_folder(), payload.get("key")):
+        raise HTTPException(status_code=403, detail=NOT_THE_BOX)
+
+
+def _door_call(payload: Any, *, answering: bool) -> dict:
+    _from_the_box(payload)
+    door_part = _part("plugin_door")
+    with _store() as store:
+        try:
+            stamp, verb, body = door_part.read_door_call(payload)
+            if (verb == door_part.ANSWER_VERB) != answering:
+                raise door_part.Refused(
+                    "An answer to an action goes to the answer route." if not answering else "The answer route takes only answers."
+                )
+            value = door_part.Door(store, _folder()).call(stamp, verb, body)
+        except (ValueError, LookupError) as refused:
+            return {"ok": False, "error": str(refused)}
+        except ArithmeticError:  # OverflowError and the like: a number the door could not hold (review 116)
+            return {"ok": False, "error": "A number in the call is too large."}
+        return {"ok": True, "value": value}
+
+
+@router.post("/plugins/door")
+def a_plugin_s_door(payload: Any = Body(...)) -> dict:
+    """A plugin's call, handed on by the box with its stamp and the door key: its data, or the actions to take."""
+    return _door_call(payload, answering=False)
+
+
+@router.post("/plugins/door/answer")
+def a_plugin_s_answer(payload: Any = Body(...)) -> dict:
+    """A plugin's answer to an action it took, handed on by the box with its stamp and the door key."""
+    return _door_call(payload, answering=True)
+
+
+@router.post("/plugins/door/paused")
+def plugins_paused(payload: Any = Body(...)) -> dict:
+    """The box, at its start: whether plugins are paused because the app runs without its sandbox."""
+    _from_the_box(payload)
+    if set(payload) != {"key", "paused"} or not isinstance(payload["paused"], bool):
+        raise HTTPException(status_code=422, detail="Say whether plugins are paused, true or false.")
+    with _store() as store:
+        _part("plugin_door").Door(store, _folder()).set_paused(payload["paused"])
+    return {"ok": True}
+
+
+@router.post("/plugins/door/closed")
+def a_draft_box_closed(payload: Any = Body(...)) -> dict:
+    """The box: a draft's box closed, so its throwaway data goes."""
+    _from_the_box(payload)
+    door_part = _part("plugin_door")
+    if set(payload) != {"key", "plugin", "workspace", "draft"} or payload["draft"] is not True:
+        raise HTTPException(status_code=422, detail="Only a draft box's data is dropped when it closes.")
+    with _store() as store, _refusals():
+        door_part.Door(store, _folder()).drop_draft(payload["plugin"], payload["workspace"])
+    return {"ok": True}
+
+
+@router.get("/plugins/waiting")
+def plugins_with_calls_waiting() -> dict:
+    """For the renderer: which plugins have an Agent's action waiting, in which Workspace. Never what is asked."""
+    # No door key is made here: only the engine the box calls makes and writes one, so another (a profile's own)
+    # never writes a key of its own over it.
+    door_part = _part("plugin_door")
+    with _store() as store:
+        return {"waiting": door_part.Door(store, _folder()).waiting()}
 
 
 # ── Stage 4, phase 6: the Library's shelf and adding (brief 081) ─────────────
