@@ -296,7 +296,8 @@ def test_a_clean_pdf_passes(tmp_path):
 
 
 def test_an_unknown_binary_file_is_refused_with_its_sentence(tmp_path):
-    write(tmp_path, "tool.exe", b"MZ\x90\x00" + os.urandom(200))
+    # fixed bytes, with 00 00 at an even place: not text in any reading (a random tail sometimes read as UTF-16)
+    write(tmp_path, "tool.exe", b"MZ\x90\x00\x00\x00\x00\x00" + bytes(range(256)) * 2)
     packed = scan.pack(tmp_path)
     assert [(f.path, f.kind, f.waivable) for f in packed.findings] == [("tool.exe", "unreadable", False)]
     assert packed.findings[0].sentence == "Joyfillia cannot check this kind of file."
@@ -676,18 +677,23 @@ def test_a_pdf_stream_is_opened_whatever_stands_in_its_dictionary(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "pdf",
+    ("dictionary", "end"),
     [
-        a_pdf_with(b"/Filter /FlateDecode", zlib.compress(b"hello"), end=b"\nendobj\n"),  # no end to the stream
-        a_pdf_with(b"/Filter 5 0 R", zlib.compress(b"hello")),  # a filter that cannot be read here
-        a_pdf_with(b"/Filter /LZWDecode", b"\x80\x0b"),  # a filter Joyfillia does not open
-        a_pdf_with(b"/Length 999 /Filter /FlateDecode", zlib.compress(b"hello")),  # a length that is not the stream's
+        (b"/Filter /FlateDecode", b"\nendobj\n"),  # no end to the stream
+        (b"/Filter 5 0 R", b"\nendstream\nendobj\n"),  # a filter that cannot be read here
+        (b"/Filter /LZWDecode", b"\nendstream\nendobj\n"),  # a filter Joyfillia does not open
+        (b"/Length 999 /Filter /FlateDecode", b"\nendstream\nendobj\n"),  # a length that is not the stream's
     ],
+    ids=["no-end", "filter-by-reference", "lzw", "wrong-length"],
 )
-def test_a_pdf_stream_that_cannot_be_read_to_its_end_is_searched_raw_and_the_pdf_passes(tmp_path, pdf):
+def test_a_pdf_stream_that_cannot_be_read_to_its_end_is_searched_raw_and_the_pdf_passes(tmp_path, dictionary, end):
     # ruling of 23 November 2026 (084): a stream that cannot be opened is searched raw; a PDF is a named kind
-    write(tmp_path, "a.pdf", pdf)
+    write(tmp_path, "a.pdf", a_pdf_with(dictionary, b"\x80\x0b" + zlib.compress(b"hello"), end=end))
     assert scan.pack(tmp_path).findings == ()
+    key = a_key()
+    write(tmp_path, "a.pdf", a_pdf_with(dictionary, b"\x80\x0b " + key.encode() + b" ", end=end))
+    packed = scan.pack(tmp_path)
+    assert {f.kind for f in packed.findings} == {"key"} and key not in everything_said(packed)
 
 
 def test_the_reviewers_repeated_word_is_checked_in_under_a_second():
@@ -1263,3 +1269,161 @@ def test_the_two_worst_inputs_grow_in_time_with_their_size_and_no_faster(tmp_pat
     write(tmp_path, "small.bin", worst(rule, 25_000_000))
     large = cpu_seconds(lambda: scan.pack(tmp_path), 5)
     assert large < 5 and large < 10 * small + 1, f"{rule}: {small:.2f} s, then {large:.2f} s"
+
+
+# --- After the review of brief 084 (brief 090) ---------------------------------------------------
+
+
+def a_page(content: bytes, font: bytes = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>") -> bytes:
+    """A one-page PDF whose content stream is `content`, deflated, with `font` as its font."""
+    stream = zlib.compress(content)
+    return (
+        b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n"
+        b"4 0 obj\n" + font + b"\nendobj\n"
+        b"5 0 obj\n<< /Length " + str(len(stream)).encode() + b" /Filter /FlateDecode >>\nstream\n" + stream
+        + b"\nendstream\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
+    )
+
+
+def test_a_key_in_a_pdfs_words_split_by_kerning_is_found(tmp_path):
+    key = a_key()
+    parts = [key[:13], key[13:40], key[40:]]
+    kerned = b"[(" + parts[0].encode() + b")-12(" + parts[1].encode() + b")-30.5(" + parts[2].encode() + b")] TJ"
+    write(tmp_path, "a.pdf", a_page(b"BT /F1 12 Tf 72 700 Td " + kerned + b" ET"))
+    packed = scan.pack(tmp_path)
+    assert {(f.kind, f.inside) for f in packed.findings} == {("key", "words")}
+    assert key not in everything_said(packed)
+
+
+def test_a_key_in_a_pdf_written_as_a_hex_string_of_letters_is_found(tmp_path):
+    key = a_key()
+    write(tmp_path, "a.pdf", a_page(b"BT /F1 12 Tf <" + key.encode().hex().encode() + b"> Tj ET"))
+    packed = scan.pack(tmp_path)
+    assert {(f.kind, f.inside) for f in packed.findings} == {("key", "words")}
+
+
+def test_a_key_in_a_pdf_string_written_over_two_lines_is_found(tmp_path):
+    key = a_key()
+    over_two_lines = key[:20].encode() + b"\\\n" + key[20:].encode()  # a backslash at a line's end joins the lines
+    write(tmp_path, "a.pdf", a_page(b"BT /F1 12 Tf (" + over_two_lines + b") Tj ET"))
+    assert {(f.kind, f.inside) for f in scan.pack(tmp_path).findings} == {("key", "words")}
+
+
+def test_a_pdf_whose_words_are_font_codes_gets_one_finding_the_owner_may_let_through(tmp_path):
+    font = b"<< /Type /Font /Subtype /Type0 /BaseFont /ABCDEF+Arial /Encoding /Identity-H /DescendantFonts [6 0 R] >>"
+    write(tmp_path, "printed.pdf", a_page(b"BT /F1 12 Tf <0031005200530054> Tj [<0048>-20<0049>] TJ ET", font))
+    packed = scan.pack(tmp_path)
+    [found] = packed.findings
+    assert (found.path, found.kind, found.waivable) == ("printed.pdf", "pdf-words", True)
+    assert found.sentence == scan.SENTENCES["pdf-words"] and "pdf-words" in scan.WAIVABLE
+    assert scan.pack(tmp_path, waived={found.id}).ok
+    write(tmp_path, "printed.pdf", a_page(b"BT /F1 12 Tf <0031005200530055> Tj ET", font))
+    assert not scan.pack(tmp_path, waived={found.id}).ok  # a let-through covers that file as it was
+
+
+def test_a_pdf_with_plain_words_gets_no_finding(tmp_path):
+    write(tmp_path, "a.pdf", a_page(b"BT /F1 12 Tf 72 700 Td (Hello, world) Tj [(Kern)-20(ed words)] TJ "
+                                    b"T* (next line) ' 0 0 (and more) \" <48656c6c6f> Tj ET"))
+    assert scan.pack(tmp_path).findings == ()
+
+
+def test_a_vault_value_in_a_pdfs_words_is_never_let_through(tmp_path):
+    value = "plum river " + made_up(6)
+    write(tmp_path, "a.pdf", a_page(b"BT [(" + value[:6].encode() + b")-10(" + value[6:].encode() + b")] TJ ET"))
+    packed = scan.pack(tmp_path, vault_match=vault_of(value))
+    assert {(f.kind, f.waivable) for f in packed.findings} == {("vault", False)}
+
+
+def test_a_pdf_of_pictures_past_the_opened_budget_passes_unopened(tmp_path):
+    picture = zlib.compress(bytes(15_500_000), 9)  # a retina screenshot's worth, as the reviewer made it
+    streams = b"".join(
+        b"%d 0 obj\n<< /Type /XObject /Subtype /Image /Length %d /Filter /FlateDecode >>\nstream\n%s\nendstream\nendobj\n"
+        % (n, len(picture), picture) for n in range(1, 21)
+    )
+    write(tmp_path, "shots.pdf", b"%PDF-1.7\n" + streams + b"trailer\n<< >>\n%%EOF\n")
+    assert scan.pack(tmp_path).findings == ()
+    key = a_key()
+    write(tmp_path, "shots.pdf", b"%PDF-1.7\n" + streams + b"% " + key.encode() + b"\ntrailer\n<< >>\n%%EOF\n")
+    assert {f.kind for f in scan.pack(tmp_path).findings} == {"key"}
+
+
+def test_a_png_past_the_opened_budget_passes_unopened(tmp_path):
+    width, height = 6000, 4000  # RGB: 72 MB of pixels, more than one stream may open
+    rows = zlib.compressobj(9)
+    row = b"\0" + bytes(width * 3)
+    pixels = b"".join(rows.compress(row) for _ in range(height)) + rows.flush()
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+           + chunk(b"IDAT", pixels) + chunk(b"IEND", b""))
+    write(tmp_path, "big.png", png)
+    assert scan.pack(tmp_path).findings == ()
+    key = a_key()
+    write(tmp_path, "big.png", png[:33] + chunk(b"tEXt", b"Comment\0" + key.encode()) + png[33:])
+    assert {f.kind for f in scan.pack(tmp_path).findings} == {"key"}
+
+
+def test_a_zip_member_past_the_budget_still_refuses(tmp_path):
+    write(tmp_path, "big.zip", a_zip({"zeros.bin": bytes(scan.MOST_INSIDE + 1)}))
+    assert {f.kind for f in scan.pack(tmp_path).findings} == {"unreadable"}
+
+
+@pytest.mark.parametrize(
+    "chosen",
+    ["sub/.GIT/config", "sub/.git/config", "sub/.Git", ".DS_STORE", "img/THUMBS.DB", "img/Desktop.ini"],
+)
+def test_a_left_out_name_is_left_out_wherever_it_stands_in_a_chosen_path(tmp_path, chosen):
+    write(tmp_path, chosen, "x")
+    write(tmp_path, "index.html", "<p>hi</p>")
+    packed = scan.pack(tmp_path, [chosen, "index.html"])
+    assert list(scan.unpacked(packed.data)) == ["index.html"] and packed.left_out == (chosen,)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows drops a name's trailing dot or space itself")
+@pytest.mark.parametrize("name", [".git.", ".git ", "Thumbs.db.", "desktop.ini "], ids=["dot", "space", "db-dot", "ini-space"])
+def test_a_left_out_name_with_a_trailing_dot_or_space_is_left_out(tmp_path, name):
+    write(tmp_path, f"{name}/x" if name.startswith(".git") else name, "x")
+    write(tmp_path, "index.html", "<p>hi</p>")
+    packed = scan.pack(tmp_path)
+    assert list(scan.unpacked(packed.data)) == ["index.html"] and packed.left_out == (name,)
+
+
+def test_a_vault_value_with_a_letter_past_ascii_is_found_in_a_cp1252_file(tmp_path):
+    value = "Crème brûlée " + made_up(6)
+    write(tmp_path, "notes.csv", ("Name;Note\nA;" + value + "\n").encode("cp1252"))
+    packed = scan.pack(tmp_path, vault_match=vault_of(value))
+    assert [(f.path, f.line, f.kind) for f in packed.findings] == [("notes.csv", 2, "vault")]
+    assert value not in everything_said(packed)
+
+
+def test_a_big_endian_key_at_an_odd_place_and_the_very_end_needs_its_own_reading(tmp_path):
+    # read two bytes from the other byte, the last letter pairs with nothing and is lost: only this reading has it
+    prefix = a_png()
+    prefix += b"\x01" * (1 - len(prefix) % 2)
+    write(tmp_path, "a.png", prefix + ("AK" + "IA" + made_up(16, UPPER_DIGITS)).encode("utf-16-be"))
+    assert {f.kind for f in scan.pack(tmp_path).findings} == {"key"}
+
+
+def test_the_clock_is_checked_inside_a_long_predictor_row():
+    ticks = []
+    width = 3 * 1024 * 1024
+    scan._png_rows(b"\x04" + bytes(width), width, 3, lambda: ticks.append(1))
+    assert len(ticks) >= 3
+
+
+def test_the_clock_is_checked_while_the_vault_answers(monkeypatch):
+    run = scan._Run(lambda text: ((i, i + 1) for i in range(5)))
+    calls = []
+    monkeypatch.setattr(run, "on_time", lambda: calls.append(1))
+    run.spans(b"abcdef")
+    assert len(calls) >= 1 + 5
+
+
+def test_a_deadline_passed_while_the_vault_answers_is_too_slow_not_a_vault_error():
+    def slow_vault(text):
+        run.deadline = 0.0  # the deadline passes while the Vault is answering
+        yield 0, 1
+
+    run = scan._Run(slow_vault)
+    with pytest.raises(scan._TooSlow):
+        run.spans(b"abc")
