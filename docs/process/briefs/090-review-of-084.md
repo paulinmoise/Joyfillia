@@ -75,6 +75,23 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 **Held:** `test_secretscan.py` 338 passed, 2 skipped (124 s). Three more rules broken: left-out only on the last part of a path: 2 tests failed; `TJ` strings not joined: 2 failed; `pdf-words` never raised: 1 failed; each put back. Nothing weakened; no dependency.
 **Windows:** same list as above, plus a Word-made PDF and a Windows-printed one, to see how often `pdf-words` fires there.
 
+### Re-check 2 (head `a7c6d57a66`)
+
+**Verdict: PASS WITH SHOULD-FIX.** Nothing blocks under the ledger's bar. My three Re-check findings are fixed and I found no new way to hang, leak a value or pass a key left by accident.
+
+**Retried.** (1) Inline-picture search: the `BI` + ` ID x`... input that took 9.4 s at 100 KB and 36 s at 200 KB now takes 0.02 s at 200 KB (forward `find`s, ticked). (2) `pdf-words` on my six real PDFs: the four typeset ones and the small one pass with no finding; only the Chromium print asks. (3) Six pictures of 99 MiB then a 3 MiB page with a key at its end: the key is found (`stream 7`); the pictures have their own pool. Waiver: `pdf-words` and `pdf-part` ids are keyed on the file's bytes; waiving them never waives a key or a Vault value (re-ran: key still a finding, Vault still `vault`, a changed file gets a new id).
+
+**Timing, every pattern in the builder's list.** I made 270 worst inputs (each unit repeated, and one long run, for every key shape, the JWT, `_NAMED` and its reference forms, `_RANDOM`, the address shape, `-----BEGIN`, the PDF walker, dictionary, word reader, `BI/ID/EI`, hex and base85 clean-up, `#` names, predictors at width 1/1000/100000, tiny and garbage zlib streams, PNG/zip with many parts, UTF-16 forms), each run alone in a 25 MB-capped pack, CPU time at 200 KB and 2 MB. Growth for 10 times the bytes: at most 12 times (most 4 to 10). None over 1 s at 200 KB; slowest at 2 MB: 3.1 s (a stream of 250 000 empty zlib streams: each costs a 256 KB slice, so 25 MB of them ends at the 30 s deadline, `too-slow`, measured 30.01 s: the clock holds, the file is refused, it is not ordinary). Next: the pdf word reader's `TJ` arrays and a lying `/Length`, 0.8 s and 0.6 s at 2 MB. No pattern went quadratic.
+
+**Should-fix / notes.**
+1. With both pools full (7 big pictures and 6 big non-picture streams, 200 MiB opened) one PDF took 17 s CPU here and passed. Windows is slower: an ordinary PDF of many large images may end at `too-slow`. A Windows run of such a PDF is on the list below.
+2. A text stream whose dictionary says `/Subtype /Image` is not read as words (no `TJ` join) and takes the pictures' pool: a hand-made hide, debt (a kerned key in it passes).
+3. Identity-font text whose glyph numbers are all printable bytes gives no `pdf-words` (my test: 40 glyphs numbered from 0x2121 passed). Real Latin glyph numbers are small, so their high byte is 00 and counts as unread; unlikely, listed.
+4. A non-picture part over the budget now asks (`pdf-part`, waivable): checked with a 70 MiB stream, refuses, waives, no value in it.
+
+**Held.** `test_secretscan.py` 352 passed, 2 skipped (134 s). Three more rules broken in scratch copies and put back: pictures not in their own pool: 2 tests failed; `pdf-words` back to "any unread byte": 1 failed; `pdf-part` never raised: 1 failed. Nothing weakened; no dependency.
+**Windows, same list as before, plus:** a PDF of 13 large pictures and streams (item 1), and a Word-made PDF to see whether `pdf-words` fires.
+
 ## Verification
 
 (The orchestrator writes this.)
