@@ -57,11 +57,48 @@ The engine's folders. The add-on. The data folder. Existing tests: add, do not c
 
 ## Approach
 
-(The worker writes this.)
+**Found.** The plugin draws no event lines itself: the engine's app does (`components/assistant-ui/thread/system-message.tsx`, fed by `gateway-event/status.ts`, which writes `review:<engine's text>`). The plugin has no place that words events today (`chat/thread.ts` words only "what it is doing now", from tool names). But there is one funnel every line of every Session passes (main chat and tiles): `toRuntimeMessage` in `apps/desktop/src/lib/chat-runtime.ts:436`, called from `app/chat/runtime-repository.ts:70`. It already branches by role (user / system / assistant).
+
+**The one place.** A new pure file `plugins/joybot/chat/words.ts`, exporting `inJoyfilliasWords(message)`, which the funnel calls once. It touches only what the app itself words:
+- `system` messages: the whole text (events, notes, slash output).
+- `assistant` `tool-call` parts: `toolName` and the `args`/`result` fields that are names shown as titles (skill name, tool name), not paths the app opens.
+- `user` messages and an Agent's `text` parts: never touched.
+
+**The rule.** (1) The self-improvement event becomes a plain sentence: label "Self-improvement review" becomes "Noted something it learned"; its detail keeps what was saved. (2) The engine's name in all its forms (`hermes-agent`, `hermes_agent`, `HermesAgent`, `Hermes Agent`, `Hermes`, any case; also `NousResearch` / `Nous Research`) becomes "Joyfillia", in one replacement. A file path is left as it is on disk, because the app opens it; a path that holds the name is the one case I ask about (question a).
+
+**The edit outside the plugin.** One import and one call in `lib/chat-runtime.ts`, marked `JOYBOT:` (the same pattern as `approval.tsx`). `status.ts` and `system-message.tsx` stay as they are: the funnel makes them unnecessary to touch.
+
+**Order.** (1) test: the Goal's event and others in `chat/words.test.ts`, red; (2) `words.ts`, green; (3) one test through `toRuntimeMessage` that a system message and a tool call come out clean and a user message and an Agent's reply holding the word do not change; (4) the marked call.
+
+**Two questions for you.** (a) Replacement word "Joyfillia" for the engine's name, and a path that holds the name left as it is (the screen would still show it in a path): yes, or hide the path's name too? (b) The label: "Noted something it learned" (no Agent's name, since the funnel does not know whose Session it is; adding the name is a later step through `useSpeaker`): ok?
+
+**The two questions of the brief.** Today: the one line stops naming the engine. Next change: any new event or tool title is worded in one file, with one test list to extend.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Done as approved.** Local, Sonnet 5.5. Ran `pnpm install --frozen-lockfile`: it rewrites the shared commit hook (known issue).
+
+**Built**
+- `plugins/joybot/chat/words.ts`: `inJoyfilliasWords(message)`, the one place. System messages: the whole text. Assistant tool calls: only `args.name` of `skill_manage`, `skill_view`, `skills_list`. User messages and Agent text come back as the same object.
+- Words in `i18n/en/shell.ts` under `shell.event` (`learned`: "Noted something it learned"; `engineName`: "Joyfillia").
+- Forms covered, any case: `hermes-agent`, `hermes_agent`, `HermesAgent`, `Hermes Agent`, bare `Hermes`, `NousResearch`, `Nous Research`. "Self-improvement review" becomes the new sentence, with or without the `review:` marker or the 💾.
+- Whole-word rule: a name touched before by a letter, digit, `_ - / \ . ~`, or after by a letter, digit, `_ - / \`, or a `.` that goes on into a word, is left. So paths, links, `hermes-ci`, `my-hermes`, `Hermesian`, `hermes.json`, `Hermes2` stay.
+- One `JOYBOT:` call in `lib/chat-runtime.ts` `toRuntimeMessage` (import plus 2 lines; parameter renamed `stored`). Nothing else outside the plugin; `status.ts` and `system-message.tsx` untouched.
+
+**Tests added** (no existing test changed): `chat/words.test.ts` (20 cases: the Goal's event, 12 forms, skill call, longer words and paths, user and reply unchanged) and `lib/chat-runtime.joybot-words.test.ts` (3 cases through `toRuntimeMessage`). The second lives outside the plugin because lint forbids app imports inside it; same pattern as `approval.joybot.test.tsx`.
+
+**Done when**
+1. Pass: 23 new tests.
+2. `pnpm run typecheck` exit 0. Full `pnpm run lint`: 2 errors, both in my first placement of the runtime test; moved, then `eslint` on the 5 changed files exit 0 (I did not re-run the whole lint after the move). `vitest --project ui src/plugins/joybot` plus the moved test: 84 files, 1207 tests pass.
+3. The engine diff against `v0.23.1` printed nothing.
+
+**Debt: shown paths and text that can still carry the name** (left on purpose)
+- A path in a system line (`references/hermes-agent/...`, `~/.hermes/...`), a link to the engine's repository, a path in any tool call's args (including `skill_manage` `path`).
+- Tool results and the open detail of a tool call (the engine's own output, e.g. "Skill 'hermes-agent' created"): data, not worded by the app. Not rewritten.
+- `asyncResult` (a background run's report), the safety notice, and the engine's app's own screens (their i18n is the `JOYBOT:` wording job, not this).
+- A skill name in a tool's title other than the three skill tools above.
+
+**Honest notes:** I wrote `words.test.ts` before `words.ts` but could not see it red: dependencies were still installing and the first run's worker timed out under load. It was green on the first run that executed. Not looked at in the real app (not started).
 
 ## Verification
 

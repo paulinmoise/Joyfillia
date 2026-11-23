@@ -55,6 +55,11 @@ The Owner sits at the bottom left, across the rail and the list.
 | The Brain as a map | [screens/JF-14-brain-map.png](screens/JF-14-brain-map.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
 | The Library | [screens/JF-15-library.png](screens/JF-15-library.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
 | A guided Session, before it starts | [screens/JF-16-guided-session.png](screens/JF-16-guided-session.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| The Inbox | [screens/JF-17-inbox.png](screens/JF-17-inbox.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| Connected apps | [screens/JF-18-connected-apps.png](screens/JF-18-connected-apps.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| One app's permissions | [screens/JF-19-app-permissions.png](screens/JF-19-app-permissions.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| The Vault | [screens/JF-20-vault.png](screens/JF-20-vault.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| Loops | [screens/JF-21-loops.png](screens/JF-21-loops.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
 
 In a window too narrow for the full layout the list folds away and the rail stays; nothing is made smaller.
 
@@ -66,7 +71,7 @@ The names on the drawings were changed on 19 November 2026, when the app became 
 
 ## Not designed yet
 
-- The rest of the hands-on side: files, the Brain as notes, plugins, the Library, the Vault, setting up a Workspace. Stage 1's design names the ones it needs.
+- The rest of the hands-on side: files, plugins, setting up a Workspace. Stage 1's design names the ones it needs.
 - A Mission's page, the Missions card and the "New Mission" dialog follow no drawing. They were given Mission Control's look in code, and the Owner has not said yes to them.
 - The first run and Settings in the four-part window: they open as they are until their own stage.
 

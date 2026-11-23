@@ -64,20 +64,20 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 
 | 052 | [The five drawings of stage 5 (JF-17 to JF-21)](briefs/052-drawings-for-stage-5.md) | Opus 5.5, medium | local, 042's worktree, the design file | thr_tfj4rdryk4 | running | three checks in the brief; the orchestrator looks at each picture | | |
 
-| 053 | [Stage 5's design and plan, corrected](briefs/053-stage-5-design-corrected.md) | Opus 5.5, high | cloud | thr_2c2262ssvm | running | four checks in the brief; the orchestrator reads the changes | | |
-| 054 | [Stage 6's design and plan, corrected](briefs/054-stage-6-design-corrected.md) | Opus 5.5, high | cloud | thr_e54g9ry5ea | running | four checks in the brief; the orchestrator reads the changes | | |
-| 055 | [Stage 7's and 8's designs and plans, corrected](briefs/055-stage-7-design-corrected.md) | Opus 5.5, high | cloud | thr_kfnhjks4nx | running | four checks in the brief; the orchestrator reads the changes | | |
+| 053 | [Stage 5's design and plan, corrected](briefs/053-stage-5-design-corrected.md) | Opus 5.5, high | cloud | thr_2c2262ssvm | merged, 23 Nov | four checks in the brief; the orchestrator reads the changes | | |
+| 054 | [Stage 6's design and plan, corrected](briefs/054-stage-6-design-corrected.md) | Opus 5.5, high | cloud | thr_e54g9ry5ea | merged, 23 Nov | four checks in the brief; the orchestrator reads the changes | | |
+| 055 | [Stage 7's and 8's designs and plans, corrected](briefs/055-stage-7-design-corrected.md) | Opus 5.5, high | cloud | thr_kfnhjks4nx | merged, 23 Nov | four checks in the brief; the orchestrator reads the changes | | |
 
 | 056 | [The website, as files (stage 7, phase 15)](briefs/056-stage-7-the-website-as-files.md) | Opus 5.5, medium | cloud | thr_esty7pr8hu | running | three checks in the brief; the orchestrator reads every page | | |
 | 057 | [The Inbox's record (stage 5, phase 5)](briefs/057-stage-5-the-inbox-record.md) | Sonnet 5.5, high | cloud (the first add-on job there) | thr_5j3rm77jfc | running | two checks in the brief, run again here on Windows | | |
-| 058 | [The guard's new kinds: spending, deleting, installing (stage 5, phase 3)](briefs/058-stage-5-spending-deleting-installing.md) | Opus 5.5, high | cloud | (starting) | running | two checks in the brief, run again here on Windows; a review by another model | | |
-| 059 | [The guard around the notes and the skills (stage 4, phase 2)](briefs/059-stage-4-the-guard-around-notes-and-skills.md) | Opus 5.5, high | cloud | (starting) | running | two checks in the brief, run again here on Windows; a review by another model | | |
-| 060 | [The contract and the stand-in (stage 7, phase 1)](briefs/060-stage-7-the-contract-and-the-stand-in.md) | Opus 5.5, high | cloud | (starting) | running | two checks in the brief, run again here; a review by another model | | |
-| 061 | [Signatures, in one module (stage 7, phase 2b)](briefs/061-stage-7-signatures-in-one-module.md) | Opus 5.5, high | cloud | (starting) | running | two checks in the brief, run again here; a review by another model | | |
-| 062 | [Free's limits in the add-on (stage 7, phase 3a)](briefs/062-stage-7-free-limits-in-the-add-on.md) | Sonnet 5.5, high | cloud | (starting) | running | two checks in the brief, run again here | | |
-| 063 | [The key check (stage 7, phase 4)](briefs/063-stage-7-the-key-check.md) | Opus 5.5, high | cloud | (starting) | running | two checks in the brief, run again here; a review by another model | | |
-| 064 | [Light mode, in the add-on (stage 7, phase 6a)](briefs/064-stage-7-light-mode-in-the-add-on.md) | Sonnet 5.5, high | cloud | (starting) | running | two checks in the brief, run again here | | |
-| 065 | [The update settings behind the guard (stage 7, phase 7e)](briefs/065-stage-7-the-update-settings-behind-the-guard.md) | Opus 5.5, high | cloud | (starting) | running | two checks in the brief, run again here; a review by another model | | |
+| 058 | [The guard's new kinds: spending, deleting, installing (stage 5, phase 3)](briefs/058-stage-5-spending-deleting-installing.md) | Opus 5.5, high | cloud | thr_nw798tyvfa | running | two checks in the brief, run again here on Windows; a review by another model | | |
+| 059 | [The guard around the notes and the skills (stage 4, phase 2)](briefs/059-stage-4-the-guard-around-notes-and-skills.md) | Opus 5.5, high | cloud | thr_kevdgejkze | running | two checks in the brief, run again here on Windows; a review by another model | | |
+| 060 | [The contract and the stand-in (stage 7, phase 1)](briefs/060-stage-7-the-contract-and-the-stand-in.md) | Opus 5.5, high | cloud | thr_srwzwf9dh7 | running | two checks in the brief, run again here; a review by another model | | |
+| 061 | [Signatures, in one module (stage 7, phase 2b)](briefs/061-stage-7-signatures-in-one-module.md) | Opus 5.5, high | cloud | thr_t5s9xpuavz | running | two checks in the brief, run again here; a review by another model | | |
+| 062 | [Free's limits in the add-on (stage 7, phase 3a)](briefs/062-stage-7-free-limits-in-the-add-on.md) | Sonnet 5.5, high | cloud | thr_gb2r3k83cz | running | two checks in the brief, run again here | | |
+| 063 | [The key check (stage 7, phase 4)](briefs/063-stage-7-the-key-check.md) | Opus 5.5, high | cloud | thr_f7gii6b5dn | running | two checks in the brief, run again here; a review by another model | | |
+| 064 | [Light mode, in the add-on (stage 7, phase 6a)](briefs/064-stage-7-light-mode-in-the-add-on.md) | Sonnet 5.5, high | cloud | thr_crwgyr3n9c | running | two checks in the brief, run again here | | |
+| 065 | [The update settings behind the guard (stage 7, phase 7e)](briefs/065-stage-7-the-update-settings-behind-the-guard.md) | Opus 5.5, high | cloud | thr_uhzr4vipt5 | running | two checks in the brief, run again here; a review by another model | | |
 
 ## Scheduled jobs
 
