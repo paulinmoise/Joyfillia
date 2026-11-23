@@ -64,7 +64,14 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase is followed as written. Where it is silent:
+
+- **Pro's state in 3a** is one store setting, `licence.pro` = "1", read by `licence.py`. No door writes it. 3c replaces the reader with the signed token, so nothing else changes.
+- **Sessions and a team's workers** are not in the add-on's store, so `GET /licence` takes `open_sessions` (open Sessions of the Workspace) and `workers` (workers a team is about to start) as query numbers and answers for them. Not asked means `used: null, may: true`.
+- **The 402 refusal.** A limit met at `/workspaces` or `/teams` answers HTTP 402 with the sentence as `detail`, so a screen tells it from a 422 and offers Get Pro.
+- **Agents on Pro:** Free and Pro say "up to 100", so Pro's limit for Agents is 100, the other three have none.
+- **A team's limit is per team:** "1 Boss with 3 workers" read as at most 3 workers in a team started.
+- **Limits are read from the table in `docs/product/free-and-pro.md`** by a test, so the code cannot drift from it.
 
 ## Report
 
