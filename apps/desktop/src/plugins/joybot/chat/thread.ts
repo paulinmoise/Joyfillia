@@ -41,6 +41,25 @@ export function saidAt(list: readonly unknown[], id: string): string {
   return new Date(stamp * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
+/** The words of one message: its text parts, or its text when it has no parts. '' when not known. */
+export function messageText(list: readonly unknown[], id: string): string {
+  const message = messageById(list, id)
+
+  if (!message) {
+    return ''
+  }
+
+  if (Array.isArray(message.parts)) {
+    return message.parts
+      .map(fields)
+      .filter(part => part.type === 'text')
+      .map(part => words(part.text))
+      .join('\n')
+  }
+
+  return words(message.text) || words(message.content)
+}
+
 /** What one reply did, counted from its tool calls. */
 export interface ReplyWork {
   /** Files it wrote or changed with its file tools, each counted once. */

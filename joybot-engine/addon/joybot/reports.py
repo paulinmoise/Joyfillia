@@ -124,6 +124,10 @@ def listing(
         ).fetchall()
         used = _used(db, seen.mission.id, at)
         return {
+            "switches": [
+                {"position": kept.position, "reports": _reporting(db, kept.board_id)}
+                for kept, _ in _workers(seen) if kept.copy_ended is None
+            ],
             "acts": _acts(db, seen.mission.id),
             "used": used,
             "rows": [(board_id, state, _reporting(db, board_id)) for board_id, state in rows if board_id in by_worker],
@@ -141,11 +145,13 @@ def listing(
         "acts_by_itself": found["acts"],
         "budget_reached": bool(budget_reached),
         "cap": {"used": len(found["used"]), "most": MOST_AN_HOUR, "free_at": free_at},
+        "workers": found["switches"],
         "reports": [
             {
                 "board_id": board_id, "position": by_worker[board_id].position, "agent": by_worker[board_id].agent,
                 "title": by_worker[board_id].title, "state": state, "reports": reports,
-                "files": len(files_of(by_worker[board_id]) or []),
+                # Counted only while the report is still shown: one git look per copy, not one per tick for all.
+                "files": len(files_of(by_worker[board_id]) or []) if state in ("waiting", "unsure") else 0,
             }
             for board_id, state, reports in found["rows"]
         ],

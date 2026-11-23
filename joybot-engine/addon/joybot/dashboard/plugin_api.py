@@ -1466,8 +1466,9 @@ def start_a_team(asked: dict = Body(...)) -> dict:
     workspace_id = asked.get("workspace_id")
     if not isinstance(workspace_id, int) or isinstance(workspace_id, bool):
         raise HTTPException(status_code=422, detail="A team belongs to a Workspace.")
-    # The Boss's switch, from the dialog (brief 039). Left out: off, as for a team made before.
-    acts = asked.get("acts_by_itself", False)
+    # The Boss's switch, from the dialog (brief 039). Left out: the dialog's own default, on, as drawn on
+    # JF-12 (the Budget is sent the same way). A team made before 039 stays off: the store's default.
+    acts = asked.get("acts_by_itself", True)
     if not isinstance(acts, bool):
         raise HTTPException(status_code=422, detail="Say whether the Boss acts on reports by itself: on or off.")
     with _store() as store, _refusals():

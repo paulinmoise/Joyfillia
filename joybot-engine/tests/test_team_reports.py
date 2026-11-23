@@ -169,6 +169,9 @@ def test_a_worker_whose_switch_is_off_sends_none_by_itself_or_by_click(store, cl
     team = listed(store, mission, clock, done=2)
 
     assert [one["reports"] for one in team["reports"]] == [True, False]
+    # Every worker's switch is listed, done or not, for its pane.
+    assert team["workers"][:3] == [{"position": 1, "reports": True}, {"position": 2, "reports": False},
+                                   {"position": 3, "reports": True}]
     for by in ("boss", "owner"):
         with pytest.raises(reports.Refused, match="does not report"):
             claim(store, mission, "t_2", clock, by)

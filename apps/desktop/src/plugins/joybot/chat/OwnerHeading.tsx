@@ -1,7 +1,9 @@
 import { useOwnerName } from '../conversations'
 import { t } from '../i18n'
+import { reportLine } from '../team/reports'
+import { IconCheck } from '../ui/components/icons'
 
-import { saidAt, useFromMessages } from './thread'
+import { messageText, saidAt, useFromMessages } from './thread'
 
 /**
  * Who is speaking, over what the Owner said: their initial on ink, and their name.
@@ -10,6 +12,24 @@ import { saidAt, useFromMessages } from './thread'
 export function OwnerHeading({ messageId }: { messageId?: string }) {
   const name = useOwnerName() || t.shell.foot.owner
   const at = useFromMessages(list => (messageId ? saidAt(list, messageId) : ''))
+  // A worker's report the watcher sent for the Owner (brief 039): shown as JF-02's report line, so it
+  // does not read as typed by the Owner.
+  const report = reportLine(useFromMessages(list => (messageId ? messageText(list, messageId) : '')))
+
+  if (report) {
+    return (
+      <div className="flex items-center gap-2 pb-1.5 pl-(--message-text-indent)" data-slot="joybot-owner-heading">
+        <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-white/80 text-ok-ink">
+          <IconCheck size={15} />
+        </span>
+        <span className="text-body font-bold text-ink">
+          {report.files === null ? t.team.reports.done(report.title, report.name) : t.team.reports.line(report.title, report.name, report.files)}
+        </span>
+        <span className="text-small text-ink-quiet">{t.team.reports.sentForYou}</span>
+        {at && <time className="text-small text-ink-quiet">{at}</time>}
+      </div>
+    )
+  }
 
   return (
     <div className="flex items-center gap-2 pb-1.5 pl-(--message-text-indent)" data-slot="joybot-owner-heading">

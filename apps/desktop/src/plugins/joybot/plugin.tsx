@@ -19,6 +19,7 @@ import { Settings } from './screens/Settings'
 import { bindKeyCheck, bindKeysApi, type KeyCheck } from './settings/keys'
 import { Welcome } from './setup/Welcome'
 import { BossStrip } from './team/BossStrip'
+import { startReportWatch } from './team/watchReports'
 
 const HOME = '/home'
 const BRAIN = '/brain'
@@ -108,6 +109,9 @@ const plugin: HermesPlugin = {
         render: () => <BossStrip />
       }
     ])
+
+    // The one watcher of the teams while the app is open: the Boss acting on its workers' reports (brief 039).
+    ctx.onDispose?.(startReportWatch())
 
     // The app opens on Home. `/` itself stays Hermes's new-conversation
     // page, which the engine's own flows still navigate to.

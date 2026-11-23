@@ -39,8 +39,8 @@ def team_reports(client) -> dict:
     return team
 
 
-def test_a_team_started_with_the_switch_on_lists_a_finished_workers_report(client, home, cakes, kb, conn):
-    board_id = one_done(client, home, cakes, kb, conn, acts_by_itself=True)
+def test_a_team_started_with_the_switch_left_as_drawn_lists_a_finished_workers_report(client, home, cakes, kb, conn):
+    board_id = one_done(client, home, cakes, kb, conn)
 
     team = team_reports(client)
     assert team["acts_by_itself"] is True and team["boss_session"] == "boss-session"
@@ -48,8 +48,8 @@ def test_a_team_started_with_the_switch_on_lists_a_finished_workers_report(clien
     assert "I wrote" not in str(team)  # the list holds no worker's words
 
 
-def test_a_team_started_without_the_switch_acts_on_nothing_by_itself(client, home, cakes, kb, conn):
-    board_id = one_done(client, home, cakes, kb, conn)
+def test_a_team_started_with_the_switch_off_acts_on_nothing_by_itself(client, home, cakes, kb, conn):
+    board_id = one_done(client, home, cakes, kb, conn, acts_by_itself=False)
 
     assert team_reports(client)["acts_by_itself"] is False
     refused = client.post(f"/teams/1/reports/{board_id}/claim", json={"by": "boss"})
@@ -102,7 +102,7 @@ def test_the_owners_switches_go_through_their_own_doors(client, home, cakes, kb,
 
 
 def test_a_reports_words_change_no_switch(client, home, cakes, kb, conn):
-    board_id = one_done(client, home, cakes, kb, conn, summary=PLANTED)
+    board_id = one_done(client, home, cakes, kb, conn, summary=PLANTED, acts_by_itself=False)
     client.put("/teams/1/workers/2/reports", json={"on": False})
 
     text = client.post(f"/teams/1/reports/{board_id}/claim", json={"by": "owner"}).json()["text"]
