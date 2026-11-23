@@ -65,7 +65,12 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as written; owner modules, files and check unchanged. Where it is silent:
+
+1. **The Vault's interface, in one place: `online.py`.** `AccountVault` (`keep(name, value)`, `take(name)`, `remove(name)`), the names `ACCOUNT_TOKEN` and `ACCOUNT_EMAIL`, and `account_vault()`, the one function that is joined to stage 5's `vault.py` when it lands. Until then `account_vault()` gives `MemoryVault`: the add-on process's memory only, so the sign-in ends when the engine restarts. Nothing goes to the store, a log, a file or the plugin's storage. The tests use a fresh `MemoryVault` each.
+2. **The account's rules in `online.py`, class `Account(client, vault, store)`**: `ask_code`, `sign_in`, `status`, `sign_out(everywhere)`, `ask_delete_code`, `delete`, and `call(work)`, which hands the token to a `Client` call and forgets it when the service says `signed_out`. Phases 10, 12 and 14b use `call`; no door ever returns the token. Anything that cannot be read (an email, a code that is not 8 digits, a token not `acc_…` in the token's shape, an answer without the email) is refused and nothing is kept. A plain sign out removes the token here even when the service cannot be told; sign out everywhere and delete keep it until the service said done.
+3. **Doors** under `/online/account` in `plugin_api.py`, in the phase 2 block under a "phase 9" comment (the plan's shared-file note names phase 9 for `plugin_api.py` and `VERSION`). `VERSION` 76.
+4. **The page.** `account/Account.tsx` draws D1's Account card, the foot "Delete my account" and the banner "Test service on this computer"; cards 2 to 5 (Pro, Credits, Links, plugins) are phases 3c, 12, 10 and 14b, which add them to this page. `account/api.ts` holds its calls. The route `/account` in `plugin.tsx`. The Owner's picture in `shell/Sidebar.tsx` and the title in `shell/Bar.tsx` are not this phase's files: left under "Not done".
 
 ## Report
 
