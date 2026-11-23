@@ -14,7 +14,7 @@ import { Dialog } from '../ui/components/Dialog'
 import { IconCheck, IconSearch, IconStar } from '../ui/components/icons'
 import { Mascot } from '../ui/mascots/Mascot'
 
-import { Card } from './AccountCard'
+import { Card, type CreditPrice, creditsApi, creditsLine } from './AccountCard'
 
 const text = t.accounts.agents
 
@@ -113,11 +113,18 @@ function ModelDialog({
   const [choices, setChoices] = useState<ModelChoice[] | null>(null)
   const [unreadable, setUnreadable] = useState(false)
   const [prices, setPrices] = useState<Record<string, ListPrice | null>>({})
+  const [credits, setCredits] = useState<CreditPrice[]>([])
   const [typed, setTyped] = useState('')
   const [pins, setPins] = useState<string[]>(readPins)
 
   useEffect(() => {
     let alive = true
+
+    // A model on Joyfillia credits shows its credits per usual turn (brief 123), not a list price.
+    creditsApi
+      .read()
+      .then(found => alive && setCredits(found.prices))
+      .catch(() => undefined)
 
     keysApi
       .modelOptions(agent.id)
@@ -187,7 +194,7 @@ function ModelDialog({
           {shown.map(choice => {
             const key = pinKey(choice)
             const chosen = current?.model === choice.model && current.provider === choice.provider
-            const price = priceLine(prices[key])
+            const price = creditsLine(choice, credits) ?? priceLine(prices[key])
 
             return (
               <li className={cn('flex items-center gap-1 rounded-row', chosen ? 'bg-ink/6' : 'hover:bg-ink/6')} key={key}>
