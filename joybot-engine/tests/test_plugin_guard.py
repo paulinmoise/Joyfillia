@@ -788,7 +788,7 @@ def test_3_a_card_that_could_not_be_checked_for_secrets_is_never_raised(company,
     assert requests(home) == []
 
 
-HIDDEN = "Pay Ana‮04 ​now\U000e0041\x7f\x85⁦x⁩﻿"
+HIDDEN = "Pay Ana\u202e04 \u200bnow\U000e0041\x7f\x85\u2066x\u2069\ufeff"
 SEEN = ("[U+202E]", "[U+200B]", "[U+E0041]", "[U+007F]", "[U+0085]", "[U+2066]", "[U+2069]", "[U+FEFF]")
 
 
@@ -799,20 +799,20 @@ def test_4_the_card_writes_what_the_eye_cannot_see_visibly(company, home):
 
     for code in SEEN:
         assert code in card
-    for raw in "‮​\U000e0041\x7f\x85⁦⁩﻿":
+    for raw in "\u202e\u200b\U000e0041\x7f\x85\u2066\u2069\ufeff":
         assert raw not in card
 
 
 def test_4_every_word_from_the_manifest_and_the_workspace_on_the_card_is_written_visibly():
     verdict = door_part.Verdict(
         door_part.ASK, stamp=door_part.Stamp("card-box", 1), action="add_card", shown='{"title":"x"}',
-        hosts=("api.example​.com",), workspace="Bak‮ery",
+        hosts=("api.example\u200b.com",), workspace="Bak\u202eery",
     )
 
     card = door_part.card(verdict, lambda text: text)
 
     assert "[U+200B]" in card and "[U+202E]" in card
-    assert "​" not in card and "‮" not in card
+    assert "\u200b" not in card and "\u202e" not in card
 
 
 def test_4_the_plugin_receives_the_input_as_the_card_wrote_it(frank, company, home):
@@ -822,7 +822,7 @@ def test_4_the_plugin_receives_the_input_as_the_card_wrote_it(frank, company, ho
         add_card(frank, {"title": HIDDEN})
 
     [taken] = box.taken
-    assert "[U+202E]" in taken["input"]["title"] and "‮" not in taken["input"]["title"]
+    assert "[U+202E]" in taken["input"]["title"] and "\u202e" not in taken["input"]["title"]
 
 
 def test_5_the_card_names_the_workspace_the_action_runs_in(company, home):
