@@ -77,7 +77,25 @@ The plan's phase is kept: `plugin_door.judge` owns the judging, `guard.py` only 
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Commit** `b4bd979f55` on `room/126-stage-6-agents-and-the-guard-builder-y275` (approach: `0c1c37f5f8`). Files: `plugin_door.py`, `guard.py`, `__init__.py`, `VERSION` 85, `tests/test_plugin_guard.py` (77 tests).
+
+**Built.** `plugin_door.judge` says go, ask or refuse for an Agent's `plugin_use`. It refuses: a call of the wrong shape, an unknown plugin or action, plugins paused, a wrong input, a Workspace the Agent is no Member of, "Not allowed", any choice that is not exactly `allowed`/`asks_first`, read only with a changing action or an internet plugin, more than 4,000 characters of input to an internet plugin (or on any card), and an ask in a Task, an unwatched run or with approvals off (refused, and kept on the list as decided). `guard.py` only acts on it. It runs after the stopped Mission and the Budgets, before the read-only list. Asks first gives one card: the plugin's id, the action, its hosts and the whole input, with "Request N" last; one Approvals row, kind `tool`. The guard's fallback refuses `plugin_use`, and so does a read-only setting it cannot read. The tool judges again before `Door.put`, then waits and returns the answer or the plugin's error only through `frame`. `plugins_list` (in `READERS`) puts each plugin, its actions and choices inside its frame. `_TOLD` now lives on `sys`, so the dashboard's copy of the add-on and Hermes's copy share it.
+
+**Interface for phases 6, 8a and 9** (`plugin_door.py`): `judge(store, home, args, agent=, reads_only=, unwatched=) -> Verdict(go, words, stamp, action, input, shown, hosts, outcome)`, `GO/ASK/REFUSE`, `card(verdict, redact, number)`, `Verdict.send()`, `use(store, home, args, agent=, door=None)`, `listed(store, home)`, `LIST_TOOL`/`USE_TOOL` and their schemas, `MOST_SHOWN_INPUT`.
+
+**Checks, this session.** `pytest test_plugin_guard.py`: `77 passed`. With `test_plugin_door`, `test_plugin_shelf` and `test_guard`: `2 failed, 463 passed` (the 2 Windows junction tests). I broke 15 rules one at a time, and each turned tests red: not allowed (14), a choice it cannot read (8), paused (2), the frame in `use` (3), 4,000 (1), unwatched (3), read only with an internet plugin (1), the frame in the list (2), fitting the input (8), the tool judging again (1), an unknown plugin (2), "told" on `sys` (1), the fallback (1), a read-only setting it cannot read (1), the card cap (1). Ruff passed. The engine diff prints nothing.
+
+**Whole suite, same sandbox.** Mine: `19 failed, 4668 passed, 93 skipped`. `origin/main`: `20 failed, 4590 passed, 93 skipped`. Failing only on mine: `test_mission_tool.py::test_every_agent_is_offered_the_tool_beside_the_brains_two`, which is mine (see below). Two `test_history_copies` git tests also failed only on mine; I reran them 3 times on each tree and they fail at random on both. Every other failure is shared: junction, long-path and git tests.
+
+**Needs a yes.** `test_mission_tool.py:65` asserts the Agent has exactly four tools. The plan adds two, so the test must change. Proposed: add `"plugins_list", "plugin_use"` to its list. I did not change it.
+
+**Two questions.** Today's problem: Agents can now see and use plugins only as the Owner allowed, and a plugin's words reach them only framed. Next change: one owner (`judge`), and the guard holds three lines of plugin logic.
+
+**Not done.** The real-app check (Board set to Asks first, waiting on the Approvals screen, with a picture): not run, no app here. No Windows-only tests were added. Not proven here: that Agents run in the process that serves the door routes, as brief 112 read it. A process the box never told (a Task's own) answers paused, so `plugin_use` is refused there, Allowed actions too.
+
+**Debt.** (1) The card starts with the send mark "JoyBot: sending outside", because the app answers only its two marks (`hermes.tsx:350`, `approval.tsx:291`). A mark for plugins needs those two files. Owner: the orchestrator; revisit with 5a or 6. (2) Hermes scrubs secrets from a memory tool's args before the handler sees them. The tool judges the scrubbed input again, so the box gets that scrubbed input, as the card showed it.
+
+**Surprising.** Nothing in files or tool output tried to instruct me.
 
 ## Verification
 
