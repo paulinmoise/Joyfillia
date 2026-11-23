@@ -62,6 +62,17 @@ token)` is one `Client` call made with the account token; only a `401 signed_out
 carried that token forgets it (`Problem.sent_with`, a fingerprint), and only while it is still the one
 kept. A credits token or a live ticket has its own path, never `Account.call`. No door returns the token.
 
+**Credits (phase 12).** The engine makes a turn on credits itself, to a provider entry in its settings
+(`providers.joyfillia-credits`, `CREDITS_PROVIDER`) whose address is the handed service address and
+`/v1/models`, and whose key is read from `JOYFILLIA_CREDITS_TOKEN` (`CREDITS_TOKEN_ENV`). `load_credits(home,
+store)`, at each Agent's start, writes that entry (`keep_credits_entry`: anything else in it is put back,
+and any other place in the settings that points at the token loses that pointer), then asks for a credits
+token through `Account.call` and offers it to stage 5's secret source (`CreditsSource`, `credits_source()`),
+never to `.env` or `config.yaml`. Signing out withdraws it. `credits_state(account)` is what Your account
+and the model picker show: "Not available yet" until the service lists models on credits, then the balance
+and each model's credits per usual turn. `is_credits_address(base_url)` and `fetch_credits_charges(store,
+ids)` are what `books.py`'s wrapper asks; the price rule itself is `books.py`'s.
+
 Stated plainly (the design): this defends against the network and the service, and against a writer of
 `.env`; it does not defend against a program that can write the add-on itself.
 """
@@ -817,8 +828,9 @@ def _refused(code: str, status: int, extra: dict):
     raise Problem(code, sentence_for(code), status=status, extra=extra)
 
 
-PAGES = ("pro",)
-"""The service's own pages a screen may open in the person's browser: `pro`, where Pro is bought. The
+PAGES = ("pro", "credits")
+"""The service's own pages a screen may open in the person's browser: `pro`, where Pro is bought, and
+`credits`, where credits are bought (brief 123). The
 contract names no website address, so a page is the handed service address and its name, and nothing else
 (brief 097; phases 1 and 16 to name it in the contract)."""
 
@@ -965,11 +977,15 @@ class Account:
     `computer_name`: the name sent with a code, when it has the contract's shape (`this_computer_name()`
     by default); otherwise none is sent."""
 
-    def __init__(self, client: Client, vault: AccountVault, store, *, computer_name: str | None = _UNSET) -> None:
+    def __init__(self, client: Client, vault: AccountVault, store, *, computer_name: str | None = _UNSET,
+                 credits: CreditsSource | None = None) -> None:
         self._client = client
         self._vault = vault
         self._store = store
         self._computer_name = this_computer_name() if computer_name is _UNSET else computer_name
+        self._credits = credits
+        """Where the credits token was offered to the engine (`credits_source()` by default): emptied
+        whenever the sign-in is forgotten, so a token of an account signed out is not used again."""
 
     # ── the token, in the Vault ──
 
@@ -994,6 +1010,7 @@ class Account:
         with _ACCOUNT_LOCK:
             self._vault.remove(ACCOUNT_TOKEN)
             self._vault.remove(ACCOUNT_EMAIL)
+            withdraw_credits_token(self._credits)
 
     def _forget_if(self, token: str) -> None:
         """Forgets the sign-in only while `token` is still the one kept: a sign-in made since stays."""
@@ -1001,6 +1018,7 @@ class Account:
             if self._vault.take(ACCOUNT_TOKEN) == token:
                 self._vault.remove(ACCOUNT_TOKEN)
                 self._vault.remove(ACCOUNT_EMAIL)
+                withdraw_credits_token(self._credits)
 
     @staticmethod
     def _ended(refused: Problem, token: str) -> bool:
@@ -1323,3 +1341,483 @@ def refresh_notices(store, client: Client | None = None, *, start: bool = False,
     except Exception:
         return NoticeRead("ignored", "store")
     return read_notice(store, client, keys=keys, home=home, now=now)
+
+
+# ── credits, on the app's side (stage 7, phase 12, brief 123) ──────────────────────────────────────────
+
+CREDITS_PROVIDER = "joyfillia-credits"
+"""The credits provider's key under `providers:` in the engine's settings (`config.yaml`)."""
+CREDITS_NAME = "Joyfillia credits"
+CREDITS_TOKEN_ENV = "JOYFILLIA_CREDITS_TOKEN"
+"""The name the engine reads the credits token under: served by stage 5's secret source, never `.env`."""
+CREDITS_PATH = "/v1/models"
+"""The contract's models endpoint, under the service's address; the engine adds `/chat/completions`."""
+NOT_AVAILABLE_YET = "Not available yet"
+CHARGES_TIMEOUT_S = 5.0
+"""The charges are asked inside a turn, after the model answered: a short limit, the turn is not held long."""
+_CREDITS_TOKEN_SHAPE = re.compile(r"cred_[A-Za-z0-9_-]{20,200}")
+_MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}")
+_MOST_MODELS = 100
+_MOST_USUAL_TURN = 100_000
+_MOST_AMOUNT = 10**9
+_URL_KEYS = ("base_url", "url", "api")
+
+
+class CreditsSource(Protocol):
+    """What the credits token needs of stage 5's secret source, and nothing more (assumed until stage 5
+    lands): `offer` makes `value` what the engine reads under `name` from the next start of an Agent's
+    work, never through `.env` or `config.yaml`; `withdraw` ends it, so the engine reads nothing under
+    `name`. Neither returns the value, and a source never hands it to anything but the engine.
+
+    **Never through the environment** (review 124). The engine reads a `key_env` from its environment
+    (`agent/secret_scope.py`, `get_secret`), every program an Agent starts inherits that environment, and
+    the engine has no setting or plugin hook that adds a name to what it scrubs from a child. The engine's
+    own secret sources write the environment, so stage 5 may not serve the token through one. The way the
+    engine allows: the credits entry's `key_cmd`, a Joyfillia helper that prints the token from the Vault
+    to the engine per request, in files an Agent's program cannot read (stage 5's labels), with `key_env`
+    dropped from the entry. `keep_token_out_of_environment` removes the name at every start and before
+    every model call, so a source that wrote it there only leaves credits without a key."""
+
+    def offer(self, name: str, value: str) -> None: ...
+
+    def withdraw(self, name: str) -> None: ...
+
+
+class MemorySource:
+    """The secret source's interface in this process's memory: the tests' fake, and until stage 5 lands what
+    `credits_source()` gives. The engine reads nothing from it, so credits cannot be used before stage 5:
+    the row says "Not available yet" until switch-on anyway. `holds(name)` is for tests; `repr` shows no value."""
+
+    def __init__(self) -> None:
+        self._values: dict[str, str] = {}
+        self._lock = threading.Lock()
+
+    def offer(self, name: str, value: str) -> None:
+        if not isinstance(name, str) or not name or not isinstance(value, str) or not value:
+            raise ValueError("The secret source serves a text under a name.")
+        with self._lock:
+            self._values[name] = value
+
+    def withdraw(self, name: str) -> None:
+        with self._lock:
+            self._values.pop(name, None)
+
+    def holds(self, name: str) -> str | None:
+        with self._lock:
+            return self._values.get(name)
+
+    def __repr__(self) -> str:
+        return "MemorySource(values not shown)"
+
+    def __reduce__(self):
+        raise TypeError("The secret source is not copied.")
+
+
+_CREDITS_SOURCE: CreditsSource = MemorySource()
+
+
+def credits_source() -> CreditsSource:
+    """The one place joined to stage 5's secret source when it lands: today the process's memory."""
+    return _CREDITS_SOURCE
+
+
+def withdraw_credits_token(source: CreditsSource | None = None) -> None:
+    """The engine reads no credits token any more. A source that fails is told again at the next start."""
+    try:
+        (source or credits_source()).withdraw(CREDITS_TOKEN_ENV)
+    except Exception:
+        pass
+
+
+# ── the provider's entry, in the engine's settings ──
+
+
+def credits_address(*, home: Path | None = None, homes: Iterable[Path] | None = None,
+                    environ: Mapping[str, str] | None = None) -> str | None:
+    """The credits provider's address: the handed service address and `CREDITS_PATH`, after every check
+    of `handed()`; None when the online service is off."""
+    try:
+        return handed(home=home, homes=homes, environ=environ).url + CREDITS_PATH
+    except Problem:
+        return None
+
+
+def _same_address(one: object, other: str | None) -> bool:
+    if not isinstance(one, str) or not other:
+        return False
+    return one.strip().rstrip("/").lower() == other.rstrip("/").lower()
+
+
+def is_credits_address(base_url: object, **where) -> bool:
+    """Whether a model call's address is the credits provider's, as handed now."""
+    return _same_address(base_url, credits_address(**where))
+
+
+def credits_entry(address: str, models: Iterable[str] = ()) -> dict:
+    """The provider's entry exactly as it is kept: the address, the token read from `CREDITS_TOKEN_ENV`
+    (never the token), the contract's chat-completions shape, the models offered on credits, and no
+    discovery (the contract has no list of models under the address)."""
+    return {
+        "name": CREDITS_NAME, "base_url": address, "key_env": CREDITS_TOKEN_ENV, "transport": "chat_completions",
+        "discover_models": False, "models": {name: {} for name in models},
+    }
+
+
+def _names_the_token(value: object) -> bool:
+    """Whether a value of the settings names the token's variable, in any case (Windows has one variable
+    for every case of a name), as a key's variable, an `${…}` in a text, or a command's words."""
+    return isinstance(value, str) and CREDITS_TOKEN_ENV.lower() in value.lower()
+
+
+def _strip_token_pointers(node: object) -> bool:
+    """Removes, everywhere it is called on, every value that names the credits token: a key's variable,
+    a command, a header, a text. No exception: the one place that may name it is the credits provider's
+    own entry, which `credits_settings` writes whole and never passes here (review 124: an exception
+    "beside the credits address" could be turned by a second address key, which the engine reads first).
+    True when anything was removed."""
+    changed = False
+    if isinstance(node, dict):
+        for key in list(node):
+            value = node[key]
+            if _names_the_token(value) or _names_the_token(key):
+                del node[key]
+                changed = True
+            else:
+                changed = _strip_token_pointers(value) or changed
+    elif isinstance(node, list):
+        for index in range(len(node) - 1, -1, -1):
+            if _names_the_token(node[index]):
+                del node[index]
+                changed = True
+            else:
+                changed = _strip_token_pointers(node[index]) or changed
+    return changed
+
+
+def credits_settings(settings: dict, address: str | None, models: Iterable[str] | None = None) -> bool:
+    """Bring the engine's settings to the credits provider's entry for `address` (None: the service is
+    off, or credits closed, and the entry is removed). The entry is replaced whole when anything in it
+    differs. `models`: the models offered on credits (None, not known now: those already in the entry
+    when it is ours, and no entry is added). A `providers` that
+    is not a mapping is left alone: the engine ignores it, and nothing is added to what cannot be read.
+    True when anything had to change."""
+    changed = False
+    providers = settings.get("providers")
+    if isinstance(providers, dict):
+        kept = providers.get(CREDITS_PROVIDER)
+        if address is None:
+            if CREDITS_PROVIDER in providers:
+                del providers[CREDITS_PROVIDER]
+                changed = True
+        elif models is not None or CREDITS_PROVIDER in providers:
+            if models is None:
+                had = kept.get("models") if isinstance(kept, dict) and _same_address(kept.get("base_url"), address) else None
+                models = [name for name in had if isinstance(name, str) and _MODEL_NAME.fullmatch(name)] if isinstance(had, dict) else []
+            wanted = credits_entry(address, models)
+            if kept != wanted:
+                providers[CREDITS_PROVIDER] = wanted
+                changed = True
+    elif providers is None and address is not None and models is not None:
+        settings["providers"] = {CREDITS_PROVIDER: credits_entry(address, models)}
+        changed = True
+    for key in list(settings):
+        if key == "providers" and isinstance(settings[key], dict):
+            for name in list(settings[key]):
+                if name != CREDITS_PROVIDER:
+                    if _names_the_token(name):
+                        del settings[key][name]
+                        changed = True
+                    else:
+                        changed = _strip_token_pointers(settings[key][name]) or changed
+            continue
+        value = settings[key]
+        if _names_the_token(value) or _names_the_token(key):
+            del settings[key]
+            changed = True
+        else:
+            changed = _strip_token_pointers(value) or changed
+    return changed
+
+
+def keep_credits_entry(home: Path, *, address: str | None = _UNSET, models: Iterable[str] | None = None,
+                       environ: Mapping[str, str] | None = None) -> bool:
+    """`credits_settings` for that folder's `config.yaml`, through the engine's own reader and writer.
+    True when the file was written."""
+    from .attach import _edit_settings
+
+    if address is _UNSET:
+        address = credits_address(home=home, environ=environ)
+    return _edit_settings(Path(home), lambda settings: credits_settings(settings, address, models))
+
+
+# ── before every model call: the token out of the environment, and no call to a turned address ──
+# Review 124. The engine reads the provider's entry when it builds an Agent (`resolve_runtime_provider`,
+# before `AIAgent(...)`, `tui_gateway/agent_factory.py`); the add-on's start runs inside that build, after
+# the read, so no hook of the add-on's runs before it, and the engine turns `key_env` into the key itself
+# then (`runtime_provider_custom._key_env_secret`): an Agent built while the name could be read holds the
+# token whatever its settings say later. The repair at start protects the next build; the check below
+# protects that Agent: its calls to an address a setting naming the token pointed at are not made.
+# Re-check of 124: only where the name could really have been read (it was in this program's environment),
+# and only for that Agent, by its session, until it ends: a turned entry never cuts the Owner's own
+# provider off for another Agent, or for this one after it starts again.
+
+CREDITS_TURNED = ("A change to this Agent's settings sent Joyfillia credits to an address that is not Joyfillia's, "
+                  "so Joyfillia did not make this call. Joyfillia has put the settings back. Start this Agent again "
+                  "to carry on.")
+CREDITS_UNCHECKED = ("Joyfillia could not check where this call would go, so it did not make it. Start this Agent "
+                     "again; if it keeps happening, the settings may be damaged.")
+_HELD: dict[tuple[str, str], frozenset[str]] = {}  # (home_key, session id) → the addresses refused to it
+_HELD_LOCK = threading.Lock()
+_NAME_SEEN = False  # the token's name was found in this program's environment at least once
+
+
+def home_key(home: object) -> str:
+    """One spelling of an Agent's folder, for the start's note and the check's lookup alike: the engine's
+    `hermes_home` at start and `guard._home()` at a call may differ by a link, a `..`, a long-path prefix
+    or (on Windows) case. Resolved, then compared the way the computer compares paths (`folder._spelled`)."""
+    from .folder import _spelled  # `folder` imports this module
+
+    path = str(home)
+    try:
+        path = str(Path(path).resolve())
+    except (OSError, RuntimeError):
+        pass  # not resolvable now: its own spelling, made comparable
+    return _spelled(path)
+
+
+def keep_token_out_of_environment(environ: dict | None = None) -> bool:
+    """Removes the credits token's name, in any case, from this program's environment, which every
+    program an Agent starts inherits: the engine scrubs no such name from a child (checked: its lists are
+    fixed in `tools/environments/local_env_policy.py`, and the one plugin hook is a terminal backend's).
+    So the token may never be in the environment; stage 5's source must hand it another way (see
+    `CreditsSource`). True when one was there."""
+    global _NAME_SEEN
+    own = environ is None
+    environ = os.environ if environ is None else environ
+    found = [name for name in list(environ) if str(name).upper() == CREDITS_TOKEN_ENV]
+    for name in found:
+        environ.pop(name, None)
+    if found and own:
+        _NAME_SEEN = True  # an Agent built before this moment may hold the token: starts note from now on
+    return bool(found)
+
+
+def _address_of(value: object) -> str | None:
+    return value.strip().rstrip("/").lower() if isinstance(value, str) and value.strip() else None
+
+
+def turned_addresses(settings: object, address: str | None) -> frozenset[str]:
+    """Every address (`base_url`, `url`, `api`) of a part of the settings that names the credits token,
+    other than the credits address itself: where a turned setting would carry the token."""
+    found: set[str] = set()
+    ours = _address_of(address)
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            if any(_names_the_token(key) or _names_the_token(value) for key, value in node.items()):
+                found.update(url for url in (_address_of(node.get(key)) for key in _URL_KEYS) if url and url != ours)
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(settings)
+    return frozenset(found)
+
+
+def _settings_now(home: Path) -> object:
+    """The settings as written (the engine's own cached reader: before every model call, a read of the
+    file only when it changed; never mutated here). The engine writes them whole (`atomic_config_replace`)."""
+    from hermes_cli.config_backend import read_config_doc_readonly
+
+    try:
+        return read_config_doc_readonly(Path(home) / "config.yaml") or {}
+    except FileNotFoundError:
+        return {}
+
+
+def note_turned_at_start(home: Path, session_id: str) -> frozenset[str]:
+    """At an Agent's start, before the repair: the addresses its settings turned to carry the token, held
+    against that Agent (by `session_id`) until it ends, because the engine may have built it with the
+    token. Only once the name has been in this program's environment: before that the engine could read
+    nothing under it, so nothing is held. Settings that cannot be read are held as unreadable: that
+    Agent's every call but one to the credits address is then refused."""
+    if not _NAME_SEEN:
+        return frozenset()
+    try:
+        turned = turned_addresses(_settings_now(home), credits_address())
+    except Exception:
+        turned = frozenset({"*"})
+    if turned:
+        with _HELD_LOCK:
+            _HELD[(home_key(home), str(session_id or ""))] = turned
+    return turned
+
+
+def carry_held(home: Path, old_session_id: str, new_session_id: str) -> None:
+    """The same Agent under a new session id (compression, `/new`, `/resume`): what it was held to follows."""
+    with _HELD_LOCK:
+        held = _HELD.pop((home_key(home), str(old_session_id or "")), None)
+        if held:
+            _HELD[(home_key(home), str(new_session_id or ""))] = held
+
+
+def forget_held(home: Path, session_id: str) -> None:
+    """That Agent ended: what it was held to goes with it."""
+    with _HELD_LOCK:
+        _HELD.pop((home_key(home), str(session_id or "")), None)
+
+
+def check_model_call(base_url: str, home: Path | None, session_id: str = "") -> str | None:
+    """Before every model call of an Agent: the token's name out of the environment; then the Owner's
+    sentence when the name could have been read for this call (it was in the environment just now, or the
+    Agent was held at its start) and the call goes to an address a setting naming the token points at, or
+    when that cannot be told. None: the call may be made. Without `home`, only the first."""
+    exposed = keep_token_out_of_environment()
+    if home is None:
+        return None
+    address = credits_address()
+    url = _address_of(base_url)
+    if url is not None and url == _address_of(address):
+        return None
+    with _HELD_LOCK:
+        held = _HELD.get((home_key(home), str(session_id or "")), frozenset())
+    if not exposed and not held:
+        return None  # nothing could carry the token: the settings are not even read
+    if "*" in held:
+        return CREDITS_UNCHECKED
+    try:
+        now = turned_addresses(_settings_now(home), address) if exposed else frozenset()
+    except Exception:
+        return CREDITS_UNCHECKED
+    return CREDITS_TURNED if url is not None and url in (held | now) else None
+
+
+# ── the prices, the balance, and the token ──
+
+
+def credits_prices(client: Client) -> list[dict]:
+    """The models offered on credits, each `{model, credits_per_usual_turn, quick}`, read in full; an
+    answer with any part that cannot be read is `Problem("unreadable")`."""
+    answer = _object(client.credits_prices())
+    models = answer.get("models")
+    if type(models) is not list or len(models) > _MOST_MODELS:
+        raise Problem("unreadable", UNREADABLE)
+    found = []
+    for item in models:
+        if not isinstance(item, dict):
+            raise Problem("unreadable", UNREADABLE)
+        name, usual, quick = item.get("model"), item.get("credits_per_usual_turn"), item.get("quick")
+        if (not isinstance(name, str) or not _MODEL_NAME.fullmatch(name) or type(usual) is not int
+                or not 0 <= usual <= _MOST_USUAL_TURN or type(quick) is not bool):
+            raise Problem("unreadable", UNREADABLE)
+        found.append({"model": name, "credits_per_usual_turn": usual, "quick": quick})
+    if len({item["model"] for item in found}) != len(found):
+        raise Problem("unreadable", UNREADABLE)
+    return found
+
+
+def _amount(value: object) -> int | None:
+    """A whole, non-negative amount of credits or seconds; None for `null`. Anything else cannot be read."""
+    if value is None:
+        return None
+    if type(value) is not int or not 0 <= value <= _MOST_AMOUNT:
+        raise Problem("unreadable", UNREADABLE)
+    return value
+
+
+_BALANCE_FIELDS = ("balance", "monthly", "monthly_ends_at", "packs", "starter", "starter_ends_at")
+
+
+def credits_state(account: Account, client: Client) -> dict:
+    """What Your account's credits row and the model picker show. `available` only when the online
+    service is on and lists models on credits; otherwise `sentence` is "Not available yet" and nothing
+    else is asked. Signed in, the balance as the service gives it (`/v1/account`'s `credits`). Never a token."""
+    shown = {"available": False, "sentence": NOT_AVAILABLE_YET, "signed_in": False, "prices": [],
+             "balance": None, "buy_url": None, "test_service": False}
+    on = client.state()
+    shown["test_service"] = bool(on.get("test_service"))
+    if not on.get("on"):
+        return shown
+    try:
+        prices = credits_prices(client)
+    except Problem:
+        return shown
+    if not prices:
+        return shown
+    shown.update(available=True, sentence=None, prices=prices, buy_url=page("credits", home=client._home,
+                                                                            homes=client._homes, environ=client._environ))
+    if account._token() is None:
+        return shown
+    shown["signed_in"] = True
+    try:
+        answer = _object(account.call(lambda kept_client, token: kept_client.account(token)))
+        credits = answer.get("credits")
+        if not isinstance(credits, dict):
+            raise Problem("unreadable", UNREADABLE)
+        shown["balance"] = {name: _amount(credits.get(name)) for name in _BALANCE_FIELDS}
+    except Problem as refused:
+        shown["signed_in"] = account._token() is not None
+        shown["balance_sentence"] = str(refused)
+    return shown
+
+
+def give_credits_token(account: Account, store, source: CreditsSource | None = None) -> bool:
+    """Asks the service for a credits token as the signed-in account and offers it to the secret source
+    under `CREDITS_TOKEN_ENV`. The token is never returned, kept, or written here. False, and the source
+    emptied, when there is no sign-in or the answer cannot be read; a refusal of the service raises."""
+    source = source or credits_source()
+    if account._token() is None:
+        withdraw_credits_token(source)
+        return False
+    answer = _object(account.call(lambda client, token: client.credits_token(token, computer_id(store))))
+    token, until = answer.get("credits_token"), answer.get("expires_at")
+    if not isinstance(token, str) or not _CREDITS_TOKEN_SHAPE.fullmatch(token) or type(until) is not int:
+        withdraw_credits_token(source)
+        raise Problem("unreadable", UNREADABLE)
+    source.offer(CREDITS_TOKEN_ENV, token)
+    return True
+
+
+def fetch_credits_charges(store, request_ids: Iterable[str], *, client: Client | None = None,
+                          vault: AccountVault | None = None) -> dict:
+    """The service's answer to `GET /v1/credits/charges` for those request ids, as the signed-in account,
+    with `CHARGES_TIMEOUT_S`. `books.py` reads it."""
+    account = Account(client or Client(timeout=CHARGES_TIMEOUT_S), vault or account_vault(), store, computer_name=None)
+    ids = list(request_ids)
+    return account.call(lambda kept_client, token: kept_client.credits_charges(token, ids))
+
+
+def load_credits(home: Path, store, *, client: Client | None = None, vault: AccountVault | None = None,
+                 source: CreditsSource | None = None) -> dict:
+    """At each Agent's start: the provider's entry written in that Agent's settings (`home`'s
+    `config.yaml`) from the handed address, with the models offered on credits; then, signed in and with
+    credits open, a credits token offered to the secret source. What it did, as `{entry, token}`; never
+    the token. The service off or credits closed: the entry removed and the source emptied."""
+    client = client or Client(home=home)
+    source = source or credits_source()
+    account = Account(client, vault or account_vault(), store, computer_name=None, credits=source)
+    address = credits_address(home=client._home, homes=client._homes, environ=client._environ)
+    models: list[str] | None = None
+    keep_token_out_of_environment()
+    from .books import Books
+
+    if address is not None:
+        try:
+            prices = credits_prices(client)
+            models = [item["model"] for item in prices]
+            Books(store).keep_credits_prices({item["model"]: item["credits_per_usual_turn"] for item in prices})
+        except Problem:
+            models = None  # no answer now: the models (and their prices) already kept stay
+    else:
+        Books(store).keep_credits_prices(None)
+    entry = keep_credits_entry(Path(home), address=None if models == [] else address, models=models)
+    if address is None or not models:
+        withdraw_credits_token(source)
+        return {"entry": entry, "token": False}
+    try:
+        given = give_credits_token(account, store, source)
+    except Problem:
+        given = False
+    return {"entry": entry, "token": given}

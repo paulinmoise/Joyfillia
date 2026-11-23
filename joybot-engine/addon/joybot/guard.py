@@ -17,7 +17,7 @@ from typing import Any
 from uuid import uuid4
 
 from .attach import ADDON_NAME, brain_root
-from .books import Books
+from .books import Books, credits_middleware
 from . import folder as folder_rules
 from . import handoff as handoff_rules
 from . import history_watch
@@ -29,6 +29,7 @@ from . import versions as version_rules
 from . import worker_wall
 from .budget import Reached, pause_message, reached, read_budgets, start_of_day, tool_refusal
 from .mission_books import MissionBooks
+from .online import URL_ENV
 from .outside import CARD_MARK, UNCHECKED, UNREADABLE, Send, card_text, classify, detail, handoff, handoff_send, rule_key, summary
 from .store import BrainStore, note_problem, utc_now
 
@@ -1510,6 +1511,8 @@ def register_hooks(ctx: Any) -> None:
     register_middleware = getattr(ctx, "register_middleware", None)
     if callable(register_middleware):
         register_middleware("tool_execution", low_terminal)
+        if os.environ.get(URL_ENV):  # brief 123: no handed address, no call on credits to price
+            register_middleware("llm_execution", credits_middleware(_books, _note, home=lambda: _home()))
     wrap_lint()  # not made: the writes of key Agents are refused in `before_tool`
     try:
         setattr(ctx, _MARK, True)

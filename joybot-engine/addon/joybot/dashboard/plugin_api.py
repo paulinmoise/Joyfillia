@@ -2457,6 +2457,22 @@ def links_list() -> dict:
         return publish.links(publish.account_for(store), store=store)
 
 
+# ── Stage 7, phase 12: credits, on the app's side (brief 123) ────────────────
+# `online.credits_state` owns what is shown; the price of a call on credits is `books.py`'s. This door
+# takes nothing and never answers with a token: the prices, and signed in, the balance; "Not available
+# yet" until the service lists models on credits.
+
+
+@router.get("/online/credits")
+def online_credits(conn: HTTPConnection) -> dict:
+    """Your account's credits row and the model picker's credits per usual turn: `available`, `sentence`,
+    `prices` (`{model, credits_per_usual_turn, quick}`), `signed_in`, `balance`, `buy_url`."""
+    if conn.query_params:
+        raise HTTPException(status_code=422, detail=_part("online").NOT_IN_CONTRACT)
+    with _account() as account:
+        return _part("online").credits_state(account, account._client)
+
+
 # ── stage 6, phase 2: the shelf of plugins (brief 048) ──────────────────────
 
 _FIRST_SET = _ADDON_DIR / "first_set"
