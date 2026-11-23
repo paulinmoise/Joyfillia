@@ -2,9 +2,10 @@ import { type ReactNode, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import type { Workspace } from '../brain/api'
+import { startGuided } from '../chat/GuidedSession'
 import { startSession } from '../hermes'
 import { library as text } from '../i18n/en/library'
-import { type Added, AsksToReplace, type Kind, KINDS, libraryApi, type LibraryItem, sentenceOf, type Trust } from '../library/api'
+import { type Added, AsksToReplace, guidedOf, type Kind, KINDS, libraryApi, type LibraryItem, sentenceOf, type Trust } from '../library/api'
 import { alsoAdds, isAdded, type KindFilter, narrow, pathsAdded, sectionsOf, usesSkills } from '../library/model'
 import { useLibrary } from '../library/useLibrary'
 import { useBarSlot } from '../shell/barSlot'
@@ -107,8 +108,17 @@ export function Library() {
   }
 
   const start = (item: LibraryItem) => {
-    if (target?.folder) {
-      void startSession(target.memberIds[0] || 'default', target.folder, item.kind === 'prompt' ? item.prompts[0]?.words : undefined)
+    if (!target?.folder) {
+      return
+    }
+
+    const agentId = target.memberIds[0] || 'default'
+
+    // A guided Session opens as JF-16 (stage 4, phase 8); anything else opens as an ordinary Session.
+    if (guidedOf(item)) {
+      void startGuided(item, agentId, target.folder)
+    } else {
+      void startSession(agentId, target.folder, item.kind === 'prompt' ? item.prompts[0]?.words : undefined)
     }
   }
 
