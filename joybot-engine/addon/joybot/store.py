@@ -492,6 +492,17 @@ _SCHEMA = (
         """,
         "CREATE INDEX IF NOT EXISTS saved_prompts_by_workspace ON saved_prompts (workspace_id, created_at)",
     ),
+    # Stage 7, phase 2b (brief 061): the highest serial of a signed thing seen for each purpose, so an
+    # older one cannot be played again after a newer one (`signing.py`).
+    (
+        """
+        CREATE TABLE IF NOT EXISTS signed_serials (
+            purpose TEXT PRIMARY KEY,
+            serial INTEGER NOT NULL,
+            seen_at TEXT NOT NULL
+        )
+        """,
+    ),
 )
 
 _COLUMNS = (
