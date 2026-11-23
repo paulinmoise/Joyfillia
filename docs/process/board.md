@@ -116,6 +116,10 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 101 | [Review of 047: the box a plugin runs in](briefs/101-review-of-047.md) | Sonnet 5.5, high | cloud | thr_ew5bxf4buz | verified | the verdict is read; each finding is tried here | 24 November 2026: pass with should-fix; read, sent to 047 | |
 | 102 | [Review of 080 and 079: the Inbox and Free on screen](briefs/102-review-of-080-and-079.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
 | 103 | [The real-app round of 24 November](briefs/103-the-real-app-round-of-24-november.md) | Opus 5.5, high | local, the one real-app user | (starting) | running | the pictures are looked at; one check is repeated by the orchestrator | | |
+| 104 | [Review of 094: reading back a note](briefs/104-review-of-094.md) | Opus 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
+| 105 | [Review of 097: Get Pro](briefs/105-review-of-097.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
+| 106 | [Review of 098: Sign in](briefs/106-review-of-098.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
+| 107 | [Review of 099: a vendor program switched off](briefs/107-review-of-099.md) | Opus 5.5, medium | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
 
 ## Scheduled jobs
 
