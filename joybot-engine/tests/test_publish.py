@@ -1,0 +1,606 @@
+"""Published links (stage 7, phase 10, brief 111): `publish.py` has `secretscan.py` pack and check the chosen
+files, and sends exactly the bytes it was given back. Proved against the stand-in, started the way the
+contract's own tests start it. Every key here is made up at test time; none is real, and no test prints one.
+Nothing here prints or keeps the process environment.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import secrets
+import string
+import sys
+import types
+from pathlib import Path
+
+import pytest
+from conftest import part
+from test_online import hand, standin  # the stand-in fixture, shared
+
+online = part("online")
+publish = part("publish")
+scan = part("secretscan")
+store_part = part("store")
+books_part = part("books")
+guard = part("guard")
+
+ALNUM = string.ascii_letters + string.digits
+PC1 = "computer-one-0000001"
+EVERY_NAME = ("JOYFILLIA_RELEASE", "JOYFILLIA_SERVICE_URL", "JOYFILLIA_PUBLIC_KEYS", "JOYFILLIA_APP_VERSION")
+
+
+def a_key() -> str:
+    """A made-up key of a model provider's shape."""
+    return "sk-ant-api03-" + "".join(secrets.choice(ALNUM + "-_") for _ in range(90))
+
+
+class StandInAccount:
+    """Brief 098's interface (`online.Account.call(work)`, `work(client, token)`), signed in at the stand-in
+    with a code read from its outbox, until phase 9 is on `main`."""
+
+    def __init__(self, client, token: str | None) -> None:
+        self._client, self._token = client, token
+        self.calls = 0
+
+    def call(self, work):
+        if self._token is None:
+            raise online.Problem("signed_out", "You are signed out. Sign in again.")
+        self.calls += 1
+        return work(self._client, self._token)
+
+
+# ── fixtures ─────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def client(monkeypatch, standin, root):
+    for name in EVERY_NAME:
+        monkeypatch.delenv(name, raising=False)
+    hand(monkeypatch, release="0", url=standin.url)
+    return online.Client(home=root)
+
+
+def sign_in(client, standin, email: str) -> StandInAccount:
+    asked = client.code(email)
+    token = client.sign_in(asked["request_id"], standin.code_for(email), PC1)["account_token"]
+    return StandInAccount(client, token)
+
+
+@pytest.fixture
+def account(client, standin):
+    return sign_in(client, standin, "maya@example.com")
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    """Every request `online.py` sends, caught on its way out and then really sent."""
+    caught: list[dict] = []
+    real = online._exchange
+
+    def spy(url, method, path, headers, body, *rest, **kw):
+        caught.append({"method": method, "path": path, "body": body or b""})
+        return real(url, method, path, headers, body, *rest, **kw)
+
+    monkeypatch.setattr(online, "_exchange", spy)
+    return caught
+
+
+@pytest.fixture(autouse=True)
+def nothing_held(monkeypatch):
+    """Each test starts with no pack held."""
+    monkeypatch.setattr(publish, "_HELD", type(publish._HELD)())
+
+
+@pytest.fixture
+def site(tmp_path) -> Path:
+    folder = tmp_path / "site"
+    (folder / "css").mkdir(parents=True)
+    (folder / "index.html").write_bytes(b"<!doctype html><h1>Our prices</h1>\n")
+    (folder / "css" / "style.css").write_bytes(b"h1 { color: #1a1a1a; }\n")
+    (folder / "draft.txt").write_bytes(b"not chosen\n")
+    return folder
+
+
+@pytest.fixture
+def store(root):
+    opened = store_part.BrainStore(root / "joybot")
+    yield opened
+    opened.close()
+
+
+def page(standin, link: dict, path: str):
+    pages = standin.harness.addresses["pages"]
+    return standin.at(pages, "GET", f"/{link['id']}/{path}")
+
+
+def requests_to_links(sent: list[dict]) -> list[dict]:
+    return [r for r in sent if r["path"].startswith("/v1/links")]
+
+
+def every_byte_sent(sent: list[dict]) -> bytes:
+    """Every body sent, and every file in it decoded, for searching."""
+    out = []
+    for request in sent:
+        out.append(request["body"])
+        try:
+            body = json.loads(request["body"] or b"{}")
+        except ValueError:
+            continue
+        for item in body.get("files", []) if isinstance(body, dict) else []:
+            out.append(base64.b64decode(item["data"]))
+    return b"\n".join(out)
+
+
+# ── what is sent is exactly what was packed ──────────────────────────────────
+
+
+def test_the_standin_holds_exactly_the_chosen_files_byte_for_byte_as_packed(site, account, standin, sent):
+    checked = publish.check(site, ["index.html", "css"])
+
+    assert checked.ok and checked.files == 2
+    link = publish.publish(account, checked.id, "Our prices")
+
+    assert page(standin, link, "index.html").raw == (site / "index.html").read_bytes()
+    assert page(standin, link, "css/style.css").raw == (site / "css" / "style.css").read_bytes()
+    assert page(standin, link, "draft.txt").status == 404
+    [publish_request] = [r for r in sent if r["method"] == "POST" and r["path"] == "/v1/links/publish"]
+    body = json.loads(publish_request["body"])
+    assert sorted(f["path"] for f in body["files"]) == ["css/style.css", "index.html"]
+    assert link["files"] == 2 and link["url"].endswith(f"/{link['id']}/")
+
+
+def test_the_files_sent_are_the_packs_own_bytes(site, account, sent, monkeypatch):
+    seen: dict[str, bytes] = {}
+    real_pack = scan.pack
+
+    def watched(*args, **kwargs):
+        packed = real_pack(*args, **kwargs)
+        seen.update(scan.unpacked(packed.data) if packed.data else {})
+        return packed
+
+    monkeypatch.setattr(scan, "pack", watched)
+    checked = publish.check(site)
+    publish.publish(account, checked.id, "Everything")
+
+    [request] = [r for r in sent if r["path"] == "/v1/links/publish"]
+    files = {f["path"]: base64.b64decode(f["data"]) for f in json.loads(request["body"])["files"]}
+    assert files == seen
+
+
+def test_a_file_changed_after_the_check_is_not_what_is_sent(site, account, standin, sent):
+    before = (site / "index.html").read_bytes()
+    checked = publish.check(site, ["index.html"])
+    planted = a_key()
+    (site / "index.html").write_text(f"<script>const key = '{planted}'</script>", encoding="utf-8")
+
+    link = publish.publish(account, checked.id, "Our prices")
+
+    assert page(standin, link, "index.html").raw == before
+    assert planted.encode() not in every_byte_sent(sent)
+    assert planted not in standin.harness.stored_text()
+
+
+def test_a_pack_is_sent_once_and_then_must_be_checked_again(site, account, sent):
+    checked = publish.check(site, ["index.html"])
+    publish.publish(account, checked.id, "Once")
+    count = len(requests_to_links(sent))
+
+    with pytest.raises(online.Problem) as refused:
+        publish.publish(account, checked.id, "Twice")
+    assert refused.value.code == "check_again" and str(refused.value) == publish.CHECK_AGAIN
+    assert len(requests_to_links(sent)) == count
+
+
+def test_an_unknown_or_old_check_sends_nothing(site, account, sent, monkeypatch):
+    with pytest.raises(online.Problem) as refused:
+        publish.publish(account, "no-such-check", "Title")
+    assert refused.value.code == "check_again"
+
+    checked = publish.check(site, ["index.html"])
+    later = publish._clock() + publish.HELD_FOR_S + 1
+    monkeypatch.setattr(publish, "_clock", lambda: later)
+    with pytest.raises(online.Problem):
+        publish.publish(account, checked.id, "Title")
+    assert requests_to_links(sent) == []
+
+
+def test_only_a_few_checks_are_held_and_the_oldest_goes_first(site):
+    ids = [publish.check(site, ["index.html"]).id for _ in range(publish.MOST_HELD + 1)]
+
+    assert ids[0] not in publish._HELD
+    assert all(i in publish._HELD for i in ids[1:])
+
+
+# ── the key check stands in the way ──────────────────────────────────────────
+
+
+def test_a_planted_key_blocks_the_publish_and_no_request_holds_it(site, account, standin, sent):
+    planted = a_key()
+    (site / "config.js").write_text(f"// settings\n\nconst key = '{planted}';\n", encoding="utf-8")
+
+    checked = publish.check(site)
+
+    assert not checked.ok
+    [finding] = checked.findings
+    assert (finding.path, finding.line, finding.kind, finding.waivable) == ("config.js", 3, "key", True)
+    shown = json.dumps(publish.shown(checked))
+    assert planted not in shown and "Looks like a key." in shown
+    with pytest.raises(online.Problem) as refused:
+        publish.publish(account, checked.id, "Our prices")
+    assert refused.value.code == "findings"
+    assert planted not in str(refused.value) and planted not in repr(refused.value)
+    assert requests_to_links(sent) == []
+    assert planted.encode() not in every_byte_sent(sent)
+    assert planted not in standin.harness.stored_text()
+
+
+def test_the_owner_lets_a_finding_through_one_at_a_time(site, account, standin, sent):
+    (site / "a.md").write_text(f"one {a_key()}\n", encoding="utf-8")
+    (site / "b.md").write_text(f"two {a_key()}\n", encoding="utf-8")
+    first = publish.check(site)
+    assert [f.path for f in first.findings] == ["a.md", "b.md"]
+
+    one = publish.check(site, waived=[first.findings[0].id])
+    assert not one.ok and [f.path for f in one.findings] == ["b.md"]
+    both = publish.check(site, waived=[first.findings[0].id, first.findings[1].id])
+    assert both.ok
+
+    link = publish.publish(account, both.id, "Notes")
+    assert page(standin, link, "a.md").status == 200
+
+
+def test_a_vault_value_can_never_be_let_through(site, account, sent):
+    held = "plum-river-" + "".join(secrets.choice(ALNUM) for _ in range(24))
+    (site / "index.html").write_text(f"<p>{held}</p>", encoding="utf-8")
+
+    def vault_match(text: str):
+        at = text.find(held)
+        return [(at, at + len(held))] if at >= 0 else []
+
+    checked = publish.check(site, vault_match=vault_match)
+    vault = [f for f in checked.findings if f.kind == "vault"]
+    assert vault and not vault[0].waivable
+    again = publish.check(site, waived=[f.id for f in checked.findings], vault_match=vault_match)
+    assert not again.ok and any(f.kind == "vault" for f in again.findings)
+    with pytest.raises(online.Problem):
+        publish.publish(account, again.id, "Title")
+    assert requests_to_links(sent) == []
+
+
+def test_a_name_the_web_copy_cannot_hold_stops_the_publish_before_anything_is_sent(site, account, sent):
+    (site / "price#list.html").write_bytes(b"<p>prices</p>")
+
+    checked = publish.check(site)
+
+    assert not checked.ok and checked.names == ("price#list.html",)
+    assert "price#list.html" in json.dumps(publish.shown(checked))
+    with pytest.raises(online.Problem) as refused:
+        publish.publish(account, checked.id, "Title")
+    assert refused.value.code == "names"
+    assert requests_to_links(sent) == []
+
+
+def test_what_is_left_out_is_named(site):
+    (site / ".git").mkdir()
+    (site / ".git" / "config").write_bytes(b"[core]\n")
+
+    checked = publish.check(site)
+
+    assert checked.left_out == (".git",)
+    assert publish.shown(checked)["left_out"] == [".git"]
+
+
+def test_a_link_out_of_the_folder_is_refused(site, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_bytes(b"x")
+    try:
+        (site / "out").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("this computer does not let a test make a link")
+
+    checked = publish.check(site)
+
+    assert not checked.ok and any(f.kind == "link" for f in checked.findings)
+
+
+def test_what_the_dialog_is_shown_names_files_size_and_each_finding_in_plain_words(site):
+    planted = a_key()
+    (site / "config.js").write_text(f"x = '{planted}'\n", encoding="utf-8")
+
+    shown = publish.shown(publish.check(site))
+
+    assert shown["ok"] is False and shown["files"] == 4
+    assert shown["size"] == sum(p.stat().st_size for p in site.rglob("*") if p.is_file())
+    [finding] = shown["findings"]
+    assert finding == {"id": finding["id"], "path": "config.js", "inside": "", "line": 1, "kind": "key",
+                       "waivable": True, "sentence": "Looks like a key."}
+    assert planted not in json.dumps(shown)
+
+
+# ── the service's answers ────────────────────────────────────────────────────
+
+
+def test_a_fourth_link_on_free_is_refused_with_the_services_sentence(site, account, sent):
+    for n in range(3):
+        publish.publish(account, publish.check(site, ["index.html"]).id, f"Page {n}")
+
+    with pytest.raises(online.Problem) as refused:
+        publish.publish(account, publish.check(site, ["index.html"]).id, "Page 4")
+
+    assert refused.value.code == "free_limit"
+    assert str(refused.value) == publish.FREE_LIMIT == "On Free you have 3 published links. Take one down, or get Pro."
+
+
+def test_take_down_removes_it(site, account, standin, store):
+    link = publish.publish(account, publish.check(site, ["index.html"], workspace_id=1).id, "Our prices",
+                           store=store)
+    assert page(standin, link, "index.html").status == 200
+
+    publish.take_down(account, link["id"], store=store)
+
+    assert page(standin, link, "index.html").status == 404
+    assert publish.links(account)["links"] == []
+    assert publish.kept_link(store, link["id"]) is None
+
+
+def test_update_sends_the_new_pack_and_files_not_sent_are_gone(site, account, standin):
+    link = publish.publish(account, publish.check(site, ["index.html", "css"]).id, "Our prices")
+    (site / "index.html").write_bytes(b"<h1>New prices</h1>")
+
+    updated = publish.update(account, link["id"], publish.check(site, ["index.html"]).id)
+
+    assert updated["id"] == link["id"] and updated["files"] == 1
+    assert page(standin, link, "index.html").raw == b"<h1>New prices</h1>"
+    assert page(standin, link, "css/style.css").status == 404
+
+
+def test_which_folder_a_link_came_from_is_kept_for_update(site, account, store):
+    link = publish.publish(account, publish.check(site, ["index.html"], workspace_id=7).id, "Our prices",
+                           store=store)
+
+    assert publish.kept_link(store, link["id"]) == {"workspace_id": 7, "chosen": ["index.html"]}
+    assert publish.links_of(store, 7) == [link["id"]]
+
+
+def test_without_a_sign_in_nothing_is_sent(site, client, sent):
+    with pytest.raises(online.Problem) as refused:
+        publish.publish(StandInAccount(client, None), publish.check(site).id, "Title")
+
+    assert refused.value.code == "signed_out"
+    assert sent == []
+
+
+def test_a_title_that_cannot_be_read_is_refused_before_sending(site, account, sent):
+    checked = publish.check(site, ["index.html"])
+    for title in ("", "   ", "x" * 201, "two\nlines", 5):
+        with pytest.raises(online.Problem) as refused:
+            publish.publish(account, checked.id, title)
+        assert refused.value.code == "title"
+    assert requests_to_links(sent) == []
+
+
+def test_take_down_of_a_link_id_that_cannot_be_read_sends_nothing(account, sent):
+    with pytest.raises(online.Problem):
+        publish.take_down(account, "../v1/account")
+    assert requests_to_links(sent) == []
+
+
+# ── an Agent's publish is a send ─────────────────────────────────────────────
+
+
+@pytest.fixture
+def frank(root, site, monkeypatch, store):
+    """frank, a Member of the Workspace "Launch week" whose folder is `site`, as the calling Agent."""
+    home = root / "profiles" / "frank"
+    home.mkdir(parents=True)
+    monkeypatch.setattr(guard, "_home", lambda: home)
+    monkeypatch.delenv("HERMES_KANBAN_TASK", raising=False)
+    monkeypatch.setattr(guard, "_unattended", lambda: False)
+    monkeypatch.setattr(guard, "_approvals_off", lambda: False)
+    monkeypatch.setitem(sys.modules, "agent.redact", types.SimpleNamespace(redact_sensitive_text=lambda text, **_: text))
+    workspace = store.create_workspace("Launch week", folder=str(site))
+    store.set_members(workspace.id, ["frank"])
+    return workspace
+
+
+def waiting(store):
+    return books_part.Books(store).requests(waiting=True)
+
+
+def test_an_agents_publish_makes_an_approval_and_sends_nothing_before_the_yes(frank, account, standin, sent, store):
+    args = {"workspace": "Launch week", "files": ["index.html"], "title": "Our prices"}
+
+    answer = guard.before_tool(tool_name=publish.TOOL_NAME, args=args, tool_call_id="t1", session_id="s1")
+
+    assert answer["action"] == "approve"
+    assert "Publish a copy" in answer["message"] and "Our prices" in answer["message"]
+    [request] = waiting(store)
+    assert (request.kind, request.tool, request.agent) == ("publish", publish.TOOL_NAME, "frank")
+    assert "Launch week" in request.detail["body"] and "index.html" in request.detail["body"]
+    assert sent == [] and account.calls == 0
+    assert publish.links(account)["links"] == []
+
+    said = json.loads(publish.use_tool(store, "frank", args, account=account))  # the yes: Hermes runs the call
+
+    assert said["ok"] is True and said["url"].endswith(f"/{said['id']}/")
+    assert page(standin, said, "index.html").status == 200
+
+
+def test_an_agents_publish_in_a_task_is_refused_and_never_sent(frank, account, sent, store, monkeypatch):
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "task-1")
+    args = {"workspace": "Launch week", "title": "Our prices"}
+
+    answer = guard.before_tool(tool_name=publish.TOOL_NAME, args=args, tool_call_id="t1", session_id="s1")
+
+    assert answer["action"] == "block"
+    assert sent == []
+
+
+def test_an_agents_publish_with_a_finding_sends_nothing_and_says_where_in_plain_words(frank, site, account, sent, store):
+    planted = a_key()
+    (site / "config.js").write_text(f"\nkey = '{planted}'\n", encoding="utf-8")
+
+    said = publish.use_tool(store, "frank", {"workspace": "Launch week", "title": "Our prices"}, account=account)
+
+    answer = json.loads(said)
+    assert answer["ok"] is False
+    assert "config.js" in answer["error"] and "line 2" in answer["error"] and "Looks like a key." in answer["error"]
+    assert planted not in said
+    assert requests_to_links(sent) == []
+
+
+def test_an_agent_cannot_let_a_finding_through(frank, site, account, sent, store):
+    (site / "config.js").write_text(f"key = '{a_key()}'\n", encoding="utf-8")
+    finding = publish.check(site).findings[0]
+
+    said = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "title": "T", "waived": [finding.id]},
+                                       account=account))
+
+    assert said["ok"] is False
+    assert requests_to_links(sent) == []
+    assert "waived" not in publish.PUBLISH_TOOL["parameters"]["properties"]
+
+
+def test_an_agent_publishes_only_from_a_workspace_it_is_a_member_of(frank, store, account, sent, tmp_path):
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "index.html").write_bytes(b"<p>theirs</p>")
+    theirs = store.create_workspace("Bakery", folder=str(other))
+    store.set_members(theirs.id, ["anna"])
+
+    said = json.loads(publish.use_tool(store, "frank", {"workspace": "Bakery", "title": "T"}, account=account))
+
+    assert said["ok"] is False
+    assert sent == []
+
+
+def test_an_agent_cannot_name_a_file_out_of_its_folder(frank, store, account, sent):
+    for name in ("../outside.txt", "/etc/hosts", "C:\\Windows\\win.ini"):
+        said = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "files": [name], "title": "T"},
+                                           account=account))
+        assert said["ok"] is False
+    assert sent == []
+
+
+def test_an_agent_updates_only_a_link_published_from_its_workspace(frank, store, account, sent, site):
+    mine = publish.publish(account, publish.check(site, ["index.html"], workspace_id=frank.id).id, "Mine",
+                           store=store)
+    not_mine = publish.publish(account, publish.check(site, ["index.html"]).id, "Not mine")
+    before = len(requests_to_links(sent))
+
+    refused = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "title": "T", "link": not_mine["id"]},
+                                          account=account))
+    assert refused["ok"] is False and len(requests_to_links(sent)) == before
+
+    done = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "title": "T", "link": mine["id"]},
+                                       account=account))
+    assert done["ok"] is True and done["id"] == mine["id"]
+
+
+def test_the_links_name_their_workspace_and_frees_limit(site, account, store):
+    link = publish.publish(account, publish.check(site, ["index.html"], workspace_id=3).id, "Ours", store=store)
+
+    listed = publish.links(account, store=store)
+
+    assert [(one["id"], one["workspace_id"]) for one in listed["links"]] == [(link["id"], 3)]
+    assert listed["published_limit"] == 3 and listed["live"] == []
+
+
+# ── the doors under /online/links ────────────────────────────────────────────
+
+
+@pytest.fixture
+def doors(root, monkeypatch, site, account):
+    """The add-on's web API, as Hermes mounts it, with the stand-in's account in place of the Vault's."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from test_api import load_api
+
+    api = load_api()
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    door_publish = api._part("publish")
+    monkeypatch.setattr(door_publish, "account_for", lambda _store: account)
+    monkeypatch.setattr(door_publish, "_HELD", type(door_publish._HELD)())
+    opened = store_part.BrainStore(root / "joybot")
+    workspace = opened.create_workspace("Launch week", folder=str(site))
+    opened.close()
+    app = FastAPI()
+    app.include_router(api.router, prefix="/api/plugins/joybot")
+    with TestClient(app) as started:
+        started.base_url = str(started.base_url) + "/api/plugins/joybot"
+        started.workspace_id = workspace.id
+        yield started
+
+
+def test_the_doors_check_publish_list_update_and_take_down(doors, site, standin, sent):
+    checked = doors.post("/online/links/check", json={"workspace_id": doors.workspace_id, "chosen": ["index.html"]})
+    assert checked.status_code == 200 and checked.json()["ok"] is True and checked.json()["files"] == 1
+
+    made = doors.post("/online/links/publish", json={"check": checked.json()["check"], "title": "Our prices"})
+    assert made.status_code == 200
+    link = made.json()["link"]
+    assert page(standin, link, "index.html").status == 200
+
+    listed = doors.get("/online/links").json()
+    assert [(one["id"], one["workspace_id"]) for one in listed["links"]] == [(link["id"], doors.workspace_id)]
+
+    again = doors.post("/online/links/check", json={"workspace_id": doors.workspace_id}).json()
+    updated = doors.put(f"/online/links/{link['id']}", json={"check": again["check"]})
+    assert updated.status_code == 200 and updated.json()["link"]["files"] == 3
+
+    gone = doors.delete(f"/online/links/{link['id']}")
+    assert gone.status_code == 200 and gone.json() == {"done": True}
+    assert page(standin, link, "index.html").status == 404
+
+
+def test_the_check_door_shows_each_finding_and_never_the_value(doors, site, sent):
+    planted = a_key()
+    (site / "config.js").write_text(f"key = '{planted}'\n", encoding="utf-8")
+
+    answer = doors.post("/online/links/check", json={"workspace_id": doors.workspace_id})
+
+    assert answer.status_code == 200 and answer.json()["ok"] is False
+    assert answer.json()["findings"][0]["sentence"] == "Looks like a key."
+    assert planted not in answer.text
+    refused = doors.post("/online/links/publish", json={"check": answer.json()["check"], "title": "T"})
+    assert refused.status_code == 422 and refused.json()["detail"] == publish.FINDINGS
+    assert planted not in refused.text
+    assert requests_to_links(sent) == []
+
+
+def test_the_owner_lets_one_finding_through_at_the_check_door(doors, site):
+    (site / "notes.md").write_text(f"{a_key()}\n", encoding="utf-8")
+    first = doors.post("/online/links/check", json={"workspace_id": doors.workspace_id}).json()
+
+    second = doors.post("/online/links/check", json={"workspace_id": doors.workspace_id,
+                                                      "waived": [first["findings"][0]["id"]]}).json()
+
+    assert second["ok"] is True
+
+
+@pytest.mark.parametrize("payload", [
+    {"workspace_id": 999}, {"workspace_id": "1"}, {"workspace_id": 1, "chosen": ["../out"]},
+    {"workspace_id": 1, "chosen": "index.html"}, {"workspace_id": 1, "waived": "x"}, {"workspace_id": 1, "other": 1},
+], ids=["no-such", "text-id", "out", "str-chosen", "str-waived", "unknown"])
+def test_the_check_door_refuses_what_it_cannot_read(doors, payload):
+    answer = doors.post("/online/links/check", json=payload)
+
+    assert answer.status_code in (404, 422)
+
+
+def test_the_publish_door_refuses_a_check_it_does_not_hold_and_sends_nothing(doors, sent):
+    answer = doors.post("/online/links/publish", json={"check": "not-held", "title": "T"})
+
+    assert answer.status_code == 422 and answer.json()["detail"] == publish.CHECK_AGAIN
+    assert sent == []
+
+
+def test_every_links_door_has_the_callers_check(doors):
+    from test_api import load_api
+
+    api = load_api()
+    paths = {route.path for route in api.router.routes if "/online/links" in getattr(route, "path", "")}
+    assert paths == {"/online/links", "/online/links/check", "/online/links/publish", "/online/links/{link_id}"}
+    assert any(getattr(dep.dependency, "__name__", "") == "_from_the_app" for dep in api.router.dependencies)

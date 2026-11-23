@@ -344,3 +344,30 @@ def test_a_reply_says_who_it_goes_to_though_it_names_no_address():
 
 def test_other_tools_of_a_connected_app_are_not_given_copies_they_do_not_have():
     assert classify("mcp__notion__create_page", {"to": "team", "cc": "x"}).to == "team"
+
+
+# ── stage 7, phase 10: an Agent's publish is a send (brief 111) ──────────────
+
+
+def test_an_agents_publish_is_a_send_that_says_what_goes_where():
+    send = classify("publish_copy", {"workspace": "Launch week", "files": ["index.html", "css"], "title": "Our prices"})
+
+    assert send is not None and send.kind == "publish"
+    assert outside.summary(send) == "Publish a copy to a link anyone can open: Our prices"
+    assert "Launch week" in send.body and "index.html, css" in send.body
+    assert "keys and passwords" in send.body
+
+
+def test_an_agents_publish_of_a_whole_folder_or_an_update_says_so():
+    whole = classify("publish_copy", {"workspace": "Launch week", "title": "All"})
+    update = classify("publish_copy", {"workspace": "Launch week", "title": "All", "link": "abc123"})
+
+    assert "the whole folder" in whole.body
+    assert "abc123" in update.body and "Updates" in update.body
+
+
+@pytest.mark.parametrize("args", [None, "text", {"files": "index.html"}, {"title": 5, "files": [1, None]}], ids=["none", "text", "str", "odd"])
+def test_an_agents_publish_that_cannot_be_read_is_still_a_send(args):
+    send = classify("publish_copy", args)
+
+    assert send is not None and send.kind == "publish"

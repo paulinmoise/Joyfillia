@@ -671,6 +671,8 @@ def _classify(tool_name: object, args: object) -> Send | None:
             return Send(kind="tool", to=to, subject="", body=body, command=shown)
         everyone = _mail_recipients(readable, reply="reply" in last)
         return Send(kind="email", to=everyone, subject=_field(readable, ("subject",)), body=body, command=shown)
+    if tool_name == PUBLISH_TOOL_NAME:
+        return publish_send(readable, shown)
     if tool_name == "cronjob_manage":
         deliver = readable.get("deliver")
         if not isinstance(deliver, str) or deliver.strip().lower() in _INSIDE_DELIVERY:
@@ -679,9 +681,42 @@ def _classify(tool_name: object, args: object) -> Send | None:
     return None
 
 
+# ── stage 7, phase 10: an Agent's publish (brief 111) ────────────────────────
+# `publish.py` owns the tool and the publishing; this file owns that it is a send. The guard asks the
+# Owner before the call runs, so nothing leaves before the yes; the key check runs at the send, on
+# the bytes sent, and an Agent can never let a finding through.
+
+PUBLISH_TOOL_NAME = "publish_copy"
+PUBLISH_TO = "a link anyone can open"
+PUBLISH_CHECKED = ("Joyfillia checks the files for keys and passwords when it sends them. If it finds one,"
+                   " nothing is sent.")
+
+
+def _plain_text(value: object) -> str:
+    return _one_line(value) if isinstance(value, str) else ""
+
+
+def publish_send(args: Mapping, command: str) -> Send:
+    """What an Agent's `publish_copy` call sends, in the Owner's words. Whatever cannot be read is said
+    to be unread, never left out: the call is a send whatever its arguments are."""
+    workspace = _plain_text(args.get("workspace")) or "its Workspace"
+    files = args.get("files")
+    if files is None:
+        what = f"the whole folder of {workspace}"
+    elif isinstance(files, list) and files and all(isinstance(one, str) and one.strip() for one in files):
+        what = f"from {workspace}: " + ", ".join(_one_line(one) for one in files)
+    else:
+        what = f"files of {workspace} that could not be read"
+    link = _plain_text(args.get("link"))
+    first = f"Updates the published link {link} with {what}." if link else f"A copy of {what}."
+    return Send(kind="publish", to=PUBLISH_TO, subject=_plain_text(args.get("title")),
+                body=first + "\n" + PUBLISH_CHECKED, command=command)
+
+
 # ── what the Owner is shown ──────────────────────────────────────────────────
 
-_KINDS = {"email": "Email", "message": "Message", "web": "Web request", "handoff": "Hand-off"}
+_KINDS = {"email": "Email", "message": "Message", "web": "Web request", "handoff": "Hand-off",
+          "publish": "Publish a copy"}
 
 
 def rule_key(tool_call_id: str) -> str:
