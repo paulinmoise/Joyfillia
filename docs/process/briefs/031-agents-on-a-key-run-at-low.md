@@ -164,6 +164,26 @@ A script a key Agent runs cannot write the data folder (store, Budgets, spend, A
   6. The token is withheld only by the gateway listener under `plugins.isolation: host`, and again when the listener unbinds.
   7. Low can read the data folder, `.env` included.
 
+### Send back 3 (23 November 2026, from review 032 Re-check 2)
+
+- **A, a filter name with `=`.** Git splits `-c name=value` at the first `=`, so such a name cannot be emptied. `filterPins` throws when any filter name read from the folder's config holds `=` or a line break, and so `carefulGitArgsIn` rejects. The no-console host does the same check, writes the same sentence to stderr and exits 128 before git runs. The Owner reads: "This folder's git settings name a filter Joyfillia cannot switch off safely, so git was not run. Remove that filter from the folder's git settings to use the folder here again." The sentence is `FILTER_REFUSED` in `git-careful.ts`. A plain name is still emptied.
+  - The branch switch reads a refused folder as "no repository": `switchBranch`'s own `rev-parse` fails, so it returns `{ branch: null }` and switches nothing. That is the engine's existing path for plain folders.
+- **B, textconv.** `--no-textconv` is passed beside every `--no-ext-diff`: `reviewDiff`, `fileDiffVsHead`, the two untracked `--no-index` diffs and `reviewCommitContext`. The header line "Textconv … not covered here" is gone; merge drivers are still not covered.
+- **C, filter.lfs:** recorded by the orchestrator as debt; not changed.
+- **Tests (all 5 red before the fix; each real one shows the plant running under plain git first):**
+  - `a filter name that holds = or a line break is refused, a plain one is emptied` (`filterPins`, plain, `a=b`, a line break);
+  - `a folder with a filter named a=b is refused by the app own git`: the control `git -c filter.a=b.clean= diff` still ran it; `carefulGitArgsIn` rejects; `switchBranch` gives `{ branch: null }`; no marker;
+  - `a filter named a=b does not run under the app diff through the host`: `fileDiffVsHead` and `reviewDiff` give `''`; no marker;
+  - `the no-console host refuses a folder with a filter named a=b and does not run git`: exit 128, no stdout, the sentence on stderr;
+  - `a planted textconv does not run under the app diff`: plain `git diff --no-ext-diff` ran it; the app's diffs still show `+changed` and `+fresh`; no marker.
+- **Commands run (23 Nov 2026):**
+  - `vitest run --project electron` git-careful, git-review-ops, git-worktree-ops, no-console-git: `Test Files  4 passed (4)`, `Tests  70 passed | 2 skipped (72)`.
+  - `pnpm run typecheck`: exit 0, no errors.
+  - `pnpm run lint`: `✖ 380 problems (0 errors, 380 warnings)`.
+  - `test_low.py`: `54 passed in 127.96s (0:02:07)`. `test_low_api.py`: `19 passed in 29.10s`.
+  - Not run, as asked: the app, the full suite.
+- **The running app** (started from this worktree in send back 2) still runs on the build from before this change. It picks the change up at its next start.
+
 ## Verification
 
 (The orchestrator writes this.)
