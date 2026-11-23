@@ -160,7 +160,34 @@ Setup (the env script, `pnpm install`) is done after the yes.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Built:**
+  - Add-on: `reports.py` owns the rule. It keeps a report once when a worker is done (store step 16) and hands out the only claim to send one: once each; with the switch on; worker switch on; Budget not reached; at most 6 an hour per team, from times kept in the store.
+  - Plugin: one 10 s watcher (`missions/watch.ts`), and the reactor that sends through the Boss's own message box while its Session is on screen.
+  - Screens: JF-12's switch row and "reports to" line; the Boss bar, report lines and NEXT above the box; the worker's switch in its pane; the waiting count on the Boss's row; a sent report headed as a worker's report, not the Owner's words.
+- **Commands run** (23 Nov 2026, on the merge `6b3db6bc08`):
+  - pytest on `test_team_reports`, `test_team_report_doors`, `test_task_folders`, `test_store`, `test_mission_budget`, `test_team_api`, `test_teams`: `182 passed in 1039.25s`.
+  - vitest `src/plugins/joybot`: `Test Files 88 passed (88)`, `Tests 1218 passed (1218)`.
+  - lint: `✖ 380 problems (0 errors, 380 warnings)`. typecheck: exit 0. Engine diff: prints nothing.
+  - Not run (the orchestrator's turn): the full add-on suite (Done when 3) and the real app (Done when 2).
+- **Done when 1:** pytest with a driven clock (`test_team_reports.py`: the 7th waits, Boss switch off, once across a restart, worker switch off, words cannot change a switch or the cap); vitest with a hand-turned clock (`team/reports.test.ts`, the same four).
+- **Files changed:**
+  - add-on: `reports.py` (new), `store.py`, `dashboard/plugin_api.py` (five doors, plus `acts_by_itself` on `/teams`), `VERSION` 67;
+  - plugin: `missions/watch.ts`, `team/reports.ts`, `team/watchReports.ts`, `team/ReportStrip.tsx`, `team/ReportsSwitch.tsx` (new), `team/api.ts`, `team/BossStrip.tsx`, `screens/SplitDialog.tsx`, `shell/TeamPanes.tsx`, `shell/Sessions.tsx`, `chat/OwnerHeading.tsx`, `chat/thread.ts`, `hermes.tsx` (3 exports), `plugin.tsx`, `ui/components/icons.tsx` (`IconCrown`), `i18n/en/team.ts`;
+  - new tests beside each. Existing test changed with the orchestrator's yes: `SplitDialog.test.tsx:101`, inverted in place.
+- **Branch and commit:** `room/039-reports-and-the-boss-acting-on-them-63et`; `9abe5c0d5f`, `1fb9039c55`, `846fff5706`, merge of `origin/main` `6b3db6bc08`.
+- **Not done:**
+  - Workers kept as Sessions when the Mission ends: the engine keeps a run's transcript tagged `kanban`, hides it from lists and refuses to reopen it (`hermes_cli/kanban_resume_guard.py`).
+  - The Boss bar sits above the message box, not at the top of the conversation as drawn: the plugin has no area there without an engine-app edit.
+  - Not seen red first: `missions/watch.ts` (written with its test) and the door tests (run after the doors).
+- **Surprising:**
+  - Store step 16 broke `test_task_folders.py`'s pinned version, the second time after 027; fixed on `main` (`c4fb3e32e1`).
+  - The plugin can send only into a Session that is on screen (`sdk/composer.ts`).
+  - The commit hook needs `just`, which is on the path only after `activate.ps1`.
+  - `pnpm install --frozen-lockfile` was run; it rewrites the shared commit hook.
+- **Next change:** easier. A new thing that reacts by itself is `teamWatcher().register(...)` (or its own `createWatcher`), with a test clock. Debt:
+  - sending without the screen (the orchestrator's, for stage 5's Loops);
+  - `useTeams`' own 5 s poll could move onto the watcher (tidy-up);
+  - choices to check: `/teams` reads a missing `acts_by_itself` as on (the drawn default; the dialog sends it only when off); one report per team per look.
 
 ## Verification
 
