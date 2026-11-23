@@ -6,6 +6,7 @@ import { brain } from './en/brain'
 import { hiring } from './en/hiring'
 import { home } from './en/home'
 import { inbox } from './en/inbox'
+import { library } from './en/library'
 import { licence } from './en/licence'
 import { missions } from './en/missions'
 import { prompts } from './en/prompts'
@@ -21,6 +22,7 @@ export const t = {
   hiring,
   home,
   inbox,
+  library,
   licence,
   missions,
   prompts,

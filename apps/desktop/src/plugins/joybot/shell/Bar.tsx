@@ -5,9 +5,11 @@ import { AgentFace } from '../face'
 import { goTo } from '../hermes'
 import { todayLine } from '../home'
 import { t } from '../i18n'
+import { library } from '../i18n/en/library'
 import { roadmap } from '../i18n/en/roadmap'
 import { cn } from '../ui/cn'
 import {
+  IconBook,
   IconBrain,
   IconFolder,
   IconGrid,
@@ -31,6 +33,7 @@ const AI_ACCOUNTS = '/ai-accounts'
 const WELCOME = '/welcome'
 const MISSION = '/mission'
 const ROADMAP = '/roadmap'
+const LIBRARY = '/library'
 
 /** How wide the preview shows the page: the whole panel, or the width of a tablet or a phone. */
 export type PreviewSize = 'desktop' | 'phone' | 'tablet'
@@ -95,6 +98,9 @@ function useTitle(
 
     case ROADMAP:
       return { icon: tile(<IconGrid size={17} />), name: roadmap.title, note: roadmap.subtitle }
+
+    case LIBRARY:
+      return { icon: tile(<IconBook size={17} />), name: library.title, note: library.subtitle(null) }
   }
 
   // Anything else in the place of the work is a conversation.
