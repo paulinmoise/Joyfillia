@@ -1647,3 +1647,11 @@ def roadmap_card_handed(card_id: int, payload: dict = Body(...)) -> dict:
             raise ValueError("Say which Agent the card is handed to.")
         _on_it_may_be(store, board.get(card_id).workspace_id, agent)
         return {"card": _card(board.handed(card_id, agent=agent, session_id=session))}
+
+
+# ── Phase 5, the Inbox's record (dashboard/inbox_api.py) ─────────────────────
+
+router.include_router(_part("dashboard.inbox_api").make_router(
+    store=_store, refusals=_refusals, now=lambda: _now(), board=lambda: _board(),
+    names=lambda opened: {member.agent_id: member.name for member in _staff(opened).all()},
+))
