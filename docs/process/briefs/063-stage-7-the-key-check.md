@@ -64,7 +64,15 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase 4 as written: one module, `secretscan.py`, owns packing and the check; no departure from its owner, files or check. Where the plan is silent:
+
+- **The Vault's match call** is handed in as `vault_match(text: str) -> iterable of (start, end)`: where a Vault value stands in the text, never the value. If it raises, the file is not checked and the pack is refused (fails closed). `None` until stage 5 lands.
+- **What "packed" is:** a zip, stored, fixed timestamps, built in memory from bytes read once (no link followed, `(dev, inode)` compared before and after opening). The check then reopens that zip and checks its members, so what is checked is what is sent. `Packed.data` is `None` while any finding stands, so a caller cannot send unchecked bytes.
+- **Waving a finding through** (design, choice 11): each finding carries an `id`, a keyed hash (key made per process) of its place, kind and the matched bytes; never the value. `pack(..., waived=ids)` lets through findings that only look like a key. A Vault value, a link, an unreadable file and a failed Vault call are never waivable.
+- **Alternate data streams:** a chosen path naming a stream (`a.txt:hidden`, any `:` in a name) is refused; only the main stream is ever read. Refusing every file that carries a stream would refuse every downloaded file (Windows keeps a stream on each).
+- **25 MB** (the contract's limit for a publish) is the default most a pack holds; decompression is capped per stream so an archive or PNG cannot blow up memory.
+- **`check_text(name, text, vault_match)`** is exposed for phase 5's log lines.
+- Pictures read to their end mark with the standard library: PNG (chunks, CRC, IEND), GIF (blocks to the trailer), JPEG (segments to EOI), WebP (RIFF sizes). Any other binary, BMP and TIFF included, is refused.
 
 ## Report
 
