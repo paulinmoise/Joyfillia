@@ -64,12 +64,45 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as written: owner module, files and check unchanged. Where it is silent:
+
+- **Which folder is the notes folder** is answered in `folder.py` (`notes_folder(folder)`): `brain`, unless a `brain` without the marker `.joyfillia-notes` is already there (the Owner's own), then `Brain notes`. While no `brain` exists, `brain` is held, so an Agent cannot make one first and push the notes aside. Phase 1's writer should ask this function, not decide again.
+- **What counts as changing it**: the places the history rule already reads (file tools' paths; a command's arrows, what a changing program is pointed at, a copy's destination, writing options, `workdir`, a move into the folder with `cd`). Copying out of it, `cat`, `type` and `read_file` are free. Only the notes folder at the top of the Workspace's folder, or of the copy the work is held to.
+- **Skills**: `.agents/skills` and `.hermes/skills` (the engine's two, `agent/skill_utils.py:517`), and `.agents` or `.hermes` themselves, at any depth, as `.git` is: a copy's root and a nested project's root load their own.
+- **Any spelling**: case, trailing dots and spaces, `::$INDEX_ALLOCATION`, an 8.3 short name, a shell pattern aimed at the name, and the path with links followed (`os.path.realpath`), as `in_history` reads them.
+- **Refuse wins**: the notes check runs before every other, so a command that also changes something the Owner is asked about is refused, never approved with the note write inside it. Skills are asked after the history, on the same card kind (`Outside(skills=True)`, its own headline).
+- **guard.py**: one `if` that blocks with `Outside.refusal()` when `notes` is set (no request recorded: ruling 8, no card), and one line choosing the "ask again" note for a skills card. Nothing else.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Done.** Code commit `33245befe5` on `room/059-stage-4-the-guard-around-notes-and-s-jkze`; approach `344429efd9`. Files: `folder.py`, `guard.py` (+8 lines), `VERSION` 66 → 67, new `tests/test_folder_notes.py`, `tests/test_guard_notes.py`. `outside.py` was not needed: the card's words live beside the history's, in `folder.Outside`.
+
+**Today's problem: solved.** An Agent's `write_file`, `patch` or command that changes the notes folder is refused with words naming `brain_remember`, and is not put on Approvals (ruling 8). A change in `.agents/skills`, `.hermes/skills`, or `.agents`/`.hermes` themselves (any depth) raises an Approval card headed "An Agent wants to change the skills of this folder"; where nobody can be asked it is refused. Reading is free. A worker is held the same way in its copy, and is refused the Workspace's own notes too. The Owner's file doors are not held (tested). A refusal wins over a card for the same command.
+
+**Next change: easier.** The interface for phases 1, 3 and 6 is in `folder.py`: `notes_folder(folder) -> str` (where the notes go: `brain`, or `Brain notes` beside an unmarked `brain`), `in_notes(path, folder)`, `in_skills(path, folder)`, constants `NOTES`, `NOTES_BESIDE`, `NOTES_MARK`, `SKILLS`, `SKILLS_HEADLINE`, and `Outside.notes` / `Outside.skills`. Phase 1's writer should call `notes_folder` and not decide the name again. The guard only reads `Outside.notes`; brief 031 and 058's merge with `guard.py` meets 3 small hunks.
+
+**Checks run (this session, Linux):**
+- Plan check `pytest joybot-engine/tests -q -k "folder or guard"`: `9 failed, 820 passed, 4 skipped`; main in the same place: `8 failed, 686 passed`. All 9 failures are on main too, or flip from run to run on main (below).
+- New files alone: `135 passed, 2 skipped in 2.40s`.
+- Whole suite: mine `15 failed, 2630 passed, 45 skipped in 173.51s`; `origin/main` `13 failed, 2497 passed, 43 skipped in 166.56s`. Failures that differ are all in `test_history_copies.py` and `test_team_api.py` (git merges, which touch neither rule). The 7 "only on mine" run alone: `4 failed, 3 passed` on mine and `3 failed, 4 passed` on main: flaky, not mine. Failing on both: `test_f11_*` long paths, `test_plan_board_path`, `test_team_hold` link tests (Linux).
+- `git diff --stat v0.23.1 -- agent gateway … "*.py"`: printed nothing. `ruff check` on the four files: all passed.
+
+**Choices the plan left open** (in "Approach"): an unmarked `brain` is the Owner's own; while none exists `brain` is held. `cd brain` and `workdir: brain` are refused (as `cd .git` is held), so a command must read notes with `read_file`. A bare `*` is not aimed at the notes (an existing test keeps `rm -rf *` free); `b*` is. A NUL path stays the history rule's (asked), as an existing test requires.
+
+**Not done (Windows only, skip here with a reason):** `test_windows_a_real_junction_and_short_name_into_the_skills_are_asked_about`, `test_windows_a_real_brain_folder_named_in_capitals_is_the_notes`. The link tests run here with symbolic links. The real-app check (an Agent refused a note in words; a skill raising a card on Approvals) is not run: no app here.
+
+**Limits, as for `.git`:** a tripwire on what a call names, not a wall. A program the Agent writes and runs, or `git clean -X` (removes ignored files, the notes among them), is not seen; the store stays the record and phase 1 writes the notes again.
+
+**Surprising:** nothing found in files that read as an instruction.
+
+**Send back 1** (`5f25e020ec`): a path spelled all in short names (`KIGALI~1\AGENTS~1\skills\x\SKILL.md`) did not sit under the long-named folder, so the "outside as written" answer came back first. That was still a card, but labelled "outside the folder", not the skills. Fix in `folder.py`: `long_form(path)` writes the longest part that exists in its long form (`GetLongPathNameW`, links not followed), then the rest as written. `in_notes` and `in_skills` read both spellings, and the skills are checked right after the notes, before the as-written answer. New Windows-only tests (skip here, **not run**): `test_windows_every_part_short_and_the_end_not_there_yet_is_still_the_skills`, `test_windows_the_notes_spelled_in_short_names_are_refused`, `test_windows_brain_notes_spelled_in_short_names_are_refused`; the failing one is unchanged except that it now uses the `short()` helper. Linux: new files `135 passed, 5 skipped`; `-k "folder or guard"` `8 failed, 821 passed`, the same failures as main. Seen, not changed (not this phase's rule): a short-spelled path into the folder, `.git` included, is asked about as "outside the folder" by the as-written check. It fails closed, but the card says the wrong thing.
 
 ## Verification
 
 (The orchestrator writes this.)
+**After the review (067)** (`e8dcdd12ea`). One failing test per finding, each seen failing (24 failed), then the fix, all in `folder.py`:
+1. Marker: `brain/.joyfillia-notes` and `Brain notes/.joyfillia-notes` are refused at any spelling, even beside an Owner's own `brain` (`in_notes`). `notes_folder` now answers `Brain notes` once that folder holds the marker, so a marker appearing in `brain` does not move the notes. Any folder holding the marker is held, both when both do. Phase 1's writer puts the marker in the folder it writes. Tests `test_067_1_*`.
+2. Patterns: any pattern that takes the name counts (`?rain`, `[b]rain`, `*ain`, `?agents`, `*gents`, `.?ermes`); only a bare `*` (or `**`) stays free (`rm -rf *` still free). Tests `test_067_2_*`.
+3. Hard links: `cp -l`, `cp --link`, `cp -al` count what they copy from as changed; `link` and `fsutil hardlink` count every word; rsync's `--link-dest` names a place it changes. `ln`, `mklink /H` and `New-Item -ItemType HardLink` were already held (tests now pin them). This also holds the same links made from `.git` and from outside the folder. Tests `test_067_3_*`.
+4. A copy's notes name comes from the Workspace's folder (`in_notes(..., named_by=)`): in a copy of a Workspace whose notes are `Brain notes`, `Brain notes/a.md` is refused and `brain/a.md` is free. Test `test_067_4_*`.
+Linux: new files `171 passed, 5 skipped`; whole suite `12 failed, 2669 passed, 48 skipped`, every failure also failing or flaky on main (git merge files, `f11` long paths, board path, link/junction holds). Lint passed. For Windows: the 5 `test_windows_*` again; `fsutil`/`mklink /H` are read as text and tested here. Still debt, as the orchestrator records: commands the guard cannot see (programs, `$(…)`, `find -delete`, `git clean`, a destination of `.`), and instruction files such as `AGENTS.md` (a job of its own).

@@ -402,7 +402,7 @@ describe('while the online copy is asked', () => {
 })
 
 describe('ask for a review', () => {
-  const online = { onlineStatus: vi.fn(), reviewAddress: vi.fn() }
+  const online = { onlineStatus: vi.fn(), reviewAddress: vi.fn(), share: vi.fn() }
   const openExternal = vi.fn()
   const PAGE = 'https://github.com/acme/cakes/compare/main?expand=1'
 
@@ -422,6 +422,15 @@ describe('ask for a review', () => {
     await waitFor(() => expect(openExternal).toHaveBeenCalledWith(PAGE))
     expect(online.reviewAddress).toHaveBeenCalledWith(4)
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('is asked for again whenever the saves are read again, so it never names an old branch', async () => {
+    api.saves.mockResolvedValue({ history: true, online: true, saves: SAVES })
+    online.share.mockResolvedValue({ shared: 1 })
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Share them' }))
+
+    await waitFor(() => expect(online.reviewAddress.mock.calls.length).toBeGreaterThanOrEqual(2))
   })
 
   it('is not offered while saves are only on this computer', async () => {

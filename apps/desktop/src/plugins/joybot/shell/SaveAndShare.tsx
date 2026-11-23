@@ -62,7 +62,8 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
   const review = useQuery({
     queryKey: ['joybot', 'history', 'review', workspace.id],
     queryFn: async () => historyApi.reviewAddress(workspace.id),
-    enabled: hasOnlineCopy
+    enabled: hasOnlineCopy,
+    refetchInterval: REFRESH_MS
   })
 
   const places = useContext(PanelPlaces)
@@ -84,7 +85,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
     }
   }, [kept, changed.length])
 
-  const readAgain = () => Promise.all([changes.refetch(), saves.refetch(), online.refetch()])
+  const readAgain = () => Promise.all([changes.refetch(), saves.refetch(), online.refetch(), review.refetch()])
 
   const busy = doing !== null
 

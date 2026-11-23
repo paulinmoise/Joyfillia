@@ -54,7 +54,7 @@ _NO_WINDOW = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_ASKPA
 Owner's credential manager in a window. A sign-in he already gave is used as it is."""
 _SSH_NEVER_ASKS = "ssh -o BatchMode=yes"
 """ssh, when the Owner has no ssh command of his own: it never asks for a password or about a server."""
-_ONLINE_ADDRESS = re.compile(r"(?:https|ssh|git)://(?:[^\s/\\@]+@)?[A-Za-z0-9][^\s/\\@]*(?:/[^\s\\]*)?", re.IGNORECASE)
+_ONLINE_ADDRESS = re.compile(r"(?:https|ssh|git)://(?:[^\s/\\@]+@)?[A-Za-z0-9][^\s/\\@]*(?:/[^\s\\]*)?", re.IGNORECASE | re.ASCII)
 _SCP_ADDRESS = re.compile(r"(?:[^\s@/\\:]+@)?[A-Za-z0-9][^\s@/\\:]+:[^\s\\]*")
 """The only kinds of address an online copy may have: https://, ssh://, git:// and scp-style
 `user@host:path`. A path, file://, a Windows share, a drive and everything else are refused (ledger,
@@ -272,7 +272,7 @@ def share(folder: object) -> dict:
 
 _REVIEW_SITES = ("github.com", "gitlab.com")
 """The code-hosting sites whose page for a new review request Joyfillia knows. Any other host: no button."""
-_WEB_ADDRESS = re.compile(r"(?:https|ssh)://(?:[^\s/\\@]+@)?([^\s/\\@:]+)(/[^\s\\?#]*)", re.IGNORECASE)
+_WEB_ADDRESS = re.compile(r"(?:https|ssh)://(?:[^\s/\\@]+@)?([^\s/\\@:]+)(/[^\s\\?#]*)", re.IGNORECASE | re.ASCII)
 _SCP_REVIEW = re.compile(r"(?:[^\s@/\\:]+@)?([A-Za-z0-9.-]+):([^\s\\?#]+)")
 _NAME_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
@@ -321,7 +321,8 @@ def review_address(folder: object) -> dict:
         target = _pushed_to(whole, name, remote)
         if target != remote:
             _refuse_elsewhere(whole, target)
-        found = _site_and_path(_addresses(whole, target, "url")[0])
+        # The address git really pushes to: `pushurl` first, then `url`.
+        found = _site_and_path((_addresses(whole, target, "pushurl") or _addresses(whole, target, "url"))[0])
         return {"address": _review_page(*found, name) if found else None}
     except (ValueError, IndexError):
         return {"address": None}

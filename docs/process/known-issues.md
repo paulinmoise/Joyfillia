@@ -287,3 +287,35 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** the cloud account's weekly allowance, not the work.
 - **Fix:** `room-cli vm run --thread <id>` reaches each sandbox without the model: commit what is there (the hook needs the tools; where it cannot run, take a patch with `git diff --cached --binary` and `room-cli vm pull`), push the branch, verify here. A cloud brief's set-up must name the venv's python (`$__HERMES_TEST_PYTHON` inside the environment), not the one the set-up line prints.
 - **Spot it early:** two cloud workers stopping in the same minute.
+## Instruction files in a folder are read by the engine and nothing guards them (review 067)
+
+- **Symptom:** none seen. An Agent can write `AGENTS.md`, `.hermes.md` or `.cursorrules` in a Workspace's folder; the engine reads them as instructions for the next conversation there.
+- **Cause:** stage 4's guard holds the notes and the skills only; these files have no trust list.
+- **Fix:** a job of its own after brief 059 merges: an Agent's change to an instruction file asks the Owner, by the same rule in `folder.py`. Owner: the orchestrator. Revisit: before stage 4's last phase.
+- **Spot it early:** an instruction file the Owner did not write, in a folder an Agent worked in.
+
+## Nothing caps or lists a Session's copies (review 077)
+
+- **Symptom:** every Session "on its own copy" leaves a copy until it is merged or thrown away; they are not shown in Save and share.
+- **Cause:** brief 040 builds the copy and its hold, not a list.
+- **Fix:** copies in Save and share, with their size and age. Owner: the orchestrator. Revisit: with stage 3's rest.
+- **Spot it early:** a Workspace's `.worktrees` folder that keeps growing.
+## Work that was never saved can be lost without a card in three ways (re-check of review 066)
+
+- **Symptom:** none seen. An Agent's command that overwrites or empties a file that was never saved, or `git checkout .`, `git reset --hard`, `git stash -u`, loses the Owner's unsaved work; the guard's delete rule does not see them. A delete of the whole disk outside any Workspace gets no card either.
+- **Cause:** stage 5's phase 3 holds deletes and installs; "loses unsaved work" is wider than "deletes".
+- **Fix:** a job of its own: the same card for a command that would overwrite a file changed since the last save, and for the git commands that throw work away. Owner: the orchestrator. Revisit: before stage 5's last phase.
+- **Spot it early:** a file whose content went back to an older state with no card on Approvals.
+
+## A Session on its own copy is no longer held after its conversation is compressed (brief 040)
+
+- **Symptom:** none seen. When the engine compresses a long conversation it gives the Session a new id and does not tell the add-on; the Session is then not held to its copy and the strip may lose it.
+- **Cause:** the binding is kept by Session id.
+- **Fix:** read the engine's record of which Session continued which, and carry the binding over. Owner: the orchestrator. Revisit: before 040 is called done on the real app.
+- **Spot it early:** a long Session on a copy whose "Merge" strip disappears.
+## A file that is not text can be lost to an unusual command with no card (briefs 058, 085)
+
+- **Symptom:** none seen. An Agent's command that deletes by a spelling the guard does not read (a script, a variable, another program) raises no card. Text never saved has a kept version; a picture, an archive or a text file over 300 KB has none.
+- **Cause:** the command reader is a net, not a wall (ledger, 23 November 2026); versions hold text of a size the screen can show.
+- **Fix:** keep a copy of any unsaved file, of any kind, within a size budget per Workspace. Owner: the orchestrator. Revisit: before stage 5 is called done.
+- **Spot it early:** an Owner who says a picture is gone and Versions has nothing.

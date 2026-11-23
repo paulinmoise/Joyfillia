@@ -65,7 +65,27 @@ None beyond the Paper guide.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Done on 23 November 2026. Seven pictures at 2880x1800, five rows in `design/README.md` (commit f1cc737d6f4). Each is a copy of an approved or earlier drawing, named as the design says.
+
+- `design/screens/JF-26-your-account.png`: a copy of JF-18. Home's list, "Your account", and the six cards (Account, Joyfillia Pro, Credits, Your links, plugins on other computers, "Delete my account"). Only the signed-in Free state is drawn. The email maya@greenlend.com is the design's own words, though the owner panel shows Moses.
+- `design/screens/JF-27-get-pro.png`: a copy of JF-05 with the dialog emptied and refilled. Stella at the top left; "You've reached Free's limit of 3 Workspaces"; the Free and Pro table with its seven rows; the three prices; "Refunded within 30 days."; "I have a Pro code" and "Buy on the website"; the foot line. No yellow. Not drawn: the title opened by hand ("Joyfillia Pro") and the Pro code field.
+- `design/screens/JF-28-share-to-the-web.png`: a copy of JF-12 (a Session behind the dialog). "Publish a copy" chosen, with its text, "12 files, 2.4 MB", "Publish" and "1 of 3 links on Free".
+- `design/screens/JF-28-share-to-the-web-b.png`: the key check. "Publish" is off, and a red-ink card lists two findings. `config.js`, line 12, matches a Vault key: only "Open the file". `notes.md`, line 4, only looks like a key: "This is not a secret" and "Open the file". No value is shown. Not drawn: "Show it live" (the four chips, the password, "localhost:5173, run by node") and both "afterwards" states.
+- `design/screens/JF-29-store.png`: a copy of JF-15. "Joyfillia's own | From other people", with From other people chosen; the kinds now read Plugins, Starter kits, Design packs, Guided Sessions, Prompts; the header's search field is kept. Six cards, each with icon, name, kind, maker, one line, reach chips, "Free" or "Sold on the maker's site", and "Checked by Joyfillia". On the right, the chosen card's page: pictures, what it does, the full reach, versions, "The maker's page", "Install" and "Report it". Not drawn: the maker's page itself.
+- `design/screens/JF-30-website.png`: home, with no app frame. site.css's look (from the 056 branch): dotted canvas, glass bar and main. Stella beside "Joyfillia"; the sentence; "Download for Windows 11"; the three blocks; a picture of the app (a cropped copy of JF-01); foot links Documents, Prices, Privacy, Terms. The drawing is wider than site.css's 760 px page.
+- `design/screens/JF-30-website-b.png`: prices. The same table and three prices as JF-27; credits $20/$50/$100 (2,000/5,000/10,000), packs $10/$25 (1,000/2,500), the starter credit (50 credits, once, quick model, 30 days), and "What a usual turn costs".
+
+Made up, to be checked:
+- "Version 1.0 · 182 MB".
+- The store's items, makers and versions: names from JF-10 and the approved sample names.
+- The second finding's file.
+- The JF-28 subtitle "Launch week · the pricing page".
+- The turn costs: "about 2" is the design's quick-model number and "about 3" its picker example. "The everyday model" and "about 12 credits" for the model that thinks it through are mine, because which models are offered is still open in free-and-pro.md.
+- The credit counts come from the stage-7 design's ruling 7, not from free-and-pro.md, which does not yet hold them.
+
+No approved artboard was changed.
+
+Check: `git diff --stat origin/main...` (against the merge base) names only `design/README.md`, the pictures in `design/screens/` and briefs. It also shows 072's four pictures and brief, because 072 is not on main yet; 075 alone adds the seven pictures, the README rows and this brief.
 
 ## Verification
 

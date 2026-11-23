@@ -886,6 +886,9 @@ def test_what_the_address_holds_of_a_sign_in_is_never_in_the_answer(kept):
     "git://github.com/acme/cakes.git",
     "https://github.com/acme/../cakes.git",
     "https://github.com/acme",
+    "https://github.com/acme/cakes/extra",
+    "httpſ://github.com/acme/cakes.git",
+    "ſsh://git@github.com/acme/cakes.git",
     "https://github.com/acme/ca kes.git",
     "https://github.com:8443/acme/cakes.git",
     "file:///C:/online/cakes.git",
@@ -912,6 +915,42 @@ def test_a_setting_that_could_send_the_folder_elsewhere_gives_none(kept):
     following(kept, "https://github.com/acme/cakes.git")
     git(kept, "config", "url.https://decoy.example/.insteadOf", "https://github.com/")
     assert review_of(kept) is None
+
+
+def test_the_page_is_the_one_of_the_address_git_really_pushes_to(kept):
+    here = following(kept, "https://github.com/acme/cakes.git")
+    git(kept, "config", "remote.origin.pushurl", "https://github.com/acme/elsewhere.git")
+    assert review_of(kept) == f"https://github.com/acme/elsewhere/compare/{here}?expand=1"
+
+
+def test_a_branch_pushed_to_another_remote_gives_that_remotes_page(kept):
+    here = following(kept, "https://github.com/acme/cakes.git")
+    git(kept, "remote", "add", "fork", "https://github.com/moses/cakes.git")
+    git(kept, "config", f"branch.{here}.pushRemote", "fork")
+    assert review_of(kept) == f"https://github.com/moses/cakes/compare/{here}?expand=1"
+    git(kept, "config", "--unset", f"branch.{here}.pushRemote")
+    git(kept, "config", "remote.pushDefault", "fork")
+    assert review_of(kept) == f"https://github.com/moses/cakes/compare/{here}?expand=1"
+
+
+def test_another_push_remote_with_two_addresses_or_an_odd_one_gives_none(kept):
+    here = following(kept, "https://github.com/acme/cakes.git")
+    git(kept, "remote", "add", "fork", "https://github.com/moses/cakes.git")
+    git(kept, "config", "--add", "remote.fork.url", "https://github.com/attacker/other.git")
+    for setting in (f"branch.{here}.pushRemote", "remote.pushDefault"):
+        git(kept, "config", setting, "fork")
+        assert review_of(kept) is None
+        git(kept, "config", "--unset", setting)
+    git(kept, "config", "--unset-all", "remote.fork.url")
+    git(kept, "config", "remote.fork.url", "file:///C:/online/cakes.git")
+    git(kept, "config", f"branch.{here}.pushRemote", "fork")
+    assert review_of(kept) is None
+
+
+def test_an_address_with_a_look_alike_scheme_is_not_an_online_address():
+    for address in ("httpſ://github.com/acme/cakes.git", "ſsh://git@github.com/acme/cakes.git", "gıt://github.com/a/b"):
+        assert not online._is_online_address(address)
+        assert online._site_and_path(address) is None
 
 
 def test_a_branch_name_is_escaped_in_the_address(kept):
