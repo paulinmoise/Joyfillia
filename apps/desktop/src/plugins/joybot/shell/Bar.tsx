@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react'
 
+import { AccountIcon } from '../account/AccountIcon'
 import { useSpeaker } from '../conversations'
 import { AgentFace } from '../face'
 import { goTo } from '../hermes'
 import { todayLine } from '../home'
 import { t } from '../i18n'
+import { account } from '../i18n/en/account'
 import { roadmap } from '../i18n/en/roadmap'
 import { cn } from '../ui/cn'
 import {
@@ -31,6 +33,8 @@ const AI_ACCOUNTS = '/ai-accounts'
 const WELCOME = '/welcome'
 const MISSION = '/mission'
 const ROADMAP = '/roadmap'
+/** Your account (stage 7, phase 9). */
+const ACCOUNT = '/account'
 
 /** How wide the preview shows the page: the whole panel, or the width of a tablet or a phone. */
 export type PreviewSize = 'desktop' | 'phone' | 'tablet'
@@ -95,6 +99,9 @@ function useTitle(
 
     case ROADMAP:
       return { icon: tile(<IconGrid size={17} />), name: roadmap.title, note: roadmap.subtitle }
+
+    case ACCOUNT:
+      return { icon: tile(<AccountIcon size={17} />), name: account.title }
   }
 
   // Anything else in the place of the work is a conversation.

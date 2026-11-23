@@ -1270,4 +1270,32 @@ describe('hiring from the sidebar', () => {
     expect(row.textContent).not.toContain('Waiting for your Approval')
     expect(row.querySelector('[aria-label="Needs you"]')).toBeNull()
   })
+
+  // Stage 7, phase 9 (brief 098, send back 1): Your account.
+  it("opens Your account from the Owner's round picture at the foot, and marks it while it is open", () => {
+    staffNames.useCompany.mockReturnValue({ name: 'Moses & Co.', owner: 'Moses', ownerEmail: '' })
+    const view = render(<JoySidebar />)
+
+    const owner = screen.getByRole('button', { name: 'Your account' })
+
+    expect(owner.textContent).toContain('M')
+    expect(owner.textContent).toContain('Moses')
+    expect(owner.getAttribute('aria-current')).toBeNull()
+    fireEvent.click(owner)
+    expect(hermes.goTo).toHaveBeenCalledWith('/account')
+
+    hermes.useCurrentPath.mockReturnValue('/account')
+    view.rerender(<JoySidebar />)
+    expect(screen.getByRole('button', { name: 'Your account' }).getAttribute('aria-current')).toBe('page')
+  })
+
+  it('marks no Agent while Your account is on screen', () => {
+    hermes.useOpenConversationId.mockReturnValue('c-frank')
+    hermes.useAgents.mockReturnValue({ agents: [agent({ id: 'frank', name: 'Frank', chatSessionId: 'c-frank' })], reach: 'ready' })
+    hermes.useCurrentPath.mockReturnValue('/account')
+
+    render(<JoySidebar />)
+
+    expect(screen.getByText('Frank').closest('button')?.getAttribute('aria-current')).toBeNull()
+  })
 })

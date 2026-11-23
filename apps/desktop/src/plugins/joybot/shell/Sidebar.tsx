@@ -36,6 +36,7 @@ import {
 } from '../hermes'
 import { HireDialog } from '../hiring/HireDialog'
 import { t } from '../i18n'
+import { account } from '../i18n/en/account'
 import { roadmap as roadmapText } from '../i18n/en/roadmap'
 import { useInProgress } from '../roadmap/useRoadmap'
 import { AgentLookDialog } from '../screens/AgentLookDialog'
@@ -85,8 +86,10 @@ const APPROVALS = '/approvals'
 const SETTINGS = '/joybot-settings'
 const AI_ACCOUNTS = '/ai-accounts'
 const WELCOME = '/welcome'
+/** Your account (stage 7, phase 9), opened from the Owner's round picture at the foot. */
+const ACCOUNT = '/account'
 /** JoyBot's own pages. Anything else in the main area is a conversation. */
-const PAGES = [HOME, BRAIN, ROADMAP, APPROVALS, SETTINGS, AI_ACCOUNTS, WELCOME]
+const PAGES = [HOME, BRAIN, ROADMAP, APPROVALS, SETTINGS, AI_ACCOUNTS, WELCOME, ACCOUNT]
 /** A Workspace with no Agent yet still gets a colour: one of the characters', by its place in the list. */
 const TILE_TINTS: readonly MascotName[] = MASCOT_NAMES.filter(name => name !== 'stella' && name !== 'helper')
 
@@ -676,13 +679,22 @@ export default function JoySidebar() {
           </button>
         ) : (
           <div className="m-2 mt-0 flex shrink-0 items-center gap-2.5 rounded-group bg-white/45 px-2.5 py-2">
-            <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink text-small font-bold text-on-ink">
-              {(company?.owner || text.foot.owner).charAt(0).toUpperCase()}
-            </span>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-body leading-[19px] font-bold">{company?.owner || text.foot.owner}</span>
-              {company?.name && <span className="truncate text-caption text-ink-quiet">{company.name}</span>}
-            </span>
+            {/* The Owner's round picture and name open Your account (D1, JF-26). */}
+            <button
+              aria-current={path === ACCOUNT ? 'page' : undefined}
+              aria-label={account.title}
+              className={cn('-m-1 flex min-w-0 flex-1 items-center gap-2.5 rounded-tile p-1 text-left', path === ACCOUNT ? 'bg-ink/8' : 'hover:bg-ink/6')}
+              onClick={() => goTo(ACCOUNT)}
+              type="button"
+            >
+              <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink text-small font-bold text-on-ink">
+                {(company?.owner || text.foot.owner).charAt(0).toUpperCase()}
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-body leading-[19px] font-bold">{company?.owner || text.foot.owner}</span>
+                {company?.name && <span className="truncate text-caption text-ink-quiet">{company.name}</span>}
+              </span>
+            </button>
             <button
               aria-current={path === SETTINGS ? 'page' : undefined}
               aria-label={text.nav.settings}

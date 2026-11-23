@@ -56,7 +56,9 @@ once; the other layers are asked of the engine's loader (`launch_dotenv_keys`, `
 account, signs out (here, or everywhere) and deletes it. The account's token is kept only in the Vault,
 by the interface below (`AccountVault`, `account_vault()`), never in the store, a log, a file or an answer.
 The phases that call the service as the account (10, 12, 14b) use `Account.call(work)`: `work(client,
-token)` is one `Client` call; a `signed_out` answer forgets the token. No door returns the token.
+token)` is one `Client` call made with the account token; only a `401 signed_out` for a request that
+carried that token forgets it (`Problem.sent_with`, a fingerprint), and only while it is still the one
+kept. A credits token or a live ticket has its own path, never `Account.call`. No door returns the token.
 
 Stated plainly (the design): this defends against the network and the service, and against a writer of
 `.env`; it does not defend against a program that can write the add-on itself.
@@ -64,6 +66,7 @@ Stated plainly (the design): this defends against the network and the service, a
 
 from __future__ import annotations
 
+import hashlib
 import http.client
 import ipaddress
 import json
@@ -242,6 +245,14 @@ class Problem(Exception):
         self.code = code
         self.status = status
         self.extra = extra or {}
+        self.sent_with: str | None = None
+        """For a refusal the service answered: `fingerprint(token)` of the bearer token the request carried,
+        or `None` when it carried none. Never the token itself."""
+
+
+def fingerprint(token: str) -> str:
+    """A SHA-256 of a token, to tell which token a refusal was about without keeping the token."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 # ── the values the app hands ─────────────────────────────────────────────────
@@ -573,7 +584,11 @@ class Client:
             raise Problem("unreadable", UNREADABLE) from None
         except OSError:
             raise Problem("unreachable", UNREACHABLE) from None
-        return _answer(status, ctype, raw)
+        try:
+            return _answer(status, ctype, raw)
+        except Problem as refused:
+            refused.sent_with = fingerprint(token) if token is not None else None
+            raise
 
     # ── the account ──
     def code(self, email: str, *, computer_name: str | None = None) -> dict:
@@ -807,6 +822,12 @@ ACCOUNT_EMAIL = "joyfillia.account-email"
 """The Vault's name for the email the account was signed in with, kept beside its token."""
 
 VAULT_FAILED = "Joyfillia could not keep the sign-in safely, so you are not signed in."
+OLD_SIGN_IN_NOT_ENDED = ("Joyfillia could not end the sign-in already on this computer, so it did not sign in"
+                         " again. Try again.")
+
+_ACCOUNT_LOCK = threading.Lock()
+"""Held while the kept token is replaced or removed, so a check of which token is kept and its removal are
+one step in this process (the doors run on several threads)."""
 
 
 class AccountVault(Protocol):
@@ -949,21 +970,39 @@ class Account:
             return None
 
     def _forget(self) -> None:
-        self._vault.remove(ACCOUNT_TOKEN)
-        self._vault.remove(ACCOUNT_EMAIL)
+        with _ACCOUNT_LOCK:
+            self._vault.remove(ACCOUNT_TOKEN)
+            self._vault.remove(ACCOUNT_EMAIL)
 
-    def call(self, work):
-        """`work(client, token)`, one call of the client as the account. Without a sign-in nothing is sent
-        (`Problem("signed_out")`); when the service says `signed_out`, the token is forgotten here too."""
+    def _forget_if(self, token: str) -> None:
+        """Forgets the sign-in only while `token` is still the one kept: a sign-in made since stays."""
+        with _ACCOUNT_LOCK:
+            if self._vault.take(ACCOUNT_TOKEN) == token:
+                self._vault.remove(ACCOUNT_TOKEN)
+                self._vault.remove(ACCOUNT_EMAIL)
+
+    @staticmethod
+    def _ended(refused: Problem, token: str) -> bool:
+        """The service said this account token has ended: `401 signed_out`, for a request that carried it.
+        `signed_out` at any other status, or for another token (a credits token, a live ticket), is not."""
+        return refused.code == "signed_out" and refused.status == 401 and refused.sent_with == fingerprint(token)
+
+    def _with_token(self, work) -> tuple[str, Any]:
         token = self._token()
         if token is None:
             raise Problem("signed_out", sentence_for("signed_out"))
         try:
-            return work(self._client, token)
+            return token, work(self._client, token)
         except Problem as refused:
-            if refused.code == "signed_out":
-                self._forget()
+            if self._ended(refused, token):
+                self._forget_if(token)
             raise
+
+    def call(self, work):
+        """`work(client, token)`, one call of the client made with the account token. Without a sign-in
+        nothing is sent (`Problem("signed_out")`). Only a `401 signed_out` for a request that carried this
+        token forgets it here, and only while it is still the one kept."""
+        return self._with_token(work)[1]
 
     # ── signing in ──
 
@@ -984,8 +1023,22 @@ class Account:
         return self._sent_code(_readable_email(email))
 
     def sign_in(self, request_id: Any, code: Any) -> dict:
-        """Signs in with the code from the email; the token goes to the Vault. `{signed_in, email}`."""
+        """Signs in with the code from the email; the token goes to the Vault. `{signed_in, email}`.
+
+        A sign-in already kept here is ended on the service first (before the new code is used), so no
+        live token is left that nobody holds. When the service cannot end it, nothing changes:
+        `Problem("still_signed_in")`, the old sign-in kept, the new code unused. A new code that then fails
+        leaves this computer signed out. (The page offers Sign in only when signed out; this is the door's rule.)"""
         request_id, code = _readable_request_id(request_id), _readable_code(code)
+        old = self._token()
+        if old is not None:
+            # A sign-in already here is ended on the service first, so no live token is left that nobody holds.
+            try:
+                _done(self._client.sign_out(old, everywhere=False))
+            except Problem as refused:
+                if not self._ended(refused, old):
+                    raise Problem("still_signed_in", OLD_SIGN_IN_NOT_ENDED) from None
+            self._forget_if(old)
         answer = _object(self._client.sign_in(request_id, code, computer_id(self._store)))
         token, email = answer.get("account_token"), answer.get("email")
         if not isinstance(token, str) or not _ACCOUNT_TOKEN_SHAPE.fullmatch(token):
@@ -995,8 +1048,9 @@ class Account:
         except Problem:
             raise Problem("unreadable", UNREADABLE) from None
         try:
-            self._vault.keep(ACCOUNT_TOKEN, token)
-            self._vault.keep(ACCOUNT_EMAIL, email)
+            with _ACCOUNT_LOCK:
+                self._vault.keep(ACCOUNT_TOKEN, token)
+                self._vault.keep(ACCOUNT_EMAIL, email)
         except Exception:
             try:
                 self._forget()
@@ -1021,7 +1075,7 @@ class Account:
         try:
             answer = _object(self.call(lambda client, kept: client.account(kept)))
         except Problem as refused:
-            if refused.code == "signed_out":
+            if self._ended(refused, token):
                 shown.update(signed_in=False, email=None)
             else:
                 shown["sentence"] = str(refused)
@@ -1049,14 +1103,14 @@ class Account:
         try:
             _done(self._client.sign_out(token, everywhere=everywhere))
         except Problem as refused:
-            if refused.code == "signed_out":
-                self._forget()
+            if self._ended(refused, token):
+                self._forget_if(token)
                 return {"signed_in": False, "told_service": True}
             if everywhere:
                 raise
-            self._forget()
+            self._forget_if(token)
             return {"signed_in": False, "told_service": False}
-        self._forget()
+        self._forget_if(token)
         return {"signed_in": False, "told_service": True}
 
     # ── deleting the account ──
@@ -1073,8 +1127,9 @@ class Account:
     def delete(self, request_id: Any, code: Any) -> dict:
         """Deletes the account with the fresh code; the token is removed once the service said done."""
         request_id, code = _readable_request_id(request_id), _readable_code(code)
-        _done(self.call(lambda client, token: client.delete_account(token, request_id, code)))
-        self._forget()
+        token, answer = self._with_token(lambda client, kept: client.delete_account(kept, request_id, code))
+        _done(answer)
+        self._forget_if(token)
         return {"deleted": True}
 
 
