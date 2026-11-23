@@ -64,7 +64,14 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as written: owner modules, files and check unchanged (built under `joybot-engine/online/`). Where the plan is silent:
+
+1. **Signatures.** The stand-in signs with Ed25519 through the cryptography library already installed with the engine (ledger, 23 November 2026, no yes needed); everything else is the standard library. The signed shape (`{key_id, payload, signature}`, payload naming `purpose`, `key_id`, `serial`, `issued_at`, `expires_at`) and the purposes `pro`, `notice`, `store` are fixed in `v1.md`, for phase 2b to check.
+2. **Three addresses.** The stand-in listens on three loopback ports: the service, published copies, live visitors (design choice 9: a page never shares the service's address).
+3. **Calls the table implies but does not name**, added to the contract: `POST /v1/pro/replace-code` (a renewed code ends the old one), `POST /v1/credits/starter`, `GET /v1/share/plugins[/{id}]` (the receiving side), `POST /v1/payments/callback`, the reviewer's queue (`/v1/queue…`, `/queue`), and the broker's stand-in sign-in page. The models endpoint is `POST /v1/models/chat/completions`, the shape the engine already speaks to a provider.
+4. **Stricter, not looser:** a computer name with the shape of a web address (`evil.example`) is also left out of the email, since mail programs turn it into a link; a body field the contract does not list is refused, and `v1.md` carries the field list as a JSON block the add-on's tests can read.
+5. **A third computer asks first:** `409 two_computers` with the two names, then `move: true` moves Pro.
+6. **Against any address:** each test starts a fresh stand-in in a subprocess; another copy is reached with `JOYFILLIA_CONTRACT_URL` plus a harness file for what only a test may do (outbox, clock, keys, signed callbacks, stored data).
 
 ## Report
 
