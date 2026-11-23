@@ -126,7 +126,7 @@ def test_the_seventh_report_in_an_hour_waits_and_goes_when_the_hour_has_passed(s
     listed(store, mission, clock)
     for n in range(1, 7):
         claim(store, mission, f"t_{n}", clock)
-        reports.confirm(store, f"t_{n}")
+        reports.confirm(store, mission, f"t_{n}")
         clock.wait(minutes=5)
 
     with pytest.raises(reports.Refused, match="6 an hour"):
@@ -178,7 +178,7 @@ def test_a_report_is_sent_once_across_a_restart(store, clock, root):
     mission = a_team(store)
     listed(store, mission, clock)
     claim(store, mission, "t_1", clock)
-    reports.confirm(store, "t_1")
+    reports.confirm(store, mission, "t_1")
     store.close()
 
     again = store_part.BrainStore(root / "joybot")
@@ -205,7 +205,7 @@ def test_a_send_that_never_reached_the_box_is_given_back_and_one_not_confirmed_b
     mission = a_team(store)
     listed(store, mission, clock)
     claim(store, mission, "t_1", clock)
-    reports.give_back(store, "t_1")
+    reports.give_back(store, mission, "t_1")
     assert listed(store, mission, clock)["reports"][0]["state"] == "waiting"
     assert listed(store, mission, clock)["cap"]["used"] == 0
 
@@ -223,8 +223,8 @@ def test_only_a_report_being_sent_can_be_confirmed_or_given_back(store, clock):
     mission = a_team(store)
     listed(store, mission, clock)
 
-    assert reports.confirm(store, "t_1") is False
-    assert reports.give_back(store, "t_1") is False
+    assert reports.confirm(store, mission, "t_1") is False
+    assert reports.give_back(store, mission, "t_1") is False
 
 
 def test_a_claim_for_no_report_or_another_teams_report_is_refused(store, clock):
