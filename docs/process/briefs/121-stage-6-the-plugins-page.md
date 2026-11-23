@@ -80,7 +80,7 @@ The plan's phase 5b is the approach; no departure from its owner (`plugins/`), f
 - **Stubs 5a fills:** `openPlugin(id)` (does nothing) and `pluginsPaused()` (false). No channel carries the box's sandbox flag to the page yet, and adding one is outside my files. The page already acts on both.
 - **Strict reading:** a row the add-on gives that cannot be read whole is left out and counted ("N plugins could not be read…"), never shown half read; an unknown choice reads as "Not allowed". Text is only ever React text (a test feeds `<img onerror>` and `<script>`).
 - **Two questions:** it solves the page and the calls. The next change is easier: the shapes are read in one place, so a new door field is one edit; the hook and `cut` are shared, not copied.
-- **Checks (21 Nov 2026 session, `b25167bdf8`, Node 26.13.1 from nodejs.org in `/tmp`; `pnpm install --frozen-lockfile --ignore-scripts` 11 s):**
+- **Checks (23 Nov 2026, `b25167bdf8`, Node 26.13.1 from nodejs.org in `/tmp`; `pnpm install --frozen-lockfile --ignore-scripts` 11 s):**
   - `vitest run --project ui src/plugins/joybot` → `Test Files 125 passed (125)`, `Tests 1512 passed (1512)`. My 49 tests in 5 files; each failed first (no module / no route).
   - `pnpm run typecheck` → no output (passed). `pnpm run lint` → `0 errors, 381 warnings` (none in my files; `eslint` on them prints nothing).
   - Engine diff `git diff --stat v0.23.1 -- agent gateway …` → printed nothing.
