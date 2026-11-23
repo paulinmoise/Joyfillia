@@ -70,6 +70,14 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 
 | 056 | [The website, as files (stage 7, phase 15)](briefs/056-stage-7-the-website-as-files.md) | Opus 5.5, medium | cloud | thr_esty7pr8hu | running | three checks in the brief; the orchestrator reads every page | | |
 | 057 | [The Inbox's record (stage 5, phase 5)](briefs/057-stage-5-the-inbox-record.md) | Sonnet 5.5, high | cloud (the first add-on job there) | thr_5j3rm77jfc | running | two checks in the brief, run again here on Windows | | |
+| 058 | [The guard's new kinds: spending, deleting, installing (stage 5, phase 3)](briefs/058-stage-5-spending-deleting-installing.md) | Opus 5.5, high | cloud | (starting) | running | two checks in the brief, run again here on Windows; a review by another model | | |
+| 059 | [The guard around the notes and the skills (stage 4, phase 2)](briefs/059-stage-4-the-guard-around-notes-and-skills.md) | Opus 5.5, high | cloud | (starting) | running | two checks in the brief, run again here on Windows; a review by another model | | |
+| 060 | [The contract and the stand-in (stage 7, phase 1)](briefs/060-stage-7-the-contract-and-the-stand-in.md) | Opus 5.5, high | cloud | (starting) | running | two checks in the brief, run again here; a review by another model | | |
+| 061 | [Signatures, in one module (stage 7, phase 2b)](briefs/061-stage-7-signatures-in-one-module.md) | Opus 5.5, high | cloud | (starting) | running | two checks in the brief, run again here; a review by another model | | |
+| 062 | [Free's limits in the add-on (stage 7, phase 3a)](briefs/062-stage-7-free-limits-in-the-add-on.md) | Sonnet 5.5, high | cloud | (starting) | running | two checks in the brief, run again here | | |
+| 063 | [The key check (stage 7, phase 4)](briefs/063-stage-7-the-key-check.md) | Opus 5.5, high | cloud | (starting) | running | two checks in the brief, run again here; a review by another model | | |
+| 064 | [Light mode, in the add-on (stage 7, phase 6a)](briefs/064-stage-7-light-mode-in-the-add-on.md) | Sonnet 5.5, high | cloud | (starting) | running | two checks in the brief, run again here | | |
+| 065 | [The update settings behind the guard (stage 7, phase 7e)](briefs/065-stage-7-the-update-settings-behind-the-guard.md) | Opus 5.5, high | cloud | (starting) | running | two checks in the brief, run again here; a review by another model | | |
 
 ## Scheduled jobs
 
