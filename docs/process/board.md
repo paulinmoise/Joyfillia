@@ -102,6 +102,9 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 087 | [Review of 073: Ask for a review](briefs/087-review-of-073.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
 | 088 | [One signed format (stage 7)](briefs/088-stage-7-one-signed-format.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, run again on Windows; a security review by another model | | |
 | 089 | [Review of 078: the add-on's one client](briefs/089-review-of-078.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
+| 090 | [Review of 084: the key check finds accidents](briefs/090-review-of-084.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
+| 091 | [Review of 088: one signed format](briefs/091-review-of-088.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
+| 092 | [Re-check of 081: the Library's shelf](briefs/092-re-check-of-081.md) | Opus 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
 
 ## Scheduled jobs
 
