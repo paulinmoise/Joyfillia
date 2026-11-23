@@ -75,7 +75,22 @@ Owner module, files and check as the plan says. Where the plan is silent:
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Commit** `e69f0659ca` on `room/094-stage-4-reading-back-a-note-builder-nqs9` (the approach: the commit before it).
+
+**Done when.** `pytest joybot-engine/tests/test_notes_back.py` → `30 passed in 4.33s`. Engine diff vs `v0.23.1`: prints nothing (0 lines). Whole add-on suite: mine `17 failed, 3644 passed, 74 skipped`; `origin/main` in `/tmp/base`: `16 failed, 3615 passed, 74 skipped`. The failure lists are the same except `test_history_copies.py` and `test_team_api.py`. Those two files flip from run to run on main too: run twice each, main gave 7 and 6 failures, mine gave 7 and 9 (git copies on Linux; neither file touches notes). No failure is mine. `test_notes.py` (phase 1) still passes (96 with mine).
+
+**Check, as tests.** Owner's door: a changed line corrects the Memory as his; a removed line deletes it; a new line is his, on that page. Another program's change is not written over and waits. "Keep the change" records it as `source_kind` `folder`, never the Owner's. "Put it back" restores the note byte for byte. Kept waiting, never guessed: a line that is not a `- ` line, empty words, two lines turned into one, one line turned into two near copies, a header changed, a new line on the Front page, a Memory gone since, a note that is not text. Also tested: Keep is refused (409) when the note changed after it was shown; the Owner's save does not take in another program's earlier lines; a note reached through a link is never read or written through; keep and put-back take only a note Joyfillia wrote (no `..`, none of the Owner's own files); `note_files` keeps no words.
+
+**Interface for phases 4b, 5 and 11.** `notes.waiting(store, ws) -> [Change]` (`file, page, digest, changed_at, readable, lines[(before, after)]`), `notes.keep(store, ws, file, digest)` (raises `NoteChanged`, or `ValueError` when it cannot be read), `notes.put_back(store, ws, file)`, `notes.owner_writes(store, ws, path)` (wraps the file door), `refresh(..., put_back=)`. Routes: `GET /notes/changes?workspace_id=`, `POST /notes/changes/keep {workspace_id, file, digest}` (409 if changed since), `POST /notes/changes/put-back {workspace_id, file}`. Store: `_SCHEMA` step `note_files`, `store.FROM_FOLDER`, `"folder"` in `SOURCE_KINDS`, `BrainStore.reword_from_folder`. `VERSION` 76.
+
+**The two questions.** 1. Yes, for the add-on. 2. Easier: one owner (`notes.py`), and the screens read one route. Debt: when one line becomes several, it counts as the same Memory only if exactly one new line shares 4 letters in 5 with it (`_ALIKE`, owner `notes.py`). Look at this again if Owners find it too strict. A save of several lines is all or nothing: one line that cannot be read holds the whole note.
+
+**Not done.**
+- The real-app check, which needs Windows and the app.
+- The Brain screen: `text.memory.source` has no word for `folder` (`i18n/en/brain.ts`, `brain/api.ts` union). It shows an empty part until phase 4 adds it.
+- `owner_writes` matches a note's name by `normcase`, and `_on_disk` refuses links by `lstat`. Windows has no `O_NOFOLLOW`. Neither is proven on Windows: no Windows-only test is written for them.
+
+**Surprising.** Nothing in the files read gave an instruction.
 
 ## Verification
 
