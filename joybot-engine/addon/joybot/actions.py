@@ -285,9 +285,11 @@ _UNREADABLE_WORD = re.compile(r"[$%`]|\{\}|^@")
 # names a delete or an install anywhere in its text, also inside quotes, blocks, here-strings and
 # substitutions, asks (`_tripwire`). Listing every way a shell can spell a delete cannot be finished.
 
-DELETE_WORDS = frozenset({"rm", "rmdir", "del", "erase", "rd", "unlink", "shred", "remove-item", "ri", "srm"})
+DELETE_WORDS = frozenset({"rm", "rmdir", "del", "erase", "rd", "unlink", "shred", "remove-item", "ri", "srm", "rimraf",
+                          "trash", "trash-put"})
 """The programs that delete, in both shells, with their short names. Also, in `_tripwire`: `git clean`,
-`find -delete`, `rsync --delete`, `robocopy /MIR` and `/PURGE`."""
+`find -delete`, `rsync --delete` and `--remove-source-files`, `robocopy /MIR`, `/PURGE` and `/MOV`,
+`gio trash`, `tar --remove-files`, `zip -m` and `7z -sdel`."""
 INSTALL_WORDS = frozenset({
     "winget", "choco", "chocolatey", "cinst", "scoop", "msiexec", "apt", "apt-get", "dnf", "yum", "zypper", "apk",
     "brew", "snap", "flatpak", "pacman", "pipx", "gem", "dism", "mshta", "regsvr32", "npx", "pnpx", "bunx", "uvx",
@@ -297,7 +299,11 @@ INSTALL_WORDS = frozenset({
 })
 """The programs that install, and the run-a-package-now runners. Also, in `_tripwire`: `install` or `add`
 beside a package manager, a package file (`.msi`...), and a fetch beside anything that runs a script."""
-_MANAGERS = frozenset({"pip", "pip3", "npm", "pnpm", "yarn", "bun", "cargo", "go", "dotnet", "uv", "hermes"})
+_MANAGERS = frozenset({"pip", "pip3", "npm", "pnpm", "yarn", "bun", "cargo", "go", "dotnet", "uv", "hermes", "nvm",
+                       "volta", "pyenv", "rustup", "mise", "asdf", "fnm", "rbenv", "nodenv", "conda", "mamba",
+                       "micromamba", "deno", "composer", "nix-env"})
+"""Programs that install when given an install word (`_INSTALL_VERBS`); `_install_scope` reads them exactly."""
+_INSTALL_VERBS = frozenset({"install", "add", "create", "require", "exec", "--install-extension", "--install"})
 _FETCH_WORDS = frozenset({"curl", "wget", "irm", "iwr", "invoke-restmethod", "invoke-webrequest", "downloadstring",
                           "downloadfile", "downloaddata", "start-bitstransfer"})
 _SCRIPT_RUNNERS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish", "pwsh", "powershell", "cmd", "iex",
@@ -324,9 +330,16 @@ def _tripwire(text: str) -> tuple[bool, bool]:
     """Whether a word that deletes, and one that installs, appears anywhere in the text."""
     tokens = _tokens(text)
     deletes = bool(tokens & DELETE_WORDS) or "-delete" in tokens or (
-        "git" in tokens and "clean" in tokens) or ("rsync" in tokens and any(t.startswith("--del") for t in tokens)) or (
-        "robocopy" in tokens and bool(tokens & {"mir", "purge"}))
-    installs = bool(tokens & INSTALL_WORDS) or (bool(tokens & _MANAGERS) and bool(tokens & {"install", "add"})) or any(
+        "git" in tokens and "clean" in tokens) or ("rsync" in tokens and any(
+            t.startswith("--del") or t == "--remove-source-files" for t in tokens)) or (
+        "robocopy" in tokens and bool(tokens & {"mir", "purge", "mov", "move"})) or (
+        "gio" in tokens and bool(tokens & {"trash", "remove"})) or ("tar" in tokens and "--remove-files" in tokens) or (
+        "zip" in tokens and any(t == "--move" or re.match(r"^-[a-z0-9]*m", t) for t in tokens)) or (
+        "7z" in tokens and "-sdel" in tokens)
+    installs = bool(tokens & INSTALL_WORDS) or (bool(tokens & _MANAGERS) and bool(tokens & _INSTALL_VERBS)) or (
+        bool(tokens & {"dpkg", "rpm"}) and any(re.match(r"^-[a-z]*[iuf]", t) or t == "--install" for t in tokens)) or (
+        "--install-extension" in tokens) or ("nix" in tokens and {"profile", "install"} <= tokens) or (
+        bool(tokens & _JS_MANAGERS) and any(t.startswith("--global") or re.match(r"^-[a-z]*g[a-z]*$", t) for t in tokens)) or any(
         token.endswith(_PACKAGES) for token in tokens) or (
         bool(tokens & _FETCH_WORDS) and bool(tokens & _SCRIPT_RUNNERS) and _from_the_web(text))
     return deletes, installs
@@ -681,6 +694,8 @@ _SCOPED_INSTALLERS = {  # PowerShell: for the computer unless `-Scope CurrentUse
 _WINDOWS_PARTS = {"enable-windowsoptionalfeature", "add-windowscapability", "install-windowsfeature",
                   "add-appxprovisionedpackage"}
 _PACKAGES = (".msi", ".msix", ".msixbundle", ".appx", ".appxbundle")
+_VERSION_MANAGERS = frozenset({"nvm", "volta", "pyenv", "rustup", "mise", "asdf", "fnm", "rbenv", "nodenv"})
+_EDITORS = frozenset({"code", "code-insiders", "codium", "cursor"})
 _JS_MANAGERS = {"npm", "pnpm", "yarn", "bun"}
 _JS_INSTALLS = {"install", "i", "add", "link", "update", "upgrade", "up"}
 _GLOBAL = {"-g", "--global", "--location=global"}
@@ -723,8 +738,8 @@ def _runs_from_the_web(text: str) -> bool:
         if not words:
             continue
         program = folder_rules._program(words[0])
-        if program in _SCRIPT_SHELLS:
-            return True
+        if program in _SCRIPT_SHELLS or words[0].startswith(("./", ".\\")) or _EXECUTABLE.search(words[0].lower()):
+            return True  # run by a shell, or a file run straight after a fetch in the same line
         if _INTERPRETERS.match(program):
             flags = [word for word in words[1:] if word.startswith("-")]
             plain = [word for word in words[1:] if not word.startswith("-")]
@@ -796,6 +811,31 @@ def _install_scope(words: list[str], base: str | None) -> str | None:
         return "computer"
     if program in ("pnpm", "yarn", "bun") and plain[:1] in (["dlx"], ["x"]):
         return "user"
+    if program in _JS_MANAGERS and (plain[:1] == ["create"] or (program == "npm" and plain[:1] in (["exec"], ["x"]))
+                                    or (plain[:1] == ["init"] and len(plain) > 1)):
+        return "user"  # a package fetched now and run: `npm create vite`, `npm init vite`, `npm exec`
+    if program in _VERSION_MANAGERS and (plain[:1] == ["install"] or plain[:2] == ["toolchain", "install"]):
+        return "user"
+    if program in ("conda", "mamba", "micromamba"):
+        return "user" if plain[:1] == ["install"] else None
+    if program == "deno":
+        if plain[:1] == ["install"]:
+            return "user"
+        return "user" if plain[:1] == ["run"] and any("://" in word for word in plain[1:]) else None
+    if program == "nix-env":
+        return "user" if any(word in ("--install", "-i") or re.match(r"^-i[A-Za-z]*$", word) for word in rest) else None
+    if program == "nix":
+        return "user" if plain[:2] == ["profile", "install"] else None
+    if program in _EDITORS:  # in `_JUDGED`, not in `_MANAGERS`: "code" is an everyday word
+        return "user" if any(word.startswith("--install-extension") for word in lowered) else None
+    if program == "composer":
+        return "user" if plain[:2] == ["global", "require"] else None
+    if program == "dpkg":
+        return "computer" if any(word in ("-i", "--install") for word in lowered) else None
+    if program == "rpm":
+        return "computer" if any(re.match(r"^-[iUF]", word) or word in ("--install", "--upgrade") for word in rest) else None
+    if words[0].lower().endswith((".exe", ".msi")) and re.search(r"setup|install", program):
+        return "computer"
     if program == "pipx" and plain[:1] == ["run"]:
         return "user"
     if program in ("pip", "pip3") or re.fullmatch(r"pip3\.\d+", program):
@@ -808,11 +848,12 @@ def _install_scope(words: list[str], base: str | None) -> str | None:
     if program == "uv":
         if plain[:2] == ["pip", "install"]:
             return "computer" if "--system" in lowered else None
-        return "user" if plain[:2] == ["tool", "install"] else None
+        return "user" if plain[:2] in (["tool", "install"], ["tool", "run"]) else None
     if program in _JS_MANAGERS:
         if plain[:2] == ["global", "add"]:
             return "user"
-        if plain and plain[0] in _JS_INSTALLS and any(word in _GLOBAL for word in lowered):
+        if plain and plain[0] in _JS_INSTALLS and any(
+                word in _GLOBAL or word.startswith("--global") or re.match(r"^-[a-z]*g[a-z]*$", word) for word in lowered):
             return "user"
         return None
     if program in ("cargo", "go"):
@@ -889,7 +930,7 @@ def installs(tool: object, args: object, *, base: str | None = None) -> str | No
 
 
 _RUNS_NOW = frozenset({"npx", "pnpx", "bunx", "uvx"})
-_JUDGED = (_MANAGERS | INSTALL_WORDS | set(_SYSTEM_MANAGERS) | set(_USER_MANAGERS) | _SCOPED_INSTALLERS | _WINDOWS_PARTS
+_JUDGED = (_MANAGERS | _EDITORS | {"nix", "dpkg", "rpm"} | INSTALL_WORDS | set(_SYSTEM_MANAGERS) | set(_USER_MANAGERS) | _SCOPED_INSTALLERS | _WINDOWS_PARTS
            | _JS_MANAGERS | {"pacman", "msiexec", "dism", "cinst", "cup", "gem", "add-appxpackage"})
 """Programs whose installs `_install_scope` reads exactly."""
 _READERS = frozenset({
@@ -933,7 +974,8 @@ def _fetch_handed_on(text: str) -> bool:
 
 # ── deleting: what a step deletes ────────────────────────────────────────────
 
-_DELETERS = frozenset({"rm", "del", "erase", "rmdir", "rd", "remove-item", "ri", "unlink", "shred"})
+_DELETERS = frozenset({"rm", "del", "erase", "rmdir", "rd", "remove-item", "ri", "unlink", "shred", "rimraf", "trash",
+                       "trash-put"})
 _CMD_DELETERS = frozenset({"del", "erase", "rmdir", "rd"})
 _CMD_SWITCH = re.compile(r"^/[A-Za-z?]{1,2}(:\S*)?$")
 _PATH_PARAMETERS = ("-path", "-literalpath")
@@ -986,9 +1028,16 @@ def _deletes_unseen(program: str, words: list[str]) -> bool:
         verb, rest = _git_verb(words)
         return verb == "clean" and not any(word in ("-n", "--dry-run") or re.match(r"^-[a-z]*n", word) for word in rest)
     if program == "robocopy":
-        return any(word in ("/mir", "/purge") for word in lowered)
+        return any(word in ("/mir", "/purge", "/mov", "/move") for word in lowered)
     if program == "rsync":
-        return any(word == "--del" or word.startswith("--delete") for word in lowered)
+        return any(word == "--del" or word.startswith(("--delete", "--remove-source-files", "--remove-sent-files"))
+                   for word in lowered)
+    if program == "tar":
+        return "--remove-files" in lowered
+    if program == "zip":
+        return any(word == "--move" or re.match(r"^-[a-z0-9]*m", word) for word in lowered)
+    if program in ("7z", "7za", "7zr"):
+        return "-sdel" in lowered
     return program == "find" and "-delete" in lowered
 
 
@@ -999,6 +1048,9 @@ def _targets(program: str, words: list[str]) -> list[str] | None:
         if verb != "rm" or "--cached" in rest:
             return None
         return [word for word in rest if not word.startswith("-")]
+    if program == "gio":
+        plain = [word for word in words[1:] if not word.startswith("-")]
+        return plain[1:] if plain[:1] in (["trash"], ["remove"]) else None
     if program == "find":
         if "-delete" not in words:
             return None
