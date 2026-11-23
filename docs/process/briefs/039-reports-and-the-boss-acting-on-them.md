@@ -189,6 +189,23 @@ Setup (the env script, `pnpm install`) is done after the yes.
   - `useTeams`' own 5 s poll could move onto the watcher (tidy-up);
   - choices to check: `/teams` reads a missing `acts_by_itself` as on (the drawn default; the dialog sends it only when off); one report per team per look.
 
+### Send back 1 (review 076), 23 November 2026, commit `67b156f457`
+
+- **Fixed, each test seen failing first** (9 new pytest cases, 1 new vitest case, all red on `d9aab9081c`):
+  1. `give_back` keeps an unsure report unsure, with the Boss's claim time kept. It never goes by itself again and still counts in the 6 (new column `unsure`).
+  2. Each report gets its own fence: `~~~~ worker's words <16 random hex> ~~~~`, made at its first claim and kept. File names, the name and the job are put on one line. Tested with the reviewer's two-space and capital fence lines, and a file name holding new lines.
+  3. A report of a worker whose copy was thrown away or merged is not listed and its claim is refused.
+  4. A report's files are read once, when it is first kept (column `files`). The test counts one look over three listings and a claim.
+  5. `OwnerHeading` shows "a worker's report" only for a message holding a fence the add-on listed for a sent report (`fence` in `/teams/reports`). Limit: only while that team is at work; after the Mission ends, the heading is the Owner's again.
+- **Store step 16 changed in place** (not merged anywhere yet): three columns in `team_reports`, also added by `_NewColumn` for a store that made the table already.
+- **Tests changed:** two lines of this brief's own new tests counted the old fixed fence and now find the report's own fence (`test_team_reports.py`, `test_team_report_doors.py`). `OwnerHeadingReport.test.tsx` was rewritten for the rule.
+- **The edit of `SplitDialog.test.tsx:101`** was the orchestrator's ruling (23 November 2026): inverted in place, never deleted.
+- **Run:**
+  - pytest `test_team_reports`, `test_team_report_doors`, `test_store`, `test_task_folders`: `97 passed in 140.42s`.
+  - vitest `src/plugins/joybot`: `Test Files 88 passed (88)`, `Tests 1219 passed (1219)`.
+  - typecheck exit 0; lint `0 errors, 380 warnings`; the engine diff prints nothing.
+  - Not run: the full add-on suite and the app (the orchestrator's).
+
 ## Verification
 
 (The orchestrator writes this.)
