@@ -65,7 +65,13 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase 5b is the approach; no departure from its owner (`plugins/`), files or check. Where it is silent:
+
+- **Today's problem / next change:** the page has no screen and no calls. `plugins/api.ts` is the one place the shelf's six doors and their snake_case shapes are read (strictly: a plugin row it cannot read is left out and counted, never shown half-read); 5a (menu), 5c (sheet) and 7 (link) import it and `usePlugins`. Text from a manifest goes through one `cut()` (control and bidi characters removed, a length) and is only ever rendered as React text.
+- **The pause flag** has no channel to the page yet (the box holds it in the main process; adding one is outside my files). `api.ts` exports `pluginsPaused()` and `openPlugin(id)` as stubs (false, no-op) that 5a fills; the page already shows the line and disables Open when paused.
+- **Files beyond the list:** `plugins/usePlugins.ts` (the list as a query, shared with 5a's menu), `plugins/PluginsIcon.tsx` (the Bar's puzzle piece; 5a's button may reuse it), `i18n/en/plugins.ts`, and a three-line `/plugins` case in `shell/Bar.tsx` so the bar names the page (without it the bar calls it a conversation).
+- **The three-way choice** is a radio group of three buttons ("Allowed", "Asks first", "Not allowed"); the drawing of the page does not exist.
+- **Left to phase 7:** "Install from a link" and "Look for an update". "Copy to change it" copies into the open Workspace (or the one picked, as the Library does).
 
 ## Report
 
