@@ -144,7 +144,7 @@ test('commit builds retain exact provenance without entering an update channel',
 // running app reads release or not, the feed and the package identity from there only.
 test("Joyfillia's own builds stamp their release values; the engine's variants do not", () => {
   const source = buildStampPayload(baseStamp, {})
-  assert.deepEqual(source.joyfillia, { release: false, packageName: 'Joyfillia.JoyfilliaTest', publisher: 'CN=Joyfillia Test', feedBaseUrl: '' })
+  assert.deepEqual(source.joyfillia, { release: false, packageName: 'Joyfillia.JoyfilliaTest', publisher: 'CN=Joyfillia Test', feedBaseUrl: '', serviceUrl: '', publicKeys: null })
 
   const bundled = buildStampPayload(baseStamp, { HERMES_DESKTOP_VARIANT: 'bundled', JOYFILLIA_BUNDLED: '1' }, 'win32', { runtime })
   assert.equal(bundled.payload, 'bundled')

@@ -182,6 +182,27 @@ for (const flag of ['true', 'yes']) {
   else pass(`JOYFILLIA_RELEASE=${flag} fails`)
 }
 
+// 2e. The service address and the public keys a release hands its add-on (optional; without them
+//     it is offline): an address that is not a canonical https base, or keys signing.py could not
+//     read, fail the build. Stand-ins in memory only.
+{
+  const release = { JOYFILLIA_RELEASE: '1' }
+  const standIn = { publisher: 'CN=Check Stand-in Publisher', feedBaseUrl: 'https://feed.check.invalid/joyfillia' }
+  const key = Buffer.alloc(32, 1).toString('base64url')
+  const online = loadConfig(release, { ...standIn, serviceUrl: 'https://service.check.invalid', publicKeys: { pro: [{ id: 'pro-1', key }] } })
+  if (online.status !== 0) fail(`release with a service address and keys: the config did not load: ${online.stderr.trim().split('\n').slice(-2).join(' | ')}`)
+  else pass('release with a service address and public keys loads')
+  for (const [label, swap, sentence] of [
+    ['a plain-http service address', { serviceUrl: 'http://service.check.invalid' }, /service address/],
+    ['public keys signing.py could not read', { publicKeys: { pro: [{ id: 'pro-1', key: 'short' }] } }, /public keys/]
+  ]) {
+    const run = loadConfig(release, { ...standIn, ...swap })
+    if (run.status === 0) fail(`release with ${label}: the config loaded`)
+    else if (!sentence.test(run.stderr)) fail(`release with ${label}: failed for another reason: ${run.stderr.trim().split('\n').slice(-2).join(' | ')}`)
+    else pass(`release with ${label} fails`)
+  }
+}
+
 // 5. The main bundle: the scheme the running app registers, and the publisher.
 {
   let bundle = join(desktop, 'dist/electron-main.mjs')

@@ -15,6 +15,21 @@ interface JoyfilliaIdentity {
   readonly testName: string
   readonly testPublisher: string
   readonly feedBaseUrl: string
+  readonly serviceUrl: string
+  readonly publicKeys: Readonly<Record<string, readonly JoyfilliaPublicKey[]>> | null
+}
+
+/** A public half of a signing key, as signing.py reads it. */
+interface JoyfilliaPublicKey {
+  readonly id: string
+  readonly key: string
+}
+
+/** The public keys by purpose, in signing.py's shape. */
+interface JoyfilliaPublicKeys {
+  readonly pro: readonly JoyfilliaPublicKey[]
+  readonly notice: readonly JoyfilliaPublicKey[]
+  readonly store: readonly JoyfilliaPublicKey[]
 }
 
 interface JoyfilliaReleaseValues {
@@ -22,6 +37,10 @@ interface JoyfilliaReleaseValues {
   readonly packageName: string
   readonly publisher: string
   readonly feedBaseUrl: string
+  /** The online service's address; '' on a build that is offline. */
+  readonly serviceUrl: string
+  /** The public keys by purpose; null on a build that is offline. */
+  readonly publicKeys: JoyfilliaPublicKeys | null
 }
 
 declare const joyfilliaRelease: {

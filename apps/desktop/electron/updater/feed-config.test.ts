@@ -109,7 +109,7 @@ describe('Joyfillia: where an update may come from', () => {
 
   it('a release-stamped build ignores a feed setting in config.yaml and reads its stamp', (): void => {
     const release: JoyfilliaRelease = joyfilliaReleaseFromStamp(releaseStamp)
-    expect(release).toEqual(releaseStamp.joyfillia)
+    expect(release).toEqual({ ...releaseStamp.joyfillia, serviceUrl: '', publicKeys: null })
 
     for (const document of [
       'updates:\n  desktop_feed_base_url: http://127.0.0.1:8765/feed\n',
@@ -166,7 +166,67 @@ describe('Joyfillia: where an update may come from', () => {
       release: false,
       feedBaseUrl: '',
       packageName: 'Joyfillia.JoyfilliaTest',
-      publisher: 'CN=Joyfillia Test'
+      publisher: 'CN=Joyfillia Test',
+      serviceUrl: '',
+      publicKeys: null
     })
+  })
+
+  // JOYBOT: stage 7, 7a, last slice. The service address and the public keys by purpose, for the
+  // add-on's client. Optional: a release without them is offline. Read here and nowhere else.
+  const key: string = Buffer.alloc(32, 1).toString('base64url')
+  const keys = { pro: [{ id: 'pro-1', key }], notice: [], store: [] }
+  const onlineStamp = {
+    payload: 'bundled',
+    joyfillia: { ...releaseStamp.joyfillia, serviceUrl: 'https://service.joyfillia.example', publicKeys: keys }
+  }
+
+  it('reads the service address and the public keys of a release', (): void => {
+    const release: JoyfilliaRelease = joyfilliaReleaseFromStamp(onlineStamp)
+    expect(release.serviceUrl).toBe('https://service.joyfillia.example')
+    expect(release.publicKeys).toEqual(keys)
+    expect(joyfilliaReleaseFromStamp({ payload: 'bundled', joyfillia: { ...onlineStamp.joyfillia, publicKeys: { pro: keys.pro } } }).publicKeys).toEqual(keys)
+  })
+
+  it('a release without a service address or keys is offline', (): void => {
+    for (const stamp of [releaseStamp, { payload: 'bundled', joyfillia: { ...releaseStamp.joyfillia, serviceUrl: '', publicKeys: null } }]) {
+      const release: JoyfilliaRelease = joyfilliaReleaseFromStamp(stamp)
+      expect(release.release).toBe(true)
+      expect(release.feedBaseUrl).toBe(stampFeed)
+      expect(release.serviceUrl).toBe('')
+      expect(release.publicKeys).toBeNull()
+    }
+  })
+
+  it('a trial build reads a service on this computer, and a stamp naming any other plain-http service is a release with nothing', (): void => {
+    const trial = { ...testStamp.joyfillia, publicKeys: keys }
+    expect(joyfilliaReleaseFromStamp({ payload: 'bundled', joyfillia: { ...trial, serviceUrl: 'http://127.0.0.1:8700' } }).serviceUrl).toBe('http://127.0.0.1:8700')
+    const elsewhere: JoyfilliaRelease = joyfilliaReleaseFromStamp({ payload: 'bundled', joyfillia: { ...trial, serviceUrl: 'http://service.joyfillia.example' } })
+    expect(elsewhere.release).toBe(true)
+    expect(elsewhere.serviceUrl).toBe('')
+    expect(elsewhere.publicKeys).toBeNull()
+  })
+
+  it('a malformed service address or key list makes the stamp a release with nothing', (): void => {
+    for (const changed of [
+      { serviceUrl: 'http://service.joyfillia.example' },
+      { serviceUrl: 'https://u:p@service.joyfillia.example' },
+      { serviceUrl: 7 },
+      { publicKeys: [] },
+      { publicKeys: 'keys' },
+      { publicKeys: { licence: [] } },
+      { publicKeys: { pro: [{ id: 'pro-1' }] } },
+      { publicKeys: { pro: { id: 'pro-1', key } } }
+    ]) {
+      const release: JoyfilliaRelease = joyfilliaReleaseFromStamp({ payload: 'bundled', joyfillia: { ...onlineStamp.joyfillia, ...changed } })
+      expect(release, JSON.stringify(changed)).toEqual({
+        release: true,
+        feedBaseUrl: '',
+        packageName: 'Joyfillia.Joyfillia',
+        publisher: release.publisher,
+        serviceUrl: '',
+        publicKeys: null
+      })
+    }
   })
 })

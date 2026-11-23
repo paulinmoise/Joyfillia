@@ -65,3 +65,68 @@ test("the engine's variants are packaged as before, and never from a Joyfillia s
     assert.throws(() => checkJoyfilliaStamp(dir, { HERMES_DESKTOP_VARIANT: 'bundled' }, standIn), /Joyfillia build's, but the packaging step is making one of the engine's variants/)
   })
 })
+
+// JOYBOT: stage 7, 7a, last slice. The add-on's client needs the service's address and the public
+// keys by purpose (signing.py's shape). Both come from identity.cjs, like the feed; a release without
+// them is offline, and every other build carries neither.
+const KEY_A = Buffer.alloc(32, 1).toString('base64url')
+const KEY_B = Buffer.alloc(32, 2).toString('base64url')
+const keys = { pro: [{ id: 'pro-1', key: KEY_A }], notice: [{ id: 'notice-1', key: KEY_B }] }
+const online = { ...standIn, serviceUrl: 'https://service.check.invalid/api', publicKeys: keys }
+const RELEASE = { JOYFILLIA_RELEASE: '1' }
+
+test('a release carries the service address and the public keys by purpose; other builds carry neither', () => {
+  const release = joyfillia.releaseValues(RELEASE, online)
+  assert.equal(release.serviceUrl, 'https://service.check.invalid/api')
+  assert.deepEqual(release.publicKeys, { pro: [{ id: 'pro-1', key: KEY_A }], notice: [{ id: 'notice-1', key: KEY_B }], store: [] })
+
+  const offline = joyfillia.releaseValues(RELEASE, standIn)
+  assert.equal(offline.serviceUrl, '')
+  assert.equal(offline.publicKeys, null)
+
+  const trial = joyfillia.releaseValues({}, online)
+  assert.equal(trial.serviceUrl, '')
+  assert.equal(trial.publicKeys, null)
+  assert.equal(joyfillia.identity.serviceUrl, '')
+  assert.equal(joyfillia.identity.publicKeys, null)
+})
+
+test('a release refuses a service address that is not a canonical https base', () => {
+  for (const serviceUrl of ['http://service.check.invalid', 'https://u:p@service.check.invalid', 'https://service.check.invalid/?x=1', 'https://service.check.invalid/#x', 'not an address']) {
+    assert.throws(() => joyfillia.releaseValues(RELEASE, { ...online, serviceUrl }), /service address/)
+  }
+})
+
+test("a release refuses public keys signing.py could not read", () => {
+  const bad = [
+    [],
+    { pro: { id: 'pro-1', key: KEY_A } },
+    { licence: [{ id: 'x', key: KEY_A }] },
+    { pro: [{ id: 'has space', key: KEY_A }] },
+    { pro: [{ id: 'a'.repeat(65), key: KEY_A }] },
+    { pro: [{ id: 'pro-1', key: KEY_A }, { id: 'pro-1', key: KEY_B }] },
+    { pro: [{ id: 'pro-1', key: Buffer.alloc(31, 1).toString('base64url') }] },
+    { pro: [{ id: 'pro-1', key: `${KEY_A}=` }] },
+    { pro: [{ id: 'pro-1', key: Buffer.alloc(32, 1).toString('base64') + '+' }] },
+    { pro: [{ id: 'pro-1', key: 7 }] },
+    { pro: [{ id: 'pro-1', key: KEY_A }], store: [{ id: 'store-1', key: KEY_A }] }
+  ]
+  for (const publicKeys of bad) {
+    assert.throws(() => joyfillia.releaseValues(RELEASE, { ...online, publicKeys }), /public keys/, JSON.stringify(publicKeys))
+  }
+})
+
+test('the stamp and the packaging step must agree on the service address and the public keys', () => {
+  const block = joyfillia.releaseValues(RELEASE, online)
+  withStamp({ payload: 'bootstrap', joyfillia: block }, dir => checkJoyfilliaStamp(dir, RELEASE, online))
+  withStamp({ payload: 'bootstrap', joyfillia: { ...block, serviceUrl: 'https://other.check.invalid' } }, dir => {
+    assert.throws(() => checkJoyfilliaStamp(dir, RELEASE, online), /disagree on the service address/)
+  })
+  withStamp({ payload: 'bootstrap', joyfillia: { ...block, publicKeys: { ...block.publicKeys, store: [{ id: 's', key: KEY_A }] } } }, dir => {
+    assert.throws(() => checkJoyfilliaStamp(dir, RELEASE, online), /disagree on the public keys/)
+  })
+  const { serviceUrl: _s, publicKeys: _k, ...older } = block
+  withStamp({ payload: 'bootstrap', joyfillia: older }, dir => {
+    assert.throws(() => checkJoyfilliaStamp(dir, RELEASE, online), /disagree on the service address/)
+  })
+})

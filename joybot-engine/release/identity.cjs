@@ -35,28 +35,74 @@ const identity = Object.freeze({
   // The public feed a release reads its updates from: a canonical https
   // base. Empty until the Owner's download host exists; a release without
   // it fails.
-  feedBaseUrl: ''
+  feedBaseUrl: '',
+  // The online service a release's add-on talks to (a canonical https base),
+  // and the public halves of its signing keys by purpose, in signing.py's
+  // shape: { pro: [{ id, key }], notice: [...], store: [...] }, each key the
+  // base64url of a 32-byte public key. Both come from the same place as the
+  // feed and are optional: a release without them is offline. Only the public
+  // halves ever sit here.
+  serviceUrl: '',
+  /** @type {Readonly<Record<string, readonly { id: string, key: string }[]>> | null} */
+  publicKeys: null
 })
 
 /**
- * @typedef {{ release: boolean, packageName: string, publisher: string, feedBaseUrl: string }} ReleaseValues
+ * @typedef {{ id: string, key: string }} PublicKey
+ * @typedef {{ pro: PublicKey[], notice: PublicKey[], store: PublicKey[] }} PublicKeys
+ * @typedef {{ release: boolean, packageName: string, publisher: string, feedBaseUrl: string, serviceUrl: string, publicKeys: PublicKeys | null }} ReleaseValues
  */
 
-/** @param {string} raw @returns {string} */
-function canonicalFeed(raw) {
+/** @param {string} raw @param {string} what @returns {string} */
+function canonicalHttps(raw, what) {
   /** @type {URL} */
   let url
   try {
     url = new URL(raw)
   } catch {
-    throw new Error(`Joyfillia's release feed is not an address: ${raw}`)
+    throw new Error(`Joyfillia's release ${what} is not an address: ${raw}`)
   }
   const canonical = url.origin + url.pathname.replace(/\/+$/, '')
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || canonical !== raw.replace(/\/+$/, '')) {
-    throw new Error(`Joyfillia's release feed must be a canonical https base (got ${raw})`)
+    throw new Error(`Joyfillia's release ${what} must be a canonical https base (got ${raw})`)
   }
 
   return canonical
+}
+
+// signing.py's purposes and key ids. A key list it cannot fully read makes it
+// trust nothing, so a release with one fails here, at build, instead.
+const PURPOSES = Object.freeze(['pro', 'notice', 'store'])
+const KEY_ID = /^[A-Za-z0-9_-]{1,64}$/
+const KEYS_REFUSED = "Joyfillia's release public keys are not in signing.py's shape: { pro, notice, store }, each a list of { id, key }, a key the base64url of 32 bytes, an id used once in a purpose, a key under one purpose only."
+
+/** @param {unknown} handed @returns {PublicKeys} */
+function canonicalKeys(handed) {
+  if (!handed || typeof handed !== 'object' || Array.isArray(handed)) throw new Error(KEYS_REFUSED)
+  const given = /** @type {Record<string, unknown>} */ (handed)
+  if (Object.keys(given).some(purpose => !PURPOSES.includes(purpose))) throw new Error(KEYS_REFUSED)
+  /** @type {Map<string, string>} */
+  const seen = new Map()
+  /** @type {Record<string, PublicKey[]>} */
+  const out = {}
+  for (const purpose of PURPOSES) {
+    const entries = given[purpose] ?? []
+    if (!Array.isArray(entries)) throw new Error(KEYS_REFUSED)
+    /** @type {Set<string>} */
+    const ids = new Set()
+    out[purpose] = entries.map(/** @param {unknown} entry */ entry => {
+      const { id, key } = /** @type {{ id?: unknown, key?: unknown }} */ (entry && typeof entry === 'object' ? entry : {})
+      if (typeof id !== 'string' || typeof key !== 'string' || !KEY_ID.test(id) || ids.has(id)) throw new Error(KEYS_REFUSED)
+      const raw = Buffer.from(key, 'base64url')
+      if (raw.length !== 32 || raw.toString('base64url') !== key || (seen.get(key) ?? purpose) !== purpose) throw new Error(KEYS_REFUSED)
+      ids.add(id)
+      seen.set(key, purpose)
+
+      return { id, key }
+    })
+  }
+
+  return /** @type {PublicKeys} */ (out)
 }
 
 /**
@@ -71,7 +117,7 @@ function releaseValues(env, values = identity) {
     throw new Error(`JOYFILLIA_RELEASE must be 1 for a release, or unset; it is "${flag}".`)
   }
   if (flag !== '1') {
-    return Object.freeze({ release: false, packageName: values.testName, publisher: values.testPublisher, feedBaseUrl: '' })
+    return Object.freeze({ release: false, packageName: values.testName, publisher: values.testPublisher, feedBaseUrl: '', serviceUrl: '', publicKeys: null })
   }
   if (!values.publisher || values.publisher === PLACEHOLDER_PUBLISHER) {
     throw new Error("A Joyfillia release build cannot be made: identity.cjs still holds the placeholder Publisher. The real one comes from the Owner's signing identity.")
@@ -84,7 +130,9 @@ function releaseValues(env, values = identity) {
     release: true,
     packageName: values.releaseName,
     publisher: values.publisher,
-    feedBaseUrl: canonicalFeed(values.feedBaseUrl)
+    feedBaseUrl: canonicalHttps(values.feedBaseUrl, 'feed'),
+    serviceUrl: values.serviceUrl ? canonicalHttps(values.serviceUrl, 'service address') : '',
+    publicKeys: values.publicKeys === null || values.publicKeys === undefined ? null : canonicalKeys(values.publicKeys)
   })
 }
 
@@ -124,7 +172,14 @@ function isJoyfilliaBuild(env, channelRequest) {
 }
 
 /** @type {Readonly<Record<keyof ReleaseValues, string>>} */
-const FIELD_NAMES = Object.freeze({ release: 'release', packageName: 'package Name', publisher: 'Publisher', feedBaseUrl: 'feed address' })
+const FIELD_NAMES = Object.freeze({
+  release: 'release',
+  packageName: 'package Name',
+  publisher: 'Publisher',
+  feedBaseUrl: 'feed address',
+  serviceUrl: 'service address',
+  publicKeys: 'public keys'
+})
 
 /**
  * Throws, with a plain sentence, unless the install stamp the build step wrote
@@ -160,7 +215,7 @@ function assertStampAgrees(stamp, env, channelRequest, values = identity) {
       : 'The install stamp says this build is a release, but the packaging step is not making one. Run the build and the packaging with the same JOYFILLIA_RELEASE.')
   }
   for (const key of /** @type {(keyof ReleaseValues)[]} */ (Object.keys(FIELD_NAMES))) {
-    if (block[key] !== expected[key]) {
+    if (JSON.stringify(block[key]) !== JSON.stringify(expected[key])) {
       throw new Error(`The install stamp and the packaging step disagree on the ${FIELD_NAMES[key]}. Run the build and the packaging with the same settings.`)
     }
   }
