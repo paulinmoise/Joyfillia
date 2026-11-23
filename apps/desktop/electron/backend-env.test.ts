@@ -354,7 +354,7 @@ test('a non-release build hands its own values, else the developer\'s for the st
   })
 })
 
-test('only a missing stamp is non-release; any stamp is a release with nothing until 074 reads the block', () => {
+test('the release comes from the stamp through its one reader: no stamp is non-release, no block is offline', () => {
   assert.deepEqual(joyfilliaOnlineReleaseFromStamp(null), { release: false, serviceUrl: '', publicKeys: null })
   assert.deepEqual(joyfilliaOnlineReleaseFromStamp(undefined), { release: false, serviceUrl: '', publicKeys: null })
 
@@ -365,6 +365,26 @@ test('only a missing stamp is non-release; any stamp is a release with nothing u
   ]) {
     assert.deepEqual(joyfilliaOnlineReleaseFromStamp(stamp), { release: true, serviceUrl: '', publicKeys: null })
   }
+
+  // A stamped non-release (trial) build: its block's own service address on this computer, and its keys.
+  const trial = {
+    schemaVersion: 1,
+    joyfillia: {
+      release: false,
+      feedBaseUrl: '',
+      packageName: 'Joyfillia.Test',
+      publisher: 'CN=Test',
+      serviceUrl: 'http://127.0.0.1:8700',
+      publicKeys: PUBLIC_KEYS
+    }
+  }
+
+  const read = joyfilliaOnlineReleaseFromStamp(trial)
+
+  assert.equal(read.release, false)
+  assert.match(read.serviceUrl, /^http:\/\/127\.0\.0\.1:8700\/?$/)
+  assert.deepEqual(read.publicKeys, PUBLIC_KEYS)
+  assert.equal(joyfilliaOnlineEnv(read, SHELL, '1.0.0-test.1').JOYFILLIA_PUBLIC_KEYS, JSON.stringify(PUBLIC_KEYS))
 })
 
 test('the backend env carries the release values over any the shell had', () => {

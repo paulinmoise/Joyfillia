@@ -4,6 +4,7 @@ import path from 'node:path'
 
 import { resolveDesktopHermesHome } from './data-paths'
 import { INSTALL_STAMP } from './install-stamp'
+import { type JoyfilliaRelease, joyfilliaReleaseFromStamp } from './updater/feed-config'
 
 // macOS apps launched from Finder/Dock inherit only /usr/bin:/bin:/usr/sbin:/sbin,
 // which misses Homebrew and user-installed CLI tools (codex, git credential
@@ -222,27 +223,15 @@ function storeFirstPath(
 // four, so none is left to the surrounding environment.
 //
 // The stamp's `joyfillia` block has one reader, feed-config.ts's joyfilliaReleaseFromStamp (brief 074),
-// which also owns its writer. `JoyfilliaOnlineRelease` is the shape that reader gives once it carries
-// `serviceUrl` and `publicKeys`; until then nothing here reads the block (joyfilliaOnlineReleaseFromStamp,
-// below): no stamp is non-release, and every stamp is a release with nothing in it, so the add-on's online
-// service stays off in any packaged build. At the merge with 074 its body becomes a call to that reader.
-export interface JoyfilliaOnlineRelease {
-  release: boolean
-  /** The service's address; empty when the build has none. */
-  serviceUrl: string
-  /** The public keys by purpose, in signing.py's shape; null when the build has none. */
-  publicKeys: Readonly<Record<string, unknown>> | null
-}
-
-const ONLINE_OFF: JoyfilliaOnlineRelease = Object.freeze({ release: true, serviceUrl: '', publicKeys: null })
+// which also owns its writer and what a well-formed block is. Here it is only asked: no stamp is
+// non-release; a stamp with no block, or one that is not well-formed, is a release with nothing in it, so
+// the add-on's online service stays off.
+export type JoyfilliaOnlineRelease = Pick<JoyfilliaRelease, 'publicKeys' | 'release' | 'serviceUrl'>
 
 function joyfilliaOnlineReleaseFromStamp(stamp: unknown): JoyfilliaOnlineRelease {
-  if (stamp === null || stamp === undefined) {
-    return { release: false, serviceUrl: '', publicKeys: null }
-  }
+  const { release, serviceUrl, publicKeys } = joyfilliaReleaseFromStamp(stamp)
 
-  // A stamp with no block, or with one no reader here can read yet, is a release with nothing (offline).
-  return { ...ONLINE_OFF }
+  return { release, serviceUrl, publicKeys }
 }
 
 let joyfilliaAppVersion = ''
