@@ -1,0 +1,56 @@
+# 129: the hidden save and the guard's command reader on Windows: 14 tests fail (briefs 085 and 108)
+
+You are a worker. Your rules are `.claude/agents/builder.md` and "Rules for every thread" in `CLAUDE.md`. This file is the whole job.
+
+- **Tier:** 3. The guard, and the copy of unsaved work kept before an Agent's command
+- **Way of working:** goal-based, 6 rounds at most; one log line per round in the Report. Stop when the bar is met, when two rounds bring no progress, or when a decision is needed
+- **Runs on:** Opus 5.5 (`claude-opus-5-5`), high effort, local, its own worktree
+- **Base:** the branch `origin/room/108-the-hidden-save-holds-builder-opus-h-8t4p` (head `b86fcc1ecd`). Make your own branch from it; push that branch; never `main`
+
+## Goal
+
+Briefs 085 and 108 were built and reviewed on Linux (three reviews, the last a pass). Joined with `main` and run on this Windows computer on 24 November, the add-on's suite gave 14 failures, all in their tests, and one test ran for over 40 minutes. Find the cause of each on Windows, fix the code where the code is wrong for Windows, and fix a test only where the test asks for something no Windows computer can do; say which is which and why.
+
+The failures (`& $env:__HERMES_TEST_PYTHON -m pytest <file> -q -p no:cacheprovider`):
+
+- `test_guard_actions.py`: `test_the_wall_that_fails_asks_and_what_fails_is_noted`, `test_the_wall_says_when_its_budget_ended_early_once_per_workspace`, `test_send_back_1_the_note_counts_the_folders_of_packages_left_out`, `test_send_back_2_the_reviewers_three_inputs_at_8_kb_take_under_half_a_second` (three cases), `test_108b_a_versions_wall_that_fails_is_refused_where_nobody_can_answer` (two cases), `test_108b_without_a_history_dependency_folders_do_not_ask_but_a_secret_in_one_does`
+- `test_history_unsaved.py`: `test_a_hundred_thousand_new_files_do_not_keep_a_small_one_out` ("the hidden save never finished", line 333), `test_the_oldest_of_three_thousand_files_is_kept_when_the_others_were_all_touched`, `test_108_at_most_twenty_nested_repositories_are_held_and_the_rest_are_named`, `test_108_three_hundred_thousand_new_files_ask_once_then_a_later_step_finds_them_all_held` (over 40 minutes: `git update-index --stdin` on 300 000 new files)
+- `test_versions.py`: `test_the_wall_stops_at_its_budget_of_cpu_time_and_says_so` (line 213)
+
+## Read first
+
+- `diagnosing-bugs` (the skill): reproduce each failure first, one at a time, and write the exact output
+- `docs/decisions/ledger.md`: the rulings of 23 and 24 November 2026 on the guard ("a net, not a wall"; "the wall is a hidden save by git"; the one of 24 November on briefs 108 and 114)
+- `docs/process/briefs/085-*.md` and `108-*.md` on the base branch: the Reports, and the list each left "for Windows"
+- `joybot-engine/addon/joybot/history.py`, `versions.py`, `actions.py`, `guard.py`
+
+## What matters most
+
+The Owner's computer is Windows. A hidden save that takes minutes there is not a slow test, it is a slow product: every Agent's command that changes something waits for it or asks. So measure on this computer and write the numbers in the Report: the first hidden save and a later one for folders of 1 000, 20 000, 100 000 and 300 000 small files, and say where the time goes (git's object writes, the antivirus, the index). The bar from the reviews is: a step never waits more than 5 seconds (then the save goes on in the background and the step asks once), a later step in an unchanged folder is fast, nothing raises, nothing is let through unasked. If a save of an ordinary folder (20 000 files) cannot finish in the background within a few minutes on Windows, say so plainly and propose the change to the design (for example: a size at which the hidden save leaves the bulk out and names it, as it already does for files over 50 MB); do not build a new design without my yes.
+
+A test that needs more than 2 minutes on this computer cannot stay in the everyday suite. For such a test: keep the rule proved in the everyday suite at a size that runs here in seconds (the limit set small by the test, as `test_108_a_save_that_goes_on_after_the_limit...` already does), and keep the large size as a test that runs only when `JOYFILLIA_SLOW_TESTS=1` is set, with a reason in its skip. Nothing else is skipped, deleted or loosened.
+
+## Set-up
+
+- In your worktree: `. $env:TEMP\joyfillia-worker-env.ps1 | Out-Null` (never print that file), `$env:PATH = "C:\Program Files\Git\bin;" + $env:PATH`, `. .\activate.ps1 *> $null`. Python tests: `& $env:__HERMES_TEST_PYTHON -m pytest <files> -q -p no:cacheprovider`. Ruff: `& $env:__HERMES_TEST_PYTHON -m ruff check joybot-engine`.
+- One test run at a time on this computer; never the whole add-on suite (I run it). Another worker may be running tests: if your timings jump, say so and measure again.
+- Never start the app or touch the gateway. Never read, copy or print the data folder; its path is never written in the repository. Never edit the engine's folders. No new dependency. Never `--no-verify`. Kill only your own processes, by PID.
+- A test must never print a key or a token.
+
+## Done when
+
+- Each of the 14 passes on this computer, three runs in a row, and `test_guard_actions.py`, `test_history_unsaved.py`, `test_history*.py`, `test_versions.py`, `test_folder*.py`, `test_guard*.py` together finish in under 10 minutes with nothing failing that passes on `origin/main`.
+- `ruff check joybot-engine` clean; `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` prints nothing.
+- The Report gives: per failure, the cause in one line and whether code or test changed; the table of timings; what you propose if the bar cannot be met; VERSION (main's plus one after merging `origin/main`).
+
+## Not in scope
+
+New features, the screens, the engine's folders, the real app.
+
+## Report
+
+(The worker writes this.)
+
+## Verification
+
+(The orchestrator writes this.)
