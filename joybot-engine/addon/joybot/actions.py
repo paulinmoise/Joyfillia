@@ -19,10 +19,12 @@ each raises the spending card made here (`spending`), which nobody can switch of
 
 from __future__ import annotations
 
+import fnmatch
 import glob
 import hashlib
 import os
 import re
+import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -264,6 +266,144 @@ def _command(args: Mapping) -> str:
 _UNREADABLE_WORD = re.compile(r"[$%`]|\{\}|^@")
 
 
+# ── the tripwire, and what counts as a simple command ────────────────────────
+# A command is judged exactly only when all of it is understood (`_simple`). Any other command that
+# names a delete or an install anywhere in its text, also inside quotes, blocks, here-strings and
+# substitutions, asks (`_tripwire`). Listing every way a shell can spell a delete cannot be finished.
+
+DELETE_WORDS = frozenset({"rm", "rmdir", "del", "erase", "rd", "unlink", "shred", "remove-item", "ri", "srm"})
+"""The programs that delete, in both shells, with their short names. Also, in `_tripwire`: `git clean`,
+`find -delete`, `rsync --delete`, `robocopy /MIR` and `/PURGE`."""
+INSTALL_WORDS = frozenset({
+    "winget", "choco", "chocolatey", "cinst", "scoop", "msiexec", "apt", "apt-get", "dnf", "yum", "zypper", "apk",
+    "brew", "snap", "flatpak", "pacman", "pipx", "gem", "dism", "mshta", "regsvr32", "npx", "pnpx", "bunx", "uvx",
+    "dlx", "install-module", "install-package", "install-script", "install-psresource", "install-packageprovider",
+    "add-appxpackage", "add-appxprovisionedpackage", "enable-windowsoptionalfeature", "add-windowscapability",
+    "install-windowsfeature",
+})
+"""The programs that install, and the run-a-package-now runners. Also, in `_tripwire`: `install` or `add`
+beside a package manager, a package file (`.msi`...), and a fetch beside anything that runs a script."""
+_MANAGERS = frozenset({"pip", "pip3", "npm", "pnpm", "yarn", "bun", "cargo", "go", "dotnet", "uv", "hermes"})
+_FETCH_WORDS = frozenset({"curl", "wget", "irm", "iwr", "invoke-restmethod", "invoke-webrequest", "downloadstring",
+                          "downloadfile", "downloaddata", "start-bitstransfer"})
+_SCRIPT_RUNNERS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish", "pwsh", "powershell", "cmd", "iex",
+                             "invoke-expression", "invoke-command", "icm", "scriptblock", "eval", "source", "busybox",
+                             "python", "python3", "py", "node", "nodejs", "perl", "ruby", "php", "deno", "bun", "lua",
+                             "rscript", "mshta", "wscript", "cscript"})
+_CONTINUATION = re.compile(r"[\\`^]\r?\n")
+_ESCAPES = re.compile(r"[\\'\"`^]")
+_EXECUTABLE = re.compile(r"\.(exe|cmd|bat|ps1|com)$")
+
+
+def _tokens(text: str) -> set[str]:
+    """Every word of a text, line continuations undone, read both with escapes and quotes taken out
+    (`r\\m`, `r''m`, `` r`m `` are `rm`) and with them as breaks (`C:\\tools\\rm.exe` holds `rm`)."""
+    text = _CONTINUATION.sub("", text).lower()
+    found: set[str] = set()
+    for variant in (_ESCAPES.sub("", text), _ESCAPES.sub(" ", text)):
+        for token in re.findall(r"[a-z0-9_.\-]+", variant):
+            found |= {token, _EXECUTABLE.sub("", token), token.strip(".")}
+    return found
+
+
+def _tripwire(text: str) -> tuple[bool, bool]:
+    """Whether a word that deletes, and one that installs, appears anywhere in the text."""
+    tokens = _tokens(text)
+    deletes = bool(tokens & DELETE_WORDS) or "-delete" in tokens or (
+        "git" in tokens and "clean" in tokens) or ("rsync" in tokens and any(t.startswith("--del") for t in tokens)) or (
+        "robocopy" in tokens and bool(tokens & {"mir", "purge"}))
+    installs = bool(tokens & INSTALL_WORDS) or (bool(tokens & _MANAGERS) and bool(tokens & {"install", "add"})) or any(
+        token.endswith(_PACKAGES) for token in tokens) or (bool(tokens & _FETCH_WORDS) and bool(tokens & _SCRIPT_RUNNERS))
+    return deletes, installs
+
+
+_KEYWORDS = frozenset({
+    "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "function", "select",
+    "foreach", "foreach-object", "%", "where-object", "?", "!", ".", "source", "eval", "invoke-command", "icm",
+    "invoke-expression", "iex", "start-job", "trap", "try", "catch", "finally", "switch", "param", "begin", "process",
+    "end", "coproc", "{", "}", "[[",
+})
+"""First words that open a block, run a string, or run in the current shell: never a simple command."""
+_NOT_SIMPLE_TEXT = re.compile(r"\$|`|<<|<\(|>\(|@['\"(]|%[A-Za-z_]\w*%")
+_SIMPLE_JOINS = frozenset({"", ";", "\n", "&&", "||", "|"})
+_TILDE_KNOWN = re.compile(r"^~([\\/]|$)")
+
+
+def _unquoted(text: str) -> str:
+    """The text with what is inside quotes blanked."""
+    out, quote = [], ""
+    for ch in text:
+        if quote:
+            quote = "" if ch == quote else quote
+            out.append(" ")
+        elif ch in "'\"":
+            quote = ch
+            out.append(" ")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _simple(text: str, depth: int = 0) -> bool:
+    """Whether every part of a command line is understood: plain commands joined by `;`, `&&`, `||` or a
+    pipe; no block, no `eval`, no substitution or variable, no here-string, no shell reading a script
+    from a pipe or a here-string, no nested shell deeper than read, no tilde form not expanded, no
+    escape that hides a program's name, and every working-folder option read."""
+    if depth > folder_rules._MAX_DEPTH or _CONTINUATION.search(text) or _NOT_SIMPLE_TEXT.search(text):
+        return False
+    text = folder_rules._PARENTHESISED.sub(r" \1 ", text)
+    if any(mark in _unquoted(text) for mark in "{}()"):
+        return False
+    for piece, before, _parens in _segments(text, keep_empty=True):
+        if before not in _SIMPLE_JOINS:
+            return False
+        for words in folder_rules._command_words(piece):
+            command = folder_rules._looked_through(words)
+            plain = [word for word in words if not folder_rules._GIT_PLACE.match(word) and not _assignment(word)]
+            if plain and folder_rules._program(plain[0]) in _KEYWORDS:
+                return False
+            if any(word.startswith("~") and not _TILDE_KNOWN.match(word) for word in words):
+                return False
+            if not command.words:
+                continue
+            first = command.words[0]
+            program = folder_rules._program(first)
+            unescaped = folder_rules._program(first.replace("\\", ""))
+            if "\\" in first and unescaped != program and unescaped in (
+                    DELETE_WORDS | INSTALL_WORDS | sends._SHELLS | _KEYWORDS | _MANAGERS):
+                return False  # `r\\m`: an escape that hides a program's name, not a Windows folder
+            if program in _KEYWORDS:
+                return False
+            if program in sends._SHELLS:
+                inner = sends._shell_command(program, command.words)
+                if inner is None:
+                    return False
+                if not inner:
+                    loose = [word for word in command.words[1:] if not word.startswith(("-", "/"))]
+                    if not loose:
+                        return False  # it reads its script from what it is fed
+                elif not _simple(inner, depth + 1):
+                    return False
+            if program == "git" and any(
+                    word in ("--work-tree", "--git-dir", "--exec-path") or word.startswith(("--work-tree=", "--git-dir="))
+                    or "alias." in word.lower() for word in command.words[1:]):
+                return False
+            if words and folder_rules._program(words[0]) == "env" and any(
+                    word in ("-S", "--split-string") or word.startswith("--split-string=") for word in words):
+                return False
+    return True
+
+
+def _assignment(word: str) -> bool:
+    return bool(re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", word))
+
+
+def _untold(text: str) -> str:
+    """A command not fully understood, as it is named on the card."""
+    line = " ".join(text.split())
+    return line if len(line) <= 200 else line[:199] + "…"
+
+
 # ── installing ───────────────────────────────────────────────────────────────
 
 _SYSTEM_MANAGERS = {
@@ -277,7 +417,7 @@ _SYSTEM_MANAGERS = {
     "snap": {"install", "refresh"}, "flatpak": {"install", "update"},
 }
 _SYSTEM_ALONE = {"cinst": "computer", "cup": "computer"}
-_USER_MANAGERS = {"scoop": {"install", "update"}, "pipx": {"install", "inject", "upgrade", "reinstall"}}
+_USER_MANAGERS = {"scoop": {"install", "update"}, "pipx": {"install", "inject", "upgrade", "reinstall", "run"}}
 _SCOPED_INSTALLERS = {  # PowerShell: for the computer unless `-Scope CurrentUser`
     "install-module", "install-package", "install-script", "install-psresource", "install-packageprovider",
 }
@@ -379,6 +519,12 @@ def _install_scope(words: list[str], base: str | None) -> str | None:
         return "computer"
     if program == "add-appxpackage":
         return "user"
+    if program in ("mshta", "regsvr32"):
+        return "computer"
+    if program in ("pnpm", "yarn", "bun") and plain[:1] in (["dlx"], ["x"]):
+        return "user"
+    if program == "pipx" and plain[:1] == ["run"]:
+        return "user"
     if program in ("pip", "pip3") or re.fullmatch(r"pip3\.\d+", program):
         return _pip(rest, words[0], base)
     if program in ("python", "python3", "py") or re.fullmatch(r"python3\.\d+", program):
@@ -443,14 +589,66 @@ def installs(tool: object, args: object, *, base: str | None = None) -> str | No
     text = _command(readable)
     if not text:
         return None
-    if _runs_from_the_web(text):
+    if not _simple(text):
+        # Not all of it is understood: an install named anywhere in it asks.
+        return "computer" if _tripwire(text)[1] else None
+    if _runs_from_the_web(text) or _fetch_handed_on(text):
         return "computer"
+    for piece, _before, _parens in _segments(text):
+        for raw in folder_rules._command_words(piece):
+            if _runs_now(raw):
+                return "user"
     for command in folder_rules._commands(text):
         if command.words:
             scope = _install_scope(command.words, base)
             if scope:
                 return scope
+            program = folder_rules._program(command.words[0])
+            known = program in _HARMLESS or program in _JUDGED or bool(_INTERPRETERS.match(program))
+            if not known and _tripwire(" ".join(command.words[1:]))[1]:
+                return "computer"  # a program not known runs an install it is handed
     return None
+
+
+_RUNS_NOW = frozenset({"npx", "pnpx", "bunx", "uvx"})
+_JUDGED = (_MANAGERS | INSTALL_WORDS | set(_SYSTEM_MANAGERS) | set(_USER_MANAGERS) | _SCOPED_INSTALLERS | _WINDOWS_PARTS
+           | _JS_MANAGERS | {"pacman", "msiexec", "dism", "cinst", "cup", "gem", "add-appxpackage"})
+"""Programs whose installs `_install_scope` reads exactly."""
+_READERS = frozenset({
+    "less", "more", "head", "tail", "cat", "grep", "egrep", "fgrep", "rg", "findstr", "select-string", "sls", "jq",
+    "json_pp", "convertfrom-json", "out-host", "out-string", "out-null", "sort", "wc",
+})
+"""What a fetch may be piped into without counting as running it: a pager, a search, a JSON printer."""
+
+
+def _runs_now(raw: list[str]) -> bool:
+    """`npx`, `pnpx`, `bunx`, `uvx`: fetch a package and run it at once (`outside` looks past them)."""
+    for word in raw:
+        if _assignment(word) or word.startswith("-"):
+            continue
+        program = folder_rules._program(word)
+        if program in _RUNS_NOW:
+            return True
+        if program not in sends._WRAPPERS:
+            return False
+    return False
+
+
+def _fetch_handed_on(text: str) -> bool:
+    """Whether what a fetch prints is piped into anything but a reader."""
+    fetched = False
+    for piece, before, _parens in _segments(text):
+        for raw in folder_rules._command_words(piece):
+            command = folder_rules._looked_through(raw)
+            if not command.words:
+                continue
+            program = folder_rules._program(command.words[0])
+            if before == "|" and fetched:
+                json_printer = bool(re.match(r"^python[\d.]*$|^py$", program)) and "json.tool" in command.words
+                if program not in _READERS and not json_printer:
+                    return True
+            fetched = program in _FETCH_WORDS or (before == "|" and fetched)
+    return False
 
 
 # ── deleting: what a step deletes ────────────────────────────────────────────
@@ -571,24 +769,53 @@ def _place(word: str, here: str | None) -> str | None:
     return None if here is None else os.path.normpath(os.path.join(here, word))
 
 
+MOST_FOLDERS_WALKED = 2000
+"""The most folders one pattern may look in, counted whether or not anything matches."""
+MOST_PATTERN_SECONDS = 1.0
+"""The most time one pattern may take."""
+
+
 def _expanded(path: str) -> list[str] | None:
     """A pattern as the places it matches now, hidden ones too: PowerShell's `Remove-Item * -Force` takes
     `.git`, and with it the last save that would bring the other files back. A plain path as itself.
-    None when the pattern matches more than `MOST_MATCHES`."""
+    None when the pattern matches more than `MOST_MATCHES`, or looks in more than `MOST_FOLDERS_WALKED`
+    folders, or takes more than `MOST_PATTERN_SECONDS`: the delete then asks."""
     if not any(mark in path for mark in "*?["):
         return [path]
-    found: list[str] = []
-    for match in glob.iglob(path, include_hidden=True):
-        found.append(os.path.normpath(match))
-        if len(found) > MOST_MATCHES:
+    drive, rest = os.path.splitdrive(path)
+    rooted = rest[:1] in ("/", "\\")
+    parts = [part for part in re.split(r"[\\/]", rest) if part]
+    current = [drive + (os.sep if rooted else "")] if drive or rooted else [""]
+    walked, started = 0, time.monotonic()
+    for index, part in enumerate(parts):
+        last = index == len(parts) - 1
+        walked += len(current)
+        if walked > MOST_FOLDERS_WALKED or time.monotonic() - started > MOST_PATTERN_SECONDS:
             return None
-    return sorted(found)
+        if not glob.has_magic(part):
+            current = [os.path.join(place, part) for place in current]
+            continue
+        found: list[str] = []
+        for place in current:
+            if time.monotonic() - started > MOST_PATTERN_SECONDS:
+                return None
+            try:
+                with os.scandir(place or ".") as entries:
+                    for entry in entries:
+                        if fnmatch.fnmatch(entry.name, part) and (last or entry.is_dir(follow_symlinks=False)):
+                            found.append(os.path.join(place, entry.name))
+            except OSError:
+                continue
+            if len(found) > MOST_MATCHES:
+                return None
+        current = found
+    return sorted(os.path.normpath(place) for place in current if os.path.lexists(place))
 
 
 _SPLIT_AT = ";\n&|()`"
 
 
-def _segments(text: str) -> list[tuple[str, str, int]]:
+def _segments(text: str, *, keep_empty: bool = False) -> list[tuple[str, str, int]]:
     """The command line cut where one command ends, quotes honoured: each piece with what stood before
     it (`|` for a pipe, `||`, `&&`, `;`, `(`...) and how deep in parentheses it is."""
     text = folder_rules._PARENTHESISED.sub(r" \1 ", text)
@@ -614,10 +841,32 @@ def _segments(text: str) -> list[tuple[str, str, int]]:
             piece.append(ch)
         index += 1
     pieces.append(("".join(piece), before, depth))
-    return [found for found in pieces if found[0].strip()]
+    return pieces if keep_empty else [found for found in pieces if found[0].strip()]
 
 
 _NOWHERE = frozenset({"/dev/null", "nul", "$null"})
+_HARMLESS = frozenset({
+    "echo", "printf", "write-host", "write-output", "grep", "egrep", "fgrep", "rg", "findstr", "select-string", "sls",
+    "man", "help", "get-help", "which", "where", "type", "get-command", "gcm", "ls", "dir", "cat", "gc", "get-content",
+    "less", "more", "head", "tail", "git", "jq", "sort", "wc", "test", "[",
+})
+"""Programs known not to run the words they are given: a delete word among them is only a word."""
+
+
+def _working_folder(raw: list[str], here: str | None) -> str | None:
+    """The folder a command works in once `env -C`/`--chdir` and `git -C` are read."""
+    for index, word in enumerate(raw):
+        value = None
+        if word in ("-C", "--chdir") and index + 1 < len(raw):
+            value = raw[index + 1]
+        elif word.startswith("--chdir="):
+            value = word.split("=", 1)[1]
+        if value is None or not any(folder_rules._program(before) in ("env", "git") for before in raw[:index]):
+            continue
+        here = _place(value, here)
+        if here is not None and not os.path.isdir(here):
+            here = None
+    return here
 
 
 def _writes_a_file(words: list[str]) -> bool:
@@ -644,8 +893,8 @@ def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 
     """Read one command line into `reading`, following where the work goes (`cd`)."""
     substituted = "`" in text or "$(" in text
     for piece, before, parens in _segments(text):
-        for words in folder_rules._command_words(piece):
-            command = folder_rules._looked_through(words)
+        for raw in folder_rules._command_words(piece):
+            command = folder_rules._looked_through(raw)
             words = command.words
             if not words:
                 continue
@@ -666,27 +915,35 @@ def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 
                     reading.here = None  # back to a folder not followed, or a group whose folder is left behind
                 else:
                     reading.here = _place(plain[0], reading.here)
+                if reading.here is not None and not os.path.isdir(reading.here):
+                    reading.here = None  # a cd that fails leaves the work where it was, which is then uncertain
                 continue
+            here = _working_folder(raw, reading.here)
             if _deletes_unseen(program, words):
                 reading.unknown.append(" ".join(words))
             targets = _targets(program, words)
             if targets is None:
                 if not _deletes_unseen(program, words) and (program in _MAKERS or _writes_a_file(words)):
                     reading.made = True
+                if program not in _HARMLESS and _tripwire(" ".join(words[1:]))[0]:
+                    reading.unknown.append(_untold(" ".join(words)))  # a program not known runs a delete it is handed
                 continue
             if piped or (substituted and not targets):
                 reading.unknown.append(" ".join(words))
                 continue
-            for word in targets:
-                whole = _place(word, reading.here)
-                if whole is None or reading.made:
-                    reading.unknown.append(word if whole is None else whole)
-                    continue
-                matched = _expanded(whole)
-                if matched is None:
-                    reading.unknown.append(whole)
-                else:
-                    reading.paths += matched
+            for given in targets:
+                # A backslash is an escape on a Unix shell and a folder's mark on Windows: both are named.
+                spellings = [given] + ([given.replace("\\", ""), given.replace("\\", "/")] if "\\" in given else [])
+                for word in dict.fromkeys(spellings):
+                    whole = _place(word, here)
+                    if whole is None or reading.made:
+                        reading.unknown.append(word if whole is None else whole)
+                        continue
+                    matched = _expanded(whole)
+                    if matched is None:
+                        reading.unknown.append(whole)
+                    else:
+                        reading.paths += matched
 
 
 def deleted(tool: object, args: object, *, base: str | None, resolve: Callable[[str], str] | None = None) -> Deleted:
@@ -713,8 +970,12 @@ def deleted(tool: object, args: object, *, base: str | None, resolve: Callable[[
     workdir = readable.get("workdir")
     if isinstance(workdir, str) and workdir.strip():
         here = _place(workdir, base)
+    text = _command(readable)
+    if not _simple(text):
+        # Not all of it is understood: a delete named anywhere in it asks, without guessing which files.
+        return Deleted(paths=[], unknown=[_untold(text)] if _tripwire(text)[0] else [])
     reading = _Reading(here=here)
-    _read_line(_command(readable), reading)
+    _read_line(text, reading)
     return Deleted(paths=reading.paths, unknown=reading.unknown)
 
 

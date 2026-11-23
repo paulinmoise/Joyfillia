@@ -364,3 +364,29 @@ def test_review_mutation_with_books_that_will_not_open_a_delete_still_asks(at_wo
     answer = run("rm draft.txt")
 
     assert answer["action"] == "approve" and answer["message"].split("\n")[1].startswith("Delete")
+
+
+# ── after the re-check (brief 066) ──────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["if true; then rm draft.txt; fi", 'for f in *.txt; do rm "$f"; done', "gci | % { ri $_ }",
+     "eval 'rm draft.txt'", "cd nosuch; rm *", "doas rm draft.txt"],
+)
+def test_recheck_a_delete_the_guard_does_not_fully_understand_asks_naming_the_workspace(at_work, root, command):
+    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+
+    answer = run(command)
+
+    assert answer["action"] == "approve"
+    assert answer["message"].split("\n")[1] == "Delete files in MenyaAI that Joyfillia cannot name"
+
+
+def test_recheck_a_command_with_no_delete_or_install_word_is_free_however_it_is_written(at_work, root):
+    assert run('for f in *.txt; do echo "$f"; done') is None
+    assert requests(root, waiting=True) == []
+
+
+def test_recheck_a_run_now_command_asks_as_an_install(at_work):
+    assert run("npx -y some-package")["message"].split("\n")[1] == "Install a program for you"
