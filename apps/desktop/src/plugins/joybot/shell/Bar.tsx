@@ -8,7 +8,9 @@ import { todayLine } from '../home'
 import { t } from '../i18n'
 import { account } from '../i18n/en/account'
 import { library } from '../i18n/en/library'
+import { plugins } from '../i18n/en/plugins'
 import { roadmap } from '../i18n/en/roadmap'
+import { PluginsIcon } from '../plugins/PluginsIcon'
 import { cn } from '../ui/cn'
 import {
   IconBook,
@@ -38,6 +40,8 @@ const ROADMAP = '/roadmap'
 const LIBRARY = '/library'
 /** Your account (stage 7, phase 9). */
 const ACCOUNT = '/account'
+/** The Plugins page (stage 6, phase 5b). */
+const PLUGINS = '/plugins'
 
 /** How wide the preview shows the page: the whole panel, or the width of a tablet or a phone. */
 export type PreviewSize = 'desktop' | 'phone' | 'tablet'
@@ -108,6 +112,9 @@ function useTitle(
 
     case ACCOUNT:
       return { icon: tile(<AccountIcon size={17} />), name: account.title }
+
+    case PLUGINS:
+      return { icon: tile(<PluginsIcon size={17} />), name: plugins.title, note: plugins.subtitle }
   }
 
   // Anything else in the place of the work is a conversation.
