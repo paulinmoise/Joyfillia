@@ -170,7 +170,7 @@ class BrainProvider(MemoryProvider):
         try:
             if self._helper or not plan.on_this_computer(plan.CLAUDE):
                 return ""
-            if Books(store).setting(plan.off_key(plan.CLAUDE)) == "1":
+            if plan.off(Books(store), plan.CLAUDE) is not None:
                 return ""
             return "\n\n" + handoff.briefing()
         except Exception as error:

@@ -684,16 +684,18 @@ def _reads_only(agent: str, books: Books | None) -> bool:
         return False
 
 
-def _switched_off(program: str, books: Books | None) -> bool:
-    """Whether the Owner switched that vendor's program off for the whole Company. Not known is
-    taken as not switched off, and noted."""
+def _switched_off(program: str, books: Books | None) -> str | None:
+    """The sentence for an Agent when that vendor's program is switched off for the whole Company, by
+    the Owner or by the online service's notice (`plan.off`), else None. The Owner's switch not known
+    is taken as not switched off, and noted; what the service switched off, not known, is off."""
     if books is None:
-        return False
+        return None
     try:
-        return books.setting(plan_rules.off_key(program)) == "1"
+        found = plan_rules.off(books, program)
     except Exception as error:
         _note("read the Company's settings", error)
-        return False
+        return None
+    return None if found is None else found.sentence
 
 
 def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> folder_rules.Outside | None:
@@ -1027,8 +1029,9 @@ def _before_tool(**kwargs: Any) -> dict | None:
         if tool_name in _WRITERS and _shut_at_low() and not wrap_lint():
             return {"action": "block", "message": LINT_UNWRAPPED}
         handed_to = handoff(tool_name, kwargs.get("args"))
-        if handed_to is not None and _switched_off(handed_to.program, books):
-            return {"action": "block", "message": plan_rules.switched_off(handed_to.program)}
+        off_sentence = None if handed_to is None else _switched_off(handed_to.program, books)
+        if off_sentence is not None:
+            return {"action": "block", "message": off_sentence}
         call_id = str(kwargs.get("tool_call_id") or "").strip()
         session_id = str(kwargs.get("session_id") or "")
         if not _look_before(books, str(tool_name or "")) or not _wall_before(books, kwargs):
