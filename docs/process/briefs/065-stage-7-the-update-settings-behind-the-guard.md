@@ -75,7 +75,19 @@ The plan's owner module, files and check, unchanged. Where the plan is silent:
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Built** (commit `e95be859e3`, Approach `8c82ec1819`): phase 7e as the plan says. First test: today the settings were held only in a Workspace (as "outside the folder"), `hermes config set` nowhere, nothing outside a Workspace; so the rule was added. `folder.py` owns it; `guard.py` has one line calling it, before the Workspace's hold (`guard.py:908-909`); `VERSION` 66 → 67.
+**Today's problem:** solved for what a call says: a file tool's write and a known command's write (the engine's `hermes config set|unset|edit`, an arrow, a writing or copying program, a `cd` first, a shell inside a shell, typed into a running program) to the data folder's or an Agent's `config.yaml` wait for the Owner, in a Workspace's Session and in the standing conversation. Where nobody can be asked (a Task, unattended, approvals off) it is refused, and nothing is left waiting.
+**The interface for what follows** (phase 12 adds the credits provider's entry): `folder.GUARDED_SETTINGS` (append a dotted key; its last part must be a name ordinary commands don't say), `folder.settings_change(tool, args, *, base, resolve, data_folder) -> Settings | None` (pure), `folder.settings_held(kwargs, data_folder, note)` (what the guard calls), `folder.is_settings_file(path, data_folder)`. `Settings` has `path`, `headline()`, `explained()` and `refusal()`, the same members the guard already uses for the Workspace's hold.
+**Next change:** easier: one key to add, no guard change.
+**Checks run here (Linux, cloud):**
+- `pytest joybot-engine/tests/test_folder.py`: `95 passed, 1 skipped in 3.33s` (the skip is the Windows short-name test).
+- Whole add-on suite: mine `15 failed, 2556 passed, 44 skipped in 271.35s`; `origin/main` `17 failed, 2493 passed, 43 skipped in 237.39s`. 13 failures are on both lists. The others are git clash tests in `test_history_copies.py` and `test_team_api.py`, which are flaky on Linux on main too: run alone, twice on each side, a different 9 to 14 fail each time, and both failures that showed only on mine (`test_a_clash_where_one_side_removed_the_file_says_so`, `test_only_a_workers_own_copy_still_there_is_kept_into`) also fail on main. None touches the guard. The 62 extra tests are all `test_folder.py` (96 collected, 34 before).
+- Neighbours (`test_guard`, `test_folder_history`, `test_team_hold`, `test_worker_wall`, `test_outside*`, `test_mission_guard`): `4 failed, 765 passed`; the same 4 fail on main (long-path and junction tests on Linux).
+- `ruff check` on the three files: `All checks passed!`. Engine check `git diff --stat v0.23.1 -- …`: printed nothing.
+**Choices where the plan was silent** (in Approach): every Agent's own `config.yaml` is held too, not only the data folder's. A file tool's write to it waits whatever it writes. A `config.yaml` whose place can't be worked out (a variable, no known folder) is held.
+**Not done / for Windows:** `test_the_settings_by_the_data_folders_short_name_are_the_settings` skips off Windows. `test_the_settings_reached_another_way_are_the_settings` ran here with a symbolic link; on Windows it takes the junction branch. Run both there. Security review by a different thread (Sonnet 5.5, high), as the plan says: not run.
+**Debt / not seen** (a tripwire, as `folder.py` says): a program the Agent writes and runs, an archive unpacked into the data folder (`tar -C`, `unzip -d`), PowerShell's encoded command, `execute_code`. The card's first line is `outside.py`'s fixed folder mark, "JoyBot: outside the Workspace's folder", even in the standing conversation. The second line names the settings. Owner of the fix: `outside.py` (not this brief's file). Revisit with phase 12.
+**Surprising:** brief 057's set-up prints the bare runtime Python, which has no pytest. The suite ran with the venv's Python under `/tmp/hh/installs/…/venv/bin/python`.
 
 ## Verification
 
