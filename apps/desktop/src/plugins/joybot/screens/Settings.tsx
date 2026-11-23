@@ -8,6 +8,7 @@ import { refusal } from '../brain/api'
 import { goTo, sendTestEmail, setFinishSound, tellEveryAgent, useAgents, useFinishSound } from '../hermes'
 import { t } from '../i18n'
 import { emailApi } from '../settings/email'
+import { Help } from '../settings/Help'
 import { keysApi } from '../settings/keys'
 import { type Company, staffApi } from '../staff/api'
 import { cn } from '../ui/cn'
@@ -65,6 +66,7 @@ export function Settings() {
         </div>
         <div className="flex w-[392px] max-w-full shrink-0 flex-col gap-3.5">
           <BudgetsCard agents={agents} refresh={refresh} spend={spend} unreachable={unreachable} />
+          <Help agents={agents} />
         </div>
       </div>
     </div>

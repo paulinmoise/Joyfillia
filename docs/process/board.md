@@ -136,6 +136,10 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 121 | [The Plugins page (stage 6, phase 5b)](briefs/121-stage-6-the-plugins-page.md) | Sonnet 5.5, high | cloud | (starting) | running | the checks in the brief, run again on Windows; the real app | | |
 | 122 | [The install sheet (stage 6, phase 5c)](briefs/122-stage-6-the-install-sheet.md) | Sonnet 5.5, high | cloud | (starting) | running | the checks in the brief, run again on Windows; the real app | | |
 | 123 | [Credits on the app's side (stage 7, phase 12)](briefs/123-stage-7-credits-on-the-apps-side.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, run again on Windows; the real app | | |
+| 124 | [Review of 123](briefs/124-review-of-123.md) | Sonnet 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
+| 125 | [A plugin in a tab (stage 6, phase 5a)](briefs/125-stage-6-the-tab-and-the-box.md) | Opus 5.5, medium | cloud | (starting) | running | the checks in the brief, on Windows; a review by another model; the real app | | |
+| 126 | [Agents and the guard (stage 6, phase 4)](briefs/126-stage-6-agents-and-the-guard.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, on Windows; a review by another model | | |
+| 127 | [Review of 125](briefs/127-review-of-125.md) | Opus 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
 
 ## Scheduled jobs
 

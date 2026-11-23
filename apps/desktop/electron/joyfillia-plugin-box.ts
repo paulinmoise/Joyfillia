@@ -14,7 +14,9 @@
  *  - gives the session a proxy that leads nowhere but its allowed hosts, and holds WebRTC to proxied UDP;
  *  - refuses every request but its own scheme and https on 443 to an allowed host whose address is public;
  *  - serves only the paths its `files.json` lists, with a strict content policy, on that session alone;
- *  - answers the door at `/door/<verb>` with the recorded identity, never the request's, within limits;
+ *  - answers the door at `/door/<verb>` with the recorded identity, never the request's, within limits, and
+ *    hands each call to the add-on with the door key (phase 3), the kit's own services excepted;
+ *  - serves Joyfillia's one copy of `joyfillia.js` at `/kit/joyfillia.js` (joyfillia-plugin-kit.ts);
  *  - opens nothing while the app runs without its sandbox.
  *
  * The box reads the installed layout and writes nothing (plan, "The installed layout").
@@ -26,6 +28,7 @@ import path from 'node:path'
 
 import { app, session as electronSession, type Session, type WebContents } from 'electron'
 
+import { answerKit, isKitVerb, KIT_MAX_BODY, kitFile } from './joyfillia-plugin-kit'
 import { alreadyHasNoSandbox } from './windows-sandbox-fallback'
 
 export const JOYFILLIA_PLUGIN_SCHEME = 'joyfillia-plugin'
@@ -43,13 +46,20 @@ export interface BoxIdentity {
   draft: boolean
 }
 
-/** What the box hands the add-on for one door call (phase 3 adds the door key). */
-export interface AddonRequest {
-  method: 'POST'
-  path: string
-  /** `inputJson` is the plugin's body as text, unparsed: the add-on parses it, off the app's main process. */
-  body: { plugin: string; workspace: string; draft: boolean; verb: string; inputJson: string }
-}
+/**
+ * What the box hands the add-on: a door call, whether plugins are paused, or that a draft's box closed. Each
+ * carries the add-on's door key (`key`) as this process learned it (`createDoorKeys`); with none learned yet the
+ * call goes without it, the add-on refuses it, and the box learns the key from the file the add-on wrote.
+ */
+export type AddonRequest =
+  | {
+      method: 'POST'
+      path: string
+      /** `inputJson` is the plugin's body as text, unparsed: the add-on parses it, off the app's main process. */
+      body: { key?: string; plugin: string; workspace: string; draft: boolean; verb: string; inputJson: string }
+    }
+  | { method: 'POST'; path: string; body: { key?: string; paused: boolean } }
+  | { method: 'POST'; path: string; body: { key?: string; plugin: string; workspace: string; draft: true } }
 
 export interface PluginBoxOptions {
   /** The data folder all Agents share (main.ts's HERMES_HOME). */
@@ -79,6 +89,14 @@ export const DOOR_MAX_SAVE_BODY = 25 * 1024 * 1024
 export const DOOR_MAX_IN_FLIGHT = 2
 export const DOOR_SAVES_PER_SECOND = 1
 const ADDON_DOOR_PATH = '/api/plugins/joybot/plugins/door'
+const ADDON_ANSWER_PATH = '/api/plugins/joybot/plugins/door/answer'
+const ADDON_PAUSED_PATH = '/api/plugins/joybot/plugins/door/paused'
+const ADDON_CLOSED_PATH = '/api/plugins/joybot/plugins/door/closed'
+const ANSWER_VERB = 'actions.answer'
+/** How often, and how many times, the box tries to tell the add-on whether plugins are paused at its start. */
+export const PAUSED_RETRY_MS = 15_000
+export const PAUSED_TRIES = 40
+const DOOR_KEY_RE = /^[0-9a-f]{64}$/
 const GRANTED_PERMISSION = 'clipboard-sanitized-write'
 
 /**
@@ -508,6 +526,95 @@ export async function serveListedFile(site: BoxSite, pathname: string): Promise<
 // The door
 // ---------------------------------------------------------------------------
 
+/**
+ * What the add-on's door-key file says (`<data folder>/joybot/plugins/.door-key`), read with node's own file reading,
+ * never through the renderer. Null when it is not there or not a key. The add-on compares against the key it holds
+ * in memory, so a file someone overwrote only gets this box refused, never let in (review 116, send back 2).
+ */
+export function readDoorKey(dataFolder: string): null | string {
+  try {
+    const key = fs.readFileSync(path.join(dataFolder, 'joybot', 'plugins', '.door-key'), 'ascii').trim()
+
+    return DOOR_KEY_RE.test(key) ? key : null
+  } catch {
+    return null
+  }
+}
+
+/** What a plugin, and the Plugins page, are told when the add-on refused the box's key twice. */
+export const DOOR_KEY_REFUSED_SAYS =
+  'Plugins cannot reach Joyfillia right now. Try again in a minute; if it goes on, close Joyfillia and open it again.'
+
+/** The add-on refused the box's key, and the file offered nothing new to try. */
+export class DoorKeyRefused extends Error {
+  constructor() {
+    super(DOOR_KEY_REFUSED_SAYS)
+  }
+}
+
+/** The box's hold on the add-on's door key: learned from the file, kept in memory, read again once after a 403. */
+export interface DoorKeys {
+  /** Whether the box holds a key, reading the file when it has none. */
+  known: () => boolean
+  send: <T>(call: (key: null | string) => Promise<T>) => Promise<T>
+}
+
+function refusedForKey(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && (error as { statusCode?: unknown }).statusCode === 403)
+}
+
+/**
+ * The key is read when the box has none, and once more after the add-on refuses it (a new engine, or a file put
+ * right after a tamper); if the file then says nothing new, or the add-on refuses again, the box gives up with
+ * DoorKeyRefused. It never takes a key from the renderer or a plugin: `read` is the file, nothing else.
+ * `renewed` runs when a key it held is replaced by a new one that works: the engine started again.
+ */
+export function createDoorKeys(read: () => null | string, renewed: () => void = () => undefined): DoorKeys {
+  let key: null | string = null
+
+  return {
+    known() {
+      key ??= read()
+
+      return key !== null
+    },
+    async send(call) {
+      key ??= read()
+
+      try {
+        return await call(key)
+      } catch (error) {
+        if (!refusedForKey(error)) {
+          throw error
+        }
+      }
+
+      const fresh = read()
+
+      if (!fresh || fresh === key) {
+        key = fresh
+
+        throw new DoorKeyRefused()
+      }
+
+      const held = key
+      key = fresh
+
+      try {
+        const answer = await call(key)
+
+        if (held) {
+          renewed()
+        }
+
+        return answer
+      } catch (error) {
+        throw refusedForKey(error) ? new DoorKeyRefused() : error
+      }
+    }
+  }
+}
+
 /** At most `limit` calls in any second, per box. */
 export function createDoorLimit(now: () => number, limit = DOOR_CALLS_PER_SECOND): () => boolean {
   const calls: number[] = []
@@ -601,7 +708,8 @@ export async function answerDoor(
   request: Request,
   verb: string,
   limits: DoorLimits,
-  callAddon: PluginBoxOptions['callAddon']
+  callAddon: PluginBoxOptions['callAddon'],
+  keys: DoorKeys = createDoorKeys(() => null)
 ): Promise<Response> {
   if (!limits.calls()) {
     return jsonAnswer(429, { error: 'too many calls' })
@@ -624,10 +732,16 @@ export async function answerDoor(
   limits.inFlight += 1
 
   try {
-    const body = await readCapped(request, saving ? DOOR_MAX_SAVE_BODY : DOOR_MAX_BODY)
+    const kit = isKitVerb(verb)
+    const body = await readCapped(request, kit ? KIT_MAX_BODY : saving ? DOOR_MAX_SAVE_BODY : DOOR_MAX_BODY)
 
     if (!body) {
       return jsonAnswer(413, { error: 'too large' })
+    }
+
+    // The kit's two services are Joyfillia's own and answered here; nothing of them reaches the add-on.
+    if (kit) {
+      return jsonAnswer(200, await answerKit(verb, body))
     }
 
     let inputJson: string
@@ -638,14 +752,20 @@ export async function answerDoor(
       return jsonAnswer(400, { error: 'not text' })
     }
 
-    const answer = await callAddon({
-      method: 'POST',
-      path: ADDON_DOOR_PATH,
-      body: { plugin: identity.id, workspace: identity.workspace, draft: identity.draft, verb, inputJson }
-    })
+    const answer = await keys.send(key =>
+      callAddon({
+        method: 'POST',
+        path: verb === ANSWER_VERB ? ADDON_ANSWER_PATH : ADDON_DOOR_PATH,
+        body: { ...(key ? { key } : {}), plugin: identity.id, workspace: identity.workspace, draft: identity.draft, verb, inputJson }
+      })
+    )
 
     return jsonAnswer(200, answer)
-  } catch {
+  } catch (error) {
+    if (error instanceof DoorKeyRefused) {
+      return jsonAnswer(503, { error: DOOR_KEY_REFUSED_SAYS })
+    }
+
     return jsonAnswer(502, { error: 'Joyfillia could not answer' })
   } finally {
     limits.inFlight -= 1
@@ -768,6 +888,42 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
   const sandboxOff = () =>
     options.sandboxOff() || alreadyHasNoSandbox(process.argv, process.env) || app.commandLine.hasSwitch('no-sandbox')
 
+  // A new key is a new engine, and the add-on holds plugins paused until the box has told it (review of brief 112).
+  const keys = createDoorKeys(
+    () => readDoorKey(options.dataFolder),
+    () => tellPaused(1)
+  )
+
+  let pausedTimer: null | ReturnType<typeof setTimeout> = null
+  let stopped = false
+
+  // At its start the box tells the add-on whether plugins are paused, so the screens can say why; the add-on
+  // may start later than the box, so it tries again until it is heard. With no key file at the start it first
+  // waits one round for the add-on to write one; after that it calls without a key, the add-on makes its key,
+  // writes the file and refuses, and the box learns the key from the file.
+  function tellPaused(attempt: number): void {
+    if (pausedTimer) {
+      clearTimeout(pausedTimer)
+      pausedTimer = null
+    }
+
+    const told =
+      attempt === 0 && !keys.known()
+        ? Promise.reject(new Error('no door key yet'))
+        : keys.send(key =>
+      options.callAddon({ method: 'POST', path: ADDON_PAUSED_PATH, body: { ...(key ? { key } : {}), paused: sandboxOff() } })
+    )
+
+    told.catch(() => {
+      if (!stopped && attempt + 1 < PAUSED_TRIES) {
+        pausedTimer = setTimeout(() => tellPaused(attempt + 1), PAUSED_RETRY_MS)
+        pausedTimer.unref?.()
+      }
+    })
+  }
+
+  tellPaused(0)
+
   const resolveFor =
     (ses: Session): ResolveHost =>
     host =>
@@ -859,12 +1015,17 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
           request,
           url.pathname.slice(DOOR_PATH.length),
           current.limits,
-          options.callAddon
+          options.callAddon,
+          keys
         )
       }
 
       if (url.pathname.startsWith(KIT_PATH)) {
-        return refused(404, current.site.hosts)
+        const file = request.method === 'GET' ? kitFile(url.pathname) : null
+
+        return file
+          ? new Response(file.body, { status: 200, headers: boxHeaders(current.site.hosts, file.contentType) })
+          : refused(404, current.site.hosts)
       }
 
       if (request.method !== 'GET') {
@@ -977,6 +1138,21 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
       event.preventDefault()
       callback('')
     })
+
+    // A draft's data is throwaway: it goes when its box closes.
+    if (identity.draft) {
+      contents.once('destroyed', () => {
+        keys
+          .send(key =>
+            options.callAddon({
+              method: 'POST',
+              path: ADDON_CLOSED_PATH,
+              body: { ...(key ? { key } : {}), plugin: identity.id, workspace: identity.workspace, draft: true }
+            })
+          )
+          .catch(() => undefined)
+      })
+    }
   }
 
   const onContents = (_event: unknown, contents: WebContents) => {
@@ -994,6 +1170,12 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
   return {
     ready: proxy.then(({ port }) => port),
     stop: () => {
+      stopped = true
+
+      if (pausedTimer) {
+        clearTimeout(pausedTimer)
+      }
+
       app.off('web-contents-created', onContents)
       void proxy.then(({ close }) => close(), () => undefined)
     }
