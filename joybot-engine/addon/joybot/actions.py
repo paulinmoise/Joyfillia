@@ -633,6 +633,8 @@ def _simple(text: str, depth: int = 0) -> bool:
     escape that hides a program's name, and every working-folder option read."""
     if depth > folder_rules._MAX_DEPTH or _CONTINUATION.search(text) or _NOT_SIMPLE_TEXT.search(text):
         return False
+    if _escaped_quote(text):
+        return False  # a shell that does not take `\\'` as a letter reads another line (review 093, finding 7)
     if any(mark in _unquoted(folder_rules._PARENTHESISED.sub(r" \1 ", text)) for mark in "{}()"):
         return False
     for piece in _lex(text):
@@ -680,6 +682,22 @@ def _simple(text: str, depth: int = 0) -> bool:
 
 
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+
+def _escaped_quote(text: str) -> bool:
+    """Whether a backslash stands before a quote outside quotes: the Unix shells take it as a letter,
+    PowerShell and `cmd` do not, so the line reads two ways."""
+    quote, index = "", 0
+    while index < len(text):
+        ch = text[index]
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch == "\\" and text[index + 1:index + 2] in ("'", '"'):
+            return True
+        elif ch in "'\"":
+            quote = ch
+        index += 1
+    return False
 
 
 def _assignment(word: str) -> bool:
@@ -929,12 +947,8 @@ def installs(tool: object, args: object, *, base: str | None = None) -> str | No
         return "computer" if _tripwire(text)[1] else None
     if _runs_from_the_web(text) or _fetch_handed_on(text):
         return "computer"
-    for piece in _lex(text):
-        raw = piece.words
-        if not raw:
-            continue
-        if _runs_now(raw):
-            return "user"
+    if _runs_now_fetching(text, base):
+        return "user"
     for command in _commands(text):
         if command.words:
             scope = _install_scope(command.words, base)
@@ -960,15 +974,62 @@ _READERS = frozenset({
 
 def _runs_now(raw: list[str]) -> bool:
     """`npx`, `pnpx`, `bunx`, `uvx`: fetch a package and run it at once (`outside` looks past them)."""
-    for word in raw:
+    return _runner_at(raw) is not None
+
+
+def _runner_at(raw: list[str]) -> int | None:
+    """Where `npx`, `pnpx`, `bunx` or `uvx` stands among the words, past `sudo` and the like; None when none."""
+    for at, word in enumerate(raw):
         if _assignment(word) or word.startswith("-"):
             continue
         program = folder_rules._program(word)
         if program in _RUNS_NOW:
-            return True
+            return at
         if program not in sends._WRAPPERS:
-            return False
+            return None
+    return None
+
+
+def _runs_now_fetching(text: str, base: str | None) -> bool:
+    """Whether a run-now command of the line may fetch: all do, except `npx name` where `name` is already
+    in `node_modules/.bin` of the folder it runs in or one above it (review 093, finding 8). A folder that
+    cannot be followed (`cd` elsewhere, uncertain) fetches."""
+    here = base
+    for piece in _lex(text):
+        raw = piece.words
+        if not raw:
+            continue
+        program = folder_rules._program(raw[0])
+        if program in _MOVERS or program in _BACK:
+            plain = [word for word in raw[1:] if not word.startswith("-")]
+            here = _place(plain[0], here) if plain and program in _MOVERS and here else None
+            continue
+        at = _runner_at(raw)
+        if at is None:
+            continue
+        if folder_rules._program(raw[at]) != "npx" or not _installed_here(raw[at + 1:], here):
+            return True
     return False
+
+
+def _installed_here(given: list[str], here: str | None) -> bool:
+    """Whether `npx` given these words runs a tool already in `node_modules/.bin`, with no version asked
+    for and no package named to fetch."""
+    if not here or any(word in ("-p", "--package") or word.startswith("--package=") for word in given):
+        return False
+    name = next((word for word in given if not word.startswith("-")), "")
+    if not name or "@" in name.lstrip("@") or not re.fullmatch(r"[@A-Za-z0-9._/-]+", name) or ".." in name:
+        return False
+    tool = name.rsplit("/", 1)[-1]
+    place = os.path.abspath(here)
+    while True:
+        if any(os.path.isfile(os.path.join(place, "node_modules", ".bin", tool + ending))
+               for ending in ("", ".cmd", ".ps1")):
+            return True
+        parent = os.path.dirname(place)
+        if parent == place:
+            return False
+        place = parent
 
 
 def _fetch_handed_on(text: str) -> bool:
@@ -1129,22 +1190,39 @@ MOST_PATTERN_SECONDS = 1.0
 """The most time one pattern may take."""
 
 
-def _expanded(path: str) -> list[str] | None:
+@dataclass
+class _Walk:
+    """What the patterns of one command line have spent: they share `MOST_FOLDERS_WALKED` and
+    `MOST_PATTERN_SECONDS`, and a pattern met again is not walked again (review 093, finding 4)."""
+
+    folders: int = 0
+    started: float = field(default_factory=time.monotonic)
+    seen: dict[str, list[str] | None] = field(default_factory=dict)
+
+
+def _expanded(path: str, walk: _Walk | None = None) -> list[str] | None:
     """A pattern as the places it matches now, hidden ones too: PowerShell's `Remove-Item * -Force` takes
     `.git`, and with it the last save that would bring the other files back. A plain path as itself.
-    None when the pattern matches more than `MOST_MATCHES`, or looks in more than `MOST_FOLDERS_WALKED`
-    folders, or takes more than `MOST_PATTERN_SECONDS`: the delete then asks."""
+    None when the pattern matches more than `MOST_MATCHES`, or the patterns of the line look in more than
+    `MOST_FOLDERS_WALKED` folders, or take more than `MOST_PATTERN_SECONDS`: the delete then asks."""
     if not any(mark in path for mark in "*?["):
         return [path]
+    walk = walk if walk is not None else _Walk()
+    if path not in walk.seen:
+        walk.seen[path] = _walked(path, walk)
+    return walk.seen[path]
+
+
+def _walked(path: str, walk: _Walk) -> list[str] | None:
     drive, rest = os.path.splitdrive(path)
     rooted = rest[:1] in ("/", "\\")
     parts = [part for part in re.split(r"[\\/]", rest) if part]
     current = [drive + (os.sep if rooted else "")] if drive or rooted else [""]
-    walked, started = 0, time.monotonic()
+    started = walk.started
     for index, part in enumerate(parts):
         last = index == len(parts) - 1
-        walked += len(current)
-        if walked > MOST_FOLDERS_WALKED or time.monotonic() - started > MOST_PATTERN_SECONDS:
+        walk.folders += len(current)
+        if walk.folders > MOST_FOLDERS_WALKED or time.monotonic() - started > MOST_PATTERN_SECONDS:
             return None
         if not glob.has_magic(part):
             current = [os.path.join(place, part) for place in current]
@@ -1201,6 +1279,10 @@ def _lex(text: str) -> list[_Piece]:
                 quote = ""
             else:
                 word.append(ch)
+        elif ch == "\\" and text[index:index + 1] in ("'", '"'):
+            word.append(text[index])  # `'it'\\''s'`: a quote taken as a letter, the Unix shell's way
+            started = True
+            index += 1
         elif ch in "'\"":
             quote, started = ch, True
         elif ch == ">" and not (len(word) <= 2 and _BEFORE_AN_ARROW.match("".join(word))):
@@ -1313,6 +1395,7 @@ class _Reading:
     chained: bool = False       # `here` follows a `cd` after `&&` that may not have run: true only in its chain
     paths: list[str] = field(default_factory=list)
     unknown: list[str] = field(default_factory=list)
+    walk: _Walk = field(default_factory=_Walk)  # shared by every pattern of the line, nested shells too
 
 
 def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 0) -> None:
@@ -1336,7 +1419,7 @@ def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 
         if program in sends._SHELLS and depth < folder_rules._MAX_DEPTH:
             inner = sends._shell_command(program, words)
             if inner:
-                shell = _Reading(here=reading.here, made=reading.made)
+                shell = _Reading(here=reading.here, made=reading.made, walk=reading.walk)
                 _read_line(inner, shell, fed=piped, depth=depth + 1)
                 reading.paths += shell.paths
                 reading.unknown += shell.unknown
@@ -1383,7 +1466,7 @@ def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 
                 if whole is None or reading.made:
                     reading.unknown.append(word if whole is None else whole)
                     continue
-                matched = _expanded(whole)
+                matched = _expanded(whole, reading.walk)
                 if matched is None:
                     reading.unknown.append(whole)
                 else:
@@ -1430,7 +1513,7 @@ def deleted(tool: object, args: object, *, base: str | None, resolve: Callable[[
         return Deleted(paths=[], unknown=[_untold(text)] if _tripwire(read)[0] else [])
     reading = _Reading(here=here)
     _read_line(read, reading)
-    return Deleted(paths=reading.paths, unknown=reading.unknown)
+    return Deleted(paths=list(dict.fromkeys(reading.paths)), unknown=list(dict.fromkeys(reading.unknown)))
 
 
 def hides_changes(tool: object, args: object) -> bool:

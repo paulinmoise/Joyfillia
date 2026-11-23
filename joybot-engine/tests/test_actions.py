@@ -1014,3 +1014,43 @@ def test_net_findings_4_and_5_the_new_words_ask_in_a_form_not_read_whole(wrap, f
     assert [command for command in _NEW_DELETES if not not_free(wrap.format(command), folder, root)] == []
     assert [command for command in _NEW_INSTALLS
             if actions.installs("terminal", {"command": wrap.format(command)}) is None] == []
+
+
+# ── send back 1 (review 093): time, escaped quotes, a project's own npx ──
+
+
+def check_seconds(command: str, folder: Path, root: Path) -> float:
+    call = actions.Call(tool="terminal", args={"command": command}, agent="a", session_id="", task="", call_id="",
+                        books=None, home=root)
+    return cpu_seconds(lambda: actions.check(call))
+
+
+@pytest.mark.parametrize("command", ["rm a;" * 6553, "rm */*/*/*;" * 2978, "rm a$((n));" * 2900,
+                                     "rm site/x" + "".join(f"; rm */*/z{n}" for n in range(2300))],
+                         ids=["many-deletes", "many-patterns", "many-unread", "distinct-patterns"])
+def test_send_back_1_no_command_up_to_32_kb_takes_a_second_in_the_rule_check(command, folder, root, monkeypatch):
+    assert len(command) <= actions.MOST_READ
+    for n in range(30):
+        (folder / f"d{n}" / "e" / "f").mkdir(parents=True)
+    monkeypatch.setattr(actions, "_base", lambda call: str(folder))
+
+    assert check_seconds(command, folder, root) < 1
+
+
+@pytest.mark.parametrize("command", ["echo 'it'\\''s'; rm notes.txt", 'echo \\"; rm notes.txt; echo \\"'],
+                         ids=["single", "double"])
+def test_send_back_1_a_quote_escaped_by_a_backslash_does_not_hide_a_delete(command, folder, root):
+    assert not_free(command, folder, root)
+
+
+def test_send_back_1_npx_of_a_tool_already_in_the_folder_is_not_an_install(folder):
+    bin_folder = folder / "node_modules" / ".bin"
+    bin_folder.mkdir(parents=True)
+    for name in ("tsc", "vitest", "prettier"):
+        (bin_folder / name).write_text("#!/bin/sh\n", encoding="utf-8")
+
+    for command in ("npx tsc --noEmit", "npx vitest run", "npx prettier --write .", "cd site && npx tsc"):
+        assert actions.installs("terminal", {"command": command}, base=str(folder)) is None, command
+    for command in ("npx create-react-app x", "npx tsc@5.4 --noEmit", "npx -p typescript tsc", "npx --package=x tsc"):
+        assert actions.installs("terminal", {"command": command}, base=str(folder)) == "user", command
+    assert actions.installs("terminal", {"command": "npx tsc"}) == "user"  # no folder known: it may fetch

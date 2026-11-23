@@ -641,3 +641,24 @@ def test_the_wall_says_how_many_files_holding_secrets_it_left_out(at_work, root,
     assert versions.listed(guard._folder(), 1, ".env") == []
     noted = [line for line in problems(root) if line["error"] == "SecretsLeftOut"]
     assert len(noted) == 1 and "2 files" in noted[0]["operation"]
+
+
+@pytest.mark.parametrize("word", ["sudo ", "A=b ", "$(", "a"], ids=["sudo", "assignment", "substitution", "letter"])
+def test_send_back_1_a_megabyte_of_any_word_answers_in_under_a_second_and_asks(at_work, word):
+    command = word * (1_000_000 // len(word))
+    answers.clear()
+
+    took = cpu_seconds(lambda: answers.append(run(command)))
+
+    assert took < 1
+    assert answers[-1]["message"].split("\n")[1] == actions.TOO_LONG.headline
+
+
+def test_send_back_1_a_command_over_32_kb_is_not_read_for_a_handoff_or_a_send(at_work, monkeypatch):
+    def never(*_args, **_kwargs):
+        raise AssertionError("read")
+
+    monkeypatch.setattr(guard, "handoff", never)
+    monkeypatch.setattr(guard, "classify", never)
+
+    assert run("echo " + "x " * 20_000)["message"].split("\n")[1] == actions.TOO_LONG.headline

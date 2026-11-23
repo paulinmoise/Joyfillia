@@ -977,7 +977,9 @@ def _before_tool(**kwargs: Any) -> dict | None:
         tool_name = kwargs.get("tool_name")
         if tool_name not in READERS and _reads_only(agent, books):
             return {"action": "block", "message": READS_ONLY}
-        handed_to = handoff(tool_name, kwargs.get("args"))
+        # A command too long to read is read by no rule: the rule checks ask with `actions.TOO_LONG` (brief 085).
+        unread = actions.unread(tool_name, kwargs.get("args"))
+        handed_to = None if unread else handoff(tool_name, kwargs.get("args"))
         if handed_to is not None and _switched_off(handed_to.program, books):
             return {"action": "block", "message": plan_rules.switched_off(handed_to.program)}
         call_id = str(kwargs.get("tool_call_id") or "").strip()
@@ -985,11 +987,9 @@ def _before_tool(**kwargs: Any) -> dict | None:
         if not _look_before(books, str(tool_name or "")) or not _wall_before(books, kwargs):
             # A look that could not be made in time holds the call; its card says so (brief 016c).
             return {"action": "block", "message": COULD_NOT_CHECK}
-        send = classify(tool_name, kwargs.get("args"))
+        send = None if unread else classify(tool_name, kwargs.get("args"))
         _keep_versions(kwargs, books)
         _keep_unsaved(kwargs, books)
-        # A command too long to read is read by no rule: the rule checks ask with `actions.TOO_LONG` (brief 085).
-        unread = actions.unread(tool_name, kwargs.get("args"))
         outside = None if unread else _outside_workspace(kwargs, books)
         if outside is not None and outside.notes:
             return {"action": "block", "message": outside.refusal()}  # never asked, never listed (stage 4, phase 2)
@@ -1017,7 +1017,7 @@ def _before_tool(**kwargs: Any) -> dict | None:
         if send is None:
             # Not a send. It may still hand work to Claude Code or Codex with file tools only:
             # that needs no Approval, but only two such programs may run at once.
-            handed = handoff(tool_name, kwargs.get("args"))
+            handed = None if unread else handoff(tool_name, kwargs.get("args"))
             if handed is None:
                 return None
             # A call that comes back while the program runs on (started in the background, or typed
@@ -1327,7 +1327,8 @@ def _tool_fallback(**kwargs: Any) -> dict | None:
     found = _remembered()
     if found:
         return {"action": "block", "message": tool_refusal(found)}
-    send = classify(kwargs.get("tool_name"), kwargs.get("args"))
+    unread = actions.unread(kwargs.get("tool_name"), kwargs.get("args"))
+    send = None if unread else classify(kwargs.get("tool_name"), kwargs.get("args"))
     asked = actions.at_a_glance(kwargs.get("tool_name"), kwargs.get("args"))
     if asked is not None:
         send = actions.as_send(asked, also=send)
