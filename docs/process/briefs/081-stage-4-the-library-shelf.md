@@ -75,7 +75,21 @@ The plan's phase as written; owner modules, files and check unchanged. Where it 
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Done.** Code commit `964c45882c` on `room/081-stage-4-the-library-shelf-builder-op-yp68` (the approach is commit `974236a5bc`). Files: `library.py` (new), `attach.py`, `store.py` (one step: `library_added`, `library_skills`), `plugin_api.py` (one block, plus a trust update in the Members route), `install.py`, `test_library.py` (new), `VERSION` 69.
+
+- `pytest joybot-engine/tests/test_library.py`: `69 passed, 1 skipped in 1.47s`. Every line of the Check is a test: a kit copies and replaces none; `../x`, absolute, drive and UNC paths are left out (and logged); a skill lands in `.agents/skills` and every Member's list names the folder, a Reader's does not, a Member taken out loses it; removing a kit leaves its files; a second design pack raises `AskFirst` (409 on the route) until `replace`. Also tested: a skill changed since the Library added it is no longer trusted.
+- Whole add-on suite: mine `14 failed, 3133 passed, 50 skipped`; `origin/main` in the same place `14 failed, 3064 passed, 49 skipped`. None of the failures are mine. They are all git, junction or copy tests. Five of them change between runs: `test_a_clash_where_one_side_removed_the_file_says_so` and `test_get_the_latest_that_only_moves_forward_makes_no_save` pass alone on my branch; `test_only_a_workers_own_copy_still_there_is_kept_into` fails alone on `main` too.
+- `git diff --stat v0.23.1 -- agent gateway … ":(top,glob)*.py"`: printed nothing.
+
+**The interface (for phases 7, 8, 10, 3 and the guard):** `library.read_shelf(path) -> Shelf(items, left_out)`; `library.installed_shelf(root)`; `Item.as_dict()` (guided items carry `steps` and `instruction` exactly as written, for phase 8); `Library(store, shelf)` with `.item(id)`, `.added(ws)`, `.add(ws, id, replace=False) -> Added(copied, skipped, skills, prompts, replaced, already)`, `.remove(ws, id)`, `.trusted_folder(ws)`, `.trust(root)`; `library.skill_digest(folder)`; `library.AskFirst`. Routes: `GET /library?workspace_id=` gives `{items, added}`; `GET /library/{id}`; `POST /library/add {workspace_id, item_id, replace}`; `POST /library/remove`; `POST /library/trust`. In `attach.py`: `library_trust(settings, folders)` (pure) and `write_library_trust(root, by_agent)`. They remove only entries listed in `joybot.library_trusted`, so a folder the Owner trusted by hand stays.
+
+**The hash (review 067):** each skill folder the Library writes is recorded with a SHA-256 of its paths and bytes. The engine trusts a whole folder, not one skill. So a folder is offered for trust only while `.agents/skills` holds exactly the recorded folders, each with its hash, `.hermes/skills` is empty, and there is no link anywhere in either. Otherwise the folder comes off every list at the next `trust`. Putting the same bytes back makes it trusted again.
+
+**How phase 3 and the guard use it:** the guard (phase 2), after the Owner approves an Agent's write into a folder's skills, should call `Library(store, Shelf({}, [])).trust(root)` or `POST /library/trust`. Trust needs no shelf, only the records. Phase 3 can call the same when it takes in an Owner's change. **Debt:** until one of them does, a skill changed after an approved write stays trusted until the next add, remove or Members change. The fix belongs to the guard's owner (`guard.py`); revisit at phase 11's security review.
+
+**Not done:** `test_skills_reached_through_a_junction_are_not_trusted` skips off Windows; the orchestrator runs it on Windows. The two real-app checks (a kit's files in Files; a Member on a key using the skill) wait for the real app. Phase 10's `test_library_shelf.py` still has its own `SHELF_LOADER`; swapping it for `library.read_shelf` is phase 10's file. My `test_the_real_shelf_loads_whole` loads all 18 items through `library.py`, with nothing left out.
+
+**Surprising:** the shelf is installed at `<data folder>/joybot/library`, not inside `plugins/joybot`, because that copy goes to every Agent and its fingerprint is the add-on's. Writes go through no link: a kit whose `site` is a link out writes nothing and lists the file as skipped.
 
 ## Verification
 
