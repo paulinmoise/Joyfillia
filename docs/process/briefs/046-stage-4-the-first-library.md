@@ -70,7 +70,27 @@ The plan's tier for this phase and the design's choices say what must hold. Each
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Built phase 10 on branch `room/046-stage-4-the-first-library-builder-so-trwv`. Sonnet 5.5, 23 November 2026.
+
+**What is there.** `joybot-engine/library/<kind>/<id>/item.json` with `files/` for 18 items: 3 skills, 2 starter kits (a shop page; a one-page business plan), 2 design packs, 3 guided Sessions, 8 prompts. 33 files. Test: `joybot-engine/tests/test_library_shelf.py` (13 tests).
+
+**Done when.**
+1. `pytest joybot-engine/tests/test_library_shelf.py` passes, 13 tests. Not run: the full suite. I checked the tests can fail: a refused word, a `../x` path and a `<script src=https://…>` were each caught, then restored.
+2. The shop page, opened from disk in a real browser (Chrome DevTools): two requests only, `index.html` and `style.css`, both `file:`; "Order" jumps to the order steps. The test also refuses `http:`, `//`, `url(`, `@import` and scripts in every page and style sheet.
+3. Engine diff against `v0.23.1` prints nothing.
+
+**The interface phases 6, 7, 8 and 9 build on.**
+- Fields: `id`, `kind`, `name`, `line`, `adds`, `skills`, `prompts` on every item; a guided one also has `steps` and `instruction`. Nothing else. `kind` equals its parent folder; `id` equals its folder.
+- `adds` are `/` paths inside the item's own `files/`, and every file in `files/` is listed.
+- **A skill:** `adds: ["SKILL.md"]` (relative to the skill's folder, not the Workspace's); phase 6 puts it in `.agents/skills/<id>/`.
+- **A design pack** adds `design-pack/Design.md`, `design-pack/style.css` and `.agents/skills/follow-the-design-pack/SKILL.md`, a plain file in `adds` (the pack carries its own skill; both packs hold the same one, so replacing works). Phase 6 must trust `.agents/skills` for it as for a skill item.
+- **A kit's** `skills` names a skill on the shelf (`plain-words`, `decision-log`). A prompt item holds one `{name, words}` in `prompts`; kits add no prompts.
+- Guided and prompt items have no `files/`.
+- To use the add-on's loader, change `SHELF_LOADER` in the test, one line.
+
+**Choices I made:** the refused names (earlier names of the app, other products) are kept in the test as SHA-256 digests, so no such name is written in the repository. Skill `adds` is `["SKILL.md"]` as above.
+
+**Not done:** `VERSION` untouched (no add-on code changed). No `pnpm install` (no plugin change). The orchestrator reads every item; the words are mine and the Owner's tone needs his eye.
 
 ## Verification
 

@@ -1,0 +1,11 @@
+{
+  "id": "decision-log",
+  "kind": "skill",
+  "name": "Keep a decision log",
+  "line": "Your Agent writes down what was decided and why, so nobody has to ask twice.",
+  "adds": [
+    "SKILL.md"
+  ],
+  "skills": [],
+  "prompts": []
+}

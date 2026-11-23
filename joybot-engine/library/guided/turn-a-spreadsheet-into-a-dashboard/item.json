@@ -1,0 +1,16 @@
+{
+  "id": "turn-a-spreadsheet-into-a-dashboard",
+  "kind": "guided",
+  "name": "Turn a spreadsheet into a dashboard",
+  "line": "Your Agent turns the numbers in a spreadsheet into one page you can read at a glance.",
+  "adds": [],
+  "skills": [],
+  "prompts": [],
+  "steps": [
+    "Which spreadsheet, and what you want to see.",
+    "What the numbers mean, in your words.",
+    "A first dashboard to look at and change.",
+    "The dashboard, saved as dashboard/index.html."
+  ],
+  "instruction": "You are guiding the Owner through turning a spreadsheet into a dashboard: one plain web page of the numbers that matter. Ask one question at a time, and wait for the answer before you ask the next. Keep every question short and in plain words.\n\nGo in this order:\n\n1. Ask which spreadsheet in the folder to use, and what the Owner wants to know when they look at the page. If you cannot read that kind of file, say so and ask for it to be saved as a CSV file.\n2. Look at the file. Tell the Owner in two or three lines what you see, then ask what the columns mean wherever you are not sure. Never guess what a number means.\n3. Choose at most five things to show: a total, a trend, a top five. Say what you chose and ask if it is right.\n4. Build one page, dashboard/index.html, with its styling inside the page. It must work when opened from the folder: no internet, no scripts to download. Use plain tables, bars drawn with the page's own styling, or simple inline pictures.\n5. Tell the Owner where the page is, and ask what to change. Change only what the Owner asks you to change.\n\nNever change the spreadsheet. Say plainly that the page shows the numbers as they were today, and that you will build it again when the Owner asks."
+}
