@@ -482,3 +482,44 @@ def test_the_wall_says_when_its_budget_ended_early(at_work, root, monkeypatch):
 
     assert run("ls") is None
     assert any(line["error"] == "BudgetEnded" for line in problems(root))
+
+
+# ── the net: what the hook does not read, and how long it takes (brief 085) ──
+
+
+def cpu_seconds(call) -> float:
+    import time
+
+    started = time.process_time()
+    call()
+    return time.process_time() - started
+
+
+def test_net_a_command_over_32_kb_asks_without_any_rule_reading_it(at_work, monkeypatch):
+    def never(*_args, **_kwargs):
+        raise AssertionError("read")
+
+    monkeypatch.setattr(guard, "_outside_workspace", never)
+    monkeypatch.setattr(guard.folder_rules, "settings_held", never)
+    command = "echo " + "a" * 100_000
+
+    took = cpu_seconds(lambda: answers.append(run(command)))
+
+    assert answers[-1]["action"] == "approve"
+    assert answers[-1]["message"].split("\n")[1] == actions.TOO_LONG.headline
+    assert took < 2
+
+
+answers: list = []
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["echo " + "2>&1 " * 5000, "bash -c " + repr("bash -c " + repr("bash -c " + repr("echo " + "x " * 12_000)))],
+    ids=["arrows-25kb", "nested-shells-24kb"],
+)
+def test_net_the_two_long_inputs_of_recheck_2_answer_in_under_two_seconds(at_work, monkeypatch, command):
+    # Stage 4's hold of the folder (`folder.outside`) is timed on its own: not this phase's (brief 085, Report).
+    monkeypatch.setattr(guard, "_outside_workspace", lambda kwargs, books: None)
+
+    assert cpu_seconds(lambda: run(command)) < 2

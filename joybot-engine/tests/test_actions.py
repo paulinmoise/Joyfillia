@@ -759,3 +759,56 @@ def test_recheck_the_tripwire_and_the_simple_form_disagree_only_towards_asking(f
     free = [command for command in made if not not_free(command, folder, root)]
 
     assert free == []
+
+
+# ── the net (ledger, 23 November 2026, brief 085): linear, and what it does not read ──
+
+
+def cpu_seconds(call) -> float:
+    import time
+
+    started = time.process_time()
+    call()
+    return time.process_time() - started
+
+
+def read_whole(command: str, folder: Path) -> None:
+    actions.deleted("terminal", {"command": command}, base=str(folder))
+    actions.installs("terminal", {"command": command}, base=str(folder))
+    actions.at_a_glance("terminal", {"command": command})
+
+
+_LONG = {
+    "arrows": "echo " + "2>&1 " * 6500,
+    "one-word": "echo " + "a" * 32_000,
+    "quoted-word": "rm '" + "a " * 16_000 + "'",
+    "nested-shells": "bash -c " + repr("bash -c " + repr("bash -c " + repr("echo " + "x" * 24_000))),
+    "assignments": "a=1 " * 8000 + "rm notes.txt",
+    "pipes": "ls " + "| cat " * 5000,
+    "braces": "rm {" + "a," * 15_000 + "b",
+    "parens": "(" * 16_000,
+    "sudo-flags": "sudo " + "-E " * 10_900 + "rm notes.txt",
+    "env-flags": "env " + "-i " * 10_900 + "rm notes.txt",
+}
+
+
+@pytest.mark.parametrize("name", list(_LONG))
+def test_net_every_long_command_up_to_the_limit_is_read_in_under_two_seconds(name, folder):
+    command = _LONG[name]
+    assert len(command) <= actions.MOST_READ
+
+    assert cpu_seconds(lambda: read_whole(command, folder)) < 2
+
+
+def test_net_a_command_over_32_kb_asks_without_being_read(folder, monkeypatch):
+    command = "echo " + "x " * 20_000
+    assert len(command) > actions.MOST_READ == 32 * 1024
+
+    def never(*_args, **_kwargs):
+        raise AssertionError("read")
+
+    monkeypatch.setattr(actions, "_lex", never)
+    asked = actions.at_a_glance("terminal", {"command": command})
+
+    assert asked is not None and asked.headline == actions.TOO_LONG.headline
+    assert actions.deleted("terminal", {"command": command}, base=str(folder)).unknown

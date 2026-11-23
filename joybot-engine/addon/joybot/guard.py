@@ -975,11 +975,13 @@ def _before_tool(**kwargs: Any) -> dict | None:
         send = classify(tool_name, kwargs.get("args"))
         _keep_versions(kwargs, books)
         _keep_unsaved(kwargs, books)
-        outside = _outside_workspace(kwargs, books)
+        # A command too long to read is read by no rule: the rule checks ask with `actions.TOO_LONG` (brief 085).
+        unread = actions.unread(tool_name, kwargs.get("args"))
+        outside = None if unread else _outside_workspace(kwargs, books)
         if outside is not None and outside.notes:
             return {"action": "block", "message": outside.refusal()}  # never asked, never listed (stage 4, phase 2)
         # Stage 7, 7e: a change to Joyfillia's settings waits for the Owner, in a Workspace or outside one.
-        held = folder_rules.settings_held(kwargs, brain_root(_home()), _note) or outside
+        held = None if unread else folder_rules.settings_held(kwargs, brain_root(_home()), _note) or outside
         if held is not None:
             # A change outside the folder, or in its hidden history: the Owner is asked in the same
             # way. A command that also sends is asked about once, on this card, which names the send too.
