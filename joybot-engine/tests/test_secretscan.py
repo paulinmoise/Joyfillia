@@ -1427,3 +1427,96 @@ def test_a_deadline_passed_while_the_vault_answers_is_too_slow_not_a_vault_error
     run = scan._Run(slow_vault)
     with pytest.raises(scan._TooSlow):
         run.spans(b"abc")
+
+
+# --- After the re-check of brief 084 (brief 090, Re-check) ---------------------------------------
+
+
+def a_text_stream_pdf(content: bytes) -> bytes:
+    """A PDF whose one stream has a plain dictionary, so it is read as a page."""
+    return b"%%PDF-1.7\n1 0 obj\n<< /Length %d >>\nstream\n%s\nendstream\nendobj\ntrailer\n<< >>\n%%%%EOF\n" % (len(content), content)
+
+
+def test_the_reviewers_inline_picture_input_is_read_in_time_that_grows_with_its_size(tmp_path):
+    def pdf(size: int) -> bytes:
+        return a_text_stream_pdf((b"BT (x) Tj ET BI " + b" ID x" * (size // 5))[:size])
+
+    write(tmp_path, "a.pdf", pdf(200_000))
+    small = cpu_seconds(lambda: scan.pack(tmp_path), 1)
+    write(tmp_path, "a.pdf", pdf(2_000_000))
+    large = cpu_seconds(lambda: scan.pack(tmp_path), 10)
+    assert small < 1 and large < 10 * small + 0.5, f"{small:.2f} s, then {large:.2f} s"
+
+
+def test_words_after_an_inline_picture_are_read(tmp_path):
+    key = a_key()
+    content = b"BT (a) Tj ET BI /W 1 /H 1 ID \x00\x01'\x02 EI BT [(" + key[:10].encode() + b")-5(" + key[10:].encode() + b")] TJ ET"
+    write(tmp_path, "a.pdf", a_page(content))
+    assert {(f.kind, f.inside) for f in scan.pack(tmp_path).findings} == {("key", "words")}
+
+
+def test_a_typeset_pdf_with_a_few_ligature_bytes_gets_no_finding(tmp_path):
+    line = b"[(The )-10(\x02rst )-20(o\x0ece )-15(and the next words)] TJ T* (more plain words) Tj T* (and still more) Tj "
+    write(tmp_path, "book.pdf", a_page(b"BT /F1 10 Tf " + line * 50 + b"ET"))
+    assert scan.pack(tmp_path).findings == ()
+
+
+def test_a_pdf_that_only_names_an_identity_font_in_passing_gets_no_finding(tmp_path):
+    write(tmp_path, "a.pdf", a_page(b"% /Identity-H\nBT /F1 12 Tf (Plain words) Tj ET"))
+    assert scan.pack(tmp_path).findings == ()
+
+
+def test_a_pdf_mostly_in_unread_codes_without_an_identity_font_gets_the_finding(tmp_path):
+    write(tmp_path, "a.pdf", a_page(b"BT /F1 12 Tf <0102030405> Tj <0607080b0c> Tj (one word) Tj ET"))
+    assert [f.kind for f in scan.pack(tmp_path).findings] == ["pdf-words"]
+
+
+def big_picture(n: int, size: int) -> bytes:
+    pixels = zlib.compress(bytes(size), 9)
+    return b"%d 0 obj\n<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /Length %d /Filter /FlateDecode >>\nstream\n%s\nendstream\nendobj\n" % (n, len(pixels), pixels)
+
+
+def test_pictures_do_not_use_up_the_budget_of_a_page_after_them(tmp_path):
+    key = a_key()
+    page = zlib.compress(b"BT (words) Tj ET\n" * (3 * 1024 * 1024 // 17) + b"(" + key.encode() + b") Tj\n")
+    pictures = b"".join(big_picture(n, 16_500_000 * 1024 // 1000 * 1024 // 1000) for n in range(1, 7))
+    tail = b"7 0 obj\n<< /Length %d /Filter /FlateDecode >>\nstream\n%s\nendstream\nendobj\ntrailer\n<< >>\n%%%%EOF\n" % (len(page), page)
+    write(tmp_path, "report.pdf", b"%PDF-1.7\n" + pictures + tail)
+    packed = scan.pack(tmp_path)
+    assert {f.kind for f in packed.findings} == {"key"} and key not in everything_said(packed)
+
+
+def test_a_part_of_a_pdf_too_large_to_open_gets_a_finding_the_owner_may_let_through(tmp_path):
+    part = zlib.compress(bytes(scan.MOST_INSIDE + 1024), 9)
+    write(tmp_path, "a.pdf", a_pdf_with(b"/Filter /FlateDecode", part))
+    packed = scan.pack(tmp_path)
+    [found] = packed.findings
+    assert (found.path, found.kind, found.waivable) == ("a.pdf", "pdf-part", True)
+    assert found.sentence == scan.SENTENCES["pdf-part"] and found.sentence != scan.SENTENCES["pdf-words"]
+    assert scan.pack(tmp_path, waived={found.id}).ok
+
+
+def test_a_dictionary_with_a_key_written_thousands_of_times_is_read_in_time(tmp_path):
+    dictionary = b"".join(b"/Filter /F%d " % n for n in range(9000))
+    write(tmp_path, "a.pdf", b"%PDF-1.7\n" + b"".join(a_pdf_with(dictionary, b"x")[9:-6] for _ in range(20)) + b"%%EOF\n")
+    assert cpu_seconds(lambda: scan.pack(tmp_path), 2) < 2
+
+
+WORD_READER_WORST = {
+    "escaped-brackets": b"(\\",  # a string that never closes, its brackets escaped: the re-check's second hang
+    "nested-open": b"(a(",
+    "hex-open": b"<a",
+    "string-and-show": b"(x(xx Tj ",
+    "inline-pictures": b"BI ID x EI ",
+    "inline-no-end": b"BI ID x ",
+}
+
+
+@pytest.mark.parametrize("shape", list(WORD_READER_WORST))
+def test_a_pdfs_words_are_read_in_time_that_grows_with_their_size(tmp_path, shape):
+    unit = WORD_READER_WORST[shape]
+    write(tmp_path, "a.pdf", a_text_stream_pdf(unit * (200_000 // len(unit))))
+    small = cpu_seconds(lambda: scan.pack(tmp_path), 1)
+    write(tmp_path, "a.pdf", a_text_stream_pdf(unit * (2_000_000 // len(unit))))
+    large = cpu_seconds(lambda: scan.pack(tmp_path), 10)
+    assert small < 1 and large < 10 * small + 0.5, f"{shape}: {small:.2f} s, then {large:.2f} s"
