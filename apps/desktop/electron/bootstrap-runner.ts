@@ -32,7 +32,7 @@
  *     no UI consumes them yet)
  */
 
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import https from 'node:https'
 import path from 'node:path'
@@ -42,6 +42,8 @@ import path from 'node:path'
 import { stripAnsi } from '../../shared/src/ansi'
 
 import { pathEnvKey, storeFirstPath } from './backend-env'
+import type { InstallStamp } from './install-stamp'
+import { type PayloadInfo, payloadPythonPath } from './payload-backend'
 import { hiddenWindowsChildOptions } from './windows-child-options'
 
 const IS_WINDOWS = process.platform === 'win32'
@@ -1030,6 +1032,121 @@ async function runBootstrap(opts) {
   }
 }
 
+// JOYBOT: Joyfillia's add-on at first start (stage 7, phase 7b). A bundled build never runs the
+// installer above, and a stranger's data folder has no add-on. So before the engine starts, a bundled
+// Joyfillia build runs its own install.py --if-needed (staged by joybot-engine/release/stage.mjs into
+// <repo folder>/joybot-engine/) with the bundled Python: it installs the add-on when the data folder's
+// is missing or older and otherwise changes nothing. Engine variants (no `joyfillia` block in the
+// stamp) never run it. A failure is logged and the engine starts anyway; the next start tries again.
+// No Agent runs without a guard meanwhile: each Agent carries its own copy of the add-on.
+const JOYFILLIA_ADDON_TIMEOUT_MS = 120_000
+
+type JoyfilliaAddonExec = (
+  file: string,
+  args: readonly string[],
+  options: { encoding: 'utf8'; timeout: number; windowsHide: boolean; env: NodeJS.ProcessEnv },
+  callback: (error: (Error & { code?: number | string }) | null, stdout: string, stderr: string) => void
+) => unknown
+
+type JoyfilliaAddonResult = { ran: false } | { ran: true; ok: boolean; code: number | string }
+
+interface JoyfilliaAddonStepOptions {
+  installStamp: Readonly<InstallStamp> | null
+  payload: Pick<PayloadInfo, 'storePython' | 'repoDir' | 'sitePackages'> | null
+  hermesHome: string
+  log: (line: string) => void
+  env?: NodeJS.ProcessEnv
+  timeoutMs?: number
+  execFileImpl?: JoyfilliaAddonExec
+}
+
+/** The step, run at most once per start: every caller awaits the same run. Never rejects. */
+function joyfilliaAddonStep(options: JoyfilliaAddonStepOptions): () => Promise<JoyfilliaAddonResult> {
+  let running: Promise<JoyfilliaAddonResult> | null = null
+
+  return () => (running ??= runJoyfilliaAddon(options))
+}
+
+function runJoyfilliaAddon({
+  installStamp,
+  payload,
+  hermesHome,
+  log,
+  env = process.env,
+  timeoutMs = JOYFILLIA_ADDON_TIMEOUT_MS,
+  execFileImpl = execFile as unknown as JoyfilliaAddonExec
+}: JoyfilliaAddonStepOptions): Promise<JoyfilliaAddonResult> {
+  if (!payload || !installStamp?.joyfillia) {
+    return Promise.resolve({ ran: false })
+  }
+
+  const script = path.join(payload.repoDir, 'joybot-engine', 'install.py')
+
+  const childEnv = {
+    ...env,
+    HERMES_HOME: hermesHome,
+    PYTHONPATH: payloadPythonPath(payload),
+    PYTHONIOENCODING: 'utf-8'
+  }
+
+  return new Promise(resolve => {
+    let settled = false
+
+    const finish = (code: number | string, why?: string) => {
+      if (settled) {
+        return
+      }
+
+      settled = true
+      clearTimeout(deadline)
+
+      if (why) {
+        log(`[joyfillia-addon] ${why}; the engine starts anyway`)
+      }
+
+      resolve({ ran: true, ok: code === 0, code })
+    }
+
+    const logLines = (text: string) => {
+      for (const line of String(text || '').split(/\r?\n/)) {
+        if (line.trim()) {
+          log(`[joyfillia-addon] ${line}`)
+        }
+      }
+    }
+
+    // execFile's own timeout kills the child; this deadline answers even if that kill is never seen.
+    const deadline = setTimeout(() => finish('timeout', `install.py did not finish in ${timeoutMs} ms`), timeoutMs)
+
+    try {
+      execFileImpl(
+        payload.storePython,
+        ['-P', script, '--if-needed'],
+        { encoding: 'utf8', timeout: timeoutMs, windowsHide: true, env: childEnv },
+        (error, stdout, stderr) => {
+          logLines(stdout)
+          logLines(stderr)
+
+          if (error) {
+            const code = (error as { killed?: boolean }).killed
+              ? 'timeout'
+              : typeof error.code === 'number' || typeof error.code === 'string'
+                ? error.code
+                : 1
+
+            finish(code, `install.py exited ${code}`)
+          } else {
+            finish(0)
+          }
+        }
+      )
+    } catch (error) {
+      const code = (error as { code?: unknown })?.code
+      finish(typeof code === 'string' || typeof code === 'number' ? code : 'spawn', `install.py could not start: ${(error as Error).message}`)
+    }
+  })
+}
+
 export {
   buildPinArgs,
   buildPosixPinArgs,
@@ -1038,6 +1155,7 @@ export {
   hasExistingGitCheckout,
   installRefForStamp,
   isPinnedCommit,
+  joyfilliaAddonStep,
   // Exposed for testability
   parseStageResult,
   resolveCheckoutHead,

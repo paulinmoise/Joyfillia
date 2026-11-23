@@ -121,6 +121,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 106 | [Review of 098: Sign in](briefs/106-review-of-098.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
 | 107 | [Review of 099: a vendor program switched off](briefs/107-review-of-099.md) | Opus 5.5, medium | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
 | 108 | [The hidden save holds (takes over 085)](briefs/108-the-hidden-save-holds.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, run again on Windows; one last review on plain use; the real app | | |
+| 109 | [Join the third wave of 24 November](briefs/109-join-the-third-wave.md) | Opus 5.5, medium | local, the verify checkout | (starting) | running | the whole add-on suite, the screens and the platform tests on the joined branch, by the orchestrator | | |
 
 ## Scheduled jobs
 

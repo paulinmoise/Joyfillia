@@ -117,7 +117,8 @@ import {
   resolveLinuxPasswordStore
 } from './bootstrap-platform'
 import { decideBootstrapRepair } from './bootstrap-repair-guard'
-import { runBootstrap } from './bootstrap-runner'
+// JOYBOT: joyfilliaAddonStep, Joyfillia's add-on at first start (stage 7, 7b); used in ensureRuntime.
+import { joyfilliaAddonStep, runBootstrap } from './bootstrap-runner'
 import { bootstrapSnapshot } from './bootstrap-state'
 import {
   BROWSER_WINDOW_HEIGHT,
@@ -5068,6 +5069,16 @@ interface ResolvedHermesBackend {
   readyFile?: boolean
 }
 
+// JOYBOT: Joyfillia's add-on at first start (stage 7, 7b). A bundled build never runs the installer,
+// so before its engine starts it runs its own install.py --if-needed once per start (bootstrap-runner.ts).
+// Engine variants and builds without a payload skip it; a failure is logged and the engine starts.
+const joyfilliaAddonOnce = joyfilliaAddonStep({
+  installStamp: INSTALL_STAMP,
+  payload: bundledPayload(process.resourcesPath),
+  hermesHome: HERMES_HOME,
+  log: rememberLog
+})
+
 async function ensureRuntime(
   backend: ResolvedHermesBackend,
   assertStillOwned: () => void
@@ -5078,6 +5089,11 @@ async function ensureRuntime(
   if (!backend.bootstrap) {
     rememberLog(`[backend] using ${backend.label}`)
     await advanceBootProgress('runtime.external', `Using ${backend.label}`, 32)
+
+    // JOYBOT: stage 7, 7b; see joyfilliaAddonOnce above.
+    if (backend.local === 'bundled') {
+      await joyfilliaAddonOnce()
+    }
 
     return backend
   }
