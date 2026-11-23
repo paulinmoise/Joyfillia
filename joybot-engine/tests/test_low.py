@@ -817,9 +817,10 @@ def _repository(base: Path, owner: str) -> Path:
     repo.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True, capture_output=True)
     (repo / "work.txt").write_text("x\n")
-    done = subprocess.run(["icacls", str(repo / ".git"), "/setowner", owner, "/T", "/C", "/Q"], check=False, capture_output=True, text=True)
-    if done.returncode != 0:
-        pytest.skip(f"setting the owner of .git needs an elevated window: {done.stdout.strip()[:120]}")
+    subprocess.run(["icacls", str(repo / ".git"), "/setowner", owner, "/T", "/C", "/Q"], check=False, capture_output=True)
+    # icacls says 0 even when it changed nothing: look at the owner itself.
+    if low._owner_sid(repo / ".git") != owner.lstrip("*"):
+        pytest.skip("setting the owner of .git needs an elevated window")
     return repo
 
 
@@ -842,13 +843,22 @@ def test_git_at_low_works_in_a_repository_an_elevated_program_made(plain_tmp):
 
 @windows_only
 @pytest.mark.skipif(not GIT, reason="needs git")
-def test_git_at_low_still_refuses_a_repository_of_another_account(plain_tmp):
-    repo = _repository(plain_tmp, "*S-1-5-18")  # SYSTEM: neither the Owner nor his Administrators
+def test_git_at_low_still_refuses_a_repository_of_another_account(plain_tmp, monkeypatch):
+    """Only a repository of the Owner or of his Administrators is trusted. Making one owned by another
+    account needs a right Windows will not switch on inside this test, so the owner is stood in for."""
+    repo = plain_tmp / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True, capture_output=True)
+    monkeypatch.setattr(low, "_owner_sid", lambda path: "S-1-5-18")  # SYSTEM: neither the Owner nor his Administrators
+    monkeypatch.chdir(repo)
+    for name in [name for name in os.environ if name.startswith("GIT_CONFIG_")]:
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "0")
 
-    done = _low(GIT, "status", "--short", cwd=repo)
+    low._trust_own_repository()
 
-    assert done.returncode != 0
-    assert "dubious ownership" in done.stderr
+    assert os.environ["GIT_CONFIG_COUNT"] == "0"
+    assert not [name for name in os.environ if name.startswith("GIT_CONFIG_KEY_")]
 
 
 @windows_only
@@ -863,3 +873,34 @@ def test_the_trust_is_for_that_one_repository_only(plain_tmp):
 
     # The settings already there are kept; one is added, for this repository's exact path.
     assert after == [*before, ["safe.directory", low.posix(repo)]]
+
+
+def test_a_command_waits_while_a_large_data_folder_is_shut(key_agent, monkeypatch):
+    """The first label of a real data folder walks every file in it (27 minutes on the real one): the command
+    is refused in words meanwhile, and runs once the folder is shut."""
+    import threading
+
+    shut, release = {"done": False}, threading.Event()
+
+    def slow(folder):
+        release.wait(30)
+        shut["done"] = True
+        return True
+
+    monkeypatch.setattr(low, "reads_shut", lambda folder: shut["done"])
+    monkeypatch.setattr(low, "shut_reads", slow)
+    monkeypatch.setattr(low, "SHUT_WAIT", 0.2)
+    after = Next()
+
+    first = guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=after)
+    again = guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=after)
+    release.set()
+    for _ in range(100):
+        if shut["done"]:
+            break
+        threading.Event().wait(0.05)
+    last = guard.low_terminal(tool_name="terminal", args={"command": "echo hi"}, next_call=after)
+
+    assert json.loads(first) == {"error": low.DATA_FOLDER_SHUTTING}
+    assert json.loads(again) == {"error": low.DATA_FOLDER_SHUTTING}
+    assert len(after.seen) == 1 and json.loads(last)["exit_code"] == 0

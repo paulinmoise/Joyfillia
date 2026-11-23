@@ -45,6 +45,8 @@ LAUNCHER_TYPED = ("This command starts Joyfillia's own launcher, which only Joyf
 ASK_THE_OWNER = ("Joyfillia's own folder belongs to the Owner, and no Agent's program may change it. If you need more "
                  "Budget, stop and ask the Owner, who raises it in Settings, under Budgets.")
 
+DATA_FOLDER_SHUTTING = ("Joyfillia is shutting its own folder to programs at the safe level, so this command was not "
+                        "run yet. That is done once and can take a while: try the command again in a few minutes.")
 DATA_FOLDER_OPEN = ("This command was not run: programs at the safe level could still read Joyfillia's own folder, where "
                     "the keys are, and Joyfillia could not shut it. Tell the Owner: restarting Joyfillia tries again.")
 
@@ -357,6 +359,35 @@ def shut_reads(folder: str | Path) -> bool:
         return advapi32.SetNamedSecurityInfoW(str(folder), 1, 0x10, None, None, None, acl) == 0  # file; label
     finally:
         kernel32.LocalFree(sid)
+
+
+SHUT_WAIT = 20.0
+"""Seconds a command waits for the label. The first label of a real data folder walks every file in it: it
+took 27 minutes on the real one (24 November), so it goes on in the background and the command is refused."""
+_shutting: dict[str, dict] = {}
+_shutting_lock = threading.Lock()
+
+
+def shut_reads_soon(folder: str | Path) -> bool | None:
+    """Label `folder` as `shut_reads` does, in the background, waiting up to SHUT_WAIT seconds. True when it is
+    done, False when it was refused, None while it goes on. One labelling per folder at a time."""
+    key = str(Path(folder))
+    with _shutting_lock:
+        job = _shutting.get(key)
+        if job is None or not job["thread"].is_alive():
+            job = {"done": None}
+
+            def work(job: dict = job) -> None:
+                try:
+                    job["done"] = bool(shut_reads(folder))
+                except Exception:
+                    job["done"] = False
+
+            job["thread"] = threading.Thread(target=work, name="joyfillia-shut-reads", daemon=True)
+            _shutting[key] = job
+            job["thread"].start()
+    job["thread"].join(SHUT_WAIT)
+    return job["done"]
 
 
 def reads_shut(folder: str | Path) -> bool:
