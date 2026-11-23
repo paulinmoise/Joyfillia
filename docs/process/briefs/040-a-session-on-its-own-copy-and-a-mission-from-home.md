@@ -159,6 +159,23 @@ Written 23 November 2026 by the worker (Opus 5.5, high). Nothing is built yet.
 
 **The two questions.** Today's problem: both features exist and are tested. The next change: there is one copy module, one hold and one wall with a second caller, and one proposal layout. A Session's rules live in `session_copies.py` alone.
 
+### Send-back after review 077 (23 November 2026, Opus 5.5)
+
+**Fixed, each with a failing test first.**
+1. Fails closed. In `guard._outside_workspace`, if the binding cannot be read, the Session's call is held (`NO_BASE`), the same as a worker's. At the first turn, a Session that starts in a place named like a Session's copy (`session_copies.named_like_one`) and cannot be bound does not run (`COPY_UNKNOWN`). If the store fails for a Session in the folder itself, its turn still runs.
+2. Sub-agents. From reading the engine (not edited; a test pins it): `delegate_tool` builds the child with its own Session id and `parent_session_id=parent_sid`. Each of the child's turns passes that parent to `pre_llm_call`. The child's folder starts as its parent's. The guard records child → parent at each turn, first in this program and then in the store (`bind_child`). `held_copy` follows the chain up to 8 levels. A child never takes a copy itself. No new hook was needed, so the pinned list of nine hooks in `test_guard.py` is unchanged.
+3. One owner, one write. A Session is bound only at its first turn (`is_first_turn`), and only to an unbound Session's copy it starts in. Tool calls never bind. The binding is one row, `session_copy_of:<copy>` = the Session, written with `INSERT OR IGNORE` on the primary key. The old second setting is gone, and with it my debt. The make door cannot record the Session, because the Session has no id until its first message. Being first at the first turn is what makes it the owner.
+4. The strip follows the binding. New read-only door `/sessions/copies/bound` (up to 8 string ids). `OnACopy` asks it with the row's id and key. It stays after the Agent moves out, and it shows nothing for a Session that moved into someone else's copy.
+5. Wall card test: seen failing with the session branch of `_team` removed (`1 != 1`), then restored. `chat/copies.test.ts`: seen failing with `yes: true` removed, then restored. Added a test for a Session on the plan.
+
+**My own tests changed.** `test_session_copies.py`: the drop test now binds with `may_bind=True`. `test_session_hold.py`: the guard tests call `first_turn()` first. `OnACopy.test.tsx`: mocks `bound`. Tests written before 040 are untouched.
+
+**Checks (this session, one at a time).** `test_session_hold.py` `34 passed`. `test_session_copies.py` `28 passed`. guard, mission_guard, team_hold, home_mission, folder: `226 passed`. `test_worker_wall.py` `24 passed`. vitest joybot `86 files, 1210 passed`. typecheck exit 0. lint `0 errors, 380 warnings`. Engine diff: prints nothing. ruff check is clean on the Python files I touched.
+
+**New, for you (not fixed).** When the engine compresses a conversation it gives the Session a new id (`conversation_compression.py`, `agent.session_id = child_session_id`). It does not set `_parent_session_id` and fires no hook the add-on uses. After compression a Session on a copy is no longer held to it, and the strip may lose it. A fix could read the engine's session lineage, or bind on `on_session_switch`. It needs its own brief.
+
+**Small leftover.** `sessions.copyOf` is now used only by its test.
+
 ## Verification
 
 (The orchestrator writes this.)
