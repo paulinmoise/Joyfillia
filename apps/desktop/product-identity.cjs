@@ -35,7 +35,13 @@ if (!['', 'light', 'bundled', 'store'].includes(variant)) {
 // MSIX package identity. The Store re-signs on submission.
 const store = variant === 'store'
 const light = variant === 'light'
-const name = variants[store ? 'bundled' : (variant || '')]
+// JOYBOT: Joyfillia's own bundled build (Python inside, the App Installer updater) is
+// HERMES_DESKTOP_VARIANT=bundled with JOYFILLIA_BUNDLED=1, and carries Joyfillia's names; the
+// engine's bundled variant, without the flag, is unchanged (stage 7, 7a). The rule is
+// joybot-engine/release/identity.cjs's.
+const joyfilliaBundled = process.env.JOYFILLIA_BUNDLED === '1' &&
+  require('../../joybot-engine/release/identity.cjs').isJoyfilliaVariant(process.env)
+const name = joyfilliaBundled ? variants[''] : variants[store ? 'bundled' : (variant || '')]
 // JOYBOT: Joyfillia installs under its own publisher names, so it never
 // shares an app id, data folder or package family with a Hermes install.
 const joybot = name === variants['']

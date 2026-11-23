@@ -4,8 +4,8 @@ Run from the fork's root with Hermes's pinned tools active (see JOYFILLIA.md):
 
     python joybot-engine/install.py
 
-It copies `addon/joybot` to `<data folder>/plugins/joybot`, allows Hermes to load
-its web API, then gives every Agent a copy and the setting that selects it. Running it
+It copies `addon/joybot` to `<data folder>/plugins/joybot` and the Library's shelf
+(`library/`) to `<data folder>/joybot/library`, allows Hermes to load its web API, then gives every Agent a copy and the setting that selects it. Running it
 again changes nothing. Restart the engine afterwards:
 
     python -m hermes_cli.main gateway restart --detach
@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -43,6 +44,11 @@ def part(name: str):
         sys.modules[package] = module
         spec.loader.exec_module(module)
     return importlib.import_module(f"{package}.{name}")
+
+
+def install_shelf(root: Path) -> bool:
+    """Copy the Library's shelf to where the add-on reads it. True when anything changed."""
+    return part("attach").place_copy(HERE / "library", part("library").installed_shelf(root))
 
 
 def list_memories(folder: Path) -> int:
@@ -135,10 +141,17 @@ def main() -> int:
 
     print(f"data folder: {root}")
     print("add-on: " + ("installed" if attach.place_copy(SOURCE, installed) else "already up to date"))
+    print("Library: " + ("installed" if install_shelf(root) else "already up to date"))
     print("web API: " + ("allowed" if attach.enable_web_api(root) else "already allowed"))
     memory_gb = attach.installed_memory_gb()
     changed = attach.write_company_settings(root, memory_gb=memory_gb)
     print("Company settings: " + ("written" if changed else "already right") + f" ({attach.tasks_at_once(memory_gb)} Tasks at once)")
+
+    if os.name == "nt":
+        # Agents on a key run their commands at Low, in a copy of Git of their own (brief 031). About 400 MB.
+        copied = part("low").copy_from_engine()
+        print("Agents' copy of Git: " + {True: "made", False: "already up to date",
+                                          None: "no Git found; key Agents' commands are refused until there is one"}[copied])
 
     report = attach.attach_all(root, installed, write_setting=attach.write_agent_settings)
     for agent in report.attached:

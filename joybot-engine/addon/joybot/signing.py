@@ -21,33 +21,57 @@ the line; it is for the stand-in and for tests, which make their own keys for ea
 `{"pro": [{"id": "...", "key": "<base64url of the 32-byte public key>"}], "notice": [...], "store": [...]}`.
 A purpose's list holds its current key and, before a rotation, the next one beside it: a key is replaced
 by shipping the next in a release before the old one is retired. A value that cannot be read, a key id
-twice in a purpose, or one public key under two purposes refuses everything. The engine loads the data
-folder's `.env` over its environment, so keys named there refuse everything too; the file is read by the
-engine's own reader, as its loader reads it (`_named_in_env_file`). (Phase 2's `online.py` owns that rule
-for the three values the app hands; until it lands, the same check is made here, and `online.py` takes
-this reading, not a pattern of its own.)
+twice in a purpose, or one public key under two purposes refuses everything. The text comes only from
+`online.handed_keys_text()`: `online.py` alone reads what the app handed, and refuses it when the data
+folder's `.env` or another layer of the engine's loader names any of the four values the app hands, so
+this module refuses everything then too (`Refused("env")`). The keys need no flag and no address, so a
+Pro token is checked without a connection.
+
+This is the one format: the contract (`joybot-engine/online/contract/v1.md`, "Signed answers") describes
+it field by field, and the stand-in issues it; where they differ, this module is right (stage 7 design,
+choice 25).
 
 **Serials**: the highest serial that passed is kept in the store for each purpose. A lower one is
 refused, so an old notice cannot be played again to undo a newer one; the same one again passes, so a
-Pro token can be read at every start. Only a thing that passed every other check raises it.
+Pro token can be read at every start. Only a thing that passed every check, the caller's included,
+raises it. A store package is checked in the order it was served: one served earlier and checked after
+a later one is refused.
+
+**The clock**: the latest time at which a thing was remembered is kept in the store too (`seen_at`, the
+latest of all purposes). A clock more than a day (`CLOCK_SLACK`) before it refuses everything, so an
+ended Pro token cannot be revived by setting the clock back by more than that. The time remembered is
+always before the end date of the thing that passed, so a clock once set ahead and put right refuses
+for at most that thing's life.
+
+**Checking and remembering are two steps.** `verify()` checks the signature, the purpose, the key id,
+the end date, the clock and that the serial is not below the highest remembered; it changes nothing.
+`commit()` remembers it (the serial and the time), checking again in the same transaction.
+`check(..., accept=)` does `verify`, then the caller's `accept` on what it says, then `commit` only when
+`accept` returns `True`; anything else, or an exception from it, is `Refused("accept")` and nothing is
+remembered. So a thing the service signed for another computer, put on the person's connection with a
+higher serial, refuses only itself (review 091, finding 1).
 
 **For the phases that call it (2, 3c, 13, 14a):**
 
 - Any exception from `check()` means "not trusted", not only `Refused`: a locked or full store raises
-  `sqlite3.Error`, an engine without `hermes_constants` raises `ImportError`. Catch them all as a refusal.
+  `sqlite3.Error`, and something unforeseen may raise anything else. Catch them all as a refusal.
+- Pass `accept` with every check whose meaning depends on more than the signature: 3c's computer id,
+  14a's fingerprint of the bytes. Without it, whatever verifies is remembered.
+- Never pass `keys`: they come only from `online.handed_keys_text()`. The parameter is for tests.
 - The serial is one high-water mark per purpose, not per item, account or computer. So the service keeps
   one counter per purpose and signs at the moment it serves: a store package signed ahead of time, or a
-  Pro token of another account, with a lower serial than one already seen here, is refused. `check()`
-  raises the mark before the caller's own checks, so a Pro token for another computer id raises it too.
-- An end date is read against this computer's clock. A clock set back makes an expired thing pass; that
-  is a limit of checking on the computer (3c's 30 days without a connection rests on it), for phase 16
-  to weigh with the service's own times.
-- Only the data folder's `.env` is refused here. Other layers of the engine's loader can set the variable
-  too (`hermes_cli/env_loader.py:720-770`): a `.env` beside the engine's install (over the environment
-  when the data folder has none), the external secret sources named in `config.yaml`, and the
-  administrator-managed `.env` (last, over everything; outside the threat model, as only an administrator
-  writes it). `.op.env` only fills a variable that is not set. Phase 2 hands the keys and checks where
-  the variable came from, not only `.env`.
+  Pro token of another account, with a lower serial than one already seen here, is refused. For 14a:
+  check each package as it arrives, one at a time; two fetched at once and checked in the other order
+  refuse the earlier one.
+- For 13: a notice that is not verified never means "nothing switched off". A `.env` line naming a
+  value the app hands, a clock set back, or an answer someone on the connection replaced, each refuses
+  the notice; keep in force what the last trusted notice switched off.
+- An end date is read against this computer's clock, with the floor above: a clock set back by less
+  than a day still passes. That is a limit of checking on the computer (3c's 30 days without a
+  connection rests on it), for phase 16 to weigh with the service's own times.
+- Where the keys came from is `online.py`'s check (the data folder's `.env`, a `.env` beside the
+  engine's install, the administrator's `.env`, the secret sources `config.yaml` names); this module
+  reads no `.env` of its own.
 
 Stated plainly (the design's interface section): signatures defend against the network and the service;
 they do not defend against a program that can write the data folder, which can change the add-on itself.
@@ -58,24 +82,27 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-import os
 import re
 import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from . import online
+
 PRO, NOTICE, STORE = "pro", "notice", "store"
 PURPOSES = (PRO, NOTICE, STORE)
-KEYS_ENV = "JOYFILLIA_PUBLIC_KEYS"
+KEYS_ENV = online.KEYS_ENV
 
 MAX_SIGNED = 256 * 1024
 """Longest signed line, in characters. A store package is signed by its fingerprint, not its bytes."""
+CLOCK_SLACK = timedelta(days=1)
+"""How far before the latest time already seen this computer's clock may be before nothing is trusted."""
 _MAX_SERIAL = 2**63 - 1
 _KEY_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _BASE64URL = re.compile(r"[A-Za-z0-9_-]*")
@@ -84,7 +111,7 @@ _WHAT = {PRO: "Pro token", NOTICE: "notice", STORE: "store package"}
 
 class Refused(Exception):
     """A signed thing that is not trusted. `reason` is one of: keys, env, form, purpose, key, signature,
-    ended, serial. The message is one sentence for a person; it never holds the thing or a key."""
+    ended, serial, clock, accept. The message is one sentence for a person; it never holds the thing or a key."""
 
     def __init__(self, reason: str, sentence: str) -> None:
         super().__init__(sentence)
@@ -145,45 +172,22 @@ def keys_from_text(text: str) -> Keys:
     return Keys(by_purpose)
 
 
-def handed_keys(*, home: Path | None = None, environ: Mapping[str, str] = os.environ) -> Keys:
-    """The keys the app handed at spawn, refused when the data folder's `.env` names them."""
-    if any(_named_in_env_file(folder) for folder in ([Path(home)] if home is not None else _data_folders())):
-        raise Refused(
-            "env",
-            f"The data folder's .env file sets {KEYS_ENV}, which only the app may hand, so nothing signed is trusted"
-            " until that line is removed.",
-        )
-    text = environ.get(KEYS_ENV)
+def handed_keys(*, home: Path | None = None, environ: Mapping[str, str] | None = None) -> Keys:
+    """The keys the app handed at spawn, as `online.py` reads them. Refused when another layer of the
+    engine's loader names any value the app hands, or when none were handed."""
+    try:
+        text = online.handed_keys_text(home=home, environ=environ)
+    except online.Problem as problem:
+        name, where = problem.extra.get("name"), problem.extra.get("where")
+        if isinstance(name, str) and isinstance(where, str):
+            sentence = (f"{where[0].upper()}{where[1:]} sets {name}, which only the app may hand, so nothing signed"
+                        " is trusted until that is removed.")
+        else:
+            sentence = "Joyfillia cannot tell where its public keys came from, so nothing signed is trusted."
+        raise Refused("env", sentence) from None
     if not text:
         raise Refused("keys", "This copy of Joyfillia was given no public keys, so nothing signed is trusted.")
     return keys_from_text(text)
-
-
-def _named_in_env_file(home: Path) -> bool:
-    """Whether the engine's loader would set the keys from `home/.env`. The file is read by the engine's
-    own reader, `_dotenv_assignments` (`hermes_cli/env_loader.py:454-481`): a BOM stripped, UTF-16
-    rewritten, NULs dropped, then its dotenv parser (`:350-364`), so `export`, tabs and a single-quoted
-    name count as the loader counts them. A name is compared in upper case: on Windows the environment
-    has one variable for every case of a name (`:159-164`); elsewhere that refuses a little more than
-    needed. Anything that cannot be read or parsed counts as naming them."""
-    path = home / ".env"
-    try:
-        from hermes_cli.env_loader import _dotenv_assignments
-
-        names = [name for name, _value in _dotenv_assignments(path)]
-    except FileNotFoundError:
-        return False
-    except Exception:
-        return True  # It cannot be read, so it cannot be shown not to name them.
-    return any(name.upper() == KEYS_ENV for name in names)
-
-
-def _data_folders() -> list[Path]:
-    """The engine loads the `.env` of the folder it was started in, which a profile's turn can differ
-    from (`hermes_cli/env_loader.py`, `load_hermes_dotenv`); both are read."""
-    from hermes_constants import get_hermes_home, get_process_hermes_home
-
-    return [Path(get_process_hermes_home()), Path(get_hermes_home())]
 
 
 # ── checking ─────────────────────────────────────────────────────────────────
@@ -197,11 +201,39 @@ def check(
     keys: Keys | None = None,
     home: Path | None = None,
     now: Callable[[], datetime] | None = None,
+    accept: Callable[[Signed], bool] | None = None,
 ) -> Signed:
-    """`text` checked as a thing of `purpose`, with that purpose's key, by key id. Raises `Refused`.
+    """`text` checked as a thing of `purpose` (`verify`), then `accept` run on what it says, then
+    remembered (`commit`) only when `accept` returns `True`. Raises `Refused`.
 
-    `store` is the add-on's `BrainStore`, which keeps the highest serial for each purpose. `keys` are
-    the handed keys unless given."""
+    `accept` is the caller's own check (a Pro token's computer id, a package's fingerprint). Anything
+    but a plain `True`, or any exception from it, is `Refused("accept")` and nothing is remembered.
+    Without `accept`, whatever verifies is remembered."""
+    at = (now or _utc_now)()
+    found = verify(store, purpose, text, keys=keys, home=home, now=lambda: at)
+    if accept is not None:
+        try:
+            yes = accept(found)
+        except Exception:  # the caller could not say yes, so it is not trusted
+            yes = False
+        if yes is not True:
+            raise Refused("accept", f"This {_WHAT[purpose]} is not for this computer or this use, so it is not trusted.")
+    commit(store, found, now=lambda: at)
+    return found
+
+
+def verify(
+    store,
+    purpose: str,
+    text: str,
+    *,
+    keys: Keys | None = None,
+    home: Path | None = None,
+    now: Callable[[], datetime] | None = None,
+) -> Signed:
+    """`text` checked as a thing of `purpose`, with that purpose's key, by key id: signature, purpose,
+    key id, end date, a clock not set back, and a serial not below the highest remembered. Changes
+    nothing. Raises `Refused`. `keys` are the handed keys unless given (only tests give them)."""
     what = _WHAT.get(purpose)
     if what is None:
         raise Refused("purpose", "Joyfillia checks no signed thing of that kind.")
@@ -225,9 +257,58 @@ def check(
     if found.key != key_id:
         raise Refused("form", f"This {what} names another key inside than outside, so it is not trusted.")
     at = (now or _utc_now)()
+    _against_memory(store.read("SELECT purpose, serial, seen_at FROM signed_serials"), found, at)
+    return found
+
+
+def commit(store, found: Signed, *, now: Callable[[], datetime] | None = None) -> None:
+    """Remember `found`, a thing `verify` passed and the caller accepted: the highest serial of its
+    purpose, and the latest time seen. Checked again in the same transaction, so a newer thing remembered
+    in between still refuses it. Raises `Refused`."""
+    if found.purpose not in _WHAT:
+        raise Refused("purpose", "Joyfillia checks no signed thing of that kind.")
+    at = (now or _utc_now)()
+
+    def work(db: sqlite3.Connection) -> None:
+        rows = db.execute("SELECT purpose, serial, seen_at FROM signed_serials").fetchall()
+        _against_memory(rows, found, at)
+        mine = next((row for row in rows if row[0] == found.purpose), None)
+        serial = found.serial if mine is None else max(mine[1], found.serial)
+        seen = at if mine is None else max(_time(mine[2]), at)
+        db.execute(
+            "INSERT INTO signed_serials (purpose, serial, seen_at) VALUES (?, ?, ?)"
+            " ON CONFLICT (purpose) DO UPDATE SET serial = excluded.serial, seen_at = excluded.seen_at",
+            (found.purpose, serial, seen.astimezone(UTC).isoformat()),
+        )
+
+    store.write(work)
+
+
+def _against_memory(rows: list[tuple], found: Signed, at: datetime) -> None:
+    """Refuses `found` at `at` against what is remembered: a clock more than `CLOCK_SLACK` before the
+    latest time seen, an end date passed, a serial below its purpose's highest."""
+    what = _WHAT[found.purpose]
+    try:
+        latest = max((_time(row[2]) for row in rows), default=None)
+    except ValueError:
+        raise Refused("clock", "Joyfillia cannot read the last time it checked something signed, so nothing signed is trusted.") from None
+    if latest is not None and at < latest - CLOCK_SLACK:
+        raise Refused("clock", "This computer's clock is more than a day behind a time Joyfillia has already seen,"
+                               " so nothing signed is trusted until the clock is right.")
     if at >= found.ends:
         raise Refused("ended", f"This {what} ended on {found.ends.date().isoformat()}, so it is not trusted.")
-    store.write(lambda db: _keep_highest(db, purpose, found.serial, at, what))
+    highest = next((row[1] for row in rows if row[0] == found.purpose), None)
+    if highest is not None and found.serial < highest:
+        raise Refused("serial", f"A newer {what} has already been seen, so this older one is not trusted.")
+
+
+def _time(text) -> datetime:
+    """A time the store remembers. Anything not ISO 8601 with a zone raises `ValueError`."""
+    if not isinstance(text, str):
+        raise ValueError
+    found = datetime.fromisoformat(text)
+    if found.tzinfo is None:
+        raise ValueError
     return found
 
 
@@ -262,18 +343,6 @@ def _content(payload: bytes, what: str) -> Signed:
     except (ValueError, TypeError, RecursionError):
         raise Refused("form", f"This {what} is not in the signed form, so it is not trusted.") from None
     return Signed(purpose, key_id, serial, ended, body)
-
-
-def _keep_highest(db: sqlite3.Connection, purpose: str, serial: int, at: datetime, what: str) -> None:
-    row = db.execute("SELECT serial FROM signed_serials WHERE purpose = ?", (purpose,)).fetchone()
-    if row is not None and serial < row[0]:
-        raise Refused("serial", f"A newer {what} has already been seen, so this older one is not trusted.")
-    if row is None or serial > row[0]:
-        db.execute(
-            "INSERT INTO signed_serials (purpose, serial, seen_at) VALUES (?, ?, ?)"
-            " ON CONFLICT (purpose) DO UPDATE SET serial = excluded.serial, seen_at = excluded.seen_at",
-            (purpose, serial, at.astimezone(UTC).isoformat()),
-        )
 
 
 # ── making one, for the stand-in and tests ───────────────────────────────────

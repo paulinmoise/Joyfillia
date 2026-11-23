@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
-import { bundleElectronMain } from './bundle-electron-main.mjs'
+import { bundleElectronMain, productIdentity } from './bundle-electron-main.mjs'
 
 const repo = resolve(import.meta.dirname, '../../..')
 let root
@@ -132,4 +132,27 @@ test('the bundled entry reads desktop.electron_flags from the parent of a profil
       HERMES_HOME: join(home, 'profiles', 'alpha')
     })
   ).toEqual({ relaunched: ['.', '--ozone-platform=x11'] })
+})
+
+// JOYBOT: stage 7, 7a. The baked identity follows the stamp: Joyfillia's bundled build is
+// Joyfillia, the engine's bundled build keeps its own names, whatever the environment says.
+test("the baked product identity of a bundled build follows its stamp, not the caller's environment", async () => {
+  const saved = process.env.JOYFILLIA_BUNDLED
+  try {
+    process.env.JOYFILLIA_BUNDLED = '1'
+    const engine = JSON.parse(productIdentity(repo, { payload: 'bundled', updateMechanism: 'app-installer', tag: null, source: 'local' }))
+    expect(engine.appId).toBe('com.nousresearch.hermes-bundled')
+
+    delete process.env.JOYFILLIA_BUNDLED
+    const joyfillia = JSON.parse(productIdentity(repo, {
+      payload: 'bundled', updateMechanism: 'app-installer', tag: null, source: 'local',
+      joyfillia: { release: false, packageName: 'Joyfillia.JoyfilliaTest', publisher: 'CN=Joyfillia Test', feedBaseUrl: '' }
+    }))
+    expect(joyfillia.appId).toBe('com.joyfillia.desktop')
+    expect(joyfillia.displayName).toBe('Joyfillia')
+    expect(joyfillia.channel).toBe('latest')
+  } finally {
+    if (saved === undefined) delete process.env.JOYFILLIA_BUNDLED
+    else process.env.JOYFILLIA_BUNDLED = saved
+  }
 })

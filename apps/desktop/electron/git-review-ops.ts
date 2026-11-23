@@ -11,6 +11,7 @@ import path from 'node:path'
 import { isGitEnvKey } from '@simple-git/argv-parser'
 import { simpleGit } from 'simple-git'
 
+import { carefulGitArgsIn, carefulGitEnv } from './git-careful'
 import { resolveRequestedPathForIpc } from './hardening'
 import { execGit, noConsoleGitEnv, simpleGitBinary, windowsGitHost } from './no-console-git'
 
@@ -122,7 +123,9 @@ function gitFor(cwd, gitBin) {
     unsafe: { ...SIMPLE_GIT_ALLOWED_ENV_UNSAFE, ...(unsafeBinary ? { allowUnsafeCustomBinary: true } : {}) }
   })
 
-  return Array.isArray(binary) ? git.env(simpleGitHostEnv(process.env, gitBin || 'git')) : git
+  // JOYBOT: through the host, git starts no program the folder's history names
+  // (git-careful.ts). simple-git would refuse these settings on its own command line.
+  return Array.isArray(binary) ? git.env(carefulGitEnv(simpleGitHostEnv(process.env, gitBin || 'git'))) : git
 }
 
 // simple-git reports renames as `old => new` (and `dir/{old => new}/f`); resolve
@@ -400,7 +403,8 @@ async function reviewDiff(repoPath, filePath, scope, baseRef, staged, gitBin) {
   }
 
   const git = gitFor(cwd, gitBin)
-  const safe = args => git.diff(args).catch(() => '')
+  // JOYBOT: no external diff program and no textconv a folder's config names (git-careful.ts).
+  const safe = args => git.diff(['--no-ext-diff', '--no-textconv', ...args]).catch(() => '')
 
   if (scope === 'branch') {
     const base = await branchBase(git)
@@ -425,13 +429,13 @@ async function reviewDiff(repoPath, filePath, scope, baseRef, staged, gitBin) {
   // Untracked file: no worktree diff exists, so synthesize an all-add diff via
   // --no-index (exits non-zero by design when files differ, so go around
   // simple-git's reject-on-nonzero with a raw execFile).
-  return execGit(gitBin || 'git', ['diff', '--no-index', '--', '/dev/null', filePath], {
-    cwd,
-    timeoutMs: 30_000
-  }).then(
-    result => result.stdout,
-    () => ''
-  )
+  // JOYBOT: no external diff program, no textconv and no filter the folder names (git-careful.ts).
+  return carefulGitArgsIn(gitBin || 'git', cwd, ['diff', '--no-ext-diff', '--no-textconv', '--no-index', '--', '/dev/null', filePath])
+    .then(args => execGit(gitBin || 'git', args, { cwd, timeoutMs: 30_000 }))
+    .then(
+      result => result.stdout,
+      () => ''
+    )
 }
 
 // Working-tree-vs-HEAD diff for ONE file — the "what changed since the last
@@ -448,7 +452,8 @@ async function fileDiffVsHead(repoPath, filePath, gitBin) {
   }
 
   const git = gitFor(cwd, gitBin)
-  const head = await git.diff(['HEAD', '--', filePath]).catch(() => '')
+  // JOYBOT: no external diff program and no textconv a folder's config names (git-careful.ts).
+  const head = await git.diff(['--no-ext-diff', '--no-textconv', 'HEAD', '--', filePath]).catch(() => '')
 
   if (head.trim()) {
     return head
@@ -462,13 +467,13 @@ async function fileDiffVsHead(repoPath, filePath, gitBin) {
     return ''
   }
 
-  return execGit(gitBin || 'git', ['diff', '--no-index', '--', '/dev/null', filePath], {
-    cwd,
-    timeoutMs: 30_000
-  }).then(
-    result => result.stdout,
-    () => ''
-  )
+  // JOYBOT: no external diff program, no textconv and no filter the folder names (git-careful.ts).
+  return carefulGitArgsIn(gitBin || 'git', cwd, ['diff', '--no-ext-diff', '--no-textconv', '--no-index', '--', '/dev/null', filePath])
+    .then(args => execGit(gitBin || 'git', args, { cwd, timeoutMs: 30_000 }))
+    .then(
+      result => result.stdout,
+      () => ''
+    )
 }
 
 async function reviewStage(repoPath, filePath, gitBin) {
@@ -563,7 +568,8 @@ async function reviewCommitContext(repoPath, gitBin) {
   }
 
   const git = gitFor(cwd, gitBin)
-  const safe = args => git.diff(args).catch(() => '')
+  // JOYBOT: no external diff program and no textconv a folder's config names (git-careful.ts).
+  const safe = args => git.diff(['--no-ext-diff', '--no-textconv', ...args]).catch(() => '')
 
   let status
 

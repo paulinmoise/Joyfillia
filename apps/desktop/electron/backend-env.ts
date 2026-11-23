@@ -3,6 +3,8 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { resolveDesktopHermesHome } from './data-paths'
+import { INSTALL_STAMP } from './install-stamp'
+import { type JoyfilliaRelease, joyfilliaReleaseFromStamp } from './updater/feed-config'
 
 // macOS apps launched from Finder/Dock inherit only /usr/bin:/bin:/usr/sbin:/sbin,
 // which misses Homebrew and user-installed CLI tools (codex, git credential
@@ -212,6 +214,75 @@ function storeFirstPath(
   return appendUniquePathEntries([entries.filter(entry => entry && owned(entry)), entries], { delimiter })
 }
 
+// JOYBOT: Joyfillia's online service (stage 7, phase 2, brief 078; send-back 1, brief 089). The add-on
+// runs from a writable copy in the data folder and cannot read this app's install stamp, so the app hands
+// it, at every start of the engine, four values: whether this is a release, the service's address, the
+// public keys by purpose, and the app's own version. The add-on's `online.py` owns what they mean (a
+// release reaches only its own https address; another build only this computer's) and refuses them when
+// the data folder's `.env` or another layer of the engine's loader names them. The app always writes all
+// four, so none is left to the surrounding environment.
+//
+// The stamp's `joyfillia` block has one reader, feed-config.ts's joyfilliaReleaseFromStamp (brief 074),
+// which also owns its writer and what a well-formed block is. Here it is only asked: no stamp is
+// non-release; a stamp with no block, or one that is not well-formed, is a release with nothing in it, so
+// the add-on's online service stays off.
+export type JoyfilliaOnlineRelease = Pick<JoyfilliaRelease, 'publicKeys' | 'release' | 'serviceUrl'>
+
+function joyfilliaOnlineReleaseFromStamp(stamp: unknown): JoyfilliaOnlineRelease {
+  const { release, serviceUrl, publicKeys } = joyfilliaReleaseFromStamp(stamp)
+
+  return { release, serviceUrl, publicKeys }
+}
+
+let joyfilliaAppVersion = ''
+
+/** The app's own version (Electron's app.getVersion()), set once by main.ts before any engine start. */
+function setJoyfilliaAppVersion(version: string): void {
+  joyfilliaAppVersion = typeof version === 'string' ? version : ''
+}
+
+function joyfilliaOnlineEnv(
+  release: JoyfilliaOnlineRelease = joyfilliaOnlineReleaseFromStamp(INSTALL_STAMP),
+  currentEnv: NodeJS.ProcessEnv = process.env,
+  appVersion: string = joyfilliaAppVersion
+): Record<string, string> {
+  const keys = release.publicKeys ? JSON.stringify(release.publicKeys) : ''
+
+  if (release.release) {
+    return {
+      JOYFILLIA_RELEASE: '1',
+      JOYFILLIA_SERVICE_URL: release.serviceUrl,
+      JOYFILLIA_PUBLIC_KEYS: keys,
+      JOYFILLIA_APP_VERSION: appVersion
+    }
+  }
+
+  // Not a release: its own values, else the developer's for the stand-in, copied from the app's own
+  // environment (the add-on then takes only this computer's address).
+  const own = (name: string) => (typeof currentEnv?.[name] === 'string' ? String(currentEnv[name]) : '')
+
+  return {
+    JOYFILLIA_RELEASE: '0',
+    JOYFILLIA_SERVICE_URL: release.serviceUrl || own('JOYFILLIA_SERVICE_URL'),
+    JOYFILLIA_PUBLIC_KEYS: keys || own('JOYFILLIA_PUBLIC_KEYS'),
+    JOYFILLIA_APP_VERSION: appVersion
+  }
+}
+
+/**
+ * JOYBOT: a resolved engine start with the four values written last over its env, whatever the path
+ * built (the bundled payload, a source checkout, an installed launcher with an empty env, the bootstrap
+ * sentinel). main.ts's `resolveHermesBackend` passes every start through this one function.
+ */
+function withJoyfilliaOnlineEnv<T extends { env?: NodeJS.ProcessEnv }>(
+  backend: T,
+  release: JoyfilliaOnlineRelease = joyfilliaOnlineReleaseFromStamp(INSTALL_STAMP),
+  currentEnv: NodeJS.ProcessEnv = process.env,
+  appVersion: string = joyfilliaAppVersion
+): T {
+  return { ...backend, env: { ...(backend.env || {}), ...joyfilliaOnlineEnv(release, currentEnv, appVersion) } }
+}
+
 /**
  * The environment for the spawned Python backend. Electron knows ONE thing:
  * where the interpreter is (by convention). Everything else — managed tool
@@ -223,7 +294,8 @@ function storeFirstPath(
 function buildDesktopBackendEnv({
   currentEnv = process.env,
   platform = process.platform,
-  homedir = os.homedir()
+  homedir = os.homedir(),
+  stamp = INSTALL_STAMP
 }: any = {}) {
   const delimiter = delimiterForPlatform(platform)
   const key = pathEnvKey(currentEnv, platform)
@@ -240,7 +312,9 @@ function buildDesktopBackendEnv({
     // pre-bootstrap tracebacks) still decodes with the locale default without
     // this. User's explicit setting wins. Re-port of PR #56499 (echoriver89).
     PYTHONUTF8: currentEnv?.PYTHONUTF8 ?? '1',
-    [key]: appendUniquePathEntries([inherited, saneEntries], { delimiter })
+    [key]: appendUniquePathEntries([inherited, saneEntries], { delimiter }),
+    // JOYBOT: the release values for the add-on's online service (joyfilliaOnlineEnv, above).
+    ...joyfilliaOnlineEnv(joyfilliaOnlineReleaseFromStamp(stamp), currentEnv)
   }
 }
 
@@ -248,9 +322,13 @@ export {
   appendUniquePathEntries,
   buildDesktopBackendEnv,
   delimiterForPlatform,
+  joyfilliaOnlineEnv,
+  joyfilliaOnlineReleaseFromStamp,
   normalizeHermesHomeRoot,
   pathEnvKey,
   POSIX_SANE_PATH_ENTRIES,
   profileBackendParentEnv,
-  storeFirstPath
+  setJoyfilliaAppVersion,
+  storeFirstPath,
+  withJoyfilliaOnlineEnv
 }

@@ -3,6 +3,9 @@ import { type FormEvent, useState } from 'react'
 import { brainApi, type FolderLook, refusal, type Workspace } from '../brain/api'
 import { chooseFolder } from '../hermes'
 import { t } from '../i18n'
+import { openGetPro } from '../licence/getPro'
+import { limitSentence, willBeLine } from '../licence/model'
+import { useLicence } from '../licence/useLicence'
 import { cn } from '../ui/cn'
 import { AGENT_BG, AGENT_ON } from '../ui/components/agentColor'
 import { SectionLabel } from '../ui/components/Badge'
@@ -11,6 +14,7 @@ import { Dialog } from '../ui/components/Dialog'
 import type { MascotName } from '../ui/mascots/names'
 
 const text = t.brain.newWorkspace
+const licenceText = t.licence
 
 /** The colours a tile may have: the characters', in the order of the drawing. */
 export const TILE_TINTS: readonly MascotName[] = ['frank', 'mutoni', 'kagabo', 'teta', 'shema', 'ganza', 'stella']
@@ -45,6 +49,11 @@ export function NewWorkspaceDialog({
   const [tint, setTint] = useState<MascotName>(TILE_TINTS[0])
   const [error, setError] = useState<null | string>(null)
   const [busy, setBusy] = useState(false)
+  const licence = useLicence()
+  // The add-on's sentence when Free has no room for another Workspace: from its count on opening, or
+  // from the door itself if the count was old. A Workspace only given its folder is not a new one.
+  const [refused, setRefused] = useState<null | string>(null)
+  const full = workspace ? null : (refused ?? licence?.workspaces.sentence ?? null)
   const ready = look !== null && name.trim().length > 0 && !busy
 
   // The Owner sees what is in the folder before it becomes a Workspace.
@@ -91,8 +100,31 @@ export function NewWorkspaceDialog({
         onSaved(saved)
         onClose()
       })
-      .catch((failure: unknown) => setError(refusal(failure) ?? text.failed))
+      .catch((failure: unknown) => {
+        const limit = workspace ? null : limitSentence(failure)
+
+        setRefused(limit)
+        setError(limit ? null : (refusal(failure) ?? text.failed))
+      })
       .finally(() => setBusy(false))
+  }
+
+  if (full) {
+    return (
+      <Dialog className="w-[560px]" onClose={onClose} title={text.title}>
+        <div className="flex flex-col gap-5">
+          <p className="-mt-2 text-body-lg text-ink-soft">{full}</p>
+          <div className="flex justify-end gap-2">
+            <Button onClick={onClose} size="md" variant="outline">
+              {text.cancel}
+            </Button>
+            <Button onClick={() => openGetPro(full)} size="md">
+              {licenceText.getPro}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    )
   }
 
   return (
@@ -174,7 +206,9 @@ export function NewWorkspaceDialog({
           </p>
         )}
 
-        <div className="flex justify-end gap-2">
+        <div className="flex items-center justify-end gap-2">
+          {/* Where the Owner will stand on Free once this one is made, as drawn on JF-05. */}
+          <span className="mr-auto text-small text-ink-soft">{workspace ? null : willBeLine(licence)}</span>
           <Button onClick={onClose} size="md" variant="outline">
             {text.cancel}
           </Button>

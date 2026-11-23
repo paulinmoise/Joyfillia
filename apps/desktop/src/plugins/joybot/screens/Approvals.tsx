@@ -158,7 +158,7 @@ function WaitingCard({
   )
 }
 
-function OutcomeMark({ outcome }: { outcome: ApprovalRequest['outcome'] }) {
+export function OutcomeMark({ outcome }: { outcome: ApprovalRequest['outcome'] }) {
   if (outcome === 'approved') {
     return (
       <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-ink text-on-ink">
@@ -180,7 +180,7 @@ function OutcomeMark({ outcome }: { outcome: ApprovalRequest['outcome'] }) {
 }
 
 /** One request, in full: who it goes to, what it says, and exactly what will run. */
-function Detail({
+export function Detail({
   answers,
   from,
   request

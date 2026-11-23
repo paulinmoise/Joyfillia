@@ -61,13 +61,25 @@ const [owner, repo] = (process.env.GITHUB_REPOSITORY || 'NousResearch/hermes-age
 if (!owner || !repo) {
   throw new Error(`invalid GITHUB_REPOSITORY ${process.env.GITHUB_REPOSITORY}`)
 }
+// JOYBOT: Joyfillia's release identity (stage 7, 7a), from joybot-engine/release/identity.cjs.
+// It applies to Joyfillia's own product identity; the engine's variants (light, bundled,
+// store, channel builds) keep theirs. On Joyfillia's builds the engine maker's publisher,
+// repository feed and scheme below are not read. A release (JOYFILLIA_RELEASE=1) takes
+// Joyfillia's Name, Publisher and feed and fails without them; every other build carries
+// the test Name and publishes no feed.
+const joyfillia = require('../../joybot-engine/release/identity.cjs')
+const joyfilliaBuild = joyfillia.isJoyfilliaBuild(process.env, channelRequest)
+const joyfilliaRelease = joyfilliaBuild ? joyfillia.releaseValues(process.env, joyfillia.identity) : null
 const electronVersion = require('./package.json').devDependencies.electron
 if (!/^\d+\.\d+\.\d+$/.test(electronVersion)) {
   throw new Error(`invalid electron version ${electronVersion} in package.json`)
 }
 
 const macFeed = channelRequest ? null : feedContract.darwinFeed(channel === 'canary' || channel === 'light-canary' ? 'canary' : 'stable', light)
-const publicUrl = feedContract.feedBaseUrl(process.env.CLOUDFLARE_R2_PUBLIC_URL)
+// JOYBOT: Joyfillia's feed is its own, and only a release has one.
+const publicUrl = joyfilliaRelease
+  ? (joyfilliaRelease.release ? feedContract.feedBaseUrl(joyfilliaRelease.feedBaseUrl) : undefined)
+  : feedContract.feedBaseUrl(process.env.CLOUDFLARE_R2_PUBLIC_URL)
 
 /** @satisfies {Configuration} */
 module.exports = {
@@ -78,7 +90,8 @@ module.exports = {
   protocols: [
     {
       name: `${displayName} Protocol`,
-      schemes: ['hermes']
+      // JOYBOT: Joyfillia's link scheme, so it never takes the engine's links.
+      schemes: [joyfilliaRelease ? joyfillia.identity.scheme : 'hermes']
     }
   ],
   // A store build is archived, never served to a feed — prefix its artifact
@@ -95,11 +108,10 @@ module.exports = {
   // owns its distribution and updates).
   publish: channelRequest ? null : !channel
     ? null
-    : [
-        publicUrl
-          ? { provider: 'generic', url: publicUrl, channel }
-          : { provider: 'github', owner, repo, channel }
-      ],
+    // JOYBOT: Joyfillia has no feed without its own address (no default in the engine's repository).
+    : publicUrl
+      ? [{ provider: 'generic', url: publicUrl, channel }]
+      : joyfilliaRelease ? null : [{ provider: 'github', owner, repo, channel }],
   extraMetadata: {
     name: appNamePascal,
     // Electron bootstrap reads package.productName before main.ts. Keep the
@@ -205,7 +217,8 @@ module.exports = {
     // paste onto the stock removable-drive icon). It lives in packaging/ with
     // the background so the `files` whitelist keeps it out of the app bundle.
     icon: 'packaging/dmg-volume.icns',
-    title: 'Hermes Agent Installer',
+    // JOYBOT: Joyfillia's own title.
+    title: joyfilliaRelease ? joyfillia.identity.installerTitle : 'Hermes Agent Installer',
     // A prebuilt .tiff on purpose, not a PNG plus a @2x sibling: dmg-builder's
     // PNG path runs `tiffutil -cathidpicheck`, which on macOS 26 rewrites both
     // frames to 72 dpi and silently drops the 2x representation. A .tiff is
@@ -246,11 +259,16 @@ module.exports = {
     // A store build uses the Partner Center packaging identity (the Store
     // re-signs + rewrites the publisher on submission); everything else uses
     // the out-of-store ATS-cert identity.
-    identityName: store ? mustStoreMsix(storeMsixWhenStore).identityName : msixAppIdWithOrg,
+    // JOYBOT: Joyfillia's package Name (its own for a release, the test Name otherwise),
+    // its Publisher and the Publisher's display name, from identity.cjs.
+    identityName: store ? mustStoreMsix(storeMsixWhenStore).identityName
+      : joyfilliaRelease ? joyfilliaRelease.packageName : msixAppIdWithOrg,
     applicationId: appNamePascal,
     displayName,
-    publisher: store ? mustStoreMsix(storeMsixWhenStore).publisher : OUT_OF_STORE_PUBLISHER,
-    publisherDisplayName: store ? mustStoreMsix(storeMsixWhenStore).publisherDisplayName : 'Nous Research',
+    publisher: store ? mustStoreMsix(storeMsixWhenStore).publisher
+      : joyfilliaRelease ? joyfilliaRelease.publisher : OUT_OF_STORE_PUBLISHER,
+    publisherDisplayName: store ? mustStoreMsix(storeMsixWhenStore).publisherDisplayName
+      : joyfilliaRelease ? joyfillia.identity.publisherDisplayName : 'Nous Research',
     // The native quad is the build time (scripts/msix-shared.mjs::nativeQuad),
     // baked into the manifest template, so the builder's own build-number
     // override would stamp a second, conflicting version.
@@ -280,8 +298,9 @@ module.exports = {
   },
   linux: {
     category: 'Development',
-    maintainer: 'Nous Research <support@nousresearch.com>',
-    synopsis: light
+    // JOYBOT: Joyfillia's maintainer and synopsis.
+    maintainer: joyfilliaRelease ? joyfillia.identity.maintainer : 'Nous Research <support@nousresearch.com>',
+    synopsis: joyfilliaRelease ? joyfillia.identity.synopsis : light
       ? 'Remote-only desktop client for Hermes Agent.'
       : 'Native desktop shell for Hermes Agent.',
     target: ['AppImage']
@@ -340,6 +359,11 @@ function isMachO(file) {
 function windowsSigning() {
   if (!process.env.AZURE_SIGN_ENDPOINT || !process.env.AZURE_CLIENT_ID) {
     return {}
+  }
+  // JOYBOT: a Joyfillia package is signed only as its own Publisher; a signing service set up
+  // for another one fails the build here, not the install (stage 7, 7a; review 086).
+  if (joyfilliaRelease && process.env.AZURE_SIGN_PUBLISHER !== joyfilliaRelease.publisher) {
+    throw new Error("The signing service's publisher (AZURE_SIGN_PUBLISHER) is not Joyfillia's package Publisher from identity.cjs: the package would not install.")
   }
   return {
     sign: {
