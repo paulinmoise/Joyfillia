@@ -75,26 +75,25 @@ The plan's phase as written; owner modules, files and check unchanged. Where it 
 
 ## Report
 
-**Send-back 1 (review 083), done.** Commit `02e419ef1d`, on top of `964c45882c`. Each item got a failing test first, and I saw each one fail.
+**Send-back 2 (re-check 092), done.** Commit `61d018d03d` on top of `02e419ef1d`. The report for send-back 1 is commit `1e081ce096`; the first report is `b113740f24`. Each item got a failing test first; I saw all 7 fail.
 
-1. **Trust is checked when it is used.** `library.trust_at_start(store, root, agent, home)` runs at the end of `BrainProvider.initialize` (`__init__.py`, the only new call). It writes every Agent's list again from what is on disk. When the check cannot run, raises, or cannot write this Agent's list, the Library's entries come off this Agent's list, and a folder the Owner trusted by hand stays. Tests: `test_a_skill_changed_by_a_script_is_off_every_members_list_at_the_next_session_start` and `test_a_check_at_session_start_that_raises_leaves_no_library_entry_on_the_list`.
-2. **The Members route gives `trust: {changed, failed}`** in its answer. `attach.write_library_trust` now tries a second write that takes the Library's entries off any Agent whose list failed, so a removed Member is not left trusted when that write can be made. If it cannot, the next session start tries again. `_library_trust` never raises. My reading of "the store's own record" is the `TrustReport`; say so if you meant something else.
-3. **Replacing a design pack** removes only the files the Library copied (new table `library_files`, in my own `_SCHEMA` step), and only while their bytes still match what was copied. The Owner's own files and files changed since stay, listed in `Added.kept`.
-4. **Paths and sentences.** `..` now has a reason of its own, "leads out", which a test pins. I removed the `..` rule and saw that test fail, then put the rule back. Before this, the trailing-dot rule also caught `..`, which is why the review's R2 broke nothing. A part with `~` and a digit is refused (`AGENTS~1`, `BRAINN~1`, `INDEX~2.HTM`). A replace that fails now says the first pack was taken out. An error in the trust update no longer hides the real answer: a 404 stays a 404.
+1. **The skill hash stops at the shelf's limits.** `skill_digest` checks each file's size and refuses more than `MAX_FILES` (50) files or `MAX_FILE` (1 MB) for one file. It reads in 64 KB pieces and returns None if a file grows or shrinks while being read. Past a limit the skill counts as changed, never as an error, and the log names the file. Tests: `test_a_skill_past_the_shelfs_byte_limit…`, `…file_limit…`, `test_a_skill_at_the_limits_is_still_hashed`.
+2. **Any error checking one Workspace costs only that Workspace's trust.** `trusted_folder` catches `Exception` around each skill and logs the skill folder's path. `trust_by_agent` catches `Exception` for each Workspace and logs its folder. The other Workspaces are still checked. Tests: the reviewer's case, `test_one_huge_sparse_file_in_one_workspace_leaves_another_workspace_trusted`: a 1 TB sparse file in Bakery's skill, and Garden's Member teta keeps Garden. Also `test_any_error_while_checking_one_workspace…` (a `RuntimeError`).
+3. **A trust lock.** `Library.trust` checks and writes under `_trust_lock`, the file `<data folder>/joybot/library-trust.lock`, held for the engine's processes (`flock` here, `msvcrt.locking` on Windows). If the lock is not taken within 30 s, it raises `TimeoutError`; the session's start then takes the Library off its Agent. Tests: `test_two_trust_updates_at_once_do_not_overlap` (the order is check, write, check, write) and `test_a_trust_lock_that_cannot_be_taken…`.
+4. **Replacing a pack deletes nothing through a link.** On Linux and macOS, `_unlink_inside` opens each folder refusing a link (`O_NOFOLLOW`), checks the file is a plain file, and deletes it through that handle. Windows has no such handle, so there it checks again that each parent is a real folder, and that the file is inside the Workspace's folder, just before the delete. Test: `test_replacing_a_pack_does_not_delete_through_a_folder_swapped_for_a_link`, which swaps `design-pack` for a link between the bytes check and the delete.
 
 **Checks:**
-- `pytest joybot-engine/tests/test_library.py`: `82 passed, 1 skipped in 3.97s`.
-- Whole add-on suite, on a new aarch64 machine: `main` gave `13 failed, 3065 passed, 49 skipped`; mine gave `21 failed, 3139 passed, 50 skipped`.
-- The first run of mine found one real failure: `test_provider.py::test_the_briefing_is_still_given_when_the_colleagues_cannot_be_read`. I fixed it by passing in the session's own folder (no lookup that can raise); it passes now.
-- Every other extra failure is in `test_history_copies.py` or `test_team_api.py`. Run as whole files twice on each side: mine gave 10 and 11 failures, `main` gave 11. `test_a_clash_is_not_settled_by_the_folders_own_merge_rules` failed alone on `main` in 1 of 4 runs. These are git flakes, not mine.
+- `pytest test_library.py test_provider.py`: `122 passed, 1 skipped in 6.68s`.
 - The engine diff since `v0.23.1` printed nothing.
+- I did not run the whole suite this round: the brief asked for these two files. The diff touches only `library.py` and its test.
 
-**Debt for you to record:**
-- Within one running session, a skill changed mid-session stays trusted until that session ends. The engine reads the trust list and the working folder when a conversation starts. Owner: `library.py` with the guard (phase 2).
-- The real app must show that `initialize` runs before the engine builds its skills index. If it does not, the check acts one session late.
-- `trust_at_start` writes every Agent's settings at every session start, through the engine's own writer. It writes only when something changed, but it can meet another Agent's engine writing the same file.
+**Debt for you to record (still standing from send-back 1):**
+- Within one running session, a changed skill stays trusted until the session ends.
+- The real app must show that `initialize` runs before the engine builds its skills index. Re-check 092 read that it does (`agent/memory_manager.py:949-961`).
+- `save_config` still replaces `config.yaml` with no lock against the Owner's own edit. The trust lock only orders Joyfillia's own updates.
+- On Windows the pack delete keeps a small race: a check, then the delete.
 
-**Still not done (Windows, the orchestrator):** the junction test. Also a kit path with `AGENTS~1` on a disk with short names, and members changed while `config.yaml` is held, as the review lists. The first report's interface is unchanged, except for `Added.kept` and the Members route's `trust`.
+**For Windows (the orchestrator):** the lists from reviews 083 and 092. Also: the lock with `msvcrt.locking` across two engine processes; finding 1 with an NTFS sparse file (the 1 TB test skips off Linux and macOS); the junction test.
 
 ## Verification
 
