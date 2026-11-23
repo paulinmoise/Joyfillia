@@ -65,7 +65,15 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan is silent on where the note writing lives once tidy's changes exist; this is that, and no departure from the plan's owner module, files or check.
+
+**Every place a Memory changes outside `notes.py`** (read 23 November 2026): the Agent's tools in `__init__.py` (`brain_remember`, the Agent's own notes) and the Owner's doors in `plugin_api.py` (add, change, delete) already end in `notes.after_change`. The guard changes no Memory (it writes the books). `tidy.py` is the only door that does not: `run` (merges) and `answer` ("Merge", "Move to Company memory"). `tidy_night.py` does not exist yet (slice b's night) and nothing calls `tidy.run` today.
+
+**The one place for the tidy-up is `tidy.py` itself.** `run` writes every Workspace's notes through `notes.refresh` by default; `answer` ends in `notes.after_change` with the Workspaces of the Memories it changed (none for "Keep both" and "Leave it"). So the route, and the night script still to come, call `tidy.run(store)` / `tidy.answer(...)` and remember nothing. `write_notes=` stays (existing tests pass their own); `None` still writes none. A failure to write a note is caught per Workspace, never undoes or stops the change, is kept in `Night.notes_failed` and noted as one line in the Brain's problem log (`store.note_problem`, operation `notes`), which keeps only the kind of error.
+
+**Not done, and why:** making the store itself the one place (every `record`/`delete`/`move` writing notes) would put `notes` under `store`, the lowest layer, change what every store test does to a folder, and go against phase 1's rule ("by each door that changes one", `notes.after_change` as the one call). Phase 1's doors stay as they are.
+
+**Files:** `tidy.py`, `tests/test_tidy.py`, `tests/test_notes.py` (added tests only), `VERSION`. No `_SCHEMA` step, no new route.
 
 ## Report
 
