@@ -43,7 +43,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 034 | [Security review of 033](briefs/034-review-board-server.md) | Opus 5.5, high | local, own worktree | thr_2gzr5ftzii | reported | a finding list and a verdict | should-fix: the bootstrap runs on the first call | |
 | 035 | [Stage 4: the ground, the design and the plan](briefs/035-stage-4-design-and-plan.md) | Opus 5.5, medium | local, own worktree | thr_q49k8zp9ke | merged | four checks in the brief; the orchestrator reads the design | 23 November 2026: the diff names only its three files and its brief; engine check empty; every row marked (4) is in the design; every phase has owner, files, check, tier, model, waits on; read in full by the orchestrator | `1908ae209b` |
 | 036 | [Stage 5: the ground, the design and the plan](briefs/036-stage-5-design-and-plan.md) | Opus 5.5, high | local, own worktree | thr_5ezbd6yu4k | running | four checks in the brief; the orchestrator reads the design | | |
-| 037 | [Stage 6: the ground, the design and the plan](briefs/037-stage-6-design-and-plan.md) | Opus 5.5, high | local, own worktree | thr_t245q7g4nm | running | four checks in the brief; the orchestrator reads the design | | |
+| 037 | [Stage 6: the ground, the design and the plan](briefs/037-stage-6-design-and-plan.md) | Opus 5.5, high | local, own worktree | thr_t245q7g4nm | merged | four checks in the brief; the orchestrator reads the design | 23 November 2026: against its base the diff names only its three files and its brief; engine check empty; every row marked (6) is in the design; the plan read in full and the contract, threat model and choices of the design read by the orchestrator | `215457ea0a` |
 | 038 | [Stages 7 and 8: the ground, the designs and the plans](briefs/038-stages-7-and-8-design-and-plan.md) | Opus 5.5, high | local, own worktree | thr_fc9hc67vbr | running | four checks in the brief; the orchestrator reads the designs | | |
 | 039 | [Reports, and the Boss acting on them (stage 3, phase 5)](briefs/039-reports-and-the-boss-acting-on-them.md) | Opus 5.5, high | local, own worktree | thr_57jrh463et | running | five checks in the brief, the real app | 23 November 2026: approach approved | |
 | 040 | [A Session on its own copy, and a Mission from Home (stage 3, phase 8)](briefs/040-a-session-on-its-own-copy-and-a-mission-from-home.md) | Opus 5.5, high | local, own worktree | thr_kfu6hijcbr | running | six checks in the brief, the real app | 23 November 2026: approach approved | |
@@ -54,6 +54,9 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 044 | [The nightly tidy-up, its rules (stage 4, phase 5a)](briefs/044-stage-4-tidy-up-rules.md) | Opus 5.5, high | local, own worktree | thr_49vhtbpbb8 | running | three checks in the brief | | |
 | 045 | [Saved prompts (stage 4, phase 9)](briefs/045-stage-4-saved-prompts.md) | Sonnet 5.5, high | local, own worktree | thr_vs88grh8vm | running | three checks in the brief; the real app by the orchestrator | | |
 | 046 | [The first Library (stage 4, phase 10)](briefs/046-stage-4-the-first-library.md) | Sonnet 5.5, high | local, own worktree | thr_74gpvntrwv | running | three checks in the brief; the orchestrator reads every item | | |
+
+| 047 | [The box a plugin runs in (stage 6, phase 1)](briefs/047-stage-6-the-box.md) | Opus 5.5, high | local, own worktree | | briefed | four checks in the brief; the hostile fixture on the real app | | |
+| 048 | [The shelf of plugins (stage 6, phase 2)](briefs/048-stage-6-the-shelf.md) | Opus 5.5, high | local, own worktree | | briefed | two checks in the brief | | |
 
 ## Scheduled jobs
 
