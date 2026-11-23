@@ -12,7 +12,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const electron = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
-  showItemInFolder: vi.fn()
+  showItemInFolder: vi.fn(),
+  trashItem: vi.fn(async (_target: string) => undefined)
 }))
 
 vi.mock('electron', () => ({
@@ -24,7 +25,8 @@ vi.mock('electron', () => ({
   },
   shell: {
     showItemInFolder: electron.showItemInFolder,
-    openPath: vi.fn(async () => '')
+    openPath: vi.fn(async () => ''),
+    trashItem: electron.trashItem
   }
 }))
 
@@ -109,5 +111,67 @@ describe('hermes:fs:logsRoot', () => {
       expect(path.relative(scratch, root).startsWith('..')).toBe(false)
       expect(root).toBe(path.join(scratch, 'profiles', 'launch-profile', 'logs'))
     }
+  })
+})
+
+// JOYBOT: Joyfillia's plugin door key is for the main process's plugin box alone (brief 112, review 116). The read
+// doors refuse it in hardening.ts; these doors refuse its name too, so the renderer cannot move it, trash it, or
+// write one, under any spelling Windows opens as the same file, or through a link to it.
+describe("the plugin door key's name at the doors that change a file", () => {
+  const rename = (target: string, name: string) => electron.handlers.get('hermes:fs:rename')!({}, target, name)
+  const writeText = (target: string, text: string) => electron.handlers.get('hermes:fs:writeText')!({}, target, text)
+  const trash = (target: string) => electron.handlers.get('hermes:fs:trash')!({}, target)
+  const blocked = "Joyfillia's plugin door key is blocked."
+
+  function keyFolder() {
+    const folder = fs.mkdtempSync(path.join(scratch, 'plugins-'))
+    const key = path.join(folder, '.door-key')
+    fs.writeFileSync(key, 'a'.repeat(64))
+
+    return { folder, key }
+  }
+
+  it('hermes:fs:rename refuses to move the key, or to give anything its name', async () => {
+    const { folder, key } = keyFolder()
+    const other = path.join(folder, 'notes.txt')
+    fs.writeFileSync(other, 'x')
+
+    await expect(rename(key, 'old-key')).rejects.toThrow(blocked)
+    await expect(rename(path.join(folder, '.door-key. '), 'old-key')).rejects.toThrow(blocked)
+
+    for (const name of ['.door-key', '.DOOR-KEY', '.door-key.', '.door-key ', '.door-key::$DATA', `.door-key.${'0'.repeat(32)}`]) {
+      await expect(rename(other, name), name).rejects.toThrow(blocked)
+    }
+
+    expect(fs.readFileSync(key, 'utf8')).toBe('a'.repeat(64))
+    expect(fs.existsSync(other)).toBe(true)
+    await expect(rename(other, 'plain.txt')).resolves.toEqual({ path: path.join(folder, 'plain.txt') })
+  })
+
+  it('hermes:fs:writeText refuses to write the key, under its name or through a link to it', async () => {
+    const { folder, key } = keyFolder()
+    const link = path.join(folder, 'innocent.txt')
+    fs.symlinkSync(key, link)
+
+    await expect(writeText(key, 'b'.repeat(64))).rejects.toThrow(blocked)
+    await expect(writeText(path.join(folder, '.Door-Key'), 'b'.repeat(64))).rejects.toThrow(blocked)
+    await expect(writeText(link, 'b'.repeat(64))).rejects.toThrow(blocked)
+    expect(fs.readFileSync(key, 'utf8')).toBe('a'.repeat(64))
+
+    await expect(writeText(path.join(folder, 'plain.txt'), 'hello')).resolves.toEqual({ path: path.join(folder, 'plain.txt') })
+  })
+
+  it('hermes:fs:trash refuses to trash the key, under its name or its real name behind a link', async () => {
+    const { folder, key } = keyFolder()
+    electron.trashItem.mockClear()
+
+    await expect(trash(key)).rejects.toThrow(blocked)
+    await expect(trash(path.join(folder, '.door-key::$DATA'))).rejects.toThrow(blocked)
+    expect(electron.trashItem).not.toHaveBeenCalled()
+
+    const other = path.join(folder, 'plain.txt')
+    fs.writeFileSync(other, 'x')
+    await expect(trash(other)).resolves.toBe(true)
+    expect(electron.trashItem).toHaveBeenCalledWith(other)
   })
 })

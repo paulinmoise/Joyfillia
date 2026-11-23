@@ -635,6 +635,37 @@ _SCHEMA = (
         _NewColumn("team_reports", "unsure", "INTEGER NOT NULL DEFAULT 0"),
         "CREATE INDEX IF NOT EXISTS team_reports_by_mission ON team_reports (mission_id, claimed_by, claimed_at)",
     ),
+    # Stage 6, phase 3 (brief 112): the door of a plugin (plugin_door.py). A draft box's data, kept apart
+    # from the installed plugin's `plugin_data` and dropped when the box closes; and the actions an Agent
+    # asked of a plugin, waiting for its box to answer (written in the Agent's process, answered in the
+    # web server's, so they live here). `put_at` is seconds since 1970, for the 20 s and 60-a-minute rules.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS plugin_draft_data (
+            plugin_id TEXT NOT NULL,
+            workspace_id INTEGER NOT NULL,
+            key TEXT NOT NULL,
+            value TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (plugin_id, workspace_id, key)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS plugin_waiting (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            plugin_id TEXT NOT NULL,
+            workspace_id INTEGER NOT NULL,
+            draft INTEGER NOT NULL DEFAULT 0,
+            action TEXT NOT NULL,
+            input TEXT NOT NULL,
+            output_spec TEXT NOT NULL,
+            state TEXT NOT NULL CHECK (state IN ('waiting', 'taken', 'answered', 'done', 'gone')),
+            answer TEXT,
+            put_at REAL NOT NULL
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS plugin_waiting_by_plugin ON plugin_waiting (plugin_id, put_at)",
+    ),
 )
 
 _COLUMNS = (

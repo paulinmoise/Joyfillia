@@ -114,6 +114,31 @@ export function sentenceOf(error: unknown, status: 404 | 409 | 422): null | stri
   }
 }
 
+/** What a guided Session shows and sends (stage 4, phase 8). `instruction` is the shelf's text unchanged. */
+export interface Guided {
+  id: string
+  name: string
+  line: string
+  steps: string[]
+  instruction: string
+}
+
+/** The guided parts of an item, only when it is plainly a guided Session: its kind, at least one step,
+ *  and an instruction of words. Anything else gives null, and nothing guided is shown or sent. */
+export function guidedOf(item: LibraryItem): Guided | null {
+  const { instruction, steps } = item
+
+  if (item.kind !== 'guided' || typeof instruction !== 'string' || !instruction.trim()) {
+    return null
+  }
+
+  if (!Array.isArray(steps) || steps.length === 0 || !steps.every(step => typeof step === 'string')) {
+    return null
+  }
+
+  return { id: item.id, name: item.name, line: item.line, steps, instruction }
+}
+
 /** Adding a second design pack is asked about first: the add-on answers 409 with the question. */
 export class AsksToReplace extends Error {}
 
