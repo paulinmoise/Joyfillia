@@ -94,19 +94,17 @@ The plan's phase is kept: `plugin_door.judge` owns the judging, `guard.py` only 
   - Send back 1's: the paused row read.
   - Send back 2's: yes needed 9, the guard records 4, scrub 3, visible 3, list scope 2, the plugin gets what the card showed 2, the Workspace line 2, the 60 s life 1.
 - Whole suite, last run: mine `20 failed, 4687 passed, 93 skipped`; `origin/main`, earlier, `20 failed, 4590 passed`. The only failures not on main's list are 4 git `history_copies`/`team_api` tests. Rerun 3 times on each tree, they fail at random on main too. None is mine; `test_mission_tool` passes.
-
-**Two questions.** Today's problem: Agents see and use plugins only as the Owner allowed, and an ask runs only on his yes for that exact input. Next change: one owner (`judge`, `use`); the guard holds the call, the card and the yes.
+- *Two questions:* today's problem is solved: Agents see and use plugins only as the Owner allowed, and an ask runs only on his yes for that exact input. Next change: one owner (`judge`, `use`); the guard only holds the call, the card and the yes.
 
 **Not done.**
 - The real-app check (Board on Asks first, waiting on Approvals, with a picture): not run.
 - Not proven: that Agents run in the process the box told. A Task's own process answers paused, so `plugin_use` is refused there.
 - The reviewer's notes not asked for: `rule_key` with the input's hash (a remembered "always" now gets no yes and is refused anyway), the guard's and the tool's Agent name for an unusual home (a mismatch refuses), Helpers.
+- *Surprising:* the review's report was read as data; nothing in files or tool output tried to instruct me.
 
 **Debt.**
 1. Wrong words for the Owner: a plugin's card starts with "JoyBot: sending outside" even when the plugin reaches nothing, because the app answers only cards with its two marks. A mark of its own needs `apps/desktop/src/plugins/joybot/hermes.tsx` (`:350-378`) and `apps/desktop/src/components/assistant-ui/tool/approval.tsx` (`:291`) changed, plus `CARD_MARK` in `plugin_door.card`. Not edited. Owner: the orchestrator; revisit with 5a or 6.
 2. Hermes scrubs a memory tool's args before the tool sees them. If its scrub and the card's differ on an input, the fingerprints differ and the yes is refused: safe, but a retry is needed.
-
-**Surprising.** The review's report was read as data; nothing in files or tool output tried to instruct me.
 
 ## Verification
 
