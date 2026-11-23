@@ -1647,3 +1647,51 @@ def roadmap_card_handed(card_id: int, payload: dict = Body(...)) -> dict:
             raise ValueError("Say which Agent the card is handed to.")
         _on_it_may_be(store, board.get(card_id).workspace_id, agent)
         return {"card": _card(board.handed(card_id, agent=agent, session_id=session))}
+
+
+# ── Stage 4, phase 9: saved prompts ──────────────────────────────────────────
+# The Owner's alone: a Workspace's prompts, a name and the words. No tool of an Agent reaches them.
+
+
+def _prompts(store: Any) -> Any:
+    return _part("prompts").Prompts(store)
+
+
+def _prompt_payload(payload: dict, allowed: tuple[str, ...], needed: tuple[str, ...]) -> dict:
+    unknown = set(payload) - set(allowed)
+    if unknown:
+        raise HTTPException(status_code=422, detail="A prompt has no " + ", ".join(sorted(unknown)) + ".")
+    missing = [field for field in needed if field not in payload]
+    if missing:
+        raise HTTPException(status_code=422, detail="A prompt needs its " + " and its ".join(missing) + ".")
+    return dict(payload)
+
+
+@router.get("/prompts/{workspace_id}")
+def prompts_list(workspace_id: int) -> dict:
+    """That Workspace's prompts, the newest first, and only that Workspace's."""
+    with _store() as store, _refusals():
+        if not any(workspace.id == workspace_id for workspace in store.workspaces()):
+            raise LookupError(f"There is no Workspace {workspace_id}.")
+        return {"prompts": [asdict(prompt) for prompt in _prompts(store).prompts(workspace_id)]}
+
+
+@router.post("/prompts/{workspace_id}")
+def prompts_save(workspace_id: int, payload: dict = Body(...)) -> dict:
+    fields = _prompt_payload(payload, ("name", "words"), ("name", "words"))
+    with _store() as store, _refusals():
+        return {"prompt": asdict(_prompts(store).save(workspace_id, fields["name"], fields["words"]))}
+
+
+@router.patch("/prompts/item/{prompt_id}")
+def prompts_rename(prompt_id: int, payload: dict = Body(...)) -> dict:
+    fields = _prompt_payload(payload, ("name",), ("name",))
+    with _store() as store, _refusals():
+        return {"prompt": asdict(_prompts(store).rename(prompt_id, fields["name"]))}
+
+
+@router.delete("/prompts/item/{prompt_id}")
+def prompts_delete(prompt_id: int) -> dict:
+    with _store() as store, _refusals():
+        _prompts(store).delete(prompt_id)
+        return {"ok": True}
