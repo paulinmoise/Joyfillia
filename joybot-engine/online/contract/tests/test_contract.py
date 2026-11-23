@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+from datetime import datetime
 
 import pytest
 from .conftest import APP_VERSION, CONTRACT, b64, contract_fields, request
@@ -27,20 +28,34 @@ def ask_code(service, email, **extra):
     return service.call("POST", "/v1/account/code", {"email": email, **extra})
 
 
-def verify(service, purpose: str, signed: dict) -> dict:
-    """A signed answer, checked with the public key of its purpose; its payload."""
-    keys = {k["key_id"]: k for k in service.harness.public_keys()[purpose]}
-    assert set(signed) == {"key_id", "payload", "signature"}
-    key = keys[signed["key_id"]]
-    raw = base64.b64decode(signed["payload"])
-    Ed25519PublicKey.from_public_bytes(base64.b64decode(key["public_key"])).verify(
-        base64.b64decode(signed["signature"]), raw)
-    payload = json.loads(raw)
-    assert payload["purpose"] == purpose
-    assert payload["key_id"] == signed["key_id"]
-    assert isinstance(payload["serial"], int) and payload["serial"] >= 1
-    assert isinstance(payload["expires_at"], int) and payload["expires_at"] > payload["issued_at"]
-    return payload
+def b64url(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def unb64url(text: str) -> bytes:
+    raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    assert b64url(raw) == text  # the one form, without padding
+    return raw
+
+
+def verify(service, purpose: str, signed: str) -> dict:
+    """A signed answer (`v1.md`, "Signed answers"), checked with the public key of its purpose: its body's
+    fields, beside `purpose`, `key`, `serial` and `ends` (in seconds)."""
+    keys = {k["id"]: k for k in service.harness.public_keys()[purpose]}
+    key_id, payload, signature = signed.split(".")
+    key = keys[key_id]
+    raw = unb64url(payload)
+    Ed25519PublicKey.from_public_bytes(unb64url(key["key"])).verify(unb64url(signature), raw)
+    content = json.loads(raw)
+    assert set(content) == {"purpose", "key", "serial", "ends", "body"}
+    assert content["purpose"] == purpose
+    assert content["key"] == key_id
+    assert isinstance(content["serial"], int) and content["serial"] >= 1
+    ends = datetime.fromisoformat(content["ends"])
+    assert ends.tzinfo is not None
+    body = content["body"]
+    assert isinstance(body["issued_at"], int) and ends.timestamp() > body["issued_at"]
+    return {**body, "purpose": purpose, "key": key_id, "serial": content["serial"], "ends": int(ends.timestamp())}
 
 
 def buy_pro(service, email, *, event="evt_pro_000001", product="pro_yearly", amount=9900) -> str:
@@ -62,7 +77,7 @@ def renew(service, token, computer):
 
 
 def test_every_call_of_the_written_contract_is_answered(service):
-    calls = re.findall(r"^\| `(GET|POST|PUT|DELETE) (/[^`]+)` \|", CONTRACT.read_text(encoding="utf-8"), re.M)
+    calls = re.findall(r"^\| `(GET|POST|PUT|DELETE) (/[^`]+)` \|", CONTRACT.read_text(encoding="utf-8"), re.MULTILINE)
     assert len(calls) >= 40
     for method, path in calls:
         concrete = re.sub(r"\{[a-z_]+\}", "abcdefgh12", path)
@@ -330,7 +345,7 @@ def test_a_pro_code_gives_a_signed_token_for_this_computer(service):
     payload = verify(service, "pro", answer.json["pro_token"])
     assert payload["computer_id"] == PC1
     assert payload["plan"] == "yearly"
-    assert payload["expires_at"] - payload["issued_at"] == 30 * DAY
+    assert payload["ends"] - payload["issued_at"] == 30 * DAY
     assert payload["renew_after"] - payload["issued_at"] == 7 * DAY
     again = renew(service, answer.json["pro_token"], PC1)
     assert again.json["pro"] is True
@@ -352,9 +367,10 @@ def test_signing_in_shows_pro_and_its_computers(service):
 def test_a_pro_token_edited_by_one_byte_is_refused(service):
     code = buy_pro(service, "edit@example.com")
     token = activate(service, code, PC1).json["pro_token"]
-    raw = bytearray(base64.b64decode(token["payload"]))
+    key_id, payload, signature = token.split(".")
+    raw = bytearray(unb64url(payload))
     raw[raw.index(b"yearly")] = ord("Y")
-    edited = {**token, "payload": base64.b64encode(bytes(raw)).decode()}
+    edited = f"{key_id}.{b64url(bytes(raw))}.{signature}"
     answer = renew(service, edited, PC1)
     assert answer.status == 401 and answer.error == "bad_pro_token"
     assert renew(service, token, PC2).status == 401  # another computer's id
@@ -674,7 +690,7 @@ def test_a_live_link_ends_at_its_time_and_on_stop(service):
 def test_every_signed_answer_names_its_purpose_key_serial_and_end(service):
     keys = service.harness.public_keys()
     assert set(keys) == {"pro", "notice", "store"}
-    assert len({k[0]["public_key"] for k in keys.values()}) == 3  # the store key is not the Pro key
+    assert len({k[0]["key"] for k in keys.values()}) == 3  # the store key is not the Pro key
     code = buy_pro(service, "signed@example.com")
     verify(service, "pro", activate(service, code, PC1).json["pro_token"])
     service.harness.set_input("notice", {"serial": 7, "expires_at": service.harness.now() + DAY,

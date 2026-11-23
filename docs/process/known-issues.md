@@ -319,3 +319,17 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** the command reader is a net, not a wall (ledger, 23 November 2026); versions hold text of a size the screen can show.
 - **Fix:** keep a copy of any unsaved file, of any kind, within a size budget per Workspace. Owner: the orchestrator. Revisit: before stage 5 is called done.
 - **Spot it early:** an Owner who says a picture is gone and Versions has nothing.
+
+## A file of secrets deleted by a command cannot be brought back (brief 085)
+
+- **Symptom:** none seen. Before an Agent's command, text never saved is kept as a version; a file git ignores whose name says it holds secrets (`.env`, a key file) is left out on purpose, so copies of secrets are not multiplied in the data folder.
+- **Cause:** a choice (the orchestrator, 24 November 2026).
+- **Fix:** none planned; the Owner keeps such files in the Vault. Owner: the orchestrator. Revisit: when the Vault can hold a Workspace's `.env`.
+- **Spot it early:** an Owner whose `.env` is gone after an Agent's clean-up.
+
+## Seen on the real app on 24 November, not yet a job (brief 103)
+
+- **Symptom:** (a) a skills card for a path inside the Workspace's folder is labelled "Outside the folder"; (b) in a message, a word that starts with / (like `/groups`) is dropped from what is sent; (c) a line break after a paragraph is lost in what is sent; (d) the app's own gateway start timed out on a busy computer and needed a start by hand, then Retry; (e) bringing back an earlier version of a note counts as the Owner's hand even when that version holds another program's lines (review 104, R3).
+- **Cause:** not looked for yet.
+- **Fix:** one brief for (a), one for (b) and (c) after reproducing each the way a person would. Owner: the orchestrator. Revisit: before stage 5 is called done.
+- **Spot it early:** the pictures `103-*.png` of the round.

@@ -79,6 +79,6 @@ export const approvals = {
   },
   reminder: {
     title: (agent: string) => `${agent} is still waiting for your answer`,
-    open: 'Open Approvals'
+    open: 'Open the Inbox'
   }
 } as const

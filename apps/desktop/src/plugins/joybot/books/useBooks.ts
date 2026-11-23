@@ -11,7 +11,7 @@ const REFRESH_MS = 5_000
 const NONE: ApprovalRequest[] = []
 
 /** The last answer the engine gave for `name`, null until there is one, and whether it may be old. */
-function useLastGood<T>(name: string, ask: () => Promise<T>): { data: null | T; unreachable: boolean; refresh: () => void } {
+export function useLastGood<T>(name: string, ask: () => Promise<T>): { data: null | T; unreachable: boolean; refresh: () => void } {
   const socket = useValue(host.state.gateway)
   const connectionId = useValue(host.state.connectionId)
 

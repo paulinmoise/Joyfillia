@@ -7,9 +7,10 @@ shares an address with the service: the service itself, published pages, and liv
     python server.py --data <an empty folder>
 
 When ready it writes into that folder: `addresses.json` (the three addresses), `public-keys.json`
-(the public halves of the keys it signs with, by purpose), `callback-secret` (what a test signs a
-payment callback with), `reviewer-token` (the store's queue), and keeps `outbox.jsonl` (every email it
-would have sent) and `standin.sqlite3`. A test may put into `test-input/`: `clock.json` (seconds to
+(the public halves of the keys it signs with, by purpose, in the shape the app hands the add-on as
+`JOYFILLIA_PUBLIC_KEYS`), `callback-secret` (what a test signs a payment callback with),
+`reviewer-token` (the store's queue), and keeps `outbox.jsonl` (every email it would have sent) and
+`standin.sqlite3`. A test may put into `test-input/`: `clock.json` (seconds to
 move the clock by), `models.json`, `notice.json`, `disposable-domains.json`. Nothing else is read.
 
 The standard library does the work; signatures use the cryptography library already installed with
@@ -34,6 +35,7 @@ import threading
 import time
 import traceback
 from collections import deque
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -42,7 +44,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import books  # noqa: E402  (the stand-in's own file, beside this one)
+import books
 
 HOST = "127.0.0.1"
 
@@ -152,7 +154,7 @@ CREATE TABLE IF NOT EXISTS makers (id TEXT PRIMARY KEY, account_id INTEGER NOT N
 CREATE TABLE IF NOT EXISTS store_items (
     id TEXT PRIMARY KEY, maker_id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, line TEXT NOT NULL,
     reaches TEXT NOT NULL, price TEXT NOT NULL, status TEXT NOT NULL, refuse_reason TEXT,
-    package BLOB NOT NULL, sha256 TEXT NOT NULL, signed TEXT, created_at INTEGER NOT NULL, decided_at INTEGER);
+    package BLOB NOT NULL, sha256 TEXT NOT NULL, created_at INTEGER NOT NULL, decided_at INTEGER);
 CREATE TABLE IF NOT EXISTS store_reports (item_id TEXT NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS report_asks (address TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sync_plugins (
@@ -251,7 +253,11 @@ def _files(value) -> list[tuple[str, bytes]]:
 
 
 class Signer:
-    """One Ed25519 key per purpose, made for this run. The private halves never leave this process."""
+    """One Ed25519 key per purpose, made for this run. The private halves never leave this process.
+
+    A signed thing is the contract's one line, `<key id>.<payload>.<signature>` (`v1.md`, "Signed
+    answers"): the payload `{purpose, key, serial, ends, body}` as UTF-8 JSON, both parts base64url
+    without padding. The public halves are written in exactly the shape the app hands the add-on."""
 
     def __init__(self):
         self.keys = {}
@@ -264,32 +270,48 @@ class Signer:
         out = {}
         for purpose, (key_id, key) in self.keys.items():
             raw = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-            out[purpose] = [{"key_id": key_id, "public_key": _b64(raw), "algorithm": "ed25519"}]
+            out[purpose] = [{"id": key_id, "key": _b64url(raw)}]
         return out
 
-    def sign(self, purpose: str, serial: int, issued_at: int, expires_at: int, body: dict) -> dict:
+    def sign(self, purpose: str, serial: int, issued_at: int, expires_at: int, body: dict) -> str:
         key_id, key = self.keys[purpose]
-        payload = {"purpose": purpose, "key_id": key_id, "serial": serial, "issued_at": issued_at,
-                   "expires_at": expires_at, **body}
+        ends = datetime.fromtimestamp(expires_at, UTC).isoformat()
+        payload = {"purpose": purpose, "key": key_id, "serial": serial, "ends": ends,
+                   "body": {**body, "issued_at": issued_at}}
         raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
-        return {"key_id": key_id, "payload": _b64(raw), "signature": _b64(key.sign(raw))}
+        return f"{key_id}.{_b64url(raw)}.{_b64url(key.sign(raw))}"
 
     def read(self, purpose: str, signed) -> dict | None:
-        """A signed thing this service made for this purpose, or None."""
-        if not isinstance(signed, dict) or set(signed) != {"key_id", "payload", "signature"}:
-            return None
+        """The body of a signed thing this service made for this purpose, or None. Its end date is not
+        read here: the service decides by its own records, the computer by the end date."""
         key_id, key = self.keys[purpose]
-        if signed.get("key_id") != key_id:
-            return None
         try:
-            raw = base64.b64decode(signed["payload"], validate=True)
-            key.public_key().verify(base64.b64decode(signed["signature"], validate=True), raw)
-            payload = json.loads(raw)
-        except Exception:  # noqa: BLE001 - any failure is "not ours"
+            outside, payload, signature = signed.split(".")
+            raw, sig = _unb64url(payload), _unb64url(signature)
+            if outside != key_id:
+                return None
+            key.public_key().verify(sig, raw)
+            content = json.loads(raw)
+        except Exception:
             return None
-        if payload.get("purpose") != purpose or payload.get("key_id") != key_id:
+        if not isinstance(content, dict) or content.get("purpose") != purpose or content.get("key") != key_id:
             return None
-        return payload
+        body = content.get("body")
+        return body if isinstance(body, dict) else None
+
+
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _unb64url(text: str) -> bytes:
+    """base64url without padding, in its one form only."""
+    if not isinstance(text, str) or len(text) > 64 * 1024 or not re.fullmatch(r"[A-Za-z0-9_-]*", text):
+        raise ValueError
+    raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    if _b64url(raw) != text:
+        raise ValueError
+    return raw
 
 
 class Relay:
@@ -1172,14 +1194,14 @@ def store_items(s: Service, req) -> dict:
     q = (req.query.get("q", [""])[0] or "")[:100].lower()
     kind = req.query.get("kind", [""])[0]
     with s.tx() as db:
-        rows = db.execute(f"SELECT {_ITEM_COLS} FROM store_items WHERE status = 'in' ORDER BY decided_at").fetchall()  # noqa: S608
+        rows = db.execute(f"SELECT {_ITEM_COLS} FROM store_items WHERE status = 'in' ORDER BY decided_at").fetchall()
     items = [_item_card(r) for r in rows if (not kind or r[2] == kind) and (not q or q in (r[3] + " " + r[4]).lower())]
     return {"items": items}
 
 
 def store_item(s: Service, req) -> dict:
     with s.tx() as db:
-        row = db.execute(f"SELECT {_ITEM_COLS}, sha256 FROM store_items WHERE id = ? AND status = 'in'",  # noqa: S608
+        row = db.execute(f"SELECT {_ITEM_COLS}, sha256 FROM store_items WHERE id = ? AND status = 'in'",
                          (req.args["id"],)).fetchone()
         if row is None:
             raise Problem(404, "not_found", "No such item.")
@@ -1190,11 +1212,17 @@ def store_item(s: Service, req) -> dict:
 
 
 def store_package(s: Service, req) -> dict:
+    # Signed now, as it is served, with the next serial: a computer keeps the highest serial it has seen
+    # for each purpose, so a package signed when it was let in would be refused after a newer one.
+    now = s.now()
     with s.tx() as db:
-        row = db.execute("SELECT package, signed FROM store_items WHERE id = ? AND status = 'in'", (req.args["id"],)).fetchone()
-    if row is None:
-        raise Problem(404, "not_found", "No such item.")
-    return {"package": _b64(row[0]), "signed": json.loads(row[1])}
+        row = db.execute("SELECT package, kind, sha256 FROM store_items WHERE id = ? AND status = 'in'",
+                         (req.args["id"],)).fetchone()
+        if row is None:
+            raise Problem(404, "not_found", "No such item.")
+        signed = s.signer.sign("store", s.next_serial("store"), now, now + STORE_TOKEN_LIFETIME,
+                               {"item_id": req.args["id"], "kind": row[1], "sha256": row[2], "version": 1})
+    return {"package": _b64(row[0]), "signed": signed}
 
 
 def store_maker(s: Service, req) -> dict:
@@ -1202,7 +1230,7 @@ def store_maker(s: Service, req) -> dict:
         maker = db.execute("SELECT id, name, about FROM makers WHERE id = ?", (req.args["id"],)).fetchone()
         if maker is None:
             raise Problem(404, "not_found", "No such maker.")
-        rows = db.execute(f"SELECT {_ITEM_COLS} FROM store_items WHERE maker_id = ? AND status = 'in'",  # noqa: S608
+        rows = db.execute(f"SELECT {_ITEM_COLS} FROM store_items WHERE maker_id = ? AND status = 'in'",
                           (maker[0],)).fetchall()
     return {"id": maker[0], "name": maker[1], "about": maker[2], "items": [_item_card(r) for r in rows]}
 
@@ -1303,10 +1331,7 @@ def queue_admit(s: Service, req) -> dict:
         row = db.execute("SELECT kind, sha256 FROM store_items WHERE id = ? AND status = 'queued'", (req.args["id"],)).fetchone()
         if row is None:
             raise Problem(404, "not_found", "Nothing waits under that id.")
-        signed = s.signer.sign("store", s.next_serial("store"), now, now + STORE_TOKEN_LIFETIME,
-                               {"item_id": req.args["id"], "kind": row[0], "sha256": row[1], "version": 1})
-        db.execute("UPDATE store_items SET status = 'in', signed = ?, decided_at = ? WHERE id = ?",
-                   (json.dumps(signed), now, req.args["id"]))
+        db.execute("UPDATE store_items SET status = 'in', decided_at = ? WHERE id = ?", (now, req.args["id"]))
     return {"done": True}
 
 
@@ -1659,7 +1684,7 @@ class ServiceHandler(_Base):
                           "No such call." if not known else "That call does not take this method.")
         except Problem as p:
             self._problem(p)
-        except Exception:  # noqa: BLE001 - never show the inside; the trace goes to the test's own capture
+        except Exception:
             traceback.print_exc(file=sys.stderr)
             self._problem(Problem(500, "service_error", "Something went wrong on the service."))
 
@@ -1678,7 +1703,7 @@ CONTENT_TYPES = {
 class PagesHandler(_Base):
     """Published copies: files only, on an address of their own."""
 
-    def do_GET(self):  # noqa: N802
+    def do_GET(self):
         service: Service = self.server.service
         path = unquote(urlsplit(self.path).path)
         parts = path.lstrip("/").split("/", 1)

@@ -1,0 +1,519 @@
+"""An Agent on a key runs its terminal commands at Windows' Low integrity level (briefs 030 and 031).
+
+The engine and an Agent's programs are the same Windows user, so no permission on the data folder can tell
+them apart. A program at Low cannot write a file that has no label, and nothing in the data folder has one.
+So each command of an Agent on a key is started at Low, through this file run as a script:
+
+    python -I low.py                 the Agent's command, from JOYFILLIA_COMMAND, in Joyfillia's copy of Git
+    python -I low.py PROGRAM ARGS    that program at Low (used by the tests)
+
+Run as a script it imports nothing of the add-on: standard library only. The engine's own shell never runs
+anything a Low program wrote; it only reads back the folder the command ended in, for `cd`.
+A Workspace's folder gets one label so that Low may write there (`label_low`). The file `OFF_FILE` in the
+data folder turns all of it off at the next command.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import threading
+import types
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+OFF_FILE = "joybot-low-off"
+LONGEST = 24_000
+"""The longest command carried to the launcher: it travels in one environment variable (Windows: 32,767),
+base64-coded, which makes it a third longer."""
+_LONGEST_CODED = 32_000
+SHUT_TOOLS = frozenset({"execute_code", "browser_exec", "browser_cdp", "computer_use"})
+"""Tools that run an Agent's code, a page's script or clicks outside the terminal, at the engine's own level."""
+
+NOT_RUN = "Joyfillia could not start this command at the safe level, so it was not run. Nothing was changed."
+TOO_LONG = ("This command is too long for Joyfillia to start safely, so it was not run. Split it into shorter "
+            "commands, or write the long part into a file in the Workspace first.")
+SHELL_NOT_READY = "Joyfillia is still making the Agents' own copy of Git, so this command was not run. Try it again in a minute."
+LAUNCHER_TYPED = ("This command starts Joyfillia's own launcher, which only Joyfillia may do, so it was not run. "
+                  "Type the command itself: Joyfillia starts it at the safe level.")
+ASK_THE_OWNER = ("Joyfillia's own folder belongs to the Owner, and no Agent's program may change it. If you need more "
+                 "Budget, stop and ask the Owner, who raises it in Settings, under Budgets.")
+
+_MARKER = "joyfillia-copy.txt"
+_GIT_FOLDERS = ("bin", "cmd", "etc", "mingw64", "usr")
+_REFUSED = ("permission denied", "access is denied", "unauthorizedaccess", "errno 13", "winerror 5", "error 5")
+_INNER = ('export PATH="/usr/bin:/mingw64/bin:$PATH"; '
+          "trap 'builtin pwd -W > \"$JOYFILLIA_CWD_FILE\" 2>/dev/null' EXIT; "
+          '__joyfillia=$JOYFILLIA_COMMAND; unset JOYFILLIA_COMMAND; eval "$__joyfillia"')
+
+
+class TooLong(ValueError):
+    """The command cannot be carried to the launcher."""
+
+
+# What the Agent typed, for each rewrite on its way. One note for the whole program, kept in the engine's
+# memory only: the engine may load the add-on twice (seen: the middleware ran twice), and every copy reads it.
+_NOTE = sys.modules.setdefault("joyfillia_low_typed", types.SimpleNamespace(typed={}, lock=threading.Lock()))
+
+
+@contextmanager
+def remembered(rewritten: str, typed: str) -> Iterator[None]:
+    """While the rewritten command is on its way, what the Agent typed is known for it.
+
+    The engine may ask the guard after the rewrite; the guard then judges the command as typed. Only a
+    rewrite made here is known: a wrapper an Agent types itself is judged, and started at Low, as it is."""
+    with _NOTE.lock:
+        _NOTE.typed[rewritten] = typed
+    try:
+        yield
+    finally:
+        with _NOTE.lock:
+            _NOTE.typed.pop(rewritten, None)
+
+
+def as_typed(command: str) -> str:
+    with _NOTE.lock:
+        return _NOTE.typed.get(command, command)
+
+
+def made_here(command: str) -> bool:
+    """Whether the command is a rewrite on its way: already started at Low, not to be wrapped again."""
+    with _NOTE.lock:
+        return command in _NOTE.typed
+
+
+def tool_off(tool: str) -> str:
+    return (f"`{tool}` is off for Agents on a key: it would run outside the terminal, where Joyfillia's own "
+            "folder is not shut. Use the terminal instead.")
+
+
+def is_on(data_folder: str | Path) -> bool:
+    """Whether commands start at Low: on Windows, until the off file is in the data folder."""
+    return os.name == "nt" and not (Path(data_folder) / OFF_FILE).exists()
+
+
+def posix(path: str | Path) -> str:
+    """A Windows path as Git's shell takes it, quoted or not: forward slashes, the drive kept."""
+    return str(path).replace("\\", "/")
+
+
+# ── where things are ──────────────────────────────────────────────────────────
+
+
+def shell_folder() -> Path:
+    """Joyfillia's copy of Git: at the normal level, so a Low program can run it but never change it."""
+    local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    return Path(local) / "Joyfillia" / "shell"
+
+
+def low_home(agent: str) -> Path:
+    """An Agent's own folders for temp files and caches. Windows labels LocalLow itself Low."""
+    safe = "".join(char if char.isalnum() or char in "-_" else "_" for char in agent) or "agent"
+    profile = os.environ.get("USERPROFILE") or str(Path.home())
+    return Path(profile) / "AppData" / "LocalLow" / "Joyfillia" / safe
+
+
+def shell_bash() -> str:
+    return os.environ.get("JOYFILLIA_LOW_SHELL") or str(shell_folder() / "usr" / "bin" / "bash.exe")
+
+
+# ── the rewritten command ─────────────────────────────────────────────────────
+
+
+def rewrite(command: str, *, python: str, launcher: str, low_home: str, cwd_file: str) -> str:
+    """The command the engine's shell runs instead of `command`.
+
+    The original rides in an environment variable, coded in URL-safe base64: as an argument it would be
+    globbed, and Git's shell converts any variable that looks like a path on the way to a Windows program.
+    It is also written above, as comment lines, so the engine's own danger check still reads it. After the
+    launcher returns, only the folder the command ended in is read back, and only for `cd`."""
+    coded = base64.urlsafe_b64encode(command.encode("utf-8")).decode("ascii")
+    if len(command) > LONGEST or len(coded) > _LONGEST_CODED:
+        raise TooLong(command[:40])
+    q = shlex.quote
+    shown = "\n".join("# " + line for line in (command.splitlines() or [""]))
+    return (
+        "# The command as the Agent typed it. It runs at Low, through Joyfillia's launcher on the last line.\n"
+        f"{shown}\n"
+        f"JOYFILLIA_COMMAND_B64={coded} JOYFILLIA_LOW_HOME={q(low_home)} JOYFILLIA_CWD_FILE={q(cwd_file)} "
+        f"{q(python)} -I {q(launcher)}; "
+        f"__joyfillia=$?; if [ -s {q(cwd_file)} ]; then builtin cd -- \"$(< {q(cwd_file)})\" 2>/dev/null; fi; "
+        f"command rm -f -- {q(cwd_file)} 2>/dev/null; (exit $__joyfillia)"
+    )
+
+
+def starts_launcher(command: str) -> bool:
+    """Whether a command hands something to Joyfillia's launcher (Windows reads names in any case)."""
+    return "joyfillia_command" in command.lower()
+
+
+def with_words(result, data_folder: str | Path, command: str = ""):
+    """The terminal's result, with ASK_THE_OWNER added when Windows refused a write in Joyfillia's folder:
+    a refusal, and that folder named in what the command said or in the command itself."""
+    try:
+        body = json.loads(result) if isinstance(result, str) else None
+        output = body.get("output") if isinstance(body, dict) else None
+        if not isinstance(output, str) or not _refused_in(output, data_folder, command):
+            return result
+        body["output"] = output.rstrip() + "\n\n" + ASK_THE_OWNER
+        return json.dumps(body, ensure_ascii=False)
+    except Exception:
+        return result
+
+
+def _refused_in(output: str, data_folder: str | Path, command: str = "") -> bool:
+    said = output.lower()
+    if "readonly database" not in said and not any(marker in said for marker in _REFUSED):
+        return False
+    said += "\n" + command.lower()
+    folder = str(data_folder).lower().rstrip("\\/")
+    spellings = {folder, folder.replace("\\", "/")}
+    if len(folder) > 1 and folder[1] == ":":
+        spellings.add("/" + folder[0] + folder[2:].replace("\\", "/"))
+    return any(spelling in said for spelling in spellings)
+
+
+# ── Joyfillia's copy of Git ───────────────────────────────────────────────────
+
+
+def git_root(bash: str | Path) -> Path | None:
+    """The folder of the Git that holds this bash (`<root>/usr/bin/bash.exe` or `<root>/bin/bash.exe`)."""
+    path = Path(bash)
+    base = path.parent.parent if path.parent.name.lower() == "bin" else None
+    if base is not None and base.name.lower() == "usr":
+        base = base.parent
+    if base is None or not (base / "usr" / "bin" / "bash.exe").is_file():
+        return None
+    return base
+
+
+def _stamp(source: Path) -> str:
+    parts = [str(source.resolve())]
+    for name in ("usr/bin/msys-2.0.dll", "usr/bin/bash.exe", "cmd/git.exe", "mingw64/bin/git.exe"):
+        file = source / name
+        if file.is_file():
+            info = file.stat()
+            parts.append(f"{name}:{info.st_size}:{info.st_mtime_ns}")
+    return "\n".join(parts)
+
+
+def copy_shell(source: Path, target: Path) -> bool:
+    """Copy Git at `source` to `target`, unless the copy there is of the same Git. True when copied.
+
+    The copy is made beside `target` and swapped in whole, so a half copy is never used."""
+    stamp = _stamp(source)
+    marker = target / _MARKER
+    if marker.is_file() and marker.read_text(encoding="utf-8") == stamp:
+        return False
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fresh = target.parent / f"{target.name}.new-{os.getpid()}"
+    old = target.parent / f"{target.name}.old-{os.getpid()}"
+    shutil.rmtree(fresh, ignore_errors=True)
+    try:
+        # Git's own folders only: other programs leave files in Git's folder (a cookies file was seen).
+        for name in _GIT_FOLDERS:
+            if (source / name).is_dir():
+                shutil.copytree(source / name, fresh / name, symlinks=True)
+        for name in ("dev", "tmp"):
+            (fresh / name).mkdir(parents=True, exist_ok=True)
+        (fresh / _MARKER).write_text(stamp, encoding="utf-8")
+        if target.exists():
+            target.rename(old)
+        fresh.rename(target)
+    finally:
+        shutil.rmtree(fresh, ignore_errors=True)
+        shutil.rmtree(old, ignore_errors=True)
+    return True
+
+
+def shell_ready() -> bool:
+    folder = shell_folder()
+    return (folder / _MARKER).is_file() and (folder / "usr" / "bin" / "bash.exe").is_file()
+
+
+def copy_from_engine() -> bool | None:
+    """Copy the Git the engine itself runs commands with. True when copied, False when the copy is of the
+    same Git already, None when the engine has no Git to copy."""
+    import importlib
+
+    source = git_root(importlib.import_module("pm.shell").bash() or "")
+    return None if source is None else copy_shell(source, shell_folder())
+
+
+_PREPARING: list[threading.Thread] = []
+
+
+def prepare_shell() -> None:
+    """Start making the copy in the background, once per program, from the Git the engine itself uses."""
+    if _PREPARING and _PREPARING[0].is_alive():
+        return
+
+    def make() -> None:
+        try:
+            copy_from_engine()
+        except Exception:
+            pass  # the next command asks again; until then commands are refused, never run plainly
+
+    thread = threading.Thread(target=make, name="joyfillia-shell-copy", daemon=True)
+    _PREPARING[:] = [thread]
+    thread.start()
+
+
+# ── a Workspace's label ───────────────────────────────────────────────────────
+
+
+def _icacls(*args: str) -> bool:
+    result = subprocess.run(["icacls", *args], check=False, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return result.returncode == 0
+
+
+def _may_label(folder: Path, data_folder: Path) -> bool:
+    """Never a folder whose label would reach the data folder, the home folder, the copy of Git, a whole
+    drive or Windows' own folders: the label is inherited by everything below it."""
+    try:
+        folder, data = folder.resolve(), Path(data_folder).resolve()
+        home, shell = Path.home().resolve(), shell_folder().resolve()
+    except OSError:
+        return False
+    if folder.parent == folder:
+        return False
+    for place in (data, home, shell):
+        if folder == place or folder in place.parents:  # the place itself, or a folder that holds it
+            return False
+    for place in (data, shell):
+        if place in folder.parents:  # inside the data folder or the copy
+            return False
+    for name in ("WINDIR", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"):
+        system = os.environ.get(name)
+        if system and (folder == Path(system).resolve() or Path(system).resolve() in folder.parents):
+            return False
+    return True
+
+
+def label_low(folder: str | Path, *, data_folder: str | Path) -> bool:
+    """Let Low programs write in this Workspace's folder and below it. One `icacls` line; False when refused."""
+    folder = Path(folder)
+    if not _may_label(folder, Path(data_folder)) or os.name != "nt" or not folder.is_dir():
+        return False
+    return _icacls(str(folder), "/setintegritylevel", "(OI)(CI)low")
+
+
+def label_medium(folder: str | Path) -> bool:
+    """Undo `label_low`: the folder is back at the normal level."""
+    if os.name != "nt" or not Path(folder).is_dir():
+        return False
+    return _icacls(str(folder), "/setintegritylevel", "(OI)(CI)medium")
+
+
+# ── who is calling (review 032) ───────────────────────────────────────────────
+
+MEDIUM = 0x2000
+"""Windows' Medium integrity level: the Owner's own programs, the app among them. An Agent's command is Low."""
+
+
+def caller_level(client: tuple[str, int], server: tuple[str, int]) -> int | None:
+    """Windows' integrity level of the program on this computer at the other end of a TCP connection: found
+    from the connection's addresses (the IPv4 table of connections and their processes) and that program's
+    token. None where it cannot be found: another address family, a program gone, a token it may not read."""
+    import ctypes
+    import socket
+    from ctypes import wintypes as w
+
+    try:
+        client_addr, server_addr = (int.from_bytes(socket.inet_aton(host), "little") for host, _ in (client, server))
+    except (OSError, TypeError, ValueError):
+        return None
+
+    class Row(ctypes.Structure):
+        _fields_ = [("state", w.DWORD), ("local_addr", w.DWORD), ("local_port", w.DWORD),
+                    ("remote_addr", w.DWORD), ("remote_port", w.DWORD), ("pid", w.DWORD)]
+
+    iphlpapi = ctypes.WinDLL("iphlpapi")
+    size = w.DWORD(0)
+    iphlpapi.GetExtendedTcpTable(None, ctypes.byref(size), False, 2, 5, 0)  # AF_INET, TCP_TABLE_OWNER_PID_ALL
+    table = ctypes.create_string_buffer(size.value + 4096)  # room for connections opened meanwhile
+    size = w.DWORD(len(table))
+    if iphlpapi.GetExtendedTcpTable(table, ctypes.byref(size), False, 2, 5, 0):
+        return None
+    rows = ctypes.cast(ctypes.addressof(table) + ctypes.sizeof(w.DWORD), ctypes.POINTER(Row))
+    for i in range(w.DWORD.from_buffer(table).value):
+        row = rows[i]
+        ports = (socket.ntohs(row.local_port & 0xFFFF), socket.ntohs(row.remote_port & 0xFFFF))
+        if (row.local_addr, ports[0], row.remote_addr, ports[1]) == (
+                client_addr, client[1], server_addr, server[1]):
+            return _process_level(row.pid)
+    return None
+
+
+def _process_level(pid: int) -> int | None:
+    import ctypes
+    from ctypes import wintypes as w
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32.OpenProcess.restype = w.HANDLE
+    kernel32.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+    kernel32.CloseHandle.argtypes = [w.HANDLE]
+    advapi32.OpenProcessToken.argtypes = [w.HANDLE, w.DWORD, ctypes.POINTER(w.HANDLE)]
+    advapi32.GetTokenInformation.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD, ctypes.POINTER(w.DWORD)]
+    advapi32.GetSidSubAuthorityCount.restype = ctypes.POINTER(ctypes.c_ubyte)
+    advapi32.GetSidSubAuthorityCount.argtypes = [ctypes.c_void_p]
+    advapi32.GetSidSubAuthority.restype = ctypes.POINTER(w.DWORD)
+    advapi32.GetSidSubAuthority.argtypes = [ctypes.c_void_p, w.DWORD]
+    process = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not process:
+        return None
+    token = w.HANDLE()
+    try:
+        if not advapi32.OpenProcessToken(process, 0x0008, ctypes.byref(token)):  # TOKEN_QUERY
+            return None
+        needed = w.DWORD(0)
+        advapi32.GetTokenInformation(token, 25, None, 0, ctypes.byref(needed))  # TokenIntegrityLevel
+        info = ctypes.create_string_buffer(max(needed.value, 1))
+        if not needed.value or not advapi32.GetTokenInformation(token, 25, info, needed, ctypes.byref(needed)):
+            return None
+        sid = ctypes.c_void_p.from_buffer(info).value
+        return advapi32.GetSidSubAuthority(sid, advapi32.GetSidSubAuthorityCount(sid).contents.value - 1).contents.value
+    finally:
+        if token:
+            kernel32.CloseHandle(token)
+        kernel32.CloseHandle(process)
+
+
+# ── the launcher (run as a script) ────────────────────────────────────────────
+
+
+def _command_from_code() -> None:
+    """The Agent's command, decoded for the shell at Low (see `rewrite`)."""
+    coded = os.environ.pop("JOYFILLIA_COMMAND_B64", None)
+    if coded is not None:
+        os.environ["JOYFILLIA_COMMAND"] = base64.urlsafe_b64decode(coded.encode("ascii")).decode("utf-8")
+
+
+def _own_folders() -> None:
+    """Point temp files and the package caches at the Agent's own Low folders."""
+    home = os.environ.get("JOYFILLIA_LOW_HOME")
+    if not home:
+        return
+    base = Path(home)
+    places = {
+        "TEMP": base / "tmp", "TMP": base / "tmp", "TMPDIR": base / "tmp",
+        "XDG_CACHE_HOME": base / "cache", "PIP_CACHE_DIR": base / "cache" / "pip", "UV_CACHE_DIR": base / "cache" / "uv",
+        "npm_config_cache": base / "cache" / "npm", "npm_config_store_dir": base / "cache" / "pnpm-store",
+    }
+    for name, place in places.items():
+        place.mkdir(parents=True, exist_ok=True)
+        os.environ[name] = str(place)
+
+
+def _start_low(argv: list[str]) -> int:
+    """Start argv at Low, without admin rights or privileges, with this program's standard handles; wait."""
+    import ctypes
+    from ctypes import wintypes as w
+
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    class SidAndAttributes(ctypes.Structure):
+        _fields_ = [("Sid", ctypes.c_void_p), ("Attributes", w.DWORD)]
+
+    class StartupInfo(ctypes.Structure):
+        _fields_ = [("cb", w.DWORD), ("lpReserved", w.LPWSTR), ("lpDesktop", w.LPWSTR), ("lpTitle", w.LPWSTR),
+                    ("dwX", w.DWORD), ("dwY", w.DWORD), ("dwXSize", w.DWORD), ("dwYSize", w.DWORD),
+                    ("dwXCountChars", w.DWORD), ("dwYCountChars", w.DWORD), ("dwFillAttribute", w.DWORD),
+                    ("dwFlags", w.DWORD), ("wShowWindow", w.WORD), ("cbReserved2", w.WORD),
+                    ("lpReserved2", ctypes.c_void_p), ("hStdInput", w.HANDLE), ("hStdOutput", w.HANDLE),
+                    ("hStdError", w.HANDLE)]
+
+    class ProcessInformation(ctypes.Structure):
+        _fields_ = [("hProcess", w.HANDLE), ("hThread", w.HANDLE), ("dwProcessId", w.DWORD), ("dwThreadId", w.DWORD)]
+
+    for name in ("GetCurrentProcess", "GetStdHandle"):
+        getattr(kernel32, name).restype = w.HANDLE
+    kernel32.GetStdHandle.argtypes = [w.DWORD]
+    kernel32.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
+    kernel32.GetExitCodeProcess.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
+    kernel32.CloseHandle.argtypes = [w.HANDLE]
+    advapi32.OpenProcessToken.argtypes = [w.HANDLE, w.DWORD, ctypes.POINTER(w.HANDLE)]
+    advapi32.CreateRestrictedToken.argtypes = [w.HANDLE, w.DWORD, w.DWORD, ctypes.c_void_p, w.DWORD, ctypes.c_void_p,
+                                               w.DWORD, ctypes.c_void_p, ctypes.POINTER(w.HANDLE)]
+    advapi32.GetTokenInformation.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD, ctypes.POINTER(w.DWORD)]
+    advapi32.SetTokenInformation.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD]
+    advapi32.ConvertStringSidToSidW.argtypes = [w.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)]
+    advapi32.GetLengthSid.argtypes = [ctypes.c_void_p]
+    advapi32.InitializeAcl.argtypes = [ctypes.c_void_p, w.DWORD, w.DWORD]
+    advapi32.AddAccessAllowedAce.argtypes = [ctypes.c_void_p, w.DWORD, w.DWORD, ctypes.c_void_p]
+    advapi32.CreateProcessAsUserW.argtypes = [w.HANDLE, w.LPCWSTR, w.LPWSTR, ctypes.c_void_p, ctypes.c_void_p, w.BOOL,
+                                              w.DWORD, ctypes.c_void_p, w.LPCWSTR, ctypes.c_void_p, ctypes.c_void_p]
+
+    def check(ok) -> None:
+        if not ok:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    def sid(text: str) -> ctypes.c_void_p:
+        found = ctypes.c_void_p()
+        check(advapi32.ConvertStringSidToSidW(text, ctypes.byref(found)))
+        return found
+
+    own = w.HANDLE()
+    check(advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x1 | 0x2 | 0x8 | 0x80, ctypes.byref(own)))
+    # Every privilege but SeChangeNotify dropped, Administrators kept only as deny-only.
+    deny = SidAndAttributes(sid("S-1-5-32-544"), 0)
+    token = w.HANDLE()
+    check(advapi32.CreateRestrictedToken(own, 0x1 | 0x4, 1, ctypes.byref(deny), 0, None, 0, None, ctypes.byref(token)))
+    # An elevated token makes Administrators the owner of new objects and gives only Administrators and SYSTEM
+    # access to them; with Administrators deny-only the child could not use its own pipes. The user owns them.
+    buffer, size = ctypes.create_string_buffer(256), w.DWORD()
+    check(advapi32.GetTokenInformation(token, 1, buffer, 256, ctypes.byref(size)))  # TokenUser
+    user = ctypes.c_void_p(ctypes.cast(buffer, ctypes.POINTER(ctypes.c_void_p))[0])
+    check(advapi32.SetTokenInformation(token, 4, ctypes.byref(user), ctypes.sizeof(ctypes.c_void_p)))  # TokenOwner
+    acl = ctypes.create_string_buffer(512)
+    check(advapi32.InitializeAcl(acl, 512, 2))
+    check(advapi32.AddAccessAllowedAce(acl, 2, 0x10000000, user))  # GENERIC_ALL
+    check(advapi32.AddAccessAllowedAce(acl, 2, 0x10000000, sid("S-1-5-18")))
+    dacl = ctypes.c_void_p(ctypes.addressof(acl))
+    check(advapi32.SetTokenInformation(token, 6, ctypes.byref(dacl), ctypes.sizeof(ctypes.c_void_p)))  # DefaultDacl
+    low = SidAndAttributes(sid("S-1-16-4096"), 0x20)  # Low, SE_GROUP_INTEGRITY
+    check(advapi32.SetTokenInformation(token, 25, ctypes.byref(low), ctypes.sizeof(low) + advapi32.GetLengthSid(low.Sid)))
+
+    info = StartupInfo()
+    info.cb = ctypes.sizeof(info)
+    info.dwFlags = 0x100  # STARTF_USESTDHANDLES
+    info.hStdInput, info.hStdOutput, info.hStdError = (kernel32.GetStdHandle(n) for n in (0xFFFFFFF6, 0xFFFFFFF5, 0xFFFFFFF4))
+    started = ProcessInformation()
+    line = ctypes.create_unicode_buffer(subprocess.list2cmdline(argv))
+    check(advapi32.CreateProcessAsUserW(token, None, line, None, None, True, 0x400, None, None,
+                                        ctypes.byref(info), ctypes.byref(started)))
+    # No job of its own: the engine kills the whole tree (taskkill /T), and `server &` outlives its command as
+    # it does today.
+    kernel32.WaitForSingleObject(started.hProcess, 0xFFFFFFFF)
+    code = w.DWORD()
+    kernel32.GetExitCodeProcess(started.hProcess, ctypes.byref(code))
+    for handle in (started.hProcess, started.hThread, token, own):
+        kernel32.CloseHandle(handle)
+    return code.value
+
+
+def main(argv: list[str]) -> int:
+    if os.name != "nt":
+        print("Joyfillia's Low launcher runs on Windows only.", file=sys.stderr)
+        return 126
+    try:
+        _command_from_code()
+        _own_folders()
+        program = argv or [shell_bash(), "-c", _INNER]
+        return _start_low(program)
+    except Exception as error:
+        print(f"{NOT_RUN} ({type(error).__name__}: {error})", file=sys.stderr)
+        return 126
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
