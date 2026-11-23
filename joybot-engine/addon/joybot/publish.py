@@ -40,7 +40,8 @@ import secrets
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -155,24 +156,30 @@ def _drop_old() -> None:
 _SENTENCES = {"findings": FINDINGS, "names": NAMES, "empty": EMPTY, "too_many": TOO_MANY}
 
 
-def _held_files(check_id: object) -> tuple[Checked, list[dict]]:
-    """The contract's `files` of a held pack that may be sent, or a refusal; nothing is read from disk."""
+@contextmanager
+def _sending(check_id: object) -> Iterator[tuple[Checked, list[dict]]]:
+    """The contract's `files` of a held pack that may be sent, or a refusal; nothing is read from disk.
+    The pack is taken out while it is sent, so two presses send it once, and put back if the send fails."""
     with _HELD_LOCK:
         _drop_old()
         held = _HELD.get(check_id) if isinstance(check_id, str) else None
-    if held is None:
-        raise online.Problem("check_again", CHECK_AGAIN)
-    _at, checked, data = held
-    if not checked.ok or data is None:
-        problem = checked.problem or "findings"
-        raise online.Problem(problem, _SENTENCES.get(problem, FINDINGS))
-    return checked, [{"path": path, "data": base64.b64encode(raw).decode("ascii")}
-                     for path, raw in scan.unpacked(data).items()]
-
-
-def _sent(check_id: str) -> None:
-    with _HELD_LOCK:
-        _HELD.pop(check_id, None)
+        if held is None:
+            raise online.Problem("check_again", CHECK_AGAIN)
+        _at, checked, data = held
+        if not checked.ok or data is None:
+            problem = checked.problem or "findings"
+            raise online.Problem(problem, _SENTENCES.get(problem, FINDINGS))
+        del _HELD[check_id]
+    files = [{"path": path, "data": base64.b64encode(raw).decode("ascii")} for path, raw in scan.unpacked(data).items()]
+    try:
+        yield checked, files
+    except BaseException:
+        with _HELD_LOCK:
+            _HELD[check_id] = held
+            _HELD.move_to_end(check_id, last=False)
+            while len(_HELD) > MOST_HELD:
+                _HELD.popitem(last=False)
+        raise
 
 
 def shown(checked: Checked) -> dict:
@@ -240,9 +247,8 @@ def publish(account, check_id: str, title: object, *, store=None) -> dict:
     """Sends the held pack `check_id` as a new published copy and returns the link. With `store`, and a
     check made for a Workspace, which folder it came from is kept for Update."""
     title = _title(title)
-    checked, files = _held_files(check_id)
-    link = _link(_calling(account, lambda client, token: client.links_publish(token, title, files)))
-    _sent(check_id)
+    with _sending(check_id) as (checked, files):
+        link = _link(_calling(account, lambda client, token: client.links_publish(token, title, files)))
     if store is not None and checked.workspace_id is not None:
         _keep(store, link["id"], checked.workspace_id, checked.chosen)
     return link
@@ -252,10 +258,8 @@ def update(account, link_id: str, check_id: str, *, title: object = None) -> dic
     """Replaces a published copy with the held pack `check_id`. Files not in it are gone from the copy."""
     link_id = _link_id(link_id)
     title = None if title is None else _title(title)
-    _checked, files = _held_files(check_id)
-    link = _link(_calling(account, lambda client, token: client.links_update(token, link_id, files, title=title)))
-    _sent(check_id)
-    return link
+    with _sending(check_id) as (_checked, files):
+        return _link(_calling(account, lambda client, token: client.links_update(token, link_id, files, title=title)))
 
 
 def take_down(account, link_id: str, *, store=None) -> None:

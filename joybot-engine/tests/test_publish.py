@@ -604,3 +604,39 @@ def test_every_links_door_has_the_callers_check(doors):
     paths = {route.path for route in api.router.routes if "/online/links" in getattr(route, "path", "")}
     assert paths == {"/online/links", "/online/links/check", "/online/links/publish", "/online/links/{link_id}"}
     assert any(getattr(dep.dependency, "__name__", "") == "_from_the_app" for dep in api.router.dependencies)
+
+
+def test_two_presses_on_one_check_send_it_once(site, account, sent, monkeypatch):
+    checked = publish.check(site, ["index.html"])
+    real = publish._calling
+    answers = []
+
+    def second_press_meanwhile(acct, work):
+        if not answers:
+            answers.append("first")
+            with pytest.raises(online.Problem) as refused:
+                publish.publish(account, checked.id, "Second")
+            answers.append(refused.value.code)
+        return real(acct, work)
+
+    monkeypatch.setattr(publish, "_calling", second_press_meanwhile)
+    publish.publish(account, checked.id, "First")
+
+    assert answers == ["first", "check_again"]
+    assert len([r for r in sent if r["path"] == "/v1/links/publish"]) == 1
+
+
+def test_a_send_that_fails_keeps_the_check_for_another_try(site, account, sent, monkeypatch):
+    checked = publish.check(site, ["index.html"])
+    real, down = publish._calling, [True]
+
+    def unreachable_once(acct, work):
+        if down.pop() if down else False:
+            raise online.Problem("unreachable", online.UNREACHABLE)
+        return real(acct, work)
+
+    monkeypatch.setattr(publish, "_calling", unreachable_once)
+    with pytest.raises(online.Problem):
+        publish.publish(account, checked.id, "Title")
+
+    assert publish.publish(account, checked.id, "Title")["files"] == 1
