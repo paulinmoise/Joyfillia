@@ -80,6 +80,8 @@ def agent_home(root: Path, monkeypatch) -> Path:
 def watched(monkeypatch):
     """A conversation the Owner watches, approvals on, no Task, nothing remembered from another test."""
     monkeypatch.setattr(guard, "_REACHED", {})
+    door_part._YES.clear()  # no yes of another test's card
+    guard._PLUGIN_ASKED.clear()
     monkeypatch.setattr(guard, "_task", lambda: "")
     monkeypatch.setattr(guard, "_unattended", lambda: False)
     monkeypatch.setattr(guard, "_approvals_off", lambda: False)
@@ -654,3 +656,185 @@ def test_what_the_box_told_the_door_route_s_copy_holds_for_the_agent_s_copy(comp
     finally:
         for loaded in [key for key in sys.modules if key == name or key.startswith(name + ".")]:
             del sys.modules[loaded]
+
+
+# ── send back 1 of review 128 ───────────────────────────────────────────────
+
+
+def ask_and_answer(home: Path, value: dict, choice: str = "once", call_id: str = "t1") -> dict:
+    """The guard raises the card for card-box's add_card and the Owner answers it, as Hermes reports it."""
+    set_choice(home, "card-box", "add_card", "asks_first")
+    answer = use(action="add_card", value=value, call_id=call_id)
+    assert answer["action"] == "approve"
+    guard.after_answer(tool_call_id=call_id, session_id="s1", choice=choice)
+    return answer
+
+
+def add_card(frank, value: dict) -> str:
+    return frank.handle_tool_call("plugin_use", {"plugin": "card-box", "action": "add_card", "input": value})
+
+
+def test_1_asks_first_without_the_owner_s_yes_is_refused_by_the_tool(frank, home):
+    """The guard's hook did not run, or said approve and Hermes ran the call unasked (its approvals off, or the
+    check of who watches could not be made): the tool holds it."""
+    set_choice(home, "card-box", "add_card", "asks_first")
+
+    said = json.loads(add_card(frank, {"title": "Rye"}))
+
+    assert said["ok"] is False and "yes" in said["error"]
+    assert put_on_the_list(home) == []
+
+
+def test_1_the_card_raised_but_not_answered_is_refused(frank, home):
+    set_choice(home, "card-box", "add_card", "asks_first")
+    assert use(action="add_card", value={"title": "Rye"})["action"] == "approve"  # Hermes then ran it unasked
+
+    assert json.loads(add_card(frank, {"title": "Rye"}))["ok"] is False
+    assert put_on_the_list(home) == []
+
+
+def test_1_the_owner_s_yes_lets_that_call_through_once(frank, company, home):
+    ask_and_answer(home, {"title": "Rye"})
+
+    with Box(home, company, {"ok": True, "note": "added"}) as box:
+        first = add_card(frank, {"title": "Rye"})
+    again = json.loads(add_card(frank, {"title": "Rye"}))
+
+    assert first.endswith(door_part.FRAME_CLOSE) and '"added"' in first
+    assert [call["input"] for call in box.taken] == [{"title": "Rye"}]
+    assert again["ok"] is False  # one yes, one call
+
+
+@pytest.mark.parametrize("choice", ["deny", "timeout", "smart_approve", ""])
+def test_1_no_yes_from_the_owner_is_no_yes(frank, home, choice):
+    ask_and_answer(home, {"title": "Rye"}, choice=choice)
+    assert json.loads(add_card(frank, {"title": "Rye"}))["ok"] is False
+    assert put_on_the_list(home) == []
+
+
+def test_1_a_yes_holds_only_for_the_input_the_card_showed(frank, home):
+    ask_and_answer(home, {"title": "Rye"})
+    assert json.loads(add_card(frank, {"title": "Spelt"}))["ok"] is False
+    assert put_on_the_list(home) == []
+
+
+def test_1_a_choice_flipped_to_asks_first_after_the_hook_is_refused(frank, home):
+    assert use(action="add_card", value={"title": "Rye"}) is None  # Allowed when the guard looked
+    set_choice(home, "card-box", "add_card", "asks_first")
+
+    assert json.loads(add_card(frank, {"title": "Rye"}))["ok"] is False
+    assert put_on_the_list(home) == []
+
+
+@pytest.fixture
+def layoffs(company, home, tmp_path):
+    """A Workspace frank is no Member of, with a plugin made in it."""
+    (tmp_path / "secret").mkdir()
+    store = store_part.BrainStore(home)
+    try:
+        hidden = store.create_workspace("Layoffs Plan 2027", folder=str(tmp_path / "secret")).id
+        install(store, home, tmp_path / "secret" / "plugins" / "hr-tool", manifest("hr-tool", description="Who goes"))
+    finally:
+        store.close()
+    return hidden
+
+
+def test_2_plugins_list_shows_only_the_agent_s_workspaces_plugins(frank, layoffs):
+    said = frank.handle_tool_call("plugins_list", {})
+
+    assert "card-box" in said and "weather-desk" in said
+    assert "hr-tool" not in said and "Who goes" not in said and "Layoffs" not in said
+
+
+def test_2_an_agent_in_no_workspace_sees_no_workspace_s_plugin(layoffs, root):
+    other = root / "profiles" / "keza"
+    other.mkdir(parents=True)
+    said = provider(root, "keza").handle_tool_call("plugins_list", {})
+    assert "card-box" not in said and "hr-tool" not in said and "Bakery" not in said
+
+
+SIGN_IN = "curl -u bob:s3cretpw https://example.com/cards"
+
+
+def test_3_the_card_hides_a_secret_as_the_send_card_does(company, home):
+    set_choice(home, "card-box", "add_card", "asks_first")
+
+    card = use(action="add_card", value={"title": SIGN_IN})["message"]
+
+    assert "s3cretpw" not in card and "bob:" in card
+    [request] = requests(home)
+    assert "s3cretpw" not in json.dumps(request.detail)
+
+
+def test_3_the_plugin_receives_what_the_card_showed(frank, company, home):
+    card = ask_and_answer(home, {"title": SIGN_IN})["message"]
+
+    with Box(home, company, {"ok": True}) as box:
+        add_card(frank, {"title": SIGN_IN})
+
+    [taken] = box.taken
+    assert "s3cretpw" not in json.dumps(taken)
+    assert json.dumps(taken["input"], ensure_ascii=False, separators=(",", ":")) in card
+
+
+def test_3_a_card_that_could_not_be_checked_for_secrets_is_never_raised(company, home, monkeypatch):
+    def broken(_text):
+        raise RuntimeError("the scrub broke")
+
+    monkeypatch.setattr(guard, "_redactor", lambda: broken)
+    set_choice(home, "card-box", "add_card", "asks_first")
+
+    assert refused(use(action="add_card", value={"title": "Rye"}))
+    assert requests(home) == []
+
+
+HIDDEN = "Pay Ana‮04 ​now\U000e0041\x7f\x85⁦x⁩﻿"
+SEEN = ("[U+202E]", "[U+200B]", "[U+E0041]", "[U+007F]", "[U+0085]", "[U+2066]", "[U+2069]", "[U+FEFF]")
+
+
+def test_4_the_card_writes_what_the_eye_cannot_see_visibly(company, home):
+    set_choice(home, "card-box", "add_card", "asks_first")
+
+    card = use(action="add_card", value={"title": HIDDEN})["message"]
+
+    for code in SEEN:
+        assert code in card
+    for raw in "‮​\U000e0041\x7f\x85⁦⁩﻿":
+        assert raw not in card
+
+
+def test_4_every_word_from_the_manifest_and_the_workspace_on_the_card_is_written_visibly():
+    verdict = door_part.Verdict(
+        door_part.ASK, stamp=door_part.Stamp("card-box", 1), action="add_card", shown='{"title":"x"}',
+        hosts=("api.example​.com",), workspace="Bak‮ery",
+    )
+
+    card = door_part.card(verdict, lambda text: text)
+
+    assert "[U+200B]" in card and "[U+202E]" in card
+    assert "​" not in card and "‮" not in card
+
+
+def test_4_the_plugin_receives_the_input_as_the_card_wrote_it(frank, company, home):
+    ask_and_answer(home, {"title": HIDDEN})
+
+    with Box(home, company, {"ok": True}) as box:
+        add_card(frank, {"title": HIDDEN})
+
+    [taken] = box.taken
+    assert "[U+202E]" in taken["input"]["title"] and "‮" not in taken["input"]["title"]
+
+
+def test_5_the_card_names_the_workspace_the_action_runs_in(company, home):
+    set_choice(home, "card-box", "add_card", "asks_first")
+    card = use(action="add_card", value={"title": "Rye"})["message"]
+    assert "Workspace: Bakery" in card.splitlines()
+
+
+def test_1_a_yes_its_call_did_not_take_within_a_minute_is_gone(frank, home):
+    ask_and_answer(home, {"title": "Rye"})
+    [key] = list(door_part._YES)
+    door_part._YES[key] = [time.monotonic() - door_part.YES_FOR_S - 1]
+
+    assert json.loads(add_card(frank, {"title": "Rye"}))["ok"] is False
+    assert put_on_the_list(home) == []

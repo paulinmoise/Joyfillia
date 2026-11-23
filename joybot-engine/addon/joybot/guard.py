@@ -46,6 +46,9 @@ _ASKED: set[tuple[str, str]] = set()
 # The hand-offs this program has started: (conversation, tool call). The hook after every tool
 # call marks one as finished, so the next may start.
 _HANDED: set[tuple[str, str]] = set()
+# The cards of plugins' actions this program raised: (conversation, tool call) -> the one call the card is for
+# (`plugin_door.Verdict.yes_key`). The Owner's yes on it is recorded for `plugin_door.use` to take once.
+_PLUGIN_ASKED: dict[tuple[str, str], str] = {}
 
 
 
@@ -1164,12 +1167,15 @@ def _plugin_use(agent: str, kwargs: dict[str, Any], books: Books | None) -> dict
         _note("read the Agent's settings", error)
         reads_only = True
     unwatched = "in_task" if _task() else "unattended" if _unattended() else "approvals_off" if _approvals_off() else None
-    verdict = plugin_door.judge(books.store, _folder(), kwargs.get("args"), agent=agent, reads_only=reads_only, unwatched=unwatched)
+    redact = _redactor()
+    verdict = plugin_door.judge(
+        books.store, _folder(), kwargs.get("args"), agent=agent, reads_only=reads_only, unwatched=unwatched,
+        redact=redact,
+    )
     if verdict.go == plugin_door.GO:
         return None
     if verdict.go != plugin_door.ASK and not verdict.outcome:
         return {"action": "block", "message": verdict.words or plugin_door.COULD_NOT_JUDGE}
-    redact = _redactor()
     call_id = str(kwargs.get("tool_call_id") or "").strip()
     session_id = str(kwargs.get("session_id") or "")
     number = None
@@ -1188,6 +1194,8 @@ def _plugin_use(agent: str, kwargs: dict[str, Any], books: Books | None) -> dict
             _note("record a request", error)
     if verdict.go != plugin_door.ASK:
         return {"action": "block", "message": verdict.words}
+    if call_id:
+        _PLUGIN_ASKED[(session_id, call_id)] = verdict.yes_key(agent)
     return {
         "action": "approve", "message": plugin_door.card(verdict, redact, number),
         "rule_key": rule_key(call_id or uuid4().hex),
@@ -1226,6 +1234,9 @@ def after_answer(**kwargs: Any) -> None:
         return
     outcome = _OUTCOMES.get(str(kwargs.get("choice") or ""), "cancelled")
     session_id = str(kwargs.get("session_id") or "")
+    asked = _PLUGIN_ASKED.pop((session_id, call_id), None)
+    if asked is not None and outcome == "approved":
+        plugin_door.record_yes(asked)  # a plugin's action: the tool takes this yes once (brief 126)
     with _books() as books:
         if books is not None:
             books.close_request(call_id, outcome, session_id=session_id or None)
@@ -1240,6 +1251,7 @@ def after_tool(**kwargs: Any) -> None:
     list then says so, instead of offering the Owner an answer to something that has gone out.
     """
     key = (str(kwargs.get("session_id") or ""), str(kwargs.get("tool_call_id") or "").strip())
+    _PLUGIN_ASKED.pop(key, None)
     _look_after(str(kwargs.get("tool_name") or ""))
     _wall_after(kwargs)
     if key in _HANDED:

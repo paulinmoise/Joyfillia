@@ -21,6 +21,7 @@ The interface the later phases build on:
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import math
@@ -31,14 +32,15 @@ import sqlite3
 import sys
 import threading
 import time
+import unicodedata
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .access import target_for
-from .outside import CARD_MARK, REQUEST_LINE, Send
+from .access import target_for, writable_for
+from .outside import CARD_MARK, REQUEST_LINE, UNCHECKED, Send, _checked
 from .plugin_shelf import PLUGINS, Action, Manifest, Refused, Shelf, checked_id, reaches_nothing
 from .store import BrainStore, utc_now
 
@@ -735,9 +737,31 @@ MOST_SHOWN_INPUT = 4000
 """An input's characters as the card shows it (`_shown`): the most a plugin that reaches outside may be handed, and
 the most any card is raised for, so the Owner always reads all of what he says yes to (design, choice 20)."""
 _USE_FIELDS = frozenset({"plugin", "action", "input", "workspace"})
+_UNSEEN = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
+"""Kinds of character the eye cannot see or cannot trust on a card: controls (DEL and C1 among them), format
+characters (bidi overrides and isolates, zero-width ones, tag characters), surrogates, private and unassigned ones,
+line and paragraph separators. Each is written on the card as its code in brackets."""
+YES_FOR_S = 60.0
+"""How long the Owner's yes for one call waits for the tool to take it. Hermes runs the tool as soon as the card is
+answered, so a yes still there after a minute was not used by its call and goes."""
+_YES_MARK = "_joyfillia_plugin_yes"
+if not isinstance(getattr(sys, _YES_MARK, None), dict):
+    setattr(sys, _YES_MARK, {})
+_YES: dict[str, list[float]] = getattr(sys, _YES_MARK)
+"""The Owner's yeses not yet taken, by `Verdict.yes_key`: when each was given. In memory only, on `sys` like `_TOLD`,
+written only by `record_yes` (the guard, after Hermes reports the Owner's answer) and taken once by `use`."""
+_YES_LOCK = threading.Lock()
 _CHOICES_THAT_LET_THROUGH = ("allowed", "asks_first")
 
 COULD_NOT_JUDGE = "Joyfillia could not check this plugin call, so it was not made. Nothing was done."
+UNCHECKABLE = (
+    "Joyfillia could not check this input for secrets before showing it to the Owner, so it was not asked and not "
+    "made. Try again in a moment."
+)
+NO_YES = (
+    "JoyBot: the action {action} of the plugin {id} asks the Owner first, and there is no yes from him for exactly "
+    "this call (or it was used already). Nothing was done. Do not try another way."
+)
 NOT_A_USE = (
     "plugin_use takes the plugin's id, the action's name and its input, and may name the Workspace: "
     '{"plugin": "…", "action": "…", "input": {…}, "workspace": "…"}. plugins_list shows them.'
@@ -818,21 +842,68 @@ class Verdict:
     hosts: tuple[str, ...] = ()
     outcome: str = ""
     """For an ask refused because nobody would be asked: in_task, unattended or approvals_off."""
+    workspace: str = ""
+    """The name of the Workspace the action runs in, for the card."""
+    on_card: str = ""
+    """For an ask: the input as the card shows it, secrets hidden as on a send's card. What the plugin then receives."""
+    received: dict | None = None
+    """For an ask: `on_card` read back and fitted to the action: exactly what goes to the plugin after the yes."""
 
     def send(self) -> Send:
         """The request as the Approvals list keeps it."""
         plugin = self.stamp.plugin if self.stamp else ""
         return Send(
-            kind="tool", to=f"the plugin {plugin}", subject=self.action, body=self.shown,
+            kind="tool", to=f"the plugin {plugin}", subject=self.action, body=self.on_card or self.shown,
             command=f"{USE_TOOL} {plugin} {self.action}",
         )
 
+    def yes_key(self, agent: str) -> str:
+        """The one call the Owner's yes is for: the Agent, the plugin, the Workspace, the action and the input as
+        the card showed it."""
+        if self.stamp is None:
+            raise ValueError("Only a judged call has a key.")
+        seen = hashlib.sha256(self.on_card.encode("utf-8", "surrogatepass")).hexdigest()
+        return json.dumps([agent, self.stamp.plugin, self.stamp.workspace, self.action, seen])
+
+
+def visible(text: str) -> str:
+    """`text` with every character of `_UNSEEN` written as its code in brackets, [U+202E]: what the Owner reads is
+    all there is. Also no character a reader could take for the end of a line is left raw."""
+    return "".join(f"[U+{ord(c):04X}]" if unicodedata.category(c) in _UNSEEN else c for c in text)
+
 
 def _shown(value: Any) -> str:
-    """An Agent's input as the Owner reads it on a card: compact JSON on one line. No character a reader could take
-    for the end of a line is left raw, so nothing typed into it can stand as a line of the card of its own."""
-    text = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-    return text.replace("\x85", "\\u0085").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+    """An Agent's input as the Owner reads it on a card: compact JSON on one line, nothing hidden in it."""
+    return visible(json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")))
+
+
+def record_yes(key: Any) -> None:
+    """The Owner said yes on the card of the call `key` names (`Verdict.yes_key`). The guard only."""
+    if isinstance(key, str):
+        with _YES_LOCK:
+            _YES.setdefault(key, []).append(time.monotonic())
+
+
+def _take_yes(key: str) -> bool:
+    """Whether a yes for `key` was given in the last YES_FOR_S seconds; it is used up."""
+    now = time.monotonic()
+    with _YES_LOCK:
+        given = [at for at in _YES.pop(key, []) if now - at < YES_FOR_S]
+        if not given:
+            return False
+        given.pop(0)
+        if given:
+            _YES[key] = given
+        return True
+
+
+def redactor() -> Callable[[str], str]:
+    """Hermes's own way of hiding secrets, as the guard uses it. If it cannot be had, nothing can be checked."""
+    try:
+        from agent.redact import redact_sensitive_text
+    except Exception:
+        return lambda _text: UNCHECKED
+    return lambda text: redact_sensitive_text(text, force=True)
 
 
 def _choice(kept: Any) -> str:
@@ -841,19 +912,23 @@ def _choice(kept: Any) -> str:
 
 
 def judge(
-    store: BrainStore, home: Path, args: Any, *, agent: str, reads_only: bool = False, unwatched: str | None = None
+    store: BrainStore, home: Path, args: Any, *, agent: str, reads_only: bool = False, unwatched: str | None = None,
+    redact: Callable[[str], str] | None = None,
 ) -> Verdict:
     """Go, ask or refuse, for an Agent's `plugin_use` with `args`. `reads_only` is whether the Owner set the Agent to
-    read only; `unwatched` names why nobody would answer a card (one of UNWATCHED), or None when the Owner watches."""
+    read only; `unwatched` names why nobody would answer a card (one of UNWATCHED), or None when the Owner watches;
+    `redact` hides secrets on the card, as on a send's (Hermes's own when not given)."""
     try:
-        return _judged(store, Path(home), args, agent, reads_only, unwatched)
+        return _judged(store, Path(home), args, agent, reads_only, unwatched, redact or redactor())
     except Refused as refused:
         return Verdict(REFUSE, words=str(refused))
     except Exception:
         return Verdict(REFUSE, words=COULD_NOT_JUDGE)
 
 
-def _judged(store: BrainStore, home: Path, args: Any, agent: Any, reads_only: Any, unwatched: Any) -> Verdict:
+def _judged(
+    store: BrainStore, home: Path, args: Any, agent: Any, reads_only: Any, unwatched: Any, redact: Callable[[str], str]
+) -> Verdict:
     if not isinstance(args, dict) or not {"plugin", "action"} <= set(args) or not set(args) <= _USE_FIELDS:
         raise Refused(NOT_A_USE)
     plugin = checked_id(args["plugin"])
@@ -874,8 +949,9 @@ def _judged(store: BrainStore, home: Path, args: Any, agent: Any, reads_only: An
         raise Refused("The Workspace is named by its name.")
     if not isinstance(agent, str) or not agent:
         raise Refused(COULD_NOT_JUDGE)
+    workspaces = store.workspaces()
     try:
-        layer, workspace = target_for(agent, store.workspaces(), named)
+        layer, workspace = target_for(agent, workspaces, named)
     except PermissionError as refused:
         raise Refused(str(refused)) from None
     if layer != "workspace" or workspace is None:
@@ -891,11 +967,25 @@ def _judged(store: BrainStore, home: Path, args: Any, agent: Any, reads_only: An
     if outside and len(shown) > MOST_SHOWN_INPUT:
         raise Refused(TOO_LONG.format(**names, size=len(shown), most=MOST_SHOWN_INPUT, why="a plugin that reaches outside"))
     stamp = Stamp(plugin, _workspace_id(workspace))
-    facts = {"stamp": stamp, "action": action.name, "input": fitted, "shown": shown, "hosts": manifest.network}
+    workspace_name = next(w.name for w in workspaces if w.id == stamp.workspace)
+    facts = {
+        "stamp": stamp, "action": action.name, "input": fitted, "shown": shown, "hosts": manifest.network,
+        "workspace": workspace_name,
+    }
     if choice == "allowed":
         return Verdict(GO, **facts)
     if len(shown) > MOST_SHOWN_INPUT:
         raise Refused(TOO_LONG.format(**names, size=len(shown), most=MOST_SHOWN_INPUT, why="a card"))
+    # What the card shows is what the plugin gets: secrets hidden as on a send's card, then read back and fitted
+    # again. A card that cannot be checked, or whose text is no longer the action's input, is never raised.
+    on_card = _checked(shown, redact)
+    try:
+        received = fit_input(action, json.loads(on_card)) if on_card != UNCHECKED else None
+    except (ValueError, Refused):
+        received = None
+    if received is None:
+        raise Refused(UNCHECKABLE)
+    facts.update(on_card=on_card, received=received)
     if unwatched is not None:
         where = unwatched if unwatched in UNWATCHED else "unattended"
         return Verdict(REFUSE, words=NOBODY_TO_ASK.format(**names, where=_WHERE[where]), outcome=where, **facts)
@@ -908,10 +998,12 @@ def card(verdict: Verdict, redact: Callable[[str], str], number: int | None = No
     everything the Agent wrote, so nothing in the input can pass for it."""
     if verdict.go != ASK or verdict.stamp is None:
         raise ValueError("Only an ask has a card.")
-    lines = [CARD_MARK, f"The plugin {verdict.stamp.plugin}: {verdict.action}"]
+    on_card = verdict.on_card or _checked(verdict.shown, redact)
+    lines = [CARD_MARK, visible(f"The plugin {verdict.stamp.plugin}: {verdict.action}")]
+    lines.append(visible(f"Workspace: {verdict.workspace}"))
     if verdict.hosts:
-        lines.append("It talks to " + ", ".join(verdict.hosts))
-    lines.append("Input: " + redact(verdict.shown))
+        lines.append(visible("It talks to " + ", ".join(verdict.hosts)))
+    lines.append("Input: " + visible(on_card))
     if number is not None:
         lines.append(f"{REQUEST_LINE}{number}")
     return "\n".join(lines)
@@ -921,31 +1013,44 @@ def _refusal(words: str) -> str:
     return json.dumps({"ok": False, "error": words}, ensure_ascii=False)
 
 
-def use(store: BrainStore, home: Path, args: Any, *, agent: str, door: Door | None = None) -> str:
-    """The Agent's `plugin_use`, after the guard: judged again (an ask here is one the Owner said yes to, since the
-    guard refuses a plugin's action whenever it could not judge it), put on the plugin's list, waited for, and the
-    plugin's answer or its own error handed back only inside its frame."""
-    verdict = judge(store, home, args, agent=agent)
+def use(
+    store: BrainStore, home: Path, args: Any, *, agent: str, door: Door | None = None,
+    redact: Callable[[str], str] | None = None,
+) -> str:
+    """The Agent's `plugin_use`, after the guard: judged again; an ask goes only with the Owner's yes for exactly this
+    call (`record_yes`), taken once, and the plugin then gets the input as the card showed it; put on the plugin's
+    list, waited for, and the plugin's answer or its own error handed back only inside its frame."""
+    verdict = judge(store, home, args, agent=agent, redact=redact)
     if verdict.go == REFUSE or verdict.stamp is None:
         return _refusal(verdict.words or COULD_NOT_JUDGE)
+    value = verdict.input
+    if verdict.go != GO:
+        if verdict.go != ASK or verdict.received is None or not _take_yes(verdict.yes_key(agent)):
+            return _refusal(NO_YES.format(id=verdict.stamp.plugin, action=verdict.action))
+        value = verdict.received
     door = door or Door(store, home)
     try:
-        call = door.put(verdict.stamp, verdict.action, verdict.input)
+        call = door.put(verdict.stamp, verdict.action, value)
         answered = door.wait(call)
     except (Refused, NoAnswer) as said:
         return _refusal(str(said))
     return frame(verdict.stamp.plugin, answered)
 
 
-def listed(store: BrainStore, home: Path) -> str:
-    """The Agent's `plugins_list`: Joyfillia's own lines, then each plugin, every word of it inside its frame."""
+def listed(store: BrainStore, home: Path, *, agent: str) -> str:
+    """The Agent's `plugins_list`: Joyfillia's own lines, then each plugin, every word of it inside its frame. Only
+    the plugins of Joyfillia and from links, and those made in a Workspace the Agent is a Member of: nothing names a
+    Workspace it is not in."""
     lines = [LIST_SAYS]
     try:
         if Door(store, home).paused():
             lines.append(PAUSED)
         shelf = Shelf(store, home)
+        mine = writable_for(agent, store.workspaces()).workspace_ids if isinstance(agent, str) and agent else frozenset()
         found = []
         for installed in shelf.listed():
+            if installed.came_from == "workspace" and installed.workspace_id not in mine:
+                continue
             manifest, choices = installed.manifest, shelf.choices(installed.manifest.id)
             entry = {
                 "id": manifest.id,

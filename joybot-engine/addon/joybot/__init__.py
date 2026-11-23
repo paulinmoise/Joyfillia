@@ -278,7 +278,7 @@ class BrainProvider(MemoryProvider):
         if store is None or self._folder is None:
             return _refusal(_UNREACHABLE)
         if tool_name == plugin_door.LIST_TOOL:
-            return plugin_door.listed(store, self._folder)
+            return plugin_door.listed(store, self._folder, agent=self._agent)
         return plugin_door.use(store, self._folder, args, agent=self._agent)
 
     def _remember(self, args: dict[str, Any]) -> str:
