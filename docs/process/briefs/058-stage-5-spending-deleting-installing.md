@@ -121,6 +121,41 @@ Left as debt:
 - (d) "Made earlier" is broad: `git add . && rm x` asks. The cost is more cards.
 - (e) Every file a delete names is hashed in the hook, and up to 16 MB of a text file is held in memory.
 
+**After the re-check (066).** The rule is turned round, in `actions.py`: a command is judged exactly only when all of it is understood (`_simple`). Any other command that names a delete or an install anywhere in its text asks, saying Joyfillia cannot name the files (`_tripwire`). Test-first: 52 new tests failed, then passed.
+
+The two lists, each in one place. The tripwire reads every word of the raw text. Line continuations are undone, and the text is read both with escapes and quotes removed and with them as breaks, inside quotes, blocks, here-strings and substitutions alike.
+- `DELETE_WORDS`: rm, rmdir, del, erase, rd, unlink, shred, Remove-Item, ri, srm. Also `git clean`, `find -delete`, `rsync --delete…`, `robocopy /MIR`/`/PURGE`.
+- `INSTALL_WORDS`: winget, choco, chocolatey, cinst, scoop, msiexec, apt, apt-get, dnf, yum, zypper, apk, brew, snap, flatpak, pacman, pipx, gem, dism, mshta, regsvr32, npx, pnpx, bunx, uvx, dlx, and the PowerShell installers (Install-Module, Install-Package, Install-Script, Install-PSResource, Install-PackageProvider, Add-AppxPackage, Add-AppxProvisionedPackage, Enable-WindowsOptionalFeature, Add-WindowsCapability, Install-WindowsFeature). Also `install`/`add` beside a package manager, a package file (`.msi`, `.msix`, `.appx`…), and a fetch beside anything that runs a script.
+
+What counts as simple. Plain commands joined by `;`, `&&`, `||` or `|`, and nothing else:
+- no `{ }` or `( )` outside quotes, and no first word that opens a block or runs a string (`if then do for while . & eval source % ForEach-Object Invoke-Command iex`…);
+- no `$`, backtick, `%VAR%`, `<<`, `<(`, `>(` or `@(`;
+- no shell reading its script from a pipe or a here-string, and no nested shell past three levels;
+- no `~+`/`~-`/`~user`, no line continuation, no escape that hides a program's name (`r\m`);
+- no `git --work-tree`/`--git-dir`/alias, no `env -S`.
+
+For a simple command the judge reads, also:
+- `env -C`/`--chdir` and `git -C`;
+- a `cd` that fails, after which a relative delete asks;
+- a backslash in a target, named both ways;
+- a program not known to be harmless that is handed a delete or install word (`doas`, `busybox`), which asks;
+- a fetch piped into anything but a reader (`less more head tail cat grep rg findstr Select-String jq ConvertFrom-Json sort wc`, `python -m json.tool`), which is an install, as are `npx`/`pnpx`/`bunx`/`uvx`, `pnpm|yarn|bun dlx`, `pipx run`, `mshta`, `regsvr32`;
+- patterns, walked by Joyfillia itself with a budget of 2000 folders (counted whether or not anything matches) and 1 second, after which the delete asks. `/*/*/*/*/*/*/*/zzz` answers well under 2 s.
+
+Tests:
+- `test_recheck_1`… to `test_recheck_7`… cover every form of the re-check;
+- `test_recheck_the_tripwire_and_the_simple_form_disagree_only_towards_asking`: 264 generated commands (24 wrappers times 11 deletes), none free;
+- `…stays_free` covers commands with no delete or install word, written in any of these forms;
+- three guard tests go through `before_tool`.
+
+Every earlier test is kept unchanged. Checks: the plan's four files give `477 passed, 2 skipped`; ruff passes. Whole suite: `14 failed, 2803 passed, 45 skipped`, of which 8 are the known path, link and junction failures and the rest are in the flaky `test_history_copies.py` and `test_team_api.py` (they do not run `actions.py`).
+
+Debt:
+- (a) A script file run by a shell or an interpreter (`bash x.sh`, `python x.py`) is not read, as the design says. `python -c` is read only for the shell words in it, so `os.remove` passes.
+- (b) A Windows path as a program (`C:\tools\rm.exe x`) is judged as `rm`. A `.\tool.exe` beside a delete word in an unknown form asks.
+- (c) Unusual commands now get more cards: accepted by the orchestrator.
+- (d) Out of this brief, recorded by the orchestrator: overwriting or truncating a never-saved file; `git checkout .`, `reset --hard`, `stash -u`; `rm -rf /` outside a Workspace; the slow reading of a 100 KB word in `folder._command_words`.
+
 **Surprising.** The commit hook needs `just` and ruff 0.15.22: `./activate` and `uvx` provide them. No hook was bypassed. The skills `tdd` and `agent-skills:security-and-hardening` are not installed in this sandbox, so I followed the brief and CLAUDE.md's security bar directly.
 
 ## Verification
