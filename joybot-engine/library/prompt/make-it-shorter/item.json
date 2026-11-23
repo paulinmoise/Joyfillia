@@ -1,0 +1,14 @@
+{
+  "id": "make-it-shorter",
+  "kind": "prompt",
+  "name": "Make it shorter",
+  "line": "Cuts a text to half its length and tells you what went.",
+  "adds": [],
+  "skills": [],
+  "prompts": [
+    {
+      "name": "Make it shorter",
+      "words": "Make this half as long. Keep every number, name and date. Tell me what you cut."
+    }
+  ]
+}

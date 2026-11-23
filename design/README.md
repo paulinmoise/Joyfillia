@@ -51,6 +51,10 @@ The Owner sits at the bottom left, across the rail and the list.
 | The layout for a small laptop, 1280 x 720 | [screens/JF-09-small-laptop.png](screens/JF-09-small-laptop.png) | Approved on 19 November 2026 |
 | Save and share, in the Files tool | [screens/JF-11-save-and-share.png](screens/JF-11-save-and-share.png) | Approved on 21 November 2026 |
 | Split this into workers, a dialog over a Session | [screens/JF-12-set-up-a-team.png](screens/JF-12-set-up-a-team.png) | Approved on 21 November 2026 |
+| The Brain as notes | [screens/JF-13-brain-notes.png](screens/JF-13-brain-notes.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| The Brain as a map | [screens/JF-14-brain-map.png](screens/JF-14-brain-map.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| The Library | [screens/JF-15-library.png](screens/JF-15-library.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| A guided Session, before it starts | [screens/JF-16-guided-session.png](screens/JF-16-guided-session.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
 
 In a window too narrow for the full layout the list folds away and the rail stays; nothing is made smaller.
 

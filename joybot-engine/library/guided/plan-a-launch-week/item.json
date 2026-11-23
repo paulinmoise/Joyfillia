@@ -1,0 +1,16 @@
+{
+  "id": "plan-a-launch-week",
+  "kind": "guided",
+  "name": "Plan a launch week",
+  "line": "A few questions, then a plan of seven days written into your folder.",
+  "adds": [],
+  "skills": [],
+  "prompts": [],
+  "steps": [
+    "What you are launching, and when.",
+    "Who it is for.",
+    "Seven days of work, one line each.",
+    "The plan, saved as notes/Launch week.md."
+  ],
+  "instruction": "You are guiding the Owner through planning a launch week. Ask one question at a time, and wait for the answer before you ask the next. Keep every question short and in plain words.\n\nGo in this order:\n\n1. Ask what is being launched and on what date. If the date is more than four weeks away, say so and ask if that is right.\n2. Ask who it is for. Ask for one kind of person, not everybody.\n3. Ask what is already ready and what is not. Then draft seven days of work, one line a day. Each line is one thing the Owner can finish in an hour or two.\n4. Show the seven lines in the chat and ask what to change. Change only what the Owner asks you to change.\n5. When the Owner says the plan is right, save it as notes/Launch week.md in the folder: what is launching, the date, who it is for, then Day 1 to Day 7, one line each. If that file already exists, ask before you replace it.\n\nNever invent a date, a price or a name. If you do not know it, ask. Plan the week only; do not start any of the work in it. When the file is saved, say where it is, in one sentence."
+}
