@@ -77,7 +77,21 @@ Where `joyfillia-release/` is written, `joybot-engine/release/` is built (plan, 
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Status: stopped at the stop point in the Approach, waiting for a yes.** Slices 1 to 3 are built and pass. The step does not yet run in a real bundled build: that needs one marked call in `main.ts` (outside my Files), because a bundled build never runs `bootstrap-runner.ts` (`main.ts:5093` refuses the installer there; the engine starts through `ensureRuntime`, `main.ts:5063`). The line I would add, in `ensureRuntime`'s non-bootstrap branch: `if (backend.local === 'bundled') await joyfilliaAddonOnce()`, with `const joyfilliaAddonOnce = joyfilliaAddonStep({ installStamp: INSTALL_STAMP, payload: bundledPayload(process.resourcesPath), hermesHome: HERMES_HOME, log: rememberLog })` beside it, both under `JOYBOT:`, plus a wiring test like 074's `joyfillia-wiring.test.ts`. Say yes, or name another place.
+- **Built:** (1) `install.py --if-needed`: installs when the data folder's add-on is missing, older, unreadable or a link; equal or newer: one line, nothing touched; never downgrades; skips the Agents' copy of Git (the guard makes it when first needed). (2) `joybot-engine/release/stage.mjs`: runs the engine's bundle step unedited, then replaces the payload's `<repo>/joybot-engine/` with exactly `install.py`, `addon/joybot/`, `library/` from the same commit's blobs; refuses links, submodules, a manifest-less payload, a repo folder outside the payload, a commit missing `install.py` or `VERSION`. (3) `bootstrap-runner.ts` (marked): `joyfilliaAddonStep`, once per start, only with a payload and the stamp's `joyfillia` block; bundled Python `-P <repo>/joybot-engine/install.py --if-needed`, `HERMES_HOME`, `payloadPythonPath`; 120 s deadline; never rejects; a failure is logged and the engine starts.
+- **Commands run** (24 Nov 2026, tools active):
+  - `pytest joybot-engine/tests/test_install.py joybot-engine/tests/test_library.py`: `96 passed, 2 skipped in 47.79s` (7 new tests, seen failing first: `7 failed`, `AttributeError: ... no attribute 'install_if_needed'`).
+  - `node --test joybot-engine/release/stage.test.mjs`: `tests 13`, `pass 13`, `fail 0` (seen failing first: `ERR_MODULE_NOT_FOUND`).
+  - `vitest run electron/bootstrap-runner-joyfillia-addon.test.ts` with the three existing bootstrap tests: `Test Files 3 passed | 1 skipped (4)`, `Tests 19 passed | 3 skipped (22)`; the new file's 6 pass. Against the old `bootstrap-runner.ts`: `Tests 6 failed (6)`.
+  - `pnpm run typecheck`: exit 0. `pnpm run lint`: exit 0, `0 errors, 381 warnings`, none in my files.
+  - Engine untouched: prints nothing.
+  - One real `stage.mjs` run: **not finished**, stopped at the 30-minute cap. The engine's step reached its native stage (venv, tools) and wrote no manifest, so my part never ran. It did show the engine's snapshot carries all of `joybot-engine/` (`tests/` with 70 entries, `online/`, `release/`). Needs `HERMES_PYTHON` and `UV_CACHE_DIR`, which activation does not set. Folder removed, no process left.
+  - Not run: the add-on's full suite and our screens' tests (full suites need your yes; I touched neither the add-on's files nor the screens), `test:desktop:platforms`, the real app.
+- **Commits:** approach `94df287d024`; slices 1 and 2 `d9918e6eeb3`; slice 3 `150a1fe0a44`; this report on top. `pnpm install --frozen-lockfile` at set-up (rewrites the shared commit hook, a known issue).
+- **Interface for 7c, 7d:** `node joybot-engine/release/stage.mjs [--out] [--ref]` (default out `apps/desktop/build/agent-payload`), then the bundled build with `JOYFILLIA_BUNDLED=1`; `package.json` unchanged. The payload holds `<manifest runtime.repoDir>/joybot-engine/install.py`; the app runs it as above. `install.py --if-needed`: exit 0 when up to date or installed.
+- **Not raised:** `addon/joybot/VERSION`; no file of the add-on changed.
+- **Next change:** easier. What gets copied stays in `install.py`, staging in `stage.mjs`, the start in one function. Debt: none, apart from the call line that is waiting for your yes.
+- **Surprising:** a full bundle takes more than 30 minutes here. Without `stage.mjs`, an engine-made payload already ships the add-on's tests and the stand-in.
 
 ## Verification
 
