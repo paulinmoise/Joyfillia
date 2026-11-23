@@ -529,16 +529,21 @@ def test_the_guard_still_lets_ordinary_work_go_ahead_outside_a_workspace(anywher
     assert run("ls") is None
 
 
-def test_the_settings_rule_that_fails_is_noted_and_holds_nothing_by_itself(anywhere, root, monkeypatch):
+def test_the_settings_rule_that_fails_is_noted_and_holds_the_call(anywhere, root, monkeypatch):
+    # Review 071, finding 5: a check that crashes holds the call (it let it through before).
     def broken(*args, **kwargs):
         raise RuntimeError("broken")
 
     monkeypatch.setattr(guard.folder_rules, "settings_change", broken)
     anywhere["base"] = str(root)
 
-    assert run("echo x > notes.txt") is None
+    answer = run("echo x > notes.txt")
+
+    assert answer is not None and answer["action"] == "approve", answer
+    assert "could not check" in answer["message"]
     noted = (root / "joybot" / "problems.jsonl").read_text(encoding="utf-8")
     assert "hold Joyfillia's settings" in noted
+    assert guard.before_tool(tool_name="read_file", args={"path": "a.txt"}, tool_call_id="t2", session_id="s1") is None
 
 
 def test_the_settings_are_held_when_hermes_cannot_say_where_the_work_runs(at_work, root, monkeypatch):
@@ -570,3 +575,61 @@ def test_a_move_is_read_past_its_switches(data, tmp_path):
     for command in (f"cd /d {data} && copy mine.yaml config.yaml", f"Set-Location -Path {data}; cp mine.yaml config.yaml",
                     f"Set-Location -LiteralPath:{data}; cp mine.yaml config.yaml", f"pushd {data} && cp mine.yaml config.yaml"):
         assert changes("terminal", {"command": command}, owner, data) is not None, command
+
+
+# ── review 071: the engine's command however it is started, `name=path`, folders onto the data folder ──
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["python -m hermes_cli config edit", "EDITOR='sed -i s/a/b/' python -m hermes_cli config edit",
+     "uv run hermes config edit", "hermes-agent config edit", "py -m hermes_cli.main config set updates x",
+     "uv run hermes config unset Updates", "C:\\tools\\Hermes.exe --profile frank config edit"],
+)
+def test_the_engines_config_command_is_held_however_it_is_started(data, command):
+    assert changes("terminal", {"command": command}, data, data) is not None, command
+
+
+@pytest.mark.parametrize(
+    "command", ["git config edit", "npm config set registry x", "uv run hermes config get updates", "python -m hermes_cli config show"],
+)
+def test_another_programs_config_command_or_reading_the_engines_is_not_held(data, command):
+    assert changes("terminal", {"command": command}, data, data) is None, command
+
+
+def test_a_name_equals_path_word_is_read_as_a_path(data, tmp_path):
+    assert changes("terminal", {"command": f"dd if=/tmp/mine of={data / 'config.yaml'}"}, tmp_path, data) is not None
+    assert changes("terminal", {"command": "dd if=mine.yaml of=config.yaml"}, data, data) is not None
+    assert changes("terminal", {"command": f"dd if={data / 'config.yaml'} of=/tmp/saved.yaml"}, tmp_path, data) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["cp -r src/. {data}/", "rsync -a src/ {data}/", "mv {data} old && mv mine {data}", "rm -rf {data}",
+     "tar -xf mine.tar -C {data}", "tar -xf mine.tar --directory={data}", "unzip mine.zip -d {data}/profiles/frank",
+     "7z x mine.7z -o{data}", "Expand-Archive mine.zip -DestinationPath {data}", "robocopy mine {data}/profiles /E",
+     "Copy-Item -Recurse mine\\* -Destination {data}", "cp -r mine/. {data}/profiles/frank/",
+     "cd {data} && tar -xf /tmp/mine.tar", "echo x | tee $HERMES_HOME", "cp -r mine/. %LOCALAPPDATA%\\hermes"],
+)
+def test_a_folder_written_onto_the_data_folder_or_an_agents_own_is_held(data, tmp_path, command):
+    owner = tmp_path / "owner"
+    owner.mkdir(exist_ok=True)
+
+    assert changes("terminal", {"command": command.format(data=data)}, owner, data) is not None, command
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["cp -r {data} /tmp/saved", "rsync -a {data}/ /tmp/saved/", "ls {data}", "mkdir {data}/../sibling",
+     "cp -r mine/. {data}/skills/", "tar -xf mine.tar -C site", "cp -r mine/. $DEST"],
+)
+def test_reading_the_data_folder_or_writing_beside_it_is_not_held_by_this_rule(data, tmp_path, command):
+    owner = tmp_path / "owner"
+    owner.mkdir(exist_ok=True)
+
+    assert changes("terminal", {"command": command.format(data=data)}, owner, data) is None, command
+
+
+def test_reading_the_engines_settings_into_a_settings_file_is_held(data):
+    assert changes("terminal", {"command": "hermes config show > config.yaml"}, data, data) is not None
+    assert changes("terminal", {"command": "hermes config get model > notes.txt"}, data, data) is None
