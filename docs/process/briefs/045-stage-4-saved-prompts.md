@@ -70,7 +70,26 @@ The plan's tier for this phase and the design's choices say what must hold. Each
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Commits** on `room/045-stage-4-saved-prompts-builder-sonnet-h8vm`: `ef299976c51` (add-on), `3226cca807e` (screens), then `origin/main` merged (`54174721288`, clean, no conflicts; I touched none of the step-number asserts).
+
+**Done when, run on the merged tree, 23 Nov 2026:**
+1. `pytest test_prompts.py test_store.py test_library_shelf.py`: `114 passed`. `test_prompts.py` alone is 44 cases. Also `test_roadmap_api.py` and `test_mission_books.py` (before the merge, with the store file): `192 passed`.
+2. From `apps/desktop`: `pnpm run typecheck` clean; `pnpm run lint` `380 problems (0 errors, 380 warnings)`; `vitest run --project ui src/plugins/joybot`: `89 passed (89)`, `1217 passed (1217)`.
+3. Engine diff against `v0.23.1`: prints nothing.
+
+**What is built.** Add-on: `prompts.py` (`Prompts`: `prompts(ws)` newest first, `get`, `save`, `rename`, `delete`); step 16 of `_SCHEMA` makes `saved_prompts`; routes in one block "Stage 4, phase 9": `GET/POST /prompts/{workspace_id}`, `PATCH/DELETE /prompts/item/{id}`. At most 50 per Workspace (counted inside the write, so two saves cannot make 51), name 1 to 80, words 1 to 8000, nothing else changeable. `VERSION` 67 (main is 66). Screens: `prompts/{api,model,usePrompts,usePromptActions,PromptStarts,SaveAsPrompt}`, `i18n/en/prompts.ts`, and small edits to `OwnerHeading`, `QuickActions`, `NewSession`, `i18n/index.ts`.
+
+**The interface later phases use.** Add-on: `Prompts(store).save(workspace_id, name, words)`: phase 6 hands a Library prompt to exactly this and gets the same 50 limit and refusals as words (`ValueError`). Plugin: `promptsApi` and `newest(prompts)`. A prompt only fills the box (`host.composer.setDraft`) or starts a Session with words in its box (`startSession(agent, folder, words)`); nothing here sends. `QuickAction.kind` now has `'prompt'`. `chat/NewSession.tsx` ends with `<PromptStarts/>` inside the chips group, so phase 8 adds its screen around it.
+
+**Two questions.** Today: saved prompts exist end to end. Next: the rule has one owner (`prompts.py`), and no Agent tool can reach it (a test asserts no tool name or parameter mentions a prompt).
+
+**Departures, none from the owner module.** (a) Files beyond the plan's list, all in `prompts/` plus `i18n/index.ts` (the shared registry; needed to add `prompts`). (b) `Sidebar.tsx` is not touched: the Prompts group finds its Workspace itself, from the Workspace the list shows (`usePlace`). So on Home there are none. (c) Prompt data is read with plain effects, not a query client, because a new Session's page is drawn where none may exist and `NewSession.test.tsx` mocks the SDK narrowly; that test is unchanged and passes.
+
+**Ordering, honestly.** `pnpm install --frozen-lockfile` was run (it may rewrite the shared commit hook, a known issue). On the add-on, the first test run waited on the tool install, so the module was written before I saw red; `ImportError` was the only red. The screens' tests were written after their code. Two of my own test slips were fixed in my own new tests (a miscounted ellipsis cut; a path string that lost its backslash).
+
+**Not run.** The full add-on suite (ask first), `test:ui`, the app. "On the real app" checks are the orchestrator's: a message saved as a prompt appears in Quick actions (Ctrl K, Workspace chosen in the list) and starts a new Session whose box holds its words; the 4 newest show among the ways to start. Not looked at on screen, no picture of the heading's save control; it is plain text beside the time, so it may want the Owner's eye.
+
+**Debt.** `usePromptActions` repeats a little of the Sidebar's "which Workspace" logic and uses one fetch of the engine's summary per mount; owner: whoever builds phase 7 (Library) should give the shell one shared "Workspace on screen" hook, then revisit this.
 
 ## Verification
 
