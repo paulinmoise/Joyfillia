@@ -15,6 +15,7 @@ You build one job, to one brief. The brief names its file; that file and "Rules 
 
 Hold to these:
 
+- Build strategically (CLAUDE.md, "Strategic programming is the default"): put the rule in the module that owns it; a shortcut is named in the report as debt, with who owns it and when to revisit it.
 - "Done when" is not yours to change. Neither are existing tests, CI config, lint or type rules, or commit hooks. A check that cannot pass is reported, not bent.
 - Add no dependency. Write no secret anywhere, the report included.
 - Claim a pass only for output you saw in this session. Anything else is "not run", with the reason.

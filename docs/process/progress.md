@@ -4,21 +4,25 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
-- Stage 3, Teams, approved 21 November 2026; [the plan](../plan/stage-3-plan.md) has nine phases. On `main`: phases 1, 2, 4 (016 and 016c: a Session becomes a Boss, a team works in copies), 7, phase 3's first part (008 and 015), and board Tasks on the plan (023 and 025), which phase 9 needs.
-- A Boss on the plan cannot make a Plan (known issue): needs its own brief.
-- 003, why five baseline tests fail, is reported; its proof is run again when the computer is quiet.
+- Stage 3, Teams ([the plan](../plan/stage-3-plan.md), nine phases). On `main`: phases 1, 2, 4, 6 (027, a Mission's Budget), 7, phase 3's first part, board Tasks on the plan (023, 025) and a Boss on the plan (026).
+- 031 (an Agent on a key runs its commands at Low; the Owner's ruling on 030) is on send back 2, the last: the token at `/`, `git diff` broken by an empty `diff.external`, planted git filters. Its worker (thr_rzpf8cpcad) runs the full add-on suite and the real-app proof. Review 032 (thr_2zef7yrbw5) re-checks after.
+- 033 (the board server on the standard library) reported; review 034 (thr_2gzr5ftzii, Opus) reads it. The orchestrator runs 033's tests and its real-app step after 031 frees the computer.
+- 031 and 033 both raise VERSION to 67: the second merged takes 68.
 
 ## Next
 
-- A brief: a Boss on the plan can make a Plan.
-- Phases 5 (reports, the Boss acting on them), 6 (Mission Budget, problems to the Chief of Staff), 8 (a Session on its own copy, a Mission from Home), 9 (the proof workflow on the plan).
-- 016b: worker commands in the terminal panes. A fix for the hidden-history card's words when the Owner adds settings himself. Try running only the tests a change can touch.
-- For the Owner: decide Missions 26 to 28 (test Missions, Yours to decide); whether to rotate the model key and messaging token seen in a worker's chat; how Agents get the new Company name.
-- Clean up the Workspace "Zz check", its cards and Sessions, and the probe Tasks, when stage 3's real-app checks are done.
+- Verify 031 and 033 (brief rule 4), merge, install the add-on after counting Approvals as 0.
+- Stage 3: phase 3's rest, phase 5 (reports, the Boss acting on them), phase 8 (a Session on its own copy, a Mission from Home), phase 9 (the proof workflow on two models). Hide the engine's name in Session events. 016b. "Try again" (needs a drawing). The hidden-history card's words. Running only the tests a change touches. 003's timing proof.
+- Stages 4 to 6 and stage 7's parts that need no account or money, in parallel (the Owner's ruling of 23 November).
+- For the Owner: whether to rotate the model key and messaging token seen in 023's chat.
+- Clean up the Workspace "Zz check" and the probe Tasks when stage 3's real-app checks are done.
 
 ## Done
 
+- 023 and 025 (board Tasks on the plan), 026 (a Boss on the plan makes a Plan), 027 (a Budget for one Mission), with reviews 024, 028 and 029. Verified and merged on 22 November 2026.
+
 - 019: a slow git call ends on time on Windows. Verified and merged on 21 November 2026.
+
 - 015, with review 017: Get the latest and Share them. Verified on the real app and merged on 21 November 2026.
 - 014: the right words on a hidden-history card. Verified and merged on 21 November 2026.
 - 010 and 011, with reviews 012 and 013: copies and merging back; the history check. Verified and merged on 21 November 2026.
@@ -40,3 +44,4 @@ One dated line per session, newest last.
 - 21 November 2026, night: 005 and 008 checked on the real app and merged; review 009 found ways around 007's guard, which went back once; 010 and 011 briefed and started.
 - 21 November 2026, morning: phase 2 finished; every security piece went back once or twice from a review by a different model before it was merged; 011 seen on the real app.
 - 22 November 2026: 016 and 016c merged (a team of workers in copies, the wall holds a call it cannot check); board Tasks on the plan merged (023, 025) after review 024's block and two re-checks.
+- 23 November 2026: 027 and 026 merged; 030 ruled by the Owner and built as 031, sent back twice after review 032; 033 built, 034 reviewing; strategic programming made the default; handed over to a new session with the Owner's direction to build the rest in parallel.

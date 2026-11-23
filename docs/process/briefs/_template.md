@@ -10,7 +10,7 @@ You are a worker. Your rules are `.claude/agents/builder.md` (`reviewer.md` if t
 
 ## Goal
 
-One or two sentences: the outcome, and why it matters.
+One or two sentences: the outcome, and why it matters. Then the two questions: does it solve today's problem; does it make the next change easier or harder, and where the rule belongs.
 
 ## Read first
 
@@ -61,6 +61,7 @@ A command, and the result that counts as a pass. Or what is seen on the real app
 - **Branch and commit:**
 - **Not done:**
 - **Surprising:**
+- **Next change:** easier or harder, and any debt left (what, owner, when to revisit)
 
 ## Verification
 

@@ -15,7 +15,8 @@ Check each of these, and say for each that you did:
 3. **Tests.** New behaviour has a test that would fail without it.
 4. **Weakened checks.** No test, check, CI file, lint or type rule, or commit hook was deleted, skipped or loosened. "Done when" is unchanged.
 5. **The security bar** in `CLAUDE.md`, item by item where it applies: secrets, trust boundaries, the named classes of fault, dependencies.
-6. **Existing patterns.** The change follows the file the brief named to copy, and the project's fences (`JOYBOT:` comments, the engine untouched).
+6. **Strategic or tactical.** The rule sits in the module that owns it; the change makes the next change easier, not harder. A workaround seen before is named, with a proposed design fix.
+7. **Existing patterns.** The change follows the file the brief named to copy, and the project's fences (`JOYBOT:` comments, the engine untouched).
 
 Each finding is one entry:
 

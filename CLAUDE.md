@@ -67,6 +67,16 @@ The first five are the fast loop for every change. The full run closes a phase. 
 - Prove it on the real app and real data paths, not only tests and mocks.
 - Match what is there: existing patterns, names and structure come first.
 
+**Strategic programming is the default** (the Owner, 23 November 2026). Every build and every change answers two questions, in the brief before the work and in the report after it:
+
+1. Does it solve today's problem?
+2. Does it make the next change easier or harder?
+
+- Before building, name where the rule belongs: the one module that owns it. Prefer clear ownership, a simpler interface, and tests that protect behaviour over another workaround.
+- Planning is proportional: a local fix gets a quick check; a change that crosses modules gets its tradeoffs written down and a verification plan.
+- A tactical shortcut is allowed only when urgency justifies it, and it is recorded as debt in [known issues](docs/process/known-issues.md): what it is, who owns it, when to revisit it.
+- When the same workaround comes back a second time, the observer (the orchestrator's `reflect`, or the reviewer who spots it) proposes a fix to the underlying design as a brief.
+
 **The security bar.** Going faster never lowers it. No known vulnerability ships. "It is secure" is only said together with what was checked and how.
 
 - Secrets: never in code, briefs, reports, logs, pictures or commits. Never commit `.env`. Read the whole diff for keys before any push.
