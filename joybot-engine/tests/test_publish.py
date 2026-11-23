@@ -640,3 +640,73 @@ def test_a_send_that_fails_keeps_the_check_for_another_try(site, account, sent, 
         publish.publish(account, checked.id, "Title")
 
     assert publish.publish(account, checked.id, "Title")["files"] == 1
+
+
+# ── the Agent is offered the tool (the orchestrator's yes, brief 111) ────────
+
+
+@pytest.fixture
+def provider(frank, root):
+    from conftest import load_addon
+
+    made = load_addon().BrainProvider.serving(root / "profiles" / "frank", "s1")
+    yield made
+    made.shutdown()
+
+
+def test_the_agent_is_offered_the_publish_tool(provider):
+    offered = provider.get_tool_schemas()
+
+    assert publish.PUBLISH_TOOL in offered
+    assert [tool["name"] for tool in offered].count(publish.TOOL_NAME) == 1
+
+
+def test_an_agents_call_of_the_tool_makes_a_waiting_approval_and_sends_nothing(provider, account, standin, sent, store,
+                                                                               monkeypatch):
+    monkeypatch.setattr(publish, "account_for", lambda _store: account)
+    args = {"workspace": "Launch week", "files": ["index.html"], "title": "Our prices"}
+
+    asked = guard.before_tool(tool_name=publish.TOOL_NAME, args=args, tool_call_id="t9", session_id="s1")
+
+    assert asked["action"] == "approve"
+    [request] = waiting(store)
+    assert (request.kind, request.tool, request.call_id) == ("publish", publish.TOOL_NAME, "t9")
+    assert sent == [] and account.calls == 0
+
+    said = json.loads(provider.handle_tool_call(publish.TOOL_NAME, args))  # the yes: Hermes runs the call
+
+    assert said["ok"] is True
+    assert page(standin, said, "index.html").status == 200
+
+
+@pytest.mark.parametrize("args", [None, "publish", [], {"title": None}, {"title": "T", "files": "x"}],
+                         ids=["none", "text", "list", "no-title", "str-files"])
+def test_a_call_of_the_tool_that_cannot_be_read_is_refused_in_words(provider, sent, args):
+    said = json.loads(provider.handle_tool_call(publish.TOOL_NAME, args))
+
+    assert said["ok"] is False and said["error"]
+    assert sent == []
+
+
+def test_the_tool_never_raises_into_a_session(provider, sent, monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("inside")
+
+    monkeypatch.setattr(publish, "use_tool", broken)
+
+    said = json.loads(provider.handle_tool_call(publish.TOOL_NAME, {"title": "T"}))
+
+    assert said["ok"] is False and "inside" not in said["error"]
+    assert sent == []
+
+
+def test_without_the_store_the_tool_is_refused_in_words(frank, root, sent, monkeypatch):
+    from conftest import load_addon
+
+    made = load_addon().BrainProvider.serving(root / "profiles" / "frank", "s1")
+    monkeypatch.setattr(made, "_opened", lambda: None)
+
+    said = json.loads(made.handle_tool_call(publish.TOOL_NAME, {"title": "T"}))
+
+    assert said["ok"] is False
+    assert sent == []

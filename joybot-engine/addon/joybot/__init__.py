@@ -16,7 +16,7 @@ from typing import Any
 
 from agent.memory_provider import MemoryProvider
 
-from . import attach, handoff, library, missions, notes, plan, recall, roadmap, teams
+from . import attach, handoff, library, missions, notes, plan, publish, recall, roadmap, teams
 from .access import home_for, scope_for, target_for, writable_for
 from .attach import ADDON_NAME, brain_root
 from .books import Books
@@ -203,7 +203,7 @@ class BrainProvider(MemoryProvider):
     # ── the Agent's tools ────────────────────────────────────────────────────
 
     def get_tool_schemas(self) -> list[dict[str, Any]]:
-        return [recall.REMEMBER_TOOL, recall.SEARCH_TOOL, missions.PLAN_TOOL, roadmap.ROADMAP_TOOL]
+        return [recall.REMEMBER_TOOL, recall.SEARCH_TOOL, missions.PLAN_TOOL, roadmap.ROADMAP_TOOL, publish.PUBLISH_TOOL]
 
     def handle_tool_call(self, tool_name: str, args: dict[str, Any], **kwargs: Any) -> str:
         args = args if isinstance(args, dict) else {}
@@ -216,6 +216,8 @@ class BrainProvider(MemoryProvider):
                 return self._plan(args)
             if tool_name == "roadmap":
                 return self._roadmap(args)
+            if tool_name == publish.TOOL_NAME:
+                return self._publish(args)
             return _refusal(f"The Brain has no tool called {tool_name}.")
         except Exception as error:
             self._problem(tool_name, error)
@@ -328,6 +330,14 @@ class BrainProvider(MemoryProvider):
             return _answer(ok=True, **roadmap.use_tool(store, self._agent, args))
         except (PermissionError, ValueError) as refused:
             return _refusal(str(refused))
+
+    def _publish(self, args: dict[str, Any]) -> str:
+        """Stage 7, phase 10: publish a copy. Runs only after the Owner's yes (`outside.py` makes it a send);
+        the files are packed and checked now, and any finding refuses (`publish.py`)."""
+        store = self._opened()
+        if store is None:
+            return _refusal(_UNREACHABLE)
+        return publish.use_tool(store, self._agent, args)
 
     # ── the Agent's own notes, mirrored by Hermes ────────────────────────────
 
