@@ -20,8 +20,9 @@ At the yes the files are packed and checked then, and any finding refuses: nothi
 Agent is told each file, line and kind in plain words. An Agent publishes only from a Workspace it is a
 Member of, and updates only a link published from that Workspace.
 
-**The account** is used by brief 098's interface: `account.call(work)`, with `work(client, token)`. The
-token is never seen here. `account_for(store)` makes the account the doors and the tool use.
+**The account** is phase 9's `online.Account`: every call is `account.call(work)`, with `work(client,
+token)`, so the token is never seen here, and a sign-in the service ended is forgotten by `online.py`.
+`account_for(store)` makes the account the doors and the tool use.
 
 **Which folder a link came from** is kept in the store's settings (`LINK_KEY` + the link's id: the
 Workspace and the chosen paths), so Update knows which link is this folder's. The links themselves are
@@ -69,7 +70,6 @@ TOO_MANY = f"A published copy holds {MOST_FILES} files at most. Choose fewer, th
 TITLE = f"Give the copy a title of one line, {TITLE_MAX} characters at most."
 FREE_LIMIT = "On Free you have 3 published links. Take one down, or get Pro."
 NOT_THIS_WORKSPACES = "That link was not published from this Workspace, so it was not changed."
-SIGNED_OUT = "You are signed out. Sign in again."
 
 _SEGMENT = re.compile(r"[A-Za-z0-9._ ()@+,=~-]{1,120}")
 """A part of a file's path, as the contract's `files` takes it."""
@@ -239,7 +239,9 @@ def _calling(account, work):
         return account.call(work)
     except online.Problem as refused:
         if refused.code == "free_limit":
-            raise online.Problem("free_limit", FREE_LIMIT, status=refused.status) from None
+            worded = online.Problem("free_limit", FREE_LIMIT, status=refused.status, extra=refused.extra)
+            worded.sent_with = refused.sent_with
+            raise worded from None
         raise
 
 
@@ -290,13 +292,9 @@ def links(account, *, store=None) -> dict:
     return {"links": published, "live": [_live(one) for one in answer["live"]], "published_limit": limit}
 
 
-def account_for(store):
-    """The account of phase 9 (`online.Account`, brief 098). Should `online` lack it, every call is signed out."""
-    make = getattr(online, "Account", None)
-    vault = getattr(online, "account_vault", None)
-    if make is None or vault is None:
-        raise online.Problem("signed_out", SIGNED_OUT)
-    return make(online.Client(), vault(), store)
+def account_for(store) -> online.Account:
+    """The account of phase 9 (`online.Account`): its token stays in `online.account_vault()`."""
+    return online.Account(online.Client(), online.account_vault(), store)
 
 
 # ── which folder a link came from ────────────────────────────────────────────

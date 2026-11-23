@@ -35,21 +35,6 @@ def a_key() -> str:
     return "sk-ant-api03-" + "".join(secrets.choice(ALNUM + "-_") for _ in range(90))
 
 
-class StandInAccount:
-    """Brief 098's interface (`online.Account.call(work)`, `work(client, token)`), signed in at the stand-in
-    with a code read from its outbox, until phase 9 is on `main`."""
-
-    def __init__(self, client, token: str | None) -> None:
-        self._client, self._token = client, token
-        self.calls = 0
-
-    def call(self, work):
-        if self._token is None:
-            raise online.Problem("signed_out", "You are signed out. Sign in again.")
-        self.calls += 1
-        return work(self._client, self._token)
-
-
 # ── fixtures ─────────────────────────────────────────────────────────────────
 
 
@@ -61,15 +46,21 @@ def client(monkeypatch, standin, root):
     return online.Client(home=root)
 
 
-def sign_in(client, standin, email: str) -> StandInAccount:
-    asked = client.code(email)
-    token = client.sign_in(asked["request_id"], standin.code_for(email), PC1)["account_token"]
-    return StandInAccount(client, token)
+@pytest.fixture
+def vault(monkeypatch):
+    """Phase 9's Vault interface, in memory, as the one `online.account_vault()` gives."""
+    kept = online.MemoryVault()
+    monkeypatch.setattr(online, "account_vault", lambda: kept)
+    return kept
 
 
 @pytest.fixture
-def account(client, standin):
-    return sign_in(client, standin, "maya@example.com")
+def account(client, standin, store, vault):
+    """Phase 9's account (`online.Account`), signed in at the stand-in with a code read from its outbox."""
+    made = publish.account_for(store)
+    asked = made.ask_code("maya@example.com")
+    made.sign_in(asked["request_id"], standin.code_for("maya@example.com"))
+    return made
 
 
 @pytest.fixture
@@ -364,9 +355,9 @@ def test_which_folder_a_link_came_from_is_kept_for_update(site, account, store):
     assert publish.links_of(store, 7) == [link["id"]]
 
 
-def test_without_a_sign_in_nothing_is_sent(site, client, sent):
+def test_without_a_sign_in_nothing_is_sent(site, client, store, vault, sent):
     with pytest.raises(online.Problem) as refused:
-        publish.publish(StandInAccount(client, None), publish.check(site).id, "Title")
+        publish.publish(publish.account_for(store), publish.check(site).id, "Title")
 
     assert refused.value.code == "signed_out"
     assert sent == []
@@ -419,7 +410,7 @@ def test_an_agents_publish_makes_an_approval_and_sends_nothing_before_the_yes(fr
     [request] = waiting(store)
     assert (request.kind, request.tool, request.agent) == ("publish", publish.TOOL_NAME, "frank")
     assert "Launch week" in request.detail["body"] and "index.html" in request.detail["body"]
-    assert sent == [] and account.calls == 0
+    assert sent == []
     assert publish.links(account)["links"] == []
 
     said = json.loads(publish.use_tool(store, "frank", args, account=account))  # the yes: Hermes runs the call
@@ -512,7 +503,7 @@ def test_the_links_name_their_workspace_and_frees_limit(site, account, store):
 
 
 @pytest.fixture
-def doors(root, monkeypatch, site, account):
+def doors(root, monkeypatch, site, account, vault):
     """The add-on's web API, as Hermes mounts it, with the stand-in's account in place of the Vault's."""
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -521,7 +512,7 @@ def doors(root, monkeypatch, site, account):
     api = load_api()
     monkeypatch.setenv("HERMES_HOME", str(root))
     door_publish = api._part("publish")
-    monkeypatch.setattr(door_publish, "account_for", lambda _store: account)
+    monkeypatch.setattr(api._part("online"), "account_vault", lambda: vault)
     monkeypatch.setattr(door_publish, "_HELD", type(door_publish._HELD)())
     opened = store_part.BrainStore(root / "joybot")
     workspace = opened.create_workspace("Launch week", folder=str(site))
@@ -663,7 +654,6 @@ def test_the_agent_is_offered_the_publish_tool(provider):
 
 def test_an_agents_call_of_the_tool_makes_a_waiting_approval_and_sends_nothing(provider, account, standin, sent, store,
                                                                                monkeypatch):
-    monkeypatch.setattr(publish, "account_for", lambda _store: account)
     args = {"workspace": "Launch week", "files": ["index.html"], "title": "Our prices"}
 
     asked = guard.before_tool(tool_name=publish.TOOL_NAME, args=args, tool_call_id="t9", session_id="s1")
@@ -671,7 +661,7 @@ def test_an_agents_call_of_the_tool_makes_a_waiting_approval_and_sends_nothing(p
     assert asked["action"] == "approve"
     [request] = waiting(store)
     assert (request.kind, request.tool, request.call_id) == ("publish", publish.TOOL_NAME, "t9")
-    assert sent == [] and account.calls == 0
+    assert sent == []
 
     said = json.loads(provider.handle_tool_call(publish.TOOL_NAME, args))  # the yes: Hermes runs the call
 
@@ -732,3 +722,29 @@ def test_the_doors_account_is_signed_in_by_phase_9_and_publishes(site, client, s
     assert page(standin, link, "index.html").raw == (site / "index.html").read_bytes()
     token = vault.take(online.ACCOUNT_TOKEN)
     assert token and token not in json.dumps(link)
+
+
+def test_a_sign_in_the_service_ended_is_forgotten_and_nothing_is_published(site, account, client, vault, standin, sent):
+    client.sign_out(vault.take(online.ACCOUNT_TOKEN), everywhere=True)  # ended elsewhere, say on another computer
+    checked = publish.check(site, ["index.html"])
+
+    with pytest.raises(online.Problem) as refused:
+        publish.publish(account, checked.id, "Title")
+
+    assert refused.value.code == "signed_out"
+    assert vault.take(online.ACCOUNT_TOKEN) is None
+    before = len(requests_to_links(sent))
+    with pytest.raises(online.Problem):
+        publish.publish(account, checked.id, "Title")
+    assert len(requests_to_links(sent)) == before
+
+
+def test_free_limit_in_publishs_words_keeps_what_the_service_said_it_was_about(site, account):
+    for n in range(3):
+        publish.publish(account, publish.check(site, ["index.html"]).id, f"Page {n}")
+
+    with pytest.raises(online.Problem) as refused:
+        publish.publish(account, publish.check(site, ["index.html"]).id, "Page 4")
+
+    assert (refused.value.code, refused.value.status) == ("free_limit", 403)
+    assert refused.value.sent_with == online.fingerprint(online.account_vault().take(online.ACCOUNT_TOKEN))

@@ -2357,7 +2357,7 @@ def online_notices_read(start: bool = False, again: bool = False) -> dict:
 # `publish.py` owns the rule: what is checked is what is sent. The check door packs and checks a
 # Workspace's chosen files and holds the pack; publish and update send exactly that pack. Letting a
 # finding through is one id per press, re-checked here; never a Vault value (secretscan's rule). The
-# account is brief 098's (`publish.account_for`). A refusal is a 422 with the add-on's own sentence.
+# account is phase 9's `online.Account` (`publish.account_for`). A refusal is a 422 with the add-on's own sentence.
 
 
 def _links_payload(payload: Any, required: tuple[str, ...], optional: tuple[str, ...] = ()) -> dict:
