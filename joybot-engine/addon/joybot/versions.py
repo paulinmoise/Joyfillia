@@ -5,14 +5,27 @@ held is kept. A version is the file as it was at that moment. Versions live in t
 never in the Workspace's folder, so they do not show up among the Owner's files.
 
 Only text files of a size the screen can show are kept, and only the last few of each.
+
+The wall (ledger, 23 and 24 November 2026): before an Agent's terminal command runs in a Workspace's
+folder, its unsaved work is kept. A folder whose history git keeps gets a hidden save (`history.keep_unsaved`).
+This module's `keep_unsaved` is for a folder that is not a repository yet, or whose history `history.py`
+will not use, only: it walks the whole folder and keeps every text file in it, past folders of packages
+and builds (`DEPENDENCIES`), the newest change first, within a budget of files and of CPU time. A file
+whose name says it holds secrets (`history.SECRETS`) is never kept.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
+import stat
+import time
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+
+from . import history as _history
 
 MOST_VERSIONS = 20
 MOST_BYTES = 300_000
@@ -54,6 +67,155 @@ def keep(root: Path, workspace_id: int, folder: str, whole_path: str, *, now: da
     for old in _kept(shelf)[:-MOST_VERSIONS]:
         old.unlink(missing_ok=True)
     return True
+
+
+MOST_FILES_LOOKED = 2000
+"""The most files the wall reads before one step, for every Workspace it covers together."""
+MOST_CPU_SECONDS = 0.5
+"""The most CPU time of this program the wall spends before one step, for every Workspace together."""
+MOST_LISTED = 20_000
+"""The most files the wall lists, by name and time, before one step."""
+_NEVER = (".worktrees",)
+"""Never kept and not counted: the workers' copies."""
+
+DEPENDENCIES = ("node_modules", ".venv", "venv", "__pycache__", ".git", "dist", "build", "target", ".next", ".cache")
+"""Folders of packages, builds and histories, left out by name at any depth and counted: what is in them
+is made again by a program, not written by the Owner (send back 1 of brief 085)."""
+
+SECRETS = _history.SECRETS
+"""Names of files that hold secrets: one list, `history.SECRETS`. The wall never keeps such a file, at any
+depth, nor a link whose target has such a name."""
+
+
+class BudgetEnded(Exception):
+    """The wall stopped at its budget: some files were not looked at. Only its name is noted."""
+
+
+class SecretsLeftOut(Exception):
+    """The wall left out files that hold secrets. Only its name, and how many, are noted."""
+
+
+class FoldersLeftOut(Exception):
+    """The wall left out folders of packages and builds (`DEPENDENCIES`). Only its name, and how many, are noted."""
+
+
+@dataclass
+class Budget:
+    """What the walls of one step may still spend, shared when a step reaches several Workspaces."""
+
+    files: int = field(default_factory=lambda: MOST_FILES_LOOKED)
+    deadline: float = field(default_factory=lambda: time.process_time() + MOST_CPU_SECONDS)
+
+    def spent(self) -> bool:
+        return self.files <= 0 or time.process_time() > self.deadline
+
+
+@dataclass(frozen=True)
+class Kept:
+    """What the wall did for one Workspace before one step."""
+
+    kept: int                  # versions kept now
+    looked: int                # files read
+    ended_early: bool          # the budget, or the list, ended before every file was looked at
+    left_out: int = 0          # files that hold secrets, not kept (`SECRETS`)
+    folders_left_out: int = 0  # folders of packages and builds, not kept (`DEPENDENCIES`)
+
+
+_ALREADY: dict[tuple[str, int, str], tuple[int, int]] = {}
+"""Files the wall has read while this program runs, with the time and size they had: one that has not
+changed since costs no read, so the budget reaches the other files in turn."""
+_MOST_REMEMBERED = 200_000
+
+
+_holds_secrets = _history.holds_secrets
+
+
+@dataclass
+class _Listing:
+    """The files the wall may keep, with their time and size, and what it left out."""
+
+    found: list[tuple[int, int, str]] = field(default_factory=list)  # (time, size, name from the folder)
+    left_out: int = 0
+    folders_left_out: int = 0
+    cut: bool = False
+
+
+def _left_out_folder(name: str, listing: _Listing) -> bool:
+    parts = name.split("/")
+    if parts[0] in _NEVER:
+        return True
+    if any(part in DEPENDENCIES for part in parts):
+        listing.folders_left_out += 1
+        return True
+    return False
+
+
+def _add(folder: str, name: str, listing: _Listing, budget: Budget) -> None:
+    if len(listing.found) >= MOST_LISTED or budget.spent():
+        listing.cut = True
+        return
+    whole = os.path.join(folder, name)
+    try:
+        facts = os.lstat(whole)
+        if stat.S_ISLNK(facts.st_mode):
+            if _holds_secrets(os.path.realpath(whole)):
+                listing.left_out += 1
+                return
+            facts = os.stat(whole)
+    except OSError:
+        return
+    if stat.S_ISREG(facts.st_mode):
+        listing.found.append((facts.st_mtime_ns, facts.st_size, name))
+
+
+def _walk(folder: str, start: str, listing: _Listing, budget: Budget) -> None:
+    """Every file below `start` (a name from the folder, '' for the whole of it), past `DEPENDENCIES` and
+    the workers' copies, links not followed."""
+    waiting = [start]
+    while waiting and not listing.cut:
+        here = waiting.pop()
+        try:
+            with os.scandir(os.path.join(folder, here) if here else folder) as entries:
+                for entry in entries:
+                    name = f"{here}/{entry.name}" if here else entry.name
+                    if entry.is_dir(follow_symlinks=False):
+                        if not _left_out_folder(name, listing):
+                            waiting.append(name)
+                    elif _holds_secrets(name):  # with its folders: `.kube/config`
+                        listing.left_out += 1
+                    else:
+                        _add(folder, name, listing, budget)
+        except OSError:
+            continue
+
+
+def keep_unsaved(root: Path, workspace_id: int, folder: str, *, budget: Budget | None = None) -> Kept:
+    """The wall for a folder with no history of its own (`history.keep_unsaved` answered None): keep a
+    version of every text file of the folder before a step runs. `DEPENDENCIES` and `SECRETS` are left out
+    and counted. The newest change goes first; a file unchanged since the wall last read it costs nothing,
+    so every file is reached in turn. Stops when `budget` (shared by the walls of one step) is spent
+    (`ended_early`)."""
+    budget = budget if budget is not None else Budget()
+    listing = _Listing()
+    _walk(folder, "", listing, budget)
+    listing.found.sort(reverse=True)  # the newest change first
+    kept = looked = 0
+    for changed, size, name in listing.found:
+        known = (str(root), int(workspace_id), name)
+        if _ALREADY.get(known) == (changed, size):
+            continue
+        if budget.spent():
+            return Kept(kept, looked, True, listing.left_out, listing.folders_left_out)
+        budget.files -= 1
+        looked += 1
+        try:
+            kept += keep(root, workspace_id, folder, os.path.join(folder, name))
+        except OSError:
+            continue
+        if len(_ALREADY) >= _MOST_REMEMBERED:
+            _ALREADY.clear()
+        _ALREADY[known] = (changed, size)
+    return Kept(kept, looked, listing.cut, listing.left_out, listing.folders_left_out)
 
 
 def _when(name: str) -> str:

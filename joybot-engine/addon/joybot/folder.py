@@ -456,7 +456,9 @@ def _command_words(text: str) -> list[list[str]]:
     quote = ""
     started = False
     for ch in _PARENTHESISED.sub(r" \1 ", text):
-        so_far = "".join(word)
+        # Only a word of three characters or fewer can be an arrow so far: a longer one is never joined
+        # here, so a long word costs its length, not its square (brief 085).
+        short = "".join(word) if len(word) <= 3 else None
         if quote:
             if ch == quote:
                 quote = ""
@@ -464,14 +466,14 @@ def _command_words(text: str) -> list[list[str]]:
                 word.append(ch)
         elif ch in "'\"":
             quote, started = ch, True
-        elif ch == ">" and not _BEFORE_AN_ARROW.match(so_far):
-            words.append(so_far)  # `x>file`: the arrow begins a word of its own
+        elif ch == ">" and not (short is not None and _BEFORE_AN_ARROW.match(short)):
+            words.append("".join(word))  # `x>file`: the arrow begins a word of its own
             word, started = [ch], True
-        elif ch in "|&" and started and _AN_ARROW_SO_FAR.match(so_far):
+        elif ch in "|&" and started and short is not None and _AN_ARROW_SO_FAR.match(short):
             word.append(ch)  # `>|`, `>&`, `2>&1` are one arrow
         elif ch in " \t\r" or ch in _SEPARATORS:
             if started:
-                words.append(so_far)
+                words.append("".join(word))
             word, started = [], False
             if ch in _SEPARATORS and words:
                 commands.append(words)
@@ -579,9 +581,29 @@ def _started_by_powershell(words: list[str]) -> bool:
     return program == "start" and any(word in ("-argumentlist", "-args", "-filepath") for word in lowered)
 
 
+_RECENT: dict[tuple[str, int], tuple[_Command, ...]] = {}
+"""The commands of the last few lines read: the rules of one step read its line several times (send back 2
+of brief 085, time)."""
+_MOST_RECENT = 8
+
+
 def _commands(text: str, depth: int = 0) -> list[_Command]:
     """Every command a command line runs, the ones it hands to another shell (`cmd /c`, `bash -c`,
     `powershell -Command`) included."""
+    known = _RECENT.get((text, depth))
+    if known is not None:
+        return list(known)
+    found = _read_commands(text, depth)
+    while len(_RECENT) >= _MOST_RECENT:
+        try:
+            del _RECENT[next(iter(_RECENT))]
+        except (KeyError, StopIteration, RuntimeError):
+            break
+    _RECENT[(text, depth)] = tuple(found)
+    return found
+
+
+def _read_commands(text: str, depth: int) -> list[_Command]:
     found: list[_Command] = []
     for words in _command_words(text):
         command = _looked_through(words)
@@ -870,6 +892,8 @@ def _git(command: _Command, base: str) -> list[_GitWrite]:
     if index >= len(words):
         return found
     verb, rest = words[index].lower(), words[index + 1:]
+    if _wipes_hidden_saves(verb, rest, words):
+        found.append(_GitWrite(os.path.normpath(git_dir or os.path.join(where, ".git")), "history"))
     if verb == "config":
         return found + _config_writes(rest, where, git_dir, command.fed)
     for at, word in enumerate(rest):
@@ -892,6 +916,29 @@ def _git(command: _Command, base: str) -> list[_GitWrite]:
     if adding and keeps:
         found.append(_GitWrite(os.path.normpath(where), "history"))
     return found
+
+
+HIDDEN_SAVES = "refs/joyfillia"
+"""Where Joyfillia's own hidden saves live in a folder's history: the wall (`history.UNSAVED`) and what Undo
+all took away."""
+_WIPING_VERBS = frozenset({"prune", "filter-branch", "filter-repo"})
+
+
+def _wipes_hidden_saves(verb: str, rest: list[str], words: list[str]) -> bool:
+    """Whether a git command can take away Joyfillia's hidden saves (brief 108): it names them, deletes a
+    ref (`update-ref -d`, or `--stdin`, which reads its own deletes), expires the reflog, or drops what no ref
+    holds any more (`gc --prune`, `prune`), or writes the history again (`filter-branch`, `filter-repo`)."""
+    if any(HIDDEN_SAVES in word.replace("\\", "/").lower() for word in words):
+        return True
+    if verb in _WIPING_VERBS:
+        return True
+    if verb == "update-ref":
+        return any(word in ("-d", "--delete", "--stdin") for word in rest)
+    if verb == "reflog":
+        return next((word.lower() for word in rest if not word.startswith("-")), "") == "expire"
+    if verb == "gc":
+        return any(word == "--prune" or word.startswith("--prune=") for word in rest)
+    return False
 
 
 def _config_written(rest: list[str], where: str, git_dir: str | None, fed: bool) -> _GitWrite | None:
@@ -1101,7 +1148,10 @@ def outside(
     else:
         wholes = [resolve(path) for path in named_paths(tool_name, args)]
         histories, gits = wholes, []
-    changed = [spelled for whole in histories + [git.place for git in gits if git.kind == "judge"] for spelled in (whole, _real(whole))]
+    # A place named again is judged once: what a place is judged does not change within one call (time).
+    wholes, histories = list(dict.fromkeys(wholes)), list(dict.fromkeys(histories))
+    changed = list(dict.fromkeys(
+        spelled for whole in histories + [git.place for git in gits if git.kind == "judge"] for spelled in (whole, _real(whole))))
     # The notes first: a refusal wins over a card, so that approving one never lets a note be written.
     for spelled in changed:
         if any(in_notes(spelled, root, named_by=found[1]) for root in (folder, found[1])):
@@ -1145,6 +1195,8 @@ def _outside_as_written(
     else:
         wholes = [resolve(path) for path in named_paths(tool_name, args)]
         histories, gits = wholes, []
+    # A place named again is judged once: what a place is judged does not change within one call (time).
+    wholes, histories = list(dict.fromkeys(wholes)), list(dict.fromkeys(histories))
     if not wholes and not histories and not gits:
         return None
     found = workspace_of(base, workspaces)
