@@ -717,7 +717,7 @@ class _Run:
                 else:
                     at = close + 1
             elif sign in (b"<<", b">>"):
-                at = _PDF_ANGLES.match(data, token.start()).end()
+                at = _pdf_angles_end(data, token.start())
                 run_start = token.start()
                 if data.find(b">>", run_start, at) < 0:  # only <<: the last ones are all that count
                     run_start = max(run_start, at - 2 * opened.maxlen)
@@ -912,7 +912,19 @@ def _pdf_walk(strings: bool, hexes: bool) -> re.Pattern[bytes]:
 
 
 _PDF_WALK = {(s, h): _pdf_walk(s, h) for s in (True, False) for h in (True, False)}
-_PDF_ANGLES = re.compile(rb"(?:<<|>>)+")
+_PDF_ANGLE_RUN = re.compile(rb"[<>]+")
+
+
+def _pdf_angles_end(data: bytes, at: int) -> int:
+    """Where the run of `<<` and `>>` that starts at `at` ends. The same answer as matching
+    `(?:<<|>>)+`, which takes seconds on 25 MB of them: here the two halves of each pair are compared
+    all at once, and the first pair whose halves differ (`<>`, `><`) ends the run."""
+    pairs = (_PDF_ANGLE_RUN.match(data, at).end() - at) // 2
+    first, second = data[at:at + 2 * pairs:2], data[at + 1:at + 2 * pairs:2]
+    if first != second:
+        differ = int.from_bytes(first, "big") ^ int.from_bytes(second, "big")
+        pairs -= (differ.bit_length() + 7) // 8
+    return at + 2 * pairs
 _PDF_COMMENTS = re.compile(rb"(?:%[^\r\n]*[\r\n\t\f ]*)+")
 _PDF_STRING = re.compile(rb"\\.|\(+|\)+", re.DOTALL)
 _PDF_STREAM_END = re.compile(rb"[\r\n \t]{0,4}endstream")
