@@ -4,6 +4,7 @@ import { checkedRole, NAME_MAX, ROLE_MAX, wornBy } from '../agents'
 import { useWorkspaces } from '../brain/useBrain'
 import { goTo, hireAgent, useAgents } from '../hermes'
 import { t } from '../i18n'
+import { openGetPro } from '../licence/getPro'
 import { AGENT_FIELD, CharacterPicker } from '../screens/CharacterPicker'
 import { Button } from '../ui/components/Button'
 import { Dialog } from '../ui/components/Dialog'
@@ -41,14 +42,21 @@ export function HireDialog({ onClose }: { onClose: () => void }) {
 
   const [workspace, setWorkspace] = useState(NO_WORKSPACE)
   const [error, setError] = useState<null | string>(null)
+  // Free's own sentence when there is no room for another Agent.
+  const [limit, setLimit] = useState<null | string>(null)
   const [phase, setPhase] = useState<Phase>({ kind: 'form' })
 
   const run = (request: HireRequest, from: 'record' | 'text') => {
     setError(null)
+    setLimit(null)
     setPhase({ kind: 'hiring', step: null })
     hireAgent(request, { from, onStep: step => setPhase({ kind: 'hiring', step }) })
       .then(hired => {
-        if (!hired.ok) {
+        if (!hired.ok && hired.limit) {
+          // Free has no room: nothing was made, so the form stays as the Owner filled it.
+          setLimit(hired.limit)
+          setPhase({ kind: 'form' })
+        } else if (!hired.ok) {
           setPhase({ kind: 'failed', reached: hired.reached, request })
         } else if (hired.reason === 'no-model') {
           setPhase({ kind: 'no-model', name: request.name })
@@ -88,7 +96,7 @@ export function HireDialog({ onClose }: { onClose: () => void }) {
   }
 
   const locked = phase.kind !== 'form'
-  const alert = phase.kind === 'failed' ? text.failedAt[phase.reached](phase.request.name) : error
+  const alert = limit ?? (phase.kind === 'failed' ? text.failedAt[phase.reached](phase.request.name) : error)
 
   return (
     <Dialog className="w-[760px]" onClose={onClose} title={text.title}>
@@ -152,6 +160,11 @@ export function HireDialog({ onClose }: { onClose: () => void }) {
             <p className="text-small font-semibold text-stop-ink" role="alert">
               {alert}
             </p>
+          )}
+          {limit && (
+            <button className="self-start text-small font-bold underline decoration-1" onClick={() => openGetPro(limit)} type="button">
+              {t.licence.getPro}
+            </button>
           )}
           {phase.kind === 'hiring' && phase.step && (
             <p className="text-small font-semibold text-ink-soft" role="status">
