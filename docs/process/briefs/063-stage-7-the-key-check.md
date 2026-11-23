@@ -76,7 +76,23 @@ The plan's phase 4 as written: one module, `secretscan.py`, owns packing and the
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Commits:** `9cbbc3f363` (module, tests, VERSION), `926b1de7b8` (VERSION 68, one above main's 67 now). Branch `room/063-stage-7-the-key-check-builder-opus-h-b5dn`.
+- **Today's problem:** solved. `secretscan.py` packs, checks the packed bytes, and hands back bytes only when nothing stands in the way. **Next change:** easier. One owner, one small interface, and no store or door touched, so phases 5, 10, 14a and 14b build on it without reading its insides.
+- **The interface:** `pack(folder, chosen=None, *, vault_match=None, waived=(), most_bytes=MOST_BYTES) -> Packed`. `Packed.data` is a stored zip, or `None` while any finding stands. Also `.findings`, `.files`, `.size`, `.ok`. `unpacked(data) -> {path: bytes}`. `check_text(name, text, vault_match=None) -> findings`, for phase 5's log lines. `Finding(path, inside, line, kind, waivable, id)` with `.sentence` and `.as_dict()`. Kinds are the keys of `SENTENCES`. `VaultMatch = Callable[[str], Iterable[(start, end)]]`. A chosen path out of the folder, through a link, or naming a stream raises `ValueError` with a sentence.
+- **Check, test part:** `pytest joybot-engine/tests/test_secretscan.py -q` -> `53 passed, 2 skipped in 1.71s`. It passed 25 runs in a row after I fixed two flaky value rules. Every case in the plan's Check has its own test: key shapes in html, js, json and md; a PNG header followed by a key; a zip holding `.env`; a link to a folder outside (and a junction, Windows only); a file changed after packing; a JWT and a sign-in token; an unknown binary; no value in any finding or log line; a Vault value with no key shape; a 25 MB folder in under 5 s (the whole test takes 0.74 s here). Beyond the plan: a hard link, `..`, a stream name, a docx, a PDF stream, a PNG zTXt chunk, a decompression bomb, too many archive members, a folder swapped for a link while packing, a key in a file name, waivers (a Vault value is never waivable), and a failing Vault call (the pack is refused).
+- **Mutation check:** I broke seven rules one at a time (zip not opened, links followed, hard links taken, unknown binary passed, PNG trailing bytes allowed, Vault ignored, data given despite findings). Each broke at least one test.
+- **Whole add-on suite:** branch `20 failed, 2543 passed, 45 skipped`; `origin/main` in the same place `13 failed, 2497 passed, 43 skipped`. All the failures are in git-merge tests (`test_history_copies`, `test_history_online`, `test_team_api`, `test_team_hold`), plus junction and Windows-path tests. Their names change from run to run on **both** sides. Run alone, those files fail 2+1(or 2)+6 on each side, with different names each time. None imports `secretscan`. **None of the failures is mine.**
+- **Engine:** `git diff --stat v0.23.1 -- agent gateway ... ":(top,glob)*.py"` printed nothing. Ruff on both files: all checks passed.
+- **Not run:** typecheck, lint and vitest. No TypeScript is touched.
+- **Not done (for Windows):** `test_a_junction_to_the_data_folder_is_refused` and `test_only_the_main_stream_is_packed_on_windows` skip off Windows. Please run them there.
+- **Limits (for the security review), named not hidden:**
+  - Text in a PDF hex string or a custom font encoding is not decoded.
+  - A secret encoded by hand (base64, split) is not found. "Matched exactly", as the design says.
+  - PNG pixels over 64 MB unpacked are refused. So are BMP, TIFF and ICO.
+  - Data URIs inside HTML are not opened.
+  - The packing race is narrowed, not closed. Links are refused at lstat, the `(dev, inode)` is compared after open, and the folder is checked again after each read. An Agent that swaps a junction in and out inside that window could still win: Windows has no `dir_fd`. The owner is `secretscan.py`; revisit it in phase 10's review.
+  - Debt for the orchestrator: none taken.
+- **Surprising:** `scripts/run-in-hermes-env python` prints the base Python, which has no pytest. The test interpreter is `$__HERMES_TEST_PYTHON` inside that environment (`/tmp/hh/installs/.../test-environment/.../venv/bin/python`). Brief 057's set-up line skips that step. `pytest -n` is not installed.
 
 ## Verification
 
