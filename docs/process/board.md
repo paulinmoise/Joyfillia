@@ -105,6 +105,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 090 | [Review of 084: the key check finds accidents](briefs/090-review-of-084.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
 | 091 | [Review of 088: one signed format](briefs/091-review-of-088.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
 | 092 | [Re-check of 081: the Library's shelf](briefs/092-re-check-of-081.md) | Opus 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
+| 093 | [Review of 085: the guard reads commands as a net](briefs/093-review-of-085.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
 
 ## Scheduled jobs
 
