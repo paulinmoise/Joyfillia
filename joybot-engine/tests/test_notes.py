@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from pathlib import Path
 
 import pytest
 from conftest import load_addon, part
@@ -227,6 +228,15 @@ def test_an_existing_brain_folder_with_no_marker_leads_to_brain_notes(store, men
     assert "The hall key is with Teta." in read(folder, "Notes.md", "Brain notes")
     # And the next time, the same place.
     assert notes.notes_folder(str(folder)) == folder / "Brain notes"
+
+
+def test_notes_in_brain_notes_stay_there_when_the_owners_brain_goes_away(store, menya, folder):
+    (folder / "brain").mkdir()
+    notes.refresh(store, menya.id)
+    (folder / "brain").rmdir()
+
+    assert notes.notes_folder(str(folder)) == folder / "Brain notes"
+    assert notes.notes_folder(str(folder)) == Path(part("folder").notes_folder(str(folder)))
 
 
 def test_with_both_names_taken_by_the_owner_nothing_is_written(store, menya, folder):

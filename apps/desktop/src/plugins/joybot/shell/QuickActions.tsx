@@ -2,17 +2,21 @@ import { type KeyboardEvent, type ReactNode, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import { t } from '../i18n'
+import { usePromptActions } from '../prompts/usePromptActions'
 import { cn } from '../ui/cn'
 import { SectionLabel } from '../ui/components/Badge'
 import { IconSearch } from '../ui/components/icons'
 
 const text = t.shell.quick
 
+/** The groups, in the order they are drawn and the arrow keys walk. */
+const GROUPS: readonly QuickAction['kind'][] = ['do', 'prompt', 'goto']
+
 /** One thing the Owner can do or go to from the box. */
 export interface QuickAction {
   id: string
-  /** 'do' starts something; 'goto' shows something that is there. */
-  kind: 'do' | 'goto'
+  /** 'do' starts something; 'goto' shows something that is there; 'prompt' is one the Owner saved. */
+  kind: 'do' | 'goto' | 'prompt'
   icon: ReactNode
   label: string
   /** A few words on where it leads. */
@@ -50,7 +54,15 @@ export function QuickActions({
 }) {
   const [typed, setTyped] = useState('')
   const [at, setAt] = useState(0)
-  const shown = [...matching(actions, typed), ...(typed.trim() ? matching(files, typed).slice(0, MOST_FILES) : [])]
+  const prompts = usePromptActions()
+
+  const found = [
+    ...matching(actions, typed),
+    ...matching(prompts, typed),
+    ...(typed.trim() ? matching(files, typed).slice(0, MOST_FILES) : [])
+  ]
+
+  const shown = GROUPS.flatMap(kind => found.filter(action => action.kind === kind))
   const chosen = shown[Math.min(at, shown.length - 1)]
 
   const run = (action: QuickAction | undefined) => {
@@ -140,6 +152,7 @@ export function QuickActions({
         </label>
         <div aria-label={text.title} className="flex min-h-0 flex-col overflow-y-auto" role="listbox">
           {section('do', text.do)}
+          {section('prompt', t.prompts.quick.title)}
           {section('goto', text.goTo)}
           {shown.length === 0 && <p className="px-2.5 py-4 text-body text-ink-soft">{text.none}</p>}
         </div>

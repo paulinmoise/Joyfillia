@@ -26,14 +26,15 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from . import folder as hold
 from . import history
 from .access import CHIEF_OF_STAFF
 from .store import MAX_PAGE, BrainStore, Memory, Workspace, note_problem
 
-MARKER = ".joyfillia-notes"
-"""The file that marks a notes folder as Joyfillia's."""
-FOLDER_NAMES = ("brain", "Brain notes")
-"""Where the notes go, in this order: the second only where a `brain` of the Owner's own is there."""
+MARKER = hold.NOTES_MARK
+"""The file that marks a notes folder as Joyfillia's. Named by `folder.py`, which owns the rule."""
+FOLDER_NAMES = (hold.NOTES, hold.NOTES_BESIDE)
+"""Where the notes go: the second only where a `brain` of the Owner's own is there (`folder.notes_folder`)."""
 
 FRONT = "Front page"
 NOTES = "Notes"
@@ -215,16 +216,14 @@ def render(listed: Sequence[Page], workspace: str, names: Mapping[str, str]) -> 
 
 
 def notes_folder(folder: str | None) -> Path | None:
-    """The notes folder of a Workspace's folder: one already marked as Joyfillia's, or the first name
-    nothing has taken. None when both are the Owner's, or when the one found leads outside the folder."""
+    """The notes folder of a Workspace's folder, as `folder.notes_folder` names it, if notes may be
+    written there. None when the one named is the Owner's own (there, unmarked), or leads outside."""
     if not folder or not os.path.isdir(folder):
         return None
     top = Path(folder)
-    found = next((top / name for name in FOLDER_NAMES if (top / name / MARKER).is_file()), None)
-    if found is None:
-        found = next((top / name for name in FOLDER_NAMES if not os.path.lexists(top / name)), None)
-    if found is None:
-        return None
+    found = Path(hold.notes_folder(folder))
+    if os.path.lexists(found) and not (found / MARKER).is_file():
+        return None  # both names are the Owner's: nothing is written
     # A link or junction in its place could lead anywhere: the notes are written only right inside.
     inside = os.path.normcase(os.path.realpath(top))
     if os.path.normcase(os.path.dirname(os.path.realpath(found))) != inside:

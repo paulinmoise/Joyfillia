@@ -33,6 +33,8 @@ The files your phase names in the plan, their tests, and "Approach" and "Report"
 
 ## Constraints
 
+- The plan and design of stage 6 were corrected after a second reading (merge 29e915d761a on `main`; `docs/plan/stage-6-design.md`, "Changed after the second reading"). Build phase 1 from the corrected text, above all: the box's session goes through a dead proxy and has DNS prefetch off; the box refuses to open when the app was started with `--no-sandbox`; the measuring of what leaves the box has a positive control (a page outside the box that does reach the network, so a silent wall is not mistaken for a broken probe).
+
 - The real app, the gateway and the full test suites are the orchestrator's: one user at a time on this computer. Do not start the app or stop the gateway. Run single test files freely; ask before a full suite. Every "On the real app" check of the plan waits: report when the tests pass, and the orchestrator runs it or gives you the turn.
 - **Set up first,** in PowerShell, from your worktree's root:
   1. `. $env:TEMP\joyfillia-worker-env.ps1`. Never print this file's contents.
@@ -55,7 +57,7 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 - `pnpm exec vitest run --project electron electron/joyfillia-plugin-box.test.ts` (from `apps/desktop`) passes with a test for every refusal the phase's "Check" lists.
 - `pnpm run typecheck` and `pnpm run lint` with no new error.
-- `git grep -n "JOYBOT:" -- apps/desktop/electron/main.ts` shows your two new lines and no other new one.
+- `git grep -n "JOYBOT:" -- apps/desktop/electron/main.ts apps/desktop/src` compared with `origin/main` shows exactly the three marked lines the corrected plan names (two in `main.ts`, one in the engine app's `runtime-loader.ts` that starts its disk-door plugins switched off) and no other new one.
 - The measuring on the real app is described, ready to run.
 - `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` prints nothing.
 
