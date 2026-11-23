@@ -66,7 +66,18 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as written: owner `plugin_shelf.py`, files as listed. Where the plan is silent, fixed here so later phases can build on it:
+
+- **The first set's ids** (phase 9 uses them): `board`, `colours`, `icons`, `data-table`, `pictures`, `qr-codes`, `timer`, `notepad`, `timeline`, as `plugin_shelf.FIRST_SET`.
+- **An action's field** in `plugin.json`: `{"type": "text", "longest": 1..4000}`, `{"type": "number"}`, `{"type": "yes_no"}`, `{"type": "one_of", "of": [...]}`, `{"type": "list", "of": <one of the four>, "most": 1..100}`, each with `"optional": true` allowed. Unknown keys in `reach` or in a field are refused; other unknown top-level keys (a `maker`, say) are ignored.
+- **A host** in `reach.network` is a bare host name or `https://host`; an IP address, a port, a path, `localhost` or a one-word name is refused.
+- **The Owner's choice per action**: `allowed`, `asks_first`, `not_allowed`.
+- **The data table** `plugin_data` (plugin, Workspace, key, value as JSON) is made by the shelf's store step, because remove-with-data is this phase's check; phase 3 owns its caps and its reading and writing.
+- **The sheet's facts carry a fingerprint** of the files; install refuses when the folder changed since the Owner looked. The manifest is read again from the copied files, never from the source.
+- **Hard links** are refused like links (a hard-linked file could carry a file from outside the folder).
+- **An update that adds a host** turns its actions set to Allowed back to Asks first.
+- **Doors** read a Workspace's folder only by `workspace_id` and a path inside it; no door takes an absolute folder. The first set is installed by the list door, once per id, never after a removal; a first-set plugin found broken is skipped and noted as a problem.
+- The first set's own updates: not in this phase (nothing updates by itself).
 
 ## Report
 
