@@ -5,14 +5,25 @@ held is kept. A version is the file as it was at that moment. Versions live in t
 never in the Workspace's folder, so they do not show up among the Owner's files.
 
 Only text files of a size the screen can show are kept, and only the last few of each.
+
+The wall (ledger, 23 November 2026): before an Agent's terminal command runs in a Workspace's folder,
+`keep_unsaved` keeps every text file there that is not in the folder's last save or changed since it,
+as the folder's history tells (`history.py`). Whatever the command then does, by any spelling, the
+Owner can bring the text back. A folder the history ignores whole (`node_modules`, `build/`) is not
+kept; a file it ignores is. It stops at a budget of files and of CPU time, and says so.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
+import time
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+
+from . import history as _history
 
 MOST_VERSIONS = 20
 MOST_BYTES = 300_000
@@ -54,6 +65,83 @@ def keep(root: Path, workspace_id: int, folder: str, whole_path: str, *, now: da
     for old in _kept(shelf)[:-MOST_VERSIONS]:
         old.unlink(missing_ok=True)
     return True
+
+
+MOST_FILES_LOOKED = 2000
+"""The most files the wall looks at before one command."""
+MOST_CPU_SECONDS = 0.5
+"""The most CPU time of this program the wall spends before one command."""
+_NEVER = (".git", ".worktrees")
+"""Never kept: the history itself, and the workers' copies."""
+
+
+class BudgetEnded(Exception):
+    """The wall stopped at its budget: some files were not looked at. Only its name is noted."""
+
+
+@dataclass(frozen=True)
+class Kept:
+    """What the wall did before one command."""
+
+    kept: int          # versions kept now
+    looked: int        # files looked at
+    ended_early: bool  # the budget ended before every file was looked at
+
+
+def _status(folder: str) -> list[str] | None:
+    """The files of the folder not in its last save or changed since it, by the history: changed and new
+    ones first, then those it ignores; never a folder it ignores whole. None when the folder has no
+    history kept by itself, or one `history.py` will not use: every file then counts."""
+    try:
+        whole = _history._folder(folder)
+        if not _history._kept(whole):
+            return None
+        listed = _history._text(_history._run(
+            whole, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--", "."))
+    except Exception:
+        return None
+    changed, ignored, parts, at = [], [], listed.split("\0"), 0
+    while at < len(parts):
+        entry = parts[at]
+        at += 1
+        if len(entry) < 4:
+            continue
+        code, path = entry[:2], entry[3:]
+        if "R" in code or "C" in code:
+            at += 1  # the name it had before
+        if path.endswith("/") or "D" in code:
+            continue
+        (ignored if code == "!!" else changed).append(path)
+    return changed + ignored
+
+
+def _every_file(folder: str):
+    for where, folders, names in os.walk(folder, followlinks=False):
+        if os.path.samefile(where, folder):
+            folders[:] = [name for name in folders if name not in _NEVER]
+        for name in sorted(names):
+            yield os.path.relpath(os.path.join(where, name), folder).replace("\\", "/")
+
+
+def keep_unsaved(root: Path, workspace_id: int, folder: str) -> Kept:
+    """The wall: keep a version of every text file of the folder that is not in its last save or changed
+    since it, before a command runs. A file whose newest version holds the same bytes is not kept again.
+    Stops after `MOST_FILES_LOOKED` files or `MOST_CPU_SECONDS` of CPU time (`ended_early`)."""
+    started = time.process_time()
+    listed = _status(folder)
+    names = iter(listed) if listed is not None else _every_file(folder)
+    kept = looked = 0
+    for name in names:
+        if name.split("/", 1)[0] in _NEVER:
+            continue
+        if looked >= MOST_FILES_LOOKED or time.process_time() - started > MOST_CPU_SECONDS:
+            return Kept(kept=kept, looked=looked, ended_early=True)
+        looked += 1
+        try:
+            kept += keep(root, workspace_id, folder, os.path.join(folder, name))
+        except OSError:
+            continue
+    return Kept(kept=kept, looked=looked, ended_early=False)
 
 
 def _when(name: str) -> str:

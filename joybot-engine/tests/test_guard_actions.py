@@ -124,9 +124,14 @@ def test_an_install_works_outside_any_workspace_too(root, monkeypatch):
 
 # ── deleting ─────────────────────────────────────────────────────────────────
 
+NO_VERSION_HOLDS = b"never saved \xff\xfe"
+"""What a file no version can hold holds (not text). Since the wall (ledger, 23 November 2026) a
+never-saved text file is kept before every command, so it can be brought back and its delete does
+not ask: the tests of the delete card use a file like this one (brief 085)."""
+
 
 def test_deleting_a_file_never_saved_raises_a_card_naming_it(at_work, root):
-    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+    (at_work / "draft.txt").write_bytes(NO_VERSION_HOLDS)
 
     answer = run("rm draft.txt")
 
@@ -135,6 +140,14 @@ def test_deleting_a_file_never_saved_raises_a_card_naming_it(at_work, root):
     [request] = requests(root, waiting=True)
     assert (request.kind, request.summary) == ("delete", "Delete 1 file in MenyaAI")
     assert "draft.txt" in request.detail["body"]
+
+
+def test_the_wall_a_never_saved_text_file_is_kept_so_its_plain_delete_does_not_ask(at_work, root):
+    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+
+    assert run("rm draft.txt") is None
+    assert shelf("draft.txt") == "never saved"
+    assert requests(root, waiting=True) == []
 
 
 def test_deleting_a_saved_unchanged_file_does_not_ask_and_it_comes_back_from_the_last_save(at_work, root):
@@ -195,7 +208,7 @@ def test_where_nobody_can_answer_each_new_kind_is_refused_in_its_own_words_and_k
         monkeypatch.setattr(guard.teams, "worker_copy", lambda store, task: None)
     else:
         monkeypatch.setattr(guard, nobody, lambda: True)
-    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+    (at_work / "draft.txt").write_bytes(NO_VERSION_HOLDS)
 
     installing = run("winget install Git.Git", "t1")
     deleting = run("rm draft.txt", "t2")
@@ -308,7 +321,7 @@ def test_a_command_that_also_sends_names_the_send_on_the_same_card(at_work, root
 
 
 def test_a_delete_outside_the_folder_is_named_on_the_same_card(at_work, root, tmp_path):
-    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+    (at_work / "draft.txt").write_bytes(NO_VERSION_HOLDS)
     elsewhere = tmp_path / "elsewhere.txt"
     elsewhere.write_text("x", encoding="utf-8")
 
@@ -390,3 +403,82 @@ def test_recheck_a_command_with_no_delete_or_install_word_is_free_however_it_is_
 
 def test_recheck_a_run_now_command_asks_as_an_install(at_work):
     assert run("npx -y some-package")["message"].split("\n")[1] == "Install a program for you"
+
+
+# ── the wall: versions before every terminal step in a Workspace's folder (ledger, 23 November 2026) ──
+
+
+versions = part("versions")
+
+
+def shelf(path: str) -> str | None:
+    found = versions.listed(guard._folder(), 1, path)
+    return versions.read(guard._folder(), 1, path, found[0]["id"])["text"] if found else None
+
+
+def run_for_real(command: str, folder: Path) -> None:
+    subprocess.run(["bash", "-c", command], cwd=folder, check=True, capture_output=True, stdin=subprocess.DEVNULL)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the commands are a Unix shell's; the wall itself is the same")
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"{sys.executable} -c \"import os; os.remove('draft.txt')\"",
+        "a=r; b=m; $a$b draft.txt",
+        "echo cm0gZHJhZnQudHh0 | base64 -d | sh",
+    ],
+    ids=["python-c", "variable", "base64-pipe"],
+)
+def test_the_wall_a_never_saved_text_file_removed_by_any_spelling_is_on_the_shelf(at_work, command):
+    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+
+    answer = run(command)
+    if answer is None:
+        run_for_real(command, at_work)
+
+    assert shelf("draft.txt") == "never saved"
+    if answer is None:
+        assert not (at_work / "draft.txt").exists()
+
+
+def test_the_wall_runs_for_a_command_typed_into_a_running_shell(at_work):
+    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+
+    guard.before_tool(tool_name="process_manage", args={"action": "submit", "data": "ls"}, tool_call_id="t1", session_id="s1")
+
+    assert shelf("draft.txt") == "never saved"
+
+
+def test_the_wall_does_not_run_in_a_workers_copy_or_outside_every_workspace(at_work, monkeypatch, tmp_path):
+    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(elsewhere))
+    run("ls")
+    assert shelf("draft.txt") is None
+
+    copy = at_work / ".worktrees" / "teta"
+    copy.mkdir(parents=True)
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(copy))
+    run("ls")
+    assert shelf("draft.txt") is None
+
+
+def test_the_wall_never_stops_the_call_and_what_fails_is_noted(at_work, root, monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise OSError("the disk is full")
+
+    monkeypatch.setattr(guard.version_rules, "keep_unsaved", broken)
+
+    assert run("ls") is None
+    assert any(line["error"] == "OSError" for line in problems(root))
+
+
+def test_the_wall_says_when_its_budget_ended_early(at_work, root, monkeypatch):
+    for n in range(5):
+        (at_work / f"d{n}.txt").write_text(str(n), encoding="utf-8")
+    monkeypatch.setattr(versions, "MOST_FILES_LOOKED", 2)
+
+    assert run("ls") is None
+    assert any(line["error"] == "BudgetEnded" for line in problems(root))

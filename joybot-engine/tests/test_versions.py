@@ -109,3 +109,106 @@ def test_stars_are_added_and_taken_away_and_read_back_from_what_the_store_keeps(
 def test_a_star_is_for_a_file_of_the_folder_and_is_on_or_off(path, on):
     with pytest.raises(ValueError):
         versions.starred([], path, on)
+
+
+# ── the wall: every unsaved text file kept before a command (ledger, 23 November 2026, brief 085) ──
+
+
+def git(folder, *args):
+    import subprocess
+
+    subprocess.run(["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                   check=True, capture_output=True, stdin=subprocess.DEVNULL)
+
+
+@pytest.fixture
+def saved(cakes):
+    """Kigali Cakes with a history whose last save holds `site/index.html`, plus files never saved."""
+    (cakes / ".gitignore").write_text("*.log\nbuild/\n", encoding="utf-8")
+    git(cakes, "init", "-q")
+    git(cakes, "add", "-A")
+    git(cakes, "commit", "-q", "-m", "first")
+    (cakes / "draft.txt").write_text("never saved", encoding="utf-8")
+    (cakes / "site" / "new.html").write_text("new page", encoding="utf-8")
+    (cakes / "today.log").write_text("ignored, never saved", encoding="utf-8")
+    (cakes / "build").mkdir()
+    (cakes / "build" / "out.js").write_text("built", encoding="utf-8")
+    (cakes / "photo.png").write_bytes(b"\x89PNG\r\n\x1a\n\xff\xfe")
+    return cakes
+
+
+def shelf(root, path):
+    found = versions.listed(root, 4, path)
+    return versions.read(root, 4, path, found[0]["id"])["text"] if found else None
+
+
+def test_the_wall_keeps_every_text_file_not_in_the_last_save(root, saved):
+    done = versions.keep_unsaved(root, 4, str(saved))
+
+    assert shelf(root, "draft.txt") == "never saved"
+    assert shelf(root, "site/new.html") == "new page"
+    assert shelf(root, "today.log") == "ignored, never saved"
+    assert done.ended_early is False
+
+
+def test_the_wall_keeps_a_file_changed_since_the_last_save_and_not_one_unchanged(root, saved):
+    versions.keep_unsaved(root, 4, str(saved))
+    assert shelf(root, "site/index.html") is None
+
+    (saved / "site" / "index.html").write_text("changed", encoding="utf-8")
+    versions.keep_unsaved(root, 4, str(saved))
+
+    assert shelf(root, "site/index.html") == "changed"
+
+
+def test_the_wall_keeps_no_ignored_folder_no_file_that_is_not_text_and_nothing_of_the_history(root, saved):
+    versions.keep_unsaved(root, 4, str(saved))
+
+    assert shelf(root, "build/out.js") is None
+    assert versions.listed(root, 4, "photo.png") == []
+    assert not any("/.git/" in str(path).replace("\\", "/") for path in (root / "versions").rglob("*"))
+
+
+def test_the_wall_keeps_nothing_twice_when_the_files_hold_what_their_newest_version_holds(root, saved):
+    versions.keep_unsaved(root, 4, str(saved))
+    again = versions.keep_unsaved(root, 4, str(saved))
+
+    assert again.kept == 0
+    assert len(versions.listed(root, 4, "draft.txt")) == 1
+
+
+def test_without_a_history_the_wall_keeps_every_text_file(root, cakes):
+    (cakes / "draft.txt").write_text("never saved", encoding="utf-8")
+
+    versions.keep_unsaved(root, 4, str(cakes))
+
+    assert shelf(root, "draft.txt") == "never saved"
+    assert shelf(root, "site/index.html") == "one"
+
+
+def test_the_wall_never_keeps_a_workers_copy(root, cakes):
+    copy = cakes / ".worktrees" / "teta"
+    copy.mkdir(parents=True)
+    (copy / "work.txt").write_text("the worker's", encoding="utf-8")
+
+    versions.keep_unsaved(root, 4, str(cakes))
+
+    assert versions.listed(root, 4, ".worktrees/teta/work.txt") == []
+
+
+def test_the_wall_stops_at_its_budget_of_files_and_says_so(root, cakes, monkeypatch):
+    for n in range(10):
+        (cakes / f"d{n}.txt").write_text(str(n), encoding="utf-8")
+    monkeypatch.setattr(versions, "MOST_FILES_LOOKED", 3)
+
+    done = versions.keep_unsaved(root, 4, str(cakes))
+
+    assert done.ended_early is True and done.looked == 3
+
+
+def test_the_wall_stops_at_its_budget_of_cpu_time_and_says_so(root, cakes, monkeypatch):
+    for n in range(10):
+        (cakes / f"d{n}.txt").write_text(str(n), encoding="utf-8")
+    monkeypatch.setattr(versions, "MOST_CPU_SECONDS", 0.0)
+
+    assert versions.keep_unsaved(root, 4, str(cakes)).ended_early is True

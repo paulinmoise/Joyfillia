@@ -1154,6 +1154,19 @@ def lost(
 # ── the check the guard runs ─────────────────────────────────────────────────
 
 
+def working_folder(hook: Mapping[str, Any]) -> str | None:
+    """The whole path of the folder a terminal step starts in: the terminal's own, or the `workdir` it
+    is given. None when it cannot be told."""
+    try:
+        base = folder_rules.hermes_base(str(hook.get("task_id") or ""))
+    except Exception:
+        return None
+    args = hook.get("args")
+    workdir = args.get("workdir") if isinstance(args, Mapping) and hook.get("tool_name") == "terminal" else None
+    here = _place(workdir, base) if isinstance(workdir, str) and workdir.strip() else base
+    return os.path.realpath(here) if here else None
+
+
 def _base(call: Call) -> str | None:
     try:
         return folder_rules.hermes_base(str(call.hook.get("task_id") or ""))

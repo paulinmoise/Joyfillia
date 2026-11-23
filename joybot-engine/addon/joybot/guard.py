@@ -754,6 +754,34 @@ def _keep_versions(kwargs: dict[str, Any], books: Books | None) -> None:
         _note("keep an earlier version", error)
 
 
+def _keep_unsaved(kwargs: dict[str, Any], books: Books | None) -> None:
+    """The wall (ledger, 23 November 2026): before a terminal command, or one typed into a running
+    program, whose working folder is in a Workspace's folder and not in a worker's copy, keep every text
+    file there that is not in the last save or changed since it (`versions.keep_unsaved`). Never stops
+    the call: what fails, and a budget that ended early, are noted."""
+    tool_name, args = actions._typed(kwargs.get("tool_name"), kwargs.get("args"))
+    if tool_name != "terminal" or books is None:
+        return
+    try:
+        here = actions.working_folder(kwargs)
+        if not here:
+            return
+        copy = teams.worker_copy(books.store, _task())
+        if copy and folder_rules.inside(here, os.path.realpath(copy)):
+            return
+        holding = [(space.id, os.path.realpath(space.folder)) for space in books.store.workspaces()
+                   if space.folder and folder_rules.inside(here, os.path.realpath(space.folder))]
+        if not holding:
+            return
+        ident, folder = max(holding, key=lambda found: len(found[1]))
+        if not actions._outside_copies(here, folder):
+            return
+        if version_rules.keep_unsaved(_folder(), ident, folder).ended_early:
+            _note("keep versions before a command", version_rules.BudgetEnded())
+    except Exception as error:
+        _note("keep versions before a command", error)
+
+
 def before_tool(**kwargs: Any) -> dict | None:
     """Before every tool call (`pre_tool_call`): see `_before_tool`. A call refused here never runs,
     so the wall forgets it: it is not left counted as a worker's call still running."""
@@ -946,6 +974,7 @@ def _before_tool(**kwargs: Any) -> dict | None:
             return {"action": "block", "message": COULD_NOT_CHECK}
         send = classify(tool_name, kwargs.get("args"))
         _keep_versions(kwargs, books)
+        _keep_unsaved(kwargs, books)
         outside = _outside_workspace(kwargs, books)
         if outside is not None and outside.notes:
             return {"action": "block", "message": outside.refusal()}  # never asked, never listed (stage 4, phase 2)
