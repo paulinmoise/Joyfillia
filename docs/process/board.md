@@ -140,6 +140,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 125 | [A plugin in a tab (stage 6, phase 5a)](briefs/125-stage-6-the-tab-and-the-box.md) | Opus 5.5, medium | cloud | (starting) | running | the checks in the brief, on Windows; a review by another model; the real app | | |
 | 126 | [Agents and the guard (stage 6, phase 4)](briefs/126-stage-6-agents-and-the-guard.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, on Windows; a review by another model | | |
 | 127 | [Review of 125](briefs/127-review-of-125.md) | Opus 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
+| 128 | [Review of 126](briefs/128-review-of-126.md) | Sonnet 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
 
 ## Scheduled jobs
 
