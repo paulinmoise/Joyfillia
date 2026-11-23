@@ -390,6 +390,8 @@ Ruling (made for the Owner, 23 November 2026): the key check before anything is 
 
 Ruling (made for the Owner, 23 November 2026): when a plugin is updated, a changed action takes the stricter of its new starting choice and the Owner's choice before the update; an update never makes an action more permissive than he left it. This corrects one sentence of stage 6's corrected plan (a changed action "goes back to its starting choice"), which would have turned Not allowed into Allowed for a plugin that reaches nothing (brief 048). Cost if wrong: after an update the Owner allows an action again by hand.
 
+Ruling (made for the Owner, 23 November 2026): the guard judges a delete or an install exactly only in a command it understands whole (plain commands joined in a row). A command it does not fully understand (a block, a script handed to a shell, a nested shell, a substitution) that names a delete or an install anywhere in its text asks the Owner, saying it could not tell which files (stage 5, phase 3, brief 058). Two reviews in a row found new spellings that slipped past a reader that tried to follow every form. Rejected: adding each new form to the reader. Cost if wrong: more cards for unusual commands; never a silent delete.
+
 ## Open
 
 - Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.

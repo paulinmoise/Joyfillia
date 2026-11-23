@@ -300,3 +300,16 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** brief 040 builds the copy and its hold, not a list.
 - **Fix:** copies in Save and share, with their size and age. Owner: the orchestrator. Revisit: with stage 3's rest.
 - **Spot it early:** a Workspace's `.worktrees` folder that keeps growing.
+## Work that was never saved can be lost without a card in three ways (re-check of review 066)
+
+- **Symptom:** none seen. An Agent's command that overwrites or empties a file that was never saved, or `git checkout .`, `git reset --hard`, `git stash -u`, loses the Owner's unsaved work; the guard's delete rule does not see them. A delete of the whole disk outside any Workspace gets no card either.
+- **Cause:** stage 5's phase 3 holds deletes and installs; "loses unsaved work" is wider than "deletes".
+- **Fix:** a job of its own: the same card for a command that would overwrite a file changed since the last save, and for the git commands that throw work away. Owner: the orchestrator. Revisit: before stage 5's last phase.
+- **Spot it early:** a file whose content went back to an older state with no card on Approvals.
+
+## A Session on its own copy is no longer held after its conversation is compressed (brief 040)
+
+- **Symptom:** none seen. When the engine compresses a long conversation it gives the Session a new id and does not tell the add-on; the Session is then not held to its copy and the strip may lose it.
+- **Cause:** the binding is kept by Session id.
+- **Fix:** read the engine's record of which Session continued which, and carry the binding over. Owner: the orchestrator. Revisit: before 040 is called done on the real app.
+- **Spot it early:** a long Session on a copy whose "Merge" strip disappears.
