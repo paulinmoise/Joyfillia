@@ -233,11 +233,13 @@ def test_a_png_header_followed_by_a_key_is_caught(tmp_path):
     assert key not in everything_said(packed)
 
 
-def test_a_whole_png_passes_and_one_with_anything_after_its_end_is_refused(tmp_path):
+def test_a_png_with_bytes_after_its_end_passes_and_those_bytes_are_searched(tmp_path):
+    # ruling of 23 November 2026 (084): trailing bytes no longer refuse a picture, they are searched
     write(tmp_path, "good.png", a_png())
+    write(tmp_path, "padded.png", a_png() + b"more" + b"\0" * 64)
     assert scan.pack(tmp_path).findings == ()
-    write(tmp_path, "bad.png", a_png() + b"more")
-    assert {(f.path, f.kind) for f in scan.pack(tmp_path).findings} == {("bad.png", "unreadable")}
+    write(tmp_path, "bad.png", a_png() + a_key().encode())
+    assert {(f.path, f.kind) for f in scan.pack(tmp_path).findings} == {("bad.png", "key")}
 
 
 def test_a_key_in_a_png_compressed_chunk_is_found(tmp_path):
@@ -256,9 +258,12 @@ def test_whole_jpeg_and_gif_pass(tmp_path):
     assert scan.pack(tmp_path).findings == ()
 
 
-def test_a_jpeg_with_anything_after_its_end_is_refused(tmp_path):
+def test_a_jpeg_with_bytes_after_its_end_passes_and_those_bytes_are_searched(tmp_path):
+    # ruling of 23 November 2026 (084): trailing bytes no longer refuse a picture, they are searched
     write(tmp_path, "a.jpg", a_jpeg() + b"PK\x03\x04hidden")
-    assert {f.kind for f in scan.pack(tmp_path).findings} == {"unreadable"}
+    assert scan.pack(tmp_path).findings == ()
+    write(tmp_path, "a.jpg", a_jpeg() + b"\0\0" + a_key().encode())
+    assert {f.kind for f in scan.pack(tmp_path).findings} == {"key"}
 
 
 def test_a_zip_holding_an_env_file_is_caught(tmp_path):
@@ -487,6 +492,7 @@ def test_no_finding_and_no_log_line_holds_a_value(tmp_path, caplog):
     write(tmp_path, "c.js", f"var q = '{planted[4]}';\n// {vault_value}\n")
     write(tmp_path, "d.zip", a_zip({"e.txt": planted[0]}))
     write(tmp_path, "f.png", b"\x89PNG\r\n\x1a\n" + planted[2].encode())
+    write(tmp_path, "g.bin", b"\0\1" + planted[0].encode())  # ruling of 23 November 2026 (084): of no named kind
     packed = scan.pack(tmp_path, vault_match=vault_of(vault_value))
     assert kinds(packed) >= {"key", "jwt", "sign-in", "named", "env-file", "random", "vault", "unreadable"}
     said = everything_said(packed) + caplog.text
@@ -678,10 +684,10 @@ def test_a_pdf_stream_is_opened_whatever_stands_in_its_dictionary(tmp_path):
         a_pdf_with(b"/Length 999 /Filter /FlateDecode", zlib.compress(b"hello")),  # a length that is not the stream's
     ],
 )
-def test_a_pdf_stream_that_cannot_be_read_to_its_end_is_refused(tmp_path, pdf):
+def test_a_pdf_stream_that_cannot_be_read_to_its_end_is_searched_raw_and_the_pdf_passes(tmp_path, pdf):
+    # ruling of 23 November 2026 (084): a stream that cannot be opened is searched raw; a PDF is a named kind
     write(tmp_path, "a.pdf", pdf)
-    packed = scan.pack(tmp_path)
-    assert {f.kind for f in packed.findings} == {"unreadable"} and packed.data is None
+    assert scan.pack(tmp_path).findings == ()
 
 
 def test_the_reviewers_repeated_word_is_checked_in_under_a_second():
@@ -767,11 +773,12 @@ def test_a_chosen_name_with_a_colon_is_refused_even_when_the_file_is_there(tmp_p
         scan.pack(tmp_path, ["notes.txt:hidden"])
 
 
-def test_a_png_with_a_chunk_joyfillia_does_not_know_is_refused(tmp_path):
-    key = a_key()
-    write(tmp_path, "a.png", a_png([chunk(b"prVt", zlib.compress(key.encode()))]))
-    packed = scan.pack(tmp_path)
-    assert {f.kind for f in packed.findings} == {"unreadable"}
+def test_a_png_chunk_joyfillia_does_not_know_is_searched_and_does_not_refuse(tmp_path):
+    # ruling of 23 November 2026 (084): unknown chunks no longer refuse a picture, they are searched
+    write(tmp_path, "a.png", a_png([chunk(b"prVt", b"nothing here")]))
+    assert scan.pack(tmp_path).findings == ()
+    write(tmp_path, "a.png", a_png([chunk(b"prVt", a_key().encode())]))
+    assert {f.kind for f in scan.pack(tmp_path).findings} == {"key"}
 
 
 def test_a_key_in_an_animated_pngs_frame_is_found(tmp_path):
@@ -782,17 +789,18 @@ def test_a_key_in_an_animated_pngs_frame_is_found(tmp_path):
     assert "key" in kinds(packed) and key not in everything_said(packed)
 
 
-def test_a_zip_with_bytes_its_list_does_not_name_is_refused(tmp_path):
+def test_bytes_a_zips_list_does_not_name_are_searched(tmp_path):
+    # ruling of 23 November 2026 (084): the archive's own bytes are searched, not refused
     archive = a_zip({"a.txt": "hi"})
     start = archive.index(b"PK\x01\x02")
-    hidden = zlib.compress(a_key().encode())
+    hidden = a_key().encode()
     patched = archive[:start] + hidden + archive[start:]
     # move the list's place on by the bytes put in, so the zip still opens
     end = patched.rindex(b"PK\x05\x06")
     offset = struct.unpack("<I", patched[end + 16:end + 20])[0] + len(hidden)
     patched = patched[:end + 16] + struct.pack("<I", offset) + patched[end + 20:]
     write(tmp_path, "a.zip", patched)
-    assert {f.kind for f in scan.pack(tmp_path).findings} == {"unreadable"}
+    assert {(f.inside, f.kind) for f in scan.pack(tmp_path).findings} == {("", "key")}
 
 
 def test_a_chosen_name_given_alone_is_one_name(tmp_path):
@@ -841,60 +849,79 @@ def test_an_ascii_only_pdf_has_its_streams_opened(tmp_path):
     assert key not in everything_said(packed)
 
 
-def test_a_file_named_like_a_pdf_or_a_picture_that_is_not_one_is_refused(tmp_path):
+def test_a_files_kind_is_told_by_its_bytes_not_its_name(tmp_path):
+    # ruling of 23 November 2026 (084): every file is searched whatever it says it is; its kind is its bytes
     write(tmp_path, "a.pdf", "just words\n")
     write(tmp_path, "b.png", "just words\n")
     write(tmp_path, "c.jpg", a_png())
+    assert scan.pack(tmp_path).findings == ()
+    write(tmp_path, "d.png", b"MZ\x90\x00" + bytes(range(256)))
+    assert {(f.path, f.kind) for f in scan.pack(tmp_path).findings} == {("d.png", "unreadable")}
+
+
+def test_a_pdf_name_written_with_hash_is_read_as_a_reader_reads_it(tmp_path):
+    # ruling of 23 November 2026 (084): a name written with # is decoded and the stream opened, not refused
+    key = a_key()
+    write(tmp_path, "a.pdf", a_pdf_with(b"/Fi#6Cter /Fl#61teDecode", zlib.compress(key.encode())))
     packed = scan.pack(tmp_path)
-    assert {(f.path, f.kind) for f in packed.findings} == {("a.pdf", "unreadable"), ("b.png", "unreadable"), ("c.jpg", "unreadable")}
+    assert {(f.kind, bool(f.inside)) for f in packed.findings} == {("key", True)}
+    assert key not in everything_said(packed)
 
 
 @pytest.mark.parametrize(
     "dictionary",
     [
-        b"/Fi#6Cter /FlateDecode",  # a name written with #, which a reader decodes
-        b"/Filter /FlateDecode /DecodeParms << /Pre#64ictor 12 >>",  # # in an inner dictionary
         b"/Filter /RunLengthDecode",  # a filter Joyfillia does not open
         b"/Filter /JPXDecode",
         b"/Filter /Crypt",
+        b"/Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 8 >>",
         b"/Filter [ /FlateDecode",  # a dictionary that does not read to its end
         b"/Filter",
         b"5 /Filter /FlateDecode",
         b"/Filter [ /FlateDecode 5 ]",
     ],
+    ids=["runlength", "jpx", "crypt", "ccitt", "open-array", "no-value", "stray-word", "word-in-array"],
 )
-def test_a_pdf_stream_dictionary_that_is_not_read_to_its_end_refuses_the_file(tmp_path, dictionary):
-    write(tmp_path, "a.pdf", a_pdf_with(dictionary, zlib.compress(a_key().encode())))
-    packed = scan.pack(tmp_path)
-    assert "unreadable" in kinds(packed) and packed.data is None
+def test_a_pdf_stream_joyfillia_cannot_open_is_searched_raw_and_does_not_refuse(tmp_path, dictionary):
+    # ruling of 23 November 2026 (084): searched raw, and the file passes: a PDF is a named kind
+    write(tmp_path, "a.pdf", a_pdf_with(dictionary, b"\x80\x01\x02 some coded bytes"))
+    assert scan.pack(tmp_path).findings == ()
+    write(tmp_path, "a.pdf", a_pdf_with(dictionary, b"\x80 " + a_key().encode()))
+    assert {f.kind for f in scan.pack(tmp_path).findings} == {"key"}
 
 
-def test_a_pdf_picture_stream_is_walked_to_its_end(tmp_path):
+def test_a_pdf_picture_stream_passes_and_bytes_after_it_are_searched(tmp_path):
+    # ruling of 23 November 2026 (084): a picture is searched, not walked to its end mark
     write(tmp_path, "a.pdf", a_pdf_with(b"/Filter /DCTDecode", a_jpeg()))
     assert scan.pack(tmp_path).findings == ()
     write(tmp_path, "a.pdf", a_pdf_with(b"/Filter /DCTDecode", a_jpeg() + b"more"))
-    assert "unreadable" in kinds(scan.pack(tmp_path))
+    assert scan.pack(tmp_path).findings == ()
+    write(tmp_path, "a.pdf", a_pdf_with(b"/Filter /DCTDecode", a_jpeg() + a_key().encode()))
+    assert {f.kind for f in scan.pack(tmp_path).findings} == {"key"}
 
 
-def test_a_picture_segment_joyfillia_does_not_know_refuses_it(tmp_path):
+def test_a_picture_part_joyfillia_does_not_know_does_not_refuse_it(tmp_path):
+    # ruling of 23 November 2026 (084): unknown segments, blocks and chunks are searched, not refused
     jpeg = a_jpeg()
     write(tmp_path, "a.jpg", jpeg[:2] + b"\xff\xc8\x00\x04ab" + jpeg[2:])  # a segment kind kept for later use
     gif = a_gif()
     write(tmp_path, "b.gif", gif[:19] + b"\x21\x77\x03abc\x00" + gif[19:])  # an extension of an unknown kind
     webp = b"WEBP" + b"ZZZZ" + struct.pack("<I", 4) + b"abcd"
     write(tmp_path, "c.webp", b"RIFF" + struct.pack("<I", len(webp)) + webp)
-    packed = scan.pack(tmp_path)
-    assert {(f.path, f.kind) for f in packed.findings} == {("a.jpg", "unreadable"), ("b.gif", "unreadable"), ("c.webp", "unreadable")}
+    assert scan.pack(tmp_path).findings == ()
+    write(tmp_path, "d.webp", b"RIFF" + struct.pack("<I", len(webp) + 120) + webp + b"ZZZZ" + a_key().encode())
+    assert {(f.path, f.kind) for f in scan.pack(tmp_path).findings} == {("d.webp", "key")}
 
 
-def test_a_second_compressed_stream_after_a_pngs_pixels_refuses_it(tmp_path):
+def test_a_second_compressed_stream_after_a_pngs_pixels_is_opened(tmp_path):
+    # ruling of 23 November 2026 (084): opened and searched, no longer refused
     rows = b"".join(b"\x00" + b"\x10\x20\x30" * 4 for _ in range(4))
     png = a_png()
     idat = png.index(b"IDAT") - 4
     end = png.index(b"IEND") - 4
     two = chunk(b"IDAT", zlib.compress(rows) + zlib.compress(a_key().encode()))
     write(tmp_path, "a.png", png[:idat] + two + png[end:])
-    assert {f.kind for f in scan.pack(tmp_path).findings} == {"unreadable"}
+    assert {(f.kind, f.inside) for f in scan.pack(tmp_path).findings} == {("key", "pixels")}
 
 
 @pytest.mark.parametrize("rule", ["jpeg-ff-run", "pdf-filter-array"])
@@ -919,9 +946,11 @@ def test_every_kind_that_refuses_is_named_in_the_modules_first_lines():
         assert f"`{kind}`" in head, kind
 
 
-def test_a_pdf_stream_dictionary_longer_than_any_real_one_refuses_the_file(tmp_path):
-    write(tmp_path, "a.pdf", a_pdf_with(b"/Filter /FlateDecode " + b"/A 1 " * (scan.MOST_DICTIONARY // 5 + 1), zlib.compress(b"hi")))
-    assert {f.kind for f in scan.pack(tmp_path).findings} == {"unreadable"}
+def test_a_long_pdf_stream_dictionary_is_read_and_its_stream_opened(tmp_path):
+    # ruling of 23 November 2026 (084): read, not refused for its length
+    key = a_key()
+    write(tmp_path, "a.pdf", a_pdf_with(b"/Filter /FlateDecode " + b"/A 1 " * 20_000, zlib.compress(key.encode())))
+    assert {(f.kind, bool(f.inside)) for f in scan.pack(tmp_path).findings} == {("key", True)}
 
 
 def test_a_pdf_stream_whose_last_byte_is_a_carriage_return_is_still_opened(tmp_path):
@@ -935,3 +964,293 @@ def test_a_pdf_stream_whose_last_byte_is_a_carriage_return_is_still_opened(tmp_p
     packed = scan.pack(tmp_path)
     assert [(f.kind, bool(f.inside)) for f in packed.findings if f.kind == "key"] == [("key", True)]
     assert "unreadable" not in kinds(packed)
+
+
+# --- After the ruling of 23 November 2026: the key check finds accidents (brief 084) -------------
+# Re-check 2 of brief 070, findings 1 to 5, and the ordinary files it found refused.
+
+
+@pytest.mark.parametrize("mark", [b"\xff\xfe", b"\xfe\xff"], ids=["le", "be"])
+def test_a_file_led_by_a_two_byte_mark_is_searched_as_plain_bytes_too(tmp_path, mark):
+    key = a_key().encode()
+    body = key + b"\n" * (2 - len(key) % 2)  # even, so the two-byte reading is whole
+    write(tmp_path, "a.txt", mark + body)
+    packed = scan.pack(tmp_path)
+    assert "key" in kinds(packed) and key.decode() not in everything_said(packed)
+
+
+@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
+@pytest.mark.parametrize("offset", [0, 1], ids=["even", "odd"])
+def test_a_key_in_two_byte_text_is_found_whatever_the_first_bytes_say(tmp_path, encoding, offset):
+    key = a_key()
+    write(tmp_path, "a.png", a_png() + b"\0" * offset + f"note {key}\n".encode(encoding))
+    write(tmp_path, "b.txt", b"\0" * offset + f"line\nkey {key}\n".encode(encoding))
+    found = {(f.path, f.kind) for f in scan.pack(tmp_path).findings}
+    assert {("a.png", "key"), ("b.txt", "key")} <= found
+
+
+def png_rows(rows: list[bytes], kind: int, bpp: int) -> bytes:
+    """Rows written with one of PNG's five filters, as a PDF predictor of 10 to 15 reads them."""
+    def paeth(a, b, c):
+        p = a + b - c
+        pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+        return a if pa <= pb and pa <= pc else b if pb <= pc else c
+
+    out, prior = b"", bytes(len(rows[0]))
+    for row in rows:
+        coded = bytearray()
+        for i, x in enumerate(row):
+            a = row[i - bpp] if i >= bpp else 0
+            b, c = prior[i], prior[i - bpp] if i >= bpp else 0
+            guess = (0, a, b, (a + b) // 2, paeth(a, b, c))[kind]
+            coded.append((x - guess) % 256)
+        out += bytes([kind]) + bytes(coded)
+        prior = row
+    return out
+
+
+def tiff_rows(rows: list[bytes], colors: int) -> bytes:
+    return b"".join(bytes((x - (row[i - colors] if i >= colors else 0)) % 256 for i, x in enumerate(row)) for row in rows)
+
+
+@pytest.mark.parametrize("kind", [0, 1, 2, 3, 4], ids=["none", "sub", "up", "average", "paeth"])
+def test_a_key_behind_a_png_predictor_in_a_pdf_stream_is_found(tmp_path, kind):
+    key = a_key().encode()
+    columns = 16
+    text = key + b" " * (-len(key) % columns)
+    rows = [text[i:i + columns] for i in range(0, len(text), columns)]
+    parms = b"/DecodeParms << /Predictor 15 /Colors 1 /BitsPerComponent 8 /Columns 16 >>"
+    write(tmp_path, "a.pdf", a_pdf_with(b"/Filter /FlateDecode " + parms, zlib.compress(png_rows(rows, kind, 1))))
+    packed = scan.pack(tmp_path)
+    assert {(f.kind, bool(f.inside)) for f in packed.findings} == {("key", True)}
+
+
+def test_a_key_behind_the_tiff_predictor_in_a_pdf_stream_is_found(tmp_path):
+    key = a_key().encode()
+    columns = 8  # 3 colours of 8 columns: rows of 24 bytes
+    text = key + b" " * (-len(key) % 24)
+    rows = [text[i:i + 24] for i in range(0, len(text), 24)]
+    parms = b"/DecodeParms [<< /Predictor 2 /Colors 3 /Columns 8 >>]"
+    write(tmp_path, "a.pdf", a_pdf_with(b"/Filter [/FlateDecode] " + parms, zlib.compress(tiff_rows(rows, 3))))
+    assert {(f.kind, bool(f.inside)) for f in scan.pack(tmp_path).findings} == {("key", True)}
+
+
+def test_a_zip_or_a_pdf_in_a_pdf_stream_is_opened_like_a_file(tmp_path):
+    key = a_key()
+    inner_zip = a_zip({"notes.txt": f"the key {key}"})
+    inner_pdf = a_pdf(f"BT ({key}) Tj ET".encode())
+    write(tmp_path, "a.pdf", a_pdf_with(b"/Type /EmbeddedFile /Filter /FlateDecode", zlib.compress(inner_zip)))
+    write(tmp_path, "b.pdf", a_pdf_with(b"/Type /EmbeddedFile", inner_zip))
+    write(tmp_path, "c.pdf", a_pdf_with(b"/Type /EmbeddedFile /Filter /FlateDecode", zlib.compress(inner_pdf)))
+    packed = scan.pack(tmp_path)
+    assert {f.path for f in packed.findings if f.kind == "key"} == {"a.pdf", "b.pdf", "c.pdf"}
+    assert "unreadable" not in kinds(packed) and key not in everything_said(packed)
+
+
+@pytest.mark.parametrize(
+    "dictionary",
+    [b"/Filter /ASCIIHexDecode /Filter /ASCII85Decode", b"/Filter /ASCII85Decode /Filter /ASCIIHexDecode"],
+    ids=["hex-first", "hex-last"],
+)
+def test_a_pdf_dictionary_with_a_key_written_twice_is_searched_under_each_reading(tmp_path, dictionary):
+    key = a_key()
+    write(tmp_path, "a.pdf", a_pdf_with(dictionary, key.encode().hex().encode() + b">"))
+    packed = scan.pack(tmp_path)
+    assert {(f.kind, bool(f.inside)) for f in packed.findings} == {("key", True)}
+
+
+def test_every_part_of_a_zip_its_list_does_not_open_is_searched_in_every_reading(tmp_path):
+    def utf16(text: str) -> bytes:
+        return text.encode("utf-16-le")
+
+    places = {}
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.comment = utf16(a_key())
+        member = zipfile.ZipInfo("a.txt")
+        member.extra = struct.pack("<HH", 0xCAFE, len(utf16(a_key()))) + utf16(a_key())
+        member.comment = utf16(a_key())
+        archive.writestr(member, "hi")
+    places["comment-extra"] = out.getvalue()
+    places["after-the-end"] = a_zip({"a.txt": "hi"}) + utf16(a_key())
+    for name, data in places.items():
+        write(tmp_path, f"{name}.zip", data)
+    packed = scan.pack(tmp_path)
+    assert {f.path for f in packed.findings if f.kind == "key"} == {f"{name}.zip" for name in places}
+
+
+# --- What passes: one list of named kinds -------------------------------------------------------
+
+
+def a_bmp() -> bytes:
+    pixels = b"\x00\x00\xff\x00"
+    return b"BM" + struct.pack("<IHHI", 54 + len(pixels), 0, 0, 54) + struct.pack(
+        "<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, len(pixels), 2835, 2835, 0, 0) + pixels
+
+
+def a_wav() -> bytes:
+    import wave
+
+    out = io.BytesIO()
+    with wave.open(out, "wb") as sound:
+        sound.setnchannels(1)
+        sound.setsampwidth(2)
+        sound.setframerate(8000)
+        sound.writeframes(b"\x00\x00\x01\x00" * 100)
+    return out.getvalue()
+
+
+def ordinary_files() -> dict[str, bytes]:
+    """Files Re-check 2 found refused that people make every day, made here from their layouts."""
+    box = lambda kind, body: struct.pack(">I", 8 + len(body)) + kind + body  # noqa: E731
+    font_tables = struct.pack(">HHHH", 1, 16, 0, 0) + b"head" + struct.pack(">III", 0, 28, 4) + b"\0\0\0\0"
+    return {
+        "prices.csv": "Name;Price\nCafé crème;3,50 €\nNaïve;2,00 €\n".encode("cp1252"),
+        "notes-zh.txt": "价格表\n第二行\n".encode("gbk"),
+        "notes-ja.txt": "価格のメモ\n".encode("shift_jis"),
+        "notes-ur.txt": "قیمتوں کی فہرست\n".encode("cp1256", "replace"),
+        "notes-utf16.txt": "﻿Windows notes\r\n".encode("utf-16-le"),
+        "photo.heic": box(b"ftyp", b"heic\0\0\0\0mif1heic") + box(b"meta", b"\0\0\0\0"),
+        "clip.mp4": box(b"ftyp", b"isom\0\0\2\0isomiso2mp41") + box(b"mdat", b"\0\1\2\3"),
+        "scan.tiff": b"II*\0\x08\0\0\0\0\0\0\0\0\0",
+        "scan-be.tif": b"MM\0*\0\0\0\x08\0\0\0\0\0\0",
+        "picture.bmp": a_bmp(),
+        "favicon.ico": struct.pack("<HHH", 0, 1, 1) + struct.pack("<BBBBHHII", 1, 1, 0, 0, 1, 32, len(a_png()), 22) + a_png(),
+        "font.woff": b"wOFF\0\1\0\0" + bytes(36),
+        "font.woff2": b"wOF2\0\1\0\0" + bytes(40),
+        "font.ttf": b"\0\1\0\0" + font_tables,
+        "font.otf": b"OTTO" + font_tables,
+        "song.mp3": b"ID3\x04\0\0\0\0\0\0" + b"\xff\xfb\x90\x64" + bytes(100),
+        "song-bare.mp3": b"\xff\xfb\x90\x64" + bytes(100),
+        "sound.wav": a_wav(),
+        "logo.svg": b'<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>\n',
+        "photo-padded.jpg": a_jpeg() + b"\0" * 512,
+        "motion.jpg": a_jpeg() + a_jpeg() + b"\0\1\2 gain map",
+        "apple.png": a_png([chunk(b"iDOT", bytes(28)), chunk(b"caNv", bytes(16)), chunk(b"vpAg", bytes(9))]),
+        "fax.pdf": a_pdf_with(b"/Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 8 >>", b"\x00\x01\xff\x80"),
+        "letters.gif": a_gif(),
+        "animated.webp": b"RIFF" + struct.pack("<I", 4 + 8 + 10) + b"WEBP" + b"VP8X" + struct.pack("<I", 10) + bytes(10),
+    }
+
+
+@pytest.mark.parametrize("name", list(ordinary_files()))
+def test_an_ordinary_file_of_a_named_kind_passes(tmp_path, name):
+    write(tmp_path, name, ordinary_files()[name])
+    packed = scan.pack(tmp_path)
+    assert packed.findings == () and packed.ok, name
+
+
+@pytest.mark.parametrize("name", [n for n in ordinary_files() if n != "logo.svg"])
+def test_a_key_in_an_ordinary_file_of_a_named_kind_is_found(tmp_path, name):
+    key = a_key()
+    write(tmp_path, name, ordinary_files()[name] + b"\n" + key.encode() + b"\n")
+    packed = scan.pack(tmp_path)
+    assert "key" in kinds(packed) and key not in everything_said(packed)
+
+
+def test_the_named_kinds_are_one_list_in_one_place():
+    named = {kind for kind, _ in scan.NAMED_KINDS}
+    assert {"text", "jpeg", "png", "gif", "webp", "bmp", "ico", "tiff", "heic", "svg", "pdf", "woff", "woff2",
+            "ttf", "otf", "mp3", "mp4", "wav", "zip"} <= named
+
+
+def test_an_office_document_with_binary_parts_passes(tmp_path):
+    write(tmp_path, "book.xlsx", a_zip({
+        "xl/workbook.xml": "<workbook/>",
+        "xl/printerSettings/printerSettings1.bin": b"\0\1\2\3" * 64,
+        "xl/media/image1.emf": b"\1\0\0\0" + bytes(36) + b" EMF" + bytes(64),
+    }))
+    assert scan.pack(tmp_path).findings == ()
+
+
+def test_a_zip_inside_a_zip_is_opened_deeper_than_three(tmp_path):
+    key = a_key()
+    data = a_zip({"a.txt": f"key {key}"})
+    for n in range(6):
+        data = a_zip({f"level{n}.zip": data})
+    write(tmp_path, "deep.zip", data)
+    packed = scan.pack(tmp_path)
+    assert {f.kind for f in packed.findings} == {"key"} and key not in everything_said(packed)
+
+
+def test_a_zip_that_holds_itself_is_refused_not_a_crash(tmp_path):
+    data = a_zip({"a.txt": "hi"})
+    for _ in range(scan.MOST_DEPTH + 2):
+        data = a_zip({"again.zip": data})
+    write(tmp_path, "quine.zip", data)
+    assert {f.kind for f in scan.pack(tmp_path).findings} == {"unreadable"}
+
+
+def test_a_locked_zip_member_refuses_the_archive(tmp_path):
+    archive = bytearray(a_zip({"a.txt": "hi"}))
+    archive[6] |= 1  # the local header's "locked" flag
+    central = archive.index(b"PK\x01\x02")
+    archive[central + 8] |= 1
+    write(tmp_path, "locked.zip", bytes(archive))
+    assert {f.kind for f in scan.pack(tmp_path).findings} == {"unreadable"}
+
+
+# --- Left out of the pack -----------------------------------------------------------------------
+
+
+def test_folder_litter_and_a_git_folder_are_left_out_and_named(tmp_path):
+    write(tmp_path, "index.html", "<p>hi</p>")
+    write(tmp_path, ".DS_Store", b"\0\0\0\1Bud1" + bytes(64))
+    write(tmp_path, "img/Thumbs.db", b"\xd0\xcf\x11\xe0" + bytes(64))
+    write(tmp_path, "img/desktop.ini", "[.ShellClassInfo]\n")
+    write(tmp_path, ".git/config", "[core]\n")
+    write(tmp_path, ".git/objects/ab/cdef", b"\x78\x01" + bytes(20))
+    packed = scan.pack(tmp_path)
+    assert packed.findings == () and packed.ok
+    assert sorted(packed.left_out) == [".DS_Store", ".git", "img/Thumbs.db", "img/desktop.ini"]
+    assert list(scan.unpacked(packed.data)) == ["index.html"]
+
+
+def test_what_is_left_out_holds_no_value_in_its_name(tmp_path):
+    key = a_key()
+    write(tmp_path, f"{key}/.DS_Store", b"\0\0\0\1Bud1")
+    packed = scan.pack(tmp_path)
+    assert len(packed.left_out) == 1 and key not in repr(packed.left_out)
+
+
+# --- Time ---------------------------------------------------------------------------------------
+
+
+def test_a_pdf_with_100_000_parts_is_searched_not_refused(tmp_path):
+    key = a_key()
+    objects = b"".join(b"%d 0 obj\n<< /Type /Thing /N %d >>\nendobj\n" % (n, n) for n in range(100_000))
+    streams = b"".join(
+        b"<< /Length %d /Filter /FlateDecode >>\nstream\n%s\nendstream\n" % (len(z), z)
+        for z in (zlib.compress(b"BT (page %d) Tj ET" % n) for n in range(40_000))
+    )
+    last = zlib.compress(f"BT ({key}) Tj ET".encode())
+    tail = b"<< /Filter /FlateDecode >>\nstream\n" + last + b"\nendstream\ntrailer\n<< >>\n%%EOF\n"
+    write(tmp_path, "big.pdf", b"%PDF-1.7\n" + objects + streams + tail)
+    packed = scan.pack(tmp_path)
+    assert {(f.kind, bool(f.inside)) for f in packed.findings} == {("key", True)}
+    assert cpu_seconds(lambda: scan.pack(tmp_path), 10) < 10
+
+
+def test_one_pattern_search_runs_on_pieces_so_a_key_across_a_piece_edge_is_found(tmp_path):
+    key = a_key()
+    for at in (scan.PIECE - 20, scan.PIECE - 1, scan.PIECE, 2 * scan.PIECE + 3):
+        write(tmp_path, f"at-{at}.txt", "x" * at + " " + key + "\n")
+    packed = scan.pack(tmp_path)
+    assert len([f for f in packed.findings if f.kind == "key"]) == 4
+
+
+def test_the_deadline_is_checked_inside_a_files_search(tmp_path, monkeypatch):
+    write(tmp_path, "a.txt", ("words " * 200_000) + "\n")
+    clock = iter(range(0, 10_000, 1))
+    monkeypatch.setattr(scan, "MOST_SECONDS", 3.0)
+    monkeypatch.setattr(scan.time, "monotonic", lambda: next(clock))
+    assert {f.kind for f in scan.pack(tmp_path).findings} == {"too-slow"}
+
+
+@pytest.mark.parametrize("rule", ["jpeg-ff-run", "pdf-filter-array"])
+def test_the_two_worst_inputs_grow_in_time_with_their_size_and_no_faster(tmp_path, rule):
+    write(tmp_path, "small.bin", worst(rule, 2_500_000))
+    small = cpu_seconds(lambda: scan.pack(tmp_path), 1)
+    write(tmp_path, "small.bin", worst(rule, 25_000_000))
+    large = cpu_seconds(lambda: scan.pack(tmp_path), 5)
+    assert large < 5 and large < 10 * small + 1, f"{rule}: {small:.2f} s, then {large:.2f} s"
