@@ -1680,3 +1680,11 @@ def tidy_answer(proposal_id: int, payload: dict = Body(...)) -> dict:
     with _store() as store, _refusals():
         _part("tidy").answer(store, proposal_id, given)
         return _tidy_now(store)
+
+
+# ── Phase 5, the Inbox's record (dashboard/inbox_api.py) ─────────────────────
+
+router.include_router(_part("dashboard.inbox_api").make_router(
+    store=_store, refusals=_refusals, now=lambda: _now(), board=lambda: _board(),
+    names=lambda opened: {member.agent_id: member.name for member in _staff(opened).all()},
+))

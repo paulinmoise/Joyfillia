@@ -462,6 +462,22 @@ _SCHEMA = (
         )
         """,
     ),
+    # The Inbox (stage 5): the notes of "For your info". What waits on the Owner is read from where it
+    # lives and kept nowhere here; a note is read when `read_at` is set, and is forgotten 30 days later.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS inbox_notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL,
+            line TEXT NOT NULL,
+            link TEXT NOT NULL DEFAULT '',
+            agent TEXT NOT NULL DEFAULT '',
+            made_at TEXT NOT NULL,
+            read_at TEXT
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS inbox_notes_by_time ON inbox_notes (read_at, made_at)",
+    ),
 )
 
 _COLUMNS = (
