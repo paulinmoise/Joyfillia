@@ -75,7 +75,20 @@ The plan's phase 5b is the approach; no departure from its owner (`plugins/`), f
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Built (5b):** the page at `/plugins` (`plugins/Shelf.tsx`): one glass row per plugin with name, maker, version, description, the reach chip ("Reaches nothing outside its box" / "Talks to a, b and N more"; files the Owner picks do not count), Open, Copy to change it, a "…" menu with Remove (asks: keep data / delete data / keep it), and an unfolding "What Agents may do" with the three-way choice per action. "Plugins are paused…" line and Open off while `pluginsPaused()`. Route in `plugin.tsx`, a bar title in `shell/Bar.tsx` (3 lines, new test beside the old), words in `i18n/en/plugins.ts`.
+- **Interface for 5a, 5c, 7 (`plugins/api.ts`, mine):** `pluginsApi.list / look / install / setChoice / copy / remove` (one per door); types `Plugin`, `Manifest`, `Looked` (the sheet's facts, `staged` token, `fingerprint`, `new`/`removed` reach, `changedActions`, `newActions`, `choices`), `Reach`, `Choice`; `cut(words, max)` and `MAX` (every word of a manifest goes through it: one line, no control or direction characters, a length); `why(error)` (the add-on's 422/404 sentence, cut). `usePlugins()` (`plugins/usePlugins.ts`) is the shared list query; `PluginsIcon` is the puzzle piece. 5c and 7 add no call of their own.
+- **Stubs 5a fills:** `openPlugin(id)` (does nothing) and `pluginsPaused()` (false). No channel carries the box's sandbox flag to the page yet, and adding one is outside my files. The page already acts on both.
+- **Strict reading:** a row the add-on gives that cannot be read whole is left out and counted ("N plugins could not be read…"), never shown half read; an unknown choice reads as "Not allowed". Text is only ever React text (a test feeds `<img onerror>` and `<script>`).
+- **Two questions:** it solves the page and the calls. The next change is easier: the shapes are read in one place, so a new door field is one edit; the hook and `cut` are shared, not copied.
+- **Checks (21 Nov 2026 session, `b25167bdf8`, Node 26.13.1 from nodejs.org in `/tmp`; `pnpm install --frozen-lockfile --ignore-scripts` 11 s):**
+  - `vitest run --project ui src/plugins/joybot` → `Test Files 125 passed (125)`, `Tests 1512 passed (1512)`. My 49 tests in 5 files; each failed first (no module / no route).
+  - `pnpm run typecheck` → no output (passed). `pnpm run lint` → `0 errors, 381 warnings` (none in my files; `eslint` on them prints nothing).
+  - Engine diff `git diff --stat v0.23.1 -- agent gateway …` → printed nothing.
+  - Against the real doors: a throwaway add-on test dumped `GET /plugins`, `/plugins/look`, `/install`, the choice and `copy` answers; every one read through `api.ts` with `unreadable` 0. The throwaway test is deleted.
+- **Files:** new `plugins/{Shelf,api,usePlugins,PluginsIcon}` with tests `Shelf.test.tsx`, `api.test.ts`, `register.test.ts`; `i18n/en/plugins.ts`; `shell/Bar.plugins.test.tsx`; changed `plugin.tsx`, `shell/Bar.tsx`. No add-on file, so `VERSION` is not raised.
+- **Not done:** the real-app picture beside JF-01 (no app here); the add-on suite (no add-on file changed; not run, so no comparison with `origin/main`); "Install from a link" and "Look for an update" (phase 7); the install sheet (5c). No test needs Windows.
+- **Surprising:** `pnpm install` refuses Node 24 (`engines` wants ≥26): I used a Node 26 in `/tmp`. The doors still rest on the app's sign-in alone (048's debt): install and set-choice must be gated by phases 3 to 6, not by this page's buttons.
+- **Branch:** `room/121-stage-6-the-plugins-page-builder-son-7wer`, code `b25167bdf8`.
 
 ## Verification
 
