@@ -414,3 +414,98 @@ def test_windows_a_real_brain_folder_named_in_capitals_is_the_notes(cakes):
     assert folder.notes_folder(str(cakes)).lower() == str(cakes / "brain").lower()
     assert notes(write("BRAIN\\x.md", cakes))
     assert notes(run("Set-Content BRAIN\\x.md hi", cakes))
+
+
+# ── after the review (brief 067) ───────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "inner",
+    ["brain/.joyfillia-notes", "BRAIN/.Joyfillia-Notes", "brain/.joyfillia-notes.", "Brain notes/.joyfillia-notes"],
+)
+def test_067_1_the_marker_is_refused_in_either_folder_even_beside_an_owner_s_own_brain(cakes, inner):
+    (cakes / "brain").mkdir()  # the Owner's own: free, but its marker is not
+
+    assert notes(write(inner, cakes)), inner
+    assert notes(run(f'touch "{inner}"', cakes)), inner
+    assert notes(run(f'rm "{inner}"', cakes)), inner
+
+
+def test_067_1_the_owner_s_own_brain_stays_free_but_for_the_marker(cakes):
+    (cakes / "brain").mkdir()
+
+    assert write("brain/mine.md", cakes) is None
+    assert run("rm brain/mine.md", cakes) is None
+
+
+def test_067_1_a_marker_in_brain_never_moves_the_notes_away_from_brain_notes(cakes):
+    """Joyfillia already writes `Brain notes` (marked). A marker appearing in the Owner's `brain` (by a
+    program the guard cannot see) does not make `brain` the notes, nor free `Brain notes`."""
+    (cakes / "brain").mkdir()
+    (cakes / "Brain notes").mkdir()
+    (cakes / "Brain notes" / ".joyfillia-notes").write_text("")
+    (cakes / "brain" / ".joyfillia-notes").write_text("")
+
+    assert folder.notes_folder(str(cakes)) == os.path.join(str(cakes), "Brain notes")
+    assert notes(write("Brain notes/Front page.md", cakes))
+    assert notes(run("rm -rf 'Brain notes'", cakes))
+
+
+def test_067_1_with_both_folders_marked_both_are_held(cakes):
+    for name in ("brain", "Brain notes"):
+        (cakes / name).mkdir()
+        (cakes / name / ".joyfillia-notes").write_text("")
+
+    assert notes(write("brain/x.md", cakes))
+    assert notes(write("Brain notes/x.md", cakes))
+
+
+@pytest.mark.parametrize("inner", ["?rain/a.md", "[b]rain/a.md", "*ain/a.md", "*rain*/a.md", "?????/a.md", "[a-c]rain"])
+def test_067_2_any_pattern_that_takes_brain_is_aimed_at_the_notes(cakes, inner):
+    assert folder.in_notes(os.path.join(str(cakes), inner), str(cakes)), inner
+    assert notes(run(f"echo x > {inner}", cakes)), inner
+
+
+@pytest.mark.parametrize("inner", ["?agents/skills/x", "[.]agents/skills/x", "*gents/skills/x", ".?ermes/skills/y", "*agents*/s?ills/x"])
+def test_067_2_any_pattern_that_takes_agents_or_hermes_is_aimed_at_the_skills(cakes, inner):
+    assert folder.in_skills(os.path.join(str(cakes), inner), str(cakes)), inner
+
+
+@pytest.mark.parametrize("command", ["rm -rf *", "rm -rf **", "chmod -R 644 *"])
+def test_067_2_a_bare_star_stays_free(cakes, command):
+    assert run(command, cakes) is None, command
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["cp -l brain/a.md hard", "cp --link brain/a.md hard", "cp -al brain kept", "ln brain/a.md hard", "link brain/a.md hard",
+     "mklink /H hard brain\\a.md", "fsutil hardlink create hard brain\\a.md",
+     "New-Item -ItemType HardLink -Path hard -Target brain\\a.md", "rsync -a --link-dest=brain site/ kept/"],
+)
+def test_067_3_a_hard_link_made_from_a_note_is_a_change_to_it(cakes, command):
+    assert notes(run(command, cakes)), command
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["cp -l .agents/skills/x/SKILL.md y", "fsutil hardlink create y .agents\\skills\\x\\SKILL.md", "ln .hermes/skills/x/SKILL.md y",
+     "New-Item -ItemType HardLink -Path y -Value .agents\\skills\\x\\SKILL.md"],
+)
+def test_067_3_a_hard_link_made_from_a_skill_is_asked_about(cakes, command):
+    assert skills(run(command, cakes)), command
+
+
+def test_067_3_an_ordinary_copy_out_of_the_notes_stays_free(cakes):
+    assert run("cp brain/a.md site/a.md", cakes) is None
+    assert run("cp -r brain site/kept", cakes) is None
+
+
+def test_067_4_in_a_worker_s_copy_the_notes_are_named_by_the_workspace(cakes, copy):
+    """The Workspace's notes are `Brain notes` (its own `brain` is the Owner's); the copy has no notes
+    of its own (they are kept out of the history), so its name is taken from the Workspace."""
+    (cakes / "brain").mkdir()
+
+    as_worker = held("write_file", {"path": "Brain notes/a.md", "content": "x"}, copy, workspace=cakes, held=str(copy))
+    assert notes(as_worker)
+    assert held("write_file", {"path": "brain/a.md", "content": "x"}, copy, workspace=cakes, held=str(copy)) is None
+    assert notes(held("write_file", {"path": "Brain notes/a.md", "content": "x"}, copy, workspace=cakes))
