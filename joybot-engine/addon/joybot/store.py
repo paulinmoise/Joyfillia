@@ -435,6 +435,56 @@ _SCHEMA = (
     # 15: a mark that a team was started with a Budget of its own (brief 027). It tells a Budget that
     # was kept and then garbled or lost, which holds the team's workers, from a Mission made before.
     (_NewColumn("missions", "has_budget", "INTEGER NOT NULL DEFAULT 0"),),
+    # Stage 6, phase 2 (brief 048): the shelf of plugins (plugin_shelf.py). The installed plugins, the
+    # Owner's choice per action, the record of every install, update and removal, and each plugin's
+    # data per Workspace, whose caps and doors are plugin_door.py's (phase 3).
+    (
+        """
+        CREATE TABLE IF NOT EXISTS plugins (
+            id TEXT PRIMARY KEY,
+            version TEXT NOT NULL,
+            maker TEXT NOT NULL,
+            came_from TEXT NOT NULL CHECK (came_from IN ('first_set', 'workspace', 'link')),
+            source TEXT NOT NULL,
+            workspace_id INTEGER,
+            commit_id TEXT NOT NULL DEFAULT '',
+            manifest TEXT NOT NULL,
+            installed_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS plugin_choices (
+            plugin_id TEXT NOT NULL,
+            action TEXT NOT NULL,
+            choice TEXT NOT NULL CHECK (choice IN ('allowed', 'asks_first', 'not_allowed')),
+            PRIMARY KEY (plugin_id, action)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS plugin_installs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            plugin_id TEXT NOT NULL,
+            version TEXT NOT NULL,
+            what TEXT NOT NULL CHECK (what IN ('install', 'update', 'remove')),
+            came_from TEXT NOT NULL,
+            source TEXT NOT NULL,
+            commit_id TEXT NOT NULL DEFAULT '',
+            at TEXT NOT NULL
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS plugin_installs_by_plugin ON plugin_installs (plugin_id, came_from)",
+        """
+        CREATE TABLE IF NOT EXISTS plugin_data (
+            plugin_id TEXT NOT NULL,
+            workspace_id INTEGER NOT NULL,
+            key TEXT NOT NULL,
+            value TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (plugin_id, workspace_id, key)
+        )
+        """,
+    ),
 )
 
 _COLUMNS = (

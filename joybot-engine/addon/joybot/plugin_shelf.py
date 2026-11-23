@@ -1,0 +1,1018 @@
+"""The shelf of plugins: what a plugin is, and installing, copying, updating and removing one.
+
+A plugin is a folder: a `plugin.json` that declares what it reaches and what an Agent may ask of it,
+and plain web files. This file owns every rule of that contract (stage-6-design.md, "The contract of
+a plugin"). Everything here treats a plugin as hostile, wherever it came from: a folder is checked
+for kinds of file, counts, sizes and links before anything is copied, and the manifest that counts
+is the one read back from the copied files, never from the source.
+
+The installed layout (stage-6-plan.md): `<data folder>/joybot/plugins/<id>/<version>/` holds the
+files and `<data folder>/joybot/plugins/<id>/current.json` names the version in use. Only this file
+writes there; the box reads it and writes nothing.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import ipaddress
+import json
+import os
+import re
+import shutil
+import sqlite3
+import stat
+import time
+import uuid
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from .store import BrainStore, note_problem, utc_now
+
+
+class Refused(ValueError):
+    """A plugin, or a step asked of the shelf, that cannot be. The words say why, for the Owner."""
+
+
+# ── the contract ─────────────────────────────────────────────────────────────
+
+MANIFEST = "plugin.json"
+CURRENT = "current.json"
+PLUGINS = "plugins"
+"""The installed plugins' folder, in the add-on's folder of the data folder."""
+DRAFTS = ".drafts"
+"""Where a draft box's files are (phase 6). Never an id: an id cannot start with a dot."""
+STAGED = ".staging"
+"""Copies looked at on the install sheet and not yet installed. Never an id either."""
+STAGED_FOR_S = 3600
+"""A staged copy older than this is thrown away at the next look."""
+KIT = "kit"
+"""The path the box serves Joyfillia's own `joyfillia.js` at; a plugin may hold nothing there."""
+FILES_LIST = "files.json"
+"""Written by the shelf into each installed version: every path the box may serve, its size and hash."""
+COPIES = "plugins"
+"""Where "Copy to change it" puts a copy, in a Workspace's folder."""
+
+MOST_FILES = 200
+MOST_BYTES = 10 * 1024 * 1024
+MOST_MANIFEST_BYTES = 64 * 1024
+MOST_HOSTS = 3
+MOST_FIELDS = 12
+MOST_TEXT = 4000
+MOST_LIST = 100
+MOST_ACTIONS = 30
+MOST_SAYS = 120
+MOST_NAME = 40
+MOST_DESCRIPTION = 200
+
+FILE_KINDS = frozenset({".html", ".js", ".css", ".png", ".svg", ".webp", ".woff2"})
+"""The kinds of file a plugin may hold, beside its `plugin.json`."""
+KINDS = ("simple", "service", "account", "paid")
+FILES_REACH = ("pick", "save")
+CHOICES = ("allowed", "asks_first", "not_allowed")
+"""The Owner's choice per action: "Allowed", "Asks first", "Not allowed"."""
+CAME_FROM = ("first_set", "workspace", "link")
+MAKER_JOYFILLIA = "Joyfillia"
+MADE_IN = "Made in {workspace}"
+MADE_IN_GONE = "Made in a Workspace since removed"
+
+FIRST_SET = ("board", "colours", "icons", "data-table", "pictures", "qr-codes", "timer", "notepad", "timeline")
+"""The ids kept for Joyfillia's own first set: no other plugin may take one."""
+
+_ID = re.compile(r"[a-z0-9][a-z0-9-]{2,39}")
+_ACTION = re.compile(r"[a-z][a-z0-9_]{0,39}")
+_FIELD = re.compile(r"[a-z][a-z0-9_]{0,39}")
+_VERSION = re.compile(r"(\d{1,6})\.(\d{1,6})\.(\d{1,6})")
+_KEY_NAME = re.compile(r"[A-Za-z0-9_.-]{1,60}")
+_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+_PATH_PART = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_DEVICES = frozenset({"CON", "PRN", "AUX", "NUL"} | {f"{kind}{n}" for kind in ("COM", "LPT") for n in range(10)})
+_TOKEN = re.compile(r"[0-9a-f]{32}")
+_FIELD_TYPES = ("text", "number", "yes_no", "one_of", "list")
+_REACH_KEYS = ("network", "account", "files", "checkout")
+
+
+@dataclass(frozen=True)
+class Action:
+    name: str
+    says: str
+    input: dict
+    output: dict
+    changes: bool
+
+
+@dataclass(frozen=True)
+class Manifest:
+    id: str
+    name: str
+    description: str
+    version: str
+    start: str
+    kind: str
+    network: tuple[str, ...] = ()
+    account: dict | None = None
+    """{"host": …, "key": the Vault's name of the key}. The key itself is never here."""
+    files: tuple[str, ...] = ()
+    checkout: str | None = None
+    actions: tuple[Action, ...] = ()
+
+    def reach(self) -> dict:
+        return {
+            "network": list(self.network),
+            "account": dict(self.account) if self.account else None,
+            "files": list(self.files),
+            "checkout": self.checkout,
+        }
+
+    def as_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "description": self.description,
+            "version": self.version,
+            "start": self.start,
+            "kind": self.kind,
+            "reach": self.reach(),
+            "actions": [
+                {"name": a.name, "says": a.says, "input": a.input, "output": a.output, "changes": a.changes}
+                for a in self.actions
+            ],
+        }
+
+
+@dataclass(frozen=True)
+class Checked:
+    """A folder that passed every rule: its manifest, its files (paths from the folder, with `/`),
+    their size and a fingerprint of them all, so an install can be held to what the Owner saw."""
+
+    manifest: Manifest
+    files: tuple[str, ...]
+    size: int
+    fingerprint: str
+
+
+def version_key(version: str) -> tuple[int, int, int]:
+    found = _VERSION.fullmatch(version)
+    if not found:
+        raise Refused(f"The version {version!r} is not three numbers, like 1.0.0.")
+    return int(found[1]), int(found[2]), int(found[3])
+
+
+def checked_id(value: Any) -> str:
+    """A plugin's id, as the rule says. Used for every id that comes from outside, before any path."""
+    if not isinstance(value, str) or not _ID.fullmatch(value):
+        raise Refused(
+            "The plugin's id must be 3 to 40 lowercase letters, digits and dashes, starting with a letter or a digit."
+        )
+    return value
+
+
+def _text(data: dict, key: str, longest: int, *, needed: bool = True) -> str:
+    value = data.get(key, "")
+    if not isinstance(value, str):
+        raise Refused(f"The plugin's {key} must be plain text.")
+    value = value.strip()
+    if needed and not value:
+        raise Refused(f"The plugin's {key} is missing.")
+    if len(value) > longest:
+        raise Refused(f"The plugin's {key} is at most {longest} characters.")
+    if _CONTROL.search(value):
+        raise Refused(f"The plugin's {key} must be plain text, without control characters.")
+    return value
+
+
+def _host(value: Any) -> str:
+    """A whole host name over https, kept as its bare name. Refused in words otherwise."""
+    if not isinstance(value, str) or not value.strip():
+        raise Refused("A host in reach.network must be a host name, like api.example.com.")
+    text = value.strip()
+    if "://" in text:
+        scheme, _, rest = text.partition("://")
+        if scheme.lower() != "https":
+            raise Refused(f"{text!r} in reach.network: a plugin talks only over https.")
+        text = rest.removesuffix("/")
+    host = text.lower()
+    bare = host.strip("[]")
+    try:
+        ipaddress.ip_address(bare)
+    except ValueError:
+        pass
+    else:
+        raise Refused(f"{value!r} in reach.network: an address by number is not allowed; give a host name.")
+    labels = host.split(".")
+    if (
+        len(host) > 253
+        or len(labels) < 2
+        or not all(_LABEL.fullmatch(label) for label in labels)
+        or not labels[-1].isalpha()
+        or host.endswith((".local", ".localhost", ".internal", ".lan", ".home"))
+    ):
+        raise Refused(
+            f"{value!r} in reach.network is not a whole host name, like api.example.com "
+            "(no port, path, star or name of this computer)."
+        )
+    return host
+
+
+def _checkout(value: Any) -> str:
+    if not isinstance(value, str) or len(value) > 500 or _CONTROL.search(value):
+        raise Refused("reach.checkout must be the https address of the maker's checkout.")
+    parts = urlsplit(value.strip())
+    if parts.scheme != "https":
+        raise Refused("reach.checkout must be an https address.")
+    if parts.username or parts.password or parts.port or not parts.hostname:
+        raise Refused("reach.checkout must be a plain https address, without a name, password or port.")
+    _host(parts.hostname)
+    return value.strip()
+
+
+def _field_spec(spec: Any, where: str, *, in_list: bool = False) -> dict:
+    if not isinstance(spec, dict):
+        raise Refused(f"{where} must describe the field, like {{\"type\": \"text\", \"longest\": 200}}.")
+    kind = spec.get("type")
+    if kind not in _FIELD_TYPES:
+        raise Refused(f"{where}: its type must be one of " + ", ".join(_FIELD_TYPES) + ".")
+    allowed = {"type", "optional"} | {"text": {"longest"}, "one_of": {"of"}, "list": {"of", "most"}}.get(kind, set())
+    unknown = sorted(set(spec) - allowed)
+    if unknown:
+        raise Refused(f"{where} has what the contract does not know: " + ", ".join(unknown) + ".")
+    optional = spec.get("optional", False)
+    if not isinstance(optional, bool):
+        raise Refused(f"{where}: optional must be true or false.")
+    kept: dict = {"type": kind}
+    if optional:
+        kept["optional"] = True
+    if kind == "text":
+        longest = spec.get("longest")
+        if isinstance(longest, bool) or not isinstance(longest, int) or longest < 1:
+            raise Refused(f"{where}: a text field needs its longest length, a whole number.")
+        if longest > MOST_TEXT:
+            raise Refused(f"{where}: a text field is at most {MOST_TEXT} characters long.")
+        kept["longest"] = longest
+    elif kind == "one_of":
+        choices = spec.get("of")
+        if (
+            not isinstance(choices, list)
+            or not 1 <= len(choices) <= MOST_LIST
+            or not all(isinstance(c, str) and c and len(c) <= 100 and not _CONTROL.search(c) for c in choices)
+            or len(set(choices)) != len(choices)
+        ):
+            raise Refused(f"{where}: one_of needs a list of 1 to {MOST_LIST} different words.")
+        kept["of"] = list(choices)
+    elif kind == "list":
+        if in_list:
+            raise Refused(f"{where}: a list cannot hold lists.")
+        most = spec.get("most")
+        if isinstance(most, bool) or not isinstance(most, int) or most < 1 or most > MOST_LIST:
+            raise Refused(f"{where}: a list holds at most {MOST_LIST} items; say how many with \"most\".")
+        kept["of"] = _field_spec(spec.get("of"), f"{where}'s items", in_list=True)
+        kept["most"] = most
+    return kept
+
+
+def _fields(value: Any, where: str) -> dict:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise Refused(f"{where} must be an object of named fields.")
+    if len(value) > MOST_FIELDS:
+        raise Refused(f"{where} has {len(value)} fields; an action takes or gives at most {MOST_FIELDS}.")
+    kept = {}
+    for name, spec in value.items():
+        if not isinstance(name, str) or not _FIELD.fullmatch(name):
+            raise Refused(f"{where}: the field {name!r} must be named in lowercase letters, digits and _.")
+        kept[name] = _field_spec(spec, f"{where}.{name}")
+    return kept
+
+
+def _actions(value: Any) -> tuple[Action, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise Refused("The plugin's actions must be a list.")
+    if len(value) > MOST_ACTIONS:
+        raise Refused(f"A plugin has at most {MOST_ACTIONS} actions.")
+    found: list[Action] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise Refused("Each action must be an object with its name, says, input, output and changes.")
+        name = item.get("name")
+        if not isinstance(name, str) or not _ACTION.fullmatch(name):
+            raise Refused(f"The action name {name!r} must be lowercase letters, digits and _.")
+        if any(action.name == name for action in found):
+            raise Refused(f"Two actions are named {name}.")
+        says = item.get("says")
+        if not isinstance(says, str) or not says.strip() or len(says.strip()) > MOST_SAYS or _CONTROL.search(says):
+            raise Refused(f"The action {name}: says must be one plain sentence of at most {MOST_SAYS} characters.")
+        changes = item.get("changes", False)
+        if not isinstance(changes, bool):
+            raise Refused(f"The action {name}: changes must be true or false.")
+        found.append(
+            Action(
+                name=name,
+                says=says.strip(),
+                input=_fields(item.get("input"), f"The action {name}'s input"),
+                output=_fields(item.get("output"), f"The action {name}'s output"),
+                changes=changes,
+            )
+        )
+    return tuple(found)
+
+
+def is_plain_name(name: str) -> bool:
+    """A name a plugin's file or folder may have: letters, digits, `.`, `_` and `-`, not starting with
+    a dot, not ending with one, and not a name Windows keeps for a device (`nul.js` is the device)."""
+    return bool(_PATH_PART.fullmatch(name)) and not name.endswith(".") and name.split(".")[0].upper() not in _DEVICES
+
+
+def _start(value: Any, files: Iterable[str]) -> str:
+    if value is None:
+        value = "index.html"
+    if not isinstance(value, str) or not value.strip():
+        raise Refused("The plugin's start must name its first page.")
+    named = value.strip()
+    parts = named.split("/")
+    if "\\" in named or ":" in named or named.startswith("/") or not all(is_plain_name(p) for p in parts):
+        raise Refused(f"The plugin's start {named!r} must be a page inside its folder, like index.html.")
+    if not named.endswith(".html"):
+        raise Refused(f"The plugin's start {named!r} must be an .html page.")
+    if named not in set(files):
+        raise Refused(f"The plugin's start {named!r} is not in its folder.")
+    return named
+
+
+def parse_manifest(data: Any, files: Iterable[str]) -> Manifest:
+    """The manifest, every rule of the contract checked. `files` are the folder's files, with `/`."""
+    if not isinstance(data, dict):
+        raise Refused("plugin.json must hold one object.")
+    plugin_id = checked_id(data.get("id"))
+    name = _text(data, "name", MOST_NAME)
+    description = _text(data, "description", MOST_DESCRIPTION)
+    version = data.get("version")
+    if not isinstance(version, str):
+        raise Refused("The plugin's version must be three numbers, like 1.0.0.")
+    version_key(version)
+    kind = data.get("kind", "simple")
+    if kind not in KINDS:
+        raise Refused("The plugin's kind must be one of " + ", ".join(KINDS) + ".")
+    reach = data.get("reach") or {}
+    if not isinstance(reach, dict):
+        raise Refused("The plugin's reach must be an object.")
+    unknown = sorted(set(reach) - set(_REACH_KEYS))
+    if unknown:
+        raise Refused("The plugin asks for a reach the contract does not know: " + ", ".join(unknown) + ".")
+
+    network_given = reach.get("network") or []
+    if not isinstance(network_given, list):
+        raise Refused("reach.network must be a list of host names.")
+    if len(network_given) > MOST_HOSTS:
+        raise Refused(f"reach.network names {len(network_given)} hosts; a plugin talks to at most {MOST_HOSTS}.")
+    network = tuple(dict.fromkeys(_host(host) for host in network_given))
+    if network and kind == "simple":
+        raise Refused("A simple plugin reaches nothing: reach.network must be empty.")
+
+    account = reach.get("account")
+    if account is not None:
+        if kind != "account":
+            raise Refused("reach.account is only for a plugin of the account kind.")
+        if not isinstance(account, dict) or set(account) != {"host", "key"}:
+            raise Refused("reach.account must name its host and the Vault's name of the key, and nothing else.")
+        host = _host(account["host"])
+        if host not in network:
+            raise Refused("reach.account's host must be in reach.network.")
+        if not isinstance(account["key"], str) or not _KEY_NAME.fullmatch(account["key"]):
+            raise Refused("reach.account's key must be the Vault's name of the key, not the key.")
+        account = {"host": host, "key": account["key"]}
+
+    files_reach = reach.get("files") or []
+    if not isinstance(files_reach, list) or not all(f in FILES_REACH for f in files_reach):
+        raise Refused("reach.files may hold only pick and save.")
+
+    checkout = reach.get("checkout")
+    if checkout is not None:
+        if kind != "paid":
+            raise Refused("reach.checkout is only for a plugin of the paid kind.")
+        checkout = _checkout(checkout)
+
+    return Manifest(
+        id=plugin_id,
+        name=name,
+        description=description,
+        version=version,
+        start=_start(data.get("start"), files),
+        kind=kind,
+        network=network,
+        account=account,
+        files=tuple(dict.fromkeys(files_reach)),
+        checkout=checkout,
+        actions=_actions(data.get("actions")),
+    )
+
+
+# ── the folder ───────────────────────────────────────────────────────────────
+
+
+def _is_link(path: Path) -> bool:
+    return path.is_symlink() or os.path.isjunction(path)
+
+
+def _walk(folder: Path) -> list[tuple[str, Path, os.stat_result]]:
+    """Every file of the folder: (its path from the folder with `/`, its whole path, its lstat).
+    Refused in words, naming it, at the first link, junction, hard link, file of another kind,
+    or past the caps."""
+    if not folder.is_dir() or _is_link(folder):
+        raise Refused("That plugin's folder does not exist.")
+    found: list[tuple[str, Path, os.stat_result]] = []
+    total = 0
+    for here, folders, names in os.walk(folder, followlinks=False):
+        base = Path(here)
+        for name in sorted(folders):
+            whole = base / name
+            shown = whole.relative_to(folder).as_posix()
+            if _is_link(whole):
+                raise Refused(f"{shown} is a link or junction; a plugin may hold none.")
+            if not is_plain_name(name):
+                raise Refused(f"The folder {shown} has a name a plugin may not use.")
+            if base == folder and name.lower() == KIT:
+                raise Refused("kit/ is Joyfillia's own path; a plugin may hold nothing there.")
+        folders.sort()
+        for name in sorted(names):
+            whole = base / name
+            shown = whole.relative_to(folder).as_posix()
+            about = whole.lstat()
+            if stat.S_ISLNK(about.st_mode) or _is_link(whole):
+                raise Refused(f"{shown} is a link; a plugin may hold none.")
+            if not stat.S_ISREG(about.st_mode):
+                raise Refused(f"{shown} is not a plain file.")
+            if about.st_nlink > 1:
+                raise Refused(f"{shown} is a hard link to a file elsewhere; a plugin may hold none.")
+            if not is_plain_name(name):
+                raise Refused(f"The file {shown} has a name a plugin may not use.")
+            if shown != MANIFEST and Path(name).suffix.lower() not in FILE_KINDS:
+                raise Refused(
+                    f"{shown} is not a kind of file a plugin may hold "
+                    "(only plugin.json, .html, .js, .css, .png, .svg, .webp and .woff2)."
+                )
+            found.append((shown, whole, about))
+            total += about.st_size
+            if len(found) > MOST_FILES:
+                raise Refused(f"The plugin has more than {MOST_FILES} files.")
+            if total > MOST_BYTES:
+                raise Refused(f"The plugin is larger than {MOST_BYTES // (1024 * 1024)} MB.")
+    return found
+
+
+def folder_in(workspace_folder: str | Path, path: Any) -> Path:
+    """A plugin's folder named from a Workspace's folder (`plugins/jam-jar`), as a whole path. Refused
+    in words when it is not a folder inside it: a door never takes a folder from anywhere else."""
+    if not isinstance(path, str) or not path.strip():
+        raise Refused("Say which folder holds the plugin.")
+    base = Path(workspace_folder).resolve()
+    named = Path(path.strip())
+    if named.is_absolute() or named.drive:
+        raise Refused("Name the plugin's folder from the Workspace's folder, not from the drive.")
+    whole = (base / named).resolve()
+    if whole == base or base not in whole.parents:
+        raise Refused("That folder is outside the Workspace's folder.")
+    if not whole.is_dir():
+        raise Refused("That folder does not exist.")
+    return whole
+
+
+def _read_manifest(path: Path) -> Any:
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        raise Refused("The folder has no plugin.json.") from None
+    if len(raw) > MOST_MANIFEST_BYTES:
+        raise Refused("plugin.json is too large.")
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise Refused("plugin.json is not readable JSON.") from None
+
+
+def check_folder(folder: Path) -> Checked:
+    """A plugin's folder checked against every rule, nothing copied. Refused in words, naming the
+    rule and the file, when one fails."""
+    folder = Path(folder)
+    walked = _walk(folder)
+    paths = [shown for shown, _, _ in walked]
+    if MANIFEST not in paths:
+        raise Refused("The folder has no plugin.json.")
+    manifest = parse_manifest(_read_manifest(folder / MANIFEST), paths)
+    digest = hashlib.sha256()
+    for shown, whole, _ in walked:
+        digest.update(shown.encode("utf-8") + b"\0")
+        digest.update(hashlib.sha256(whole.read_bytes()).digest())
+    return Checked(manifest, tuple(paths), sum(about.st_size for _, _, about in walked), digest.hexdigest())
+
+
+def _copy_checked(walked: list[tuple[str, Path, os.stat_result]], into: Path) -> None:
+    """Copy the walked files into `into`, a new folder. A file swapped for a link, or through a
+    junction, since it was walked is a different file once opened, and is refused."""
+    total = 0
+    for shown, whole, about in walked:
+        target = into.joinpath(*shown.split("/"))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with open(whole, "rb") as source:
+            now = os.fstat(source.fileno())
+            if (now.st_ino, now.st_dev) != (about.st_ino, about.st_dev) or now.st_nlink > 1 or not stat.S_ISREG(now.st_mode):
+                raise Refused(f"{shown} changed while it was being copied. Try again.")
+            data = source.read(MOST_BYTES - total + 1)
+        total += len(data)
+        if total > MOST_BYTES:
+            raise Refused(f"The plugin is larger than {MOST_BYTES // (1024 * 1024)} MB.")
+        with open(target, "xb") as out:
+            out.write(data)
+
+
+def _remove_tree(path: Path) -> bool:
+    """Remove a folder of the shelf's, never following a link. False when something is held open."""
+    try:
+        if _is_link(path):
+            os.unlink(path) if path.is_symlink() else os.rmdir(path)
+        elif path.is_dir():
+            shutil.rmtree(path)
+        elif path.exists():
+            path.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def _write_json(path: Path, data: dict) -> None:
+    fresh = path.with_name(f".{path.name}.{uuid.uuid4().hex}")
+    fresh.write_text(json.dumps(data), encoding="utf-8")
+    os.replace(fresh, path)
+
+
+# ── what an Agent may do ─────────────────────────────────────────────────────
+
+
+def reaches_nothing(manifest: Manifest) -> bool:
+    """No host, no account and no checkout. Files the Owner picks himself, each time, do not count
+    (brief 050, F7)."""
+    return not (manifest.network or manifest.account or manifest.checkout)
+
+
+def starting_choice(manifest: Manifest) -> str:
+    """The Owner's choice an action starts with: Allowed for a plugin that reaches nothing, whether
+    or not the action changes its own data; Asks first for any other."""
+    return "allowed" if reaches_nothing(manifest) else "asks_first"
+
+
+def action_difference(old: Manifest, new: Manifest) -> tuple[list[str], list[str]]:
+    """(the actions of `new` that `old` had with another sentence, input, output or changes; the
+    actions `old` did not have)."""
+    before = {action.name: action for action in old.actions}
+    changed = [a.name for a in new.actions if a.name in before and a != before[a.name]]
+    added = [a.name for a in new.actions if a.name not in before]
+    return changed, added
+
+
+def reach_difference(old: Manifest, new: Manifest) -> tuple[dict, dict]:
+    """(what `new` reaches that `old` did not, what `old` reached that `new` does not), by kind."""
+
+    def kinds(manifest: Manifest) -> dict[str, list]:
+        return {
+            "network": list(manifest.network),
+            "account": [manifest.account] if manifest.account else [],
+            "files": list(manifest.files),
+            "checkout": [manifest.checkout] if manifest.checkout else [],
+        }
+
+    before, after = kinds(old), kinds(new)
+    added = {kind: [item for item in after[kind] if item not in before[kind]] for kind in after}
+    gone = {kind: [item for item in before[kind] if item not in after[kind]] for kind in before}
+    return added, gone
+
+
+_NOTHING = {"network": [], "account": [], "files": [], "checkout": []}
+
+
+# ── the shelf ────────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Installed:
+    manifest: Manifest
+    maker: str
+    """Where it came from, as shown: "Joyfillia", "Made in <Workspace>", or the link's host and owner.
+    Never the plugin's own claim."""
+    came_from: str
+    source: str
+    commit: str
+    installed_at: str
+    updated_at: str
+    workspace_id: int | None = None
+    new: dict = field(default_factory=lambda: {kind: [] for kind in _NOTHING})
+    """Set by an update: the reach new since the version before."""
+    removed: dict = field(default_factory=lambda: {kind: [] for kind in _NOTHING})
+
+    def as_dict(self, choices: dict[str, str]) -> dict:
+        plugin = self.manifest.as_dict()
+        for action in plugin["actions"]:
+            action["choice"] = choices.get(action["name"], "not_allowed")
+        return {
+            **plugin,
+            "maker": self.maker,
+            "came_from": self.came_from,
+            "link": self.source if self.came_from == "link" else "",
+            "commit": self.commit,
+            "installed_at": self.installed_at,
+            "updated_at": self.updated_at,
+        }
+
+
+def _link_maker(link: Any) -> str:
+    """The host and owner of a link's address, as its maker: git.example.org/ana/timer."""
+    parts = urlsplit(link.strip()) if isinstance(link, str) else None
+    if not parts or parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+        raise Refused("A plugin from a link needs the https address it came from.")
+    return f"{parts.hostname}{parts.path.rstrip('/').removesuffix('.git')}"
+
+
+class Shelf:
+    """The installed plugins of this computer. `home` is the add-on's folder in the data folder."""
+
+    def __init__(self, store: BrainStore, home: Path) -> None:
+        self._store = store
+        self._home = Path(home)
+        self._plugins = self._home / PLUGINS
+
+    # ── reading ──────────────────────────────────────────────────────────────
+
+    def _workspace_names(self) -> dict[int, str]:
+        return {workspace.id: workspace.name for workspace in self._store.workspaces()}
+
+    def _source(self, came_from: str, folder: Path, link: str) -> tuple[str, str, int | None]:
+        """(the maker as kept, the source, the Workspace) of a plugin from `folder`. A Workspace's
+        plugin is the Workspace's whose folder holds it; one in no Workspace's folder is refused."""
+        if came_from == "first_set":
+            return MAKER_JOYFILLIA, "first_set", None
+        if came_from == "link":
+            return _link_maker(link), link.strip(), None
+        if came_from != "workspace":
+            raise Refused("Say where the plugin comes from: " + ", ".join(CAME_FROM) + ".")
+        whole = Path(folder).resolve()
+        holders = []
+        for workspace in self._store.workspaces():
+            if workspace.folder:
+                base = Path(workspace.folder).resolve()
+                if base in whole.parents:
+                    holders.append((len(base.parts), workspace.id))
+        if not holders:
+            raise Refused("That plugin's folder is not in a Workspace's folder.")
+        return "", str(whole), max(holders)[1]
+
+    @staticmethod
+    def _shown_maker(maker: str, came_from: str, workspace_id: int | None, names: dict[int, str]) -> str:
+        if came_from != "workspace":
+            return maker
+        name = names.get(workspace_id) if workspace_id is not None else None
+        return MADE_IN.format(workspace=name) if name else MADE_IN_GONE
+
+    def _installed(self, row: tuple, names: dict[int, str]) -> Installed:
+        _, _, maker, came_from, source, workspace_id, commit, kept, installed_at, updated_at = row
+        data = json.loads(kept)
+        manifest = Manifest(
+            id=data["id"],
+            name=data["name"],
+            description=data["description"],
+            version=data["version"],
+            start=data["start"],
+            kind=data["kind"],
+            network=tuple(data["reach"]["network"]),
+            account=data["reach"]["account"],
+            files=tuple(data["reach"]["files"]),
+            checkout=data["reach"]["checkout"],
+            actions=tuple(Action(**action) for action in data["actions"]),
+        )
+        shown = self._shown_maker(maker, came_from, workspace_id, names)
+        return Installed(manifest, shown, came_from, source, commit, installed_at, updated_at, workspace_id)
+
+    _ROW = "id, version, maker, came_from, source, workspace_id, commit_id, manifest, installed_at, updated_at"
+
+    def listed(self) -> list[Installed]:
+        rows = self._store.read(f"SELECT {self._ROW} FROM plugins")
+        names = self._workspace_names()
+        return sorted((self._installed(row, names) for row in rows), key=lambda p: (p.manifest.name.lower(), p.manifest.id))
+
+    def get(self, plugin_id: Any) -> Installed:
+        rows = self._store.read(f"SELECT {self._ROW} FROM plugins WHERE id = ?", (checked_id(plugin_id),))
+        if not rows:
+            raise LookupError("There is no such plugin.")
+        return self._installed(rows[0], self._workspace_names())
+
+    def choices(self, plugin_id: Any) -> dict[str, str]:
+        installed = self.get(plugin_id)
+        kept = dict(self._store.read("SELECT action, choice FROM plugin_choices WHERE plugin_id = ?", (installed.manifest.id,)))
+        return {action.name: kept.get(action.name, "not_allowed") for action in installed.manifest.actions}
+
+    def files_of(self, plugin_id: Any) -> Path:
+        """The folder of the version in use."""
+        installed = self.get(plugin_id)
+        return self._plugins / installed.manifest.id / installed.manifest.version
+
+    # ── the sheet ────────────────────────────────────────────────────────────
+
+    def _may_take(self, manifest: Manifest, came_from: str, source: str, folder_name: str) -> Installed | None:
+        """The plugin it updates, or None for a new one. Refused when the id is not its to take."""
+        if came_from == "first_set":
+            if manifest.id not in FIRST_SET or manifest.id != folder_name:
+                raise Refused(f"{manifest.id} is not a plugin of Joyfillia's first set.")
+        elif manifest.id in FIRST_SET:
+            raise Refused(f"The name {manifest.id} is kept for Joyfillia's own plugin. Give the plugin another id.")
+        try:
+            before = self.get(manifest.id)
+        except LookupError:
+            return None
+        if (before.came_from, before.source) != (came_from, source):
+            raise Refused(
+                f"A plugin named {manifest.id} is already installed from somewhere else. Give this one another id."
+            )
+        if version_key(manifest.version) <= version_key(before.manifest.version):
+            raise Refused(
+                f"{manifest.name} {before.manifest.version} is installed; an update needs a higher version "
+                f"than {before.manifest.version}."
+            )
+        return before
+
+    def _choices_after(self, manifest: Manifest, before: Installed | None, new: dict) -> dict[str, str]:
+        """The choices after installing `manifest`. On an update the Owner's choices are kept, except
+        that an action that changed goes back to its starting choice (he chose for something else), and
+        what was Allowed asks first again when the plugin now reaches more (brief 054)."""
+        start = starting_choice(manifest)
+        if before is None:
+            return {action.name: start for action in manifest.actions}
+        kept = self.choices(before.manifest.id)
+        changed, _ = action_difference(before.manifest, manifest)
+        reaches_more = bool(new["network"] or new["account"] or new["checkout"])
+        after = {}
+        for action in manifest.actions:
+            choice = start if action.name in changed else kept.get(action.name, start)
+            if choice == "allowed" and reaches_more:
+                choice = "asks_first"
+            after[action.name] = choice
+        return after
+
+    def _facts(self, checked: Checked, maker: str, came_from: str, commit: str, before: Installed | None) -> dict:
+        new, removed = reach_difference(before.manifest, checked.manifest) if before else (dict(_NOTHING), dict(_NOTHING))
+        changed, added = action_difference(before.manifest, checked.manifest) if before else ([], [])
+        return {
+            "plugin": checked.manifest.as_dict(),
+            "maker": maker,
+            "came_from": came_from,
+            "commit": commit,
+            "files": len(checked.files),
+            "size": checked.size,
+            "fingerprint": checked.fingerprint,
+            "update_of": before.manifest.version if before else None,
+            "new": new,
+            "removed": removed,
+            "changed_actions": changed,
+            "new_actions": added,
+            "choices": self._choices_after(checked.manifest, before, new),
+        }
+
+    # ── install ──────────────────────────────────────────────────────────────
+
+    def _sweep_staged(self) -> None:
+        staged = self._plugins / STAGED
+        if not staged.is_dir():
+            return
+        for old in staged.iterdir():
+            try:
+                if time.time() - old.stat().st_mtime > STAGED_FOR_S:
+                    _remove_tree(old)
+            except OSError:
+                continue
+
+    def stage(self, folder: Path, *, came_from: str, link: str = "", commit: str = "") -> dict:
+        """Copy the plugin in `folder` to the shelf, where no Agent can write, check the copy, and give
+        what the install sheet shows of it, with `staged`, the copy's token. The Owner's yes installs
+        exactly that copy (`install_staged`), whatever happens to `folder` after (brief 050, F5)."""
+        folder = Path(folder)
+        maker, source, workspace_id = self._source(came_from, folder, link)
+        shown = self._shown_maker(maker, came_from, workspace_id, self._workspace_names())
+        if not isinstance(commit, str) or len(commit) > 64 or _CONTROL.search(commit):
+            raise Refused("The commit must be its id.")
+        self._sweep_staged()
+        token = uuid.uuid4().hex
+        place = self._plugins / STAGED / token
+        (place / "files").mkdir(parents=True)
+        try:
+            _copy_checked(_walk(folder), place / "files")
+            checked = check_folder(place / "files")  # the copy is what counts, never the source
+            before = self._may_take(checked.manifest, came_from, source, folder.name)
+            kept = {
+                "came_from": came_from,
+                "source": source,
+                "maker": maker,
+                "workspace_id": workspace_id,
+                "commit": commit,
+                "folder_name": folder.name,
+                "fingerprint": checked.fingerprint,
+            }
+            _write_json(place / "staged.json", kept)
+        except BaseException:
+            _remove_tree(place)
+            raise
+        return {**self._facts(checked, shown, came_from, commit, before), "staged": token}
+
+    def install_staged(self, token: Any, *, seen: str | None = None) -> Installed:
+        """Install the copy `stage` made, once. `seen`, when given, is the fingerprint the Owner was
+        shown; another is refused. The staged copy is gone after, installed or not."""
+        if not isinstance(token, str) or not _TOKEN.fullmatch(token):
+            raise LookupError("That plugin was not looked at. Look at it again.")
+        place = self._plugins / STAGED / token
+        try:
+            kept = json.loads((place / "staged.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise LookupError("That plugin was not looked at, or it was too long ago. Look at it again.") from None
+        try:
+            return self._install_copy(place / "files", kept, seen)
+        finally:
+            _remove_tree(place)
+
+    def install(
+        self, folder: Path, *, came_from: str, link: str = "", commit: str = "", seen: str | None = None
+    ) -> Installed:
+        """Stage and install in one step: for the first set, which has no sheet, and for tests."""
+        staged = self.stage(folder, came_from=came_from, link=link, commit=commit)
+        return self.install_staged(staged["staged"], seen=seen)
+
+    def _install_copy(self, files: Path, kept: dict, seen: str | None) -> Installed:
+        checked = check_folder(files)
+        if checked.fingerprint != kept["fingerprint"] or (seen is not None and seen != checked.fingerprint):
+            raise Refused("The plugin changed since you looked at it. Look at it again before installing.")
+        manifest = checked.manifest
+        came_from, source, maker, commit = kept["came_from"], kept["source"], kept["maker"], kept["commit"]
+        workspace_id = kept["workspace_id"]
+        place = self._plugins / manifest.id
+        if _is_link(place):
+            raise Refused("The shelf's folder for this plugin is a link; it is not used.")
+        # What the box may serve: these paths, these sizes, these bytes, and nothing else (brief 050, F4).
+        listing = []
+        for shown in checked.files:
+            data = files.joinpath(*shown.split("/")).read_bytes()
+            listing.append({"path": shown, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+        _write_json(files / FILES_LIST, {"files": listing})
+
+        def work(db: sqlite3.Connection) -> Installed:
+            before = self._may_take(manifest, came_from, source, kept["folder_name"])
+            new, removed = reach_difference(before.manifest, manifest) if before else (dict(_NOTHING), dict(_NOTHING))
+            choices = self._choices_after(manifest, before, new)
+            now = utc_now()
+            as_kept = json.dumps(manifest.as_dict())
+            if before:
+                db.execute(
+                    "UPDATE plugins SET version = ?, maker = ?, workspace_id = ?, commit_id = ?, manifest = ?, updated_at = ?"
+                    " WHERE id = ?",
+                    (manifest.version, maker, workspace_id, commit, as_kept, now, manifest.id),
+                )
+            else:
+                db.execute(
+                    f"INSERT INTO plugins ({self._ROW}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (manifest.id, manifest.version, maker, came_from, source, workspace_id, commit, as_kept, now, now),
+                )
+            db.execute("DELETE FROM plugin_choices WHERE plugin_id = ?", (manifest.id,))
+            db.executemany(
+                "INSERT INTO plugin_choices (plugin_id, action, choice) VALUES (?, ?, ?)",
+                [(manifest.id, action, choice) for action, choice in choices.items()],
+            )
+            db.execute(
+                "INSERT INTO plugin_installs (plugin_id, version, what, came_from, source, commit_id, at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (manifest.id, manifest.version, "update" if before else "install", came_from, source, commit, now),
+            )
+            # The files last, inside the transaction: if they cannot be put in place, nothing is recorded.
+            place.mkdir(parents=True, exist_ok=True)
+            target = place / manifest.version
+            if target.exists() and not _remove_tree(target):
+                raise Refused("The shelf could not make room for this version. Close the plugin and try again.")
+            os.replace(files, target)
+            _write_json(place / CURRENT, {"version": manifest.version})
+            return Installed(
+                manifest,
+                self._shown_maker(maker, came_from, workspace_id, self._workspace_names()),
+                came_from,
+                source,
+                commit,
+                before.installed_at if before else now,
+                now,
+                workspace_id,
+                new,
+                removed,
+            )
+
+        installed = self._store.write(work)
+        for other in place.iterdir():
+            if other.is_dir() and other.name != installed.manifest.version:
+                _remove_tree(other)  # an earlier version still held open goes at the next install
+        return installed
+
+    def install_first_set(self, first_set: Path) -> list[str]:
+        """Install the first set from `first_set/<id>/`: each plugin once, never again after the Owner
+        removed it. A missing or empty folder installs nothing and says nothing; a plugin of it that
+        does not pass the shelf is skipped and noted as a problem."""
+        first_set = Path(first_set)
+        if not first_set.is_dir():
+            return []
+        had = {row[0] for row in self._store.read("SELECT DISTINCT plugin_id FROM plugin_installs WHERE came_from = 'first_set'")}
+        done = []
+        for plugin_id in FIRST_SET:
+            folder = first_set / plugin_id
+            if plugin_id in had or not (folder / MANIFEST).is_file():
+                continue
+            try:
+                self.install(folder, came_from="first_set")
+                done.append(plugin_id)
+            except (Refused, OSError, sqlite3.Error) as problem:
+                note_problem(self._home, agent="joyfillia", operation="plugin_first_set", error=problem)
+        return done
+
+    # ── the Owner's choices ──────────────────────────────────────────────────
+
+    def set_choice(self, plugin_id: Any, action: Any, choice: Any) -> dict[str, str]:
+        if choice not in CHOICES:
+            raise Refused("The choice must be one of " + ", ".join(CHOICES) + ".")
+        installed = self.get(plugin_id)
+        if not any(a.name == action for a in installed.manifest.actions):
+            raise LookupError(f"{installed.manifest.name} has no action {action!r}.")
+        self._store.write(
+            lambda db: db.execute(
+                "INSERT INTO plugin_choices (plugin_id, action, choice) VALUES (?, ?, ?)"
+                " ON CONFLICT (plugin_id, action) DO UPDATE SET choice = excluded.choice",
+                (installed.manifest.id, action, choice),
+            )
+        )
+        return self.choices(installed.manifest.id)
+
+    # ── remove ───────────────────────────────────────────────────────────────
+
+    def remove(self, plugin_id: Any, *, keep_data: bool = True) -> None:
+        """Remove a plugin and its files; its data too only when asked. The box stops serving it the
+        moment `current.json` is gone, which is done inside the transaction."""
+        installed = self.get(plugin_id)
+        plugin = installed.manifest.id
+        place = self._plugins / plugin
+
+        def work(db: sqlite3.Connection) -> None:
+            db.execute("DELETE FROM plugins WHERE id = ?", (plugin,))
+            db.execute("DELETE FROM plugin_choices WHERE plugin_id = ?", (plugin,))
+            if not keep_data:
+                db.execute("DELETE FROM plugin_data WHERE plugin_id = ?", (plugin,))
+            db.execute(
+                "INSERT INTO plugin_installs (plugin_id, version, what, came_from, source, commit_id, at)"
+                " VALUES (?, ?, 'remove', ?, ?, ?, ?)",
+                (plugin, installed.manifest.version, installed.came_from, installed.source, installed.commit, utc_now()),
+            )
+            try:
+                (place / CURRENT).unlink(missing_ok=True)
+            except OSError:
+                raise Refused(f"{installed.manifest.name} could not be removed. Stop it and try again.") from None
+
+        self._store.write(work)
+        _remove_tree(place)
+
+    # ── copy ─────────────────────────────────────────────────────────────────
+
+    def copy(self, plugin_id: Any, workspace_folder: Path) -> Path:
+        """Copy an installed plugin into the Workspace's folder at `plugins/<id>-copy/`, with a new id,
+        to be changed and installed as a plugin of its own. The original is not touched."""
+        installed = self.get(plugin_id)
+        workspace = Path(workspace_folder)
+        if not workspace.is_absolute() or not workspace.is_dir() or _is_link(workspace):
+            raise Refused("This Workspace has no folder to copy into.")
+        workspace = workspace.resolve()
+        base = workspace / COPIES
+        if base.exists() and (_is_link(base) or not base.is_dir()):
+            raise Refused("The Workspace's plugins folder is a link or a file; the copy is not made there.")
+        base.mkdir(exist_ok=True)
+        if _is_link(base) or base.resolve().parent != workspace:
+            raise Refused("The Workspace's plugins folder leads outside it; the copy is not made there.")
+        taken = {p.manifest.id for p in self.listed()}
+        for n in range(1, 100):
+            suffix = "-copy" if n == 1 else f"-copy-{n}"
+            new_id = installed.manifest.id[: 40 - len(suffix)].rstrip("-") + suffix
+            target = base / new_id
+            if new_id not in taken and new_id not in FIRST_SET and not target.exists():
+                break
+        else:
+            raise Refused("There are too many copies of this plugin in the Workspace's folder.")
+        shutil.copytree(
+            self._plugins / installed.manifest.id / installed.manifest.version,
+            target,
+            ignore=lambda here, names: [FILES_LIST] if FILES_LIST in names and Path(here).name == installed.manifest.version else [],
+        )
+        data = json.loads((target / MANIFEST).read_text(encoding="utf-8"))
+        name = installed.manifest.name
+        data["id"] = new_id
+        data["name"] = name if len(name) + 7 > MOST_NAME else f"{name} (copy)"
+        (target / MANIFEST).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        return target
