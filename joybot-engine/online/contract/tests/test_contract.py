@@ -11,7 +11,7 @@ import json
 import re
 
 import pytest
-from conftest import APP_VERSION, CONTRACT, b64, contract_fields, request
+from .conftest import APP_VERSION, CONTRACT, b64, contract_fields, request
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
@@ -778,3 +778,58 @@ def test_a_broker_call_waits_for_the_app_to_be_connected(service):
 def test_the_app_version_is_what_is_sent(service):
     # The version header is the only thing a notices call carries.
     assert service.call("GET", "/v1/notices", version=APP_VERSION).status == 200
+
+
+# ===== Found in the builder's own review =====================================================
+
+
+def test_a_live_ticket_cannot_answer_another_links_visitor(service):
+    import threading
+    buy_pro(service, "two-links@example.com")
+    token = service.sign_in("two-links@example.com")
+    first = service.call("POST", "/v1/live/open", {"hours": 1, "password": "first-password"}, token=token).json
+    second = service.call("POST", "/v1/live/open", {"hours": 1, "password": "second-password"}, token=token).json
+    got = {}
+
+    def visitor():
+        got["visit"] = _visit(service, first["url"], "first-password")
+
+    worker = threading.Thread(target=visitor)
+    worker.start()
+    nxt = service.call("GET", f"/v1/live/{first['id']}/next?wait=20", token=first["ticket"]).json
+    hijack = service.call("POST", f"/v1/live/{second['id']}/answer",
+                          {"request_id": nxt["request_id"], "status": 200, "body": b64(b"not yours")},
+                          token=second["ticket"])
+    assert hijack.status == 404 and hijack.error == "no_such_request"
+    service.call("POST", f"/v1/live/{first['id']}/answer",
+                 {"request_id": nxt["request_id"], "status": 200, "body": b64(b"yours")}, token=first["ticket"])
+    worker.join(30)
+    assert got["visit"] == (200, b"yours")
+
+
+@pytest.mark.parametrize("hours", [1.0, 1.5, True, "2"])
+def test_a_live_links_hours_are_a_whole_number_of_the_four(service, hours):
+    token = service.sign_in("hours@example.com")
+    answer = service.call("POST", "/v1/live/open", {"hours": hours, "password": "plum-river-42"}, token=token)
+    assert answer.status == 400
+
+
+def test_a_deleted_accounts_pro_reads_ended_at_renewal(service):
+    email = "gone@example.com"
+    code = buy_pro(service, email)
+    pro = activate(service, code, PC1).json["pro_token"]
+    account = service.sign_in(email)
+    asked = ask_code(service, email)
+    service.call("POST", "/v1/account/delete", {"request_id": asked.json["request_id"],
+                                                "code": service.code_for(email)}, token=account)
+    answer = renew(service, pro, PC1)
+    assert answer.status == 200 and answer.json == {"pro": False, "reason": "ended", "message": answer.json["message"]}
+
+
+def test_a_callback_signature_with_spaces_is_read(service):
+    raw, headers = service.harness.signed_callback(
+        {"id": "evt_space_0001", "type": "paid", "product": "credits_pack_10", "email": "s@example.com",
+         "amount_cents": 1000})
+    headers["Joyfillia-Signature"] = headers["Joyfillia-Signature"].replace(",", ", ")
+    assert request(service.url, "POST", "/v1/payments/callback", raw=raw, headers=headers,
+                   version=None).json == {"counted": True}

@@ -290,6 +290,7 @@ class Relay:
         self.cond = threading.Condition()
         self.pending: dict[str, deque] = {}
         self.answers: dict[str, dict] = {}
+        self.handed: dict[str, str] = {}  # request id -> the link whose computer took it
         self.closed: set[str] = set()
 
     def ask(self, link_id: str, request: dict) -> dict | None:
@@ -302,7 +303,12 @@ class Relay:
                 if left <= 0:
                     break
                 self.cond.wait(left)
-            return self.answers.pop(request["request_id"], None)
+            rid = request["request_id"]
+            queue = self.pending.get(link_id)
+            if queue and request in queue:
+                queue.remove(request)  # never taken: it goes with the visitor
+            self.handed.pop(rid, None)
+            return self.answers.pop(rid, None)
 
     def next(self, link_id: str, wait: float) -> dict | None:
         with self.cond:
@@ -313,12 +319,21 @@ class Relay:
                     return None
                 self.cond.wait(left)
             queue = self.pending.get(link_id)
-            return queue.popleft() if queue else None
+            if not queue:
+                return None
+            item = queue.popleft()
+            self.handed[item["request_id"]] = link_id
+            return item
 
-    def answer(self, request_id: str, answer: dict) -> None:
+    def answer(self, link_id: str, request_id: str, answer: dict) -> bool:
+        """Only the link whose computer took the request may answer it, once."""
         with self.cond:
+            if self.handed.get(request_id) != link_id:
+                return False
+            del self.handed[request_id]
             self.answers[request_id] = answer
             self.cond.notify_all()
+            return True
 
     def close(self, link_id: str) -> None:
         with self.cond:
@@ -702,9 +717,8 @@ def _code_of_token(s: Service, db, signed, computer: str):
     if payload is None or payload.get("computer_id") != computer:
         raise Problem(401, "bad_pro_token", "That Pro token is not this service's, or not this computer's.")
     row = db.execute("SELECT id, plan, until, status FROM pro_codes WHERE ref = ?", (str(payload.get("code_ref")),)).fetchone()
-    if row is not None:
-        return row
-    raise Problem(401, "bad_pro_token", "That Pro token is not this service's, or not this computer's.")
+    # Our own signature on a code that no longer exists (its account was deleted): Pro has ended.
+    return row if row is not None else (None, None, None, "ended")
 
 
 def pro_renew(s: Service, req) -> dict:
@@ -712,7 +726,7 @@ def pro_renew(s: Service, req) -> dict:
     computer = _computer_id(req.body.get("computer_id"))
     with s.tx() as db:
         code_id, plan, until, status = _code_of_token(s, db, req.body.get("pro_token"), computer)
-        if status != "active":
+        if status != "active":  # replaced, refunded, or ended with its account
             return {"pro": False, "reason": status, "message": _ENDED[status]}
         if until is not None and until <= now:
             return {"pro": False, "reason": "ended", "message": _ENDED["ended"]}
@@ -739,6 +753,8 @@ def pro_release(s: Service, req) -> dict:
             if payload is None:
                 raise Problem(401, "bad_pro_token", "That Pro token is not this service's.")
             code_id = _code_of_token(s, db, signed, payload["computer_id"])[0]
+            if code_id is None:
+                raise Problem(403, "not_pro", "This Pro has ended.")
             asker = db.execute(
                 "SELECT 1 FROM pro_computers WHERE code_id = ? AND computer_id = ? AND ended IS NULL",
                 (code_id, payload["computer_id"]),
@@ -796,7 +812,7 @@ def pro_replace_code(s: Service, req) -> dict:
 
 def payments_callback(s: Service, req) -> dict:
     header = req.headers.get("Joyfillia-Signature", "")
-    parts = dict(p.split("=", 1) for p in header.split(",") if "=" in p)
+    parts = dict((k.strip(), v.strip()) for k, v in (p.split("=", 1) for p in header.split(",") if "=" in p))
     now = s.now()
     try:
         stamp = int(parts.get("t", ""))
@@ -1045,7 +1061,7 @@ def _slow_hash(password: str, salt: bytes) -> bytes:
 def live_open(s: Service, req) -> dict:
     now = s.now()
     hours, password = req.body.get("hours"), req.body.get("password")
-    if hours not in LIVE_HOURS or isinstance(hours, bool):
+    if type(hours) is not int or hours not in LIVE_HOURS:
         raise Problem(400, "bad_field", "hours is 1, 2, 4 or 8.")
     if not isinstance(password, str) or not 8 <= len(password) <= 128:
         raise Problem(400, "bad_password", "A live link's password is 8 to 128 characters.")
@@ -1106,7 +1122,7 @@ def live_next(s: Service, req) -> dict | None:
 
 
 def live_answer(s: Service, req) -> dict:
-    _live_by_ticket(s, req)
+    link_id = _live_by_ticket(s, req)
     body = req.body
     status = body.get("status")
     if not isinstance(status, int) or not 100 <= status <= 599 or not isinstance(body.get("request_id"), str):
@@ -1117,7 +1133,8 @@ def live_answer(s: Service, req) -> dict:
             and not any(ord(c) < 32 and c != "\t" for c in v) for k, v in headers.items()):
         raise Problem(400, "bad_field", "headers is a map of header names to one-line values.")
     data = _unb64(body.get("body", ""), "body")
-    s.relay.answer(body["request_id"], {"status": status, "headers": headers, "body": data})
+    if not s.relay.answer(link_id, body["request_id"], {"status": status, "headers": headers, "body": data}):
+        raise Problem(404, "no_such_request", "No visitor of this live link waits under that request id.")
     return {"done": True}
 
 

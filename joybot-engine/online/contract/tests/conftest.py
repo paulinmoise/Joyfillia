@@ -118,7 +118,7 @@ class StandInHarness:
     # what the service holds
     def stored_text(self) -> str:
         """Every value in the service's database, as text, for searching."""
-        db = sqlite3.connect(f"file:{self.folder / 'standin.sqlite3'}?mode=ro", uri=True)
+        db = sqlite3.connect((self.folder / "standin.sqlite3").as_uri() + "?mode=ro", uri=True)
         try:
             out = []
             for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'"):
@@ -133,7 +133,7 @@ class StandInHarness:
             db.close()
 
     def model_calls(self) -> int:
-        db = sqlite3.connect(f"file:{self.folder / 'standin.sqlite3'}?mode=ro", uri=True)
+        db = sqlite3.connect((self.folder / "standin.sqlite3").as_uri() + "?mode=ro", uri=True)
         try:
             return db.execute("SELECT COUNT(*) FROM model_calls").fetchone()[0]
         finally:
