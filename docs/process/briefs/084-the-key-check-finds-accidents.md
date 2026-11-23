@@ -65,7 +65,15 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as the ruling corrects it; owner module, files and check unchanged. Where the brief is silent:
+
+- **Members are searched, not judged.** A zip member, a PDF stream and a PNG chunk are searched in the three readings and opened when they are themselves a zip, a PDF or a PNG; only a file of the pack is refused for having no named kind (ledger (2) and (3): the archive is the named kind). So an xlsx with `printerSettings1.bin` or a docx with an EMF picture passes. Debt: a `.gz` or `.7z` inside a zip is searched as it is, not opened.
+- **A zip that cannot be opened refuses** (a locked member, a broken archive, a method the standard library lacks): an archive's members are where its content is, and real Office files always open. A PDF stream or a PNG chunk that cannot be opened is searched raw and the file passes, as (c) says.
+- **The budget** is the old one (64 MB a member or stream, 100 MB a pack, 10 000 members) plus 32 levels of nesting (a zip that holds itself would otherwise recurse without end); past it the file is refused, as before.
+- **The two-byte readings** are made by the standard library's UTF-16 decoder at both byte alignments, little- and big-endian, then each read as one byte per character (`latin-1`, other characters as `?`): exact for every key shape and cheap on files that are not UTF-16. The Vault's match call gets each reading's decoded text whole (its own time is stage 5's); the patterns run on 256 KB pieces overlapping by 8 KB.
+- **Predictors** Sub and Up are undone with whole-row integer arithmetic; Average and Paeth row by row in Python, slow on big pictures, bounded by the deadline.
+- **Left out:** an entry named `.git`, folder or file (a worktree's `.git` file is the same thing), and the three names compared without case.
+- **Kinds by first bytes only:** a file's name no longer decides its kind, so a `.jpg` that is a PNG, or a text named `.pdf`, passes.
 
 ## Report
 
