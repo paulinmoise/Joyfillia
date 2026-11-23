@@ -82,7 +82,7 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Report
 
-Code commit `c9f29911cd` on `room/099-stage-7-a-vendor-program-switched-of-4vnr`. Sonnet 5.5, high, cloud, Linux.
+Code commit `94f67b24a7` on `room/099-stage-7-a-vendor-program-switched-of-4vnr`. Sonnet 5.5, high, cloud, Linux.
 
 **Done when**
 - `pytest test_online_notices.py test_plan.py`: `141 passed in 4.87s` (69 new tests; each "Check" line is one: signed notice turns it off with the sentence; unsigned/changed, older-after-newer, Pro token (and a Pro-key line labelled notice), expired, null, service away, unknown program, switch-on or extra fields, unreadable answers: each changes nothing).
