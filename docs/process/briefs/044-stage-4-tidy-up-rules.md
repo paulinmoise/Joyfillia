@@ -66,7 +66,16 @@ The plan's tier for this phase and the design's choices say what must hold. Each
 
 ## Approach
 
-(The worker writes this, when asked above.)
+Owner module, files and check as the plan says. Where the plan is silent, chosen here (no departure):
+
+- **What counts as a copy.** Words compared after `casefold`, with punctuation and runs of spaces set aside (word boundaries kept: "ice cream" is not "icecream"). Exact copies merge only inside one layer and one Workspace. The one kept: the Owner's own hand (`stated_by_owner`) first, then the oldest (`recorded_at`, then id).
+- **Near copy** ("Maybe the same"): two Memories in the same layer and Workspace, not exact copies, sharing more than half the words of the longer one. Proposed as a pair. Not across Workspaces: "Merge" deletes one, and a Memory is not deleted for one in another place.
+- **Seen in 2 Workspaces:** the same words (exact, as above) in Workspace memory of two or more Workspaces, and not already in Company memory. One proposal per wording.
+- **Answers.** `merge` (keep one by the same rule, delete the other), `keep-both`, `move` (the one kept by the same rule moves to Company memory, the copies in the other Workspaces are deleted: every Agent reads Company memory), `leave`. An answered proposal is never made again: a pair by its two ids, a wording by its words. A proposal one of whose Memories is gone is out of date: not listed, and answering it does nothing and says so.
+- **Safety of the deletes.** The night deletes a copy only if, inside the same transaction, the copy and the one kept still have the words and place the night read (the Owner may correct one meanwhile). That check lives in `store.py` (a new `delete_copies`), the rule of what is a copy stays in `tidy.py`.
+- **The night's line.** One row per local date. A second run the same night adds what it did; a run that did nothing leaves the row as it is. Line: "Nothing to tidy", or "Merged 3 copies · 2 things to look at" (singulars too).
+- **The run** `tidy.run(store, night=..., write_notes=None)`: `write_notes` is called once per Workspace with the `Workspace`; slice b passes phase 1's function (or a small wrapper). One Workspace's notes failing does not stop the others or undo the merges; the failed Workspace ids come back in the result.
+- **Routes:** `GET /tidy` (the last night, and the proposals waiting with their Memories), `POST /tidy/proposals/{id}` with `{"answer": ...}`.
 
 ## Report
 
