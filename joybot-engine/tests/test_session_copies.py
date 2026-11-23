@@ -226,7 +226,7 @@ def test_a_copy_with_anything_in_it_or_bound_to_a_session_is_not_dropped(cakes, 
     (Path(saved["path"]) / "new.md").write_text("new\n", encoding="utf-8")
     history.save(saved["path"], "mine")
     bound = made(cakes, books)
-    sessions.held_copy(books, "s1", bound["path"], [("Cakes", str(cakes))])
+    sessions.held_copy(books, "s1", bound["path"], [("Cakes", str(cakes))], may_bind=True)
     for one in (changed, saved, bound):
         assert sessions.drop_unused(str(cakes), one["name"], books=books) == {"dropped": False}
         assert Path(one["path"]).exists()
@@ -289,6 +289,24 @@ def test_the_drop_door_takes_the_copys_own_folder_and_drops_only_an_unused_one(c
     assert Path(used["path"]).exists() and not Path(one["path"]).exists()
     for wrong in (str(cakes), str(tmp_path / "x" / ".worktrees" / "session-0123abcd"), 5):
         assert client.post("/sessions/copies/drop-unused", json={"copy": wrong}).status_code in (404, 422), wrong
+
+
+def test_the_bound_door_says_which_copy_a_session_is_held_to_wherever_it_works_now(client, cakes, root):
+    """The strip follows the add-on's binding, not the Session's folder (review 077, finding 4)."""
+    workspace = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(cakes)}).json()["workspace"]
+    one = client.post("/sessions/copies/make", json={"folder": str(cakes)}).json()["copy"]
+    store = BrainStore(root / "joybot")
+    try:
+        sessions.held_copy(books_part.Books(store), "s1", one["path"], [("Kigali Cakes", str(cakes))], may_bind=True)
+    finally:
+        store.close()
+
+    bound = client.post("/sessions/copies/bound", json={"session_ids": ["not-this-one", "s1"]}).json()["copy"]
+    assert bound["name"] == one["name"] and bound["workspace_id"] == workspace["id"]
+    assert Path(bound["path"]).resolve() == Path(one["path"]).resolve()
+    assert client.post("/sessions/copies/bound", json={"session_ids": ["s9"]}).json() == {"copy": None}
+    for wrong in ([], "s1", [5], None):
+        assert client.post("/sessions/copies/bound", json={"session_ids": wrong}).json() == {"copy": None}
 
 
 def test_the_session_copy_doors_never_reach_a_teams_copy(client, cakes):

@@ -329,6 +329,11 @@ def _ask_again_note(agent: str, session_id: str, books: Books | None) -> str:
     return note
 
 
+COPY_UNKNOWN = (
+    "JoyBot could not tell which copy of the Workspace's folder this Session works on, so this turn did not run. "
+    "Try again in a moment."
+)
+
 MISSION_STOPPED = (
     "JoyBot: the Owner stopped this Mission. Do not call any more tools and do not carry on with this Task. "
     "End your turn now."
@@ -448,6 +453,12 @@ def before_turn(**kwargs: Any) -> dict | None:
     was_stopped = agent in _REACHED
     on_plan = _thinks_on_plan()
     with _books() as books:
+        try:
+            on_a_copy = _on_a_copy_note(kwargs, books)
+        except Exception as error:
+            # A first turn whose binding could not be kept does not run: its calls would not be held.
+            _note("bind a Session to its copy", error)
+            return {"action": "block", "message": COPY_UNKNOWN}
         if _stopped_mission(task, books):
             return {"action": "block", "message": MISSION_STOPPED}
         held = _mission_budget_refusal(task, books, in_turn=True)
@@ -460,7 +471,6 @@ def before_turn(**kwargs: Any) -> dict | None:
             _note_held_back(task, books, held=stopped is not None)
             if stopped:
                 return {"action": "block", "message": stopped}
-            on_a_copy = _on_a_copy_note(kwargs, books)
             return {"context": on_a_copy} if on_a_copy else None
         found = _reached_now(agent, books, _now())
         _note_held_back(task, books, held=found is not None)
@@ -470,7 +480,6 @@ def before_turn(**kwargs: Any) -> dict | None:
         ask_again = _ask_again_note(agent, str(kwargs.get("session_id") or ""), books)
         if ask_again:
             notes.append(ask_again)
-        on_a_copy = _on_a_copy_note(kwargs, books)
         if on_a_copy:
             notes.append(on_a_copy)
     return {"context": "\n".join(notes)} if notes else None
@@ -720,8 +729,13 @@ def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> folder_ru
             return None
         task_id = str(kwargs.get("task_id") or "")
         if held is None and not _task():
-            # A Session on its own copy is held to it, by the copy it is bound to (brief 040).
-            held = session_copies.held_copy(books, _session_of(kwargs), folder_rules.hermes_base(task_id), workspaces)
+            # A Session on its own copy is held to it, by the copy it is bound to (brief 040). Its hold
+            # never fails open either: a binding that cannot be read holds the call (review 077).
+            try:
+                held = session_copies.held_copy(books, _session_of(kwargs), None, workspaces)
+            except Exception as error:
+                _note("read which copy a Session works on", error)
+                return folder_rules.Outside(workspace="", folder="", path=folder_rules.NO_BASE, reach=True)
         return folder_rules.outside(
             tool_name, args, base=folder_rules.hermes_base(task_id),
             resolve=folder_rules.hermes_resolve(task_id), workspaces=workspaces, held=held,
@@ -1085,28 +1099,52 @@ def _session_of(kwargs: dict[str, Any]) -> str:
     return str(kwargs.get("session_id") or "").strip()
 
 
-def _session_copy(books: Books, kwargs: dict[str, Any]) -> str | None:
-    """The copy a Session with no Task is held to (brief 040), or None."""
+def _session_copy(books: Books, kwargs: dict[str, Any], *, may_bind: bool = False) -> str | None:
+    """The copy a Session with no Task is held to (brief 040), or None. Only a Session's first turn
+    (`may_bind`) can bind it to the copy it starts in (review 077); a tool call never does."""
     if _task():
         return None
     workspaces = [(workspace.name, workspace.folder) for workspace in books.store.workspaces() if workspace.folder]
     if not workspaces:
         return None
-    return session_copies.held_copy(
-        books, _session_of(kwargs), folder_rules.hermes_base(str(kwargs.get("task_id") or "")), workspaces,
-    )
+    base = folder_rules.hermes_base(str(kwargs.get("task_id") or "")) if may_bind else None
+    return session_copies.held_copy(books, _session_of(kwargs), base, workspaces, may_bind=may_bind)
 
 
 def _on_a_copy_note(kwargs: dict[str, Any], books: Books | None) -> str | None:
-    """What a Session on its own copy is told at each turn, or None. Never stops the turn."""
-    if books is None:
-        return None
+    """What a Session on its own copy is told at each turn, or None; the first turn binds it. Raised
+    when the binding cannot be read or kept at a first turn; noted, and None, at any later one."""
+    first = bool(kwargs.get("is_first_turn"))
+    if not _task():
+        # A sub-agent's turn names the Session that started it: the child is held as its parent is
+        # (review 077, finding 2). Kept in this program before the store, so a store that will not
+        # take it still leaves the child held here.
+        try:
+            session_copies.bind_child(books, _session_of(kwargs), str(kwargs.get("parent_session_id") or "").strip())
+        except Exception as error:
+            _note("keep which Session started a sub-agent", error)
     try:
-        copy = _session_copy(books, kwargs)
+        if books is None:
+            raise RuntimeError("the books will not open")
+        copy = _session_copy(books, kwargs, may_bind=first)
     except Exception as error:
-        _note("read which copy a Session works on", error)
+        # Only a first turn that starts in a place named like a Session's copy cannot do without it.
+        if first and _starts_named_like_a_copy(kwargs):
+            raise
+        if books is not None:
+            _note("read which copy a Session works on", error)
         return None
     return session_copies.note(copy) if copy else None
+
+
+def _starts_named_like_a_copy(kwargs: dict[str, Any]) -> bool:
+    if _task():
+        return False
+    try:
+        base = folder_rules.hermes_base(str(kwargs.get("task_id") or ""))
+    except Exception:
+        return True
+    return session_copies.named_like_one(base)
 
 
 def _wall_forget(kwargs: dict[str, Any]) -> None:

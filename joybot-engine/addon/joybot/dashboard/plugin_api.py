@@ -566,6 +566,18 @@ def drop_an_unused_sessions_copy(payload: dict = Body(...)) -> dict:
         return _part("session_copies").drop_unused(folder, os.path.basename(copy), books=_part("books").Books(store))
 
 
+@router.post("/sessions/copies/bound")
+def the_copy_a_session_is_held_to(payload: dict = Body(...)) -> dict:
+    """The copy one of these Sessions is held to, with its Workspace, or None: what the strip above a
+    Session's box shows, wherever its Agent works now (review 077, finding 4). Reads only."""
+    asked = payload.get("session_ids")
+    if not isinstance(asked, list) or not asked or len(asked) > 8 or not all(isinstance(one, str) and one for one in asked):
+        return {"copy": None}
+    with _store() as store:
+        spaces = [(found.id, found.folder) for found in store.workspaces() if found.folder]
+        return {"copy": _part("session_copies").bound_copy(_part("books").Books(store), asked, spaces)}
+
+
 @router.post("/sessions/copies/merge")
 def merge_a_sessions_copy(payload: dict = Body(...)) -> dict:
     """"Merge into the folder": the Session's copy is merged as a team's copy is. A clash changes

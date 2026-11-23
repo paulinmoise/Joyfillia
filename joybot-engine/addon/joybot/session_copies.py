@@ -14,8 +14,9 @@ caller of them, as `teams` is the first. What is a Session's own is here:
 - only a Session's copy is reached here: a team worker's copy goes through the team's doors, which
   check that its Task has ended.
 
-Which Session is on a copy is not stored: the Session's own folder says it, as the Session's
-Workspace is read today. The copy itself is read from git each time.
+Which Session a copy belongs to is stored, in one row written once: the Session the chip started
+there, at its first turn (review 077). A sub-agent is held through the Session that started it. The
+copy itself is read from git each time.
 """
 
 from __future__ import annotations
@@ -23,6 +24,8 @@ from __future__ import annotations
 import os
 import re
 import secrets
+import sys
+import types
 from collections.abc import Callable
 from typing import Any
 
@@ -62,14 +65,66 @@ def _not_while_working(books: Any, folder: str, name: str) -> None:
 
 # ── which copy a Session is held to ──────────────────────────────────────────
 
-_BOUND = "session_copy:"
-"""Store setting: the copy a Session is bound to, by the Session's id."""
 _OWNER = "session_copy_of:"
-"""Store setting: the Session a copy is bound to, by the copy's place."""
+"""Store setting: the Session a copy is bound to, by the copy's place. One row is the whole binding,
+written once and never taken over (review 077, finding 3)."""
+_CHILD = "session_copy_child:"
+"""Store setting: the Session a sub-agent was started by, by the sub-agent's Session (finding 2)."""
+_MOST_DEPTH = 8
+"""How far up a chain of sub-agents a binding is looked for."""
+
+# A sub-agent runs in the same program as its parent, and the add-on is loaded more than once in one
+# program: who started whom is also kept here, for the whole program, before the store is written, so
+# a store that will not take it does not leave the child unheld.
+_SHARED = sys.modules.setdefault("joyfillia_session_children", types.ModuleType("joyfillia_session_children"))
+if not hasattr(_SHARED, "parents"):
+    _SHARED.parents = {}
+_parents: dict[str, str] = _SHARED.parents
+
+
+_NAMED_LIKE_ONE = re.compile(r"[\\/]\.worktrees[\\/]session-[0-9a-f]{8}(?:[\\/]|$)", re.IGNORECASE)
+
+
+def named_like_one(base: object) -> bool:
+    """Whether a place is named like a Session's copy, or inside one, from its path alone. Wider than
+    `own_copy` on purpose: it is asked only when the store cannot say, and then it holds."""
+    return isinstance(base, str) and bool(_NAMED_LIKE_ONE.search(base.rstrip(" .")))
 
 
 def _key(copy: str) -> str:
     return os.path.normcase(os.path.realpath(copy))
+
+
+def _bound(books: Any, session_id: str) -> str | None:
+    """The copy this very Session is bound to, or None. Raised when the store cannot be read."""
+    rows = books.store.read(
+        "SELECT key FROM settings WHERE substr(key, 1, ?) = ? AND value = ? LIMIT 1",
+        (len(_OWNER), _OWNER, session_id),
+    )
+    return os.path.realpath(rows[0][0][len(_OWNER):]) if rows else None
+
+
+def _claim(books: Any, copy: str, session_id: str) -> bool:
+    """Bind the copy to this Session in one write, unless another Session has it already."""
+    key = f"{_OWNER}{_key(copy)}"
+    books.store.write(lambda db: db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (key, session_id)))
+    return books.setting(key) == session_id
+
+
+def bind_child(books: Any, child_id: str, parent_id: str) -> None:
+    """A sub-agent started by `parent_id` is held as its parent is. The engine names the parent at each
+    of the child's turns (`pre_llm_call`'s `parent_session_id`, set when `delegate_tool` builds the
+    child). Kept in this program first, then in the store; a store that will not take it is raised."""
+    if not child_id or not parent_id or child_id == parent_id:
+        return
+    known = _parents.get(child_id) == parent_id
+    _parents[child_id] = parent_id
+    if books is not None and not known:
+        books.set_setting(f"{_CHILD}{child_id}", parent_id)
+
+
+def _parent(books: Any, session_id: str) -> str | None:
+    return _parents.get(session_id) or books.setting(f"{_CHILD}{session_id}")
 
 
 def own_copy(base: str, workspaces: list[tuple[str, str]]) -> str | None:
@@ -90,24 +145,49 @@ def own_copy(base: str, workspaces: list[tuple[str, str]]) -> str | None:
     return copy if _copies._same(listed["path"], copy) else None
 
 
-def held_copy(books: Any, session_id: str, base: str | None, workspaces: list[tuple[str, str]]) -> str | None:
-    """The copy this Session is held to, or None. A Session is bound to its copy the first time it is
-    seen working in one that no other Session is bound to, and stays bound: the engine's folder for a
-    Session follows its Agent's `cd`, so where its work seems to run cannot be trusted after that."""
+def held_copy(
+    books: Any, session_id: str, base: str | None, workspaces: list[tuple[str, str]], *, may_bind: bool = False,
+) -> str | None:
+    """The copy this Session is held to, or None; raised when the store cannot be read, and the caller
+    then holds the call (review 077, finding 1).
+
+    A Session is bound only at its first turn (`may_bind`), when it starts in a copy made for a Session
+    that no Session is bound to: the Session the chip started there. It stays bound: the engine's folder
+    for a Session follows its Agent's `cd`. A Session that moves into a copy later never takes it. A
+    sub-agent is held to the copy its parent, or its parent's parent, is bound to."""
     if not session_id:
         return None
-    kept = books.setting(f"{_BOUND}{session_id}")
-    if kept:
-        return kept
+    asked, seen = session_id, set()
+    for _ in range(_MOST_DEPTH):
+        if asked in seen:
+            break
+        seen.add(asked)
+        kept = _bound(books, asked)
+        if kept:
+            return kept
+        asked = _parent(books, asked) or ""
+        if not asked:
+            break
+    if not may_bind or _parent(books, session_id):
+        return None
     copy = own_copy(base or "", workspaces)
-    if copy is None:
+    if copy is None or not _claim(books, copy, session_id):
         return None
-    owner = books.setting(f"{_OWNER}{_key(copy)}")
-    if owner and owner != session_id:
-        return None
-    books.set_setting(f"{_OWNER}{_key(copy)}", session_id)
-    books.set_setting(f"{_BOUND}{session_id}", copy)
     return copy
+
+
+def bound_copy(books: Any, session_ids: list[str], workspaces: list[tuple[int, str]]) -> dict | None:
+    """The copy the first of these Sessions that is bound is held to, with its Workspace: what the
+    strip above a Session's box shows, wherever the Session works now (review 077, finding 4)."""
+    for session_id in session_ids:
+        copy = held_copy(books, session_id, None, [])
+        if copy is None:
+            continue
+        main = os.path.dirname(os.path.dirname(copy))
+        found = next((ident for ident, folder in workspaces if folder and _copies._same(folder, main)), None)
+        if found is not None:
+            return {"name": os.path.basename(copy), "path": copy, "workspace_id": found}
+    return None
 
 
 def note(copy: str) -> str:

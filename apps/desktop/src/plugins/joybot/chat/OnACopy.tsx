@@ -6,12 +6,11 @@ import { useSpeaker } from '../conversations'
 import { closeSession, useConversationRows } from '../hermes'
 import { t } from '../i18n'
 import { saidWhy } from '../missions/api'
-import { copyOf, workspaceOfFolder } from '../sessions'
 import type { ClashFile } from '../team/api'
 import { ClashCard } from '../team/ClashCard'
 import { Button } from '../ui/components/Button'
 
-import { copiesApi } from './copies'
+import { type BoundCopy, copiesApi } from './copies'
 
 const text = t.shell.onACopy
 
@@ -27,8 +26,32 @@ export function OnACopy() {
   const workspaces = useWorkspaces()
   const speaker = useSpeaker(conversationId)
   const row = conversationId ? rows.find(one => one.id === conversationId) : undefined
-  const workspace = workspaceOfFolder(row?.cwd, workspaces)
-  const name = workspace ? copyOf(row?.cwd, workspace.folder) : null
+  const ids = row ? [row.id, ...(row.session_key && row.session_key !== row.id ? [row.session_key] : [])] : []
+  const asked = ids.join('\n')
+  // The copy the add-on holds this Session to, asked once per Session: its folder moves with the Agent's
+  // `cd`, and a Session that moved into another's copy is not on it (review 077, findings 3 and 4).
+  const [bound, setBound] = useState<{ asked: string; copy: BoundCopy | null } | null>(null)
+
+  useEffect(() => {
+    if (!asked) {
+      return
+    }
+
+    let current = true
+
+    copiesApi
+      .bound(asked.split('\n'))
+      .then(copy => current && setBound({ asked, copy }))
+      .catch(() => current && setBound({ asked, copy: null }))
+
+    return () => {
+      current = false
+    }
+  }, [asked])
+
+  const copy = bound?.asked === asked ? bound.copy : null
+  const workspace = copy ? workspaces.find(one => one.id === copy.workspaceId) : undefined
+  const name = copy?.name
 
   if (!conversationId || !row || !workspace || !name) {
     return null

@@ -4,9 +4,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const world = vi.hoisted(() => ({
-  rows: [] as { id: string; cwd: string; profile: string; title: string }[],
+  rows: [] as { id: string; cwd: string; profile: string; title: string; session_key?: string }[],
   closeSession: vi.fn(),
-  api: { state: vi.fn(), merge: vi.fn(), keepFolders: vi.fn(), throwAway: vi.fn() }
+  api: { bound: vi.fn(), state: vi.fn(), merge: vi.fn(), keepFolders: vi.fn(), throwAway: vi.fn() }
 }))
 
 vi.mock('@hermes/plugin-sdk', async () => {
@@ -37,6 +37,10 @@ beforeEach(() => {
     { id: 'c-worker', cwd: 'D:\\Work\\MenyaAI\\.worktrees\\mission-1-1', profile: 'frank', title: 'Worker' }
   ]
   setSpeakers({ 'c-copy': { id: 'frank', name: 'Frank' } })
+  // The add-on's binding (review 077, finding 4): only c-copy is held to the copy.
+  world.api.bound.mockImplementation(async (ids: string[]) =>
+    ids.includes('c-copy') ? { name: 'session-0123abcd', path: COPY, workspaceId: 7 } : null
+  )
   world.api.state.mockResolvedValue({ unmerged: 1, unsaved: false })
   world.api.merge.mockResolvedValue({ merged: true, removed: true, clash: [] })
   world.api.keepFolders.mockResolvedValue({ kept: ['prices.md'] })
@@ -121,5 +125,24 @@ describe('the strip of a Session on a copy', () => {
 
     expect(await screen.findByText('The Agent is still working on this copy.')).toBeTruthy()
     expect(world.closeSession).not.toHaveBeenCalled()
+  })
+
+  it('stays after the Agent moved out of its copy: it follows the add-on’s binding, not the folder', async () => {
+    world.rows[0] = { ...world.rows[0], cwd: 'D:\\Work\\MenyaAI', session_key: 'k-copy' }
+    focused.set('c-copy')
+    render(<OnACopy />)
+    expect(await screen.findByText('On a copy of MenyaAI’s folder')).toBeTruthy()
+    expect(world.api.bound).toHaveBeenCalledWith(['c-copy', 'k-copy'])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Merge into the folder' }))
+    await waitFor(() => expect(world.api.merge).toHaveBeenCalledWith(7, 'session-0123abcd', 'Work of Frank: Price list'))
+  })
+
+  it('shows nothing for a Session that moved into a copy it is not bound to', async () => {
+    world.rows.push({ id: 'c-moved', cwd: COPY, profile: 'frank', title: 'Moved in' })
+    focused.set('c-moved')
+    render(<OnACopy />)
+    await waitFor(() => expect(world.api.bound).toHaveBeenCalledWith(['c-moved']))
+    expect(screen.queryByText(/On a copy of/)).toBeNull()
   })
 })

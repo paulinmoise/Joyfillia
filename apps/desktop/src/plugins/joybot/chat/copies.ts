@@ -11,6 +11,13 @@ export interface SessionCopy {
   historyStarted: boolean
 }
 
+/** The copy a Session is held to, with its Workspace. */
+export interface BoundCopy {
+  name: string
+  path: string
+  workspaceId: number
+}
+
 /** What "Merge into the folder" did. A clash changed nothing in the folder. */
 export interface CopyMerged {
   merged: boolean
@@ -28,6 +35,18 @@ export const copiesApi = {
     const { copy } = await post<{ copy: { name: string; path: string; history_started?: boolean } }>('make', { folder })
 
     return { name: copy.name, path: copy.path, historyStarted: copy.history_started === true }
+  },
+
+  /**
+   * The copy one of these Sessions (its stored id, its key) is held to, as the add-on binds it, or null. The
+   * strip follows this and not the Session's folder, which moves with the Agent's `cd` (review 077, finding 4).
+   */
+  async bound(sessionIds: string[]): Promise<BoundCopy | null> {
+    const { copy } = await post<{ copy: null | { name: string; path: string; workspace_id: number } }>('bound', {
+      session_ids: sessionIds
+    })
+
+    return copy ? { name: copy.name, path: copy.path, workspaceId: copy.workspace_id } : null
   },
 
   /** Back to "In the folder" before the first message: the copy goes only when nothing in it can be lost. */
