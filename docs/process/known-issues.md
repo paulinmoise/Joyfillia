@@ -287,3 +287,16 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** the cloud account's weekly allowance, not the work.
 - **Fix:** `room-cli vm run --thread <id>` reaches each sandbox without the model: commit what is there (the hook needs the tools; where it cannot run, take a patch with `git diff --cached --binary` and `room-cli vm pull`), push the branch, verify here. A cloud brief's set-up must name the venv's python (`$__HERMES_TEST_PYTHON` inside the environment), not the one the set-up line prints.
 - **Spot it early:** two cloud workers stopping in the same minute.
+## Instruction files in a folder are read by the engine and nothing guards them (review 067)
+
+- **Symptom:** none seen. An Agent can write `AGENTS.md`, `.hermes.md` or `.cursorrules` in a Workspace's folder; the engine reads them as instructions for the next conversation there.
+- **Cause:** stage 4's guard holds the notes and the skills only; these files have no trust list.
+- **Fix:** a job of its own after brief 059 merges: an Agent's change to an instruction file asks the Owner, by the same rule in `folder.py`. Owner: the orchestrator. Revisit: before stage 4's last phase.
+- **Spot it early:** an instruction file the Owner did not write, in a folder an Agent worked in.
+
+## Nothing caps or lists a Session's copies (review 077)
+
+- **Symptom:** every Session "on its own copy" leaves a copy until it is merged or thrown away; they are not shown in Save and share.
+- **Cause:** brief 040 builds the copy and its hold, not a list.
+- **Fix:** copies in Save and share, with their size and age. Owner: the orchestrator. Revisit: with stage 3's rest.
+- **Spot it early:** a Workspace's `.worktrees` folder that keeps growing.
