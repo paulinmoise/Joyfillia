@@ -137,6 +137,27 @@ Reviewed `room/030-shut-the-store-to-agents-investigati-pcad` at `f6b695452d` (c
 
 **Verdict: block.** Finding 1 defeats the goal on a backend that serves its token at `/`; close it (or prove the real app withholds it) before merging.
 
+### Re-check 1 (23 November 2026)
+
+Scope: 031's send back 1 on `room/030-shut-the-store-to-agents-investigati-pcad`, commits `68a0be010a`, `f4f073c1e9`, `895d305eaf` (report `35a1265949`). Ran, single files at that head: `test_low` 54 passed, `test_low_api` 13 passed. Trials on a throwaway `hermes serve` (port 9872, throwaway home, the add-on's files copied in by hand) and on a throwaway git repository; the server was stopped by its PIDs, and `%TEMP%\jf032b`, `%TEMP%\jf032b-wt` and an empty `LocalLow\Joyfillia` are removed. Not run: `pnpm`/vitest (the git-careful tests are read, not run); the real app.
+
+| # | Finding | Now | How |
+|---|---|---|---|
+| 1 | Token at `/` gives the API | **Closed for Joyfillia's routes. Still open for the engine's own.** | **Trial:** with the token from `GET /`, `health`, `approvals`, `PUT /budgets` and `POST /workspaces` gave 200 from my normal-level shell and **403 from a Low program**. A forged `X-Forwarded-For`, `Forwarded` or `X-Real-IP` changed nothing (uvicorn's `proxy_headers` is off while the sign-in gate is off, `web_server.py:1083`). IPv6 loopback is not listened on. One router, no websockets (`plugin_api.py:205`). **But** the same Low program, same token, `PUT /api/config/raw` (the engine's own route) returned 200 and wrote `config.yaml` in the throwaway home, here with an `mcp_servers` entry whose `command` the engine starts at its own level. `/api/env`, `/api/cron/jobs`, `/api/profiles/{name}/open-terminal` sit beside it. The ruling covers `plugin_api.py` only; the token is still served to Low. Sure: certain for the engine; the real app's exposure is as before (likely). |
+| 2 | Workspace code run at the normal level | **Closed (read).** | `guard.wrap_lint` (`guard.py:~792-835`) replaces `LintMixin._check_lint` and `_lsp_service`; `ShellFileOperations` inherits both, and `tools/file_operations_lint.py:271` is the only `get_service()` call in the engine's file tools. For a key Agent no shell linter or language server starts; in-process checks stay. If the wrap cannot be made, `write_file` and `patch` are refused (`guard.py:~1021`). Not run end to end (my earlier trial could not reach the engine's own run either). |
+| 3 | `browser_cdp` open | **Closed.** | In `SHUT_TOOLS` (`low.py:36`); the engine-registry test passes (`test_low`). The renderer's debugging port on a dev run is off unless `HERMES_DESKTOP_CDP_PORT` is set (`dev-cdp.ts`). |
+| 4 | One note decides what the guard holds | **Closed.** | `_launcher_held` runs after the note is applied, in `before_tool` and `_tool_fallback`, and for `process_manage` data (`guard.py:~751-780, ~1350`): a command still carrying the launcher's variable is refused. Tests pass. |
+| 5 | A typed wrapper hides a command | **Closed in the plain form, open in a disguised one.** | The check is the substring `joyfillia_command` (`low.py:152`, read). `env "JOYFILLIA_COMMAND"_B64=… python -I …/low.py` has no such substring and still starts at Low as typed. No new power (the hidden command stays at Low and `echo <b64> | base64 -d | sh` is judged the same); note only. |
+| 6 | Smaller | **Closed** for the store words (a refusal and the data folder named are both needed, `low.py:~170`). The engine-checkout Workspace and `safe.directory` stay as notes (031's report keeps them). |
+
+New findings in this round:
+
+- **Should fix: the app's git settings break `git diff`.** `git-careful.ts` pins `diff.external=` (empty). **Trial:** with git 2.54 here, `git -c diff.external= diff` (and `diff --no-index`) ends `error: cannot spawn : No such file or directory / fatal: external diff died`. The app's Review panel wraps its diffs in `.catch(() => '')` (`git-review-ops.ts:408, 456`) and its untracked-file diff goes through `carefulGitArgs` (`:433, 470`), so Review likely shows empty diffs. 031's real-app proof ran `repoStatus` and `branchSwitch` only. `--no-ext-diff` on each diff call does the job without breaking it.
+- **Should fix: the list stops fsmonitor and hooks, but not a planted filter.** **Trial** (the app's list, a repo whose `.gitattributes` and config a Low program could write): a `filter.<name>.clean` command ran during `git status` and left its marker file. The app shows a Workspace's status on its own, so this runs at the Owner's level. It is 031's known issue 1 (filters, textconv, merge drivers); it is open, not closed, and the report's note that it "cannot be listed ahead" is true, but the add-on's `history.py` already refuses such a folder and the engine blanks them (`noninteractive_repo_git_env`): the same could be done here.
+- **Note:** `protocol.ext.allow` is not pinned. **Trial:** with the app's list, a planted `protocol.ext.allow=always` and `remote.ext.url=ext::…` ran a command on `git fetch ext`. The app's own git files make no fetch or push, so nothing reaches it today.
+
+**Verdict: block.** Joyfillia's own routes are shut, but the token at `/` still lets a Low program rewrite the engine's `config.yaml` (an MCP server command runs at the engine's level), and the git list leaves a planted filter running and breaks `git diff`.
+
 ## Verification
 
 (The orchestrator writes this.)
