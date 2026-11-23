@@ -42,7 +42,33 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 ## Report
 
-(The worker writes this.)
+**Verdict: pass with should-fix.** Nothing in the delta lets a Low command read the data folder or run anything above Low. The cost to ordinary Agents (table below) is for the Owner to decide before it ships.
+
+**Findings (most serious first)**
+1. **Should fix, likely.** `low.py` `_SECRET_FILES` / `reads_shut`: only the folder's listing and four names are checked. A file or folder *renamed into* the data folder keeps its old label and stays readable at Low; nothing notices. Proved on a scratch folder: after the label, `os.replace` of an outside file to `state_b.db` and a moved-in folder `dirc/sec.json` both opened at Low while `reads_shut` said True (only a moved-over `.env` was caught). Who does it: something at Medium or above (a restore, a backup tool, the Owner). The add-on's own moves stay inside the folder and inherit (`library.py:688`, `plugin_shelf.py`). Gain: reads of sessions, other stores, `profiles/<agent>/` files. Smallest fix: also try every top-level entry of the folder as Low (one listing, cheap).
+2. **Should fix, certain.** The fail-closed rule is untested: `reads_shut` returns False on any error but "access denied" (`get_last_error() != 5`). With that branch removed, all 84 low/guard tests still pass. Add a test with a missing or unreachable folder.
+3. **Note.** Any miss starts a full relabel (27 minutes on the real folder) and every key Agent command is refused meanwhile. A walk the engine stops halfway is seen as open and restarts from zero: the folder's own label is applied last (seen with 20,000 and 120,000 files; `reads_shut` never turned True while a file was still open).
+4. **Note.** Two of the three git tests skip unless the window is elevated (`_repository`). The "another account" test stands in the owner, so `_owner_sid` never meets a real foreign owner. By reading: a `.git` that is a file pointing elsewhere is not checked for its target's owner. No escalation (below).
+5. **Note, not this change.** Low still reads the rest of the user's profile (`.ssh` and the like). Not tested: keys passed in the environment.
+
+**Git trust held.** Environment only (`GIT_CONFIG_COUNT`), the exact path, never `*`, nothing written to any git config (the global list was unchanged). A planted `core.fsmonitor` in an Administrators-owned repo ran at Low only: it wrote in LocalLow and was refused in a Medium folder. Without the trust git exits 128, but a typed `-c safe.directory=*` works at Low today, so the trust gives nothing new. Joyfillia's own git is hardened and still refuses other owners (`history.py:86-91`, `:192`). A repo of another account stays refused (stood-in test). Only the start folder's repo is trusted. Nothing runs above Low that ran at Low before: the check impersonates Low on the gateway thread and reverts in `finally`.
+
+**Three rules broken in a scratch copy, and the tests that caught them**
+- The guard skips the read check (`if not reads_shut` to `if False`): 4 fail (`..._shut_before_a_key_agents_first_command`, `..._not_run_when_the_data_folder_stays_open`, `..._a_failed_check..._does_not_run`, `..._waits_while_a_large_data_folder_is_shut`).
+- The owner check removed from `_trust_own_repository`: `test_git_at_low_still_refuses_a_repository_of_another_account` fails.
+- The trust value `*` instead of the path: `test_the_trust_is_for_that_one_repository_only` fails. Also, secret files dropped from `reads_shut`: `test_a_file_with_its_own_label_open_to_low_is_found` fails. Only the non-5 rule (finding 2) survived.
+
+**What an ordinary Agent loses at Low** (tested on a labelled scratch folder; the real data folder was not looked at)
+
+| Stops | Evidence |
+|---|---|
+| Python, Node, npm, pnpm, uv, pip kept in the engine's tools store, if it is inside the data folder | An .exe there still starts (execute is not shut) but cannot read its libraries or scripts; a copied Python lost its Lib and fell back to a system install. The builder says the store is inside |
+| Scripts in skills (`skills/*/scripts`), the engine's CLI, `cat`/`ls` of memories, sessions, logs, saved large tool results, Task folders inside the folder | `dir`, `type` and a script run were all refused. Skill text and `read_file` still work (engine, not Low) |
+| Still works | The Workspace, Git and the bash copy (outside), system-installed programs, `git status` |
+
+Ship? The leak is closed. For people who write no code the loss of Python and Node is the risk: `HERMES_RUNTIME_DIR` (`pm/environments.py:229`) can put the tools store outside the data folder, which also removes most of the 27-minute walk. I suggest a ruling before release.
+
+**Ran on Windows (elevated window):** `test_low.py` + `test_low_api.py` 82 passed, none skipped; the low/guard/git subset 84 passed. Not run: the whole suite, the app. No test weakened (181 lines added, none removed), no new dependency, no secret, no TODO; the engine diff prints nothing.
 
 ## Verification
 
