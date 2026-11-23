@@ -76,7 +76,25 @@ Where it departs from the plan or the plan is silent (owner module and files unc
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Status: stopped at one question; everything else built.** Code commit `ff7be42ba21`, approach `985ac530e9e`. `pnpm install --frozen-lockfile` was run (it rewrites the shared commit hook).
+
+**Built.** `screens/Inbox.tsx`: three tabs (Needs you with a yellow count, For your info with a grey count, Done with none), one card per item (face, bold line, soft line, short time at the right), the chosen item at the right. A request is shown and answered by Approvals' own `Detail` and `useAnswers`, so Approve and Decline are unchanged; it leaves Needs you at once. A Budget sends to Settings, an Agent waiting to its conversation, a Mission ask to the Mission. A note opens its in-app address and is marked read; an address that is not inside the app is never followed. Done lists with a tick or a cross. Loading, unreachable, stale and "part could not be read" each say so; nothing reads as empty. `/approvals` renders the Inbox. `books/inbox.ts`: `inboxApi.look`, `inboxApi.markRead`, `useInbox`. Words in `i18n/en/inbox.ts`.
+
+**The question (stop rule: an existing test must change).** The plan says "Inbox" replaces "Approvals" in the list and the bar. That changes asserted strings in `shell/Bar.test.tsx` (lines 32, 120-133, 148-151) and `shell/Sidebar.test.tsx` (1039-1069, and `/^Approvals/` at 279): 'Approvals' → 'Inbox', 'Approvals: 2 waiting for you' → 'Inbox: 2 waiting for you', no behaviour weakened. May I change them? Then `Sidebar.tsx`, `Bar.tsx` (title "Inbox", note, tray icon) and `i18n/en/shell.ts` follow in one commit. Not done yet.
+
+**Interface for later phases.** `InboxItem` (`id`, `kind`, `line`, `at`, `agentId`, `ref`, `link`, `read`, `outcome`, `note`) mirrors `inbox.py`'s `Item`; sections come only from the add-on. A new kind of card (phase 15's computer step) adds: its kind to `InboxKind`, its soft line in `text.kinds`, and its detail branch in `Inbox.tsx`. `Detail` and `OutcomeMark` are now exports of `Approvals.tsx`.
+
+**Debt.** (1) The bar's and the list's count stays the waiting requests, not the whole Needs you (their tests mock `useBooks` without `useInbox`); owner: the next Inbox phase, revisit with the rename. (2) `i18n/index.ts` and `books/useBooks.ts` (one `export`) changed by one line each, outside the plan's file list.
+
+**Checks run, 23 Nov 2026** (from `apps/desktop`, tools active):
+- `pnpm exec vitest run --project ui src/plugins/joybot`: `Test Files 92 passed (92)`, `Tests 1256 passed (1256)`
+- `pnpm run typecheck`: no errors. `pnpm run lint`: `✖ 380 problems (0 errors, 380 warnings)`
+- engine diff `git diff --stat v0.23.1 -- agent gateway … ":(top,glob)*.py"`: printed nothing
+- TDD honesty: tests were written before the code, but the screen's were not run red first (the install was still running). Mutation check instead: loosening the inside-address rule and dropping the Approvals refresh made 2 tests fail; restored.
+
+**Not run:** the real-app check and the picture beside JF-17 (orchestrator's, per the brief). The picture of a computer step is phase 15's; JF-17's "Allow this step / Stop" buttons are not built.
+
+**Two questions.** Today's problem: the Inbox now exists on screen. The next change: easier; one module owns the sections, and a new card kind is three small additions.
 
 ## Verification
 
