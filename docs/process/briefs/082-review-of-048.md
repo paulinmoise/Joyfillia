@@ -14,7 +14,7 @@ Say whether brief 048 may be merged: **pass**, **pass with should-fix**, or **bl
 ## Read first
 
 - `docs/process/briefs/048-*.md` on that branch: the brief, the builder's Approach and Report (a claim, not evidence)
-- `docs/plan/stage-5-plan.md`, Phase 3: what had to be built and its check; `docs/plan/stage-6-design.md`: the threat model and the choices
+- `docs/plan/stage-6-plan.md`, Phase 2: what had to be built and its check; `docs/plan/stage-6-design.md`: the threat model and the choices
 - The diff, every line
 
 ## What to do

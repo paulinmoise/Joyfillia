@@ -95,6 +95,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 080 | [The Inbox on screen (stage 5, phase 12a)](briefs/080-stage-5-the-inbox-on-screen.md) | Opus 5.5, medium | local | (starting) | running | the checks in the brief, run again; the real app; a review by another thread | | |
 | 081 | [The Library's shelf and adding (stage 4, phase 6)](briefs/081-stage-4-the-library-shelf.md) | Opus 5.5, medium | cloud | (starting) | running | the checks in the brief, run again on Windows; a review by Opus high | | |
 | 082 | [Review of 048: the shelf of plugins](briefs/082-review-of-048.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
+| 083 | [Review of 081: the Library's shelf](briefs/083-review-of-081.md) | Opus 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
 
 ## Scheduled jobs
 
