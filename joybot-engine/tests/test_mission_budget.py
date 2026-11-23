@@ -425,7 +425,7 @@ def test_a_mission_made_before_the_mark_has_none_and_runs_as_today(root, at_home
 
 
 def test_a_fresh_store_is_at_15_with_the_mark(root):
-    assert in_store(root, lambda store: store.read("PRAGMA user_version")) == [(15,)]
+    assert in_store(root, lambda store: store.read("PRAGMA user_version")) == [(len(store_part._SCHEMA),)]
     columns = in_store(root, lambda store: [row[1] for row in store.read("PRAGMA table_info(missions)")])
     assert "has_budget" in columns
 
@@ -443,7 +443,7 @@ def test_a_store_at_14_gains_the_mark_and_its_missions_made_before_have_none(roo
         return (store.read("PRAGMA user_version"), MissionBooks(store).budget(made.id),
                 store.read("SELECT has_budget, sentence FROM missions WHERE id = ?", (made.id,)))
 
-    assert in_store(root, work) == ([(15,)], None, [(0, "Compare two suppliers")])
+    assert in_store(root, work) == ([(len(store_part._SCHEMA),)], None, [(0, "Compare two suppliers")])
 
 
 def test_a_store_put_back_to_14_with_the_mark_kept_opens_at_15_and_keeps_the_mark(root):
@@ -455,5 +455,5 @@ def test_a_store_put_back_to_14_with_the_mark_kept_opens_at_15_and_keeps_the_mar
     db.commit()
     db.close()
 
-    assert in_store(root, lambda store: store.read("PRAGMA user_version")) == [(15,)]
+    assert in_store(root, lambda store: store.read("PRAGMA user_version")) == [(len(store_part._SCHEMA),)]
     assert has_budget(root, number) == 1
