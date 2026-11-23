@@ -185,6 +185,13 @@ def _busy(books, copies: set[str], since: float) -> frozenset[str]:
     return frozenset(found)
 
 
+def running(books, own: str) -> bool:
+    """Whether a call is running in the copy `own` now: seen to start, not yet seen to end, and not
+    older than `STALE_S`. A Session's copy is not merged or thrown away meanwhile (brief 040)."""
+    now = time.time()
+    return any(now - float(started) < STALE_S for _, started in _with_prefix(books, f"{_RUNNING}{_copy_id(own)}|"))
+
+
 def watching(key: str) -> bool:
     """Whether a call's state before it was noted."""
     return key in _BEFORE
@@ -259,8 +266,12 @@ def forget(books, key: str) -> None:
 
 
 def _team(own: str) -> str:
-    """The team a copy belongs to: its Mission, by the copy's name (`teams.copy_name`)."""
-    found = re.match(r"mission-(\d+)-", os.path.basename(os.path.normpath(own)))
+    """The team a copy belongs to: its Mission, by the copy's name (`teams.copy_name`). A Session's
+    copy (brief 040) is a team of one: its card is its own."""
+    name = os.path.basename(os.path.normpath(own))
+    if re.fullmatch(r"session-[0-9a-f]{8}", name):
+        return name
+    found = re.match(r"mission-(\d+)-", name)
     return found.group(1) if found else os.path.normcase(os.path.realpath(os.path.dirname(os.path.dirname(own))))
 
 

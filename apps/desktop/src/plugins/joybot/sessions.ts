@@ -128,6 +128,26 @@ export function moved(ids: readonly string[], id: string, before: null | string)
   return at < 0 ? [...rest, id] : [...rest.slice(0, at), id, ...rest.slice(at)]
 }
 
+/** A copy the add-on made for a Session (`session_copies.py`): only it names one, in this form. */
+const SESSION_COPY = /^session-[0-9a-f]{8}$/
+
+/**
+ * The name of the copy a Session works on, when its folder is a copy of the Workspace's folder made for
+ * a Session (brief 040): `<folder>/.worktrees/session-<8 hex>`, or anywhere inside it. Null for any other
+ * folder, a team worker's copy among them. Like the Workspace, it is read from the Session's folder.
+ */
+export function copyOf(cwd: null | string | undefined, folder: null | string | undefined): null | string {
+  if (!cwd || !folder || !inFolder(cwd, folder)) {
+    return null
+  }
+
+  // The name is read as written: the add-on writes it in small letters, and nothing else is one.
+  const written = cwd.trim().replace(/\\/g, '/').replace(/\/+$/, '')
+  const [place, name] = written.slice(spelled(folder).length + 1).split('/')
+
+  return place?.toLowerCase() === '.worktrees' && name !== undefined && SESSION_COPY.test(name) ? name : null
+}
+
 /** The Workspace a folder belongs to: the one whose folder holds it most closely. */
 export function workspaceOfFolder<W extends { folder?: null | string }>(cwd: null | string | undefined, workspaces: readonly W[]): undefined | W {
   return workspaces

@@ -16,8 +16,7 @@ import { startOfToday } from './brain/model'
 import { noteAttach } from './brain/useBrain'
 import { type MessagesSource, setMessagesSource } from './chat/thread'
 import { useNow } from './clock'
-import { setSpeakers, standingIds } from './conversations'
-import { setDraftSession } from './draft'
+import { setSpeakers } from './conversations'
 import { type EngineLiveSession, type EngineProfile, toProfileRows } from './engine'
 import { hire, type Hired, type HireDeps, type HireRequest, type Step } from './hiring/hire'
 import { t } from './i18n'
@@ -28,13 +27,15 @@ import { type Mission, missionsApi } from './missions/api'
 import { plansApi } from './plans/api'
 import { type Reach, resolveReach } from './reach'
 import { createSender } from './send'
-import { type ConversationRow, sessionsIn } from './sessions'
+import { type ConversationRow } from './sessions'
 import { keysApi } from './settings/keys'
 import { staffApi } from './staff/api'
 import { type IdentityDeps, tellAgent, tellEveryAgent as tellEach, type Told } from './staff/identity'
 import { type AgentCommand, agentCommands, changedFiles } from './work'
 
 export type { Reach } from './reach'
+// Every new Session starts there; kept apart so the chip under a new Session's box can start one without this file (brief 040).
+export { startSession } from './startSession'
 
 // JoyBot's lines in the conversation (who spoke when, what a reply wrote and ran) read the
 // messages from here: the conversation screen is Hermes's and does not hand them over itself.
@@ -470,29 +471,6 @@ export function useLiveStatuses(): Record<string, string> {
     () => ({ ...Object.fromEntries((live.data ?? []).map(session => [session.session_key, session.status])), ...activity }),
     [live.data, activity]
   )
-}
-
-/** Start a Session: a new conversation with this Agent, in this folder. It opens on screen,
- *  empty, and becomes a conversation the engine keeps with the Owner's first message.
- *
- *  Every new Session comes through here, so Free's limit on open Sessions (stage 7) is checked here and
- *  nowhere else: the add-on says whether there is room, given how many the folder has open. When there is
- *  none, nothing starts, the Owner is told in the add-on's words, and the sentence is given back for a
- *  caller that has a place to show it (with Get Pro). Resolves null once the Session has been started. */
-export async function startSession(agentId: string, folder: string, words?: string): Promise<null | string> {
-  const open = sessionsIn(folder, host.state.sessions.get() as ConversationRow[], { live: {}, standing: standingIds() }).length
-  const full = await refusalBefore('sessions', { openSessions: open })
-
-  if (full) {
-    host.notify({ kind: 'error', message: full })
-
-    return full
-  }
-
-  setDraftSession({ agentId, folder })
-  host.newChatInFolder(folder, { connectionId: host.state.connectionId.get() ?? 'local', profile: agentId }, words)
-
-  return null
 }
 
 /** Whether a sound plays when an Agent finishes. */

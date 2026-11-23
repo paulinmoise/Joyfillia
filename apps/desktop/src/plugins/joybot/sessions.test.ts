@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { closedIn, type ConversationRow, inFolder, inOwnersOrder, moved, sessionsIn, workspaceOfFolder } from './sessions'
+import { closedIn, type ConversationRow, copyOf, inFolder, inOwnersOrder, moved, sessionsIn, workspaceOfFolder } from './sessions'
 
 const CAKES = 'D:\\Work\\Kigali Cakes'
 const row = (id: string, over: Partial<ConversationRow> = {}): ConversationRow => ({ id, cwd: CAKES, profile: 'frank', title: id, last_active: 100, ...over })
@@ -143,5 +143,24 @@ describe('a Session that finished while the Owner looked elsewhere', () => {
     const [session] = sessionsIn(CAKES, [row('a', { unread: false })], { live: { a: 'unread' }, standing: new Set() })
 
     expect(session.state).toBe('ready')
+  })
+})
+
+describe('copyOf (brief 040)', () => {
+  it('names the copy a Session works on, from anywhere inside it', () => {
+    expect(copyOf(`${CAKES}\\.worktrees\\session-0123abcd`, CAKES)).toBe('session-0123abcd')
+    expect(copyOf(`${CAKES}/.worktrees/session-0123abcd/site`, CAKES)).toBe('session-0123abcd')
+    expect(copyOf(`d:\\work\\kigali cakes\\.worktrees\\session-0123abcd\\`, CAKES)).toBe('session-0123abcd')
+  })
+
+  it('is nothing for the folder itself, a team worker’s copy, or a name that only looks like one', () => {
+    expect(copyOf(CAKES, CAKES)).toBeNull()
+    expect(copyOf(`${CAKES}\\.worktrees`, CAKES)).toBeNull()
+    expect(copyOf(`${CAKES}\\.worktrees\\mission-1-1`, CAKES)).toBeNull()
+    expect(copyOf(`${CAKES}\\.worktrees\\SESSION-0123ABCD`, CAKES)).toBeNull()
+    expect(copyOf(`${CAKES}\\.worktrees\\session-0123abcd.`, CAKES)).toBeNull()
+    expect(copyOf(`${CAKES}\\site\\.worktrees\\session-0123abcd`, CAKES)).toBeNull()
+    expect(copyOf('D:\\Work\\Other\\.worktrees\\session-0123abcd', CAKES)).toBeNull()
+    expect(copyOf(null, CAKES)).toBeNull()
   })
 })

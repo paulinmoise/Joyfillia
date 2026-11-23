@@ -700,6 +700,90 @@ def throw_a_copy_away(payload: dict = Body(...)) -> dict:
         return _part("history_copies").throw_away(folder, payload.get("name"), payload.get("yes"))
 
 
+# ── a Session on its own copy (brief 040) ────────────────────────────────────
+
+
+@router.post("/sessions/copies/make")
+def make_a_copy_for_a_session(payload: dict = Body(...)) -> dict:
+    """The Owner chose "On a copy" under a new Session's message box: a copy of the Workspace's folder,
+    named by the add-on, for that Session to work in. A folder with no history is given one first, and
+    unsaved changes are saved first, so the copy starts from them. The Workspace is named by its id, or
+    by the new Session's folder, which must be that Workspace's folder itself."""
+    with _store() as store, _refusals():
+        workspace_id = payload.get("workspace_id")
+        if workspace_id is None and isinstance(payload.get("folder"), str):
+            asked = payload["folder"]
+            workspace_id = next((found.id for found in store.workspaces()
+                                 if found.folder and _part("history_copies")._same(found.folder, asked)), None)
+        folder = _folder_of(store, workspace_id)
+        books = _part("books").Books(store)
+        watch = _part("history_watch")
+        fresh = not os.path.lexists(os.path.join(folder, ".git"))
+
+        def look() -> None:
+            if fresh:  # Joyfillia made this history itself a moment ago: nothing in it is held
+                watch.taken_in(books, workspace_id)
+            watch.before(books, agent="", tool="session copy", unwatched=False, redact=lambda text: text, note=lambda *_: None)
+
+        made = _part("session_copies").make(
+            folder, books=books, look=look, taken_in=lambda places: watch.taken_in(books, workspace_id, only=places),
+        )
+        return {"copy": made}
+
+
+@router.post("/sessions/copies/drop-unused")
+def drop_an_unused_sessions_copy(payload: dict = Body(...)) -> dict:
+    """The Owner went back to "In the folder" before the new Session's first message. Its copy, named by
+    its own folder, is removed only when nothing in it can be lost; otherwise it is kept."""
+    with _store() as store, _refusals():
+        asked = payload.get("copy")
+        spaces = [(found.name, found.folder) for found in store.workspaces() if found.folder]
+        copy = _part("folder").session_copy(asked, spaces) if isinstance(asked, str) else None
+        if copy is None:
+            raise LookupError("There is no Session's copy there.")
+        folder = next((found for _, found in spaces if _part("history_copies")._same(found, os.path.dirname(os.path.dirname(copy)))), None)
+        if folder is None:
+            raise LookupError("There is no Session's copy there.")
+        return _part("session_copies").drop_unused(folder, os.path.basename(copy), books=_part("books").Books(store))
+
+
+@router.post("/sessions/copies/bound")
+def the_copy_a_session_is_held_to(payload: dict = Body(...)) -> dict:
+    """The copy one of these Sessions is held to, with its Workspace, or None: what the strip above a
+    Session's box shows, wherever its Agent works now (review 077, finding 4). Reads only."""
+    asked = payload.get("session_ids")
+    if not isinstance(asked, list) or not asked or len(asked) > 8 or not all(isinstance(one, str) and one for one in asked):
+        return {"copy": None}
+    with _store() as store:
+        spaces = [(found.id, found.folder) for found in store.workspaces() if found.folder]
+        return {"copy": _part("session_copies").bound_copy(_part("books").Books(store), asked, spaces)}
+
+
+@router.post("/sessions/copies/merge")
+def merge_a_sessions_copy(payload: dict = Body(...)) -> dict:
+    """"Merge into the folder": the Session's copy is merged as a team's copy is. A clash changes
+    nothing in the folder and comes back with both versions of each clashing file."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        return _part("session_copies").merge(folder, payload.get("name"), payload.get("line"), books=_part("books").Books(store))
+
+
+@router.post("/sessions/copies/keep-folders")
+def keep_the_folders_version_for_a_session(payload: dict = Body(...)) -> dict:
+    """After a clash, "Keep the folder's version": written into the Session's copy only."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        return _part("session_copies").keep_folders(folder, payload.get("name"), payload.get("paths"), books=_part("books").Books(store))
+
+
+@router.post("/sessions/copies/throw-away")
+def throw_a_sessions_copy_away(payload: dict = Body(...)) -> dict:
+    """"Throw it away": refused unless `yes` is true itself, the Owner's own answer."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        return _part("session_copies").throw_away(folder, payload.get("name"), payload.get("yes"), books=_part("books").Books(store))
+
+
 # ── spending, Budgets and Approval requests ──────────────────────────────────
 
 

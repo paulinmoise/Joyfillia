@@ -117,5 +117,13 @@ export const team = {
     keeping: 'Keeping…',
     kept: 'Kept. Press Merge what is done to bring the rest in.',
     failed: 'That did not work. Try again.'
+  },
+  /** The Chief of Staff's card for a request on Home that is a job for a team (brief 040). */
+  fromHome: {
+    title: (workspace: string) => `This is a job for a team. Start a Mission in ${workspace}?`,
+    lead: 'Nothing starts, and nothing is paid for, until you start it in the next step.',
+    worker: (name: string, job: string) => `${name}: ${job}`,
+    setUp: 'Set it up',
+    notNow: 'Not now'
   }
 } as const

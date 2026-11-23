@@ -18,7 +18,7 @@ from typing import Any
 from agent.memory_provider import MemoryProvider
 
 from . import attach, handoff, library, missions, notes, online, plan, recall, roadmap, teams
-from .access import home_for, scope_for, target_for, writable_for
+from .access import CHIEF_OF_STAFF, home_for, scope_for, target_for, writable_for
 from .attach import ADDON_NAME, brain_root
 from .books import Books
 from .guard import on_agent_loaded, register_hooks
@@ -205,6 +205,9 @@ class BrainProvider(MemoryProvider):
             return ""
         # A helper of an Agent proposes no team: it hands its findings to the Agent it works for.
         split = "" if self._helper else "\n\n" + teams.SPLIT_BRIEFING
+        if not self._helper and self._agent == CHIEF_OF_STAFF:
+            # Only the Chief of Staff hears the Owner on Home: a job for a team becomes a card (brief 040).
+            split += "\n\n" + teams.HOME_MISSION_BRIEFING
         return told + split + self._handoff_briefing(store)
 
     def _handoff_briefing(self, store: BrainStore) -> str:
