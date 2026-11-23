@@ -75,7 +75,31 @@ The plan's owner module, files and check stand. Below is only where the plan is 
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Commit** `8fc60b08ae` on `room/058-stage-5-the-guard-s-new-kinds-builde-yvfa`. Files: `actions.py` (new), `guard.py`, `VERSION` 66→67, `tests/test_actions.py`, `tests/test_guard_actions.py`, `i18n/en/approvals.ts`, `screens/Approvals.test.tsx`.
+
+**Built.** `actions.py` reads a terminal command, a command typed into a running shell, or a patch. It says what the step installs (for the computer, for the Owner, a skill, a plugin, a connector) and what it deletes. A file that is not in the last save unchanged, and that has no version holding what it holds now, asks. So does a word that cannot be told (`$X`, `` `…` ``, `{}`, `xargs`), a git history it will not use, more than 2000 files, or records that will not open. A worker's copy never asks. The four cards are `spending`, `deleting`, `installing` and `first_login`. Where nobody can answer, the step is refused in its kind's own words and kept on the list. The spend card cannot be relaxed: an ask can only be added, never taken back. A pattern also matches hidden entries, so `Remove-Item * -Force`, which takes `.git` with it, asks.
+
+**The interface for phases 4, 6 and 13.** Add one line to `guard.RULES` (a tuple, run in order). A check takes an `actions.Call` (tool, args, agent, session_id, task, call_id, books, home, hook) and returns None, an `actions.Ask` or an `actions.Refuse`. The first `Refuse` ends the call. A spend heads the card (`actions.joined`). The card is built by `actions.spending(amount, where)` and `actions.first_login(site, agent_name)`. A check that raises refuses the call (`COULD_NOT_CHECK`) and is noted.
+
+**Check, its test part** (the phase's list): `pytest test_actions.py test_guard_actions.py test_guard.py test_outside.py` → `348 passed, 2 skipped in 2.98s`. Alone: `170 passed, 2 skipped`. Joybot vitest: `Test Files 82 passed, Tests 1187 passed`. Typecheck: exit 0, run with `NODE_OPTIONS=--max-old-space-size=4608` because the default 2 GB heap ran out here. Lint: `0 errors, 380 warnings`, none in my files. Engine check: prints nothing.
+
+**Whole add-on suite, same sandbox.** `origin/main`: `14 failed, 2496 passed, 43 skipped`. Mine: `14 failed, 2666 passed, 45 skipped`. Failures that are not mine:
+- 8 on both: the long-path, link and junction tests, plus `test_history_online` finding 6.
+- The rest are all in `test_history_copies.py` and `test_team_api.py`, and they swing from run to run on main itself (10, then 9 failed; mine 11, then 9). Neither file runs my code.
+
+None of the failures is mine.
+
+**Not done.**
+- (a) The detail heading still says "X wants to send this" for the four kinds. The strings are in `approvals.ts` (`asksSpend`, `asksDelete`, `asksInstall`, `asksLogin`, `spendLine`), but they need `books/api.ts` (add the kinds to `RequestKind`; the test casts them until then), `books/model.ts`/`Approvals.tsx` (the heading) and `Home.tsx` (Needs you). None of those is this phase's file.
+- (b) The cards use the send's first line, "JoyBot: sending outside", because `hermes.tsx:374` answers only the two marks it knows. A mark of its own is one line there.
+- (c) Windows: the two skipped tests in `test_actions.py` (capitals, junction).
+- (d) The real-app proof in "Zz check" (needs 031) and the security review by Sonnet 5.5.
+
+**Debt** (for known issues, owner phase 3): every delete inside a folder runs `git status` and `git ls-tree` in the hook, up to 30 s. Revisit if the cards feel slow. After a declined card of the four kinds, the Agent's "you may ask again" note still says "send".
+
+**Two questions.** Today: installs and deletes that cannot be undone ask, and spending is ready for apps and the browser. Next change: easier. A phase adds one line to `RULES` and builds its card in `actions`, without reading the guard.
+
+**Surprising.** The commit hook needs `just` and ruff 0.15.22: `./activate` and `uvx` provide them. No hook was bypassed. The skills `tdd` and `agent-skills:security-and-hardening` are not installed in this sandbox, so I followed the brief and CLAUDE.md's security bar directly.
 
 ## Verification
 
