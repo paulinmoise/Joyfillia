@@ -86,6 +86,17 @@ Smallest changes where frame and design met:
 
 Two questions. Today: every stage-5 screen has a picture to build beside. Next change: each is a named duplicate with clonable parts (the item list and tabs, the facts block, the app rows, the week calendar, the Loop row), so stages 6 and 7 start from the same pattern.
 
+### Report after the correction
+
+23 November 2026, commit `0d9d9fae8bf`. Merged `origin/main` and read the corrected JF-18 to JF-21 sections, "Changed after the second reading" and brief 053's list for 052. Changed only words, then re-exported the four pictures (each read back as 2880 x 1800):
+
+- `design/screens/JF-18-connected-apps.png`: Notes row "Teta may use it · asks before it changes anything".
+- `design/screens/JF-19-app-permissions.png`: switch "Ask before it changes anything", line "Sending and deleting are changes. Paying always asks."; the dimmed JF-18 behind the dialog carries the same Notes line.
+- `design/screens/JF-20-vault.png`: the bar line, the big card's line, the "How your Agents use them" text, and row 3's soft line "Only for api.delivery.example · used by name in MenyaAI", each word for word.
+- `design/screens/JF-21-loops.png`: "Check the support inbox" reads "Thinks quickly on a key". My own sample "Prices at other shops" (Shema, paused) now also reads "on a key", since checking shop pages would use an app; "Monday sales summary" and "Weekly AI news digest" use no app and stay "on your plan".
+
+The "Found on this computer" card stays drawn on JF-18, as the design says (drawn, hidden in the app while switched off). JF-17 needed no change. `design/README.md`: "the Vault" taken out of "Not designed yet".
+
 ## Verification
 
 (The orchestrator writes this.)
