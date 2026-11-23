@@ -66,11 +66,43 @@ The plan's tier for this phase and the design's choices say what must hold. Each
 
 ## Approach
 
-(The worker writes this, when asked above.)
+Owner module, files and check as the plan says. Where the plan is silent, chosen here (no departure):
+
+- **What counts as a copy.** Words compared after `casefold`, with punctuation and runs of spaces set aside (word boundaries kept: "ice cream" is not "icecream"). Exact copies merge only inside one layer and one Workspace. The one kept: the Owner's own hand (`stated_by_owner`) first, then the oldest (`recorded_at`, then id).
+- **Near copy** ("Maybe the same"): two Memories in the same layer and Workspace, not exact copies, sharing more than half the words of the longer one. Proposed as a pair. Not across Workspaces: "Merge" deletes one, and a Memory is not deleted for one in another place.
+- **Seen in 2 Workspaces:** the same words (exact, as above) in Workspace memory of two or more Workspaces, and not already in Company memory. One proposal per wording.
+- **Answers.** `merge` (keep one by the same rule, delete the other), `keep-both`, `move` (the one kept by the same rule moves to Company memory, the copies in the other Workspaces are deleted: every Agent reads Company memory), `leave`. An answered proposal is never made again: a pair by its two ids, a wording by its words. A proposal one of whose Memories is gone is out of date: not listed, and answering it does nothing and says so.
+- **Safety of the deletes.** The night deletes a copy only if, inside the same transaction, the copy and the one kept still have the words and place the night read (the Owner may correct one meanwhile). That check lives in `store.py` (a new `delete_copies`), the rule of what is a copy stays in `tidy.py`.
+- **The night's line.** One row per local date. A second run the same night adds what it did; a run that did nothing leaves the row as it is. Line: "Nothing to tidy", or "Merged 3 copies · 2 things to look at" (singulars too).
+- **The run** `tidy.run(store, night=..., write_notes=None)`: `write_notes` is called once per Workspace with the `Workspace`; slice b passes phase 1's function (or a small wrapper). One Workspace's notes failing does not stop the others or undo the merges; the failed Workspace ids come back in the result.
+- **Routes:** `GET /tidy` (the last night, and the proposals waiting with their Memories), `POST /tidy/proposals/{id}` with `{"answer": ...}`.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**After the fix on main (c4fb3e32e1), merged as `10af1e7189b`, all three pass:** 1 `22 passed in 4.01s`; 2 `131 passed, 2444 deselected in 20.14s`; 3 printed nothing. The two test files are unchanged against `origin/main`. `VERSION` is 67 (main is 66). The text below is the first report, kept as it was.
+
+**Stopped on "Done when" 2.** Built and committed: `7fe459ab290` (the rules), `fb68b7afd23` (the run, the store step, the answers), `ba788bc64d0` (routes, `VERSION` 67). The plugin was not touched; `pnpm install` not run.
+
+- **Done when 1:** `22 passed in 6.64s`.
+- **Done when 2:** `5 failed, 126 passed, 2431 deselected`. All five are existing tests that name the store's step number: `test_mission_budget.py:428,439,458` (`user_version == [(15,)]`/`[(14,)]`) and `test_task_folders.py:84,95` (`== [(15,)]`). My new step makes it 16. The plan's rule that "a test never names a step's number" holds for new tests, not these. Every phase that adds a step (1, 9, ...) will meet the same five. Not changed, as the brief says. Proposed fix, for the orchestrator to approve once for all phases: replace the literal `15` by `len(store_part._SCHEMA)` in the "opens at the latest" asserts. The `14`/`13` ones stay, they set up an old store.
+- **Done when 3:** printed nothing.
+
+**The interface for the phases after mine** (`tidy.py`):
+- `run(store, *, night=None, write_notes=None) -> Night`. Slice b calls this. `night` is the local date (`YYYY-MM-DD`, today when None). `write_notes(workspace: Workspace)` is called once per Workspace: pass phase 1's writer or a wrapper. A failure is caught and returned in `Night.notes_failed`.
+- `last_night(store) -> Night | None`, `waiting(store) -> list[Proposal]`, `answer(store, id, "merge"|"keep-both"|"move"|"leave")`. `Proposal.kind` is `same` or `company`. `Proposal.memories` holds the live Memories, the one that would be kept first.
+- Routes: `GET /tidy` returns `{night, proposals}`. `POST /tidy/proposals/{id}` takes `{"answer": ...}` and returns the same shape. Refusals: 422 in words, 404.
+- Pure: `plan(memories)`, `line(merged, proposed)`, `words(text)`, `kept(copies)`.
+- `store.py`: one `_SCHEMA` step (`tidy_proposals`, `tidy_nights`), `every_memory()`, and `delete_copies(keep, drop)`. That last one deletes only copies whose words and place are still as read, and nothing if the kept one changed or is gone.
+
+**Two questions.** Today's problem: the rules, the run and the doors now exist. Next change: slice b is one call; phase 4b reads `GET /tidy`; the copy rule lives only in `tidy.py` and the safe delete only in `store.py`.
+
+**Departures and debt.** The plan calls `tidy.py` "pure". The pure rules are pure; the run and the answers in the same file use the store, as `roadmap.py` does, because the plan names no other file. Near copies are compared pair by pair inside one place. That is fine for hundreds of Memories; for thousands it takes seconds, once a night. "Merge" on a near copy deletes the other even if it was corrected after it was listed: it is the Owner's own press.
+
+**Tests.** The run code came before some of its tests. To check them I broke the code on purpose four ways; all four breaks were caught after one test was tightened (the second run now uses a clock).
+
+**Security.** Proposals keep ids and a sha256 of the words, never the text. Deletes go through the store's secure delete and log wipe. Nothing reaches Company memory without "move". The doors are the Owner's, behind the gateway like the other Brain doors; answers are checked against the proposal's kind.
+
+**Surprising:** none.
 
 ## Verification
 
