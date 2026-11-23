@@ -113,6 +113,8 @@ apps/desktop/src/**/*.d.ts
 apps/desktop/electron/**/*.js
 apps/desktop/electron/**/*.js.map
 apps/desktop/electron/**/*.d.ts
+# JOYBOT: the box's hostile test page is a plain script, written by hand, not a build output (brief 047).
+!apps/desktop/electron/joyfillia-plugin-box-fixture/plugin/*.js
 # EXCEPT bundled plain-ESM plugin entries (adopted SDK-consumer plugins,
 # e.g. hermes-bots): plugin.js IS the source, not tsc output. No .tsx
 # sibling exists, so the stale-shadow hazard above cannot apply.

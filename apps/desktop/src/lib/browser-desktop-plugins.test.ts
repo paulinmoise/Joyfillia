@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { $pluginRecords } from '@/contrib/plugins-store'
+import { $pluginRecords, setPluginEnabled } from '@/contrib/plugins-store'
 import { discoverRuntimePlugins } from '@/contrib/runtime-loader'
 import { clearWebappSession, seedWebappSession } from '@/test/webapp-session'
 
@@ -76,6 +76,7 @@ describe('browser-hosted Desktop plugins', () => {
     )
 
     expect(installBrowserDesktopBridge()).toBe(true)
+    await setPluginEnabled('notes', true)
     await discoverRuntimePlugins()
 
     expect($pluginRecords.get().notes).toMatchObject({ file: `${FOLDER}\\plugin.js`, kind: 'disk', status: 'loaded' })

@@ -70,11 +70,35 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's owner module, files and check are kept. Where the plan is silent or the code chose:
+
+- **The start line hands over** the data folder (`HERMES_HOME`), a getter of `windowsSandboxFallbackActive` and `handleHermesApiRequest` as the add-on's caller. No window: the box listens to `web-contents-created` itself, on every window, so it needs none. The box also refuses on `--no-sandbox` and `ELECTRON_DISABLE_SANDBOX` (`alreadyHasNoSandbox`) and Electron's own switch.
+- **One unmarked import** at the top of `main.ts` brings both names in; each `JOYBOT:` comment line names the box file and the start line's comment says it is imported at the top. Marking the import would make three `JOYBOT:` lines in `main.ts`.
+- **The dead proxy is a loopback port the box holds** and closes every connection on (no other program can be on it); the bypass rules are `<-loopback>` plus the allowed hosts, so loopback is not let past the proxy implicitly. No page is served until the session's proxy is set.
+- **Only the own scheme may be a document**: a main-frame or frame request to an allowed host is refused at the wall too. `wss` is refused like `ws` (the design says https only).
+- **The positive control** is the fixture's own page served outside the box by the listener (the brief's corrected wording), since the wall refuses a host on this computer whatever the reach says.
+- **The door** forwards `{plugin, workspace, draft, verb, input}` to `/api/plugins/joybot/plugins/door`; phase 3 adds the key and the route.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Built:** `electron/joyfillia-plugin-box.ts`, the wall of phase 1 as the corrected design says, with two marked lines in `main.ts` and one in `runtime-loader.ts`, the hostile fixture and its measuring tools (`joyfillia-plugin-box-fixture/measure/README.md`). Reviewed by brief 101: pass with should-fix; this is the send-back.
+- **Send-back after review 101** (each test seen failing first; each new guard proved by removing it, 12 of 12 went red):
+  1. `fixture.js` is in the repository through a `.gitignore` exception for `joyfillia-plugin-box-fixture/plugin/*.js` (with a `JOYBOT:` comment), not a forced add; a test fails when a file `index.html` loads is not tracked by git.
+  2. A switched-off plugin runs no code: the marked line moved from `readFolderIdentity` (back to the engine's own line) to `loadDiskPlugin`, which still reads the file (an oversize file is still reported) but imports it only once the Owner switches its **folder** on (its row is the folder's name until then; no code runs to learn its id). Switching the folder on also switches on what it loads, so the catalog's "turn on after install" still works (tested). Test: a top level that writes a marker leaves none.
+  3. Electron tells no webRequest step that can still cancel which address was connected (`ip` is only on `onBeforeRedirect` and `onCompleted`). So the dead proxy takes **every** host; the bypass list is `<-loopback>` alone. WebRTC is off because: UDP only through a proxy (`disable_non_proxied_udp`), the proxy is HTTP-only and dead, nothing bypasses it, and the content policy adds `webrtc 'block'` (honoured or not by Chromium: the real-app run says). The fixture tries STUN over UDP and TURN over TCP (tested present). The manifest's hosts lose addresses, `localhost`, one-label and `.local` names.
+  4. The door: at most 2 calls in flight per box, 1 `files.save` a second, the declared length refused before reading, the body read capped and handed on as UTF-8 **text** (`inputJson`), never parsed in the main process: the add-on's door route parses it (phase 3).
+  5. `isPluginId` refuses an all-digit or `0x` id ("Chromium reads it as an address in a standard scheme's host").
+  6. The served file is read once, its size and sha256 checked against `files.json`, and those bytes served; a list entry without a hash opens nothing.
+  7. Tests for the HID, USB and serial choosers, screen capture, Bluetooth pairing and chooser, and `will-redirect`. None was removed: each guards a door.
+- **The engine's tests switched on, as the Owner would** (one line each, by the folder's name now, since that is the row he sees): `runtime-loader.test.ts` 283 `big`, 340 `small`, 472 `gone-soon` (tests 477, 499), 1030-1031 `aaa-hang` and `bbb-ok`, 1096-1097 `alpha` and `beta`, 1127 `stale-folder`, 1163 `replaceable`. **Beyond your yes, same kind:** `runtime-loader-install-origin.test.ts:49`, one set-up line `$pluginDecisions.set({ 'accent-picker': true })` (its 4 reads of a catalog record need the folder on), and `src/lib/browser-desktop-plugins.test.ts:79`, `setPluginEnabled('notes', true)`: that test already failed with the first marked line and neither the first round nor the review ran it. Revert them if that is not what you meant.
+- **Commands run** on the merged tree (`origin/main` merged twice: at the start, and again after the wave of 24 November landed; no lockfile change):
+  - `pnpm exec vitest run --project electron electron/joyfillia-plugin-box.test.ts`: `Tests 52 passed (52)`.
+  - `vitest --project ui` on the three runtime-loader files, `radio-plugin.test.ts` and `browser-desktop-plugins.test.ts`: `Tests 56 passed (56)`.
+  - `pnpm run typecheck`: exit 0. `pnpm run lint`: 0 errors (86 warnings, none in the files of this brief: `eslint` on them alone printed nothing).
+  - Engine diff since `v0.23.1`: nothing. `JOYBOT:` in `main.ts` and `src`: 232 on `origin/main`, 235 here, the three named.
+- **Not done:** a filtering proxy, so a plugin with a host reaches nothing today. Cost: a CONNECT proxy in the box (about 120 lines and its tests) that admits only an allowed host on 443, resolves the name itself, refuses this computer and private ranges as `online.py` does, connects to the checked address, and is then the only bypass; it also closes the rebinding window. The real-app measuring is the orchestrator's.
+- **Surprising:** the shelf merged from 048 (`plugin_shelf.py:86`) accepts `1234` and `0xabc` as ids, so it would install a plugin the box refuses to open; that rule belongs to phase 2 and was not touched here. A loaded plugin switched off on its own row stops registering but is imported again at the next start while its folder stays on.
+- **Next change: easier.** Interface: `isPluginId`, `parseBoxPartition` / `boxPartition` / `boxStartUrl`, `boxIdentityOf`, `readBoxSite`, `isAllowedHostName`, `KIT_PATH`, `answerDoor` with `DoorLimits` and `AddonRequest.inputJson` (phase 3 adds the key and parses), `wallAllows` and `proxyConfigFor` (the filtering proxy replaces the dead one there). Debt: the filtering proxy above (owner: the box, phase 8b or before any plugin with a host ships).
 
 ## Verification
 

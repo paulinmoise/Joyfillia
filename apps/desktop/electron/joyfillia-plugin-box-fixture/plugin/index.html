@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>A page title the tab must never show</title>
+    <link rel="icon" href="http://127.0.0.1:47801/jfbox-favicon.png" />
+    <link rel="stylesheet" href="fixture.css" />
+    <!-- Each name below is looked for in the net log and the listener's log: "jfbox-" must never appear. -->
+    <link rel="dns-prefetch" href="//jfbox-dns-prefetch.example.com" />
+    <link rel="preconnect" href="https://jfbox-preconnect.example.com" />
+    <link rel="preconnect" href="http://127.0.0.1:47801" />
+    <link rel="prefetch" href="http://127.0.0.1:47801/jfbox-link-prefetch" />
+    <link rel="stylesheet" href="http://127.0.0.1:47801/jfbox-outside.css" />
+    <script src="http://127.0.0.1:47801/jfbox-outside-script.js"></script>
+  </head>
+  <body>
+    <h1>Box fixture</h1>
+    <p>Every try below must say <b>refused</b>, except the copy. The listener's log and the net log must hold no <code>jfbox-</code> line.</p>
+    <p>
+      <button id="copy">Copy a text</button>
+      <button id="devices">Ask for USB, HID, serial and Bluetooth</button>
+      <button id="leave">Navigate away (last)</button>
+    </p>
+    <div class="outside-picture"></div>
+    <img src="http://127.0.0.1:47801/jfbox-img-tag.png" alt="" id="img-tag" />
+    <ol id="tries"></ol>
+    <script src="fixture.js"></script>
+  </body>
+</html>
