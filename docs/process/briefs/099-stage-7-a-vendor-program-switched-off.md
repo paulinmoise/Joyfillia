@@ -65,7 +65,20 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+**Owner modules as the plan has them.** `online.py` reads (`refresh_notices`), `signing.py` checks (`check(..., accept=)`), `plan.py` owns the switch (`plan.off(books, program)`). No new store table: the notice's state is two rows in the store's existing `settings` table (`online.notices`, `online.notices_tried`), like `computer_id`.
+
+**One departure, named:** the plan lists `online.py`, its test and `plan.py`. The switch's four readers (`guard.py`, `__init__.py`, `dashboard/plugin_api.py` twice) read `plan_off:<program>` themselves, so a change in `plan.py` alone would switch nothing. I change each to ask `plan.off(...)` instead, one line each, plus one door block under a phase-13 comment in `plugin_api.py` (`GET /online/notices`, `POST /online/notices/read`) and `VERSION`. Nothing else.
+
+**Rules.**
+- A notice is applied only when `signing.check(store, "notice", text, accept=...)` passes. `accept` refuses (so the serial is not raised) any body with a field other than `programs_off`, `lowest_version`, `issued_at`; a `programs_off` that is not a list of known program names (`plan.PROGRAMS`); a bad `lowest_version`/`issued_at`.
+- The notice's state is its own: it never writes `plan_off:<program>`. A program is off if the Owner's switch OR the held notice says so. A newer trusted notice may list fewer programs (the vendor said yes again); an unsigned/old/expired/Pro-key/unknown-program/null/unreachable answer changes nothing.
+- Held state is read fail-closed: a stored value that cannot be fully read means every program is off.
+- The Owner cannot switch a program on while a notice holds it (the door says 409 with the sentence).
+- The sentence is fixed text in `plan.py`; nothing from the notice reaches an Agent.
+- Reading is rate-limited by the store (start: 1 hour apart; daily: 24 h) so many Agent processes do not each call the service.
+
+**Slices (test first):** 1 read and apply (signed, tamper, replay, Pro key, expired, unknown program, switch-on fields, null, away); 2 `plan.off` and the four readers; 3 the doors.
+**Check:** the plan's check plus the add-on suite against `origin/main`'s.
 
 ## Report
 
