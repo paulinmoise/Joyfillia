@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { bindBrainApi, type Rest } from '../brain/api'
 
-import { inboxApi } from './inbox'
+import { inboxApi, isInsideLink } from './inbox'
 
 const DAY = '2026-11-15T15:00:00Z'
 
@@ -81,5 +81,24 @@ describe('the Inbox from the engine', () => {
     await inboxApi.markRead('3')
 
     expect(rest).toHaveBeenCalledWith('/inbox/notes/3/read?profile=default', { method: 'POST' })
+  })
+})
+
+describe('a note’s address', () => {
+  it('is an address inside the app, by the add-on’s own rule', () => {
+    expect(isInsideLink('/brain')).toBe(true)
+    expect(isInsideLink('/mission?id=12#top')).toBe(true)
+  })
+
+  it.each([
+    ['empty', ''],
+    ['two slashes', '//evil.example/x'],
+    ['a backslash', '/\\evil.example'],
+    ['an outside address', 'https://evil.example'],
+    ['no slash', 'brain'],
+    ['a space', '/brain now'],
+    ['too long', `/${'a'.repeat(200)}`]
+  ])('refuses %s', (_, link) => {
+    expect(isInsideLink(link)).toBe(false)
   })
 })

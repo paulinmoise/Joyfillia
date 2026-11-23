@@ -707,8 +707,17 @@ def test_every_signed_answer_names_its_purpose_key_serial_and_end(service):
         verify(service, "pro", package["signed"])  # a store signature is not a Pro token
 
 
-def test_no_notice_is_no_notice(service):
-    assert service.call("GET", "/v1/notices").json == {"notice": None}
+def test_no_notice_is_a_signed_notice_naming_no_program(service):
+    # Send back 2 of brief 099: the answer is never `null`, which nobody signed and which repairs nothing.
+    first = service.call("GET", "/v1/notices").json["notice"]
+    assert isinstance(first, str)
+    assert verify(service, "notice", first)["programs_off"] == []
+    service.harness.set_input("notice", {"serial": 7, "expires_at": service.harness.now() + DAY, "programs_off": ["a-vendor-program"]})
+    assert verify(service, "notice", service.call("GET", "/v1/notices").json["notice"])["serial"] == 7
+    # Withdrawn: still signed, naming nothing, with a higher serial than the last one it served.
+    (service.harness.inputs / "notice.json").unlink()
+    withdrawn = verify(service, "notice", service.call("GET", "/v1/notices").json["notice"])
+    assert withdrawn["programs_off"] == [] and withdrawn["serial"] == 8
 
 
 # ===== The store =============================================================================

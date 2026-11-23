@@ -126,6 +126,11 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 111 | [Published links (stage 7, phase 10)](briefs/111-stage-7-published-links.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, run again on Windows; a review by another model; the real app | | |
 | 112 | [The door and the data of a plugin (stage 6, phase 3)](briefs/112-stage-6-the-door-and-the-data.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, run again on Windows; a review by another model; the real app | | |
 | 113 | [Guided Sessions (stage 4, phase 8)](briefs/113-stage-4-guided-sessions.md) | Opus 5.5, medium | cloud | (starting) | running | the checks in the brief, run again on Windows; a review by another model; the real app | | |
+| 114 | [The last review of 085 and 108](briefs/114-last-review-of-085-and-108.md) | Sonnet 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
+| 115 | [Review of 110](briefs/115-review-of-110.md) | Sonnet 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
+| 116 | [Review of 112](briefs/116-review-of-112.md) | Sonnet 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
+| 117 | [A fresh review of 085 and 108 after send-back 1](briefs/117-fresh-review-of-108.md) | Sonnet 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
+| 118 | [Review of 031 after the real-app round](briefs/118-review-of-031-after-the-round.md) | Sonnet 5.5, high | local | (starting) | running | its verdict read against the diff | | |
 
 ## Scheduled jobs
 

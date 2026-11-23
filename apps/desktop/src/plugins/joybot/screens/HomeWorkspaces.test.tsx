@@ -5,7 +5,7 @@ const licence = vi.hoisted(() => ({ useLicence: vi.fn() }))
 const getPro = vi.hoisted(() => ({ openGetPro: vi.fn() }))
 
 vi.mock('../licence/useLicence', () => licence)
-vi.mock('../licence/getPro', () => getPro)
+vi.mock('../licence/proDialog', () => getPro)
 vi.mock('../shell/place', () => ({ showPlace: vi.fn() }))
 
 import type { WorkspaceRow } from '../home'

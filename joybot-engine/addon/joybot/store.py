@@ -29,7 +29,10 @@ MAX_WORKSPACE_NAME = 60
 
 OWNER = "owner"
 LAYERS = ("company", "workspace")
-SOURCE_KINDS = ("conversation", "notes", "owner")
+SOURCE_KINDS = ("conversation", "notes", "owner", "folder")
+FROM_FOLDER = "folder"
+"""Who recorded a Memory taken from a note changed outside Joyfillia, once the Owner kept the change
+(stage 4, phase 3). Never the Owner's own hand: another program wrote it."""
 
 _WRITE_ATTEMPTS = 8
 _WRITE_WAIT_S = 0.05
@@ -591,6 +594,47 @@ _SCHEMA = (
         )
         """,
     ),
+    # Stage 4, phase 3 (brief 094): each note file Joyfillia wrote, its fingerprint and when, and per line
+    # its fingerprint and the Memory it shows (`notes.py`). No words: a deleted Memory must not live on here.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS note_files (
+            workspace_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            digest TEXT NOT NULL,
+            lines TEXT NOT NULL,
+            written_at TEXT NOT NULL,
+            PRIMARY KEY (workspace_id, name)
+        )
+        """,
+    ),
+    # Reports, and the Boss acting on them (brief 039). Whether the Boss acts on its workers' reports
+    # by itself (off for a team made before), whether each worker reports at all, and each report, kept
+    # once with when it was claimed, so none is sent twice and the cap of 6 an hour outlives a restart.
+    (
+        _NewColumn("missions", "acts_by_itself", "INTEGER NOT NULL DEFAULT 0"),
+        _NewColumn("mission_tasks", "reports", "INTEGER NOT NULL DEFAULT 1"),
+        """
+        CREATE TABLE IF NOT EXISTS team_reports (
+            board_id TEXT PRIMARY KEY,
+            mission_id INTEGER NOT NULL,
+            position INTEGER NOT NULL,
+            state TEXT NOT NULL CHECK (state IN ('waiting', 'unreadable', 'sending', 'unsure', 'sent')),
+            seen_at TEXT NOT NULL,
+            claimed_at TEXT,
+            claimed_by TEXT CHECK (claimed_by IN ('boss', 'owner')),
+            files TEXT NOT NULL DEFAULT 'null',
+            fence TEXT,
+            unsure INTEGER NOT NULL DEFAULT 0
+        )
+        """,
+        # The files changed, read once when the report is first kept (JSON; null: could not be read); the
+        # fence its words were sent in, once it was claimed; whether it may have gone once (review 076).
+        _NewColumn("team_reports", "files", "TEXT NOT NULL DEFAULT 'null'"),
+        _NewColumn("team_reports", "fence", "TEXT"),
+        _NewColumn("team_reports", "unsure", "INTEGER NOT NULL DEFAULT 0"),
+        "CREATE INDEX IF NOT EXISTS team_reports_by_mission ON team_reports (mission_id, claimed_by, claimed_at)",
+    ),
     # Stage 6, phase 3 (brief 112): the door of a plugin (plugin_door.py). A draft box's data, kept apart
     # from the installed plugin's `plugin_data` and dropped when the box closes; and the actions an Agent
     # asked of a plugin, waiting for its box to answer (written in the Agent's process, answered in the
@@ -861,6 +905,19 @@ class BrainStore:
         text = _checked_text(text)
         self._change(
             memory_id, "text = ?, stated_by_owner = 1, owner_reported = 0, edited_at = ?", (text, self._now())
+        )
+        self._wipe_log()
+        return self._existing(memory_id)
+
+    def reword_from_folder(self, memory_id: int, text: str) -> Memory:
+        """Words taken from a note changed outside Joyfillia, kept by the Owner: they replace the old, and
+        are the folder's from now on, nobody's own hand: not the Owner's, not the Agent that first recorded
+        it, who never wrote them (stage 4, phase 3)."""
+        text = _checked_text(text)
+        self._change(
+            memory_id,
+            "text = ?, recorded_by = ?, stated_by_owner = 0, owner_reported = 0, source_kind = 'folder', edited_at = ?",
+            (text, FROM_FOLDER, self._now()),
         )
         self._wipe_log()
         return self._existing(memory_id)

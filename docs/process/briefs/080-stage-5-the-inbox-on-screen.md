@@ -97,6 +97,12 @@ Where it departs from the plan or the plan is silent (owner module and files unc
 
 **Not run:** the real-app check and the picture beside JF-17 (the orchestrator's). JF-17's computer-step picture and "Allow this step / Stop" are phase 15's.
 
+**Send-back after review 102 (24 Nov 2026)**, on `origin/main` merged in (fast-forward). Each test seen failing first (11 failed), then passing:
+1. The request at the right never changes under the Owner (`Inbox.tsx`): at first the oldest waiting request, as Approvals chose; once shown it is kept in state until the Owner picks another or it is answered. Tests: the reviewer's case ([7], then [9, 7]: Approve answers 7), an older item arriving, oldest first, moves only on a pick or an answer.
+2. A note's address is checked by `isInsideLink` in `books/inbox.ts`, the add-on's `_LINK` and `MAX_LINK` in one place; the screen's own pattern is gone. Tests: backslash, two slashes, outside, space, no slash, 201 characters refused.
+3. A request card whose request is no longer waiting says "No longer waiting", its detail says "This request is no longer waiting for you.", no buttons, and it is not counted.
+Fast loop after the change: joybot vitest `102 passed`, `1330 passed`; typecheck clean; lint 0 errors (after fixing one in the new mock); engine diff empty. Review note 6 (the list's count) not changed: not asked.
+
 **Two questions.** Today's problem: the Inbox exists on screen and in the list and bar. The next change: easier; the add-on alone decides sections, and a new card kind is three small additions.
 
 ## Verification

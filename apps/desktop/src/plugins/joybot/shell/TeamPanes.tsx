@@ -5,6 +5,7 @@ import { t } from '../i18n'
 import { missionsApi, saidWhy } from '../missions/api'
 import { teamApi, type TeamWorker, workerState } from '../team/api'
 import { setClash, useClash } from '../team/clash'
+import { ReportsSwitch } from '../team/ReportsSwitch'
 import { refreshTeams, type TeamAtWork } from '../team/useTeams'
 import { cn } from '../ui/cn'
 import { AGENT_BG } from '../ui/components/agentColor'
@@ -83,6 +84,9 @@ export function TeamPanes({
             {worker.keptFiles && <p className="pt-3 font-sans">{text.keptFor(worker.keptFiles)}</p>}
             {(worker.keptFiles || (!worker.copyEnded && (worker.status === 'failed' || worker.status === 'stopped'))) && (
               <ThrowAway missionId={team.missionId} name={name} position={worker.position} />
+            )}
+            {!worker.copyEnded && (
+              <ReportsSwitch boss={bossName} bossSession={team.team.bossSession} missionId={team.missionId} name={name} position={worker.position} />
             )}
           </Pane>
         )
