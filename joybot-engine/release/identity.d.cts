@@ -30,6 +30,7 @@ declare const joyfilliaRelease: {
   releaseValues(env: NodeJS.ProcessEnv, values?: JoyfilliaIdentity): JoyfilliaReleaseValues
   isJoyfilliaVariant(env: NodeJS.ProcessEnv): boolean
   isJoyfilliaBuild(env: NodeJS.ProcessEnv, channelRequest: unknown): boolean
+  assertStampAgrees(stamp: { joyfillia?: unknown } | null, env: NodeJS.ProcessEnv, channelRequest: unknown, values?: JoyfilliaIdentity): void
 }
 
 export = joyfilliaRelease

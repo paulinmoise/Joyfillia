@@ -3526,7 +3526,8 @@ function createNativePackagedStrategy(
           prepare: url => stageAppInstallerFile(url, path.join(app.getPath('userData'), 'updates')),
           open: file => shell.openPath(file)
         },
-        joyfilliaRelease()
+        joyfilliaRelease(),
+        resolveDesktopFeedBaseUrl()
       ),
       teardownBundledBackend,
       restoreBundledBackend,

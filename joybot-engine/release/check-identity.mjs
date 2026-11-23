@@ -160,6 +160,28 @@ for (const variant of ['bundled', 'light', 'store']) {
   else pass(`release build of the engine's ${variant} variant fails`)
 }
 
+// 2c. Signing: the signing service's publisher must be the package's Publisher, or the build fails
+//     (review 086). The variables are stand-ins; nothing is signed by loading the config.
+{
+  const signing = { AZURE_SIGN_ENDPOINT: 'https://sign.check.invalid', AZURE_CLIENT_ID: 'check-stand-in' }
+  const other = loadConfig({ ...signing, AZURE_SIGN_PUBLISHER: 'CN=Someone Else' })
+  if (other.status === 0) fail('signing with another publisher than the package Publisher: the config loaded')
+  else if (!/signing/i.test(other.stderr)) fail(`signing with another publisher: failed for another reason: ${other.stderr.trim().split('\n').slice(-2).join(' | ')}`)
+  else pass('signing with another publisher than the package Publisher fails')
+  const same = loadConfig({ ...signing, AZURE_SIGN_PUBLISHER: identity.testPublisher })
+  if (same.status !== 0) fail(`signing with the package Publisher: the config did not load: ${same.stderr.trim().split('\n').slice(-2).join(' | ')}`)
+  else if (JSON.parse(same.stdout).win?.sign?.publisherName !== identity.testPublisher) fail('signing with the package Publisher: the signing publisher is not the package Publisher')
+  else pass('signing with the package Publisher loads, and signs as that Publisher')
+}
+
+// 2d. Only JOYFILLIA_RELEASE=1 makes a release; another yes-like value fails rather than make a test build.
+for (const flag of ['true', 'yes']) {
+  const run = loadConfig({ JOYFILLIA_RELEASE: flag })
+  if (run.status === 0) fail(`JOYFILLIA_RELEASE=${flag}: the config loaded`)
+  else if (!/JOYFILLIA_RELEASE must be 1/.test(run.stderr)) fail(`JOYFILLIA_RELEASE=${flag}: failed for another reason: ${run.stderr.trim().split('\n').slice(-2).join(' | ')}`)
+  else pass(`JOYFILLIA_RELEASE=${flag} fails`)
+}
+
 // 5. The main bundle: the scheme the running app registers, and the publisher.
 {
   let bundle = join(desktop, 'dist/electron-main.mjs')

@@ -360,6 +360,11 @@ function windowsSigning() {
   if (!process.env.AZURE_SIGN_ENDPOINT || !process.env.AZURE_CLIENT_ID) {
     return {}
   }
+  // JOYBOT: a Joyfillia package is signed only as its own Publisher; a signing service set up
+  // for another one fails the build here, not the install (stage 7, 7a; review 086).
+  if (joyfilliaRelease && process.env.AZURE_SIGN_PUBLISHER !== joyfilliaRelease.publisher) {
+    throw new Error("The signing service's publisher (AZURE_SIGN_PUBLISHER) is not Joyfillia's package Publisher from identity.cjs: the package would not install.")
+  }
   return {
     sign: {
       type: 'signtool',

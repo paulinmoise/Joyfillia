@@ -12,7 +12,7 @@ This folder holds what makes a build of the app Joyfillia's, and nothing of the 
 
 ## Release or test
 
-A build is a release only when `JOYFILLIA_RELEASE=1` is set when it is built. Nothing else is read.
+A build is a release only when `JOYFILLIA_RELEASE=1` is set when it is built; any other value than `1`, `0` or unset fails. Nothing else is read. The build step (which writes the install stamp) and the packaging step must agree: `before-build.mjs` refuses to package when the stamp's release values are not the ones the packaging step uses. A signing service whose publisher (`AZURE_SIGN_PUBLISHER`) is not the package's Publisher fails the build.
 
 - **A release** takes Joyfillia's Name (`Joyfillia.Joyfillia`), its Publisher and its feed address from `identity.cjs`. The Publisher is a placeholder until the Owner's signing identity gives the real one (Needs the Owner 5 and 6), and the feed address is empty until his download host exists; a release build with either fails. A Publisher changed after the first release leaves every install without updates, so it is fixed once.
 - **Every other build** carries the test Name `Joyfillia.JoyfilliaTest` and the test Publisher `CN=Joyfillia Test`, and publishes no feed. A test install never shares Joyfillia's identity.
@@ -25,9 +25,14 @@ The build config (`apps/desktop/electron-builder.config.cjs`), the product ident
 - A build stamped release reads its feed only from its install stamp and ignores `updates.desktop_feed_base_url` in the data folder's `config.yaml`, on Windows and the Mac. A build stamped non-release honours that setting, held to https or plain http on this computer's own address. A stamped build with no release values counts as a release with no feed: it does not update by itself. (`apps/desktop/electron/updater/feed-config.ts`.)
 - Before App Installer opens a downloaded descriptor, the app checks it (`verifyJoyfilliaDescriptor`, `apps/desktop/electron/updater/app-installer.ts`). A refused descriptor is deleted and never opened. It must:
   - give as its own `Uri` exactly the address the app fetched it from: `<feed>/win32/<channel>/<channel>.appinstaller`;
-  - name exactly one `MainPackage` or `MainBundle`, with this build's Name and Publisher, served from the same origin as the descriptor;
+  - name exactly one `MainPackage` or `MainBundle`, with this build's Name and Publisher, served from the same origin as the descriptor and under the feed's own path;
+  - give both versions as four numbers;
   - add nothing else: no dependencies, optional or related packages, and **no `UpdateSettings`**. With update settings, Windows would update the package by itself from the registered address, around the app's check. Joyfillia's descriptor writer (phase 7d) therefore writes none.
   - be plain: UTF-8, no document type, comments, prefixes, entities beyond the five plain ones, line breaks inside values, or text between elements.
+
+The check runs again when the descriptor is opened, and App Installer gets a fresh copy, in a new folder, of the very bytes that passed: a descriptor changed during the backend's teardown is refused.
+
+A build of one of the engine's channels made from this repository has no release values in its stamp, so it counts as a release with no feed and does not update by itself. That is intended: such builds are not Joyfillia's.
 
 ## The link scheme
 

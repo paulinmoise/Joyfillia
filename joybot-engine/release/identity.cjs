@@ -66,7 +66,11 @@ function canonicalFeed(raw) {
  * @returns {ReleaseValues}
  */
 function releaseValues(env, values = identity) {
-  if (env.JOYFILLIA_RELEASE !== '1') {
+  const flag = (env.JOYFILLIA_RELEASE ?? '').trim()
+  if (!['', '0', '1'].includes(flag)) {
+    throw new Error(`JOYFILLIA_RELEASE must be 1 for a release, or unset; it is "${flag}".`)
+  }
+  if (flag !== '1') {
     return Object.freeze({ release: false, packageName: values.testName, publisher: values.testPublisher, feedBaseUrl: '' })
   }
   if (!values.publisher || values.publisher === PLACEHOLDER_PUBLISHER) {
@@ -119,4 +123,47 @@ function isJoyfilliaBuild(env, channelRequest) {
   return own
 }
 
-module.exports = { identity, releaseValues, isJoyfilliaVariant, isJoyfilliaBuild, PLACEHOLDER_PUBLISHER }
+/** @type {Readonly<Record<keyof ReleaseValues, string>>} */
+const FIELD_NAMES = Object.freeze({ release: 'release', packageName: 'package Name', publisher: 'Publisher', feedBaseUrl: 'feed address' })
+
+/**
+ * Throws, with a plain sentence, unless the install stamp the build step wrote
+ * and the packaging step agree: on Joyfillia's own builds the stamp's
+ * `joyfillia` block must equal the release values the packaging step uses; on
+ * the engine's variants the stamp carries none. Otherwise an app stamped
+ * non-release could ship inside a release package and read its feed from the
+ * data folder's settings.
+ * @param {{ joyfillia?: unknown } | null} stamp the parsed build/install-stamp.json, or null when there is none
+ * @param {NodeJS.ProcessEnv} env the packaging step's environment
+ * @param {unknown} channelRequest the engine's channel build request, if any
+ * @param {typeof identity} values
+ */
+function assertStampAgrees(stamp, env, channelRequest, values = identity) {
+  if (!isJoyfilliaBuild(env, channelRequest)) {
+    if (stamp && stamp.joyfillia !== undefined) {
+      throw new Error("The install stamp is a Joyfillia build's, but the packaging step is making one of the engine's variants. Run the build and the packaging with the same variant.")
+    }
+
+    return
+  }
+  if (!stamp) {
+    throw new Error('There is no install stamp: run the build step (pnpm run build) before packaging Joyfillia.')
+  }
+  const block = /** @type {Record<string, unknown> | undefined} */ (stamp.joyfillia)
+  if (!block || typeof block !== 'object') {
+    throw new Error('The install stamp has no release values: run the build step again with the same settings as the packaging.')
+  }
+  const expected = releaseValues(env, values)
+  if (block.release !== expected.release) {
+    throw new Error(expected.release
+      ? 'The install stamp says this build is not a release, but the packaging step is making a release. Run the build and the packaging with the same JOYFILLIA_RELEASE.'
+      : 'The install stamp says this build is a release, but the packaging step is not making one. Run the build and the packaging with the same JOYFILLIA_RELEASE.')
+  }
+  for (const key of /** @type {(keyof ReleaseValues)[]} */ (Object.keys(FIELD_NAMES))) {
+    if (block[key] !== expected[key]) {
+      throw new Error(`The install stamp and the packaging step disagree on the ${FIELD_NAMES[key]}. Run the build and the packaging with the same settings.`)
+    }
+  }
+}
+
+module.exports = { identity, releaseValues, isJoyfilliaVariant, isJoyfilliaBuild, assertStampAgrees, PLACEHOLDER_PUBLISHER }

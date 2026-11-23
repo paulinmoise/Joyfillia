@@ -11,7 +11,8 @@
 // Pure-injectable: the impure pieces (python runner, shell, quit, relaunch
 // marker) are injected, so vitest covers the arm without a payload.
 
-import { readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import path from 'node:path'
 
 import {
   type AppInstallerCheck,
@@ -246,7 +247,9 @@ export type { AppInstallerCheck, PayloadPythonRunner }
 // install any package signed by any certificate the computer trusts. The reader
 // takes only the small grammar a descriptor needs and refuses the rest, so it
 // cannot read a value differently from Windows. A refused descriptor is deleted
-// and never opened.
+// and never opened. The check runs again when the descriptor is opened, and
+// what App Installer gets is a fresh copy of the bytes that passed, so a file
+// changed during the backend's teardown is refused (review 086).
 
 /** The package identity a descriptor must name: this build's, from its stamp. */
 export interface DescriptorIdentity {
@@ -452,11 +455,24 @@ function onlyAttributes(element: DescriptorElement, allowed: string[], required:
   }
 }
 
+function fourNumbers(version: string | undefined): boolean {
+  return (
+    /^\d{1,5}\.\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(version ?? '') &&
+    (version ?? '').split('.').every((part: string): boolean => Number(part) <= 65535)
+  )
+}
+
 /**
  * Throws unless the descriptor fetched from `fetchedFrom` names exactly this
- * build's package, at that address, and nothing else.
+ * build's package, at that address, and nothing else. With `feedBase`, the
+ * descriptor and the package must both sit under the feed's own path.
  */
-export function verifyJoyfilliaDescriptor(xml: string, fetchedFrom: string, expected: DescriptorIdentity): void {
+export function verifyJoyfilliaDescriptor(
+  xml: string,
+  fetchedFrom: string,
+  expected: DescriptorIdentity,
+  feedBase: string = ''
+): void {
   const root: DescriptorElement = readDescriptorXml(xml)
 
   if (root.name !== 'AppInstaller' || !DESCRIPTOR_NAMESPACES.has(root.attributes.get('xmlns') ?? '')) {
@@ -467,6 +483,10 @@ export function verifyJoyfilliaDescriptor(xml: string, fetchedFrom: string, expe
 
   if (root.attributes.get('Uri') !== fetchedFrom) {
     throw refused('the descriptor gives another address than the one it came from')
+  }
+
+  if (!fourNumbers(root.attributes.get('Version'))) {
+    throw refused('the descriptor gives a version that is not four numbers')
   }
 
   if (root.children.length !== 1 || !['MainPackage', 'MainBundle'].includes(root.children[0].name)) {
@@ -493,6 +513,10 @@ export function verifyJoyfilliaDescriptor(xml: string, fetchedFrom: string, expe
     throw refused('the descriptor names another publisher')
   }
 
+  if (!fourNumbers(main.attributes.get('Version'))) {
+    throw refused('the package version is not four numbers')
+  }
+
   const packageUri: string = main.attributes.get('Uri') ?? ''
 
   try {
@@ -504,31 +528,64 @@ export function verifyJoyfilliaDescriptor(xml: string, fetchedFrom: string, expe
   if (new URL(packageUri).origin !== new URL(fetchedFrom).origin) {
     throw refused('the package is served from another address than the feed')
   }
+
+  if (feedBase) {
+    const base: string = `${channelPublicBase(feedBase)}/`
+
+    if (!fetchedFrom.startsWith(base) || !packageUri.startsWith(base)) {
+      throw refused('the package is served from outside the feed')
+    }
+  }
 }
 
 /**
  * Wraps the installer so every descriptor it downloads is checked before App
- * Installer may open it. A refused descriptor is deleted, and the update ends.
+ * Installer may open it, and checked again when it is opened: App Installer
+ * gets a fresh copy, in a new folder, of the very bytes that passed. A refused
+ * descriptor is deleted, and the update ends. `feedBase` is the feed the
+ * strategy reads (empty when Windows' registered source is used).
  */
 export function withJoyfilliaDescriptorCheck(
   installer: AppInstallerStrategyDeps['installer'],
   expected: DescriptorIdentity,
-  read: (file: string) => Promise<string> = (file: string): Promise<string> => readFile(file, 'utf8')
+  feedBase: string = ''
 ): AppInstallerStrategyDeps['installer'] {
+  const fetchedFrom = new Map<string, string>()
+
+  const checked = async (file: string, url: string): Promise<string> => {
+    try {
+      const xml: string = await readFile(file, 'utf8')
+      verifyJoyfilliaDescriptor(xml, url, expected, feedBase)
+
+      return xml
+    } catch (error) {
+      await rm(file, { force: true }).catch((): void => {})
+
+      throw error
+    }
+  }
+
   return {
     prepare: async (url: string): Promise<string> => {
       const file: string = await installer.prepare(url)
-
-      try {
-        verifyJoyfilliaDescriptor(await read(file), url, expected)
-      } catch (error) {
-        await rm(file, { force: true }).catch((): void => {})
-
-        throw error
-      }
+      await checked(file, url)
+      fetchedFrom.set(file, url)
 
       return file
     },
-    open: installer.open
+    open: async (file: string): Promise<string> => {
+      const url: string | undefined = fetchedFrom.get(file)
+
+      if (url === undefined) {
+        throw refused('the descriptor to open was not the one downloaded and checked')
+      }
+
+      const xml: string = await checked(file, url)
+      const folder: string = await mkdtemp(path.join(path.dirname(file), 'checked-'))
+      const copy: string = path.join(folder, 'update.appinstaller')
+      await writeFile(copy, xml, { encoding: 'utf8', flag: 'wx' })
+
+      return installer.open(copy)
+    }
   }
 }
