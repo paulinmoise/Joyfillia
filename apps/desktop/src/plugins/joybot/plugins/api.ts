@@ -273,7 +273,25 @@ export const pluginsApi = {
       }
     }
 
+    // Stage 6, phase 5a (brief 125): the tabs and the boxes go by what the shelf last said.
+    listedNow(plugins, (wire as { paused?: unknown }).paused)
+
     return { plugins, unreadable: wire.plugins.length - plugins.length }
+  },
+
+  /** Which plugins have an Agent's action waiting, in which Workspace (phase 5a). Never what is asked. A row that cannot be read is left out. */
+  async waiting(): Promise<Waiting[]> {
+    const wire = await call<{ waiting?: unknown }>('/plugins/waiting')
+
+    if (!Array.isArray(wire.waiting)) {
+      throw new Error('the door did not answer with a list of waiting plugins')
+    }
+
+    return wire.waiting.flatMap(row =>
+      isRecord(row) && typeof row.plugin === 'string' && isPluginId(row.plugin) && isWorkspaceId(row.workspace) && typeof row.draft === 'boolean'
+        ? [{ plugin: row.plugin, workspace: row.workspace, draft: row.draft }]
+        : []
+    )
   },
 
   /** The Owner's choice for one action. Returns the choices of that plugin as the add-on now keeps them. */
@@ -312,16 +330,287 @@ export const pluginsApi = {
   }
 }
 
-/**
- * Open a plugin in the tool panel. A stub until phase 5a, which builds the tab and the box and fills this
- * in; the page calls it and does nothing else to open one.
- */
-export function openPlugin(_id: string): void {}
+// ── Stage 6, phase 5a (brief 125): which plugins are open ─────────────────
+// One small store the bar, the tool panel and the Plugins page share: the tabs (plugin ids, one list for every
+// Workspace: each box's partition is the Workspace of the Session on screen), the one shown, the boxes opened
+// out of sight for an Agent's waiting action, and whether plugins are paused. The main process's box
+// (`electron/joyfillia-plugin-box.ts`) is the wall; this only decides what the renderer asks it to open, and
+// asks for nothing it cannot read as the box would accept it.
+
+/** A plugin with an Agent's action waiting, as `GET /plugins/waiting` says it. */
+export interface Waiting {
+  plugin: string
+  workspace: number
+  draft: boolean
+}
+
+/** A box opened out of sight to answer an Agent's action. Times are the clock's milliseconds. */
+export interface OutOfSight {
+  id: string
+  workspace: number
+  openedAt: number
+  /** When its plugin was last listed as waiting. */
+  lastWaiting: number
+}
+
+export interface PluginsOpen {
+  tabs: readonly string[]
+  shown: null | string
+  outOfSight: readonly OutOfSight[]
+  /** Null until the shelf has answered once: then no box is opened, and nothing is said. */
+  paused: boolean | null
+  /** What the shelf last said of each installed plugin, by id: the tab's name and maker come only from here. */
+  plugins: ReadonlyMap<string, Plugin>
+}
 
 /**
- * Whether the app runs without its sandbox, when no plugin opens (design, choice 18). False until phase 5a
- * gives the renderer the box's flag; the box itself opens nothing while the flag is set, whatever this says.
+ * How often the waiting list is read, when a box out of sight closes (design, choice 23), how long one stopped or
+ * closed at the limit stays closed (send back 1 of brief 125), and how many may run at once.
+ */
+export const OUT_OF_SIGHT = { lookEveryMs: 2_000, idleMs: 60_000, longestMs: 10 * 60_000, stoppedMs: 10 * 60_000, most: 3 } as const
+
+// The box's own rules (`isPluginId` and `PARTITION_RE` of electron/joyfillia-plugin-box.ts), copied because the
+// renderer cannot import the main process's file. A name the box would refuse is never asked for.
+const PLUGIN_ID_RE = /^[a-z0-9-]{3,40}$/
+const NUMERIC_HOST_RE = /^([0-9]+|0x[0-9a-f]*)$/
+const WORKSPACE_RE = /^[1-9][0-9]{0,15}$/
+const PLUGIN_SCHEME = 'joyfillia-plugin'
+
+export function isPluginId(id: unknown): id is string {
+  return typeof id === 'string' && PLUGIN_ID_RE.test(id) && !NUMERIC_HOST_RE.test(id)
+}
+
+function isWorkspaceId(workspace: unknown): workspace is number {
+  return typeof workspace === 'number' && Number.isSafeInteger(workspace) && WORKSPACE_RE.test(String(workspace))
+}
+
+/** The partition of an installed plugin's box in a Workspace (in memory: no `persist:`), or null for anything the box would refuse. */
+export function pluginPartition(id: string, workspace: number): null | string {
+  return isPluginId(id) && isWorkspaceId(workspace) ? `joyfillia-plugin-${id}-${workspace}` : null
+}
+
+/** The only page a box is opened on. */
+export function pluginStartUrl(id: string): string {
+  return `${PLUGIN_SCHEME}://${id}/`
+}
+
+let open: PluginsOpen = { tabs: [], shown: null, outOfSight: [], paused: null, plugins: new Map() }
+let asked = false
+const inTabs = new Map<string, number>()
+// Stopped until: by plugin and Workspace (`boxKey`), or by plugin in every Workspace (`anyWorkspace`). Set by Stop
+// (a tab's or one out of sight's) and by the 10-minute close; ended by the Owner opening the plugin himself. While
+// it holds, no box opens out of sight for it, and its waiting actions time out with the door's own sentence.
+const stoppedUntil = new Map<string, number>()
+const anyWorkspace = (id: string) => `${id} *`
+const watchers = new Set<() => void>()
+
+const boxKey = (id: string, workspace: number) => `${id} ${workspace}`
+
+function change(next: Partial<PluginsOpen>): void {
+  open = { ...open, ...next }
+  watchers.forEach(watcher => watcher())
+}
+
+/** For `useSyncExternalStore`. */
+export function watchPluginsOpen(watcher: () => void): () => void {
+  watchers.add(watcher)
+
+  return () => void watchers.delete(watcher)
+}
+
+/** What is open now. The same object until something changes. */
+export function pluginsOpen(): PluginsOpen {
+  return open
+}
+
+/** Closes every box and forgets what the shelf said (a test's fresh start). */
+export function closeAllPlugins(): void {
+  asked = false
+  inTabs.clear()
+  stoppedUntil.clear()
+  change({ tabs: [], shown: null, outOfSight: [], paused: null, plugins: new Map() })
+}
+
+function listedNow(plugins: Plugin[], paused: unknown): void {
+  const known = new Map(plugins.map(plugin => [plugin.id, plugin]))
+  // Anything but true or false is not known: no box opens, and nothing is said.
+  const nowPaused = typeof paused === 'boolean' ? paused : null
+  const tabs = open.tabs.filter(id => known.has(id))
+
+  change({
+    plugins: known,
+    paused: nowPaused,
+    tabs,
+    shown: open.shown !== null && tabs.includes(open.shown) ? open.shown : (tabs.at(-1) ?? null),
+    outOfSight: nowPaused !== false ? [] : open.outOfSight.filter(box => known.has(box.id))
+  })
+}
+
+/** Open a plugin as a tab in the tool panel and show it. An id the box would refuse opens nothing. */
+export function openPlugin(id: string): void {
+  if (!isPluginId(id)) {
+    return
+  }
+
+  asked = true
+
+  // The Owner opening it himself ends any stop of it.
+  for (const key of [...stoppedUntil.keys()]) {
+    if (key.startsWith(`${id} `)) {
+      stoppedUntil.delete(key)
+    }
+  }
+
+  change({ tabs: open.tabs.includes(id) ? open.tabs : [...open.tabs, id], shown: id })
+}
+
+/** True once after `openPlugin`: the bar then shows the panel's plugin tool. */
+export function takeAsked(): boolean {
+  const was = asked
+
+  asked = false
+
+  return was
+}
+
+export function showPlugin(id: string): void {
+  if (open.tabs.includes(id)) {
+    change({ shown: id })
+  }
+}
+
+function stopFor(id: string, workspace: number | undefined, now: number): void {
+  stoppedUntil.set(workspace === undefined ? anyWorkspace(id) : boxKey(id, workspace), now + OUT_OF_SIGHT.stoppedMs)
+}
+
+function isStopped(id: string, workspace: number, now: number): boolean {
+  return [boxKey(id, workspace), anyWorkspace(id)].some(key => {
+    const until = stoppedUntil.get(key)
+
+    if (until !== undefined && now >= until) {
+      stoppedUntil.delete(key)
+    }
+
+    return until !== undefined && now < until
+  })
+}
+
+/**
+ * Stop: the tab and its box close at once; its neighbour is shown. No box opens out of sight for it in `workspace`
+ * (in every Workspace when none is given) for 10 minutes, unless the Owner opens it again.
+ */
+export function stopPlugin(id: string, workspace?: number, now = Date.now()): void {
+  const at = open.tabs.indexOf(id)
+
+  if (at < 0) {
+    return
+  }
+
+  stopFor(id, workspace, now)
+
+  const tabs = open.tabs.filter(found => found !== id)
+
+  change({ tabs, shown: open.shown === id ? (tabs[at] ?? tabs.at(-1) ?? null) : open.shown })
+}
+
+/** A tab's box is on screen for a plugin in a Workspace; the returned function says it is gone. One out of sight for the same is closed. */
+export function boxInTab(id: string, workspace: number): () => void {
+  const key = boxKey(id, workspace)
+
+  inTabs.set(key, (inTabs.get(key) ?? 0) + 1)
+
+  if (open.outOfSight.some(box => boxKey(box.id, box.workspace) === key)) {
+    change({ outOfSight: open.outOfSight.filter(box => boxKey(box.id, box.workspace) !== key) })
+  }
+
+  return () => {
+    const left = (inTabs.get(key) ?? 1) - 1
+
+    if (left > 0) {
+      inTabs.set(key, left)
+    } else {
+      inTabs.delete(key)
+    }
+  }
+}
+
+/** The boxes out of sight with those idle for a minute or open for 10 minutes closed; one closed at the limit stays stopped. */
+function closeByAge(boxes: readonly OutOfSight[], now: number): OutOfSight[] {
+  return boxes.filter(box => {
+    if (now - box.openedAt >= OUT_OF_SIGHT.longestMs) {
+      stopFor(box.id, box.workspace, now)
+
+      return false
+    }
+
+    return now - box.lastWaiting < OUT_OF_SIGHT.idleMs
+  })
+}
+
+function setOutOfSight(next: OutOfSight[]): void {
+  const same = next.length === open.outOfSight.length && next.every((box, at) => sameBox(box, open.outOfSight[at]))
+
+  if (!same) {
+    change({ outOfSight: next })
+  }
+}
+
+/** The close by age alone, run on every tick whatever the waiting list's request is doing. */
+export function closeOldOutOfSight(now: number): void {
+  setOutOfSight(closeByAge(open.outOfSight, now))
+}
+
+/**
+ * What the waiting list says at `now`: a box out of sight for each plugin the shelf lists as installed and Workspace
+ * with an action waiting, no box of its own and no stop holding (drafts are phase 6's), at most 3 at once (the rest
+ * wait their turn); one idle for a minute, or open for 10 minutes, closes. Nothing opens while plugins are paused or
+ * before the shelf has said they are not.
+ */
+export function lookAtWaiting(waiting: readonly Waiting[], now: number): void {
+  const listed = new Set(waiting.filter(row => !row.draft).map(row => boxKey(row.plugin, row.workspace)))
+
+  const kept = closeByAge(
+    open.outOfSight.map(box => (listed.has(boxKey(box.id, box.workspace)) ? { ...box, lastWaiting: now } : box)),
+    now
+  )
+
+  const next = [...kept]
+
+  if (open.paused === false) {
+    for (const row of waiting) {
+      const key = boxKey(row.plugin, row.workspace)
+
+      if (
+        next.length < OUT_OF_SIGHT.most &&
+        !row.draft &&
+        open.plugins.has(row.plugin) &&
+        pluginPartition(row.plugin, row.workspace) !== null &&
+        !inTabs.has(key) &&
+        !isStopped(row.plugin, row.workspace, now) &&
+        !next.some(box => boxKey(box.id, box.workspace) === key)
+      ) {
+        next.push({ id: row.plugin, workspace: row.workspace, openedAt: now, lastWaiting: now })
+      }
+    }
+  }
+
+  setOutOfSight(next)
+}
+
+function sameBox(a: OutOfSight, b: OutOfSight | undefined): boolean {
+  return b !== undefined && a.id === b.id && a.workspace === b.workspace && a.openedAt === b.openedAt && a.lastWaiting === b.lastWaiting
+}
+
+/** Stop, from the Plugins sign: a box out of sight closes at once, and stays closed for 10 minutes unless the Owner opens it. */
+export function stopOutOfSight(id: string, workspace: number, now = Date.now()): void {
+  stopFor(id, workspace, now)
+  change({ outOfSight: open.outOfSight.filter(box => box.id !== id || box.workspace !== workspace) })
+}
+
+/**
+ * Whether the app runs without its sandbox, when no plugin opens (design, choice 18), as the shelf's list last
+ * said it. False until it has said so; the box itself opens nothing while the flag is set, whatever this says.
  */
 export function pluginsPaused(): boolean {
-  return false
+  return open.paused === true
 }

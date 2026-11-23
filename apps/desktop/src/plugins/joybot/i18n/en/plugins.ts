@@ -34,5 +34,26 @@ export const plugins = {
     changes: 'Changes things',
     choose: (action: string) => `What Agents may do: ${action}`,
     choices: { allowed: 'Allowed', asks_first: 'Asks first', not_allowed: 'Not allowed' }
+  },
+  // Stage 6, phase 5a (brief 125): a plugin in a tab of the tool panel, and the Plugins button in the bar.
+  tab: {
+    title: 'Plugins',
+    by: (maker: string) => `Plugin by ${maker}`,
+    tabs: 'Open plugins',
+    stop: (name: string) => `Stop ${name}`,
+    box: (name: string) => `${name}, a plugin`,
+    none: 'No plugin is open. Pick one from Plugins in the bar.',
+    noWorkspace: 'A plugin opens in a Session of a Workspace, which keeps its data.'
+  },
+  menu: {
+    button: 'Plugins',
+    running: (n: number) => (n === 1 ? 'Plugins: one is answering an Agent' : `Plugins: ${n} are answering Agents`),
+    loading: 'Reading your plugins…',
+    unreachable: 'Your plugins cannot be read right now.',
+    empty: 'No plugins are installed.',
+    answering: (name: string) => `${name} is answering an Agent`,
+    stop: (name: string) => `Stop ${name}`,
+    all: 'All plugins…',
+    close: 'Close the menu'
   }
 } as const
