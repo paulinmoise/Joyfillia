@@ -1,5 +1,6 @@
 // The Brain as a map (JF-14): where each page's dot goes. Pure functions only; the screen draws them.
 // The map is drawn by Joyfillia's own code, with no graph library (ledger, 23 November 2026).
+import { t } from '../i18n'
 
 /** A page as the map needs it: its name and how many Memories it holds. */
 export interface MapPage {
@@ -111,7 +112,7 @@ export function layoutMap(input: MapInput, frame: { width: number; height: numbe
     const r = radius(input.company, Math.max(most, input.company))
 
     // Below everything else, at the left: apart from the rest, as drawn.
-    dots.push({ name: 'Company memory', count: input.company, kind: 'company', x: -outer + r, y: outer + GAP + r, r })
+    dots.push({ name: t.brain.layers.company, count: input.company, kind: 'company', x: -outer + r, y: outer + GAP + r, r })
   }
 
   const left = Math.min(...dots.map(dot => dot.x - dot.r))
