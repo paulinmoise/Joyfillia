@@ -65,7 +65,13 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as written; owner modules, files and check unchanged. Where it is silent:
+
+- **Where the shelf is installed:** `install.py` copies `joybot-engine/library/` to `<data folder>/joybot/library/` with `attach.place_copy` (whole or nothing, a second run changes nothing). Not inside `plugins/joybot`: that copy's fingerprint is the add-on's, and every Agent would get the shelf too.
+- **Reading the shelf fails closed:** besides the plan's three (unknown field, a path out, a file missing), an item is left out for a link anywhere in it, a file under `files/` not listed in `adds`, a duplicate key or id, a wrong type, a kit path into the notes, the skills, `.git` or `design-pack/`, a design-pack path outside `design-pack/` and one skill folder, and a skill it names that is not on the shelf.
+- **The hash (review 067):** each skill folder the Library writes is recorded with a SHA-256 over its paths and bytes. The engine trusts a whole folder, not a skill, so `library.py` offers a folder for trust only while its `.agents/skills` holds exactly the recorded skill folders, each with its recorded hash, `.hermes/skills` holds nothing, and no link is in either. One changed or extra skill takes the whole folder off every Member's list at the next trust update.
+- **The trust list:** `library.py` says which folders each Agent may trust; `attach.py` writes them into `skills.trusted_project_dirs`, and removes only entries it wrote (kept under `joybot.library_trusted`), so a folder the Owner trusted by hand is never touched. Written on add, remove, Members changed, and by a route `POST /library/trust` that phase 3 or the guard can call.
+- **Design packs:** a second pack is refused with `AskFirst` (409 on the route) until asked again with `replace: true`; replacing removes the first pack's skill folder and its listed files, then adds the second. Removing a pack removes its skill folder and leaves its files. A kit's skills are added and recorded as skill items of their own.
 
 ## Report
 
