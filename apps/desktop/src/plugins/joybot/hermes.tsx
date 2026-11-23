@@ -17,7 +17,6 @@ import { noteAttach } from './brain/useBrain'
 import { type MessagesSource, setMessagesSource } from './chat/thread'
 import { useNow } from './clock'
 import { setSpeakers } from './conversations'
-import { setDraftSession } from './draft'
 import { type EngineLiveSession, type EngineProfile, toProfileRows } from './engine'
 import { hire, type Hired, type HireDeps, type HireRequest, type Step } from './hiring/hire'
 import { t } from './i18n'
@@ -33,6 +32,8 @@ import { staffApi } from './staff/api'
 import { type IdentityDeps, tellAgent, tellEveryAgent as tellEach, type Told } from './staff/identity'
 import { type AgentCommand, agentCommands, changedFiles } from './work'
 
+// Start a Session: kept beside the draft it sets, so the chip under a new Session's box can start it on a copy (brief 040).
+export { startSession } from './draft'
 export type { Reach } from './reach'
 
 // JoyBot's lines in the conversation (who spoke when, what a reply wrote and ran) read the
@@ -469,13 +470,6 @@ export function useLiveStatuses(): Record<string, string> {
     () => ({ ...Object.fromEntries((live.data ?? []).map(session => [session.session_key, session.status])), ...activity }),
     [live.data, activity]
   )
-}
-
-/** Start a Session: a new conversation with this Agent, in this folder. It opens on screen,
- *  empty, and becomes a conversation the engine keeps with the Owner's first message. */
-export function startSession(agentId: string, folder: string, words?: string): void {
-  setDraftSession({ agentId, folder })
-  host.newChatInFolder(folder, { connectionId: host.state.connectionId.get() ?? 'local', profile: agentId }, words)
 }
 
 /** Whether a sound plays when an Agent finishes. */

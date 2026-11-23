@@ -550,6 +550,22 @@ def make_a_copy_for_a_session(payload: dict = Body(...)) -> dict:
         return {"copy": made}
 
 
+@router.post("/sessions/copies/drop-unused")
+def drop_an_unused_sessions_copy(payload: dict = Body(...)) -> dict:
+    """The Owner went back to "In the folder" before the new Session's first message. Its copy, named by
+    its own folder, is removed only when nothing in it can be lost; otherwise it is kept."""
+    with _store() as store, _refusals():
+        asked = payload.get("copy")
+        spaces = [(found.name, found.folder) for found in store.workspaces() if found.folder]
+        copy = _part("folder").session_copy(asked, spaces) if isinstance(asked, str) else None
+        if copy is None:
+            raise LookupError("There is no Session's copy there.")
+        folder = next((found for _, found in spaces if _part("history_copies")._same(found, os.path.dirname(os.path.dirname(copy)))), None)
+        if folder is None:
+            raise LookupError("There is no Session's copy there.")
+        return _part("session_copies").drop_unused(folder, os.path.basename(copy), books=_part("books").Books(store))
+
+
 @router.post("/sessions/copies/merge")
 def merge_a_sessions_copy(payload: dict = Body(...)) -> dict:
     """"Merge into the folder": the Session's copy is merged as a team's copy is. A clash changes

@@ -1,0 +1,169 @@
+import { host, useValue } from '@hermes/plugin-sdk'
+import { useEffect, useState } from 'react'
+
+import { useWorkspaces } from '../brain/useBrain'
+import { useSpeaker } from '../conversations'
+import { closeSession, useConversationRows } from '../hermes'
+import { t } from '../i18n'
+import { saidWhy } from '../missions/api'
+import { copyOf, workspaceOfFolder } from '../sessions'
+import type { ClashFile } from '../team/api'
+import { ClashCard } from '../team/ClashCard'
+import { Button } from '../ui/components/Button'
+
+import { copiesApi } from './copies'
+
+const text = t.shell.onACopy
+
+/**
+ * Above the message box of a Session on its own copy of the Workspace's folder (brief 040): what it is on,
+ * whether anything changed, "Merge into the folder" and "Throw it away". A merge that clashes shows the
+ * team's clash card and changes nothing in the folder; throwing away needs the Owner's yes. Either ends the
+ * Session's copy, and the Session is closed: it stays readable under closed Sessions.
+ */
+export function OnACopy() {
+  const conversationId = useValue(host.state.focusedStoredSessionId)
+  const rows = useConversationRows()
+  const workspaces = useWorkspaces()
+  const speaker = useSpeaker(conversationId)
+  const row = conversationId ? rows.find(one => one.id === conversationId) : undefined
+  const workspace = workspaceOfFolder(row?.cwd, workspaces)
+  const name = workspace ? copyOf(row?.cwd, workspace.folder) : null
+
+  if (!conversationId || !row || !workspace || !name) {
+    return null
+  }
+
+  const agent = speaker?.name || speaker?.id || (row.profile ?? '').trim() || 'the Agent'
+
+  return (
+    <Strip
+      agent={agent}
+      conversationId={conversationId}
+      key={`${conversationId}:${name}`}
+      line={text.line(agent, (row.title ?? '').trim())}
+      name={name}
+      workspace={{ id: workspace.id, name: workspace.name }}
+    />
+  )
+}
+
+function Strip({
+  agent,
+  conversationId,
+  line,
+  name,
+  workspace
+}: {
+  agent: string
+  conversationId: string
+  line: string
+  name: string
+  workspace: { id: number; name: string }
+}) {
+  const [changed, setChanged] = useState<boolean | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [sure, setSure] = useState(false)
+  const [clash, setClash] = useState<ClashFile[] | null>(null)
+  const [said, setSaid] = useState<null | string>(null)
+
+  useEffect(() => {
+    let current = true
+
+    copiesApi
+      .state(workspace.id, name)
+      .then(found => current && setChanged(found ? found.unmerged > 0 || found.unsaved !== false : null))
+      .catch(() => {
+        // Not known: nothing is said about changes.
+      })
+
+    return () => {
+      current = false
+    }
+  }, [workspace.id, name])
+
+  const act = async (work: () => Promise<void>) => {
+    setBusy(true)
+    setSaid(null)
+
+    try {
+      await work()
+    } catch (error) {
+      setSaid(saidWhy(error) ?? text.notDone)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const merge = () =>
+    act(async () => {
+      const done = await copiesApi.merge(workspace.id, name, line)
+
+      if (!done.merged) {
+        setClash(done.clash)
+
+        return
+      }
+
+      setClash(null)
+
+      if (done.removed) {
+        await closeSession(conversationId)
+      } else {
+        setSaid(done.note ?? text.notDone)
+      }
+    })
+
+  const throwAway = () =>
+    act(async () => {
+      await copiesApi.throwAway(workspace.id, name)
+      await closeSession(conversationId)
+    })
+
+  return (
+    <div className="mx-auto mb-2 flex w-full max-w-[720px] flex-col gap-2">
+      {clash && clash.length > 0 && (
+        <ClashCard
+          files={clash}
+          name={agent}
+          onKeep={async paths => {
+            await copiesApi.keepFolders(workspace.id, name, paths)
+            setClash(null)
+            setSaid(text.kept)
+          }}
+        />
+      )}
+      <section aria-label={text.strip(workspace.name)} className="flex flex-wrap items-center gap-3 rounded-row bg-white/70 px-4 py-2.5">
+        <p className="flex min-w-0 flex-1 flex-col">
+          <span className="text-body font-bold">{text.strip(workspace.name)}</span>
+          {changed !== null && <span className="text-small text-ink-soft">{changed ? text.changed : text.unchanged}</span>}
+        </p>
+        {sure ? (
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="text-small text-ink-soft">{text.sure}</span>
+            <Button disabled={busy} onClick={() => void throwAway()} size="md" variant="outline">
+              {text.yes}
+            </Button>
+            <Button disabled={busy} onClick={() => setSure(false)} size="md" variant="outline">
+              {text.no}
+            </Button>
+          </span>
+        ) : (
+          <span className="flex gap-2">
+            <Button disabled={busy} onClick={() => void merge()} size="md">
+              {busy ? text.merging : text.merge}
+            </Button>
+            <Button disabled={busy} onClick={() => setSure(true)} size="md" variant="outline">
+              {text.throwAway}
+            </Button>
+          </span>
+        )}
+      </section>
+      {said && (
+        <p className="px-1 text-small font-semibold text-ink-soft" role="status">
+          {said}
+        </p>
+      )}
+    </div>
+  )
+}

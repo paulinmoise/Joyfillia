@@ -150,6 +150,21 @@ def keep_folders(folder: str, name: object, paths: object, *, books: Any) -> dic
     return _copies.keep_folders_version(folder, name, paths)
 
 
+def drop_unused(folder: str, name: object, *, books: Any) -> dict:
+    """The Owner went back to "In the folder" before the new Session's first message: its copy is
+    removed only when there is nothing in it to lose (no save of its own, no change, no file its
+    history leaves out) and no Session is bound to it. Anything else is kept, and `dropped` is False."""
+    name = _session_name(name)
+    if books.setting(f"{_OWNER}{_key(_path(folder, name))}") or worker_wall.running(books, _path(folder, name)):
+        return {"dropped": False}
+    whole = _copies._main_folder(folder)
+    with _copies.one_at_a_time(whole):
+        one = _copies._copy(whole, name)
+        if _copies._text(_copies._run(whole, "rev-list", "--count", f"HEAD..{one['branch']}")).strip() != "0":
+            return {"dropped": False}
+        return {"dropped": _copies._remove(whole, one)}
+
+
 def throw_away(folder: str, name: object, yes: object, *, books: Any) -> dict:
     """"Throw it away": the copy and its work are removed, only with the Owner's yes (`yes` True
     itself) and never while the Agent works."""

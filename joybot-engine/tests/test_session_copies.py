@@ -209,6 +209,31 @@ def test_an_unmerged_copy_survives_the_add_on_being_loaded_again(cakes, books):
     assert [(c["name"], c["unmerged"]) for c in copies.copies(str(cakes))["copies"]] == [(one["name"], 1)]
 
 
+# ── back to "In the folder" before the first message ────────────────────────
+
+
+def test_an_unused_copy_is_dropped_without_a_yes(cakes, books):
+    one = made(cakes, books)
+    assert sessions.drop_unused(str(cakes), one["name"], books=books) == {"dropped": True}
+    assert not Path(one["path"]).exists()
+    assert copies.copies(str(cakes))["copies"] == []
+
+
+def test_a_copy_with_anything_in_it_or_bound_to_a_session_is_not_dropped(cakes, books):
+    changed = made(cakes, books)
+    (Path(changed["path"]) / "prices.md").write_text("mine\n", encoding="utf-8")
+    saved = made(cakes, books)
+    (Path(saved["path"]) / "new.md").write_text("new\n", encoding="utf-8")
+    history.save(saved["path"], "mine")
+    bound = made(cakes, books)
+    sessions.held_copy(books, "s1", bound["path"], [("Cakes", str(cakes))])
+    for one in (changed, saved, bound):
+        assert sessions.drop_unused(str(cakes), one["name"], books=books) == {"dropped": False}
+        assert Path(one["path"]).exists()
+    with pytest.raises(ValueError, match="Session"):
+        sessions.drop_unused(str(cakes), "mission-1-1", books=books)
+
+
 # ── the doors ─────────────────────────────────────────────────────────────────
 
 
@@ -252,6 +277,18 @@ def test_a_copy_is_made_for_the_new_sessions_folder_only_when_it_is_a_workspaces
     (cakes / "site").mkdir(exist_ok=True)
     for wrong in (str(cakes / "site"), str(tmp_path), one["path"], "", 5):
         assert client.post("/sessions/copies/make", json={"folder": wrong}).status_code == 404, wrong
+
+
+def test_the_drop_door_takes_the_copys_own_folder_and_drops_only_an_unused_one(client, cakes, tmp_path):
+    client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(cakes)})
+    one = client.post("/sessions/copies/make", json={"folder": str(cakes)}).json()["copy"]
+    used = client.post("/sessions/copies/make", json={"folder": str(cakes)}).json()["copy"]
+    (Path(used["path"]) / "prices.md").write_text("mine\n", encoding="utf-8")
+    assert client.post("/sessions/copies/drop-unused", json={"copy": one["path"]}).json() == {"dropped": True}
+    assert client.post("/sessions/copies/drop-unused", json={"copy": used["path"]}).json() == {"dropped": False}
+    assert Path(used["path"]).exists() and not Path(one["path"]).exists()
+    for wrong in (str(cakes), str(tmp_path / "x" / ".worktrees" / "session-0123abcd"), 5):
+        assert client.post("/sessions/copies/drop-unused", json={"copy": wrong}).status_code in (404, 422), wrong
 
 
 def test_the_session_copy_doors_never_reach_a_teams_copy(client, cakes):

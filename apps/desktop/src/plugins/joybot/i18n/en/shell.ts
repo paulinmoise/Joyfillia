@@ -248,6 +248,28 @@ export const shell = {
     },
     note: 'This is the Agent’s setting in all its conversations. A change takes effect with its next Session.'
   },
+  /** A Session on its own copy of the folder (brief 040): the chip under a new Session's box, and the strip above the box. */
+  onACopy: {
+    title: 'Where this Session works',
+    folder: { label: 'In the folder', hint: 'It works on the Workspace’s own files.' },
+    copy: { label: 'On a copy', hint: 'It tries things on a copy. The folder is not touched until you merge.' },
+    note: 'Changes not yet saved in the folder are saved first, so the copy starts from them.',
+    making: 'Making a copy…',
+    historyStarted: 'This folder had no history, so Joyfillia started one to make the copy.',
+    failed: 'The copy could not be made. Try again.',
+    strip: (workspace: string) => `On a copy of ${workspace}’s folder`,
+    changed: 'Changed, not merged yet',
+    unchanged: 'Nothing changed yet',
+    merge: 'Merge into the folder',
+    merging: 'Merging…',
+    throwAway: 'Throw it away',
+    sure: 'Throw away everything this Session did on its copy? The folder stays as it is.',
+    yes: 'Yes, throw it away',
+    no: 'Keep it',
+    kept: 'Kept. Press Merge into the folder again to bring the rest in.',
+    line: (agent: string, title: string) => (title ? `Work of ${agent}: ${title}` : `Work of ${agent} on a copy`),
+    notDone: 'That did not work. Try again.'
+  },
   /** What the empty message box says. */
   box: {
     tell: (agent: string) => `Tell ${agent} what you need…`,

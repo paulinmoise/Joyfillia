@@ -9,6 +9,7 @@ import { COMPOSER_AREAS, type HermesPlugin, host, type RouteContribution, ROUTES
 
 import { bindBrainApi, call } from './brain/api'
 import { AsksFirst } from './chat/AsksFirst'
+import { OnACopy } from './chat/OnACopy'
 import { AiAccounts } from './screens/AiAccounts'
 import { Approvals } from './screens/Approvals'
 import { Brain } from './screens/Brain'
@@ -19,6 +20,7 @@ import { Settings } from './screens/Settings'
 import { bindKeyCheck, bindKeysApi, type KeyCheck } from './settings/keys'
 import { Welcome } from './setup/Welcome'
 import { BossStrip } from './team/BossStrip'
+import { MissionCard } from './team/MissionCard'
 
 const HOME = '/home'
 const BRAIN = '/brain'
@@ -106,6 +108,18 @@ const plugin: HermesPlugin = {
         id: 'boss-strip',
         area: COMPOSER_AREAS.top,
         render: () => <BossStrip />
+      },
+      // Above the message box of a Session on its own copy: Merge into the folder, or Throw it away (brief 040).
+      {
+        id: 'on-a-copy',
+        area: COMPOSER_AREAS.top,
+        render: () => <OnACopy />
+      },
+      // Above the box of the Chief of Staff's conversation: a job for a team, proposed from Home (brief 040).
+      {
+        id: 'mission-card',
+        area: COMPOSER_AREAS.top,
+        render: () => <MissionCard />
       }
     ])
 
