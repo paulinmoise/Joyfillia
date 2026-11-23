@@ -22,12 +22,32 @@ the line; it is for the stand-in and for tests, which make their own keys for ea
 A purpose's list holds its current key and, before a rotation, the next one beside it: a key is replaced
 by shipping the next in a release before the old one is retired. A value that cannot be read, a key id
 twice in a purpose, or one public key under two purposes refuses everything. The engine loads the data
-folder's `.env` over its environment, so keys named there refuse everything too. (Phase 2's `online.py`
-owns that rule for the three values the app hands; until it lands, the same check is made here.)
+folder's `.env` over its environment, so keys named there refuse everything too; the file is read by the
+engine's own reader, as its loader reads it (`_named_in_env_file`). (Phase 2's `online.py` owns that rule
+for the three values the app hands; until it lands, the same check is made here, and `online.py` takes
+this reading, not a pattern of its own.)
 
 **Serials**: the highest serial that passed is kept in the store for each purpose. A lower one is
 refused, so an old notice cannot be played again to undo a newer one; the same one again passes, so a
 Pro token can be read at every start. Only a thing that passed every other check raises it.
+
+**For the phases that call it (2, 3c, 13, 14a):**
+
+- Any exception from `check()` means "not trusted", not only `Refused`: a locked or full store raises
+  `sqlite3.Error`, an engine without `hermes_constants` raises `ImportError`. Catch them all as a refusal.
+- The serial is one high-water mark per purpose, not per item, account or computer. So the service keeps
+  one counter per purpose and signs at the moment it serves: a store package signed ahead of time, or a
+  Pro token of another account, with a lower serial than one already seen here, is refused. `check()`
+  raises the mark before the caller's own checks, so a Pro token for another computer id raises it too.
+- An end date is read against this computer's clock. A clock set back makes an expired thing pass; that
+  is a limit of checking on the computer (3c's 30 days without a connection rests on it), for phase 16
+  to weigh with the service's own times.
+- Only the data folder's `.env` is refused here. Other layers of the engine's loader can set the variable
+  too (`hermes_cli/env_loader.py:720-770`): a `.env` beside the engine's install (over the environment
+  when the data folder has none), the external secret sources named in `config.yaml`, and the
+  administrator-managed `.env` (last, over everything; outside the threat model, as only an administrator
+  writes it). `.op.env` only fills a variable that is not set. Phase 2 hands the keys and checks where
+  the variable came from, not only `.env`.
 
 Stated plainly (the design's interface section): signatures defend against the network and the service;
 they do not defend against a program that can write the data folder, which can change the add-on itself.
@@ -140,13 +160,22 @@ def handed_keys(*, home: Path | None = None, environ: Mapping[str, str] = os.env
 
 
 def _named_in_env_file(home: Path) -> bool:
+    """Whether the engine's loader would set the keys from `home/.env`. The file is read by the engine's
+    own reader, `_dotenv_assignments` (`hermes_cli/env_loader.py:454-481`): a BOM stripped, UTF-16
+    rewritten, NULs dropped, then its dotenv parser (`:350-364`), so `export`, tabs and a single-quoted
+    name count as the loader counts them. A name is compared in upper case: on Windows the environment
+    has one variable for every case of a name (`:159-164`); elsewhere that refuses a little more than
+    needed. Anything that cannot be read or parsed counts as naming them."""
+    path = home / ".env"
     try:
-        text = (home / ".env").read_text(encoding="utf-8", errors="replace")
+        from hermes_cli.env_loader import _dotenv_assignments
+
+        names = [name for name, _value in _dotenv_assignments(path)]
     except FileNotFoundError:
         return False
-    except OSError:
+    except Exception:
         return True  # It cannot be read, so it cannot be shown not to name them.
-    return re.search(rf"^\s*(?:export\s+)?{KEYS_ENV}\s*=", text, re.MULTILINE) is not None
+    return any(name.upper() == KEYS_ENV for name in names)
 
 
 def _data_folders() -> list[Path]:

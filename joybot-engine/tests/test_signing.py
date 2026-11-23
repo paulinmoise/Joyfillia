@@ -280,6 +280,41 @@ def test_keys_named_in_the_data_folders_env_file_refuse_everything(store, made, 
     assert "JOYFILLIA_PUBLIC_KEYS" in str(caught.value)
 
 
+@pytest.mark.parametrize("raw", [
+    b"\xef\xbb\xbfJOYFILLIA_PUBLIC_KEYS={}\n",
+    b"OTHER=1\n'JOYFILLIA_PUBLIC_KEYS'={}\n",
+    b"joyfillia_public_keys={}\n",
+    b"\tJOYFILLIA_PUBLIC_KEYS\t=\t{}\n",
+    b"export\tJOYFILLIA_PUBLIC_KEYS={}\n",
+    "JOYFILLIA_PUBLIC_KEYS={}\r\n".encode("utf-16"),
+], ids=["bom", "single-quoted", "lower-case", "tabs", "export-tab", "utf-16"])
+def test_keys_in_env_are_found_the_way_the_engines_loader_reads_the_file(store, made, root, monkeypatch, raw):
+    """The engine strips a BOM, rewrites UTF-16, parses with its dotenv reader (a single-quoted name is a
+    name), and on Windows a name in any case is the same variable (review 069, finding 1)."""
+    monkeypatch.setenv(signing.KEYS_ENV, handed(pro=[("pro-1", made["pro-1"])]))
+    (root / ".env").write_bytes(raw)
+
+    with pytest.raises(signing.Refused) as caught:
+        signing.check(store, signing.PRO, a_pro_token(made), home=root, now=lambda: NOW)
+    assert caught.value.reason == "env"
+
+
+def test_an_env_file_that_cannot_be_read_refuses_everything(store, made, root, monkeypatch):
+    monkeypatch.setenv(signing.KEYS_ENV, handed(pro=[("pro-1", made["pro-1"])]))
+    (root / ".env").mkdir()
+
+    with pytest.raises(signing.Refused) as caught:
+        signing.check(store, signing.PRO, a_pro_token(made), home=root, now=lambda: NOW)
+    assert caught.value.reason == "env"
+
+
+def test_an_ordinary_env_file_without_the_name_refuses_nothing(store, made, root, monkeypatch):
+    monkeypatch.setenv(signing.KEYS_ENV, handed(pro=[("pro-1", made["pro-1"])]))
+    (root / ".env").write_bytes(b"\xef\xbb\xbfOPENROUTER_API_KEY=not-a-real-key\n\"JOYFILLIA_PUBLIC_KEYS\"=x\n")
+
+    assert signing.check(store, signing.PRO, a_pro_token(made), home=root, now=lambda: NOW).key == "pro-1"
+
+
 def test_a_line_that_only_mentions_the_name_in_env_is_not_a_setting(store, made, root, monkeypatch):
     monkeypatch.setenv(signing.KEYS_ENV, handed(pro=[("pro-1", made["pro-1"])]))
     (root / ".env").write_text("# JOYFILLIA_PUBLIC_KEYS=old\nOTHER_JOYFILLIA_PUBLIC_KEYS=x\n", encoding="utf-8")
