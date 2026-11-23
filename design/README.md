@@ -64,6 +64,11 @@ The Owner sits at the bottom left, across the rail and the list.
 | New plugin | [screens/JF-23-new-plugin.png](screens/JF-23-new-plugin.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
 | The preview board | [screens/JF-24-preview-board.png](screens/JF-24-preview-board.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
 | Comments on a page | [screens/JF-25-comments-on-a-page.png](screens/JF-25-comments-on-a-page.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| Your account | [screens/JF-26-your-account.png](screens/JF-26-your-account.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| Get Pro | [screens/JF-27-get-pro.png](screens/JF-27-get-pro.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| Share to the web | [screens/JF-28-share-to-the-web.png](screens/JF-28-share-to-the-web.png); when the key check finds something: [screens/JF-28-share-to-the-web-b.png](screens/JF-28-share-to-the-web-b.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| The store, in the Library | [screens/JF-29-store.png](screens/JF-29-store.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| The website: home and prices | [screens/JF-30-website.png](screens/JF-30-website.png); prices: [screens/JF-30-website-b.png](screens/JF-30-website-b.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
 
 In a window too narrow for the full layout the list folds away and the rail stays; nothing is made smaller.
 
