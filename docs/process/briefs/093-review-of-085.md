@@ -70,6 +70,29 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 **For Windows:** the three skipped wall tests and the two older skips; finding 4 timed on that computer; a junction inside the folder in `_every_file`; `.ENV`/`.env.` names (trailing dot or space), short names, `file.txt:stream`, paths over 260; PowerShell backtick quote escape, `-EncodedCommand`, `rd /s/q`; `git status` time with Defender on 2 000 files; UTF-16 `>` files; `git` with autocrlf.
 
+
+## Re-check (head `86b8859e15`)
+
+**Verdict: BLOCK still.** Three of my five blocks are fixed, two are not, and the fixes add three new blocks. Same bar. Linux, Python 3.14; scratch tests in `/tmp`.
+
+**Fixed (tried again):** 1 secrets: `.env`, `id_rsa`, `*.pem`, `sub/.env.local`, `.npmrc`, `.netrc`, `*.ppk` never reach the shelf, and a link to one is left out; the five touched test files pass (696 passed, 2 skipped). 2 `drafts/`, `*/` and a nested repo are walked now. 3 the 60 000-file case is kept (but see N1). 6 a 1 MB command costs under 0.15 s CPU for all 39 shapes (was 74 s). 7 `'it'\''s'; rm`, `\"; rm; \"`, `git commit -m 'don'\''t'; rm` all ask. Ordinary lists: same results as before (only `git push`, `pip install -r`/`-e` ask beyond installs). The old test `…secrets_name_that_git_does_not_ignore_is_kept…` was removed because its rule is reversed by finding 1: fine.
+
+**Blocks that remain**
+- **(c) Still over 2 s at 32 KB.** `x;` ×16 384 = 2.2 s, `rm a;` ×6 553 = 2.3 s, `rm a b;` ×… = 2.7 s CPU, three runs each (`folder.outside` 1.4 s, `actions.check` 0.5 s, the rest settings rule and the wall). The glob case is fixed (1.3 s). Fix: more than ~1 000 commands in a line is "too long", or `MOST_READ` 8 KB.
+- **(d) `actions.reaches` misses a Workspace the text does not name as a word** (`guard.py:_keep_unsaved`). From a working folder outside every Workspace: `python -c "…os.remove('<ws>/d.txt')"`, `node -e` with the path, `env -C <ws> python -c`, `python clean.py` (the script holds the path), and `cd lnk` where `lnk` is a link to the Workspace (`_place` does not follow the link): no card, no version. Caught: `cd <ws>`, `pushd`, `( cd )`, `bash -c "cd …"`, `cd $WS` (not read whole → every Workspace), `git -C`. Fix: when the step starts outside every Workspace, or runs an interpreter or script, wall every Workspace; and resolve links in `cd`.
+
+**New blocks from the fixes**
+- **N1 (d) A big folder starves the wall for good.** `keep_unsaved` lists first (`_walk`, scandir order, budget shared) and sorts by time after, so the walk of a folder not in `DEPENDENCIES` spends the 0.5 s and the Owner's file is never read. 100 000 files in a new folder `junk/`: it kept 1 239 junk files, not `mine.txt`; again after another command: still not. Same with an ignored `data/` and an edited saved file. An Agent makes it with one plain command. Fix: read the files git named first, then walked ones, each tier with its own budget; time order inside a tier.
+- **N2 (d) An Agent can push the Owner's file out by touching others.** 3 000 unsaved files, target oldest: after `os.utime` on the 2 999 others the next two commands kept 1 and 0 versions, target never. A touch counts as a change (mtime) and ranks first, though the bytes are the same. Fix: files never read, or with no version, rank before files read before; or hash-check cheaply.
+- **N3 (d) `DEPENDENCIES` hides Owner text. Yes, the bar counts it.** At any depth, a text file under a folder named `build`, `dist`, `target`, `.cache` or `venv` is never kept, also a saved file edited since the save: `build/deploy.sh`, `dist/notes.md`, `src/build/config.ts`, `docs/build/guide.md`, edited `build/tracked.txt` all had no version; a plain `rm` still cards, a scripted delete does not. Fix: leave out only a folder git ignores, plus the names that are never hand-written (`node_modules`, `.venv`, `__pycache__`, `.git`); `build`, `dist`, `target` go last in the walk, not out.
+
+**Should fix / notes**
+- `npx @scope/tsc` passes when `node_modules/.bin/tsc` exists (`_installed_here` takes the last segment): it can fetch another package. `npx tsc`, `npx --yes tsc` in the folder: no card (good); `npx tsc@5`, `-p`, `cd /tmp && npx tsc`, `../../evil` ask (good).
+- `credentials*` means `credentials-notes.txt` or `credentials.md` is never kept (noted as asked); `creds.json`, `service-account.json`, `.git-credentials` still are. A text file the Owner wrote named like that is lost to a scripted delete.
+- `git status` runs outside the budget: 200 000 empty folders = 7 s wall per command (CPU shows 0.00); on a timeout the walk has no limit on folders with no files.
+- Still open from before: UTF-16 and cp1252 text, no cap on the shelf, 20-version cap, `assume-unchanged`, `execute_code`, `rm lnk/f.bin` out of the folder.
+- Windows only: `echo ^"& del x & echo ^"` (cmd caret) reads no card; junction in `_walk`; mtime resolution for `_ALREADY` on FAT; the earlier Windows list.
+
 ## Verification
 
 (The orchestrator writes this.)
