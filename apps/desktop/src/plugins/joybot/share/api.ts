@@ -1,0 +1,134 @@
+// Published links, through the add-on's doors under `/online/links` (phase 10). The screens never call
+// the online service: `publish.py` packs and checks the files, holds the pack, and sends exactly it.
+import { call } from '../brain/api'
+
+/** One finding of the key check, as the add-on shows it: never the value. */
+export interface Finding {
+  id: string
+  path: string
+  inside: string
+  /** 0 when the finding is about the whole file. */
+  line: number
+  kind: string
+  waivable: boolean
+  sentence: string
+}
+
+/** What the check door answers: what was packed and what stands in the way. */
+export interface Checked {
+  check: string
+  ok: boolean
+  files: number
+  size: number
+  leftOut: string[]
+  names: string[]
+  findings: Finding[]
+  /** Why it cannot be sent, in the add-on's words, or ''. */
+  sentence: string
+}
+
+export interface Link {
+  id: string
+  title: string
+  url: string
+  files: number
+  size: number
+  /** The Workspace it was published from, as kept on this computer; null when not known. */
+  workspaceId: null | number
+}
+
+export interface Links {
+  links: Link[]
+  /** Free's limit of published links; null on Pro. */
+  publishedLimit: null | number
+}
+
+const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0)
+const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : [])
+
+function toFinding(wire: Record<string, unknown>): Finding {
+  return {
+    id: text(wire.id),
+    path: text(wire.path),
+    inside: text(wire.inside),
+    line: count(wire.line),
+    kind: text(wire.kind),
+    waivable: wire.waivable === true,
+    sentence: text(wire.sentence)
+  }
+}
+
+/** Reads the check door's answer. Anything not of its shape cannot be published: `ok` only when the add-on said so. */
+export function toChecked(wire: Record<string, unknown>): Checked {
+  const findings = Array.isArray(wire.findings)
+    ? wire.findings.filter((one): one is Record<string, unknown> => typeof one === 'object' && one !== null).map(toFinding)
+    : []
+
+  const names = texts(wire.names)
+
+  return {
+    check: text(wire.check),
+    ok: wire.ok === true && typeof wire.check === 'string' && findings.length === 0 && names.length === 0,
+    files: count(wire.files),
+    size: count(wire.size),
+    leftOut: texts(wire.left_out),
+    names,
+    findings,
+    sentence: text(wire.sentence)
+  }
+}
+
+export function toLink(wire: Record<string, unknown>): Link {
+  return {
+    id: text(wire.id),
+    title: text(wire.title),
+    url: text(wire.url),
+    files: count(wire.files),
+    size: count(wire.size),
+    workspaceId: typeof wire.workspace_id === 'number' ? wire.workspace_id : null
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
+
+export const shareApi = {
+  async check(workspaceId: number, chosen: null | string[], waived: string[]): Promise<Checked> {
+    const body: Record<string, unknown> = { workspace_id: workspaceId, waived }
+
+    if (chosen) {
+      body.chosen = chosen
+    }
+
+    return toChecked(await call<Record<string, unknown>>('/online/links/check', { method: 'POST', body, timeoutMs: 60_000 }))
+  },
+
+  async publish(check: string, title: string): Promise<Link> {
+    const answer = await call<{ link?: unknown }>('/online/links/publish', { method: 'POST', body: { check, title }, timeoutMs: 120_000 })
+
+    return toLink(isRecord(answer.link) ? answer.link : {})
+  },
+
+  async update(linkId: string, check: string): Promise<Link> {
+    const answer = await call<{ link?: unknown }>(`/online/links/${encodeURIComponent(linkId)}`, {
+      method: 'PUT',
+      body: { check },
+      timeoutMs: 120_000
+    })
+
+    return toLink(isRecord(answer.link) ? answer.link : {})
+  },
+
+  async takeDown(linkId: string): Promise<void> {
+    await call(`/online/links/${encodeURIComponent(linkId)}`, { method: 'DELETE' })
+  },
+
+  async links(): Promise<Links> {
+    const answer = await call<{ links?: unknown; published_limit?: unknown }>('/online/links')
+
+    return {
+      links: Array.isArray(answer.links) ? answer.links.filter(isRecord).map(toLink) : [],
+      publishedLimit: typeof answer.published_limit === 'number' ? answer.published_limit : null
+    }
+  }
+}
