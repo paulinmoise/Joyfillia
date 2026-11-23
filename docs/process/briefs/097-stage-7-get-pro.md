@@ -78,7 +78,25 @@ The plan's owner modules, files and check, kept. Where the plan is silent or a r
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Stopped for one yes (Ask first).** Built and pushed: `fc50fcf8da` (add-on), `704466a4a2` (plugin), on `room/097-stage-7-get-pro-builder-opus-high-6a2h`. Four 3a tests fail, and only because they make Pro by writing `licence.pro = "1"`, which 3c replaces with the signed token (as brief 062 planned): `test_with_pro_there_is_no_limit_but_a_hundred_agents`, `test_with_pro_a_fourth_workspace_is_made`, `test_with_pro_a_fourth_worker_passes_the_licence`, `test_licence_with_pro_has_no_limit`. Proposed edit: their fixtures (`pro`, `make_workspaces(pro=True)`, `set_pro`) write a Pro token signed with keys made for the run (`own_keys` in the same file already does this). Not done without the yes. Keeping the setting as a way to Pro would be a path that skips the signature.
+
+**Today's problem:** done. Get Pro (D2) opens from every existing `openGetPro(why)` call. "I have a Pro code" unlocks Pro. The token is checked by `signing.py` with the Pro key and read in full by `licence.py`. Renewal runs every 7 days and Pro holds 30 days offline (lifetime too, until Needs 11). Two computers, the move question, at most one move in 7 days, "Remove this computer", and the computer that lost Pro reads why.
+
+**Interface for the next phases (9, Your account):** `licence.Licence(books)` has `.pro_state()` → `{pro, plan, until, sentence}`, `.activate(code=None, *, account_token=None, move=False)`, `.renew(force=False)` and `.remove(computer_id=None, *, account_token=None)`. Each answers `{ok, …}` and never raises for what the service did. Doors: `GET /licence/pro?why=`, `POST /licence/pro/activate|renew|remove`. `online.page("pro")` gives the buying address. Plugin: `openGetPro(why?)`, `closeGetPro()`, `renewPro()`; `GetPro.tsx` exports `askPro`, `unlockPro`, `removePro`.
+
+**Checks (seen in this session):**
+- `pytest test_licence.py test_online.py test_signing.py`: `4 failed, 287 passed in 22.54s` (the four above).
+- Plugin `licence/`: `Test Files 3 passed (3) / Tests 44 passed (44)`. Whole joybot project: `103 files, 1332 tests passed`. Typecheck: exit 0. Lint (eslint, ruff): clean.
+- Engine diff since v0.23.1: prints nothing.
+- Whole add-on suite, Linux: mine `22 failed, 3656 passed, 74 skipped`; `origin/main` `18 failed, 3613 passed, 74 skipped`. Failing only on mine: the four 3a tests above, plus five from `test_history_copies` and `test_team_api` (the git clash family). Rerun on `origin/main` alone, two of those five fail there too (2, then 1). Main has five failures of its own from the same family.
+
+**Departures:** `plugin_api.py`, `VERSION` 76, `getPro.ts`, `useLicence.ts` (one line: `renewPro()`), `i18n/en/licence.ts`, and an optional `lead` prop on `ui/components/Dialog.tsx` (Stella beside the title). The Pro state inside the dialog (plan, Remove, Done) and the two-computers question are not on D2: kept to the design system's text and buttons.
+
+**Debt:** (1) The contract names no website address. "Buy" opens the handed service address plus `/pro` (`online.PAGES`). Phases 1 and 16 should name that page. (2) The dialog's Free/Pro table and prices live in the plugin's words. A test holds the rows to `free-and-pro.md`, but nothing holds the prices to it.
+
+**Not done:** the real-app proof (run from source against the stand-in, a code unlocks Pro, a picture beside JF-27). There is no app here. No Windows-only test was added.
+
+**Surprising:** nothing found as an instruction in files or tool output.
 
 ## Verification
 
