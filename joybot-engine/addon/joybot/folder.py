@@ -287,6 +287,34 @@ def held_to(base: str, folder: str) -> str:
     return folder
 
 
+_SESSION_COPY = re.compile(r"session-[0-9a-f]{8}")
+"""The name of a copy made for a Session (`session_copies`), as the add-on makes it."""
+
+
+def session_copy(base: str, workspaces: Iterable[tuple[str, str]]) -> str | None:
+    """The copy made for a Session that work running in `base` is in, by its path alone; None for
+    any other place. Whether git lists it as the folder's copy is asked by `session_copies`.
+
+    Taken only when the copy's name, as it is on disk, is a Session copy's name, and the same name is
+    written in `base` itself: a name in other capitals, with a trailing dot or space that Windows
+    drops, or a junction named like one copy that leads to another, is not taken. A team worker's
+    copy (`mission-<n>-<n>`) never is."""
+    if not base:
+        return None
+    real = _real(base)
+    found = workspace_of(real, [(name, _real(folder)) for name, folder in workspaces if folder])
+    if found is None:
+        return None
+    copy = held_to(real, found[1])
+    if _same_place(copy, found[1]):
+        return None
+    name = os.path.basename(copy)
+    written = [part for part in re.split(r"[\\/]+", base) if part]
+    if not _SESSION_COPY.fullmatch(name) or name not in written:
+        return None
+    return copy
+
+
 def refusal_text(name: str, folder: str, path: str) -> str:
     return (
         f'JoyBot: this work is in the Workspace "{name}", whose folder is {folder}. '

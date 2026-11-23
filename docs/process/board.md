@@ -130,6 +130,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 115 | [Review of 110](briefs/115-review-of-110.md) | Sonnet 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
 | 116 | [Review of 112](briefs/116-review-of-112.md) | Sonnet 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
 | 117 | [A fresh review of 085 and 108 after send-back 1](briefs/117-fresh-review-of-108.md) | Sonnet 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
+| 118 | [Review of 031 after the real-app round](briefs/118-review-of-031-after-the-round.md) | Sonnet 5.5, high | local | (starting) | running | its verdict read against the diff | | |
 
 ## Scheduled jobs
 

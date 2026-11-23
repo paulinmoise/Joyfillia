@@ -65,11 +65,46 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's owner modules, files and check, kept. Where the plan is silent or a rule of its own needs more:
+
+- **Files beyond the plan's list**, both required by the plan's own rules: `dashboard/plugin_api.py` (the dialog reaches `licence.py` only through add-on doors: `GET /licence/pro`, `POST /licence/pro/activate`, `/renew`, `/remove`, in one block under a 3c comment) and `VERSION` (every add-on change raises it; 76). In the plugin: `licence/getPro.ts` (the brief names it), `i18n/en/licence.ts` (the dialog's words), `plugin.tsx` only if the dialog needs a host mounted.
+- **Where the token lives**: the store's `settings` (`licence.pro_token`, `licence.pro_lost`, `licence.renew_tried_at`). No schema step.
+- **A renewed token lost before it is saved** (signing's note): the token is saved inside `accept`, so `commit` runs only after it is kept; a save that fails is a refusal and nothing is remembered.
+- **Reads do not write**: `is_pro()` uses `verify` plus the same computer check as `accept`; `check(..., accept=)` runs at activation and renewal only.
+- **Buy on the website**: the contract has no field for a buying address. The dialog opens the handed service address plus `/pro`, read by `online.py` (`online.page("pro")`), and nothing else. Recorded as debt for phases 1/16: the contract should name that page.
+- **Lifetime**: the same 30 days as monthly and yearly until Needs the Owner 11.
+- **Remove**: with a Pro token alone the add-on can remove this computer; removing the other computer by id needs the account (phase 9), so `remove(computer_id, account_token=)` is there for it.
+- **A question for the orchestrator**: 3a's tests make Pro by writing `licence.pro = "1"` (`test_licence.py` fixtures `pro`, `make_workspaces(pro=True)`, `set_pro`). 3c replaces that reader with the signed token, as brief 062 planned, so those tests must write a token signed for the run instead. That is a change to existing tests; asked in the report, not done without a yes.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Ruling of 24 November 2026 (the orchestrator, on this brief's question): yes.** Existing lines changed in `joybot-engine/tests/test_licence.py`, three helpers and no assert: `pro` (lines 77-82: takes `monkeypatch`, sets `HERMES_HOME` to its folder, `store_pro_token(store)` in place of `set_setting(PRO_KEY, "1")`), `make_workspaces` (line 169: `store_pro_token(store)`), `set_pro` (line 175: on, `store_pro_token`; off, the token removed). Added: `_RUN_KEY`, the autouse `run_keys_handed`, and `store_pro_token` (lines 390-408). `licence.pro` is no longer a way to Pro: `test_an_old_setting_that_says_pro_is_not_pro_without_a_token` (module) and `test_writing_the_old_setting_licence_pro_gives_free_at_the_doors` (doors). The four 3a tests now pass with their asserts unchanged. Commits: `fc50fcf8da` (add-on), `704466a4a2` (plugin), and `09e3e0ace2` (the helpers).
+
+**Send-back 1 after review 105 (`03c2dcb96a`, `origin/main` merged first; VERSION 76 = main's 75 + 1).** Each test was seen failing first, except where noted.
+(1) A clock held back is not Pro: an active read asks `signing.commit` to remember the time, at most once an hour (`NOTED_KEY`), and renewal does too. `signing.py`'s one clock rule refuses a clock more than a day behind; nothing is written twice. Tests: `test_a_clock_held_back_more_than_a_day_after_pro_was_read_is_not_pro`, `test_renewal_remembers_the_time_too` (passed at once: renewal already commits), and `test_reading_pro_remembers_the_time_at_most_once_an_hour` (replaces 3c's "reading writes nothing"). The limit still stands: a clock set back by less than a day passes, so someone resetting it every day before the token ends keeps Pro.
+(2) `test_another_computers_newer_token_from_activate_or_renew_is_refused_and_nothing_is_kept` passed with the code as it was, and failed with the id check in `accept` removed (checked, then put back).
+(3) An unsigned "not Pro any more" keeps the reason and leaves the token in place until its own end (`LOST_SOON`, then `LOST`). `test_an_unsigned_not_pro_answer_keeps_a_token_valid_by_its_own_end` is new. 3c's own move and replaced-code tests now expect Pro until the token ends.
+(4) The Pro state says "Without an internet connection, Pro holds until <date>. It renews by itself whenever this computer is online." (`offline_until`), plus the service's reason when Pro is ending here.
+(5) `test_a_caller_at_low_is_refused_at_the_pro_doors[pro|activate|renew|remove]` skips off Windows, for the orchestrator to run there.
+Checks: the three done-when files `296 passed, 4 skipped`; plugin `licence/` `46 passed`; typecheck exit 0; eslint and ruff clean. The whole add-on suite was not rerun after the send-back.
+
+**Today's problem:** done. Get Pro (D2) opens from every existing `openGetPro(why)` call. "I have a Pro code" unlocks Pro. The token is checked by `signing.py` with the Pro key and read in full by `licence.py`. Renewal runs every 7 days and Pro holds 30 days offline (lifetime too, until Needs 11). Two computers, the move question, at most one move in 7 days, "Remove this computer", and the computer that lost Pro reads why.
+
+**Interface for the next phases (9, Your account):** `licence.Licence(books)` has `.pro_state()` → `{pro, plan, until, offline_until, sentence}`, `.activate(code=None, *, account_token=None, move=False)`, `.renew(force=False)` and `.remove(computer_id=None, *, account_token=None)`. Each answers `{ok, …}` and never raises for what the service did. Doors: `GET /licence/pro?why=`, `POST /licence/pro/activate|renew|remove`. `online.page("pro")` gives the buying address. Plugin: `openGetPro(why?)`, `closeGetPro()`, `renewPro()`; `GetPro.tsx` exports `askPro`, `unlockPro`, `removePro`.
+
+**Checks (seen in this session):**
+- `pytest test_licence.py test_online.py test_signing.py`, after the ruling: `292 passed in 22.09s`.
+- Plugin `licence/`: `Test Files 3 passed (3) / Tests 44 passed (44)`. Whole joybot project: `103 files, 1332 tests passed`. Typecheck: exit 0. Lint (eslint, ruff): clean.
+- Engine diff since v0.23.1: prints nothing.
+- Whole add-on suite, Linux: mine `22 failed, 3656 passed, 74 skipped`; `origin/main` `18 failed, 3613 passed, 74 skipped`. Failing only on mine (before the ruling): the four 3a tests, now passing, plus five from `test_history_copies` and `test_team_api` (the git clash family). Rerun on `origin/main` alone, two of those five fail there too (2, then 1). Main has five failures of its own from the same family.
+
+**Departures:** `plugin_api.py`, `VERSION` 76, `getPro.ts`, `useLicence.ts` (one line: `renewPro()`), `i18n/en/licence.ts`, and an optional `lead` prop on `ui/components/Dialog.tsx` (Stella beside the title). The Pro state inside the dialog (plan, Remove, Done) and the two-computers question are not on D2: kept to the design system's text and buttons.
+
+**Debt:** (1) The contract names no website address. "Buy" opens the handed service address plus `/pro` (`online.PAGES`). Phases 1 and 16 should name that page. (2) The dialog's Free/Pro table and prices live in the plugin's words. A test holds the rows to `free-and-pro.md`, but nothing holds the prices to it.
+
+**Not done:** the real-app proof (run from source against the stand-in, a code unlocks Pro, a picture beside JF-27). There is no app here. Windows-only: the four Low tests in (5).
+
+**Surprising:** nothing found as an instruction in files or tool output.
 
 ## Verification
 

@@ -61,6 +61,11 @@ export const inbox = {
     read: (ago: string) => `Read ${ago}`,
     ended: (ago: string) => `Ended ${ago}`
   },
+  /** A request the Inbox lists that is no longer among those waiting (answered elsewhere, or ended). */
+  missing: {
+    card: 'No longer waiting',
+    detail: 'This request is no longer waiting for you.'
+  },
   states: {
     loading: 'Looking through your Inbox…',
     unreachable: "Can't reach your Inbox. Trying again…",

@@ -2,7 +2,7 @@ import { type ReactNode, useId, useState } from 'react'
 
 import { faceOf, type JoyAgent } from '../agents'
 import type { ApprovalRequest, Outcome } from '../books/api'
-import { inboxApi, type InboxItem, type InboxSection, useInbox } from '../books/inbox'
+import { inboxApi, type InboxItem, type InboxSection, isInsideLink, useInbox } from '../books/inbox'
 import { agoLabel, outcomeLabel, tagLabel } from '../books/model'
 import { useAnswers } from '../books/useAnswers'
 import { useApprovals } from '../books/useBooks'
@@ -23,8 +23,6 @@ const text = t.inbox
 const SETTINGS = '/joybot-settings'
 const TABS = ['needsYou', 'forYourInfo', 'done'] as const
 type Tab = (typeof TABS)[number]
-/** An address inside the app: one slash, never two. A note's address is checked by the add-on too. */
-const INSIDE = /^\/(?!\/)/
 
 type Who = { mascot: MascotName; name: string }
 
@@ -64,9 +62,9 @@ function missionOf(item: InboxItem): null | number {
 }
 
 /** What a card says under its line. */
-function kindWords(item: InboxItem, request: ApprovalRequest | undefined): string {
+function kindWords(item: InboxItem, request: ApprovalRequest | undefined, missing: boolean): string {
   if (item.kind === 'request') {
-    return request ? tagLabel(request) : ''
+    return missing ? text.missing.card : request ? tagLabel(request) : ''
   }
 
   if (item.kind === 'note') {
@@ -139,13 +137,25 @@ export function Inbox() {
     done: inbox.done
   }
 
-  const shown = sections[tab].items.filter(item => tab === 'done' || !gone(item))
-  const selected = shown.find(item => item.id === chosen[tab]) ?? shown[0]
   const requestOf = (item: InboxItem) => (item.kind === 'request' ? approvals.waiting.find(request => request.id === item.ref) : undefined)
+  // A request the Inbox lists that is no longer among those waiting: said plainly, never answered, not counted.
+  const missing = (item: InboxItem) => item.kind === 'request' && approvals.known && !requestOf(item)
+  const uncounted = (item: InboxItem) => gone(item) || missing(item)
+
+  const shown = sections[tab].items.filter(item => tab === 'done' || !gone(item))
+  // The item at the right never changes under the Owner: once shown it stays until they pick another,
+  // or it is answered. At first it is the oldest request that waits, as Approvals chose (newer ones are
+  // listed above it, so an arrival does not move it); else the first card.
+  const oldestRequest = tab === 'needsYou' ? shown.findLast(item => item.kind === 'request' && !missing(item)) : undefined
+  const selected = shown.find(item => item.id === chosen[tab]) ?? oldestRequest ?? shown[0]
+
+  if (selected && chosen[tab] !== selected.id) {
+    setChosen(was => ({ ...was, [tab]: selected.id }))
+  }
 
   const counts: Record<Tab, number> = {
-    needsYou: Math.max(0, inbox.needsYou.count - inbox.needsYou.items.filter(gone).length),
-    forYourInfo: Math.max(0, inbox.forYourInfo.count - inbox.forYourInfo.items.filter(gone).length),
+    needsYou: Math.max(0, inbox.needsYou.count - inbox.needsYou.items.filter(uncounted).length),
+    forYourInfo: Math.max(0, inbox.forYourInfo.count - inbox.forYourInfo.items.filter(uncounted).length),
     done: inbox.done.count
   }
 
@@ -185,6 +195,7 @@ export function Inbox() {
                 <li key={item.id}>
                   <Card
                     item={item}
+                    missing={missing(item)}
                     now={now}
                     onSelect={() => setChosen(was => ({ ...was, [tab]: item.id }))}
                     request={requestOf(item)}
@@ -208,6 +219,7 @@ export function Inbox() {
             <ItemDetail
               item={selected}
               key={selected.id}
+              missing={missing(selected)}
               onRead={() => {
                 setRead(was => new Set(was).add(selected.id))
                 refresh()
@@ -258,6 +270,7 @@ function TabButton({ count, name, onSelect, selected }: { count: number; name: T
 
 function Card({
   item,
+  missing,
   now,
   onSelect,
   request,
@@ -265,13 +278,14 @@ function Card({
   who
 }: {
   item: InboxItem
+  missing: boolean
   now: number
   onSelect: () => void
   request: ApprovalRequest | undefined
   selected: boolean
   who: Who
 }) {
-  const soft = [kindWords(item, request), who.name].filter(Boolean).join(' · ')
+  const soft = [kindWords(item, request, missing), who.name].filter(Boolean).join(' · ')
 
   return (
     <button
@@ -295,7 +309,7 @@ function Card({
 }
 
 /** An item that is not a request: where it is answered, or a note to read. */
-function ItemDetail({ item, onRead, who }: { item: InboxItem; onRead: () => void; who: Who }) {
+function ItemDetail({ item, missing, onRead, who }: { item: InboxItem; missing: boolean; onRead: () => void; who: Who }) {
   const headingId = useId()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<'' | 'open' | 'read'>('')
@@ -316,7 +330,7 @@ function ItemDetail({ item, onRead, who }: { item: InboxItem; onRead: () => void
   }
 
   const mission = missionOf(item)
-  const opensAt = item.kind === 'note' && item.note && INSIDE.test(item.link) ? item.link : ''
+  const opensAt = item.kind === 'note' && item.note && isInsideLink(item.link) ? item.link : ''
 
   return (
     <Glass
@@ -331,6 +345,8 @@ function ItemDetail({ item, onRead, who }: { item: InboxItem; onRead: () => void
           {item.line}
         </h2>
       </div>
+
+      {missing && <p className="text-body-lg text-ink-soft">{text.missing.detail}</p>}
 
       <div className="flex flex-col gap-2.5 border-t border-ink/12 pt-3.5">
         <div className="flex flex-wrap items-center gap-2.5">

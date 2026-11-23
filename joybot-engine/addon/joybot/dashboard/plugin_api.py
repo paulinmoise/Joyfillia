@@ -522,7 +522,9 @@ def files_of_a_workspace(payload: dict = Body(...)) -> dict:
 def read_a_file(payload: dict = Body(...)) -> dict:
     """One file of a Workspace's folder, to read on screen."""
     with _store() as store, _refusals():
-        return _part("files").read_file(_folder_of(store, payload.get("workspace_id")), payload.get("path"))
+        answer = _part("files").read_file(_folder_of(store, payload.get("workspace_id")), payload.get("path"))
+        # Stage 4, phase 3: the version opened, sent back with a save (`notes.owner_writes`).
+        return {**answer, "opened": _part("notes").fingerprint(answer.get("text"))}
 
 
 @router.post("/folders/file/write")
@@ -537,7 +539,13 @@ def write_a_file(payload: dict = Body(...)) -> dict:
                 _part("versions").keep(_folder(), payload.get("workspace_id"), folder, str(Path(folder) / path.strip()))
             except Exception:
                 pass  # a version that cannot be kept must not stop the Owner's own change
-        return _part("files").write_file(folder, path, payload.get("text"), new=payload.get("new") is True)
+        # Stage 4, phase 3: a note Joyfillia wrote, changed here, counts at once as the Owner's own hand,
+        # when the version he opened is the one Joyfillia wrote.
+        notes = _part("notes")
+        with notes.owner_writes(store, payload.get("workspace_id"), path, payload.get("text"), payload.get("opened")):
+            _part("files").write_file(folder, path, payload.get("text"), new=payload.get("new") is True)
+        answer = _part("files").read_file(folder, path)
+        return {**answer, "opened": notes.fingerprint(answer.get("text"))}
 
 
 @router.post("/folders/file/versions")
@@ -690,6 +698,90 @@ def throw_a_copy_away(payload: dict = Body(...)) -> dict:
     with _store() as store, _refusals():
         folder = _folder_of(store, payload.get("workspace_id"))
         return _part("history_copies").throw_away(folder, payload.get("name"), payload.get("yes"))
+
+
+# ── a Session on its own copy (brief 040) ────────────────────────────────────
+
+
+@router.post("/sessions/copies/make")
+def make_a_copy_for_a_session(payload: dict = Body(...)) -> dict:
+    """The Owner chose "On a copy" under a new Session's message box: a copy of the Workspace's folder,
+    named by the add-on, for that Session to work in. A folder with no history is given one first, and
+    unsaved changes are saved first, so the copy starts from them. The Workspace is named by its id, or
+    by the new Session's folder, which must be that Workspace's folder itself."""
+    with _store() as store, _refusals():
+        workspace_id = payload.get("workspace_id")
+        if workspace_id is None and isinstance(payload.get("folder"), str):
+            asked = payload["folder"]
+            workspace_id = next((found.id for found in store.workspaces()
+                                 if found.folder and _part("history_copies")._same(found.folder, asked)), None)
+        folder = _folder_of(store, workspace_id)
+        books = _part("books").Books(store)
+        watch = _part("history_watch")
+        fresh = not os.path.lexists(os.path.join(folder, ".git"))
+
+        def look() -> None:
+            if fresh:  # Joyfillia made this history itself a moment ago: nothing in it is held
+                watch.taken_in(books, workspace_id)
+            watch.before(books, agent="", tool="session copy", unwatched=False, redact=lambda text: text, note=lambda *_: None)
+
+        made = _part("session_copies").make(
+            folder, books=books, look=look, taken_in=lambda places: watch.taken_in(books, workspace_id, only=places),
+        )
+        return {"copy": made}
+
+
+@router.post("/sessions/copies/drop-unused")
+def drop_an_unused_sessions_copy(payload: dict = Body(...)) -> dict:
+    """The Owner went back to "In the folder" before the new Session's first message. Its copy, named by
+    its own folder, is removed only when nothing in it can be lost; otherwise it is kept."""
+    with _store() as store, _refusals():
+        asked = payload.get("copy")
+        spaces = [(found.name, found.folder) for found in store.workspaces() if found.folder]
+        copy = _part("folder").session_copy(asked, spaces) if isinstance(asked, str) else None
+        if copy is None:
+            raise LookupError("There is no Session's copy there.")
+        folder = next((found for _, found in spaces if _part("history_copies")._same(found, os.path.dirname(os.path.dirname(copy)))), None)
+        if folder is None:
+            raise LookupError("There is no Session's copy there.")
+        return _part("session_copies").drop_unused(folder, os.path.basename(copy), books=_part("books").Books(store))
+
+
+@router.post("/sessions/copies/bound")
+def the_copy_a_session_is_held_to(payload: dict = Body(...)) -> dict:
+    """The copy one of these Sessions is held to, with its Workspace, or None: what the strip above a
+    Session's box shows, wherever its Agent works now (review 077, finding 4). Reads only."""
+    asked = payload.get("session_ids")
+    if not isinstance(asked, list) or not asked or len(asked) > 8 or not all(isinstance(one, str) and one for one in asked):
+        return {"copy": None}
+    with _store() as store:
+        spaces = [(found.id, found.folder) for found in store.workspaces() if found.folder]
+        return {"copy": _part("session_copies").bound_copy(_part("books").Books(store), asked, spaces)}
+
+
+@router.post("/sessions/copies/merge")
+def merge_a_sessions_copy(payload: dict = Body(...)) -> dict:
+    """"Merge into the folder": the Session's copy is merged as a team's copy is. A clash changes
+    nothing in the folder and comes back with both versions of each clashing file."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        return _part("session_copies").merge(folder, payload.get("name"), payload.get("line"), books=_part("books").Books(store))
+
+
+@router.post("/sessions/copies/keep-folders")
+def keep_the_folders_version_for_a_session(payload: dict = Body(...)) -> dict:
+    """After a clash, "Keep the folder's version": written into the Session's copy only."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        return _part("session_copies").keep_folders(folder, payload.get("name"), payload.get("paths"), books=_part("books").Books(store))
+
+
+@router.post("/sessions/copies/throw-away")
+def throw_a_sessions_copy_away(payload: dict = Body(...)) -> dict:
+    """"Throw it away": refused unless `yes` is true itself, the Owner's own answer."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        return _part("session_copies").throw_away(folder, payload.get("name"), payload.get("yes"), books=_part("books").Books(store))
 
 
 # ── spending, Budgets and Approval requests ──────────────────────────────────
@@ -1107,19 +1199,23 @@ def plans(today_from: str = Query(..., description="Local midnight, as a UTC tim
     with _store() as store:
         books = _part("books").Books(store)
         spent, handed = books.spent(since=today_from), books.handoffs_since(today_from)
-        off = {name: books.setting(plan.off_key(name)) == "1" for name in plan.PROGRAMS}
-        new_agents = "plan" if books.setting(plan.NEW_AGENTS_KEY) == "1" else "key"
+        off = {name: plan.off(books, name) is not None for name in plan.PROGRAMS}
+        # No new Agent starts on a program that is switched off, by the Owner or by the service's notice.
+        new_agents = "plan" if books.setting(plan.NEW_AGENTS_KEY) == "1" and not off[plan.CODEX] else "key"
+        held = {name: plan.off_by_notice(books, name) for name in plan.PROGRAMS}
+        notice = {name: {} if found is None else {"notice": found.sentence} for name, found in held.items()}
     programs = {name: asdict(plan.looked(name, _folder(), fresh=fresh)) for name in plan.PROGRAMS}
     on_plan = sorted(agent for agent, how in thinking.items() if how["on"] == "plan")
     return {
         "codex": {
-            **programs[plan.CODEX], "off": off[plan.CODEX], "signing_in": plan.sign_in_state(),
+            **programs[plan.CODEX], "off": off[plan.CODEX], **notice[plan.CODEX], "signing_in": plan.sign_in_state(),
             "lock": plan.lock_of(_folder()), "agents": on_plan,
             "runs_today": sum(spent.on_plan_by_agent.get(agent, 0) for agent in on_plan),
             "runs_by_agent": {agent: spent.on_plan_by_agent.get(agent, 0) for agent in on_plan},
             "handoffs_today": handed.get(plan.CODEX, 0),
         },
-        "claude": {**programs[plan.CLAUDE], "off": off[plan.CLAUDE], "handoffs_today": handed.get(plan.CLAUDE, 0)},
+        "claude": {**programs[plan.CLAUDE], "off": off[plan.CLAUDE], **notice[plan.CLAUDE],
+                   "handoffs_today": handed.get(plan.CLAUDE, 0)},
         "agents": thinking,
         "new_agents": new_agents,
     }
@@ -1221,6 +1317,9 @@ def switch_a_program(program: str, change: dict = Body(...)) -> dict:
         raise HTTPException(status_code=422, detail="A program is switched off or it is not.")
     with _store() as store:
         books = _part("books").Books(store)
+        held = plan.off_by_notice(books, program)
+        if not off and held is not None:  # the service's notice is for everyone: it is not the Owner's to lift
+            raise HTTPException(status_code=409, detail=held.sentence)
         moved = _everyone_to_key(books) if off and program == plan.CODEX else []
         if off and program == plan.CODEX:
             books.set_setting(plan.NEW_AGENTS_KEY, None)
@@ -1231,8 +1330,9 @@ def switch_a_program(program: str, change: dict = Body(...)) -> dict:
 def _plan_usable(books: Any) -> None:
     """Refuses, in words for the screen, when no Agent can think on the plan right now."""
     plan = _part("plan")
-    if books.setting(plan.off_key(plan.CODEX)) == "1":
-        raise HTTPException(status_code=409, detail=_PLAN_OFF)
+    switched = plan.off(books, plan.CODEX)
+    if switched is not None:
+        raise HTTPException(status_code=409, detail=_PLAN_OFF if switched.by == plan.OWNER else switched.sentence)
     found = plan.looked(plan.CODEX, _folder(), fresh=True)
     if not found.installed:
         raise HTTPException(status_code=409, detail=_NO_PROGRAM)
@@ -1639,6 +1739,11 @@ def start_a_team(asked: dict = Body(...)) -> dict:
     workspace_id = asked.get("workspace_id")
     if not isinstance(workspace_id, int) or isinstance(workspace_id, bool):
         raise HTTPException(status_code=422, detail="A team belongs to a Workspace.")
+    # The Boss's switch, from the dialog (brief 039). Left out: the dialog's own default, on, as drawn on
+    # JF-12 (the Budget is sent the same way). A team made before 039 stays off: the store's default.
+    acts = asked.get("acts_by_itself", True)
+    if not isinstance(acts, bool):
+        raise HTTPException(status_code=422, detail="Say whether the Boss acts on reports by itself: on or off.")
     with _store() as store, _refusals():
         workers = asked.get("workers")
         # More than the engine's own most is refused in its own words, on Free and on Pro alike.
@@ -1662,6 +1767,9 @@ def start_a_team(asked: dict = Body(...)) -> dict:
             )
         except teams.NoBoard:
             raise HTTPException(status_code=503, detail=teams.NO_BOARD) from None
+        if acts:
+            # Written after the start: should it fail, the team is off, the side that spends nothing.
+            _part("reports").set_acts(store, mission.id, True)
         seen = _looked(books, mission.id, store)
         return {"mission": _mission_fields(seen.mission), "team": _team(seen, _folders(store), books)}
 
@@ -1717,6 +1825,103 @@ def throw_a_workers_work_away(mission_id: int, asked: dict = Body(...)) -> dict:
             seen, asked.get("position"), asked.get("yes"), folder=folder, books=books, copies=_part("history_copies"),
             names=_names(store),
         )
+
+
+# ── reports, and the Boss acting on them (brief 039) ────────────────────────
+
+
+def _report_parts(store: Any, seen: Any) -> dict:
+    """What `reports` needs besides the store: the names, the files changed in a worker's copy (None
+    when the copy cannot be read), and whether the team's own Budget is reached."""
+    folder = _folders(store).get(seen.mission.workspace_id)
+    history = _part("history")
+
+    def files_of(kept: Any) -> list[str] | None:
+        if not folder or not kept.copy:
+            return None
+        try:
+            return [change["path"] for change in history.changes(os.path.join(folder, _part("teams").COPIES, kept.copy))["changes"]]
+        except (ValueError, OSError):
+            return None
+
+    budget = _team_budget(_mission_books(store), seen.mission.id)
+    return {"names": _names(store), "files_of": files_of, "budget_reached": bool(budget and budget["reached"])}
+
+
+def _now() -> str:
+    return _part("store").utc_now()
+
+
+@router.get("/teams/reports")
+def reports_of_the_teams_at_work() -> dict:
+    """Every team at work, with its workers' reports: how far each is, never a worker's words. What the
+    plugin's watcher asks every few seconds. A report is kept here the first time its worker is seen done."""
+    reports = _part("reports")
+    with _store() as store:
+        books, board = _mission_books(store), _board()
+        found = []
+        for mission in books.list(limit=_MAX_LIST):
+            if not books.is_team(mission.id):
+                continue
+            seen = books.look(mission.id, board)
+            if seen is None or not seen.board:
+                continue
+            found.append(reports.listing(store, seen, now=_now, **_report_parts(store, seen)))
+        return {"teams": found}
+
+
+@router.post("/teams/{mission_id}/reports/{board_id}/claim")
+def claim_a_report(mission_id: int, board_id: str, asked: dict = Body(...)) -> dict:
+    """The one way a report is sent into the Boss's conversation: claimed here first, once. By itself
+    (`by: "boss"`) only with the Boss's switch on, the Mission's Budget not reached, and under the cap of
+    6 an hour; by the Owner's click (`by: "owner"`) with no cap. Refused with 409 and the reason."""
+    reports = _part("reports")
+    with _store() as store, _refusals():
+        books = _mission_books(store)
+        seen, _ = _a_team(books, mission_id, store)
+        if not seen.board:
+            raise HTTPException(status_code=503, detail="The task board cannot be read, so no report is sent now.")
+        try:
+            text = reports.claim(store, seen, board_id, asked.get("by"), now=_now, **_report_parts(store, seen))
+        except reports.Refused as refused:
+            raise HTTPException(status_code=409, detail=str(refused)) from None
+        return {"text": text}
+
+
+@router.post("/teams/{mission_id}/reports/{board_id}/sent")
+def a_report_went_out(mission_id: int, board_id: str) -> dict:
+    """The report was seen going out in the Boss's conversation. 409 when it was not on its way."""
+    with _store() as store:
+        if not _part("reports").confirm(store, mission_id, board_id):
+            raise HTTPException(status_code=409, detail="That report was not on its way.")
+        return {"sent": board_id}
+
+
+@router.post("/teams/{mission_id}/reports/{board_id}/back")
+def a_report_never_reached_the_box(mission_id: int, board_id: str) -> dict:
+    """The report never reached the Boss's message box: nothing went, so it waits again."""
+    with _store() as store:
+        if not _part("reports").give_back(store, mission_id, board_id):
+            raise HTTPException(status_code=409, detail="That report was not on its way.")
+        return {"waiting": board_id}
+
+
+@router.put("/teams/{mission_id}/acts")
+def the_bosss_switch(mission_id: int, asked: dict = Body(...)) -> dict:
+    """The Owner's switch on the Boss: whether it acts on its workers' reports by itself."""
+    with _store() as store, _refusals():
+        if not _mission_books(store).is_team(mission_id):
+            raise LookupError(f"There is no team {mission_id}.")
+        _part("reports").set_acts(store, mission_id, asked.get("on"))
+        return {"acts_by_itself": asked["on"]}
+
+
+@router.put("/teams/{mission_id}/workers/{position}/reports")
+def a_workers_switch(mission_id: int, position: int, asked: dict = Body(...)) -> dict:
+    """The Owner's switch on one worker: whether it reports to the Boss at all."""
+    with _store() as store, _refusals():
+        _part("reports").set_reports(store, mission_id, position, asked.get("on"))
+        return {"reports": asked["on"]}
 
 
 @router.post("/missions/{mission_id}/plan")
@@ -1862,6 +2067,37 @@ def one_page_of_the_notes(workspace_id: int, page: str = Query(..., max_length=2
                 }
         raise LookupError("There is no such page.")
 
+
+# ── Stage 4, phase 3: reading back what changes in a note ─────────────────────
+
+
+@router.get("/notes/changes")
+def changes_of_the_notes(workspace_id: int) -> dict:
+    """The notes of a Workspace changed outside Joyfillia, each waiting for "Keep the change" or "Put it back"."""
+    with _store() as store, _refusals():
+        return {"changes": [change.as_dict() for change in _part("notes").waiting(store, workspace_id)]}
+
+
+@router.post("/notes/changes/keep")
+def keep_the_change(payload: dict = Body(...)) -> dict:
+    """"Keep the change": the note's change, as shown (its `digest`), is taken in as recorded from the folder."""
+    notes = _part("notes")
+    with _store() as store, _refusals():
+        try:
+            notes.keep(store, payload.get("workspace_id"), payload.get("file"), payload.get("digest"))
+        except notes.NoteChanged as again:
+            raise HTTPException(status_code=409, detail=str(again)) from None
+        return {"changes": [change.as_dict() for change in notes.waiting(store, payload.get("workspace_id"))]}
+
+
+@router.post("/notes/changes/put-back")
+def put_the_note_back(payload: dict = Body(...)) -> dict:
+    """"Put it back": the note is written again from the Brain; nothing of the change is taken in."""
+    notes = _part("notes")
+    with _store() as store, _refusals():
+        notes.put_back(store, payload.get("workspace_id"), payload.get("file"))
+        return {"changes": [change.as_dict() for change in notes.waiting(store, payload.get("workspace_id"))]}
+
 # ── stage 4, phase 5: the nightly tidy-up (brief 044) ───────────────────────
 
 
@@ -1962,6 +2198,159 @@ def online_state() -> dict:
     """Whether the online service can be called, whether it is the test service on this computer, and
     if it is off, the sentence why. Never the address's secrets: there are none; never a token."""
     return _part("online").state()
+
+
+# ── Stage 7, phase 3c: Get Pro and the Pro code (brief 097) ──────────────────
+# `licence.py` owns what a Pro token means, `signing.py` its signature, `online.py` the calls. These doors
+# answer with the add-on's own sentences; never the token, the code or this computer's id.
+
+_PRO_ACTIVATE_FIELDS = frozenset({"code", "move"})
+
+
+def _licence(store: Any) -> Any:
+    return _part("licence").Licence(_part("books").Books(store))
+
+
+def _pro_screen(store: Any) -> dict:
+    online = _part("online")
+    return {**_licence(store).pro_state(), "buy_url": online.page("pro"), "test_service": online.state()["test_service"]}
+
+
+@router.get("/licence/pro")
+def licence_pro(why: str | None = Query(None, max_length=300, description="The sentence of the limit that was met.")) -> dict:
+    """Pro on this computer for Get Pro: Pro or not, the plan, until when, the sentence why not, the
+    address where Pro is bought (the service's own page, opened in the browser; None when it is off),
+    and the title when a limit was met (`why`, one of the add-on's own sentences)."""
+    with _store() as store:
+        return {**_pro_screen(store), "title": _part("licence").title_for(why)}
+
+
+@router.post("/licence/pro/activate")
+def licence_pro_activate(payload: dict = Body(...)) -> dict:
+    """A Pro code typed by the Owner, and `move` once they said yes to moving Pro here."""
+    if (not isinstance(payload, dict) or not set(payload) <= _PRO_ACTIVATE_FIELDS
+            or not isinstance(payload.get("code"), str) or not isinstance(payload.get("move", False), bool)):
+        raise HTTPException(status_code=422, detail="A Pro code, and whether to move Pro here, are all this takes.")
+    with _store() as store:
+        answer = _licence(store).activate(payload["code"], move=payload.get("move", False))
+        return {**answer, "pro": _pro_screen(store)} if answer["ok"] else answer
+
+
+@router.post("/licence/pro/renew")
+def licence_pro_renew() -> dict:
+    """Renews this computer's Pro token when it is due (the plugin asks at start and every few hours)."""
+    with _store() as store:
+        _licence(store).renew()
+        return _pro_screen(store)
+
+
+@router.post("/licence/pro/remove")
+def licence_pro_remove(payload: dict | None = Body(None)) -> dict:
+    """Takes Pro off this computer, and only this one: another computer is removed from Your account."""
+    if payload:
+        raise HTTPException(status_code=422, detail="Only this computer can be removed here.")
+    with _store() as store:
+        answer = _licence(store).remove()
+        return {**answer, "pro": _pro_screen(store)} if answer["ok"] else answer
+
+
+# ── Stage 7, phase 9: sign in, and Your account (brief 098) ──────────────────
+# `online.Account` owns the rules; the token stays in the Vault (`online.account_vault()`). No door
+# here returns the token. A refusal is a 422 with the add-on's own sentence.
+
+
+def _only(payload: Any, required: tuple[str, ...], optional: tuple[str, ...] = ()) -> dict:
+    """The payload, when it is an object with exactly these fields; else refused."""
+    if not isinstance(payload, dict) or not set(required) <= set(payload) <= set(required) | set(optional):
+        raise HTTPException(status_code=422, detail=_part("online").NOT_IN_CONTRACT)
+    return payload
+
+
+@contextmanager
+def _account() -> Iterator[Any]:
+    """The account, for one call; a `Problem` becomes a 422 with its sentence, never the service's words."""
+    online = _part("online")
+    with _store() as store:
+        try:
+            yield online.Account(online.Client(), online.account_vault(), store)
+        except online.Problem as refused:
+            raise HTTPException(status_code=422, detail=str(refused)) from None
+
+
+@router.get("/online/account")
+def online_account() -> dict:
+    """Signed in or not, the email, and `/online`'s state (the banner for the test service)."""
+    with _account() as account:
+        return account.status()
+
+
+@router.post("/online/account/code")
+def online_account_code(payload: Any = Body(None)) -> dict:
+    """Step 1 of Sign in: a code is emailed. Answers `{request_id, expires_in, email}`."""
+    fields = _only(payload, ("email",))
+    with _account() as account:
+        return account.ask_code(fields["email"])
+
+
+@router.post("/online/account/sign-in")
+def online_account_sign_in(payload: Any = Body(None)) -> dict:
+    """Step 2 of Sign in: the code from the email. Answers `{signed_in, email}`."""
+    fields = _only(payload, ("request_id", "code"))
+    with _account() as account:
+        return account.sign_in(fields["request_id"], fields["code"])
+
+
+@router.post("/online/account/sign-out")
+def online_account_sign_out(payload: Any = Body(None)) -> dict:
+    """Sign out, or sign out everywhere (`{"everywhere": true}`)."""
+    fields = _only(payload, (), ("everywhere",))
+    with _account() as account:
+        return account.sign_out(fields.get("everywhere", False))
+
+
+@router.post("/online/account/delete-code")
+def online_account_delete_code() -> dict:
+    """Delete my account, step 1: a fresh code to the account's email."""
+    with _account() as account:
+        return account.ask_delete_code()
+
+
+@router.post("/online/account/delete")
+def online_account_delete(payload: Any = Body(None)) -> dict:
+    """Delete my account, step 2: the fresh code. Answers `{deleted}`."""
+    fields = _only(payload, ("request_id", "code"))
+    with _account() as account:
+        return account.delete(fields["request_id"], fields["code"])
+
+
+# ── stage 7, phase 13: a vendor program switched off for everyone (brief 099) ─
+# `online.py` reads the signed notice, `signing.py` checks it, `plan.py` decides what is off. The app asks
+# the second door at start (`start=true`) and once a day; it asks the service at most as often as
+# `online.refresh_notices` allows. The first door only shows what the last trusted notice holds.
+
+
+def _held_by_notice(books: Any) -> dict:
+    plan = _part("plan")
+    held = {name: plan.off_by_notice(books, name) for name in plan.PROGRAMS}
+    return {"off": {name: None if found is None else found.sentence for name, found in held.items()}}
+
+
+@router.get("/online/notices")
+def online_notices() -> dict:
+    """The programs the online service has switched off for everyone, each with its sentence, else None."""
+    with _store() as store:
+        return _held_by_notice(_part("books").Books(store))
+
+
+@router.post("/online/notices/read")
+def online_notices_read(start: bool = False, again: bool = False) -> dict:
+    """Ask the service for its notice if it is time, and say what is held now. An answer that is not
+    trusted changes nothing, whatever it says. `again` is the Owner's button "Read the notice again"
+    (the app's only: no Agent has a button): it asks at most a minute apart, and a trusted answer
+    replaces a kept value that cannot be read, so not every program stays off."""
+    with _store() as store:
+        read = _part("online").refresh_notices(store, start=start, again=again)
+        return {"outcome": read.outcome, **_held_by_notice(_part("books").Books(store))}
 
 
 # ── stage 6, phase 2: the shelf of plugins (brief 048) ──────────────────────

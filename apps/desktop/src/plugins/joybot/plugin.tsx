@@ -7,8 +7,10 @@
  */
 import { COMPOSER_AREAS, type HermesPlugin, host, type RouteContribution, ROUTES_AREA } from '@hermes/plugin-sdk'
 
+import { Account } from './account/Account'
 import { bindBrainApi, call } from './brain/api'
 import { AsksFirst } from './chat/AsksFirst'
+import { OnACopy } from './chat/OnACopy'
 import { AiAccounts } from './screens/AiAccounts'
 import { Brain } from './screens/Brain'
 import { Home } from './screens/Home'
@@ -20,6 +22,8 @@ import { Settings } from './screens/Settings'
 import { bindKeyCheck, bindKeysApi, type KeyCheck } from './settings/keys'
 import { Welcome } from './setup/Welcome'
 import { BossStrip } from './team/BossStrip'
+import { MissionCard } from './team/MissionCard'
+import { startReportWatch } from './team/watchReports'
 
 const HOME = '/home'
 const BRAIN = '/brain'
@@ -37,6 +41,8 @@ const MISSION = '/mission'
 const ROADMAP = '/roadmap'
 /** The Library of ready-made things to add to a Workspace. */
 const LIBRARY = '/library'
+/** Your account (stage 7, phase 9): signing in to Joyfillia's online service, which is optional. */
+const ACCOUNT = '/account'
 
 const plugin: HermesPlugin = {
   id: 'joybot',
@@ -105,6 +111,13 @@ const plugin: HermesPlugin = {
         data: { path: LIBRARY } satisfies RouteContribution,
         render: () => <Library />
       },
+      // Stage 7, phase 9 (brief 098): Your account.
+      {
+        id: 'account',
+        area: ROUTES_AREA,
+        data: { path: ACCOUNT } satisfies RouteContribution,
+        render: () => <Account />
+      },
       // Under the message box: how much the Agent of this conversation asks.
       {
         id: 'asks-first',
@@ -116,8 +129,23 @@ const plugin: HermesPlugin = {
         id: 'boss-strip',
         area: COMPOSER_AREAS.top,
         render: () => <BossStrip />
+      },
+      // Above the message box of a Session on its own copy: Merge into the folder, or Throw it away (brief 040).
+      {
+        id: 'on-a-copy',
+        area: COMPOSER_AREAS.top,
+        render: () => <OnACopy />
+      },
+      // Above the box of the Chief of Staff's conversation: a job for a team, proposed from Home (brief 040).
+      {
+        id: 'mission-card',
+        area: COMPOSER_AREAS.top,
+        render: () => <MissionCard />
       }
     ])
+
+    // The one watcher of the teams while the app is open: the Boss acting on its workers' reports (brief 039).
+    ctx.onDispose?.(startReportWatch())
 
     // The app opens on Home. `/` itself stays Hermes's new-conversation
     // page, which the engine's own flows still navigate to.
