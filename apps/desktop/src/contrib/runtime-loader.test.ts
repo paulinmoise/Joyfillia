@@ -469,7 +469,7 @@ describe('uninstallDiskPlugin (Plugins hub trash button)', () => {
     removeDesktopPlugin.mockReset()
     ;(window.hermesDesktop as unknown as { removeDesktopPlugin: unknown }).removeDesktopPlugin = removeDesktopPlugin
 
-    await setPluginEnabled('gone', true)
+    await setPluginEnabled('gone-soon', true)
     await discoverRuntimePlugins()
     expect($pluginRecords.get().gone).toMatchObject({ kind: 'disk', status: 'loaded' })
   }
@@ -1027,7 +1027,8 @@ describe('loader hardening: hangs, leaks, duplicate ids, stale incarnations', ()
     const restore = withBlobReroute()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     counters.__afterHangRegister = 0
-    await setPluginEnabled('after-hang', true)
+    await setPluginEnabled('aaa-hang', true)
+    await setPluginEnabled('bbb-ok', true)
 
     try {
       rootWith({
@@ -1092,7 +1093,8 @@ describe('loader hardening: hangs, leaks, duplicate ids, stale incarnations', ()
     const restore = withBlobReroute()
     counters.__dupAlpha = 0
     counters.__dupBeta = 0
-    await setPluginEnabled('dup', true)
+    await setPluginEnabled('alpha', true)
+    await setPluginEnabled('beta', true)
 
     try {
       // Listed beta-first: the loader sorts, so alpha still wins deterministically.
@@ -1122,7 +1124,7 @@ describe('loader hardening: hangs, leaks, duplicate ids, stale incarnations', ()
   it('a save that no longer loads retires the previous incarnation instead of leaving it live', async () => {
     const restore = withBlobReroute()
     counters.__staleHits = 0
-    await setPluginEnabled('stale', true)
+    await setPluginEnabled('stale-folder', true)
 
     let source = `
       import { host } from '@hermes/plugin-sdk'

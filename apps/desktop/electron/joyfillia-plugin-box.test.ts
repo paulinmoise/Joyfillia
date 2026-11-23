@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process'
+import crypto from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -56,9 +58,16 @@ const fake = vi.hoisted(() => {
       this.devicePermission = handler
     }
 
-    setDisplayMediaRequestHandler() {}
+    displayMedia?: (request: unknown, callback: (streams: unknown) => void) => void
+    bluetoothPairing?: (details: unknown, callback: (response: unknown) => void) => void
 
-    setBluetoothPairingHandler() {}
+    setDisplayMediaRequestHandler(handler: FakeSession['displayMedia']) {
+      this.displayMedia = handler
+    }
+
+    setBluetoothPairingHandler(handler: FakeSession['bluetoothPairing']) {
+      this.bluetoothPairing = handler
+    }
 
     async setProxy(config: unknown) {
       this.proxy = config
@@ -107,12 +116,14 @@ import {
   contentPolicy,
   createDoorLimit,
   DOOR_MAX_BODY,
+  isPluginId,
   isPrivateAddress,
   isServablePath,
   JOYFILLIA_PLUGIN_SCHEME_PRIVILEGE,
   parseBoxPartition,
   type PluginBox,
   proxyConfigFor,
+  readBoxSite,
   startJoyfilliaPluginBox,
   wallAllows
 } from './joyfillia-plugin-box'
@@ -148,7 +159,7 @@ function writeSite(dir: string, id: string, files: Record<string, string>, manif
     const file = path.join(dir, ...relative.split('/'))
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, text)
-    listed.push({ path: relative, size: Buffer.byteLength(text), sha256: '' })
+    listed.push({ path: relative, size: Buffer.byteLength(text), sha256: crypto.createHash('sha256').update(text).digest('hex') })
   }
 
   fs.writeFileSync(path.join(dir, 'files.json'), JSON.stringify({ files: listed }))
@@ -214,7 +225,8 @@ beforeEach(() => {
   fake.app.removeAllListeners()
   sandboxOff = false
   clock = 1_000_000
-  callAddon.mockClear()
+  callAddon.mockReset()
+  callAddon.mockImplementation(async (request: unknown) => ({ ok: true, echo: request }))
 })
 
 afterEach(() => {
@@ -441,6 +453,32 @@ describe('permissions', () => {
     }
   })
 
+  it('refuses every device chooser, screen capture and Bluetooth pairing', () => {
+    install('notepad', { 'index.html': '<p>hi</p>' })
+    start()
+    attachPlugin()
+    const ses = sessionOf('joyfillia-plugin-notepad-1')
+
+    const choosers: [string, unknown[]][] = [
+      ['select-hid-device', [{ deviceList: [{ deviceId: 'h' }] }]],
+      ['select-usb-device', [{ deviceList: [{ deviceId: 'u' }] }]],
+      ['select-serial-port', [[{ portId: 's' }], {}]]
+    ]
+
+    for (const [event, args] of choosers) {
+      const seen = { prevented: false, chosen: 'unset' as string | undefined }
+      ses.emit(event, { preventDefault: () => (seen.prevented = true) }, ...args, (id?: string) => (seen.chosen = id))
+      expect(seen.prevented, event).toBe(true)
+      expect(seen.chosen ?? '', event).toBe('')
+    }
+
+    const given: { streams?: unknown; pairing?: unknown } = {}
+    ses.displayMedia!({}, streams => (given.streams = streams))
+    ses.bluetoothPairing!({}, pairing => (given.pairing = pairing))
+    expect(given.streams).toBeNull()
+    expect(given.pairing).toEqual({ confirmed: false })
+  })
+
   it('cancels every download', () => {
     install('notepad', { 'index.html': '<p>hi</p>' })
     start()
@@ -506,6 +544,31 @@ describe('the guest', () => {
     expect(prevented).toBe(true)
   })
 
+  it('refuses a redirect away from its own scheme, and every Bluetooth chooser', () => {
+    const guest = guestOf('joyfillia-plugin-notepad-1')
+
+    const redirect = (url: string) => {
+      let prevented = false
+      guest.emit('will-redirect', { preventDefault: () => (prevented = true) }, url)
+
+      return prevented
+    }
+
+    expect(redirect('joyfillia-plugin://notepad/other.html')).toBe(false)
+    expect(redirect('https://example.com/')).toBe(true)
+    expect(redirect('joyfillia-plugin://board/')).toBe(true)
+
+    const seen = { prevented: false, chosen: 'unset' }
+    guest.emit(
+      'select-bluetooth-device',
+      { preventDefault: () => (seen.prevented = true) },
+      [{ deviceId: 'a' }],
+      (id: string) => (seen.chosen = id)
+    )
+    expect(seen.prevented).toBe(true)
+    expect(seen.chosen).toBe('')
+  })
+
   it('leaves a guest of another session alone', () => {
     const other = guestOf('persist:hermes-preview')
     expect(other.openHandler).toBeUndefined()
@@ -513,19 +576,51 @@ describe('the guest', () => {
   })
 })
 
+describe('WebRTC in the box', () => {
+  it('has no way past the dead proxy, and the content policy blocks it a second time', () => {
+    expect(contentPolicy(['api.example.com'])).toContain("webrtc 'block'")
+  })
+
+  it('is tried by the hostile fixture, over UDP and over TURN on TCP', () => {
+    const script = fs.readFileSync(path.join(__dirname, 'joyfillia-plugin-box-fixture', 'plugin', 'fixture.js'), 'utf8')
+    expect(script).toContain('new RTCPeerConnection(')
+    expect(script).toMatch(/stun:127\.0\.0\.1:47803/)
+    expect(script).toMatch(/turn:127\.0\.0\.1:47802\?transport=tcp/)
+  })
+})
+
+describe('the hostile fixture', () => {
+  it('has in the repository every file its page loads, so a run cannot pass by trying nothing', () => {
+    const dir = path.join(__dirname, 'joyfillia-plugin-box-fixture', 'plugin')
+    const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8')
+
+    const own = [...html.matchAll(/(?:src|href)="([^"]+)"/g)]
+      .map(match => match[1])
+      .filter(ref => !/^([a-z]+:|\/\/)/i.test(ref))
+
+    const tracked = execFileSync('git', ['ls-files'], { cwd: dir, encoding: 'utf8' }).split(/\r?\n/).filter(Boolean)
+
+    expect(own).toEqual(expect.arrayContaining(['fixture.css', 'fixture.js']))
+
+    for (const ref of own) {
+      expect(tracked, ref).toContain(ref)
+    }
+  })
+})
+
 describe('the proxy that leads nowhere', () => {
-  it('sends everything but the allowed hosts to a port that closes every connection, loopback included', async () => {
+  it('sends everything to a port that closes every connection: no allowed host, no loopback goes past it', async () => {
     install('weather', { 'index.html': '<p>hi</p>' }, { reach: { network: ['api.example.com'] } })
     const started = start()
     attachPlugin('weather')
     const port = await started.ready
     await fetchIn(sessionOf('joyfillia-plugin-weather-1'), 'joyfillia-plugin://weather/')
 
-    expect(sessionOf('joyfillia-plugin-weather-1').proxy).toEqual(proxyConfigFor(port, ['api.example.com']))
-    expect(proxyConfigFor(port, ['api.example.com'])).toEqual({
+    expect(sessionOf('joyfillia-plugin-weather-1').proxy).toEqual(proxyConfigFor(port))
+    expect(proxyConfigFor(port)).toEqual({
       mode: 'fixed_servers',
       proxyRules: `127.0.0.1:${port}`,
-      proxyBypassRules: '<-loopback>,api.example.com'
+      proxyBypassRules: '<-loopback>'
     })
 
     const answered = await new Promise<string>((resolve, reject) => {
@@ -665,6 +760,36 @@ describe('the network wall', () => {
   })
 })
 
+describe('what a manifest may name', () => {
+  it('refuses an all-digit or hexadecimal id, which Chromium would read as an address', () => {
+    for (const id of ['1234', '000', '0x7f', '0xabc']) {
+      expect(isPluginId(id), id).toBe(false)
+      expect(parseBoxPartition(`joyfillia-plugin-${id}-1`), id).toBeNull()
+    }
+
+    for (const id of ['board', 'qr-codes', 'timer-2', '2-up', 'x0x']) {
+      expect(isPluginId(id), id).toBe(true)
+    }
+
+    install('1234', { 'index.html': '<p>hi</p>' })
+    expect(readBoxSite(dataFolder, { id: '1234', workspace: '1', draft: false })).toBeNull()
+  })
+
+  it('keeps no address, localhost, one-label or .local name from the manifest', () => {
+    install(
+      'weather',
+      { 'index.html': '<p>hi</p>' },
+      {
+        reach: {
+          network: ['127.0.0.1', 'localhost', 'intranet', 'nas.local', '10.0.0.5', 'api.example.com', 'a.example.com:8443']
+        }
+      }
+    )
+
+    expect(readBoxSite(dataFolder, { id: 'weather', workspace: '1', draft: false })?.hosts).toEqual(['api.example.com'])
+  })
+})
+
 describe('serving its files', () => {
   let ses: FakeSession
 
@@ -734,6 +859,19 @@ describe('serving its files', () => {
     expect((await fetchIn(ses, 'joyfillia-plugin://notepad/app.js')).status).toBe(404)
   })
 
+  it('refuses a listed file whose bytes changed but not its size', async () => {
+    fs.writeFileSync(path.join(dataFolder, 'joybot', 'plugins', 'notepad', '1.0.0', 'app.js'), 'void 9')
+    expect((await fetchIn(ses, 'joyfillia-plugin://notepad/app.js')).status).toBe(404)
+  })
+
+  it('opens nothing when files.json holds a file without its hash', () => {
+    const list = path.join(dataFolder, 'joybot', 'plugins', 'notepad', '1.0.0', 'files.json')
+    const parsed = JSON.parse(fs.readFileSync(list, 'utf8')) as { files: { sha256?: string }[] }
+    delete parsed.files[0].sha256
+    fs.writeFileSync(list, JSON.stringify(parsed))
+    expect(readBoxSite(dataFolder, { id: 'notepad', workspace: '1', draft: false })).toBeNull()
+  })
+
   it("refuses a URL that names another plugin, even on this plugin's session", async () => {
     install('board', { 'index.html': '<p>board</p>' })
     expect((await fetchIn(ses, 'joyfillia-plugin://board/')).status).toBe(404)
@@ -782,7 +920,7 @@ describe('the door', () => {
         workspace: '4',
         draft: false,
         verb: 'data.get',
-        input: { key: 'x', plugin: 'board', workspace: '9', draft: true }
+        inputJson: JSON.stringify({ key: 'x', plugin: 'board', workspace: '9', draft: true })
       }
     })
 
@@ -817,12 +955,58 @@ describe('the door', () => {
     expect((await post(ses, 'joyfillia-plugin://notepad/door/files.save', over)).status).toBe(200)
   })
 
-  it('refuses a GET, a verb that is not one and a body that is not JSON', async () => {
+  it('refuses a GET, a verb that is not one and a body that is not text', async () => {
     expect((await fetchIn(ses, 'joyfillia-plugin://notepad/door/data.get')).status).toBe(405)
     expect((await post(ses, 'joyfillia-plugin://notepad/door/../data.get', {})).status).not.toBe(200)
     expect((await post(ses, 'joyfillia-plugin://notepad/door/Data-Get', {})).status).toBe(404)
-    expect((await post(ses, 'joyfillia-plugin://notepad/door/data.get', '{nope')).status).toBe(400)
+
+    const notText = await fetchIn(ses, 'joyfillia-plugin://notepad/door/data.get', {
+      method: 'POST',
+      body: new Uint8Array([0xff, 0xfe, 0x00])
+    })
+
+    expect(notText.status).toBe(400)
     expect(callAddon).not.toHaveBeenCalled()
+  })
+
+  it('never parses the body: the text goes to the add-on, which parses it (phase 3)', async () => {
+    expect((await post(ses, 'joyfillia-plugin://notepad/door/data.get', '{nope')).status).toBe(200)
+    expect(callAddon.mock.calls[0][0]).toMatchObject({ body: { verb: 'data.get', inputJson: '{nope' } })
+  })
+
+  it('refuses a body whose declared length is over the cap before reading it', async () => {
+    const answer = await fetchIn(ses, 'joyfillia-plugin://notepad/door/data.set', {
+      method: 'POST',
+      body: '{}',
+      headers: { 'content-length': String(DOOR_MAX_BODY + 1) }
+    })
+
+    expect(answer.status).toBe(413)
+    expect(callAddon).not.toHaveBeenCalled()
+  })
+
+  it('takes at most two calls in flight per box', async () => {
+    const waiting: (() => void)[] = []
+    callAddon.mockImplementation(() => new Promise(resolve => waiting.push(() => resolve({ ok: true, echo: null }))))
+
+    const first = post(ses, 'joyfillia-plugin://notepad/door/data.list', {})
+    const second = post(ses, 'joyfillia-plugin://notepad/door/data.list', {})
+    await vi.waitFor(() => expect(waiting).toHaveLength(2))
+    expect((await post(ses, 'joyfillia-plugin://notepad/door/data.list', {})).status).toBe(429)
+
+    waiting.splice(0).forEach(release => release())
+    expect((await first).status).toBe(200)
+    expect((await second).status).toBe(200)
+    callAddon.mockImplementation(async (request: unknown) => ({ ok: true, echo: request }))
+    expect((await post(ses, 'joyfillia-plugin://notepad/door/data.list', {})).status).toBe(200)
+  })
+
+  it('takes one files.save a second', async () => {
+    expect((await post(ses, 'joyfillia-plugin://notepad/door/files.save', {})).status).toBe(200)
+    expect((await post(ses, 'joyfillia-plugin://notepad/door/files.save', {})).status).toBe(429)
+    expect((await post(ses, 'joyfillia-plugin://notepad/door/data.list', {})).status).toBe(200)
+    clock += 1000
+    expect((await post(ses, 'joyfillia-plugin://notepad/door/files.save', {})).status).toBe(200)
   })
 
   it('keeps one limit per box', () => {

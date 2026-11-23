@@ -19,6 +19,7 @@
  *
  * The box reads the installed layout and writes nothing (plan, "The installed layout").
  */
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
@@ -46,7 +47,8 @@ export interface BoxIdentity {
 export interface AddonRequest {
   method: 'POST'
   path: string
-  body: { plugin: string; workspace: string; draft: boolean; verb: string; input: unknown }
+  /** `inputJson` is the plugin's body as text, unparsed: the add-on parses it, off the app's main process. */
+  body: { plugin: string; workspace: string; draft: boolean; verb: string; inputJson: string }
 }
 
 export interface PluginBoxOptions {
@@ -63,6 +65,7 @@ export interface PluginBoxOptions {
 const PLUGIN_ID = '[a-z0-9-]{3,40}'
 const PARTITION_RE = new RegExp(`^joyfillia-(plugin|draft)-(${PLUGIN_ID})-([1-9][0-9]{0,15})$`)
 const PLUGIN_ID_RE = new RegExp(`^${PLUGIN_ID}$`)
+const NUMERIC_HOST_RE = /^([0-9]+|0x[0-9a-f]*)$/
 const VERSION_RE = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/
 const VERB_RE = /^[a-z][a-z0-9_]{0,30}(\.[a-z][a-z0-9_]{0,30})?$/
 
@@ -72,8 +75,20 @@ export const KIT_PATH = '/kit/'
 export const DOOR_CALLS_PER_SECOND = 30
 export const DOOR_MAX_BODY = 2 * 1024 * 1024
 export const DOOR_MAX_SAVE_BODY = 25 * 1024 * 1024
+/** Calls of one box the add-on may be answering at once, and `files.save` calls a second. */
+export const DOOR_MAX_IN_FLIGHT = 2
+export const DOOR_SAVES_PER_SECOND = 1
 const ADDON_DOOR_PATH = '/api/plugins/joybot/plugins/door'
 const GRANTED_PERMISSION = 'clipboard-sanitized-write'
+
+/**
+ * A plugin id: lowercase letters, digits and dashes, 3 to 40, and not only digits or a `0x` number, which
+ * Chromium reads as an address in a standard scheme's host (`1234` becomes `0.0.4.210`), so the box could
+ * never match it to its own id.
+ */
+export function isPluginId(id: string): boolean {
+  return PLUGIN_ID_RE.test(id) && !NUMERIC_HOST_RE.test(id)
+}
 
 /** The family a partition belongs to, or null: anything else gets nothing from the box. */
 export function parseBoxPartition(partition: unknown): BoxIdentity | null {
@@ -83,7 +98,7 @@ export function parseBoxPartition(partition: unknown): BoxIdentity | null {
 
   const match = PARTITION_RE.exec(partition)
 
-  return match ? { id: match[2], workspace: match[3], draft: match[1] === 'draft' } : null
+  return match && isPluginId(match[2]) ? { id: match[2], workspace: match[3], draft: match[1] === 'draft' } : null
 }
 
 export function boxPartition(identity: BoxIdentity): string {
@@ -115,6 +130,7 @@ function sameIdentity(a: BoxIdentity, b: BoxIdentity): boolean {
 
 interface ListedFile {
   size: number
+  sha256: string
 }
 
 /** One box's files and reach, read again on every attach (an update between two openings). */
@@ -173,9 +189,13 @@ function readFilesList(dir: string): Map<string, ListedFile> | null {
   const files = new Map<string, ListedFile>()
 
   for (const entry of parsed.files as unknown[]) {
-    const { path: relative, size } = (entry ?? {}) as { path?: unknown; size?: unknown }
+    const { path: relative, size, sha256 } = (entry ?? {}) as { path?: unknown; sha256?: unknown; size?: unknown }
 
     if (typeof relative !== 'string' || typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0) {
+      return null
+    }
+
+    if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) {
       return null
     }
 
@@ -184,7 +204,7 @@ function readFilesList(dir: string): Map<string, ListedFile> | null {
       return null
     }
 
-    files.set(relative, { size })
+    files.set(relative, { size, sha256 })
   }
 
   return files
@@ -203,17 +223,34 @@ function manifestOf(dir: string): { start: string; hosts: string[] } | null {
   const start = typeof manifest.start === 'string' ? manifest.start : 'index.html'
   const network = manifest.reach?.network
 
-  // The shelf checked the hosts at install (phase 2); the box keeps only whole lowercase names.
-  const hosts = Array.isArray(network)
-    ? network.filter((host): host is string => typeof host === 'string' && /^[a-z0-9.-]{1,253}$/.test(host))
-    : []
+  // The shelf checks the hosts at install (phase 2); the box keeps only what that rule allows, again.
+  const hosts = Array.isArray(network) ? network.filter(isAllowedHostName) : []
 
   return { start, hosts: hosts.slice(0, 3) }
 }
 
+/** A whole host name of two labels or more: no address, `localhost`, one-label or `.local` name, no port. */
+export function isAllowedHostName(host: unknown): host is string {
+  if (typeof host !== 'string' || host.length > 253 || !/^[a-z0-9.-]+$/.test(host)) {
+    return false
+  }
+
+  const labels = host.split('.')
+
+  return (
+    labels.length >= 2 &&
+    labels.every(label => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) &&
+    !/^[0-9]+$/.test(labels[labels.length - 1]) &&
+    net.isIP(host) === 0 &&
+    host !== 'localhost' &&
+    !host.endsWith('.localhost') &&
+    !host.endsWith('.local')
+  )
+}
+
 /** What an installed plugin (or a waiting draft) serves, or null when there is none to open. */
 export function readBoxSite(dataFolder: string, identity: BoxIdentity): BoxSite | null {
-  if (!PLUGIN_ID_RE.test(identity.id)) {
+  if (!isPluginId(identity.id)) {
     return null
   }
 
@@ -390,7 +427,8 @@ export function contentPolicy(hosts: readonly string[]): string {
     "object-src 'none'",
     "manifest-src 'none'",
     "form-action 'none'",
-    "base-uri 'none'"
+    "base-uri 'none'",
+    "webrtc 'block'"
   ].join('; ')
 }
 
@@ -452,9 +490,11 @@ export async function serveListedFile(site: BoxSite, pathname: string): Promise<
       return refused(404, site.hosts)
     }
 
+    // Read once; the bytes checked are the bytes served.
     const bytes = await fs.promises.readFile(realFile)
+    const sha256 = crypto.createHash('sha256').update(bytes).digest('hex')
 
-    if (bytes.length !== listed.size) {
+    if (bytes.length !== listed.size || sha256 !== listed.sha256) {
       return refused(404, site.hosts)
     }
 
@@ -540,15 +580,30 @@ async function readCapped(request: Request, cap: number): Promise<Uint8Array | n
   return body
 }
 
-/** One door call. The plugin, the Workspace and `draft` come from `identity`, never from the request. */
+/** One box's door limits: calls a second, `files.save` calls a second, and calls in flight. */
+export interface DoorLimits {
+  calls: () => boolean
+  saves: () => boolean
+  inFlight: number
+}
+
+export function createDoorLimits(now: () => number): DoorLimits {
+  return { calls: createDoorLimit(now), saves: createDoorLimit(now, DOOR_SAVES_PER_SECOND), inFlight: 0 }
+}
+
+/**
+ * One door call. The plugin, the Workspace and `draft` come from `identity`, never from the request. The body is
+ * capped before it is read in full (its declared length first), checked to be UTF-8 text and handed on as text:
+ * the main process never parses a plugin's JSON; the add-on's door route parses it, in its own process (phase 3).
+ */
 export async function answerDoor(
   identity: BoxIdentity,
   request: Request,
   verb: string,
-  withinLimit: () => boolean,
+  limits: DoorLimits,
   callAddon: PluginBoxOptions['callAddon']
 ): Promise<Response> {
-  if (!withinLimit()) {
+  if (!limits.calls()) {
     return jsonAnswer(429, { error: 'too many calls' })
   }
 
@@ -560,32 +615,40 @@ export async function answerDoor(
     return jsonAnswer(404, { error: 'no such verb' })
   }
 
-  const body = await readCapped(request, verb === 'files.save' ? DOOR_MAX_SAVE_BODY : DOOR_MAX_BODY)
+  const saving = verb === 'files.save'
 
-  if (!body) {
-    return jsonAnswer(413, { error: 'too large' })
+  if ((saving && !limits.saves()) || limits.inFlight >= DOOR_MAX_IN_FLIGHT) {
+    return jsonAnswer(429, { error: 'too many calls' })
   }
 
-  let input: unknown = null
-
-  if (body.byteLength > 0) {
-    try {
-      input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body))
-    } catch {
-      return jsonAnswer(400, { error: 'not JSON' })
-    }
-  }
+  limits.inFlight += 1
 
   try {
+    const body = await readCapped(request, saving ? DOOR_MAX_SAVE_BODY : DOOR_MAX_BODY)
+
+    if (!body) {
+      return jsonAnswer(413, { error: 'too large' })
+    }
+
+    let inputJson: string
+
+    try {
+      inputJson = new TextDecoder('utf-8', { fatal: true }).decode(body)
+    } catch {
+      return jsonAnswer(400, { error: 'not text' })
+    }
+
     const answer = await callAddon({
       method: 'POST',
       path: ADDON_DOOR_PATH,
-      body: { plugin: identity.id, workspace: identity.workspace, draft: identity.draft, verb, input }
+      body: { plugin: identity.id, workspace: identity.workspace, draft: identity.draft, verb, inputJson }
     })
 
     return jsonAnswer(200, answer)
   } catch {
     return jsonAnswer(502, { error: 'Joyfillia could not answer' })
+  } finally {
+    limits.inFlight -= 1
   }
 }
 
@@ -615,12 +678,18 @@ export function startDeadProxy(): Promise<{ port: number; close: () => void }> {
   })
 }
 
-/** Everything goes to the dead proxy but the allowed hosts; loopback is not let past it either. */
-export function proxyConfigFor(port: number, hosts: readonly string[]) {
+/**
+ * Everything goes to the dead proxy, an allowed host too, and loopback is not let past it (Chromium skips the
+ * proxy for loopback unless told `<-loopback>`). Electron tells no webRequest step that can still cancel a
+ * request which address it connected to, so a host is never let past the proxy to a direct connection: WebRTC
+ * over TCP to any port of it, or a name that later points at this computer, would go unseen. A plugin with a
+ * host reaches nothing until a filtering proxy exists (brief 047, "Not done").
+ */
+export function proxyConfigFor(port: number) {
   return {
     mode: 'fixed_servers' as const,
     proxyRules: `127.0.0.1:${port}`,
-    proxyBypassRules: ['<-loopback>', ...hosts].join(',')
+    proxyBypassRules: '<-loopback>'
   }
 }
 
@@ -632,7 +701,7 @@ interface SessionState {
   identity: BoxIdentity
   site: BoxSite
   ready: Promise<void>
-  withinLimit: () => boolean
+  limits: DoorLimits
 }
 
 type Prefs = Record<string, unknown>
@@ -789,7 +858,7 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
           current.identity,
           request,
           url.pathname.slice(DOOR_PATH.length),
-          current.withinLimit,
+          current.limits,
           options.callAddon
         )
       }
@@ -856,16 +925,16 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
 
     if (existing) {
       existing.site = site
-      existing.ready = proxy.then(({ port }) => ses.setProxy(proxyConfigFor(port, site.hosts)))
+      existing.ready = proxy.then(({ port }) => ses.setProxy(proxyConfigFor(port)))
       existing.ready.catch(() => undefined)
 
       return
     }
 
     identities.set(ses, identity)
-    const ready = proxy.then(({ port }) => ses.setProxy(proxyConfigFor(port, site.hosts)))
+    const ready = proxy.then(({ port }) => ses.setProxy(proxyConfigFor(port)))
     ready.catch(() => undefined)
-    const state: SessionState = { identity, site, ready, withinLimit: createDoorLimit(now) }
+    const state: SessionState = { identity, site, ready, limits: createDoorLimits(now) }
     states.set(ses, state)
     wallSession(ses)
   }
