@@ -65,11 +65,35 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as written; owner modules, files and check unchanged. Where it is silent:
+
+- **Where the shelf is installed:** `install.py` copies `joybot-engine/library/` to `<data folder>/joybot/library/` with `attach.place_copy` (whole or nothing, a second run changes nothing). Not inside `plugins/joybot`: that copy's fingerprint is the add-on's, and every Agent would get the shelf too.
+- **Reading the shelf fails closed:** besides the plan's three (unknown field, a path out, a file missing), an item is left out for a link anywhere in it, a file under `files/` not listed in `adds`, a duplicate key or id, a wrong type, a kit path into the notes, the skills, `.git` or `design-pack/`, a design-pack path outside `design-pack/` and one skill folder, and a skill it names that is not on the shelf.
+- **The hash (review 067):** each skill folder the Library writes is recorded with a SHA-256 over its paths and bytes. The engine trusts a whole folder, not a skill, so `library.py` offers a folder for trust only while its `.agents/skills` holds exactly the recorded skill folders, each with its recorded hash, `.hermes/skills` holds nothing, and no link is in either. One changed or extra skill takes the whole folder off every Member's list at the next trust update.
+- **The trust list:** `library.py` says which folders each Agent may trust; `attach.py` writes them into `skills.trusted_project_dirs`, and removes only entries it wrote (kept under `joybot.library_trusted`), so a folder the Owner trusted by hand is never touched. Written on add, remove, Members changed, and by a route `POST /library/trust` that phase 3 or the guard can call.
+- **Design packs:** a second pack is refused with `AskFirst` (409 on the route) until asked again with `replace: true`; replacing removes the first pack's skill folder and its listed files, then adds the second. Removing a pack removes its skill folder and leaves its files. A kit's skills are added and recorded as skill items of their own.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Send-back 2 (re-check 092), done.** Commit `61d018d03d` on top of `02e419ef1d`. The report for send-back 1 is commit `1e081ce096`; the first report is `b113740f24`. Each item got a failing test first; I saw all 7 fail.
+
+1. **The skill hash stops at the shelf's limits.** `skill_digest` checks each file's size and refuses more than `MAX_FILES` (50) files or `MAX_FILE` (1 MB) for one file. It reads in 64 KB pieces and returns None if a file grows or shrinks while being read. Past a limit the skill counts as changed, never as an error, and the log names the file. Tests: `test_a_skill_past_the_shelfs_byte_limit…`, `…file_limit…`, `test_a_skill_at_the_limits_is_still_hashed`.
+2. **Any error checking one Workspace costs only that Workspace's trust.** `trusted_folder` catches `Exception` around each skill and logs the skill folder's path. `trust_by_agent` catches `Exception` for each Workspace and logs its folder. The other Workspaces are still checked. Tests: the reviewer's case, `test_one_huge_sparse_file_in_one_workspace_leaves_another_workspace_trusted`: a 1 TB sparse file in Bakery's skill, and Garden's Member teta keeps Garden. Also `test_any_error_while_checking_one_workspace…` (a `RuntimeError`).
+3. **A trust lock.** `Library.trust` checks and writes under `_trust_lock`, the file `<data folder>/joybot/library-trust.lock`, held for the engine's processes (`flock` here, `msvcrt.locking` on Windows). If the lock is not taken within 30 s, it raises `TimeoutError`; the session's start then takes the Library off its Agent. Tests: `test_two_trust_updates_at_once_do_not_overlap` (the order is check, write, check, write) and `test_a_trust_lock_that_cannot_be_taken…`.
+4. **Replacing a pack deletes nothing through a link.** On Linux and macOS, `_unlink_inside` opens each folder refusing a link (`O_NOFOLLOW`), checks the file is a plain file, and deletes it through that handle. Windows has no such handle, so there it checks again that each parent is a real folder, and that the file is inside the Workspace's folder, just before the delete. Test: `test_replacing_a_pack_does_not_delete_through_a_folder_swapped_for_a_link`, which swaps `design-pack` for a link between the bytes check and the delete.
+
+**Checks:**
+- `pytest test_library.py test_provider.py`: `122 passed, 1 skipped in 6.68s`.
+- The engine diff since `v0.23.1` printed nothing.
+- I did not run the whole suite this round: the brief asked for these two files. The diff touches only `library.py` and its test.
+
+**Debt for you to record (still standing from send-back 1):**
+- Within one running session, a changed skill stays trusted until the session ends.
+- The real app must show that `initialize` runs before the engine builds its skills index. Re-check 092 read that it does (`agent/memory_manager.py:949-961`).
+- `save_config` still replaces `config.yaml` with no lock against the Owner's own edit. The trust lock only orders Joyfillia's own updates.
+- On Windows the pack delete keeps a small race: a check, then the delete.
+
+**For Windows (the orchestrator):** the lists from reviews 083 and 092. Also: the lock with `msvcrt.locking` across two engine processes; finding 1 with an NTFS sparse file (the 1 TB test skips off Linux and macOS); the junction test.
 
 ## Verification
 

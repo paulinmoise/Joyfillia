@@ -482,9 +482,19 @@ def change_workspace(workspace_id: int, payload: dict = Body(...)) -> dict:
             store.set_readers(workspace_id, readers)
         if "folder" in payload or "name" in payload:
             _part("notes").after_change(store, workspace_id)  # its notes go to its folder, under its name
+
+
+        trust = None
+        if members is not None or "folder" in payload:
+            # Stage 4, phase 6: the Library's skills are trusted by the Members of the moment. An Agent
+            # whose list could not be written is in `trust.failed`, for the screen to say.
+            trust = _library_trust(store)
         for workspace in store.workspaces():
             if workspace.id == workspace_id:
-                return {"workspace": _workspace(workspace, _session_orders(store))}
+                answer = {"workspace": _workspace(workspace, _session_orders(store))}
+                if trust is not None:
+                    answer["trust"] = trust
+                return answer
         raise LookupError(f"There is no Workspace {workspace_id}.")
 
 
@@ -2024,3 +2034,79 @@ def set_a_plugin_action_s_choice(plugin_id: str, action: str, payload: dict = Bo
     """The Owner's choice for one action, for all Agents: allowed, asks_first or not_allowed."""
     with _store() as store, _refusals():
         return {"choices": _shelf(store).set_choice(plugin_id, action, payload.get("choice"))}
+
+
+# ── Stage 4, phase 6: the Library's shelf and adding (brief 081) ─────────────
+# `library.py` owns what an item is, adding it and which folders may be trusted; `attach.py` writes the
+# trust lists. Every add, remove and change of Members writes them again.
+
+
+def _library(store: Any) -> Any:
+    library = _part("library")
+    return library.Library(store, library.read_shelf(library.installed_shelf(_root())))
+
+
+def _library_trust(store: Any) -> dict:
+    """Write every Agent's trust list again. Never raises: what failed is in the answer, and each
+    session's start checks again (`library.trust_at_start`)."""
+    try:
+        report = _part("library").Library(store, _part("library").Shelf({}, [])).trust(_root())
+    except Exception as error:
+        return {"changed": [], "failed": [{"agent": "", "reason": type(error).__name__}]}
+    return {"changed": report.changed, "failed": report.failed}
+
+
+def _library_payload(payload: dict) -> tuple[int, str]:
+    workspace_id, item_id = payload.get("workspace_id"), payload.get("item_id")
+    if not isinstance(workspace_id, int) or isinstance(workspace_id, bool) or not isinstance(item_id, str):
+        raise HTTPException(status_code=422, detail="Say which Workspace and which item.")
+    return workspace_id, item_id
+
+
+@router.get("/library")
+def library_shelf(workspace_id: int | None = None) -> dict:
+    """Every item on the shelf, and, given a Workspace, the ids of what is added to it."""
+    with _store() as store, _refusals():
+        library = _library(store)
+        added = library.added(workspace_id) if workspace_id is not None else []
+        return {"items": [item.as_dict() for item in library.shelf.items.values()], "added": added}
+
+
+@router.get("/library/{item_id}")
+def library_item(item_id: str) -> dict:
+    with _store() as store, _refusals():
+        return {"item": _library(store).item(item_id).as_dict()}
+
+
+@router.post("/library/add")
+def library_add(payload: dict = Body(...)) -> dict:
+    """Add an item to a Workspace. 409 with the question when it would replace a design pack."""
+    workspace_id, item_id = _library_payload(payload)
+    with _store() as store, _refusals():
+        library = _library(store)
+        try:
+            added = library.add(workspace_id, item_id, replace=payload.get("replace") is True)
+        except _part("library").AskFirst as question:
+            raise HTTPException(status_code=409, detail=str(question)) from None
+        finally:
+            trust = _library_trust(store)
+        return {"added": added.as_dict(), "trust": trust}
+
+
+@router.post("/library/remove")
+def library_remove(payload: dict = Body(...)) -> dict:
+    workspace_id, item_id = _library_payload(payload)
+    with _store() as store, _refusals():
+        try:
+            _library(store).remove(workspace_id, item_id)
+        finally:
+            trust = _library_trust(store)
+        return {"ok": True, "trust": trust}
+
+
+@router.post("/library/trust")
+def library_trust() -> dict:
+    """Write every Agent's trust list again: a folder whose skills changed since the Library added them
+    is taken off. For the guard and the notes' reader after a change in a folder's skills."""
+    with _store() as store, _refusals():
+        return {"trust": _library_trust(store)}
