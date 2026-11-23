@@ -64,7 +64,12 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+No departure from the plan's owner module (`attach.py`), files or check. Where the plan is silent:
+
+- **Where the setting lives:** in the first Agent's `config.yaml`, next to the Tasks limit it governs, in a section `joybot: {light_mode: true|false}` (absent means automatic: on when memory is under 9 GiB, which is what an "8 GB" laptop reports; unreadable memory counts as small). The same section remembers the number Joyfillia last wrote (`tasks_written`), so a number the Owner set by hand is told from our own and kept, while ours follows the switch.
+- **Light on:** `kanban.max_in_progress` 2. **Off:** the memory's own number (`tasks_at_once`, unchanged).
+- **Offered to the screens:** functions in `attach.py` (`read_light_mode`, `write_light_mode`, `agents_at_work`). The app already knows which Agents are busy; the add-on only counts the ones it is handed and gives the limit (2 when light, none otherwise) and how many wait. No HTTP door is built: `plugin_api.py` is a shared file and not in 6a's files. 6b (or whoever holds it) adds the door over these functions.
+- Existing signatures (`write_company_settings(root, *, memory_gb)`, `_company_settings`, `tasks_at_once`) keep working as they are; existing tests patch them.
 
 ## Report
 
