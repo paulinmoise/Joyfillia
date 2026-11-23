@@ -87,7 +87,30 @@ Both start conditions hold on `main` (`20813685c0`): the stand-in answers `GET /
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Built:** a turn on credits is booked at what the service charged, $0.01 a credit, by its request id, never the engine's estimate. The engine's hooks never carry that id, so an `llm_execution` wrapper reads `response.id` (shape and length checked first: `[A-Za-z0-9_-]{8,64}`, not `stream-`). The price rule is `books.py`'s; the charge applies whichever comes first, the charge or the spend row; a charge not read yet stays unpriced, never $0. `online.py` writes `providers.joyfillia-credits` at each Agent's start (put back whole if changed; any other setting naming the token loses it) and offers a `cred_` token to the secret source; sign-out withdraws it. `folder.py` holds an Agent's change to the entry, and any `hermes config set` naming the token. Screens: the "Joyfillia credits" card (AI accounts page) and the picker's "about N credits a turn".
+- **Interface for later phases:** `online.CREDITS_PROVIDER`, `CREDITS_TOKEN_ENV`, `credits_address()`, `is_credits_address()`, `load_credits(home, store)`, `credits_state(account, client)`, `give_credits_token()`, `fetch_credits_charges(store, ids)`, `Account(..., credits=source)`; `books.CREDIT_USD`, `credits_middleware(open_books, note)`, `Books.note_credits_call / unsettled_credits / settle_credits`; door `GET /online/credits` (takes nothing, `_from_the_app`).
+- **Secret source assumed (stage 5):** `online.CreditsSource` Protocol: `offer(name, value)` makes `value` what the engine reads under `name` from the next start of an Agent's work, never via `.env` or `config.yaml`; `withdraw(name)` ends it; neither returns the value. Joined at `online.credits_source()`; today `MemorySource`, so the engine sees no token until stage 5 lands.
+- **Commands run:**
+  - pytest of `test_books`, `test_online_credits` and `test_folder`: `257 passed, 2 skipped in 11.58s`. The 2 skips are Windows-only. The token search is `test_the_token_reaches_the_engine_only_through_the_secret_source`: every file under the test's folder (`.env` and `config.yaml` included), caplog, stdout and stderr; it passed.
+  - Whole add-on suite: branch `24 failed, 4434 passed, 92 skipped`; `origin/main`, same place: `23 failed, 4334 passed, 91 skipped`. Six fail only on the branch, all in `test_history_copies`/`test_team_api` (git copies). Rerun 3× on each side: branch 2/3/2 failed, main 2/1/2. They flip on main too. None is mine.
+  - vitest joybot: `Test Files 122 passed`, `Tests 1477 passed`. Typecheck: exit 0 (needed `NODE_OPTIONS=--max-old-space-size=5500`: tsc ran out of Node's default heap in the 7 GB sandbox). `pnpm run lint`: `0 errors, 381 warnings`, none in my files.
+  - The engine check against `v0.23.1` printed nothing.
+- **Files changed:** add-on: `books.py`, `online.py`, `folder.py`, `guard.py` (registration), `__init__.py` (call at start), `dashboard/plugin_api.py` (one block), `VERSION` 83; tests: `test_books.py`, `test_folder.py` (appended), `test_online_credits.py` (new); plugin: `screens/AccountCard.tsx` (+test), `AccountAgents.tsx`, `AiAccounts.tsx` (one line), `i18n/en/accounts.ts`. No existing test changed.
+- **Branch and commit:** `room/123-stage-7-credits-on-the-app-side-buil-3c35`; `b5270eef96`, `fbc526aba0`, `6b35ecd5da`, `612e308683`.
+- **Not done:**
+  - Windows only: `test_a_caller_below_medium_gets_403_from_each_credits_door` (skips off Windows).
+  - Real app: the "Not available yet" row and its picture (no Windows here).
+  - The real secret source (stage 5).
+  - The engine's real slug for the provider in the picker: matched as `joyfillia-credits` or `custom:joyfillia credits`, from reading `hermes_cli/model_switch.py`, not seen running.
+- **Surprising:**
+  - The engine's spend hook has no response id. Without the wrapper, the plan's main check cannot pass.
+  - `test_low.py:353` pins the middleware list to `["tool_execution"]`. So the wrapper is registered only when the app handed `JOYFILLIA_SERVICE_URL`; without one, no call on credits can be made, so behaviour is the same.
+  - In TS I wrote the card before its test: the TDD order slipped there. The add-on slices were test-first.
+  - The repo's commit hook needs `just` and ruff 0.15.22: I committed inside `scripts/run-in-hermes-env`, hook passing.
+- **Next change:** easier. Phases build on the names above without reading inside, and stage 5 replaces only `credits_source()`.
+- **Debt** (owner: phase 12, revisit when stage 5 lands):
+  - Charges are asked inside the turn, after the model answers (5 s limit). A charge missed is retried after the next credits call for a day, then left unpriced.
+  - `note_credits_call` scans up to two days of records on each call.
 
 ## Verification
 
