@@ -211,7 +211,7 @@ def test_a_note_changed_by_another_program_is_not_written_over_and_waits(client,
     assert store.get(cake.id).text == "Birthday cake 25,000 RWF"
     [change] = waiting(client, menya)
     assert change["file"] == "Prices.md" and change["page"] == "Prices" and change["readable"] is True
-    assert change["lines"] == [{"before": "Birthday cake 25,000 RWF", "after": "Birthday cake 27,000 RWF"}]
+    assert change["lines"] == [{"before": "Birthday cake 25,000 RWF", "after": "Birthday cake 27,000 RWF", "note": ""}]
 
 
 def test_keep_the_change_takes_it_in_from_the_folder_not_as_the_owners_hand(client, store, menya, folder, cake):
@@ -571,3 +571,56 @@ def test_a_note_from_before_the_upgrade_changed_since_waits(client, store, menya
 
     assert store.get(cake.id).text == "Birthday cake 25,000 RWF"
     assert [change["file"] for change in waiting(client, menya)] == ["Prices.md"]
+
+
+# ── send back 2 (review 104, re-check) ───────────────────────────────────────
+
+
+def started(root, agent):
+    """The add-on as an Agent's session loads it."""
+    home = root / "profiles" / agent
+    home.mkdir(parents=True, exist_ok=True)
+    provider = addon.BrainProvider()
+    provider.initialize("s1", hermes_home=str(home), agent_identity=agent, agent_context="primary", platform="desktop")
+    return provider
+
+
+def test_a_note_from_before_is_taken_on_at_the_start_so_an_agent_first_does_not_freeze_it(root, client, store, menya, folder):
+    import json
+
+    cake = remember(store, menya, "Birthday cake 25,000 RWF")
+    written_before_this_version(store, menya)
+    frank = started(root, "frank")
+
+    answer = json.loads(frank.handle_tool_call("brain_remember", {"text": "Cupcakes 2,000 RWF", "page": "Prices"}))
+    assert answer["ok"] is True
+    assert "Cupcakes 2,000 RWF" in read(folder)
+
+    by_the_owner(client, menya, read(folder).replace("25,000", "27,000"))
+
+    assert store.get(cake.id).text == "Birthday cake 27,000 RWF" and store.get(cake.id).stated_by_owner
+    assert waiting(client, menya) == []
+
+
+def test_taking_on_old_notes_at_the_start_never_raises_into_a_session(root, store, menya, monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(notes, "_adopt", broken)
+
+    started(root, "frank")  # no exception
+
+
+def test_a_kept_change_that_moves_a_memory_says_where_it_came_from(client, store, menya, folder, cake):
+    store.record(
+        text="Close at 6pm", layer="workspace", workspace_id=menya.id, recorded_by="owner",
+        stated_by_owner=True, source_kind="owner", page="Mission",
+    )
+    notes.refresh(store, menya.id)
+    old = next(line for line in read(folder).splitlines() if "Birthday cake" in line)
+    note(folder).write_text(read(folder).replace(old, "- Close at 6pm"), encoding="utf-8")
+
+    [change] = waiting(client, menya)
+
+    assert {"before": "Close at 6pm", "after": "Close at 6pm", "note": "moved here from the page Mission"} in change["lines"]
+    assert {"before": "Birthday cake 25,000 RWF", "after": "", "note": ""} in change["lines"]

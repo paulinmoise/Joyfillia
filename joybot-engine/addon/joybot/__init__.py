@@ -115,6 +115,13 @@ class BrainProvider(MemoryProvider):
         # Stage 4, phase 6: a folder's skills are trusted only while they are what the Library wrote,
         # checked when they are used. Fails closed: this Agent loses the Library's entries.
         library.trust_at_start(store, brain_root(home), self._agent, Path(home) if home else None)
+        # Stage 4, phase 3: notes written before this version are taken on before any change can happen,
+        # while they still equal the store's render. Never raises into the session.
+        if store is not None:
+            try:
+                notes.adopt_at_start(store)
+            except Exception as error:
+                self._problem("notes", error)
 
     @classmethod
     def serving(cls, home: Path, session: str) -> BrainProvider:

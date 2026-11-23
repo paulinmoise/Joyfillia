@@ -301,7 +301,7 @@ def refresh(store: BrainStore, workspace_id: int, *, put_back: str = "") -> list
         pass  # a folder inside a larger history, which is not Joyfillia's to change
     notes.folder.mkdir(exist_ok=True)
     changed = _write(notes.folder, {MARKER: _MARKER_TEXT})
-    records = _records(store, workspace_id)
+    records = _adopt(store, notes)
     names = _names(store)
     for page in notes.pages:
         text = notes.files[page.file]
@@ -528,15 +528,16 @@ class Change:
     changed_at: str
     readable: bool
     """False when any part of it cannot be read whole: then nothing of it can be kept."""
-    lines: tuple[tuple[str, str], ...]
-    """What changed, line by line: the Memory's words before ('' for a new line) and after ('' when removed)."""
+    lines: tuple[tuple[str, str, str], ...]
+    """What changed, line by line: the Memory's words before ('' for a new line), after ('' when removed),
+    and a note: "moved here from the page <name>" for a Memory brought from another page, else ''."""
     steps: tuple[tuple, ...] = ()
     """What keeping it does: ("delete", Memory), ("correct", Memory, words), ("add", words)."""
 
     def as_dict(self) -> dict:
         return {
             "file": self.file, "page": self.page, "digest": self.digest, "changed_at": self.changed_at,
-            "readable": self.readable, "lines": [{"before": before, "after": after} for before, after in self.lines],
+            "readable": self.readable, "lines": [{"before": before, "after": after, "note": said} for before, after, said in self.lines],
         }
 
 
@@ -570,7 +571,7 @@ def _read(store: BrainStore, notes: Notes, name: str, record: _Record | None, da
     if len(new) > _MOST_LINES:
         return unread
     readable = page is not None
-    shown: list[tuple[str, str]] = []
+    shown: list[tuple[str, str, str]] = []
     steps: list[tuple] = []
     matcher = difflib.SequenceMatcher(None, [sign for _, sign in old], [_line_digest(kept) for kept in new], autojunk=False)
     blocks = [block for block in matcher.get_opcodes() if block[0] != "equal"]
@@ -595,13 +596,14 @@ def _read(store: BrainStore, notes: Notes, name: str, record: _Record | None, da
             readable = False
         else:
             steps.append(("add", words))
-        shown.append(("", words if words is not None else raw))
+        shown.append(("", words if words is not None else raw, ""))
 
     for tag, i1, i2, j1, j2 in blocks:
         for at in range(j1, j2):
             if at in known and known[at].id not in current and page is not None:
                 steps.append(("page", known[at]))  # brought here from another page: it moves, as it is
-                shown.append((known[at].text, known[at].text))
+                came_from = page_name(known[at].page) or NOTES
+                shown.append((known[at].text, known[at].text, f"moved here from the page {came_from}"))
         gone = [(ident, sign) for ident, sign in old[i1:i2] if ident not in present]
         came = [new[at] for at in range(j1, j2) if at not in known]
         if not gone and not came:
@@ -626,7 +628,7 @@ def _read(store: BrainStore, notes: Notes, name: str, record: _Record | None, da
                     readable = False
                 elif words != memory.text:
                     steps.append(("correct", memory, words))
-                shown.append((memory.text, words if words is not None else raw))
+                shown.append((memory.text, words if words is not None else raw, ""))
             for raw in came:
                 add(raw)
             continue
@@ -635,7 +637,7 @@ def _read(store: BrainStore, notes: Notes, name: str, record: _Record | None, da
         for memory in memories:
             if memory is not None:
                 steps.append(("delete", memory))
-                shown.append((memory.text, ""))
+                shown.append((memory.text, "", ""))
         for raw in came:
             add(raw)
     return Change(name, page, digest, moment, readable, tuple(shown), tuple(dict.fromkeys(steps)) if readable else ())
@@ -685,6 +687,23 @@ def _adopt(store: BrainStore, notes: Notes) -> dict[str, _Record]:
             _remember(store, notes.workspace.id, page.file, data, _shape(page, notes.files[page.file], names))
             records[page.file] = _Record(_digest(data), None)
     return _records(store, notes.workspace.id) if names is not None else records
+
+
+def adopt_at_start(store: BrainStore) -> None:
+    """At the add-on's start, before any change can happen: take on the notes written before this version,
+    once per Workspace (one with nothing remembered of its notes yet), while they still equal the store's
+    render. Never raises: a Workspace whose notes cannot be read is noted, and its notes wait."""
+    try:
+        known = {row[0] for row in store.read("SELECT DISTINCT workspace_id FROM note_files")}
+        workspaces = [w for w in store.workspaces() if w.folder and w.id not in known]
+    except Exception as error:
+        note_problem(store.folder, agent="", operation="notes", error=error)
+        return
+    for workspace in workspaces:
+        try:
+            _adopt(store, notes_of(store, workspace.id))
+        except Exception as error:
+            note_problem(store.folder, agent="", operation="notes", error=error)
 
 
 def fingerprint(text: object) -> str | None:
