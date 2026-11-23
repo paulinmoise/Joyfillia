@@ -60,3 +60,19 @@ A script a key Agent runs cannot write the data folder (store, Budgets, spend, A
 ## Verification
 
 (The orchestrator writes this.)
+
+### Send back 2 (23 November 2026)
+
+Review 032's Re-check 1 (`room/032-review-of-031-reviewer-sonnet-high-rbw5`, `5ff0c535f5`) still blocks. Closed: the route check, `browser_cdp`, the debugging port, launcher commands, the lint wrap. Open, to fix now (rulings in the ledger, 23 November):
+
+1. **The token at `/`.** A Low program reads it and rewrites `config.yaml` through the engine's `PUT /api/config/raw` (an `mcp_servers` command the engine then starts). Fix in the add-on, no engine edit: set the engine's own `withhold_session_token` on load, so `/` never serves the token (the app already passes it at spawn as `HERMES_DASHBOARD_SESSION_TOKEN`). Then, if the engine lets the add-on add a check to the whole app, refuse every loopback caller below Medium on every route and socket, as the add-on's routes do now. Look for any other place the token can be read at Low (a file, a log) and say what you found.
+2. **`diff.external=` pinned empty breaks `git diff`** on git 2.54, and the Review panel hides the error. Drop that pin; pass `--no-ext-diff` to the app's diff commands instead.
+3. **A planted filter still runs** during the app's `git status` (`.gitattributes` plus `filter.<name>.clean`). For each `filter.<name>` in the folder's config, the app's git overrides clean, smudge and process with empty values and `required=false`. Also pin `protocol.ext.allow=never`.
+
+Done when, added to the list above:
+
+7. A test for each of 1 to 3, red before the fix.
+8. On the real app: the Review panel shows a real diff of a changed file in "Zz check" (picture); a Low probe gets no token from `/` and 401 or 403 from `/api/config/raw`; the app still opens and runs a Session after a restart.
+9. Items 4 to 6 again.
+
+This is the last send back. If a fix does not hold, stop and report.
