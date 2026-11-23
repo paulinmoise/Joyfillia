@@ -715,6 +715,20 @@ describe('serving its files', () => {
     }
   })
 
+  it('refuses a small file on disk that files.json does not list, beside the plugin and in its folders', async () => {
+    const dir = path.join(dataFolder, 'joybot', 'plugins', 'notepad', '1.0.0')
+    // Small and of served kinds: an empty file, one the size of a listed file, one in a listed folder.
+    fs.writeFileSync(path.join(dir, 'empty.js'), '')
+    fs.writeFileSync(path.join(dir, 'twin.js'), 'void 1')
+    fs.writeFileSync(path.join(dir, 'img', 'extra.svg'), '<svg/>')
+
+    for (const unlisted of ['/empty.js', '/twin.js', '/img/extra.svg']) {
+      const answer = await fetchIn(ses, `joyfillia-plugin://notepad${unlisted}`)
+      expect(answer.status, unlisted).toBe(404)
+      expect(await answer.text(), unlisted).toBe('')
+    }
+  })
+
   it('refuses a listed file whose size changed after install', async () => {
     fs.writeFileSync(path.join(dataFolder, 'joybot', 'plugins', 'notepad', '1.0.0', 'app.js'), 'changed!!')
     expect((await fetchIn(ses, 'joyfillia-plugin://notepad/app.js')).status).toBe(404)
