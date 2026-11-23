@@ -62,6 +62,23 @@ export const library = {
     failed: "That didn't work. Try again.",
     needsFolder: 'This Workspace has no folder to add to.'
   },
+  /** A guided Session before it starts (JF-16, stage 4 phase 8). */
+  guided: {
+    lead: (agent: string, line: string) => `A guided Session with ${agent}. ${line}`,
+    steps: 'The steps',
+    show: 'Show the exact instruction',
+    every: (agent: string) => `This is every word ${agent} is given. Nothing else is added.`,
+    copy: 'Copy',
+    copied: 'Copied',
+    copyFailed: 'It could not be copied. Select the words and copy them yourself.',
+    change: 'Change it first',
+    start: 'Start',
+    startLine: 'Starting sends the instruction above as your first message.',
+    notSent: 'The instruction did not go. Press Start again.',
+    unreadable: 'This guided Session cannot be read, so it was not started.',
+    /** Beside a guided Session in Quick actions. */
+    hint: 'Guided Session'
+  },
   replace: {
     question: (sentence: string) => sentence,
     yes: 'Replace it',
