@@ -16,7 +16,7 @@ from typing import Any
 
 from agent.memory_provider import MemoryProvider
 
-from . import attach, handoff, missions, plan, recall, roadmap, teams
+from . import attach, handoff, library, missions, plan, recall, roadmap, teams
 from .access import home_for, scope_for, target_for, writable_for
 from .attach import ADDON_NAME, brain_root
 from .books import Books
@@ -112,6 +112,9 @@ class BrainProvider(MemoryProvider):
                 # Only the "is connected" mark failed. The Agent keeps the Brain.
                 self._problem("seen", error)
             on_agent_loaded(store, self._agent)
+        # Stage 4, phase 6: a folder's skills are trusted only while they are what the Library wrote,
+        # checked when they are used. Fails closed: this Agent loses the Library's entries.
+        library.trust_at_start(store, brain_root(home), self._agent, Path(home) if home else None)
 
     @classmethod
     def serving(cls, home: Path, session: str) -> BrainProvider:

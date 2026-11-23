@@ -55,6 +55,7 @@ MAX_INSTRUCTION = 2000
 _ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 _RESERVED = {"con", "prn", "aux", "nul", *(f"com{n}" for n in range(10)), *(f"lpt{n}" for n in range(10))}
 _BAD_CHARS = set('\\:*?"<>|') | {chr(n) for n in range(32)} | {"\x7f"}
+_SHORT_NAME = re.compile(r"~\d")
 _NOT_FOR_A_KIT = {"brain", "brain notes", DESIGN_PACK}
 
 
@@ -129,13 +130,18 @@ def _path(value: Any) -> str:
     if not isinstance(value, str) or not value or len(value) > MAX_PATH:
         raise _LeftOut("a path in adds is not a path")
     if value.startswith(("/", "~")) or set(value) & _BAD_CHARS:
-        raise _LeftOut(f"the path {value!r} leads out or cannot be written on Windows")
+        raise _LeftOut(f"the path {value!r} is absolute or cannot be written on Windows")
     parts = value.split("/")
+    if any(part in (".", "..") for part in parts):
+        raise _LeftOut(f"the path {value!r} leads out of the item's folder")
     for part in parts:
-        if not part or part in (".", "..") or part != part.strip() or part.endswith("."):
-            raise _LeftOut(f"the path {value!r} leads out or cannot be written on Windows")
+        if not part or part != part.strip() or part.endswith("."):
+            raise _LeftOut(f"the path {value!r} cannot be written plainly on Windows")
         if part.split(".")[0].lower() in _RESERVED:
             raise _LeftOut(f"the path {value!r} uses a name Windows keeps for itself")
+        if _SHORT_NAME.search(part):
+            # `AGENTS~1` can be `.agents` on a disk with short names: a path is only read as written.
+            raise _LeftOut(f"the path {value!r} holds what Windows can read as a short name")
     return value
 
 
@@ -410,6 +416,8 @@ class Added:
     """Names of the prompts saved."""
     replaced: str | None = None
     """The design pack this one replaced."""
+    kept: list[str] = field(default_factory=list)
+    """Files of the replaced pack left in place: the Owner's own, or changed since the Library wrote them."""
     already: bool = False
 
     def as_dict(self) -> dict:
@@ -543,7 +551,7 @@ class Library:
         for skill in also:
             skills.append((skill.id, {p: skill.source(p).read_bytes() for p in skill.adds}, skill.id))
         if old_pack is not None:
-            self._take_out(workspace_id, base, old_pack, pack_files=True)
+            result.kept = self._take_out(workspace_id, base, old_pack, pack_files=True)
             result.replaced = old_pack
             recorded = self._skills(workspace_id)
         for name, files, owner in skills:
@@ -551,11 +559,17 @@ class Library:
             if os.path.lexists(where):
                 if name in recorded or skill_digest(where) != _digest_of(files):
                     if owner == item.id:
-                        raise ValueError(f'There is already a skill called "{name}" in this folder. It was left as it is.')
+                        taken = f'The design pack "{old_name}" was taken out. ' if result.replaced is not None else ""
+                        raise ValueError(f'{taken}There is already a skill called "{name}" in this folder. It was left as it is.')
                     result.skipped.append(f".agents/skills/{name}")
                     continue
             elif not self._write_skill(base, name, files):
                 if owner == item.id:
+                    if result.replaced is not None:
+                        raise ValueError(
+                            f'The design pack "{old_name}" was taken out, but "{item.name}" could not be added: '
+                            "the skills folder of this folder is not a plain folder."
+                        )
                     raise ValueError("The skills folder of this folder is not a plain folder. Nothing was added.")
                 result.skipped.append(f".agents/skills/{name}")
                 continue
@@ -601,6 +615,7 @@ class Library:
         digests = {name: skill_digest(base.joinpath(*SKILLS, name)) for name in result.skills}
         owners = {name: (item.id if item.kind == "design-pack" or name == item.id else name) for name in result.skills}
         kinds = {item.id: item.kind, **{name: "skill" for name in result.skills if owners[name] == name}}
+        copied = {path: _file_digest(base, path) for path in result.copied}
 
         def work(db: sqlite3.Connection) -> None:
             for ident, kind in kinds.items():
@@ -615,6 +630,12 @@ class Library:
                     "INSERT OR REPLACE INTO library_skills (workspace_id, skill, item_id, digest, added_at) VALUES (?, ?, ?, ?, ?)",
                     (workspace_id, name, owners[name], digest, now),
                 )
+            for path, digest in copied.items():
+                if digest is not None:
+                    db.execute(
+                        "INSERT OR REPLACE INTO library_files (workspace_id, item_id, path, digest) VALUES (?, ?, ?, ?)",
+                        (workspace_id, item.id, path, digest),
+                    )
 
         self._store.write(work)
 
@@ -627,23 +648,68 @@ class Library:
             raise LookupError("That is not added to this Workspace.")
         self._take_out(workspace_id, self._folder(workspace_id), item_id, pack_files=False)
 
-    def _take_out(self, workspace_id: int, base: Path, item_id: str, *, pack_files: bool) -> None:
+    def _take_out(self, workspace_id: int, base: Path, item_id: str, *, pack_files: bool) -> list[str]:
+        """Take an item out. With `pack_files` (a design pack being replaced), also remove the files the
+        Library wrote for it, each only while its bytes are what was written. The rest are kept and named."""
         for name, (owner, _) in self._skills(workspace_id).items():
             if owner == item_id:
                 skills = _plain_folder(base, list(SKILLS), make=False)
                 if skills is not None and os.path.lexists(skills / name):
                     _remove_tree(skills / name)
-        if pack_files and item_id in self.shelf.items:
-            for path in self.shelf.items[item_id].adds:
-                if _pack_skill(path):
-                    continue
+        kept: list[str] = []
+        if pack_files:
+            written = dict(self._store.read(
+                "SELECT path, digest FROM library_files WHERE workspace_id = ? AND item_id = ?", (workspace_id, item_id)
+            ))
+            listed = self.shelf.items[item_id].adds if item_id in self.shelf.items else ()
+            for path in sorted(set(written) | {p for p in listed if not _pack_skill(p)}):
                 *parents, name = path.split("/")
                 where = _plain_folder(base, parents, make=False)
-                if where is not None and not _is_link(where / name) and (where / name).is_file():
+                if where is None or not os.path.lexists(where / name):
+                    continue
+                if path in written and not _is_link(where / name) and _file_digest(base, path) == written[path]:
                     (where / name).unlink()
+                else:
+                    kept.append(path)
 
         def work(db: sqlite3.Connection) -> None:
             db.execute("DELETE FROM library_skills WHERE workspace_id = ? AND item_id = ?", (workspace_id, item_id))
+            db.execute("DELETE FROM library_files WHERE workspace_id = ? AND item_id = ?", (workspace_id, item_id))
             db.execute("DELETE FROM library_added WHERE workspace_id = ? AND item_id = ?", (workspace_id, item_id))
 
         self._store.write(work)
+        return kept
+
+
+def _file_digest(base: Path, path: str) -> str | None:
+    """SHA-256 of a plain file in the folder, never through a link. None when it is not one."""
+    *parents, name = path.split("/")
+    where = _plain_folder(base, parents, make=False)
+    if where is None or _is_link(where / name) or not (where / name).is_file():
+        return None
+    try:
+        return hashlib.sha256((where / name).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def trust_at_start(store: BrainStore | None, root: Path, agent: str, home: Path | None) -> None:
+    """Check trust when it is used: at the start of each Agent's session, every Agent's list is written
+    again from what is on disk now (a skill changed by a program the guard never saw comes off). When
+    the check cannot run, or this Agent's list could not be written, the Library's entries are taken off
+    this Agent's list (`home`, the folder its session started in): it fails closed. Never raises; the
+    Agent starts either way."""
+    try:
+        if store is None:
+            raise OSError("the Brain could not be opened")
+        report = Library(store, Shelf({}, [])).trust(root)
+        if not any(failure.get("agent") == agent for failure in report.failed):
+            return
+    except Exception as error:
+        log.warning("Library: the trust check at session start did not run: %s", type(error).__name__)
+    if home is None:
+        return
+    try:
+        attach.edit_settings(Path(home), lambda settings: attach.library_trust(settings, []))
+    except Exception as error:
+        log.warning("Library: the Library's entries could not be taken off %s's list: %s", agent, type(error).__name__)

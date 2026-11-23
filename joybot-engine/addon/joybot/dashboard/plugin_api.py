@@ -362,12 +362,17 @@ def change_workspace(workspace_id: int, payload: dict = Body(...)) -> dict:
             store.set_members(workspace_id, members)
         if readers is not None:
             store.set_readers(workspace_id, readers)
+        trust = None
         if members is not None or "folder" in payload:
-            # JOYBOT: stage 4, phase 6: the Library's skills are trusted by the Members of the moment.
-            _library_trust(store)
+            # Stage 4, phase 6: the Library's skills are trusted by the Members of the moment. An Agent
+            # whose list could not be written is in `trust.failed`, for the screen to say.
+            trust = _library_trust(store)
         for workspace in store.workspaces():
             if workspace.id == workspace_id:
-                return {"workspace": _workspace(workspace, _session_orders(store))}
+                answer = {"workspace": _workspace(workspace, _session_orders(store))}
+                if trust is not None:
+                    answer["trust"] = trust
+                return answer
         raise LookupError(f"There is no Workspace {workspace_id}.")
 
 
@@ -1788,7 +1793,12 @@ def _library(store: Any) -> Any:
 
 
 def _library_trust(store: Any) -> dict:
-    report = _part("library").Library(store, _part("library").Shelf({}, [])).trust(_root())
+    """Write every Agent's trust list again. Never raises: what failed is in the answer, and each
+    session's start checks again (`library.trust_at_start`)."""
+    try:
+        report = _part("library").Library(store, _part("library").Shelf({}, [])).trust(_root())
+    except Exception as error:
+        return {"changed": [], "failed": [{"agent": "", "reason": type(error).__name__}]}
     return {"changed": report.changed, "failed": report.failed}
 
 

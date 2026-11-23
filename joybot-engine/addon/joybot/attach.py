@@ -465,6 +465,12 @@ def write_library_trust(root: Path, folders_by_agent: dict[str, list[str]]) -> T
                 report.changed.append(agent)
         except Exception as error:  # reported, so one bad folder cannot hide the rest
             report.failed.append({"agent": agent, "reason": type(error).__name__})
+            # Fails closed: a list that could not be made right loses the Library's entries, if that
+            # can be written. If not, the next session's start tries again (`library.trust_at_start`).
+            try:
+                _edit_settings(home, lambda settings: library_trust(settings, []))
+            except Exception:
+                pass
     return report
 
 
