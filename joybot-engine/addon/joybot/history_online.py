@@ -30,6 +30,7 @@ import fnmatch
 import os
 import re
 import subprocess
+from urllib.parse import quote
 
 from . import history as _history
 from . import history_copies as _copies
@@ -267,6 +268,63 @@ def share(folder: object) -> dict:
             "--no-signed", "--", target, f"refs/heads/{name}:refs/heads/{name}", rejected=_GET_THE_LATEST_FIRST,
         )
         return {"shared": count}
+
+
+_REVIEW_SITES = ("github.com", "gitlab.com")
+"""The code-hosting sites whose page for a new review request Joyfillia knows. Any other host: no button."""
+_WEB_ADDRESS = re.compile(r"(?:https|ssh)://(?:[^\s/\\@]+@)?([^\s/\\@:]+)(/[^\s\\?#]*)", re.IGNORECASE)
+_SCP_REVIEW = re.compile(r"(?:[^\s@/\\:]+@)?([A-Za-z0-9.-]+):([^\s\\?#]+)")
+_NAME_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def _site_and_path(address: str) -> tuple[str, str] | None:
+    """The site and the project's path (`owner/name`) an online copy's address names, when it is a
+    known site over https or ssh; None for anything else. The address's user part, port and query are
+    dropped or refuse it; nothing of a sign-in is ever returned."""
+    found = _WEB_ADDRESS.fullmatch(address)
+    if found is None and "://" not in address and "::" not in address:
+        found = _SCP_REVIEW.fullmatch(address)
+    if found is None:
+        return None
+    host, path = found.group(1).lower(), found.group(2).strip("/")
+    if host not in _REVIEW_SITES:
+        return None
+    path = path.removesuffix(".git")
+    parts = path.split("/")
+    if len(parts) < 2 or not all(_NAME_PART.fullmatch(part) for part in parts):
+        return None
+    if host == "github.com" and len(parts) != 2:
+        return None
+    return host, path
+
+
+def _review_page(host: str, path: str, branch: str) -> str:
+    """The site's page for a new review request from `branch`. The branch name is escaped whole, so
+    it cannot end the path, start a query or add one; a name with an empty or dot part is refused."""
+    if any(part in ("", ".", "..") for part in branch.split("/")):
+        raise ValueError("This branch's name cannot be put in an address.")
+    if host == "github.com":
+        return f"https://github.com/{path}/compare/{quote(branch, safe='/')}?expand=1"
+    return f"https://gitlab.com/{path}/-/merge_requests/new?merge_request%5Bsource_branch%5D={quote(branch, safe='')}"
+
+
+def review_address(folder: object) -> dict:
+    """The address of the code-hosting site's page for a new review request, for the branch just
+    shared: from the folder's online copy (the remote git itself pushes this branch to), https or ssh
+    on a known site only. Nothing is reached over the network. `{"address": None}` for no online
+    copy, a branch that follows another name, a setting that could send it elsewhere, or any address
+    that is not a known site's: the button is then not shown."""
+    try:
+        whole, name, remote, merge = _online_folder(folder)
+        if merge[len("refs/heads/"):] != name:
+            return {"address": None}
+        target = _pushed_to(whole, name, remote)
+        if target != remote:
+            _refuse_elsewhere(whole, target)
+        found = _site_and_path(_addresses(whole, target, "url")[0])
+        return {"address": _review_page(*found, name) if found else None}
+    except (ValueError, IndexError):
+        return {"address": None}
 
 
 def _joined(folder: str, old: str, theirs: str) -> tuple[str | None, list[dict]]:

@@ -92,6 +92,11 @@ export const historyApi = {
     return post('online/get-latest', { workspace_id: workspaceId }, ONLINE_WAIT_MS)
   },
 
+  /** The site's own page for a new review request, from the folder's online copy; none when it has no known site. */
+  reviewAddress(workspaceId: number): Promise<{ address: null | string }> {
+    return post('online/review-address', { workspace_id: workspaceId })
+  },
+
   /** Send the saves only on this computer to the online copy. Only the Owner's own press calls this. */
   share(workspaceId: number): Promise<{ shared: number }> {
     return post('online/share', { workspace_id: workspaceId }, ONLINE_WAIT_MS)

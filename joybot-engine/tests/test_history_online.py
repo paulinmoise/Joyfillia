@@ -837,3 +837,109 @@ def test_an_agents_own_call_to_the_doors_without_the_apps_sign_in_is_turned_away
         assert refs(bare) != before
     finally:
         web_server.app.router.routes[:] = routes
+
+
+# ── "Ask for a review": the address of the site's page for a new review request ───────────────────
+
+
+def following(folder, address: str, name: str | None = None) -> str:
+    """The folder's current branch follows a branch of the online copy at `address`. Nothing is reached."""
+    here = branch(folder)
+    git(folder, "remote", "add", "origin", address)
+    git(folder, "config", f"branch.{here}.remote", "origin")
+    git(folder, "config", f"branch.{here}.merge", f"refs/heads/{name or here}")
+    return here
+
+
+def review_of(folder):
+    return online.review_address(str(folder))["address"]
+
+
+def test_an_https_online_copy_on_github_gives_the_pages_address(kept):
+    here = following(kept, "https://github.com/acme/cakes.git")
+    assert review_of(kept) == f"https://github.com/acme/cakes/compare/{here}?expand=1"
+
+
+def test_an_ssh_online_copy_gives_the_same_sites_https_page(kept):
+    here = following(kept, "git@github.com:acme/cakes.git")
+    assert review_of(kept) == f"https://github.com/acme/cakes/compare/{here}?expand=1"
+    git(kept, "remote", "set-url", "origin", "ssh://git@github.com/acme/cakes")
+    assert review_of(kept) == f"https://github.com/acme/cakes/compare/{here}?expand=1"
+
+
+def test_a_gitlab_online_copy_gives_its_new_merge_request_page(kept):
+    here = following(kept, "https://gitlab.com/acme/team/cakes.git")
+    assert review_of(kept) == f"https://gitlab.com/acme/team/cakes/-/merge_requests/new?merge_request%5Bsource_branch%5D={here}"
+
+
+def test_what_the_address_holds_of_a_sign_in_is_never_in_the_answer(kept):
+    following(kept, "https://moses:ghp_madeUpToken123@github.com/acme/cakes.git")
+    answer = review_of(kept)
+    assert answer is not None and "moses" not in answer and "ghp_" not in answer and "@" not in answer
+
+
+@pytest.mark.parametrize("address", [
+    "https://github.com.evil.example/acme/cakes.git",
+    "https://evil.example/github.com/acme/cakes.git",
+    "https://github.com@evil.example/acme/cakes.git",
+    "https://online.example/cakes.git",
+    "git://github.com/acme/cakes.git",
+    "https://github.com/acme/../cakes.git",
+    "https://github.com/acme",
+    "https://github.com/acme/ca kes.git",
+    "https://github.com:8443/acme/cakes.git",
+    "file:///C:/online/cakes.git",
+    "C:/online/cakes.git",
+    "//server/share/cakes.git",
+    "../online.git",
+])
+def test_a_local_or_odd_address_gives_none(kept, address):
+    following(kept, address)
+    assert review_of(kept) is None
+
+
+def test_a_folder_with_no_online_copy_or_no_history_gives_none(kept, tmp_path):
+    assert review_of(kept) is None
+    assert review_of(tmp_path) is None
+
+
+def test_a_branch_that_follows_a_branch_of_another_name_gives_none(kept):
+    following(kept, "https://github.com/acme/cakes.git", "other")
+    assert review_of(kept) is None
+
+
+def test_a_setting_that_could_send_the_folder_elsewhere_gives_none(kept):
+    following(kept, "https://github.com/acme/cakes.git")
+    git(kept, "config", "url.https://decoy.example/.insteadOf", "https://github.com/")
+    assert review_of(kept) is None
+
+
+def test_a_branch_name_is_escaped_in_the_address(kept):
+    git(kept, "checkout", "-q", "-b", "fix/odd#1%x")
+    following(kept, "https://github.com/acme/cakes.git")
+    assert review_of(kept) == "https://github.com/acme/cakes/compare/fix/odd%231%25x?expand=1"
+    git(kept, "remote", "set-url", "origin", "https://gitlab.com/acme/cakes.git")
+    assert review_of(kept).endswith("source_branch%5D=fix%2Fodd%231%25x")
+
+
+def test_a_branch_name_with_a_question_mark_hash_or_spaces_cannot_change_the_address():
+    for name in ("a?b=c", "a#b", "a b", "x&y", "a\nb", "é"):
+        github = online._review_page("github.com", "acme/cakes", name)
+        gitlab = online._review_page("gitlab.com", "acme/cakes", name)
+        assert github.count("?") == 1 and "#" not in github and " " not in github and "\n" not in github
+        assert gitlab.count("?") == 1 and "#" not in gitlab and " " not in gitlab and "&" not in gitlab.split("?", 1)[1]
+    for name in ("x/../y", "../y", "x/./y", "x//y", "/x", "x/"):
+        for site in ("github.com", "gitlab.com"):
+            with pytest.raises(ValueError):
+                online._review_page(site, "acme/cakes", name)
+
+
+def test_the_review_door_gives_the_address_and_none_where_there_is_none(client, kept):
+    made = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(kept)}).json()["workspace"]
+    ask = {"workspace_id": made["id"]}
+    assert client.post("/folders/history/online/review-address", json=ask).json() == {"address": None}
+    here = following(kept, "https://github.com/acme/cakes.git")
+    assert client.post("/folders/history/online/review-address", json=ask).json() == {
+        "address": f"https://github.com/acme/cakes/compare/{here}?expand=1"
+    }
+    assert client.post("/folders/history/online/review-address", json={"workspace_id": 999}).status_code == 404

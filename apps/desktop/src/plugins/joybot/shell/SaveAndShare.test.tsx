@@ -400,3 +400,62 @@ describe('while the online copy is asked', () => {
     })
   }
 })
+
+describe('ask for a review', () => {
+  const online = { onlineStatus: vi.fn(), reviewAddress: vi.fn() }
+  const openExternal = vi.fn()
+  const PAGE = 'https://github.com/acme/cakes/compare/main?expand=1'
+
+  beforeEach(() => {
+    Object.assign(api, online)
+    online.onlineStatus.mockResolvedValue({ online: true })
+    online.reviewAddress.mockResolvedValue({ address: PAGE })
+    openExternal.mockResolvedValue(undefined)
+    ;(window as unknown as { hermesDesktop: unknown }).hermesDesktop = { openExternal }
+    api.saves.mockResolvedValue({ history: true, online: true, saves: [SAVES[1]] })
+  })
+
+  it('is offered once every save is shared, and opens the page in the Owner’s browser', async () => {
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask for a review' }))
+
+    await waitFor(() => expect(openExternal).toHaveBeenCalledWith(PAGE))
+    expect(online.reviewAddress).toHaveBeenCalledWith(4)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('is not offered while saves are only on this computer', async () => {
+    api.saves.mockResolvedValue({ history: true, online: true, saves: SAVES })
+    show()
+    await screen.findByRole('button', { name: 'Share them' })
+
+    expect(screen.queryByRole('button', { name: 'Ask for a review' })).toBeNull()
+  })
+
+  it('is hidden when there is no address for the online copy', async () => {
+    online.reviewAddress.mockResolvedValue({ address: null })
+    show()
+    await screen.findByRole('button', { name: 'Get the latest' })
+    await waitFor(() => expect(online.reviewAddress).toHaveBeenCalled())
+
+    expect(screen.queryByRole('button', { name: 'Ask for a review' })).toBeNull()
+  })
+
+  it('is hidden when the folder has no online copy', async () => {
+    online.onlineStatus.mockResolvedValue({ online: false })
+    show()
+    await changesList()
+
+    expect(screen.queryByRole('button', { name: 'Ask for a review' })).toBeNull()
+  })
+
+  it('never opens an address that is not https', async () => {
+    online.reviewAddress.mockResolvedValue({ address: 'file:///C:/Windows/System32/calc.exe' })
+    show()
+    await screen.findByRole('button', { name: 'Get the latest' })
+    await waitFor(() => expect(online.reviewAddress).toHaveBeenCalled())
+
+    expect(screen.queryByRole('button', { name: 'Ask for a review' })).toBeNull()
+    expect(openExternal).not.toHaveBeenCalled()
+  })
+})
