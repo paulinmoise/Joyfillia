@@ -65,7 +65,15 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+Where the plan is silent, or I depart from the design (not from the plan's owner module, files or check):
+
+- **"Open in the folder"** shows the note in the computer's own file manager (`hermes.showFolder` on `<folder>/<notes folder>/<page>.md`), not in the Files tool. Opening the Files tool from the Brain screen needs a door in `shell/Sidebar.tsx`, which is not in this phase's files. Debt: a later brief adds that door; owner `shell/`.
+- **The cards and the Notes/Map data live only in Notes and Map** (JF-13, JF-14 put the cards in their right column). "List" stays the built screen, with the switch above it. The queries are in `BrainNotes.tsx`, `BrainMap.tsx` and `BrainCards.tsx`; `brain/useBrain.ts` is not touched.
+- **Which Workspace:** the one chosen in the list (`shell/place.usePlace`). On Home, or for a Workspace with no folder, the switch offers the List only, with one sentence why.
+- **Links between pages** for the map's darker lines come from `[[Page]]` in the words of each page's Memories, read from the one-page route (`notes.py` links every page to the Front page and nothing else). Pure, in `brain/notes.ts`.
+- **The map's layout** (`brain/map.ts`, pure): the Front page in the middle, the other pages on rings around it, largest first, Company memory below the rings; the frame grows to hold them, so no dot leaves it and none overlaps another. At most 60 dots.
+- **A note's words are shown as text, never as HTML.** The page is drawn from its Memories (the route's structured `memories`), not by parsing Markdown.
+- **A proposal or change the screen cannot read** (an unknown kind, an unreadable change) gets no "Merge"/"Keep" button: only what is safe ("Put it back") or nothing.
 
 ## Report
 
