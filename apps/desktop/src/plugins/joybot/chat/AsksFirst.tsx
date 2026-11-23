@@ -5,16 +5,20 @@ import { createPortal } from 'react-dom'
 import { call } from '../brain/api'
 import { startOfToday } from '../brain/model'
 import { useSpeaker } from '../conversations'
-import { useDraftSession } from '../draft'
+import { type DraftSession, useDraftSession } from '../draft'
 import { t } from '../i18n'
 import { plansApi, type ThinksOn } from '../plans/api'
+import { startSession } from '../startSession'
 import { cn } from '../ui/cn'
 import { IconCheck, IconChevronDown } from '../ui/components/icons'
+
+import { copiesApi } from './copies'
 
 const text = t.shell.asks
 const thinks = t.shell.thinks
 const full = t.shell.full
 const thinksOn = t.shell.thinksOn
+const onACopy = t.shell.onACopy
 const AI_ACCOUNTS = '/ai-accounts'
 const ON: readonly ThinksOn[] = ['plan', 'key']
 /** From here on the dial says the conversation will soon sum itself up. */
@@ -295,6 +299,7 @@ export function AsksFirst() {
           }}
         />
       )}
+      {draft && !conversationId && <CopyChip draft={draft} />}
       {failed && (
         <span className="text-small font-semibold text-stop-ink" role="alert">
           {text.failed}
@@ -302,6 +307,80 @@ export function AsksFirst() {
       )}
       {percent !== null && <HowFull percent={percent} />}
     </div>
+  )
+}
+
+type Where = 'copy' | 'folder'
+
+const WHERE: readonly Where[] = ['folder', 'copy']
+/** A new Session's folder that is a copy made for it: `<Workspace folder>/.worktrees/session-<8 hex>`. */
+const ON_A_COPY = /^(.*)[\\/]\.worktrees[\\/]session-[0-9a-f]{8}[\\/]?$/
+
+/**
+ * Where a new Session works (brief 040): in the Workspace's folder, or on a copy of it that the add-on
+ * makes. Choosing a copy starts the Session again in the copy, with the words already in the box; going
+ * back drops the copy, which has had no message (the add-on keeps it if anything in it could be lost).
+ * Offered only before the first message: after it, the strip above the box says it.
+ */
+function CopyChip({ draft }: { draft: DraftSession }) {
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState<null | string>(null)
+  const copyOf = ON_A_COPY.exec(draft.folder)
+  const where: Where = copyOf ? 'copy' : 'folder'
+
+  const choose = async (next: Where) => {
+    if (next === where || busy) {
+      return
+    }
+
+    setBusy(true)
+    setSaid(null)
+
+    try {
+      const words = (await host.composer.getDraft(null)) ?? undefined
+
+      if (next === 'copy') {
+        const copy = await copiesApi.make(draft.folder)
+
+        // Free's limit on open Sessions is checked there; a Session that may not start leaves its copy unused.
+        if (await startSession(draft.agentId, copy.path, words)) {
+          void copiesApi.dropUnused(copy.path).catch(() => undefined)
+
+          return
+        }
+
+        if (copy.historyStarted) {
+          setSaid(onACopy.historyStarted)
+        }
+      } else if (copyOf) {
+        await startSession(draft.agentId, copyOf[1], words)
+        // The copy has had no message: dropped when nothing in it can be lost, kept otherwise.
+        void copiesApi.dropUnused(draft.folder).catch(() => undefined)
+      }
+    } catch {
+      setSaid(onACopy.failed)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <Chip
+        choices={WHERE}
+        chosen={where}
+        label={busy ? onACopy.making : onACopy[where].label}
+        note={onACopy.note}
+        onChoose={next => void choose(next)}
+        title={onACopy.title}
+        words={{ folder: onACopy.folder, copy: onACopy.copy }}
+      />
+      {said && (
+        <span className="text-small font-semibold text-ink-soft" role={said === onACopy.failed ? 'alert' : 'status'}>
+          {said}
+        </span>
+      )}
+    </>
   )
 }
 

@@ -522,8 +522,28 @@ def test_a_service_that_hangs_up_without_answering_ends_in_the_addons_own_senten
     assert str(found) == online.UNREACHABLE
 
 
+def _read_request(conn) -> None:
+    """Reads one request to its end: the headers, then `Content-Length` bytes of body."""
+    data = b""
+    while b"\r\n\r\n" not in data:
+        piece = conn.recv(65536)
+        if not piece:
+            return
+        data += piece
+    head, _, body = data.partition(b"\r\n\r\n")
+    found = re.search(rb"(?im)^content-length:\s*(\d+)\s*$", head)
+    length = int(found.group(1)) if found else 0
+    while len(body) < length:
+        piece = conn.recv(65536)
+        if not piece:
+            return
+        body += piece
+
+
 def _one_answer(raw: bytes):
-    """A port that answers every connection with these bytes, as they are."""
+    """A port that answers every connection with these bytes, as they are. It reads the whole request
+    first and closes only after the client has: closing with bytes unread resets the connection, and
+    Windows then drops the answer the client had not read yet."""
     listener = _silent_listener()
 
     def serve():
@@ -535,13 +555,41 @@ def _one_answer(raw: bytes):
             with conn:
                 conn.settimeout(2)
                 try:
-                    conn.recv(65536)
+                    _read_request(conn)
                     conn.sendall(raw)
+                    conn.shutdown(socket.SHUT_WR)  # the answer is complete
+                    while conn.recv(65536):  # wait for the client to close
+                        pass
                 except OSError:
                     pass
 
     threading.Thread(target=serve, daemon=True).start()
     return listener
+
+
+def test_the_one_answer_stub_reads_the_whole_request_before_it_answers():
+    """http.client sends a request's headers and body in two sends. A stub that answers after one recv
+    and closes with the body unread resets the connection, and Windows then drops the answer the client
+    had not read yet ('unreachable' instead of the answer). Here the body is sent late on purpose."""
+    listener = _one_answer(b"HTTP/1.1 409 X\r\nContent-Length: 2\r\n\r\n{}")
+    try:
+        client = socket.create_connection(listener.getsockname(), timeout=5)
+        with client:
+            client.sendall(b"POST /x HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\n")
+            client.settimeout(0.5)
+            with pytest.raises(TimeoutError):  # no answer while the body has not come
+                client.recv(65536)
+            client.settimeout(5)
+            client.sendall(b"0123456789")
+            got = b""
+            while not got.endswith(b"{}"):
+                piece = client.recv(65536)
+                assert piece, "the stub closed before it answered"
+                got += piece
+            time.sleep(0.2)
+            assert client.recv(65536) == b""  # a clean end, never a reset
+    finally:
+        listener.close()
 
 
 @pytest.mark.parametrize("raw", [

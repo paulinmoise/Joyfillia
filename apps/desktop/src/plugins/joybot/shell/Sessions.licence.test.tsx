@@ -24,7 +24,7 @@ vi.mock('../draft', () => drafts)
 vi.mock('../face', () => ({ AgentFace: ({ id }: { id: string }) => <span data-face={id} /> }))
 vi.mock('../brain/api', async original => ({ ...(await original<typeof BrainApi>()), brainApi: brain }))
 vi.mock('./workspaces', () => ({ noteSavedWorkspace: vi.fn() }))
-vi.mock('../licence/getPro', () => getPro)
+vi.mock('../licence/proDialog', () => getPro)
 
 import { Sessions } from './Sessions'
 

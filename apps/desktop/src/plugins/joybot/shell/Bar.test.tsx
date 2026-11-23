@@ -157,4 +157,12 @@ describe('the bar over the work', () => {
 
     expect(screen.getByRole('button', { name: 'Inbox' }).getAttribute('aria-current')).toBe('page')
   })
+
+  // Stage 7, phase 9 (brief 098, send back 1).
+  it('names Your account, with its picture', () => {
+    render(<Bar conversationId={null} path="/account" waiting={0} />)
+
+    expect(screen.getByRole('heading', { name: 'Your account' })).toBeTruthy()
+    expect(screen.queryByTestId('face')).toBeNull()
+  })
 })

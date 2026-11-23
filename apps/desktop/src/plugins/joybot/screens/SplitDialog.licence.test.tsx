@@ -14,7 +14,7 @@ vi.mock('../plans/api', () => plans)
 vi.mock('../history', () => history)
 vi.mock('../team/api', () => team)
 vi.mock('../licence/useLicence', () => licence)
-vi.mock('../licence/getPro', () => getPro)
+vi.mock('../licence/proDialog', () => getPro)
 vi.mock('../face', () => ({ AgentFace: ({ id }: { id: string }) => <span data-face={id} /> }))
 
 import { SplitDialog } from './SplitDialog'

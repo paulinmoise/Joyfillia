@@ -579,7 +579,9 @@ def test_a_session_on_the_plan_is_never_asked_about_the_starter(turn, monkeypatc
     monkeypatch.setattr(turn, "_agent_settings", never)
     monkeypatch.setattr(plan, "board_launch_refusal", never)
 
-    assert turn._plan_run("keza", "", {}, None) is None
+    # Ruling, 24 November 2026 (brief 099, send back 2): with no books at all a turn on the plan is
+    # refused with the "cannot read" sentence, like every program; this assert was `is None`.
+    assert turn._plan_run("keza", "", {}, None) == plan.cannot_read_what_was_switched_off("codex")
 
 
 # ── send back 2, item 3: a board Task's own folder is one Joyfillia made ──────

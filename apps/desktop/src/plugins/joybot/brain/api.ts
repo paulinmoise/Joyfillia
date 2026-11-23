@@ -3,6 +3,10 @@
 
 export type Layer = 'company' | 'workspace'
 
+/** Where a Memory came from. 'folder': a note changed outside Joyfillia, kept by the Owner (stage 4, phase 3). */
+export const MEMORY_SOURCES = ['conversation', 'notes', 'owner', 'folder'] as const
+export type MemorySource = (typeof MEMORY_SOURCES)[number]
+
 export interface Memory {
   id: number
   text: string
@@ -15,7 +19,7 @@ export interface Memory {
   statedByOwner: boolean
   /** The Agent that recorded it says the Owner said it. Its report, not the Owner's own hand. */
   ownerReported: boolean
-  sourceKind: 'conversation' | 'notes' | 'owner'
+  sourceKind: MemorySource
   /** UTC. */
   recordedAt: string
   editedAt: null | string
@@ -49,6 +53,8 @@ export interface WorkspaceFile {
 export interface FileRead extends WorkspaceFile {
   kind: 'large' | 'other' | 'picture' | 'text'
   text: null | string
+  /** The version opened (a fingerprint of its words). Sent back with a save (stage 4, phase 3). */
+  opened?: null | string
 }
 
 /** An earlier version of a file: when it was kept, as a UTC time, and its size. */
@@ -66,7 +72,25 @@ interface WireFile {
 
 const toFile = (wire: WireFile): WorkspaceFile => ({ path: wire.path, size: wire.size, changedAt: wire.changed_at })
 
-const toFileRead = (wire: WireFile & Pick<FileRead, 'kind' | 'text'>): FileRead => ({ ...toFile(wire), kind: wire.kind, text: wire.text })
+const toFileRead = (wire: WireFile & Pick<FileRead, 'kind' | 'text'> & { opened?: null | string }): FileRead => ({
+  ...toFile(wire),
+  kind: wire.kind,
+  text: wire.text,
+  opened: wire.opened ?? null
+})
+
+/**
+ * The version each file was last opened or saved at, by Workspace and path. A save sends it back, so a
+ * note counts as the Owner's own hand only when what he opened is the note Joyfillia wrote (stage 4, phase 3).
+ */
+const openedAt = new Map<string, null | string>()
+const openedKey = (workspaceId: number, path: string) => `${workspaceId}\n${path}`
+
+const remembered = (workspaceId: number, path: string, read: FileRead): FileRead => {
+  openedAt.set(openedKey(workspaceId, path), read.opened ?? null)
+
+  return read
+}
 
 /** What the Owner should know about a folder before a Workspace is made of it. */
 export interface FolderLook {
@@ -312,12 +336,18 @@ export const brainApi = {
   },
 
   async readFile(workspaceId: number, path: string): Promise<FileRead> {
-    return toFileRead(await call('/folders/file/read', { method: 'POST', body: { workspace_id: workspaceId, path } }))
+    return remembered(workspaceId, path, toFileRead(await call('/folders/file/read', { method: 'POST', body: { workspace_id: workspaceId, path } })))
   },
 
   /** Write a file the Owner typed. With `fresh`, a file that is already there is not replaced. */
   async writeFile(workspaceId: number, path: string, text: string, fresh = false): Promise<FileRead> {
-    return toFileRead(await call('/folders/file/write', { method: 'POST', body: { workspace_id: workspaceId, path, text, new: fresh } }))
+    const opened = openedAt.get(openedKey(workspaceId, path)) ?? null
+
+    return remembered(
+      workspaceId,
+      path,
+      toFileRead(await call('/folders/file/write', { method: 'POST', body: { workspace_id: workspaceId, path, text, new: fresh, opened } }))
+    )
   },
 
   /** Counts what is in a folder. Nothing is changed. Refused in words when no Workspace may live there. */

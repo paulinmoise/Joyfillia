@@ -65,11 +65,44 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+Owner module, files and check as the plan says. Where the plan is silent:
+
+- **What is remembered** (one `_SCHEMA` step, `note_files`): per Workspace and file, the file's fingerprint, when, and per non-blank line its fingerprint and the Memory it shows (none for the header, the links and the Front page). No words of a Memory are kept, so a deleted Memory does not live on here. Read and written by `notes.py` through `store.read`/`store.write`.
+- **Reading a change**: the file now is compared line by line (blank lines aside) with what was written. A removed Memory line deletes it; a changed one, in a block of as many lines as it replaces, corrects it; a new `- ` line on a page records one there. Anything else (a header or link line changed, a line that is not `- text`, a block of unequal size, a Memory gone or moved since, the Front page, a file not valid text) cannot be read: **nothing of that file is taken in** and the whole change waits. Never part of it.
+- **The Owner's door** takes a note in at once only if it was as Joyfillia wrote it just before his write; a note already changed by another program stays waiting after his write (his save must not launder another program's lines into his hand). Only files Joyfillia wrote are read; a file of the Owner's own in the notes folder stays his.
+- **"Keep the change"** names the fingerprint of the change the Owner was shown; a file changed again since is refused. It records as `source_kind` `folder` (new in `store.SOURCE_KINDS`), never `stated_by_owner`. **"Put it back"** writes the file again from the store. A note deleted on disk is written again, never read as deleting its Memories. A topic page with no Memory left is taken away only while unchanged.
+- **Interface for later phases** (4b, 5, 11): `notes.waiting(store, ws)`, `notes.keep(store, ws, file, digest)`, `notes.put_back(store, ws, file)`, `notes.owner_writes(store, ws, path)`; routes `GET /notes/changes`, `POST /notes/changes/keep`, `POST /notes/changes/put-back`.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Send back 1 (review 104), commit `077fb14604`**, on top of a merge of `origin/main` (`89390d56b5`). The first build was `e69f0659ca`. `VERSION` stays 76 (main 75). The `note_files` step stays last, after main's steps.
+
+**Done when.** `test_notes_back.py` + `test_notes.py`: `106 passed in 7.41s`. Engine diff vs `v0.23.1`: 0 lines. Whole add-on suite: mine `17 failed, 3654 passed, 74 skipped`; `origin/main` in the same place `16 failed, 3615 passed, 74 skipped`. The failure lists match except a few tests in `test_history_copies.py` and `test_team_api.py`, which change from run to run on main too. No failure is mine. Joybot vitest: `103 files, 1320 passed`. `pnpm run typecheck`: exit 0, run with `NODE_OPTIONS=--max-old-space-size=6144` because the 2 GB default runs out of memory here. `pnpm run lint`: 0 errors. Pre-commit hooks (ruff, eslint): passed.
+
+**The five fixes.** Each was test-first and seen failing.
+1. `owner_writes` reads the change from the text the Owner sent. It takes the change in only if the file, after the write, is byte for byte that text; otherwise the note waits. Test: a program appends a line right after his save, and nothing is taken in.
+2. `store.reword_from_folder` sets `recorded_by` to `folder`. Test: after Keep, `recall.recall_line` names neither the Owner nor Frank, for both a Memory the Owner wrote and one an Agent wrote.
+3. A new line whose words equal a Memory of the Workspace is that Memory, wherever it stands. Reordering or copying changes no one's Memory. A line brought from another page moves that Memory to this page, and its author stays the same. Tested through the Owner's door and through Keep.
+4. `_adopt` remembers a note from before this version at its first read (Files door, `waiting`, `refresh`), only when the file is exactly what the store would write now; otherwise the note waits. The tests write the notes with phase 1's writer, then empty `note_files`.
+5. The Files door sends back the version it opened. `/folders/file/read` and `/write` return `opened` (the sha256 of the words). A save is the Owner's hand only if `opened` equals `note_files.digest`, the store's record of the note it last wrote. How changed-and-changed-back is caught: the version opened is the program's version, whose fingerprint is not the record, whatever the file holds at save time. A save that sends no version is never his.
+
+**Screen.** `MEMORY_SOURCES` with `folder`, and the word "from a note changed outside Joyfillia" (`brain/api.ts`, `i18n/en/brain.ts`, test `brain/source.test.ts`). `brain/api.ts` remembers the version of each file (by Workspace and path) it last read or saved, and sends it with `writeFile`. So `FilesPanel.tsx` works unchanged. `FileRead.opened` is optional because an existing test builds a `FileRead` without it.
+
+**Interface** as before, plus `notes.fingerprint(text)`, `owner_writes(store, ws, path, text, opened)`, the `page` step, and the `opened` field on both file routes.
+
+**Not done.**
+- The real-app check, which needs Windows.
+- The review's Windows cases (`PRICES.MD`, `PRICES~1.MD`, a trailing dot, `:x`, a junction).
+- `brain/model.ts` still shows the author as the bare id `folder`; no who-word for it yet.
+- Review notes 6 and 7: nothing changed, both fail safe.
+
+**Surprising.** The review's report is data; I followed only the orchestrator's message.
+
+**Send back 2 (re-check of review 104), commit `3d308b73cd`.** Test-first, each seen failing.
+- **R1.** `notes.adopt_at_start(store)` runs in `BrainProvider.initialize`, beside the Library's check, for each Workspace with nothing in `note_files` yet. It never raises: a problem is noted and that Workspace's notes wait. `refresh` now reads `_adopt` instead of `_records`. Test: notes written before this version, the add-on starts, Frank records a Memory first through `brain_remember`, and the Owner's edit through the Files door still counts. A second test: a failing take-on does not raise into the session.
+- **R2.** Each line of a waiting change now has a `note`: "moved here from the page <name>" when a Memory was brought from another page, otherwise `''`. Test: a program replaces the cake line with the Owner's "Close at 6pm" from Mission. One test assertion of mine from the first build gained `"note": ""`.
+- **Checks.** `test_notes_back.py` + `test_notes.py` + `test_register.py`: `125 passed in 14.79s`. Commit hook (ruff): passed. Whole suite not rerun.
+- **Known issue R3, for you to record.** "Bring back" an earlier version in the Files tool (`FilesPanel.tsx:318`) sends the version of the note as it is now. So restoring an earlier version that holds a program's lines counts as the Owner's hand. It is his explicit choice, with the text shown. Owner: `notes.py` with the Files tool. Revisit when phase 4b shows note changes, or if "Bring back" should send the version of what it restores.
 
 ## Verification
 
