@@ -92,6 +92,8 @@ The plan's phase as corrected by the ruling, owner `actions.py`; only where it i
 
 The two questions: today's problem is solved for the add-on; the next change is easier because each rule keeps one owner and the interface above, apart from the two-reader debt.
 
+**After the orchestrator's answers, code at `a10b571219`:** (2) `folder._command_words` joins a word only when it ends and looks at it only when it has 3 characters or fewer; what it returns is unchanged (15 fixed cases). A single word of 32 KB and of 100 KB answers in under 2 s (100 KB failed first). `folder.outside` on a 32 KB word: 8.8 s → 0.02 s. Whole hook, nothing patched out: 32 KB word 0.1 s, `echo 2>&1 ×5000` 1.07 s; new test `test_net_the_whole_hook_answers_a_long_command_in_under_two_seconds`. Not-done item 1 and the two-reader debt's speed half are closed. (3) `versions.SECRETS`: an ignored file with one of those names is left out and counted (`Kept.left_out`), and so is one in a folder without a history (nothing says whether it is ignored). A tracked file with such a name is kept. The guard notes `SecretsLeftOut` once per Workspace, with the count in its operation. `versions.keep` (file tools) is unchanged. Tests seen failing first: 4. Checks: "Done when" files `669 passed, 2 skipped`; `test_folder*`, `test_guard*`, `test_task_folders` plus the five: `2 failed, 1345 passed, 8 skipped`. The 2 are `test_f11_…long_path_prefix…`, which fail the same way on `main`. Engine check prints nothing; ruff clean.
+
 ## Verification
 
 (The orchestrator writes this.)
