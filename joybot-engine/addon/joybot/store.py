@@ -478,6 +478,20 @@ _SCHEMA = (
         """,
         "CREATE INDEX IF NOT EXISTS inbox_notes_by_time ON inbox_notes (read_at, made_at)",
     ),
+    # Saved prompts (stage 4, brief 045): each Workspace's, the Owner's alone, a name and the words.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS saved_prompts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            workspace_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            words TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS saved_prompts_by_workspace ON saved_prompts (workspace_id, created_at)",
+    ),
 )
 
 _COLUMNS = (
