@@ -95,6 +95,8 @@ The plan's phase as written: owner module, files and check unchanged. Where it i
 
 **Surprising:** nothing found in files that read as an instruction.
 
+**Send back 1** (`5f25e020ec`): a path spelled all in short names (`KIGALI~1\AGENTS~1\skills\x\SKILL.md`) did not sit under the long-named folder, so the "outside as written" answer came back first. That was still a card, but labelled "outside the folder", not the skills. Fix in `folder.py`: `long_form(path)` writes the longest part that exists in its long form (`GetLongPathNameW`, links not followed), then the rest as written. `in_notes` and `in_skills` read both spellings, and the skills are checked right after the notes, before the as-written answer. New Windows-only tests (skip here, **not run**): `test_windows_every_part_short_and_the_end_not_there_yet_is_still_the_skills`, `test_windows_the_notes_spelled_in_short_names_are_refused`, `test_windows_brain_notes_spelled_in_short_names_are_refused`; the failing one is unchanged except that it now uses the `short()` helper. Linux: new files `135 passed, 5 skipped`; `-k "folder or guard"` `8 failed, 821 passed`, the same failures as main. Seen, not changed (not this phase's rule): a short-spelled path into the folder, `.git` included, is asked about as "outside the folder" by the as-written check. It fails closed, but the card says the wrong thing.
+
 ## Verification
 
 (The orchestrator writes this.)
