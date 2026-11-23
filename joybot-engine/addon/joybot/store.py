@@ -503,6 +503,29 @@ _SCHEMA = (
         )
         """,
     ),
+    # Stage 4, phase 6 (brief 081): what the Library added to which Workspace, and each skill folder it
+    # wrote there with the hash of its files (`library.py`): only those, unchanged, are trusted.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS library_added (
+            workspace_id INTEGER NOT NULL,
+            item_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            added_at TEXT NOT NULL,
+            PRIMARY KEY (workspace_id, item_id)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS library_skills (
+            workspace_id INTEGER NOT NULL,
+            skill TEXT NOT NULL,
+            item_id TEXT NOT NULL,
+            digest TEXT NOT NULL,
+            added_at TEXT NOT NULL,
+            PRIMARY KEY (workspace_id, skill)
+        )
+        """,
+    ),
 )
 
 _COLUMNS = (

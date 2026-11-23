@@ -404,6 +404,70 @@ def read_email(home: Path) -> bool:
     return bool(found and found[0])
 
 
+# ── the folders an Agent trusts for skills (stage 4, phase 6) ──────────────────
+# `library.py` says which Workspace folders each Agent may trust; this writes them into the engine's
+# `skills.trusted_project_dirs`. Only entries written here are ever taken out again: they are kept in
+# `joybot.library_trusted`, so a folder the Owner trusted by hand is never touched.
+
+_TRUST_SECTION = "joybot"
+_TRUST_KEY = "library_trusted"
+
+
+@dataclass
+class TrustReport:
+    changed: list[str] = field(default_factory=list)
+    failed: list[dict[str, str]] = field(default_factory=list)
+
+
+def _same_place(path: object) -> str:
+    return os.path.normcase(os.path.normpath(path)) if isinstance(path, str) else repr(path)
+
+
+def library_trust(settings: dict, folders: Iterable[str]) -> bool:
+    """Make the folders the Library trusts for this Agent exactly `folders`. True when anything changed."""
+    before = copy.deepcopy(settings)
+    skills = _section(settings, "skills")
+    listed = skills.get("trusted_project_dirs")
+    listed = [listed] if isinstance(listed, str) else list(listed) if isinstance(listed, list) else []
+    own = _section(settings, _TRUST_SECTION)
+    ours = {_same_place(p) for p in own.get(_TRUST_KEY, []) if isinstance(p, str)} if isinstance(own.get(_TRUST_KEY), list) else set()
+    wanted: dict[str, str] = {}
+    for folder in folders:
+        wanted.setdefault(_same_place(folder), folder)
+    already = {_same_place(p) for p in listed}
+    kept = [p for p in listed if _same_place(p) not in ours or _same_place(p) in wanted]
+    kept_places = {_same_place(p) for p in kept}
+    kept += [folder for place, folder in wanted.items() if place not in kept_places]
+    # Ours: what was ours and is still wanted, and what is written now. A folder the Owner listed first stays his.
+    now_ours = [folder for place, folder in wanted.items() if place in ours or place not in already]
+    if kept or "trusted_project_dirs" in skills:
+        skills["trusted_project_dirs"] = kept
+        settings["skills"] = skills
+    if now_ours:
+        own[_TRUST_KEY] = now_ours
+    else:
+        own.pop(_TRUST_KEY, None)
+    if own:
+        settings[_TRUST_SECTION] = own
+    else:
+        settings.pop(_TRUST_SECTION, None)
+    return settings != before
+
+
+def write_library_trust(root: Path, folders_by_agent: dict[str, list[str]]) -> TrustReport:
+    """Write every Agent's Library trust list: `folders_by_agent[agent]`, nothing for an Agent not in it.
+    One Agent failing is reported and does not stop the others."""
+    report = TrustReport()
+    for agent, home in agent_homes(root).items():
+        folders = folders_by_agent.get(agent, [])
+        try:
+            if _edit_settings(home, lambda settings: library_trust(settings, folders)):
+                report.changed.append(agent)
+        except Exception as error:  # reported, so one bad folder cannot hide the rest
+            report.failed.append({"agent": agent, "reason": type(error).__name__})
+    return report
+
+
 def read_settings(home: Path) -> dict:
     """That folder's settings as they are written, through Hermes's own reader."""
     found: list[dict] = []
