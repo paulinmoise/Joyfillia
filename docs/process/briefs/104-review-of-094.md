@@ -79,6 +79,31 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 - A note replaced by a symlink or a junction: `waiting` shows it unreadable; put-back replaces the link, not its target; `_take_away_old` leaves a junction alone.
 - Windows has no `O_NOFOLLOW`: a link swapped in between `lstat` and `open` is read through. Read only; the change waits.
 
+## Re-check
+
+**Re-check of `4797088b69` (send back 1), 24 November 2026: pass with should-fix.** Both blocks are closed. Read: the fix diff `89390d56b5..4797088b69` (`notes.py`, `store.py`, `plugin_api.py`, `brain/api.ts`, `i18n/en/brain.ts`). `test_notes_back` + `test_notes`: 106 passed. My scratch tests, rerun and not committed: 1 (a second writer after the save) holds, rewritten to send `opened`; 2 (`recall_line` now says "folder noted"), 3 (a reorder changes nobody's Memory) and 5 (changed and changed back) hold. 4 still fails (finding R1).
+
+1. **R1. Should fix, fails closed. `notes.py:310` (`refresh` reads `_records`, not `_adopt`).** After the upgrade, the most common first event is an Agent recording a Memory. That runs `after_change`, then `refresh`, and the file now differs from the new render with no record, so the note is skipped and frozen. `_adopt` then never matches either, since it compares with the new render. The report's "first read (… refresh)" is not what the code does. The builder's tests pass only because the Files door reads the note before any change. Fix: adopt once per Workspace before any change can happen (when the add-on starts, or in the `note_files` migration), while the files still equal the store's render; add a test that records a Memory first.
+2. **R2. Note. `notes.py:600-603`, a line equal to another page's Memory moves it.** A program replaces Frank's cake line with "Close at 6pm", the Owner's Memory on Mission. Keep then moves that Memory to Prices; it stays "The Owner said" and the cake is deleted. Its author never changes, and pages carry no weight in recall today, so this is no block. But the screen shows the move as `before = after = "Close at 6pm"`, not as a move. Fix: put the page it came from in `lines`. Look again if phases 4b, 5 or 11 give a page weight (Mission, How we work).
+3. **R3. Note. "Bring back" an earlier version (`FilesPanel.tsx:318`)** sends the version of the note as it is now, so restoring a kept version that holds a program's lines counts as the Owner's hand. That is his explicit choice, with the text shown, so I accept it; worth one line in known issues.
+
+**Attacks on what the fixes added, all held** (scratch tests on this head):
+- An old fingerprint, after Joyfillia rewrote the note: not his.
+- Another note's fingerprint (`Mission.md`, saved as `Prices.md`): not his.
+- A save without `opened`: not his. The plain path with `opened` counts.
+- Two windows: each renderer has its own `openedAt`, and the Files tool mounts one `FileView` (keyed by path), which reads only when mounted. A stale window sends the fingerprint of what it opened, so the save waits.
+- Joyfillia's own words: `read_file`/`write_file` keep the exact bytes (`read_bytes`/`write_bytes`), so `opened` and the after-save check also hold on Windows line ends.
+- Owner's door, words that equal another Memory's: that Memory moves and keeps its author; nobody is re-authored.
+- `_adopt` takes on only a file byte for byte equal to the store's render now. A program cannot get one line of its own in; a changed note waits (the builder's test, and mine).
+
+**Fixes broken on a scratch copy, each caught:**
+- No after-save byte check → `test_the_owners_change_is_read_from_his_words_not_from_the_file_after` fails.
+- `opened` ignored → 3 fail, among them `test_changed_and_changed_back_before_the_save_is_not_the_owners_hand`.
+- `reword_from_folder` keeping the author → `test_after_keep_…[owner]` and `[frank]` fail.
+- No matching by words → 3 reorder and copy tests fail.
+
+I did not rerun the whole suite. **Windows:** as in the Report, plus `brain\Prices.md` against `brain/Prices.md` in `openedAt` (both should count, keyed per path string).
+
 ## Verification
 
 (The orchestrator writes this.)
