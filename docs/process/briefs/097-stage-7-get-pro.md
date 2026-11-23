@@ -65,7 +65,16 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's owner modules, files and check, kept. Where the plan is silent or a rule of its own needs more:
+
+- **Files beyond the plan's list**, both required by the plan's own rules: `dashboard/plugin_api.py` (the dialog reaches `licence.py` only through add-on doors: `GET /licence/pro`, `POST /licence/pro/activate`, `/renew`, `/remove`, in one block under a 3c comment) and `VERSION` (every add-on change raises it; 76). In the plugin: `licence/getPro.ts` (the brief names it), `i18n/en/licence.ts` (the dialog's words), `plugin.tsx` only if the dialog needs a host mounted.
+- **Where the token lives**: the store's `settings` (`licence.pro_token`, `licence.pro_lost`, `licence.renew_tried_at`). No schema step.
+- **A renewed token lost before it is saved** (signing's note): the token is saved inside `accept`, so `commit` runs only after it is kept; a save that fails is a refusal and nothing is remembered.
+- **Reads do not write**: `is_pro()` uses `verify` plus the same computer check as `accept`; `check(..., accept=)` runs at activation and renewal only.
+- **Buy on the website**: the contract has no field for a buying address. The dialog opens the handed service address plus `/pro`, read by `online.py` (`online.page("pro")`), and nothing else. Recorded as debt for phases 1/16: the contract should name that page.
+- **Lifetime**: the same 30 days as monthly and yearly until Needs the Owner 11.
+- **Remove**: with a Pro token alone the add-on can remove this computer; removing the other computer by id needs the account (phase 9), so `remove(computer_id, account_token=)` is there for it.
+- **A question for the orchestrator**: 3a's tests make Pro by writing `licence.pro = "1"` (`test_licence.py` fixtures `pro`, `make_workspaces(pro=True)`, `set_pro`). 3c replaces that reader with the signed token, as brief 062 planned, so those tests must write a token signed for the run instead. That is a change to existing tests; asked in the report, not done without a yes.
 
 ## Report
 
