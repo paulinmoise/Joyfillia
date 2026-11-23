@@ -864,6 +864,8 @@ def _git(command: _Command, base: str) -> list[_GitWrite]:
     if index >= len(words):
         return found
     verb, rest = words[index].lower(), words[index + 1:]
+    if _wipes_hidden_saves(verb, rest, words):
+        found.append(_GitWrite(os.path.normpath(git_dir or os.path.join(where, ".git")), "history"))
     if verb == "config":
         return found + _config_writes(rest, where, git_dir, command.fed)
     for at, word in enumerate(rest):
@@ -886,6 +888,29 @@ def _git(command: _Command, base: str) -> list[_GitWrite]:
     if adding and keeps:
         found.append(_GitWrite(os.path.normpath(where), "history"))
     return found
+
+
+HIDDEN_SAVES = "refs/joyfillia"
+"""Where Joyfillia's own hidden saves live in a folder's history: the wall (`history.UNSAVED`) and what Undo
+all took away."""
+_WIPING_VERBS = frozenset({"prune", "filter-branch", "filter-repo"})
+
+
+def _wipes_hidden_saves(verb: str, rest: list[str], words: list[str]) -> bool:
+    """Whether a git command can take away Joyfillia's hidden saves (brief 108): it names them, deletes a
+    ref (`update-ref -d`, or `--stdin`, which reads its own deletes), expires the reflog, or drops what no ref
+    holds any more (`gc --prune`, `prune`), or writes the history again (`filter-branch`, `filter-repo`)."""
+    if any(HIDDEN_SAVES in word.replace("\\", "/").lower() for word in words):
+        return True
+    if verb in _WIPING_VERBS:
+        return True
+    if verb == "update-ref":
+        return any(word in ("-d", "--delete", "--stdin") for word in rest)
+    if verb == "reflog":
+        return next((word.lower() for word in rest if not word.startswith("-")), "") == "expire"
+    if verb == "gc":
+        return any(word == "--prune" or word.startswith("--prune=") for word in rest)
+    return False
 
 
 def _config_written(rest: list[str], where: str, git_dir: str | None, fed: bool) -> _GitWrite | None:

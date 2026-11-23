@@ -816,7 +816,36 @@ def _keep_unsaved(kwargs: dict[str, Any], books: Books | None) -> actions.Ask | 
             _LEFT_OUT_NOTED.add(ident)
             _note(f"keep the unsaved work before a command: {done.left_out} file{'' if done.left_out == 1 else 's'} "
                   "that hold secrets left out", version_rules.SecretsLeftOut())
+        _note_left_out(ident, done)
     return actions.unkept(unkept, command=command) if unkept else None
+
+
+_LEFT_OUT_SAID: dict[tuple[str, int, str], str] = {}
+"""What was last noted of each kind left out of a Workspace's hidden save, so it is noted again only when it changes."""
+
+
+def _note_left_out(ident: int, done: history.Unsaved) -> None:
+    """Note, by name, what a hidden save could not hold: files git could not read, files too large, nested
+    histories past the most (brief 108). The step was not asked about for them: the save as a whole finished."""
+    largest = f"over {history.UNSAVED_LARGEST // (1024 * 1024)} MB" if history.UNSAVED_LARGEST >= 1024 * 1024 else \
+        f"over {history.UNSAVED_LARGEST} bytes"
+    for kind, count, names, what, error in (
+        ("unread", done.unread, done.unread_names, "git could not read left out", history.NotRead()),
+        ("too big", done.too_big, done.too_big_names, f"{largest} left out", history.TooBig()),
+        ("nested", len(done.nested_left), done.nested_left, f"past the {history.UNSAVED_NESTED} kept not kept",
+         history.TooManyNested()),
+    ):
+        if not count:
+            continue
+        noun = ("nested histor" + ("y" if count == 1 else "ies")) if kind == "nested" else f"file{'' if count == 1 else 's'}"
+        names = names[:10]
+        said = f"keep the unsaved work before a command: {count} {noun} {what}: " + ", ".join(names)
+        if len(names) < count:
+            said += f" and {count - len(names)} more"
+        key = (str(_folder()), int(ident), kind)
+        if _LEFT_OUT_SAID.get(key) != said:
+            _LEFT_OUT_SAID[key] = said
+            _note(said, error)
 
 
 def _keep_versions_of(ident: int, folder: str, budget: version_rules.Budget) -> None:

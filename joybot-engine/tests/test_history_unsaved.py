@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -320,3 +321,278 @@ def test_the_readers_tell_what_the_hidden_save_holds_and_bring_a_file_back(kept,
 
 def test_the_readers_know_nothing_before_a_hidden_save(kept):
     assert history.unsaved_holds(str(kept), [("notes.md", str(kept / "notes.md"))]) == set()
+
+
+# ── brief 108: the hidden save holds (review 093, re-check 2) ─────────────────
+
+
+def wait_for_the_save(place, most=900):
+    """Until no hidden save of this place goes on in the background."""
+    ending = time.monotonic() + most
+    while history.keeping(place):
+        assert time.monotonic() < ending, "the hidden save never finished"
+        time.sleep(0.2)
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="a mode of 000 shuts nobody out on Windows or for root")
+def test_108_a_file_nobody_may_read_does_not_stop_the_save_and_is_counted_and_named(kept, place):
+    (kept / "mine.txt").write_text("The Owner's own words", encoding="utf-8")
+    shut = kept / "shut.txt"
+    shut.write_text("nobody may read this", encoding="utf-8")
+    shut.chmod(0)
+    try:
+        done = history.keep_unsaved(str(kept), place)
+        again = history.keep_unsaved(str(kept), place)
+    finally:
+        shut.chmod(0o644)
+
+    assert done.whole and again.whole
+    assert hidden(kept, "mine.txt") == "The Owner's own words"
+    assert hidden(kept, "shut.txt") is None
+    assert done.unread == 1 and done.unread_names == ("shut.txt",)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a file another program holds open is a Windows lock")
+def test_108_a_file_another_program_holds_open_does_not_stop_the_save(kept, place):
+    import _winapi
+
+    (kept / "mine.txt").write_text("The Owner's own words", encoding="utf-8")
+    book = kept / "book.xlsx"
+    book.write_bytes(b"a workbook")
+    handle = _winapi.CreateFile(str(book), 0x80000000, 0, 0, 3, 0, 0)  # read, shared with nobody, open existing
+    try:
+        done = history.keep_unsaved(str(kept), place)
+    finally:
+        _winapi.CloseHandle(handle)
+
+    assert done.whole
+    assert hidden(kept, "mine.txt") == "The Owner's own words"
+    assert done.unread == 1 and done.unread_names == ("book.xlsx",)
+
+
+def test_108_a_file_with_mixed_line_ends_under_safecrlf_is_held_and_stops_nothing(kept, place):
+    git(kept, "config", "core.safecrlf", "true")
+    git(kept, "config", "core.autocrlf", "true")
+    (kept / "mixed.txt").write_bytes(b"one\r\ntwo\nthree\r\n")
+    (kept / "mine.txt").write_text("The Owner's own words", encoding="utf-8")
+
+    done = history.keep_unsaved(str(kept), place)
+
+    assert done.whole and done.unread == 0
+    assert hidden(kept, "mine.txt") == "The Owner's own words"
+    assert hidden(kept, "mixed.txt").replace("\r\n", "\n") == "one\ntwo\nthree\n"
+
+
+def test_108_an_empty_nested_repository_stops_nothing_and_its_files_are_held_by_its_own_save(kept, place):
+    (kept / "mine.txt").write_text("The Owner's own words", encoding="utf-8")
+    (kept / "fresh").mkdir()
+    git(kept / "fresh", "init", "-q")
+    (kept / "fresh" / "idea.txt").write_text("A new project, no save yet", encoding="utf-8")
+
+    done = history.keep_unsaved(str(kept), place)
+
+    assert done.whole and done.unread == 0
+    assert hidden(kept, "mine.txt") == "The Owner's own words"
+    assert "fresh" in done.nested
+    assert hidden(kept / "fresh", "idea.txt") == "A new project, no save yet"
+
+
+@pytest.fixture
+def nested(kept):
+    """A sub-folder with a history of its own and one save."""
+    proj = kept / "proj"
+    proj.mkdir()
+    (proj / "a.txt").write_text("saved in proj", encoding="utf-8")
+    git(proj, "init", "-q")
+    git(proj, "add", "a.txt")
+    git(proj, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first")
+    return proj
+
+
+def test_108_a_nested_repository_s_unsaved_work_is_held_by_its_own_hidden_save(kept, nested, place):
+    (nested / "a.txt").write_text("changed, never saved", encoding="utf-8")
+    (nested / "new.txt").write_text("new, never saved", encoding="utf-8")
+    own_index = (nested / ".git" / "index").read_bytes()
+    head = git(nested, "rev-parse", "HEAD")
+
+    done = history.keep_unsaved(str(kept), place)
+
+    assert done.whole and done.nested == ("proj",)
+    assert hidden(nested, "a.txt") == "changed, never saved"
+    assert hidden(nested, "new.txt") == "new, never saved"
+    assert (nested / ".git" / "index").read_bytes() == own_index
+    assert git(nested, "rev-parse", "HEAD") == head
+    held = history.unsaved_holds(str(nested), [("new.txt", str(nested / "new.txt"))])
+    assert held == {"new.txt"}
+    assert [found for found in place.rglob("index") if found != place / "index"]  # an index of its own
+
+
+def test_108_a_nested_repository_inside_a_nested_one_is_held_too(kept, nested, place):
+    inner = nested / "lib"
+    inner.mkdir()
+    git(inner, "init", "-q")
+    (inner / "deep.txt").write_text("two histories down", encoding="utf-8")
+
+    done = history.keep_unsaved(str(kept), place)
+
+    assert done.whole and set(done.nested) == {"proj", "proj/lib"}
+    assert hidden(inner, "deep.txt") == "two histories down"
+
+
+def test_108_at_most_twenty_nested_repositories_are_held_and_the_rest_are_named(kept, place):
+    for number in range(22):
+        sub = kept / f"p{number:02}"
+        sub.mkdir()
+        git(sub, "init", "-q")
+        (sub / "x.txt").write_text(str(number), encoding="utf-8")
+
+    done = history.keep_unsaved(str(kept), place)
+
+    assert done.whole
+    assert len(done.nested) == 20 and done.nested_left == ("p20", "p21")
+    assert hidden(kept / "p19", "x.txt") == "19"
+    assert subprocess.run(["git", "-C", str(kept / "p21"), "rev-parse", "-q", "--verify", history.UNSAVED],
+                          capture_output=True, check=False).returncode != 0
+
+
+def test_108_a_worktree_of_the_folders_own_history_inside_it_is_not_given_a_save_of_its_own(kept, place):
+    (kept / "draft.txt").write_text("in the folder", encoding="utf-8")
+    git(kept, "worktree", "add", "-q", str(kept / "copy"))
+    (kept / "copy" / "other.txt").write_text("in the copy", encoding="utf-8")
+
+    done = history.keep_unsaved(str(kept), place)
+
+    assert done.whole and "copy" not in done.nested
+    assert hidden(kept, "draft.txt") == "in the folder"
+
+
+def test_108_a_file_over_50_mb_is_left_out_named_and_the_small_one_beside_it_is_held_at_once(kept, place):
+    """Review 093, re-check 2, block 3: one 300 MB unsaved file made every step ask."""
+    chunk = os.urandom(1 << 20)
+    with open(kept / "film.mov", "wb") as big:
+        for _ in range(300):
+            big.write(chunk)
+    (kept / "mine.txt").write_text("The Owner's own words", encoding="utf-8")
+
+    first = history.keep_unsaved(str(kept), place)
+
+    assert first.whole
+    assert hidden(kept, "mine.txt") == "The Owner's own words"
+    assert hidden(kept, "film.mov") is None
+    assert first.too_big == 1 and first.too_big_names == ("film.mov",)
+    (kept / "mine.txt").write_text("The Owner's words, later", encoding="utf-8")
+    second = history.keep_unsaved(str(kept), place)
+    assert second.whole and hidden(kept, "mine.txt") == "The Owner's words, later"
+    assert history.UNSAVED_LARGEST == 50 * 1024 * 1024
+
+
+def test_108_three_hundred_thousand_new_files_ask_once_then_a_later_step_finds_them_all_held(kept, place):
+    """Review 093, re-check 2, block 3: the save went on being ended at the limit, so every step asked."""
+    for folder in range(3000):
+        here = kept / "junk" / f"d{folder:04}"
+        here.mkdir(parents=True)
+        for number in range(100):
+            (here / f"f{number}.txt").write_text(str(folder * 100 + number), encoding="utf-8")
+
+    first = history.keep_unsaved(str(kept), place)
+
+    assert not first.whole and first.going_on
+    wait_for_the_save(place)
+    later = history.keep_unsaved(str(kept), place)
+    assert later.whole and not later.going_on
+    names = git(kept, "ls-tree", "-r", "--name-only", "-z", history.UNSAVED, "--", "junk").split("\0")
+    assert len([name for name in names if name]) == 300_000
+
+
+def test_108_a_save_that_goes_on_after_the_limit_finishes_and_the_next_step_does_not_ask(kept, place, monkeypatch):
+    (kept / "draft.txt").write_text("My first chapter", encoding="utf-8")
+    monkeypatch.setattr(history, "UNSAVED_SECONDS", 0)
+
+    first = history.keep_unsaved(str(kept), place)
+
+    assert not first.whole and first.going_on
+    wait_for_the_save(place)
+    assert hidden(kept, "draft.txt") == "My first chapter"  # finished afterwards, nobody waiting
+    monkeypatch.setattr(history, "UNSAVED_SECONDS", 5)
+    assert history.keep_unsaved(str(kept), place).whole
+
+
+def test_108_one_save_at_a_time_per_folder_and_a_lock_left_by_a_program_that_ended_is_taken_over(kept, place, monkeypatch):
+    (kept / "draft.txt").write_text("My first chapter", encoding="utf-8")
+    place.mkdir(parents=True)
+    busy = place / "busy"
+    busy.write_text("another step", encoding="utf-8")
+    monkeypatch.setattr(history, "UNSAVED_SECONDS", 0.5)
+
+    waited = history.keep_unsaved(str(kept), place)
+
+    assert not waited.whole and waited.going_on
+    assert hidden(kept, "draft.txt") is None and busy.read_text(encoding="utf-8") == "another step"
+    old = time.time() - 120
+    os.utime(busy, (old, old))
+    monkeypatch.setattr(history, "UNSAVED_SECONDS", 5)
+    assert history.keep_unsaved(str(kept), place).whole
+    assert hidden(kept, "draft.txt") == "My first chapter"
+    assert not busy.exists()
+
+
+@pytest.mark.parametrize("damage", ["garbage", "cut"])
+def test_108_a_damaged_private_index_repairs_itself_once(kept, place, damage):
+    (kept / "draft.txt").write_text("one", encoding="utf-8")
+    assert history.keep_unsaved(str(kept), place).whole
+    index = place / "index"
+    whole_index = index.read_bytes()
+    index.write_bytes(b"not an index at all\n" * 10 if damage == "garbage" else whole_index[: len(whole_index) // 2])
+    (kept / "draft.txt").write_text("two", encoding="utf-8")
+    (kept / "more.txt").write_text("more", encoding="utf-8")
+
+    done = history.keep_unsaved(str(kept), place)
+
+    assert done.whole
+    assert hidden(kept, "draft.txt") == "two" and hidden(kept, "more.txt") == "more"
+    assert hidden(kept, "notes.md") == "Prices for June" and hidden(kept, "site/index.html") == "<h1>Cakes</h1>"
+    assert (place / "index.damaged").is_file()
+    assert history.keep_unsaved(str(kept), place).whole
+
+
+@pytest.mark.parametrize("name", ["google-credentials.json", "google-credentials-shop.json", "client_secret.json",
+                                  "client_secret_123.apps.googleusercontent.com.json", "release.jks", "app/debug.keystore"])
+def test_108_more_names_that_hold_secrets_are_never_kept(kept, place, name):
+    assert history.holds_secrets(name)
+    (kept / name).parent.mkdir(parents=True, exist_ok=True)
+    (kept / name).write_text("a secret", encoding="utf-8")
+
+    done = history.keep_unsaved(str(kept), place)
+
+    assert done.whole and done.left_out == 1
+    assert hidden(kept, name) is None
+
+
+def test_108_the_readers_answer_a_file_in_a_nested_history_from_its_own_saves(kept, nested, place):
+    (nested / "new.txt").write_text("new, never saved", encoding="utf-8")
+    history.keep_unsaved(str(kept), place)
+    files = [("proj/new.txt", str(nested / "new.txt")), ("proj/a.txt", str(nested / "a.txt"))]
+
+    assert history.unsaved_holds(str(kept), files) == {"proj/new.txt", "proj/a.txt"}
+    assert history.saved_holds(str(kept), files) == {"proj/a.txt"}
+    (nested / "new.txt").unlink()
+    assert history.bring_back_unsaved(str(kept), "proj/new.txt") == {"brought_back": "proj/new.txt"}
+    assert (nested / "new.txt").read_text(encoding="utf-8") == "new, never saved"
+    with pytest.raises(LookupError):
+        history.bring_back_unsaved(str(kept), "proj/never.txt")
+
+
+def test_108_a_nested_history_kept_outside_the_folder_gets_no_save_there_and_is_counted(kept, place, tmp_path):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    git(elsewhere, "init", "-q")
+    proj = kept / "proj"
+    proj.mkdir()
+    (proj / ".git").write_text(f"gitdir: {elsewhere / '.git'}\n", encoding="utf-8")
+    (proj / "a.txt").write_text("in the folder", encoding="utf-8")
+
+    done = history.keep_unsaved(str(kept), place)
+
+    assert done.whole and "proj" not in done.nested and "proj/" in done.unread_names
+    assert subprocess.run(["git", "-C", str(elsewhere), "rev-parse", "-q", "--verify", history.UNSAVED],
+                          capture_output=True, check=False).returncode != 0

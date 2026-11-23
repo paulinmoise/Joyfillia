@@ -868,3 +868,141 @@ def test_send_back_2_the_reviewers_three_inputs_at_8_kb_take_under_half_a_second
     run("ls", "warm")
 
     assert cpu_seconds(lambda: run(command)) < 0.5
+
+
+# ── brief 108 (4): an Agent cannot wipe the wall without a card ──────────────
+
+_WIPES = [
+    "git update-ref -d refs/joyfillia/unsaved", "git update-ref refs/joyfillia/unsaved HEAD",
+    "git update-ref --delete refs/joyfillia/unsaved", "git update-ref -d refs/heads/main",
+    "echo delete refs/joyfillia/unsaved | git update-ref --stdin", "git reflog expire --expire=now --all",
+    "git gc --prune=now", "git gc --prune now", "git gc --aggressive --prune=all", "git prune", "git prune --expire now",
+    "git filter-branch --force HEAD", "git filter-repo --invert-paths --path notes.md", "git for-each-ref refs/joyfillia",
+    "git -C . prune", "ls && git prune", "git.exe gc --prune=now", "git show refs/joyfillia/unsaved:draft.txt",
+    "git branch -f x refs/joyfillia/unsaved", "git -c gc.pruneExpire=now gc --prune",
+]
+_ORDINARY_GIT = [
+    "git gc", "git gc --auto", "git reflog", "git reflog show", "git update-ref refs/heads/work HEAD", "git log",
+    "git commit -m 'save'", "git fetch --prune", "git remote prune origin", "git worktree prune", "git status",
+]
+
+
+@pytest.mark.parametrize("command", _WIPES, ids=[f"wipe{number}" for number in range(len(_WIPES))])
+def test_108_a_git_command_that_can_wipe_the_wall_is_held_on_the_history_card(at_work, command):
+    found = guard.folder_rules.outside("terminal", {"command": command}, base=str(at_work), resolve=whole(str(at_work)),
+                                       workspaces=[("MenyaAI", str(at_work))])
+    assert found is not None and found.history, command
+
+    answer = run(command)
+
+    assert answer["action"] == "approve", command
+    assert "hidden history of this folder" in answer["message"], command
+
+
+@pytest.mark.parametrize("command", _ORDINARY_GIT, ids=[f"ordinary{number}" for number in range(len(_ORDINARY_GIT))])
+def test_108_ordinary_git_work_is_not_held_by_the_wall_s_rule(at_work, command):
+    assert guard.folder_rules.outside("terminal", {"command": command}, base=str(at_work), resolve=whole(str(at_work)),
+                                      workspaces=[("MenyaAI", str(at_work))]) is None, command
+
+
+def test_108_a_file_step_into_the_hidden_saves_is_held_already(at_work):
+    for command in ("rm -rf .git/refs/joyfillia", "rm .git/refs/joyfillia/unsaved"):
+        answer = run(command)
+        assert answer["action"] == "approve" and "hidden history of this folder" in answer["message"], command
+
+
+@pytest.mark.parametrize("nobody", ["_unattended", "_approvals_off"])
+def test_108_a_wipe_of_the_wall_is_refused_where_nobody_can_answer(at_work, monkeypatch, nobody):
+    monkeypatch.setattr(guard, nobody, lambda: True)
+
+    answer = run("git update-ref -d refs/joyfillia/unsaved")
+
+    assert answer["action"] == "block" and "hidden history" in answer["message"]
+
+
+# ── brief 108: what the hidden save could not hold is noted; a save that goes on asks once ──
+
+
+def notes_of(root: Path, kind: str) -> list[str]:
+    return [line["operation"] for line in problems(root) if line["error"] == kind]
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="a mode of 000 shuts nobody out on Windows or for root")
+def test_108_a_file_git_cannot_read_does_not_make_the_step_ask_and_is_noted_by_name(at_work, root):
+    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+    shut = at_work / "shut.txt"
+    shut.write_text("nobody may read this", encoding="utf-8")
+    shut.chmod(0)
+    try:
+        assert run("ls") is None
+        assert run("ls", "t2") is None
+    finally:
+        shut.chmod(0o644)
+
+    assert shelf("draft.txt") == "never saved"
+    [noted] = notes_of(root, "NotRead")
+    assert "1 file" in noted and "shut.txt" in noted
+
+
+def test_108_files_over_the_largest_size_are_noted_by_name_and_the_step_does_not_ask(at_work, root, monkeypatch):
+    monkeypatch.setattr(history, "UNSAVED_LARGEST", 100)
+    (at_work / "film.mov").write_bytes(b"x" * 200)
+    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+
+    assert run("ls") is None
+
+    assert shelf("draft.txt") == "never saved"
+    [noted] = notes_of(root, "TooBig")
+    assert "1 file" in noted and "film.mov" in noted
+
+
+def test_108_at_most_ten_names_are_noted(at_work, root, monkeypatch):
+    monkeypatch.setattr(history, "UNSAVED_LARGEST", 100)
+    for number in range(12):
+        (at_work / f"film{number:02}.mov").write_bytes(b"x" * 200)
+
+    assert run("ls") is None
+
+    [noted] = notes_of(root, "TooBig")
+    assert "12 files" in noted and "film09.mov" in noted and "film10.mov" not in noted
+
+
+def test_108_nested_histories_past_the_most_are_noted_by_name(at_work, root, monkeypatch):
+    monkeypatch.setattr(history, "UNSAVED_NESTED", 1)
+    for name in ("one", "two"):
+        (at_work / name).mkdir()
+        subprocess.run(["git", "-C", str(at_work / name), "init", "-q"], check=True, stdin=subprocess.DEVNULL)
+        (at_work / name / "x.txt").write_text(name, encoding="utf-8")
+
+    assert run("ls") is None
+
+    [noted] = notes_of(root, "TooManyNested")
+    assert "two" in noted
+
+
+def test_108_a_save_that_goes_on_asks_once_and_the_next_step_finds_it_and_does_not_ask(at_work, root, monkeypatch):
+    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+    monkeypatch.setattr(history, "UNSAVED_SECONDS", 0)
+
+    first = run("ls")
+
+    assert first["action"] == "approve" and actions.UNKEPT in first["message"]
+    place = guard._folder() / "unsaved" / "1"
+    for _ in range(300):
+        if not history.keeping(place):
+            break
+        __import__("time").sleep(0.1)
+    monkeypatch.setattr(history, "UNSAVED_SECONDS", 5)
+    assert run("ls", "t2") is None
+    assert shelf("draft.txt") == "never saved"
+
+
+def test_108_a_plain_delete_of_an_unsaved_file_in_a_nested_history_does_not_ask(at_work):
+    proj = at_work / "proj"
+    proj.mkdir()
+    subprocess.run(["git", "-C", str(proj), "init", "-q"], check=True, stdin=subprocess.DEVNULL)
+    (proj / "new.txt").write_text("never saved", encoding="utf-8")
+
+    assert run("rm proj/new.txt") is None
+    assert subprocess.run(["git", "-C", str(proj), "cat-file", "-e", f"{history.UNSAVED}:new.txt"],
+                          capture_output=True, stdin=subprocess.DEVNULL, check=False).returncode == 0

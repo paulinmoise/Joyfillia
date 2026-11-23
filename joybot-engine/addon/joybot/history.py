@@ -33,11 +33,13 @@ import json
 import os
 import re
 import signal
+import stat
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -473,25 +475,46 @@ UNSAVED = "refs/joyfillia/unsaved"
 was before one of an Agent's terminal steps, its parent the one before."""
 UNSAVED_LINE = "Kept by Joyfillia before an Agent's command"
 UNSAVED_SECONDS = 5
-"""Seconds of the clock one hidden save may take, every call to git together. When they run out first,
-the step is asked about (the guard)."""
+"""Seconds of the clock a step waits for its hidden save. When they run out first the save is not ended:
+it goes on in the background and the step is asked about (the guard); the next step finds it done."""
 UNSAVED_KEPT = 50
 """The newest hidden saves always kept."""
 UNSAVED_DAYS = 14
 """Of the older hidden saves, the newest of each day is kept for this many days."""
+UNSAVED_LARGEST = 50 * 1024 * 1024
+"""Bytes of the largest file a hidden save holds. A larger one is left out by name, counted: one film or
+disk image must not keep every other file waiting (review 093, re-check 2). Cost: a larger file deleted by a
+command cannot be brought back (debt, brief 108's report)."""
+UNSAVED_NESTED = 20
+"""The most nested histories (a sub-folder with its own `.git`) given a hidden save of their own in one step.
+The rest are named, not kept."""
+_NAMED = 10
+"""The most names of files left out that are given back, for the note."""
 _THIN_AT = 100
 """The chain is thinned when it is longer than this, so the work is done once in many steps."""
 _FIRST = 2000
 """When more files than this changed, the folders with the fewest changed files are kept first, in a call
-of their own, so a big new folder that runs out the time does not keep the others out."""
-_LAST_STEPS = 1.0
-"""Seconds of `UNSAVED_SECONDS` kept for writing the hidden save once its files are in."""
+of their own, and a hidden save is made of them at once, so a big new folder does not keep the others out."""
 _STALE = 60
-"""Seconds after which a lock on the hidden save's own index is left over, not another step's."""
+"""Seconds after which a hidden save's lock no longer touched was left by a program that ended."""
+_BEAT = 2
+"""Seconds between two touches of the lock while a hidden save goes on."""
+_LONGEST = 1800
+"""Seconds one call to git of a hidden save may take: it goes on after the step stopped waiting."""
+_HIDDEN_SAVE_SETTINGS = (
+    # A file whose line ends git would change is held as git keeps it, not refused whole (`core.safecrlf=true`
+    # makes `add` stop at the first such file, `--ignore-errors` or not).
+    "-c", "core.safecrlf=false",
+    # Git writes the check sum of the private index, so a damaged one is found (`_sound`); `feature.manyFiles`
+    # would leave it out.
+    "-c", "index.skipHash=false",
+    "-c", "advice.addEmbeddedRepo=false",
+)
 
 SECRETS = (".env", ".env.*", ".envrc", ".npmrc", ".netrc", ".pypirc", ".git-credentials", "*.pem", "*.key", "*.pfx",
            "*.p12", "*.ppk", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", "*.kdbx", "credentials*",
-           "creds*.json", "service-account*.json")
+           "creds*.json", "service-account*.json", "google-credentials*.json", "client_secret*.json", "*.jks",
+           "*.keystore")
 """Names of files that hold secrets, matched without regard to capitals at any depth. A hidden save, and
 the versions the wall keeps of a folder with no history (`versions.py`), never hold such a file: a copy
 would be one more place the secret lies. Cost: such a file deleted by a command cannot be brought back."""
@@ -502,12 +525,38 @@ class Unsaved:
     """What one hidden save did."""
 
     kept: str | None  # the hidden save that holds the folder now: made now, or the last when nothing changed
-    whole: bool       # every unsaved file is in it; False when time ran out first, or another step held it
+    whole: bool       # it finished, every file in it but those left out below; False: time ran out first
     left_out: int = 0  # files that hold secrets, not kept (`SECRETS`)
+    unread: int = 0    # files git could not read (shut, held open by another program), not kept
+    unread_names: tuple[str, ...] = ()   # of those, at most `_NAMED`, from the folder with /
+    too_big: int = 0   # files over `UNSAVED_LARGEST`, not kept
+    too_big_names: tuple[str, ...] = ()  # of those, at most `_NAMED`
+    nested: tuple[str, ...] = ()         # nested histories, each kept by a hidden save of its own
+    nested_left: tuple[str, ...] = ()    # nested histories past `UNSAVED_NESTED`, not kept
+    going_on: bool = False  # not whole: the save goes on in the background, one at a time per folder
 
 
-class _OutOfTime(Exception):
-    pass
+class NotRead(Exception):
+    """The wall left out files git could not read. Only its name, how many and which are noted."""
+
+
+class TooBig(Exception):
+    """The wall left out files over `UNSAVED_LARGEST`. Only its name, how many and which are noted."""
+
+
+class TooManyNested(Exception):
+    """The wall kept no hidden save of nested histories past `UNSAVED_NESTED`. Only its name and theirs are noted."""
+
+
+@dataclass
+class _Found:
+    """What the save of one history found, as it goes."""
+
+    kept: str | None = None
+    secrets: int = 0
+    unread: list[str] = field(default_factory=list)
+    too_big: list[str] = field(default_factory=list)
+    nested: list[str] = field(default_factory=list)  # names, from that history's folder, with /
 
 
 def holds_secrets(name: str) -> bool:
@@ -620,121 +669,344 @@ def keep_unsaved(folder: object, place: str | os.PathLike, *, now: datetime | No
     """Keep the folder as it is, unsaved work included, in a hidden save (`UNSAVED`), before an Agent's
     terminal step: git's own `add -A` into an index of Joyfillia's own in `place` (the data folder, never
     the folder's own index), `write-tree`, then a commit whose parent is the last hidden save. Git's record
-    of sizes and times makes an unchanged file cost nothing. Left out: what git ignores, as from Save, and
-    files that hold secrets (`SECRETS`), counted. A rule to ignore that is not in the folder's last save
-    hides nothing: what only such rules hide is added all the same. At most `UNSAVED_SECONDS` in all.
+    of sizes and times makes an unchanged file cost nothing. Left out: what git ignores, as from Save; files
+    that hold secrets (`SECRETS`), larger than `UNSAVED_LARGEST`, or that git cannot read, counted. A rule to
+    ignore that is not in the folder's last save hides nothing: what only such rules hide is added all the same.
+    Each nested history under the folder gets a hidden save of its own, by the same call (`UNSAVED_NESTED`).
+
+    The step waits at most `UNSAVED_SECONDS`. A save that takes longer is not ended: it goes on in the
+    background, one at a time per folder (a lock in `place`), and the answer says so (`going_on`); the next
+    step waits for it within its own time and then makes its own, which is quick. Only a save begun in this
+    call is whole for it.
 
     None when the folder has no history kept by itself, or one this module will not use: the versions
     cover it (`versions.keep_unsaved`). Raises ValueError when git fails."""
     deadline = time.monotonic() + UNSAVED_SECONDS
     whole = _folder(folder)
     place = os.fspath(place)
-
-    def git(*args: str, reserve: float = 0.0, **more):
-        remaining = deadline - reserve - time.monotonic()
-        if remaining <= 0:
-            raise _OutOfTime
-        try:
-            return _run(whole, *args, timeout=remaining, ending=1, **more)
-        except ValueError:
-            if time.monotonic() >= deadline - reserve:
-                raise _OutOfTime from None
-            raise
-
-    try:
-        if not _kept(whole, timeout=max(deadline - time.monotonic(), 0.001)):
-            return None
-    except ValueError:
+    os.makedirs(place, exist_ok=True)
+    while not _take(place):
         if time.monotonic() >= deadline:
-            return Unsaved(None, False)
+            return Unsaved(_tip(whole), False, going_on=True)  # another step's save goes on
+        time.sleep(0.05)
+    box: dict = {}
+    going = threading.Thread(target=_in_background, args=(whole, place, now, box), daemon=True,
+                             name="joyfillia-hidden-save")
+    going.start()
+    going.join(max(deadline - time.monotonic(), 0))
+    if going.is_alive():
+        return Unsaved(_tip(whole), False, going_on=True)
+    if "error" in box:
+        raise box["error"]
+    return box.get("done")
+
+
+def keeping(place: str | os.PathLike) -> bool:
+    """Whether a hidden save of the folder whose private place this is goes on now."""
+    try:
+        return time.time() - os.path.getmtime(os.path.join(os.fspath(place), "busy")) < _STALE
+    except OSError:
+        return False
+
+
+def _take(place: str) -> bool:
+    """Take the lock of one folder's hidden save. A lock nobody touched for `_STALE` seconds was left by a
+    program that ended, and is taken over."""
+    busy = os.path.join(place, "busy")
+    for _ in range(2):
+        try:
+            made = os.open(busy, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(busy) < _STALE:
+                    return False
+                os.remove(busy)
+            except OSError:
+                pass
+            continue
+        os.close(made)
+        return True
+    return False
+
+
+def _tip(whole: str) -> str | None:
+    """The last hidden save, or None when it cannot be read at once."""
+    try:
+        return _text(_run(whole, "rev-parse", "--verify", "-q", f"{UNSAVED}^{{commit}}", check=False, timeout=2,
+                          ending=1)).strip() or None
+    except ValueError:
         return None
+
+
+def _in_background(whole: str, place: str, now: datetime | None, box: dict) -> None:
+    """The save, holding the lock and touching it while it goes on; nobody may be waiting for it any more."""
+    busy = os.path.join(place, "busy")
+    stop = threading.Event()
+
+    def beat() -> None:
+        while not stop.wait(_BEAT):
+            try:
+                os.utime(busy)
+            except OSError:
+                pass
+
+    beating = threading.Thread(target=beat, daemon=True, name="joyfillia-hidden-save-lock")
+    beating.start()
+    try:
+        try:
+            kept = _kept(whole)
+        except ValueError:
+            kept = False  # a history this module will not use: the versions cover it
+        if kept:
+            box["done"] = _keep_all(whole, place, now)
+    except BaseException as error:  # handed to the step if it still waits; else the next step tries again
+        box["error"] = error
+    finally:
+        stop.set()
+        try:
+            os.remove(busy)
+        except OSError:
+            pass
+
+
+def _keep_all(whole: str, place: str, now: datetime | None) -> Unsaved:
+    """The folder's hidden save, then one for each nested history, breadth first, at most `UNSAVED_NESTED`.
+    A nested history that cannot be kept is counted as a file not read: the folder's own save holds."""
+    found = _keep_one(whole, place, now)
+    unread, too_big, secrets = list(found.unread), list(found.too_big), found.secrets
+    waiting = [(name, os.path.join(whole, *name.split("/"))) for name in sorted(found.nested)]
+    held: list[str] = []
+    left: list[str] = []
+    while waiting:
+        name, inner = waiting.pop(0)
+        if len(held) >= UNSAVED_NESTED:
+            left.append(name)
+            continue
+        try:
+            if not _kept(inner):
+                raise ValueError(_TRY_AGAIN)
+            own = _keep_one(inner, os.path.join(place, "nested", hashlib.sha256(name.encode("utf-8", "surrogateescape"))
+                                                .hexdigest()[:24]), now)
+        except (ValueError, OSError):
+            unread.append(name + "/")
+            continue
+        held.append(name)
+        unread += [f"{name}/{inner_name}" for inner_name in own.unread]
+        too_big += [f"{name}/{inner_name}" for inner_name in own.too_big]
+        secrets += own.secrets
+        waiting += [(f"{name}/{inner_name}", os.path.join(inner, *inner_name.split("/")))
+                    for inner_name in sorted(own.nested)]
+    return Unsaved(found.kept, True, secrets, len(unread), tuple(unread[:_NAMED]), len(too_big),
+                   tuple(too_big[:_NAMED]), tuple(held), tuple(left))
+
+
+def _sound(index: str) -> bool:
+    """Whether the private index is whole: git's own check sum at its end matches. Git does not check it
+    when it reads, so a cut file would be read as a shorter folder."""
+    try:
+        with open(index, "rb") as opened:
+            data = opened.read()
+    except OSError:
+        return False
+    if len(data) < 32 or data[:4] != b"DIRC" or int.from_bytes(data[4:8], "big") not in (2, 3, 4):
+        return False
+    return (hashlib.sha1(data[:-20]).digest() == data[-20:]  # noqa: S324 - git's own check sum, not a secret
+            or (len(data) >= 44 and hashlib.sha256(data[:-32]).digest() == data[-32:]))
+
+
+def _set_aside(index: str) -> None:
+    os.replace(index, index + ".damaged")
+
+
+def _keep_one(whole: str, place: str, now: datetime | None) -> _Found:
+    """The hidden save of one history (`keep_unsaved`). A private index git cannot read is set aside and made
+    again from the last hidden save, once."""
     os.makedirs(place, exist_ok=True)
     index = os.path.join(place, "index")
     if os.path.exists(index + ".lock"):
-        if time.time() - os.path.getmtime(index + ".lock") < _STALE:
-            return Unsaved(None, False)  # another step is keeping this folder right now
-        os.remove(index + ".lock")
+        os.remove(index + ".lock")  # this lock is held, so it was left by a git that was ended
+    if os.path.exists(index) and not _sound(index):
+        _set_aside(index)
+        return _keep_once(whole, place, index, now)
+    try:
+        return _keep_once(whole, place, index, now)
+    except ValueError:
+        if not os.path.exists(index) or _run(whole, "ls-files", "-z", "--", ".", index=index, check=False,
+                                             timeout=_QUICK).returncode == 0:
+            raise
+    _set_aside(index)
+    return _keep_once(whole, place, index, now)
+
+
+def _keep_once(whole: str, place: str, index: str, now: datetime | None) -> _Found:
+    found = _Found()
+
+    def git(*args: str, **more):
+        return _run(whole, *_HIDDEN_SAVE_SETTINGS, *args, timeout=_LONGEST, **more)
+
+    def add(names: Iterable[str]) -> None:
+        """Put these names, each one git itself listed, into the private index as they are now (`update-index
+        --add --remove`: what the rules of the moment would ignore is added all the same, a saved file in a
+        folder a new rule hides; and one call costs in step with the names, where `add` with as many names
+        would cost their square). Left out and counted: a file over `UNSAVED_LARGEST`, one that cannot be
+        read (shut, or held open by another program). `x/` is a nested history git does not walk into."""
+        given: list[str] = []
+        folders: set[str] = set()
+        for name in names:
+            path = os.path.join(whole, *name.rstrip("/").split("/"))
+            if name.endswith("/"):
+                found.nested.append(name.rstrip("/"))
+                folders.add(name.rstrip("/"))
+                given.append(name.rstrip("/"))  # its last save, as git keeps a nested history; none if it has none
+                continue
+            try:
+                status = os.lstat(path)
+            except OSError:
+                given.append(name)  # gone: taken away from the index
+                continue
+            if stat.S_ISREG(status.st_mode):
+                if status.st_size > UNSAVED_LARGEST:
+                    if name not in found.too_big:
+                        found.too_big.append(name)
+                    continue
+                try:
+                    with open(path, "rb"):
+                        pass
+                except OSError:
+                    if name not in found.unread:
+                        found.unread.append(name)
+                    continue
+            given.append(name)
+        tries = len(folders) + 10
+        while given:
+            done = git("update-index", "--add", "--remove", "-z", "--stdin", index=index, feed=_nul(given), check=False)
+            if done.returncode == 0:
+                return
+            failed = re.findall(r"^fatal: Unable to process path (.*)$", done.stderr.decode("utf-8", "surrogateescape"),
+                                re.M)
+            tries -= 1
+            if not failed or failed[0] not in given or tries < 0:
+                raise ValueError(_TRY_AGAIN)  # not one file it could not take: the save as a whole failed
+            given.remove(failed[0])
+            if failed[0] not in folders and failed[0] not in found.unread:
+                found.unread.append(failed[0])  # shut or taken between the look and git's own
+
     state = _state(place)
     if state.get("folder") != whole:
         state = {"folder": whole}
         for name in ("index", "rules"):
             if os.path.exists(os.path.join(place, name)):
                 os.remove(os.path.join(place, name))
-    last = head = None
-    complete, left_out, kept = False, 0, None
-    try:
-        last = _text(git("rev-parse", "--verify", "-q", f"{UNSAVED}^{{commit}}", check=False)).strip() or None
-        head = _text(git("rev-parse", "--verify", "-q", "HEAD^{commit}", check=False)).strip() or None
-        adding = _LAST_STEPS
-        if not os.path.exists(index) and (last or head):
-            git("read-tree", f"{last or head}^{{tree}}", index=index, reserve=adding)
-        if head and state.get("head") != head:
-            # A file saved on purpose although git ignores it is followed, as the folder's own index follows it.
-            missing = set(_names(git("ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD", reserve=adding)))
-            missing -= set(_names(git("ls-files", "-z", index=index, reserve=adding)))
-            missing = {name for name in missing if not holds_secrets(name) and os.path.lexists(os.path.join(whole, name))}
-            if missing:
-                git("add", "-A", "-f", "--pathspec-from-file=-", "--pathspec-file-nul", index=index,
-                    feed=_nul(sorted(missing)), reserve=adding)
-        secrets = set(_names(git("ls-files", "-z", "-o", "-m", "--exclude-standard", "--", *_secret_patterns(""),
-                                 index=index, patterns=True, reserve=adding)))
-        left_out = len(secrets)
-        changed = _names(git("ls-files", "-z", "-o", "-m", "--exclude-standard", "--", ".",
-                             *_secret_patterns("exclude,"), index=index, patterns=True, reserve=adding))
-        if len(changed) > _FIRST:
-            git("add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul", index=index,
-                feed=_nul(_first_files(changed)), reserve=adding)
-        git("add", "-A", "--", ".", *_secret_patterns("exclude,"), index=index, patterns=True, reserve=adding)
-        baseline = head or last
-        if baseline:
-            exclude = os.path.join(whole, _text(git("rev-parse", "--git-path", "info/exclude", reserve=adding)).strip())
-            try:
-                with open(exclude, "rb") as opened:
-                    excluded = opened.read(1 << 20).decode("utf-8", "replace")
-            except OSError:
-                excluded = ""
-            if state.get("head") == head and isinstance(state.get("exclude"), str):
-                excluded = state["exclude"]  # as it was when the folder was last saved, or first seen after
-            state["exclude"] = excluded
-            trusted = _global_rules(git)
-            made_of = hashlib.sha256("\0".join((baseline, excluded, trusted)).encode("utf-8", "replace")).hexdigest()
-            if state.get("rules") != made_of or not os.path.exists(os.path.join(place, "rules")):
-                _write(place, "rules", "\n".join([trusted, excluded, *_saved_rules(git, baseline), ""]))
-                state["rules"] = made_of
-            by_saved_rules = f"--exclude-from={os.path.join(place, 'rules')}"
-            secrets |= set(_names(git("ls-files", "-z", "-o", "-m", by_saved_rules, "--", *_secret_patterns(""),
-                                      index=index, patterns=True, reserve=adding)))
-            left_out = len(secrets)
-            hidden = _names(git("ls-files", "-z", "-o", by_saved_rules, "--", ".", *_secret_patterns("exclude,"),
-                                index=index, patterns=True, reserve=adding))
-            if hidden:
-                git("add", "-A", "-f", "--pathspec-from-file=-", "--pathspec-file-nul", index=index,
-                    feed=_nul(hidden), reserve=adding)
-        complete = True
-    except _OutOfTime:
-        if os.path.exists(index + ".lock"):
-            os.remove(index + ".lock")  # left by the call that was ended
-    try:
-        if not os.path.exists(index):
-            return Unsaved(last, False, left_out)
-        tree = _text(git("write-tree", index=index)).strip()
-        if last and _text(git("rev-parse", f"{last}^{{tree}}")).strip() == tree:
-            kept = last
-        else:
-            dated = None if now is None else f"@{int(now.timestamp())} +0000"
-            kept = _text(git("-c", f"user.name={_NAME}", "-c", f"user.email={_EMAIL}", "commit-tree", tree,
-                             *(["-p", last] if last else []), "-m", UNSAVED_LINE, dated=dated)).strip()
-            git("update-ref", UNSAVED, kept, last or "")
-    except _OutOfTime:
-        return Unsaved(last, False, left_out)
-    if complete:
-        state["head"] = head
-        _write(place, "state.json", json.dumps(state))
+    last = _text(git("rev-parse", "--verify", "-q", f"{UNSAVED}^{{commit}}", check=False)).strip() or None
+    head = _text(git("rev-parse", "--verify", "-q", "HEAD^{commit}", check=False)).strip() or None
+    if not os.path.exists(index) and (last or head):
+        git("read-tree", f"{last or head}^{{tree}}", index=index)
+    if head and state.get("head") != head:
+        # A file saved on purpose although git ignores it is followed, as the folder's own index follows it.
+        missing = set(_names(git("ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD")))
+        missing -= set(_names(git("ls-files", "-z", index=index)))
+        add(sorted(name for name in missing if not holds_secrets(name) and os.path.lexists(os.path.join(whole, name))))
+    secrets = set(_names(git("ls-files", "-z", "-o", "-m", "--exclude-standard", "--", *_secret_patterns(""),
+                             index=index, patterns=True)))
+    listed = git("ls-files", "-z", "-o", "-m", "--exclude-standard", "--", ".", *_secret_patterns("exclude,"),
+                 index=index, patterns=True)
+    found.unread += re.findall(r"^warning: could not open directory '(.*)': ", listed.stderr.decode(
+        "utf-8", "surrogateescape"), re.M)  # a folder nobody may read: what is in it cannot be listed
+    changed = _names(listed)
+    if len(changed) > _FIRST:
+        first = _first_files(changed)
+        add(first)
+        last = found.kept = _commit(git, index, last, now)  # held at once, while the rest goes on
+        chosen = set(first)
+        changed = [name for name in changed if name not in chosen]
+    add(changed)
+    baseline = head or last
+    if baseline:
+        exclude = os.path.join(whole, _text(git("rev-parse", "--git-path", "info/exclude")).strip())
         try:
-            _thin(git, now or datetime.now(UTC))
-        except (_OutOfTime, ValueError):
-            pass  # thinned at a later step
-    return Unsaved(kept, complete, left_out)
+            with open(exclude, "rb") as opened:
+                excluded = opened.read(1 << 20).decode("utf-8", "replace")
+        except OSError:
+            excluded = ""
+        if state.get("head") == head and isinstance(state.get("exclude"), str):
+            excluded = state["exclude"]  # as it was when the folder was last saved, or first seen after
+        state["exclude"] = excluded
+        trusted = _global_rules(git)
+        made_of = hashlib.sha256("\0".join((baseline, excluded, trusted)).encode("utf-8", "replace")).hexdigest()
+        if state.get("rules") != made_of or not os.path.exists(os.path.join(place, "rules")):
+            _write(place, "rules", "\n".join([trusted, excluded, *_saved_rules(git, baseline), ""]))
+            state["rules"] = made_of
+        by_saved_rules = f"--exclude-from={os.path.join(place, 'rules')}"
+        secrets |= set(_names(git("ls-files", "-z", "-o", "-m", by_saved_rules, "--", *_secret_patterns(""),
+                                  index=index, patterns=True)))
+        add(_names(git("ls-files", "-z", "-o", by_saved_rules, "--", ".", *_secret_patterns("exclude,"),
+                       index=index, patterns=True)))
+    found.secrets = len(secrets)
+    found.kept = _commit(git, index, last, now)
+    tree = _text(git("rev-parse", f"{found.kept}^{{tree}}")).strip()
+    if state.get("tree") != tree or not isinstance(state.get("gitlinks"), list):
+        state["gitlinks"] = [entry.partition("\t")[2] for entry in _text(git("ls-files", "-s", "-z", index=index))
+                             .split("\0") if entry.startswith("160000 ")]
+        state["tree"] = tree
+    common: list[str] = []
+    kinds = {name: _nested_kind(whole, name, git, common) for name in dict.fromkeys(state["gitlinks"] + found.nested)}
+    found.nested = [name for name, kind in kinds.items() if kind == "own"]
+    found.unread += [f"{name}/" for name, kind in kinds.items() if kind == "elsewhere"]  # its history is not here
+    state["head"] = head
+    _write(place, "state.json", json.dumps(state))
+    try:
+        _thin(git, now or datetime.now(UTC))
+    except ValueError:
+        pass  # thinned at a later step
+    return found
+
+
+def _commit(git, index: str, last: str | None, now: datetime | None) -> str:
+    """A hidden save of what the private index holds now, after `last`; `last` itself when nothing changed."""
+    tree = _text(git("write-tree", index=index)).strip()
+    if last and _text(git("rev-parse", f"{last}^{{tree}}")).strip() == tree:
+        return last
+    dated = None if now is None else f"@{int(now.timestamp())} +0000"
+    kept = _text(git("-c", f"user.name={_NAME}", "-c", f"user.email={_EMAIL}", "commit-tree", tree,
+                     *(["-p", last] if last else []), "-m", UNSAVED_LINE, dated=dated)).strip()
+    git("update-ref", UNSAVED, kept, last or "")
+    return kept
+
+
+def _nested_history(whole: str, name: str, git, common: list[str] | None = None) -> bool:
+    """Whether the sub-folder `name` holds a history of its own that may be given a hidden save
+    (`_nested_kind` is "own")."""
+    return _nested_kind(whole, name, git, common) == "own"
+
+
+def _nested_kind(whole: str, name: str, git, common: list[str] | None = None) -> str:
+    """What the `.git` of the sub-folder `name` is: "own", a history of its own inside the folder (a folder,
+    or a file that points inside the folder, as a submodule's does); "copy", a worktree of the folder's own
+    history (it shares the hidden save's name, and is a copy, never walled: the guard); "elsewhere", a file
+    that points outside the folder, where Joyfillia writes nothing; "" when there is none. `common`: where
+    the folder's own history lives, once asked."""
+    marker = os.path.join(whole, *name.split("/"), ".git")
+    if os.path.isdir(marker) and not os.path.islink(marker):
+        return "own"
+    if not os.path.isfile(marker) or os.path.islink(marker):
+        return "elsewhere" if os.path.lexists(marker) else ""
+    try:
+        with open(marker, encoding="utf-8", errors="replace") as opened:
+            pointed = opened.read(4096).strip().removeprefix("gitdir:").strip()
+    except OSError:
+        return "elsewhere"
+    target = os.path.realpath(os.path.join(os.path.dirname(marker), pointed))
+    common = [] if common is None else common
+    if not common:
+        common.append(os.path.realpath(os.path.join(whole, _text(git("rev-parse", "--git-common-dir")).strip())))
+    if _within(target, os.path.join(common[0], "worktrees")):
+        return "copy"
+    return "own" if _within(target, os.path.realpath(whole)) else "elsewhere"
+
+
+def _within(path: str, folder: str) -> bool:
+    path, folder = os.path.normcase(path), os.path.normcase(folder.rstrip("\\/"))
+    return path == folder or path.startswith(folder + os.sep)
 
 
 def _thin(git, now: datetime) -> None:
@@ -826,15 +1098,53 @@ def _holds(folder: str, files: list[tuple[str, str]], saved: str) -> set[str]:
     return found
 
 
+def _innermost(whole: str, name: str) -> tuple[str, str]:
+    """The history a file of the folder belongs to, and its name there: the innermost nested history in a
+    folder above it (`_nested_history`), reached without a link that leads outside; else the folder's own."""
+    parts = name.split("/")
+    common: list[str] = []
+
+    def git(*args: str):
+        return _run(whole, *args)
+
+    for cut in range(len(parts) - 1, 0, -1):
+        inner = "/".join(parts[:cut])
+        try:
+            if (os.path.lexists(os.path.join(whole, *parts[:cut], ".git")) and not leads_outside(whole, inner)
+                    and _nested_history(whole, inner, git, common)):
+                return os.path.join(whole, *parts[:cut]), "/".join(parts[cut:])
+        except (OSError, ValueError):
+            continue
+    return whole, name
+
+
+def _by_history(folder: str, files: list[tuple[str, str]], saved: str) -> set[str]:
+    """`_holds`, each file asked of the history it belongs to (`_innermost`)."""
+    try:
+        whole = _folder(folder)
+    except Exception:
+        return set()
+    groups: dict[str, list[tuple[str, str, str]]] = {}
+    for name, path in files:
+        inner, there = _innermost(whole, name.replace("\\", "/"))
+        groups.setdefault(inner, []).append((name, there, path))
+    found: set[str] = set()
+    for inner, members in groups.items():
+        held = _holds(inner, [(there, path) for _, there, path in members], saved)
+        found |= {name for name, there, _ in members if there in held}
+    return found
+
+
 def saved_holds(folder: str, files: list[tuple[str, str]]) -> set[str]:
-    """Of (name from the folder with /, whole path), those whose file is in the last save, unchanged."""
-    return _holds(folder, files, "HEAD")
+    """Of (name from the folder with /, whole path), those whose file is in the last save, unchanged; a file
+    in a nested history, in that one's last save."""
+    return _by_history(folder, files, "HEAD")
 
 
 def unsaved_holds(folder: str, files: list[tuple[str, str]]) -> set[str]:
     """Of (name from the folder with /, whole path), those whose file is in the last hidden save
-    (`keep_unsaved`) with exactly the bytes it has now."""
-    return _holds(folder, files, UNSAVED)
+    (`keep_unsaved`) with exactly the bytes it has now; a file in a nested history, in that one's own."""
+    return _by_history(folder, files, UNSAVED)
 
 
 def bring_back_unsaved(folder: object, path: object) -> dict:
@@ -846,6 +1156,10 @@ def bring_back_unsaved(folder: object, path: object) -> dict:
     if (not name or os.path.isabs(name) or re.match(r"^[A-Za-z]:", name) or any(part in ("", ".", "..") for part in parts)
             or any(ord(letter) < 32 for letter in name)):
         raise LookupError("The last hidden save does not hold that file.")
+    inner, there = _innermost(whole, name)
+    if inner != whole:
+        bring_back_unsaved(inner, there)  # a file of a nested history comes back from that one's own
+        return {"brought_back": name}
     if _run(whole, "rev-parse", "--verify", "-q", f"{UNSAVED}^{{commit}}", check=False).returncode:
         raise LookupError("The last hidden save does not hold that file.")
     found = _text(_run(whole, "cat-file", "--batch-check", feed=f"{UNSAVED}:{name}\n".encode("utf-8", "surrogateescape")))
