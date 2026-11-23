@@ -99,6 +99,28 @@ None of the failures is mine.
 
 **Two questions.** Today: installs and deletes that cannot be undone ask, and spending is ready for apps and the browser. Next change: easier. A phase adds one line to `RULES` and builds its card in `actions`, without reading the guard.
 
+**After the review (066).** Every fix is in `actions.py`, each test first and seen failing (50 failed before the fixes). A delete whose targets cannot be told exactly is now unknown and asks.
+- 1, pipelines: a deleter after `|`, `xargs`, `find -delete`/`-exec`, also inside `bash -c`. Tests: `test_review_1_a_delete_fed_by_a_pipeline_asks` (8 forms), `test_review_1_a_pipe_elsewhere_in_the_line_does_not_make_a_plain_delete_unknown`, guard `test_review_1_a_listing_piped_into_remove_item_asks`.
+- 2, braces: `{a,b}` and `{1..3}` ask; a comma names the whole word and each part. Tests: `test_review_2_brace_expansion_asks`, `test_review_2_a_comma_names_the_whole_word_and_each_part`.
+- 3, uncertain folder: after `cd -`, `popd`/`Pop-Location`, a `cd` in parentheses or one that cannot be read, a relative delete is unknown. Test: `test_review_3_…` (5 forms).
+- 4, a name made earlier: after a program that makes, moves or changes names, or a redirect into a file, a later delete in the line is unknown. Test: `test_review_4_…` (5 forms).
+- 5, the index: "unchanged" is the file's own bytes, hashed as git hashes a blob (also with CRLF read as LF), against its blob in `HEAD`. `git status` is no longer read. `update-index --skip-worktree`/`--assume-unchanged` raises a card, the fallback included. Tests: `test_review_5_unchanged_is_read_from_the_file_itself…`, `…windows_line_endings…`, `test_review_5_marking_a_file…` (actions and guard), `…other_index_commands_are_not_held`, `…at_a_glance…`.
+- 6, the web: a fetch in a line that runs a shell, `iex`, `<(…)` or an interpreter reading its script from stdin is an install. Tests: `test_review_6_…` (10 forms; 3 reading forms are not installs).
+- 7: `skill_manage` edit and patch, `git clean`, `robocopy /MIR`/`/PURGE` and `rsync --delete` are seen. Tests: `test_review_7_…` (three). **One test changed:** `git clean -fd` left the list in `test_other_commands_delete_nothing_that_is_seen` (my own, from this brief), because your instruction makes it a delete. Nothing else in that test changed.
+- 8: control and direction characters show as `?`. A count line is always there ("All N files are listed." or "and N more not listed"). A pattern past `MOST_MATCHES` asks. Tests: `test_review_8_…` (three). The mutation gaps are covered by `test_review_mutation_a_workers_copy_outside_worktrees_never_asks` and the guard's `test_review_mutation_with_books_that_will_not_open_a_delete_still_asks`.
+
+Checks after the fixes:
+- Plan's four files: `412 passed, 2 skipped`. Ruff: all checks passed.
+- Whole suite: `16 failed, 2728 passed, 45 skipped`. The 8 known path, link and junction failures are as on main.
+- The rest are in `test_history_copies.py`, `test_team_api.py` and `test_history_online.py`. These swing from run to run: `test_history_online` alone gave mine 2, then 1, and main 1. None of those three files runs `actions.py`.
+
+Left as debt:
+- (a) 8's installs not read: `npm i -gf`, `.exe` installers, `dpkg -i`, `code --install-extension`. They are not on your list.
+- (b) A script downloaded and then run by an interpreter from a file (`curl -o i.py … && python3 i.py`): it cannot be told from a local script without knowing the file's origin.
+- (c) The `update-index` card is of kind "delete" (tag "Deleting files"): the plan fixes four kinds.
+- (d) "Made earlier" is broad: `git add . && rm x` asks. The cost is more cards.
+- (e) Every file a delete names is hashed in the hook, and up to 16 MB of a text file is held in memory.
+
 **Surprising.** The commit hook needs `just` and ruff 0.15.22: `./activate` and `uvx` provide them. No hook was bypassed. The skills `tdd` and `agent-skills:security-and-hardening` are not installed in this sandbox, so I followed the brief and CLAUDE.md's security bar directly.
 
 ## Verification
