@@ -370,6 +370,8 @@ Ruling (made for the Owner, 23 November 2026): four things in those designs stay
 
 Ruling (made for the Owner, 23 November 2026): each tier 3 design (stages 5, 6, 7) gets a second reading by a different model (briefs 049 to 051, Fable 5.2 in the cloud), and the day-one phases start beside that reading, not after it; its findings go to the builders the hour they arrive. This changes this morning's line that nothing of a tier 3 design is built before its second reading. Why: the day-one phases are the walls themselves (the box, the shelf, the guard's rules), each still reviewed by a different model before it merges, and waiting costs every builder an hour. This is a shortcut and is recorded as debt: the orchestrator owns it, and it is closed when the three readings are answered. Cost if wrong: a builder redoes part of a day-one phase after a finding.
 
+Ruling (made for the Owner, 23 November 2026): the drawings JF-13 (the Brain as notes), JF-14 (the Brain as a map), JF-15 (the Library) and JF-16 (a guided Session before it starts) are recorded in `design/screens/` (brief 042), made by duplicating JF-06 and JF-07 and changing the middle; no approved drawing was changed. Under the Owner's ruling of this day their screens may be built; he sees them at the end of the stage. Small departures to make things fit: these two places have no tool buttons in the bar, and on JF-16 the steps take the place of the ways to start. Cost if wrong: a screen is redrawn and its build follows.
+
 ## Open
 
 - Whether an Agent pressed inside a Workspace opens its Session in that Workspace's folder, whether the bar names the folder a chat works in, and whether every Agent of a Workspace is told its folder. Recommended to the Owner on 20 November 2026; waits for his yes.

@@ -49,7 +49,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 040 | [A Session on its own copy, and a Mission from Home (stage 3, phase 8)](briefs/040-a-session-on-its-own-copy-and-a-mission-from-home.md) | Opus 5.5, high | local, own worktree | thr_kfu6hijcbr | running | six checks in the brief, the real app | 23 November 2026: approach approved | |
 | 041 | [The engine's name never shows in a Session](briefs/041-no-engine-name-in-a-session.md) | Sonnet 5.5, high | local, own worktree | thr_yxh67avv2f | running | three checks in the brief; the real app by the orchestrator | 23 November 2026: approach approved | |
 
-| 042 | [The four drawings of stage 4 (JF-13 to JF-16)](briefs/042-drawings-for-stage-4.md) | Opus 5.5, medium | local, own worktree, the design file | thr_tfj4rdryk4 | merged | three checks in the brief; the orchestrator looks at each picture | 23 November 2026: four pictures at 2880 x 1800 by its report; JF-13 and JF-15 looked at by the orchestrator beside the design, every part there; JF-14 and JF-16 not yet looked at | `fc98436804` |
+| 042 | [The four drawings of stage 4 (JF-13 to JF-16)](briefs/042-drawings-for-stage-4.md) | Opus 5.5, medium | local, own worktree, the design file | thr_tfj4rdryk4 | merged | three checks in the brief; the orchestrator looks at each picture | 23 November 2026: four pictures at 2880 x 1800 by its report; all four looked at by the orchestrator beside the design, every part there; the other states the design names (an empty map, nothing waiting, an empty search) are not drawn | `fc98436804` |
 | 043 | [Notes from the store (stage 4, phase 1)](briefs/043-stage-4-notes-from-the-store.md) | Opus 5.5, medium | local, own worktree | thr_faypmecv33 | running | three checks in the brief; the real app by the orchestrator | | |
 | 044 | [The nightly tidy-up, its rules (stage 4, phase 5a)](briefs/044-stage-4-tidy-up-rules.md) | Opus 5.5, high | local, own worktree | thr_49vhtbpbb8 | running | three checks in the brief | | |
 | 045 | [Saved prompts (stage 4, phase 9)](briefs/045-stage-4-saved-prompts.md) | Sonnet 5.5, high | local, own worktree | thr_vs88grh8vm | running | three checks in the brief; the real app by the orchestrator | | |
@@ -68,8 +68,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 054 | [Stage 6's design and plan, corrected](briefs/054-stage-6-design-corrected.md) | Opus 5.5, high | cloud | thr_e54g9ry5ea | running | four checks in the brief; the orchestrator reads the changes | | |
 | 055 | [Stage 7's and 8's designs and plans, corrected](briefs/055-stage-7-design-corrected.md) | Opus 5.5, high | cloud | thr_kfnhjks4nx | running | four checks in the brief; the orchestrator reads the changes | | |
 
-| 056 | [The website, as files (stage 7, phase 15)](briefs/056-stage-7-the-website-as-files.md) | Opus 5.5, medium | cloud | | briefed | three checks in the brief; the orchestrator reads every page | | |
-| 057 | [The Inbox's record (stage 5, phase 5)](briefs/057-stage-5-the-inbox-record.md) | Sonnet 5.5, high | cloud (the first add-on job there) | | briefed | two checks in the brief, run again here on Windows | | |
+| 056 | [The website, as files (stage 7, phase 15)](briefs/056-stage-7-the-website-as-files.md) | Opus 5.5, medium | cloud | thr_esty7pr8hu | running | three checks in the brief; the orchestrator reads every page | | |
+| 057 | [The Inbox's record (stage 5, phase 5)](briefs/057-stage-5-the-inbox-record.md) | Sonnet 5.5, high | cloud (the first add-on job there) | thr_5j3rm77jfc | running | two checks in the brief, run again here on Windows | | |
 
 ## Scheduled jobs
 
