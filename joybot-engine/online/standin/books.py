@@ -245,7 +245,7 @@ def charges_for(db, account_id: int, request_ids: list[str]) -> list[dict]:
 
 def forget_account(db, account_id: int) -> None:
     for table in ("credit_buckets", "reservations", "charges"):
-        db.execute(f"DELETE FROM {table} WHERE account_id = ?", (account_id,))  # noqa: S608 - fixed names
+        db.execute(f"DELETE FROM {table} WHERE account_id = ?", (account_id,))
     # The computer's claim stays, without the account: a new account on it gets no second starter.
     db.execute("UPDATE starter_claims SET account_id = 0 WHERE account_id = ?", (account_id,))
     db.execute("UPDATE payment_events SET account_id = NULL WHERE account_id = ?", (account_id,))

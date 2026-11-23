@@ -122,7 +122,7 @@ class StandInHarness:
         try:
             out = []
             for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'"):
-                for row in db.execute(f'SELECT * FROM "{table}"'):  # noqa: S608 - names from the database itself
+                for row in db.execute(f'SELECT * FROM "{table}"'):
                     for value in row:
                         if isinstance(value, bytes):
                             out.append(value.decode("latin-1"))
@@ -184,7 +184,7 @@ class Service:
 
 
 def _start_standin(folder: Path):
-    proc = subprocess.Popen(  # noqa: S603 - our own file, with the interpreter running the tests
+    proc = subprocess.Popen(
         [sys.executable, str(STANDIN), "--data", str(folder)],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         env={k: v for k, v in os.environ.items() if k in ("PATH", "SYSTEMROOT", "PYTHONPATH", "TEMP", "TMP")},
@@ -233,7 +233,7 @@ def service(tmp_path: Path):
 def contract_fields() -> dict:
     """The fields of each call, from the written contract's machine-readable block."""
     text = CONTRACT.read_text(encoding="utf-8")
-    block = re.search(r"<!-- fields:start -->\s*```json\n(.*?)\n```\s*<!-- fields:end -->", text, re.S)
+    block = re.search(r"<!-- fields:start -->\s*```json\n(.*?)\n```\s*<!-- fields:end -->", text, re.DOTALL)
     assert block, "v1.md has no fields block"
     return json.loads(block.group(1))
 

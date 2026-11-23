@@ -42,7 +42,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import books  # noqa: E402  (the stand-in's own file, beside this one)
+import books
 
 HOST = "127.0.0.1"
 
@@ -285,7 +285,7 @@ class Signer:
             raw = base64.b64decode(signed["payload"], validate=True)
             key.public_key().verify(base64.b64decode(signed["signature"], validate=True), raw)
             payload = json.loads(raw)
-        except Exception:  # noqa: BLE001 - any failure is "not ours"
+        except Exception:
             return None
         if payload.get("purpose") != purpose or payload.get("key_id") != key_id:
             return None
@@ -1172,14 +1172,14 @@ def store_items(s: Service, req) -> dict:
     q = (req.query.get("q", [""])[0] or "")[:100].lower()
     kind = req.query.get("kind", [""])[0]
     with s.tx() as db:
-        rows = db.execute(f"SELECT {_ITEM_COLS} FROM store_items WHERE status = 'in' ORDER BY decided_at").fetchall()  # noqa: S608
+        rows = db.execute(f"SELECT {_ITEM_COLS} FROM store_items WHERE status = 'in' ORDER BY decided_at").fetchall()
     items = [_item_card(r) for r in rows if (not kind or r[2] == kind) and (not q or q in (r[3] + " " + r[4]).lower())]
     return {"items": items}
 
 
 def store_item(s: Service, req) -> dict:
     with s.tx() as db:
-        row = db.execute(f"SELECT {_ITEM_COLS}, sha256 FROM store_items WHERE id = ? AND status = 'in'",  # noqa: S608
+        row = db.execute(f"SELECT {_ITEM_COLS}, sha256 FROM store_items WHERE id = ? AND status = 'in'",
                          (req.args["id"],)).fetchone()
         if row is None:
             raise Problem(404, "not_found", "No such item.")
@@ -1202,7 +1202,7 @@ def store_maker(s: Service, req) -> dict:
         maker = db.execute("SELECT id, name, about FROM makers WHERE id = ?", (req.args["id"],)).fetchone()
         if maker is None:
             raise Problem(404, "not_found", "No such maker.")
-        rows = db.execute(f"SELECT {_ITEM_COLS} FROM store_items WHERE maker_id = ? AND status = 'in'",  # noqa: S608
+        rows = db.execute(f"SELECT {_ITEM_COLS} FROM store_items WHERE maker_id = ? AND status = 'in'",
                           (maker[0],)).fetchall()
     return {"id": maker[0], "name": maker[1], "about": maker[2], "items": [_item_card(r) for r in rows]}
 
@@ -1659,7 +1659,7 @@ class ServiceHandler(_Base):
                           "No such call." if not known else "That call does not take this method.")
         except Problem as p:
             self._problem(p)
-        except Exception:  # noqa: BLE001 - never show the inside; the trace goes to the test's own capture
+        except Exception:
             traceback.print_exc(file=sys.stderr)
             self._problem(Problem(500, "service_error", "Something went wrong on the service."))
 
@@ -1678,7 +1678,7 @@ CONTENT_TYPES = {
 class PagesHandler(_Base):
     """Published copies: files only, on an address of their own."""
 
-    def do_GET(self):  # noqa: N802
+    def do_GET(self):
         service: Service = self.server.service
         path = unquote(urlsplit(self.path).path)
         parts = path.lstrip("/").split("/", 1)
