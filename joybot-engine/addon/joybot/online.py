@@ -81,6 +81,7 @@ import threading
 import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import quote, urlencode
@@ -1163,3 +1164,162 @@ def state(*, home: Path | None = None, homes: Iterable[Path] | None = None,
         flag = environ.get(RELEASE_ENV)
         return {"on": False, "release": {"1": True, "0": False}.get(flag), "test_service": False, "sentence": str(off)}
     return {"on": True, "release": values.release, "test_service": values.test_service, "sentence": None}
+
+
+# ── notices: a vendor program switched off for everyone (stage 7, phase 13, brief 099) ───────────────
+
+NOTICES_KEY = "online.notices"
+"""Where the store keeps what the last trusted notice switched off: JSON `{"serial", "programs_off"}`."""
+NOTICES_TRIED_KEY = "online.notices_tried"
+"""When the service was last asked for the notice, so many Agents starting at once ask it once."""
+START_GAP = timedelta(hours=1)
+AGAIN_GAP = timedelta(minutes=1)
+"""How soon the Owner's "Read the notice again" may ask the service again."""
+DAILY_GAP = timedelta(hours=24)
+_MOST_NAMES = 16
+_NOTICE_FIELDS = frozenset({"issued_at", "programs_off", "lowest_version"})
+
+
+@dataclass(frozen=True)
+class Held:
+    """What the last trusted notice switched off. `readable` is False when a value is kept that cannot
+    be read in full: the caller then treats every program as off (`plan.off`)."""
+
+    programs: frozenset[str]
+    readable: bool
+
+
+@dataclass(frozen=True)
+class NoticeRead:
+    """What one reading did. `outcome`: `applied` (a trusted notice is now what is held), `none` (the
+    service has no notice), `away` (no answer), `ignored` (an answer that is not trusted or not
+    understood: nothing changed), `not_due` (asked too lately). `reason` is a short word for a log."""
+
+    outcome: str
+    reason: str | None = None
+
+
+def _program_names(value: Any) -> frozenset[str] | None:
+    """The programs the add-on knows by name in a list, or None when the list is not one it can read in
+    full (not a list, too long, a name that is not text). A name it does not know is left out, for that
+    name only: it cannot switch anything else off or on, and a newer service naming a program this copy
+    has not heard of does not make this copy miss the one it has."""
+    from . import plan
+
+    if type(value) is not list or len(value) > _MOST_NAMES or any(type(name) is not str for name in value):
+        return None
+    return frozenset(name for name in value if name in plan.PROGRAMS)
+
+
+def _held_from(value: str | None) -> Held:
+    if value is None:
+        return Held(frozenset(), True)
+    try:
+        found = json.loads(value)
+        if type(found) is not dict or set(found) != {"serial", "programs_off"} or type(found["serial"]) is not int:
+            raise ValueError
+        names = _program_names(found["programs_off"])
+        if names is None:
+            raise ValueError
+    except (ValueError, TypeError, RecursionError):
+        return Held(frozenset(), False)
+    return Held(names, True)
+
+
+def held_programs_off(setting) -> Held:
+    """What the last trusted notice switched off, from `setting(key)` (the store's settings). Nothing
+    kept is "nothing switched off"; something kept that cannot be fully read is `readable=False`."""
+    return _held_from(setting(NOTICES_KEY))
+
+
+def _notice_names(body: dict) -> frozenset[str] | None:
+    """The programs a notice's body switches off, when every field of it is one this module knows and
+    reads in full. A notice carries nothing else: no switch-on, no setting, no text, no file."""
+    if not set(body) <= _NOTICE_FIELDS or "programs_off" not in body:
+        return None
+    issued, lowest = body.get("issued_at", 0), body.get("lowest_version")
+    if type(issued) is not int or issued < 0:
+        return None
+    if lowest is not None and not (isinstance(lowest, str) and _VERSION.fullmatch(lowest)):
+        return None
+    return _program_names(body["programs_off"])
+
+
+def read_notice(store, client: Client | None = None, *, keys=None, home: Path | None = None, now=None) -> NoticeRead:
+    """Ask the service for its notice and keep what a trusted one switches off. `signing.py` checks it
+    with the notice key, and its `accept` here refuses a body this module does not fully understand,
+    before the serial is remembered. An answer that is anything less than that changes nothing: what the
+    last trusted notice switched off stays in force. `keys` and `now` are for tests."""
+    from . import signing
+
+    try:
+        answer = (client or Client(home=home)).notices()
+    except Exception:  # Problem, or anything unforeseen: no answer
+        return NoticeRead("away")
+    if type(answer) is not dict or "notice" not in answer:
+        return NoticeRead("ignored", "unreadable")
+    text = answer["notice"]
+    if text is None:  # nobody signed this: it is no notice, and it repairs nothing (the service signs "no program")
+        return NoticeRead("none")
+    if not isinstance(text, str):
+        return NoticeRead("ignored", "unreadable")
+    try:
+        found = signing.check(store, signing.NOTICE, text, keys=keys, home=home, now=now,
+                              accept=lambda signed: _notice_names(signed.body) is not None)
+        names = _notice_names(found.body)
+        if names is None:
+            raise ValueError
+    except signing.Refused as refused:
+        return NoticeRead("ignored", refused.reason)
+    except Exception:  # a locked store, or anything unforeseen: not trusted
+        return NoticeRead("ignored", "error")
+    kept = json.dumps({"serial": found.serial, "programs_off": sorted(names)}, separators=(",", ":"))
+
+    def work(db) -> None:
+        row = db.execute("SELECT value FROM settings WHERE key = ?", (NOTICES_KEY,)).fetchone()
+        try:  # two Agents reading at once: a lower serial never replaces a higher one already kept
+            newer = row is not None and json.loads(row[0])["serial"] > found.serial
+        except Exception:
+            newer = False  # what is kept cannot be read: this trusted notice mends it
+        if not newer:
+            db.execute("INSERT INTO settings (key, value) VALUES (?, ?)"
+                       " ON CONFLICT (key) DO UPDATE SET value = excluded.value", (NOTICES_KEY, kept))
+
+    try:
+        store.write(work)
+    except Exception:  # the serial is remembered, so the same notice passes again next time
+        return NoticeRead("ignored", "store")
+    return NoticeRead("applied")
+
+
+def refresh_notices(store, client: Client | None = None, *, start: bool = False, again: bool = False,
+                    keys=None, home: Path | None = None, now=None) -> NoticeRead:
+    """`read_notice`, at most once an hour at a start and once a day otherwise, counting a try the
+    service did not answer. `again` is the Owner's press of "Read the notice again": a minute apart at
+    most. What mends a kept value that cannot be read is a trusted notice, nothing less: the service
+    answers a signed notice naming no program when it has none. The time of the last try is kept in the store, so every Agent's copy of the
+    add-on shares it. A last try far ahead of this computer's clock (a clock once wrong) does not hold
+    the reading back."""
+    at = (now or (lambda: datetime.now(UTC)))()
+    gap = AGAIN_GAP if again else START_GAP if start else DAILY_GAP
+
+    def due(db) -> bool:
+        row = db.execute("SELECT value FROM settings WHERE key = ?", (NOTICES_TRIED_KEY,)).fetchone()
+        try:
+            tried = datetime.fromisoformat(row[0]) if row is not None else None
+            if tried is not None and tried.tzinfo is None:
+                raise ValueError
+        except (ValueError, TypeError):
+            tried = None
+        if tried is not None and tried - DAILY_GAP <= at < tried + gap:
+            return False
+        db.execute("INSERT INTO settings (key, value) VALUES (?, ?)"
+                   " ON CONFLICT (key) DO UPDATE SET value = excluded.value", (NOTICES_TRIED_KEY, at.astimezone(UTC).isoformat()))
+        return True
+
+    try:
+        if not store.write(due):
+            return NoticeRead("not_due")
+    except Exception:
+        return NoticeRead("ignored", "store")
+    return read_notice(store, client, keys=keys, home=home, now=now)

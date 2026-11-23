@@ -559,9 +559,24 @@ def _board_task_refusal(task: str, books: Books | None) -> str | None:
         return plan_rules.NOT_OWN_FOLDER
 
 
+def _plan_switched_off(books: Books) -> str | None:
+    """The sentence that stops a turn on the plan while its program is switched off for everyone, else None."""
+    try:
+        found = plan_rules.off(books, plan_rules.CODEX)
+    except Exception as error:
+        _note("read whether the plan's program is switched off", error)
+        return plan_rules.cannot_read_what_was_switched_off(plan_rules.CODEX)
+    return None if found is None else found.sentence
+
+
 def _plan_run(agent: str, task: str, kwargs: dict[str, Any], books: Books | None) -> str | None:
     """Count this turn as one run on the plan, or give the words that stop it when the day's limit
-    is used up. Books that cannot be read stop nothing here: a run on the plan costs nothing."""
+    is used up. Books that cannot be read stop nothing here: a run on the plan costs nothing.
+
+    Except that a program the Owner or the online service switched off for the whole Company does not
+    run, and neither does one whose switch cannot be read (`plan.off`): the Owner's switch moves every
+    Agent to a key, a notice writes nothing, so the turn itself asks. Where there are no books at all
+    (the store would not open) nothing can be asked: the turn is refused, as for every program."""
     try:
         if not plan_rules.shut_in(_folder()):
             return plan_rules.NOT_SHUT_IN
@@ -572,8 +587,11 @@ def _plan_run(agent: str, task: str, kwargs: dict[str, Any], books: Books | None
         stopped = _board_task_refusal(task, books)
         if stopped:
             return stopped
-    if books is None:
-        return None
+    if books is None:  # nothing can be asked, and a store that cannot be asked switches everything off
+        return plan_rules.cannot_read_what_was_switched_off(plan_rules.CODEX)
+    refused = _plan_switched_off(books)
+    if refused is not None:
+        return refused
     try:
         limit = plan_rules.read_runs(books.setting)
         used = books.plan_runs(since=start_of_day(_now()), provider=plan_rules.PROVIDER)
@@ -684,16 +702,18 @@ def _reads_only(agent: str, books: Books | None) -> bool:
         return False
 
 
-def _switched_off(program: str, books: Books | None) -> bool:
-    """Whether the Owner switched that vendor's program off for the whole Company. Not known is
-    taken as not switched off, and noted."""
+def _switched_off(program: str, books: Books | None) -> str | None:
+    """The sentence for an Agent when that vendor's program is switched off for the whole Company, by
+    the Owner or by the online service's notice (`plan.off`), else None. The Owner's switch not known
+    is taken as not switched off, and noted; what the service switched off, not known, is off."""
     if books is None:
-        return False
+        return None
     try:
-        return books.setting(plan_rules.off_key(program)) == "1"
+        found = plan_rules.off(books, program)
     except Exception as error:
         _note("read the Company's settings", error)
-        return False
+        return None
+    return None if found is None else found.sentence
 
 
 def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> folder_rules.Outside | None:
@@ -1027,8 +1047,9 @@ def _before_tool(**kwargs: Any) -> dict | None:
         if tool_name in _WRITERS and _shut_at_low() and not wrap_lint():
             return {"action": "block", "message": LINT_UNWRAPPED}
         handed_to = handoff(tool_name, kwargs.get("args"))
-        if handed_to is not None and _switched_off(handed_to.program, books):
-            return {"action": "block", "message": plan_rules.switched_off(handed_to.program)}
+        off_sentence = None if handed_to is None else _switched_off(handed_to.program, books)
+        if off_sentence is not None:
+            return {"action": "block", "message": off_sentence}
         call_id = str(kwargs.get("tool_call_id") or "").strip()
         session_id = str(kwargs.get("session_id") or "")
         if not _look_before(books, str(tool_name or "")) or not _wall_before(books, kwargs):

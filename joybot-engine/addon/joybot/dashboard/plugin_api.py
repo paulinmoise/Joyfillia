@@ -1107,19 +1107,23 @@ def plans(today_from: str = Query(..., description="Local midnight, as a UTC tim
     with _store() as store:
         books = _part("books").Books(store)
         spent, handed = books.spent(since=today_from), books.handoffs_since(today_from)
-        off = {name: books.setting(plan.off_key(name)) == "1" for name in plan.PROGRAMS}
-        new_agents = "plan" if books.setting(plan.NEW_AGENTS_KEY) == "1" else "key"
+        off = {name: plan.off(books, name) is not None for name in plan.PROGRAMS}
+        # No new Agent starts on a program that is switched off, by the Owner or by the service's notice.
+        new_agents = "plan" if books.setting(plan.NEW_AGENTS_KEY) == "1" and not off[plan.CODEX] else "key"
+        held = {name: plan.off_by_notice(books, name) for name in plan.PROGRAMS}
+        notice = {name: {} if found is None else {"notice": found.sentence} for name, found in held.items()}
     programs = {name: asdict(plan.looked(name, _folder(), fresh=fresh)) for name in plan.PROGRAMS}
     on_plan = sorted(agent for agent, how in thinking.items() if how["on"] == "plan")
     return {
         "codex": {
-            **programs[plan.CODEX], "off": off[plan.CODEX], "signing_in": plan.sign_in_state(),
+            **programs[plan.CODEX], "off": off[plan.CODEX], **notice[plan.CODEX], "signing_in": plan.sign_in_state(),
             "lock": plan.lock_of(_folder()), "agents": on_plan,
             "runs_today": sum(spent.on_plan_by_agent.get(agent, 0) for agent in on_plan),
             "runs_by_agent": {agent: spent.on_plan_by_agent.get(agent, 0) for agent in on_plan},
             "handoffs_today": handed.get(plan.CODEX, 0),
         },
-        "claude": {**programs[plan.CLAUDE], "off": off[plan.CLAUDE], "handoffs_today": handed.get(plan.CLAUDE, 0)},
+        "claude": {**programs[plan.CLAUDE], "off": off[plan.CLAUDE], **notice[plan.CLAUDE],
+                   "handoffs_today": handed.get(plan.CLAUDE, 0)},
         "agents": thinking,
         "new_agents": new_agents,
     }
@@ -1221,6 +1225,9 @@ def switch_a_program(program: str, change: dict = Body(...)) -> dict:
         raise HTTPException(status_code=422, detail="A program is switched off or it is not.")
     with _store() as store:
         books = _part("books").Books(store)
+        held = plan.off_by_notice(books, program)
+        if not off and held is not None:  # the service's notice is for everyone: it is not the Owner's to lift
+            raise HTTPException(status_code=409, detail=held.sentence)
         moved = _everyone_to_key(books) if off and program == plan.CODEX else []
         if off and program == plan.CODEX:
             books.set_setting(plan.NEW_AGENTS_KEY, None)
@@ -1231,8 +1238,9 @@ def switch_a_program(program: str, change: dict = Body(...)) -> dict:
 def _plan_usable(books: Any) -> None:
     """Refuses, in words for the screen, when no Agent can think on the plan right now."""
     plan = _part("plan")
-    if books.setting(plan.off_key(plan.CODEX)) == "1":
-        raise HTTPException(status_code=409, detail=_PLAN_OFF)
+    switched = plan.off(books, plan.CODEX)
+    if switched is not None:
+        raise HTTPException(status_code=409, detail=_PLAN_OFF if switched.by == plan.OWNER else switched.sentence)
     found = plan.looked(plan.CODEX, _folder(), fresh=True)
     if not found.installed:
         raise HTTPException(status_code=409, detail=_NO_PROGRAM)
@@ -2085,6 +2093,36 @@ def online_account_delete(payload: Any = Body(None)) -> dict:
     fields = _only(payload, ("request_id", "code"))
     with _account() as account:
         return account.delete(fields["request_id"], fields["code"])
+
+
+# ── stage 7, phase 13: a vendor program switched off for everyone (brief 099) ─
+# `online.py` reads the signed notice, `signing.py` checks it, `plan.py` decides what is off. The app asks
+# the second door at start (`start=true`) and once a day; it asks the service at most as often as
+# `online.refresh_notices` allows. The first door only shows what the last trusted notice holds.
+
+
+def _held_by_notice(books: Any) -> dict:
+    plan = _part("plan")
+    held = {name: plan.off_by_notice(books, name) for name in plan.PROGRAMS}
+    return {"off": {name: None if found is None else found.sentence for name, found in held.items()}}
+
+
+@router.get("/online/notices")
+def online_notices() -> dict:
+    """The programs the online service has switched off for everyone, each with its sentence, else None."""
+    with _store() as store:
+        return _held_by_notice(_part("books").Books(store))
+
+
+@router.post("/online/notices/read")
+def online_notices_read(start: bool = False, again: bool = False) -> dict:
+    """Ask the service for its notice if it is time, and say what is held now. An answer that is not
+    trusted changes nothing, whatever it says. `again` is the Owner's button "Read the notice again"
+    (the app's only: no Agent has a button): it asks at most a minute apart, and a trusted answer
+    replaces a kept value that cannot be read, so not every program stays off."""
+    with _store() as store:
+        read = _part("online").refresh_notices(store, start=start, again=again)
+        return {"outcome": read.outcome, **_held_by_notice(_part("books").Books(store))}
 
 
 # ── stage 6, phase 2: the shelf of plugins (brief 048) ──────────────────────

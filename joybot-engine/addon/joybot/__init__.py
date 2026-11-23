@@ -11,12 +11,13 @@ carries on without the Brain.
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 from typing import Any
 
 from agent.memory_provider import MemoryProvider
 
-from . import attach, handoff, library, missions, notes, plan, recall, roadmap, teams
+from . import attach, handoff, library, missions, notes, online, plan, recall, roadmap, teams
 from .access import home_for, scope_for, target_for, writable_for
 from .attach import ADDON_NAME, brain_root
 from .books import Books
@@ -79,6 +80,7 @@ class BrainProvider(MemoryProvider):
         self._folder: Path | None = None
         self._store: BrainStore | None = None
         self._open_failure_noted = False
+        self._notice_thread: threading.Thread | None = None
 
     @property
     def name(self) -> str:
@@ -115,6 +117,40 @@ class BrainProvider(MemoryProvider):
         # Stage 4, phase 6: a folder's skills are trusted only while they are what the Library wrote,
         # checked when they are used. Fails closed: this Agent loses the Library's entries.
         library.trust_at_start(store, brain_root(home), self._agent, Path(home) if home else None)
+        # Stage 7, phase 13: the online service's notice, read at the start of a session (the store
+        # keeps when it was last asked, so many Agents starting at once ask once an hour).
+        if store is not None:
+            self._read_notice_at_start()
+
+    def _read_notice_at_start(self) -> None:
+        """Ask the service for its notice in the background, never raising into a session and never
+        holding it up: the call has its own time limit and its own connection to the store. A helper
+        has no start of its own."""
+        self._notice_thread = None
+        if self._helper or self._folder is None:
+            return
+        folder = self._folder
+
+        def read() -> None:
+            try:
+                opened = BrainStore(folder)
+                try:
+                    online.refresh_notices(opened, start=True)
+                finally:
+                    opened.close()
+            except Exception as error:
+                self._problem("read the online notice", error)
+
+        try:
+            self._notice_thread = threading.Thread(target=read, name="joyfillia-notice", daemon=True)
+            self._notice_thread.start()
+        except Exception as error:
+            self._problem("read the online notice", error)
+
+    def wait_for_notice(self, timeout: float = 30.0) -> None:
+        """Wait for the start's read of the notice to end. For tests."""
+        if self._notice_thread is not None:
+            self._notice_thread.join(timeout)
 
     @classmethod
     def serving(cls, home: Path, session: str) -> BrainProvider:
@@ -170,7 +206,7 @@ class BrainProvider(MemoryProvider):
         try:
             if self._helper or not plan.on_this_computer(plan.CLAUDE):
                 return ""
-            if Books(store).setting(plan.off_key(plan.CLAUDE)) == "1":
+            if plan.off(Books(store), plan.CLAUDE) is not None:
                 return ""
             return "\n\n" + handoff.briefing()
         except Exception as error:
