@@ -743,9 +743,10 @@ class Shelf:
         return before
 
     def _choices_after(self, manifest: Manifest, before: Installed | None, new: dict) -> dict[str, str]:
-        """The choices after installing `manifest`. On an update the Owner's choices are kept, except
-        that an action that changed goes back to its starting choice (he chose for something else), and
-        what was Allowed asks first again when the plugin now reaches more (brief 054)."""
+        """The choices after installing `manifest`. An update never makes an action more permissive than
+        the Owner left it: an action that changed takes the stricter of its new starting choice and his
+        choice before (the orchestrator's ruling on brief 048), and what was Allowed asks first again
+        when the plugin now reaches more."""
         start = starting_choice(manifest)
         if before is None:
             return {action.name: start for action in manifest.actions}
@@ -754,7 +755,9 @@ class Shelf:
         reaches_more = bool(new["network"] or new["account"] or new["checkout"])
         after = {}
         for action in manifest.actions:
-            choice = start if action.name in changed else kept.get(action.name, start)
+            choice = kept.get(action.name, start)
+            if action.name in changed:
+                choice = max(choice, start, key=CHOICES.index)  # CHOICES runs from loosest to strictest
             if choice == "allowed" and reaches_more:
                 choice = "asks_first"
             after[action.name] = choice

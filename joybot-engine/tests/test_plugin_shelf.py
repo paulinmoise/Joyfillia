@@ -571,18 +571,30 @@ def changed(**action_changes) -> dict:
         {"says": "Add a jar and tell everyone"},
     ],
 )
-def test_an_update_reports_a_changed_action_and_sets_it_back_to_its_starting_choice(shelf, workspace, change):
+def test_an_update_reports_a_changed_action_and_its_not_allowed_stays(shelf, workspace, change):
     shelf.install(build(workspace), came_from="workspace")
     shelf.set_choice("jam-jar", "add_jar", "not_allowed")
-    shelf.set_choice("jam-jar", "list_jars", "not_allowed")
     facts = shelf.stage(build(workspace, changed(**change)), came_from="workspace")
     assert facts["changed_actions"] == ["add_jar"]
-    assert facts["choices"] == {"add_jar": "allowed", "list_jars": "not_allowed"}
+    assert facts["choices"] == {"add_jar": "not_allowed", "list_jars": "allowed"}
     shelf.install_staged(facts["staged"])
-    assert shelf.choices("jam-jar") == {"add_jar": "allowed", "list_jars": "not_allowed"}
+    assert shelf.choices("jam-jar") == {"add_jar": "not_allowed", "list_jars": "allowed"}
 
 
-def test_a_changed_action_of_a_plugin_with_a_host_goes_back_to_asks_first(shelf, workspace):
+def test_a_changed_action_s_asks_first_stays_against_a_start_of_allowed(shelf, workspace):
+    shelf.install(build(workspace), came_from="workspace")
+    shelf.set_choice("jam-jar", "add_jar", "asks_first")
+    shelf.install(build(workspace, changed(changes=False)), came_from="workspace")
+    assert shelf.choices("jam-jar")["add_jar"] == "asks_first"
+
+
+def test_a_changed_action_left_allowed_by_the_owner_stays_allowed_when_it_starts_allowed(shelf, workspace):
+    shelf.install(build(workspace), came_from="workspace")
+    shelf.install(build(workspace, changed(changes=False)), came_from="workspace")
+    assert shelf.choices("jam-jar")["add_jar"] == "allowed"
+
+
+def test_a_changed_action_allowed_against_a_start_of_asks_first_becomes_asks_first(shelf, workspace):
     shelf.install(build(workspace, service(network=["api.example.com"])), came_from="workspace")
     shelf.set_choice("jam-jar", "add_jar", "allowed")
     data = service(version="1.0.1", network=["api.example.com"])
