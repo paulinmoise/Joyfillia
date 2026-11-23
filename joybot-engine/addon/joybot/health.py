@@ -22,19 +22,22 @@ Log lines join it only on the Owner's press (`with_logs=True`), and the screen s
 text before he copies it. The last LOG_LINES lines of the data folder's `logs/errors.log`:
   0. read only from a plain folder and a plain file with one name, judged on the opened handle
      (`_read_log`); made NFKC and split on every break Python knows;
-  1. the data folder, the home folder and the user's name written `<data>`, `<home>`, `<user>`;
-  2. a line longer than MOST_LINE_CHARS left out whole, never cut;
-  3. the engine's own removal of keys, called with `force=True` so that its switch
-     (`security.redact_secrets`) cannot turn it off. It keeps a key's first and last characters,
-     so the whole word it changed, in the line as it was, is written REMOVED (`_marked`); a change
-     that cannot be placed exactly leaves the line out;
-  4. a line naming a password, token, secret, key or credential with a value (`_NAMED_VALUE`) left
-     out whole, whatever the engine and the key check say;
-  5. the key check (`secretscan.check_text`): a line it finds anything in is left out;
-  6. the lines beside a line of 3 or 5 are left out, and every run of lines that holds a key only
-     when read joined with no break (`_joined_runs`);
-  7. what is left is checked again; a finding there, a finding with no line, a removal that cannot
+  1. a line longer than MOST_LINE_CHARS left out whole, never cut;
+  2. the engine's own removal of keys, called with `force=True` so that its switch
+     (`security.redact_secrets`) cannot turn it off; a line it changes is left out, never shown as
+     it left it (it keeps a key's first and last characters);
+  3. a line naming a password, token, secret, key, session, cookie, pin, otp or credential with a
+     value (`_NAMED_VALUE`), or holding a bare 40-character secret (`_AWS_SHAPED`), left out whole;
+  4. the key check (`secretscan.check_text`): a line it finds anything in is left out;
+  5. the lines are grouped into records (`_records`, opened by `_RECORD_START`); a record with a
+     line of 2 or 4 in it is left out whole, with the record before and the record after;
+  6. every run of lines that holds a key only when read joined with no break (`_joined_runs`);
+  7. in what is kept, the data folder, the home folder and the user's name (SHORTEST_NAME letters
+     or more) written `<data>`, `<home>`, `<user>`, after every check, so a name never cuts a key;
+  8. what is left is checked again; a finding there, a finding with no line, a removal that cannot
      run or that changes the count of lines leaves out every line.
+Known limit: with the engine's removal not working, a key's head too short for the key check, on a
+line of its own in a record far from its tail, is not recognised.
 Every log line is written after LOG_MARK, and the header gives the counts, from code. What was left
 out is said in SENTENCES. A line of what the Owner or an Agent wrote can still be in it: the screen
 says so before he copies.
@@ -78,27 +81,34 @@ SENTENCES = {
     "not-cleaned": "Keys could not be removed from the log lines, so none were added.",
     "not-checked": "The log lines could not be fully checked for keys, so none were added.",
     "too-long": "Longer than Joyfillia checks.",
-    "not-placed": "Keys were removed from it in a way Joyfillia could not place exactly.",
+    "removed": "The engine took a key out of it.",
     "unsafe": "The report could not be made safely. Nothing was added to it.",
     "not-plain": "The log is not a plain file of its own (a link, a junction, a second name or a pipe), so no lines were added.",
     "named": "Names a password, a token or a secret with a value.",
-    "beside": "Beside a line a key was found in or removed from.",
+    "beside": "In or beside a record a key was found in or taken out of.",
     "split": "Part of a key cut over several lines.",
 }
 """Why log lines were left out. Shown to the Owner as they are."""
-
-REMOVED = "[a key was removed]"
-"""Written in place of what the engine's removal changed, with none of the key's characters."""
-_NOT_IN_A_WORD = frozenset(" \t\"'`,;()[]{}<>")
 
 LOG_MARK = "| "
 """Begins every log line in the report, so no log line can pass for the report's own words."""
 JOINED_REACH = 160
 """The log is also read joined with no breaks, this many characters on each side of every break."""
 _NAMED_VALUE = re.compile(
-    r"(?:pass\w*|pwd|secret\w*|token\w*|api[\W_]{0,2}key\w*|auth\w*|credential\w*)\W{0,3}\S", re.IGNORECASE
+    r"(?:pass\w*|pwd|secret\w*|token\w*|api[\W_]{0,2}key\w*|auth\w*|credential\w*|private[_\-]?key\w*|session\w*"
+    r"|cookie\w*|bearer|(?<![A-Za-z])(?:key|pin|otp)(?![A-Za-z]))\W{0,3}\S",
+    re.IGNORECASE,
 )
-"""A secret's name followed within three characters by a value, anywhere in a line."""
+"""A secret's name followed within three characters by a value, anywhere in a line. The short names
+(key, pin, otp) count only as words of their own, so "keyboard", "ping" and "monkey" are not names."""
+_AWS_SHAPED = re.compile(r"(?<![A-Za-z0-9/+=])(?=[A-Za-z0-9/+]*[A-Z])(?=[A-Za-z0-9/+]*[a-z])[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=])")
+"""A bare value shaped like a cloud provider's 40-character secret key, anywhere: both cases of letter
+(a git commit's 40 characters are lower case and are not this)."""
+_RECORD_START = re.compile(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}|(?:DEBUG|INFO|WARNING|ERROR|CRITICAL)\b")
+"""How a record of the engine's log opens (`hermes_logging._LOG_FORMAT`: its time stamp, then its
+level), or a line that begins with a level. Every line up to the next such start is the same record."""
+SHORTEST_NAME = 4
+"""A user name shorter than this is not written `<user>`: it would cut words, and keys, apart."""
 _REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 _COMMAND_LINE_NAMES = ("python", "hermes")
 """A process's command line is read only when its program's name starts so: the engine and the
@@ -499,7 +509,8 @@ def _places(root: Path) -> tuple[re.Pattern[str], dict[str, str]] | None:
         for form in _path_forms(path):
             words.setdefault(form.casefold(), word)
     for name in _user_names():
-        words.setdefault(name.casefold(), "<user>")
+        if len(name) >= SHORTEST_NAME:
+            words.setdefault(name.casefold(), "<user>")
     words = {form: word for form, word in words.items() if form}
     if not words:
         return None
@@ -518,26 +529,15 @@ def _placed(line: str, places: tuple[re.Pattern[str], dict[str, str]] | None) ->
 # ── which lines may join the report ──────────────────────────────────────────
 
 
-def _marked(before: str, after: str) -> str | None:
-    """`before` with the part the engine's removal changed written as REMOVED, or None when that part
-    cannot be placed exactly. The part runs from the first character that differs to the last, and
-    out to the ends of the words it touches: the removal keeps a key's first and last characters,
-    and those are the key's too."""
-    most = min(len(before), len(after))
-    start = 0
-    while start < most and before[start] == after[start]:
-        start += 1
-    same_end = 0
-    while same_end < most - start and before[-1 - same_end] == after[-1 - same_end]:
-        same_end += 1
-    end = len(before) - same_end
-    if end <= start:
-        return None  # nothing of the line was taken away, only added to: there is no part to place
-    while start > 0 and before[start - 1] not in _NOT_IN_A_WORD:
-        start -= 1
-    while end < len(before) and before[end] not in _NOT_IN_A_WORD:
-        end += 1
-    return before[:start] + REMOVED + before[end:]
+def _records(lines: list[str]) -> list[int]:
+    """Which record each line belongs to: a record opens at a line matching _RECORD_START, and the lines
+    after it, up to the next opening, are part of it. A log in which no line opens one is one record."""
+    record, numbers = 0, []
+    for number, line in enumerate(lines):
+        if number and _RECORD_START.match(line):
+            record += 1
+        numbers.append(record)
+    return numbers
 
 
 def _kinds(findings: Iterable[secretscan.Finding]) -> list[str]:
@@ -595,25 +595,22 @@ def _plural(count: int) -> str:
 @dataclass(frozen=True)
 class _Lines:
     kept: tuple[str, ...]
-    removed: int
-    """How many of `kept` had a key removed."""
     left: int
     """How many lines were left out."""
     left_out: tuple[str, ...]
 
 
 def _none(why: str, left: int = 0) -> _Lines:
-    return _Lines((), 0, left, (SENTENCES[why],))
+    return _Lines((), left, (SENTENCES[why],))
 
 
 def _clean_lines(root: Path) -> _Lines:
-    """The log lines that may join the report, and what was left out, why."""
+    """The log lines that may join the report, and what was left out, why. Every check reads the text
+    as it is; the places and names are written only in what is kept, at the end."""
     lines, why = _last_lines(root)
     if lines is None:
         return _none(why)
     every = len(lines)
-    places = _places(root)
-    lines = [_placed(line, places) for line in lines]
     out: dict[int, str] = {}  # line -> why it is left out; the first reason stands
 
     def leave(number: int, sentence: str) -> None:
@@ -628,46 +625,40 @@ def _clean_lines(root: Path) -> _Lines:
     except Exception:
         return _none("not-cleaned", every)
     if len(after) != len(looked_at):
-        return _none("not-checked", every)  # lines no longer match lines: none can be placed
-    shown: dict[int, str] = {}
-    changed: set[int] = set()
+        return _none("not-checked", every)  # lines no longer match lines
+    touched: set[int] = set()
     for number, cleaned in zip(looked_at, after, strict=True):
-        if cleaned == lines[number]:
-            shown[number] = cleaned
-            continue
-        changed.add(number)
-        marked = _marked(lines[number], cleaned)
-        if marked is None:
-            leave(number, SENTENCES["not-placed"])
-        else:
-            shown[number] = marked
-    for number in shown:
-        if _NAMED_VALUE.search(lines[number]):
+        if cleaned != lines[number]:
+            touched.add(number)
+            leave(number, SENTENCES["removed"])
+    for number in looked_at:
+        if _NAMED_VALUE.search(lines[number]) or _AWS_SHAPED.search(lines[number]):
             leave(number, SENTENCES["named"])
-    order = [number for number in shown if number not in out]
+    order = [number for number in looked_at if number not in out]
     try:
-        findings = secretscan.check_text("errors.log", "\n".join(shown[number] for number in order))
+        findings = secretscan.check_text("errors.log", "\n".join(lines[number] for number in order))
     except Exception:
         return _none("not-checked", every)
     if any(not 1 <= finding.line <= len(order) for finding in findings):
         return _none("not-checked", every)
-    found = set()
     for finding in findings:
         number = order[finding.line - 1]
-        found.add(number)
+        touched.add(number)
         leave(number, secretscan.SENTENCES.get(finding.kind, SENTENCES["not-checked"]))
-    for number in sorted(changed | found):
-        for beside in (number - 1, number + 1):
-            if 0 <= beside < every:
-                leave(beside, SENTENCES["beside"])
+    records = _records(lines)
+    bad = {records[number] + step for number in touched for step in (-1, 0, 1)}
+    for number in range(every):
+        if records[number] in bad:
+            leave(number, SENTENCES["beside"])
     runs = _joined_runs(lines)
     if runs is None:
         return _none("not-checked", every)
     for number in sorted(runs):
         leave(number, SENTENCES["split"])
-    kept = [number for number in range(every) if number in shown and number not in out]
+    places = _places(root)
+    kept = [_placed(lines[number], places) for number in range(every) if number not in out]
     try:
-        again = secretscan.check_text("errors.log", "\n".join(shown[number] for number in kept)) if kept else ()
+        again = secretscan.check_text("errors.log", "\n".join(kept)) if kept else ()
     except Exception:
         again = (None,)
     if again:
@@ -676,8 +667,7 @@ def _clean_lines(root: Path) -> _Lines:
     for sentence in out.values():
         counts[sentence] = counts.get(sentence, 0) + 1
     return _Lines(
-        kept=tuple(shown[number] for number in kept),
-        removed=sum(1 for number in kept if number in changed),
+        kept=tuple(kept),
         left=len(out),
         left_out=tuple(f"{_plural(count)}: {sentence}" for sentence, count in counts.items()),
     )
@@ -689,8 +679,7 @@ def make_report(root: Path, *, with_logs: bool = False, memory: Memory | None = 
     fields = _fields(root, memory)
     if with_logs:
         lines = _clean_lines(root)
-        header = (f"Log lines, the last {LOG_LINES} of {LOG_FILE.as_posix()}: {len(lines.kept)} shown, "
-                  f"{lines.removed} with a key removed, {lines.left} left out.")
+        header = f"Log lines, the last {LOG_LINES} of {LOG_FILE.as_posix()}: {len(lines.kept)} shown, {lines.left} left out."
         logs = [header, *(LOG_MARK + line for line in lines.kept), *(f"({sentence})" for sentence in lines.left_out)]
         report = _checked(fields + logs, len(lines.kept), lines.left_out)
         if report is not None:

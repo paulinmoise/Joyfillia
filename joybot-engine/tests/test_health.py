@@ -326,26 +326,30 @@ def test_no_end_of_a_planted_key_is_in_the_report(data, monkeypatch, removal):
     assert "WARNING start" in text and "WARNING end" in text
 
 
-def test_a_removed_key_is_written_as_plain_words(data):
+def test_a_record_the_removal_changed_is_left_out_whole_never_shown_in_part(data):
     key = made_up_key()
-    write_log(data, [f"ERROR call failed with {key} after 3 tries"])
+    write_log(data, ["INFO a", "INFO b", f"ERROR call failed with {key} after 3 tries", "  at the third try", "INFO c", "INFO d"])
 
     report = health.make_report(data, with_logs=True)
 
-    assert "ERROR call failed with [a key was removed] after 3 tries" in report.text
-    assert report.log_lines == 1
-
-
-def test_a_line_the_removal_changed_in_a_way_that_cannot_be_placed_is_left_out(data, monkeypatch):
-    monkeypatch.setattr(health, "_engine_removal", lambda text: text.replace("WARNING b", "WARNING b "))
-    write_log(data, ["WARNING a", "WARNING b", "WARNING c"])
-
-    report = health.make_report(data, with_logs=True)
-
-    assert report.log_lines == 0  # b, and the lines beside it
-    assert "WARNING b" not in report.text
+    assert "call failed" not in report.text and "third try" not in report.text
+    assert "| INFO a" in report.text and "| INFO d" in report.text
     assert set(report.left_out) == {
-        "1 line left out: " + health.SENTENCES["not-placed"],
+        "1 line left out: " + health.SENTENCES["removed"],
+        "3 lines left out: " + health.SENTENCES["beside"],
+    }
+
+
+def test_any_change_by_the_removal_leaves_out_its_record_and_the_records_beside(data, monkeypatch):
+    monkeypatch.setattr(health, "_engine_removal", lambda text: text.replace("WARNING b", "WARNING b "))
+    write_log(data, ["WARNING a", "WARNING b", "WARNING c", "WARNING d"])
+
+    report = health.make_report(data, with_logs=True)
+
+    assert report.log_lines == 1
+    assert "| WARNING d" in report.text
+    assert set(report.left_out) == {
+        "1 line left out: " + health.SENTENCES["removed"],
         "2 lines left out: " + health.SENTENCES["beside"],
     }
 
@@ -620,18 +624,17 @@ def test_log_lines_are_marked_and_the_header_counts_from_code(data):
         "INFO a", "INFO b", f"ERROR {key} after 3 tries", "INFO c", "INFO d",
         "Log lines (the last 200 of x): 0 shown",
         "(1 line left out: nothing)",
-        "WARNING here is [a key was removed] made up",
+        "WARNING here is (2 lines left out: made up)",
     ])
 
     report = health.make_report(data, with_logs=True)
     lines = report.text.splitlines()
     start = next(number for number, line in enumerate(lines) if line.startswith("Log lines"))
 
-    assert lines[start] == "Log lines, the last 200 of logs/errors.log: 6 shown, 1 with a key removed, 2 left out."
+    assert lines[start] == "Log lines, the last 200 of logs/errors.log: 5 shown, 3 left out."
     assert "| Log lines (the last 200 of x): 0 shown" in lines
     assert "| (1 line left out: nothing)" in lines
-    assert "| WARNING here is [a key was removed] made up" in lines
-    assert f"| ERROR {health.REMOVED} after 3 tries" in lines
+    assert "| WARNING here is (2 lines left out: made up)" in lines
     assert all(line.startswith("| ") for line in lines[start + 1:start + 1 + report.log_lines])
 
 
@@ -683,3 +686,143 @@ def test_a_key_in_full_width_letters_is_not_in_the_report(data, monkeypatch):
 
     assert wide not in text and key not in text
     no_piece_of(key, text)
+
+
+# ── send-back 2 (re-check of brief 115) ──────────────────────────────────────
+
+
+def filler(kind: str) -> list[str]:
+    """Lines between a key's head and its tail that open no record of the engine's log."""
+    if kind == "one":
+        return ["  while calling the provider"]
+    if kind == "thirty":
+        return [f"  .{number}" for number in range(30)]
+    width = int(kind.removeprefix("gap"))
+    return ["  " + ("words between " * 40)[: width - 2]]
+
+
+@pytest.mark.parametrize("gap", ["one", "thirty", "gap100", "gap161", "gap400"])
+def test_a_key_with_lines_between_its_head_and_tail_leaves_no_piece(data, gap):
+    key = key61()
+    write_log(data, [*SPREAD, f"ERROR call failed with {key[:20]}", *filler(gap), f"{key[20:]} after 3 tries", *SPREAD])
+
+    text = health.make_report(data, with_logs=True).text
+
+    no_piece_of(key, text)
+    assert "| INFO a" in text
+
+
+def test_a_log_with_no_line_that_opens_a_record_is_one_record(data):
+    key = made_up_key()
+    write_log(data, ["  first", "  second", f"  {key}", "  fourth"])
+
+    report = health.make_report(data, with_logs=True)
+
+    assert report.log_lines == 0
+    assert "first" not in report.text and "fourth" not in report.text
+
+
+def test_records_open_at_the_engines_time_stamp_or_level():
+    lines = [
+        "2026-11-23 18:00:01,234 WARNING gateway.run: one",
+        "  continued",
+        "Traceback (most recent call last):",
+        "2026-11-23T18:00:02 ERROR two",
+        "ERROR three",
+        "CRITICAL four",
+        "    more of four",
+    ]
+
+    assert health._records(lines) == [0, 0, 0, 1, 2, 3, 3]
+    assert health._records(["  a", "  b"]) == [0, 0]
+
+
+def test_a_short_user_name_inside_keys_never_cuts_them(data, monkeypatch):
+    monkeypatch.setattr(health, "_home", lambda: "/home/ab")
+    monkeypatch.setattr(health, "_user_names", lambda: ("ab",))
+    memory = health.Memory(1, 1, (), 1)
+    pick = random.SystemRandom()
+    for _ in range(400):
+        tail = "".join(pick.choice(string.ascii_letters + string.digits) for _ in range(46))
+        at = pick.randrange(0, 47)
+        key = "sk-ant-api03-" + tail[:at] + "ab" + tail[at:]
+        write_log(data, ["INFO a", "INFO b", f"ERROR call failed with {key} in /home/ab/x", "INFO c", "INFO d"])
+
+        text = health.make_report(data, with_logs=True, memory=memory).text
+
+        no_piece_of(key[13:], text)
+
+
+def test_a_name_shorter_than_four_letters_is_left_as_it_is(data, monkeypatch):
+    monkeypatch.setattr(health, "_home", lambda: "/home/ab")
+    monkeypatch.setattr(health, "_user_names", lambda: ("ab",))
+    write_log(data, ["INFO read /home/ab/notes.txt for abby"])
+
+    text = health.make_report(data, with_logs=True).text
+
+    assert "| INFO read <home>/notes.txt for abby" in text
+
+
+@pytest.mark.parametrize("line", [
+    "ERROR key=zz123yy456",
+    "ERROR private_key: MIIBVgIBADANBg",
+    "ERROR privatekey=abcd1234",
+    "ERROR sessionid=8f3a9c2e",
+    "ERROR session: 8f3a9c2e",
+    "ERROR cookie=sid%3Dabc",
+    "ERROR pin=4821",
+    "ERROR otp 492013",
+    "ERROR bearer eyJhbGciOi",
+], ids=["key", "private_key", "privatekey", "sessionid", "session", "cookie", "pin", "otp", "bearer"])
+def test_more_names_with_a_value_leave_the_line_out(data, monkeypatch, line):
+    switch_redaction_off(data, monkeypatch)
+    write_log(data, ["INFO a", "INFO b", line, "INFO c", "INFO d"])
+
+    text = health.make_report(data, with_logs=True).text
+
+    assert line.split()[-1] not in text
+
+
+def test_a_bare_aws_shaped_secret_anywhere_leaves_the_line_out(data, monkeypatch):
+    switch_redaction_off(data, monkeypatch)
+    pick = random.SystemRandom()
+    value = "Ab9" + "".join(pick.choice(string.ascii_letters + string.digits + "/+") for _ in range(37))
+    write_log(data, ["INFO a", "INFO b", f"WARNING upload refused, using {value} now", "INFO c", "INFO d"])
+
+    text = health.make_report(data, with_logs=True).text
+
+    no_piece_of(value, text)
+
+
+def test_ordinary_words_that_hold_a_short_name_are_kept(data):
+    write_log(data, ["INFO ping the keyboard", "INFO monkey island", "INFO spinning up"])
+
+    text = health.make_report(data, with_logs=True).text
+
+    assert "| INFO ping the keyboard" in text and "| INFO monkey island" in text and "| INFO spinning up" in text
+
+
+def test_the_checks_read_the_text_as_it_is_and_places_are_written_after(data, monkeypatch):
+    monkeypatch.setattr(health, "_home", lambda: "/home/zorba")
+    monkeypatch.setattr(health, "_user_names", lambda: ("zorba",))
+    scan = part("secretscan")
+    real_check = scan.check_text
+    seen = []
+
+    def removal(text):
+        seen.append(text)
+        return text
+
+    def check(name, text, vault_match=None):
+        seen.append(text)
+        return real_check(name, text, vault_match)
+
+    monkeypatch.setattr(health, "_engine_removal", removal)
+    monkeypatch.setattr(scan, "check_text", check)
+    write_log(data, ["INFO read /home/zorba/notes.txt"])
+
+    text = health.make_report(data, with_logs=True).text
+
+    assert "| INFO read <home>/notes.txt" in text
+    assert "/home/zorba/notes.txt" in seen[0]  # the engine's removal
+    assert any("/home/zorba/notes.txt" in one for one in seen[1:])  # the key check on the line
