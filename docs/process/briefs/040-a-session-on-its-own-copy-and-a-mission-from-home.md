@@ -132,7 +132,32 @@ Written 23 November 2026 by the worker (Opus 5.5, high). Nothing is built yet.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+23 November 2026, Opus 5.5 high. Commits `eb713446855` (add-on) and `7251a732a72` (app), on top of the approach `70fb72931f0`. VERSION 67. `pnpm install --frozen-lockfile` was run, which rewrites the shared commit hook (known issue).
+
+**Built.** `session_copies.py` makes, merges, keeps the folder's version, throws away and drops a Session's copy by calling `history_copies`, and refuses while a call is running (`worker_wall.running`). Doors are under `/sessions/copies/`. `folder.session_copy` is the pure path rule. The guard holds a Session to its copy, the wall watches it (one card per copy), and each turn tells the Agent. The chip is in `AsksFirst.tsx`; the strip is `chat/OnACopy.tsx`. `proposal.ts` reads `IN:`, the card is `team/MissionCard.tsx`, and only the Chief of Staff is taught `HOME_MISSION_BRIEFING`.
+
+**Changed from the approach, for a reason.**
+- The engine's folder for a Session follows its Agent's `cd`, so a path alone would fail open. A Session is now bound in the store to its copy the first time it is seen working in one, and stays bound (`held_copy`).
+- The make door also takes the new Session's folder, so the chip needs no Workspace list and the existing chip tests stay untouched.
+- New door `drop-unused`: going back to "In the folder" removes the copy only when nothing in it can be lost and no Session is bound to it.
+- `ClashCard` now lives in its own file `team/ClashCard.tsx`, and `startSession` moved to `draft.ts`; `hermes.tsx` re-exports it.
+
+**Checks (run in this session).**
+- `pytest test_session_copies.py`: `23 passed in 759.28s`. The tests added later passed when run alone: drop `3 passed`, folder door `1 passed`.
+- `pytest test_session_hold.py test_home_mission.py`: `22 passed, 1 failed`. The failure was a bug in my test (the card's detail is a dict); after fixing it, `1 passed`. Point 1: the team door takes the Chief of Staff as Boss from its own conversation, and the copies go in the named Workspace's folder. Point 2: tests cover a fake copy, a junction, other capitals, a trailing dot or space, and a team worker's copy.
+- Neighbouring files (guard, team_hold, worker_wall, teams, provider, folder): `258 passed, 1 failed`. The failure was "the folder's history took too long" while I had two test runs going at once. `test_worker_wall.py` run alone: `24 passed`.
+- vitest joybot: `Test Files 85 passed (85)`, `Tests 1206 passed (1206)`. typecheck exit 0. lint `0 errors, 380 warnings`, none in my files. Engine diff: prints nothing.
+
+**Not done.**
+- The full add-on suite and Done when 2 and 3 on the real app: yours.
+- The note in `shell/Sessions.tsx`: 039 is not on `main` (fetched at 19:58), so it was left out and no pull was made.
+- The check that a new copy inherits the Low label: the launcher of 031 is not in my base.
+
+**Debt.** The binding writes two settings without a transaction. Two Sessions taking one fresh copy at the same instant could both pass; nobody else knows the copy's name. The owner is `session_copies`; revisit when the store gets a compare-and-set. Copies are still not listed in Save and share.
+
+**Surprising.** The Bash tool here collapses `\\` to `\` inside heredocs. Code containing backslashes was written with the file tools.
+
+**The two questions.** Today's problem: both features exist and are tested. The next change: there is one copy module, one hold and one wall with a second caller, and one proposal layout. A Session's rules live in `session_copies.py` alone.
 
 ## Verification
 
