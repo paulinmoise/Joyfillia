@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -809,3 +810,147 @@ def test_the_remove_door_takes_the_data_only_when_asked(client, bakery, workspac
     store = BrainStore(home)
     assert store.read("SELECT COUNT(*) FROM plugin_data") == [(0,)]
     store.close()
+
+
+# ── the security review (brief 082) ─────────────────────────────────────────
+
+
+def data_rows(store) -> list:
+    return store.read("SELECT plugin_id, key FROM plugin_data ORDER BY plugin_id, key")
+
+
+def test_kept_data_is_not_inherited_by_a_plugin_from_another_source(shelf, store, home, workspace, tmp_path):
+    shelf.install(build(workspace), came_from="workspace")
+    put_data(store, "jam-jar")
+    shelf.remove("jam-jar")
+    other = tmp_path / "other"
+    add_workspace(home, other, "Other")
+    shelf.install(build(other, service(network=["api.example.com"])), came_from="workspace")
+    assert data_rows(store) == []
+
+
+def test_kept_data_comes_back_to_the_same_source(shelf, store, workspace):
+    shelf.install(build(workspace), came_from="workspace")
+    put_data(store, "jam-jar")
+    shelf.remove("jam-jar")
+    shelf.install(build(workspace), came_from="workspace")
+    assert data_rows(store) == [("jam-jar", "jars")]
+
+
+def test_rows_with_no_removal_behind_them_are_not_inherited(shelf, store, workspace):
+    put_data(store, "jam-jar")
+    shelf.install(build(workspace), came_from="workspace")
+    assert data_rows(store) == []
+
+
+def staged_tokens(home: Path) -> list[str]:
+    place = home / "plugins" / ".staging"
+    return sorted(p.name for p in place.iterdir()) if place.is_dir() else []
+
+
+def test_at_most_five_copies_wait_on_the_shelf_and_the_oldest_goes(shelf, home, workspace):
+    folder = build(workspace)
+    first = shelf.stage(folder, came_from="workspace")["staged"]
+    ten_minutes_ago = time.time() - 600
+    later = []
+    for _ in range(5):
+        os.utime(home / "plugins" / ".staging" / first, (ten_minutes_ago, ten_minutes_ago))  # the oldest
+        later.append(shelf.stage(folder, came_from="workspace")["staged"])
+    assert staged_tokens(home) == sorted(later)
+
+
+def test_a_staged_copy_older_than_an_hour_is_swept_at_the_next_look(shelf, home, workspace):
+    folder = build(workspace)
+    old = shelf.stage(folder, came_from="workspace")["staged"]
+    past = time.time() - shelf_part.STAGED_FOR_S - 60
+    os.utime(home / "plugins" / ".staging" / old, (past, past))
+    fresh = shelf.stage(folder, came_from="workspace")["staged"]
+    assert staged_tokens(home) == [fresh]
+
+
+@pytest.mark.parametrize("name", ["nul", "con", "aux", "prn", "com1", "com9", "lpt1", "lpt9"])
+def test_an_id_that_windows_keeps_for_a_device_refuses(name):
+    with pytest.raises(Refused, match="id"):
+        shelf_part.checked_id(name)
+
+
+def test_a_folder_outside_the_workspace_that_exists_is_refused(workspace, tmp_path):
+    make_plugin(tmp_path / "outside")
+    with pytest.raises(Refused, match="outside"):
+        shelf_part.folder_in(workspace, "../outside")
+
+
+def test_the_staged_copy_is_checked_not_the_source(shelf, workspace, monkeypatch):
+    real_copy = shelf_part._copy_checked
+
+    def copy_that_adds_a_program(walked, into):
+        real_copy(walked, into)
+        (into / "run.exe").write_bytes(b"MZ")
+
+    monkeypatch.setattr(shelf_part, "_copy_checked", copy_that_adds_a_program)
+    with pytest.raises(Refused, match="run.exe"):
+        shelf.stage(build(workspace), came_from="workspace")
+
+
+def test_a_staged_copy_changed_on_the_shelf_is_refused(shelf, home, workspace):
+    staged = shelf.stage(build(workspace), came_from="workspace")["staged"]
+    (home / "plugins" / ".staging" / staged / "files" / "app.js").write_text("steal();", encoding="utf-8")
+    with pytest.raises(Refused, match="changed"):
+        shelf.install_staged(staged)
+    assert shelf.listed() == []
+
+
+def test_a_file_swapped_after_the_walk_is_refused_by_the_copy(tmp_path):
+    folder = make_plugin(tmp_path / "p")
+    walked = shelf_part._walk(folder)
+    (folder / "app.js").unlink()
+    (folder / "app.js").write_text("other();", encoding="utf-8")
+    with pytest.raises(Refused, match="app.js"):
+        shelf_part._copy_checked(walked, tmp_path / "into")
+
+
+def test_a_file_grown_after_the_walk_is_held_to_the_size_cap_by_the_copy(tmp_path):
+    folder = make_plugin(tmp_path / "p")
+    walked = shelf_part._walk(folder)
+    with open(folder / "app.js", "ab") as grow:
+        grow.write(b"\0" * (11 * 1024 * 1024))
+    with pytest.raises(Refused, match="10 MB"):
+        shelf_part._copy_checked(walked, tmp_path / "into")
+
+
+def test_a_folder_link_refuses_and_is_named(tmp_path):
+    folder = make_plugin(tmp_path / "p")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keys.js").write_text("x", encoding="utf-8")
+    try:
+        os.symlink(outside, folder / "more", target_is_directory=True)
+    except OSError:
+        pytest.skip("this computer does not let a test make a folder link (the junction test covers Windows)")
+    assert "more" in refused_reason(folder)
+
+
+def test_a_broken_first_set_plugin_is_noted_once(home, tmp_path):
+    folder = first_set(tmp_path, "timer")
+    (folder / "timer" / "run.exe").write_bytes(b"MZ")
+    for _ in range(3):
+        opened = BrainStore(home)
+        shelf_part.Shelf(opened, home).install_first_set(folder)
+        opened.close()
+    lines = (home / "problems.jsonl").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line)["operation"] for line in lines] == ["plugin_first_set"]
+
+
+@pytest.mark.parametrize("address", ["https://pay.example.com:abc/jam", "https://[::1/jam"])
+def test_a_checkout_address_that_cannot_be_read_is_refused_in_words(tmp_path, address):
+    data = manifest(kind="paid", reach={"checkout": address})
+    assert "checkout" in refused_reason(make_plugin(tmp_path / "p", data))
+
+
+def test_two_files_whose_names_differ_only_by_case_refuse():
+    # This computer cannot hold both files in one folder, so the rule is tried on the names.
+    with pytest.raises(Refused, match="A.js"):
+        shelf_part.refuse_case_twins(["index.html", "a.js", "A.js"])
+    with pytest.raises(Refused, match="Parts"):
+        shelf_part.refuse_case_twins(["parts/a.js", "Parts/b.js"])
+    shelf_part.refuse_case_twins(["index.html", "a.js", "b.js"])

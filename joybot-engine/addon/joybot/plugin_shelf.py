@@ -48,6 +48,8 @@ STAGED = ".staging"
 """Copies looked at on the install sheet and not yet installed. Never an id either."""
 STAGED_FOR_S = 3600
 """A staged copy older than this is thrown away at the next look."""
+MOST_STAGED = 5
+"""At most this many staged copies wait on the shelf; the oldest goes when another is made."""
 KIT = "kit"
 """The path the box serves Joyfillia's own `joyfillia.js` at; a plugin may hold nothing there."""
 FILES_LIST = "files.json"
@@ -167,6 +169,8 @@ def checked_id(value: Any) -> str:
         raise Refused(
             "The plugin's id must be 3 to 40 lowercase letters, digits and dashes, starting with a letter or a digit."
         )
+    if value.upper() in _DEVICES:
+        raise Refused(f"The plugin's id {value!r} is a name Windows keeps for a device. Give it another id.")
     return value
 
 
@@ -220,10 +224,14 @@ def _host(value: Any) -> str:
 def _checkout(value: Any) -> str:
     if not isinstance(value, str) or len(value) > 500 or _CONTROL.search(value):
         raise Refused("reach.checkout must be the https address of the maker's checkout.")
-    parts = urlsplit(value.strip())
+    try:
+        parts = urlsplit(value.strip())
+        port = parts.port
+    except ValueError:
+        raise Refused("reach.checkout is not an address that can be read.") from None
     if parts.scheme != "https":
         raise Refused("reach.checkout must be an https address.")
-    if parts.username or parts.password or parts.port or not parts.hostname:
+    if parts.username or parts.password or port or not parts.hostname:
         raise Refused("reach.checkout must be a plain https address, without a name, password or port.")
     _host(parts.hostname)
     return value.strip()
@@ -462,7 +470,21 @@ def _walk(folder: Path) -> list[tuple[str, Path, os.stat_result]]:
                 raise Refused(f"The plugin has more than {MOST_FILES} files.")
             if total > MOST_BYTES:
                 raise Refused(f"The plugin is larger than {MOST_BYTES // (1024 * 1024)} MB.")
+    refuse_case_twins(shown for shown, _, _ in found)
     return found
+
+
+def refuse_case_twins(paths: Iterable[str]) -> None:
+    """Refused in words when two files or folders differ only by case (`a.js` and `A.js`): on this
+    computer they are one name, so one would overwrite the other in the copy."""
+    seen: dict[str, str] = {}
+    for path in paths:
+        parts = path.split("/")
+        for depth in range(1, len(parts) + 1):
+            named = "/".join(parts[:depth])
+            other = seen.setdefault(named.lower(), named)
+            if other != named:
+                raise Refused(f"{other} and {named} differ only by case; a plugin may not hold both.")
 
 
 def folder_in(workspace_folder: str | Path, path: Any) -> Path:
@@ -593,6 +615,9 @@ def reach_difference(old: Manifest, new: Manifest) -> tuple[dict, dict]:
 
 _NOTHING = {"network": [], "account": [], "files": [], "checkout": []}
 
+_FIRST_SET_NOTED: set[tuple[str, str]] = set()
+"""(the data folder, the id) of first-set plugins already noted as broken while this program runs."""
+
 
 # ── the shelf ────────────────────────────────────────────────────────────────
 
@@ -630,7 +655,10 @@ class Installed:
 
 def _link_maker(link: Any) -> str:
     """The host and owner of a link's address, as its maker: git.example.org/ana/timer."""
-    parts = urlsplit(link.strip()) if isinstance(link, str) else None
+    try:
+        parts = urlsplit(link.strip()) if isinstance(link, str) else None
+    except ValueError:
+        parts = None
     if not parts or parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
         raise Refused("A plugin from a link needs the https address it came from.")
     return f"{parts.hostname}{parts.path.rstrip('/').removesuffix('.git')}"
@@ -785,15 +813,23 @@ class Shelf:
     # ── install ──────────────────────────────────────────────────────────────
 
     def _sweep_staged(self) -> None:
+        """Before a copy is staged: throw away copies older than STAGED_FOR_S, and the oldest of the
+        rest until there is room for one more within MOST_STAGED (brief 082: a disk filled by looks)."""
         staged = self._plugins / STAGED
         if not staged.is_dir():
             return
+        waiting = []
         for old in staged.iterdir():
             try:
-                if time.time() - old.stat().st_mtime > STAGED_FOR_S:
-                    _remove_tree(old)
+                made = old.stat().st_mtime
             except OSError:
                 continue
+            if time.time() - made > STAGED_FOR_S:
+                _remove_tree(old)
+            else:
+                waiting.append((made, old))
+        for _, old in sorted(waiting)[: max(0, len(waiting) - (MOST_STAGED - 1))]:
+            _remove_tree(old)
 
     def stage(self, folder: Path, *, came_from: str, link: str = "", commit: str = "") -> dict:
         """Copy the plugin in `folder` to the shelf, where no Agent can write, check the copy, and give
@@ -870,6 +906,8 @@ class Shelf:
             before = self._may_take(manifest, came_from, source, kept["folder_name"])
             new, removed = reach_difference(before.manifest, manifest) if before else (dict(_NOTHING), dict(_NOTHING))
             choices = self._choices_after(manifest, before, new)
+            if before is None:
+                self._drop_data_not_its_own(db, manifest.id, came_from, source)
             now = utc_now()
             as_kept = json.dumps(manifest.as_dict())
             if before:
@@ -919,6 +957,18 @@ class Shelf:
                 _remove_tree(other)  # an earlier version still held open goes at the next install
         return installed
 
+    @staticmethod
+    def _drop_data_not_its_own(db: sqlite3.Connection, plugin_id: str, came_from: str, source: str) -> None:
+        """Data kept under this id is the new plugin's only when it comes from the same source as the
+        plugin last removed with its data kept; any other plugin of that id starts empty (brief 082)."""
+        last = db.execute(
+            "SELECT came_from, source FROM plugin_installs WHERE plugin_id = ? AND what = 'remove'"
+            " ORDER BY id DESC LIMIT 1",
+            (plugin_id,),
+        ).fetchone()
+        if last != (came_from, source):
+            db.execute("DELETE FROM plugin_data WHERE plugin_id = ?", (plugin_id,))
+
     def install_first_set(self, first_set: Path) -> list[str]:
         """Install the first set from `first_set/<id>/`: each plugin once, never again after the Owner
         removed it. A missing or empty folder installs nothing and says nothing; a plugin of it that
@@ -936,7 +986,10 @@ class Shelf:
                 self.install(folder, came_from="first_set")
                 done.append(plugin_id)
             except (Refused, OSError, sqlite3.Error) as problem:
-                note_problem(self._home, agent="joyfillia", operation="plugin_first_set", error=problem)
+                noted = (str(self._home), plugin_id)
+                if noted not in _FIRST_SET_NOTED:  # the list asks often; the problem is said once
+                    _FIRST_SET_NOTED.add(noted)
+                    note_problem(self._home, agent="joyfillia", operation="plugin_first_set", error=problem)
         return done
 
     # ── the Owner's choices ──────────────────────────────────────────────────
