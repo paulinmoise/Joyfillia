@@ -311,7 +311,7 @@ class Books:
 
     def note_credits_call(self, *, call_id: str, request_id: object) -> bool:
         """Keep the service's request id for a call on credits, by the engine's id for the call. False,
-        and nothing kept, when either cannot be read. Records past a week are let go."""
+        and nothing kept, when either cannot be read. Records past two days are let go."""
         call_id = call_id.strip() if isinstance(call_id, str) else ""
         request_id = readable_request_id(request_id)
         if not call_id or len(call_id) > _CALL_ID_MAX or request_id is None:
