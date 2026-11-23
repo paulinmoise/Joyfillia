@@ -911,9 +911,11 @@ def _before_tool(**kwargs: Any) -> dict | None:
             return {"action": "block", "message": COULD_NOT_CHECK}
         send = classify(tool_name, kwargs.get("args"))
         _keep_versions(kwargs, books)
-        held = _outside_workspace(kwargs, books)
-        if held is not None and held.notes:
-            return {"action": "block", "message": held.refusal()}  # never asked, never listed (stage 4, phase 2)
+        outside = _outside_workspace(kwargs, books)
+        if outside is not None and outside.notes:
+            return {"action": "block", "message": outside.refusal()}  # never asked, never listed (stage 4, phase 2)
+        # Stage 7, 7e: a change to Joyfillia's settings waits for the Owner, in a Workspace or outside one.
+        held = folder_rules.settings_held(kwargs, brain_root(_home()), _note) or outside
         if held is not None:
             # A change outside the folder, or in its hidden history: the Owner is asked in the same
             # way. A command that also sends is asked about once, on this card, which names the send too.

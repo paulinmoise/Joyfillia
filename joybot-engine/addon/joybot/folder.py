@@ -1168,3 +1168,350 @@ def hermes_resolve(task_id: str) -> Callable[[str], str]:
             return str(whole)
 
     return resolve
+
+
+# ── Joyfillia's settings: the update settings behind the guard (stage 7, phase 7e) ──────────────
+# A second layer, not the stop: a release build ignores the feed setting and reads its own stamp
+# (stage 7, phase 7a). Like the rest of this file it reads what a call says, not what a program does.
+
+GUARDED_SETTINGS: tuple[str, ...] = ("updates.desktop_feed_base_url",)
+"""The keys of the engine's settings (`config.yaml`) an Agent changes only with the Owner's yes, in a
+Workspace or outside one. A parent (`updates`) or a child of one counts too, without regard to capitals.
+A command that says a key's last part is held unless it only reads, so that part must be a name no
+ordinary command says. Phase 12 appends the credits provider's entry here."""
+
+SETTINGS_NAME = "config.yaml"
+"""The engine's settings file: in the data folder, and in each Agent's own folder under `profiles`."""
+
+SETTINGS_HEADLINE = "An Agent wants to change Joyfillia's settings, the update settings among them"
+
+# Programs that only read the files they are given: a settings file or key named to them is not a change.
+_SETTINGS_READERS = frozenset({
+    "cat", "type", "get-content", "gc", "head", "tail", "less", "more", "grep", "egrep", "fgrep", "rg", "findstr",
+    "select-string", "sls", "wc", "diff", "fc", "compare-object", "test-path", "ls", "dir", "get-item", "gi",
+    "get-childitem", "gci", "stat", "md5sum", "sha256sum", "get-filehash",
+})
+# `hermes config <verb>`: the verbs that change the settings by a key, and the one that opens them all.
+_HERMES_SETS = frozenset({"set", "unset"})
+_HERMES_OPENS = frozenset({"edit"})
+# Programs that write a whole folder where they are pointed: given the data folder or an Agent's own,
+# they can replace the settings file inside it without naming it. Archives unpack where they are told.
+_FOLDER_WRITERS = _CHANGERS | frozenset({"expand-archive", "7z", "7za", "7zr"})
+_NAME_IS = re.compile(r"^[A-Za-z_][\w.-]*=")  # `of=x`: a word that names a path after its name
+_VARIABLE = re.compile(r"\$|%[A-Za-z_][\w()]*%")
+_OWNER_HOME = re.compile(r"^(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%|\$env:USERPROFILE)(?=$|[\\/])", re.IGNORECASE)
+_SHORT_SETTINGS = re.compile(r"[^~]{1,6}~\d+\.yam")
+_CUT = 300
+
+
+@dataclass(frozen=True)
+class Settings:
+    """A call that would change Joyfillia's settings: `path` is the settings file, or the command."""
+
+    path: str
+    command: bool = False  # `path` is a command that changes them by a key, not a file
+    unchecked: bool = False  # the rule itself failed: the call is held, since it could not be checked
+
+    def headline(self) -> str:
+        return SETTINGS_HEADLINE
+
+    def explained(self) -> str:
+        if self.unchecked:
+            return (
+                f"{self.path}\nJoyfillia could not check whether this changes its settings, among them where its "
+                "updates come from, so it waits for your yes."
+            )
+        what = "This command changes" if self.command else "This file holds"
+        return (
+            f"{self.path}\n{what} Joyfillia's settings, among them where its updates come from. "
+            "An Agent changes them only with your yes."
+        )
+
+    def refusal(self) -> str:
+        if self.unchecked:
+            return (
+                "JoyBot: this call could not be checked against Joyfillia's settings, so it is not made from here "
+                "without the Owner. Tell the Owner what you wanted to do; do not try another way to do it."
+            )
+        what, done = ("That command changes", "run") if self.command else (f"{self.path} holds", "changed")
+        return (
+            f"JoyBot: {what} Joyfillia's settings, among them where its updates come from, so it is not "
+            f"{done} from here without the Owner. Tell the Owner what you wanted to change there and why; "
+            "do not try another way to change it."
+        )
+
+
+def _last_part(path: str) -> str:
+    return re.split(r"[\\/]", path.rstrip("\\/"))[-1]
+
+
+def _settings_named(part: str) -> bool:
+    """Whether the last part of a path names a `config.yaml`, as Windows reaches it too (`CONFIG.YAML`,
+    `config.yaml.`, `config.yaml::$DATA`, the short name `CONFIG~1.YAM`), or a pattern that takes it."""
+    name = part.split(":", 1)[0].rstrip(". ").lower()
+    if name == SETTINGS_NAME or _SHORT_SETTINGS.fullmatch(name):
+        return True
+    return any(mark in name for mark in "*?[") and fnmatch.fnmatchcase(SETTINGS_NAME, name)
+
+
+def is_settings_file(path: str, data_folder: str) -> bool:
+    """Whether a whole path is the engine's settings file: the data folder's, or an Agent's own
+    (`profiles/<id>/`). Both sides are compared as they are written and where their links lead."""
+    if not _settings_named(_last_part(path)):
+        return False
+    where = os.path.dirname(os.path.normpath(path))
+    if any(mark in where for mark in "*?["):
+        return True  # a pattern in the folders: where it leads cannot be told here
+    for spelled, data in ((where, data_folder), (_real(where), _real(data_folder))):
+        if _same_place(spelled, data):
+            return True
+        parent = os.path.dirname(os.path.normpath(spelled))
+        if _same_place(parent, os.path.join(data, "profiles")) and os.path.basename(os.path.normpath(spelled)) not in ("", ".", ".."):
+            return True
+    return False
+
+
+def _unprefixed(word: str) -> str:
+    """The path a word names past the option or name in front of it: `-Path:x`, `--file=x`, `of=x`."""
+    if word.startswith("-") and (":" in word or "=" in word):
+        word = re.split(r"[:=]", word, maxsplit=1)[1]
+    elif _NAME_IS.match(word):
+        word = word.split("=", 1)[1]
+    return word.strip()
+
+
+def _is_settings_folder(place: str, data_folder: str) -> bool:
+    """Whether a whole path is the data folder, its `profiles`, or an Agent's own folder: where the
+    settings files are. Compared as written and where links lead."""
+    for spelled, data in ((place, data_folder), (_real(place), _real(data_folder))):
+        profiles = os.path.join(data, "profiles")
+        if _same_place(spelled, data) or _same_place(spelled, profiles):
+            return True
+        if _same_place(os.path.dirname(os.path.normpath(spelled)), profiles):
+            return True
+    return False
+
+
+def _folder_place(word: str, base: str | None, data_folder: str) -> str | None:
+    """The data folder or an Agent's own folder, when one word of a command names it. A place
+    named through a variable is taken as one when it says `hermes` (`$HERMES_HOME`, `%LOCALAPPDATA%\\hermes`)."""
+    word = _unprefixed(word)
+    if not word or "://" in word:
+        return None
+    home = _OWNER_HOME.match(word)
+    if home:
+        word = os.path.expanduser("~") + word[home.end():]
+    elif _VARIABLE.search(word):
+        return word if "hermes" in word.lower() else None
+    if not (os.path.isabs(word) or _DRIVE.match(word)):
+        if not base:
+            return None
+        word = os.path.join(base, word)
+    whole = os.path.normpath(word)
+    return whole if _is_settings_folder(whole, data_folder) else None
+
+
+def _unpacks_here(program: str, words: list[str]) -> bool:
+    """Whether an archive program unpacks into the folder the work runs in, having been given no other."""
+    lowered = [word.lower() for word in words[1:]]
+    if program == "tar":
+        told = any(word.startswith(("-C", "--directory")) for word in words[1:])  # `-c` is tar's create
+        extracting = bool(lowered) and (bool(re.fullmatch(r"-?[a-z]*x[a-z]*", lowered[0])) or "--extract" in lowered or "--get" in lowered)
+        return extracting and not told
+    if program == "unzip":
+        return "-d" not in lowered
+    if program in ("7z", "7za", "7zr"):
+        return bool(lowered) and lowered[0] in ("x", "e") and not any(word.startswith("-o") for word in lowered)
+    if program == "expand-archive":
+        return not any(word.startswith("-d") for word in lowered)
+    return False
+
+
+def _folder_written(words: list[str], base: str | None, data_folder: str) -> str | None:
+    """The data folder or an Agent's own folder when one command writes it whole: copied, moved,
+    removed or unpacked onto, so the settings file inside changes without being named."""
+    program = _program(words[0])
+    if program not in _FOLDER_WRITERS or program in _SETTINGS_READERS:
+        return None
+    given = [] if program == "dd" else [word for word, arrow in _pointed(words) if not arrow]
+    targets = _copy_targets(program, given) if program in _COPIERS else given
+    targets = targets + _option_values(program, words) + (["."] if _unpacks_here(program, words) else [])
+    for word in targets:
+        place = _folder_place(word, base, data_folder)
+        if place is not None:
+            return place
+    return None
+
+
+def _settings_place(word: str, base: str | None, data_folder: str) -> str | None:
+    """The settings file one word of a command names, or None. A `config.yaml` whose place cannot
+    be told (a variable in it, or no known folder to start from) is taken as the settings file."""
+    word = _unprefixed(word)
+    if not word or "://" in word:
+        return None
+    if not _settings_named(_last_part(word)):
+        return None
+    home = _OWNER_HOME.match(word)
+    if home:
+        word = os.path.expanduser("~") + word[home.end():]
+    elif _VARIABLE.search(word):
+        return word
+    drive = _BASH_DRIVE.match(word)
+    if drive and os.name == "nt":
+        word = f"{drive.group(1).upper()}:/{drive.group(2)}"
+    if not (os.path.isabs(word) or _DRIVE.match(word)):
+        if not base:
+            return word
+        word = os.path.join(base, word)
+    whole = os.path.normpath(word)
+    return whole if is_settings_file(whole, data_folder) else None
+
+
+def _guarded_key(key: str) -> bool:
+    key = key.strip().lower()
+    return bool(key) and any(
+        key == guarded or guarded.startswith(key + ".") or key.startswith(guarded + ".")
+        for guarded in (found.lower() for found in GUARDED_SETTINGS)
+    )
+
+
+def _says_a_guarded_key(words: Iterable[str]) -> bool:
+    names = [guarded.rsplit(".", 1)[-1].lower() for guarded in GUARDED_SETTINGS]
+    return any(name in word.lower() for word in words for name in names)
+
+
+def _hermes_config(words: list[str]) -> tuple[str, list[str]] | None:
+    """For the engine's `config <verb> …`, however it is started (`hermes`, `hermes-agent`,
+    `python -m hermes_cli`, `uv run hermes`): the verb ('' for none) and what follows it. Else None."""
+    for index, word in enumerate(words[1:], 1):
+        if word.lower() == "config" and any("hermes" in _program(before) for before in words[:index]):
+            rest = words[index + 1:]
+            return (rest[0].lower(), rest[1:]) if rest else ("", [])
+    return None
+
+
+def _changes_settings(words: list[str], base: str | None, data_folder: str) -> Settings | None:
+    """What one command changes of Joyfillia's settings: a settings file, or the settings by a key
+    (the command itself is then the place shown). None when it changes neither."""
+    program = _program(words[0])
+    said = Settings(path=" ".join(words)[:_CUT], command=True)
+    config = _hermes_config(words)
+    if config is not None:
+        verb, rest = config
+        if verb in _HERMES_OPENS:
+            return said
+        if verb in _HERMES_SETS:
+            keys = [word for word in rest if not word.startswith("-")]
+            return said if keys and _guarded_key(keys[0]) else None
+        # `get`, `show`, `path`, `check`, `migrate` set no key of an Agent's choosing: only an arrow is judged.
+    pointed = _pointed(words)
+    named = [word for word, arrow in pointed if arrow]
+    if program not in _SETTINGS_READERS and config is None:
+        if _says_a_guarded_key(words[1:]):
+            return said
+        given = [] if program == "dd" else [word for word, arrow in pointed if not arrow]  # `dd` writes only `of=`
+        targets = _copy_targets(program, given) if program in _COPIERS else given
+        named += targets + _option_values(program, words)
+        if any(_settings_named(_last_part(_value_of(word))) for word in given):
+            # `mv config.yaml <folder>/`: a settings file carried into a folder by the folder's name.
+            named += [_value_of(target).rstrip("\\/") + "/" + SETTINGS_NAME for target in targets if target]
+    for word in named:
+        place = _settings_place(word, base, data_folder)
+        if place is not None:
+            return Settings(path=place)
+    folder = _folder_written(words, base, data_folder)
+    return Settings(path=folder) if folder is not None else None
+
+
+def _moved_to(words: list[str], base: str | None) -> str | None:
+    """Where a command that moves the work (`cd`, `Set-Location`) leaves it; None when it cannot be told."""
+    given: list[str] = []
+    for word in words[1:]:
+        if re.fullmatch(r"/[A-Za-z]", word):
+            continue  # cmd's `cd /d`
+        if word.startswith("-") and word != "-":
+            value = word.split(":", 1)[1] if ":" in word else ""
+            if value:
+                given.append(value)  # `-LiteralPath:C:\x`
+            continue
+        given.append(word)
+    if not given:
+        return os.path.expanduser("~")
+    target = given[0]
+    home = _OWNER_HOME.match(target)
+    if home:
+        return os.path.normpath(os.path.expanduser("~") + target[home.end():])
+    if _VARIABLE.search(target) or target == "-":
+        return None
+    if os.path.isabs(target) or _DRIVE.match(target):
+        return os.path.normpath(target)
+    return os.path.normpath(os.path.join(base, target)) if base else None
+
+
+def settings_change(
+    tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[str], str], data_folder: str,
+) -> Settings | None:
+    """The change a call would make to Joyfillia's settings, in a Workspace or outside one. None when
+    it makes none. `base` is the folder the work runs in (None: not known); `resolve` turns a path as
+    a file tool names it into the whole path the tool would use; `data_folder` is the folder all Agents share.
+
+    A file tool's write to a settings file is held whatever it writes: a whole file can set any key.
+    A command is held when it points an arrow at a settings file, gives one or a guarded key to a
+    program that does not only read, or is the engine's own `hermes config set|unset` of a guarded
+    key or `hermes config edit`. A command that moves the work (`cd`) moves where what follows is read from.
+    """
+    if tool_name in WRITERS:
+        for path in named_paths(tool_name, args):
+            try:
+                whole = resolve(path)
+            except Exception:
+                whole = path if os.path.isabs(path) or not base else os.path.join(base, path)
+            if not os.path.isabs(whole) and not _DRIVE.match(whole):
+                if _settings_named(_last_part(whole)):
+                    return Settings(path=whole)
+                continue
+            if is_settings_file(whole, data_folder):
+                return Settings(path=os.path.normpath(whole))
+        return None
+    if tool_name != "terminal" or not isinstance(args, dict):
+        return None
+    workdir = args.get("workdir")
+    told = isinstance(workdir, str) and bool(workdir.strip()) and (bool(base) or os.path.isabs(workdir.strip()))
+    here = _workdir(args, base or "") if told else base
+    for command in _commands(_command_text(args)):
+        if not command.words:
+            continue
+        if _program(command.words[0]) in _MOVERS:
+            here = _moved_to(command.words, here)
+            continue
+        found = _changes_settings(command.words, here, data_folder)
+        if found is not None:
+            return found
+    return None
+
+
+def settings_held(kwargs: dict[str, Any], data_folder: Any, note: Callable[[str, BaseException], None] | None = None) -> Settings | None:
+    """`settings_change` for one tool call as the guard's hook is handed it, with Hermes's own reading of
+    where the work runs and where a path leads. When those cannot be asked, the rule still reads whole
+    paths and the command's text. A failure of the rule itself is noted and holds the call: a check that
+    cannot be made is not a yes. Calls that change nothing (reading, searching) never reach the rule."""
+    tool_name, args = kwargs.get("tool_name"), kwargs.get("args")
+    if tool_name == "process_manage":
+        # Typed into a program that is already running: a shell there runs it like any command.
+        typed = args.get("data") if isinstance(args, dict) and args.get("action") in ("write", "submit") else None
+        tool_name, args = ("terminal", {"command": typed}) if isinstance(typed, str) else (None, None)
+    if tool_name not in WRITERS and tool_name != "terminal":
+        return None
+    task_id = str(kwargs.get("task_id") or "")
+    try:
+        base, resolve = hermes_base(task_id), hermes_resolve(task_id)
+    except Exception:
+        base, resolve = None, os.path.normpath
+    try:
+        return settings_change(tool_name, args, base=base, resolve=resolve, data_folder=os.fspath(data_folder))
+    except Exception as error:
+        # A check that fails holds the call (review 071): it waits for the Owner, or is refused where nobody can be asked.
+        if note is not None:
+            note("hold Joyfillia's settings", error)
+        said = _command_text(args) if tool_name == "terminal" else " ".join(named_paths(tool_name, args)) or str(tool_name)
+        return Settings(path=said[:_CUT], unchecked=True)
