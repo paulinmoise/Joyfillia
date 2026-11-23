@@ -7,6 +7,8 @@ import { useLook } from '../looks'
 import { CHIP, PromptStarts } from '../prompts/PromptStarts'
 import { Mascot } from '../ui/mascots/Mascot'
 
+import { GuidedSession, useGuided } from './GuidedSession'
+
 const text = t.shell.sessions
 
 /** An Agent nobody named goes by its id, written as a name. */
@@ -22,10 +24,16 @@ function shownName(agentId: string, given: string | undefined): string {
  * A Session before its first message, as on the drawing: the Agent's character, the question,
  * and a few ways to start. A start puts its first words in the message box, for the Owner to finish.
  * Drawn in the place of the engine app's own opening (components/chat/intro.tsx).
+ * A guided Session started from the Library or Quick actions is drawn as JF-16 instead.
  */
 export function NewSession({ draft }: { draft: DraftSession }) {
   const look = useLook(draft.agentId)
   const name = shownName(draft.agentId, look?.name)
+  const guided = useGuided(draft)
+
+  if (guided) {
+    return <GuidedSession agent={{ name, face: faceOf(draft.agentId, look?.mascot) }} guided={guided} />
+  }
 
   const start = (words: string) => {
     // The message box of the conversation on screen.

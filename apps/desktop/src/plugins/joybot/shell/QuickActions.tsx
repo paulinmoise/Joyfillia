@@ -1,11 +1,16 @@
-import { type KeyboardEvent, type ReactNode, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 
+import { startGuided } from '../chat/GuidedSession'
 import { t } from '../i18n'
+import { guidedOf, libraryApi, type LibraryItem } from '../library/api'
 import { usePromptActions } from '../prompts/usePromptActions'
+import { useWorkspaceOfPlace } from '../prompts/usePrompts'
 import { cn } from '../ui/cn'
 import { SectionLabel } from '../ui/components/Badge'
-import { IconSearch } from '../ui/components/icons'
+import { IconBook, IconSearch } from '../ui/components/icons'
+
+import { setPlace, usePlace } from './place'
 
 const text = t.shell.quick
 
@@ -35,6 +40,52 @@ export function matching(actions: readonly QuickAction[], typed: string): QuickA
   })
 }
 
+/**
+ * The Library's guided Sessions, as "Do" rows for the Workspace the list shows (stage 4, phase 8).
+ * Choosing one opens a new Session in that Workspace as on JF-16; nothing is sent until "Start".
+ * A Workspace with no folder has no Sessions, so it offers none; a shelf that cannot be read offers none.
+ */
+export function useGuidedActions(): QuickAction[] {
+  const workspace = useWorkspaceOfPlace(usePlace())
+  const folder = workspace?.folder
+  const [items, setItems] = useState<LibraryItem[]>([])
+
+  useEffect(() => {
+    if (!folder) {
+      return
+    }
+
+    let live = true
+
+    libraryApi.shelf(null).then(
+      shelf => live && setItems(shelf.items.filter(item => guidedOf(item) !== null)),
+      () => {} // nothing is offered; the Library's own screen says when it cannot be read
+    )
+
+    return () => {
+      live = false
+    }
+  }, [folder])
+
+  return useMemo(
+    () =>
+      folder && workspace
+        ? items.map(item => ({
+            id: `guided-${item.id}`,
+            kind: 'do' as const,
+            icon: <IconBook size={17} />,
+            label: item.name,
+            hint: t.library.guided.hint,
+            run: () => {
+              setPlace(workspace.id)
+              void startGuided(item, workspace.memberIds[0] ?? 'default', folder)
+            }
+          }))
+        : [],
+    [folder, workspace, items]
+  )
+}
+
 /** How many files are offered at most: a folder can hold thousands. */
 export const MOST_FILES = 8
 
@@ -55,9 +106,11 @@ export function QuickActions({
   const [typed, setTyped] = useState('')
   const [at, setAt] = useState(0)
   const prompts = usePromptActions()
+  const guided = useGuidedActions()
 
   const found = [
     ...matching(actions, typed),
+    ...matching(guided, typed),
     ...matching(prompts, typed),
     ...(typed.trim() ? matching(files, typed).slice(0, MOST_FILES) : [])
   ]
