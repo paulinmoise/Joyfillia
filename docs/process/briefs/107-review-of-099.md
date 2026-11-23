@@ -65,7 +65,7 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 ## Re-check
 
-**Verdict on head `c18c5a93d2`: pass with should-fix.** Opus 5.5, medium, cloud, Linux, 24 November 2026.
+**Verdict on head `c18c5a93d2`: pass with should-fix.** Opus 5.5, medium, cloud, Linux, 23 November 2026.
 
 **The earlier findings**
 - **Blocker 1: fixed.** `guard._plan_run` asks `plan.off(CODEX)` (`_plan_switched_off`) and fails closed when the read raises. `/plans` now gives `new_agents: key` while Codex is off. Removing the check fails 3 tests.
