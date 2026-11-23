@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -139,6 +140,12 @@ def main() -> int:
     memory_gb = attach.installed_memory_gb()
     changed = attach.write_company_settings(root, memory_gb=memory_gb)
     print("Company settings: " + ("written" if changed else "already right") + f" ({attach.tasks_at_once(memory_gb)} Tasks at once)")
+
+    if os.name == "nt":
+        # Agents on a key run their commands at Low, in a copy of Git of their own (brief 031). About 400 MB.
+        copied = part("low").copy_from_engine()
+        print("Agents' copy of Git: " + {True: "made", False: "already up to date",
+                                          None: "no Git found; key Agents' commands are refused until there is one"}[copied])
 
     report = attach.attach_all(root, installed, write_setting=attach.write_agent_settings)
     for agent in report.attached:

@@ -872,8 +872,9 @@ if (IS_WINDOWS) {
   }
 }
 
-// Renderer debugging port. On for dev-server runs (`hgui` / `pnpm run dev`) so
-// the CDP tooling in scripts/ can attach; never for a packaged build — see
+// Renderer debugging port. JOYBOT: on for a dev-server run only when
+// HERMES_DESKTOP_CDP_PORT asks for it (review 032 of brief 031), so the CDP
+// tooling in scripts/ can attach; never for a packaged build — see
 // electron/dev-cdp.ts. Must run before app `ready` like the switches above;
 // Chromium binds it at launch.
 const DEV_CDP = resolveDevCdpPort({ env: process.env, isPackaged: IS_PACKAGED, devServer: DEV_SERVER })
