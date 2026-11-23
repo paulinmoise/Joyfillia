@@ -68,6 +68,17 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 **For Windows or the real app** (a) The Approvals card of "Asks first" holds a 4,000-character one-line input: does the app's card cut or scroll it? Hermes's gate was not read for any cut. (b) Which process serves `plugin_use`, and is it the one the box told ("not proven" in 126)? If not, every `plugin_use` says paused. (c) The picture of the Board on Asks first, waiting on the Approvals screen. (d) Card text with bidi and zero-width characters in the app.
 
+### Re-check (head `6e971ca523`)
+
+**Pass with should-fix.** All five earlier findings are fixed; 97 tests pass. Nothing found lets an Agent run an "Asks first" action without the Owner's recorded yes, or use a yes that was denied, timed out, or smart-approved.
+- **The yes holds.** Only choices `once`, `session` and `always` record a yes; `deny`, `timeout`, `smart_*` and an empty choice do not (`guard.py:1238`). The tool takes it once, and a yes for another input, another card or a flipped choice is refused. A yes for "always" or "session" works once for that call; a later call with the same id is not asked by Hermes, so it has no yes and is refused. Two cards for the same input, one yes and one deny, ran once. The Agent has no way to call `record_yes`.
+- **Broke six rules** (tests failed): the yes not taken (9), a yes on any answer (4), the list unscoped (2), a yes that never expires (1), the card unscrubbed (2). **Caught by nothing:** the Agent in the yes key (`yes_key`, `plugin_door.py`), so two Agents with the same call are untested.
+1. **Should-fix.** `judge` does not scope `plugin_use` to the Agent's Workspaces; `plugins_list` does. Proved: Frank, no Member of "Layoffs Plan 2027", can `plugin_use` its plugin `hr-tool` by id (an Allowed action reaches the box). An unknown id says "There is no plugin", a known one does not, so an Agent can find which ids exist. Fix: refuse a Workspace plugin outside the Agent's Workspaces with the "no plugin" words.
+2. **Should-fix.** `visible` (`_UNSEEN`) leaves characters in `Mn`, `Lo` and `So` raw: variation selectors (U+E0100), the combining grapheme joiner U+034F, Hangul filler U+3164 and U+115F/FFA0, Braille blank U+2800. They carry hidden text on the card. Fix: also escape categories `Mn` for U+FE00-FE0F and U+E0100-E01EF, and those listed fillers.
+3. **Note.** The yes key holds no call id: a yes for one card pays for any identical call by the same Agent within 60 seconds. Only reachable if Hermes runs a call unasked, and then only in that window. The 60 seconds can run out for the fourth of several queued plugin calls (each waits up to 20 seconds); it fails closed.
+4. **Note.** The plugin receives the card's text: `***` for secrets, `[U+XXXX]` for hidden characters. The Agent is not told. An Allowed action still sends the Agent's raw input to a host; that is the Owner's choice.
+5. **Not run:** the whole add-on suite; that after_answer fires with `tool_call_id` and `choice` on the Owner's real answer in the app (the yes depends on it; if not, every Asks first is refused).
+
 ## Verification
 
 (The orchestrator writes this.)
