@@ -142,6 +142,9 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 127 | [Review of 125](briefs/127-review-of-125.md) | Opus 5.5, high | cloud | thr_3jw7s2f8m2 | verified | its verdict read against the diff | 24 November 2026: verdict read; its findings sent back and closed |  |
 | 128 | [Review of 126](briefs/128-review-of-126.md) | Sonnet 5.5, high | cloud | thr_9tey6eyfc7 | verified | its verdict read against the diff | 24 November 2026: verdict read; its findings sent back and closed |  |
 | 129 | [The hidden save on Windows: 14 tests fail](briefs/129-the-hidden-save-on-windows.md) | Opus 5.5, high | local | thr_4bu5ck5thy | running | the 14 run again by me; the whole suite |  |  |
+| 130 | [The first Library (stage 4, phase 10)](briefs/130-stage-4-the-first-library.md) | Sonnet 5.5, medium | cloud | (starting) | running | its test; every item read by the orchestrator | | |
+| 131 | [The store (stage 7, phase 14a)](briefs/131-stage-7-the-store.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, on Windows; a review by another model; the real app | | |
+| 132 | [The script that measures 100 Agents (stage 7, phase 8)](briefs/132-stage-7-a-hundred-agents.md) | Opus 5.5, medium | cloud | (starting) | running | its tests; then run by the orchestrator on its own data folder | | |
 
 ## Scheduled jobs
 
