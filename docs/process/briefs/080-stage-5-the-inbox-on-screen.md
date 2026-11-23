@@ -65,11 +65,39 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+Where it departs from the plan or the plan is silent (owner module and files unchanged):
+
+1. `books/` gets one new file, `books/inbox.ts`: the call for `/inbox` and a second, small one for `/inbox/notes/{id}/read` (the plan says "one call"; reading a note is the only way it leaves For your info), and `useInbox`, built on `useBooks.ts`'s existing refresh (its helper is exported, nothing else changes there).
+2. `/approvals` stays the address and renders `Inbox`; no second route. `Approvals.tsx` keeps its screen and its tests where they stand; `Inbox` reuses its `Detail` (Approve and Decline unchanged) and `OutcomeMark`, which become exports.
+3. A request in Needs you is answered from the full request `useApprovals` already has, matched by number, so the answer path is today's `useAnswers`.
+4. Needs you items that are not requests (a Budget, an Agent waiting, a Mission) send the Owner where Home answers them: Settings, the conversation, the Mission.
+5. The count on the list's row and the bar's button stays the number of waiting requests; showing the whole Needs you there needs `useInbox` in `Sidebar` and `Bar`, whose tests mock `useBooks` without it. Named as debt in the report.
+6. Renaming "Approvals" to "Inbox" in the list and the bar changes assertions of existing tests in `shell/Bar.test.tsx` and `shell/Sidebar.test.tsx`: asked of the orchestrator before it is done.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Status: built.** Commits: approach `985ac530e9e`, the screen `ff7be42ba21`, the rename and count `0c8bf11181a`. `pnpm install --frozen-lockfile` was run (it rewrites the shared commit hook).
+
+**Built.** `screens/Inbox.tsx` at `/approvals`: three tabs (Needs you with a yellow count, For your info with a grey count, Done), one card per item (face, bold line, soft line, time at the right), the chosen item at the right. A request uses Approvals' own `Detail` and `useAnswers`: Approve and Decline unchanged, and the request leaves at once. A Budget opens Settings, an Agent waiting its conversation, a Mission ask the Mission. A note opens its in-app address and is marked read; an address leaving the app is never followed. Done shows a tick or a cross. Loading, unreachable, stale and "part unreadable" each say so. "Inbox" with a tray icon and its line replaces "Approvals" in the list, the bar, quick actions and the tool panel's list. The count on the list's row and the bar's button is now all of Needs you (`useInbox`), the waiting requests until the Inbox is known: the debt is closed.
+
+**Changed test lines, the orchestrator's ruling, 23 November 2026** (the label only, 'Approvals' → 'Inbox'):
+- `shell/Bar.test.tsx`: 32; 122; 130 ('Inbox: 2 waiting for you'); 133 ('Inbox2'); 158 (was 151)
+- `shell/Sidebar.test.tsx`: 289 (was 279); 1051, 1053, 1064 (was 1041, 1043, 1054); 1083, 1089 (was 1062, 1068). Added: a mock of `books/inbox` beside the existing `useBooks` mock, and its reset in `beforeEach`
+- Added tests: Sidebar "counts everything in Needs you…" (list row and bar both get 3 when requests are 1); Bar "names the Inbox with its tray and its line"
+
+**Interface for later phases.** `InboxItem` (`id`, `kind`, `line`, `at`, `agentId`, `ref`, `link`, `read`, `outcome`, `note`) mirrors `inbox.py`'s `Item`; sections come only from the add-on. A new card kind (phase 15) adds its kind to `InboxKind`, its soft line in `text.kinds` and its detail branch in `Inbox.tsx`. `useInbox(waitingAgents)` is shared by the list and the page (one query). `Detail` and `OutcomeMark` are exports of `Approvals.tsx`.
+
+**Outside the plan's file list (accepted or small):** `i18n/index.ts`, `books/useBooks.ts` (one `export`), `ui/components/icons.tsx` (`IconInbox`). The reminder's button now reads "Open the Inbox" (`i18n/en/approvals.ts`, the orchestrator's yes, 24 November 2026); no test line changed, none names it; `books` tests 65 passed, typecheck clean.
+
+**Checks run, 23 Nov 2026** (from `apps/desktop`, tools active, after the last code change):
+- `pnpm exec vitest run --project ui src/plugins/joybot`: `Test Files 92 passed (92)`, `Tests 1258 passed (1258)`
+- `pnpm run typecheck`: no errors. `pnpm run lint`: `0 errors and 85 warnings potentially fixable` (380 warnings, none new errors)
+- engine diff `git diff --stat v0.23.1 -- agent gateway … ":(top,glob)*.py"`: printed nothing
+- The new shell tests were seen red first (6 failed), then green. The screen's tests were not run red first; a mutation check made 2 of them fail, then the code was restored.
+
+**Not run:** the real-app check and the picture beside JF-17 (the orchestrator's). JF-17's computer-step picture and "Allow this step / Stop" are phase 15's.
+
+**Two questions.** Today's problem: the Inbox exists on screen and in the list and bar. The next change: easier; the add-on alone decides sections, and a new card kind is three small additions.
 
 ## Verification
 

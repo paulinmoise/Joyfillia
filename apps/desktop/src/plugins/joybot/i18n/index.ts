@@ -5,6 +5,7 @@ import { approvals } from './en/approvals'
 import { brain } from './en/brain'
 import { hiring } from './en/hiring'
 import { home } from './en/home'
+import { inbox } from './en/inbox'
 import { licence } from './en/licence'
 import { missions } from './en/missions'
 import { prompts } from './en/prompts'
@@ -13,4 +14,18 @@ import { setup } from './en/setup'
 import { shell } from './en/shell'
 import { team } from './en/team'
 
-export const t = { accounts, approvals, brain, hiring, home, licence, missions, prompts, settings, setup, shell, team } as const
+export const t = {
+  accounts,
+  approvals,
+  brain,
+  hiring,
+  home,
+  inbox,
+  licence,
+  missions,
+  prompts,
+  settings,
+  setup,
+  shell,
+  team
+} as const

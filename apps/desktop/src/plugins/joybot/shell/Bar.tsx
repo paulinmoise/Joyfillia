@@ -8,11 +8,11 @@ import { t } from '../i18n'
 import { roadmap } from '../i18n/en/roadmap'
 import { cn } from '../ui/cn'
 import {
-  IconApprovals,
   IconBrain,
   IconFolder,
   IconGrid,
   IconHome,
+  IconInbox,
   IconPreview,
   IconSearch,
   IconSettings,
@@ -76,7 +76,7 @@ function useTitle(
       return { icon: tile(<IconHome size={17} />), name: text.home, note: todayLine(new Date()) }
 
     case APPROVALS:
-      return { icon: tile(<IconApprovals size={17} />), name: text.approvals }
+      return { icon: tile(<IconInbox size={17} />), name: text.approvals, note: text.inboxNote }
 
     case BRAIN:
       return { icon: tile(<IconBrain size={17} />), name: text.brain }
