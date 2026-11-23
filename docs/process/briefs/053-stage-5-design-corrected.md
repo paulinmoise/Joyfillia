@@ -52,7 +52,23 @@ Any code. Every other file. The ledger, the board. Rewriting what no finding tou
 
 ## Report
 
-(The worker writes this. 30 lines at most: which findings were applied, which refused and why, what the builders already at work must be told, phase by phase.)
+**All 14 findings of 049 applied; none refused.** Each was read against the code first: 2 (`model_tools.py` 873-889, 975-985; `tools/terminal_tool_result.py` 136-147), 3 (`outside.py` 664-675; `tools/mcp_tool_schema.py` 172-183; `tools/mcp_tool_registration.py` 76-87), 4 (`mcp_tool_schema.py` 147-150), 5 (`plan_session_server.py` 3-6), 6 (`tools/mcp_tool_transport.py` 469, 554, 582), 7 (`cron/job_definition.py` 13-19; `guard.py` 611-622), 13 (`cua_backend_daemon.py` 129-131; `cua_backend.py` 205-211), 14 (`folder.py` 233-240; `mcp_oauth.py` 413-430). 8 and 13 are "likely" in 049; their fixes cost little and are kept with a measuring step. No two fixes conflicted. Each finding has a line in the design's new foot section. Only the design, the plan and this brief changed.
+
+Choices: 3, 4, 5, 12, 14, 16, 18, 20, 21 rewritten; 24 to 29 added, ready for the ledger. Choice 8 is now "his alone", built off. Needs the Owner gains two rows: the redirect remainder (6), and "if neither store holds" (10).
+
+The two questions. Today: builders now start from documents with each fault fixed. Next change: each rule now has one owner (`vault.py` the one result hook, `apps.py` connector kinds, `actions.py` terminal/file kinds and cards, phase 3 the seam, `browser_api.py` the browser's doors), so the next fix also goes in one place.
+
+**What the builders already at work must be told:**
+- **Phase 1:** q1 gains a stop. If Low reads both the labelled file and Credential Manager, stop and go to the Owner. q4 also measures whether one app given to two Agents needs a sign-in per Agent.
+- **Phase 3:** you own the guard's seam; merge first. Connector spending moves to `apps.py`; you keep terminal/file deletes and installs and the four cards. The real-app proof on a key needs 031.
+- **Phase 4 (most changed):** you name entries yourself (`joybot_mail_1`). "Reads" = read-only mark + original registry name starting with a reading verb. The switch is "Ask before it changes anything", with per-action "asks"; a tool added later starts off. Replace `_WRITING` for connector calls (`outside.py` is now in your files). Build Mail's card from the app's kind, naming to/cc/bcc. Resolve the host before every call. Offer the wrap but register no result hook (`__init__.py` out of your files). Rebase on 3's seam.
+- **Phase 5, phase 14:** unchanged.
+- **Phase 6:** add the job-field allow-list and refusals. A job with no row gets the default Budget. Add a test that fails if `_unattended_contexts` disappears. The card shows every field. Rebase on 3's seam.
+- **Brief 052 (drawings):** JF-18 Notes row "asks before it changes anything". JF-19's switch "Ask before it changes anything", with line "Sending and deleting are changes. Paying always asks.". JF-20: the bar line, the big card line, the inner panel text and row 3's soft line. JF-21: "Check the support inbox" reads "Thinks quickly on a key". The "Found on this computer" card is drawn but hidden while switched off.
+- **Phases 8 and 13:** not to be started until this brief is verified (and 4, resp. 8, merged); bold lines at their tops. Phase 8 now waits on 4. 13 drops `websockets` for a pipe; its doors are in `browser_api.py`.
+- **Later phases:** 2 (Low test re-run on the Owner's computer; a key may name its host), 7 (031 wait dropped), 9 (the host field), 10a (fixed fields), 10b (entry names, switch wording), 11a and 12b ("Apps work on a key only"), 11b (built off), 15 and 16 (a sixth check).
+
+Checks: `git diff --stat main` before this report named only the two documents. Every phase still has owner, files, check, tier, model, review and waits on (grep: 20 each, phase 17's files inline). Nothing was run; documents only.
 
 ## Verification
 
