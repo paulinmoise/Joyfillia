@@ -559,3 +559,135 @@ def test_the_keys_text_is_the_one_client_reads(store, made, root, monkeypatch):
 
     assert signing.check(store, signing.PRO, a_pro_token(made), home=root, now=lambda: NOW).key == "pro-1"
     assert not hasattr(signing, "_named_in_env_file")
+
+
+# ── checking and remembering are two steps (send-back 1, review 091, finding 1) ──
+
+
+def for_computer(computer: str):
+    return lambda found: found.body.get("computer") == computer
+
+
+def test_a_token_for_another_computer_raises_nothing_and_the_persons_own_still_passes(store, made, keys):
+    """Review 091, finding 1: a token the service signed for another computer, with a higher serial, put
+    on the person's connection, must not lock the person's own token out."""
+    own = a_pro_token(made, serial=1, body={"computer": "c1", "plan": "monthly"})
+    signing.check(store, signing.PRO, own, keys=keys, now=lambda: NOW, accept=for_computer("c1"))
+    theirs = a_pro_token(made, serial=5, body={"computer": "c2", "plan": "monthly"})
+
+    with pytest.raises(signing.Refused) as caught:
+        signing.check(store, signing.PRO, theirs, keys=keys, now=lambda: NOW, accept=for_computer("c1"))
+    assert caught.value.reason == "accept"
+    assert signing.check(store, signing.PRO, own, keys=keys, now=lambda: NOW, accept=for_computer("c1")).serial == 1
+
+
+def test_whole_way_a_token_for_another_computer_does_not_lock_out_the_persons_own(service, store, root):
+    own = _pro_token(service, store, root)
+    me = online.computer_id(store)
+    signing.check(store, signing.PRO, own, home=root, accept=lambda found: found.body["computer_id"] == me)
+    code = service.pro_code_for("whole@example.com")
+    theirs = online.Client(home=root).pro_activate("another-computer-0002", "Laptop", code=code)["pro_token"]
+
+    with pytest.raises(signing.Refused) as caught:
+        signing.check(store, signing.PRO, theirs, home=root, accept=lambda found: found.body["computer_id"] == me)
+    assert caught.value.reason == "accept"
+    assert signing.check(store, signing.PRO, own, home=root,
+                         accept=lambda found: found.body["computer_id"] == me).body["computer_id"] == me
+
+
+@pytest.mark.parametrize("answer", [False, None, 1, "yes", [True]], ids=["false", "none", "one", "text", "list"])
+def test_only_a_plain_yes_from_accept_remembers(store, made, keys, answer):
+    with pytest.raises(signing.Refused) as caught:
+        signing.check(store, signing.PRO, a_pro_token(made, serial=9), keys=keys, now=lambda: NOW, accept=lambda _: answer)
+    assert caught.value.reason == "accept"
+    assert signing.check(store, signing.PRO, a_pro_token(made, serial=2), keys=keys, now=lambda: NOW).serial == 2
+
+
+def test_an_exception_from_accept_is_not_trusted_and_nothing_is_remembered(store, made, keys):
+    def broken(_found):
+        raise KeyError("inside-the-callers-check")
+
+    with pytest.raises(signing.Refused) as caught:
+        signing.check(store, signing.PRO, a_pro_token(made, serial=9), keys=keys, now=lambda: NOW, accept=broken)
+    assert caught.value.reason == "accept" and "inside-the-callers-check" not in str(caught.value)
+    assert signing.check(store, signing.PRO, a_pro_token(made, serial=2), keys=keys, now=lambda: NOW).serial == 2
+
+
+def test_verify_changes_nothing_and_commit_raises_the_mark(store, made, keys):
+    found = signing.verify(store, signing.PRO, a_pro_token(made, serial=9), keys=keys, now=lambda: NOW)
+    assert found.serial == 9
+    assert signing.verify(store, signing.PRO, a_pro_token(made, serial=5), keys=keys, now=lambda: NOW).serial == 5
+
+    signing.commit(store, found, now=lambda: NOW)
+    assert refused(store, signing.PRO, a_pro_token(made, serial=5), keys) == "serial"
+    with pytest.raises(signing.Refused) as caught:
+        signing.verify(store, signing.PRO, a_pro_token(made, serial=5), keys=keys, now=lambda: NOW)
+    assert caught.value.reason == "serial"
+
+
+def test_verify_refuses_what_check_refuses(store, made, keys):
+    for text, purpose, reason in ((a_pro_token(made), signing.NOTICE, "purpose"),
+                                  (a_pro_token(made, ends=NOW), signing.PRO, "ended"),
+                                  (a_pro_token(made)[:-3] + "AAA", signing.PRO, "signature")):
+        with pytest.raises(signing.Refused) as caught:
+            signing.verify(store, purpose, text, keys=keys, now=lambda: NOW)
+        assert caught.value.reason in {reason, "form"}, purpose
+
+
+def test_commit_still_refuses_a_serial_that_fell_below_the_mark_in_between(store, made, keys):
+    older = signing.verify(store, signing.PRO, a_pro_token(made, serial=3), keys=keys, now=lambda: NOW)
+    signing.check(store, signing.PRO, a_pro_token(made, serial=4), keys=keys, now=lambda: NOW)
+
+    with pytest.raises(signing.Refused) as caught:
+        signing.commit(store, older, now=lambda: NOW)
+    assert caught.value.reason == "serial"
+
+
+# ── the clock cannot be set back to revive an ended thing (review 091, finding 2) ──
+
+
+def test_a_clock_set_back_more_than_a_day_is_refused(store, made, keys):
+    token = a_pro_token(made, serial=1, ends=NOW + timedelta(days=30))
+    signing.check(store, signing.PRO, token, keys=keys, now=lambda: NOW + timedelta(days=10))
+
+    assert refused(store, signing.PRO, token, keys, now=NOW + timedelta(days=8)) == "clock"
+    assert signing.check(store, signing.PRO, token, keys=keys, now=lambda: NOW + timedelta(days=9, hours=1)).serial == 1
+
+
+def test_an_ended_token_is_not_revived_by_setting_the_clock_back(store, made, keys):
+    token = a_pro_token(made, serial=1, ends=NOW + timedelta(days=30))
+    signing.check(store, signing.PRO, token, keys=keys, now=lambda: NOW + timedelta(days=29, hours=23))
+    assert refused(store, signing.PRO, token, keys, now=NOW + timedelta(days=31)) == "ended"
+
+    assert refused(store, signing.PRO, token, keys, now=NOW + timedelta(days=20)) == "clock"
+
+
+def test_the_latest_time_counts_across_purposes_and_survives_reopening(root, made, keys):
+    first = store_part.BrainStore(root / "joybot")
+    notice = signing.sign(made["notice-1"], signing.NOTICE, "notice-1", 1, NOW + timedelta(days=60), {})
+    signing.check(first, signing.NOTICE, notice, keys=keys, now=lambda: NOW + timedelta(days=40))
+    first.close()
+
+    again = store_part.BrainStore(root / "joybot")
+    try:
+        token = a_pro_token(made, serial=1, ends=NOW + timedelta(days=30))
+        assert refused(again, signing.PRO, token, keys, now=NOW + timedelta(days=5)) == "clock"
+    finally:
+        again.close()
+
+
+def test_a_refused_thing_does_not_move_the_latest_time(store, made, keys):
+    signing.check(store, signing.PRO, a_pro_token(made, serial=1, ends=NOW + timedelta(days=30)), keys=keys,
+                  now=lambda: NOW)
+    late = a_pro_token(made, serial=2, ends=NOW + timedelta(days=30))
+    with pytest.raises(signing.Refused):
+        signing.check(store, signing.PRO, late, keys=keys, now=lambda: NOW + timedelta(days=5), accept=lambda _: False)
+
+    assert signing.check(store, signing.PRO, late, keys=keys, now=lambda: NOW + timedelta(hours=1)).serial == 2
+
+
+def test_a_latest_time_that_cannot_be_read_refuses_everything(store, made, keys):
+    signing.check(store, signing.PRO, a_pro_token(made, serial=1), keys=keys, now=lambda: NOW)
+    store.write(lambda db: db.execute("UPDATE signed_serials SET seen_at = 'not a time'"))
+
+    assert refused(store, signing.PRO, a_pro_token(made, serial=1), keys) == "clock"
