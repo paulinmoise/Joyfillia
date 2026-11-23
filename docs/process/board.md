@@ -49,11 +49,11 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 040 | [A Session on its own copy, and a Mission from Home (stage 3, phase 8)](briefs/040-a-session-on-its-own-copy-and-a-mission-from-home.md) | Opus 5.5, high | local, own worktree | thr_kfu6hijcbr | running | six checks in the brief, the real app | 23 November 2026: approach approved | |
 | 041 | [The engine's name never shows in a Session](briefs/041-no-engine-name-in-a-session.md) | Sonnet 5.5, high | local, own worktree | thr_yxh67avv2f | running | three checks in the brief; the real app by the orchestrator | 23 November 2026: approach approved | |
 
-| 042 | [The four drawings of stage 4 (JF-13 to JF-16)](briefs/042-drawings-for-stage-4.md) | Opus 5.5, medium | local, own worktree, the design file | | briefed | three checks in the brief; the orchestrator looks at each picture | | |
-| 043 | [Notes from the store (stage 4, phase 1)](briefs/043-stage-4-notes-from-the-store.md) | Opus 5.5, medium | local, own worktree | | briefed | three checks in the brief; the real app by the orchestrator | | |
-| 044 | [The nightly tidy-up, its rules (stage 4, phase 5a)](briefs/044-stage-4-tidy-up-rules.md) | Opus 5.5, high | local, own worktree | | briefed | three checks in the brief | | |
-| 045 | [Saved prompts (stage 4, phase 9)](briefs/045-stage-4-saved-prompts.md) | Sonnet 5.5, high | local, own worktree | | briefed | three checks in the brief; the real app by the orchestrator | | |
-| 046 | [The first Library (stage 4, phase 10)](briefs/046-stage-4-the-first-library.md) | Sonnet 5.5, high | local, own worktree | | briefed | three checks in the brief; the orchestrator reads every item | | |
+| 042 | [The four drawings of stage 4 (JF-13 to JF-16)](briefs/042-drawings-for-stage-4.md) | Opus 5.5, medium | local, own worktree, the design file | thr_tfj4rdryk4 | running | three checks in the brief; the orchestrator looks at each picture | | |
+| 043 | [Notes from the store (stage 4, phase 1)](briefs/043-stage-4-notes-from-the-store.md) | Opus 5.5, medium | local, own worktree | thr_faypmecv33 | running | three checks in the brief; the real app by the orchestrator | | |
+| 044 | [The nightly tidy-up, its rules (stage 4, phase 5a)](briefs/044-stage-4-tidy-up-rules.md) | Opus 5.5, high | local, own worktree | thr_49vhtbpbb8 | running | three checks in the brief | | |
+| 045 | [Saved prompts (stage 4, phase 9)](briefs/045-stage-4-saved-prompts.md) | Sonnet 5.5, high | local, own worktree | thr_vs88grh8vm | running | three checks in the brief; the real app by the orchestrator | | |
+| 046 | [The first Library (stage 4, phase 10)](briefs/046-stage-4-the-first-library.md) | Sonnet 5.5, high | local, own worktree | thr_74gpvntrwv | running | three checks in the brief; the orchestrator reads every item | | |
 
 ## Scheduled jobs
 
