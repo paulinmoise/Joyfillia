@@ -65,7 +65,15 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+Where the plan is silent or the code differs from it, and what I do (the plan's owner, files and check stand):
+
+- **121 is not on `main`.** I merged its reported branch (`room/121-…-7wer`, `bcc6b9a69d`) into mine, because 5a's menu needs its `usePlugins`, `Plugin`, `PluginsIcon` and the two stubs, and a second `api.ts` would only conflict. If 121 changes after review, the orchestrator merges 121 first and mine takes it in.
+- **Which plugins are open** lives in `plugins/api.ts` beside `openPlugin` (one small store: the tabs, the one shown, the boxes out of sight, the paused flag), so the page, the bar and the panel share it with no new file. `pluginsPaused()` is read from the shelf's own list (`GET /plugins` already says `paused`; 121's `list()` dropped it). Until the list has said "not paused", no box is mounted.
+- **Tabs are one list of plugin ids**, not one per Workspace; each box's partition is `joyfillia-plugin-<id>-<workspace>` of the Session on screen, so another Workspace's Session shows the same tabs with that Workspace's data. A Session outside a Workspace shows a line instead of a box (the partition needs a Workspace).
+- **The panel is opened through the bar's existing `onShow`**: `Tool` gains `plugin`, `BarTools.onShow` takes `Tool`, and `Sidebar.tsx` is not edited. An Open on the Plugins page (no conversation on screen) is kept and shown when the bar next has tools.
+- **Boxes out of sight are drawn by the bar** (it is on screen whichever page is open, and its menu lists them with Stop): `GET /plugins/waiting` every 2 s; drafts are left to phase 6; a box closes 60 s after its plugin was last listed waiting, and 10 min after it opened whatever the list says. One that is open as a tab is not opened again out of sight.
+- **The renderer copies the box's id and partition rule** (`isPluginId`, the partition name) in `Box.tsx`, because the renderer cannot import the main-process file; anything that does not fit draws no webview. The main process stays the wall. Recorded as debt.
+- "New plugin…" is phase 6's dialog and is left out of the menu until then.
 
 ## Report
 
