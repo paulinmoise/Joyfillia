@@ -87,7 +87,48 @@ The plugin (`apps/desktop/src/plugins/joybot/`), the add-on and its tests, a sto
 
 ## Approach
 
-(The worker writes this.)
+Written 23 November 2026 by the worker (Opus 5.5, high). Nothing is built yet.
+
+**Who owns which rule**
+
+| Rule | Owner |
+|---|---|
+| Making, merging, clash, keeping the folder's version, throwing away a copy | `history_copies.py`, unchanged. A Session is its second caller, as `teams.py` is the first |
+| What a Session on a copy may do: its copy's name (`session-<8 hex>`, made by the add-on, never the app), refusing merge or throw-away while its Agent has a call running, the line of the save before a merge | new `joybot-engine/addon/joybot/session_copies.py` (small, like `teams.py`) |
+| Which copy a Session's call is held to | `folder.py`: one new pure function beside `held_to`, `session_copy(base, workspaces)`: the copy when the call's folder is `<Workspace folder>/.worktrees/session-*` |
+| The hold and the wall on that call | `guard.py` calls the existing `folder.outside(..., held=copy)` and `worker_wall.before_call/after_call` with that copy. `worker_wall.py` gets one change: `_team()` keys a Session copy's card by its copy, so one Session has one card |
+| "This Session is on a copy" in the app | `sessions.ts`: `copyOf(cwd, folder)` reads it from the Session's folder, as a Session's Workspace is read today. No store table |
+| The split proposed from Home | `team/proposal.ts`: the same layout, one optional line more, `IN: <Workspace name>`. No second format |
+| Teaching the Chief of Staff that line | `teams.py`: `HOME_MISSION_BRIEFING`, added in `__init__.py` beside `SPLIT_BRIEFING` for the Chief of Staff (`default`) only |
+
+**1. How the Agent works in a copy.** The chip is only on a new Session (no first message yet). Choosing "On a copy" calls a new door, `POST /sessions/copies/make` (workspace id only). The add-on looks with the history check first, makes the copy with `history_copies.make_copy`, then takes in only what that copy made (`history_watch.taken_in(..., only=...)`), as `teams.start` does. The app then calls the existing `startSession(agent, copyPath, words)` again, so the draft's folder is the copy from the first message; the words already typed are kept. No engine app edit. The guard, for a call with no Task: `folder.session_copy(base, workspaces)` gives the copy; the call goes through `folder.outside(..., held=copy)`, which already holds anything outside the copy, the folder's `.git`, and git that reaches past the copy (`_reaches_out`). The wall runs before and after each call exactly as for a worker (key `session_id:tool_call_id`, already its key). On a key: commands run at Low, and the copy sits inside the folder that already carries the Low label; I will check in a test that a new copy inherits it, and the real-app proof checks it. On the plan: the plan's sandbox writes only to the Session's folder, which is now the copy. Each turn of a Session on a copy gets one line of context from the guard (where `CARRY_ON` is added today): "You work on a copy of the folder at <path>. The folder is not yours. Do not run git: the Owner merges your work."
+
+**2. Where it is kept, and what happens to it.** The Session's own folder says it: the engine keeps the conversation's folder, git keeps the copy (read from git each time). Closing the Session keeps the copy: a copy with unmerged work is never removed without the yes. Opening a closed Session still shows its strip. A restart changes nothing. Never merged: it stays, listed; the engine's 72-hour tidy-up is already a known issue. The Session shows a strip above the message box: "On a copy of <Workspace>'s folder · N changes", with "Merge into the folder" and "Throw it away". The list row: a small "On a copy" note in `shell/Sessions.tsx`. That file is 039's, so I add that note last, after 039 is merged, or leave it out if you say so.
+
+**3. Merge and its clash.** `POST /sessions/copies/merge` takes the workspace id and the copy's name. It accepts only `session-*` names, so it can never touch a team worker's copy (those go through the team doors, which check that the Task has ended). It refuses while the wall counts a call of that copy as running, then calls `merge_copy(folder, name, "Work of <Agent>: <Session title>")`. A clash gives back the same answer; the strip shows the same `ClashCard` (exported from `BossStrip.tsx` with an `onKeep` prop in place of its fixed team call), with "Keep the folder's version" (`POST /sessions/copies/keep-folders`, which calls `keep_folders_version`) and "Show me both". After a clean merge, or after throwing away, the Session is closed with the app's own `host.archiveSession`: it is done and its copy is gone, and its conversation stays readable under closed Sessions. A merged copy kept for ignored files keeps the strip with the add-on's note. "Throw it away" asks "Yes, throw it away" and sends `yes: true`. The add-on refuses anything else, and refuses while a call runs.
+
+**4. The chip.** It goes in `chat/AsksFirst.tsx`, right after the "On your plan" chip, as the design says. It shows only for a draft whose folder is a Workspace's folder, using the same `Chip`. Words: "In the folder" (hint: "Works on <Workspace>'s files") and "On a copy" (hint: "Tries it on a copy. The folder is not touched until you merge"). Note: "Changes not yet saved in the folder are saved first, so the copy starts from them." If making the copy fails, the chip goes back with the add-on's words, like the chip's other failures. Once the first message is sent, there is no chip: the strip says it.
+
+**5. The card on Home.** It is a marked answer, not a tool. A tool call would be a second way to propose; the split already rides on the reply's text (`proposalIn`). The Chief of Staff is taught: "When the Owner asks for a job that needs several Agents, do not start it: end with the WORKERS layout and a line `IN: <Workspace name>`." The Home box sends as today and opens the Chief's conversation. A new `team/MissionCard.tsx` in the composer's top slot shows only in the Chief's own conversation, only when its last finished reply has a proposal whose `IN:` names an existing Workspace (by name, ignoring capitals). Otherwise there is no card. It reads: "This is a job for a team. Start a Mission in <Workspace>?" with the workers listed, a "Set it up" button and "Not now". Nothing is called until the press. The press opens the built `SplitDialog`, filled in, for that Workspace, with the Chief of Staff as Boss. The dialog already drops Agents that do not exist or are not Members, and its Budget is the dialog's own list. Only its "Start N workers" calls `/teams`.
+
+**Choices I made; say if you want them otherwise**
+
+- (a) The Boss of a Mission from Home is the Chief of Staff, and the Boss's conversation is its own conversation, where the Owner asked. Rejected: opening a new Session first, which would cost a turn before the press.
+- (b) "On a copy" with unsaved changes saves them first, with the line "Before a Session on a copy", as a team does. Rejected: a copy without them, which would make the later merge refuse until the folder is saved.
+- (c) A folder with no history gets one first, said once (ledger, 21 November).
+
+**Slices, test first**
+
+1. Add-on: `session_copies.py` and its four doors. `tests/test_session_copies.py`: a file changed in the copy leaves the folder byte for byte; merge brings it in; two changes to the same lines give the clash and the folder (`git status`, bytes) stays as before; keep-folders, then a clean merge; throw-away without `yes is True` refused; merge and throw-away refused while a call runs; a non-`session-*` name refused at every door.
+2. Add-on: guard and wall. Tests in `test_guard.py` style (new file `test_session_hold.py`): a Session call in its copy writing to the folder, another copy or `.git` is held; inside its copy it passes; a change outside it during a call raises the wall's one card; the note is in the turn. `VERSION` 66 → 67.
+3. Add-on: the Chief's briefing (`test_session_copies.py` or `test_teams.py` additions: only `default` is taught `IN:`).
+4. Plugin: `sessions.ts` `copyOf`, `chat/copies.ts` (the door calls), the chip in `AsksFirst.tsx`, and `chat/OnACopy.tsx` (the strip) in a new composer-top slot in `plugin.tsx`. Tests: `sessions.test.ts`, `chat/OnACopy.test.tsx`, `chat/AsksFirst.test.tsx` additions.
+5. Plugin: `proposal.ts` `IN:`, `team/MissionCard.tsx`, its slot. Tests: `proposal.test.ts` additions; `team/MissionCard.test.tsx`: the card appears; `teamApi.start` and the Missions API are not called before the press; the press opens the dialog for the named Workspace; an unknown Workspace gives no card.
+6. Fast loop; the engine diff is empty; Done when 2 and 3 run by you (or by me when you say).
+
+**Shared with 039:** `team/BossStrip.tsx` (export `ClashCard`, `onKeep` prop: a few lines), `team/proposal.ts` (one optional field), `plugin.tsx` (two slot rows), `i18n/en/team.ts` and `shell.ts` (new keys at the end), `shell/Sessions.tsx` (the list note, last or not at all). `SplitDialog.tsx` is not touched.
+
+**Risks.** The Low label inherited by a new copy (checked in slice 2 and on the real app). The engine's tidy-up archiving an old copy (known issue, unchanged). Proving the Home card on the real app depends on the Chief really writing `IN:`; the test covers the parsing, the real app covers the model.
 
 ## Report
 
