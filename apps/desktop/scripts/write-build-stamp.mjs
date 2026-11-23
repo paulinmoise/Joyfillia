@@ -9,6 +9,8 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "fs"
 import { resolve, join, relative, posix } from "path"
 import productIdentity from "../product-identity.cjs"
+// JOYBOT: loads Joyfillia's identity file for its own builds only (stage 7, 7a; see joyfilliaStamp).
+import { createRequire } from "module"
 import { channelBuildRequest } from "../../../scripts/msix-shared.mjs"
 import { validateBundleEnvironment } from "./bundle-env.mjs"
 import { execFileSync } from "child_process"
@@ -269,8 +271,19 @@ export function buildStampPayload(stamp, env = process.env, platform = process.p
     updateMechanism: commitBuild ? 'external' : updateMechanism,
     tag: channelBuild?.receiverCandidate ? channelBuild.releaseTag : env.HERMES_PAYLOAD_TAG || null,
     ...(bundleEnv ? { bundleEnv } : {}),
-    ...(bundled ? { runtime: payload.runtime } : {})
+    ...(bundled ? { runtime: payload.runtime } : {}),
+    // JOYBOT: release or not, the feed, the package Name and Publisher, read by the running app.
+    ...joyfilliaStamp(env, variant, channelBuild)
   }
+}
+
+// JOYBOT: Joyfillia's release values, on its own builds only (stage 7, 7a); the rule is
+// joybot-engine/release/identity.cjs's. The identity file is loaded only when the build may be
+// Joyfillia's (its default variant, or a JOYFILLIA_ flag): the engine's variants never need it.
+function joyfilliaStamp(env, variant, channelBuild) {
+  if (variant && env.JOYFILLIA_BUNDLED !== '1' && env.JOYFILLIA_RELEASE !== '1') return {}
+  const joyfillia = createRequire(import.meta.url)('../../../joybot-engine/release/identity.cjs')
+  return joyfillia.isJoyfilliaBuild(env, channelBuild) ? { joyfillia: joyfillia.releaseValues(env, joyfillia.identity) } : {}
 }
 
 if (isMain(import.meta.url)) {

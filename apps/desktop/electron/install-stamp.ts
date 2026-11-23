@@ -95,6 +95,9 @@ export interface InstallStamp {
   receiverProtocol?: 1
   /** Pinned release tag; null for channel builds, one-offs and bootstrap. */
   tag: string | null
+  /** JOYBOT: Joyfillia's release values, on its own builds only (stage 7, 7a); read through
+   *  updater/feed-config.ts's joyfilliaReleaseFromStamp, which fails closed without them. */
+  joyfillia?: { release: boolean; packageName: string; publisher: string; feedBaseUrl: string }
 }
 
 declare const __HERMES_INSTALL_STAMP__: InstallStamp

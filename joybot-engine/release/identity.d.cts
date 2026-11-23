@@ -28,7 +28,8 @@ declare const joyfilliaRelease: {
   readonly identity: JoyfilliaIdentity
   readonly PLACEHOLDER_PUBLISHER: string
   releaseValues(env: NodeJS.ProcessEnv, values?: JoyfilliaIdentity): JoyfilliaReleaseValues
-  isJoyfilliaBuild(productIdentity: { appId: string; store: boolean }, channelRequest: unknown): boolean
+  isJoyfilliaVariant(env: NodeJS.ProcessEnv): boolean
+  isJoyfilliaBuild(env: NodeJS.ProcessEnv, channelRequest: unknown): boolean
 }
 
 export = joyfilliaRelease

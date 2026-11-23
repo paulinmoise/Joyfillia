@@ -85,16 +85,38 @@ function releaseValues(env, values = identity) {
 }
 
 /**
- * Whether a build is Joyfillia's own: its product identity is Joyfillia's, and
- * it is neither a Store package nor one of the engine's channel builds. Only
- * such a build takes Joyfillia's release values; the engine's variants keep
- * their own.
- * @param {{ appId: string, store: boolean }} productIdentity from apps/desktop/product-identity.cjs
+ * Whether the build environment asks for one of Joyfillia's own variants: the
+ * default one (HERMES_DESKTOP_VARIANT unset), or Joyfillia's bundled one, with
+ * Python inside and the App Installer updater (HERMES_DESKTOP_VARIANT=bundled
+ * with JOYFILLIA_BUNDLED=1). The engine's variants (light, bundled without the
+ * flag, store) are not Joyfillia's and keep their own names.
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {boolean}
+ */
+function isJoyfilliaVariant(env) {
+  const variant = (env.HERMES_DESKTOP_VARIANT || '').trim()
+  if (env.JOYFILLIA_BUNDLED === '1' && variant !== 'bundled') {
+    throw new Error('JOYFILLIA_BUNDLED=1 is for HERMES_DESKTOP_VARIANT=bundled only.')
+  }
+
+  return variant === '' || (variant === 'bundled' && env.JOYFILLIA_BUNDLED === '1')
+}
+
+/**
+ * Whether a build is Joyfillia's own, so it takes Joyfillia's release values:
+ * one of its variants, and not one of the engine's channel builds. A release
+ * (JOYFILLIA_RELEASE=1) asked of anything else fails.
+ * @param {NodeJS.ProcessEnv} env
  * @param {unknown} channelRequest the engine's channel build request, if any
  * @returns {boolean}
  */
-function isJoyfilliaBuild(productIdentity, channelRequest) {
-  return productIdentity.appId.startsWith('com.joyfillia.') && !productIdentity.store && !channelRequest
+function isJoyfilliaBuild(env, channelRequest) {
+  const own = isJoyfilliaVariant(env) && !channelRequest
+  if (env.JOYFILLIA_RELEASE === '1' && !own) {
+    throw new Error("A Joyfillia release is built only from Joyfillia's own product identity, not from an engine variant.")
+  }
+
+  return own
 }
 
-module.exports = { identity, releaseValues, isJoyfilliaBuild, PLACEHOLDER_PUBLISHER }
+module.exports = { identity, releaseValues, isJoyfilliaVariant, isJoyfilliaBuild, PLACEHOLDER_PUBLISHER }

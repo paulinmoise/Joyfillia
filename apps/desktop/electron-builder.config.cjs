@@ -68,10 +68,7 @@ if (!owner || !repo) {
 // Joyfillia's Name, Publisher and feed and fails without them; every other build carries
 // the test Name and publishes no feed.
 const joyfillia = require('../../joybot-engine/release/identity.cjs')
-const joyfilliaBuild = joyfillia.isJoyfilliaBuild({ appId, store }, channelRequest)
-if (process.env.JOYFILLIA_RELEASE === '1' && !joyfilliaBuild) {
-  throw new Error("A Joyfillia release is built only from Joyfillia's own product identity, not from an engine variant.")
-}
+const joyfilliaBuild = joyfillia.isJoyfilliaBuild(process.env, channelRequest)
 const joyfilliaRelease = joyfilliaBuild ? joyfillia.releaseValues(process.env, joyfillia.identity) : null
 const electronVersion = require('./package.json').devDependencies.electron
 if (!/^\d+\.\d+\.\d+$/.test(electronVersion)) {

@@ -91,26 +91,65 @@ function scanConfig(label, config, publisher) {
 const { identity } = (await import(pathToFileURL(identityPath).href)).default
 const publisher = makerPublisher()
 
-// 1. A test build: every build that is not a release.
-{
-  const run = loadConfig({})
-  if (run.status !== 0) fail(`test build: the config did not load: ${run.stderr.trim().split('\n').slice(-3).join(' | ')}`)
-  else {
-    const config = JSON.parse(run.stdout)
-    scanConfig('test build', config, publisher)
-    if (config.msix.identityName !== identity.testName) fail(`test build: package Name is ${config.msix.identityName}, expected the test Name ${identity.testName}`)
-    else pass(`test build: package Name is the test Name ${identity.testName}`)
-    if (config.publish !== null) fail(`test build: has a feed ${JSON.stringify(config.publish)}`)
-    else pass('test build: no feed is published')
-  }
-}
+// Joyfillia's own variants: the default one, and its bundled one (Python inside, the
+// App Installer updater). Each is held to the same rules.
+const VARIANTS = [
+  ['default', {}],
+  ['bundled', { HERMES_DESKTOP_VARIANT: 'bundled', JOYFILLIA_BUNDLED: '1' }]
+]
 
-// 2. A release build with the placeholder Publisher must fail.
-{
-  const run = loadConfig({ JOYFILLIA_RELEASE: '1' })
-  if (run.status === 0) fail('release build: the config loaded with the placeholder Publisher')
-  else if (!/placeholder/i.test(run.stderr)) fail(`release build: failed, but not for the placeholder Publisher: ${run.stderr.trim().split('\n').slice(-2).join(' | ')}`)
-  else pass('release build with the placeholder Publisher fails')
+for (const [variant, base] of VARIANTS) {
+  // 1. A test build: every build that is not a release.
+  {
+    const label = `${variant} test build`
+    const run = loadConfig(base)
+    if (run.status !== 0) fail(`${label}: the config did not load: ${run.stderr.trim().split('\n').slice(-3).join(' | ')}`)
+    else {
+      const config = JSON.parse(run.stdout)
+      scanConfig(label, config, publisher)
+      if (config.appId !== 'com.joyfillia.desktop' || config.productName !== identity.displayName) fail(`${label}: app is ${config.appId} / ${config.productName}, expected Joyfillia's`)
+      else pass(`${label}: the app is ${config.productName} (${config.appId})`)
+      if (config.msix.identityName !== identity.testName) fail(`${label}: package Name is ${config.msix.identityName}, expected the test Name ${identity.testName}`)
+      else pass(`${label}: package Name is the test Name ${identity.testName}`)
+      if (config.publish !== null) fail(`${label}: has a feed ${JSON.stringify(config.publish)}`)
+      else pass(`${label}: no feed is published`)
+    }
+  }
+
+  // 2. A release build with the placeholder Publisher must fail.
+  {
+    const run = loadConfig({ ...base, JOYFILLIA_RELEASE: '1' })
+    if (run.status === 0) fail(`${variant} release build: the config loaded with the placeholder Publisher`)
+    else if (!/placeholder/i.test(run.stderr)) fail(`${variant} release build: failed, but not for the placeholder Publisher: ${run.stderr.trim().split('\n').slice(-2).join(' | ')}`)
+    else pass(`${variant} release build with the placeholder Publisher fails`)
+  }
+
+  // 3. A release build with a Publisher but no feed address must fail.
+  {
+    const run = loadConfig({ ...base, JOYFILLIA_RELEASE: '1' }, { publisher: 'CN=Check Stand-in Publisher', feedBaseUrl: '' })
+    if (run.status === 0) fail(`${variant} release build: the config loaded without a feed address`)
+    else if (!/feed/i.test(run.stderr)) fail(`${variant} release build without a feed: failed for another reason: ${run.stderr.trim().split('\n').slice(-2).join(' | ')}`)
+    else pass(`${variant} release build without a feed address fails`)
+  }
+
+  // 4. A release build as it will be made once the Owner's signing identity
+  //    exists: a stand-in Publisher and feed swapped in memory only.
+  {
+    const label = `${variant} release build`
+    const feed = 'https://feed.check.invalid/joyfillia'
+    const run = loadConfig({ ...base, JOYFILLIA_RELEASE: '1' }, { publisher: 'CN=Check Stand-in Publisher', feedBaseUrl: feed })
+    if (run.status !== 0) fail(`${label}: the config did not load with a stand-in Publisher: ${run.stderr.trim().split('\n').slice(-3).join(' | ')}`)
+    else {
+      const config = JSON.parse(run.stdout)
+      scanConfig(label, config, publisher)
+      const ok = config.msix.identityName === identity.releaseName &&
+        config.msix.publisher === 'CN=Check Stand-in Publisher' &&
+        config.msix.publisherDisplayName === identity.publisherDisplayName &&
+        JSON.stringify(config.publish) === JSON.stringify([{ provider: 'generic', url: feed, channel: 'latest' }])
+      if (!ok) fail(`${label}: identity or feed is not Joyfillia's: ${JSON.stringify({ msix: config.msix, publish: config.publish })}`)
+      else pass(`${label}: Name ${identity.releaseName}, Publisher and feed from identity.cjs only`)
+    }
+  }
 }
 
 // 2b. A release asked of one of the engine's variants must fail, not build the engine's identity.
@@ -119,32 +158,6 @@ for (const variant of ['bundled', 'light', 'store']) {
   if (run.status === 0) fail(`release build of the engine's ${variant} variant: the config loaded`)
   else if (!/engine variant/i.test(run.stderr)) fail(`release build of the engine's ${variant} variant: failed for another reason: ${run.stderr.trim().split('\n').slice(-2).join(' | ')}`)
   else pass(`release build of the engine's ${variant} variant fails`)
-}
-
-// 3. A release build with a Publisher but no feed address must fail.
-{
-  const run = loadConfig({ JOYFILLIA_RELEASE: '1' }, { publisher: 'CN=Check Stand-in Publisher', feedBaseUrl: '' })
-  if (run.status === 0) fail('release build: the config loaded without a feed address')
-  else if (!/feed/i.test(run.stderr)) fail(`release build without a feed: failed for another reason: ${run.stderr.trim().split('\n').slice(-2).join(' | ')}`)
-  else pass('release build without a feed address fails')
-}
-
-// 4. A release build as it will be made once the Owner's signing identity
-//    exists: a stand-in Publisher and feed swapped in memory only.
-{
-  const feed = 'https://feed.check.invalid/joyfillia'
-  const run = loadConfig({ JOYFILLIA_RELEASE: '1' }, { publisher: 'CN=Check Stand-in Publisher', feedBaseUrl: feed })
-  if (run.status !== 0) fail(`release build: the config did not load with a stand-in Publisher: ${run.stderr.trim().split('\n').slice(-3).join(' | ')}`)
-  else {
-    const config = JSON.parse(run.stdout)
-    scanConfig('release build', config, publisher)
-    const ok = config.msix.identityName === identity.releaseName &&
-      config.msix.publisher === 'CN=Check Stand-in Publisher' &&
-      config.msix.publisherDisplayName === identity.publisherDisplayName &&
-      JSON.stringify(config.publish) === JSON.stringify([{ provider: 'generic', url: feed, channel: 'latest' }])
-    if (!ok) fail(`release build: identity or feed is not Joyfillia's: ${JSON.stringify({ msix: config.msix, publish: config.publish })}`)
-    else pass(`release build: Name ${identity.releaseName}, Publisher and feed from identity.cjs only`)
-  }
 }
 
 // 5. The main bundle: the scheme the running app registers, and the publisher.

@@ -16,9 +16,9 @@ A build is a release only when `JOYFILLIA_RELEASE=1` is set when it is built. No
 
 - **A release** takes Joyfillia's Name (`Joyfillia.Joyfillia`), its Publisher and its feed address from `identity.cjs`. The Publisher is a placeholder until the Owner's signing identity gives the real one (Needs the Owner 5 and 6), and the feed address is empty until his download host exists; a release build with either fails. A Publisher changed after the first release leaves every install without updates, so it is fixed once.
 - **Every other build** carries the test Name `Joyfillia.JoyfilliaTest` and the test Publisher `CN=Joyfillia Test`, and publishes no feed. A test install never shares Joyfillia's identity.
-- A release is built only from Joyfillia's own product identity; asked of one of the engine's variants (bundled, light, store), the build config fails.
+- Joyfillia has two variants of its own, held to the same rules: the default one, and its bundled one, with Python inside and the App Installer updater (`HERMES_DESKTOP_VARIANT=bundled` with `JOYFILLIA_BUNDLED=1`, so `cross-env JOYFILLIA_BUNDLED=1 pnpm run dist:bundled`). The engine's variants (light, bundled without the flag, store, channel builds) keep their own names; a release asked of one of them fails. `isJoyfilliaVariant(env)` and `isJoyfilliaBuild(env, channelRequest)` in `identity.cjs` are the one rule.
 
-The build config (`apps/desktop/electron-builder.config.cjs`) reads these values under `JOYBOT:` markers. The engine's `scripts/msix-shared.mjs` and its publisher are not edited, and Joyfillia's builds do not read them.
+The build config (`apps/desktop/electron-builder.config.cjs`), the product identity (`apps/desktop/product-identity.cjs`, for the bundled variant's names) and the stamp writer (`apps/desktop/scripts/write-build-stamp.mjs`) read these values under `JOYBOT:` markers. The stamp of Joyfillia's own builds carries them in its `joyfillia` field (`release`, `packageName`, `publisher`, `feedBaseUrl`); `scripts/bundle-electron-main.mjs` names a bundled build from its stamp, never from the environment. The engine's `scripts/msix-shared.mjs` and its publisher are not edited, and Joyfillia's builds do not read them.
 
 ## Where an update may come from
 
