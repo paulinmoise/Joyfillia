@@ -16,6 +16,7 @@ import importlib.util
 import json
 import os
 import sys
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
@@ -263,15 +264,46 @@ def delete_memory(memory_id: int) -> dict:
         return {"deleted": True}
 
 
+# ── Free's limits (stage 7, phase 3a) ─────────────────────────────────────────
+# `licence.py` owns every number and every sentence. A door that makes more asks it first and refuses
+# with 402 and the sentence as `detail`, which is how a screen tells "get Pro" from a mistake (422).
+# Sessions and Agents are started by the plugin through the engine, so for them the plugin asks
+# `GET /licence` before the step: a check, not a wall (design, choice 5).
+
+_WORKSPACE_LOCK = threading.Lock()
+"""Held from the count to the Workspace made, so two at once cannot both take the last place."""
+
+
+def _within_limit(store: Any, kind: str, used: int, *, adding: int = 1) -> None:
+    answer = _part("licence").Licence(_part("books").Books(store)).may(kind, used, adding=adding)
+    if not answer.may:
+        raise HTTPException(status_code=402, detail=answer.sentence)
+
+
+@router.get("/licence")
+def licence_now(
+    open_sessions: int | None = Query(None, ge=0, le=100_000, description="The open Sessions of the Workspace asked about."),
+    workers: int | None = Query(None, ge=1, le=6, description="The workers a team is about to start (6 is teams.MOST_WORKERS)."),
+) -> dict:
+    """Free or Pro, each limit with how many there are and whether one more may be made, and the sentence
+    when not. Sessions and workers are counted by the screen that starts them and handed in here."""
+    with _store() as store:
+        return _part("licence").Licence(_part("books").Books(store)).report(
+            workspaces=len(store.workspaces()), agents=len(_part("attach").agent_homes(_root())),
+            open_sessions=open_sessions, workers=workers,
+        )
+
+
 @router.post("/workspaces")
 def create_workspace(payload: dict = Body(...)) -> dict:
     """Make a Workspace. With a folder, it is checked first; without one, the Workspace asks for it later."""
     name = payload.get("name")
-    with _store() as store, _refusals():
+    with _WORKSPACE_LOCK, _store() as store, _refusals():
         folder = _existing_folder(payload["folder"]) if payload.get("folder") is not None else None
         tint = payload.get("tint")
         if tint is not None and not isinstance(tint, str):
             raise ValueError("Pick one of the colours.")
+        _within_limit(store, "workspaces", len(store.workspaces()))
         created = store.create_workspace(name if isinstance(name, str) else "", folder=folder, tint=tint)
         return {"workspace": _workspace(created)}
 
@@ -1467,6 +1499,10 @@ def start_a_team(asked: dict = Body(...)) -> dict:
     if not isinstance(workspace_id, int) or isinstance(workspace_id, bool):
         raise HTTPException(status_code=422, detail="A team belongs to a Workspace.")
     with _store() as store, _refusals():
+        workers = asked.get("workers")
+        # More than the engine's own most is refused in its own words, on Free and on Pro alike.
+        if isinstance(workers, list) and 0 < len(workers) <= teams.MOST_WORKERS:
+            _within_limit(store, "workers", 0, adding=len(workers))
         folder = _folder_of(store, workspace_id)
         workspace = next(found for found in store.workspaces() if found.id == workspace_id)
         names = _names(store)  # the workers are told the Boss by its id when no name can be read
