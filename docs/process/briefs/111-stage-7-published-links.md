@@ -65,7 +65,15 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as written: owner modules `publish.py` and `outside.py`, its files and its check. Where it is silent:
+
+1. **Sign in is not on `main`.** `publish.py` takes the account by brief 098's interface, `account.call(work)` with `work(client, token)`; the doors build `online.Account(online.Client(), online.account_vault(), store)` when `online` has it, and until 098 is merged answer "You are signed out. Sign in again." (fails closed). The tests use a small stand-in of that interface, signed in at the stand-in with a code read from its outbox.
+2. **What is checked is what is sent.** `publish.check(folder, chosen, waived)` has `secretscan.pack` pack and check, and holds the `Packed` in the add-on's memory under a random id for 10 minutes (4 at most, the oldest dropped). `publish(id, title)` and `update(link, id)` send exactly that pack's bytes, unpacked from `Packed.data` into the contract's `files`. Nothing is read from the folder at the send. A pack with findings has no data and cannot be sent. Waiving: the Owner names one finding id per press; the dialog checks again with the ids pressed so far; ids not in `WAIVABLE` are never let through (secretscan's rule). A name the contract's `files` cannot carry stops the publish before anything is sent, named in plain words.
+3. **Which link is this folder's** (for Update): kept in the store's `settings` (`publish.link:<id>` = Workspace and chosen paths), so no `_SCHEMA` step.
+4. **Free's fourth link:** `free_limit` from the service is shown in `publish.py`'s own words, the same as the stand-in's ("On Free you have 3 published links. Take one down, or get Pro.").
+5. **An Agent's publish.** `publish.py` gives the Agent's tool (`PUBLISH_TOOL`, `publish_copy`, files of a Workspace the Agent is a Member of) and its handler; `outside.classify` reads `publish_copy` as a send (kind `publish`), so the guard asks the Owner on the Approvals screen and nothing is sent before the yes. At the yes the handler packs and checks then: an Agent can never waive a finding; any finding refuses with the findings in plain words and sends nothing. The card names the Workspace, the files and the title; the files' count and the key check are read at the send, on the bytes sent, not at the card (a check at the card would be old by the yes). **Not built here:** listing the tool in `BrainProvider.get_tool_schemas` and its dispatch, two lines in `__init__.py`, which the plan's files do not name. Left for the orchestrator to place.
+6. **Doors** under `/online/links` in `plugin_api.py`, one block marked phase 10; `VERSION` one above main's.
+7. **The dialog** `share/ShareDialog.tsx` (the Publish tab and the key check's state, JF-28 and JF-28-b) if pnpm and vitest run here in time; the live tab is phase 11's.
 
 ## Report
 
