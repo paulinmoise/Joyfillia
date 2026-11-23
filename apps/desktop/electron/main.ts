@@ -78,7 +78,12 @@ import { createBackendConnectionState } from './backend-connection-state'
 import { assertDescriptorStillOwned, forgetFailedDescriptor } from './backend-descriptor-cache'
 import { BackendDialClaims } from './backend-dial-claim'
 // JOYBOT: withJoyfilliaOnlineEnv hands the add-on's online service its four values at every engine start.
-import { buildDesktopBackendEnv, profileBackendParentEnv, withJoyfilliaOnlineEnv } from './backend-env'
+import {
+  buildDesktopBackendEnv,
+  profileBackendParentEnv,
+  setJoyfilliaAppVersion,
+  withJoyfilliaOnlineEnv
+} from './backend-env'
 import { isReauthRequiredError, waitForHermesReady } from './backend-health'
 import {
   backendCommandMatches,
@@ -781,6 +786,8 @@ if (process.env.HERMES_DESKTOP_TMPDIR) {
 
 const DEV_SERVER = process.env.HERMES_DESKTOP_DEV_SERVER
 const IS_PACKAGED = app.isPackaged || Boolean(process.env.HERMES_DESKTOP_IS_PACKAGED)
+// JOYBOT: the version handed to the add-on's online service is the app's own (brief 089), set before any start.
+setJoyfilliaAppVersion(app.getVersion())
 const IS_MAC = process.platform === 'darwin'
 const IS_WINDOWS = process.platform === 'win32'
 const IS_WSL = isWslEnvironment()

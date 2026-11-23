@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { resolveDesktopHermesHome } from './data-paths'
-import { INSTALL_STAMP, type InstallStamp } from './install-stamp'
+import { INSTALL_STAMP } from './install-stamp'
 
 // macOS apps launched from Finder/Dock inherit only /usr/bin:/bin:/usr/sbin:/sbin,
 // which misses Homebrew and user-installed CLI tools (codex, git credential
@@ -216,64 +216,67 @@ function storeFirstPath(
 // JOYBOT: Joyfillia's online service (stage 7, phase 2, brief 078; send-back 1, brief 089). The add-on
 // runs from a writable copy in the data folder and cannot read this app's install stamp, so the app hands
 // it, at every start of the engine, four values: whether this is a release, the service's address, the
-// public keys by purpose and the app's version. The add-on's `online.py` owns what they mean (a release
-// reaches only its own https address; another build only this computer's) and refuses them when the data
-// folder's `.env` or another layer of the engine's loader names them. The app always writes all four, so
-// none is left to the surrounding environment:
-//  - no stamp (a run from source, no artifact): non-release, with the developer's own values for the
-//    stand-in copied from the app's own environment (the add-on takes only this computer's address then);
-//  - a stamp with a `joyfillia` block that can be read: its four values;
-//  - a stamp with no block, or one that cannot be read: a release with nothing in it, so the add-on's
-//    online service stays off. Every packaged build has a stamp: a missing block never makes a test build.
-// Writing the block into the stamp is stage 7's phase 17 (scripts/write-build-stamp.mjs).
-type JoyfilliaStamp = Readonly<InstallStamp> & { joyfillia?: unknown }
+// public keys by purpose, and the app's own version. The add-on's `online.py` owns what they mean (a
+// release reaches only its own https address; another build only this computer's) and refuses them when
+// the data folder's `.env` or another layer of the engine's loader names them. The app always writes all
+// four, so none is left to the surrounding environment.
+//
+// The stamp's `joyfillia` block has one reader, feed-config.ts's joyfilliaReleaseFromStamp (brief 074),
+// which also owns its writer. `JoyfilliaOnlineRelease` is the shape that reader gives once it carries
+// `serviceUrl` and `publicKeys`; until then nothing here reads the block (joyfilliaOnlineReleaseFromStamp,
+// below): no stamp is non-release, and every stamp is a release with nothing in it, so the add-on's online
+// service stays off in any packaged build. At the merge with 074 its body becomes a call to that reader.
+export interface JoyfilliaOnlineRelease {
+  release: boolean
+  /** The service's address; empty when the build has none. */
+  serviceUrl: string
+  /** The public keys by purpose, in signing.py's shape; null when the build has none. */
+  publicKeys: Readonly<Record<string, unknown>> | null
+}
 
-const JOYFILLIA_OFFLINE_RELEASE = Object.freeze({
-  JOYFILLIA_RELEASE: '1',
-  JOYFILLIA_SERVICE_URL: '',
-  JOYFILLIA_PUBLIC_KEYS: '',
-  JOYFILLIA_APP_VERSION: ''
-})
+const ONLINE_OFF: JoyfilliaOnlineRelease = Object.freeze({ release: true, serviceUrl: '', publicKeys: null })
+
+function joyfilliaOnlineReleaseFromStamp(stamp: unknown): JoyfilliaOnlineRelease {
+  if (stamp === null || stamp === undefined) {
+    return { release: false, serviceUrl: '', publicKeys: null }
+  }
+
+  // A stamp with no block, or with one no reader here can read yet, is a release with nothing (offline).
+  return { ...ONLINE_OFF }
+}
+
+let joyfilliaAppVersion = ''
+
+/** The app's own version (Electron's app.getVersion()), set once by main.ts before any engine start. */
+function setJoyfilliaAppVersion(version: string): void {
+  joyfilliaAppVersion = typeof version === 'string' ? version : ''
+}
 
 function joyfilliaOnlineEnv(
-  stamp: JoyfilliaStamp | null | undefined = INSTALL_STAMP,
-  currentEnv: NodeJS.ProcessEnv = process.env
+  release: JoyfilliaOnlineRelease = joyfilliaOnlineReleaseFromStamp(INSTALL_STAMP),
+  currentEnv: NodeJS.ProcessEnv = process.env,
+  appVersion: string = joyfilliaAppVersion
 ): Record<string, string> {
-  if (stamp === null || stamp === undefined) {
-    const own = (name: string) => (typeof currentEnv?.[name] === 'string' ? String(currentEnv[name]) : '')
+  const keys = release.publicKeys ? JSON.stringify(release.publicKeys) : ''
 
+  if (release.release) {
     return {
-      JOYFILLIA_RELEASE: '0',
-      JOYFILLIA_SERVICE_URL: own('JOYFILLIA_SERVICE_URL'),
-      JOYFILLIA_PUBLIC_KEYS: own('JOYFILLIA_PUBLIC_KEYS'),
-      JOYFILLIA_APP_VERSION: own('JOYFILLIA_APP_VERSION')
+      JOYFILLIA_RELEASE: '1',
+      JOYFILLIA_SERVICE_URL: release.serviceUrl,
+      JOYFILLIA_PUBLIC_KEYS: keys,
+      JOYFILLIA_APP_VERSION: appVersion
     }
   }
 
-  const block = Object.prototype.hasOwnProperty.call(stamp, 'joyfillia')
-    ? (stamp.joyfillia as Record<string, unknown> | null)
-    : null
-
-  const keys = block?.publicKeys
-
-  if (
-    !block ||
-    typeof block !== 'object' ||
-    typeof block.release !== 'boolean' ||
-    typeof block.serviceUrl !== 'string' ||
-    typeof block.version !== 'string' ||
-    !keys ||
-    typeof keys !== 'object' ||
-    Array.isArray(keys)
-  ) {
-    return { ...JOYFILLIA_OFFLINE_RELEASE }
-  }
+  // Not a release: its own values, else the developer's for the stand-in, copied from the app's own
+  // environment (the add-on then takes only this computer's address).
+  const own = (name: string) => (typeof currentEnv?.[name] === 'string' ? String(currentEnv[name]) : '')
 
   return {
-    JOYFILLIA_RELEASE: block.release ? '1' : '0',
-    JOYFILLIA_SERVICE_URL: block.serviceUrl,
-    JOYFILLIA_PUBLIC_KEYS: JSON.stringify(keys),
-    JOYFILLIA_APP_VERSION: block.version
+    JOYFILLIA_RELEASE: '0',
+    JOYFILLIA_SERVICE_URL: release.serviceUrl || own('JOYFILLIA_SERVICE_URL'),
+    JOYFILLIA_PUBLIC_KEYS: keys || own('JOYFILLIA_PUBLIC_KEYS'),
+    JOYFILLIA_APP_VERSION: appVersion
   }
 }
 
@@ -284,10 +287,11 @@ function joyfilliaOnlineEnv(
  */
 function withJoyfilliaOnlineEnv<T extends { env?: NodeJS.ProcessEnv }>(
   backend: T,
-  stamp: JoyfilliaStamp | null | undefined = INSTALL_STAMP,
-  currentEnv: NodeJS.ProcessEnv = process.env
+  release: JoyfilliaOnlineRelease = joyfilliaOnlineReleaseFromStamp(INSTALL_STAMP),
+  currentEnv: NodeJS.ProcessEnv = process.env,
+  appVersion: string = joyfilliaAppVersion
 ): T {
-  return { ...backend, env: { ...(backend.env || {}), ...joyfilliaOnlineEnv(stamp, currentEnv) } }
+  return { ...backend, env: { ...(backend.env || {}), ...joyfilliaOnlineEnv(release, currentEnv, appVersion) } }
 }
 
 /**
@@ -321,7 +325,7 @@ function buildDesktopBackendEnv({
     PYTHONUTF8: currentEnv?.PYTHONUTF8 ?? '1',
     [key]: appendUniquePathEntries([inherited, saneEntries], { delimiter }),
     // JOYBOT: the release values for the add-on's online service (joyfilliaOnlineEnv, above).
-    ...joyfilliaOnlineEnv(stamp, currentEnv)
+    ...joyfilliaOnlineEnv(joyfilliaOnlineReleaseFromStamp(stamp), currentEnv)
   }
 }
 
@@ -330,10 +334,12 @@ export {
   buildDesktopBackendEnv,
   delimiterForPlatform,
   joyfilliaOnlineEnv,
+  joyfilliaOnlineReleaseFromStamp,
   normalizeHermesHomeRoot,
   pathEnvKey,
   POSIX_SANE_PATH_ENTRIES,
   profileBackendParentEnv,
+  setJoyfilliaAppVersion,
   storeFirstPath,
   withJoyfilliaOnlineEnv
 }
