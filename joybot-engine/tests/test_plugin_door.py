@@ -8,6 +8,7 @@ except inside the frame that names it as data."""
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -78,7 +79,9 @@ def clock() -> Clock:
 
 @pytest.fixture
 def door(store, home, clock):
-    return door_part.Door(store, home, now=clock, sleep=clock.sleep)
+    opened = door_part.Door(store, home, now=clock, sleep=clock.sleep)
+    opened.set_paused(False)  # the box tells the add-on at its start; until then plugins are paused
+    return opened
 
 
 def install(store, home: Path, folder: Path, data: dict) -> None:
@@ -332,6 +335,21 @@ def test_an_input_that_does_not_fit_the_action_is_refused_before_it_waits(door, 
     assert door.waiting() == []
 
 
+def test_until_the_box_has_told_it_in_this_process_plugins_are_paused(store, home, clock, workspaces):
+    bakery, _ = workspaces
+    door_part.Door(store, home, now=clock).set_paused(False)
+    door_part._TOLD.clear()  # a new process: what the last one was told is kept, but no longer trusted
+    fresh = door_part.Door(store, home, now=clock, sleep=clock.sleep)
+    assert fresh.paused() is True
+    with pytest.raises(Refused, match="Plugins are paused"):
+        fresh.put(stamp("jam-jar", bakery), "add_jar", {"flavour": "plum"})
+    assert fresh.waiting() == []
+    fresh.set_paused(False)
+    assert fresh.paused() is False
+    assert door_part.Door(store, home, now=clock).paused() is False  # told once, for every Door of the process
+    fresh.put(stamp("jam-jar", bakery), "add_jar", {"flavour": "plum"})
+
+
 def test_while_plugins_are_paused_an_action_is_answered_paused(door, workspaces):
     bakery, _ = workspaces
     door.set_paused(True)
@@ -447,6 +465,42 @@ def test_after_the_file_is_trashed_the_true_key_still_passes(home):
     assert door_part.key_matches(home, key) is True
 
 
+@pytest.mark.parametrize(
+    "kept", ["a" * 63, "a" * 65, "g" * 64, "A" * 64, "", "a" * 32 + " " + "a" * 31], ids=["63", "65", "not-hex", "upper", "empty", "space"]
+)
+def test_a_key_file_that_is_not_64_hex_is_read_as_no_key(home, kept):
+    (home / "plugins").mkdir(parents=True, exist_ok=True)
+    (home / "plugins" / ".door-key").write_text(kept, encoding="ascii")
+    assert door_part.read_key_file(home) is None
+
+
+def test_eight_threads_on_a_fresh_folder_make_one_key_and_the_file_says_it(home, monkeypatch):
+    import threading
+
+    made = iter(range(1000))
+    real = door_part.secrets.token_hex
+
+    def slow_token(n: int) -> str:
+        time.sleep(0.02)  # widen the window between "no key yet" and keeping one
+        return f"{next(made):064x}" if n == 32 else real(n)
+
+    monkeypatch.setattr(door_part.secrets, "token_hex", slow_token)
+    start = threading.Barrier(8)
+    keys: list[str] = []
+
+    def one() -> None:
+        start.wait()
+        keys.append(door_part.ensure_door_key(home))
+
+    threads = [threading.Thread(target=one) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(set(keys)) == 1
+    assert door_part.read_key_file(home) == keys[0] == door_part.ensure_door_key(home)
+
+
 def test_a_refused_call_writes_the_file_again_at_most_once_a_minute(home):
     clock = Clock()
     key = door_part.ensure_door_key(home)
@@ -498,7 +552,9 @@ def client(root, monkeypatch, api, tmp_path, workspaces):
 @pytest.fixture
 def key(client, home) -> str:
     client.post("/plugins/door", json={})  # the add-on makes its key at the first door call, and refuses this one
-    return door_part.read_key_file(home)
+    made = door_part.read_key_file(home)
+    client.post("/plugins/door/paused", json={"key": made, "paused": False})  # as the box does at its start
+    return made
 
 
 def door_call(key, workspace, verb, body, plugin="jam-jar", draft=False) -> dict:
@@ -578,6 +634,7 @@ def test_the_answer_route_answers_and_the_door_route_does_not(client, key, works
     store = BrainStore(home)
     try:
         door = door_part.Door(store, home)
+        door.set_paused(False)  # the box told this process at its start (here, the test's copy of the module)
         put = door.put(stamp("jam-jar", bakery), "add_jar", {"flavour": "plum"})
         assert client.get("/plugins/waiting").json() == {"waiting": [{"plugin": "jam-jar", "workspace": bakery, "draft": False}]}
         taken = client.post("/plugins/door", json=door_call(key, bakery, "actions.take", {})).json()
@@ -595,12 +652,21 @@ def test_the_renderer_s_read_names_only_who_is_waiting(client, workspaces, home)
     bakery, _ = workspaces
     store = BrainStore(home)
     try:
-        door_part.Door(store, home).put(stamp("jam-jar", bakery), "add_jar", {"flavour": "secret plum"})
+        door = door_part.Door(store, home)
+        door.set_paused(False)  # the box told this process at its start (here, the test's copy of the module)
+        door.put(stamp("jam-jar", bakery), "add_jar", {"flavour": "secret plum"})
     finally:
         store.close()
     answer = client.get("/plugins/waiting")
     assert answer.json() == {"waiting": [{"plugin": "jam-jar", "workspace": bakery, "draft": False}]}
     assert "secret" not in answer.text and "add_jar" not in answer.text
+
+
+def test_the_list_says_paused_until_the_box_has_told_it(client, home):
+    assert client.get("/plugins").json()["paused"] is True
+    client.post("/plugins/door", json={})
+    client.post("/plugins/door/paused", json={"key": door_part.read_key_file(home), "paused": False})
+    assert client.get("/plugins").json()["paused"] is False
 
 
 def test_the_box_tells_whether_plugins_are_paused_and_the_list_says_so(client, key):

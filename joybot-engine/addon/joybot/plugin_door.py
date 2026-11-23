@@ -25,6 +25,7 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -71,12 +72,16 @@ FRAME_OPEN = '<plugin-data plugin="{id}">'
 FRAME_CLOSE = "</plugin-data>"
 
 _PAUSED_SETTING = "plugins_paused"
+# The data folders whose box has told this process whether plugins are paused. Until then they are.
+_TOLD: set[str] = set()
 _WORKSPACE = re.compile(r"[1-9][0-9]{0,15}")
 _KEY = re.compile(r"[0-9a-f]{64}")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _STAMP_FIELDS = frozenset({"key", "plugin", "workspace", "draft", "verb", "inputJson"})
 _KEYS: dict[str, str] = {}
 """The door key of this process, by add-on folder: in memory, the only one the door compares against."""
+_KEYS_LOCK = threading.Lock()
+"""One key per folder per process, even when the web server answers its first door calls on several threads."""
 _HEALED_AT: dict[str, float] = {}
 HEAL_EVERY_S = 60.0
 """A refused call writes the key file again at most this often."""
@@ -396,14 +401,15 @@ def ensure_door_key(home: Path) -> str:
     a test that loads the add-on writes nothing into a data folder. A file that cannot be written leaves the key
     valid in memory; the box then cannot learn it and plugins stay closed until a refused call writes it."""
     where = str(Path(home))
-    key = _KEYS.get(where)
-    if key is None:
-        key = _KEYS[where] = secrets.token_hex(32)
-        _HEALED_AT[where] = -math.inf
-        try:
-            _write_key_file(home, key)
-        except OSError:
-            pass
+    with _KEYS_LOCK:
+        key = _KEYS.get(where)
+        if key is None:
+            key = _KEYS[where] = secrets.token_hex(32)
+            _HEALED_AT[where] = -math.inf
+            try:
+                _write_key_file(home, key)
+            except OSError:
+                pass
     return key
 
 
@@ -571,8 +577,13 @@ class Door:
                 (_PAUSED_SETTING, "1" if paused else "0"),
             )
         )
+        _TOLD.add(str(Path(self._home)))
 
     def paused(self) -> bool:
+        """Paused until the box has told this process, so the add-on is on the safe side by itself: what an earlier
+        process was told is kept for the list, but not trusted (review of brief 112)."""
+        if str(Path(self._home)) not in _TOLD:
+            return True
         rows = self._store.read("SELECT value FROM settings WHERE key = ?", (_PAUSED_SETTING,))
         return bool(rows) and rows[0][0] == "1"
 

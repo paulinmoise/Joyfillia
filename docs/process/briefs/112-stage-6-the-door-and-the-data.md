@@ -126,6 +126,28 @@ Risk: the TS part needs Node 26 and pnpm 12 (fetched into `/tmp`, not the repo);
 - *Checks, this session.* `test_plugin_door.py` + `test_plugin_shelf.py`: `2 failed, 300 passed`; the 2 are the known Windows junction tests. Vitest for box, kit, hardening, fs-ipc and plugin-files-ops: `2 failed, 138 passed`; the 2 are the known `writeSecretFileAtomic`/`tightenSecretFileMode` file-mode tests. Typecheck: exit 0 (with the larger heap). Lint: 0 errors, and no warnings in these files. `just ruff` on the three Python files: passed. The engine diff prints nothing. VERSION is 78 (main 77).
 - *Two questions.* Today's problem: a key someone writes into the file no longer opens the door, and a trashed file no longer closes it. Next change: the key has one owner (the add-on's memory), the box has one way to learn it (`createDoorKeys`), and the file name rule has one home (`isDoorKeyName`).
 
+**The re-check's two should-fixes (orchestrator, after review), test-first, each seen failing.**
+- *(1) Paused until told.* `Door.paused()` is true until the box has told this process (`_TOLD`, in memory, per data folder). In that window `put` refuses with the "Plugins are paused" sentence. What an earlier process was told stays in the settings table, but is not trusted. Test: a "new process" (`_TOLD` cleared, the stored value "0") answers paused and refuses a put; once told, every `Door` of the process is unpaused. At the route, the list says paused until the box has told. Breaking the rule turns 2 tests red.
+- *Found while doing it, and fixed in the box:* the engine outlives the app, so it can start again while the app stays open. The box told paused only at its start, so after an engine restart plugins would have stayed paused until the Owner reopened Joyfillia. Now, when the box replaces a key it held with a new one that works, which means a new engine, it tells paused again (`createDoorKeys(read, renewed)`). It learns the new key at the next door call, and a plugin that answers actions makes one every second. Test: after a restart, a plugin's `actions.take` passes with the new key and the box tells paused with it.
+- *(2) The lock.* `ensure_door_key` makes and writes the key under `_KEYS_LOCK`. Test: 8 threads on a fresh folder (barrier start, a slowed `token_hex`) get one key, and the file equals memory. Without the lock it fails; with it, it passed 10 runs out of 10.
+- *Missing test added:* a key file of 63 or 65 characters, non-hex, upper case, empty, or with a space is read as no key. It passed at once: the rule was already there, only the test was missing.
+- *Tests adjusted, all written in this brief:*
+  - The `door` and `key` fixtures now tell paused false first, as the box does at every start.
+  - Two route tests that put through the test's own copy of the module tell it first.
+  - The box test "keeps the key it learned…" now counts only door calls, since a paused call now follows a new key.
+- *Checks, this session:*
+
+  | Check | Result |
+  |---|---|
+  | `test_plugin_door.py`, `test_plugin_shelf.py` and `test_store.py` | 366 passed, 2 failed (the Windows junction tests) |
+  | Box, kit, hardening, fs-ipc and plugin-files-ops tests | 139 passed, 2 failed (the known file-mode tests) |
+  | Typecheck | exit 0 |
+  | Lint | 0 errors |
+  | `just ruff` | passed |
+  | Engine check | prints nothing |
+
+- *For phase 4:* the "told" memory belongs to the process that serves the door routes. An Agent's `put` must run in that same process; from what I read, Agents run inside the gateway, which serves those routes. If a later phase calls `put` from another process, that process will always answer paused. That is the safe side, but it would look like a bug.
+
 **Debt.** (1) `kit.icons` answers nothing in a packaged app until the Owner says yes to declaring `@tabler/icons` in `apps/desktop/package.json`; a test shows it returns nothing and never raises. (2) A draft's data left by a crash stays until that draft box next closes; phase 6 should drop it when one opens.
 
 **Surprising.** Phase 1's test listed `/kit/joyfillia.js` as refused, as a placeholder. Node 26 and pnpm 12.15.0 were fetched into `/tmp` for the install (16 s). In Electron a standard scheme turns `\` into `/`, so `/kit\joyfillia.js` may serve the kit itself there. That is harmless, but only the Node test shows it refused.

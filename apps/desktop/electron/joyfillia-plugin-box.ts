@@ -567,8 +567,9 @@ function refusedForKey(error: unknown): boolean {
  * The key is read when the box has none, and once more after the add-on refuses it (a new engine, or a file put
  * right after a tamper); if the file then says nothing new, or the add-on refuses again, the box gives up with
  * DoorKeyRefused. It never takes a key from the renderer or a plugin: `read` is the file, nothing else.
+ * `renewed` runs when a key it held is replaced by a new one that works: the engine started again.
  */
-export function createDoorKeys(read: () => null | string): DoorKeys {
+export function createDoorKeys(read: () => null | string, renewed: () => void = () => undefined): DoorKeys {
   let key: null | string = null
 
   return {
@@ -596,10 +597,17 @@ export function createDoorKeys(read: () => null | string): DoorKeys {
         throw new DoorKeyRefused()
       }
 
+      const held = key
       key = fresh
 
       try {
-        return await call(key)
+        const answer = await call(key)
+
+        if (held) {
+          renewed()
+        }
+
+        return answer
       } catch (error) {
         throw refusedForKey(error) ? new DoorKeyRefused() : error
       }
@@ -880,7 +888,12 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
   const sandboxOff = () =>
     options.sandboxOff() || alreadyHasNoSandbox(process.argv, process.env) || app.commandLine.hasSwitch('no-sandbox')
 
-  const keys = createDoorKeys(() => readDoorKey(options.dataFolder))
+  // A new key is a new engine, and the add-on holds plugins paused until the box has told it (review of brief 112).
+  const keys = createDoorKeys(
+    () => readDoorKey(options.dataFolder),
+    () => tellPaused(1)
+  )
+
   let pausedTimer: null | ReturnType<typeof setTimeout> = null
   let stopped = false
 
@@ -889,6 +902,11 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
   // waits one round for the add-on to write one; after that it calls without a key, the add-on makes its key,
   // writes the file and refuses, and the box learns the key from the file.
   function tellPaused(attempt: number): void {
+    if (pausedTimer) {
+      clearTimeout(pausedTimer)
+      pausedTimer = null
+    }
+
     const told =
       attempt === 0 && !keys.known()
         ? Promise.reject(new Error('no door key yet'))

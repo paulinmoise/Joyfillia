@@ -1083,7 +1083,35 @@ describe('the door and the kit (phase 3)', () => {
     })
 
     expect((await post(ses, 'joyfillia-plugin://notepad/door/data.list', {})).status).toBe(200)
-    expect(callAddon.mock.calls.slice(2).map(([request]: any[]) => request.body.key)).toEqual([KEY, next])
+    const doorCalls = callAddon.mock.calls.slice(2).filter(([request]: any[]) => request.path === '/api/plugins/joybot/plugins/door')
+    expect(doorCalls.map(([request]: any[]) => request.body.key)).toEqual([KEY, next])
+  })
+
+  it('tells paused again when it learns a new key: a new key is a new engine, which starts paused', async () => {
+    writeKey()
+    sandboxOff = false
+    setUp()
+    await vi.waitFor(() => expect(callAddon).toHaveBeenCalledWith(expect.objectContaining({ path: '/api/plugins/joybot/plugins/door/paused' })))
+    const ses = sessionOf('joyfillia-plugin-notepad-4')
+    const next = 'cd'.repeat(32)
+    writeKey(next) // the engine started again: a new key, and it has not been told
+    callAddon.mockClear()
+    callAddon.mockImplementation(async (request: any) => {
+      if (request.body.key !== next) {
+        throw refusedKey()
+      }
+
+      return { ok: true, echo: null }
+    })
+
+    expect((await post(ses, 'joyfillia-plugin://notepad/door/actions.take', {})).status).toBe(200)
+    await vi.waitFor(() =>
+      expect(callAddon).toHaveBeenLastCalledWith({
+        method: 'POST',
+        path: '/api/plugins/joybot/plugins/door/paused',
+        body: { key: next, paused: false }
+      })
+    )
   })
 
   it('with no key it calls without one, learns the key from the file the refusal wrote, and passes', async () => {
