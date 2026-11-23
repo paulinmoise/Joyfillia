@@ -638,6 +638,17 @@ def share_the_saves(payload: dict = Body(...)) -> dict:
         return _part("history_online").share(_folder_of(store, payload.get("workspace_id")))
 
 
+# ── Ask for a review (stage 5, phase 14) ──
+
+
+@router.post("/folders/history/online/review-address")
+def review_address_of_a_folder(payload: dict = Body(...)) -> dict:
+    """The address of the code-hosting site's page for a new review request, for the folder's current
+    branch, or none. Nothing is reached over the network; the app opens the address itself."""
+    with _store() as store, _refusals():
+        return _part("history_online").review_address(_folder_of(store, payload.get("workspace_id")))
+
+
 @router.post("/folders/history/copies/make")
 def make_a_copy_of_a_folder(payload: dict = Body(...)) -> dict:
     """A copy of a Workspace's folder for one worker, inside the folder. With a `line`, unsaved

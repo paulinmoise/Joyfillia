@@ -65,11 +65,17 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+No departure from the plan: owner module `history_online.py`, the files the plan names. The page is built only from a known site (github.com, gitlab.com), https or ssh, from the address git really pushes to (`pushurl`, then `url`, on the remote git pushes this branch to). The branch name is percent-escaped whole. The button asks the add-on's door and opens the address with `openExternal`, and only when it is https.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Built and tested; the real-app check is the orchestrator's.
+- Interface for later phases: door `POST /folders/history/online/review-address` gives `{address: https page | null}`; plugin `historyApi.reviewAddress(workspaceId)`; `history_online.review_address(folder)`. No network is reached.
+- Send-back 1 (review 087): (1) `pushurl` first, then `url`; (2) tests that fail when the push-remote `_refuse_elsewhere` is removed (`pushRemote` and `remote.pushDefault`) and when the github two-part rule is removed (both seen failing by removing each rule); (3) the review query refetches with the saves and every 4 s. It is not keyed by the branch: the UI does not know the branch, and the add-on's answer is the only source; (4) `_ONLINE_ADDRESS` and `_WEB_ADDRESS` are ASCII-only (`re.ASCII`), with a test for the long-s scheme; (5) this section.
+- Ran `pnpm install --frozen-lockfile` (rewrites the shared commit hook). VERSION 69 after merging origin/main (it was 68 there too).
+- pytest `test_history_online.py -k "really_pushes or another_push or another_remote or look_alike or local_or_odd or gives or branch_name or review_door"`: `30 passed, 103 deselected`. Earlier broad run of the file: 78 passed before the review tests were final. The whole file in one run was not repeated (about 25 minutes here).
+- vitest `SaveAndShare.test.tsx`: `Tests 30 passed (30)`. typecheck clean. lint `0 errors`.
+- Engine check (`git diff --stat v0.23.1 ...`) prints nothing.
 
 ## Verification
 

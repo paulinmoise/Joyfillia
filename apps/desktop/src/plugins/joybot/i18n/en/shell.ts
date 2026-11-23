@@ -148,6 +148,7 @@ export const shell = {
         gettingLatest: 'Getting the latest…',
         share: 'Share them',
         sharing: 'Sharing…',
+        askForReview: 'Ask for a review',
         noAnswer: 'The online copy did not answer. Your saves are still on this computer. Try again in a moment.',
         clash: (paths: readonly string[]) => `This computer and the online copy changed the same lines, so nothing was brought in: ${paths.join(', ')}.`
       }
