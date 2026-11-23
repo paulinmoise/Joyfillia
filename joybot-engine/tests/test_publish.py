@@ -82,6 +82,7 @@ def sent(monkeypatch):
 def nothing_held(monkeypatch):
     """Each test starts with no pack held."""
     monkeypatch.setattr(publish, "_HELD", type(publish._HELD)())
+    monkeypatch.setattr(publish, "_RECORDS", type(publish._RECORDS)())
 
 
 @pytest.fixture
@@ -1035,3 +1036,48 @@ def test_the_send_rule_a_file_changed_after_the_card_goes_as_it_is_at_the_yes_af
     refused = publish.use_tool(store, "frank", args, account=account)
     assert json.loads(refused)["ok"] is False and planted not in refused
     assert len(requests_to_links(sent)) == before
+
+
+# ── the re-check's should-fix (review 119, second reading) ───────────────────
+
+
+@pytest.mark.parametrize("name", ["PROGRA~1/index.html", "progra~1.htm", "site/Index~2.html", "a~9b.txt"],
+                         ids=["folder", "lower", "deep", "inside"])
+def test_an_agents_file_name_with_a_windows_short_name_part_is_refused_at_the_tool(frank, site, account, sent, store,
+                                                                                  name):
+    said = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "files": [name], "title": "T"},
+                                       account=account))
+
+    assert said == {"ok": False, "error": publish.SHORT_NAME}
+    assert sent == []
+
+
+def test_a_tilde_without_a_digit_is_an_ordinary_name(frank, site, account, store):
+    (site / "notes~draft.txt").write_bytes(b"draft")
+
+    said = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "files": ["notes~draft.txt"],
+                                                        "title": "T"}, account=account))
+
+    assert said["ok"] is True
+
+
+def test_a_check_agains_record_expires_with_its_pack(site, monkeypatch):
+    (site / "a.md").write_text(f"{a_key()}\n", encoding="utf-8")
+    first = publish.check(site)
+    later = publish._clock() + publish.HELD_FOR_S + 1
+    monkeypatch.setattr(publish, "_clock", lambda: later)
+
+    with pytest.raises(online.Problem) as refused:
+        publish.check_again(first.id, waive=first.findings[0].id)
+
+    assert refused.value.code == "check_again"
+    assert first.id not in publish._RECORDS
+
+
+def test_a_check_agains_record_lives_as_long_as_its_pack(site, monkeypatch):
+    (site / "a.md").write_text(f"{a_key()}\n", encoding="utf-8")
+    first = publish.check(site)
+    nearly = publish._clock() + publish.HELD_FOR_S - 1
+    monkeypatch.setattr(publish, "_clock", lambda: nearly)
+
+    assert publish.check_again(first.id, waive=first.findings[0].id).ok

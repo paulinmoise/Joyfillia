@@ -80,6 +80,10 @@ TOO_MANY = f"A published copy holds {MOST_FILES} files at most. Choose fewer, th
 TITLE = f"Give the copy a title of one line, {TITLE_MAX} characters at most."
 FREE_LIMIT = "On Free you have 3 published links. Take one down, or get Pro."
 NOT_THIS_WORKSPACES = "That link was not published from this Workspace, so it was not changed."
+SHORT_NAME = ("A file is named by a short form Windows makes (a ~ and a digit, like PROGRA~1), which can stand for"
+              " another file, so nothing was sent. Name each file by its full name.")
+_SHORT_NAME = re.compile(r"~\d")
+"""A part of a path that may be a Windows short name: a tilde, then a digit."""
 TITLE_SECRET = "The title looks like it holds a key or a password, so nothing was sent. Change the title."
 TITLE_NOT_SHOWN = ("The Approval card could not show this title as it would be sent, so nothing was sent. Choose"
                    " a plainer title.")
@@ -126,8 +130,9 @@ class Checked:
 
 _HELD: OrderedDict[str, tuple[float, Checked, bytes | None]] = OrderedDict()
 _HELD_LOCK = threading.Lock()
-_RECORDS: OrderedDict[str, tuple[Checked, scan.VaultMatch | None]] = OrderedDict()
-"""Each check, without its bytes, and the Vault's match call it used, for `check_again` and the title."""
+_RECORDS: OrderedDict[str, tuple[float, Checked, scan.VaultMatch | None]] = OrderedDict()
+"""Each check, without its bytes, and the Vault's match call it used, for `check_again` and the title. A
+record lasts as long as its pack would (HELD_FOR_S), sent or not."""
 
 
 def _bad_names(paths: Iterable[str]) -> tuple[str, ...]:
@@ -153,10 +158,11 @@ def check_again(check_id: object, *, waive: object = None) -> Checked:
     """The same files checked again, with what `check_id` let through and, with `waive`, one more finding:
     one that check showed and that only looks like a secret. Anything else is refused."""
     with _HELD_LOCK:
+        _drop_old()
         record = _RECORDS.get(check_id) if isinstance(check_id, str) else None
     if record is None:
         raise online.Problem("check_again", CHECK_AGAIN)
-    before, vault_match = record
+    _at, before, vault_match = record
     waived = before.waived
     if waive is not None:
         if not isinstance(waive, str):
@@ -190,7 +196,7 @@ def _check(folder, chosen, waived: tuple[str, ...], vault_match, workspace_id) -
         _HELD[checked.id] = (_clock(), checked, packed.data if checked.ok else None)
         while len(_HELD) > MOST_HELD:
             _HELD.popitem(last=False)
-        _RECORDS[checked.id] = (checked, vault_match)
+        _RECORDS[checked.id] = (_clock(), checked, vault_match)
         while len(_RECORDS) > MOST_RECORDS:
             _RECORDS.popitem(last=False)
     return checked
@@ -198,14 +204,17 @@ def _check(folder, chosen, waived: tuple[str, ...], vault_match, workspace_id) -
 
 def _vault_match_of(check_id: object) -> scan.VaultMatch | None:
     with _HELD_LOCK:
+        _drop_old()
         record = _RECORDS.get(check_id) if isinstance(check_id, str) else None
-    return record[1] if record else None
+    return record[2] if record else None
 
 
 def _drop_old() -> None:
+    """Packs and their records end together, HELD_FOR_S after the check."""
     now = _clock()
-    for key in [key for key, (at, _c, _d) in _HELD.items() if now - at > HELD_FOR_S]:
-        del _HELD[key]
+    for kept in (_HELD, _RECORDS):
+        for key in [key for key, (at, *_rest) in kept.items() if now - at > HELD_FOR_S]:
+            del kept[key]
 
 
 _SENTENCES = {"findings": FINDINGS, "names": NAMES, "empty": EMPTY, "too_many": TOO_MANY}
@@ -483,6 +492,8 @@ def use_tool(store, agent: str, args: object, *, account=None) -> str:
         files = args.get("files")
         if files is not None and not (isinstance(files, list) and files and all(isinstance(f, str) for f in files)):
             raise ValueError("Name the files as a list of paths inside the Workspace's folder.")
+        if any(_SHORT_NAME.search(part) for name in files for part in name.replace("\\", "/").split("/")):
+            return _refusal(SHORT_NAME)
         link_id = args.get("link")
         if link_id is not None:
             kept = kept_link(store, link_id) if isinstance(link_id, str) and _LINK_ID.fullmatch(link_id) else None
