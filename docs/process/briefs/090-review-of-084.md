@@ -61,6 +61,20 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 **For Windows:** junction and alternate-stream tests (skipped here); timing at 5 s; `.git` and `Thumbs.db` by short name (`GIT~1`) and trailing dot; swap-a-folder race (no `O_NOFOLLOW`); a Chromium/Edge PDF printed there, for item 1.
 
+### Re-check (head `a5bad6990a`)
+
+**Verdict: BLOCK, on one new finding (bar (d)).** My first six findings are fixed; the fixes opened one hang, one noise problem and one silent skip.
+
+1. **Blocks (d). One regex has no clock and is quadratic.** `secretscan.py:1013` `_PDF_INLINE_PICTURE` (`ID\s.*?\sEI`), run by `.sub` at l.1042 in `_pdf_shown`, not ticked. A PDF stream whose dictionary is plain (`<< /Length n >>`, so "page-like") holding `BI` and many ` ID x` and no ` EI` costs: 50 KB 2.3 s, 100 KB 9.4 s, 200 KB 36 s (past the 30 s deadline; `too-slow` came back only after the regex ended). At 1 MB about 15 minutes; at 25 MB it does not finish. Any file with `%PDF-` in its first 1 KB reaches it, even a text file. By accident it needs only `BI` and many words `ID ` in one text stream with no ` EI`. Fix: find `BI`, then `ID`, then the next `EI` with `bytes.find` (linear), or cap the search and tick; add a test at 200 KB under 1 s CPU.
+2. **Should-fix. `pdf-words` fires on nearly every PDF, so the Owner will learn to press.** 5 of 6 real PDFs here raised it: 4 made by a typesetter (ligature bytes like `\002` for "fi" count as "unread"; 45-151 strings each, among 400-1350 readable ones, which were searched) and the Chromium print. Only the 2.8 KB one passed. A file that merely names `/Identity-H` in a comment raises it too. Narrow it: fire when the share of unread strings is high (say over a third) or when text is shown through hex codes of an `/Identity-H` font, not for a few control bytes.
+3. **Should-fix. A stream past the budget is skipped silently, and the budget is shared, so order matters.** The raw search always ran (checked: file, zip member and decoded parent are all searched first). But the budget is spent by pictures: six 16.5 MB-opened Flate pictures (99 MiB) and then a 3 MiB page with a key at its end gives `ok`, no finding; the same page placed first is found. Likelihood is low (the page must not fit in what the pictures leave), the Owner is not told. Fix: do not charge `/Subtype /Image` streams to the pool, or give an unopened non-picture stream a finding the Owner may let through.
+
+**Waiver and budget, the two questions:** waiving `pdf-words` never waives a key or a Vault value: its id is keyed on the file's bytes and kind; with the Chromium PDF waived and a literal key added, the key is a finding and `pdf-words` returns (new bytes, new id); a PDF with the words waived and a Vault value still refuses on `vault`, whatever ids are given. The same PDF at two paths gets two ids; a PDF inside a zip gets its own finding.
+
+**Earlier findings, retried:** 1 Chromium PDF: now `pdf-words` (asks); kerned `TJ`, ASCII hex, octal escapes: found. 2 the 20-screenshot PDF (8.0 s CPU here) and the 24 MP PNG: pass; no refusal. 3 `chosen=[".git/config"]`, `sub/.GIT/x`: left out. 4 unknown-binary test now fixed bytes. 5 four cases plant and find a key. 6 Vault value `pässwörd` in a cp1252 file: found. 7a Paeth row ticks every MB. 7d retracted: the fourth UTF-16 reading is needed (`test_a_big_endian_key_at_an_odd_place_and_the_very_end_needs_its_own_reading` fails without it).
+**Held:** `test_secretscan.py` 338 passed, 2 skipped (124 s). Three more rules broken: left-out only on the last part of a path: 2 tests failed; `TJ` strings not joined: 2 failed; `pdf-words` never raised: 1 failed; each put back. Nothing weakened; no dependency.
+**Windows:** same list as above, plus a Word-made PDF and a Windows-printed one, to see how often `pdf-words` fires there.
+
 ## Verification
 
 (The orchestrator writes this.)
