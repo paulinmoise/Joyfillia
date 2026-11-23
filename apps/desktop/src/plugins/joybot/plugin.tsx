@@ -7,6 +7,7 @@
  */
 import { COMPOSER_AREAS, type HermesPlugin, host, type RouteContribution, ROUTES_AREA } from '@hermes/plugin-sdk'
 
+import { Account } from './account/Account'
 import { bindBrainApi, call } from './brain/api'
 import { AsksFirst } from './chat/AsksFirst'
 import { AiAccounts } from './screens/AiAccounts'
@@ -34,6 +35,8 @@ const WELCOME = '/welcome'
 const MISSION = '/mission'
 /** The Roadmap of the Workspace the list shows. */
 const ROADMAP = '/roadmap'
+/** Your account (stage 7, phase 9): signing in to Joyfillia's online service, which is optional. */
+const ACCOUNT = '/account'
 
 const plugin: HermesPlugin = {
   id: 'joybot',
@@ -95,6 +98,13 @@ const plugin: HermesPlugin = {
         area: ROUTES_AREA,
         data: { path: ROADMAP } satisfies RouteContribution,
         render: () => <Roadmap />
+      },
+      // Stage 7, phase 9 (brief 098): Your account.
+      {
+        id: 'account',
+        area: ROUTES_AREA,
+        data: { path: ACCOUNT } satisfies RouteContribution,
+        render: () => <Account />
       },
       // Under the message box: how much the Agent of this conversation asks.
       {
