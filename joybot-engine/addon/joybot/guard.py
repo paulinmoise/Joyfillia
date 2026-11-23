@@ -1512,7 +1512,7 @@ def register_hooks(ctx: Any) -> None:
     if callable(register_middleware):
         register_middleware("tool_execution", low_terminal)
         if os.environ.get(URL_ENV):  # brief 123: no handed address, no call on credits to price
-            register_middleware("llm_execution", credits_middleware(_books, _note))
+            register_middleware("llm_execution", credits_middleware(_books, _note, home=lambda: _home()))
     wrap_lint()  # not made: the writes of key Agents are refused in `before_tool`
     try:
         setattr(ctx, _MARK, True)

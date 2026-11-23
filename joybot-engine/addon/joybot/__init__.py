@@ -162,6 +162,7 @@ class BrainProvider(MemoryProvider):
         """`online.load_credits` for this Agent's own folder, in the background on its own connection to
         the store, never raising into a session and never holding it up. A helper has no start of its own."""
         self._credits_thread = None
+        online.keep_token_out_of_environment()  # review 124: no program an Agent starts inherits the name
         if self._helper or self._folder is None or not home:
             return
         if not os.environ.get(online.URL_ENV):
@@ -169,6 +170,9 @@ class BrainProvider(MemoryProvider):
             # only the token, if a source still holds one, is withdrawn.
             online.withdraw_credits_token()
             return
+        # Review 124: the engine has read this Agent's provider entry already; where a setting turned the
+        # token is noted before the repair below, so the wrapper refuses a call there (never raises).
+        online.note_turned_at_start(Path(home))
         folder = self._folder
 
         def keep() -> None:

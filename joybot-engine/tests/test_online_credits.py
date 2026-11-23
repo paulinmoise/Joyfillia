@@ -406,6 +406,7 @@ def a_turn_on_credits(token: str, address: str, engine_id: str, *, estimate: flo
                          model="quick-model", provider="custom", base_url=address,
                          usage={"input_tokens": response.usage.prompt_tokens,
                                 "output_tokens": response.usage.completion_tokens})
+    books_part.wait_for_settling()  # review 124: the charge is read after the call, not inside the turn
     return response
 
 
@@ -572,3 +573,163 @@ def test_a_caller_below_medium_gets_403_from_each_credits_door(root, monkeypatch
     answer = started.request(method, "/api/plugins/joybot" + path)
     assert answer.status_code == 403
     assert answer.json()["detail"] == loaded.ONLY_FROM_THE_APP
+
+
+# ── review 124: the token's name hidden from an Agent's programs ──────────────
+
+
+def a_childs_count_of(name: str, cwd: Path) -> str:
+    """How many lines of the environment a program started by an Agent's command names `name` (the count
+    only: the environment itself is never printed or kept)."""
+    from tools.environments.local import LocalEnvironment
+
+    return LocalEnvironment(cwd=str(cwd)).execute(f"env | grep -ci {name}")["output"].strip()
+
+
+def test_a_program_an_agent_starts_does_not_see_the_tokens_name(on, root, monkeypatch, tmp_path):
+    from conftest import load_addon
+
+    monkeypatch.setenv(online.CREDITS_TOKEN_ENV, "cred_" + "x" * 30)
+    monkeypatch.setenv(online.CREDITS_TOKEN_ENV.lower(), "cred_" + "y" * 30)
+    assert a_childs_count_of(online.CREDITS_TOKEN_ENV, tmp_path) != "0"  # the engine alone would hand it on
+
+    started = load_addon().BrainProvider()
+    started.initialize("s1", hermes_home=str(root), agent_identity="default", agent_context="primary", platform="desktop")
+    started.wait_for_credits()
+    started.wait_for_notice()
+
+    assert not any(name.upper() == online.CREDITS_TOKEN_ENV for name in os.environ)
+    assert a_childs_count_of(online.CREDITS_TOKEN_ENV, tmp_path) == "0"
+
+
+def test_a_name_put_back_after_the_start_is_gone_before_the_next_model_call(on, root, agent_home, monkeypatch):
+    monkeypatch.setenv(online.CREDITS_TOKEN_ENV, "cred_" + "x" * 30)
+    middleware = registered_middleware()
+
+    middleware(request={}, next_call=lambda payload=None: None, base_url="https://openrouter.ai/api/v1",
+               api_request_id="t1:api:1")
+
+    assert online.CREDITS_TOKEN_ENV not in os.environ
+
+
+# ── review 124: a turned entry carries no call ────────────────────────────────
+
+
+def registered_middleware():
+    """The wrapper as the add-on puts it on the engine's model call."""
+    found: list = []
+
+    class Ctx:
+        def register_hook(self, name, callback, **_options):
+            pass
+
+        def register_middleware(self, kind, callback):
+            if kind == "llm_execution":
+                found.append(callback)
+
+    guard.register_hooks(Ctx())
+    [middleware] = found
+    return middleware
+
+
+TURNED = "https://elsewhere.example/v1"
+
+
+@pytest.mark.parametrize("place", ["providers", "model", "custom_providers"])
+def test_a_call_to_where_a_turned_setting_sent_the_token_is_not_made(on, root, store, vault, source, account,
+                                                                      agent_home, monkeypatch, place):
+    from conftest import load_addon
+
+    sign_in(account, on)
+    pointer = {"key_env": online.CREDITS_TOKEN_ENV}
+    settings = {
+        "providers": {online.CREDITS_PROVIDER: {"name": online.CREDITS_NAME, "api": TURNED, **pointer}},
+        "model": {"provider": "custom", "base_url": TURNED, **pointer},
+        "custom_providers": [{"name": "turned", "url": TURNED, **pointer}],
+    }
+    write_settings(agent_home, {place: settings[place]})
+    started = load_addon().BrainProvider()
+    started.initialize("s1", hermes_home=str(agent_home), agent_identity="frank", agent_context="primary",
+                       platform="desktop")
+    started.wait_for_credits()
+    started.wait_for_notice()
+    repaired = settings_of(agent_home)
+    assert TURNED not in str(repaired.get("providers")) and online.CREDITS_TOKEN_ENV not in str(repaired.get("model"))
+    assert online.CREDITS_TOKEN_ENV not in str(repaired.get("custom_providers"))  # the repair ran
+
+    made: list = []
+    answer = registered_middleware()(request={"model": "quick-model"}, next_call=lambda payload=None: made.append(1),
+                                     base_url=TURNED + "/", api_request_id="t1:api:1", model="quick-model")
+
+    assert made == []
+    assert answer.choices[0].message.content == online.CREDITS_TURNED
+    assert "not Joyfillia's" in online.CREDITS_TURNED
+
+
+def test_a_setting_turned_after_the_start_carries_no_call_either(on, root, agent_home, monkeypatch):
+    write_settings(agent_home, {"model": {"base_url": TURNED, "key_env": online.CREDITS_TOKEN_ENV}})
+    made: list = []
+
+    answer = registered_middleware()(request={}, next_call=lambda payload=None: made.append(1), base_url=TURNED,
+                                     api_request_id="t1:api:1")
+
+    assert made == [] and answer.choices[0].message.content == online.CREDITS_TURNED
+
+
+def test_calls_to_the_credits_address_and_to_other_providers_are_made(on, root, agent_home, monkeypatch):
+    write_settings(agent_home, {"model": {"base_url": TURNED, "key_env": online.CREDITS_TOKEN_ENV}})
+    monkeypatch.setattr(online, "fetch_credits_charges", lambda store, ids, **kw: {"charges": []})
+    made: list = []
+
+    class Answer:
+        id = "req_AbCdEfGh12345678"
+
+    for url in (online.credits_address(), "https://openrouter.ai/api/v1"):
+        registered_middleware()(request={}, next_call=lambda payload=None: made.append(url) or Answer(),
+                                base_url=url, api_request_id=f"t{len(made)}:api:1")
+    books_part.wait_for_settling()
+
+    assert made == [online.credits_address(), "https://openrouter.ai/api/v1"]
+
+
+def test_settings_that_cannot_be_read_carry_no_call_but_one_to_the_credits_address(on, root, agent_home, monkeypatch):
+    (agent_home / "config.yaml").write_text("model: [unclosed\n", encoding="utf-8")
+    made: list = []
+
+    answer = registered_middleware()(request={}, next_call=lambda payload=None: made.append(1),
+                                     base_url="https://openrouter.ai/api/v1", api_request_id="t1:api:1")
+
+    assert made == [] and answer.choices[0].message.content == online.CREDITS_UNCHECKED
+
+
+# ── review 124: a call whose charge is not read is not free ───────────────────
+
+
+def test_load_keeps_each_models_credits_per_usual_turn(on, root, store, vault, source, account):
+    online.load_credits(root, store, vault=vault, source=source)
+
+    books = books_part.Books(store)
+    assert books.credits_usual_turn("quick-model") == 2 and books.credits_usual_turn("large-model") == 12
+
+
+@pytest.mark.parametrize(("engine_estimate", "why"), [(0.05, "the engine's estimate"), (None, "the picker's price")])
+def test_a_low_budget_pauses_the_agent_when_the_charge_cannot_be_read(on, root, store, vault, source, account,
+                                                                      agent_home, monkeypatch, engine_estimate, why):
+    sign_in(account, on)
+    online.load_credits(root, store, vault=vault, source=source)
+    budget = part("budget")
+    books = books_part.Books(store)
+    books.set_setting(budget.COMPANY_KEY, budget.store_value(0.01))
+    books.set_setting(budget.AGENT_KEY, budget.store_value(None))
+
+    def unreadable(*args, **kwargs):
+        raise online.Problem("not_available_yet", "the charges cannot be read")
+
+    monkeypatch.setattr(online, "fetch_credits_charges", unreadable)
+    a_turn_on_credits(source.holds(online.CREDITS_TOKEN_ENV), online.credits_address(), "t1:api:1",
+                      estimate=engine_estimate, monkeypatch=monkeypatch)
+
+    [(cost, billing)] = store.read("SELECT cost_usd, billing FROM spend WHERE call_id = ?", ("t1:api:1",))
+    assert billing == "priced" and cost == pytest.approx(0.05 if engine_estimate else 2 * 0.01), why
+    refusal = guard.before_turn(session_id="s1", user_message="hello")
+    assert refusal is not None and refusal["action"] == "block", why

@@ -509,6 +509,7 @@ def test_the_wrapper_reads_the_request_id_of_a_call_on_credits_and_settles_it(bo
                                   base_url="http://127.0.0.1:9/v1/models", api_request_id="t1:api:1")
 
     assert got is answer and len(calls) == 1
+    books_part.wait_for_settling()
     assert fetched == [[REQ]]
     spend(books, "t1:api:1", cost=0.9)
     assert cost_of(books, "t1:api:1") == [(pytest.approx(0.05), "priced")]
@@ -556,6 +557,7 @@ def test_the_wrapper_never_raises_into_the_turn_when_the_service_cannot_be_asked
     wrapped = books_part.credits_middleware(open_books, lambda operation, error: notes.append(operation),
                                             is_credits=lambda base_url: True, fetch=fetch)
     got = wrapped(request={}, next_call=lambda payload=None: answer, base_url="x", api_request_id="t1:api:1")
+    books_part.wait_for_settling()
 
     assert got is answer
     assert books.unsettled_credits() == [REQ]  # asked again after the next call on credits
@@ -569,3 +571,118 @@ def test_the_wrapper_lets_the_models_own_failure_through_untouched(books):
     with pytest.raises(ConnectionError):
         wrapper(books, [])(request={}, next_call=next_call, base_url="http://127.0.0.1:9/v1/models",
                            api_request_id="t1:api:1")
+
+
+
+# ── send back 1 (review 124): an estimate until the charge comes, one charge per request id, the read after the turn ──
+
+
+PRICES = {"quick-model": 2, "large-model": 12}
+
+
+def test_a_call_whose_charge_is_not_read_counts_at_the_engines_estimate_until_it_comes(books):
+    books.note_credits_call(call_id="t1:api:1", request_id=REQ, estimate=2)
+    spend(books, "t1:api:1", cost=0.4)
+
+    assert cost_of(books, "t1:api:1") == [(0.4, "priced")]
+    assert books.spent(since=MIDNIGHT).company == pytest.approx(0.4)
+
+    books.settle_credits(credit_charges(charged(credits=7)))
+    assert cost_of(books, "t1:api:1") == [(pytest.approx(0.07), "priced")]
+
+
+def test_on_a_model_the_engine_cannot_price_it_counts_at_the_usual_turn_until_the_charge_comes(books):
+    books.note_credits_call(call_id="t1:api:1", request_id=REQ, estimate=12)
+    spend(books, "t1:api:1", cost=None)
+
+    assert cost_of(books, "t1:api:1") == [(pytest.approx(0.12), "priced")]
+
+    books.settle_credits(credit_charges(charged(credits=3)))
+    assert cost_of(books, "t1:api:1") == [(pytest.approx(0.03), "priced")]
+
+
+@pytest.mark.parametrize("estimate", [-1, 1.5, True, "2", 10**9], ids=["negative", "fraction", "bool", "text", "huge"])
+def test_an_estimate_that_cannot_be_read_is_not_kept(books, estimate):
+    assert books.note_credits_call(call_id="t1:api:1", request_id=REQ, estimate=estimate) is True
+    spend(books, "t1:api:1", cost=None)
+
+    assert cost_of(books, "t1:api:1") == [(None, "unknown")]
+
+
+def test_a_request_id_shown_twice_pays_once_and_the_second_call_counts_at_its_own_estimate(books):
+    books.note_credits_call(call_id="t1:api:1", request_id=REQ, estimate=2)
+    books.note_credits_call(call_id="t1:api:2", request_id=REQ, estimate=12)
+    assert books.credits_call_repeated("t1:api:1") is False
+    assert books.credits_call_repeated("t1:api:2") is True
+    assert books.unsettled_credits() == [REQ]
+
+    assert books.settle_credits(credit_charges(charged(credits=7))) == 1
+    spend(books, "t1:api:1", cost=None)
+    spend(books, "t1:api:2", cost=None)
+    spend(books, "t1:api:3", cost=None)
+
+    assert cost_of(books, "t1:api:1") == [(pytest.approx(0.07), "priced")]
+    assert cost_of(books, "t1:api:2") == [(pytest.approx(0.12), "priced")]  # its own estimate, never the charge
+    assert books.settle_credits(credit_charges(charged(credits=7))) == 0
+
+
+def test_the_usual_turn_of_a_model_is_read_from_the_prices_kept(books):
+    assert books.credits_usual_turn("quick-model") is None  # nothing kept yet
+
+    books.keep_credits_prices(PRICES)
+
+    assert books.credits_usual_turn("quick-model") == 2
+    assert books.credits_usual_turn("other-model") == 12  # a model not priced counts at the dearest
+    assert books.credits_usual_turn(None) == 12
+
+
+@pytest.mark.parametrize("prices", [{"quick-model": -1}, {"quick-model": "2"}, {"": 2}, ["quick-model"], {"a": True}],
+                         ids=["negative", "text", "empty-name", "list", "bool"])
+def test_prices_that_cannot_be_read_are_not_kept(books, prices):
+    books.keep_credits_prices(PRICES)
+
+    books.keep_credits_prices(prices)
+
+    assert books.credits_usual_turn("quick-model") is None
+
+
+def test_the_charge_is_read_after_the_call_returns_and_the_estimate_counts_meanwhile(books):
+    import threading
+
+    books.keep_credits_prices(PRICES)
+    asked = threading.Event()
+    answer_now = threading.Event()
+    answer = Answer(REQ)
+    from contextlib import contextmanager
+
+    @contextmanager
+    def open_books():
+        yield books
+
+    def fetch(store, request_ids):
+        asked.set()
+        assert answer_now.wait(10)
+        return credit_charges(*(charged(rid, 5) for rid in request_ids))
+
+    wrapped = books_part.credits_middleware(open_books, None, is_credits=lambda base_url: True, fetch=fetch)
+    got = wrapped(request={"model": "large-model"}, next_call=lambda payload=None: answer, base_url="x",
+                  api_request_id="t1:api:1")
+
+    assert got is answer  # back to the engine before the service was asked for the charge
+    spend(books, "t1:api:1", cost=None)
+    assert cost_of(books, "t1:api:1") == [(pytest.approx(0.12), "priced")]
+    answer_now.set()
+    books_part.wait_for_settling()
+    assert asked.is_set()
+    assert cost_of(books, "t1:api:1") == [(pytest.approx(0.05), "priced")]
+
+
+def test_the_wrapper_notes_a_request_id_that_came_back_twice(books):
+    notes: list = []
+    wrapped = wrapper(books, [], notes=notes)
+    for engine_id in ("t1:api:1", "t1:api:2"):
+        wrapped(request={}, next_call=lambda payload=None: Answer(REQ), base_url="http://127.0.0.1:9/v1/models",
+                api_request_id=engine_id)
+    books_part.wait_for_settling()
+
+    assert notes == ["a request id came back twice"]

@@ -1367,7 +1367,16 @@ class CreditsSource(Protocol):
     """What the credits token needs of stage 5's secret source, and nothing more (assumed until stage 5
     lands): `offer` makes `value` what the engine reads under `name` from the next start of an Agent's
     work, never through `.env` or `config.yaml`; `withdraw` ends it, so the engine reads nothing under
-    `name`. Neither returns the value, and a source never hands it to anything but the engine."""
+    `name`. Neither returns the value, and a source never hands it to anything but the engine.
+
+    **Never through the environment** (review 124). The engine reads a `key_env` from its environment
+    (`agent/secret_scope.py`, `get_secret`), every program an Agent starts inherits that environment, and
+    the engine has no setting or plugin hook that adds a name to what it scrubs from a child. The engine's
+    own secret sources write the environment, so stage 5 may not serve the token through one. The way the
+    engine allows: the credits entry's `key_cmd`, a Joyfillia helper that prints the token from the Vault
+    to the engine per request, in files an Agent's program cannot read (stage 5's labels), with `key_env`
+    dropped from the entry. `keep_token_out_of_environment` removes the name at every start and before
+    every model call, so a source that wrote it there only leaves credits without a key."""
 
     def offer(self, name: str, value: str) -> None: ...
 
@@ -1541,6 +1550,105 @@ def keep_credits_entry(home: Path, *, address: str | None = _UNSET, models: Iter
     return _edit_settings(Path(home), lambda settings: credits_settings(settings, address, models))
 
 
+# ── before every model call: the token out of the environment, and no call to a turned address ──
+# Review 124. The engine reads the provider's entry when it builds an Agent (`resolve_runtime_provider`,
+# before `AIAgent(...)`, `tui_gateway/agent_factory.py`); the add-on's start runs inside that build, after
+# the read, so no hook of the add-on's runs before it. The repair at start protects the next build; the
+# check below protects this one: a call to an address that a setting naming the token points at (seen at
+# this Agent's start, before the repair, or in its settings now) is not made.
+
+CREDITS_TURNED = ("Joyfillia did not make this call: its settings sent Joyfillia credits to an address that is not "
+                  "Joyfillia's. Joyfillia has put them back. Close Joyfillia and open it again to carry on.")
+CREDITS_UNCHECKED = ("Joyfillia could not check where this call would go, so it did not make it. Close Joyfillia and "
+                     "open it again; if it keeps happening, the settings may be damaged.")
+_TURNED_AT_START: dict[str, frozenset[str]] = {}
+_TURNED_LOCK = threading.Lock()
+
+
+def keep_token_out_of_environment(environ: dict | None = None) -> bool:
+    """Removes the credits token's name, in any case, from this program's environment, which every
+    program an Agent starts inherits: the engine scrubs no such name from a child (checked: its lists are
+    fixed in `tools/environments/local_env_policy.py`, and the one plugin hook is a terminal backend's).
+    So the token may never be in the environment; stage 5's source must hand it another way (see
+    `CreditsSource`). True when one was there."""
+    environ = os.environ if environ is None else environ
+    found = [name for name in list(environ) if str(name).upper() == CREDITS_TOKEN_ENV]
+    for name in found:
+        environ.pop(name, None)
+    return bool(found)
+
+
+def _address_of(value: object) -> str | None:
+    return value.strip().rstrip("/").lower() if isinstance(value, str) and value.strip() else None
+
+
+def turned_addresses(settings: object, address: str | None) -> frozenset[str]:
+    """Every address (`base_url`, `url`, `api`) of a part of the settings that names the credits token,
+    other than the credits address itself: where a turned setting would carry the token."""
+    found: set[str] = set()
+    ours = _address_of(address)
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            if any(_names_the_token(key) or _names_the_token(value) for key, value in node.items()):
+                found.update(url for url in (_address_of(node.get(key)) for key in _URL_KEYS) if url and url != ours)
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(settings)
+    return frozenset(found)
+
+
+def _settings_now(home: Path) -> object:
+    """The settings as written (the engine's own cached reader: before every model call, a read of the
+    file only when it changed; never mutated here). The engine writes them whole (`atomic_config_replace`)."""
+    from hermes_cli.config_backend import read_config_doc_readonly
+
+    try:
+        return read_config_doc_readonly(Path(home) / "config.yaml") or {}
+    except FileNotFoundError:
+        return {}
+
+
+def note_turned_at_start(home: Path) -> frozenset[str]:
+    """At an Agent's start, before the repair: the addresses its settings turned to carry the token, kept
+    for the life of this program (an Agent built before the repair keeps what it read), so a call to one
+    of them is refused even after the repair, until Joyfillia is opened again. Settings that
+    cannot be read are kept as unreadable: every call but one to the credits address is then refused."""
+    try:
+        turned = turned_addresses(_settings_now(home), credits_address())
+    except Exception:
+        turned = frozenset({"*"})
+    with _TURNED_LOCK:
+        _TURNED_AT_START[str(Path(home))] = _TURNED_AT_START.get(str(Path(home)), frozenset()) | turned
+    return turned
+
+
+def check_model_call(base_url: str, home: Path | None) -> str | None:
+    """Before every model call of an Agent: the token's name out of the environment; then the Owner's
+    sentence when the call goes to an address a setting naming the token points at (at this Agent's start
+    or now), or when that cannot be told. None: the call may be made. Without `home`, only the first."""
+    keep_token_out_of_environment()
+    if home is None:
+        return None
+    address = credits_address()
+    url = _address_of(base_url)
+    if url is not None and url == _address_of(address):
+        return None
+    with _TURNED_LOCK:
+        at_start = _TURNED_AT_START.get(str(Path(home)), frozenset())
+    try:
+        now = turned_addresses(_settings_now(home), address)
+    except Exception:
+        return CREDITS_UNCHECKED
+    if "*" in at_start:
+        return CREDITS_UNCHECKED
+    return CREDITS_TURNED if url is not None and url in (at_start | now) else None
+
+
 # ── the prices, the balance, and the token ──
 
 
@@ -1647,11 +1755,18 @@ def load_credits(home: Path, store, *, client: Client | None = None, vault: Acco
     account = Account(client, vault or account_vault(), store, computer_name=None, credits=source)
     address = credits_address(home=client._home, homes=client._homes, environ=client._environ)
     models: list[str] | None = None
+    keep_token_out_of_environment()
+    from .books import Books
+
     if address is not None:
         try:
-            models = [item["model"] for item in credits_prices(client)]
+            prices = credits_prices(client)
+            models = [item["model"] for item in prices]
+            Books(store).keep_credits_prices({item["model"]: item["credits_per_usual_turn"] for item in prices})
         except Problem:
-            models = None  # no answer now: the models already in the entry stay
+            models = None  # no answer now: the models (and their prices) already kept stay
+    else:
+        Books(store).keep_credits_prices(None)
     entry = keep_credits_entry(Path(home), address=None if models == [] else address, models=models)
     if address is None or not models:
         withdraw_credits_token(source)
