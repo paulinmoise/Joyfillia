@@ -78,13 +78,16 @@ FRAME_OPEN = '<plugin-data plugin="{id}">'
 FRAME_CLOSE = "</plugin-data>"
 
 _PAUSED_SETTING = "plugins_paused"
-# The data folders whose box has told this process whether plugins are paused. Until then they are. Kept on `sys`,
-# as `guard.STARTED_AT` is: the door routes load the add-on under a package name of their own and Hermes loads the
-# Agent's copy under another, and both must find the one fact of this process (brief 126).
+# What the box told this process, by data folder: whether plugins are paused. A folder it has not told is paused.
+# Only this memory decides, never the store's row (which is kept for the record only), so nothing that can write the
+# data folder can unpause plugins. Kept on `sys`, as `guard.STARTED_AT` is: the door routes load the add-on under a
+# package name of their own and Hermes loads the Agent's copy under another, and both must find the one fact of this
+# process. Only code inside the engine's own process can write it, through `Door.set_paused`, which only the
+# key-checked `/plugins/door/paused` route calls (brief 126).
 _TOLD_MARK = "_joyfillia_plugins_told"
-if not isinstance(getattr(sys, _TOLD_MARK, None), set):
-    setattr(sys, _TOLD_MARK, set())
-_TOLD: set[str] = getattr(sys, _TOLD_MARK)
+if not isinstance(getattr(sys, _TOLD_MARK, None), dict):
+    setattr(sys, _TOLD_MARK, {})
+_TOLD: dict[str, bool] = getattr(sys, _TOLD_MARK)
 _WORKSPACE = re.compile(r"[1-9][0-9]{0,15}")
 _KEY = re.compile(r"[0-9a-f]{64}")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -588,15 +591,12 @@ class Door:
                 (_PAUSED_SETTING, "1" if paused else "0"),
             )
         )
-        _TOLD.add(str(Path(self._home)))
+        _TOLD[str(Path(self._home))] = paused
 
     def paused(self) -> bool:
-        """Paused until the box has told this process, so the add-on is on the safe side by itself: what an earlier
-        process was told is kept for the list, but not trusted (review of brief 112)."""
-        if str(Path(self._home)) not in _TOLD:
-            return True
-        rows = self._store.read("SELECT value FROM settings WHERE key = ?", (_PAUSED_SETTING,))
-        return bool(rows) and rows[0][0] == "1"
+        """Paused until the box has told this process, so the add-on is on the safe side by itself; then what it
+        told, from this process's memory. The store's row is never read to decide (review of brief 112; brief 126)."""
+        return _TOLD.get(str(Path(self._home)), True) is not False
 
     # ── the waiting actions ──────────────────────────────────────────────────
 

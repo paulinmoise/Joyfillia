@@ -259,7 +259,7 @@ def test_a_field_the_tool_does_not_take_is_refused(company, home):
 
 
 def test_while_plugins_are_paused_every_action_is_refused(company, home):
-    door_part._TOLD.discard(str(home))  # a process the box has not told: paused
+    door_part._TOLD.pop(str(home), None)  # a process the box has not told: paused
 
     said = refused(use())
 
@@ -271,6 +271,21 @@ def test_a_paused_box_said_so_refuses_too(company, home):
     store = store_part.BrainStore(home)
     door_part.Door(store, home).set_paused(True)
     store.close()
+
+    assert refused(use()) == door_part.PAUSED
+
+
+def test_not_paused_written_into_the_store_does_not_unpause(company, home):
+    """What a program outside the engine could write (a command at Low cannot write the data folder on Windows, but
+    the rule does not lean on that): only what the box told this process counts, never the store's row."""
+    store = store_part.BrainStore(home)
+    try:
+        door_part.Door(store, home).set_paused(True)
+        store.write(lambda db: db.execute("UPDATE settings SET value = '0' WHERE key = 'plugins_paused'"))
+        store.write(lambda db: db.execute("DELETE FROM settings WHERE key = 'plugins_paused'"))
+        assert door_part.Door(store, home).paused() is True
+    finally:
+        store.close()
 
     assert refused(use()) == door_part.PAUSED
 
@@ -493,7 +508,7 @@ def test_a_description_that_holds_an_instruction_comes_back_escaped_inside_the_f
 
 
 def test_plugins_list_says_when_plugins_are_paused(frank, home):
-    door_part._TOLD.discard(str(home))
+    door_part._TOLD.pop(str(home), None)
     assert door_part.PAUSED in frank.handle_tool_call("plugins_list", {})
 
 
@@ -582,7 +597,7 @@ def test_the_tool_itself_refuses_an_unknown_plugin_action_or_input(frank, home, 
 
 
 def test_the_tool_itself_refuses_while_paused(frank, home):
-    door_part._TOLD.discard(str(home))
+    door_part._TOLD.pop(str(home), None)
     said = json.loads(frank.handle_tool_call("plugin_use", {"plugin": "card-box", "action": "list_cards", "input": {}}))
     assert said == {"ok": False, "error": door_part.PAUSED}
 
