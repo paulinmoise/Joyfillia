@@ -121,6 +121,13 @@ class BrainProvider(MemoryProvider):
         # keeps when it was last asked, so many Agents starting at once ask once an hour).
         if store is not None:
             self._read_notice_at_start()
+        # Stage 4, phase 3: notes written before this version are taken on before any change can happen,
+        # while they still equal the store's render. Never raises into the session.
+        if store is not None:
+            try:
+                notes.adopt_at_start(store)
+            except Exception as error:
+                self._problem("notes", error)
 
     def _read_notice_at_start(self) -> None:
         """Ask the service for its notice in the background, never raising into a session and never

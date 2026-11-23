@@ -522,7 +522,9 @@ def files_of_a_workspace(payload: dict = Body(...)) -> dict:
 def read_a_file(payload: dict = Body(...)) -> dict:
     """One file of a Workspace's folder, to read on screen."""
     with _store() as store, _refusals():
-        return _part("files").read_file(_folder_of(store, payload.get("workspace_id")), payload.get("path"))
+        answer = _part("files").read_file(_folder_of(store, payload.get("workspace_id")), payload.get("path"))
+        # Stage 4, phase 3: the version opened, sent back with a save (`notes.owner_writes`).
+        return {**answer, "opened": _part("notes").fingerprint(answer.get("text"))}
 
 
 @router.post("/folders/file/write")
@@ -537,7 +539,13 @@ def write_a_file(payload: dict = Body(...)) -> dict:
                 _part("versions").keep(_folder(), payload.get("workspace_id"), folder, str(Path(folder) / path.strip()))
             except Exception:
                 pass  # a version that cannot be kept must not stop the Owner's own change
-        return _part("files").write_file(folder, path, payload.get("text"), new=payload.get("new") is True)
+        # Stage 4, phase 3: a note Joyfillia wrote, changed here, counts at once as the Owner's own hand,
+        # when the version he opened is the one Joyfillia wrote.
+        notes = _part("notes")
+        with notes.owner_writes(store, payload.get("workspace_id"), path, payload.get("text"), payload.get("opened")):
+            _part("files").write_file(folder, path, payload.get("text"), new=payload.get("new") is True)
+        answer = _part("files").read_file(folder, path)
+        return {**answer, "opened": notes.fingerprint(answer.get("text"))}
 
 
 @router.post("/folders/file/versions")
@@ -1869,6 +1877,37 @@ def one_page_of_the_notes(workspace_id: int, page: str = Query(..., max_length=2
                     "memories": [_memory(memory) for memory in found.memories],
                 }
         raise LookupError("There is no such page.")
+
+
+# ── Stage 4, phase 3: reading back what changes in a note ─────────────────────
+
+
+@router.get("/notes/changes")
+def changes_of_the_notes(workspace_id: int) -> dict:
+    """The notes of a Workspace changed outside Joyfillia, each waiting for "Keep the change" or "Put it back"."""
+    with _store() as store, _refusals():
+        return {"changes": [change.as_dict() for change in _part("notes").waiting(store, workspace_id)]}
+
+
+@router.post("/notes/changes/keep")
+def keep_the_change(payload: dict = Body(...)) -> dict:
+    """"Keep the change": the note's change, as shown (its `digest`), is taken in as recorded from the folder."""
+    notes = _part("notes")
+    with _store() as store, _refusals():
+        try:
+            notes.keep(store, payload.get("workspace_id"), payload.get("file"), payload.get("digest"))
+        except notes.NoteChanged as again:
+            raise HTTPException(status_code=409, detail=str(again)) from None
+        return {"changes": [change.as_dict() for change in notes.waiting(store, payload.get("workspace_id"))]}
+
+
+@router.post("/notes/changes/put-back")
+def put_the_note_back(payload: dict = Body(...)) -> dict:
+    """"Put it back": the note is written again from the Brain; nothing of the change is taken in."""
+    notes = _part("notes")
+    with _store() as store, _refusals():
+        notes.put_back(store, payload.get("workspace_id"), payload.get("file"))
+        return {"changes": [change.as_dict() for change in notes.waiting(store, payload.get("workspace_id"))]}
 
 # ── stage 4, phase 5: the nightly tidy-up (brief 044) ───────────────────────
 
