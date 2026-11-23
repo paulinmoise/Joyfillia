@@ -91,6 +91,14 @@ The plan's phase as written: owner modules, files and check unchanged (built und
 
 **Not done:** nothing that needs Windows was written. Two things are untested on Windows: `proc.terminate()` and the `as_uri()` read-only sqlite path in `conftest.py`. The orchestrator should run the check once there.
 
+**After the review (068, pass with should-fix), commit `c413ac3320`.** All four should-fix findings are fixed, each test-first: a failing test seen failing, then the fix. The stand-in was then broken once per new rule, and each test caught it.
+1. Every shape (19 checks) now matches the whole value, using `fullmatch`. Tests: a computer id, an email and a published path each followed by a newline are refused with 400. A second starter credit by a newline trick is now refused.
+2. Two new tests: a share id read by a stranger, or by the sender, gives 404 (breaking the recipient check makes it fail); `/queue` refuses no token and a maker's token, escapes what a maker wrote, and keeps its default-deny CSP.
+3. Codes and their email: the email is kept in clear only while the code lives (10 minutes, or until used). The asking address and a keyed hash of the email are kept 1 hour, wrong tries 1 day, store-report addresses 1 hour. Old rows are deleted on every call, so nothing waits for a next ask. The numbers are in `v1.md`, "What the service keeps". Tests: the email is gone at 11 minutes, the address at 71; a used code leaves only the account's email.
+4. Total limits, in `v1.md` and enforced, each with a test: 50 synced plugins and 100 MB per account (`409 sync_full`); 10 store items waiting per account (`409 queue_full`); 50 people shared with per account an hour (`429 too_many_shares`); 50 shares waiting per person (`409 recipient_full`), where one sender's new share of the same plugin replaces the old one, and the new call `DELETE /v1/share/plugins/{id}` lets the person clear their list.
+Also: `?wait=` must be a finite number from 0 to 25 (nan, inf, -inf, -1, 26 and text give 400). `v1.md` has a new part, "Known limits, for phase 16 to decide": account tokens never expire, and published pages share one origin.
+Check: `94 passed in 51.07s`. `pytest joybot-engine --collect-only` collects 2,647 tests. The engine diff is empty. The whole add-on suite was not run again: this round touches only `joybot-engine/online/`, and the add-on's 2,553 tests collect unchanged. Not done (the review's notes 7, not asked): a refund that lands while a turn is open; the `Host` header; throwaway-domain subdomains.
+
 ## Verification
 
 (The orchestrator writes this.)
