@@ -78,12 +78,12 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 063 | [The key check (stage 7, phase 4)](briefs/063-stage-7-the-key-check.md) | Opus 5.5, high | cloud | thr_f7gii6b5dn | running | two checks in the brief, run again here; a review by another model | | |
 | 064 | [Light mode, in the add-on (stage 7, phase 6a)](briefs/064-stage-7-light-mode-in-the-add-on.md) | Sonnet 5.5, high | cloud | thr_crwgyr3n9c | running | two checks in the brief, run again here | | |
 | 065 | [The update settings behind the guard (stage 7, phase 7e)](briefs/065-stage-7-the-update-settings-behind-the-guard.md) | Opus 5.5, high | cloud | thr_uhzr4vipt5 | running | two checks in the brief, run again here; a review by another model | | |
-| 066 | [Review of 058: the guard's new kinds (stage 5, phase 3)](briefs/066-review-of-058.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
-| 067 | [Review of 059: the guard around the notes and the skills (stage 4, phase 2)](briefs/067-review-of-059.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
-| 068 | [Review of 060: the contract and the stand-in (stage 7, phase 1)](briefs/068-review-of-060.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
-| 069 | [Review of 061: signatures in one module (stage 7, phase 2b)](briefs/069-review-of-061.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
-| 070 | [Review of 063: the key check (stage 7, phase 4)](briefs/070-review-of-063.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
-| 071 | [Review of 065: the update settings behind the guard (stage 7, phase 7e)](briefs/071-review-of-065.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
+| 066 | [Review of 058: the guard's new kinds (stage 5, phase 3)](briefs/066-review-of-058.md) | Sonnet 5.5, high | cloud | thr_bgvc32jhxq | running | the verdict is read; each finding is tried here | | |
+| 067 | [Review of 059: the guard around the notes and the skills (stage 4, phase 2)](briefs/067-review-of-059.md) | Sonnet 5.5, high | cloud | thr_vimuc8jpz8 | running | the verdict is read; each finding is tried here | | |
+| 068 | [Review of 060: the contract and the stand-in (stage 7, phase 1)](briefs/068-review-of-060.md) | Sonnet 5.5, high | cloud | thr_4itbpq32se | running | the verdict is read; each finding is tried here | | |
+| 069 | [Review of 061: signatures in one module (stage 7, phase 2b)](briefs/069-review-of-061.md) | Sonnet 5.5, high | cloud | thr_cmzbfy2tr4 | running | the verdict is read; each finding is tried here | | |
+| 070 | [Review of 063: the key check (stage 7, phase 4)](briefs/070-review-of-063.md) | Sonnet 5.5, high | cloud | thr_uczkd6cxeh | running | the verdict is read; each finding is tried here | | |
+| 071 | [Review of 065: the update settings behind the guard (stage 7, phase 7e)](briefs/071-review-of-065.md) | Sonnet 5.5, high | cloud | thr_pdt9yqfw7v | running | the verdict is read; each finding is tried here | | |
 
 ## Scheduled jobs
 
