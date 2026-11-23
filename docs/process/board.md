@@ -85,9 +85,11 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 070 | [Review of 063: the key check (stage 7, phase 4)](briefs/070-review-of-063.md) | Sonnet 5.5, high | cloud | thr_uczkd6cxeh | running | the verdict is read; each finding is tried here | | |
 | 071 | [Review of 065: the update settings behind the guard (stage 7, phase 7e)](briefs/071-review-of-065.md) | Sonnet 5.5, high | cloud | thr_pdt9yqfw7v | running | the verdict is read; each finding is tried here | | |
 | 072 | [The four drawings of stage 6 (JF-22 to JF-25)](briefs/072-drawings-jf-22-to-25.md) | Opus 5.5, medium | local | thr_tfj4rdryk4 | running | the orchestrator looks at each picture beside the design | | |
-| 073 | ["Ask for a review" (stage 5, phase 14)](briefs/073-stage-5-ask-for-a-review.md) | Sonnet 5.5, medium | local | (starting) | running | the checks in the brief, run again; the real app; a review by another thread | | |
-| 074 | [Joyfillia's release identity (stage 7, phase 7a)](briefs/074-stage-7-release-identity.md) | Opus 5.5, high | local | (starting) | running | the checks in the brief, run again; a security review by another model | | |
+| 073 | ["Ask for a review" (stage 5, phase 14)](briefs/073-stage-5-ask-for-a-review.md) | Sonnet 5.5, medium | local | thr_atzxw2uza4 | running | the checks in the brief, run again; the real app; a review by another thread | | |
+| 074 | [Joyfillia's release identity (stage 7, phase 7a)](briefs/074-stage-7-release-identity.md) | Opus 5.5, high | local | thr_9ru4ninvbs | running | the checks in the brief, run again; a security review by another model | | |
 | 075 | [The five drawings of stage 7 (JF-26 to JF-30)](briefs/075-drawings-jf-26-to-30.md) | Opus 5.5, medium | local | thr_tfj4rdryk4, after 072 | not started | the orchestrator looks at each picture beside the design | | |
+| 076 | [Review of 039: reports and the Boss acting on them (stage 3, phase 5)](briefs/076-review-of-039.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
+| 077 | [Review of 040: a Session on its own copy, a Mission from Home (stage 3, phase 8)](briefs/077-review-of-040.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
 
 ## Scheduled jobs
 
