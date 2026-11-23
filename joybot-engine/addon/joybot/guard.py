@@ -803,7 +803,8 @@ def _keep_unsaved(kwargs: dict[str, Any], books: Books | None) -> actions.Ask | 
         try:
             done = history.keep_unsaved(folder, _folder() / "unsaved" / str(int(ident)))
             if done is None:
-                _keep_versions_of(ident, folder, budget)
+                if not _keep_versions_of(ident, folder, budget):
+                    unkept.append(name)  # no copy was kept: the step asks, never runs on in silence
                 continue
         except Exception as error:
             _note("keep the unsaved work before a command", error)
@@ -848,13 +849,15 @@ def _note_left_out(ident: int, done: history.Unsaved) -> None:
             _note(said, error)
 
 
-def _keep_versions_of(ident: int, folder: str, budget: version_rules.Budget) -> None:
-    """The wall for a folder with no history of its own: versions, within one budget for the step."""
+def _keep_versions_of(ident: int, folder: str, budget: version_rules.Budget) -> bool:
+    """The wall for a folder with no history of its own: versions, within one budget for the step. False
+    when they could not be kept (the step then asks); a budget that ended early is only noted (ledger,
+    23 November 2026)."""
     try:
         done = version_rules.keep_unsaved(_folder(), ident, folder, budget=budget)
     except Exception as error:
         _note("keep versions before a command", error)
-        return
+        return False
     if done.ended_early and ident not in _BUDGET_NOTED:
         _BUDGET_NOTED.add(ident)
         _note("keep versions before a command", version_rules.BudgetEnded())
@@ -864,6 +867,7 @@ def _keep_versions_of(ident: int, folder: str, budget: version_rules.Budget) -> 
         folders = f"{done.folders_left_out} folder{'' if done.folders_left_out == 1 else 's'} of packages or builds"
         _note(f"keep versions before a command: {files} and {folders} left out",
               version_rules.SecretsLeftOut() if done.left_out else version_rules.FoldersLeftOut())
+    return True
 
 
 def before_tool(**kwargs: Any) -> dict | None:

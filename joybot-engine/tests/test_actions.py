@@ -285,8 +285,10 @@ def test_a_file_never_saved_cannot(saved, root):
     assert lost([saved / "site"], saved, root) == ["site/new.html"]
 
 
-def test_a_file_the_history_ignores_cannot(saved, root):
-    assert lost([saved / "a.log"], saved, root) == ["a.log"]
+def test_a_file_the_history_ignores_is_made_again_so_it_is_not_lost(saved, root):
+    """Changed by send back 1 of brief 108 (review 114, block 2): a file the last save's rules ignore is
+    output a program makes again; deleting it does not ask unless it is on the secrets list."""
+    assert lost([saved / "a.log"], saved, root) == []
 
 
 def test_a_folder_without_a_history_keeps_nothing(folder, root):

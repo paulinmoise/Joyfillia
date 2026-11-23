@@ -810,7 +810,7 @@ def _sound(index: str) -> bool:
         return False
     if len(data) < 32 or data[:4] != b"DIRC" or int.from_bytes(data[4:8], "big") not in (2, 3, 4):
         return False
-    return (hashlib.sha1(data[:-20]).digest() == data[-20:]  # noqa: S324 - git's own check sum, not a secret
+    return (hashlib.sha1(data[:-20]).digest() == data[-20:]  # git's own check sum, not a secret
             or (len(data) >= 44 and hashlib.sha256(data[:-32]).digest() == data[-32:]))
 
 
@@ -883,7 +883,7 @@ def _keep_once(whole: str, place: str, index: str, now: datetime | None) -> _Fou
             if done.returncode == 0:
                 return
             failed = re.findall(r"^fatal: Unable to process path (.*)$", done.stderr.decode("utf-8", "surrogateescape"),
-                                re.M)
+                                re.MULTILINE)
             tries -= 1
             if not failed or failed[0] not in given or tries < 0:
                 raise ValueError(_TRY_AGAIN)  # not one file it could not take: the save as a whole failed
@@ -911,7 +911,7 @@ def _keep_once(whole: str, place: str, index: str, now: datetime | None) -> _Fou
     listed = git("ls-files", "-z", "-o", "-m", "--exclude-standard", "--", ".", *_secret_patterns("exclude,"),
                  index=index, patterns=True)
     found.unread += re.findall(r"^warning: could not open directory '(.*)': ", listed.stderr.decode(
-        "utf-8", "surrogateescape"), re.M)  # a folder nobody may read: what is in it cannot be listed
+        "utf-8", "surrogateescape"), re.MULTILINE)  # a folder nobody may read: what is in it cannot be listed
     changed = _names(listed)
     if len(changed) > _FIRST:
         first = _first_files(changed)
@@ -983,7 +983,8 @@ def _nested_kind(whole: str, name: str, git, common: list[str] | None = None) ->
     """What the `.git` of the sub-folder `name` is: "own", a history of its own inside the folder (a folder,
     or a file that points inside the folder, as a submodule's does); "copy", a worktree of the folder's own
     history (it shares the hidden save's name, and is a copy, never walled: the guard); "elsewhere", a file
-    that points outside the folder, where Joyfillia writes nothing; "" when there is none. `common`: where
+    that points outside the folder, or back at the folder's own history but for a submodule's `modules/`,
+    where Joyfillia writes nothing; "" when there is none. `common`: where
     the folder's own history lives, once asked."""
     marker = os.path.join(whole, *name.split("/"), ".git")
     if os.path.isdir(marker) and not os.path.islink(marker):
@@ -1001,6 +1002,8 @@ def _nested_kind(whole: str, name: str, git, common: list[str] | None = None) ->
         common.append(os.path.realpath(os.path.join(whole, _text(git("rev-parse", "--git-common-dir")).strip())))
     if _within(target, os.path.join(common[0], "worktrees")):
         return "copy"
+    if _within(target, common[0]) and not _within(target, os.path.join(common[0], "modules")):
+        return "elsewhere"  # the folder's own history again (`gitdir: ../.git`): never a second one (review 114)
     return "own" if _within(target, os.path.realpath(whole)) else "elsewhere"
 
 
@@ -1098,6 +1101,80 @@ def _holds(folder: str, files: list[tuple[str, str]], saved: str) -> set[str]:
     return found
 
 
+def _batches(names: list[str]) -> list[list[str]]:
+    """Names in groups short enough for one command line (`_LONGEST_NAMES`)."""
+    batches: list[list[str]] = [[]]
+    for name in names:
+        if batches[-1] and sum(len(given) + 1 for given in batches[-1]) + len(name) > _LONGEST_NAMES:
+            batches.append([])
+        batches[-1].append(name)
+    return batches if batches[0] else []
+
+
+def _glob_escaped(name: str) -> str:
+    return re.sub(r"([\\*?\[\]])", r"\\\1", name)
+
+
+def regenerable(folder: object, names: Iterable[str]) -> set[str] | None:
+    """Of names from the folder (with /; files or folders), those a delete loses nothing of that a program
+    cannot make again (review 114): the rules of the folder's last save ignore each whole (the Owner's own
+    ignore file for the computer, `info/exclude`, and the `.gitignore` files as saved, never as they are
+    now), nothing in it is in the last save, and no file in it is on the secrets list (`SECRETS`).
+
+    Git answers, by those rules alone. None when the folder has no history of its own (the caller has
+    `versions.DEPENDENCIES`); nothing when git cannot answer: then each is judged as any file."""
+    try:
+        whole = _folder(folder)
+        if not _kept(whole):
+            return None
+    except ValueError:
+        return None
+    wanted = [name for name in dict.fromkeys(name.replace("\\", "/").strip("/") for name in names)
+              if name and not any(part in ("", ".", "..") for part in name.split("/"))]
+    if not wanted:
+        return set()
+
+    def git(*args: str, **more):
+        return _run(whole, *args, **more)
+
+    try:
+        head = _text(git("rev-parse", "--verify", "-q", "HEAD^{commit}", check=False)).strip() or None
+        exclude = os.path.join(whole, _text(git("rev-parse", "--git-path", "info/exclude")).strip())
+        try:
+            with open(exclude, "rb") as opened:
+                excluded = opened.read(1 << 20).decode("utf-8", "replace")
+        except OSError:
+            excluded = ""
+        rules = "\n".join([_global_rules(git), excluded, *(_saved_rules(git, head) if head else []), ""])
+        made, path = tempfile.mkstemp(prefix="joyfillia-rules-", suffix=".txt")
+        try:
+            with os.fdopen(made, "w", encoding="utf-8") as opened:
+                opened.write(rules)
+            listed: set[str] = set()
+            for batch in _batches(wanted):
+                listed |= set(_names(git("ls-files", "-z", "-o", "-i", "--directory", f"--exclude-from={path}",
+                                         "--", *batch)))
+        finally:
+            os.remove(path)
+        folders = tuple(name for name in listed if name.endswith("/"))
+        found = {name for name in wanted if name in listed or name + "/" in listed
+                 or any((name + "/").startswith(inside) for inside in folders)}
+        found = {name for name in found if not holds_secrets(name)}
+        if head and found:
+            for batch in _batches(sorted(found)):  # anything in the last save is not made again by a program
+                for saved in _names(git("ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD", "--", *batch)):
+                    found = {name for name in found if not (saved == name or saved.startswith(name + "/"))}
+        if found:
+            patterns = [f":(glob,icase){_glob_escaped(name)}/**/{secret}" for name in sorted(found)
+                        for secret in SECRETS]
+            for batch in _batches(patterns):
+                for secret in _names(git("ls-files", "-z", "-o", "--", *batch, patterns=True)):
+                    found = {name for name in found if not secret.startswith(name + "/")}
+        return found
+    except (ValueError, OSError):
+        return set()
+
+
 def _innermost(whole: str, name: str) -> tuple[str, str]:
     """The history a file of the folder belongs to, and its name there: the innermost nested history in a
     folder above it (`_nested_history`), reached without a link that leads outside; else the folder's own."""
@@ -1131,7 +1208,32 @@ def _by_history(folder: str, files: list[tuple[str, str]], saved: str) -> set[st
     found: set[str] = set()
     for inner, members in groups.items():
         held = _holds(inner, [(there, path) for _, there, path in members], saved)
+        if saved == UNSAVED:
+            held |= _held_earlier(inner, [(there, path) for _, there, path in members if there not in held])
         found |= {name for name, there, _ in members if there in held}
+    return found
+
+
+def _held_earlier(folder: str, files: list[tuple[str, str]]) -> set[str]:
+    """Of (name, whole path), those whose bytes now are one of the versions an older hidden save holds."""
+    if not files:
+        return set()
+    try:
+        whole = _folder(folder)
+        if not _kept(whole):
+            return set()
+        versions = _chain_versions(whole, [name for name, _ in files])
+    except Exception:
+        return set()
+    found: set[str] = set()
+    for name, path in files:
+        for _, _, mode, blob in versions.get(name, []):
+            try:
+                if same_as_saved(path, mode, blob):
+                    found.add(name)
+                    break
+            except OSError:
+                break
     return found
 
 
@@ -1147,19 +1249,86 @@ def unsaved_holds(folder: str, files: list[tuple[str, str]]) -> set[str]:
     return _by_history(folder, files, UNSAVED)
 
 
-def bring_back_unsaved(folder: object, path: object) -> dict:
-    """Bring one file back from the last hidden save into the folder, where it was. Refused when a file of
-    that name is there now, so nothing is overwritten; LookupError when the hidden save does not hold it."""
-    whole = _with_history(folder)
+_NOT_HELD = "The hidden saves do not hold that file."
+_LONGEST_NAMES = 8000
+"""Letters of names given to one call of git on its command line (Windows refuses one over 32 767)."""
+_FILE_MODES = ("100644", "100755", "120000")
+
+
+def _file_name(path: object) -> str:
+    """A file's name from the folder, with /; LookupError when it is not a plain name inside it."""
     name = path.replace("\\", "/").strip("/") if isinstance(path, str) else ""
     parts = name.split("/")
     if (not name or os.path.isabs(name) or re.match(r"^[A-Za-z]:", name) or any(part in ("", ".", "..") for part in parts)
             or any(ord(letter) < 32 for letter in name)):
-        raise LookupError("The last hidden save does not hold that file.")
+        raise LookupError(_NOT_HELD)
+    return name
+
+
+def _chain_versions(whole: str, names: list[str]) -> dict[str, list[tuple[str, int, str, str]]]:
+    """For each name, the versions the chain of hidden saves holds (all that thinning keeps): (the save, its
+    time in seconds, mode, blob), newest first, one per change. A save in which the file was gone is not one."""
+    found: dict[str, list[tuple[str, int, str, str]]] = {name: [] for name in names}
+    if not names or _run(whole, "rev-parse", "--verify", "-q", f"{UNSAVED}^{{commit}}", check=False).returncode:
+        return found
+    # `log` reads no names from its input; after `--` and literal, a name is only a name.
+    printed = "".join(_run(
+        whole, "-c", "log.follow=false", "-c", "log.showSignature=false", "log", "--first-parent", "--root",
+        "--no-renames", "--no-abbrev", "--no-ext-diff", "--no-textconv", "--raw", "-z", "--format=%x01%H %ct",
+        UNSAVED, "--", *batch, slow=True).stdout.decode("utf-8", "surrogateescape") for batch in _batches(names))
+    for record in printed.split("\x01")[1:]:
+        header, _, changes = record.partition("\0")
+        save, _, seconds = header.partition(" ")
+        fields = changes.lstrip("\n").split("\0")
+        for at in range(0, len(fields) - 1, 2):
+            info = fields[at].lstrip(":").split()
+            name = fields[at + 1]
+            if len(info) == 5 and name in found and info[4] != "D" and _AN_ID.fullmatch(save):
+                found[name].append((save, int(seconds or 0), info[1], info[3]))
+    return found
+
+
+def unsaved_versions(folder: object, path: object) -> list[dict]:
+    """The versions of one file the hidden saves hold, newest first: the save that holds it (`save`, for
+    `bring_back_unsaved`), when (`at`, UTC, ISO 8601) and its size in bytes. A file of a nested history, from
+    that one's own. [] when none holds it."""
+    whole = _with_history(folder)
+    name = _file_name(path)
     inner, there = _innermost(whole, name)
     if inner != whole:
-        bring_back_unsaved(inner, there)  # a file of a nested history comes back from that one's own
+        return unsaved_versions(inner, there)
+    versions = [entry for entry in _chain_versions(whole, [name])[name] if entry[2] in _FILE_MODES]
+    if not versions:
+        return []
+    sizes = _text(_run(whole, "cat-file", "--batch-check=%(objectsize)",
+                       feed=b"".join(blob.encode() + b"\n" for _, _, _, blob in versions))).split()
+    return [{"save": save, "at": datetime.fromtimestamp(seconds, UTC).isoformat(), "size": int(size)}
+            for (save, seconds, _, _), size in zip(versions, sizes, strict=True)]
+
+
+def bring_back_unsaved(folder: object, path: object, version: object = None) -> dict:
+    """Bring one file back from the hidden saves into the folder, where it was: the newest version they hold,
+    or the one of the save `version` (from `unsaved_versions`). Refused when a file of that name is there now,
+    so nothing is overwritten; LookupError when no hidden save holds it (or not that save). A file of a
+    nested history comes back from that one's own."""
+    whole = _with_history(folder)
+    name = _file_name(path)
+    parts = name.split("/")
+    inner, there = _innermost(whole, name)
+    if inner != whole:
+        bring_back_unsaved(inner, there, version)
         return {"brought_back": name}
+    versions = [entry for entry in _chain_versions(whole, [name])[name] if entry[2] in _FILE_MODES]
+    chosen = versions[:1] if version is None else [entry for entry in versions if entry[0] == version]
+    if not chosen:
+        raise LookupError(_NOT_HELD)
+    if os.path.lexists(os.path.join(whole, *parts)):
+        raise ValueError("A file of that name is in the folder now. Move or rename it first, then bring this back.")
+    if leads_outside(whole, name):
+        raise ValueError("The way to that file leads outside the folder through a link, so it is not brought back.")
+    _run(whole, "restore", f"--source={chosen[0][0]}", "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul",
+         feed=_nul([name]), slow=True)
+    return {"brought_back": name}
     if _run(whole, "rev-parse", "--verify", "-q", f"{UNSAVED}^{{commit}}", check=False).returncode:
         raise LookupError("The last hidden save does not hold that file.")
     found = _text(_run(whole, "cat-file", "--batch-check", feed=f"{UNSAVED}:{name}\n".encode("utf-8", "surrogateescape")))

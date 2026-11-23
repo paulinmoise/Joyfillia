@@ -483,14 +483,17 @@ def no_history(folder: Path) -> None:
     shutil.rmtree(folder / ".git")
 
 
-def test_the_wall_never_stops_the_call_and_what_fails_is_noted(at_work, root, monkeypatch):
+def test_the_wall_that_fails_asks_and_what_fails_is_noted(at_work, root, monkeypatch):
+    """Changed by send back 1 of brief 108 (review 114, block 3): a versions wall that fails no longer lets
+    the step through; it asks, as a hidden save that fails does."""
     def broken(*_args, **_kwargs):
         raise OSError("the disk is full")
 
     no_history(at_work)
     monkeypatch.setattr(guard.version_rules, "keep_unsaved", broken)
 
-    assert run("ls") is None
+    answer = run("ls")
+    assert answer["action"] == "approve" and actions.UNKEPT in answer["message"]
     assert any(line["error"] == "OSError" for line in problems(root))
 
 
@@ -1006,3 +1009,122 @@ def test_108_a_plain_delete_of_an_unsaved_file_in_a_nested_history_does_not_ask(
     assert run("rm proj/new.txt") is None
     assert subprocess.run(["git", "-C", str(proj), "cat-file", "-e", f"{history.UNSAVED}:new.txt"],
                           capture_output=True, stdin=subprocess.DEVNULL, check=False).returncode == 0
+
+
+
+# ── brief 108, send back 1 (review 114, block 3): no fail-open ────────────────
+
+
+@pytest.mark.parametrize("nobody", ["_unattended", "_approvals_off"])
+def test_108b_a_versions_wall_that_fails_is_refused_where_nobody_can_answer(at_work, monkeypatch, nobody):
+    def broken(*_args, **_kwargs):
+        raise OSError("the disk is full")
+
+    no_history(at_work)
+    monkeypatch.setattr(guard.version_rules, "keep_unsaved", broken)
+    monkeypatch.setattr(guard, nobody, lambda: True)
+
+    assert run("ls") == {"action": "block", "message": actions.refusal("delete")}
+
+
+def test_108b_a_hidden_save_that_answers_nothing_for_a_history_falls_back_and_a_failure_there_asks(at_work, monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise ValueError("cannot walk")
+
+    monkeypatch.setattr(guard.history, "keep_unsaved", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(guard.version_rules, "keep_unsaved", broken)
+
+    answer = run("ls")
+
+    assert answer["action"] == "approve" and actions.UNKEPT in answer["message"]
+
+
+# ── brief 108, send back 1 (review 114, block 2): ordinary harmless commands do not ask ──
+
+_REVIEW_114_ASKED = [
+    "rm -rf node_modules", "rm -rf dist", "rm -rf build", "rm -rf target", "rm -rf __pycache__", "rm -rf .next",
+    "Remove-Item -Recurse -Force node_modules", "Remove-Item -Recurse -Force dist", "del /s /q build",
+    "rmdir /s /q dist", "rm temp.log", "rm -f *.pyc", "pip install -e .", "npx vitest",
+]
+
+
+@pytest.fixture
+def shop(at_work):
+    """MenyaAI as an ordinary project: its saved rules ignore build output, and the output is there, with a
+    real-sized `node_modules` (more files than a delete looks through) and its own `vitest`."""
+    (at_work / ".gitignore").write_text(
+        "node_modules/\ndist/\nbuild/\ntarget/\n__pycache__/\n.next/\n*.pyc\n*.log\n", encoding="utf-8")
+    (at_work / "pyproject.toml").write_text("[project]\nname = 'menya'\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(at_work), "add", ".gitignore", "pyproject.toml"], check=True, stdin=subprocess.DEVNULL)
+    subprocess.run(["git", "-C", str(at_work), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "rules"],
+                   check=True, stdin=subprocess.DEVNULL)
+    for package in range(30):
+        here = at_work / "node_modules" / f"p{package}"
+        here.mkdir(parents=True)
+        for number in range(100):
+            (here / f"f{number}.js").write_text("x", encoding="utf-8")
+    (at_work / "node_modules" / ".bin").mkdir()
+    (at_work / "node_modules" / ".bin" / "vitest").write_text("#!/bin/sh\n", encoding="utf-8")
+    for name in ("dist/app.js", "build/out.o", "target/debug/app", "__pycache__/a.cpython-312.pyc", ".next/cache.json",
+                 "temp.log", "a.pyc", "b.pyc"):
+        (at_work / name).parent.mkdir(parents=True, exist_ok=True)
+        (at_work / name).write_text(name, encoding="utf-8")
+    return at_work
+
+
+def test_108b_of_sixty_six_ordinary_harmless_commands_at_most_two_ask(shop):
+    table = _REVIEW_114_ASKED + _ORDINARY
+    assert len(table) >= 66
+
+    asked = [command[:60] for number, command in enumerate(table) if run(command, f"t{number}") is not None]
+
+    assert len(asked) <= 2, asked
+    assert not set(asked) & set(_REVIEW_114_ASKED), asked
+
+
+def test_108b_a_secret_the_saved_rules_ignore_still_asks(shop):
+    (shop / ".env").write_text("KEY=x", encoding="utf-8")
+    with open(shop / ".gitignore", "a", encoding="utf-8") as rules:
+        rules.write(".env\n")
+    subprocess.run(["git", "-C", str(shop), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "env"],
+                   check=True, stdin=subprocess.DEVNULL)
+    assert history.regenerable(str(shop), [".env", "temp.log"]) == {"temp.log"}  # ignored by the saved rules
+
+    assert run("rm .env")["action"] == "approve"
+
+
+def test_108b_an_ignored_folder_with_a_secret_inside_still_asks(shop):
+    (shop / "dist" / ".env.local").write_text("KEY=x", encoding="utf-8")
+
+    assert run("rm -rf dist")["action"] == "approve"
+
+
+def test_108b_a_path_only_the_unsaved_rules_hide_still_asks(shop):
+    with open(shop / ".gitignore", "a", encoding="utf-8") as rules:
+        rules.write("photos/\n")
+    (shop / "photos").mkdir()
+    (shop / "photos" / "cake.raw").write_bytes(b"\x00" * 10)
+    history.UNSAVED_LARGEST, largest = 5, history.UNSAVED_LARGEST  # so the hidden save cannot hold it either
+    try:
+        assert run("rm -rf photos")["action"] == "approve"
+    finally:
+        history.UNSAVED_LARGEST = largest
+
+
+def test_108b_without_a_history_dependency_folders_do_not_ask_but_a_secret_in_one_does(at_work):
+    no_history(at_work)
+    (at_work / "node_modules" / "p").mkdir(parents=True)
+    for number in range(2500):
+        (at_work / "node_modules" / "p" / f"f{number}.js").write_text("x", encoding="utf-8")
+
+    assert run("rm -rf node_modules") is None
+    (at_work / "node_modules" / "p" / ".env").write_text("KEY=x", encoding="utf-8")
+    assert run("rm -rf node_modules", "t2")["action"] == "approve"
+
+
+def test_108b_pip_installing_the_folder_itself_does_not_ask_but_a_package_from_the_web_does(at_work):
+    for command in ("pip install -e .", "pip install .", "pip3 install --editable ./", "python -m pip install -e ."):
+        assert run(command) is None, command
+    for command in ("pip install requests", "pip install -e . requests", "pip install -r requirements.txt",
+                    "pip install -e git+https://example.com/x.git#egg=x"):
+        assert run(command)["action"] == "approve", command

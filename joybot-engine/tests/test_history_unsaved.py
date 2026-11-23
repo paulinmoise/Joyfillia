@@ -470,8 +470,7 @@ def test_108_a_file_over_50_mb_is_left_out_named_and_the_small_one_beside_it_is_
     """Review 093, re-check 2, block 3: one 300 MB unsaved file made every step ask."""
     chunk = os.urandom(1 << 20)
     with open(kept / "film.mov", "wb") as big:
-        for _ in range(300):
-            big.write(chunk)
+        big.writelines(chunk for _ in range(300))
     (kept / "mine.txt").write_text("The Owner's own words", encoding="utf-8")
 
     first = history.keep_unsaved(str(kept), place)
@@ -596,3 +595,148 @@ def test_108_a_nested_history_kept_outside_the_folder_gets_no_save_there_and_is_
     assert done.whole and "proj" not in done.nested and "proj/" in done.unread_names
     assert subprocess.run(["git", "-C", str(elsewhere), "rev-parse", "-q", "--verify", history.UNSAVED],
                           capture_output=True, check=False).returncode != 0
+
+
+# ── brief 108, send back 1 (review 114): bringing back looks through the chain ──
+
+
+def test_108b_a_file_removed_comes_back_with_its_bytes_two_saving_steps_later(kept, place):
+    words = b"Notes for the June order\r\nline two\n\x00binary tail"
+    (kept / "notes.txt").write_bytes(words)
+    assert history.keep_unsaved(str(kept), place).whole  # the step before `rm notes.txt`
+    (kept / "notes.txt").unlink()
+    for number in range(2):
+        (kept / "other.txt").write_text(f"change {number}", encoding="utf-8")
+        assert history.keep_unsaved(str(kept), place).whole  # two more steps, each changing something
+    assert hidden(kept, "notes.txt") is None  # the newest save no longer holds it
+
+    assert history.bring_back_unsaved(str(kept), "notes.txt") == {"brought_back": "notes.txt"}
+    assert (kept / "notes.txt").read_bytes() == words
+
+
+def test_108b_the_versions_of_a_file_are_listed_newest_first_and_an_older_one_can_be_asked_for(kept, place):
+    (kept / "draft.txt").write_text("first words", encoding="utf-8")
+    history.keep_unsaved(str(kept), place)
+    (kept / "draft.txt").write_text("second, longer words", encoding="utf-8")
+    history.keep_unsaved(str(kept), place)
+    (kept / "other.txt").write_text("unrelated", encoding="utf-8")
+    history.keep_unsaved(str(kept), place)
+
+    listed = history.unsaved_versions(str(kept), "draft.txt")
+
+    assert [entry["size"] for entry in listed] == [len("second, longer words"), len("first words")]
+    assert all(set(entry) == {"save", "at", "size"} for entry in listed)
+    assert listed[0]["at"] >= listed[1]["at"]
+    (kept / "draft.txt").unlink()
+    history.bring_back_unsaved(str(kept), "draft.txt", version=listed[1]["save"])
+    assert (kept / "draft.txt").read_text(encoding="utf-8") == "first words"
+    (kept / "draft.txt").unlink()
+    history.bring_back_unsaved(str(kept), "draft.txt")
+    assert (kept / "draft.txt").read_text(encoding="utf-8") == "second, longer words"
+    (kept / "draft.txt").unlink()
+    for strange in ("HEAD", "main", "--source=x", "0" * 40, listed[0]["save"][:12]):
+        with pytest.raises(LookupError):
+            history.bring_back_unsaved(str(kept), "draft.txt", version=strange)
+    assert history.unsaved_versions(str(kept), "never.txt") == []
+
+
+def test_108b_unsaved_holds_finds_a_file_in_an_older_hidden_save(kept, place):
+    (kept / "draft.txt").write_text("version one", encoding="utf-8")
+    history.keep_unsaved(str(kept), place)
+    (kept / "draft.txt").write_text("version two", encoding="utf-8")
+    history.keep_unsaved(str(kept), place)
+    (kept / "draft.txt").write_text("version one", encoding="utf-8")  # back as it was, no step since
+
+    assert history.unsaved_holds(str(kept), [("draft.txt", str(kept / "draft.txt"))]) == {"draft.txt"}
+
+
+def test_108b_a_file_removed_in_a_nested_history_comes_back_two_steps_later(kept, nested, place):
+    (nested / "new.txt").write_text("new, never saved", encoding="utf-8")
+    history.keep_unsaved(str(kept), place)
+    (nested / "new.txt").unlink()
+    for number in range(2):
+        (nested / "a.txt").write_text(f"change {number}", encoding="utf-8")
+        history.keep_unsaved(str(kept), place)
+
+    assert [entry["size"] for entry in history.unsaved_versions(str(kept), "proj/new.txt")] == [16]
+    assert history.bring_back_unsaved(str(kept), "proj/new.txt") == {"brought_back": "proj/new.txt"}
+    assert (nested / "new.txt").read_text(encoding="utf-8") == "new, never saved"
+
+
+@pytest.mark.parametrize("pointed", ["../.git", "{git}", "../.git/modules/../objects", "../.git/worktrees/x"],
+                         ids=["relative", "absolute", "inside", "worktrees"])
+def test_108b_a_git_file_that_points_back_at_the_folders_own_history_is_not_a_nested_one(kept, place, pointed):
+    """Review 114, should-fix 4: `gitdir: ../.git` made the next save run inside the sub-folder."""
+    (kept / "mine.txt").write_text("The Owner's own words", encoding="utf-8")
+    sub = kept / "x"
+    sub.mkdir()
+    (sub / "file.txt").write_text("in x", encoding="utf-8")
+    (sub / ".git").write_text("gitdir: " + pointed.format(git=kept / ".git") + "\n", encoding="utf-8")
+
+    done = history.keep_unsaved(str(kept), place)
+    again = history.keep_unsaved(str(kept), place)
+
+    assert done.whole and again.whole and "x" not in done.nested and "x" not in again.nested
+    assert hidden(kept, "mine.txt") == "The Owner's own words"
+    assert history.unsaved_holds(str(kept), [("mine.txt", str(kept / "mine.txt"))]) == {"mine.txt"}
+
+
+def test_108b_a_submodule_is_a_nested_history_whose_setting_keeps_it_out_and_it_is_counted(kept, place, tmp_path):
+    """Its history lives in the folder's own `.git/modules`, so it is a nested one, not the folder's again; its
+    `core.worktree` is a setting `history.py` refuses (`UNSAFE_SETTINGS`), so it is counted, not kept (debt)."""
+    source = tmp_path / "lib-source"
+    source.mkdir()
+    (source / "lib.txt").write_text("library", encoding="utf-8")
+    git(source, "init", "-q")
+    git(source, "add", "lib.txt")
+    git(source, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "lib")
+    git(kept, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(source), "lib")
+    (kept / "lib" / "new.txt").write_text("new in the submodule", encoding="utf-8")
+
+    done = history.keep_unsaved(str(kept), place)
+
+    assert history._nested_kind(str(kept.resolve()), "lib", lambda *args: history._run(str(kept.resolve()), *args)) == "own"
+    assert done.whole and "lib" not in done.nested and "lib/" in done.unread_names
+
+
+# ── brief 108, send back 1 (review 114, block 2): what the last save's rules ignore ──
+
+
+@pytest.fixture
+def project(tmp_path):
+    """A folder whose saved rules ignore build output, with that output in it."""
+    made = tmp_path / "Shop"
+    made.mkdir()
+    (made / ".gitignore").write_text("node_modules/\ndist/\n__pycache__/\n*.pyc\n*.log\n.env\n", encoding="utf-8")
+    (made / "app.py").write_text("print('shop')", encoding="utf-8")
+    history.ensure_history(str(made))
+    for name in ("node_modules/left-pad/index.js", "dist/app.js", "__pycache__/app.cpython-312.pyc", "a/b.pyc",
+                 "temp.log", ".env", "notes.md"):
+        (made / name).parent.mkdir(parents=True, exist_ok=True)
+        (made / name).write_text(f"made: {name}", encoding="utf-8")
+    return made
+
+
+def test_108b_regenerable_names_what_the_saved_rules_ignore_and_holds_no_secret(project):
+    names = ["node_modules", "dist", "__pycache__", "a/b.pyc", "temp.log", ".env", "notes.md", "app.py", "a"]
+
+    assert history.regenerable(str(project), names) == {"node_modules", "dist", "__pycache__", "a/b.pyc", "temp.log"}
+
+
+def test_108b_a_secret_inside_an_ignored_folder_keeps_it_from_being_regenerable(project):
+    (project / "node_modules" / "left-pad" / ".env").write_text("KEY=x", encoding="utf-8")
+
+    assert history.regenerable(str(project), ["node_modules", "dist"]) == {"dist"}
+
+
+def test_108b_a_rule_not_yet_saved_makes_nothing_regenerable(project):
+    with open(project / ".gitignore", "a", encoding="utf-8") as rules:
+        rules.write("notes.md\n*.cache\n")
+    (project / "x.cache").write_text("cached", encoding="utf-8")
+
+    assert history.regenerable(str(project), ["notes.md", "x.cache", "temp.log"]) == {"temp.log"}
+
+
+def test_108b_a_folder_with_no_history_answers_none(tmp_path):
+    (tmp_path / "plain").mkdir()
+    assert history.regenerable(str(tmp_path / "plain"), ["node_modules"]) is None

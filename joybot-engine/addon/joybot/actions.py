@@ -831,8 +831,43 @@ def _pip(words: list[str], program_word: str, base: str | None) -> str | None:
         target = next((word[2:] for word in words if word.startswith("-t") and len(word) > 2 and not word.startswith("--")), "")
     if target:
         return None if _inside_a_folder(target, base) else "computer"
+    if _only_the_folder(words, base):
+        return None  # `pip install -e .`: the project itself, from its own folder (review 114)
     has_path = "/" in program_word or "\\" in program_word
     return None if has_path and _inside_a_folder(program_word, base) else "computer"
+
+
+_PIP_TAKES = frozenset({
+    "-r", "--requirement", "-c", "--constraint", "-t", "--target", "--platform", "--python-version", "--implementation",
+    "--abi", "--root", "--prefix", "--src", "--upgrade-strategy", "-C", "--config-settings", "--global-option",
+    "-i", "--index-url", "--extra-index-url", "-f", "--find-links", "--progress-bar", "--log", "--proxy", "--retries",
+    "--timeout", "--exists-action", "--trusted-host", "--cert", "--client-cert", "--cache-dir", "--report", "--python",
+})
+
+
+def _only_the_folder(words: list[str], base: str | None) -> bool:
+    """Whether pip installs only folders inside the one the work runs in (`.`, `./pkg`, `-e .`), named as
+    folders, from no list of requirements and no other index."""
+    given = words[words.index(next(word for word in words if word.lower() == "install")) + 1:]
+    named: list[str] = []
+    skip = False
+    for at, word in enumerate(given):
+        if skip:
+            skip = False
+            continue
+        option, eq, value = word.partition("=")
+        if option in ("-e", "--editable"):
+            named.append(value if eq else (given[at + 1] if at + 1 < len(given) else ""))
+            skip = not eq
+        elif option in _PIP_TAKES:
+            return False  # a list, an index or a place of its own: judged as any install
+        elif not word.startswith("-"):
+            named.append(word)
+    return bool(named) and all(
+        word and (word.startswith((".", "/", "\\")) or "/" in word or "\\" in word) and "://" not in word
+        and "+" not in word.split("/", 1)[0] and _inside_a_folder(word, base)
+        and os.path.isdir(os.path.join(base or "", word))
+        for word in named)
 
 
 def _install_scope(words: list[str], base: str | None) -> str | None:
@@ -1618,6 +1653,52 @@ def _kept_as_version(home: Path, workspace_id: int, name: str, whole: str) -> bo
         return False
 
 
+_NEVER_MADE_AGAIN = (".git", ".worktrees")
+"""Folders a delete of is never judged made again, whatever their name: the history and the workers' copies."""
+MOST_LOOKED_IN_DEPENDENCIES = 100_000
+"""The most entries looked through in a dependency folder of a folder with no history, for a secret in it."""
+
+
+def _made_again(entries: list[tuple[str, int, str]]) -> set[str]:
+    """Of (entry, Workspace, its folder), the entries a delete of loses only what a program makes again
+    (review 114): in a folder with a history, what git's rules of the last save ignore whole, holding no
+    secret (`history.regenerable`); in one with none, a folder of packages or builds by name
+    (`versions.DEPENDENCIES`) with no file on the secrets list in it."""
+    found: set[str] = set()
+    by_folder: dict[str, list[tuple[str, str]]] = {}
+    for entry, _ident, folder in entries:
+        name = os.path.relpath(entry, folder).replace("\\", "/")
+        if name not in (".", "") and not name.startswith("../") and not any(
+                part.lower() in _NEVER_MADE_AGAIN for part in name.split("/")):
+            by_folder.setdefault(folder, []).append((name, entry))
+    for folder, named in by_folder.items():
+        try:
+            ignored = _history.regenerable(folder, [name for name, _ in named])
+        except Exception:
+            continue  # cannot be told: judged as any file
+        if ignored is not None:
+            found |= {entry for name, entry in named if name in ignored}
+            continue
+        for name, entry in named:
+            if any(part in version_rules.DEPENDENCIES for part in name.split("/")) and _holds_no_secret(entry):
+                found.add(entry)
+    return found
+
+
+def _holds_no_secret(entry: str) -> bool:
+    """Whether no file on the secrets list is in `entry` (looked through up to `MOST_LOOKED_IN_DEPENDENCIES`)."""
+    if _history.holds_secrets(entry):
+        return False
+    if os.path.islink(entry) or not os.path.isdir(entry):
+        return True
+    looked = 0
+    for _where, folders, names in os.walk(entry, followlinks=False):
+        looked += len(folders) + len(names)
+        if looked > MOST_LOOKED_IN_DEPENDENCIES or any(_history.holds_secrets(name) for name in names):
+            return False
+    return True
+
+
 def lost(
     paths: Iterable[str], *, workspaces: Iterable[tuple[int, str, str]], home: Path, copy: str | None = None,
 ) -> list[tuple[str, list[str]]]:
@@ -1630,6 +1711,7 @@ def lost(
     found: dict[int, list[tuple[str, str]]] = {}
     too_many: set[int] = set()
     room = MOST_FILES
+    entries: list[tuple[str, int, str]] = []
     for path in paths:
         if not os.path.lexists(path):
             continue
@@ -1641,6 +1723,11 @@ def lost(
             continue
         ident, _name, folder = max(holding, key=lambda space: len(space[2]))
         if not _outside_copies(entry, folder):
+            continue
+        entries.append((entry, ident, folder))
+    made_again = _made_again(entries)
+    for entry, ident, folder in entries:
+        if entry in made_again:
             continue
         files = _files(entry, room)
         if files is None:
