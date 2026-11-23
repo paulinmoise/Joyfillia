@@ -39,7 +39,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 030 | [Shut the store to Agents' programs](briefs/030-shut-the-store-to-agents.md) | Opus 5.5, high | local, own worktree | thr_rzpf8cpcad | verified | the approach, with trials on throwaway folders | | |
 | 031 | [An Agent on a key runs its commands at Low](briefs/031-agents-on-a-key-run-at-low.md) | Opus 5.5, high | local, 030's worktree | thr_rzpf8cpcad | sent back (2) | six checks in the brief, the real app | | |
 | 032 | [Security review of 031](briefs/032-review-agents-at-low.md) | Sonnet 5.5, high | local, own worktree | thr_2zef7yrbw5 | reported | a finding list and a verdict | Re-check 1 (23 Nov): block, token at `/`; two git faults | |
-| 033 | [The board's small server on the standard library](briefs/033-board-server-on-the-standard-library.md) | Sonnet 5.5, high | local, own worktree | | running | five checks in the brief; the real app by the orchestrator | | |
+| 033 | [The board's small server on the standard library](briefs/033-board-server-on-the-standard-library.md) | Sonnet 5.5, high | local, own worktree | thr_jhtzpdxqb4 | running | five checks in the brief; the real app by the orchestrator | | |
 ## Scheduled jobs
 
 Every scheduled or triggered job that exists, with its prompt, schedule, model, and the day the Owner approved it. None exists.
