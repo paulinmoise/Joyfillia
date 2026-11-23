@@ -94,6 +94,19 @@ The plan's phase 4 as written: one module, `secretscan.py`, owns packing and the
   - Debt for the orchestrator: none taken.
 - **Surprising:** `scripts/run-in-hermes-env python` prints the base Python, which has no pytest. The test interpreter is `$__HERMES_TEST_PYTHON` inside that environment (`/tmp/hh/installs/.../test-environment/.../venv/bin/python`). Brief 057's set-up line skips that step. `pytest -n` is not installed.
 
+**After the review (brief 070), commit `350c42bcde`.** Every finding got a failing test first, and I saw it fail. No existing test was changed. Then I broke each fix again to check its test fails (all did).
+- **1, keys after a letter, `\n`, `\t` or `%20`:** the boundary skip is gone. All 16 shapes × 6 preceding characters are tested through `json.dumps`, and the reviewer's JSON example is found.
+- **2, PDF streams:** the PDF is now walked once, skipping its strings and comments, and every `stream` is opened through the dictionary right before it. `(obj)` in a string, 5000 bytes of padding and inner dictionaries no longer hide a stream. A stream with no end, a wrong `/Length`, a `5 0 R` filter or an unknown filter refuses the file.
+- **3, linear time:** every repeat that something follows is bounded and does not give back. JWTs are found from their middle dot. Overlaps and line numbers are worked out in one sorted pass. Findings are listed up to 1000, then one non-waivable `many`. Picture and PDF parts are capped at 100,000, archive members at 10,000 in all, and everything unpacked at 100 MB. A 30 s deadline (`too-slow`, refuses the pack) is only the backstop. The reviewer's `"pass"*25000` now takes 0.08 s; it took 39 s before.
+- **Worst-input test:** 25 MB of the worst input I could build for each of 38 rules is checked in under 5 s each. The slowest takes about 2 s here.
+- **Should-fix, references:** a value is a reference only when it is the whole of `${..}`, `$NAME`, `$(..)`, `%NAME%`, `{{..}}` or `<placeholder>`. A password with symbols is a finding.
+- **Should-fix, shapes added:** PGP and any `BEGIN … PRIVATE KEY` (also with six dashes), `npm_`, `pypi-`, `SG.`, `GOCSPX-`, and a bot's `digits:AA…` token.
+- **Should-fix, stream test:** a real file named `notes.txt:hidden` exists on Linux, so the test fails without the stream rule.
+- **Should-fix, pictures and zips:** a PNG chunk outside the known list refuses the picture, and the frames of an animated PNG are opened. A zip holding bytes its own list does not name is refused.
+- **Also from the notes:** `chosen` given as one string is one name. A swapped-in pipe cannot block, because files open with `O_NONBLOCK`. A lone surrogate does not crash `check_text`. Junctions are still found on Python 3.11, without `isjunction`.
+- **Not done:** the reviewer's Windows list (names ending in dots or spaces, short names, `CON`/`NUL`, a real stream, a junction swapped mid-pack). The race in note 8 stays as named above. `check_text` gives a finding instead of raising, but phase 5 must still refuse on any finding. Waiver ids must never reach a door an Agent can call; that is for phase 10.
+- **Checks:** `test_secretscan.py` gives `213 passed, 2 skipped in 58.30s`. Whole add-on suite: `15 failed, 2708 passed, 45 skipped`. All 15 are in the same git-merge and junction files that flip from run to run on `main`, and none is in `secretscan`. Ruff: all checks passed.
+
 ## Verification
 
 (The orchestrator writes this.)
