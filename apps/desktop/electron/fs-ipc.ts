@@ -23,6 +23,7 @@ import {
 import { DESKTOP_PROFILE_NAME_RE } from './desktop-profile'
 import { readDirForIpc } from './fs-read-dir'
 import { gitRootForIpc } from './git-root'
+import { DOOR_KEY_BLOCKED, isDoorKeyName } from './hardening'
 import { registerPluginFilesIpc } from './plugin-files-ipc'
 
 export interface FsIpcDeps {
@@ -32,6 +33,23 @@ export interface FsIpcDeps {
   resolveRequestedPathForIpc: (value: string, options: { purpose: string }) => string
   directoryExists: (value: string) => boolean
   resolveGitBinary: () => string
+}
+
+// JOYBOT: the doors that change a file refuse Joyfillia's plugin door key by its name, as the read doors do
+// (hardening.ts, isDoorKeyName), so the renderer cannot move, trash or write it (brief 112, review 116). The real
+// path is checked too, which catches a link to the key and, on Windows, its short 8.3 name.
+function refuseDoorKey(target: string): void {
+  let real = target
+
+  try {
+    real = fs.realpathSync.native(target)
+  } catch {
+    // Not there yet (a write that makes the file): its name is all there is to check.
+  }
+
+  if (isDoorKeyName(target) || isDoorKeyName(real)) {
+    throw new Error(DOOR_KEY_BLOCKED)
+  }
 }
 
 export function registerFsIpc({
@@ -220,6 +238,10 @@ export function registerFsIpc({
 
     const dst = path.join(path.dirname(src), name)
 
+    // JOYBOT: neither the door key nor its name (refuseDoorKey).
+    refuseDoorKey(src)
+    refuseDoorKey(dst)
+
     if (dst === src) {
       return { path: dst }
     }
@@ -252,6 +274,9 @@ export function registerFsIpc({
 
     const resolved = resolveRequestedPathForIpc(expandUserPath(raw), { purpose: 'Write text file' })
 
+    // JOYBOT: never the door key, by name or through a link (refuseDoorKey).
+    refuseDoorKey(resolved)
+
     if (!directoryExists(path.dirname(resolved))) {
       throw new Error('Parent directory does not exist')
     }
@@ -269,6 +294,9 @@ export function registerFsIpc({
     if (!target) {
       throw new Error('Invalid delete')
     }
+
+    // JOYBOT: never the door key (refuseDoorKey).
+    refuseDoorKey(target)
 
     await shell.trashItem(target)
 

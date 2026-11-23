@@ -284,6 +284,19 @@ function resolveRemoteTokenPlainText({ envOverride, token, secureTokenStorage }:
   return token?.encoding === 'plain' && secureTokenStorage === false
 }
 
+// JOYBOT: Joyfillia's plugin door key (<data folder>/joybot/plugins/.door-key) is for the main process's plugin box
+// alone: with it the renderer, or a runtime plugin, could speak as any plugin (brief 112, review 116). Windows opens
+// the same file under a trailing dot or space and as its `::$DATA` stream, so those spellings are its name too, and so
+// is the temp file a new key is written through. The read doors (below) and the doors that change a file (fs-ipc.ts)
+// share this one rule.
+const DOOR_KEY_BLOCKED = "Joyfillia's plugin door key is blocked."
+
+function isDoorKeyName(name) {
+  const basename = path.basename(String(name || '').replace(/\\/g, '/')).toLowerCase()
+
+  return /^\.door-key(?:\.[0-9a-f]{32})?$/.test(basename.replace(/:.*$/, '').replace(/[. ]+$/, ''))
+}
+
 function sensitiveFileBlockReason(filePath) {
   const normalized = String(filePath || '')
     .replace(/\\/g, '/')
@@ -330,6 +343,12 @@ function sensitiveFileBlockReason(filePath) {
 
   if (basename === '.npmrc' || basename === '.netrc' || basename === '.pypirc') {
     return `${basename} is blocked because it may include auth credentials.`
+  }
+
+  // JOYBOT: the plugin door key (isDoorKeyName); a short 8.3 name or a link is caught when the real path is checked
+  // again (resolveReadableFileForIpc).
+  if (isDoorKeyName(basename)) {
+    return DOOR_KEY_BLOCKED
   }
 
   return null
@@ -637,9 +656,11 @@ export {
   DATA_URL_READ_MIN_MAX_MB,
   dataUrlReadMaxBytesFromMb,
   DEFAULT_FETCH_TIMEOUT_MS,
+  DOOR_KEY_BLOCKED,
   enableBasicPasswordStoreEncryption,
   encryptDesktopSecret,
   homeRelativeAttachmentCandidates,
+  isDoorKeyName,
   isMissingFileError,
   missingFileResult,
   readFileDataUrlForIpc,

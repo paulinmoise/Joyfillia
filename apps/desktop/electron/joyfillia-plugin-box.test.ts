@@ -115,6 +115,7 @@ import {
   boxIdentityOf,
   contentPolicy,
   createDoorLimit,
+  DOOR_KEY_REFUSED_SAYS,
   DOOR_MAX_BODY,
   isPluginId,
   isPrivateAddress,
@@ -832,7 +833,14 @@ describe('serving its files', () => {
       '/PROGRA~1/x.js',
       '/APP.JS',
       '/files.json',
-      '/kit/joyfillia.js',
+      // Phase 3 serves /kit/joyfillia.js and nothing else under /kit/, and nothing that climbs out of it.
+      '/kit/other.js',
+      '/kit/../files.json',
+      '/kit/%2e%2e/files.json',
+      '/kit/..%2f..%2f.door-key',
+      '/kit%5cjoyfillia.js',
+      '/kit//joyfillia.js',
+      '/KIT/joyfillia.js',
       '/%E0%A4%A'
     ]) {
       const answer = await fetchIn(ses, `joyfillia-plugin://notepad${spelled}`)
@@ -1017,5 +1025,292 @@ describe('the door', () => {
     expect(limit()).toBe(false)
     now = 1000
     expect(limit()).toBe(true)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Stage 6, phase 3 (brief 112): the door key, the answer route, paused, a draft closing, and the kit
+// ---------------------------------------------------------------------------
+
+describe('the door and the kit (phase 3)', () => {
+  const KEY = 'ab'.repeat(32)
+
+  function writeKey(key = KEY) {
+    fs.mkdirSync(path.join(dataFolder, 'joybot', 'plugins'), { recursive: true })
+    fs.writeFileSync(path.join(dataFolder, 'joybot', 'plugins', '.door-key'), key)
+  }
+
+  const post = (target: FakeSession, url: string, body: unknown) =>
+    fetchIn(target, url, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) })
+
+  function setUp() {
+    install('notepad', { 'index.html': '<p>hi</p>' })
+    install('board', { 'index.html': '<p>board</p>' })
+    draft('notepad', { 'index.html': '<p>draft</p>' })
+    start()
+    attachPlugin('notepad', '4')
+    attachPlugin('board', '4')
+  }
+
+  const refusedKey = () => Object.assign(new Error("403: Only Joyfillia's plugin box may call the door."), { statusCode: 403 })
+
+  it('keeps the key it learned, and reads the file again only after a refusal', async () => {
+    writeKey()
+    setUp()
+    const ses = sessionOf('joyfillia-plugin-notepad-4')
+    callAddon.mockClear()
+    await post(ses, 'joyfillia-plugin://notepad/door/data.list', { key: 'cd'.repeat(32) })
+    expect((callAddon.mock.calls[0][0] as any).body).toEqual({
+      key: KEY,
+      plugin: 'notepad',
+      workspace: '4',
+      draft: false,
+      verb: 'data.list',
+      inputJson: JSON.stringify({ key: 'cd'.repeat(32) })
+    })
+
+    const next = 'cd'.repeat(32)
+    writeKey(next)
+    await post(ses, 'joyfillia-plugin://notepad/door/data.list', {})
+    expect((callAddon.mock.calls[1][0] as any).body.key).toBe(KEY) // not read again while it works
+
+    callAddon.mockImplementation(async (request: any) => {
+      if (request.body.key !== next) {
+        throw refusedKey()
+      }
+
+      return { ok: true, echo: null }
+    })
+
+    expect((await post(ses, 'joyfillia-plugin://notepad/door/data.list', {})).status).toBe(200)
+    const doorCalls = callAddon.mock.calls.slice(2).filter(([request]: any[]) => request.path === '/api/plugins/joybot/plugins/door')
+    expect(doorCalls.map(([request]: any[]) => request.body.key)).toEqual([KEY, next])
+  })
+
+  it('tells paused again when it learns a new key: a new key is a new engine, which starts paused', async () => {
+    writeKey()
+    sandboxOff = false
+    setUp()
+    await vi.waitFor(() => expect(callAddon).toHaveBeenCalledWith(expect.objectContaining({ path: '/api/plugins/joybot/plugins/door/paused' })))
+    const ses = sessionOf('joyfillia-plugin-notepad-4')
+    const next = 'cd'.repeat(32)
+    writeKey(next) // the engine started again: a new key, and it has not been told
+    callAddon.mockClear()
+    callAddon.mockImplementation(async (request: any) => {
+      if (request.body.key !== next) {
+        throw refusedKey()
+      }
+
+      return { ok: true, echo: null }
+    })
+
+    expect((await post(ses, 'joyfillia-plugin://notepad/door/actions.take', {})).status).toBe(200)
+    await vi.waitFor(() =>
+      expect(callAddon).toHaveBeenLastCalledWith({
+        method: 'POST',
+        path: '/api/plugins/joybot/plugins/door/paused',
+        body: { key: next, paused: false }
+      })
+    )
+  })
+
+  it('with no key it calls without one, learns the key from the file the refusal wrote, and passes', async () => {
+    setUp()
+    callAddon.mockClear()
+    callAddon.mockImplementation(async (request: any) => {
+      if (request.body.key !== KEY) {
+        writeKey() // the add-on makes its key at the first door call and writes it
+        throw refusedKey()
+      }
+
+      return { ok: true, echo: null }
+    })
+
+    expect((await post(sessionOf('joyfillia-plugin-notepad-4'), 'joyfillia-plugin://notepad/door/data.list', {})).status).toBe(200)
+
+    const keys = callAddon.mock.calls
+      .filter(([request]: any[]) => request.path.endsWith('/door'))
+      .map(([request]: any[]) => request.body.key)
+
+    expect(keys).toEqual([undefined, KEY])
+  })
+
+  it('gives up after a second refusal with a sentence for the Owner, and never shows the key', async () => {
+    writeKey('ff'.repeat(32))
+    setUp()
+    callAddon.mockClear()
+    callAddon.mockImplementation(async () => {
+      throw refusedKey()
+    })
+
+    const answer = await post(sessionOf('joyfillia-plugin-notepad-4'), 'joyfillia-plugin://notepad/door/data.list', {})
+    expect(answer.status).toBe(503)
+    const text = await answer.text()
+    expect(JSON.parse(text)).toEqual({ error: DOOR_KEY_REFUSED_SAYS })
+    expect(text).not.toContain('ff'.repeat(32))
+    expect(callAddon).toHaveBeenCalledTimes(1) // the file says the same key: nothing new to try
+  })
+
+  it('answers "could not answer" for a failure that is not a refused key, and does not read the file again', async () => {
+    writeKey()
+    setUp()
+    callAddon.mockClear()
+    callAddon.mockImplementation(async () => {
+      throw Object.assign(new Error('500: boom'), { statusCode: 500 })
+    })
+
+    expect((await post(sessionOf('joyfillia-plugin-notepad-4'), 'joyfillia-plugin://notepad/door/data.list', {})).status).toBe(502)
+    expect(callAddon).toHaveBeenCalledTimes(1)
+  })
+
+  it('with no key file at its start, waits one round, then tells paused without a key and learns it from the refusal', async () => {
+    vi.useFakeTimers()
+
+    try {
+      callAddon.mockImplementation(async (request: any) => {
+        if (request.body.key !== KEY) {
+          writeKey()
+          throw refusedKey()
+        }
+
+        return { ok: true, echo: null }
+      })
+
+      start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(callAddon).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(callAddon.mock.calls.map(([request]: any[]) => request.body)).toEqual([
+        { paused: false },
+        { key: KEY, paused: false }
+      ])
+    } finally {
+      box?.stop()
+      box = null
+      vi.useRealTimers()
+    }
+  })
+
+  it('tries again later when the add-on is not up yet', async () => {
+    vi.useFakeTimers()
+
+    try {
+      writeKey()
+      callAddon.mockImplementationOnce(async () => {
+        throw new Error('connect ECONNREFUSED')
+      })
+
+      start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(callAddon).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(callAddon).toHaveBeenCalledTimes(2)
+      expect(callAddon).toHaveBeenLastCalledWith({
+        method: 'POST',
+        path: '/api/plugins/joybot/plugins/door/paused',
+        body: { key: KEY, paused: false }
+      })
+    } finally {
+      box?.stop()
+      box = null
+      vi.useRealTimers()
+    }
+  })
+
+  it("sends an action's answer to the answer route and every other verb to the door route", async () => {
+    writeKey()
+    setUp()
+    callAddon.mockClear()
+    const ses = sessionOf('joyfillia-plugin-notepad-4')
+    await post(ses, 'joyfillia-plugin://notepad/door/actions.answer', { call: 1, output: {} })
+    await post(ses, 'joyfillia-plugin://notepad/door/actions.take', {})
+    expect(callAddon.mock.calls.map(([request]: any[]) => request.path)).toEqual([
+      '/api/plugins/joybot/plugins/door/answer',
+      '/api/plugins/joybot/plugins/door'
+    ])
+  })
+
+  it('tells the add-on at its start, with the key, whether plugins are paused', () => {
+    writeKey()
+    sandboxOff = true
+    start()
+    expect(callAddon).toHaveBeenCalledWith({ method: 'POST', path: '/api/plugins/joybot/plugins/door/paused', body: { key: KEY, paused: true } })
+  })
+
+  it("drops a draft's data when its box closes, and not an installed plugin's", () => {
+    writeKey()
+    setUp()
+    attach({ partition: 'joyfillia-draft-notepad-4', src: 'joyfillia-plugin://notepad/' })
+    callAddon.mockClear()
+
+    const guestOf = (partition: string) => {
+      const guest = Object.assign(new EventEmitter(), {
+        getType: () => 'webview',
+        session: sessionOf(partition),
+        setWebRTCIPHandlingPolicy: () => undefined,
+        setWindowOpenHandler: () => undefined
+      })
+
+      fake.app.emit('web-contents-created', {}, guest)
+
+      return guest
+    }
+
+    guestOf('joyfillia-plugin-notepad-4').emit('destroyed')
+    expect(callAddon).not.toHaveBeenCalled()
+    guestOf('joyfillia-draft-notepad-4').emit('destroyed')
+    expect(callAddon).toHaveBeenCalledWith({
+      method: 'POST',
+      path: '/api/plugins/joybot/plugins/door/closed',
+      body: { key: KEY, plugin: 'notepad', workspace: '4', draft: true }
+    })
+  })
+
+  it('serves /kit/joyfillia.js, the same for every plugin, with the box headers, and nothing else under /kit/', async () => {
+    setUp()
+    const fromNotepad = await fetchIn(sessionOf('joyfillia-plugin-notepad-4'), 'joyfillia-plugin://notepad/kit/joyfillia.js')
+    const fromBoard = await fetchIn(sessionOf('joyfillia-plugin-board-4'), 'joyfillia-plugin://board/kit/joyfillia.js')
+    expect(fromNotepad.status).toBe(200)
+    expect(fromNotepad.headers.get('content-type')).toMatch(/^text\/javascript/)
+    expect(fromNotepad.headers.get('content-security-policy')).toBe(contentPolicy([]))
+    expect(fromNotepad.headers.get('x-dns-prefetch-control')).toBe('off')
+    expect(fromNotepad.headers.get('x-content-type-options')).toBe('nosniff')
+    const text = await fromNotepad.text()
+    expect(text).toContain('window')
+    expect(await fromBoard.text()).toBe(text)
+
+    for (const other of [
+      '/kit/',
+      '/kit/other.js',
+      '/kit/joyfillia.js.map',
+      '/kit/JOYFILLIA.JS',
+      '/KIT/joyfillia.js',
+      '/kit//joyfillia.js',
+      '/kit%5cjoyfillia.js',
+      '/kit/..%2findex.html',
+      '/kit/%2e%2e%2f%2e%2e%2f.door-key',
+      '/kit/../files.json',
+      '/kit/%2e%2e/files.json',
+      '/kit/joyfillia.js/..'
+    ]) {
+      expect((await fetchIn(sessionOf('joyfillia-plugin-notepad-4'), `joyfillia-plugin://notepad${other}`)).status, other).toBe(404)
+    }
+
+    const posted = await fetchIn(sessionOf('joyfillia-plugin-notepad-4'), 'joyfillia-plugin://notepad/kit/joyfillia.js', { method: 'POST', body: '{}' })
+    expect(posted.status).toBe(404)
+  })
+
+  it("answers the kit's services in the main process, within the door's limits, and never reaches the add-on", async () => {
+    writeKey()
+    setUp()
+    callAddon.mockClear()
+    const ses = sessionOf('joyfillia-plugin-notepad-4')
+    const qr = await post(ses, 'joyfillia-plugin://notepad/door/kit.qr', { text: 'hello' })
+    expect(qr.status).toBe(200)
+    const answer = (await qr.json()) as { ok: boolean; value: { svg: string } }
+    expect(answer.ok).toBe(true)
+    expect(answer.value.svg).toMatch(/^<svg/)
+    expect((await post(ses, 'joyfillia-plugin://notepad/door/kit.qr', 'x'.repeat(5000))).status).toBe(413)
+    expect(callAddon).not.toHaveBeenCalled()
   })
 })

@@ -93,6 +93,9 @@ _PATH_PART = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _DEVICES = frozenset({"CON", "PRN", "AUX", "NUL"} | {f"{kind}{n}" for kind in ("COM", "LPT") for n in range(10)})
 _TOKEN = re.compile(r"[0-9a-f]{32}")
+_NUMERIC_HOST = re.compile(r"[0-9]+|0x[0-9a-f]*")
+"""An id Chromium reads as an address in a standard scheme's host (`1234` is `0.0.4.210`): the box can never
+open it, so the shelf refuses it too (the box's `isPluginId`, brief 047's review)."""
 _FIELD_TYPES = ("text", "number", "yes_no", "one_of", "list")
 _REACH_KEYS = ("network", "account", "files", "checkout")
 
@@ -171,6 +174,8 @@ def checked_id(value: Any) -> str:
         )
     if value.upper() in _DEVICES:
         raise Refused(f"The plugin's id {value!r} is a name Windows keeps for a device. Give it another id.")
+    if _NUMERIC_HOST.fullmatch(value):
+        raise Refused(f"The plugin's id {value!r} reads as a number. Give it an id with a letter or a dash.")
     return value
 
 
