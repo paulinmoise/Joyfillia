@@ -64,11 +64,41 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase is followed as written. Where it is silent:
+
+- **Pro's state in 3a** is one store setting, `licence.pro` = "1", read by `licence.py`. No door writes it. 3c replaces the reader with the signed token, so nothing else changes.
+- **Sessions and a team's workers** are not in the add-on's store, so `GET /licence` takes `open_sessions` (open Sessions of the Workspace) and `workers` (workers a team is about to start) as query numbers and answers for them. Not asked means `used: null, may: true`.
+- **The 402 refusal.** A limit met at `/workspaces` or `/teams` answers HTTP 402 with the sentence as `detail`, so a screen tells it from a 422 and offers Get Pro.
+- **Agents on Pro:** Free and Pro say "up to 100", so Pro's limit for Agents is 100, the other three have none.
+- **A team's limit is per team:** "1 Boss with 3 workers" read as at most 3 workers in a team started.
+- **Limits are read from the table in `docs/product/free-and-pro.md`** by a test, so the code cannot drift from it.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Built:** phase 3a, Free's limits in the add-on. Work commit `826140ce1d` (the orchestrator's wip commit of my files; the tree was clean after it). Tier 2, turn-based, test-first.
+
+**The interface the next phases build on** (3b, 3c read this, not my insides):
+- `licence.py` owns every number and sentence. `FREE`, `PRO` (`Limits`), `PRO_KEY = "licence.pro"` (store setting, exactly "1" means Pro), `Licence(books).is_pro()`, `.limits()`, `.may(kind, used, adding=1) -> Answer(may, used, limit, sentence)`, `.report(...)`. Kinds: `workspaces`, `sessions`, `workers`, `agents`. 3c replaces only `is_pro`.
+- `GET /licence?open_sessions=N&workers=N` answers `{pro, workspaces, sessions, workers, agents}`, each `{used, limit, may, sentence}`. Not asked about: `used: null, may: true`. Reads only; changes nothing.
+- `POST /workspaces` and `POST /teams` refuse with **HTTP 402**, the sentence in `detail` (a mistake stays 422). A lock holds the count and the make together at `/workspaces`.
+- Pro: no limit on Workspaces, Sessions, workers; Agents up to 100. Pro ended: what exists stays and works (11 Workspaces still open, a 12th refused).
+
+**Check (the test part):** `pytest joybot-engine/tests/test_licence.py` → `38 passed in 7.77s`. A test reads the limits from the table in `free-and-pro.md`. Two mutations (lock removed; refusal switched off) each made tests fail, so the tests do bite.
+
+**Whole add-on suite, against `origin/main` in the same place (Linux):** main `18 failed, 2492 passed`; mine `21 failed, 2527 passed` (earlier run 16). Nothing fails here that passes on main by cause: the extra names are the same git merge-clash family (`test_history_copies`, `test_team_api` clash tests) that fail in a changing subset on main too (they need Windows' `cmd`). One of mine did fail at first (an existing test of 7 workers expecting 422 in the engine's words); fixed by asking the licence only up to the engine's own most (6).
+
+**Engine untouched:** `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` printed nothing. `VERSION` 66 → 67.
+
+**Strategic:** (1) Today's problem solved at the two add-on doors plus `/licence`. (2) Next change easier: one owner module, one setting for Pro, one answer shape for 3b's screens.
+
+**Debt / for the orchestrator:**
+- Sessions and Agents are a check, not a wall (design, choice 5): `/licence` is only asked by the plugin (3b). Agent count is the profiles on disk, no wall at the engine's hire step.
+- The 402 is new to the plugin: 3b must read it from `detail`.
+- Pro cannot be switched on by any door yet (3c); tests set the setting in the store.
+
+**Not done:** TypeScript (3b/3c, other briefs). No Windows-only test was needed; none skipped. The store's `_SCHEMA` was not touched.
+
+**Surprising:** nothing in the files asked me to do anything.
 
 ## Verification
 
