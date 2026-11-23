@@ -6,6 +6,21 @@
  * through argv / second-instance still route normally.
  */
 
+import joyfillia from '../../../joybot-engine/release/identity.cjs'
+
+// JOYBOT: Joyfillia's link scheme comes from its identity file (stage 7, 7a): `joyfillia://`
+// packaged, `joyfillia-dev://` from source. It never registers or accepts the engine's
+// `hermes://`, so an install never takes the engine's links on a computer that has both.
+/** The scheme this run registers with the OS. */
+export function deepLinkProtocol(dev: boolean): string {
+  return dev ? joyfillia.identity.devScheme : joyfillia.identity.scheme
+}
+
+/** Schemes accepted when parsing inbound links (a run from source accepts both). */
+export function deepLinkSchemes(dev: boolean): string[] {
+  return dev ? [joyfillia.identity.devScheme, joyfillia.identity.scheme] : [joyfillia.identity.scheme]
+}
+
 export interface ProtocolRegistrar {
   setAsDefaultProtocolClient: (protocol: string, path?: string, args?: string[]) => boolean
 }

@@ -7,6 +7,15 @@
 // spawned from that host with the same flag, and the git argv is forwarded
 // unchanged. simple-git cannot take a creation flag, so its binary tuple is
 // [python, this host script].
+//
+// JOYBOT: the host also puts the settings in HERMES_GIT_CAREFUL in front of
+// git's arguments, each after -c (git-careful.ts, review 032 of brief 031).
+// When that variable is set it first reads, with `git config`, which filters
+// the folder's config names (reading runs nothing), and empties each one's
+// commands with required=false, so no filter the folder names runs. If the
+// names cannot be read, git is not run (send back 2 of brief 031). A name
+// holding `=` or a line break cannot be emptied (git splits `-c` at the first
+// `=`): the folder is refused and git is not run (send back 3).
 
 import { type ChildProcess, execFile, execFileSync, spawn, type SpawnOptions } from 'node:child_process'
 import fs from 'node:fs'
@@ -17,10 +26,28 @@ export const CREATE_NO_WINDOW = 0x08000000
 
 export const NO_CONSOLE_GIT_SCRIPT = `import json, os, subprocess, sys
 git = json.loads(os.environ["HERMES_GIT_ARGV0"])
-argv = [git, *sys.argv[1:]]
+careful = json.loads(os.environ.get("HERMES_GIT_CAREFUL") or "[]")
 kwargs = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
 if sys.platform == "win32" or os.environ.get("HERMES_GIT_NO_CONSOLE") == "1":
     kwargs["creationflags"] = 0x08000000
+if "HERMES_GIT_CAREFUL" in os.environ:
+    pins = [part for setting in careful for part in ("-c", setting)]
+    found = subprocess.run([git, *pins, "config", "--includes", "-z", "--name-only", "--get-regexp",
+                            r"^filter\\..*\\.(clean|smudge|process)$"], **kwargs)
+    try:
+        if found.returncode not in (0, 1):
+            raise ValueError(found.returncode)
+        keys = [key for key in found.stdout.decode("utf-8").split("\\0") if key]
+    except ValueError:
+        sys.stderr.write("joyfillia: the folder's git filters could not be read; git was not run\\n")
+        raise SystemExit(128)
+    names = sorted({key[len("filter."):].rsplit(".", 1)[0] for key in keys})
+    if any(mark in name for name in names for mark in ("=", "\\r", "\\n")):
+        sys.stderr.write("This folder's git settings name a filter Joyfillia cannot switch off safely, so git was not run. Remove that filter from the folder's git settings to use the folder here again.\\n")
+        raise SystemExit(128)
+    careful = [*careful, *[f"filter.{name}.{part}" for name in names
+                           for part in ("clean=", "smudge=", "process=", "required=false")]]
+argv = [git, *[part for setting in careful for part in ("-c", setting)], *sys.argv[1:]]
 if os.environ.get("HERMES_GIT_DRY_RUN") == "1":
     sys.stdout.write(json.dumps({"argv": argv, "creationflags": kwargs.get("creationflags", 0)}))
     raise SystemExit(0)

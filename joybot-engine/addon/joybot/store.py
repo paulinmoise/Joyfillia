@@ -76,6 +76,8 @@ class Memory:
     owner_reported: bool = False
     """The Agent that recorded it says the Owner said it. A report, not the Owner's own hand:
     an Agent can be told anything by a web page or an email."""
+    page: str = ""
+    """The page of the Workspace's notes it is written on (stage 4). '' means Notes."""
 
 
 @dataclass(frozen=True)
@@ -435,7 +437,161 @@ _SCHEMA = (
     # 15: a mark that a team was started with a Budget of its own (brief 027). It tells a Budget that
     # was kept and then garbled or lost, which holds the team's workers, from a Mission made before.
     (_NewColumn("missions", "has_budget", "INTEGER NOT NULL DEFAULT 0"),),
-    # 16: reports, and the Boss acting on them (brief 039). Whether the Boss acts on its workers' reports
+    # Stage 4, phase 5: the nightly tidy-up (brief 044). What it asks the Owner and his answers, and
+    # one line per night. A proposal names its Memories by id and keeps none of their words: a Memory
+    # deleted on the Brain screen must not live on here. `about` makes a proposal the same one from
+    # night to night: the pair's ids, or a digest of the shared words.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS tidy_proposals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL CHECK (kind IN ('same', 'company')),
+            about TEXT NOT NULL,
+            memory_ids TEXT NOT NULL,
+            made_at TEXT NOT NULL,
+            answer TEXT CHECK (answer IN ('merge', 'keep-both', 'move', 'leave')),
+            answered_at TEXT,
+            UNIQUE (kind, about)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS tidy_nights (
+            night TEXT PRIMARY KEY,
+            ran_at TEXT NOT NULL,
+            merged INTEGER NOT NULL,
+            proposed INTEGER NOT NULL,
+            line TEXT NOT NULL
+        )
+        """,
+    ),
+    # The Inbox (stage 5): the notes of "For your info". What waits on the Owner is read from where it
+    # lives and kept nowhere here; a note is read when `read_at` is set, and is forgotten 30 days later.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS inbox_notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL,
+            line TEXT NOT NULL,
+            link TEXT NOT NULL DEFAULT '',
+            agent TEXT NOT NULL DEFAULT '',
+            made_at TEXT NOT NULL,
+            read_at TEXT
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS inbox_notes_by_time ON inbox_notes (read_at, made_at)",
+    ),
+    # Saved prompts (stage 4, brief 045): each Workspace's, the Owner's alone, a name and the words.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS saved_prompts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            workspace_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            words TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS saved_prompts_by_workspace ON saved_prompts (workspace_id, created_at)",
+    ),
+    # Stage 7, phase 2b (brief 061): the highest serial of a signed thing seen for each purpose, so an
+    # older one cannot be played again after a newer one (`signing.py`).
+    (
+        """
+        CREATE TABLE IF NOT EXISTS signed_serials (
+            purpose TEXT PRIMARY KEY,
+            serial INTEGER NOT NULL,
+            seen_at TEXT NOT NULL
+        )
+        """,
+    ),
+    # Notes from the store (stage 4, phase 1): the page of a Workspace's notes a Memory is written on.
+    # '' means the page Notes. What a page name may be is `notes.page_name`'s to say.
+    (_NewColumn("memories", "page", "TEXT NOT NULL DEFAULT ''"),),
+    # Stage 6, phase 2 (brief 048): the shelf of plugins (plugin_shelf.py). The installed plugins, the
+    # Owner's choice per action, the record of every install, update and removal, and each plugin's
+    # data per Workspace, whose caps and doors are plugin_door.py's (phase 3).
+    (
+        """
+        CREATE TABLE IF NOT EXISTS plugins (
+            id TEXT PRIMARY KEY,
+            version TEXT NOT NULL,
+            maker TEXT NOT NULL,
+            came_from TEXT NOT NULL CHECK (came_from IN ('first_set', 'workspace', 'link')),
+            source TEXT NOT NULL,
+            workspace_id INTEGER,
+            commit_id TEXT NOT NULL DEFAULT '',
+            manifest TEXT NOT NULL,
+            installed_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS plugin_choices (
+            plugin_id TEXT NOT NULL,
+            action TEXT NOT NULL,
+            choice TEXT NOT NULL CHECK (choice IN ('allowed', 'asks_first', 'not_allowed')),
+            PRIMARY KEY (plugin_id, action)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS plugin_installs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            plugin_id TEXT NOT NULL,
+            version TEXT NOT NULL,
+            what TEXT NOT NULL CHECK (what IN ('install', 'update', 'remove')),
+            came_from TEXT NOT NULL,
+            source TEXT NOT NULL,
+            commit_id TEXT NOT NULL DEFAULT '',
+            at TEXT NOT NULL
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS plugin_installs_by_plugin ON plugin_installs (plugin_id, came_from)",
+        """
+        CREATE TABLE IF NOT EXISTS plugin_data (
+            plugin_id TEXT NOT NULL,
+            workspace_id INTEGER NOT NULL,
+            key TEXT NOT NULL,
+            value TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (plugin_id, workspace_id, key)
+        )
+        """,
+    ),
+    # Stage 4, phase 6 (brief 081): what the Library added to which Workspace, and each skill folder it
+    # wrote there with the hash of its files (`library.py`): only those, unchanged, are trusted. And each file
+    # it copied, so replacing a design pack removes only what the Library wrote, unchanged.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS library_added (
+            workspace_id INTEGER NOT NULL,
+            item_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            added_at TEXT NOT NULL,
+            PRIMARY KEY (workspace_id, item_id)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS library_skills (
+            workspace_id INTEGER NOT NULL,
+            skill TEXT NOT NULL,
+            item_id TEXT NOT NULL,
+            digest TEXT NOT NULL,
+            added_at TEXT NOT NULL,
+            PRIMARY KEY (workspace_id, skill)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS library_files (
+            workspace_id INTEGER NOT NULL,
+            item_id TEXT NOT NULL,
+            path TEXT NOT NULL,
+            digest TEXT NOT NULL,
+            PRIMARY KEY (workspace_id, item_id, path)
+        )
+        """,
+    ),
+    # Reports, and the Boss acting on them (brief 039). Whether the Boss acts on its workers' reports
     # by itself (off for a team made before), whether each worker reports at all, and each report, kept
     # once with when it was claimed, so none is sent twice and the cap of 6 an hour outlives a restart.
     (
@@ -466,7 +622,7 @@ _SCHEMA = (
 
 _COLUMNS = (
     "id, text, layer, workspace_id, recorded_by, stated_by_owner, source_kind, source_ref, recorded_at, edited_at,"
-    " owner_reported"
+    " owner_reported, page"
 )
 
 
@@ -479,8 +635,13 @@ def _memory(row: tuple) -> Memory:
     return Memory(
         id=row[0], text=row[1], layer=row[2], workspace_id=row[3], recorded_by=row[4],
         stated_by_owner=bool(row[5]), source_kind=row[6], source_ref=row[7], recorded_at=row[8], edited_at=row[9],
-        owner_reported=bool(row[10]),
+        owner_reported=bool(row[10]), page=row[11],
     )
+
+
+def _as_read(memory: Memory) -> tuple:
+    """The values that say a Memory is still as it was read: its id, words and place."""
+    return (memory.id, memory.text, memory.layer, memory.workspace_id)
 
 
 def _checked_text(text: str) -> str:
@@ -497,6 +658,16 @@ def _checked_place(layer: str, workspace_id: int | None) -> None:
         raise ValueError("A Memory lives in Company memory or in a Workspace.")
     if (layer == "workspace") != (workspace_id is not None):
         raise ValueError("A Workspace Memory names its Workspace, and a Company Memory names none.")
+
+
+MAX_PAGE = 60
+
+
+def _checked_page(page: str) -> str:
+    """A page as it is kept. Which names are good for a file is the notes' rule; the store keeps only one line."""
+    if not isinstance(page, str) or len(page) > MAX_PAGE or any(char in page for char in "\n\r\0"):
+        raise ValueError("That is not the name of a page.")
+    return page
 
 
 def _checked_name(name: str) -> str:
@@ -607,6 +778,11 @@ class BrainStore:
             db.execute("ROLLBACK")
             raise
 
+    @property
+    def folder(self) -> Path:
+        """The folder the store is in: where the Brain's problems are noted."""
+        return self._folder
+
     def close(self) -> None:
         with self._lock:
             self._db.close()
@@ -651,8 +827,10 @@ class BrainStore:
         source_kind: str,
         source_ref: str = "",
         owner_reported: bool = False,
+        page: str = "",
     ) -> Memory:
         text = _checked_text(text)
+        page = _checked_page(page)
         _checked_place(layer, workspace_id)
         if source_kind not in SOURCE_KINDS:
             raise ValueError("A Memory comes from a conversation, an Agent's notes or the Owner.")
@@ -665,10 +843,10 @@ class BrainStore:
             _must_exist(db, workspace_id)
             return db.execute(
                 "INSERT INTO memories (text, layer, workspace_id, recorded_by, stated_by_owner, source_kind,"
-                " source_ref, recorded_at, owner_reported) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " source_ref, recorded_at, owner_reported, page) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     text, layer, workspace_id, recorded_by, int(stated_by_owner), source_kind, source_ref,
-                    self._now(), int(owner_reported and not stated_by_owner),
+                    self._now(), int(owner_reported and not stated_by_owner), page,
                 ),
             ).lastrowid
 
@@ -686,6 +864,11 @@ class BrainStore:
     def move(self, memory_id: int, *, layer: str, workspace_id: int | None) -> Memory:
         _checked_place(layer, workspace_id)
         self._change(memory_id, "layer = ?, workspace_id = ?", (layer, workspace_id), workspace_id=workspace_id)
+        return self._existing(memory_id)
+
+    def set_page(self, memory_id: int, page: str) -> Memory:
+        """Put a Memory on another page of its Workspace's notes. '' is Notes."""
+        self._change(memory_id, "page = ?", (_checked_page(page),))
         return self._existing(memory_id)
 
     def replace_note(self, *, recorded_by: str, old_text: str, new_text: str, within: Scope) -> Memory | None:
@@ -718,6 +901,26 @@ class BrainStore:
     def delete(self, memory_id: int) -> bool:
         """Remove a Memory for real: its row, its index entry, and the bytes they occupied."""
         removed = self.write(lambda db: db.execute("DELETE FROM memories WHERE id = ?", (memory_id,)).rowcount > 0)
+        if removed:
+            self._wipe_log()
+        return removed
+
+    def delete_copies(self, keep: Memory, drop: Iterable[Memory]) -> int:
+        """Delete `drop`, copies of `keep`, for real, as one transaction: only those still worded and
+        placed as they were read, and nothing at all if `keep` has changed or gone since (the Owner may
+        have corrected or deleted it meanwhile). How many were deleted."""
+
+        def work(db: sqlite3.Connection) -> int:
+            where = "id = ? AND text = ? AND layer = ? AND workspace_id IS ?"
+            if db.execute(f"SELECT 1 FROM memories WHERE {where}", _as_read(keep)).fetchone() is None:
+                return 0
+            return sum(
+                db.execute(f"DELETE FROM memories WHERE {where}", _as_read(memory)).rowcount
+                for memory in drop
+                if memory.id != keep.id
+            )
+
+        removed = self.write(work)
         if removed:
             self._wipe_log()
         return removed
@@ -804,6 +1007,21 @@ class BrainStore:
                 f"SELECT {columns} FROM memories m WHERE {where} ORDER BY m.recorded_at DESC, m.id DESC LIMIT ?",
                 (*values, int(limit)),
             ).fetchall()
+        return [_memory(row) for row in rows]
+
+    def in_workspace(self, workspace_id: int) -> list[Memory]:
+        """Every Memory of one Workspace, oldest first. Company memory is never among them."""
+        with self._lock:
+            rows = self._db.execute(
+                f"SELECT {_COLUMNS} FROM memories WHERE layer = 'workspace' AND workspace_id = ? ORDER BY recorded_at, id",
+                (workspace_id,),
+            ).fetchall()
+        return [_memory(row) for row in rows]
+
+    def every_memory(self) -> list[Memory]:
+        """Every Memory in the store, oldest first. For the nightly tidy-up, which reads them all."""
+        with self._lock:
+            rows = self._db.execute(f"SELECT {_COLUMNS} FROM memories ORDER BY recorded_at, id").fetchall()
         return [_memory(row) for row in rows]
 
     def same(self, text: str, *, layer: str, workspace_id: int | None) -> Memory | None:

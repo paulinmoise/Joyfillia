@@ -15,8 +15,15 @@ const DEV_SERVER = 'http://127.0.0.1:5174'
 /** The ordinary `pnpm run dev` / `hgui` run. */
 const devRun = { env: {}, isPackaged: false, devServer: DEV_SERVER }
 
-test('a dev-server run opens the default port with no opt-in', () => {
-  assert.deepEqual(resolveDevCdpPort(devRun), { port: DEFAULT_PORT, reason: null })
+// JOYBOT: off by default, on only when asked for (review 032 of brief 031).
+test('a dev-server run keeps the port closed unless asked for', () => {
+  assert.deepEqual(resolveDevCdpPort(devRun), { port: null, reason: 'not-asked' })
+})
+
+test('a dev-server run opens the port it is asked for', () => {
+  const decision = resolveDevCdpPort({ ...devRun, env: { HERMES_DESKTOP_CDP_PORT: String(DEFAULT_PORT) } })
+
+  assert.deepEqual(decision, { port: DEFAULT_PORT, reason: null })
 })
 
 test('a packaged build never opens the port, however loudly the env asks', () => {

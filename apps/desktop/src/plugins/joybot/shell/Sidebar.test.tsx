@@ -45,6 +45,14 @@ const books = vi.hoisted(() => ({
   }))
 }))
 
+const inbox = vi.hoisted(() => ({
+  useInbox: vi.fn((): { inbox: null | { needsYou: { count: number; items: unknown[] } }; unreachable: boolean; refresh: () => void } => ({
+    inbox: null,
+    unreachable: false,
+    refresh: () => {}
+  }))
+}))
+
 const staffNames = vi.hoisted(() => ({
   useCompany: vi.fn((): null | { name: string; owner: string; ownerEmail: string } => null)
 }))
@@ -62,6 +70,7 @@ vi.mock('../hiring/HireDialog', () => ({
 }))
 vi.mock('../brain/useBrain', () => brain)
 vi.mock('../books/useBooks', () => ({ useApprovals: books.useApprovals, useSpend: books.useSpend }))
+vi.mock('../books/inbox', () => ({ useInbox: inbox.useInbox }))
 vi.mock('../staff/useCompany', () => staffNames)
 vi.mock('../screens/NewWorkspaceDialog', () => ({
   NewWorkspaceDialog: ({
@@ -231,6 +240,7 @@ beforeEach(() => {
   books.useSpend.mockReturnValue({ spend: null, unreachable: false, refresh: () => {} })
   setup.useSetupDone.mockReturnValue(true)
   books.useApprovals.mockReturnValue({ waiting: [], decided: [], known: true, unreachable: false, refresh: () => {} })
+  inbox.useInbox.mockReturnValue({ inbox: null, unreachable: false, refresh: () => {} })
 })
 
 afterEach(() => {
@@ -276,7 +286,7 @@ describe('JoySidebar', () => {
     expect(screen.getByText('Teta')).toBeTruthy()
     expect(screen.queryByText('Mutoni')).toBeNull()
     // Approvals are the Company's: the row belongs to Home.
-    expect(screen.queryByRole('button', { name: /^Approvals/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Inbox/ })).toBeNull()
     // Choosing a Workspace changes the list, not the page that is open.
     expect(hermes.goTo).not.toHaveBeenCalled()
 
@@ -1038,9 +1048,9 @@ describe('JoySidebar', () => {
 
   it('shows how many Approvals wait, and no number at zero', () => {
     const view = render(<JoySidebar />)
-    const link = () => screen.getByRole('button', { name: /^Approvals/ })
+    const link = () => screen.getByRole('button', { name: /^Inbox/ })
 
-    expect(link().textContent).toBe('Approvals')
+    expect(link().textContent).toBe('Inbox')
 
     books.useApprovals.mockReturnValue({
       waiting: [{ callId: 't1' }, { callId: 't2' }],
@@ -1051,21 +1061,32 @@ describe('JoySidebar', () => {
     })
     view.rerender(<JoySidebar />)
 
-    expect(link().textContent).toBe('Approvals2')
+    expect(link().textContent).toBe('Inbox2')
     expect(screen.getByLabelText('2 waiting for you')).toBeTruthy()
+  })
+
+  it('counts everything in Needs you once the Inbox is known, in the list and on the bar', () => {
+    books.useApprovals.mockReturnValue({ waiting: [{ callId: 't1' }], decided: [], known: true, unreachable: false, refresh: () => {} })
+    inbox.useInbox.mockReturnValue({ inbox: { needsYou: { count: 3, items: [] } }, unreachable: false, refresh: () => {} })
+    render(<JoySidebar />)
+
+    expect(screen.getByRole('button', { name: /^Inbox/, current: false }).textContent).toBe('Inbox3')
+    expect(screen.getByLabelText('3 waiting for you')).toBeTruthy()
+    // The bar is handed the same count (it has its own tests for how it shows it).
+    expect(screen.getByTestId('bar').textContent).toBe('/home none 3')
   })
 
   it('opens Approvals and Settings, and marks the one that is open', () => {
     hermes.useCurrentPath.mockReturnValue('/approvals')
     const view = render(<JoySidebar />)
 
-    expect(screen.getByRole('button', { name: /^Approvals/ }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('button', { name: /^Inbox/ }).getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('button', { name: 'Settings' }).getAttribute('aria-current')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     expect(hermes.goTo).toHaveBeenCalledWith('/joybot-settings')
 
-    fireEvent.click(screen.getByRole('button', { name: /^Approvals/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Inbox/ }))
     expect(hermes.goTo).toHaveBeenCalledWith('/approvals')
 
     hermes.useCurrentPath.mockReturnValue('/joybot-settings')

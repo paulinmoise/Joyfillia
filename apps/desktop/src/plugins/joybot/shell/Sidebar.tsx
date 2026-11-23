@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import { type JoyAgent, placeInWorkspaces, workspaceTint, wornBy } from '../agents'
 import { isHistoryHold } from '../books/api'
+import { useInbox } from '../books/inbox'
 import { dollars, spentLabel } from '../books/model'
 import { useApprovalReminders } from '../books/reminders'
 import { useApprovals, useSpend } from '../books/useBooks'
@@ -49,13 +50,13 @@ import { AlertBadge, CountBadge, SectionLabel, StatusDot } from '../ui/component
 import { Button } from '../ui/components/Button'
 import { Glass } from '../ui/components/Glass'
 import {
-  IconApprovals,
   IconBrain,
   IconChevronDown,
   IconFile,
   IconFolder,
   IconGrid,
   IconHome,
+  IconInbox,
   IconPencil,
   IconPlus,
   IconSettings,
@@ -97,6 +98,10 @@ export default function JoySidebar() {
   const conversationId = useOpenConversationId()
   const teams = useTeams()
   const requests = useApprovals().waiting
+  // Everything in Needs you, once the Inbox is known; until then, the requests that wait. The same
+  // Agents as the Inbox page asks about, so both share one answer from the engine.
+  const { inbox } = useInbox(agents.filter(agent => agent.state === 'needs-owner').map(agent => agent.id))
+  const needing = inbox ? inbox.needsYou.count : requests.length
   const workspaces = useAllWorkspaces()
   // 'new' while a Workspace is being made; a Workspace while it is being given its folder.
   const [making, setMaking] = useState<'new' | null | Workspace>(null)
@@ -427,7 +432,7 @@ export default function JoySidebar() {
       }
     })),
     { id: 'home', kind: 'goto', icon: <IconHome size={17} />, label: text.quick.home, hint: text.quick.homeHint(requests.length), run: () => goTo(HOME) },
-    { id: 'approvals', kind: 'goto', icon: <IconApprovals size={17} />, label: text.quick.approvals, run: () => goTo(APPROVALS) },
+    { id: 'approvals', kind: 'goto', icon: <IconInbox size={17} />, label: text.quick.approvals, run: () => goTo(APPROVALS) },
     { id: 'brain', kind: 'goto', icon: <IconBrain size={17} />, label: text.quick.brain, run: () => goTo(BRAIN) },
     { id: 'settings', kind: 'goto', icon: <IconSettings size={17} />, label: text.quick.settings, run: () => goTo(SETTINGS) },
     {
@@ -531,13 +536,13 @@ export default function JoySidebar() {
             <NavItem active={path === HOME} icon={<IconHome size={16} />} label={text.nav.home} onClick={() => goTo(HOME)} />
             <NavItem
               active={path === APPROVALS}
-              icon={<IconApprovals size={16} />}
+              icon={<IconInbox size={16} />}
               label={text.nav.approvals}
               onClick={() => goTo(APPROVALS)}
               trailing={
-                requests.length > 0 && (
-                  <span aria-label={text.nav.waiting(requests.length)} role="img">
-                    <CountBadge size={22}>{requests.length}</CountBadge>
+                needing > 0 && (
+                  <span aria-label={text.nav.waiting(needing)} role="img">
+                    <CountBadge size={22}>{needing}</CountBadge>
                   </span>
                 )
               }
@@ -585,7 +590,7 @@ export default function JoySidebar() {
         path={path}
         session={session}
         tools={tools}
-        waiting={requests.length}
+        waiting={needing}
       />
       {conversing && tool && speaking && (
         <ToolPanel

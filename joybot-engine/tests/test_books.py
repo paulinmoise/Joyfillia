@@ -255,8 +255,10 @@ def test_a_store_from_plan_2_gains_the_books_and_keeps_its_memories(root, monkey
     with monkeypatch.context() as earlier:
         earlier.setattr(store_part, "_SCHEMA", store_part._SCHEMA[:3])
         old = store_part.BrainStore(folder)
-        old.record(text="Reports are one page", layer="company", workspace_id=None, recorded_by="owner",
-                   stated_by_owner=True, source_kind="owner")
+        old._db.execute(
+            "INSERT INTO memories (text, layer, workspace_id, recorded_by, stated_by_owner, source_kind, recorded_at)"
+            " VALUES ('Reports are one page', 'company', NULL, 'owner', 1, 'owner', '2026-11-01T00:00:00Z')"
+        )
         assert old._db.execute("PRAGMA user_version").fetchone()[0] == 3
         old.close()
 

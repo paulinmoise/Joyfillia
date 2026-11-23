@@ -7,6 +7,9 @@ import { startOfToday } from '../brain/model'
 import { AgentFace } from '../face'
 import { historyApi } from '../history'
 import { t } from '../i18n'
+import { openGetPro } from '../licence/getPro'
+import { limitSentence } from '../licence/model'
+import { refusalBefore } from '../licence/useLicence'
 import { saidWhy } from '../missions/api'
 import { plansApi, type ThinksOn } from '../plans/api'
 import { teamApi } from '../team/api'
@@ -93,6 +96,8 @@ export function SplitDialog({
   const [adding, setAdding] = useState(false)
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState<null | string>(null)
+  // Free's own sentence when it has no room for this many workers.
+  const [limit, setLimit] = useState<null | string>(null)
   const [budget, setBudget] = useState<number>(DEFAULT_MISSION_BUDGET)
   // "<Boss> acts on reports by itself", on as drawn (brief 039).
   const [acts, setActs] = useState(true)
@@ -137,9 +142,20 @@ export function SplitDialog({
     }
 
     setError(null)
+    setLimit(null)
     setStarting(true)
 
     try {
+      // Free's limit on a team's workers: asked before anything is written, so a refusal leaves nothing changed.
+      const full = await refusalBefore('workers', { workers: rows.length })
+
+      if (full) {
+        setLimit(full)
+        setStarting(false)
+
+        return
+      }
+
       // How an Agent thinks is its own setting: only what the Owner changed here is written.
       for (const row of rows) {
         if (row.on && kept[row.agent] && row.on !== kept[row.agent]) {
@@ -161,7 +177,11 @@ export function SplitDialog({
 
       onStarted(started.missionId)
     } catch (failed) {
-      setError(saidWhy(failed) ?? text.failed)
+      // The add-on's own door says the same when the check could not be had.
+      const full = limitSentence(failed)
+
+      setLimit(full)
+      setError(full ? null : (saidWhy(failed) ?? text.failed))
       setStarting(false)
     }
   }
@@ -315,6 +335,14 @@ export function SplitDialog({
       {error && (
         <p className="text-small font-semibold text-stop-ink" role="alert">
           {error}
+        </p>
+      )}
+      {limit && (
+        <p className="flex items-baseline gap-3 text-small font-semibold text-ink" role="alert">
+          {limit}
+          <button className="shrink-0 font-bold underline decoration-1" onClick={() => openGetPro(limit)} type="button">
+            {t.licence.getPro}
+          </button>
         </p>
       )}
 

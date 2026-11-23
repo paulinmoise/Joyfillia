@@ -72,6 +72,16 @@ export function IconApprovals(props: IconProps) {
   )
 }
 
+/** A tray: the Inbox. */
+export function IconInbox(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4 13l2.4-7.2A2.6 2.6 0 0 1 8.9 4h6.2a2.6 2.6 0 0 1 2.5 1.8L20 13v4.4a2.6 2.6 0 0 1-2.6 2.6H6.6A2.6 2.6 0 0 1 4 17.4V13z" />
+      <path d="M4 13h4.4l1.2 2.4h4.8l1.2-2.4H20" />
+    </Svg>
+  )
+}
+
 export function IconBrain(props: IconProps) {
   return (
     <Svg defaultStroke={1.9} {...props}>
