@@ -75,7 +75,25 @@ The plan's phase as written: owner module, files and check unchanged. Where it i
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Done.** Code commit `33245befe5` on `room/059-stage-4-the-guard-around-notes-and-s-jkze`; approach `344429efd9`. Files: `folder.py`, `guard.py` (+8 lines), `VERSION` 66 → 67, new `tests/test_folder_notes.py`, `tests/test_guard_notes.py`. `outside.py` was not needed: the card's words live beside the history's, in `folder.Outside`.
+
+**Today's problem: solved.** An Agent's `write_file`, `patch` or command that changes the notes folder is refused with words naming `brain_remember`, and is not put on Approvals (ruling 8). A change in `.agents/skills`, `.hermes/skills`, or `.agents`/`.hermes` themselves (any depth) raises an Approval card headed "An Agent wants to change the skills of this folder"; where nobody can be asked it is refused. Reading is free. A worker is held the same way in its copy, and is refused the Workspace's own notes too. The Owner's file doors are not held (tested). A refusal wins over a card for the same command.
+
+**Next change: easier.** The interface for phases 1, 3 and 6 is in `folder.py`: `notes_folder(folder) -> str` (where the notes go: `brain`, or `Brain notes` beside an unmarked `brain`), `in_notes(path, folder)`, `in_skills(path, folder)`, constants `NOTES`, `NOTES_BESIDE`, `NOTES_MARK`, `SKILLS`, `SKILLS_HEADLINE`, and `Outside.notes` / `Outside.skills`. Phase 1's writer should call `notes_folder` and not decide the name again. The guard only reads `Outside.notes`; brief 031 and 058's merge with `guard.py` meets 3 small hunks.
+
+**Checks run (this session, Linux):**
+- Plan check `pytest joybot-engine/tests -q -k "folder or guard"`: `9 failed, 820 passed, 4 skipped`; main in the same place: `8 failed, 686 passed`. All 9 failures are on main too, or flip from run to run on main (below).
+- New files alone: `135 passed, 2 skipped in 2.40s`.
+- Whole suite: mine `15 failed, 2630 passed, 45 skipped in 173.51s`; `origin/main` `13 failed, 2497 passed, 43 skipped in 166.56s`. Failures that differ are all in `test_history_copies.py` and `test_team_api.py` (git merges, which touch neither rule). The 7 "only on mine" run alone: `4 failed, 3 passed` on mine and `3 failed, 4 passed` on main: flaky, not mine. Failing on both: `test_f11_*` long paths, `test_plan_board_path`, `test_team_hold` link tests (Linux).
+- `git diff --stat v0.23.1 -- agent gateway … "*.py"`: printed nothing. `ruff check` on the four files: all passed.
+
+**Choices the plan left open** (in "Approach"): an unmarked `brain` is the Owner's own; while none exists `brain` is held. `cd brain` and `workdir: brain` are refused (as `cd .git` is held), so a command must read notes with `read_file`. A bare `*` is not aimed at the notes (an existing test keeps `rm -rf *` free); `b*` is. A NUL path stays the history rule's (asked), as an existing test requires.
+
+**Not done (Windows only, skip here with a reason):** `test_windows_a_real_junction_and_short_name_into_the_skills_are_asked_about`, `test_windows_a_real_brain_folder_named_in_capitals_is_the_notes`. The link tests run here with symbolic links. The real-app check (an Agent refused a note in words; a skill raising a card on Approvals) is not run: no app here.
+
+**Limits, as for `.git`:** a tripwire on what a call names, not a wall. A program the Agent writes and runs, or `git clean -X` (removes ignored files, the notes among them), is not seen; the store stays the record and phase 1 writes the notes again.
+
+**Surprising:** nothing found in files that read as an instruction.
 
 ## Verification
 
