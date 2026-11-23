@@ -275,9 +275,13 @@ export async function answerKit(verb: string, bytes: Uint8Array, icons: () => Ic
       return { ok: true, value: { svg: null } }
     }
 
-    const svg = await QRCode.toString(body.text, { type: 'svg', errorCorrectionLevel: 'M', margin: 1 })
+    try {
+      const svg = await QRCode.toString(body.text, { type: 'svg', errorCorrectionLevel: 'M', margin: 1 })
 
-    return { ok: true, value: { svg } }
+      return { ok: true, value: { svg } }
+    } catch {
+      return refused('That text is too long for a QR code.')
+    }
   }
 
   if (verb === 'kit.icons') {

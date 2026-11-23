@@ -100,6 +100,11 @@ describe('kit.qr', () => {
     expect(svg).not.toMatch(/<script|on[a-z]+=/i)
   })
 
+  it('refuses in words a text too large for any QR code', async () => {
+    const answer = await answerKit('kit.qr', bytes({ text: '\u9f8d'.repeat(1000) }))
+    expect(answer).toEqual({ ok: false, error: 'That text is too long for a QR code.' })
+  })
+
   it('draws nothing for an empty text', async () => {
     expect(await answerKit('kit.qr', bytes({ text: '' }))).toEqual({ ok: true, value: { svg: null } })
     expect(await answerKit('kit.qr', bytes({ text: '   ' }))).toEqual({ ok: true, value: { svg: null } })
