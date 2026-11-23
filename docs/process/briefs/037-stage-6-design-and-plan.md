@@ -76,7 +76,27 @@ Any code, test or config. The engine's folders. The ledger, the board, progress,
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Done, documents only. Commit `32268232fec`** on `room/037-stage-6-design-and-plan-opus-high-g4nm`, base `b4ef9536a66`.
+
+- **Built:** `docs/engineering/stage-6-ground.md` (83 lines), `docs/plan/stage-6-design.md` (290), `docs/plan/stage-6-plan.md` (272).
+- **The main finding:** the engine app's own plugins are not a box. Its loader says they run "with FULL app authority" (`runtime-loader.ts:21-35`), and a standalone one in `<data folder>\desktop-plugins` starts switched on (`:538-541`). So the design builds Joyfillia's own box: a `<webview>` on a session of its own per plugin and Workspace, with the network wall at the session, and one door whose caller is read from the session. Cost: one new main-process file plus **two marked lines in `main.ts`** (starting it, and the privileged-scheme list at `:1804`). That is inside the stop rule, so I did not stop.
+- **Rejected:** a sandboxed frame in the window. The window has no content policy, and a frame's own navigation and WebRTC are not walled from the page.
+- **Found:** the engine already has pinned comments, each with a picture of its spot, sent to the message box unsent (`lib/preview-annotate/flush.ts:18-40`). Joyfillia hides that button (`ui/shell.css:88-95`). Preview sizes exist; a board of all tabs does not.
+- **Screens:** 4 need a drawing (install sheet, New plugin, preview board, comments), each described so it can be drawn without asking. Everything else follows a built screen.
+- **Choices for the Owner:** 16 ledger-ready lines. **Needs the Owner:** one yes, offered and not decided (start the engine app's disk-door plugins switched off; one more marked line). No new dependency: `qrcode` 1.5.4 and `@tabler/icons` 3.49.0 are already installed and MIT as published. Their licences were not read from installed files: this worktree has no `node_modules`. `lucide-react` is ISC, so it is not used.
+- **Plan:** phases D and 1 to 12. Day one: D (drawings), 1 (the box), 2 (the shelf), with no shared file. The first set is nine one-worker briefs after 1 to 3. 8b (own account) waits on stage 5's Vault.
+
+**Done when, as run:**
+1. `git diff --stat origin/main` → 5 files: my 3, plus `ledger.md` and `board.md`. Those two come from `origin/main` moving on after my base (`f31a5ae6dcb`, `fb803a29b7c`), not from me. `git diff --stat origin/main...HEAD` → `3 files changed, 645 insertions(+)`, only my three. The brief is the second commit.
+2. All 7 "(6)" rows (`features.md:59,60,121-125`) are paragraphs 1-11 of "What stage 6 builds"; the store and sharing go under "What is not in stage 6".
+3. A grep of the plan's tables → 13 phases, each with all 7 fields: Owner, Files, Check, Tier, Model, Review, Waits on.
+4. Engine check → printed nothing.
+
+Fast loop: not run. No code changed, and the brief says documents only.
+
+**Two questions:** today's problem is solved: stage 6 has a design and a plan. The next change gets easier: the box, the manifest and the one door are decided once, for the first set, an Agent's build, a link and stage 7's store.
+
+**Surprising:** phase 1 has to measure WebRTC on the real app, because the session's wall does not see it. No instruction was found in any file read.
 
 ## Verification
 
