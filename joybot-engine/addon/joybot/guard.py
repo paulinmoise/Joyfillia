@@ -21,6 +21,7 @@ from . import folder as folder_rules
 from . import handoff as handoff_rules
 from . import history_watch
 from . import plan as plan_rules
+from . import session_copies
 from . import teams
 from . import versions as version_rules
 from . import worker_wall
@@ -457,7 +458,10 @@ def before_turn(**kwargs: Any) -> dict | None:
             # used up does not stop it. The day's limit of runs does.
             stopped = _plan_run(agent, task, kwargs, books)
             _note_held_back(task, books, held=stopped is not None)
-            return {"action": "block", "message": stopped} if stopped else None
+            if stopped:
+                return {"action": "block", "message": stopped}
+            on_a_copy = _on_a_copy_note(kwargs, books)
+            return {"context": on_a_copy} if on_a_copy else None
         found = _reached_now(agent, books, _now())
         _note_held_back(task, books, held=found is not None)
         if found:
@@ -466,6 +470,9 @@ def before_turn(**kwargs: Any) -> dict | None:
         ask_again = _ask_again_note(agent, str(kwargs.get("session_id") or ""), books)
         if ask_again:
             notes.append(ask_again)
+        on_a_copy = _on_a_copy_note(kwargs, books)
+        if on_a_copy:
+            notes.append(on_a_copy)
     return {"context": "\n".join(notes)} if notes else None
 
 
@@ -712,6 +719,9 @@ def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> folder_ru
         if not workspaces and not worker:
             return None
         task_id = str(kwargs.get("task_id") or "")
+        if held is None and not _task():
+            # A Session on its own copy is held to it, by the copy it is bound to (brief 040).
+            held = session_copies.held_copy(books, _session_of(kwargs), folder_rules.hermes_base(task_id), workspaces)
         return folder_rules.outside(
             tool_name, args, base=folder_rules.hermes_base(task_id),
             resolve=folder_rules.hermes_resolve(task_id), workspaces=workspaces, held=held,
@@ -1051,7 +1061,7 @@ def _wall_before(books: Books | None, kwargs: dict[str, Any]) -> bool:
     if books is None:
         return True
     try:
-        own = teams.worker_copy(books.store, _task())
+        own = teams.worker_copy(books.store, _task()) or _session_copy(books, kwargs)
         if not own:
             return True
         key = _wall_key(kwargs)
@@ -1069,6 +1079,34 @@ def _wall_before(books: Books | None, kwargs: dict[str, Any]) -> bool:
     except Exception as error:
         _note(WALL_FAILED, error)
     return False
+
+
+def _session_of(kwargs: dict[str, Any]) -> str:
+    return str(kwargs.get("session_id") or "").strip()
+
+
+def _session_copy(books: Books, kwargs: dict[str, Any]) -> str | None:
+    """The copy a Session with no Task is held to (brief 040), or None."""
+    if _task():
+        return None
+    workspaces = [(workspace.name, workspace.folder) for workspace in books.store.workspaces() if workspace.folder]
+    if not workspaces:
+        return None
+    return session_copies.held_copy(
+        books, _session_of(kwargs), folder_rules.hermes_base(str(kwargs.get("task_id") or "")), workspaces,
+    )
+
+
+def _on_a_copy_note(kwargs: dict[str, Any], books: Books | None) -> str | None:
+    """What a Session on its own copy is told at each turn, or None. Never stops the turn."""
+    if books is None:
+        return None
+    try:
+        copy = _session_copy(books, kwargs)
+    except Exception as error:
+        _note("read which copy a Session works on", error)
+        return None
+    return session_copies.note(copy) if copy else None
 
 
 def _wall_forget(kwargs: dict[str, Any]) -> None:

@@ -1,0 +1,265 @@
+"""A Session on its own copy of the Workspace's folder (brief 040).
+
+The Session is a second caller of the copies of a team's workers (`history_copies`): the same copy, the
+same merge and clash, the same "Throw it away" with the Owner's yes. What is the Session's own: its
+copy's name is made by the add-on (`session-<8 hex>`), and merging or throwing away is refused while
+its Agent has a call running in the copy.
+
+Against real git, on temporary folders, with git's settings for the whole computer pointed at a
+temporary file, so the real ones are never read or changed.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+from conftest import part
+
+history = part("history")
+copies = part("history_copies")
+sessions = part("session_copies")
+wall = part("worker_wall")
+books_part = part("books")
+BrainStore = part("store").BrainStore
+
+
+def git(folder, *args) -> str:
+    return subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, timeout=30, check=True).stdout
+
+
+@pytest.fixture(autouse=True)
+def own_git_settings(tmp_path, monkeypatch):
+    settings = tmp_path / "global.gitconfig"
+    settings.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(settings))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+
+@pytest.fixture
+def cakes(tmp_path) -> Path:
+    made = tmp_path / "Kigali Cakes"
+    (made / "site").mkdir(parents=True)
+    (made / "site" / "index.html").write_text("<h1>Cakes</h1>\n", encoding="utf-8")
+    (made / "prices.md").write_text("Sponge 10\nCarrot 12\nLemon 14\n", encoding="utf-8")
+    history.ensure_history(str(made))
+    return made
+
+
+@pytest.fixture
+def books(tmp_path):
+    store = BrainStore(tmp_path / "home" / "joybot")
+    try:
+        yield books_part.Books(store)
+    finally:
+        store.close()
+
+
+def everything(folder) -> dict:
+    found = {}
+    for here, folders, files in os.walk(folder):
+        folders[:] = [name for name in folders if name not in (".git", ".worktrees")]
+        for name in files:
+            whole = os.path.join(here, name)
+            with open(whole, "rb") as opened:
+                found[os.path.relpath(whole, folder).replace(os.sep, "/")] = opened.read()
+    return found
+
+
+def made(cakes: Path, books) -> dict:
+    return sessions.make(str(cakes), books=books, look=lambda: None, taken_in=lambda _made: None)
+
+
+# ── making ────────────────────────────────────────────────────────────────────
+
+
+def test_the_add_on_names_the_copy_and_makes_it_inside_the_folder(cakes, books):
+    one = made(cakes, books)
+    assert re.fullmatch(r"session-[0-9a-f]{8}", one["name"])
+    assert Path(one["path"]) == cakes / ".worktrees" / one["name"]
+    assert sessions.is_session_copy(one["name"])
+    assert not sessions.is_session_copy("mission-1-1")
+    assert made(cakes, books)["name"] != one["name"]
+
+
+def test_the_history_check_looks_first_and_takes_in_only_what_the_copy_made(cakes, books):
+    told: list = []
+    one = sessions.make(str(cakes), books=books, look=lambda: told.append("look"), taken_in=lambda made: told.append(made))
+    assert told[0] == "look"
+    assert sorted(told[1]) == sorted([
+        os.path.join(str(cakes), ".git", "worktrees", one["name"]), os.path.join(str(cakes), ".worktrees", one["name"]),
+    ])
+
+
+def test_unsaved_changes_are_saved_first_so_the_copy_starts_from_them(cakes, books):
+    (cakes / "prices.md").write_text("Sponge 11\n", encoding="utf-8")
+    one = made(cakes, books)
+    assert (Path(one["path"]) / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n"
+    assert git(cakes, "log", "-1", "--format=%s").strip() == sessions.SAVED_FIRST
+
+
+def test_a_folder_with_no_history_is_given_one_first(tmp_path, books):
+    bare = tmp_path / "Bare"
+    bare.mkdir()
+    (bare / "a.txt").write_text("a\n", encoding="utf-8")
+    one = made(bare, books)
+    assert one["history_started"] is True
+    assert (Path(one["path"]) / "a.txt").read_text(encoding="utf-8") == "a\n"
+    assert made(bare, books)["history_started"] is False
+
+
+# ── the folder is untouched until merged ─────────────────────────────────────
+
+
+def test_a_change_on_the_copy_leaves_the_folder_byte_for_byte_until_merged(cakes, books):
+    before = everything(cakes)
+    one = made(cakes, books)
+    (Path(one["path"]) / "prices.md").write_text("Sponge 11\nCarrot 12\nLemon 14\n", encoding="utf-8")
+    (Path(one["path"]) / "new.md").write_text("new\n", encoding="utf-8")
+    assert everything(cakes) == before
+    assert git(cakes, "status", "--porcelain") == ""
+
+    answer = sessions.merge(str(cakes), one["name"], "Work of Frank: prices", books=books)
+    assert answer["merged"] is True and answer["removed"] is True
+    assert (cakes / "prices.md").read_text(encoding="utf-8") == "Sponge 11\nCarrot 12\nLemon 14\n"
+    assert (cakes / "new.md").read_text(encoding="utf-8") == "new\n"
+    assert copies.copies(str(cakes))["copies"] == []
+
+
+def test_a_clash_changes_nothing_in_the_folder_and_keeping_the_folders_version_then_merges(cakes, books):
+    one = made(cakes, books)
+    (Path(one["path"]) / "prices.md").write_text("Sponge 11\nCarrot 12\nLemon 14\n", encoding="utf-8")
+    (cakes / "prices.md").write_text("Sponge 9\nCarrot 12\nLemon 14\n", encoding="utf-8")
+    history.save(str(cakes), "The Owner's price")
+    before, status = everything(cakes), git(cakes, "status", "--porcelain")
+
+    answer = sessions.merge(str(cakes), one["name"], "Work of Frank: prices", books=books)
+    assert answer["merged"] is False
+    assert [clash["path"] for clash in answer["clash"]] == ["prices.md"]
+    assert everything(cakes) == before and git(cakes, "status", "--porcelain") == status
+
+    assert sessions.keep_folders(str(cakes), one["name"], ["prices.md"], books=books) == {"kept": ["prices.md"]}
+    assert sessions.merge(str(cakes), one["name"], "Work of Frank: prices", books=books)["merged"] is True
+    assert (cakes / "prices.md").read_text(encoding="utf-8") == "Sponge 9\nCarrot 12\nLemon 14\n"
+
+
+# ── throwing away ─────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("yes", [None, False, "yes", 1, "true"])
+def test_throwing_it_away_without_the_owners_yes_is_refused(cakes, books, yes):
+    one = made(cakes, books)
+    (Path(one["path"]) / "prices.md").write_text("mine\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="yes"):
+        sessions.throw_away(str(cakes), one["name"], yes, books=books)
+    assert (Path(one["path"]) / "prices.md").read_text(encoding="utf-8") == "mine\n"
+
+
+def test_throwing_it_away_with_the_yes_removes_it_with_its_work(cakes, books):
+    one = made(cakes, books)
+    (Path(one["path"]) / "prices.md").write_text("mine\n", encoding="utf-8")
+    before = everything(cakes)
+    assert sessions.throw_away(str(cakes), one["name"], True, books=books) == {"thrown_away": one["name"]}
+    assert not Path(one["path"]).exists()
+    assert everything(cakes) == before
+
+
+# ── never while the Agent works, never a team's copy ─────────────────────────
+
+
+def test_merge_keep_and_throw_away_are_refused_while_a_call_runs_in_the_copy(cakes, books):
+    one = made(cakes, books)
+    (Path(one["path"]) / "prices.md").write_text("Sponge 11\n", encoding="utf-8")
+    assert wall.before_call(books, "s1:call-1", str(cakes), one["path"])
+    for refused in (
+        lambda: sessions.merge(str(cakes), one["name"], "line", books=books),
+        lambda: sessions.keep_folders(str(cakes), one["name"], ["prices.md"], books=books),
+        lambda: sessions.throw_away(str(cakes), one["name"], True, books=books),
+    ):
+        with pytest.raises(ValueError, match="still working"):
+            refused()
+    assert Path(one["path"]).exists()
+    wall.after_call(books, "s1:call-1", worker="Frank", agent="frank", tool="terminal", unwatched=False, redact=lambda t: t)
+    assert sessions.merge(str(cakes), one["name"], "line", books=books)["merged"] is True
+
+
+@pytest.mark.parametrize("name", ["mission-1-1", "pricing", "session-", "session-XYZ", "../session-abcd1234", 5, None])
+def test_only_a_sessions_copy_is_reached_here(cakes, books, name):
+    copies.make_copy(str(cakes), "mission-1-1")
+    for refused in (
+        lambda: sessions.merge(str(cakes), name, "line", books=books),
+        lambda: sessions.keep_folders(str(cakes), name, ["prices.md"], books=books),
+        lambda: sessions.throw_away(str(cakes), name, True, books=books),
+    ):
+        with pytest.raises(ValueError, match="Session"):
+            refused()
+    assert [one["name"] for one in copies.copies(str(cakes))["copies"]] == ["mission-1-1"]
+
+
+def test_an_unmerged_copy_survives_the_add_on_being_loaded_again(cakes, books):
+    one = made(cakes, books)
+    (Path(one["path"]) / "prices.md").write_text("mine\n", encoding="utf-8")
+    history.save(one["path"], "mine")
+    import importlib
+
+    importlib.reload(sessions)
+    assert [(c["name"], c["unmerged"]) for c in copies.copies(str(cakes))["copies"]] == [(one["name"], 1)]
+
+
+# ── the doors ─────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def client(root, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from test_history_copies import load_api
+
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    app = FastAPI()
+    app.include_router(load_api().router, prefix="/api/plugins/joybot")
+    with TestClient(app) as started:
+        started.base_url = str(started.base_url) + "/api/plugins/joybot"
+        yield started
+
+
+def test_the_session_copy_doors_make_merge_and_throw_away(client, cakes):
+    workspace = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(cakes)}).json()["workspace"]
+    ask = {"workspace_id": workspace["id"]}
+
+    one = client.post("/sessions/copies/make", json=ask).json()["copy"]
+    assert sessions.is_session_copy(one["name"]) and Path(one["path"]).is_dir()
+    (Path(one["path"]) / "prices.md").write_text("Sponge 11\n", encoding="utf-8")
+    assert (cakes / "prices.md").read_text(encoding="utf-8") == "Sponge 10\nCarrot 12\nLemon 14\n"
+    merged = client.post("/sessions/copies/merge", json={**ask, "name": one["name"], "line": "Work of Frank"}).json()
+    assert merged["merged"] is True
+    assert (cakes / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n"
+
+    other = client.post("/sessions/copies/make", json=ask).json()["copy"]
+    refused = client.post("/sessions/copies/throw-away", json={**ask, "name": other["name"], "yes": "yes"})
+    assert refused.status_code == 422 and "yes" in refused.json()["detail"]
+    thrown = client.post("/sessions/copies/throw-away", json={**ask, "name": other["name"], "yes": True})
+    assert thrown.json() == {"thrown_away": other["name"]}
+
+
+def test_a_copy_is_made_for_the_new_sessions_folder_only_when_it_is_a_workspaces_folder(client, cakes, tmp_path):
+    client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(cakes)})
+    one = client.post("/sessions/copies/make", json={"folder": str(cakes)}).json()["copy"]
+    assert Path(one["path"]).parent.parent == cakes
+    (cakes / "site").mkdir(exist_ok=True)
+    for wrong in (str(cakes / "site"), str(tmp_path), one["path"], "", 5):
+        assert client.post("/sessions/copies/make", json={"folder": wrong}).status_code == 404, wrong
+
+
+def test_the_session_copy_doors_never_reach_a_teams_copy(client, cakes):
+    workspace = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(cakes)}).json()["workspace"]
+    copies.make_copy(str(cakes), "mission-1-1")
+    ask = {"workspace_id": workspace["id"], "name": "mission-1-1"}
+    for door in ("merge", "keep-folders", "throw-away"):
+        answer = client.post(f"/sessions/copies/{door}", json={**ask, "yes": True, "paths": ["prices.md"]})
+        assert answer.status_code == 422, door
+    assert [one["name"] for one in copies.copies(str(cakes))["copies"]] == ["mission-1-1"]
+    assert client.post("/sessions/copies/make", json={"workspace_id": 999}).status_code == 404
