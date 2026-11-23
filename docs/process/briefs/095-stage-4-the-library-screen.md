@@ -69,7 +69,13 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Built to the plan's phase 7, no departure. Set up: `pnpm install --frozen-lockfile` was run (it rewrites the shared commit hook).
+- **Today / next:** the Library page, its book tile and route now exist. The rule lives in `library/model.ts` (chips, search, sections, what an item adds, plan line); `library/api.ts` owns the wire shapes; the screen holds no rule.
+- **Interface for phase 8:** `libraryApi.shelf(workspaceId|null)` gives `{items, added}`, each item with `steps` and `instruction` (null unless guided); `libraryApi.add(ws, id, replace?)` gives `{added: {copied, skipped, kept, replaced, already...}, trust: {changed, failed}}` and throws `AsksToReplace` (the add-on's question) on 409; `sentenceOf(error, 404|409|422)` reads the add-on's own sentence; `useLibrary(ws)`; `wordsOfAdding(...)` in `Library.tsx` turns a result into plain lines. "Start a Session with it" calls `startSession(firstMember, folder)` (a prompt item passes its words); guided items are phase 8's to open as JF-16.
+- **Shown in plain words:** a refusal (add-on sentence), files left because he has them, files kept from a replaced pack, a failed trust update (names the Agent, says nothing is lost), the replace question with "Replace it" / "Keep the one I have".
+- **Files beyond the plan's list (small, needed):** `shell/Bar.tsx` (the page's title), `ui/components/icons.tsx` (`IconBook`), `i18n/index.ts` (registers `library`), `shell/Sidebar.test.tsx` (one test added, none changed).
+- **Ran:** `vitest --project ui src/plugins/joybot`: 105 files, 1346 tests passed. Typecheck passed (before the import-order lint fix). Lint: no errors on `src/plugins/joybot` after `eslint --fix` on my files (rest of the tree has warnings that are not mine). Engine diff against v0.23.1: prints nothing.
+- **Not done:** the picture beside JF-15 on the real app (the orchestrator's). No "Remove" button: the drawing has none (the route exists). The bar's subtitle says "a Workspace", not the name, as `Bar` does not know the Workspace.
 
 ## Verification
 
