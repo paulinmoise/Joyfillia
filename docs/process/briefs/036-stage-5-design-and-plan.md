@@ -78,7 +78,28 @@ Any code, test or config. The engine's folders. The ledger, the board, progress,
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Done.** Commits `b56dcf710a3`, `e739699e828`, `caf1a16ce6d` on `room/036-stage-5-design-and-plan-opus-high-yu4k`, rebased on `origin/main` `d38878f3a91`. Three new files: [the ground](../../engineering/stage-5-ground.md), [the design](../../plan/stage-5-design.md), [the plan](../../plan/stage-5-plan.md). Documents only; no data folder or key read.
+
+**Done when, run on 23 November 2026:**
+1. `git diff --stat origin/main` → only the three files (`3 files changed, 601 insertions(+)`), plus this brief in the next commit.
+2. Every "(5)" row and stage 5's roadmap row is a numbered paragraph of the design: connectors 1, 4; Mail 2; per-app rules 3; found and two accounts 5; Approval kinds 6; Vault 7, 9, 10; keys moved 8; Inbox 11; browsing 12; Loops 13; the computer and the five checks 14; Ask for a review 15. Left out, with where: the broker (7), local-program connectors, secrets for plan Agents, cloud computer.
+3. All 17 phases name owner module, files, check, tier, model and effort, review, waits on, and whether the real app is needed.
+4. Engine check → printed nothing.
+
+**Stop-and-report findings (finished anyway, because the design is where the answer goes; the orchestrator decides):**
+- **No mail connector exists to switch on.** The catalogue's 66 apps hold no mail; the engine reaches mail only through its hosted broker (stage 7), or skills needing a cloud project or a mail program. The design builds a small Mail of Joyfillia's own on `imaplib`/`smtplib` (choice 7). The roadmap's "connect his mail once" depends on it.
+- **The engine's browser cannot be guarded step by step.** `browser_exec` runs model-written Python and is off for every Agent (rulings of 20 and 22 November). Browsing is Joyfillia's own small browser server (choice 20).
+
+**Surprising:**
+- Agents can add connectors (`manage_connections`, `manage_catalog`) and Loops (`cronjob_manage`) today; the guard knows neither. Plan phases 4 and 6 close it. Worth a known issue now.
+- The engine's general redactor keeps the first 6 and last 4 characters of a long token; Joyfillia's cards use it.
+- Keys and connector sign-in tokens are plain files that Low can read; `keyring` is not installed. Windows' protected storage is reachable through `ctypes` with no new dependency.
+- Choice 8 narrows the 20 November ruling "his file is never opened" (read names and addresses only, on his press).
+- Stage 4 took JF-13 to JF-16, so stage 5's drawings are JF-17 to JF-21; stage 6 (037) may collide.
+
+**The two questions.** Today: stage 5 had no design; now each part has one owner module and a check. Next change: easier. The guard only wires one line per rule module, doors sit in their own router file, and day one has six builders that share no module.
+
+**Debt:** none in code. The plan's measuring phase (1) may change phases 2, 7 and 10.
 
 ## Verification
 

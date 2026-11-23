@@ -81,7 +81,7 @@ def test_a_store_at_13_gains_the_record_and_keeps_what_it_held(root, monkeypatch
 
     store = store_part.BrainStore(root / "joybot")
     try:
-        assert store.read("PRAGMA user_version") == [(len(store_part._SCHEMA),)] == [(15,)]
+        assert store.read("PRAGMA user_version") == [(len(store_part._SCHEMA),)]
         assert [found.name for found in store.workspaces()] == ["Bakery"] and store.workspaces()[0].id == workspace.id
         assert mission_books.MissionBooks(store).task_folder("t_made_before") is None
     finally:
@@ -92,7 +92,7 @@ def test_a_store_already_at_14_opens_again_unchanged(root):
     store_part.BrainStore(root / "joybot").close()
     store = store_part.BrainStore(root / "joybot")
     try:
-        assert store.read("PRAGMA user_version") == [(15,)]
+        assert store.read("PRAGMA user_version") == [(len(store_part._SCHEMA),)]
     finally:
         store.close()
 

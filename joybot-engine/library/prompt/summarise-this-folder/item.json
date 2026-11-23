@@ -1,0 +1,14 @@
+{
+  "id": "summarise-this-folder",
+  "kind": "prompt",
+  "name": "Summarise this folder",
+  "line": "Gives you the state of the folder in ten lines or fewer.",
+  "adds": [],
+  "skills": [],
+  "prompts": [
+    {
+      "name": "Summarise this folder",
+      "words": "Look through the folder and tell me, in ten lines or fewer, what is in it, what looks finished and what looks half done."
+    }
+  ]
+}

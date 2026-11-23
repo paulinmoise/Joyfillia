@@ -1,0 +1,14 @@
+{
+  "id": "check-my-work",
+  "kind": "prompt",
+  "name": "Check my work",
+  "line": "Asks your Agent to list what is unclear, wrong or missing, without changing it.",
+  "adds": [],
+  "skills": [],
+  "prompts": [
+    {
+      "name": "Check my work",
+      "words": "Read what I wrote with fresh eyes. List anything that is unclear, wrong or missing, most important first. Do not change anything yet."
+    }
+  ]
+}

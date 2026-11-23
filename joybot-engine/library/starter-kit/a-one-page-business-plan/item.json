@@ -1,0 +1,14 @@
+{
+  "id": "a-one-page-business-plan",
+  "kind": "starter-kit",
+  "name": "A one-page business plan",
+  "line": "A plan on one page and a sheet of numbers, to fill in with your Agent.",
+  "adds": [
+    "plan/Business plan.md",
+    "plan/Numbers.md"
+  ],
+  "skills": [
+    "decision-log"
+  ],
+  "prompts": []
+}

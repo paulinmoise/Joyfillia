@@ -1,0 +1,11 @@
+{
+  "id": "plain-words",
+  "kind": "skill",
+  "name": "Write in plain words",
+  "line": "Your Agent writes for a busy reader who does not know your field.",
+  "adds": [
+    "SKILL.md"
+  ],
+  "skills": [],
+  "prompts": []
+}

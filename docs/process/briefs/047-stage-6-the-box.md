@@ -1,0 +1,79 @@
+# 047: the box a plugin runs in (stage 6, phase 1)
+
+You are a worker. Your rules are `.claude/agents/builder.md` and "Rules for every thread" in `CLAUDE.md`. This file is the whole job.
+
+- **Tier:** 3. Other people's code runs inside the app; this is the wall around it
+- **Way of working:** turn-based, in thin slices, test-first
+- **Runs on:** Opus 5.5 (`claude-opus-5-5`), high effort, local, its own worktree
+- **Base:** `origin/main` at the commit that holds this brief
+- **Approach first:** the plan's phase is the approved approach (ledger, 23 November 2026). Write under "Approach" only where you must depart from it or it is silent, commit that, and go on; stop and wait only if you depart from the plan's owner module, files or check
+
+## Goal
+
+Build **Phase 1, "The box"** of `docs/plan/stage-6-plan.md`, exactly as that section says: what is built, the module that owns the rule, the files, the check. It follows `docs/plan/stage-6-design.md` (recorded 23 November 2026; the Owner's ruling of that day counts as his yes to build it). Build the unit tests and the hostile fixture first. The plan's first slice, the fixture measured on the real app with listeners, needs the real app: when your unit tests pass, write exactly how the measuring is run (commands, what to look at) under "Report", and the orchestrator gives you the turn or runs it. One more marked line is decided (ledger, 23 November 2026): a plugin found in the engine app's own `desktop-plugins` folder starts switched off, in `runtime-loader.ts`, provided Joyfillia's own bundled screens are not affected; if they would be, leave it out and say why.
+
+The two questions. Today's problem: this part of stage 6 does not exist. The next change: the plan gives each rule one owner module and fixes the names several phases share; keep to them, so the phases that follow yours (named in the plan's last section) build on your interface without reading your insides. Say in your report what that interface is.
+
+## Read first
+
+- `docs/plan/stage-6-plan.md`: its opening sections (how every phase is worked, where the rules live, the files several phases touch, the names and layouts fixed now) and your phase
+- `docs/plan/stage-6-design.md`: what the stage builds, its threat model if it has one, and the choices made for the Owner
+- `docs/engineering/stage-6-ground.md`: where things are today, with line numbers
+- The files your phase names
+
+## In scope
+
+The files your phase names in the plan, their tests, and "Approach" and "Report" in this file.
+
+## Not in scope
+
+- The engine's folders, always. An edit to the engine's app outside the plugin only with a `JOYBOT:` comment and only where the plan says so.
+- Existing tests: add, do not change. Ask first if one must change.
+- The locked drawings. Files of other phases.
+
+## Constraints
+
+- The real app, the gateway and the full test suites are the orchestrator's: one user at a time on this computer. Do not start the app or stop the gateway. Run single test files freely; ask before a full suite. Every "On the real app" check of the plan waits: report when the tests pass, and the orchestrator runs it or gives you the turn.
+- **Set up first,** in PowerShell, from your worktree's root:
+  1. `. $env:TEMP\joyfillia-worker-env.ps1`. Never print this file's contents.
+  2. `$env:PATH = "C:\Program Files\Git\bin;" + $env:PATH`
+  3. `. .\activate.ps1`
+  4. `pnpm install --frozen-lockfile`, and say so in your report (it rewrites the shared commit hook, a known issue).
+- A test must never print or keep the process environment. The data folder is never read, copied or printed.
+- Other workers build other phases at the same time. The plan's rule for shared files holds: append your own step to the store's `_SCHEMA` and never name its number in a test; put your routes in one block under a comment with your phase; take `VERSION` one above `origin/main`'s (the orchestrator renumbers at the merge).
+- Nothing runs on sample data. No new dependency. Nothing from another product, and no other product named.
+
+## Threat note
+
+The plan's tier for this phase, the design's threat model and its choices say what must hold. Each line of your phase's "Check" that refuses, holds or keeps something out is a test. A review by a different thread follows where the plan says so.
+
+## Skills to load
+
+`tdd`, `agent-skills:security-and-hardening`
+
+## Done when
+
+- `pnpm exec vitest run --project electron electron/joyfillia-plugin-box.test.ts` (from `apps/desktop`) passes with a test for every refusal the phase's "Check" lists.
+- `pnpm run typecheck` and `pnpm run lint` with no new error.
+- `git grep -n "JOYBOT:" -- apps/desktop/electron/main.ts` shows your two new lines and no other new one.
+- The measuring on the real app is described, ready to run.
+- `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` prints nothing.
+
+## Stop and report if
+
+- the same error or failed check comes a second time
+- the plan cannot be built as written, or the engine does not do what the ground says
+- something outside the scope must be touched
+- a secret or a permission is needed
+
+## Approach
+
+(The worker writes this, when asked above.)
+
+## Report
+
+(The worker writes this. 30 lines at most.)
+
+## Verification
+
+(The orchestrator writes this.)
