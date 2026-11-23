@@ -77,7 +77,27 @@ The plan's phase 15 as written, with these departures and fillings-in, none of t
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Commit** `25de43e446` on `room/056-stage-7-the-website-as-files-builder-r8hu`. Files: `joybot-engine/online/site/` (`check_site.py`, `site.css`, `privacy.html`, `terms.html`, `docs/` with an index and six pages) and `joybot-engine/tests/test_site.py` (33 tests). `index.html` and `prices.html` are not built (D5).
+
+**Today's problem:** solved for Documents, Privacy and Terms. Privacy and Terms open with "Draft for the Owner to read. Not published." They say what the app does today (on the computer, no account, no online service yet, no usage statistics, what leaves and where to). What the service will and will never hold is kept apart, taken from the design's interface section. No domain, host, vendor or contact is named.
+**Next change, the interface:** a page belongs to the site when it is an `.html` file in this folder that links `site.css`. `check_site.check(root, serve=True) -> list[str]` (empty means it passes) and `python check_site.py [--build]` are the whole contract. A table marked `data-source="free-and-pro"` must equal the table in `docs/product/free-and-pro.md`. Any `$` amount must be one that file names. The kit's tokens are written between the two markers in `site.css` by `--build`. The draft rule is `DRAFTS`/`DRAFT_LINE`, removed at switch-on step "Privacy and Terms accepted". Home and Prices (D5) add their files and links to the header and foot. They need no change to the check. Moving to `joyfillia-online/site/` needs no edit either: repository files are found by searching upward.
+
+**Checks (output seen in this session):**
+- `python joybot-engine/online/site/check_site.py` → `The site passes: 9 pages, 72 links, all inside the site; served on 127.0.0.1, every file answered.` exit 0
+- `pytest joybot-engine/tests/test_site.py -q -p no:cacheprovider` → `33 passed in 1.76s`
+- Network grep `grep -rnE 'https?:|//|@import|<script|<iframe|<form'` over the pages and css → nothing (exit 1). The check also refuses each of these, and links to `mailto:`, links outside the folder and `url()` to elsewhere (tests).
+- Names grep (engine, its maker, framework, vendors, AI companies) over the pages → nothing. The site names no AI company at all.
+- `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` → printed nothing
+- Full add-on suite on Linux: `17 failed, 2526 passed, 43 skipped`. The 17 are in `test_folder_history` (Windows `\\?\` prefixes), `test_history_copies`, `test_history_online`, `test_plan_board_path`, `test_team_api`, `test_team_hold` (git merge, junction and permission behaviour). None loads a file this job added. Not compared against `main` on this machine.
+- Types, lint and screen tests: not run. No TypeScript or app file was touched, and pnpm is not installed here.
+- Pictures: privacy and free-and-pro were rendered in headless Chromium and look right. They are not committed, and there is no drawing to compare them with.
+
+**Departures:** written under Approach. The folder is `joybot-engine/online/site/`. `VERSION` was not raised because the add-on is untouched. The check also refuses a raw hex colour outside the token block.
+**Debt** (orchestrator to record in known issues; owner: phase 15 Home/Prices brief):
+1. No font files are shipped, so pages use system fonts until the kit's fonts are copied at build.
+2. The header's "Joyfillia" is not a link until Home exists.
+3. `OTHER_PRODUCTS` is a list of names that must not appear. It cannot hold the app's earlier names, because they are written nowhere. A reader still has to check for them.
+**Surprising:** none. No instruction was found in any file read.
 
 ## Verification
 
