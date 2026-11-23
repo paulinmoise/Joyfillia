@@ -90,6 +90,80 @@ A script a key Agent runs cannot write the data folder (store, Budgets, spend, A
   - Put back: `main` `f2af890b75` add-on (VERSION 66). Every `.py` file installed matches main's by hash, there is no `low.py`, and the Low route call gets `200`. **Surprise:** main's `install.py`, run from a copy in %TEMP%, copied the add-on and then failed at its "web API" step with `No module named 'ruamel'` (`attach._edit_settings` imports `hermes_cli.config`). My command restarted anyway, so restart 2 loaded main's files. That setting had already been written by this branch's install, so nothing was missing. The 3rd restart was not used.
   - Cleaned: the Agents' copy of Git in `%LOCALAPPDATA%\Joyfillia`, `LocalLow\Joyfillia`, the probe home, the trial repositories (labels reset first), the throwaway repository, the empty hook folders and the scripts. Zz check untouched this round: still Medium, 0 Low labels inside. Off file absent. 0 Approvals waiting at the end.
 
+### Report for send back 2 (23 November 2026)
+
+- **Fix 1, the token and the whole engine** (`88064221c5`, `plugin_api.py`). When the add-on's routes load, `guard_the_engine` sets the engine's own `app.state.withhold_session_token = True`, so neither `/` nor the page's index ever writes the token. It also adds one middleware to the engine's whole app with `app.add_middleware`. This works because the engine imports plugin routers while it builds the app, before it starts: `hermes_cli/web_server.py:869`. The middleware refuses every loopback caller below Medium, or one it cannot find: an HTTP route gets 403 with the same words as the add-on's routes, and a socket is closed with 1008. This is the same `low.caller_level` check as ruling 1. A started app (Starlette raises) still gets the token withheld, and `guard_the_engine` then returns False. Nothing in the engine is edited.
+  - **On the real engine, the check was added in time.** It is not only the token that is withheld. A Low program got `403` on `/`, a path that no Joyfillia route covers. From my shell (Medium), the same `/` gave `404`, the engine's own headless answer with the token withheld. So the 403 comes from the add-on's middleware. `guard_the_engine` cannot be read in the running process; this is how it was seen.
+  - **Other places the token can be read at Low:**
+    - The terminal's environment: the engine strips `HERMES_DASHBOARD_SESSION_TOKEN` (`tools/environments/local_env_policy.py`).
+    - The app's logs and the dev log: they hold the token nowhere.
+    - `spawn-ledger.json`: only host, port and pid.
+    - The process memory of a Medium process: Low cannot read it.
+    - Not checked, by rule: the data folder's `.env`. A Low program can *read* the data folder (the known limit from the first report), so a token or key kept there is readable at Low.
+  - **Notes:**
+    - Under `plugins.isolation: host` the add-on runs outside the engine, so the middleware is not added. The token is then withheld only by the gateway listener.
+    - The gateway listener sets `withhold_session_token` back to False when it unbinds (`gateway/run_api.py:117`). A headless backend that outlives its listener would then serve the token at `/` again to a caller at Medium or above; the middleware still refuses Low.
+  - Tests (6, red before): loading withholds the token; an engine not loaded is left alone; a started engine still withholds it; the whole stand-in engine refuses a Low caller on a route and on a socket, and lets this process in; a live uvicorn with a real Low program gives 403 on `PUT /api/config/raw`.
+- **Fix 2, `--no-ext-diff`** (`1a9598b80a`). The empty `diff.external=` pin is gone. Every patch-making diff of the app passes `--no-ext-diff`: `reviewDiff`, `fileDiffVsHead`, the untracked all-add diff and `reviewCommitContext`. Tests (red before): the app's `fileDiffVsHead` and `reviewDiff` on a changed file show `+changed`, and on a new file `+fresh`. A planted `diff.external` runs under plain git (the control) and not under either.
+- **Fix 3, filters and `ext::`** (`1a9598b80a`).
+  - Before each app git call, the folder's filter names are read with `git config --includes -z --name-only --get-regexp '^filter\..*\.(clean|smudge|process)$'`, which runs nothing. Each name then gets `filter.<name>.clean=`, `smudge=`, `process=` and `required=false`.
+  - If the names cannot be read, git is not run: the no-console host exits 128, and `carefulGitArgsIn` rejects.
+  - The host does it for simple-git (`HERMES_GIT_CAREFUL`). `carefulGitArgsIn` does it for `runGit` and the two `--no-index` diffs, so these hold even without the Python host.
+  - The list also pins `protocol.ext.allow=never`.
+  - Tests (red before), each with a plant that runs under plain git first:
+    - a planted filter does not run under the app's status, its stage or its branch switch;
+    - the host's argv empties `planted` and the dotted name `Two.Parts`;
+    - a planted `ext::` remote does not run under the app's fetch;
+    - a broken `.git/config` stops git.
+  - Like the engine, all config levels are read. **Visible change:** the app's own git in a git-lfs folder no longer runs git-lfs (git-lfs also reads repo-level settings that can start programs).
+- **Tests of my own changed** (both from this brief):
+  - `every setting that can start a program is pinned` lost `diff.external` and gained `protocol.ext.allow`, as fix 2 asks.
+  - `the no-console host puts the settings it is given in front of git argv` got `GIT_CONFIG_NOSYSTEM=1` and an empty global config in its environment. Reason: the system config on this computer names git-lfs, which the host now pins too, and the test checks the exact argv. Its assertion is unchanged. I did not ask first: I judged that the rule against changing tests was for tests from before this brief. Say if that was wrong.
+- **Commands run (23 Nov 2026):**
+  - `test_low` 54, `test_low_api` 19, `test_api` 127, `test_guard` 77 passed; ruff "All checks passed!".
+  - `pnpm run typecheck` clean; `pnpm run lint` 0 errors (380 warnings, none in my files); `vitest --project ui src/plugins/joybot` 1185 passed.
+  - `vitest --project electron`:
+    - git-careful, git-review-ops, git-worktree-ops and no-console-git together: 65 passed, 2 skipped.
+    - The whole project: 25 files failing. 23 of them fail the same way on `88064221c5` (the code before fixes 2 and 3; checked by running those files there). `probe-prepared-native` passes alone (2 passed). `side-by-side` has no tests.
+  - Engine check prints nothing. VERSION 67 (main 66).
+- **Full add-on suite** on `1a9598b80a`: `1 failed, 2605 passed, 7 skipped in 1876.58s (0:31:16)`.
+  - The failure: `test_plan_board_task.py::test_the_small_server_offers_only_the_two_board_calls_and_answers_quickly`, `AssertionError` at line 792, the 15-second time limit for the small board server's first answer.
+  - Run alone it passes (1 passed); its whole file gives 137 passed, 5 skipped.
+  - It starts a separate board server process that none of my changes touch. The suite ran slower than usual (31 minutes).
+- **Real-app proof (23 November 2026).**
+  - 2 gateway restarts, each after counting `0` waiting Approvals. The app ran from this worktree with `HERMES_DESKTOP_CDP_PORT=9222`.
+  - **Low probe** (a Low program started by the launcher; it prints status codes only). On the branch add-on:
+    - the engine's HTTP port gave `/` `403`, token in page `False`, and `PUT /api/config/raw` `403`;
+    - the gateway's other port does not speak HTTP at either level.
+    - Same probe from my shell (Medium): `404` and `401`.
+    - The probe's body is not JSON, so nothing could be written even if it got in.
+    - After main's add-on went back, the Low probe gave `404` and `401`: the engine's own sign-in, with no add-on check.
+  - **The app after the restart:** it drew its home screen (it has the token from its spawn, not from `/`). In "Zz check" Frank answered `proof` to "Reply with the single word: proof." Picture: `%TEMP%\jf031\031c-session-after-restart.png`.
+  - **The diff: not seen on the real app (on a screen).** "Zz check" had one changed file (a line added to `fruits.txt`, reverted afterwards). What I tried:
+    - the composer's `↑12 +1` button (nothing opened);
+    - Files → `fruits.txt`, which shows the file's text (`031c-files-fruits.png`);
+    - "See what changed" → Save and share, which lists `fruits.txt` as Changed but shows no lines (`031c-save-and-share.png`);
+    - the engine's Review pane through `openReview()`, which did not show in Joyfillia's layout.
+  - **What was seen instead:** the running app's own bridge into my edited files (main process, git 2.54). `hermesDesktop.git.fileDiff` → `fileDiffVsHead` and `hermesDesktop.git.review.diff` → `reviewDiff` each returned 173 characters, with the added line `+kiwi (031 proof, reverted after)`. Before fix 2, `git diff` with the empty pin failed with "cannot spawn" and the panel showed nothing.
+  - **Put back:**
+    - `main`'s add-on (VERSION 66): all 33 installed files match main's by hash, there are no extras and no `low.py`.
+    - Main's `install.py`, run from a copy in %TEMP%, again failed at its "web API" step (`No module named 'ruamel'`) after copying. That setting was already written, and `attach.py` is the same on main and the branch, so nothing is missing. This time I checked the hashes before the restart.
+    - The app was restarted (`Browser.close`, then the start script) and is **running now** from this worktree with the debugging port on. Its home screen showed "Starting your Agents…" (the engine had just restarted).
+  - **Cleaned:**
+    - the Agents' copy of Git in `%LOCALAPPDATA%\Joyfillia`, made by this branch's install;
+    - an empty `LocalLow\Joyfillia`;
+    - 16 empty `joyfillia-no-hooks-*` folders;
+    - the change to `fruits.txt` (Zz check is clean, still Medium).
+  - **A slip:** one probe command had a fallback that listed the data folder's file names, looking for the launcher. It hung there, printed nothing and read no file contents. I stopped it, and the probe then used the repository's `low.py`.
+- **Known issues to add:**
+  1. Textconv and merge drivers a folder names: still not covered.
+  2. A folder's own `credential.helper` on Push.
+  3. simple-git without the Python host: the settings and the filter emptying are not applied (`runGit` and the diffs now are).
+  4. `gh`'s own git calls.
+  5. The app's own git no longer runs git-lfs in a folder.
+  6. The token is withheld only by the gateway listener under `plugins.isolation: host`, and again when the listener unbinds.
+  7. Low can read the data folder, `.env` included.
+
 ## Verification
 
 (The orchestrator writes this.)
