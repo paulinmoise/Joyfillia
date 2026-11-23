@@ -1,0 +1,34 @@
+# Joyfillia's release
+
+This folder holds what makes a build of the app Joyfillia's, and nothing of the engine. It is `joyfillia-release/` in [stage 7's plan](../../docs/plan/stage-7-plan.md) and moves there on the Owner's yes to new top folders (ledger, 23 November 2026).
+
+## What is here
+
+| File | What it does |
+|---|---|
+| `identity.cjs` | The one place Joyfillia's release values live: display name, publisher display name, installer title, link scheme, the package's Name and Publisher, the test Name and test Publisher, the feed address. `releaseValues(env)` gives the values a build is made with. |
+| `identity.d.cts` | Its types, for the app's TypeScript. |
+| `check-identity.mjs` | The check of phase 7a. Run from the repository root: `node joybot-engine/release/check-identity.mjs`. |
+
+## Release or test
+
+A build is a release only when `JOYFILLIA_RELEASE=1` is set when it is built. Nothing else is read.
+
+- **A release** takes Joyfillia's Name (`Joyfillia.Joyfillia`), its Publisher and its feed address from `identity.cjs`. The Publisher is a placeholder until the Owner's signing identity gives the real one (Needs the Owner 5 and 6), and the feed address is empty until his download host exists; a release build with either fails. A Publisher changed after the first release leaves every install without updates, so it is fixed once.
+- **Every other build** carries the test Name `Joyfillia.JoyfilliaTest` and the test Publisher `CN=Joyfillia Test`, and publishes no feed. A test install never shares Joyfillia's identity.
+- A release is built only from Joyfillia's own product identity; asked of one of the engine's variants (bundled, light, store), the build config fails.
+
+The build config (`apps/desktop/electron-builder.config.cjs`) reads these values under `JOYBOT:` markers. The engine's `scripts/msix-shared.mjs` and its publisher are not edited, and Joyfillia's builds do not read them.
+
+## Where an update may come from
+
+- A build stamped release reads its feed only from its install stamp and ignores `updates.desktop_feed_base_url` in the data folder's `config.yaml`, on Windows and the Mac. A build stamped non-release honours that setting, held to https or plain http on this computer's own address. A stamped build with no release values counts as a release with no feed: it does not update by itself. (`apps/desktop/electron/updater/feed-config.ts`.)
+- Before App Installer opens a downloaded descriptor, the app checks it (`verifyJoyfilliaDescriptor`, `apps/desktop/electron/updater/app-installer.ts`). A refused descriptor is deleted and never opened. It must:
+  - give as its own `Uri` exactly the address the app fetched it from: `<feed>/win32/<channel>/<channel>.appinstaller`;
+  - name exactly one `MainPackage` or `MainBundle`, with this build's Name and Publisher, served from the same origin as the descriptor;
+  - add nothing else: no dependencies, optional or related packages, and **no `UpdateSettings`**. With update settings, Windows would update the package by itself from the registered address, around the app's check. Joyfillia's descriptor writer (phase 7d) therefore writes none.
+  - be plain: UTF-8, no document type, comments, prefixes, entities beyond the five plain ones, line breaks inside values, or text between elements.
+
+## The link scheme
+
+The running app registers `joyfillia://` (`joyfillia-dev://` from source) and accepts nothing else; the Copilot key opens `joyfillia://copilot-key/…`. The scheme comes from `identity.cjs` through `apps/desktop/electron/deep-link-protocol.ts`.

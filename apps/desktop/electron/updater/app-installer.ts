@@ -11,6 +11,8 @@
 // Pure-injectable: the impure pieces (python runner, shell, quit, relaunch
 // marker) are injected, so vitest covers the arm without a payload.
 
+import { readFile, rm } from 'node:fs/promises'
+
 import {
   type AppInstallerCheck,
   parseCheckOutput,
@@ -233,3 +235,300 @@ export { parseCheckOutput }
 
 export { win32AppInstallerFeedPath }
 export type { AppInstallerCheck, PayloadPythonRunner }
+
+// JOYBOT: stage 7, 7a. Before App Installer opens a downloaded descriptor, it is
+// checked against the identity this build was made with, after the engine's own
+// pinned-channel check (channel-windows-host.ts): the descriptor's address is the
+// one it was fetched from, it names exactly one main package with this build's
+// Name and Publisher, served from the same origin, and it adds nothing else (no
+// dependencies, optional or related packages, and no update settings, so Windows
+// never updates by itself around this check). App Installer would otherwise
+// install any package signed by any certificate the computer trusts. The reader
+// takes only the small grammar a descriptor needs and refuses the rest, so it
+// cannot read a value differently from Windows. A refused descriptor is deleted
+// and never opened.
+
+/** The package identity a descriptor must name: this build's, from its stamp. */
+export interface DescriptorIdentity {
+  packageName: string
+  publisher: string
+}
+
+interface DescriptorElement {
+  name: string
+  attributes: Map<string, string>
+  children: DescriptorElement[]
+}
+
+const DESCRIPTOR_NAMESPACES: ReadonlySet<string> = new Set([
+  'http://schemas.microsoft.com/appx/appinstaller/2017',
+  'http://schemas.microsoft.com/appx/appinstaller/2017/2',
+  'http://schemas.microsoft.com/appx/appinstaller/2018',
+  'http://schemas.microsoft.com/appx/appinstaller/2021'
+])
+
+const ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+const NOT_A_DESCRIPTOR: string = 'the descriptor is not in the form a descriptor takes'
+
+function refused(reason: string): Error {
+  return new Error(`Joyfillia refused this update: ${reason}`)
+}
+
+/** Reads the strict subset of XML a descriptor uses; throws on anything else. */
+function readDescriptorXml(xml: string): DescriptorElement {
+  let at: number = xml.startsWith('﻿') ? 1 : 0
+
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(xml)) {
+    throw refused('the descriptor holds control characters')
+  }
+
+  const skipSpace = (): void => {
+    while (at < xml.length && ' \t\r\n'.includes(xml[at])) {
+      at += 1
+    }
+  }
+
+  const name = (): string => {
+    const match = /^[A-Za-z_][A-Za-z0-9._-]*/.exec(xml.slice(at, at + 128))
+
+    if (!match) {
+      throw refused(NOT_A_DESCRIPTOR)
+    }
+
+    at += match[0].length
+
+    return match[0]
+  }
+
+  const attributes = (): Map<string, string> => {
+    const found = new Map<string, string>()
+
+    for (;;) {
+      const before: number = at
+      skipSpace()
+
+      if (xml[at] === '>' || xml[at] === '/' || xml[at] === '?') {
+        return found
+      }
+
+      if (at === before) {
+        throw refused(NOT_A_DESCRIPTOR)
+      }
+
+      const key: string = name()
+      skipSpace()
+
+      if (xml[at] !== '=') {
+        throw refused(NOT_A_DESCRIPTOR)
+      }
+
+      at += 1
+      skipSpace()
+      const quote: string = xml[at]
+
+      if (quote !== '"' && quote !== "'") {
+        throw refused(NOT_A_DESCRIPTOR)
+      }
+
+      const end: number = xml.indexOf(quote, at + 1)
+
+      if (end < 0) {
+        throw refused(NOT_A_DESCRIPTOR)
+      }
+
+      const raw: string = xml.slice(at + 1, end)
+      at = end + 1
+
+      // An XML reader folds a line break or a tab in a value into a space; refuse it instead.
+      if (/[<\t\r\n]/.test(raw)) {
+        throw refused('a value in the descriptor holds a character it may not')
+      }
+
+      const value: string = raw.replace(/&([^;]*);?/g, (whole: string, entity: string): string => {
+        if (!whole.endsWith(';') || !Object.hasOwn(ENTITIES, entity)) {
+          throw refused('the descriptor uses an entity of its own')
+        }
+
+        return ENTITIES[entity]
+      })
+
+      if (found.has(key)) {
+        throw refused('the descriptor repeats an attribute')
+      }
+
+      found.set(key, value)
+    }
+  }
+
+  const element = (): DescriptorElement => {
+    if (xml[at] !== '<') {
+      throw refused('the descriptor holds text or markup it may not')
+    }
+
+    at += 1
+    const tag: string = name()
+    const node: DescriptorElement = { name: tag, attributes: attributes(), children: [] }
+
+    if (xml.startsWith('/>', at)) {
+      at += 2
+
+      return node
+    }
+
+    if (xml[at] !== '>') {
+      throw refused(NOT_A_DESCRIPTOR)
+    }
+
+    at += 1
+
+    for (;;) {
+      skipSpace()
+
+      if (xml.startsWith('</', at)) {
+        at += 2
+
+        if (name() !== tag) {
+          throw refused(NOT_A_DESCRIPTOR)
+        }
+
+        skipSpace()
+
+        if (xml[at] !== '>') {
+          throw refused(NOT_A_DESCRIPTOR)
+        }
+
+        at += 1
+
+        return node
+      }
+
+      node.children.push(element())
+    }
+  }
+
+  if (xml.startsWith('<?xml', at) && ' \t\r\n'.includes(xml[at + 5] ?? '!')) {
+    at += 5
+    const declaration: Map<string, string> = attributes()
+
+    if (
+      !xml.startsWith('?>', at) ||
+      [...declaration.keys()].some((key: string): boolean => !['version', 'encoding', 'standalone'].includes(key))
+    ) {
+      throw refused(NOT_A_DESCRIPTOR)
+    }
+
+    const encoding: string | undefined = declaration.get('encoding')
+
+    if (encoding !== undefined && encoding.toLowerCase() !== 'utf-8') {
+      throw refused('the descriptor is not written in UTF-8')
+    }
+
+    at += 2
+  }
+
+  skipSpace()
+  const root: DescriptorElement = element()
+  skipSpace()
+
+  if (at !== xml.length) {
+    throw refused('the descriptor holds more than one document')
+  }
+
+  return root
+}
+
+function onlyAttributes(element: DescriptorElement, allowed: string[], required: string[]): void {
+  for (const key of element.attributes.keys()) {
+    if (!allowed.includes(key)) {
+      throw refused(`the descriptor's ${element.name} carries something it may not`)
+    }
+  }
+
+  for (const key of required) {
+    if (!element.attributes.get(key)) {
+      throw refused(`the descriptor's ${element.name} lacks its ${key}`)
+    }
+  }
+}
+
+/**
+ * Throws unless the descriptor fetched from `fetchedFrom` names exactly this
+ * build's package, at that address, and nothing else.
+ */
+export function verifyJoyfilliaDescriptor(xml: string, fetchedFrom: string, expected: DescriptorIdentity): void {
+  const root: DescriptorElement = readDescriptorXml(xml)
+
+  if (root.name !== 'AppInstaller' || !DESCRIPTOR_NAMESPACES.has(root.attributes.get('xmlns') ?? '')) {
+    throw refused('the file is not an App Installer descriptor')
+  }
+
+  onlyAttributes(root, ['xmlns', 'Uri', 'Version'], ['xmlns', 'Uri', 'Version'])
+
+  if (root.attributes.get('Uri') !== fetchedFrom) {
+    throw refused('the descriptor gives another address than the one it came from')
+  }
+
+  if (root.children.length !== 1 || !['MainPackage', 'MainBundle'].includes(root.children[0].name)) {
+    throw refused("the descriptor adds something besides Joyfillia's package")
+  }
+
+  const main: DescriptorElement = root.children[0]
+
+  if (main.children.length) {
+    throw refused("the descriptor adds something besides Joyfillia's package")
+  }
+
+  onlyAttributes(
+    main,
+    ['Name', 'Publisher', 'Version', 'Uri', 'ProcessorArchitecture'],
+    ['Name', 'Publisher', 'Version', 'Uri']
+  )
+
+  if (main.attributes.get('Name') !== expected.packageName) {
+    throw refused('the descriptor names another package')
+  }
+
+  if (main.attributes.get('Publisher') !== expected.publisher) {
+    throw refused('the descriptor names another publisher')
+  }
+
+  const packageUri: string = main.attributes.get('Uri') ?? ''
+
+  try {
+    channelPublicBase(packageUri)
+  } catch {
+    throw refused('the package address is not a safe address')
+  }
+
+  if (new URL(packageUri).origin !== new URL(fetchedFrom).origin) {
+    throw refused('the package is served from another address than the feed')
+  }
+}
+
+/**
+ * Wraps the installer so every descriptor it downloads is checked before App
+ * Installer may open it. A refused descriptor is deleted, and the update ends.
+ */
+export function withJoyfilliaDescriptorCheck(
+  installer: AppInstallerStrategyDeps['installer'],
+  expected: DescriptorIdentity,
+  read: (file: string) => Promise<string> = (file: string): Promise<string> => readFile(file, 'utf8')
+): AppInstallerStrategyDeps['installer'] {
+  return {
+    prepare: async (url: string): Promise<string> => {
+      const file: string = await installer.prepare(url)
+
+      try {
+        verifyJoyfilliaDescriptor(await read(file), url, expected)
+      } catch (error) {
+        await rm(file, { force: true }).catch((): void => {})
+
+        throw error
+      }
+
+      return file
+    },
+    open: installer.open
+  }
+}

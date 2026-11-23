@@ -2,10 +2,14 @@
 // relaunch registration (marker + detached waiter) completes BEFORE the OS
 // hand-off. Teardown finishes before the descriptor opens.
 
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import { describe, expect, it } from 'vitest'
 
-import { AppInstallerStrategy } from './app-installer'
-import type { AppInstallerStrategyDeps } from './app-installer'
+import { AppInstallerStrategy, verifyJoyfilliaDescriptor, withJoyfilliaDescriptorCheck } from './app-installer'
+import type { AppInstallerStrategyDeps, DescriptorIdentity } from './app-installer'
 
 interface StrategyFixture {
   deps: AppInstallerStrategyDeps
@@ -213,3 +217,92 @@ it.each([
     expect(calls).toEqual(['relaunch-marker', 'teardown', 'restore'])
   }
 )
+
+// JOYBOT: stage 7, 7a. Before App Installer opens a descriptor, it must name Joyfillia's
+// package, at the feed's own address, and nothing else; a refused one is never opened.
+describe('Joyfillia: the descriptor is checked before App Installer opens it', () => {
+  const feed: string = 'https://feed.joyfillia.example/updates'
+  const descriptorUrl: string = `${feed}/win32/latest/latest.appinstaller`
+  const expected: DescriptorIdentity = { packageName: 'Joyfillia.JoyfilliaTest', publisher: 'CN=Joyfillia Test, O=Joyfillia' }
+
+  function descriptor(over: { uri?: string; main?: string; extra?: string; head?: string } = {}): string {
+    const main: string =
+      over.main ??
+      `<MainBundle Name="Joyfillia.JoyfilliaTest" Publisher="CN=Joyfillia Test, O=Joyfillia" Version="1.0.2.0" Uri="${feed}/win32/latest/Joyfillia-1.0.2.msixbundle" />`
+
+    return `${over.head ?? '<?xml version="1.0" encoding="utf-8"?>'}
+<AppInstaller xmlns="http://schemas.microsoft.com/appx/appinstaller/2017/2" Uri="${over.uri ?? descriptorUrl}" Version="1.0.2.0">
+  ${main}${over.extra ?? ''}
+</AppInstaller>
+`
+  }
+
+  async function applyWith(xml: string): Promise<{ result: Promise<unknown>; calls: string[] }> {
+    const dir: string = await mkdtemp(join(tmpdir(), 'joyfillia-descriptor-'))
+    const file: string = join(dir, 'update.appinstaller')
+
+    const { deps, calls } = makeDeps({
+      channel: 'latest',
+      feedBaseUrl: feed,
+      installer: withJoyfilliaDescriptorCheck(
+        {
+          prepare: async (url: string): Promise<string> => {
+            calls.push(`prepare ${url}`)
+            await writeFile(file, xml, 'utf8')
+
+            return file
+          },
+          open: async (): Promise<string> => {
+            calls.push('open')
+
+            return ''
+          }
+        },
+        expected
+      )
+    })
+
+    const result = new AppInstallerStrategy(deps).apply()
+    result.catch(() => {}).finally(() => rm(dir, { recursive: true, force: true }))
+
+    return { result, calls }
+  }
+
+  it('opens a descriptor that names exactly Joyfillia’s package at the feed’s address', async () => {
+    const { result, calls } = await applyWith(descriptor())
+    await expect(result).resolves.toMatchObject({ ok: true, handedOff: true })
+    expect(calls).toEqual([`prepare ${descriptorUrl}`, 'relaunch-marker', 'teardown', 'open', 'quit'])
+  })
+
+  it.each([
+    ['another Name', descriptor({ main: `<MainBundle Name="Other.App" Publisher="CN=Joyfillia Test, O=Joyfillia" Version="1.0.2.0" Uri="${feed}/win32/latest/x.msixbundle" />` })],
+    ['another Publisher', descriptor({ main: `<MainBundle Name="Joyfillia.JoyfilliaTest" Publisher="CN=Someone Else" Version="1.0.2.0" Uri="${feed}/win32/latest/x.msixbundle" />` })],
+    ['another descriptor address', descriptor({ uri: 'https://other.example/updates/win32/latest/latest.appinstaller' })],
+    ['a package at another address', descriptor({ main: `<MainBundle Name="Joyfillia.JoyfilliaTest" Publisher="CN=Joyfillia Test, O=Joyfillia" Version="1.0.2.0" Uri="https://other.example/x.msixbundle" />` })],
+    ['a package over plain http', descriptor({ main: `<MainBundle Name="Joyfillia.JoyfilliaTest" Publisher="CN=Joyfillia Test, O=Joyfillia" Version="1.0.2.0" Uri="http://feed.joyfillia.example/x.msixbundle" />` })],
+    ['an extra main package', descriptor({ extra: `<MainPackage Name="Other.App" Publisher="CN=Someone Else" Version="1.0.0.0" Uri="${feed}/y.msix" />` })],
+    ['a dependency', descriptor({ extra: `<Dependencies><Package Name="Other.Lib" Publisher="CN=Someone Else" Version="1.0.0.0" ProcessorArchitecture="x64" Uri="${feed}/z.msix" /></Dependencies>` })],
+    ['an optional package', descriptor({ extra: `<OptionalPackages><Package Name="Other.App" Publisher="CN=Someone Else" Version="1.0.0.0" Uri="${feed}/z.msix" /></OptionalPackages>` })],
+    ['update settings of its own', descriptor({ extra: '<UpdateSettings><OnLaunch HoursBetweenUpdateChecks="0" /></UpdateSettings>' })],
+    ['an attribute it does not know', descriptor({ main: `<MainBundle Name="Joyfillia.JoyfilliaTest" Publisher="CN=Joyfillia Test, O=Joyfillia" Version="1.0.2.0" Uri="${feed}/x.msixbundle" Extra="1" />` })],
+    ['a document type', descriptor({ head: '<?xml version="1.0" encoding="utf-8"?><!DOCTYPE AppInstaller [<!ENTITY p "CN=Joyfillia Test, O=Joyfillia">]>' })],
+    ['an entity of its own', descriptor({ main: `<MainBundle Name="Joyfillia.JoyfilliaTest" Publisher="&p;" Version="1.0.2.0" Uri="${feed}/x.msixbundle" />` })],
+    ['a comment', descriptor({ extra: '<!-- hidden -->' })],
+    ['a prefixed element', descriptor({ extra: '<x:MainPackage xmlns:x="urn:x" />' })],
+    ['text between elements', descriptor({ extra: 'loose text' })],
+    ['a line break inside a value', descriptor({ main: `<MainBundle Name="Joyfillia.JoyfilliaTest" Publisher="CN=Joyfillia Test,\nO=Joyfillia" Version="1.0.2.0" Uri="${feed}/x.msixbundle" />` })],
+    ['another encoding', descriptor({ head: '<?xml version="1.0" encoding="utf-16"?>' })],
+    ['a second root', `${descriptor()}<AppInstaller />`]
+  ])('refuses %s and never opens it', async (_label: string, xml: string) => {
+    const { result, calls } = await applyWith(xml)
+    await expect(result).rejects.toThrow(/Joyfillia refused this update/)
+    expect(calls).toEqual([`prepare ${descriptorUrl}`])
+  })
+
+  it('reads the five plain entities and compares the Publisher exactly', () => {
+    const publisher: string = 'CN="Joyfillia & Co", O=Joyfillia'
+    const xml: string = descriptor({ main: `<MainPackage Name="Joyfillia.JoyfilliaTest" Publisher='CN=&quot;Joyfillia &amp; Co&quot;, O=Joyfillia' Version="1.0.2.0" ProcessorArchitecture="x64" Uri="${feed}/x.msix" />` })
+    expect(() => verifyJoyfilliaDescriptor(xml, descriptorUrl, { packageName: 'Joyfillia.JoyfilliaTest', publisher })).not.toThrow()
+    expect(() => verifyJoyfilliaDescriptor(xml, descriptorUrl, { packageName: 'Joyfillia.JoyfilliaTest', publisher: publisher.toLowerCase() })).toThrow(/Joyfillia refused this update/)
+  })
+})

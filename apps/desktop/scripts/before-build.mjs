@@ -26,6 +26,8 @@ const {
   appNamePascal,
   artifactNamePascal
 } = require('../product-identity.cjs')
+// JOYBOT: the Copilot key opens Joyfillia's own scheme, not the engine's hermes:// (stage 7, 7a).
+const { identity: joyfillia } = require('../../../joybot-engine/release/identity.cjs')
 
 export default async function beforeBuild() {
   stageMsixAssets()
@@ -98,7 +100,7 @@ function writeMsixExtensions() {
       template.replace('</Applications>', `${applications}\n  </Applications>`))
   }
   // The uap3:AppExtension fragment that registers the app as a Windows
-  // Copilot hardware key provider. The press activates hermes://copilot-key/start.
+  // Copilot hardware key provider. The press activates joyfillia://copilot-key/start.
   //
   // Content rules (violations are an opaque makeappx 0x80080204):
   //   * xmlns:uap3 rides on the fragment root — the stock manifest template
@@ -120,9 +122,9 @@ function writeMsixExtensions() {
       Description="Launch ${xmlAttribute(displayName)} with the Copilot key"
       PublicFolder="Public">
     <uap3:Properties>
-      <SingleTap>hermes://copilot-key/start?state=Tap</SingleTap>
-      <PressAndHoldStart>hermes://copilot-key/start?state=Down</PressAndHoldStart>
-      <PressAndHoldStop>hermes://copilot-key/stop?state=Up</PressAndHoldStop>
+      <SingleTap>${joyfillia.scheme}://copilot-key/start?state=Tap</SingleTap>
+      <PressAndHoldStart>${joyfillia.scheme}://copilot-key/start?state=Down</PressAndHoldStart>
+      <PressAndHoldStop>${joyfillia.scheme}://copilot-key/stop?state=Up</PressAndHoldStop>
     </uap3:Properties>
   </uap3:AppExtension>
 </uap3:Extension>

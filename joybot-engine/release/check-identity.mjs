@@ -1,0 +1,180 @@
+#!/usr/bin/env node
+// check-identity.mjs: proves Joyfillia's release identity (stage 7, phase 7a).
+//
+// Loads the app's build config the way electron-builder would, in a fresh
+// process each time, and fails when any value still carries the engine
+// maker's name, repository or publisher, or the engine's `hermes` link
+// scheme. Then greps the main bundle for that scheme and that publisher.
+// Run from the repository root: `node joybot-engine/release/check-identity.mjs`.
+// It reads no data folder and prints no environment.
+
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const here = import.meta.dirname
+const repoRoot = resolve(here, '../..')
+const desktop = join(repoRoot, 'apps/desktop')
+const configPath = join(desktop, 'electron-builder.config.cjs')
+const identityPath = join(here, 'identity.cjs')
+
+const MAKER = [/nous\s*research/i, /nousresearch/i, /hermes-agent/i, /hermes agent/i]
+const failures = []
+const fail = line => failures.push(line)
+const pass = line => console.log(`ok  ${line}`)
+
+// The environment a child gets: only what loading the config needs, never
+// a variable that would pick another variant, a feed or a release.
+function childEnv(extra = {}) {
+  const keep = ['PATH', 'Path', 'SystemRoot', 'ComSpec', 'TEMP', 'TMP', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA']
+  const env = {}
+  for (const key of keep) if (process.env[key] !== undefined) env[key] = process.env[key]
+
+  return { ...env, ...extra }
+}
+
+// Loads the config in a fresh process. `swap` replaces fields of Joyfillia's
+// identity in memory before the config reads it (a stand-in Publisher).
+function loadConfig(extraEnv, swap = null) {
+  const script = `
+const identityPath = process.argv[1]
+const configPath = process.argv[2]
+const swap = JSON.parse(process.argv[3])
+if (swap) {
+  const real = require(identityPath)
+  require.cache[require.resolve(identityPath)].exports = { ...real, identity: Object.freeze({ ...real.identity, ...swap }) }
+}
+process.stdout.write(JSON.stringify(require(configPath)))
+`
+  return spawnSync(process.execPath, ['-e', script, identityPath, configPath, JSON.stringify(swap)], {
+    cwd: desktop,
+    env: childEnv(extraEnv),
+    encoding: 'utf8'
+  })
+}
+
+/** Every string in the config, with the path it sits at. */
+function strings(value, at = '', out = []) {
+  if (typeof value === 'string') out.push([at, value])
+  else if (Array.isArray(value)) value.forEach((item, index) => strings(item, `${at}[${index}]`, out))
+  else if (value && typeof value === 'object') for (const [key, item] of Object.entries(value)) strings(item, at ? `${at}.${key}` : key, out)
+
+  return out
+}
+
+function makerPublisher() {
+  const source = readFileSync(join(repoRoot, 'scripts/msix-shared.mjs'), 'utf8')
+  const match = /OUT_OF_STORE_PUBLISHER\s*=\s*'([^']+)'/.exec(source)
+  if (!match) throw new Error('the engine maker publisher could not be read from scripts/msix-shared.mjs')
+
+  return match[1]
+}
+
+function scanConfig(label, config, publisher) {
+  let clean = true
+  for (const [at, text] of strings(config)) {
+    if (MAKER.some(pattern => pattern.test(text)) || text.includes(publisher)) {
+      fail(`${label}: ${at} still names the engine maker: ${text}`)
+      clean = false
+    }
+  }
+  const schemes = (config.protocols || []).flatMap(protocol => protocol.schemes || [])
+  if (schemes.some(scheme => /^hermes/i.test(scheme)) || !schemes.includes('joyfillia')) {
+    fail(`${label}: protocols register ${JSON.stringify(schemes)}, expected joyfillia only`)
+    clean = false
+  }
+  if (clean) pass(`${label}: no engine maker name, repository, publisher or hermes scheme in the config`)
+}
+
+const { identity } = (await import(pathToFileURL(identityPath).href)).default
+const publisher = makerPublisher()
+
+// 1. A test build: every build that is not a release.
+{
+  const run = loadConfig({})
+  if (run.status !== 0) fail(`test build: the config did not load: ${run.stderr.trim().split('\n').slice(-3).join(' | ')}`)
+  else {
+    const config = JSON.parse(run.stdout)
+    scanConfig('test build', config, publisher)
+    if (config.msix.identityName !== identity.testName) fail(`test build: package Name is ${config.msix.identityName}, expected the test Name ${identity.testName}`)
+    else pass(`test build: package Name is the test Name ${identity.testName}`)
+    if (config.publish !== null) fail(`test build: has a feed ${JSON.stringify(config.publish)}`)
+    else pass('test build: no feed is published')
+  }
+}
+
+// 2. A release build with the placeholder Publisher must fail.
+{
+  const run = loadConfig({ JOYFILLIA_RELEASE: '1' })
+  if (run.status === 0) fail('release build: the config loaded with the placeholder Publisher')
+  else if (!/placeholder/i.test(run.stderr)) fail(`release build: failed, but not for the placeholder Publisher: ${run.stderr.trim().split('\n').slice(-2).join(' | ')}`)
+  else pass('release build with the placeholder Publisher fails')
+}
+
+// 2b. A release asked of one of the engine's variants must fail, not build the engine's identity.
+for (const variant of ['bundled', 'light', 'store']) {
+  const run = loadConfig({ JOYFILLIA_RELEASE: '1', HERMES_DESKTOP_VARIANT: variant })
+  if (run.status === 0) fail(`release build of the engine's ${variant} variant: the config loaded`)
+  else if (!/engine variant/i.test(run.stderr)) fail(`release build of the engine's ${variant} variant: failed for another reason: ${run.stderr.trim().split('\n').slice(-2).join(' | ')}`)
+  else pass(`release build of the engine's ${variant} variant fails`)
+}
+
+// 3. A release build with a Publisher but no feed address must fail.
+{
+  const run = loadConfig({ JOYFILLIA_RELEASE: '1' }, { publisher: 'CN=Check Stand-in Publisher', feedBaseUrl: '' })
+  if (run.status === 0) fail('release build: the config loaded without a feed address')
+  else if (!/feed/i.test(run.stderr)) fail(`release build without a feed: failed for another reason: ${run.stderr.trim().split('\n').slice(-2).join(' | ')}`)
+  else pass('release build without a feed address fails')
+}
+
+// 4. A release build as it will be made once the Owner's signing identity
+//    exists: a stand-in Publisher and feed swapped in memory only.
+{
+  const feed = 'https://feed.check.invalid/joyfillia'
+  const run = loadConfig({ JOYFILLIA_RELEASE: '1' }, { publisher: 'CN=Check Stand-in Publisher', feedBaseUrl: feed })
+  if (run.status !== 0) fail(`release build: the config did not load with a stand-in Publisher: ${run.stderr.trim().split('\n').slice(-3).join(' | ')}`)
+  else {
+    const config = JSON.parse(run.stdout)
+    scanConfig('release build', config, publisher)
+    const ok = config.msix.identityName === identity.releaseName &&
+      config.msix.publisher === 'CN=Check Stand-in Publisher' &&
+      config.msix.publisherDisplayName === identity.publisherDisplayName &&
+      JSON.stringify(config.publish) === JSON.stringify([{ provider: 'generic', url: feed, channel: 'latest' }])
+    if (!ok) fail(`release build: identity or feed is not Joyfillia's: ${JSON.stringify({ msix: config.msix, publish: config.publish })}`)
+    else pass(`release build: Name ${identity.releaseName}, Publisher and feed from identity.cjs only`)
+  }
+}
+
+// 5. The main bundle: the scheme the running app registers, and the publisher.
+{
+  let bundle = join(desktop, 'dist/electron-main.mjs')
+  let temporary = null
+  if (!existsSync(bundle)) {
+    temporary = mkdtempSync(join(tmpdir(), 'joyfillia-check-identity-'))
+    execFileSync(process.execPath, [join(desktop, 'scripts/bundle-electron-main.mjs'), '--dev', '--out', temporary], {
+      cwd: desktop, env: childEnv(), stdio: ['ignore', 'ignore', 'pipe']
+    })
+    bundle = join(temporary, 'electron-main.mjs')
+  }
+  try {
+    const text = readFileSync(bundle, 'utf8')
+    const found = []
+    for (const pattern of [/["'`]hermes(?:-dev)?:\/\//g, /["'`]hermes-dev["'`]/g, /protocol:\s*["'`]hermes["'`]/g]) {
+      for (const match of text.matchAll(pattern)) found.push(match[0])
+    }
+    if (text.includes(publisher)) found.push(publisher)
+    if (!text.includes(`"${identity.scheme}"`)) found.push(`no "${identity.scheme}" scheme at all`)
+    if (found.length) fail(`main bundle (${temporary ? 'dev bundle' : 'dist'}): ${[...new Set(found)].join(', ')}`)
+    else pass(`main bundle (${temporary ? 'a dev bundle built for this check' : 'dist/electron-main.mjs'}): registers ${identity.scheme}, no hermes scheme, no maker publisher`)
+  } finally {
+    if (temporary) rmSync(temporary, { recursive: true, force: true })
+  }
+}
+
+if (failures.length) {
+  for (const line of failures) console.error(`FAIL ${line}`)
+  process.exit(1)
+}
+console.log('check-identity: all checks passed')
