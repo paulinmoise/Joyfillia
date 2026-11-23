@@ -37,7 +37,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 028 | [Security review of 026](briefs/028-review-a-boss-on-the-plan.md) | Sonnet 5.5, high | local, own worktree | thr_yg5vdsh8gj | verified | | |
 | 029 | [Security review of 027](briefs/029-review-a-budget-for-one-mission.md) | Sonnet 5.5, high | local, own worktree | thr_swmy9jcv6m | verified | a finding list and a verdict | | |
 | 030 | [Shut the store to Agents' programs](briefs/030-shut-the-store-to-agents.md) | Opus 5.5, high | local, own worktree | thr_rzpf8cpcad | verified | the approach, with trials on throwaway folders | | |
-| 031 | [An Agent on a key runs its commands at Low](briefs/031-agents-on-a-key-run-at-low.md) | Opus 5.5, high | local, 030's worktree | thr_rzpf8cpcad | sent back (2) | six checks in the brief, the real app | | |
+| 031 | [An Agent on a key runs its commands at Low](briefs/031-agents-on-a-key-run-at-low.md) | Opus 5.5, high | local, 030's worktree | thr_rzpf8cpcad | reported (send back 2) | six checks in the brief, the real app | | |
 | 032 | [Security review of 031](briefs/032-review-agents-at-low.md) | Sonnet 5.5, high | local, own worktree | thr_2zef7yrbw5 | reported | a finding list and a verdict | Re-check 1 (23 Nov): block, token at `/`; two git faults | |
 | 033 | [The board's small server on the standard library](briefs/033-board-server-on-the-standard-library.md) | Sonnet 5.5, high | local, own worktree | thr_jhtzpdxqb4 | reported (send back 1) | five checks in the brief; the real app by the orchestrator | 23 November 2026, in part: 203 passed, 5 skipped in the three plan_board files on the orchestrator's run; engine check empty; the file read. The full suite and the real app wait for 031 | |
 | 034 | [Security review of 033](briefs/034-review-board-server.md) | Opus 5.5, high | local, own worktree | thr_2gzr5ftzii | reported | a finding list and a verdict | should-fix: the bootstrap runs on the first call | |
@@ -58,9 +58,9 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 047 | [The box a plugin runs in (stage 6, phase 1)](briefs/047-stage-6-the-box.md) | Opus 5.5, high | local, own worktree | | briefed | four checks in the brief; the hostile fixture on the real app | | |
 | 048 | [The shelf of plugins (stage 6, phase 2)](briefs/048-stage-6-the-shelf.md) | Opus 5.5, high | local, own worktree | thr_fyxn3cccxv | running | two checks in the brief | | |
 
-| 049 | [A second reading of stage 5's design](briefs/049-review-stage-5-design.md) | Fable 5.2, high | cloud | thr_6nitk8r9bc | running | a verdict and a finding list | | |
-| 050 | [A second reading of stage 6's design](briefs/050-review-stage-6-design.md) | Fable 5.2, high | cloud | thr_nuvmuk4qba | running | a verdict and a finding list | | |
-| 051 | [A second reading of stages 7 and 8's designs](briefs/051-review-stages-7-and-8-design.md) | Fable 5.2, high | cloud | thr_3iv37f2ksk | running | a verdict and a finding list | | |
+| 049 | [A second reading of stage 5's design](briefs/049-review-stage-5-design.md) | Sonnet 5.5, high (the cloud account's Fable limit was reached) | cloud | thr_8uvez4jtkv | running | a verdict and a finding list | | |
+| 050 | [A second reading of stage 6's design](briefs/050-review-stage-6-design.md) | Sonnet 5.5, high (the cloud account's Fable limit was reached) | cloud | thr_tfiptym3nm | running | a verdict and a finding list | | |
+| 051 | [A second reading of stages 7 and 8's designs](briefs/051-review-stages-7-and-8-design.md) | Sonnet 5.5, high (the cloud account's Fable limit was reached) | cloud | thr_u3e2ipna4u | running | a verdict and a finding list | | |
 
 ## Scheduled jobs
 
