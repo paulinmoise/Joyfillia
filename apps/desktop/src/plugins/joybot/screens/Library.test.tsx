@@ -1,0 +1,225 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { Workspace } from '../brain/api'
+import type { LibraryItem } from '../library/api'
+
+const hermes = vi.hoisted(() => ({ startSession: vi.fn() }))
+const shelf = vi.hoisted(() => ({ useLibrary: vi.fn(), refresh: vi.fn() }))
+const api = vi.hoisted(() => ({ add: vi.fn(), remove: vi.fn(), shelf: vi.fn() }))
+const where = vi.hoisted(() => ({ place: 1 as 'home' | number, workspaces: [] as Workspace[] }))
+
+vi.mock('../hermes', () => hermes)
+vi.mock('../library/useLibrary', () => shelf)
+vi.mock('../library/api', async original => ({ ...(await original<Record<string, unknown>>()), libraryApi: api }))
+vi.mock('../shell/place', () => ({ usePlace: () => where.place }))
+vi.mock('../shell/workspaces', () => ({ useAllWorkspaces: () => where.workspaces }))
+
+import { AsksToReplace } from '../library/api'
+
+import { Library } from './Library'
+
+const item = (id: string, kind: LibraryItem['kind'], name: string, line: string, over: Partial<LibraryItem> = {}): LibraryItem => ({
+  id,
+  kind,
+  name,
+  line,
+  adds: [],
+  skills: [],
+  prompts: [],
+  steps: [],
+  instruction: null,
+  ...over
+})
+
+const ITEMS = [
+  item('plain', 'skill', 'Write in plain words', 'Short sentences, no jargon.', { adds: ['SKILL.md'] }),
+  item('shop', 'starter-kit', 'A shop page', 'One page and an order button.', { adds: ['site/index.html', 'site/style.css'], skills: ['plain'] }),
+  item('warm', 'design-pack', 'Warm and bright', 'Warm colours and round letters.'),
+  item('launch', 'guided', 'Plan a launch week', 'A few questions, then a plan.'),
+  item('shorter', 'prompt', 'Make it shorter', 'Cuts any text to half its length.', { prompts: [{ name: 'Make it shorter', words: 'Cut this to half.' }] })
+]
+
+const BAKERY: Workspace = { id: 1, name: 'Bakery', memberIds: ['frank'], readerIds: [], memoryCount: 0, folder: 'C:\\Bakery' }
+const GARAGE: Workspace = { id: 2, name: 'Garage', memberIds: [], readerIds: [], memoryCount: 0, folder: 'C:\\Garage' }
+
+const noTrust = { changed: [], failed: [] }
+
+const added = (over: Record<string, unknown> = {}) => ({
+  itemId: 'shop',
+  copied: ['site/index.html'],
+  skipped: [],
+  skills: [],
+  prompts: [],
+  replaced: null,
+  kept: [],
+  already: false,
+  ...over
+})
+
+function showing(items: LibraryItem[] | null, ids: string[] = [], unreachable = false) {
+  shelf.useLibrary.mockReturnValue({ shelf: items === null ? null : { items, added: ids }, unreachable, refresh: shelf.refresh })
+}
+
+beforeEach(() => {
+  where.place = 1
+  where.workspaces = [BAKERY, GARAGE]
+  showing(ITEMS, ['plain'])
+})
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe("the Library's page", () => {
+  it('shows the shelf in sections, with Added on what the Workspace has', () => {
+    render(<Library />)
+
+    for (const heading of ['Skills', 'Starter kits', 'Design packs', 'Guided Sessions', 'Prompts']) {
+      expect(screen.getAllByText(heading).length).toBeGreaterThan(0)
+    }
+
+    expect(screen.getByText('A shop page')).toBeTruthy()
+    expect(screen.getAllByText('Added')).toHaveLength(1)
+    expect(screen.getByText('Added to Bakery: 1')).toBeTruthy()
+  })
+
+  it('narrows to one kind on a chip and back on All', () => {
+    render(<Library />)
+    fireEvent.click(screen.getByRole('button', { name: 'Design packs' }))
+
+    expect(screen.getByText('Warm and bright')).toBeTruthy()
+    expect(screen.queryByText('A shop page')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
+    expect(screen.getByText('A shop page')).toBeTruthy()
+  })
+
+  it('says so when a search matches nothing, and finds by the line too', () => {
+    render(<Library />)
+    const box = screen.getByPlaceholderText('Search the Library')
+
+    fireEvent.change(box, { target: { value: 'order button' } })
+    expect(screen.getByText('A shop page')).toBeTruthy()
+    expect(screen.queryByText('Warm and bright')).toBeNull()
+
+    fireEvent.change(box, { target: { value: 'zebra' } })
+    expect(screen.getByText('Nothing in the Library matches that.')).toBeTruthy()
+  })
+
+  it('shows what a chosen kit adds, the skill it also adds, and the plan line', () => {
+    render(<Library />)
+    fireEvent.click(screen.getByText('A shop page'))
+
+    expect(screen.getByText('site/index.html')).toBeTruthy()
+    expect(screen.getByText('Files you already have are never replaced.')).toBeTruthy()
+    expect(screen.getByText('Write in plain words', { selector: 'strong' })).toBeTruthy()
+    expect(screen.getByText(/Agents on your plan do not use skills yet/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add to Bakery' })).toBeTruthy()
+  })
+
+  it('says the plan line on a skill and not on a design pack', () => {
+    render(<Library />)
+    fireEvent.click(screen.getByText('Write in plain words'))
+    expect(screen.getByText(/Agents on your plan do not use skills yet/)).toBeTruthy()
+
+    fireEvent.click(screen.getByText('Warm and bright'))
+    expect(screen.queryByText(/Agents on your plan do not use skills yet/)).toBeNull()
+  })
+
+  it('shows "Added" and no way to add again on an item the Workspace has', () => {
+    render(<Library />)
+    fireEvent.click(screen.getByText('Write in plain words'))
+
+    const added = screen.getAllByRole('button', { name: 'Added' })
+
+    expect(added.length).toBeGreaterThan(0)
+    expect(added.every(button => (button as HTMLButtonElement).disabled)).toBe(true)
+  })
+
+  it('adds an item and says what was left as it was and that a Member could not be updated', async () => {
+    api.add.mockResolvedValue({
+      added: added({ skipped: ['site/index.html'] }),
+      trust: { changed: [], failed: [{ agent: 'frank', reason: 'OSError' }] }
+    })
+    render(<Library />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add A shop page' }))
+
+    await waitFor(() => expect(screen.getByText('A shop page is added to Bakery.')).toBeTruthy())
+    expect(api.add).toHaveBeenCalledWith(1, 'shop', false)
+    expect(screen.getByText('Left as they were, because you already have them: site/index.html.')).toBeTruthy()
+    expect(screen.getByText(/frank will not use it until/)).toBeTruthy()
+    expect(shelf.refresh).toHaveBeenCalled()
+  })
+
+  it('asks before a second design pack replaces the first, and replaces only on yes', async () => {
+    api.add.mockRejectedValueOnce(new AsksToReplace('This Workspace already has the design pack "Calm".'))
+    render(<Library />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add Warm and bright' }))
+
+    await waitFor(() => expect(screen.getByText('This Workspace already has the design pack "Calm".')).toBeTruthy())
+    expect(api.add).toHaveBeenCalledTimes(1)
+
+    api.add.mockResolvedValue({ added: added({ itemId: 'warm', replaced: 'calm', kept: ['design-pack/logo.png'] }), trust: noTrust })
+    fireEvent.click(screen.getByRole('button', { name: 'Replace it' }))
+
+    await waitFor(() => expect(api.add).toHaveBeenLastCalledWith(1, 'warm', true))
+    await waitFor(() => expect(screen.getByText('Kept, because you changed them: design-pack/logo.png.')).toBeTruthy())
+  })
+
+  it("shows a refusal in the add-on's own sentence", async () => {
+    api.add.mockRejectedValue(new Error('422: {"detail":"This Workspace already has 50 saved prompts and keeps at most 50."}'))
+    render(<Library />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add Make it shorter' }))
+
+    await waitFor(() => expect(screen.getByText('This Workspace already has 50 saved prompts and keeps at most 50.')).toBeTruthy())
+  })
+
+  it('does not add to a Workspace with no folder', () => {
+    where.workspaces = [{ ...BAKERY, folder: null }]
+    render(<Library />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add A shop page' }))
+
+    expect(api.add).not.toHaveBeenCalled()
+    expect(screen.getByText('This Workspace has no folder to add to.')).toBeTruthy()
+  })
+
+  it('starts a Session in the Workspace from the chosen item', () => {
+    render(<Library />)
+    fireEvent.click(screen.getByText('A shop page'))
+    fireEvent.click(screen.getByRole('button', { name: 'Start a Session with it' }))
+
+    expect(hermes.startSession).toHaveBeenCalledWith('frank', 'C:\\Bakery', undefined)
+  })
+
+  it('from Home asks which Workspace, and adds nothing until one is chosen', async () => {
+    where.place = 'home'
+    api.add.mockResolvedValue({ added: added(), trust: noTrust })
+    render(<Library />)
+
+    expect(screen.getByText('Add to which Workspace?')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Add A shop page' }) as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.change(within(screen.getByText('Add to which Workspace?').closest('label') as HTMLElement).getByRole('combobox'), {
+      target: { value: '2' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Add A shop page' }))
+
+    await waitFor(() => expect(api.add).toHaveBeenCalledWith(2, 'shop', false))
+  })
+
+  it('says it has no shelf to read and does not call the shelf empty when the engine is silent', () => {
+    showing(null, [], true)
+    render(<Library />)
+
+    expect(screen.getByText('The Library cannot be read right now.')).toBeTruthy()
+    expect(screen.queryByText('The Library has nothing on its shelf yet.')).toBeNull()
+  })
+
+  it('asks for a Workspace first when there is none', () => {
+    where.workspaces = []
+    render(<Library />)
+
+    expect(screen.getByText('Make a Workspace first, and the Library can add things to it.')).toBeTruthy()
+  })
+})

@@ -1,0 +1,10 @@
+{
+  "id": "box-fixture",
+  "name": "Box fixture",
+  "description": "A hostile test page: it tries every way out of the box and lists what was refused.",
+  "version": "1.0.0",
+  "kind": "simple",
+  "start": "index.html",
+  "reach": {},
+  "actions": []
+}

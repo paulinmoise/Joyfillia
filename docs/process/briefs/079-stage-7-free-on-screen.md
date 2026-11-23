@@ -82,6 +82,8 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 **Departures from the plan's file list (needed for the messages to show or the checks to run):** `hermes.tsx` (one line: `mayHire`), `hiring/HireDialog.tsx`, `shell/Sessions.tsx`, `screens/SplitDialog.tsx`, and for send-back 1 `conversations.ts`, `roadmap/session.ts`, `screens/Roadmap.tsx`. Nothing outside the plugin; no existing test changed (the new ones are beside them, `*.licence.test.tsx`).
 
+**Send-back 2 (review 102):** the Brain's new-Workspace dialog (`screens/WorkspaceDialog.tsx`) now shows the add-on's sentence with Get Pro on a 402, through `limitSentence` in `licence/model.ts`, the one place that turns a 402 into the sentence. Every caller of `POST /workspaces` (`createWorkspace`: New Workspace on Home, this dialog) and of `POST /teams` (`teamApi.start`: the split dialog) now uses it; there are no others. Test first (`WorkspaceDialog.licence.test.tsx`, seen failing on "That didn't work. Try again."). Fast loop after: typecheck 0; joybot 103 files, 1320 tests; lint 0 errors.
+
 **Not done:** "On the real app" and the picture beside JF-04 wait for the orchestrator.
 
 **Ran:** `vitest run --project ui src/plugins/joybot`: 100 files, 1289 tests passed (after send-back 1). `pnpm run typecheck`: exit 0. `pnpm run lint`: 0 errors (380 warnings, all in files not touched). Engine diff against v0.23.1: prints nothing. Not run: the add-on's pytest (no add-on file changed), the full suites, the real app.

@@ -65,11 +65,46 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as the ruling corrects it; owner module, files and check unchanged. Where the brief is silent:
+
+- **Members are searched, not judged.** A zip member, a PDF stream and a PNG chunk are searched in the three readings and opened when they are themselves a zip, a PDF or a PNG; only a file of the pack is refused for having no named kind (ledger (2) and (3): the archive is the named kind). So an xlsx with `printerSettings1.bin` or a docx with an EMF picture passes. Debt: a `.gz` or `.7z` inside a zip is searched as it is, not opened.
+- **A zip that cannot be opened refuses** (a locked member, a broken archive, a method the standard library lacks): an archive's members are where its content is, and real Office files always open. A PDF stream or a PNG chunk that cannot be opened is searched raw and the file passes, as (c) says.
+- **The budget** is the old one (64 MB a member or stream, 100 MB a pack, 10 000 members) plus 32 levels of nesting (a zip that holds itself would otherwise recurse without end); past it the file is refused, as before.
+- **The two-byte readings** are made by the standard library's UTF-16 decoder at both byte alignments, little- and big-endian, then each read as one byte per character (`latin-1`, other characters as `?`): exact for every key shape and cheap on files that are not UTF-16. The Vault's match call gets each reading's decoded text whole (its own time is stage 5's); the patterns run on 256 KB pieces overlapping by 8 KB.
+- **Predictors** Sub and Up are undone with whole-row integer arithmetic; Average and Paeth row by row in Python, slow on big pictures, bounded by the deadline.
+- **Left out:** an entry named `.git`, folder or file (a worktree's `.git` file is the same thing), and the three names compared without case.
+- **Kinds by first bytes only:** a file's name no longer decides its kind, so a `.jpg` that is a PNG, or a text named `.pdf`, passes.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Built:** `secretscan.py` to the ruling: every file searched as plain bytes and UTF-16 LE/BE at both alignments; zip members (any depth to 32, within the budget), PDF streams (Flate, predictors 2 and 10-15, ASCII hex/85, `#` names decoded, a key written twice read each way, a stream that is a zip/PDF opened) and PNG text/pixels opened and searched; one list `NAMED_KINDS` passes, other binaries refused; `.DS_Store`, `Thumbs.db`, `desktop.ini`, `.git` left out into `Packed.left_out`; patterns on 256 KB pieces overlapping 8 KB, deadline in every loop and while packing. Code for "nothing left unexplained" deleted (JPEG/GIF/WebP walkers, zip byte accounting, name/bytes agreement, `MOST_PARTS`).
+- **Interface for phases 5, 10, 14:** `pack(folder, chosen, *, vault_match, waived, most_bytes) -> Packed(findings, data, files, size, left_out)`, `.ok`; `Finding(path, inside, line, kind, waivable, id)` + `.sentence`; `check_text(name, text, vault_match)`; `unpacked(data)`; `SENTENCES`, `WAIVABLE`, `NAMED_KINDS`, `LEFT_OUT`, `VaultMatch`. New since 063: `Packed.left_out` (show it), `NAMED_KINDS`, `LEFT_OUT`.
+- **Commands run:**
+  - `pytest joybot-engine/tests/test_secretscan.py`: `314 passed, 2 skipped in 87.64s` (before: 236). Re-check 2's findings 1-5 seen failing on 063's code first (commit `6ead9e4d2c`: 63 failed).
+  - Worst inputs, CPU: `jpeg-ff-run` and `pdf-filter-array` 0.02-0.06 s at 320 KB, 1.5 s at 25 MB; every 25 MB worst input 1.5-2.8 s; 24 MB of text 1.5 s; a PDF of 100 000 objects + 40 000 streams passes.
+  - Whole add-on suite: branch `16 failed, 3376 passed, 51 skipped`; `origin/main` `19 failed, 3059 passed, 49 skipped`. Two branch-only names (`test_history_copies::...unsaved_work...`, `test_team_api::...clash_named...[paths1]`) flip run to run on main as well (4-5 of 7 fail alone in both trees); none is mine. Nothing imports `secretscan`.
+  - `git diff --stat v0.23.1 -- agent gateway ...`: prints nothing. `ruff check`: all passed.
+- **Tests changed, ruling of 23 Nov 2026 (084) as the reason:** PNG/JPEG bytes after the end; PDF stream not read to its end; unknown PNG chunk; zip bytes its list does not name; kind by name; PDF dictionary not read to its end (split: `#` names decoded / unopened filters searched raw); DCT stream with trailing bytes; unknown JPEG/GIF/WebP part; second zlib stream after IDAT (now opened); long PDF dictionary; `test_no_finding_and_no_log_line_holds_a_value` takes its `unreadable` from a binary of no kind, not a PNG. Each now: searched, passes, a planted key found.
+- **Files changed:** `secretscan.py`, `test_secretscan.py`, `VERSION` (69), this brief.
+- **Branch and commit:** `room/084-the-key-check-finds-accidents-builde-tsbd`, code `1acadf9028`.
+- **Not done:** Windows-only, skipped here: the junction and alternate-stream tests; timing on Windows (limits are 5 s, Linux spends up to 2.8 s). Old `.doc`/`.xls` still refused (not in the ruling's list).
+- **Surprising:** the walker's regex with groups lost the engine's fast prefix scan (1.5 s per 25 MB of plain text); plain literals fixed it. My first deadline test swapped the process clock and flaked once; replaced.
+- **After review 090 (send-back 1):** a PDF's words are read: `TJ` arrays joined across kerning, `Tj`/`'`/`"` strings, literal and hex, escapes undone, searched as `words`; words in a font's own codes (`/Identity-H`/`-V`, or bytes no code page reads) give one finding `pdf-words`, waivable per file as it is (id keyed on the file's bytes); a Vault value stays unwaivable. A PDF or PNG stream past the opened budget is left unopened and passes; zip members still refuse. Left-out names checked in every part of a path, any case, trailing dots and spaces. Fixed bytes in the unknown-binary test; the "passes" test plants and finds a key in all four cases. Vault asked in cp1252 too; clock read before and during the Vault's answer and every MB of an Average/Paeth row. The second big-endian reading stays: it alone finds a fixed-length key at an odd place at the very end (comment and test). `pytest test_secretscan.py` three times: `338 passed, 2 skipped` each (101-105 s). The 20-screenshot PDF costs ~5.7 s CPU (search of 93 MB opened). Not done: a ToUnicode decode (the finding asks instead); 600 000 tiny streams still ~10 s, inside the deadline.
+- **After the re-check of 090 (send-back 2):** inline pictures skipped by forward finds of `BI`, `ID`, `EI` (the old pattern took 5.6 s at 40 KB, the reviewer's input over 10 min before I stopped it); the word reader is a forward scanner too (its pattern was quadratic on `(\(\(\…`: 1.4 s at 20 KB, 5.6 s at 40 KB on `a5bad6990a`, 0.01 s now); `_distinct` keeps 4 values (was quadratic on a key written thousands of times); dictionary tokens all counted; `name()` joins a list. `pdf-words` only when shown text goes through an Identity font or over half the shown strings are unread (ligatures raise nothing). Pictures (`/Subtype /Image`, PNG pixels) have their own 100 MiB pool, `MOST_PICTURES`; a non-picture PDF stream past the budget gives `pdf-part` (waivable, own sentence). Six 16.5 MiB pictures then a page with a key: found. `test_secretscan.py` three times: `352 passed, 2 skipped` (113-121 s each).
+- **Why no other pattern on input can go quadratic** (each runs on a piece of at most 272 KB, or once per file, and the clock is read per piece, per token or per find):
+  - key shapes (`_SHAPES`): each starts with its own letters; a success consumes its run, a failure stops within a fixed count (`{20,}` succeeds once 20 are there; the password shape's parts are possessive and capped at 64/128).
+  - `_DOT_JWT`/`_JWT_REST`: literal start, possessive; the backward read per dot is capped at 4096 bytes. `_ELEVEN`, `_BOT_DIGITS`, `_A_DIGIT`: fixed windows inside one match.
+  - `_NAMED`: name part capped (32+16+16), value possessive and consumed by the match; `_LINE_START`/`_LINE_REST` read at most 128/64 bytes per match.
+  - `_RANDOM`: possessive, capped at 256; tried only at `=` and `:`.
+  - `_REFERENCE`, `_NAME_OF_SOMETHING`, `sha\d+-`: once per value, a value is consumed by its match; no nested ambiguous repeats.
+  - walker (`_PDF_WALK` plain literals, `_PDF_ANGLES`, `_PDF_COMMENTS`): runs read at once, the walk only goes forward; an unclosed string or hex string turns that sign off for the rest.
+  - `_PDF_STRING` via `_pdf_string_end`: runs of brackets at once; called once per closed string, and an unclosed one ends strings.
+  - `_PDF_LEX`, `_PDF_HASH`: at most `MOST_DICTIONARY_WORDS` tokens; the hex token stops at its first non-hex byte, a run with no `<` in it.
+  - `_PDF_SHOW`, `_PDF_HEX_REST`, `_PDF_ESCAPE`: forward scanner as the walker; escapes undone once per string.
+  - `_PDF_STREAM_END`, `_PDF_INT`: fixed windows. `_Next`: each find starts past the last.
+  - `_CONTROL`, `_UNREAD_BYTE`, the hex/base85 clean-up subs: one pass each.
+  - not a pattern but checked: predictor Sub/Up are O(w log w) per row with integers; Average/Paeth one pass with the clock every MB.
+- **Next change:** easier: one list, one opener per kind, members searched not judged. Debt (owner `secretscan.py`, revisit when the Owner asks for more than accidents): text in a PDF's embedded-font codes (a page printed from a browser) is not found, the largest accidental gap left; a key Word splits across two runs; `.gz`/`.7z` inside a zip searched unopened; Average/Paeth predictors run ~0.3 s/MB, so a PDF of huge PNG-style pictures can end in `too-slow`.
 
 ## Verification
 
