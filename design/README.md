@@ -60,6 +60,10 @@ The Owner sits at the bottom left, across the rail and the list.
 | One app's permissions | [screens/JF-19-app-permissions.png](screens/JF-19-app-permissions.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
 | The Vault | [screens/JF-20-vault.png](screens/JF-20-vault.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
 | Loops | [screens/JF-21-loops.png](screens/JF-21-loops.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| What this plugin may reach (the install sheet) | [screens/JF-22-plugin-may-reach.png](screens/JF-22-plugin-may-reach.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| New plugin | [screens/JF-23-new-plugin.png](screens/JF-23-new-plugin.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| The preview board | [screens/JF-24-preview-board.png](screens/JF-24-preview-board.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
+| Comments on a page | [screens/JF-25-comments-on-a-page.png](screens/JF-25-comments-on-a-page.png) | Recorded on 23 November 2026 under the Owner's ruling of that day; shown to him at the end of the stage |
 
 In a window too narrow for the full layout the list folds away and the rail stays; nothing is made smaller.
 
