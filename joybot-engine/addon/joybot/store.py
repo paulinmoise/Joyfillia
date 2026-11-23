@@ -608,6 +608,33 @@ _SCHEMA = (
         )
         """,
     ),
+    # Reports, and the Boss acting on them (brief 039). Whether the Boss acts on its workers' reports
+    # by itself (off for a team made before), whether each worker reports at all, and each report, kept
+    # once with when it was claimed, so none is sent twice and the cap of 6 an hour outlives a restart.
+    (
+        _NewColumn("missions", "acts_by_itself", "INTEGER NOT NULL DEFAULT 0"),
+        _NewColumn("mission_tasks", "reports", "INTEGER NOT NULL DEFAULT 1"),
+        """
+        CREATE TABLE IF NOT EXISTS team_reports (
+            board_id TEXT PRIMARY KEY,
+            mission_id INTEGER NOT NULL,
+            position INTEGER NOT NULL,
+            state TEXT NOT NULL CHECK (state IN ('waiting', 'unreadable', 'sending', 'unsure', 'sent')),
+            seen_at TEXT NOT NULL,
+            claimed_at TEXT,
+            claimed_by TEXT CHECK (claimed_by IN ('boss', 'owner')),
+            files TEXT NOT NULL DEFAULT 'null',
+            fence TEXT,
+            unsure INTEGER NOT NULL DEFAULT 0
+        )
+        """,
+        # The files changed, read once when the report is first kept (JSON; null: could not be read); the
+        # fence its words were sent in, once it was claimed; whether it may have gone once (review 076).
+        _NewColumn("team_reports", "files", "TEXT NOT NULL DEFAULT 'null'"),
+        _NewColumn("team_reports", "fence", "TEXT"),
+        _NewColumn("team_reports", "unsure", "INTEGER NOT NULL DEFAULT 0"),
+        "CREATE INDEX IF NOT EXISTS team_reports_by_mission ON team_reports (mission_id, claimed_by, claimed_at)",
+    ),
 )
 
 _COLUMNS = (

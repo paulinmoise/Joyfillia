@@ -98,11 +98,11 @@ describe('SplitDialog', () => {
     expect(screen.getByText('Work on your plan counts as $0.05 a run against this Budget.')).toBeTruthy()
   })
 
-  it('shows nothing it cannot keep yet: no switch for reports yet', () => {
+  it('shows the switch for reports and the line of whom the workers report to (brief 039)', () => {
     show()
 
-    expect(screen.queryByText(/acts on reports/)).toBeNull()
-    expect(screen.queryByText(/reports to/)).toBeNull()
+    expect(screen.getByText(/acts on reports/)).toBeTruthy()
+    expect(screen.getByText(/reports to/)).toBeTruthy()
   })
 
   it('starts nothing until the Owner presses Start', async () => {

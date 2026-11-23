@@ -18,6 +18,7 @@ import { type Effort, MOST_WORKERS, type Proposal } from '../team/proposal'
 import { cn } from '../ui/cn'
 import { SectionLabel } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
+import { Toggle } from '../ui/components/Controls'
 import { Dialog } from '../ui/components/Dialog'
 import { IconChevronDown, IconClose, IconPlus } from '../ui/components/icons'
 
@@ -43,8 +44,8 @@ type Folder = 'clean' | 'no-history' | 'unknown' | 'unsaved'
  * "Split this into workers" (JF-12): the split the Session's Agent proposed, for the Owner to change
  * and start. Each row is a worker: its Agent, its job, how it thinks (the Agent's own setting, set the
  * way the chip under the message box sets it) and how hard. Nothing starts until "Start N workers".
- * The Mission's Budget is the drawing's row, $2.00 unless changed (brief 027). The switch for reports
- * comes with the phase that makes it work.
+ * The Mission's Budget is the drawing's row, $2.00 unless changed (brief 027), under the switch
+ * "<Boss> acts on reports by itself", on unless changed (brief 039).
  */
 export function SplitDialog({
   boss,
@@ -98,6 +99,8 @@ export function SplitDialog({
   // Free's own sentence when it has no room for this many workers.
   const [limit, setLimit] = useState<null | string>(null)
   const [budget, setBudget] = useState<number>(DEFAULT_MISSION_BUDGET)
+  // "<Boss> acts on reports by itself", on as drawn (brief 039).
+  const [acts, setActs] = useState(true)
 
   useEffect(() => {
     let current = true
@@ -167,7 +170,9 @@ export function SplitDialog({
         sentence: sentence.trim(),
         workers: rows.map(row => ({ agent: row.agent, job: row.job.trim(), effort: row.effort })),
         ...(folder === 'unsaved' ? { line: text.unsavedLine } : {}),
-        ...(budget !== DEFAULT_MISSION_BUDGET ? { budget } : {})
+        ...(budget !== DEFAULT_MISSION_BUDGET ? { budget } : {}),
+        // As the Budget: sent only when changed from the drawing's default, on.
+        ...(acts ? {} : { actsByItself: false })
       })
 
       onStarted(started.missionId)
@@ -247,6 +252,7 @@ export function SplitDialog({
           })}
         </ul>
 
+        <div className="flex items-center gap-3">
         {rows.length < MOST_WORKERS && others.length > 0 && (
           <div className="relative">
             <button
@@ -284,9 +290,19 @@ export function SplitDialog({
             )}
           </div>
         )}
+          <p className="ml-auto pr-1 text-small text-ink-soft">{text.reportsTo(boss.name)}</p>
+        </div>
       </div>
 
-      <div className="flex items-center gap-3 rounded-group border-[1.5px] border-white bg-white/80 py-3 pr-3 pl-4">
+      <div className="flex flex-col rounded-group border-[1.5px] border-white bg-white/80">
+      <div className="flex items-center gap-3 border-b border-ink/10 py-3 pr-3 pl-4">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="text-body-lg font-bold">{text.acts(boss.name)}</span>
+          <span className="text-body text-ink-soft">{text.actsNote}</span>
+        </div>
+        <Toggle checked={acts} disabled={starting} label={text.acts(boss.name)} onChange={setActs} size="lg" />
+      </div>
+      <div className="flex items-center gap-3 py-3 pr-3 pl-4">
         <span className="min-w-0 flex-1 text-body-lg font-bold">{text.budget}</span>
         <Pick label={text.budget} onChange={value => setBudget(Number(value))} value={String(budget)}>
           {MISSION_BUDGETS.map(choice => (
@@ -295,6 +311,7 @@ export function SplitDialog({
             </option>
           ))}
         </Pick>
+      </div>
       </div>
 
       <Notes>

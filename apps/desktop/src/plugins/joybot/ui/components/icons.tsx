@@ -310,3 +310,12 @@ export function IconBook(props: IconProps) {
     </Svg>
   )
 }
+
+/** The Boss of a team (JF-02's bar). Outline. */
+export function IconCrown(props: IconProps) {
+  return (
+    <Svg defaultStroke={2} {...props}>
+      <path d="M4 17.5h16M4.5 17.5L3.5 8l5 4 3.5-6 3.5 6 5-4-1 9.5" />
+    </Svg>
+  )
+}

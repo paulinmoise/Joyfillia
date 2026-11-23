@@ -1655,6 +1655,11 @@ def start_a_team(asked: dict = Body(...)) -> dict:
     workspace_id = asked.get("workspace_id")
     if not isinstance(workspace_id, int) or isinstance(workspace_id, bool):
         raise HTTPException(status_code=422, detail="A team belongs to a Workspace.")
+    # The Boss's switch, from the dialog (brief 039). Left out: the dialog's own default, on, as drawn on
+    # JF-12 (the Budget is sent the same way). A team made before 039 stays off: the store's default.
+    acts = asked.get("acts_by_itself", True)
+    if not isinstance(acts, bool):
+        raise HTTPException(status_code=422, detail="Say whether the Boss acts on reports by itself: on or off.")
     with _store() as store, _refusals():
         workers = asked.get("workers")
         # More than the engine's own most is refused in its own words, on Free and on Pro alike.
@@ -1678,6 +1683,9 @@ def start_a_team(asked: dict = Body(...)) -> dict:
             )
         except teams.NoBoard:
             raise HTTPException(status_code=503, detail=teams.NO_BOARD) from None
+        if acts:
+            # Written after the start: should it fail, the team is off, the side that spends nothing.
+            _part("reports").set_acts(store, mission.id, True)
         seen = _looked(books, mission.id, store)
         return {"mission": _mission_fields(seen.mission), "team": _team(seen, _folders(store), books)}
 
@@ -1733,6 +1741,103 @@ def throw_a_workers_work_away(mission_id: int, asked: dict = Body(...)) -> dict:
             seen, asked.get("position"), asked.get("yes"), folder=folder, books=books, copies=_part("history_copies"),
             names=_names(store),
         )
+
+
+# ── reports, and the Boss acting on them (brief 039) ────────────────────────
+
+
+def _report_parts(store: Any, seen: Any) -> dict:
+    """What `reports` needs besides the store: the names, the files changed in a worker's copy (None
+    when the copy cannot be read), and whether the team's own Budget is reached."""
+    folder = _folders(store).get(seen.mission.workspace_id)
+    history = _part("history")
+
+    def files_of(kept: Any) -> list[str] | None:
+        if not folder or not kept.copy:
+            return None
+        try:
+            return [change["path"] for change in history.changes(os.path.join(folder, _part("teams").COPIES, kept.copy))["changes"]]
+        except (ValueError, OSError):
+            return None
+
+    budget = _team_budget(_mission_books(store), seen.mission.id)
+    return {"names": _names(store), "files_of": files_of, "budget_reached": bool(budget and budget["reached"])}
+
+
+def _now() -> str:
+    return _part("store").utc_now()
+
+
+@router.get("/teams/reports")
+def reports_of_the_teams_at_work() -> dict:
+    """Every team at work, with its workers' reports: how far each is, never a worker's words. What the
+    plugin's watcher asks every few seconds. A report is kept here the first time its worker is seen done."""
+    reports = _part("reports")
+    with _store() as store:
+        books, board = _mission_books(store), _board()
+        found = []
+        for mission in books.list(limit=_MAX_LIST):
+            if not books.is_team(mission.id):
+                continue
+            seen = books.look(mission.id, board)
+            if seen is None or not seen.board:
+                continue
+            found.append(reports.listing(store, seen, now=_now, **_report_parts(store, seen)))
+        return {"teams": found}
+
+
+@router.post("/teams/{mission_id}/reports/{board_id}/claim")
+def claim_a_report(mission_id: int, board_id: str, asked: dict = Body(...)) -> dict:
+    """The one way a report is sent into the Boss's conversation: claimed here first, once. By itself
+    (`by: "boss"`) only with the Boss's switch on, the Mission's Budget not reached, and under the cap of
+    6 an hour; by the Owner's click (`by: "owner"`) with no cap. Refused with 409 and the reason."""
+    reports = _part("reports")
+    with _store() as store, _refusals():
+        books = _mission_books(store)
+        seen, _ = _a_team(books, mission_id, store)
+        if not seen.board:
+            raise HTTPException(status_code=503, detail="The task board cannot be read, so no report is sent now.")
+        try:
+            text = reports.claim(store, seen, board_id, asked.get("by"), now=_now, **_report_parts(store, seen))
+        except reports.Refused as refused:
+            raise HTTPException(status_code=409, detail=str(refused)) from None
+        return {"text": text}
+
+
+@router.post("/teams/{mission_id}/reports/{board_id}/sent")
+def a_report_went_out(mission_id: int, board_id: str) -> dict:
+    """The report was seen going out in the Boss's conversation. 409 when it was not on its way."""
+    with _store() as store:
+        if not _part("reports").confirm(store, mission_id, board_id):
+            raise HTTPException(status_code=409, detail="That report was not on its way.")
+        return {"sent": board_id}
+
+
+@router.post("/teams/{mission_id}/reports/{board_id}/back")
+def a_report_never_reached_the_box(mission_id: int, board_id: str) -> dict:
+    """The report never reached the Boss's message box: nothing went, so it waits again."""
+    with _store() as store:
+        if not _part("reports").give_back(store, mission_id, board_id):
+            raise HTTPException(status_code=409, detail="That report was not on its way.")
+        return {"waiting": board_id}
+
+
+@router.put("/teams/{mission_id}/acts")
+def the_bosss_switch(mission_id: int, asked: dict = Body(...)) -> dict:
+    """The Owner's switch on the Boss: whether it acts on its workers' reports by itself."""
+    with _store() as store, _refusals():
+        if not _mission_books(store).is_team(mission_id):
+            raise LookupError(f"There is no team {mission_id}.")
+        _part("reports").set_acts(store, mission_id, asked.get("on"))
+        return {"acts_by_itself": asked["on"]}
+
+
+@router.put("/teams/{mission_id}/workers/{position}/reports")
+def a_workers_switch(mission_id: int, position: int, asked: dict = Body(...)) -> dict:
+    """The Owner's switch on one worker: whether it reports to the Boss at all."""
+    with _store() as store, _refusals():
+        _part("reports").set_reports(store, mission_id, position, asked.get("on"))
+        return {"reports": asked["on"]}
 
 
 @router.post("/missions/{mission_id}/plan")

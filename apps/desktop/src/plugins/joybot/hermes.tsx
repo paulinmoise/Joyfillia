@@ -232,19 +232,19 @@ export async function openAgentChat(agentId: string): Promise<void> {
 }
 
 /** True when that conversation is the one on screen. */
-function onScreen(conversationId: string): boolean {
+export function onScreen(conversationId: string): boolean {
   return host.state.focusedStoredSessionId.get() === conversationId
 }
 
 /** True once that conversation is on screen and the engine is running it. Hermes shows a
  *  conversation it has just created a few seconds before that. */
-function connected(conversationId: string): boolean {
+export function connected(conversationId: string): boolean {
   return onScreen(conversationId) && Boolean(host.state.focusedSessionId.get())
 }
 
 /** Watches that conversation for a message going out: Hermes marks it as working the
  *  moment one does. Listening, not looking now and then, so a short turn is not missed. */
-function watchForSend(conversationId: string): { taken: () => boolean; stop: () => void } {
+export function watchForSend(conversationId: string): { taken: () => boolean; stop: () => void } {
   let taken = false
 
   const check = () => {

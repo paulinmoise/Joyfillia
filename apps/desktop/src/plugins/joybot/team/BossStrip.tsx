@@ -16,6 +16,9 @@ import { Button } from '../ui/components/Button'
 import { type ClashVersion, teamApi, type TeamClash } from './api'
 import { setClash, useClash } from './clash'
 import { lastProposal } from './proposal'
+import { deliverReport, reportsOfSession, teamWatcher, useTeamReports } from './reports'
+import { ReportStrip } from './ReportStrip'
+import { appReportDeps } from './watchReports'
 
 /** The replies whose split was already shown, so a closed dialog does not open again by itself. */
 const handled = new Set<string>()
@@ -47,20 +50,51 @@ export function BossStrip() {
   const workspace = workspaceOfFolder(row?.cwd, workspaces)
   const live = conversationId ? lines.find(line => line.team?.bossSession === conversationId && !isFinished(line.mission.state)) : undefined
   const clash = useClash(live?.mission.id)
+  const reports = reportsOfSession(useTeamReports(), live ? conversationId : null)
 
-  // A Session that leads a team at work shows the clash its last merge stopped at, and never the dialog again.
+  // A Session that leads a team at work shows its workers' reports (brief 039) and the clash its last
+  // merge stopped at, and never the dialog again.
   if (live) {
     const missionId = live.mission.id
+    const nameOf = (id: string) => agents.find(agent => agent.id === id)?.name || id
+
+    const strip = reports && (
+      <ReportStrip
+        boss={nameOf(reports.boss)}
+        nameOf={nameOf}
+        onActs={async on => {
+          await teamApi.setActs(missionId, on)
+          void teamWatcher().tick()
+        }}
+        onSend={async report => {
+          const went = await deliverReport(reports, report, 'owner', appReportDeps)
+          void teamWatcher().tick()
+
+          return went
+        }}
+        reports={reports}
+      />
+    )
 
     if (clash && clash !== 'kept') {
-      return <ClashCard agents={agents} clash={clash} key={`${missionId}:${clash.position}`} missionId={missionId} />
+      return (
+        <>
+          {strip}
+          <ClashCard agents={agents} clash={clash} key={`${missionId}:${clash.position}`} missionId={missionId} />
+        </>
+      )
     }
 
     return clash === 'kept' ? (
-      <p className="mx-auto mb-2 w-full max-w-[720px] rounded-row bg-white/70 px-4 py-2.5 text-small text-ink-soft" role="status">
-        {t.team.clash.kept}
-      </p>
-    ) : null
+      <>
+        {strip}
+        <p className="mx-auto mb-2 w-full max-w-[720px] rounded-row bg-white/70 px-4 py-2.5 text-small text-ink-soft" role="status">
+          {t.team.clash.kept}
+        </p>
+      </>
+    ) : (
+      strip || null
+    )
   }
 
   if (!conversationId || !found || found.id === closedId || handled.has(found.id) || !speaker || !workspace) {

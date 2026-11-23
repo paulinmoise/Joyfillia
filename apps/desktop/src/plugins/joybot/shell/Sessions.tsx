@@ -19,6 +19,7 @@ import { t } from '../i18n'
 import { openGetPro } from '../licence/getPro'
 import { closedIn, type ConversationRow, inFolder, inOwnersOrder, moved, type Session, sessionsIn } from '../sessions'
 import { type Team, workerState } from '../team/api'
+import { reportsOfSession, useTeamReports, waitingOf } from '../team/reports'
 import { teamOfSession, useTeams } from '../team/useTeams'
 import { cn } from '../ui/cn'
 import { AGENT_BG } from '../ui/components/agentColor'
@@ -53,6 +54,7 @@ export function Sessions({
   const live = useLiveStatuses()
   const draft = useDraftSession()
   const teams = useTeams()
+  const teamReports = useTeamReports()
   const [folded, setFolded] = useState(false)
   const [choosing, setChoosing] = useState(false)
   const [failed, setFailed] = useState<null | string>(null)
@@ -368,6 +370,14 @@ export function Sessions({
                     {failed === session.id ? t.shell.roster.openFailed : name}
                   </span>
                   {team && <span className="shrink-0 rounded-chip bg-ink px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-canvas">{t.team.list.boss}</span>}
+                  {team && !isOpen && waitingOf(reportsOfSession(teamReports, session.id)) > 0 && (
+                    <span
+                      aria-label={t.team.reports.waiting(waitingOf(reportsOfSession(teamReports, session.id)))}
+                      className="shrink-0 rounded-chip bg-signal/40 px-1.5 py-0.5 text-[10px] font-bold text-ink"
+                    >
+                      {waitingOf(reportsOfSession(teamReports, session.id))}
+                    </span>
+                  )}
                   {session.state === 'needs-owner' ? (
                     <AlertBadge />
                   ) : session.state === 'working' ? (
