@@ -833,3 +833,149 @@ def test_a_callback_signature_with_spaces_is_read(service):
     headers["Joyfillia-Signature"] = headers["Joyfillia-Signature"].replace(",", ", ")
     assert request(service.url, "POST", "/v1/payments/callback", raw=raw, headers=headers,
                    version=None).json == {"counted": True}
+
+
+# ===== After the security review (brief 068) =================================================
+
+
+def test_a_computer_id_with_a_trailing_newline_is_refused(service):
+    account = service.sign_in("newline-id@example.com")
+    assert service.call("POST", "/v1/credits/starter", {"computer_id": PC1}, token=account).status == 200
+    other = service.sign_in("newline-id-2@example.com")
+    answer = service.call("POST", "/v1/credits/starter", {"computer_id": PC1 + "\n"}, token=other)
+    assert answer.status == 400 and answer.error == "bad_computer_id"
+
+
+def test_an_email_with_a_trailing_newline_is_refused(service):
+    answer = ask_code(service, "v@example.com\n")
+    assert answer.status == 400 and answer.error == "bad_email"
+    assert service.harness.outbox() == []
+
+
+def test_a_published_path_ending_in_a_newline_is_refused(service):
+    token = service.sign_in("newline-path@example.com")
+    answer = service.call("POST", "/v1/links/publish",
+                          {"title": "T", "files": [{"path": "index.html\n", "data": b64(b"x")}]}, token=token)
+    assert answer.status == 400 and answer.error == "bad_path"
+
+
+def test_a_shared_plugin_is_read_only_by_its_recipient(service):
+    owner = service.sign_in("sharer@example.com")
+    service.call("PUT", "/v1/sync/plugins/timer", {"package": b64(b"bytes")}, token=owner)
+    service.call("POST", "/v1/share/plugin", {"name": "timer", "emails": ["friend@example.com"]}, token=owner)
+    friend = service.sign_in("friend@example.com")
+    share_id = service.call("GET", "/v1/share/plugins", token=friend).json["plugins"][0]["id"]
+    for stranger in (service.sign_in("stranger@example.com"), owner):
+        answer = service.call("GET", f"/v1/share/plugins/{share_id}", token=stranger)
+        assert answer.status == 404 and answer.json["error"]["code"] == "not_found"
+    assert service.call("GET", f"/v1/share/plugins/{share_id}", token=friend).status == 200
+
+
+def test_the_queue_page_is_for_the_reviewer_and_escapes_what_makers_wrote(service):
+    maker = service.sign_in("maker@example.com")
+    service.call("POST", "/v1/store/submit", {
+        "kind": "plugin", "name": "<script>alert(1)</script>", "line": "<img src=x onerror=alert(1)>",
+        "reaches": ["<b>everything</b>"], "price": {"kind": "free"}, "package": b64(b"p"),
+        "maker_name": "M"}, token=maker)
+    assert service.at(service.url, "GET", "/queue").status == 401
+    assert service.at(service.url, "GET", "/queue", token=maker).status == 401
+    page = service.at(service.url, "GET", "/queue", token=service.harness.reviewer_token())
+    assert page.status == 200 and page.headers["content-type"].startswith("text/html")
+    assert page.headers["content-security-policy"] == "default-src 'none'"
+    text = page.raw.decode()
+    assert "<script>" not in text and "<img" not in text and "<b>everything</b>" not in text
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in text and "&lt;b&gt;everything&lt;/b&gt;" in text
+
+
+def test_a_code_request_keeps_the_email_and_address_no_longer_than_the_limits_need(service):
+    assert ask_code(service, "brief-visit@example.com").status == 200
+    assert "brief-visit@example.com" in service.harness.stored_text()
+    service.harness.advance(11 * 60)  # past the code's 10 minutes
+    service.call("GET", "/v1/credits/prices")
+    stored = service.harness.stored_text()
+    assert "brief-visit@example.com" not in stored
+    assert "127.0.0.1" in stored  # the per-address limit still needs it for the hour
+    service.harness.advance(HOUR)
+    service.call("GET", "/v1/credits/prices")
+    assert "127.0.0.1" not in service.harness.stored_text()
+
+
+def test_a_used_code_request_is_not_kept(service):
+    service.sign_in("used@example.com")
+    stored = service.harness.stored_text()
+    assert stored.count("used@example.com") == 1  # the account only
+
+
+def test_an_account_stores_at_most_50_plugins(service):
+    token = service.sign_in("many-plugins@example.com")
+    for n in range(50):
+        assert service.call("PUT", f"/v1/sync/plugins/p{n}", {"package": b64(b"x")}, token=token).status == 200
+    answer = service.call("PUT", "/v1/sync/plugins/p50", {"package": b64(b"x")}, token=token)
+    assert answer.status == 409 and answer.error == "sync_full"
+    assert service.call("PUT", "/v1/sync/plugins/p0", {"package": b64(b"y")}, token=token).status == 200  # a new version
+
+
+def test_an_accounts_plugins_are_100_mb_at_most_in_all(service):
+    token = service.sign_in("big-plugins@example.com")
+    full = b64(b"\0" * (25 * 1024 * 1024))
+    for n in range(4):
+        assert service.call("PUT", f"/v1/sync/plugins/big{n}", {"package": full}, token=token).status == 200
+    answer = service.call("PUT", "/v1/sync/plugins/one-more", {"package": b64(b"x")}, token=token)
+    assert answer.status == 409 and answer.error == "sync_full"
+
+
+def test_an_account_has_at_most_10_items_waiting_in_the_store_queue(service):
+    token = service.sign_in("busy-maker@example.com")
+    item = {"kind": "prompt", "name": "P", "line": "L", "reaches": [], "price": {"kind": "free"},
+            "package": b64(b"p"), "maker_name": "M"}
+    for _ in range(10):
+        assert service.call("POST", "/v1/store/submit", item, token=token).status == 200
+    answer = service.call("POST", "/v1/store/submit", item, token=token)
+    assert answer.status == 409 and answer.error == "queue_full"
+
+
+def test_an_account_shares_with_at_most_50_people_an_hour(service):
+    token = service.sign_in("sharer@example.com")
+    service.call("PUT", "/v1/sync/plugins/timer", {"package": b64(b"x")}, token=token)
+    for batch in range(5):
+        emails = [f"r{batch}-{n}@example.com" for n in range(10)]
+        assert service.call("POST", "/v1/share/plugin", {"name": "timer", "emails": emails}, token=token).status == 200
+    answer = service.call("POST", "/v1/share/plugin", {"name": "timer", "emails": ["one-more@example.com"]},
+                          token=token)
+    assert answer.status == 429 and answer.error == "too_many_shares"
+    service.harness.advance(HOUR + 1)
+    assert service.call("POST", "/v1/share/plugin", {"name": "timer", "emails": ["one-more@example.com"]},
+                        token=token).status == 200
+
+
+def test_a_recipient_has_at_most_50_shares_waiting_and_can_clear_them(service):
+    target = "target@example.com"
+    senders = []
+    for n in range(6):
+        token = service.sign_in(f"sender{n}@example.com")
+        for p in range(10 if n < 5 else 1):
+            service.call("PUT", f"/v1/sync/plugins/s{p}", {"package": b64(b"x")}, token=token)
+        senders.append(token)
+        if n % 3 == 2:
+            service.harness.advance(HOUR + 1)  # the per-address limit on codes
+    for token in senders[:5]:
+        for p in range(10):
+            assert service.call("POST", "/v1/share/plugin", {"name": f"s{p}", "emails": [target]},
+                                token=token).status == 200
+    full = service.call("POST", "/v1/share/plugin", {"name": "s0", "emails": [target]}, token=senders[5])
+    assert full.status == 409 and full.error == "recipient_full"
+    again = service.call("POST", "/v1/share/plugin", {"name": "s0", "emails": [target]}, token=senders[0])
+    assert again.status == 200  # the same plugin from the same sender replaces its share
+    recipient = service.sign_in(target)
+    waiting = service.call("GET", "/v1/share/plugins", token=recipient).json["plugins"]
+    assert len(waiting) == 50
+    assert service.call("DELETE", f"/v1/share/plugins/{waiting[0]['id']}", token=recipient).status == 200
+    assert service.call("POST", "/v1/share/plugin", {"name": "s0", "emails": [target]},
+                        token=senders[5]).status == 200
+
+
+@pytest.mark.parametrize("wait", ["nan", "inf", "-inf", "-1", "26", "abc"])
+def test_a_live_wait_is_a_finite_number_inside_the_limit(service, wait):
+    _token, live = _live(service)
+    answer = service.call("GET", f"/v1/live/{live['id']}/next?wait={wait}", token=live["ticket"], timeout=10)
+    assert answer.status == 400 and answer.error == "bad_field"

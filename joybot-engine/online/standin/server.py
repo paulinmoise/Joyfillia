@@ -74,6 +74,11 @@ CALLBACK_TOLERANCE = 5 * MINUTE
 SCRYPT = {"n": 2**14, "r": 8, "p": 1}
 SHARE_EMAILS_MAX = 20
 REPORTS_PER_ADDRESS_HOUR = 20
+SYNC_PLUGINS_MAX = 50
+SYNC_TOTAL_MAX = 100 * 1024 * 1024
+STORE_WAITING_MAX = 10
+SHARES_PER_HOUR = 50
+SHARES_WAITING_MAX = 50
 PURPOSES = ("pro", "notice", "store")
 STORE_KINDS = ("plugin", "starter-kit", "design-pack", "guided-session", "prompt")
 
@@ -124,7 +129,7 @@ CREATE TABLE IF NOT EXISTS credits_tokens (
     token_hash TEXT PRIMARY KEY, account_id INTEGER NOT NULL, computer_id TEXT NOT NULL, expires_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS code_requests (
     id TEXT PRIMARY KEY, email TEXT NOT NULL, email_key TEXT NOT NULL, code_mac TEXT NOT NULL,
-    address TEXT NOT NULL, created_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0);
+    created_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS code_asks (email_key TEXT NOT NULL, address TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS wrong_tries (email_key TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS pro_codes (
@@ -174,8 +179,12 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+_EMAIL_PEPPER = secrets.token_bytes(32)  # the real service keeps its own in its secret store
+
+
 def _email_key(email: str) -> str:
-    return _sha("email:" + email.lower())
+    """A keyed hash of an email, for the limits: not reversible by trying addresses."""
+    return hmac.new(_EMAIL_PEPPER, email.lower().encode(), hashlib.sha256).hexdigest()
 
 
 def _b64(data: bytes) -> str:
@@ -206,7 +215,7 @@ def _text(body: dict, field: str, limit: int, *, required: bool = True) -> str |
 def safe_computer_name(name: str | None) -> str | None:
     """The name the email may carry: 40 characters at most of letters, digits and `-_. `, and not the
     shape of a web address (a dot between a letter or digit and a letter). Anything else is left out."""
-    if not isinstance(name, str) or not COMPUTER_NAME_RE.match(name) or DOMAIN_SHAPE_RE.search(name):
+    if not isinstance(name, str) or not COMPUTER_NAME_RE.fullmatch(name) or DOMAIN_SHAPE_RE.search(name):
         return None
     return name.strip() or None
 
@@ -217,7 +226,7 @@ def _pack_path(path) -> str:
         raise Problem(400, "bad_path", "A file's path must be relative, with / between its parts.")
     parts = path.split("/")
     for part in parts:
-        if part in ("", ".", "..") or not SEGMENT_RE.match(part) or part.endswith((" ", ".")):
+        if part in ("", ".", "..") or not SEGMENT_RE.fullmatch(part) or part.endswith((" ", ".")):
             raise Problem(400, "bad_path", "A file's path has a part that is not allowed.")
     return path
 
@@ -410,6 +419,15 @@ class Service:
             (email, now),
         ).fetchone()
 
+    def prune(self) -> None:
+        """Personal data kept only as long as its limit needs it (contract, "What the service keeps")."""
+        now = self.now()
+        with self.tx() as db:
+            db.execute("DELETE FROM code_requests WHERE created_at <= ?", (now - CODE_LIFETIME,))
+            db.execute("DELETE FROM code_asks WHERE at <= ?", (now - HOUR,))
+            db.execute("DELETE FROM report_asks WHERE at <= ?", (now - HOUR,))
+            db.execute("DELETE FROM wrong_tries WHERE at <= ?", (now - DAY,))
+
     def is_pro(self, email: str, now: int) -> bool:
         return self.pro_code_of_email(email, now) is not None
 
@@ -441,13 +459,12 @@ class _Tx:
 def account_code(s: Service, req) -> dict:
     body = req.body
     email = body.get("email")
-    if not isinstance(email, str) or len(email) > 254 or not EMAIL_RE.match(email):
+    if not isinstance(email, str) or len(email) > 254 or not EMAIL_RE.fullmatch(email):
         raise Problem(400, "bad_email", "That is not an email address.")
     email = email.lower()
     name = safe_computer_name(body.get("computer_name"))
     now, key, address = s.now(), _email_key(email), req.address
     with s.tx() as db:
-        db.execute("DELETE FROM code_asks WHERE at < ?", (now - HOUR,))
         by_email = db.execute("SELECT COUNT(*) FROM code_asks WHERE email_key = ?", (key,)).fetchone()[0]
         by_address = db.execute("SELECT COUNT(*) FROM code_asks WHERE address = ?", (address,)).fetchone()[0]
         if by_email >= CODES_PER_EMAIL_HOUR or by_address >= CODES_PER_ADDRESS_HOUR:
@@ -457,8 +474,8 @@ def account_code(s: Service, req) -> dict:
         code = f"{secrets.randbelow(10**8):08d}"
         mac = hmac.new(s.pepper, f"{request_id}:{code}".encode(), hashlib.sha256).hexdigest()
         db.execute(
-            "INSERT INTO code_requests (id, email, email_key, code_mac, address, created_at) VALUES (?,?,?,?,?,?)",
-            (request_id, email, key, mac, address, now),
+            "INSERT INTO code_requests (id, email, email_key, code_mac, created_at) VALUES (?,?,?,?,?)",
+            (request_id, email, key, mac, now),
         )
     lines = [f"Your Joyfillia code is {code}. It works for 10 minutes."]
     if name:
@@ -470,14 +487,14 @@ def account_code(s: Service, req) -> dict:
 
 def _use_code(s: Service, db, request_id, code, now: int, email: str | None = None) -> str:
     """Check a code from the email, counting a wrong one. Gives the email it was sent to."""
-    if not isinstance(request_id, str) or not ID_RE.match(request_id) or not isinstance(code, str):
+    if not isinstance(request_id, str) or not ID_RE.fullmatch(request_id) or not isinstance(code, str):
         raise Problem(400, "bad_field", "A request id and an 8-digit code are needed.")
     row = db.execute(
-        "SELECT email, email_key, code_mac, created_at, tries, used FROM code_requests WHERE id = ?", (request_id,)
+        "SELECT email, email_key, code_mac, created_at, tries FROM code_requests WHERE id = ?", (request_id,)
     ).fetchone()
-    if row is None or row[5] or now - row[3] > CODE_LIFETIME:
+    if row is None or now - row[3] > CODE_LIFETIME:
         raise Problem(410, "code_expired", "This code has ended. Ask for a new one.")
-    req_email, key, mac, _created, tries, _used = row
+    req_email, key, mac, _created, tries = row
     if email is not None and req_email != email:
         raise Problem(403, "wrong_account", "This code was sent to another email.")
     wrong_today = db.execute(
@@ -488,11 +505,11 @@ def _use_code(s: Service, db, request_id, code, now: int, email: str | None = No
     if tries >= CODE_TRIES:
         raise Problem(403, "code_locked", "Too many wrong tries. Ask for a new code.")
     expected = hmac.new(s.pepper, f"{request_id}:{code}".encode(), hashlib.sha256).hexdigest()
-    if not CODE_RE.match(code) or not hmac.compare_digest(expected, mac):
+    if not CODE_RE.fullmatch(code) or not hmac.compare_digest(expected, mac):
         db.execute("UPDATE code_requests SET tries = tries + 1 WHERE id = ?", (request_id,))
         db.execute("INSERT INTO wrong_tries (email_key, at) VALUES (?,?)", (key, now))
         raise _Commit(Problem(401, "wrong_code", "That code is not right."))
-    db.execute("UPDATE code_requests SET used = 1 WHERE id = ?", (request_id,))
+    db.execute("DELETE FROM code_requests WHERE id = ?", (request_id,))  # a code works once, and is not kept
     return req_email
 
 
@@ -505,7 +522,7 @@ class _Commit(Exception):
 
 
 def _computer_id(value) -> str:
-    if not isinstance(value, str) or not COMPUTER_ID_RE.match(value):
+    if not isinstance(value, str) or not COMPUTER_ID_RE.fullmatch(value):
         raise Problem(400, "bad_computer_id", "This computer's id is 16 to 64 letters, digits, - or _.")
     return value
 
@@ -646,7 +663,7 @@ def pro_activate(s: Service, req) -> dict:
     with s.tx() as db:
         if "code" in body:
             code = body["code"]
-            if not isinstance(code, str) or not PRO_CODE_RE.match(code.strip().upper()):
+            if not isinstance(code, str) or not PRO_CODE_RE.fullmatch(code.strip().upper()):
                 raise Problem(400, "bad_code", "That is not a Pro code.")
             row = db.execute(
                 "SELECT id, plan, until, status, last_move_at FROM pro_codes WHERE code_hash = ?",
@@ -789,7 +806,7 @@ def _new_pro_code(s: Service, db, email: str, plan: str, until, subscription, ev
 def pro_replace_code(s: Service, req) -> dict:
     now = s.now()
     code = req.body.get("code")
-    if not isinstance(code, str) or not PRO_CODE_RE.match(code.strip().upper()):
+    if not isinstance(code, str) or not PRO_CODE_RE.fullmatch(code.strip().upper()):
         raise Problem(400, "bad_code", "That is not a Pro code.")
     with s.tx() as db:
         _account_id, email = s.account_of(req.token)
@@ -823,7 +840,7 @@ def payments_callback(s: Service, req) -> dict:
         raise Problem(401, "bad_signature", "This callback is not signed by the payment company.")
     event = req.body
     event_id, kind, product = event.get("id"), event.get("type"), event.get("product")
-    if not isinstance(event_id, str) or not ID_RE.match(event_id) or kind not in ("paid", "refunded", "chargeback"):
+    if not isinstance(event_id, str) or not ID_RE.fullmatch(event_id) or kind not in ("paid", "refunded", "chargeback"):
         raise Problem(400, "bad_event", "An event has an id and a type.")
     with s.tx() as db:
         if books.seen_event(db, event_id):
@@ -831,7 +848,7 @@ def payments_callback(s: Service, req) -> dict:
         if kind == "paid":
             email = event.get("email")
             amount = event.get("amount_cents")
-            if not isinstance(email, str) or not EMAIL_RE.match(email) or not isinstance(amount, int) or amount <= 0:
+            if not isinstance(email, str) or not EMAIL_RE.fullmatch(email) or not isinstance(amount, int) or amount <= 0:
                 raise Problem(400, "bad_event", "A paid event has an email and an amount.")
             email = email.lower()
             account = db.execute("SELECT id FROM accounts WHERE email = ?", (email,)).fetchone()
@@ -915,7 +932,7 @@ def credits_starter(s: Service, req) -> dict:
 
 def credits_charges(s: Service, req) -> dict:
     ids = req.query.get("request_id", [])
-    if not ids or len(ids) > 100 or not all(ID_RE.match(i) for i in ids):
+    if not ids or len(ids) > 100 or not all(ID_RE.fullmatch(i) for i in ids):
         raise Problem(400, "bad_field", "Ask with 1 to 100 request ids.")
     with s.tx() as db:
         account_id, _ = s.account_of(req.token)
@@ -1111,10 +1128,12 @@ def _live_by_ticket(s: Service, req) -> str:
 def live_next(s: Service, req) -> dict | None:
     link_id = _live_by_ticket(s, req)
     try:
-        wait = min(float(req.query.get("wait", ["0"])[0]), LIVE_WAIT_MAX)
+        wait = float(req.query.get("wait", ["0"])[0])
     except ValueError:
-        wait = 0.0
-    item = s.relay.next(link_id, max(wait, 0.0))
+        wait = math.nan
+    if not math.isfinite(wait) or not 0 <= wait <= LIVE_WAIT_MAX:
+        raise Problem(400, "bad_field", f"wait is a number of seconds from 0 to {LIVE_WAIT_MAX}.")
+    item = s.relay.next(link_id, wait)
     if item is None:
         _live_by_ticket(s, req)  # it may have closed while waiting
         return None
@@ -1129,7 +1148,7 @@ def live_answer(s: Service, req) -> dict:
         raise Problem(400, "bad_field", "An answer has a request id and a status.")
     headers = body.get("headers", {})
     if not isinstance(headers, dict) or len(headers) > 50 or not all(
-            isinstance(k, str) and HEADER_NAME_RE.match(k) and isinstance(v, str) and len(v) <= 8192
+            isinstance(k, str) and HEADER_NAME_RE.fullmatch(k) and isinstance(v, str) and len(v) <= 8192
             and not any(ord(c) < 32 and c != "\t" for c in v) for k, v in headers.items()):
         raise Problem(400, "bad_field", "headers is a map of header names to one-line values.")
     data = _unb64(body.get("body", ""), "body")
@@ -1191,11 +1210,10 @@ def store_maker(s: Service, req) -> dict:
 def store_report(s: Service, req) -> dict:
     now = s.now()
     item_id = req.body.get("item_id")
-    if not isinstance(item_id, str) or not ID_RE.match(item_id):
+    if not isinstance(item_id, str) or not ID_RE.fullmatch(item_id):
         raise Problem(400, "bad_field", "item_id is an item's id.")
     reason = _text(req.body, "reason", 500)
     with s.tx() as db:
-        db.execute("DELETE FROM report_asks WHERE at < ?", (now - HOUR,))
         if db.execute("SELECT COUNT(*) FROM report_asks WHERE address = ?", (req.address,)).fetchone()[0] >= REPORTS_PER_ADDRESS_HOUR:
             raise Problem(429, "too_many_reports", "Too many reports from here. Try again in an hour.")
         if db.execute("SELECT 1 FROM store_items WHERE id = ? AND status = 'in'", (item_id,)).fetchone() is None:
@@ -1241,6 +1259,10 @@ def store_submit(s: Service, req) -> dict:
                        (maker_id, account_id, maker_name, maker_about or ""))
         else:
             maker_id = maker[0]
+            waiting = db.execute("SELECT COUNT(*) FROM store_items WHERE maker_id = ? AND status = 'queued'",
+                                 (maker_id,)).fetchone()[0]
+            if waiting >= STORE_WAITING_MAX:
+                raise Problem(409, "queue_full", "10 of your items already wait to be checked.")
         item_id = secrets.token_urlsafe(9)
         db.execute("INSERT INTO store_items (id, maker_id, kind, name, line, reaches, price, status, package, sha256,"
                    " created_at) VALUES (?,?,?,?,?,?,?, 'queued', ?,?,?)",
@@ -1303,7 +1325,7 @@ def queue_refuse(s: Service, req) -> dict:
 
 
 def _plugin_name(value) -> str:
-    if not isinstance(value, str) or not PLUGIN_NAME_RE.match(value):
+    if not isinstance(value, str) or not PLUGIN_NAME_RE.fullmatch(value):
         raise Problem(400, "bad_field", "A plugin's name is lower-case letters, digits and -.")
     return value
 
@@ -1333,6 +1355,10 @@ def sync_put(s: Service, req) -> dict:
     now = s.now()
     with s.tx() as db:
         account_id, _ = s.account_of(req.token)
+        count, total = db.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(package)), 0) FROM sync_plugins"
+                                  " WHERE account_id = ? AND name != ?", (account_id, name)).fetchone()
+        if count >= SYNC_PLUGINS_MAX or total + len(package) > SYNC_TOTAL_MAX:
+            raise Problem(409, "sync_full", "Your other computers hold 50 plugins or 100 MB at most. Remove one first.")
         digest = hashlib.sha256(package).hexdigest()
         db.execute("INSERT OR REPLACE INTO sync_plugins (account_id, name, package, sha256, updated_at) VALUES (?,?,?,?,?)",
                    (account_id, name, package, digest, now))
@@ -1351,7 +1377,7 @@ def share_plugin(s: Service, req) -> dict:
     name = _plugin_name(req.body.get("name"))
     emails = req.body.get("emails")
     if not isinstance(emails, list) or not 1 <= len(emails) <= SHARE_EMAILS_MAX or not all(
-            isinstance(e, str) and len(e) <= 254 and EMAIL_RE.match(e) for e in emails):
+            isinstance(e, str) and len(e) <= 254 and EMAIL_RE.fullmatch(e) for e in emails):
         raise Problem(400, "bad_field", f"emails is a list of 1 to {SHARE_EMAILS_MAX} email addresses.")
     now = s.now()
     with s.tx() as db:
@@ -1360,7 +1386,18 @@ def share_plugin(s: Service, req) -> dict:
                          (account_id, name)).fetchone()
         if row is None:
             raise Problem(404, "not_found", "Sync the plugin first; only a synced plugin is shared.")
-        for email in {e.lower() for e in emails}:
+        recipients = sorted({e.lower() for e in emails})
+        this_hour = db.execute("SELECT COUNT(*) FROM shares WHERE from_account = ? AND at > ?",
+                               (account_id, now - HOUR)).fetchone()[0]
+        if this_hour + len(recipients) > SHARES_PER_HOUR:
+            raise Problem(429, "too_many_shares", "You can share with 50 people an hour. Try again later.")
+        for email in recipients:
+            waiting = db.execute("SELECT COUNT(*) FROM shares WHERE to_email = ? AND NOT (from_account = ? AND name = ?)",
+                                 (email, account_id, name)).fetchone()[0]
+            if waiting >= SHARES_WAITING_MAX:
+                raise Problem(409, "recipient_full", "That person has 50 shared plugins waiting already.")
+        for email in recipients:
+            db.execute("DELETE FROM shares WHERE to_email = ? AND from_account = ? AND name = ?", (email, account_id, name))
             db.execute("INSERT INTO shares (id, from_account, to_email, name, package, sha256, at) VALUES (?,?,?,?,?,?,?)",
                        (secrets.token_urlsafe(9), account_id, email, name, row[0], row[1], now))
     # No email is sent: a person sees what was shared with them when signed in, so the service's sender
@@ -1386,12 +1423,22 @@ def share_get(s: Service, req) -> dict:
     return {"id": req.args["id"], "name": row[0], "package": _b64(row[1]), "sha256": row[2]}
 
 
+def share_delete(s: Service, req) -> dict:
+    """The recipient takes a shared plugin off their list."""
+    with s.tx() as db:
+        _account_id, email = s.account_of(req.token)
+        cur = db.execute("DELETE FROM shares WHERE id = ? AND to_email = ?", (req.args["id"], email))
+    if cur.rowcount == 0:
+        raise Problem(404, "not_found", "Nothing was shared with you under that id.")
+    return {"done": True}
+
+
 # ---- the broker's place ----
 
 
 def broker_connect(s: Service, req) -> dict:
     app = req.body.get("app")
-    if not isinstance(app, str) or not APP_NAME_RE.match(app):
+    if not isinstance(app, str) or not APP_NAME_RE.fullmatch(app):
         raise Problem(400, "bad_field", "app is an app's name.")
     with s.tx() as db:
         account_id, _ = s.account_of(req.token)
@@ -1413,7 +1460,7 @@ def broker_sign_in_page(s: Service, req) -> str:
 
 def broker_call(s: Service, req) -> dict:
     app, action = req.body.get("app"), req.body.get("action")
-    if not isinstance(app, str) or not APP_NAME_RE.match(app) or not isinstance(action, str) or not APP_NAME_RE.match(action):
+    if not isinstance(app, str) or not APP_NAME_RE.fullmatch(app) or not isinstance(action, str) or not APP_NAME_RE.fullmatch(action):
         raise Problem(400, "bad_field", "app and action are names.")
     payload = req.body.get("input", {})
     if not isinstance(payload, dict):
@@ -1480,6 +1527,7 @@ ROUTES = [
     ("POST", "/v1/share/plugin", share_plugin, False),
     ("GET", "/v1/share/plugins", share_list, False),
     ("GET", "/v1/share/plugins/{id}", share_get, False),
+    ("DELETE", "/v1/share/plugins/{id}", share_delete, False),
     ("POST", "/v1/broker/connect", broker_connect, False),
     ("POST", "/v1/broker/call", broker_call, False),
     ("GET", "/v1/notices", notices, False),
@@ -1495,7 +1543,7 @@ BIG_BODIES = {links_publish, links_update, store_submit, sync_put, live_answer}
 
 def _compile(template: str):
     pattern = re.sub(r"\{(\w+)\}", r"(?P<\1>[A-Za-z0-9_-]{1,64})", template)
-    return re.compile("^" + pattern + "$")
+    return re.compile(pattern)
 
 
 COMPILED = [(m, _compile(t), t, f, no_version) for m, t, f, no_version in ROUTES]
@@ -1561,14 +1609,14 @@ class ServiceHandler(_Base):
         path = url.path
         try:
             for method, regex, template, func, exempt in COMPILED:
-                match = regex.match(path)
+                match = regex.fullmatch(path)
                 if not match:
                     continue
                 if method != self.command:
                     continue
                 if not exempt and template.startswith("/v1/"):
                     version = self.headers.get("Joyfillia-Version", "")
-                    if not VERSION_RE.match(version):
+                    if not VERSION_RE.fullmatch(version):
                         raise Problem(400, "version_missing", "Each call names the app's version.")
                 raw = self._read_body(BODY_MAX if func in BIG_BODIES else SMALL_BODY_MAX)
                 body = {}
@@ -1595,6 +1643,7 @@ class ServiceHandler(_Base):
                                           {"fields": sorted(missing)})
                 auth = self.headers.get("Authorization", "")
                 token = auth[7:].strip() if auth.startswith("Bearer ") else None
+                service.prune()
                 req = _Request(self, match.groupdict(), parse_qs(url.query), body, raw, token)
                 result = func(service, req)
                 if isinstance(result, str):
@@ -1605,7 +1654,7 @@ class ServiceHandler(_Base):
                 else:
                     self._json(200, result, req.extra_headers)
                 return
-            known = any(regex.match(path) for _m, regex, *_ in COMPILED)
+            known = any(regex.fullmatch(path) for _m, regex, *_ in COMPILED)
             raise Problem(405 if known else 404, "no_such_call" if not known else "bad_method",
                           "No such call." if not known else "That call does not take this method.")
         except Problem as p:
