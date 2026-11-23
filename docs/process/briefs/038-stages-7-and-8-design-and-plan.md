@@ -72,7 +72,22 @@ Any code, test or config. The engine's folders. The ledger, the board, progress,
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Built:** the ground of stages 7 and 8 (facts with paths and lines); stage 7's design (15 parts, each split "built here" / "ready to switch on", 5 drawings described, one interface `online.py` with a stand-in, threat model, 21 rulings, vendor pairs, 17 Owner steps in order); stage 7's plan (phases 0 to 17, 26 cards, each with owner module, files, check, tier, model, review, waits on, real app). Stage 8's design and plan, same shape, 8 phases.
+- **Commands run:**
+  - `git diff --stat origin/main` (after rebasing on origin/main at `d38878f3a9`): `5 files changed, 929 insertions(+)`, the five files only. The brief itself shows once this report is committed.
+  - `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py" | wc -l`: `0`.
+  - Field count per plan (grep): stage 7, 26 cards, each field 26 times; stage 8, 8 phases, each field 8 times.
+- **Files changed:** `docs/engineering/stage-7-ground.md`, `docs/plan/stage-7-design.md`, `docs/plan/stage-7-plan.md`, `docs/plan/stage-8-design.md`, `docs/plan/stage-8-plan.md`, this brief.
+- **Branch and commit:** `room/038-stages-7-and-8-design-and-plan-opus-7vbr`, `27744535288` and `0aa583422c2` (the second aligns with stage 4, which landed while I wrote).
+- **Not done:** no prices were read on vendors' pages (no web reading in scope); every cost is marked rough. The broker has no recommendation for that reason. Nothing was run or built.
+- **The two letters:** found in the record (requirements.md:15, :33; decision 0004; ledger 19 Nov): to Anthropic and to OpenAI, on running a person's own vendor program on their plan in a public product. Not written.
+- **Surprising:**
+  - A Joyfillia release build today would carry the engine maker's publisher (`electron-builder.config.cjs:252-253`, `scripts/msix-shared.mjs:43-44`), register the link scheme `hermes:` (`:78-83`), and publish its update feed to the engine's own repository when no storage address is set (`:60`, `:96-102`). Phase 7a fixes them.
+  - The engine's report command uploads to public paste sites (`hermes_cli/debug.py:24-31`). Joyfillia's report must never use it (ruling 13).
+  - A packaged install would start with no add-on: nothing runs `install.py` inside a package (phase 7b).
+  - The data folder's `config.yaml` can redirect updates (`feed-config.ts`); a signed package still protects, but phase 7e checks the guard asks.
+  - Stage 4 took drawing numbers JF-13 to JF-16 and defines the Library page; stage 7 now follows both.
+- **Next change:** easier. The app is built against one contract, so the service vendor can be chosen late. Debt: the stand-in can drift from the real service; owner the orchestrator, revisit at phase 16 (the same contract tests run against both). Stage 5 and 6 designs had not landed; phases 9, 12 and 14 name their Vault and plugin contract by role and must be re-read against them.
 
 ## Verification
 
