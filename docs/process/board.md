@@ -130,6 +130,12 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 115 | [Review of 110](briefs/115-review-of-110.md) | Sonnet 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
 | 116 | [Review of 112](briefs/116-review-of-112.md) | Sonnet 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
 | 117 | [A fresh review of 085 and 108 after send-back 1](briefs/117-fresh-review-of-108.md) | Sonnet 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
+| 118 | [Review of 031 after the real-app round](briefs/118-review-of-031-after-the-round.md) | Sonnet 5.5, high | local | (starting) | running | its verdict read against the diff | | |
+| 119 | [Review of 111](briefs/119-review-of-111.md) | Sonnet 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
+| 120 | [The Brain screen (stage 4, phase 4)](briefs/120-stage-4-the-brain-screen.md) | Opus 5.5, medium | cloud | (starting) | running | the checks in the brief, run again on Windows; the real app | | |
+| 121 | [The Plugins page (stage 6, phase 5b)](briefs/121-stage-6-the-plugins-page.md) | Sonnet 5.5, high | cloud | (starting) | running | the checks in the brief, run again on Windows; the real app | | |
+| 122 | [The install sheet (stage 6, phase 5c)](briefs/122-stage-6-the-install-sheet.md) | Sonnet 5.5, high | cloud | (starting) | running | the checks in the brief, run again on Windows; the real app | | |
+| 123 | [Credits on the app's side (stage 7, phase 12)](briefs/123-stage-7-credits-on-the-apps-side.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, run again on Windows; the real app | | |
 
 ## Scheduled jobs
 
