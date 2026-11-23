@@ -77,7 +77,8 @@ import {
 import { createBackendConnectionState } from './backend-connection-state'
 import { assertDescriptorStillOwned, forgetFailedDescriptor } from './backend-descriptor-cache'
 import { BackendDialClaims } from './backend-dial-claim'
-import { buildDesktopBackendEnv, profileBackendParentEnv } from './backend-env'
+// JOYBOT: withJoyfilliaOnlineEnv hands the add-on's online service its four values at every engine start.
+import { buildDesktopBackendEnv, profileBackendParentEnv, withJoyfilliaOnlineEnv } from './backend-env'
 import { isReauthRequiredError, waitForHermesReady } from './backend-health'
 import {
   backendCommandMatches,
@@ -4823,7 +4824,16 @@ function writeDefaultProjectDir(dir) {
 
 const installedRuntimeGate = createInstalledRuntimeGate(process.env, rememberLog)
 
+// JOYBOT: every engine start hands the add-on the same four values for Joyfillia's online service
+// (stage 7, phase 2; brief 089). Some paths below spawn with an empty env (the HERMES_DESKTOP_HERMES
+// launcher, the bootstrap sentinel), so the values are written last, over whatever a path built, in one
+// place: callers use resolveHermesBackend, never resolveHermesBackendPath.
 async function resolveHermesBackend(backendArgs: string[]): Promise<ResolvedHermesBackend> {
+  return withJoyfilliaOnlineEnv(await resolveHermesBackendPath(backendArgs))
+}
+
+// JOYBOT: renamed from resolveHermesBackend; reached only through the wrapper above.
+async function resolveHermesBackendPath(backendArgs: string[]): Promise<ResolvedHermesBackend> {
   const payload = bundledPayload(process.resourcesPath)
 
   if (payload) {

@@ -37,7 +37,13 @@ once; the other layers are asked of the engine's loader (`launch_dotenv_keys`, `
   a field, path part, token or query the contract does not allow), `too_large`, `unreachable` (no answer
   in time), `unreadable` (an answer that is not the contract's). `str(problem)` is the add-on's own
   sentence, never the service's; `problem.extra` keeps what the service added for the screen
-  (`computers`, `next_move_at`, `fields`), as JSON values.
+  (`computers`, `next_move_at`, `fields`): only the names the contract gives for that error, each of
+  its type and length; anything else the service sends is dropped. `certificate`: the service's
+  certificate did not pass.
+- One deadline per call (`TIMEOUT_S`, or the client's `timeout`), from connecting to the last byte; an
+  answer is read up to `MAX_SMALL_ANSWER`, `MAX_ANSWER` for the calls that return a package, and
+  `MAX_ERROR_ANSWER` for an error. The address the socket really connected to is checked before
+  anything is sent: in a release, never this computer or a private network, whatever the name resolved to.
 - `computer_id(store)` is this computer's random id, made once and kept in the store's `settings`.
 - `handed()` reads the four values with every check; `/online` shows its answer.
 - `handed_keys_text()` is the keys' text after the same check of where the values came from, or `None`
@@ -53,11 +59,15 @@ Stated plainly (the design): this defends against the network and the service, a
 from __future__ import annotations
 
 import http.client
+import ipaddress
 import json
 import os
 import re
 import secrets
+import socket
 import ssl
+import threading
+import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -72,11 +82,20 @@ HANDED = (RELEASE_ENV, URL_ENV, KEYS_ENV, VERSION_ENV)
 DEVELOPMENT_VERSION = "0.0.0-dev"
 
 TIMEOUT_S = 15.0
-"""How long a call waits for the service, per step of the connection."""
+"""How long a whole call may take, from connecting to the last byte read: one deadline, so a service
+that drips its answer cannot hold a door longer than this."""
 LIVE_WAIT_EXTRA_S = 10.0
 """A live link's `next` waits up to 25 seconds at the service; the client waits that and this much more."""
 MAX_ANSWER = 40 * 1024 * 1024
-"""Largest answer read, in bytes: a synced plugin's 25 MB in base64, and room for the rest."""
+"""Largest answer read for a call that returns a package (or a live visitor's request), in bytes: a
+synced plugin's 25 MB in base64, and room for the rest."""
+MAX_SMALL_ANSWER = 256 * 1024
+"""Largest answer read for every other call: a list of store items or links fits; a page of text does not."""
+MAX_ERROR_ANSWER = 16 * 1024
+"""Largest error answer read, whatever the call."""
+_LARGE_ANSWERS = frozenset({"GET /v1/store/items/{id}/package", "GET /v1/sync/plugins/{name}",
+                            "GET /v1/share/plugins/{id}", "GET /v1/live/{id}/next"})
+_READ_CHUNK = 64 * 1024
 MAX_SMALL_BODY = 64 * 1024
 MAX_LARGE_BODY = 36 * 1024 * 1024
 _LARGE_BODIES = frozenset({"POST /v1/links/publish", "PUT /v1/links/{id}", "POST /v1/store/submit",
@@ -158,6 +177,8 @@ NOT_IN_CONTRACT = "Joyfillia did not send this, because it is not what its onlin
 TOO_LARGE = "This is too large to send to Joyfillia's online service."
 UNREACHABLE = "Joyfillia's online service did not answer. Check the connection and try again."
 UNREADABLE = "Joyfillia's online service gave an answer Joyfillia cannot read, so nothing was done."
+CERTIFICATE = ("Joyfillia could not check that this is its own online service (its certificate did not pass), so"
+               " nothing was sent.")
 REFUSED = "Joyfillia's online service refused this."
 
 WHERE_DATA_FOLDER_ENV = "the data folder's .env file"
@@ -251,7 +272,7 @@ def handed(*, home: Path | None = None, homes: Iterable[Path] | None = None,
     release = flag == "1"
 
     version = environ.get(VERSION_ENV)
-    if version is None and not release:
+    if not version and not release:
         version = DEVELOPMENT_VERSION
     if not isinstance(version, str) or not _VERSION.fullmatch(version):
         raise Problem("version", VERSION_UNREADABLE)
@@ -357,24 +378,122 @@ class _TooLarge(Exception):
     pass
 
 
-def _exchange(url: str, method: str, path: str, headers: dict, body: bytes | None, timeout: float):
-    """One request, sent as it is; `(status, content type, raw answer)`. No redirect is followed."""
+class _Late(Exception):
+    pass
+
+
+class _NotItsOwn(Exception):
+    pass
+
+
+def _peer_allowed(ip: str, release: bool) -> bool:
+    """Whether the address a socket really connected to may be talked to. A release talks only to an
+    address on the internet (never this computer, a private or link-local network, or a special range),
+    so a name that resolves to this computer is refused whatever the name. Any other build talks only to
+    this computer. An address that cannot be read is refused."""
+    try:
+        found = ipaddress.ip_address(ip.split("%", 1)[0])
+    except ValueError:
+        return False
+    if isinstance(found, ipaddress.IPv6Address) and found.ipv4_mapped is not None:
+        found = found.ipv4_mapped
+    if release:
+        return found.is_global and not found.is_multicast
+    return found.is_loopback
+
+
+def _check_peer(sock, release: bool) -> None:
+    try:
+        peer = sock.getpeername()[0]
+    except (OSError, IndexError, TypeError):
+        peer = ""
+    if not _peer_allowed(str(peer), release):
+        sock.close()
+        raise _NotItsOwn
+
+
+class _Connection(http.client.HTTPConnection):
+    """Plain http, for this computer only: the address connected to is checked before anything is sent."""
+
+    def __init__(self, host: str, port: int | None, *, timeout: float, release: bool) -> None:
+        super().__init__(host, port, timeout=timeout)
+        self._release = release
+
+    def connect(self) -> None:
+        super().connect()
+        _check_peer(self.sock, self._release)
+
+
+class _TLSConnection(http.client.HTTPSConnection):
+    """https: the address connected to is checked before the secure connection starts, then the
+    certificate is checked against the name with the system's own trust (the default context)."""
+
+    def __init__(self, host: str, port: int | None, *, timeout: float, release: bool) -> None:
+        super().__init__(host, port, timeout=timeout, context=ssl.create_default_context())
+        self._release = release
+
+    def connect(self) -> None:
+        http.client.HTTPConnection.connect(self)
+        _check_peer(self.sock, self._release)
+        self.sock = self._context.wrap_socket(self.sock, server_hostname=self.host)
+
+
+def _abort(conn: http.client.HTTPConnection) -> None:
+    """At the deadline: cut the connection, so a read waiting on it ends at once."""
+    sock = conn.sock
+    if sock is not None:
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
+def _exchange(url: str, method: str, path: str, headers: dict, body: bytes | None, timeout: float, *,
+              release: bool = False, cap: int = MAX_SMALL_ANSWER):
+    """One request, sent as it is; `(status, content type, raw answer)`. No redirect is followed.
+
+    One deadline for the whole call: a watchdog cuts the connection when it passes, and the answer is
+    read in pieces with the deadline checked between them. A `200` answer is read up to `cap`; any
+    other up to `MAX_ERROR_ANSWER`. Raises `_Late`, `_TooLarge`, `_NotItsOwn`, or what the socket,
+    TLS or `http.client` raised."""
+    deadline = time.monotonic() + timeout
     scheme, rest = url.split("://", 1)
     host, _, port = rest.rpartition(":") if not rest.endswith("]") and ":" in rest else (rest, "", "")
     host = host.strip("[]")
-    if scheme == "https":
-        conn = http.client.HTTPSConnection(host, int(port) if port else None, timeout=timeout,
-                                           context=ssl.create_default_context())
-    else:
-        conn = http.client.HTTPConnection(host, int(port) if port else None, timeout=timeout)
+    kind = _TLSConnection if scheme == "https" else _Connection
+    conn = kind(host, int(port) if port else None, timeout=timeout, release=release)
+    watchdog = threading.Timer(timeout, _abort, (conn,))
+    watchdog.daemon = True
+    watchdog.start()
     try:
-        conn.request(method, path, body=body, headers=headers)
-        answer = conn.getresponse()
-        raw = answer.read(MAX_ANSWER + 1)
-        if len(raw) > MAX_ANSWER:
-            raise _TooLarge
-        return answer.status, (answer.getheader("Content-Type") or ""), raw
+        try:
+            conn.request(method, path, body=body, headers=headers)
+            answer = conn.getresponse()
+            limit = cap if answer.status == 200 else MAX_ERROR_ANSWER
+            length = answer.getheader("Content-Length")
+            if length is not None and length.strip().isdigit() and int(length) > limit:
+                raise _TooLarge
+            raw = bytearray()
+            while True:
+                if time.monotonic() >= deadline:
+                    raise _Late
+                piece = answer.read1(_READ_CHUNK)
+                if not piece:
+                    break
+                raw += piece
+                if len(raw) > limit:
+                    raise _TooLarge
+            if time.monotonic() >= deadline:
+                raise _Late
+            return answer.status, (answer.getheader("Content-Type") or ""), bytes(raw)
+        except (_TooLarge, _NotItsOwn, ssl.SSLCertVerificationError):
+            raise
+        except Exception:
+            if time.monotonic() >= deadline:
+                raise _Late from None
+            raise
     finally:
+        watchdog.cancel()
         conn.close()
 
 
@@ -426,9 +545,17 @@ class Client:
         elif method in ("POST", "PUT"):
             headers["Content-Length"] = "0"
         try:
-            status, ctype, raw = _exchange(values.url, method, target, headers, data, timeout or self._timeout)
+            status, ctype, raw = _exchange(values.url, method, target, headers, data, timeout or self._timeout,
+                                           release=values.release,
+                                           cap=MAX_ANSWER if call in _LARGE_ANSWERS else MAX_SMALL_ANSWER)
         except _TooLarge:
             raise Problem("unreadable", UNREADABLE) from None
+        except _NotItsOwn:
+            raise Problem("address", RELEASE_ONLY_ITS_OWN if values.release else TEST_ONLY_THIS_COMPUTER) from None
+        except _Late:
+            raise Problem("unreachable", UNREACHABLE) from None
+        except ssl.SSLCertVerificationError:
+            raise Problem("certificate", CERTIFICATE) from None
         except http.client.RemoteDisconnected:
             raise Problem("unreachable", UNREACHABLE) from None
         except (http.client.HTTPException, ValueError):
@@ -623,8 +750,38 @@ def _answer(status: int, ctype: str, raw: bytes) -> dict | None:
     code = error.get("code") if isinstance(error, dict) else None
     if not 400 <= status <= 599 or not isinstance(code, str) or not _ERROR_CODE.fullmatch(code):
         raise Problem("unreadable", UNREADABLE)
-    extra = {name: value for name, value in error.items() if name not in ("code", "message")}
+    extra = _kept_extra(code, error)
     return _refused(code, status, extra)
+
+
+_FIELD_NAME = re.compile(r"[a-z_]{1,40}")
+_SHOWN_NAME_MAX = 40
+
+
+def _kept_extra(code: str, error: dict) -> dict:
+    """Only what the contract gives with that error, each of its type and within its length; the rest of
+    the service's error (its `message` included) is dropped, so no text of the service reaches a card.
+
+    `two_computers`: `computers`, at most two `{name, last_seen}` (a name as the list shows it, 40
+    characters at most; a whole number). `move_too_soon`: `next_move_at`, a whole number.
+    `unknown_field` and `missing_field`: `fields`, at most 20 field names."""
+    kept: dict = {}
+    if code == "two_computers" and isinstance(error.get("computers"), list):
+        computers = []
+        for item in error["computers"][:2]:
+            if not isinstance(item, dict):
+                continue
+            name, seen = item.get("name"), item.get("last_seen")
+            if (isinstance(name, str) and 0 < len(name) <= _SHOWN_NAME_MAX and name.isprintable()
+                    and type(seen) is int and seen >= 0):
+                computers.append({"name": name, "last_seen": seen})
+        kept["computers"] = computers
+    elif code == "move_too_soon" and type(error.get("next_move_at")) is int and error["next_move_at"] >= 0:
+        kept["next_move_at"] = error["next_move_at"]
+    elif code in ("unknown_field", "missing_field") and isinstance(error.get("fields"), list):
+        kept["fields"] = [name for name in error["fields"][:20]
+                          if isinstance(name, str) and _FIELD_NAME.fullmatch(name)]
+    return kept
 
 
 def _refused(code: str, status: int, extra: dict):

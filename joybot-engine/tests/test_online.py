@@ -10,12 +10,15 @@ for each test with `monkeypatch`; nothing here prints or keeps the process envir
 from __future__ import annotations
 
 import base64
+import datetime
 import importlib.util
 import json
 import re
 import socket
+import ssl
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -84,9 +87,9 @@ def sent(monkeypatch):
     caught: list[dict] = []
     real = online._exchange
 
-    def spy(url, method, path, headers, body, timeout):
+    def spy(url, method, path, headers, body, *rest, **kw):
         caught.append({"method": method, "path": path, "headers": dict(headers), "body": body})
-        return real(url, method, path, headers, body, timeout)
+        return real(url, method, path, headers, body, *rest, **kw)
 
     monkeypatch.setattr(online, "_exchange", spy)
     return caught
@@ -560,7 +563,7 @@ def test_an_answer_that_cannot_be_read_ends_in_the_addons_own_sentence(clean_env
 
 
 def test_an_answer_larger_than_the_cap_is_not_read(clean_env, root, monkeypatch):
-    monkeypatch.setattr(online, "MAX_ANSWER", 64)
+    monkeypatch.setattr(online, "MAX_SMALL_ANSWER", 64)
     body = json.dumps({"models": [{"model": "m" * 200}]}).encode()
     listener = _one_answer(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
                            + str(len(body)).encode() + b"\r\n\r\n" + body)
@@ -649,3 +652,214 @@ def test_the_door_says_off_when_env_names_a_value(clean_env, api, root):
     answer = api.get("/online").json()
     assert answer["on"] is False
     assert answer["sentence"] == online.env_sentence("JOYFILLIA_RELEASE", online.WHERE_DATA_FOLDER_ENV)
+
+
+# ── send-back 1 (brief 089): one deadline, small answers, the service's extras, the peer ──
+
+
+def _serve(handle):
+    """A port on 127.0.0.1 whose every connection is given to `handle(conn)`, each in its own thread."""
+    listener = _silent_listener()
+
+    def accept():
+        while True:
+            try:
+                conn, _ = listener.accept()
+            except OSError:
+                return
+            threading.Thread(target=handle, args=(conn,), daemon=True).start()
+
+    threading.Thread(target=accept, daemon=True).start()
+    return listener
+
+
+def _drip(head: bytes, body: bytes, every: float):
+    """Sends `head` at once, then `body` one byte at a time, `every` seconds apart. Counts bytes sent."""
+    sent = {"bytes": 0}
+
+    def handle(conn):
+        with conn:
+            try:
+                conn.recv(65536)
+                conn.sendall(head)
+                for byte in body:
+                    conn.sendall(bytes([byte]))
+                    sent["bytes"] += 1
+                    time.sleep(every)
+            except OSError:
+                return
+
+    return _serve(handle), sent
+
+
+def test_a_service_that_drips_its_answer_is_cut_off_at_the_calls_one_deadline(clean_env, root):
+    body = json.dumps({"models": []}).encode() + b" " * 200
+    listener, sent = _drip(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                           + str(len(body)).encode() + b"\r\n\r\n", body, 0.05)
+    try:
+        hand(clean_env, release="0", url=f"http://127.0.0.1:{listener.getsockname()[1]}")
+        found = problem(lambda: online.Client(home=root, timeout=1.0).credits_prices())
+        by_then = sent["bytes"]  # what the service had dripped when the call gave up
+    finally:
+        listener.close()
+    assert found.code == "unreachable"
+    assert str(found) == online.UNREACHABLE
+    assert by_then < len(body) // 2
+
+
+def test_a_service_that_drips_its_headers_is_cut_off_at_the_calls_one_deadline(clean_env, root):
+    head = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-Slow: " + b"a" * 200 + b"\r\n\r\n{}"
+    listener, sent = _drip(b"", head, 0.05)
+    try:
+        hand(clean_env, release="0", url=f"http://127.0.0.1:{listener.getsockname()[1]}")
+        found = problem(lambda: online.Client(home=root, timeout=1.0).credits_prices())
+        by_then = sent["bytes"]
+    finally:
+        listener.close()
+    assert found.code == "unreachable"
+    assert by_then < len(head) // 2
+
+
+def _json_answer(status: int, data, *, reason: bytes = b"X") -> bytes:
+    body = json.dumps(data).encode()
+    return (b"HTTP/1.1 " + str(status).encode() + b" " + reason + b"\r\nContent-Type: application/json\r\nContent-Length: "
+            + str(len(body)).encode() + b"\r\n\r\n" + body)
+
+
+def _answered(clean_env, root, raw: bytes, call):
+    listener = _one_answer(raw)
+    try:
+        hand(clean_env, release="0", url=f"http://127.0.0.1:{listener.getsockname()[1]}")
+        return outcome(lambda: call(online.Client(home=root, timeout=5)))
+    finally:
+        listener.close()
+
+
+def test_a_large_answer_to_a_call_that_returns_no_package_is_not_read(clean_env, root):
+    big = {"models": [{"model": "m", "pad": "x" * (online.MAX_SMALL_ANSWER + 10)}]}
+    found = _answered(clean_env, root, _json_answer(200, big), lambda c: c.credits_prices())
+    assert isinstance(found, online.Problem) and found.code == "unreadable"
+
+
+def test_a_package_larger_than_the_small_cap_is_read(clean_env, root):
+    package = {"package": "A" * (online.MAX_SMALL_ANSWER + 10), "signed": "x"}
+    found = _answered(clean_env, root, _json_answer(200, package), lambda c: c.store_package("item1"))
+    assert found == package
+
+
+def test_a_large_error_answer_is_not_read(clean_env, root):
+    error = {"error": {"code": "free_limit", "message": "x" * (online.MAX_ERROR_ANSWER + 10)}}
+    found = _answered(clean_env, root, _json_answer(403, error), lambda c: c.store_package("item1"))
+    assert isinstance(found, online.Problem) and found.code == "unreadable"
+
+
+def test_extra_keeps_only_what_the_contract_gives_for_that_error(clean_env, root):
+    error = {"error": {"code": "two_computers", "message": "Hi <script>",
+                       "computers": [{"name": "Desk", "last_seen": 1700000000, "evil": "x"},
+                                     {"name": "y" * 500, "last_seen": 1700000001},
+                                     {"name": "Laptop", "last_seen": "yesterday"}],
+                       "next_move_at": 1, "note": "Click http://evil.example", "fields": ["a"]}}
+    found = _answered(clean_env, root, _json_answer(409, error), lambda c: c.pro_activate(PC1, "Desk", code="JF-AAAA-AAAA-AAAA-AAAA"))
+    assert found.code == "two_computers"
+    assert found.extra == {"computers": [{"name": "Desk", "last_seen": 1700000000}]}
+
+
+@pytest.mark.parametrize(("code", "given", "kept"), [
+    ("move_too_soon", {"next_move_at": 1700000000, "computers": []}, {"next_move_at": 1700000000}),
+    ("move_too_soon", {"next_move_at": "soon"}, {}),
+    ("move_too_soon", {"next_move_at": True}, {}),
+    ("unknown_field", {"fields": ["memory", "Bad Name!", "x" * 80]}, {"fields": ["memory"]}),
+    ("missing_field", {"fields": "email"}, {}),
+    ("free_limit", {"fields": ["a"], "limit": 3}, {}),
+], ids=["move", "move-text", "move-bool", "unknown", "missing-not-list", "other-code"])
+def test_extra_drops_every_name_type_and_length_the_contract_does_not_give(clean_env, root, code, given, kept):
+    error = {"error": {"code": code, "message": "m", **given}}
+    found = _answered(clean_env, root, _json_answer(400, error), lambda c: c.credits_prices())
+    assert found.code == code
+    assert found.extra == kept
+
+
+def _self_signed() -> tuple[bytes, bytes]:
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")])
+    now = datetime.datetime.now(datetime.UTC)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=1)).sign(key, hashes.SHA256()))
+    return (cert.public_bytes(serialization.Encoding.PEM),
+            key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+
+
+def test_a_certificate_that_does_not_check_ends_in_its_own_sentence(clean_env, root, tmp_path):
+    cert, key = _self_signed()
+    (tmp_path / "c.pem").write_bytes(cert)
+    (tmp_path / "k.pem").write_bytes(key)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(tmp_path / "c.pem", tmp_path / "k.pem")
+
+    def handle(conn):
+        try:
+            with context.wrap_socket(conn, server_side=True) as tls:
+                tls.recv(65536)
+        except (OSError, ssl.SSLError):
+            pass
+
+    listener = _serve(handle)
+    try:
+        hand(clean_env, release="0", url=f"https://127.0.0.1:{listener.getsockname()[1]}")
+        found = problem(lambda: online.Client(home=root, timeout=5).credits_prices())
+    finally:
+        listener.close()
+    assert found.code == "certificate"
+    assert str(found) == online.CERTIFICATE
+
+
+def test_a_release_name_that_resolves_to_this_computer_is_refused_at_connect(clean_env, root, monkeypatch):
+    heard = {"bytes": 0}
+
+    def handle(conn):
+        with conn:
+            conn.settimeout(2)
+            try:
+                heard["bytes"] += len(conn.recv(65536))
+            except OSError:
+                pass
+
+    listener = _serve(handle)
+    port = listener.getsockname()[1]
+    real = socket.getaddrinfo
+
+    def stub(host, *args, **kw):  # a local resolver: the service's name points at this computer
+        return real("127.0.0.1" if host == "service.joyfillia.example" else host, *args, **kw)
+
+    monkeypatch.setattr(socket, "getaddrinfo", stub)
+    try:
+        hand(clean_env, release="1", url=f"https://service.joyfillia.example:{port}", version="1.0.0")
+        found = problem(lambda: online.Client(home=root, timeout=3).credits_prices())
+        time.sleep(0.2)
+    finally:
+        listener.close()
+    assert found.code == "address"
+    assert str(found) == online.RELEASE_ONLY_ITS_OWN
+    assert heard["bytes"] == 0  # not even the start of the secure connection was sent
+
+
+@pytest.mark.parametrize(("ip", "release", "allowed"), [
+    ("127.0.0.1", True, False), ("10.0.0.5", True, False), ("192.168.1.2", True, False), ("172.16.0.1", True, False),
+    ("169.254.1.1", True, False), ("100.64.0.1", True, False), ("0.0.0.0", True, False), ("::1", True, False),
+    ("fc00::1", True, False), ("fe80::1", True, False), ("::ffff:127.0.0.1", True, False), ("224.0.0.1", True, False),
+    ("8.8.8.8", True, True), ("2606:4700::1111", True, True),
+    ("127.0.0.1", False, True), ("::1", False, True), ("10.0.0.5", False, False), ("8.8.8.8", False, False),
+], ids=lambda value: str(value))
+def test_the_address_really_connected_to_is_checked(ip, release, allowed):
+    assert online._peer_allowed(ip, release) is allowed
+
+
+def test_a_test_copy_with_an_empty_version_names_itself_a_development_copy(clean_env, root):
+    hand(clean_env, release="0", url="http://127.0.0.1:9000", version="")
+    assert online.handed(home=root).version == online.DEVELOPMENT_VERSION
