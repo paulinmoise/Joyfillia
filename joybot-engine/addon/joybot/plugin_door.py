@@ -13,7 +13,7 @@ The interface the later phases build on:
 - `fit_input(action, input)` for the guard's "a wrong input is refused before any card" (phase 4);
 - `frame(plugin_id, value)`, the one way a plugin's words reach an Agent (phases 4 and 6);
 - `Door.call(stamp, verb, input_json)` for the door route; `read_door_call`, `key_matches` and
-  `ensure_door_key` for the add-on's routes.
+  `ensure_door_key` for the add-on's routes (the key is in memory; the file only tells the box).
 """
 
 from __future__ import annotations
@@ -36,8 +36,8 @@ from .plugin_shelf import PLUGINS, Action, Manifest, Refused, Shelf, checked_id
 from .store import BrainStore, utc_now
 
 DOOR_KEY = ".door-key"
-"""The door key's file, in the shelf's folder: `<data folder>/joybot/plugins/.door-key` (plan, the installed
-layout). Never an id: an id cannot start with a dot."""
+"""Where the add-on tells the box its door key: `<data folder>/joybot/plugins/.door-key`. Never an id: an id cannot
+start with a dot. The add-on compares against the key in memory, never the file."""
 
 MOST_BODY = 2 * 1024 * 1024
 """A call's body, as the box caps it (`DOOR_MAX_BODY`): the add-on holds to the same."""
@@ -75,8 +75,11 @@ _WORKSPACE = re.compile(r"[1-9][0-9]{0,15}")
 _KEY = re.compile(r"[0-9a-f]{64}")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _STAMP_FIELDS = frozenset({"key", "plugin", "workspace", "draft", "verb", "inputJson"})
-_MADE_KEY_FOR: set[str] = set()
-"""The add-on folders this program has made a new door key for: one key per start."""
+_KEYS: dict[str, str] = {}
+"""The door key of this process, by add-on folder: in memory, the only one the door compares against."""
+_HEALED_AT: dict[str, float] = {}
+HEAL_EVERY_S = 60.0
+"""A refused call writes the key file again at most this often."""
 
 # Each verb the add-on answers, with the fields its body must have and those it may have. Anything else a
 # plugin asks for is refused here: `files.*` and `checkout` are later phases' (and never reach the shelf),
@@ -357,18 +360,20 @@ def frame(plugin_id: Any, value: Any) -> str:
 
 
 # ── the door key ─────────────────────────────────────────────────────────────
+# The key is the add-on's, made once per process (the life of the engine's gateway, which outlives the app) and
+# compared from memory only. The file is only how the main process's box learns it: whoever overwrites, renames or
+# trashes the file changes nothing about which key is valid, and at worst stops plugins until a refused call writes
+# the file again (review 116, send back 2; the orchestrator's ruling).
 
 
 def _key_file(home: Path) -> Path:
     return Path(home) / PLUGINS / DOOR_KEY
 
 
-def make_door_key(home: Path) -> str:
-    """A new door key, written whole to its file (never half-written), readable only by this user where
-    the system allows it. The box reads the file on every call, so a new key holds from the next one."""
+def _write_key_file(home: Path, key: str) -> None:
+    """The key written whole: a temp file of its own, then moved over the old one (never half-written)."""
     folder = Path(home) / PLUGINS
     folder.mkdir(parents=True, exist_ok=True)
-    key = secrets.token_hex(32)
     fresh = folder / f"{DOOR_KEY}.{uuid.uuid4().hex}"
     handle = os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
@@ -378,24 +383,32 @@ def make_door_key(home: Path) -> str:
     for attempt in range(10):
         try:
             os.replace(fresh, _key_file(home))
-            return key
+            return
         except PermissionError:  # Windows: the box is reading the old one this moment
             if attempt == 9:
                 fresh.unlink(missing_ok=True)
                 raise
             time.sleep(0.05)
-    raise AssertionError("unreachable")
 
 
-def ensure_door_key(home: Path) -> None:
-    """Make the door key once per start of this program; never on import, so a test that loads the add-on
-    writes nothing into a data folder."""
-    if str(Path(home)) not in _MADE_KEY_FOR:
-        make_door_key(home)
-        _MADE_KEY_FOR.add(str(Path(home)))
+def ensure_door_key(home: Path) -> str:
+    """The door key of this process, made at its first use and written to the file then. Never made on import, so
+    a test that loads the add-on writes nothing into a data folder. A file that cannot be written leaves the key
+    valid in memory; the box then cannot learn it and plugins stay closed until a refused call writes it."""
+    where = str(Path(home))
+    key = _KEYS.get(where)
+    if key is None:
+        key = _KEYS[where] = secrets.token_hex(32)
+        _HEALED_AT[where] = -math.inf
+        try:
+            _write_key_file(home, key)
+        except OSError:
+            pass
+    return key
 
 
-def door_key(home: Path) -> str | None:
+def read_key_file(home: Path) -> str | None:
+    """What the file says now: for healing it and for tests. Never what the door compares against."""
     try:
         kept = _key_file(home).read_text(encoding="ascii").strip()
     except (OSError, UnicodeDecodeError):
@@ -403,12 +416,21 @@ def door_key(home: Path) -> str | None:
     return kept if _KEY.fullmatch(kept) else None
 
 
-def key_matches(home: Path, given: Any) -> bool:
-    """Whether `given` is the door key: only the main process's box holds it. No key file matches nothing."""
-    if not isinstance(given, str) or not _KEY.fullmatch(given):
-        return False
-    kept = door_key(home)
-    return kept is not None and hmac.compare_digest(kept, given)
+def key_matches(home: Path, given: Any, *, now: Callable[[], float] = time.monotonic) -> bool:
+    """Whether `given` is this process's door key, compared in constant time against the key in memory. A refused
+    call writes the file again when it is missing or says another key, at most once a minute, so plugins heal after
+    a tamper: what is written is what only the box should read, and gives an attacker who can write it nothing."""
+    key = ensure_door_key(home)
+    if isinstance(given, str) and _KEY.fullmatch(given) and hmac.compare_digest(key, given):
+        return True
+    where = str(Path(home))
+    if now() - _HEALED_AT.get(where, -math.inf) >= HEAL_EVERY_S and read_key_file(home) != key:
+        _HEALED_AT[where] = now()
+        try:
+            _write_key_file(home, key)
+        except OSError:
+            pass
+    return False
 
 
 # ── the door ─────────────────────────────────────────────────────────────────

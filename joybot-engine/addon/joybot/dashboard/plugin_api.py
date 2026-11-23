@@ -1985,7 +1985,6 @@ def plugins() -> dict:
     with _store() as store, _refusals():
         shelf = _shelf(store)
         shelf.install_first_set(_FIRST_SET)
-        _part("plugin_door").ensure_door_key(_folder())  # stage 6, phase 3: the app's start makes the door key
         return {
             "plugins": [_plugin(shelf, installed) for installed in shelf.listed()],
             "paused": _part("plugin_door").Door(store, _folder()).paused(),
@@ -2111,8 +2110,9 @@ def a_draft_box_closed(payload: Any = Body(...)) -> dict:
 @router.get("/plugins/waiting")
 def plugins_with_calls_waiting() -> dict:
     """For the renderer: which plugins have an Agent's action waiting, in which Workspace. Never what is asked."""
+    # No door key is made here: only the engine the box calls makes and writes one, so another (a profile's own)
+    # never writes a key of its own over it.
     door_part = _part("plugin_door")
-    door_part.ensure_door_key(_folder())
     with _store() as store:
         return {"waiting": door_part.Door(store, _folder()).waiting()}
 

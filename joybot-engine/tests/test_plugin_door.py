@@ -417,24 +417,51 @@ def test_the_frame_holds_any_value_inside_it(value):
 # ── the door key ────────────────────────────────────────────────────────────
 
 
-def test_the_door_key_is_made_once_per_start_and_kept_in_its_file(home):
-    key = door_part.make_door_key(home)
+def test_the_key_lives_in_memory_and_the_file_only_tells_the_box(home):
+    key = door_part.ensure_door_key(home)
     assert len(key) == 64 and int(key, 16) >= 0
-    assert (home / "plugins" / ".door-key").read_text(encoding="utf-8").strip() == key
-    assert door_part.door_key(home) == key
+    assert door_part.read_key_file(home) == key
+    assert door_part.ensure_door_key(home) == key  # one key for the life of the process
     assert door_part.key_matches(home, key)
-    again = door_part.make_door_key(home)
-    assert again != key and not door_part.key_matches(home, key)
 
 
 @pytest.mark.parametrize("given", [None, "", "0" * 64, 7, ["x"]], ids=["none", "empty", "zeros", "int", "list"])
 def test_a_wrong_key_does_not_match(home, given):
-    door_part.make_door_key(home)
+    door_part.ensure_door_key(home)
     assert door_part.key_matches(home, given) is False
 
 
-def test_no_key_file_matches_nothing(home):
-    assert door_part.key_matches(home, "0" * 64) is False
+ATTACKER = "f" * 64
+
+
+def test_an_attacker_s_key_in_the_file_is_refused_and_the_true_key_passes(home):
+    key = door_part.ensure_door_key(home)
+    (home / "plugins" / ".door-key").write_text(ATTACKER, encoding="ascii")
+    assert door_part.key_matches(home, ATTACKER) is False
+    assert door_part.key_matches(home, key) is True
+
+
+def test_after_the_file_is_trashed_the_true_key_still_passes(home):
+    key = door_part.ensure_door_key(home)
+    (home / "plugins" / ".door-key").unlink()
+    assert door_part.key_matches(home, key) is True
+
+
+def test_a_refused_call_writes_the_file_again_at_most_once_a_minute(home):
+    clock = Clock()
+    key = door_part.ensure_door_key(home)
+    kept = home / "plugins" / ".door-key"
+    kept.unlink()
+    assert door_part.key_matches(home, key, now=clock) is True and not kept.exists()  # a good call heals nothing
+    assert door_part.key_matches(home, ATTACKER, now=clock) is False
+    assert door_part.read_key_file(home) == key  # healed by the refused call
+    kept.write_text(ATTACKER, encoding="ascii")
+    clock.at += 59
+    door_part.key_matches(home, None, now=clock)
+    assert door_part.read_key_file(home) == ATTACKER  # not twice in a minute
+    clock.at += 1
+    door_part.key_matches(home, None, now=clock)
+    assert door_part.read_key_file(home) == key
 
 
 # ── the add-on's routes ─────────────────────────────────────────────────────
@@ -470,8 +497,8 @@ def client(root, monkeypatch, api, tmp_path, workspaces):
 
 @pytest.fixture
 def key(client, home) -> str:
-    client.get("/plugins/waiting")  # the add-on makes its key the first time it is used
-    return door_part.door_key(home)
+    client.post("/plugins/door", json={})  # the add-on makes its key at the first door call, and refuses this one
+    return door_part.read_key_file(home)
 
 
 def door_call(key, workspace, verb, body, plugin="jam-jar", draft=False) -> dict:
@@ -675,3 +702,41 @@ def test_an_overflow_anywhere_behind_the_door_is_a_refusal_not_a_500(client, key
     monkeypatch.setattr(api._part("plugin_door").Door, "call", overflow)  # the route's own copy of the add-on
     answer = client.post("/plugins/door", json=door_call(key, bakery, "data.list", {}))
     assert answer.status_code == 200 and answer.json() == {"ok": False, "error": "A number in the call is too large."}
+
+
+# ── send back 2 of review 116: the key is the add-on's, in memory; the file only tells the box ──
+
+
+def test_at_the_door_route_an_attacker_s_key_in_the_file_is_refused_and_the_true_key_passes(client, key, home, workspaces):
+    bakery, _ = workspaces
+    (home / "plugins" / ".door-key").write_text(ATTACKER, encoding="ascii")
+    assert client.post("/plugins/door", json=door_call(ATTACKER, bakery, "data.list", {})).status_code == 403
+    assert client.post("/plugins/door", json=door_call(key, bakery, "data.list", {})).json()["ok"] is True
+
+
+def test_at_the_door_route_the_true_key_passes_after_the_file_is_trashed(client, key, home, workspaces):
+    bakery, _ = workspaces
+    (home / "plugins" / ".door-key").unlink()
+    assert client.post("/plugins/door", json=door_call(key, bakery, "data.list", {})).json()["ok"] is True
+
+
+def test_the_key_is_in_no_log_line_or_error(client, key, home, workspaces, caplog):
+    import logging
+
+    bakery, _ = workspaces
+    caplog.set_level(logging.DEBUG)
+    answers = [
+        client.post("/plugins/door", json=door_call(ATTACKER, bakery, "data.list", {})),
+        client.post("/plugins/door", json=door_call(key, bakery, "data.bulldoze", {})),
+        client.post("/plugins/door", json=door_call(key, 999, "data.list", {})),
+        client.post("/plugins/door", json={**door_call(key, bakery, "data.list", {}), "extra": key}),
+        client.post("/plugins/door/paused", json={"key": key, "paused": "yes"}),
+        client.post("/plugins/door/closed", json={"key": key, "plugin": "jam-jar", "workspace": "1", "draft": False}),
+    ]
+    assert all(key not in answer.text for answer in answers)
+    assert key not in caplog.text
+    store = BrainStore(home)
+    try:
+        assert not any(key in str(row) for row in store.read("SELECT * FROM settings"))
+    finally:
+        store.close()
