@@ -1,0 +1,32 @@
+@font-face {
+  font-family: 'outside';
+  src: url('http://127.0.0.1:47801/jfbox-css-font.woff2') format('woff2');
+}
+
+body {
+  font: 14px/1.5 system-ui, sans-serif;
+  margin: 16px;
+}
+
+h1 {
+  font-family: 'outside', system-ui;
+}
+
+.outside-picture {
+  width: 16px;
+  height: 16px;
+  background: url('http://127.0.0.1:47801/jfbox-css-url.png');
+}
+
+.refused {
+  color: #1a7f37;
+}
+
+.leaked {
+  color: #cf222e;
+  font-weight: 700;
+}
+
+.tried {
+  color: #6e7781;
+}

@@ -299,3 +299,14 @@ export function IconPicture(props: IconProps) {
     </Svg>
   )
 }
+
+/** A closed book: the Library. */
+export function IconBook(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M6.5 3.5h11A1.5 1.5 0 0 1 19 5v14.5a1 1 0 0 1-1 1H7a2.5 2.5 0 0 1-2.5-2.5V5.5A2 2 0 0 1 6.5 3.5z" />
+      <path d="M4.5 18A2.5 2.5 0 0 1 7 15.5h12" />
+      <path d="M9 8h6" />
+    </Svg>
+  )
+}

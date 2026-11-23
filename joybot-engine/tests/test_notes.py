@@ -600,3 +600,71 @@ def test_starting_a_folders_history_keeps_the_notes_out(client, store, menya, fo
     client.post("/folders/history/start", json={"workspace_id": menya.id})
 
     assert git(folder, "ls-files").split() == ["index.html"]
+
+
+# ── the tidy-up writes the notes (stage 4, phase 5, brief 096) ───────────────
+
+tidy = part("tidy")
+
+
+def owner_remembers(store, workspace, text):
+    return store.record(
+        text=text, layer="workspace", workspace_id=workspace.id, recorded_by=store_part.OWNER,
+        stated_by_owner=True, source_kind="owner",
+    )
+
+
+def test_after_a_night_that_merges_two_copies_the_note_holds_the_merged_text_and_not_the_two(store, menya, folder):
+    remember(store, menya, "Orders before noon are ready the same day.")
+    owner_remembers(store, menya, "orders before noon are ready the same day")
+    notes.refresh(store, menya.id)
+    assert "- Orders before noon" in read(folder, "Notes.md")
+
+    night = tidy.run(store, night="2026-11-24")
+
+    written = read(folder, "Notes.md")
+    assert night.merged == 1 and night.notes_failed == ()
+    assert "- orders before noon are ready the same day ·" in written
+    assert "- Orders before noon" not in written
+
+
+def test_after_a_merge_answer_the_note_holds_the_kept_text_and_not_the_other(store, menya, folder):
+    kept = remember(store, menya, "Orders before noon")
+    remember(store, menya, "Orders not before noon")
+    tidy.run(store, night="2026-11-24")
+    assert "Orders not before noon" in read(folder, "Notes.md")
+    [asked] = tidy.waiting(store)
+
+    tidy.answer(store, asked.id, "merge")
+
+    written = read(folder, "Notes.md")
+    assert f"- {kept.text} ·" in written
+    assert "Orders not before noon" not in written
+
+
+def test_after_move_to_company_memory_neither_workspaces_note_holds_it(store, menya, folder, tmp_path):
+    other_folder = tmp_path / "Lending"
+    other_folder.mkdir()
+    lending = store.create_workspace("Lending", folder=str(other_folder))
+    remember(store, menya, "Moses prefers a phone call to email.")
+    remember(store, lending, "Moses prefers a phone call to email")
+    tidy.run(store, night="2026-11-24")
+    assert "Moses" in read(folder, "Notes.md") and "Moses" in read(other_folder, "Notes.md")
+    [asked] = tidy.waiting(store)
+
+    tidy.answer(store, asked.id, "move")
+
+    assert "Moses" not in read(folder, "Notes.md")
+    assert "Moses" not in read(other_folder, "Notes.md")
+
+
+def test_keep_both_writes_no_note(store, menya, folder):
+    remember(store, menya, "Orders before noon")
+    remember(store, menya, "Orders not before noon")
+    tidy.run(store, night="2026-11-24")
+    before = stamps(folder)
+    [asked] = tidy.waiting(store)
+
+    tidy.answer(store, asked.id, "keep-both")
+
+    assert stamps(folder) == before
