@@ -64,7 +64,14 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's owner module, files and check stand. Below is only where the plan is silent.
+
+- **The seam.** `guard.RULES`, a tuple of checks run in that order, one line each (`actions.check,  # phase 3`). A check takes one `actions.Call` (tool, args, agent, conversation, Task, call id, books, the Agent's data folder, the hook's own arguments) and gives back `None`, `actions.Ask` (one of the four kinds of card) or `actions.Refuse` (words that refuse the call). The first `Refuse` ends the call. Asks only add up: no check can take back another's, so nothing later relaxes a spend. A spend heads the card and the other asks are named under it. The seam runs after the checks that are there today (Budgets, read only, the look and the wall). A send or a change outside the folder that comes with the same call is named on the same card. Where nobody can answer, the call is refused in the card's own words and kept on the list, as a send is.
+- **The card.** One card with the send's first line (`CARD_MARK`), because the plugin answers from Approvals only those cards whose first line it knows (`hermes.tsx:374`, not this phase's file). The second line is the headline ("Delete 3 files in MenyaAI"). A first line of its own is left for the plugin: see Report.
+- **"Can be brought back".** History: the folder's history is kept, the file is in its last save (`git ls-tree HEAD`), and it is not among the changes since that save. Versions: the newest version kept holds exactly what the file holds now. The plan says "an earlier version kept". I took the stricter reading: an older version does not bring back what the file holds now. Both are asked through the existing routes (`history._run`, as `history_copies`, `history_online` and `worker_wall` already do, and `versions.listed`/`read`). No line of `history.py` or `versions.py` changes. Anything that cannot be told asks: a pattern or variable that cannot be expanded, a git error, a folder with too many files.
+- **When the guard's hook fails.** The fallback also reads installs and deletes without looking at the disk, so it asks for both.
+
+**Answers to the brief's two questions.** Today's problem: deletes that cannot be undone and installs get a card. The seam and the spending card are ready for phases 4, 6 and 13. The next change: phases 4 and 6 add one line to `RULES` and build `Ask`/`Refuse` through `actions`' constructors (`actions.spending(...)`, `actions.first_login(...)`). They do not need to read the guard.
 
 ## Report
 
