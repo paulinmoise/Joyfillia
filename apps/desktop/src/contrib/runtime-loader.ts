@@ -51,7 +51,8 @@ import {
   type PackageOrigin,
   pluginActive,
   type PluginKind,
-  publishPlugin
+  publishPlugin,
+  setPluginEnabled
 } from './plugins-store'
 
 // JOYBOT: the product is called Joyfillia in the interface; "Hermes" in this file's wording was replaced.
@@ -759,6 +760,39 @@ async function loadDiskPlugin(entry: DiskPlugin): Promise<boolean> {
 
   try {
     const text = await readPluginSourceText(entry.file)
+
+    // JOYBOT: a plugin of this folder runs no code, not even its top level, until the Owner switches its folder on (ledger, 23 November 2026); switching the folder on switches on what it loads.
+    if (!pluginActive(entry.origin, false)) {
+      if (prevId && prevId !== entry.origin) {
+        unloadRuntimePlugin(prevId)
+        dropPlugin(prevId)
+      }
+
+      entry.id = null
+      publishPlugin(
+        {
+          id: entry.origin,
+          name: entry.origin,
+          kind: 'disk',
+          file: entry.file,
+          packageName: entry.packageName,
+          packageOrigin: entry.packageOrigin,
+          status: 'disabled'
+        },
+        {
+          activate: async () => {
+            await loadDiskPlugin(entry)
+
+            if (entry.id && $pluginRecords.get()[entry.id]?.status === 'disabled') {
+              await setPluginEnabled(entry.id, true)
+            }
+          },
+          deactivate: () => undefined
+        }
+      )
+
+      return true
+    }
 
     const id = await loadRuntimePlugin(text, entry.origin, {
       defaultEnabled: entry.defaultEnabled,

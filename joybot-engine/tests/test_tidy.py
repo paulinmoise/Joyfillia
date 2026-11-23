@@ -372,3 +372,50 @@ def test_a_wrong_missing_or_unknown_answer_is_refused_in_words(client, root):
     assert client.post(f"/tidy/proposals/{asked['id']}", json={"answer": ["merge"]}).status_code == 422
     assert client.post("/tidy/proposals/999", json={"answer": "merge"}).status_code == 404
     assert len(client.get("/tidy").json()["proposals"]) == 1
+
+
+# ── a note that cannot be written (brief 096) ────────────────────────────────
+
+notes = part("notes")
+
+
+def _broken_notes(*_args, **_kwargs):
+    raise OSError("the folder is gone")
+
+
+def test_a_night_whose_note_cannot_be_written_still_merges_and_leaves_a_line_in_the_log(store, root, monkeypatch):
+    older = agent_says(store, "Orders before noon are ready the same day.")
+    owners = owner_says(store, "orders before noon are ready the same day")
+    monkeypatch.setattr(notes, "refresh", _broken_notes)
+
+    night = tidy.run(store, night=NIGHT)
+
+    assert store.get(older.id) is None and store.get(owners.id) is not None
+    assert night.merged == 1 and BAKERY in night.notes_failed
+    problem = store_part.last_problem(root / "joybot")
+    assert problem["operation"] == "notes" and problem["error"] == "OSError"
+
+
+def test_a_merge_answer_whose_note_cannot_be_written_still_merges_and_leaves_a_line_in_the_log(store, root, monkeypatch):
+    kept = agent_says(store, "Orders before noon")
+    other = agent_says(store, "Orders not before noon")
+    tidy.run(store, night=NIGHT)
+    [asked] = tidy.waiting(store)
+    monkeypatch.setattr(notes, "refresh", _broken_notes)
+
+    tidy.answer(store, asked.id, "merge")
+
+    assert store.get(other.id) is None and store.get(kept.id) is not None
+    assert tidy.waiting(store) == []
+    problem = store_part.last_problem(root / "joybot")
+    assert problem["operation"] == "notes" and problem["error"] == "OSError"
+
+
+def test_a_night_writes_through_the_notes_writer_unless_told_otherwise(store, monkeypatch):
+    asked = []
+    monkeypatch.setattr(notes, "refresh", lambda brain, workspace_id: asked.append(workspace_id))
+
+    tidy.run(store, night=NIGHT)
+    tidy.run(store, night="2026-11-25", write_notes=None)
+
+    assert asked == [BAKERY, LENDING, CAFE]

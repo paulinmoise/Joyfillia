@@ -36,6 +36,7 @@ import {
 } from '../hermes'
 import { HireDialog } from '../hiring/HireDialog'
 import { t } from '../i18n'
+import { library as libraryText } from '../i18n/en/library'
 import { roadmap as roadmapText } from '../i18n/en/roadmap'
 import { useInProgress } from '../roadmap/useRoadmap'
 import { AgentLookDialog } from '../screens/AgentLookDialog'
@@ -50,6 +51,7 @@ import { AlertBadge, CountBadge, SectionLabel, StatusDot } from '../ui/component
 import { Button } from '../ui/components/Button'
 import { Glass } from '../ui/components/Glass'
 import {
+  IconBook,
   IconBrain,
   IconChevronDown,
   IconFile,
@@ -81,6 +83,7 @@ export const SETTLE_MS = 4_000
 const HOME = '/home'
 const BRAIN = '/brain'
 const ROADMAP = '/roadmap'
+const LIBRARY = '/library'
 const APPROVALS = '/approvals'
 const SETTINGS = '/joybot-settings'
 const AI_ACCOUNTS = '/ai-accounts'
@@ -683,6 +686,18 @@ export default function JoySidebar() {
               <span className="truncate text-body leading-[19px] font-bold">{company?.owner || text.foot.owner}</span>
               {company?.name && <span className="truncate text-caption text-ink-quiet">{company.name}</span>}
             </span>
+            <button
+              aria-current={path === LIBRARY ? 'page' : undefined}
+              aria-label={libraryText.tile}
+              className={cn(
+                'flex size-9 shrink-0 items-center justify-center rounded-tile',
+                path === LIBRARY ? 'bg-ink text-on-ink' : 'bg-ink/6 hover:bg-ink/10'
+              )}
+              onClick={() => goTo(LIBRARY)}
+              type="button"
+            >
+              <IconBook size={16} />
+            </button>
             <button
               aria-current={path === SETTINGS ? 'page' : undefined}
               aria-label={text.nav.settings}

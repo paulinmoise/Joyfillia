@@ -280,6 +280,7 @@ describe('plugin source reads (512 KiB preview-cap bug)', () => {
     ;(window.hermesDesktop as unknown as { readPluginSource: unknown }).readPluginSource = readPluginSource
     desktopPluginsRoot.mockResolvedValue('/local/.hermes/desktop-plugins')
     standaloneRootWith('big')
+    await setPluginEnabled('big', true)
     // The preview read would truncate this source — it must never be used.
     readFileText.mockResolvedValue({ text: '// first 512 KiB only', truncated: true })
 
@@ -336,6 +337,7 @@ describe('plugin source reads (512 KiB preview-cap bug)', () => {
   it('older shell, small plugin (not truncated): still loads through readFileText', async () => {
     desktopPluginsRoot.mockResolvedValue('/local/.hermes/desktop-plugins')
     standaloneRootWith('small')
+    await setPluginEnabled('small', true)
 
     const register = vi.fn()
 
@@ -355,6 +357,31 @@ describe('plugin source reads (512 KiB preview-cap bug)', () => {
     } finally {
       restore()
       delete (globalThis as unknown as { __smallRegister?: unknown }).__smallRegister
+    }
+  })
+
+  it('without the Owner switching it on, a plugin of the folder does not start (ledger, 23 November 2026)', async () => {
+    desktopPluginsRoot.mockResolvedValue('/local/.hermes/desktop-plugins')
+    standaloneRootWith('unswitched')
+
+    const register = vi.fn()
+
+    ;(globalThis as unknown as { __unswitchedRegister: unknown }).__unswitchedRegister = register
+    readFileText.mockResolvedValue({
+      text: 'export default { id: "unswitched", register: globalThis.__unswitchedRegister }'
+    })
+    watchPreviewFile.mockResolvedValue({ id: 'w-unswitched' })
+
+    const restore = blobToDataUrl()
+
+    try {
+      await discoverRuntimePlugins()
+
+      expect(register).not.toHaveBeenCalled()
+      expect($pluginRecords.get().unswitched).toMatchObject({ kind: 'disk', status: 'disabled' })
+    } finally {
+      restore()
+      delete (globalThis as unknown as { __unswitchedRegister?: unknown }).__unswitchedRegister
     }
   })
 
@@ -442,6 +469,7 @@ describe('uninstallDiskPlugin (Plugins hub trash button)', () => {
     removeDesktopPlugin.mockReset()
     ;(window.hermesDesktop as unknown as { removeDesktopPlugin: unknown }).removeDesktopPlugin = removeDesktopPlugin
 
+    await setPluginEnabled('gone-soon', true)
     await discoverRuntimePlugins()
     expect($pluginRecords.get().gone).toMatchObject({ kind: 'disk', status: 'loaded' })
   }
@@ -999,6 +1027,8 @@ describe('loader hardening: hangs, leaks, duplicate ids, stale incarnations', ()
     const restore = withBlobReroute()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     counters.__afterHangRegister = 0
+    await setPluginEnabled('aaa-hang', true)
+    await setPluginEnabled('bbb-ok', true)
 
     try {
       rootWith({
@@ -1063,6 +1093,8 @@ describe('loader hardening: hangs, leaks, duplicate ids, stale incarnations', ()
     const restore = withBlobReroute()
     counters.__dupAlpha = 0
     counters.__dupBeta = 0
+    await setPluginEnabled('alpha', true)
+    await setPluginEnabled('beta', true)
 
     try {
       // Listed beta-first: the loader sorts, so alpha still wins deterministically.
@@ -1092,6 +1124,7 @@ describe('loader hardening: hangs, leaks, duplicate ids, stale incarnations', ()
   it('a save that no longer loads retires the previous incarnation instead of leaving it live', async () => {
     const restore = withBlobReroute()
     counters.__staleHits = 0
+    await setPluginEnabled('stale-folder', true)
 
     let source = `
       import { host } from '@hermes/plugin-sdk'
@@ -1127,6 +1160,7 @@ describe('loader hardening: hangs, leaks, duplicate ids, stale incarnations', ()
 
 describe('manual "Reload desktop plugins" (#91503)', () => {
   it('re-reads an already-known plugin.js path and swaps in the new module', async () => {
+    await setPluginEnabled('replaceable', true)
     const root = '/local/.hermes/desktop-plugins'
     desktopPluginsRoot.mockResolvedValue(root)
     readDir.mockImplementation(async dir => {
