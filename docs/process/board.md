@@ -100,6 +100,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 085 | [The guard reads commands as a net (takes over 058)](briefs/085-the-guard-reads-commands-as-a-net.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, run again on Windows; a review against the new bar; the real app | | |
 | 086 | [Review of 074: the release identity](briefs/086-review-of-074.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
 | 087 | [Review of 073: Ask for a review](briefs/087-review-of-073.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
+| 088 | [One signed format (stage 7)](briefs/088-stage-7-one-signed-format.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, run again on Windows; a security review by another model | | |
+| 089 | [Review of 078: the add-on's one client](briefs/089-review-of-078.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
 
 ## Scheduled jobs
 
