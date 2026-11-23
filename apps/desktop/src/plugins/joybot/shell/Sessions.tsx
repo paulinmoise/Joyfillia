@@ -17,8 +17,6 @@ import {
 } from '../hermes'
 import { t } from '../i18n'
 import { openGetPro } from '../licence/getPro'
-import { mayStart } from '../licence/model'
-import { useLicenceFor } from '../licence/useLicence'
 import { closedIn, type ConversationRow, inFolder, inOwnersOrder, moved, type Session, sessionsIn } from '../sessions'
 import { type Team, workerState } from '../team/api'
 import { teamOfSession, useTeams } from '../team/useTeams'
@@ -83,9 +81,6 @@ export function Sessions({
     ownOrder ?? workspace.sessionOrder ?? []
   )
 
-  // The add-on counts the limit; it is handed the open Sessions here, which only this list knows.
-  const room = mayStart(useLicenceFor({ openSessions: sessions.length }), 'sessions')
-
   // The sentence goes away with the count that caused it: a Session closed makes room.
   useEffect(() => setFull(null), [sessions.length, workspace.id])
 
@@ -118,14 +113,23 @@ export function Sessions({
   // A Workspace nobody was added to yet can still be worked in: any Agent may start.
   const candidates = members.length > 0 ? members : staff
 
-  const start = (agent: JoyAgent) => {
+  const start = async (agent: JoyAgent) => {
     setChoosing(false)
 
     if (!workspace.folder) {
       return
     }
 
-    startSession(agent.id, workspace.folder)
+    // `startSession` checks Free's limit; it gives the sentence back when there is no room for one more.
+    const refused = await startSession(agent.id, workspace.folder)
+
+    if (refused) {
+      setFull(refused)
+
+      return
+    }
+
+    setFull(null)
 
     // An Agent that works in a Workspace reads and writes its memory. The Chief of Staff belongs to the whole Company.
     if (agent.id !== CHIEF_OF_STAFF_ID && !workspace.memberIds.includes(agent.id)) {
@@ -139,17 +143,8 @@ export function Sessions({
   }
 
   const add = () => {
-    if (!room.may) {
-      setChoosing(false)
-      setFull(room.sentence)
-
-      return
-    }
-
-    setFull(null)
-
     if (candidates.length === 1) {
-      start(candidates[0])
+      void start(candidates[0])
     } else {
       setChoosing(open => !open)
     }
@@ -281,7 +276,7 @@ export function Sessions({
             <button
               className="flex h-9 items-center gap-2 rounded-row px-2 text-left text-body font-semibold hover:bg-ink/6"
               key={agent.id}
-              onClick={() => start(agent)}
+              onClick={() => void start(agent)}
               role="menuitem"
               type="button"
             >

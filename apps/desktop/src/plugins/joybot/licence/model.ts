@@ -90,6 +90,9 @@ export function mayStart(licence: Licence | null, kind: LimitKind): { may: true 
   return limit && !limit.may && limit.sentence ? { may: false, sentence: limit.sentence } : { may: true }
 }
 
+/** Thrown by a step that was stopped by Free's limit: its message is the add-on's own sentence. */
+export class LimitMet extends Error {}
+
 /** The add-on's sentence from a door that refused with 402 ("get Pro"), else null. A mistake (422)
  *  is not this. The desktop bridge reports a failed call as an Error whose message ends `402: {"detail":"…"}`. */
 export function limitSentence(error: unknown): null | string {

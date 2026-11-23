@@ -1,7 +1,7 @@
 // Asks the add-on where the Owner stands on Free's limits, and keeps the last answer for every screen
 // that shows a line about it. Like `shell/workspaces`, it needs no provider, so a screen that shows
 // the line renders the same anywhere; an add-on that cannot be asked leaves the line out.
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 
 import { call } from '../brain/api'
 
@@ -82,34 +82,4 @@ export function useLicence(watch?: unknown): Licence | null {
   }, [watch])
 
   return useSyncExternalStore(subscribe, read, read)
-}
-
-/** The same answer with a count only the screen knows handed in (a Workspace's open Sessions), asked again
- *  whenever that count changes. For a screen whose button must decide at once, without waiting for a
- *  call: it reads the last answer, and an add-on that has not answered yet says nothing against. */
-export function useLicenceFor(asked: Asked): Licence | null {
-  const [licence, setLicence] = useState<Licence | null>(null)
-  const { openSessions, workers } = asked
-
-  useEffect(() => {
-    let current = true
-
-    const ask = () =>
-      void askLicence({ openSessions, workers }).then(next => {
-        if (current && next) {
-          setLicence(next)
-        }
-      })
-
-    ask()
-
-    const timer = setInterval(ask, REFRESH_MS)
-
-    return () => {
-      current = false
-      clearInterval(timer)
-    }
-  }, [openSessions, workers])
-
-  return licence
 }

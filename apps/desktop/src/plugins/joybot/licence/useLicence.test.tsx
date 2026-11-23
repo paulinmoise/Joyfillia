@@ -5,7 +5,7 @@ const brain = vi.hoisted(() => ({ call: vi.fn() }))
 
 vi.mock('../brain/api', () => brain)
 
-import { askLicence, forgetLicence, refusalBefore, useLicence, useLicenceFor } from './useLicence'
+import { askLicence, forgetLicence, refusalBefore, useLicence } from './useLicence'
 
 const answer = (used: number | null, limit: number | null, may = true, sentence: null | string = null) => ({ used, limit, may, sentence })
 
@@ -111,26 +111,5 @@ describe('refusalBefore', () => {
 
     brain.call.mockRejectedValueOnce(new Error('down'))
     expect(await refusalBefore('agents')).toBeNull()
-  })
-})
-
-describe('useLicenceFor', () => {
-  function Sessions({ open }: { open: number }) {
-    const licence = useLicenceFor({ openSessions: open })
-
-    return <p>{licence ? (licence.sessions.may ? 'room' : licence.sessions.sentence) : 'unknown'}</p>
-  }
-
-  it('asks with the count it is given, and again when the count changes', async () => {
-    brain.call.mockResolvedValue({ ...wire(), sessions: answer(4, 5) })
-    const shown = render(<Sessions open={4} />)
-    await waitFor(() => expect(screen.getByText('room')).toBeTruthy())
-    expect(brain.call).toHaveBeenCalledWith('/licence?open_sessions=4')
-
-    brain.call.mockResolvedValue({ ...wire(), sessions: answer(5, 5, false, 'On Free, a Workspace has 5 open Sessions. Close one, or get Pro.') })
-    await act(async () => shown.rerender(<Sessions open={5} />))
-
-    await waitFor(() => expect(screen.getByText(/5 open Sessions/)).toBeTruthy())
-    expect(brain.call).toHaveBeenLastCalledWith('/licence?open_sessions=5')
   })
 })
