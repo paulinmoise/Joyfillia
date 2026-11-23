@@ -1027,7 +1027,7 @@ def test_a_key_behind_a_png_predictor_in_a_pdf_stream_is_found(tmp_path, kind):
 
 def test_a_key_behind_the_tiff_predictor_in_a_pdf_stream_is_found(tmp_path):
     key = a_key().encode()
-    columns = 8  # 3 colours of 8 columns: rows of 24 bytes
+    # 3 colours of 8 columns: rows of 24 bytes
     text = key + b" " * (-len(key) % 24)
     rows = [text[i:i + 24] for i in range(0, len(text), 24)]
     parms = b"/DecodeParms [<< /Predictor 2 /Colors 3 /Columns 8 >>]"
@@ -1102,7 +1102,9 @@ def a_wav() -> bytes:
 
 def ordinary_files() -> dict[str, bytes]:
     """Files Re-check 2 found refused that people make every day, made here from their layouts."""
-    box = lambda kind, body: struct.pack(">I", 8 + len(body)) + kind + body  # noqa: E731
+    def box(kind: bytes, body: bytes) -> bytes:
+        return struct.pack(">I", 8 + len(body)) + kind + body
+
     font_tables = struct.pack(">HHHH", 1, 16, 0, 0) + b"head" + struct.pack(">III", 0, 28, 4) + b"\0\0\0\0"
     return {
         "prices.csv": "Name;Price\nCafé crème;3,50 €\nNaïve;2,00 €\n".encode("cp1252"),
@@ -1239,12 +1241,19 @@ def test_one_pattern_search_runs_on_pieces_so_a_key_across_a_piece_edge_is_found
     assert len([f for f in packed.findings if f.kind == "key"]) == 4
 
 
-def test_the_deadline_is_checked_inside_a_files_search(tmp_path, monkeypatch):
+def test_a_pack_past_its_deadline_is_refused_as_too_slow(tmp_path, monkeypatch):
     write(tmp_path, "a.txt", ("words " * 200_000) + "\n")
-    clock = iter(range(0, 10_000, 1))
-    monkeypatch.setattr(scan, "MOST_SECONDS", 3.0)
-    monkeypatch.setattr(scan.time, "monotonic", lambda: next(clock))
-    assert {f.kind for f in scan.pack(tmp_path).findings} == {"too-slow"}
+    monkeypatch.setattr(scan, "MOST_SECONDS", 0.0)
+    packed = scan.pack(tmp_path)
+    assert {f.kind for f in packed.findings} == {"too-slow"} and packed.data is None
+
+
+def test_the_deadline_is_checked_on_every_piece_of_a_search(monkeypatch):
+    run = scan._Run(None)
+    calls = []
+    monkeypatch.setattr(run, "on_time", lambda: calls.append(1))
+    run.spans(b"words " * (4 * scan.PIECE // 6 + 1))
+    assert len(calls) >= 4
 
 
 @pytest.mark.parametrize("rule", ["jpeg-ff-run", "pdf-filter-array"])
