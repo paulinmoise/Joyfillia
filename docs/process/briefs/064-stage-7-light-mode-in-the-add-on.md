@@ -73,7 +73,21 @@ No departure from the plan's owner module (`attach.py`), files or check. Where t
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Commit `7b63fb2ea9` on branch `room/064-stage-7-light-mode-in-the-add-on-bui-3n9c`. Tier 2, turn-based, Sonnet 5.5.
+
+- **Today's problem:** light mode did not exist. Now `attach.py` (the owner) holds it: `light_mode_on(settings, memory_gb)` (the Owner's switch if set, else on below 9 GiB; unreadable memory counts as small), light on gives 2 board Tasks at once, off gives `tasks_at_once(memory)`. A number the Owner set by hand is kept. JoyBot moves only its own two numbers (2, or the memory's), and only when the switch is moved or chosen.
+- **Next change:** the interface for 6b and phase 5, no insides needed:
+  - `read_light_mode(root, *, memory_gb=None, working=None) -> {on, chosen, memory_gb, tasks_at_once, agents_at_once (2 or None), [at_work, waiting]}`. `working` is the ids of Agents the screens know are busy; the add-on counts each once.
+  - `write_light_mode(root, on: True|False|None, *, memory_gb=None) -> bool`. None gives the choice back to the memory. Anything else raises `ValueError`.
+  - The switch is kept in the first Agent's `config.yaml` as `joybot: {light_mode: bool}`. Constants `LIGHT_AGENTS = LIGHT_TASKS = 2`, `LIGHT_BELOW_GB = 9`.
+  - `write_company_settings` and `_company_settings` are unchanged for existing callers.
+- **No HTTP door:** `plugin_api.py` is shared and not in 6a's files. 6b adds the door over the two functions above.
+- **Check:** `test_attach.py`: 97 passed (58 before; 39 new tests fail on old `attach.py`, pass on new). Covers: light on gives 2, off gives the memory's number, a hand-set number is kept (on, off, automatic), 8 GB or less is on by itself, junk values are ignored, no empty section is left behind, reading never writes, only the first Agent's folder is written.
+- **Whole add-on suite:** mine 14 failed, 2544 passed, 43 skipped. `origin/main` 14 failed, 2496 passed, 43 skipped (48 fewer tests). Both lists are git and clash tests in `test_team_api.py`, `test_team_hold.py` and `test_history_copies.py`. They differ between runs on both branches (rerun alone: mine 6 and 7 failed, main 9). So they are flaky on Linux, not mine. I changed no file they use.
+- **Engine untouched:** `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` printed nothing.
+- **VERSION:** 66 to 67.
+- **Not done:** no door, no screen (6b). No Windows-only test was needed. Memory is judged by `psutil` total; the real 8 GB reading on Windows is for 6b's real-app check.
+- **Surprising:** nothing. The setup command in the brief gives the interpreter only through `$__HERMES_TEST_PYTHON` inside `run-in-hermes-env`, and `sys.executable` is the bare python. I used the venv one under `/tmp/hh/installs/.../venv/bin/python`.
 
 ## Verification
 
