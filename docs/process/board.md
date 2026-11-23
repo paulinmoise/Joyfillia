@@ -49,7 +49,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 040 | [A Session on its own copy, and a Mission from Home (stage 3, phase 8)](briefs/040-a-session-on-its-own-copy-and-a-mission-from-home.md) | Opus 5.5, high | local, own worktree | thr_kfu6hijcbr | running | six checks in the brief, the real app | 23 November 2026: approach approved | |
 | 041 | [The engine's name never shows in a Session](briefs/041-no-engine-name-in-a-session.md) | Sonnet 5.5, high | local, own worktree | thr_yxh67avv2f | running | three checks in the brief; the real app by the orchestrator | 23 November 2026: approach approved | |
 
-| 042 | [The four drawings of stage 4 (JF-13 to JF-16)](briefs/042-drawings-for-stage-4.md) | Opus 5.5, medium | local, own worktree, the design file | thr_tfj4rdryk4 | running | three checks in the brief; the orchestrator looks at each picture | | |
+| 042 | [The four drawings of stage 4 (JF-13 to JF-16)](briefs/042-drawings-for-stage-4.md) | Opus 5.5, medium | local, own worktree, the design file | thr_tfj4rdryk4 | merged | three checks in the brief; the orchestrator looks at each picture | 23 November 2026: four pictures at 2880 x 1800 by its report; JF-13 and JF-15 looked at by the orchestrator beside the design, every part there; JF-14 and JF-16 not yet looked at | `fc98436804` |
 | 043 | [Notes from the store (stage 4, phase 1)](briefs/043-stage-4-notes-from-the-store.md) | Opus 5.5, medium | local, own worktree | thr_faypmecv33 | running | three checks in the brief; the real app by the orchestrator | | |
 | 044 | [The nightly tidy-up, its rules (stage 4, phase 5a)](briefs/044-stage-4-tidy-up-rules.md) | Opus 5.5, high | local, own worktree | thr_49vhtbpbb8 | running | three checks in the brief | | |
 | 045 | [Saved prompts (stage 4, phase 9)](briefs/045-stage-4-saved-prompts.md) | Sonnet 5.5, high | local, own worktree | thr_vs88grh8vm | running | three checks in the brief; the real app by the orchestrator | | |
@@ -61,6 +61,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 049 | [A second reading of stage 5's design](briefs/049-review-stage-5-design.md) | Sonnet 5.5, high (the cloud account's Fable limit was reached) | cloud | thr_8uvez4jtkv | running | a verdict and a finding list | | |
 | 050 | [A second reading of stage 6's design](briefs/050-review-stage-6-design.md) | Sonnet 5.5, high (the cloud account's Fable limit was reached) | cloud | thr_tfiptym3nm | running | a verdict and a finding list | | |
 | 051 | [A second reading of stages 7 and 8's designs](briefs/051-review-stages-7-and-8-design.md) | Sonnet 5.5, high (the cloud account's Fable limit was reached) | cloud | thr_u3e2ipna4u | running | a verdict and a finding list | | |
+
+| 052 | [The five drawings of stage 5 (JF-17 to JF-21)](briefs/052-drawings-for-stage-5.md) | Opus 5.5, medium | local, 042's worktree, the design file | thr_tfj4rdryk4 | running | three checks in the brief; the orchestrator looks at each picture | | |
 
 ## Scheduled jobs
 
