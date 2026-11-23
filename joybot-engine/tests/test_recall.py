@@ -127,7 +127,7 @@ def test_the_briefing_forbids_recording_secrets():
 def test_the_tools_ask_for_what_the_provider_reads():
     assert recall.REMEMBER_TOOL["name"] == "brain_remember" and recall.SEARCH_TOOL["name"] == "brain_search"
     assert recall.REMEMBER_TOOL["parameters"]["required"] == ["text"]
-    assert set(recall.REMEMBER_TOOL["parameters"]["properties"]) == {"text", "stated_by_owner", "workspace"}
+    assert set(recall.REMEMBER_TOOL["parameters"]["properties"]) == {"text", "stated_by_owner", "workspace", "page"}
     assert recall.SEARCH_TOOL["parameters"]["required"] == ["query"]
 
 

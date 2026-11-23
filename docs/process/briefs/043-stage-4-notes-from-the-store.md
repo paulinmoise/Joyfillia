@@ -77,7 +77,10 @@ No departure from the plan's owner module, files or check. Where the plan is sil
 
 ## Report
 
-**Status: stopped. Two existing tests break because of what the plan asks for. Changing them needs the orchestrator's yes.** Code `e9e9d2dfb6f`, merged with origin/main (`493dd2a855e`), VERSION 68 (`10538d37dba`).
+**Status: done after the orchestrator's yes (23 November 2026) to two test edits.** Code `e9e9d2dfb6f`, merged with origin/main (`493dd2a855e`), VERSION 68 (`10538d37dba`).
+
+- **The two edits, as approved, nothing more:** `test_recall.py:130` adds `"page"` to the exact set of the tool's words. `test_books.py:258-261` writes the old row with plain SQL against the store held at step 3, in place of `record()`. Both pass alone (`2 passed in 4.91s`). **Done-when 2 run again: `800 passed, 2 skipped, 1816 deselected in 2404.00s (0:40:03)`.** The first run's two failures, below, are kept as the record.
+- **Same answer as 059's `folder.notes_folder`?** Not in every case. They agree when `brain` is marked, when nothing is there, and when an unmarked `brain` sits beside a free or marked `Brain notes`. They differ in three cases: (a) `brain` gone and `Brain notes` marked (mine says `Brain notes`, 059 says `brain`); (b) both taken by the Owner (mine None, 059 `Brain notes`); (c) the chosen folder leads outside (mine None, 059 the path). The change once 059 is on main is about 5 lines: `notes.notes_folder` takes the name from `folder.notes_folder` and keeps only its two refusals on top (an unmarked `Brain notes` of the Owner's, a link leading outside), and the three names become `folder.py`'s. That takes 059's rule for (a).
 
 - **Done when 1:** `pytest joybot-engine/tests/test_notes.py` gives `65 passed in 46.11s`, after the merge. It covers every case in the phase's Check, the doors, the two routes and `keep_out`.
 - **Done when 2:** `-k "history or recall or store or brain"` gives `2 failed, 798 passed, 2 skipped, 1816 deselected in 1310.68s`:
