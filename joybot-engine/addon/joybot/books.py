@@ -7,6 +7,7 @@ across every Agent. Every Agent's copy of the add-on writes here.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -29,6 +30,107 @@ _BAD_OUTCOME = (
     "A request ends approved, declined, timed out, cancelled, lost, unattended, refused inside a Task, unasked or "
     "refused with approvals off."
 )
+
+
+# ── a call on credits (stage 7, phase 12, brief 123) ─────────────────────────────
+# The engine calls the model itself, to the credits provider's entry `online.py` writes, and prices the
+# call from its token counts. The service answers each turn with a request id; the wrapper below reads it
+# from the answer, asks the service what it charged for that id (`GET /v1/credits/charges`), and the call
+# is booked at that charge, never at the engine's estimate. A charge not read yet leaves the call
+# unpriced, never $0. Everything read from the network is checked in full before it is kept or used.
+
+CREDIT_USD = 0.01
+"""What one credit counts in the Budgets (design, choice 7)."""
+CREDITS_CALL_KEY = "credits_call:"
+"""Where the store keeps, by the engine's own id for a call on credits, the service's request id for it
+and, once read, the credits charged: JSON `{"request_id", "at", "credits"}`."""
+REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
+"""A request id as the charges call takes it (the contract: `?request_id=` of this shape). Anything else
+read from an answer is not kept."""
+_REQUEST_ID_MAX = 64
+_NOT_A_REQUEST_ID = ("stream-",)
+"""The engine's own stand-in id for a streamed answer that named none: not the service's."""
+_CALL_ID_MAX = 200
+MOST_CREDITS = 1_000_000
+"""A charge above this for one call ($10,000) cannot be read: it is not applied."""
+SETTLE_AT_ONCE = 100
+"""The most request ids asked at once: the contract's limit."""
+_SETTLE_FOR = timedelta(days=1)
+_KEEP_FOR = timedelta(days=7)
+
+
+def readable_request_id(value: object) -> str | None:
+    """`value` when it is a request id of the contract's shape; else None. The length is checked first."""
+    if not isinstance(value, str) or len(value) > _REQUEST_ID_MAX or not REQUEST_ID.fullmatch(value):
+        return None
+    return None if value.startswith(_NOT_A_REQUEST_ID) else value
+
+
+def _readable_charge(item: object) -> tuple[str, int] | None:
+    """`(request_id, credits)` of one charge the service gave, when every part of it can be read."""
+    if not isinstance(item, dict) or item.get("found") is not True:
+        return None
+    request_id, credits = readable_request_id(item.get("request_id")), item.get("credits")
+    if request_id is None or type(credits) is not int or not 0 <= credits <= MOST_CREDITS:
+        return None
+    return request_id, credits
+
+
+def _credits_record(raw: object) -> dict | None:
+    try:
+        found = json.loads(raw) if isinstance(raw, str) else None
+    except ValueError:
+        return None
+    if (not isinstance(found, dict) or readable_request_id(found.get("request_id")) is None
+            or not isinstance(found.get("at"), str)):
+        return None
+    credits = found.get("credits")
+    if credits is not None and (type(credits) is not int or not 0 <= credits <= MOST_CREDITS):
+        return None
+    return found
+
+
+def _stamp_minus(stamp: str, gap: timedelta) -> str:
+    return (datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ") - gap).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def credits_middleware(open_books, note=None, *, is_credits=None, fetch=None):
+    """The wrapper round the engine's call to a model (its `llm_execution` middleware). For a call to the
+    credits provider's address only, it reads the request id from the answer, keeps it by the engine's id
+    for the call, and asks the service for the credits charged for every call not settled yet.
+
+    `open_books()` gives the calling Agent's `Books` for one use (None when they will not open);
+    `note(operation, error)` says what failed. `is_credits(base_url)` and `fetch(store, request_ids)` are
+    `online.py`'s by default. The model is called once, and its answer, or its failure, goes back to the
+    engine as it came: nothing here raises into the turn."""
+
+    def credits_call(next_call=None, base_url: str = "", api_request_id: str = "", **_context):
+        response = next_call()
+        try:
+            _after_a_call(response, base_url, api_request_id)
+        except Exception as error:
+            if note is not None:
+                note("read a call on credits", error)
+        return response
+
+    def _after_a_call(response, base_url, api_request_id) -> None:
+        from . import online
+
+        if not (is_credits or online.is_credits_address)(str(base_url or "")):
+            return
+        request_id = readable_request_id(getattr(response, "id", None))
+        if request_id is None:
+            raise LookupError("the answer of a call on credits has no request id that can be read")
+        with open_books() as books:
+            if books is None:
+                return
+            if not books.note_credits_call(call_id=str(api_request_id or ""), request_id=request_id):
+                raise LookupError("a call on credits without an id of the engine's that can be kept")
+            asked = books.unsettled_credits()
+            if asked:
+                books.settle_credits((fetch or online.fetch_credits_charges)(books.store, asked))
+
+    return credits_call
 
 
 @dataclass(frozen=True)
@@ -119,19 +221,27 @@ class Books:
         amount = float(cost_usd) if billing == "priced" and cost_usd is not None else None
         if billing == "priced" and amount is None:
             billing = "unknown"
-        values = (
+        values = [
             call_id, agent, self._now(), kind, model or "", provider or "",
             *(_count(tokens.get(name)) for name in _TOKENS),
             amount, billing, session_id or "", task or "",
-        )
-        return self._store.write(
-            lambda db: db.execute(
+        ]
+
+        def work(db) -> bool:
+            # A call on credits whose charge was read already is booked at that charge (brief 123), in the
+            # same step as the insert, so a charge read at the same moment is never lost.
+            kept = db.execute("SELECT value FROM settings WHERE key = ?", (CREDITS_CALL_KEY + call_id,)).fetchone()
+            record = _credits_record(kept[0]) if kept is not None else None
+            if record is not None and record.get("credits") is not None:
+                values[-4:-2] = [record["credits"] * CREDIT_USD, "priced"]
+            return db.execute(
                 "INSERT OR IGNORE INTO spend (call_id, agent, at, kind, model, provider, input_tokens,"
                 " output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, billing, session_id, task)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 values,
             ).rowcount > 0
-        )
+
+        return self._store.write(work)
 
     def spent(self, *, since: str, sessions: Sequence[str] | None = None) -> Spent:
         """What was spent since `since` (UTC). A call with no known price is counted apart, never
@@ -196,6 +306,71 @@ class Books:
     def has_spend(self) -> bool:
         """Whether any model call was ever counted: a Company that has been used."""
         return bool(self._store.read("SELECT 1 FROM spend LIMIT 1"))
+
+    # ── calls on credits ─────────────────────────────────────────────────────
+
+    def note_credits_call(self, *, call_id: str, request_id: object) -> bool:
+        """Keep the service's request id for a call on credits, by the engine's id for the call. False,
+        and nothing kept, when either cannot be read. Records past a week are let go."""
+        call_id = call_id.strip() if isinstance(call_id, str) else ""
+        request_id = readable_request_id(request_id)
+        if not call_id or len(call_id) > _CALL_ID_MAX or request_id is None:
+            return False
+        now = self._now()
+        record = json.dumps({"request_id": request_id, "at": now, "credits": None}, separators=(",", ":"))
+        oldest = _stamp_minus(now, _KEEP_FOR)
+
+        def work(db) -> bool:
+            for key, value in db.execute("SELECT key, value FROM settings WHERE key LIKE ?", (CREDITS_CALL_KEY + "%",)).fetchall():
+                found = _credits_record(value)
+                if found is None or found["at"] < oldest:
+                    db.execute("DELETE FROM settings WHERE key = ?", (key,))
+            db.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING",
+                       (CREDITS_CALL_KEY + call_id, record))
+            return True
+
+        return self._store.write(work)
+
+    def _credits_records(self) -> list[tuple[str, dict]]:
+        rows = self._store.read("SELECT key, value FROM settings WHERE key LIKE ?", (CREDITS_CALL_KEY + "%",))
+        found = [(key[len(CREDITS_CALL_KEY):], _credits_record(value)) for key, value in rows]
+        return [(call_id, record) for call_id, record in found if record is not None]
+
+    def unsettled_credits(self) -> list[str]:
+        """The request ids of calls on credits made in the last day whose charge is not read yet, newest
+        first, `SETTLE_AT_ONCE` at most."""
+        since = _stamp_minus(self._now(), _SETTLE_FOR)
+        waiting = sorted(((record["at"], record["request_id"]) for _call, record in self._credits_records()
+                          if record["credits"] is None and record["at"] >= since), reverse=True)
+        return list(dict.fromkeys(request_id for _at, request_id in waiting))[:SETTLE_AT_ONCE]
+
+    def settle_credits(self, answer: object) -> int:
+        """Book the charges of the service's answer to `GET /v1/credits/charges`: each call on credits
+        still waiting for that request id is priced at its credits, `CREDIT_USD` each, replacing the
+        engine's estimate. A charge not read in full, for an id not waiting, or already applied changes
+        nothing. How many calls were priced."""
+        charges = answer.get("charges") if isinstance(answer, dict) else None
+        if not isinstance(charges, list):
+            return 0
+        readable = dict(found for found in map(_readable_charge, charges[:SETTLE_AT_ONCE]) if found is not None)
+        if not readable:
+            return 0
+
+        def work(db) -> int:
+            priced = 0
+            for key, value in db.execute("SELECT key, value FROM settings WHERE key LIKE ?", (CREDITS_CALL_KEY + "%",)).fetchall():
+                record = _credits_record(value)
+                if record is None or record["credits"] is not None or record["request_id"] not in readable:
+                    continue
+                credits = readable[record["request_id"]]
+                db.execute("UPDATE settings SET value = ? WHERE key = ?",
+                           (json.dumps({**record, "credits": credits}, separators=(",", ":")), key))
+                db.execute("UPDATE spend SET cost_usd = ?, billing = 'priced' WHERE call_id = ?",
+                           (credits * CREDIT_USD, key[len(CREDITS_CALL_KEY):]))
+                priced += 1
+            return priced
+
+        return self._store.write(work)
 
     # ── settings ─────────────────────────────────────────────────────────────
 

@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from . import outside as sends
+from .online import CREDITS_PROVIDER, CREDITS_TOKEN_ENV
 
 WRITERS = ("write_file", "patch")
 """The tools that change a file and name it."""
@@ -1202,11 +1203,16 @@ def hermes_resolve(task_id: str) -> Callable[[str], str]:
 # A second layer, not the stop: a release build ignores the feed setting and reads its own stamp
 # (stage 7, phase 7a). Like the rest of this file it reads what a call says, not what a program does.
 
-GUARDED_SETTINGS: tuple[str, ...] = ("updates.desktop_feed_base_url",)
+GUARDED_SETTINGS: tuple[str, ...] = ("updates.desktop_feed_base_url", f"providers.{CREDITS_PROVIDER}")
 """The keys of the engine's settings (`config.yaml`) an Agent changes only with the Owner's yes, in a
 Workspace or outside one. A parent (`updates`) or a child of one counts too, without regard to capitals.
 A command that says a key's last part is held unless it only reads, so that part must be a name no
-ordinary command says. Phase 12 appends the credits provider's entry here."""
+ordinary command says. Phase 12 appended the credits provider's entry (brief 123)."""
+
+GUARDED_NAMES: tuple[str, ...] = (CREDITS_TOKEN_ENV,)
+"""Names no setting may point at without the Owner's yes (brief 123): the variable the engine reads the
+credits token from. A command that says one, in any case, is held unless it only reads, the engine's
+`hermes config set` of any key included, so no other entry can be pointed at the token."""
 
 SETTINGS_NAME = "config.yaml"
 """The engine's settings file: in the data folder, and in each Agent's own folder under `profiles`."""
@@ -1251,7 +1257,8 @@ class Settings:
             )
         what = "This command changes" if self.command else "This file holds"
         return (
-            f"{self.path}\n{what} Joyfillia's settings, among them where its updates come from. "
+            f"{self.path}\n{what} Joyfillia's settings, among them where its updates come from and where its "
+            "credits are spent. "
             "An Agent changes them only with your yes."
         )
 
@@ -1403,9 +1410,15 @@ def _guarded_key(key: str) -> bool:
     )
 
 
-def _says_a_guarded_key(words: Iterable[str]) -> bool:
-    names = [guarded.rsplit(".", 1)[-1].lower() for guarded in GUARDED_SETTINGS]
+def _says_a_guarded_name(words: Iterable[str]) -> bool:
+    names = [name.lower() for name in GUARDED_NAMES]
     return any(name in word.lower() for word in words for name in names)
+
+
+def _says_a_guarded_key(words: Iterable[str]) -> bool:
+    words = list(words)
+    names = [guarded.rsplit(".", 1)[-1].lower() for guarded in GUARDED_SETTINGS]
+    return any(name in word.lower() for word in words for name in names) or _says_a_guarded_name(words)
 
 
 def _hermes_config(words: list[str]) -> tuple[str, list[str]] | None:
@@ -1430,7 +1443,7 @@ def _changes_settings(words: list[str], base: str | None, data_folder: str) -> S
             return said
         if verb in _HERMES_SETS:
             keys = [word for word in rest if not word.startswith("-")]
-            return said if keys and _guarded_key(keys[0]) else None
+            return said if keys and (_guarded_key(keys[0]) or _says_a_guarded_name(rest)) else None
         # `get`, `show`, `path`, `check`, `migrate` set no key of an Agent's choosing: only an arrow is judged.
     pointed = _pointed(words)
     named = [word for word, arrow in pointed if arrow]

@@ -11,6 +11,7 @@ carries on without the Brain.
 from __future__ import annotations
 
 import json
+import os
 import threading
 from pathlib import Path
 from typing import Any
@@ -121,6 +122,9 @@ class BrainProvider(MemoryProvider):
         # keeps when it was last asked, so many Agents starting at once ask once an hour).
         if store is not None:
             self._read_notice_at_start()
+        # Stage 7, phase 12: the credits provider's entry in this Agent's settings, put back if it was
+        # changed, and the credits token offered to the secret source. In the background; never raises.
+        self._keep_credits_at_start(home)
         # Stage 4, phase 3: notes written before this version are taken on before any change can happen,
         # while they still equal the store's render. Never raises into the session.
         if store is not None:
@@ -153,6 +157,40 @@ class BrainProvider(MemoryProvider):
             self._notice_thread.start()
         except Exception as error:
             self._problem("read the online notice", error)
+
+    def _keep_credits_at_start(self, home: str) -> None:
+        """`online.load_credits` for this Agent's own folder, in the background on its own connection to
+        the store, never raising into a session and never holding it up. A helper has no start of its own."""
+        self._credits_thread = None
+        if self._helper or self._folder is None or not home:
+            return
+        if not os.environ.get(online.URL_ENV):
+            # No address handed by the app: no call on credits can be made, so no settings are opened;
+            # only the token, if a source still holds one, is withdrawn.
+            online.withdraw_credits_token()
+            return
+        folder = self._folder
+
+        def keep() -> None:
+            try:
+                opened = BrainStore(folder)
+                try:
+                    online.load_credits(Path(home), opened)
+                finally:
+                    opened.close()
+            except Exception as error:
+                self._problem("keep the credits provider", error)
+
+        try:
+            self._credits_thread = threading.Thread(target=keep, name="joyfillia-credits", daemon=True)
+            self._credits_thread.start()
+        except Exception as error:
+            self._problem("keep the credits provider", error)
+
+    def wait_for_credits(self, timeout: float = 30.0) -> None:
+        """Wait for the start's keeping of the credits provider to end. For tests."""
+        if getattr(self, "_credits_thread", None) is not None:
+            self._credits_thread.join(timeout)
 
     def wait_for_notice(self, timeout: float = 30.0) -> None:
         """Wait for the start's read of the notice to end. For tests."""
