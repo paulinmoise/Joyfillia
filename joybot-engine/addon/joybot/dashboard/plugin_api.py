@@ -226,40 +226,53 @@ def add_memory(payload: dict = Body(...)) -> dict:
     if not isinstance(text, str):
         raise HTTPException(status_code=422, detail="A Memory cannot be empty.")
     with _store() as store, _refusals():
+        workspace_id = payload.get("workspace_id")
+        page = payload.get("page")
         memory = store.record(
             text=text,
             layer=payload.get("layer") or "company",
-            workspace_id=payload.get("workspace_id"),
+            workspace_id=workspace_id,
             recorded_by=_part("store").OWNER,
             stated_by_owner=True,
             source_kind="owner",
+            page=_part("notes").page_for(store, workspace_id, page) if isinstance(workspace_id, int) and page else "",
         )
+        _part("notes").after_change(store, memory.workspace_id)
         return {"memory": _memory(memory)}
 
 
 @router.patch("/memories/{memory_id}")
 def change_memory(memory_id: int, payload: dict = Body(...)) -> dict:
-    """Correct a Memory's words, move it to another layer, or both."""
+    """Correct a Memory's words, move it to another layer or to another page of its notes, or several."""
     rewording = "text" in payload
     moving = "layer" in payload
-    if not rewording and not moving:
+    paging = "page" in payload
+    if not rewording and not moving and not paging:
         raise HTTPException(status_code=422, detail="Nothing to change.")
     if rewording and not isinstance(payload["text"], str):
         raise HTTPException(status_code=422, detail="A Memory cannot be empty.")
+    if paging and not isinstance(payload["page"], str):
+        raise HTTPException(status_code=422, detail="That is not the name of a page.")
     with _store() as store, _refusals():
+        before = store.get(memory_id)
         if moving:
             store.move(memory_id, layer=payload["layer"], workspace_id=payload.get("workspace_id"))
         memory = store.correct(memory_id, payload["text"]) if rewording else store.get(memory_id)
         if memory is None:
             raise LookupError(f"There is no Memory {memory_id}.")
+        if paging and memory.workspace_id is not None:
+            memory = store.set_page(memory_id, _part("notes").page_for(store, memory.workspace_id, payload["page"]))
+        _part("notes").after_change(store, before.workspace_id if before else None, memory.workspace_id)
         return {"memory": _memory(memory)}
 
 
 @router.delete("/memories/{memory_id}")
 def delete_memory(memory_id: int) -> dict:
     with _store() as store:
+        before = store.get(memory_id)
         if not store.delete(memory_id):
             raise HTTPException(status_code=404, detail=f"There is no Memory {memory_id}.")
+        _part("notes").after_change(store, before.workspace_id if before else None)
         return {"deleted": True}
 
 
@@ -330,6 +343,8 @@ def change_workspace(workspace_id: int, payload: dict = Body(...)) -> dict:
             store.set_members(workspace_id, members)
         if readers is not None:
             store.set_readers(workspace_id, readers)
+        if "folder" in payload or "name" in payload:
+            _part("notes").after_change(store, workspace_id)  # its notes go to its folder, under its name
         for workspace in store.workspaces():
             if workspace.id == workspace_id:
                 return {"workspace": _workspace(workspace, _session_orders(store))}
@@ -412,7 +427,7 @@ def start_a_folders_history(payload: dict = Body(...)) -> dict:
     with _store() as store, _refusals():
         folder = _folder_of(store, payload.get("workspace_id"))
         fresh = not os.path.lexists(os.path.join(folder, ".git"))
-        made = _part("history").ensure_history(folder)
+        made = _part("history").ensure_history(folder, kept_out=_part("notes").kept_out(folder))
         if fresh:
             # Joyfillia made this history itself: the watch takes in what is in it, and holds none of it.
             _part("history_watch").taken_in(_part("books").Books(store), payload.get("workspace_id"))
@@ -1647,3 +1662,40 @@ def roadmap_card_handed(card_id: int, payload: dict = Body(...)) -> dict:
             raise ValueError("Say which Agent the card is handed to.")
         _on_it_may_be(store, board.get(card_id).workspace_id, agent)
         return {"card": _card(board.handed(card_id, agent=agent, session_id=session))}
+
+
+# ── Stage 4, phase 1: notes from the store ───────────────────────────────────
+
+
+def _page_fields(page: Any) -> dict:
+    return {"name": page.name, "file": page.file, "count": page.count}
+
+
+@router.get("/notes")
+def notes_of_a_workspace(workspace_id: int) -> dict:
+    """The pages of a Workspace's notes, written from its Memories, each with its count and its first line.
+    `folder` is the notes folder's name in the Workspace's folder; None when there is none."""
+    with _store() as store, _refusals():
+        written = _part("notes").notes_of(store, workspace_id)
+        return {
+            "folder": written.folder.name if written.folder is not None else None,
+            "pages": [
+                {**_page_fields(page), "first": " ".join(page.memories[0].text.split()) if page.memories else ""}
+                for page in written.pages
+            ],
+        }
+
+
+@router.get("/notes/page")
+def one_page_of_the_notes(workspace_id: int, page: str = Query(..., max_length=200)) -> dict:
+    """One page of a Workspace's notes: its words as they are written, and its Memories in order."""
+    with _store() as store, _refusals():
+        written = _part("notes").notes_of(store, workspace_id)
+        for found in written.pages:
+            if found.name.casefold() == page.strip().casefold():
+                return {
+                    **_page_fields(found),
+                    "text": written.files[found.file],
+                    "memories": [_memory(memory) for memory in found.memories],
+                }
+        raise LookupError("There is no such page.")

@@ -66,7 +66,14 @@ The plan's tier for this phase and the design's choices say what must hold. Each
 
 ## Approach
 
-(The worker writes this, when asked above.)
+No departure from the plan's owner module, files or check. Where the plan is silent:
+
+- **Kept out when a folder first gets a history:** `history.ensure_history(folder, kept_out=...)` writes the exclusion after `git init` and before the first save; `/folders/history/start` passes `notes.kept_out(folder)`. History stays ignorant of notes; notes names the folder.
+- **Every write** also calls `history.keep_out` first (plain file I/O when `.git` is a folder), so a history started some other way is caught at the next note.
+- **Page names** are made safe once, when kept (`notes.page_for`), and checked again before a file is written. A topic past 30 goes to Notes. The Front page and Notes are never a kept page name (Notes is `''`).
+- **A topic page with no Memory left** is taken away only if it still starts as Joyfillia writes a page; any other file in the notes folder is the Owner's and left alone (phase 3's fingerprints make this exact).
+- **Who** is the name the Owner gave the Agent (`Staff`), else the id written as the screens write it ("Frank noted"); the Owner is "The Owner said" or "The Owner corrected". Days and times are on the computer's clock. "updated" is the newest Memory's time, not now, so a write with nothing changed is identical.
+- **The Owner's doors** also take `page` (add, and PATCH to move a Memory to another page), for phase 4.
 
 ## Report
 
