@@ -14,8 +14,8 @@ turn on credits (`/v1/models/…`) is made by the engine itself (design, part 3)
   name that is not this computer's, so a release never reaches the stand-in. Any other build takes only
   this computer's own address, `http(s)://127.0.0.1` or `http(s)://[::1]`, with a port: that is how the
   stand-in is reached. Never a user, a path, a query or a fragment.
-- `JOYFILLIA_PUBLIC_KEYS`: the public keys by purpose, in `signing.py`'s shape. `signing.py` reads it;
-  this module only refuses it with the others when it came from somewhere else.
+- `JOYFILLIA_PUBLIC_KEYS`: the public keys by purpose, in `signing.py`'s shape. `signing.py` takes it
+  from `handed_keys_text()`, never from the environment itself, so the rule below is written once here.
 - `JOYFILLIA_APP_VERSION`: the app's version, carried by every call (the contract's `Joyfillia-Version`).
   A release without one that can be read is off; any other build without one says `0.0.0-dev`.
 
@@ -40,6 +40,9 @@ once; the other layers are asked of the engine's loader (`launch_dotenv_keys`, `
   (`computers`, `next_move_at`, `fields`), as JSON values.
 - `computer_id(store)` is this computer's random id, made once and kept in the store's `settings`.
 - `handed()` reads the four values with every check; `/online` shows its answer.
+- `handed_keys_text()` is the keys' text after the same check of where the values came from, or `None`
+  when none were handed. It needs no flag and no address: a Pro token is checked without a connection.
+  A refusal is `Problem("env")`, with `extra` `{"name", "where"}` when a layer named one of the four.
 - Tokens are passed in by the caller and never written down here. Pro tokens and other signed things are
   passed through as the service sent them: `signing.py` checks them, not this module.
 
@@ -227,11 +230,20 @@ class Handed:
     keys_text: str | None = field(default=None, repr=False)
 
 
+def handed_keys_text(*, home: Path | None = None, homes: Iterable[Path] | None = None,
+                     environ: Mapping[str, str] | None = None) -> str | None:
+    """The public keys' text the app handed, for `signing.py`, refused with `Problem("env")` when another
+    layer names any of the four values. `None` when none were handed."""
+    environ = os.environ if environ is None else environ
+    _refuse_other_sources(_homes(home, homes))
+    return environ.get(KEYS_ENV) or None
+
+
 def handed(*, home: Path | None = None, homes: Iterable[Path] | None = None,
            environ: Mapping[str, str] | None = None) -> Handed:
     """The four values, refused with a `Problem` when another layer names them or they cannot be read."""
     environ = os.environ if environ is None else environ
-    _refuse_other_sources(_homes(home, homes))
+    keys_text = handed_keys_text(home=home, homes=homes, environ=environ)
 
     flag = environ.get(RELEASE_ENV)
     if flag not in ("0", "1"):
@@ -248,7 +260,7 @@ def handed(*, home: Path | None = None, homes: Iterable[Path] | None = None,
     if not url:
         raise Problem("address", NO_ADDRESS)
     url, test_service = _address(url, release)
-    return Handed(release, url, version, test_service, environ.get(KEYS_ENV))
+    return Handed(release, url, version, test_service, keys_text)
 
 
 def _address(url: str, release: bool) -> tuple[str, bool]:
@@ -287,7 +299,8 @@ def _refuse_other_sources(homes: list[Path]) -> None:
     for home in homes:
         named = _named_in_env_file(home / ".env")
         if named:
-            raise Problem("env", env_sentence(named, WHERE_DATA_FOLDER_ENV))
+            raise Problem("env", env_sentence(named, WHERE_DATA_FOLDER_ENV),
+                          extra={"name": named, "where": WHERE_DATA_FOLDER_ENV})
     try:
         from hermes_cli import env_loader
 
@@ -299,7 +312,7 @@ def _refuse_other_sources(homes: list[Path]) -> None:
         raise Problem("env", ENV_UNREADABLE.format(where="the engine's loader could not be asked")) from None
     for name, where in found:
         if name in HANDED:
-            raise Problem("env", env_sentence(name, where))
+            raise Problem("env", env_sentence(name, where), extra={"name": name, "where": where})
 
 
 def _named_in_env_file(path: Path) -> str | None:

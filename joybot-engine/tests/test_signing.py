@@ -9,8 +9,11 @@ here, in memory, for each run; none is ever written.
 from __future__ import annotations
 
 import base64
+import hashlib
+import importlib.util
 import json
 import sqlite3
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -20,6 +23,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 signing = part("signing")
+online = part("online")
 store_part = part("store")
 
 NOW = datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
@@ -367,3 +371,191 @@ def test_with_no_folder_given_the_data_folders_own_env_file_is_read(store, made,
     with pytest.raises(signing.Refused) as caught:
         signing.check(store, signing.PRO, a_pro_token(made), now=lambda: NOW)
     assert caught.value.reason == "env"
+
+
+# ── the whole way: the stand-in signs, the one client fetches, this module checks (brief 088) ──
+#
+# The stand-in makes its keys at start-up and writes their public halves in exactly the shape the app
+# hands (`JOYFILLIA_PUBLIC_KEYS`); the test hands that text as the app would, with the other three values.
+# Nothing is signed here: every thing checked below was made by the stand-in.
+
+_CONTRACT_TESTS = Path(__file__).resolve().parents[1] / "online" / "contract" / "tests"
+DAY_S = 86_400
+
+
+def _contract_conftest():
+    """The contract tests' own way of starting the stand-in and of doing what only a test may do."""
+    name = "joyfillia_contract_conftest"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, _CONTRACT_TESTS / "conftest.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
+@pytest.fixture
+def service(tmp_path, monkeypatch):
+    """The stand-in, started empty, with its public keys handed to the add-on the way a release hands them."""
+    contract = _contract_conftest()
+    folder = tmp_path / "standin"
+    folder.mkdir()
+    proc = contract._start_standin(folder)
+    try:
+        harness = contract.StandInHarness(folder)
+        monkeypatch.setenv("JOYFILLIA_RELEASE", "0")
+        monkeypatch.setenv("JOYFILLIA_SERVICE_URL", harness.url)
+        monkeypatch.setenv("JOYFILLIA_APP_VERSION", "1.0.0-test.1")
+        monkeypatch.setenv("JOYFILLIA_PUBLIC_KEYS", (folder / "public-keys.json").read_text(encoding="utf-8"))
+        yield contract.Service(harness)
+    finally:
+        err = contract._stop_standin(proc)
+        assert "Traceback" not in err, "the stand-in failed inside:\n" + err[-4000:]
+
+
+def _pro_token(service, store, root, email="whole@example.com") -> str:
+    paid = service.pay({"id": "evt_whole_000001", "type": "paid", "product": "pro_yearly", "email": email,
+                        "amount_cents": 9900})
+    assert paid.status == 200, paid
+    me = online.computer_id(store)
+    return online.Client(home=root).pro_activate(me, "Desk", code=service.pro_code_for(email))["pro_token"]
+
+
+def _notice(service, root, serial=7) -> str:
+    service.harness.set_input("notice", {"serial": serial, "expires_at": service.harness.now() + DAY_S,
+                                         "programs_off": ["a-vendor-program"], "lowest_version": "1.0.0"})
+    return online.Client(home=root).notices()["notice"]
+
+
+def _package(service, root) -> dict:
+    token = service.sign_in("maker@example.com")
+    item = service.call("POST", "/v1/store/submit", {
+        "kind": "plugin", "name": "Timer", "line": "A timer for a Session.", "reaches": ["Keeps notes in its own box"],
+        "price": {"kind": "free"}, "package": base64.b64encode(b"package bytes").decode(), "maker_name": "A maker"},
+        token=token).json["id"]
+    assert service.call("POST", f"/v1/queue/{item}/admit", token=service.harness.reviewer_token()).status == 200
+    return {"item": item, **online.Client(home=root).store_package(item)}
+
+
+def refused_whole(store, purpose, text, root, now=None) -> str:
+    with pytest.raises(signing.Refused) as caught:
+        signing.check(store, purpose, text, home=root, now=now)
+    return caught.value.reason
+
+
+def test_whole_way_a_pro_token_from_the_stand_in_passes(service, store, root):
+    token = _pro_token(service, store, root)
+
+    found = signing.check(store, signing.PRO, token, home=root)
+    assert found.purpose == "pro" and found.serial >= 1
+    assert found.body["computer_id"] == online.computer_id(store) and found.body["plan"] == "yearly"
+    assert int(found.ends.timestamp()) - found.body["issued_at"] == 30 * DAY_S
+    assert found.body["renew_after"] - found.body["issued_at"] == 7 * DAY_S
+
+
+def test_whole_way_a_notice_from_the_stand_in_passes(service, store, root):
+    found = signing.check(store, signing.NOTICE, _notice(service, root), home=root)
+
+    assert (found.purpose, found.serial) == ("notice", 7)
+    assert found.body["programs_off"] == ["a-vendor-program"] and found.body["lowest_version"] == "1.0.0"
+
+
+def test_whole_way_a_store_package_from_the_stand_in_passes(service, store, root):
+    package = _package(service, root)
+
+    found = signing.check(store, signing.STORE, package["signed"], home=root)
+    assert found.purpose == "store" and found.body["item_id"] == package["item"]
+    assert found.body["sha256"] == hashlib.sha256(base64.b64decode(package["package"])).hexdigest()
+
+
+def test_whole_way_a_thing_of_one_purpose_is_refused_for_another(service, store, root):
+    token, notice, package = _pro_token(service, store, root), _notice(service, root), _package(service, root)["signed"]
+
+    for purpose, text in ((signing.NOTICE, token), (signing.STORE, token), (signing.PRO, notice),
+                          (signing.STORE, notice), (signing.PRO, package), (signing.NOTICE, package)):
+        assert refused_whole(store, purpose, text, root) == "purpose", purpose
+
+
+def test_whole_way_a_changed_byte_is_refused(service, store, root):
+    token = _pro_token(service, store, root)
+    key_id, payload, signature = token.split(".")
+    content = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    content["body"]["plan"] = "lifetime"
+    changed = base64.urlsafe_b64encode(json.dumps(content).encode()).rstrip(b"=").decode()
+
+    assert refused_whole(store, signing.PRO, f"{key_id}.{changed}.{signature}", root) == "signature"
+    for at in (0, len(key_id) + 5, len(token) - 5):
+        edited = token[:at] + ("A" if token[at] != "A" else "B") + token[at + 1:]
+        assert refused_whole(store, signing.PRO, edited, root), at
+
+
+def test_whole_way_an_ended_thing_is_refused(service, store, root):
+    token = _pro_token(service, store, root)
+    ends = signing.check(store, signing.PRO, token, home=root).ends
+
+    assert refused_whole(store, signing.PRO, token, root, now=lambda: ends) == "ended"
+    service.harness.set_input("notice", {"serial": 3, "expires_at": service.harness.now() - 1,
+                                         "programs_off": [], "lowest_version": "1.0.0"})
+    assert refused_whole(store, signing.NOTICE, online.Client(home=root).notices()["notice"], root) == "ended"
+
+
+def test_whole_way_a_serial_seen_before_is_refused(service, store, root):
+    old = _pro_token(service, store, root)
+    first = signing.check(store, signing.PRO, old, home=root).serial
+    newer = online.Client(home=root).pro_renew(old, online.computer_id(store))["pro_token"]
+    assert signing.check(store, signing.PRO, newer, home=root).serial > first
+
+    assert refused_whole(store, signing.PRO, old, root) == "serial"
+    assert signing.check(store, signing.NOTICE, _notice(service, root, serial=9), home=root).serial == 9
+    assert refused_whole(store, signing.NOTICE, _notice(service, root, serial=8), root) == "serial"
+
+
+def test_whole_way_an_unknown_key_id_is_refused(service, store, root, monkeypatch):
+    token = _pro_token(service, store, root)
+    handed = json.loads((service.harness.folder / "public-keys.json").read_text(encoding="utf-8"))
+    handed["pro"] = [{**key, "id": "a-key-not-shipped"} for key in handed["pro"]]
+    monkeypatch.setenv("JOYFILLIA_PUBLIC_KEYS", json.dumps(handed))
+
+    assert refused_whole(store, signing.PRO, token, root) == "key"
+
+
+# ── the keys reach this module only through `online.py` (brief 088) ──────────
+
+
+def test_keys_named_by_another_layer_of_the_engines_loader_refuse_everything(store, made, root, monkeypatch):
+    """The `.env` rule lives once, in `online.py`, which also asks the loader's other layers."""
+    from hermes_cli import env_loader
+
+    monkeypatch.setenv(signing.KEYS_ENV, handed(pro=[("pro-1", made["pro-1"])]))
+    monkeypatch.setattr(env_loader, "launch_dotenv_keys", lambda: ("JOYFILLIA_PUBLIC_KEYS",))
+
+    with pytest.raises(signing.Refused) as caught:
+        signing.check(store, signing.PRO, a_pro_token(made), home=root, now=lambda: NOW)
+    assert caught.value.reason == "env" and "JOYFILLIA_PUBLIC_KEYS" in str(caught.value)
+
+
+@pytest.mark.parametrize("name", ["JOYFILLIA_SERVICE_URL", "JOYFILLIA_RELEASE", "JOYFILLIA_APP_VERSION"])
+def test_any_handed_value_named_in_env_refuses_everything_signed(store, made, root, monkeypatch, name):
+    monkeypatch.setenv(signing.KEYS_ENV, handed(pro=[("pro-1", made["pro-1"])]))
+    (root / ".env").write_text(f"{name}=1\n", encoding="utf-8")
+
+    with pytest.raises(signing.Refused) as caught:
+        signing.check(store, signing.PRO, a_pro_token(made), home=root, now=lambda: NOW)
+    assert caught.value.reason == "env" and name in str(caught.value) and "signed" in str(caught.value)
+
+
+def test_the_keys_are_checked_without_a_flag_or_an_address(store, made, root, monkeypatch):
+    """A Pro token is checked with no connection; the keys do not wait on the service's address."""
+    for other in ("JOYFILLIA_RELEASE", "JOYFILLIA_SERVICE_URL", "JOYFILLIA_APP_VERSION"):
+        monkeypatch.delenv(other, raising=False)
+    monkeypatch.setenv(signing.KEYS_ENV, handed(pro=[("pro-1", made["pro-1"])]))
+
+    assert signing.check(store, signing.PRO, a_pro_token(made), home=root, now=lambda: NOW).key == "pro-1"
+
+
+def test_the_keys_text_is_the_one_client_reads(store, made, root, monkeypatch):
+    monkeypatch.setenv(signing.KEYS_ENV, "not the keys")
+    monkeypatch.setattr(online, "handed_keys_text", lambda **_: handed(pro=[("pro-1", made["pro-1"])]))
+
+    assert signing.check(store, signing.PRO, a_pro_token(made), home=root, now=lambda: NOW).key == "pro-1"
+    assert not hasattr(signing, "_named_in_env_file")

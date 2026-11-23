@@ -21,11 +21,15 @@ the line; it is for the stand-in and for tests, which make their own keys for ea
 `{"pro": [{"id": "...", "key": "<base64url of the 32-byte public key>"}], "notice": [...], "store": [...]}`.
 A purpose's list holds its current key and, before a rotation, the next one beside it: a key is replaced
 by shipping the next in a release before the old one is retired. A value that cannot be read, a key id
-twice in a purpose, or one public key under two purposes refuses everything. The engine loads the data
-folder's `.env` over its environment, so keys named there refuse everything too; the file is read by the
-engine's own reader, as its loader reads it (`_named_in_env_file`). (Phase 2's `online.py` owns that rule
-for the three values the app hands; until it lands, the same check is made here, and `online.py` takes
-this reading, not a pattern of its own.)
+twice in a purpose, or one public key under two purposes refuses everything. The text comes only from
+`online.handed_keys_text()`: `online.py` alone reads what the app handed, and refuses it when the data
+folder's `.env` or another layer of the engine's loader names any of the four values the app hands, so
+this module refuses everything then too (`Refused("env")`). The keys need no flag and no address, so a
+Pro token is checked without a connection.
+
+This is the one format: the contract (`joybot-engine/online/contract/v1.md`, "Signed answers") describes
+it field by field, and the stand-in issues it; where they differ, this module is right (stage 7 design,
+choice 25).
 
 **Serials**: the highest serial that passed is kept in the store for each purpose. A lower one is
 refused, so an old notice cannot be played again to undo a newer one; the same one again passes, so a
@@ -34,7 +38,7 @@ Pro token can be read at every start. Only a thing that passed every other check
 **For the phases that call it (2, 3c, 13, 14a):**
 
 - Any exception from `check()` means "not trusted", not only `Refused`: a locked or full store raises
-  `sqlite3.Error`, an engine without `hermes_constants` raises `ImportError`. Catch them all as a refusal.
+  `sqlite3.Error`, and something unforeseen may raise anything else. Catch them all as a refusal.
 - The serial is one high-water mark per purpose, not per item, account or computer. So the service keeps
   one counter per purpose and signs at the moment it serves: a store package signed ahead of time, or a
   Pro token of another account, with a lower serial than one already seen here, is refused. `check()`
@@ -42,12 +46,9 @@ Pro token can be read at every start. Only a thing that passed every other check
 - An end date is read against this computer's clock. A clock set back makes an expired thing pass; that
   is a limit of checking on the computer (3c's 30 days without a connection rests on it), for phase 16
   to weigh with the service's own times.
-- Only the data folder's `.env` is refused here. Other layers of the engine's loader can set the variable
-  too (`hermes_cli/env_loader.py:720-770`): a `.env` beside the engine's install (over the environment
-  when the data folder has none), the external secret sources named in `config.yaml`, and the
-  administrator-managed `.env` (last, over everything; outside the threat model, as only an administrator
-  writes it). `.op.env` only fills a variable that is not set. Phase 2 hands the keys and checks where
-  the variable came from, not only `.env`.
+- Where the keys came from is `online.py`'s check (the data folder's `.env`, a `.env` beside the
+  engine's install, the administrator's `.env`, the secret sources `config.yaml` names); this module
+  reads no `.env` of its own.
 
 Stated plainly (the design's interface section): signatures defend against the network and the service;
 they do not defend against a program that can write the data folder, which can change the add-on itself.
@@ -58,7 +59,6 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-import os
 import re
 import sqlite3
 from collections.abc import Callable, Mapping
@@ -70,9 +70,11 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from . import online
+
 PRO, NOTICE, STORE = "pro", "notice", "store"
 PURPOSES = (PRO, NOTICE, STORE)
-KEYS_ENV = "JOYFILLIA_PUBLIC_KEYS"
+KEYS_ENV = online.KEYS_ENV
 
 MAX_SIGNED = 256 * 1024
 """Longest signed line, in characters. A store package is signed by its fingerprint, not its bytes."""
@@ -145,45 +147,22 @@ def keys_from_text(text: str) -> Keys:
     return Keys(by_purpose)
 
 
-def handed_keys(*, home: Path | None = None, environ: Mapping[str, str] = os.environ) -> Keys:
-    """The keys the app handed at spawn, refused when the data folder's `.env` names them."""
-    if any(_named_in_env_file(folder) for folder in ([Path(home)] if home is not None else _data_folders())):
-        raise Refused(
-            "env",
-            f"The data folder's .env file sets {KEYS_ENV}, which only the app may hand, so nothing signed is trusted"
-            " until that line is removed.",
-        )
-    text = environ.get(KEYS_ENV)
+def handed_keys(*, home: Path | None = None, environ: Mapping[str, str] | None = None) -> Keys:
+    """The keys the app handed at spawn, as `online.py` reads them. Refused when another layer of the
+    engine's loader names any value the app hands, or when none were handed."""
+    try:
+        text = online.handed_keys_text(home=home, environ=environ)
+    except online.Problem as problem:
+        name, where = problem.extra.get("name"), problem.extra.get("where")
+        if isinstance(name, str) and isinstance(where, str):
+            sentence = (f"{where[0].upper()}{where[1:]} sets {name}, which only the app may hand, so nothing signed"
+                        " is trusted until that is removed.")
+        else:
+            sentence = "Joyfillia cannot tell where its public keys came from, so nothing signed is trusted."
+        raise Refused("env", sentence) from None
     if not text:
         raise Refused("keys", "This copy of Joyfillia was given no public keys, so nothing signed is trusted.")
     return keys_from_text(text)
-
-
-def _named_in_env_file(home: Path) -> bool:
-    """Whether the engine's loader would set the keys from `home/.env`. The file is read by the engine's
-    own reader, `_dotenv_assignments` (`hermes_cli/env_loader.py:454-481`): a BOM stripped, UTF-16
-    rewritten, NULs dropped, then its dotenv parser (`:350-364`), so `export`, tabs and a single-quoted
-    name count as the loader counts them. A name is compared in upper case: on Windows the environment
-    has one variable for every case of a name (`:159-164`); elsewhere that refuses a little more than
-    needed. Anything that cannot be read or parsed counts as naming them."""
-    path = home / ".env"
-    try:
-        from hermes_cli.env_loader import _dotenv_assignments
-
-        names = [name for name, _value in _dotenv_assignments(path)]
-    except FileNotFoundError:
-        return False
-    except Exception:
-        return True  # It cannot be read, so it cannot be shown not to name them.
-    return any(name.upper() == KEYS_ENV for name in names)
-
-
-def _data_folders() -> list[Path]:
-    """The engine loads the `.env` of the folder it was started in, which a profile's turn can differ
-    from (`hermes_cli/env_loader.py`, `load_hermes_dotenv`); both are read."""
-    from hermes_constants import get_hermes_home, get_process_hermes_home
-
-    return [Path(get_process_hermes_home()), Path(get_hermes_home())]
 
 
 # ── checking ─────────────────────────────────────────────────────────────────
