@@ -1,0 +1,597 @@
+"""The key check: what leaves the computer is packed once, checked on those packed bytes, and sent as
+they are. Every key here is made up at test time; none is real, and no test prints one."""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+import os
+import secrets
+import string
+import struct
+import subprocess
+import sys
+import time
+import zipfile
+import zlib
+from pathlib import Path
+
+import pytest
+
+from conftest import part
+
+scan = part("secretscan")
+
+ALNUM = string.ascii_letters + string.digits
+
+
+def made_up(length: int, alphabet: str = ALNUM) -> str:
+    return "".join(secrets.choice(alphabet) for _ in range(length))
+
+
+def a_key() -> str:
+    """A made-up key of a model provider's shape."""
+    return "sk-ant-api03-" + made_up(90, ALNUM + "-_")
+
+
+def a_jwt() -> str:
+    def part_(data: dict) -> str:
+        import base64
+
+        return base64.urlsafe_b64encode(json.dumps(data).encode()).rstrip(b"=").decode()
+
+    return f"{part_({'alg': 'HS256', 'typ': 'JWT'})}.{part_({'sub': made_up(12), 'n': made_up(20)})}.{made_up(43, ALNUM + '-_')}"
+
+
+def a_sign_in() -> str:
+    """The shape of a plan's sign-in token, as its program keeps it."""
+    return "sk-ant-oat01-" + made_up(95, ALNUM + "-_")
+
+
+def write(folder: Path, name: str, data: bytes | str) -> Path:
+    path = folder / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data.encode() if isinstance(data, str) else data)
+    return path
+
+
+def kinds(packed) -> set[str]:
+    return {finding.kind for finding in packed.findings}
+
+
+def everything_said(packed) -> str:
+    """Every word the check gives back about what it found."""
+    return json.dumps([f.as_dict() for f in packed.findings]) + repr(packed.findings) + "".join(
+        f.sentence for f in packed.findings
+    )
+
+
+def chunk(kind: bytes, data: bytes) -> bytes:
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def a_png(extra: list[bytes] = ()) -> bytes:
+    rows = b"".join(b"\x00" + b"\x10\x20\x30" * 4 for _ in range(4))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0))
+        + b"".join(extra)
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
+
+
+def a_jpeg() -> bytes:
+    comment = b"a picture"
+    sos = b"\x01\x01\x00\x00\x3f\x00"
+    return (
+        b"\xff\xd8"
+        + b"\xff\xfe" + struct.pack(">H", len(comment) + 2) + comment
+        + b"\xff\xda" + struct.pack(">H", len(sos) + 2) + sos
+        + b"\x12\x34\xff\x00\x56\xff\xd0\x78"
+        + b"\xff\xd9"
+    )
+
+
+def a_gif() -> bytes:
+    return (
+        b"GIF89a" + struct.pack("<HHBBB", 1, 1, 0x80, 0, 0) + b"\x00\x00\x00\xff\xff\xff"
+        + b"\x2c" + struct.pack("<HHHHB", 0, 0, 1, 1, 0) + b"\x02\x02\x44\x01\x00"
+        + b"\x3b"
+    )
+
+
+def a_zip(members: dict[str, bytes | str]) -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in members.items():
+            archive.writestr(name, data)
+    return out.getvalue()
+
+
+def a_pdf(content: bytes) -> bytes:
+    stream = zlib.compress(content)
+    return (
+        b"%PDF-1.4\n1 0 obj\n<< /Length " + str(len(stream)).encode() + b" /Filter /FlateDecode >>\nstream\n"
+        + stream + b"\nendstream\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
+    )
+
+
+# --- What it finds ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "template"),
+    [
+        ("index.html", '<html>\n<body>\n<script>const k = "{key}";</script>\n</body></html>\n'),
+        ("app.js", "// settings\nfetch(url, {{ headers: {{ 'x-api-key': '{key}' }} }});\n"),
+        ("config.json", '{{\n  "name": "site",\n  "anthropic": "{key}"\n}}\n'),
+        ("notes.md", "# Notes\n\nThe key is {key} for now.\n"),
+    ],
+)
+def test_a_key_shape_is_found_in_every_kind_of_text(tmp_path, name, template):
+    key = a_key()
+    write(tmp_path, name, template.format(key=key))
+    packed = scan.pack(tmp_path)
+    assert packed.data is None
+    found = [f for f in packed.findings if f.kind == "key"]
+    assert found and found[0].path == name
+    assert found[0].line == next(i for i, line in enumerate(template.splitlines(), 1) if "{key}" in line)
+    assert key not in everything_said(packed)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "AIza" + made_up(35, ALNUM + "-_"),
+        "ghp_" + made_up(36),
+        "AKIA" + made_up(16, string.ascii_uppercase + string.digits),
+        "xoxb-" + made_up(30, ALNUM + "-"),
+        "-----BEGIN OPENSSH PRIVATE KEY-----",
+        "sk-proj-" + made_up(60, ALNUM + "-_"),
+    ],
+)
+def test_other_key_shapes_are_found(tmp_path, line):
+    write(tmp_path, "a.txt", f"before\n{line}\nafter\n")
+    packed = scan.pack(tmp_path)
+    assert ("a.txt", 2, "key") in {(f.path, f.line, f.kind) for f in packed.findings}
+
+
+def test_a_jwt_and_a_plan_sign_in_token_are_found(tmp_path):
+    write(tmp_path, "token.txt", f"session\n{a_jwt()}\n")
+    write(tmp_path, "auth.txt", f"{a_sign_in()}\n")
+    write(tmp_path, "codex.json", '{"tokens": {"refresh_token": "' + made_up(40) + '"}}\n')
+    packed = scan.pack(tmp_path)
+    found = {(f.path, f.line, f.kind) for f in packed.findings}
+    assert ("token.txt", 2, "jwt") in found
+    assert ("auth.txt", 1, "sign-in") in found
+    assert ("codex.json", 1, "sign-in") in found
+
+
+def test_name_equals_value_lines_for_secret_names_are_found(tmp_path):
+    write(tmp_path, "run.sh", "#!/bin/sh\nexport DB_PASSWORD=" + made_up(10) + "\necho hi\n")
+    write(tmp_path, "settings.yaml", "title: My site\nmail_token: " + made_up(12) + "\n")
+    write(tmp_path, "site.js", 'const password = "' + made_up(9) + '";\n')
+    found = {(f.path, f.line, f.kind) for f in scan.pack(tmp_path).findings}
+    assert ("run.sh", 2, "named") in found
+    assert ("settings.yaml", 2, "named") in found
+    assert ("site.js", 1, "named") in found
+
+
+def test_a_long_random_value_in_an_assignment_is_found(tmp_path):
+    write(tmp_path, "app.js", "let a = 1;\nconst x = '" + made_up(40) + "1aA';\n")
+    found = {(f.path, f.line, f.kind) for f in scan.pack(tmp_path).findings}
+    assert ("app.js", 2, "random") in found
+
+
+def test_ordinary_code_is_not_a_finding(tmp_path):
+    write(tmp_path, "app.js", (
+        "const token = localStorage.getItem('token');\n"
+        "const password = '';\n"
+        "const apiKey = process.env.API_KEY;\n"
+        'export API_KEY="${API_KEY}"\n'
+        "const hash = 'd41d8cd98f00b204e9800998ecf8427e';\n"
+        '"integrity": "sha512-' + made_up(86, ALNUM + "+/") + '=="\n'
+    ))
+    write(tmp_path, "index.html", '<p>Your password must be long.</p>\n<input type="password" name="password">\n')
+    packed = scan.pack(tmp_path)
+    assert packed.findings == ()
+    assert packed.data is not None
+
+
+def test_an_env_file_is_a_finding_whatever_it_holds(tmp_path):
+    write(tmp_path, "site/.env", "# nothing yet\n")
+    packed = scan.pack(tmp_path)
+    assert ("site/.env", "env-file") in {(f.path, f.kind) for f in packed.findings}
+
+
+# --- Inside other files ----------------------------------------------------------------------
+
+
+def test_a_png_header_followed_by_a_key_is_caught(tmp_path):
+    key = a_key()
+    write(tmp_path, "logo.png", b"\x89PNG\r\n\x1a\n" + key.encode() + b"\n")
+    packed = scan.pack(tmp_path)
+    assert packed.data is None
+    assert "key" in kinds(packed)
+    assert key not in everything_said(packed)
+
+
+def test_a_whole_png_passes_and_one_with_anything_after_its_end_is_refused(tmp_path):
+    write(tmp_path, "good.png", a_png())
+    assert scan.pack(tmp_path).findings == ()
+    write(tmp_path, "bad.png", a_png() + b"more")
+    assert {(f.path, f.kind) for f in scan.pack(tmp_path).findings} == {("bad.png", "unreadable")}
+
+
+def test_a_key_in_a_png_compressed_chunk_is_found(tmp_path):
+    key = a_key()
+    hidden = chunk(b"zTXt", b"Comment\x00\x00" + zlib.compress(key.encode()))
+    write(tmp_path, "logo.png", a_png([hidden]))
+    packed = scan.pack(tmp_path)
+    found = [f for f in packed.findings if f.kind == "key"]
+    assert found and found[0].path == "logo.png" and found[0].inside
+    assert key not in everything_said(packed)
+
+
+def test_whole_jpeg_and_gif_pass(tmp_path):
+    write(tmp_path, "a.jpg", a_jpeg())
+    write(tmp_path, "b.gif", a_gif())
+    assert scan.pack(tmp_path).findings == ()
+
+
+def test_a_jpeg_with_anything_after_its_end_is_refused(tmp_path):
+    write(tmp_path, "a.jpg", a_jpeg() + b"PK\x03\x04hidden")
+    assert {f.kind for f in scan.pack(tmp_path).findings} == {"unreadable"}
+
+
+def test_a_zip_holding_an_env_file_is_caught(tmp_path):
+    write(tmp_path, "site.zip", a_zip({"site/index.html": "<p>hi</p>", "site/.env": "NOTHING=1\n"}))
+    packed = scan.pack(tmp_path)
+    found = [f for f in packed.findings if f.kind == "env-file"]
+    assert found and found[0].path == "site.zip" and found[0].inside == "site/.env"
+    assert packed.data is None
+
+
+def test_a_key_in_a_docx_is_found_with_its_line(tmp_path):
+    key = a_key()
+    write(tmp_path, "letter.docx", a_zip({"word/document.xml": f"<w:document>\n<w:t>{key}</w:t>\n</w:document>"}))
+    packed = scan.pack(tmp_path)
+    found = [f for f in packed.findings if f.kind == "key"]
+    assert [(f.path, f.inside, f.line) for f in found] == [("letter.docx", "word/document.xml", 2)]
+
+
+def test_a_key_in_a_pdf_compressed_stream_is_found(tmp_path):
+    key = a_key()
+    write(tmp_path, "report.pdf", a_pdf(b"BT /F1 12 Tf (" + key.encode() + b") Tj ET"))
+    packed = scan.pack(tmp_path)
+    assert "key" in kinds(packed)
+    assert key not in everything_said(packed)
+
+
+def test_a_clean_pdf_passes(tmp_path):
+    write(tmp_path, "report.pdf", a_pdf(b"BT /F1 12 Tf (Hello) Tj ET"))
+    assert scan.pack(tmp_path).findings == ()
+
+
+def test_an_unknown_binary_file_is_refused_with_its_sentence(tmp_path):
+    write(tmp_path, "tool.exe", b"MZ\x90\x00" + os.urandom(200))
+    packed = scan.pack(tmp_path)
+    assert [(f.path, f.kind, f.waivable) for f in packed.findings] == [("tool.exe", "unreadable", False)]
+    assert packed.findings[0].sentence == "Joyfillia cannot check this kind of file."
+    assert packed.data is None
+
+
+def test_an_archive_that_unpacks_to_too_much_is_refused_not_read(tmp_path):
+    write(tmp_path, "big.zip", a_zip({"zeros.txt": b"0" * (scan.MOST_INSIDE + 1)}))
+    assert {f.kind for f in scan.pack(tmp_path).findings} == {"unreadable"}
+
+
+# --- The Vault ---------------------------------------------------------------------------------
+
+
+def vault_of(*values: str):
+    def match(text: str):
+        for value in values:
+            start = text.find(value)
+            while start >= 0:
+                yield start, start + len(value)
+                start = text.find(value, start + 1)
+
+    return match
+
+
+def test_a_vault_value_is_found_with_no_key_shape_and_cannot_be_waved_through(tmp_path):
+    value = "plum river " + made_up(6)
+    write(tmp_path, "notes.txt", f"one\ntwo {value} three\n")
+    packed = scan.pack(tmp_path, vault_match=vault_of(value))
+    [found] = packed.findings
+    assert (found.path, found.line, found.kind, found.waivable) == ("notes.txt", 2, "vault", False)
+    assert scan.pack(tmp_path, vault_match=vault_of(value), waived={found.id}).data is None
+    assert value not in everything_said(packed)
+
+
+def test_a_vault_value_inside_a_zip_is_found(tmp_path):
+    value = made_up(14)
+    write(tmp_path, "a.zip", a_zip({"x.txt": f"the {value}"}))
+    assert "vault" in kinds(scan.pack(tmp_path, vault_match=vault_of(value)))
+
+
+def test_a_vault_that_fails_refuses_the_pack(tmp_path):
+    write(tmp_path, "a.txt", "nothing\n")
+
+    def broken(text):
+        raise RuntimeError("the vault is locked")
+
+    packed = scan.pack(tmp_path, vault_match=broken)
+    assert packed.data is None
+    assert {(f.kind, f.waivable) for f in packed.findings} == {("vault-error", False)}
+
+
+# --- Waving through ----------------------------------------------------------------------------
+
+
+def test_a_finding_that_only_looks_like_a_key_can_be_waved_through_one_at_a_time(tmp_path):
+    write(tmp_path, "a.js", 'const password = "' + made_up(10) + '";\nconst secret = "' + made_up(10) + '";\n')
+    first = scan.pack(tmp_path)
+    assert len(first.findings) == 2 and all(f.waivable for f in first.findings)
+    one = scan.pack(tmp_path, waived={first.findings[0].id})
+    assert [f.line for f in one.findings] == [2] and one.data is None
+    both = scan.pack(tmp_path, waived={f.id for f in first.findings})
+    assert both.findings == () and both.data is not None
+
+
+def test_a_waiver_does_not_cover_a_new_value_on_the_same_line(tmp_path):
+    write(tmp_path, "a.js", 'const password = "' + made_up(10) + '";\n')
+    first = scan.pack(tmp_path)
+    write(tmp_path, "a.js", 'const password = "' + made_up(10) + '";\n')
+    assert scan.pack(tmp_path, waived={first.findings[0].id}).data is None
+
+
+# --- Packing -----------------------------------------------------------------------------------
+
+
+def test_a_clean_folder_is_packed_byte_for_byte(tmp_path):
+    write(tmp_path, "index.html", "<h1>Hello</h1>\n")
+    write(tmp_path, "img/logo.png", a_png())
+    packed = scan.pack(tmp_path)
+    assert packed.findings == ()
+    assert scan.unpacked(packed.data) == {
+        "index.html": b"<h1>Hello</h1>\n",
+        "img/logo.png": (tmp_path / "img/logo.png").read_bytes(),
+    }
+    assert (packed.files, packed.size) == (2, len(b"<h1>Hello</h1>\n") + len(a_png()))
+
+
+def test_only_the_chosen_files_are_packed(tmp_path):
+    write(tmp_path, "site/index.html", "<p>hi</p>")
+    write(tmp_path, "private/notes.md", "mine")
+    packed = scan.pack(tmp_path, ["site"])
+    assert list(scan.unpacked(packed.data)) == ["site/index.html"]
+
+
+def test_a_file_changed_after_packing_is_not_what_is_returned(tmp_path):
+    page = write(tmp_path, "index.html", "<p>before</p>")
+    packed = scan.pack(tmp_path)
+    page.write_text(f"<p>{a_key()}</p>")
+    assert scan.unpacked(packed.data) == {"index.html": b"<p>before</p>"}
+
+
+@pytest.mark.parametrize("chosen", ["../outside", "/etc", "a/../../x", "notes.txt:hidden"])
+def test_a_path_out_of_the_folder_or_naming_a_stream_is_refused(tmp_path, chosen):
+    folder = tmp_path / "work"
+    write(folder, "notes.txt", "hi")
+    write(tmp_path, "outside/secret.txt", "x")
+    with pytest.raises(ValueError):
+        scan.pack(folder, [chosen])
+
+
+def test_a_link_to_a_folder_outside_is_refused(tmp_path):
+    folder, outside = tmp_path / "work", tmp_path / "data"
+    write(outside, ".env", "ANTHROPIC_API_KEY=" + a_key())
+    write(folder, "index.html", "<p>hi</p>")
+    try:
+        os.symlink(outside, folder / "data", target_is_directory=True)
+    except OSError:
+        pytest.skip("this computer does not let a test make a link")
+    packed = scan.pack(folder)
+    assert [(f.path, f.kind) for f in packed.findings] == [("data", "link")]
+    assert packed.data is None
+    with pytest.raises(ValueError):
+        scan.pack(folder, ["data/.env"])
+
+
+def test_a_link_to_a_file_is_refused(tmp_path):
+    folder = tmp_path / "work"
+    write(tmp_path, "secret.txt", "x")
+    folder.mkdir()
+    try:
+        os.symlink(tmp_path / "secret.txt", folder / "page.txt")
+    except OSError:
+        pytest.skip("this computer does not let a test make a link")
+    assert [(f.path, f.kind) for f in scan.pack(folder).findings] == [("page.txt", "link")]
+
+
+def test_a_hard_link_is_refused(tmp_path):
+    folder = tmp_path / "work"
+    outside = write(tmp_path, "secret.txt", "x")
+    folder.mkdir()
+    os.link(outside, folder / "page.txt")
+    assert [(f.path, f.kind) for f in scan.pack(folder).findings] == [("page.txt", "link")]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a junction exists only on Windows")
+def test_a_junction_to_the_data_folder_is_refused(tmp_path):
+    folder, outside = tmp_path / "work", tmp_path / "data"
+    write(outside, ".env", "ANTHROPIC_API_KEY=" + a_key())
+    write(folder, "index.html", "<p>hi</p>")
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(folder / "data"), str(outside)], check=True, capture_output=True)
+    packed = scan.pack(folder)
+    assert [(f.path, f.kind) for f in packed.findings] == [("data", "link")]
+    with pytest.raises(ValueError):
+        scan.pack(folder, ["data/.env"])
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="alternate data streams exist only on Windows")
+def test_only_the_main_stream_is_packed_on_windows(tmp_path):
+    page = write(tmp_path, "index.html", "<p>hi</p>")
+    with open(f"{page}:hidden", "w") as stream:
+        stream.write(a_key())
+    packed = scan.pack(tmp_path)
+    assert packed.findings == ()
+    assert scan.unpacked(packed.data) == {"index.html": b"<p>hi</p>"}
+    with pytest.raises(ValueError):
+        scan.pack(tmp_path, ["index.html:hidden"])
+
+
+def test_a_pack_larger_than_the_most_is_refused(tmp_path):
+    write(tmp_path, "a.txt", "x" * 2000)
+    packed = scan.pack(tmp_path, most_bytes=1000)
+    assert {f.kind for f in packed.findings} == {"too-large"} and packed.data is None
+
+
+def test_a_file_name_holding_a_key_is_found_and_not_repeated(tmp_path):
+    key = a_key()
+    write(tmp_path, f"{key}.txt", "hi")
+    packed = scan.pack(tmp_path)
+    assert "key" in kinds(packed)
+    assert key not in everything_said(packed)
+
+
+# --- Never the value ---------------------------------------------------------------------------
+
+
+def test_no_finding_and_no_log_line_holds_a_value(tmp_path, caplog):
+    caplog.set_level(logging.DEBUG)
+    planted = [a_key(), a_jwt(), a_sign_in(), "hunter" + made_up(8), made_up(44)]
+    vault_value = "my own words " + made_up(5)
+    write(tmp_path, "a.html", f"<p>{planted[0]}</p>\n")
+    write(tmp_path, "b.txt", f"{planted[1]}\n{planted[2]}\n")
+    write(tmp_path, ".env", f"SMTP_PASSWORD={planted[3]}\n")
+    write(tmp_path, "c.js", f"var q = '{planted[4]}';\n// {vault_value}\n")
+    write(tmp_path, "d.zip", a_zip({"e.txt": planted[0]}))
+    write(tmp_path, "f.png", b"\x89PNG\r\n\x1a\n" + planted[2].encode())
+    packed = scan.pack(tmp_path, vault_match=vault_of(vault_value))
+    assert kinds(packed) >= {"key", "jwt", "sign-in", "named", "env-file", "random", "vault", "unreadable"}
+    said = everything_said(packed) + caplog.text
+    assert caplog.records, "the check notes what it did"
+    for value in [*planted, vault_value]:
+        assert value not in said
+        assert value[:12] not in said and value[-12:] not in said
+
+
+def test_check_text_finds_and_never_repeats(tmp_path):
+    key, value = a_key(), "my own words " + made_up(5)
+    found = scan.check_text("log", f"line one\nsent {key}\n{value}\n", vault_match=vault_of(value))
+    assert {(f.line, f.kind) for f in found} == {(2, "key"), (3, "vault")}
+    assert key not in repr(found) and value not in repr(found)
+
+
+# --- Speed -------------------------------------------------------------------------------------
+
+
+def test_a_25_mb_folder_is_checked_in_under_5_seconds(tmp_path):
+    line = "<p>" + "Some ordinary words of a page, with numbers 12345 and a link /a/b.html. " * 3 + "</p>\n"
+    page = (line * (1024 * 1024 // len(line) + 1))[: 1024 * 1024]
+    for n in range(24):
+        write(tmp_path, f"pages/{n:02}.html", page)
+    write(tmp_path, "img/a.png", a_png())
+    write(tmp_path, "site.zip", a_zip({"a.html": page[:200_000]}))
+    started = time.perf_counter()
+    packed = scan.pack(tmp_path)
+    took = time.perf_counter() - started
+    assert packed.findings == () and packed.size > 24 * 1024 * 1024
+    assert took < 5, f"{took:.1f} s"
+
+
+# --- What must not break the pack ----------------------------------------------------------------
+
+
+def test_a_key_in_an_archive_member_name_is_found_on_the_archive_and_not_repeated(tmp_path):
+    key = a_key()
+    write(tmp_path, "a.zip", a_zip({f"{key}.txt": "hi"}))
+    packed = scan.pack(tmp_path)
+    assert {f.path for f in packed.findings if f.kind == "key"} == {"a.zip"}
+    assert key not in everything_said(packed)
+
+
+def test_a_link_named_like_a_key_does_not_repeat_it(tmp_path):
+    key = a_key()
+    write(tmp_path, "secret.txt", "x")
+    (tmp_path / "work").mkdir()
+    try:
+        os.symlink(tmp_path / "secret.txt", tmp_path / "work" / key)
+    except OSError:
+        pytest.skip("this computer does not let a test make a link")
+    packed = scan.pack(tmp_path / "work")
+    assert "link" in kinds(packed) and key not in everything_said(packed)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows names are always text")
+def test_a_name_that_is_not_text_is_refused_not_a_crash(tmp_path):
+    (tmp_path / os.fsdecode(b"page\xff.html")).write_text("hi")
+    packed = scan.pack(tmp_path)
+    assert {f.kind for f in packed.findings} == {"unreadable"} and packed.data is None
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="needs a folder this user cannot read")
+def test_a_folder_that_cannot_be_read_is_refused_not_a_crash(tmp_path):
+    write(tmp_path, "closed/a.txt", "hi")
+    (tmp_path / "closed").chmod(0)
+    try:
+        packed = scan.pack(tmp_path)
+    finally:
+        (tmp_path / "closed").chmod(0o755)
+    assert [(f.path, f.kind) for f in packed.findings] == [("closed", "unreadable")]
+
+
+def test_an_archive_with_too_many_files_is_refused(tmp_path):
+    write(tmp_path, "many.zip", a_zip({f"{n}.txt": "" for n in range(scan.MOST_MEMBERS + 1)}))
+    assert {f.kind for f in scan.pack(tmp_path).findings} == {"unreadable"}
+
+
+def test_a_folder_swapped_for_a_link_while_packing_is_refused(tmp_path, monkeypatch):
+    folder, outside = tmp_path / "work", tmp_path / "data"
+    write(outside, "secret.txt", "outside")
+    write(folder, "site/page.txt", "inside")
+    real_read = scan._read
+
+    def swap_then_read(path, about, room):
+        site = folder / "site"
+        if site.is_dir() and not site.is_symlink():
+            os.rename(site, tmp_path / "moved")
+            try:
+                os.symlink(outside, site, target_is_directory=True)
+            except OSError:
+                pytest.skip("this computer does not let a test make a link")
+            write(outside, "page.txt", "outside")
+        return real_read(path, about, room)
+
+    monkeypatch.setattr(scan, "_read", swap_then_read)
+    packed = scan.pack(folder)
+    assert packed.data is None
+    assert "link" in kinds(packed)
+
+
+def test_a_folder_swapped_for_a_link_after_it_is_listed_is_refused(tmp_path, monkeypatch):
+    folder, outside = tmp_path / "work", tmp_path / "data"
+    write(outside, "page.txt", "outside")
+    write(folder, "site/page.txt", "inside")
+    real_listdir = os.listdir
+
+    def list_then_swap(path):
+        names = real_listdir(path)
+        site = folder / "site"
+        if Path(path) == site and not site.is_symlink():
+            os.rename(site, tmp_path / "moved")
+            try:
+                os.symlink(outside, site, target_is_directory=True)
+            except OSError:
+                pytest.skip("this computer does not let a test make a link")
+        return names
+
+    monkeypatch.setattr(os, "listdir", list_then_swap)
+    packed = scan.pack(folder)
+    assert packed.data is None
+    assert "link" in kinds(packed)
