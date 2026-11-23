@@ -43,7 +43,30 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 ## Report
 
-(The reviewer writes this.)
+**Verdict: PASS WITH SHOULD-FIX.** Nothing blocks a merge; fix 1 and 2 before Pro is sold. No code changed.
+
+**Findings (most serious first)**
+1. **Should-fix: a clock set back keeps Pro for ever offline.** `licence.py` `_read_pro` (about line 175) and `_due`: reads write nothing, and `seen_at` moves only at activation or renewal. Attack: let the 30 days pass (Pro ends), set the clock back to day 29, stay offline. `signing.verify` sees `ended` false and a clock less than 1 day before `seen_at` (still the issue day), so Pro returns. Held at day 29, the token never ends and renewal is never due. Gain: Pro for free, no code change needed. Confirmed in a scratch test, since removed. The brief names this attack and the plan's check lists "30 days offline". Fix: keep a high-water clock in `licence.py` (a setting written by `renew()`, which the plugin calls at every start and every 6 hours). Treat `now < mark - 1 day` as not Pro, with a test.
+2. **Should-fix (test gap): the computer check inside `accept` has no test.** `licence.py` `_take`, `if body["computer_id"] != mine`. I turned it off and all 86 tests in `test_licence.py` passed. Reading still checks the id, so the loss is not Pro for free. The loss is in activation and renewal: a token the service signed for another computer would replace the good token and raise the Pro serial mark, and the good token would be refused (brief 091 finding 1). Fix: a test where `pro_activate` and `pro_renew` return another computer's validly signed token, with a higher serial. Assert: refused, old token kept, `signed_serials` unchanged.
+3. **Note: an unsigned "not Pro any more" ends Pro.** `_renew` drops the token on `{"pro": false, "reason": "removed"}`. Only TLS (release) protects it; a network attacker could make a computer lose Pro (not steal it). Smallest fix: keep the token, set only the reason, and let the token end by itself. Or accept as a denial only.
+4. **Note: Pro outlasts `pro_until`.** The token ends 30 days after signing, whatever `pro_until` is, and `_read_pro` never compares `pro_until` with the clock. A lapsed monthly buyer who blocks the service keeps Pro for up to 30 days past the paid date, and the dialog shows a past date. This follows the contract; the Owner may want it said.
+5. **Note: a copied data folder is a second computer with the same id.** `online.computer_id` lives in the store, so a copy of the folder (or a restored token after "Remove", offline) is Pro on both until the token ends. Accepted in the design ("no fingerprint"). The two-computer limit does not hold against this.
+6. **Note (phase 2's code): a service-supplied computer name** (40 printable characters) is shown as it comes in the move question. A holder of a leaked code can choose it. React escapes it; it is only text.
+
+**Held** (tried, nothing got through): a token edited by one byte; a Pro token as a notice; another computer's token on read; the old `licence.pro` setting (two tests); an extra, missing or mistyped body field (strict `_body`); an unreadable `seen_at`; an exception in `accept` or in the save (refusal, old token back); a renewed token that cannot be saved; Remove for another computer (door gives 422; `remove(id)` needs the account token); the code and token in doors, errors or logs (no logger; doors send fixed sentences; the code goes by POST body); "Buy" (`online.page` is the handed address, https in a release, plus fixed `/pro`; the plugin refuses `javascript:`, `file:` and others, tested); every new door sits on the router behind `_from_the_app`; no new dependency, no TODO, no debug code; engine diff since v0.23.1 empty. The four 3a tests changed only in helpers, asserts untouched, and still prove their limits (`test_licence.py`, `test_tidy.py`, `test_signing.py`: 193 passed; the three target files: 292 passed).
+
+**Three rules broken, and what caught them**
+- Skip the computer id on read: `test_a_token_signed_for_another_computer_is_not_pro_here` failed.
+- Allow extra body fields (`_BODY <= set(body)`): `test_a_signed_token_that_cannot_be_fully_read_is_not_pro[extra]` failed. Also checked: old setting back to Pro (two tests failed); remove door accepts a computer id (`test_the_remove_door_takes_no_other_computer`); a changed buy path (`test_buy_on_the_website_is_the_handed_service_address_only`).
+- Skip the id in `accept`: **no test failed** (finding 2).
+All put back; the tree is clean.
+
+**For Windows and the orchestrator**
+- Plugin tests (vitest, `licence/`): not run here (no `node_modules`). Run them, plus typecheck.
+- Windows: a Low-level caller gets 403 from `/licence/pro`, `/activate`, `/renew` and `/remove` (the `_below_medium` check is Windows-only).
+- Windows: a computer name with brackets or accents sends "A computer"; a long name is dropped.
+- The real app against the stand-in: a code unlocks Pro, and the picture beside JF-27, with `openExternal` given the `/pro` address.
+- The whole add-on suite on Linux: not rerun by me (the builder's 18-against-22 comparison stands on their word).
 
 ## Verification
 
