@@ -150,6 +150,36 @@ def _names(part: str, name: str, *, any_pattern: bool = False) -> bool:
     return (any_pattern or plain[:1] == wanted[:1]) and fnmatch.fnmatchcase(wanted, plain)
 
 
+_MOST_PATH = 32768
+
+
+def long_form(path: str) -> str:
+    """`path` with Windows's 8.3 short names written long (`KIGALI~1\\AGENTS~1` is `Kigali Cakes\\.agents`):
+    the long form of the longest part of it that exists, then the rest as written. Links are not
+    followed. Elsewhere, or when no part of it can be read, the path itself."""
+    if os.name != "nt" or "~" not in path or "\x00" in path:
+        return path
+    import ctypes
+
+    head, rest = os.path.normpath(path), []
+    while True:
+        try:
+            there = os.path.lexists(head)
+        except (OSError, ValueError):
+            return path
+        if there:
+            buffer = ctypes.create_unicode_buffer(_MOST_PATH)
+            got = ctypes.windll.kernel32.GetLongPathNameW(head, buffer, _MOST_PATH)
+            if not got or got >= _MOST_PATH:
+                return path
+            return os.path.join(buffer.value, *reversed(rest))
+        parent, name = os.path.split(head)
+        if not name or parent == head:
+            return path
+        rest.append(name)
+        head = parent
+
+
 def _below(path: str, folder: str) -> list[str]:
     """The parts of `path` below `folder`, either slash a separator. [] for the folder itself or a path outside it."""
     if not inside(path, folder):
@@ -157,12 +187,17 @@ def _below(path: str, folder: str) -> list[str]:
     return [part for part in re.split(r"[\\/]", _spelled(path)[len(_spelled(folder).rstrip("\\/")):]) if part]
 
 
+def _belows(path: str, folder: str) -> list[list[str]]:
+    """The parts of `path` below `folder`, as written and with short names written long on both sides."""
+    return [_below(path, folder), _below(long_form(path), long_form(folder))]
+
+
 def in_notes(path: str, folder: str) -> bool:
     """Whether `path` is the notes folder of `folder` (a Workspace's folder or a copy of it), or in it,
     at any spelling. Both are whole paths. A path that cannot be read (a NUL in it) is not: the history
     rule already holds it, and asks."""
-    parts = _below(path, folder)
-    return bool(parts) and _names(parts[0], os.path.basename(notes_folder(folder)))
+    name = os.path.basename(notes_folder(folder))
+    return any(parts and _names(parts[0], name) for parts in _belows(path, folder))
 
 
 def in_skills(path: str, folder: str) -> bool:
@@ -171,11 +206,11 @@ def in_skills(path: str, folder: str) -> bool:
     spelling. Both are whole paths. A path that cannot be read (a NUL in it) is taken as in them."""
     if "\x00" in path:
         return True
-    parts = _below(path, folder)
-    for at, part in enumerate(parts):
-        if any(_names(part, name) for name in SKILLS):
-            if at + 1 == len(parts) or _names(parts[at + 1], "skills", any_pattern=True):
-                return True
+    for parts in _belows(path, folder):
+        for at, part in enumerate(parts):
+            if any(_names(part, name) for name in SKILLS):
+                if at + 1 == len(parts) or _names(parts[at + 1], "skills", any_pattern=True):
+                    return True
     return False
 
 
@@ -1014,6 +1049,10 @@ def outside(
     for spelled in changed:
         if any(in_notes(spelled, root) for root in (folder, found[1])):
             return Outside(workspace=name, folder=folder, path=spelled, notes=True)
+    # Then the skills, by their own name, before a path spelled another way is taken as outside the folder.
+    for spelled in changed:
+        if in_skills(spelled, folder):
+            return Outside(workspace=name, folder=folder, path=spelled, skills=True)
     if written is not None:
         return written
     if in_a_copy and tool_name == "terminal":
@@ -1035,9 +1074,6 @@ def outside(
             return Outside(workspace=name, folder=folder, path=git.place, history=True)
         if git.kind in ("you", "everyone"):
             return Outside(workspace=name, folder=folder, path=git.place, history=True, whose=git.kind)
-    for spelled in changed:
-        if in_skills(spelled, folder):
-            return Outside(workspace=name, folder=folder, path=spelled, skills=True)
     return None
 
 

@@ -295,7 +295,7 @@ def test_the_folder_reached_through_a_link_holds_its_skills_and_notes(cakes, tmp
     as_written = held("write_file", skill, cakes)
 
     assert skills(as_hermes)
-    assert as_written is not None and not as_written.notes  # asked about all the same, as a change outside
+    assert skills(as_written)  # by its own name, not as a change outside the folder
     assert notes(held("write_file", {"path": str(link / "brain" / "x.md"), "content": "x"}, cakes))
 
 
@@ -351,16 +351,59 @@ def test_the_owner_s_own_file_door_writes_notes_and_skills(cakes):
 # ── what only Windows can show ─────────────────────────────────────────────────
 
 
+def short(path):
+    """The whole 8.3 short form of a path that exists (Windows only): every part of it short."""
+    import ctypes
+
+    buffer = ctypes.create_unicode_buffer(32768)
+    assert ctypes.windll.kernel32.GetShortPathNameW(str(path), buffer, 32768)
+    return buffer.value
+
+
 @pytest.mark.skipif(not ON_WINDOWS, reason="a junction and an 8.3 short name exist only on Windows")
 def test_windows_a_real_junction_and_short_name_into_the_skills_are_asked_about(cakes):
     (cakes / ".agents" / "skills").mkdir(parents=True)
     junction(cakes / "site" / "tools", cakes / ".agents" / "skills")
     assert skills(write("site\\tools\\x\\SKILL.md", cakes))
-    import ctypes
+    assert skills(write(os.path.join(short(cakes / ".agents"), "skills", "x", "SKILL.md"), cakes))
 
-    buffer = ctypes.create_unicode_buffer(1024)
-    if ctypes.windll.kernel32.GetShortPathNameW(str(cakes / ".agents"), buffer, 1024):
-        assert skills(write(os.path.join(buffer.value, "skills", "x", "SKILL.md"), cakes))
+
+@pytest.mark.skipif(not ON_WINDOWS, reason="8.3 short names exist only on Windows")
+def test_windows_every_part_short_and_the_end_not_there_yet_is_still_the_skills(cakes):
+    """The parents short, `.agents` short, `skills` and the file not made yet: the long form of the
+    longest part that exists, then the rest."""
+    (cakes / ".agents").mkdir()
+    shorts = short(cakes / ".agents")
+
+    longs = os.path.join(folder.long_form(str(cakes / ".agents")), "skills", "x")
+    assert os.path.normcase(folder.long_form(os.path.join(shorts, "skills", "x"))) == os.path.normcase(longs)
+    assert folder.in_skills(os.path.join(shorts, "skills", "x", "SKILL.md"), str(cakes))
+    assert skills(write(os.path.join(shorts, "skills", "x", "SKILL.md"), cakes))
+    assert skills(run(f'echo x > "{os.path.join(shorts, "skills", "x", "SKILL.md")}"', cakes))
+    (cakes / ".hermes").mkdir()
+    assert skills(write(os.path.join(short(cakes / ".hermes"), "skills", "y"), cakes))
+
+
+@pytest.mark.skipif(not ON_WINDOWS, reason="8.3 short names exist only on Windows")
+def test_windows_the_notes_spelled_in_short_names_are_refused(cakes):
+    (cakes / "brain").mkdir()
+    (cakes / "brain" / ".joyfillia-notes").write_text("")
+    parent = short(cakes)
+
+    assert folder.in_notes(os.path.join(parent, "brain", "x.md"), str(cakes))
+    assert notes(write(os.path.join(parent, "brain", "x.md"), cakes))
+    assert notes(write(os.path.join(short(cakes / "brain"), "new", "x.md"), cakes))
+    assert notes(run(f'Set-Content "{os.path.join(parent, "BRAIN", "x.md")}" hi', cakes))
+
+
+@pytest.mark.skipif(not ON_WINDOWS, reason="8.3 short names exist only on Windows")
+def test_windows_brain_notes_spelled_in_short_names_are_refused(cakes):
+    (cakes / "brain").mkdir()  # the Owner's own: the notes are in `Brain notes`
+    (cakes / "Brain notes").mkdir()
+
+    assert notes(write(os.path.join(short(cakes / "Brain notes"), "x.md"), cakes))
+    assert notes(write(os.path.join(short(cakes), "BRAINN~1", "x.md"), cakes))
+    assert not folder.in_notes(os.path.join(short(cakes), "brain", "mine.md"), str(cakes))
 
 
 @pytest.mark.skipif(not ON_WINDOWS, reason="a different case reaching the same folder needs Windows's file system")
