@@ -65,7 +65,17 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase holds: owner `online.py`, its files, its check. Only where it is silent:
+
+- **The names, fixed here** (the plan has no "names fixed now" section). The app hands `JOYFILLIA_RELEASE` (`1` or `0`), `JOYFILLIA_SERVICE_URL`, `JOYFILLIA_PUBLIC_KEYS` (exactly `signing.py`'s shape), and a fourth, `JOYFILLIA_APP_VERSION`: the contract makes every call carry the app's version, which the add-on cannot know (its own `VERSION` is not the app's). Same rule as the three. Departure, small: four values, not three.
+- **The address rule.** Release: only an `https` address that is not this computer's (a release never reaches the stand-in). Non-release: only `http(s)://127.0.0.1` or `[::1]`, any port. Never a user, query or fragment. A flag that is not `1` or `0`, or missing, is unreadable: every call refuses.
+- **Where the values came from.** Refused (every call, with the sentence) when the data folder's `.env` (launch and active folder, read by the engine's own reader as `signing.py` does) names any of the four, and also when the engine's loader says a dotenv layer or an external secret source set one (`launch_dotenv_keys`, `managed_dotenv_keys`, `source_supplied_names`), as 069's note 5 asks. Anything that cannot be read counts as naming them.
+- **The calls.** One function per contract call the add-on makes (not the models endpoint, the payment callback, `replace-code` or the queue). `online.py` keeps its own copy of the contract's fields block; a test holds it equal to `v1.md`, and a body is checked against it before anything is sent. Path parts are checked against a strict shape, so no `/` or `..` reaches the path. `http.client`, a time limit on every call, no redirects followed, the answer read up to a cap. A service that does not answer, or answers what cannot be read, ends in the add-on's own sentence; an error code becomes `online.Problem(code, sentence, extra)`.
+- **This computer's id**: made once with `secrets`, kept in the store's existing `settings` table (no schema step), handed to the calls that need it.
+- **Doors under `/online/`**: one now, `GET /online` (ready or off, the sentence, whether it is the test service on this computer). Phases 9 to 14 add theirs.
+- **The app**: `backend-env.ts` hands the four from a `joyfillia` block of the install stamp (`release`, `serviceUrl`, `publicKeys`, `version`), under a `JOYBOT:` marker; no stamp hands `JOYFILLIA_RELEASE=0` only; a stamp whose block cannot be read hands release with no address, so the add-on goes offline. Writing that block into the stamp is phase 17's (`write-build-stamp.mjs` is not in my files).
+- **Not touched:** `signing.py` still makes its own `.env` check (its file is 2b's, not in this phase's list); recorded as debt for the orchestrator.
+- **Order of slices:** fields table vs contract; address and flag; the source refusal; transport and sentences against the stand-in; every call's body caught and compared; key and Memory in no request; the door; `backend-env.ts`.
 
 ## Report
 
