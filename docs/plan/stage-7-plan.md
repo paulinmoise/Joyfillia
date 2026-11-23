@@ -30,10 +30,10 @@ Every change to the add-on raises `addon/joybot/VERSION`. Only one brief at a ti
 
 ## Phase 0. The five drawings
 
-D1 Your account, D2 Get Pro, D3 Share to the web (with the key check's state), D4 the store, D5 the website's home and prices, drawn in the design file as the design describes them, in the design system, by duplicating the nearest approved drawing. Pictures saved in `design/screens/` as JF-13 to JF-17 once approved; per the ledger of 23 November, the Owner's direction counts as his yes to build.
+D1 Your account, D2 Get Pro, D3 Share to the web (with the key check's state), D4 the store, D5 the website's home and prices, drawn in the design file as the design describes them, in the design system, by duplicating the nearest approved drawing. Pictures saved in `design/screens/` once approved, numbered after the numbers stages 4 to 6 have taken (stage 4 takes JF-13 to JF-16); D4 is drawn on a copy of stage 4's Library (JF-15); per the ledger of 23 November, the Owner's direction counts as his yes to build.
 
 - **Owner module:** `design/` (the design file and its pictures).
-- **Files:** the design file's five new artboards; `design/screens/JF-13` to `JF-17` (`.png`); the table in `design/README.md`.
+- **Files:** the design file's five new artboards; their five pictures in `design/screens/`; the table in `design/README.md`.
 - **Check:** each picture beside the design's description; no colour or size that is not a token; yellow nowhere but where the Owner is needed.
 - **Tier** 1. **Model:** the orchestrator (Fable 5.2, medium), who draws. **Review:** the Owner's look. **Waits on:** nothing. **Real app:** not needed.
 
@@ -207,8 +207,8 @@ The Sign in dialog; Your account (D1); the account calls through `online.py`; th
 
 **14a, the store.** `shelf.py` lists, opens and installs items: the service's signature and the package's fingerprint checked, then stage 6's question. The store tab (D4), an item's page, a maker's page, Report it.
 
-- **Owner module:** `shelf.py`; stage 6's installer for the install itself.
-- **Files:** `joybot-engine/addon/joybot/shelf.py`, `joybot-engine/tests/test_shelf.py`, plugin store tab in the Library's folder (named by stage 4's plan) and its test.
+- **Owner module:** `shelf.py` for fetching and checking; stage 4's `library.py` for adding a skill, starter kit, design pack, guided Session or prompt to a Workspace; stage 6's installer for a plugin.
+- **Files:** `joybot-engine/addon/joybot/shelf.py`, `joybot-engine/tests/test_shelf.py`, the plugin's `library/` (stage 4's folder: the "From other people" shelf) and its test.
 - **Check:** pytest: an unsigned or changed package is refused; Report it sends an id and a reason only. vitest. On the real app from source, an item put in the stand-in by the test is installed after the question; a picture beside D4.
 - **Tier** 3. **Model:** Opus 5.5, high. **Review:** security review, Sonnet 5.5, high. **Waits on:** phases 2 and 4, D4, stage 4's Library page, stage 6's plugin contract and installer. **Real app:** yes.
 

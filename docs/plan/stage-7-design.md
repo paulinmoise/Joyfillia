@@ -65,7 +65,7 @@ A dialog over the Session, opened by "Share" on the preview's bar or a file's me
 
 ### D4. The store
 
-A tab of the Library, "From other people". A search field and a row of kinds (Plugins, Starter kits, Design packs, Guided Sessions, Prompts). A grid of cards: icon, name, the maker's name, one line, what it can reach as small chips in plain words ("Keeps notes in its own box", "Talks to one service"), and "Free" or "Sold on the maker's site". Every card carries "Checked by Joyfillia". A card opens its page: pictures, what it does, what it can reach (the full list, in plain words), its versions, a link to the maker's page, "Install" (which leads to stage 6's question before a plugin is installed) and "Report it". The maker's page: the name, a few lines about them, and their items as cards.
+A second shelf on the Library page of stage 4 (JF-15), drawn on a copy of it: beside Joyfillia's own shelf, "From other people". A search field and a row of kinds (Plugins, Starter kits, Design packs, Guided Sessions, Prompts). A grid of cards: icon, name, the maker's name, one line, what it can reach as small chips in plain words ("Keeps notes in its own box", "Talks to one service"), and "Free" or "Sold on the maker's site". Every card carries "Checked by Joyfillia". A card opens its page: pictures, what it does, what it can reach (the full list, in plain words), its versions, a link to the maker's page, "Install" (which leads to stage 6's question before a plugin is installed) and "Report it". The maker's page: the name, a few lines about them, and their items as cards.
 
 ### D5. The website: home and prices
 
@@ -102,7 +102,7 @@ A tab of the Library, "From other people". A search field and a row of kinds (Pl
 
 ### 6. The store
 
-- **Built and proved here.** The store's tab in the Library, an item's page, a maker's page, Report it; installing an item only when the service's signature and the package's fingerprint match; the stage 6 question before install. The queue of things to check, as a page of the stand-in. Proved with packages the test makes and signs itself.
+- **Built and proved here.** The store's tab in the Library, an item's page, a maker's page, Report it; installing an item only when the service's signature and the package's fingerprint match; then a plugin through stage 6's question before install, and a skill, starter kit, design pack, guided Session or prompt through stage 4's "Add to" a Workspace, which shows exactly what it adds. The queue of things to check, as a page of the stand-in. Proved with packages the test makes and signs itself.
 - **Ready to switch on.** The real service, and a person to check every item before it appears (the Owner at first). **Switch:** the store opens on the service; the Owner names who checks.
 
 ### 7. Sync, and sharing a plugin with named people
@@ -232,6 +232,7 @@ The written contract lives in `joyfillia-online/contract/`, with tests that run 
 | **The update feed** (a forged update) | Someone who controls the feed, or the data folder's settings, installs their own program as Joyfillia | Windows installs an update only if it is signed by Joyfillia's publisher; the signing key is held by the signing service, never as a file; the feed is https; the guard asks before an Agent writes the update settings in `config.yaml` | The trial on this computer: a package signed with another test certificate is refused as an update; the guard's test |
 | **Sync** | Someone with a stolen account token pushes a harmful plugin to the person's other computers | Nothing installs from sync without the Owner's yes on that computer, after stage 6's question shows what it can reach; packages carry their fingerprint; sync carries plugins only, after the key check | Tests with two data folders: a synced plugin waits for the yes; a changed package is refused |
 | **The store** | A maker uploads a harmful plugin | A person checks every item before it appears; the key check on submission; stage 6's box and question before install; Report it; the service signs what it lets in and the app checks the signature | Tests: an unsigned or changed package is refused |
+| **A skill or guided Session from the store** | Its words are read by an Agent as instructions (stage 4), so a harmful one tells Agents to send, spend or delete | A person reads every word before it appears; adding it is the Owner's own press, which shows exactly what it adds; an Agent's write among a Workspace's skills waits for the Owner (stage 4); Approval and the Budgets still stand before any send, spend or delete | Tests: an item changed after it was checked is refused; adding needs the Owner's press |
 | **The service's own data** | A break-in reads emails and payments | The service holds only email, Pro, credits, links, store items and synced plugins; no card numbers (the payment company holds them); secrets in the host's secret store; personal data deleted with the account; logs without personal data | The contract tests check what each call stores; a review of the real service before switch-on |
 
 ## Choices made for the Owner
@@ -313,7 +314,7 @@ In the order he will meet them. Nothing here is done without his yes; no secret 
 
 - **Stage 5:** the Vault, where the account's token and the credits token are kept and whose values the key check matches; the Connectors page the broker adds to; the guard's rules for each connected app.
 - **Stage 6:** the contract of a plugin, its box, and the question before install; the store and sync carry plugins in that shape.
-- **Stage 4:** the Library, whose tab the store is.
+- **Stage 4:** the Library page (JF-15), where the store is a second shelf, and `library.py`, which adds an item to a Workspace.
 - **Stages 1 to 3:** Workspaces, Sessions, teams, the Approvals screen, the Budgets, the hold on a folder; the AI accounts page and the model picker; stage 2's switch for each vendor program.
 - **The engine's app:** its package format, its updater, its signing hooks and its bundled Python, used as they are. The engine is not edited. A change to one of its app's files carries the marker.
 
