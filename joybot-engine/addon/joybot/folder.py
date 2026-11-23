@@ -106,6 +106,134 @@ def in_history(path: str, folder: str) -> bool:
     return any(_history_name(part) for part in re.split(r"[\\/]", below) if part)
 
 
+# ── the notes folder and the skills (stage 4, phase 2) ─────────────────────────
+
+NOTES = "brain"
+"""The notes folder of a Workspace's folder, written from the Brain (see `notes_folder`)."""
+NOTES_BESIDE = "Brain notes"
+"""The notes folder where a `brain` of the Owner's own is already there."""
+NOTES_MARK = ".joyfillia-notes"
+"""The file that marks the notes folder, `brain` or `Brain notes`: the writer puts it in the one it writes."""
+SKILLS = (".agents", ".hermes")
+"""The folders whose `skills` folder the engine loads a folder's own skills from."""
+
+
+def _marked(path: str) -> bool:
+    return os.path.isfile(os.path.join(path, NOTES_MARK))
+
+
+def notes_folder(folder: str) -> str:
+    """The notes folder of a Workspace's folder, as a whole path: `Brain notes` once it holds the marker
+    (Joyfillia writes there already: a marker appearing in `brain` does not move it), or while a `brain`
+    without the marker is there (the Owner's own); else `brain`. While no `brain` is there, `brain` is
+    it, so that nobody can make one first and push the notes aside."""
+    first, beside = os.path.join(folder, NOTES), os.path.join(folder, NOTES_BESIDE)
+    if _marked(beside) or (os.path.lexists(first) and not _marked(first)):
+        return beside
+    return first
+
+
+def _notes_names(folder: str) -> set[str]:
+    """The names of every folder of `folder` held as its notes: the notes folder, and any folder that
+    holds the marker (both, when both do)."""
+    names = {os.path.basename(notes_folder(folder))}
+    names.update(name for name in (NOTES, NOTES_BESIDE) if _marked(os.path.join(folder, name)))
+    return names
+
+
+def _plain_name(part: str) -> str:
+    """One part of a path as Windows reaches it: `brain.`, `brain ` and `brain::$INDEX_ALLOCATION` are `brain`."""
+    return part.split(":", 1)[0].rstrip(". ").lower()
+
+
+def _names(part: str, name: str, *, any_pattern: bool = False) -> bool:
+    """Whether one part of a path can reach the folder `name`: in any case and Windows's spellings, by
+    its short name (`BRAINN~1`, `AGENTS~1`), or by a shell pattern that takes it (`b*`, `?rain`, `[b]rain`,
+    `*ain`, `.a*`). A bare `*` is aimed at everything, not at it, unless `any_pattern` (inside `.agents`,
+    any pattern that takes `skills` is aimed at them)."""
+    plain, wanted = _plain_name(part), name.lower()
+    if plain == wanted:
+        return True
+    stem = re.sub(r"[ .]", "", wanted)
+    if len(stem) > 8 or name.startswith(".") or " " in name:
+        if re.fullmatch(re.escape(stem[:6]) + r"~\d+", plain):
+            return True
+    if not any(mark in plain for mark in "*?["):
+        return False
+    return (any_pattern or plain.strip("*") != "") and fnmatch.fnmatchcase(wanted, plain)
+
+
+_MOST_PATH = 32768
+
+
+def long_form(path: str) -> str:
+    """`path` with Windows's 8.3 short names written long (`KIGALI~1\\AGENTS~1` is `Kigali Cakes\\.agents`):
+    the long form of the longest part of it that exists, then the rest as written. Links are not
+    followed. Elsewhere, or when no part of it can be read, the path itself."""
+    if os.name != "nt" or "~" not in path or "\x00" in path:
+        return path
+    import ctypes
+
+    head, rest = os.path.normpath(path), []
+    while True:
+        try:
+            there = os.path.lexists(head)
+        except (OSError, ValueError):
+            return path
+        if there:
+            buffer = ctypes.create_unicode_buffer(_MOST_PATH)
+            got = ctypes.windll.kernel32.GetLongPathNameW(head, buffer, _MOST_PATH)
+            if not got or got >= _MOST_PATH:
+                return path
+            return os.path.join(buffer.value, *reversed(rest))
+        parent, name = os.path.split(head)
+        if not name or parent == head:
+            return path
+        rest.append(name)
+        head = parent
+
+
+def _below(path: str, folder: str) -> list[str]:
+    """The parts of `path` below `folder`, either slash a separator. [] for the folder itself or a path outside it."""
+    if not inside(path, folder):
+        return []
+    return [part for part in re.split(r"[\\/]", _spelled(path)[len(_spelled(folder).rstrip("\\/")):]) if part]
+
+
+def _belows(path: str, folder: str) -> list[list[str]]:
+    """The parts of `path` below `folder`, as written and with short names written long on both sides."""
+    return [_below(path, folder), _below(long_form(path), long_form(folder))]
+
+
+def in_notes(path: str, folder: str, *, named_by: str | None = None) -> bool:
+    """Whether `path` is the notes folder of `folder` (a Workspace's folder or a copy of it), or in it,
+    or is the marker in `brain` or `Brain notes` (always, even in an Owner's own `brain`), at any
+    spelling. `named_by`: the Workspace's folder, whose notes name a copy's (a copy has no notes of its
+    own). All are whole paths. A path that cannot be read (a NUL in it) is not: the history rule
+    already holds it, and asks."""
+    names = _notes_names(named_by or folder)
+    for parts in _belows(path, folder):
+        if parts and any(_names(parts[0], name) for name in names):
+            return True
+        if len(parts) >= 2 and any(_names(parts[0], name) for name in (NOTES, NOTES_BESIDE)) and _names(parts[1], NOTES_MARK):
+            return True
+    return False
+
+
+def in_skills(path: str, folder: str) -> bool:
+    """Whether `path` is in the skills of `folder` or of a folder in it (a copy, a nested project):
+    `.agents/skills` or `.hermes/skills` at any depth, or `.agents` or `.hermes` itself, at any
+    spelling. Both are whole paths. A path that cannot be read (a NUL in it) is taken as in them."""
+    if "\x00" in path:
+        return True
+    for parts in _belows(path, folder):
+        for at, part in enumerate(parts):
+            if any(_names(part, name) for name in SKILLS):
+                if at + 1 == len(parts) or _names(parts[at + 1], "skills", any_pattern=True):
+                    return True
+    return False
+
+
 _GITDIR = re.compile(r"^gitdir:\s*(.+?)\s*$", re.MULTILINE)
 
 
@@ -167,6 +295,8 @@ def refusal_text(name: str, folder: str, path: str) -> str:
     )
 
 
+SKILLS_HEADLINE = "An Agent wants to change the skills of this folder"
+"""The first line of the card for a change in a folder's skills."""
 SYSTEM_SETTINGS = "git's settings for every user of this PC"
 # Whose git settings a change to the history reaches, as the Owner is told.
 _WHAT = {"folder": "the hidden history of this folder", "you": "git's settings for you", "everyone": SYSTEM_SETTINGS}
@@ -183,12 +313,29 @@ class Outside:
     history: bool = False  # the place is in the folder's hidden history, or git's own settings, instead
     whose: str = "folder"  # for `history`: "folder", or git's settings for "you" or for "everyone"
     reach: bool = False    # work held to its copy: `path` is a command that can reach past the copy, or why it is held
+    notes: bool = False    # `path` is in the notes folder: refused, never asked (stage 4, phase 2)
+    skills: bool = False   # `path` is in the folder's skills: the Owner is asked, as for the history
 
     def headline(self) -> str:
         """The first thing the Owner reads on the card: what this is. '' for a change outside the folder."""
+        if self.skills:
+            return SKILLS_HEADLINE
         return f"An Agent wants to change {_WHAT[self.whose]}" if self.history else ""
 
     def refusal(self) -> str:
+        if self.notes:
+            return (
+                f'JoyBot: {self.path} is in the notes of the Workspace "{self.workspace}". Joyfillia writes those '
+                "notes from the Brain, so an Agent does not change them. To record something, use brain_remember; "
+                "to read a note, use read_file; do not try another way to change the notes."
+            )
+        if self.skills:
+            return (
+                f'JoyBot: this work is in the Workspace "{self.workspace}", whose folder is {self.folder}. '
+                f"{self.path} is in that folder's skills, which Agents read as instructions, so it is not changed "
+                "from here without the Owner. Tell the Owner what you wanted to change there and why; do not try "
+                "another way to change it."
+            )
         if self.reach:
             return (
                 f"JoyBot: this work runs in its own copy of the Workspace's folder, {self.folder}. "
@@ -210,6 +357,11 @@ class Outside:
 
     def explained(self) -> str:
         """For the Owner, on the card that asks, under the headline."""
+        if self.skills:
+            return (
+                f'{self.path}\nThis work is in the Workspace "{self.workspace}", whose folder is {self.folder}. '
+                "A skill there is read by Agents as instructions."
+            )
         if self.reach:
             return (
                 f'This work runs in its own copy of the Workspace "{self.workspace}"\'s folder: {self.folder}. '
@@ -249,6 +401,7 @@ _OUTPUT_OPTIONS = {
     "curl": frozenset({"-o", "--output", "--output-dir", "-D", "--dump-header", "-c", "--cookie-jar"}),
     "wget": frozenset({"-O", "--output-document", "-o", "--output-file", "-P", "--directory-prefix"}),
     "7z": frozenset({"-o"}), "7za": frozenset({"-o"}), "7zr": frozenset({"-o"}),
+    "rsync": frozenset({"--link-dest"}),  # each file it links there shares that file: a write reaches it
 }
 _OUTFILE = frozenset({"invoke-webrequest", "iwr", "invoke-restmethod", "irm", "curl", "wget"})  # PowerShell's -OutFile
 # Option values that only leave something out (`--exclude .git`), read for the history as no place.
@@ -475,6 +628,8 @@ def _writes_every_word(program: str, words: list[str], *, history: bool = False)
     """Whether every word given to the program is a place it may change."""
     if program in _CHANGERS or program in _MOVERS or (history and program in _HISTORY_WRITERS):
         return True
+    if program == "link" or (program == "fsutil" and any(word.lower() == "hardlink" for word in words[1:])):
+        return True  # a hard link: the file it is made from changes whenever the link is written
     if program == "perl":
         # `-i`, `-pi`, `-i.bak` edit in place; `-M` and `-I` take a module or a folder.
         return any(re.match(r"^-[A-Za-z]*i", word) and not word.startswith(("-M", "-m", "-I")) for word in words[1:])
@@ -562,6 +717,12 @@ def _copy_targets(program: str, given: list[str]) -> list[str]:
     return loose[-1:] if len(loose) >= 2 else []
 
 
+def _hard_links(program: str, words: list[str]) -> bool:
+    """Whether a copy makes hard links instead (`cp -l`, `cp --link`, `cp -al`): what it copies from then
+    changes whenever what it made is written, so it is a place it changes, not one it reads."""
+    return program == "cp" and any(word == "--link" or re.match(r"^-[A-Za-z]*l[A-Za-z]*$", word) for word in words[1:])
+
+
 def _history_words(words: list[str]) -> list[str]:
     """The words of one command that may lead into the history: as `_changed_words`, but a copy is
     judged by where it writes and an excluding option's value is no place."""
@@ -570,7 +731,7 @@ def _history_words(words: list[str]) -> list[str]:
     arrows = [word for word, arrow in pointed if arrow]
     every = _writes_every_word(program, words, history=True)
     given = _not_excluded([word for word, arrow in pointed if not arrow]) if every else []
-    if program in _COPIERS:
+    if program in _COPIERS and not _hard_links(program, words):
         given = _copy_targets(program, given)
     return arrows + [_value_of(word) for word in given] + _option_values(program, words)
 
@@ -895,16 +1056,13 @@ def outside(
             return Outside(workspace=name, folder=copy, path=f"{NOT_ITS_COPY} ({base})", reach=True)
     if not base:
         return None
-    if held is None:
-        # Work that is no worker's is held as the paths are written, as before, and as they resolve: a
-        # Session whose folder is reached through a link in it is still held (review 018's re-check).
-        written = _outside_as_written(tool_name, args, base=base, resolve=resolve, workspaces=workspaces)
-        if written is not None:
-            return written
-    base = _real(base)
-    found = workspace_of(base, spaces)
+    # Work that is no worker's is held as the paths are written, as before, and as they resolve: a
+    # Session whose folder is reached through a link in it is still held (review 018's re-check).
+    written = _outside_as_written(tool_name, args, base=base, resolve=resolve, workspaces=workspaces) if held is None else None
+    found = workspace_of(_real(base), spaces)
     if found is None:
-        return None
+        return written
+    base = _real(base)
     name, folder = found
     folder = _real(held) if held is not None else held_to(base, folder)
     in_a_copy = held is not None or not _same_place(folder, found[1])
@@ -912,14 +1070,25 @@ def outside(
         wholes = command_paths(args, base)
         histories = _history_places(args, base)
         gits = _git_writes(args, base)
-        if in_a_copy:
-            for command in _commands(_command_text(args)):
-                if _reaches_out(command, base, folder):
-                    said = " ".join(command.words) or " ".join(command.named)
-                    return Outside(workspace=name, folder=folder, path=said[:300], reach=True)
     else:
         wholes = [resolve(path) for path in named_paths(tool_name, args)]
         histories, gits = wholes, []
+    changed = [spelled for whole in histories + [git.place for git in gits if git.kind == "judge"] for spelled in (whole, _real(whole))]
+    # The notes first: a refusal wins over a card, so that approving one never lets a note be written.
+    for spelled in changed:
+        if any(in_notes(spelled, root, named_by=found[1]) for root in (folder, found[1])):
+            return Outside(workspace=name, folder=folder, path=spelled, notes=True)
+    # Then the skills, by their own name, before a path spelled another way is taken as outside the folder.
+    for spelled in changed:
+        if in_skills(spelled, folder):
+            return Outside(workspace=name, folder=folder, path=spelled, skills=True)
+    if written is not None:
+        return written
+    if in_a_copy and tool_name == "terminal":
+        for command in _commands(_command_text(args)):
+            if _reaches_out(command, base, folder):
+                said = " ".join(command.words) or " ".join(command.named)
+                return Outside(workspace=name, folder=folder, path=said[:300], reach=True)
     if not wholes and not histories and not gits:
         return None
     for whole in wholes + [git.place for git in gits if git.kind == "settings"]:
