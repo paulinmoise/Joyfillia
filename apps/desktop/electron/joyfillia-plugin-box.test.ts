@@ -1,0 +1,823 @@
+import { EventEmitter } from 'node:events'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// A stand-in for the parts of Electron the box touches. Each partition gets one session object, as
+// Electron's `session.fromPartition` memoizes; every handler the box installs is kept to be called.
+const fake = vi.hoisted(() => {
+  const { EventEmitter: Emitter } = require('node:events') as { EventEmitter: typeof EventEmitter }
+
+  class FakeSession extends Emitter {
+    partition: string
+    protocolHandlers = new Map<string, (request: Request) => Promise<Response>>()
+    protocol = {
+      handle: (scheme: string, handler: (request: Request) => Promise<Response>) => {
+        if (this.protocolHandlers.has(scheme)) {
+          throw new Error('already handled')
+        }
+
+        this.protocolHandlers.set(scheme, handler)
+      }
+    }
+    permissionRequest?: (contents: unknown, permission: string, callback: (granted: boolean) => void) => void
+    permissionCheck?: (contents: unknown, permission: string) => boolean
+    devicePermission?: (details: unknown) => boolean
+    beforeRequest?: (details: { url: string; resourceType?: string }, callback: (r: { cancel?: boolean }) => void) => void
+    headersReceived?: (details: unknown, callback: (r: { cancel?: boolean }) => void) => void
+    proxy: unknown = null
+    resolved: Record<string, string[]> = {}
+    webRequest = {
+      onBeforeRequest: (listener: FakeSession['beforeRequest']) => {
+        this.beforeRequest = listener
+      },
+      onHeadersReceived: (listener: FakeSession['headersReceived']) => {
+        this.headersReceived = listener
+      }
+    }
+
+    constructor(partition: string) {
+      super()
+      this.partition = partition
+    }
+
+    setPermissionRequestHandler(handler: FakeSession['permissionRequest']) {
+      this.permissionRequest = handler
+    }
+
+    setPermissionCheckHandler(handler: FakeSession['permissionCheck']) {
+      this.permissionCheck = handler
+    }
+
+    setDevicePermissionHandler(handler: FakeSession['devicePermission']) {
+      this.devicePermission = handler
+    }
+
+    setDisplayMediaRequestHandler() {}
+
+    setBluetoothPairingHandler() {}
+
+    async setProxy(config: unknown) {
+      this.proxy = config
+    }
+
+    async resolveHost(host: string) {
+      const addresses = this.resolved[host]
+
+      if (!addresses) {
+        throw new Error('no such host')
+      }
+
+      return { endpoints: addresses.map(address => ({ address, family: 'ipv4' })) }
+    }
+  }
+
+  const sessions = new Map<string, FakeSession>()
+  const defaultSession = new FakeSession('')
+  const app = Object.assign(new Emitter(), { commandLine: { hasSwitch: (_name: string): boolean => false } })
+
+  return {
+    FakeSession,
+    app,
+    defaultSession,
+    sessions,
+    session: {
+      defaultSession,
+      fromPartition: (partition: string) => {
+        let found = sessions.get(partition)
+
+        if (!found) {
+          found = new FakeSession(partition)
+          sessions.set(partition, found)
+        }
+
+        return found
+      }
+    }
+  }
+})
+
+vi.mock('electron', () => ({ app: fake.app, session: fake.session }))
+
+import {
+  boxIdentityOf,
+  contentPolicy,
+  createDoorLimit,
+  DOOR_MAX_BODY,
+  isPrivateAddress,
+  isServablePath,
+  JOYFILLIA_PLUGIN_SCHEME_PRIVILEGE,
+  parseBoxPartition,
+  type PluginBox,
+  proxyConfigFor,
+  startJoyfilliaPluginBox,
+  wallAllows
+} from './joyfillia-plugin-box'
+
+type FakeSession = InstanceType<typeof fake.FakeSession>
+
+// ---------------------------------------------------------------------------
+// An installed layout in a temporary data folder
+// ---------------------------------------------------------------------------
+
+let dataFolder: string
+
+function install(id: string, files: Record<string, string>, manifest: Record<string, unknown> = {}, version = '1.0.0') {
+  const dir = path.join(dataFolder, 'joybot', 'plugins', id, version)
+  writeSite(dir, id, files, manifest)
+  fs.writeFileSync(path.join(dataFolder, 'joybot', 'plugins', id, 'current.json'), JSON.stringify({ version }))
+
+  return dir
+}
+
+function draft(id: string, files: Record<string, string>) {
+  const dir = path.join(dataFolder, 'joybot', 'plugins', '.drafts', id)
+  writeSite(dir, id, files, { reach: { network: ['api.example.com'] } })
+
+  return dir
+}
+
+function writeSite(dir: string, id: string, files: Record<string, string>, manifest: Record<string, unknown>) {
+  const all = { 'plugin.json': JSON.stringify({ id, name: id, version: '1.0.0', ...manifest }), ...files }
+  const listed: { path: string; size: number; sha256: string }[] = []
+
+  for (const [relative, text] of Object.entries(all)) {
+    const file = path.join(dir, ...relative.split('/'))
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, text)
+    listed.push({ path: relative, size: Buffer.byteLength(text), sha256: '' })
+  }
+
+  fs.writeFileSync(path.join(dir, 'files.json'), JSON.stringify({ files: listed }))
+}
+
+// ---------------------------------------------------------------------------
+// Driving the box as Electron would
+// ---------------------------------------------------------------------------
+
+let box: PluginBox | null = null
+let sandboxOff = false
+let clock = 0
+const callAddon = vi.fn(async (request: unknown) => ({ ok: true, echo: request }))
+
+function start() {
+  box = startJoyfilliaPluginBox({ dataFolder, sandboxOff: () => sandboxOff, callAddon, now: () => clock })
+
+  return box
+}
+
+function embedder() {
+  const contents = Object.assign(new EventEmitter(), { getType: () => 'window' })
+  fake.app.emit('web-contents-created', {}, contents)
+
+  return contents
+}
+
+function attach(params: Record<string, unknown>, webPreferences: Record<string, unknown> = {}) {
+  const contents = embedder()
+  const prefs: Record<string, unknown> = { partition: params.partition, ...webPreferences }
+  let cancelled = false
+  const event = { preventDefault: () => (cancelled = true) }
+  contents.emit('will-attach-webview', event, prefs, params)
+
+  return { cancelled, prefs, params }
+}
+
+function attachPlugin(id = 'notepad', workspace = '1', extra: Record<string, unknown> = {}) {
+  return attach({ partition: `joyfillia-plugin-${id}-${workspace}`, src: `joyfillia-plugin://${id}/`, ...extra })
+}
+
+function sessionOf(partition: string): FakeSession {
+  return fake.session.fromPartition(partition) as FakeSession
+}
+
+async function fetchIn(ses: FakeSession, url: string, init?: RequestInit): Promise<Response> {
+  const handler = ses.protocolHandlers.get('joyfillia-plugin')
+
+  if (!handler) {
+    throw new Error('no handler on this session')
+  }
+
+  return handler(new Request(url, init))
+}
+
+function wallSays(ses: FakeSession, url: string, resourceType = 'xhr'): Promise<boolean> {
+  return new Promise(resolve => ses.beforeRequest!({ url, resourceType }, r => resolve(!r.cancel)))
+}
+
+beforeEach(() => {
+  dataFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'joyfillia-box-'))
+  fake.sessions.clear()
+  fake.app.removeAllListeners()
+  sandboxOff = false
+  clock = 1_000_000
+  callAddon.mockClear()
+})
+
+afterEach(() => {
+  box?.stop()
+  box = null
+  fs.rmSync(dataFolder, { recursive: true, force: true })
+})
+
+// ---------------------------------------------------------------------------
+
+describe('the scheme', () => {
+  it('is privileged with exactly standard, secure and supportFetchAPI', () => {
+    expect(JOYFILLIA_PLUGIN_SCHEME_PRIVILEGE).toEqual({
+      scheme: 'joyfillia-plugin',
+      privileges: { standard: true, secure: true, supportFetchAPI: true }
+    })
+  })
+
+  it("main.ts lists the box's privileges and nothing of its own", () => {
+    const main = fs.readFileSync(path.join(__dirname, 'main.ts'), 'utf8')
+    // Booleans, so a failure never prints the whole of main.ts.
+    expect(/registerSchemesAsPrivileged\(\[[^\]]*JOYFILLIA_PLUGIN_SCHEME_PRIVILEGE,/s.test(main)).toBe(true)
+    expect(main.match(/JOYFILLIA_PLUGIN_SCHEME_PRIVILEGE/g)?.length).toBe(2)
+    expect(/joyfillia-plugin'/.test(main)).toBe(false)
+  })
+
+  it('is handled on a plugin session and never on the default session', () => {
+    install('notepad', { 'index.html': '<p>hi</p>' })
+    start()
+    attachPlugin()
+
+    expect(sessionOf('joyfillia-plugin-notepad-1').protocolHandlers.has('joyfillia-plugin')).toBe(true)
+    expect(fake.defaultSession.protocolHandlers.size).toBe(0)
+  })
+})
+
+describe('the partition families', () => {
+  it('reads the two families and nothing else', () => {
+    expect(parseBoxPartition('joyfillia-plugin-qr-codes-12')).toEqual({ id: 'qr-codes', workspace: '12', draft: false })
+    expect(parseBoxPartition('joyfillia-draft-board-3')).toEqual({ id: 'board', workspace: '3', draft: true })
+
+    for (const other of [
+      'persist:joyfillia-plugin-board-3',
+      'persist:hermes-preview',
+      'joyfillia-plugin-Board-3',
+      'joyfillia-plugin-board-x',
+      'joyfillia-plugin-board-03',
+      'joyfillia-plugin-ab-3',
+      'joyfillia-other-board-3',
+      '',
+      undefined
+    ]) {
+      expect(parseBoxPartition(other)).toBeNull()
+    }
+  })
+
+  it('gives a partition that is not of the two families nothing', () => {
+    install('notepad', { 'index.html': '<p>hi</p>' })
+    start()
+    const preview = attach({ partition: 'persist:hermes-preview', src: 'https://example.com/' }, { preload: '/p.js' })
+
+    expect(preview.cancelled).toBe(false)
+    expect(preview.prefs.preload).toBe('/p.js')
+    const ses = sessionOf('persist:hermes-preview')
+    expect(ses.protocolHandlers.size).toBe(0)
+    expect(ses.beforeRequest).toBeUndefined()
+    expect(ses.permissionRequest).toBeUndefined()
+    expect(ses.proxy).toBeNull()
+    expect(boxIdentityOf(ses as never)).toBeUndefined()
+  })
+
+  it("refuses a guest that names the box's scheme or family on a partition not of the families", () => {
+    install('notepad', { 'index.html': '<p>hi</p>' })
+    start()
+
+    expect(attach({ partition: 'persist:joyfillia-plugin-notepad-1', src: 'joyfillia-plugin://notepad/' }).cancelled).toBe(true)
+    expect(attach({ partition: 'other', src: 'joyfillia-plugin://notepad/' }).cancelled).toBe(true)
+  })
+})
+
+describe('attaching a guest', () => {
+  beforeEach(() => {
+    install('notepad', { 'index.html': '<p>hi</p>' })
+    start()
+  })
+
+  it('overwrites preload, nodeintegration, allowpopups and disablewebsecurity', () => {
+    const { cancelled, prefs, params } = attach(
+      {
+        partition: 'joyfillia-plugin-notepad-1',
+        src: 'joyfillia-plugin://notepad/',
+        preload: 'file:///evil.js',
+        nodeintegration: 'on',
+        allowpopups: 'on',
+        disablewebsecurity: 'on',
+        webpreferences: 'nodeIntegration=yes'
+      },
+      {
+        preload: '/evil.js',
+        nodeIntegration: true,
+        nodeIntegrationInSubFrames: true,
+        webSecurity: false,
+        sandbox: false,
+        contextIsolation: false,
+        plugins: true,
+        experimentalFeatures: true,
+        enableBlinkFeatures: 'Something'
+      }
+    )
+
+    expect(cancelled).toBe(false)
+    expect(prefs.preload).toBeUndefined()
+    expect(prefs.enableBlinkFeatures).toBeUndefined()
+    expect(prefs).toMatchObject({
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
+      webSecurity: true,
+      plugins: false,
+      experimentalFeatures: false,
+      disableDialogs: true,
+      webviewTag: false
+    })
+
+    for (const key of ['preload', 'nodeintegration', 'allowpopups', 'disablewebsecurity', 'webpreferences']) {
+      expect(params[key]).toBeUndefined()
+    }
+  })
+
+  it('cancels another src', () => {
+    for (const src of [
+      'joyfillia-plugin://board/',
+      'joyfillia-plugin://notepad/other.html',
+      'https://example.com/',
+      'file:///C:/Windows/win.ini',
+      'data:text/html,hi',
+      undefined
+    ]) {
+      expect(attach({ partition: 'joyfillia-plugin-notepad-1', src }).cancelled).toBe(true)
+    }
+  })
+
+  it('cancels a plugin that is not installed, and a draft that is not waiting', () => {
+    expect(attachPlugin('board').cancelled).toBe(true)
+    expect(attach({ partition: 'joyfillia-draft-notepad-1', src: 'joyfillia-plugin://notepad/' }).cancelled).toBe(true)
+  })
+
+  it('cancels when the page asks two partitions at once', () => {
+    const { cancelled } = attach(
+      { partition: 'joyfillia-plugin-notepad-2', src: 'joyfillia-plugin://notepad/' },
+      { partition: 'joyfillia-plugin-notepad-1' }
+    )
+
+    expect(cancelled).toBe(true)
+  })
+
+  it('records who the session is', () => {
+    attachPlugin('notepad', '7')
+    expect(boxIdentityOf(sessionOf('joyfillia-plugin-notepad-7') as never)).toEqual({
+      id: 'notepad',
+      workspace: '7',
+      draft: false
+    })
+  })
+})
+
+describe('the sandbox', () => {
+  it('opens no box while the app runs without its sandbox', () => {
+    install('notepad', { 'index.html': '<p>hi</p>' })
+    sandboxOff = true
+    start()
+
+    expect(attachPlugin().cancelled).toBe(true)
+    expect(sessionOf('joyfillia-plugin-notepad-1').protocolHandlers.size).toBe(0)
+  })
+
+  it('opens no box when the app was started with --no-sandbox', () => {
+    install('notepad', { 'index.html': '<p>hi</p>' })
+    const spy = vi.spyOn(fake.app.commandLine, 'hasSwitch').mockImplementation(name => name === 'no-sandbox')
+    start()
+
+    expect(attachPlugin().cancelled).toBe(true)
+    spy.mockRestore()
+  })
+})
+
+describe('permissions', () => {
+  it('grants clipboard-sanitized-write and refuses every other, by all three handlers', async () => {
+    install('notepad', { 'index.html': '<p>hi</p>' })
+    start()
+    attachPlugin()
+    const ses = sessionOf('joyfillia-plugin-notepad-1')
+
+    const ask = (permission: string) =>
+      new Promise<boolean>(resolve => ses.permissionRequest!({}, permission, granted => resolve(granted)))
+
+    expect(await ask('clipboard-sanitized-write')).toBe(true)
+    expect(ses.permissionCheck!({}, 'clipboard-sanitized-write')).toBe(true)
+
+    for (const permission of [
+      'clipboard-read',
+      'media',
+      'geolocation',
+      'notifications',
+      'fullscreen',
+      'pointerLock',
+      'midi',
+      'midiSysex',
+      'hid',
+      'serial',
+      'usb',
+      'openExternal',
+      'display-capture',
+      'storage-access',
+      'unknown'
+    ]) {
+      expect(await ask(permission)).toBe(false)
+      expect(ses.permissionCheck!({}, permission)).toBe(false)
+    }
+
+    for (const deviceType of ['hid', 'serial', 'usb']) {
+      expect(ses.devicePermission!({ deviceType, origin: 'joyfillia-plugin://notepad' })).toBe(false)
+    }
+  })
+
+  it('cancels every download', () => {
+    install('notepad', { 'index.html': '<p>hi</p>' })
+    start()
+    attachPlugin()
+    const seen = { prevented: false }
+    sessionOf('joyfillia-plugin-notepad-1').emit('will-download', { preventDefault: () => (seen.prevented = true) })
+    expect(seen.prevented).toBe(true)
+  })
+})
+
+describe('the guest', () => {
+  function guestOf(partition: string) {
+    const guest = Object.assign(new EventEmitter(), {
+      getType: () => 'webview',
+      session: sessionOf(partition),
+      policy: '',
+      openHandler: undefined as undefined | (() => { action: string }),
+      setWebRTCIPHandlingPolicy(policy: string) {
+        this.policy = policy
+      },
+      setWindowOpenHandler(handler: () => { action: string }) {
+        this.openHandler = handler
+      }
+    })
+
+    fake.app.emit('web-contents-created', {}, guest)
+
+    return guest
+  }
+
+  beforeEach(() => {
+    install('notepad', { 'index.html': '<p>hi</p>' })
+    start()
+    attachPlugin()
+  })
+
+  it('refuses pop-ups and holds WebRTC to proxied UDP', () => {
+    const guest = guestOf('joyfillia-plugin-notepad-1')
+    expect(guest.openHandler!()).toEqual({ action: 'deny' })
+    expect(guest.policy).toBe('disable_non_proxied_udp')
+  })
+
+  it('refuses a navigation away from its own scheme, and every nested frame', () => {
+    const guest = guestOf('joyfillia-plugin-notepad-1')
+
+    const navigate = (url: string, isMainFrame = true) => {
+      let prevented = false
+      guest.emit('will-frame-navigate', { url, isMainFrame, preventDefault: () => (prevented = true) })
+
+      return prevented
+    }
+
+    expect(navigate('joyfillia-plugin://notepad/index.html')).toBe(false)
+
+    for (const url of ['https://example.com/', 'data:text/html,x', 'file:///C:/', 'joyfillia-plugin://board/']) {
+      expect(navigate(url)).toBe(true)
+    }
+
+    expect(navigate('joyfillia-plugin://notepad/index.html', false)).toBe(true)
+
+    let prevented = false
+    guest.emit('will-navigate', { preventDefault: () => (prevented = true) }, 'http://example.com/')
+    expect(prevented).toBe(true)
+  })
+
+  it('leaves a guest of another session alone', () => {
+    const other = guestOf('persist:hermes-preview')
+    expect(other.openHandler).toBeUndefined()
+    expect(other.policy).toBe('')
+  })
+})
+
+describe('the proxy that leads nowhere', () => {
+  it('sends everything but the allowed hosts to a port that closes every connection, loopback included', async () => {
+    install('weather', { 'index.html': '<p>hi</p>' }, { reach: { network: ['api.example.com'] } })
+    const started = start()
+    attachPlugin('weather')
+    const port = await started.ready
+    await fetchIn(sessionOf('joyfillia-plugin-weather-1'), 'joyfillia-plugin://weather/')
+
+    expect(sessionOf('joyfillia-plugin-weather-1').proxy).toEqual(proxyConfigFor(port, ['api.example.com']))
+    expect(proxyConfigFor(port, ['api.example.com'])).toEqual({
+      mode: 'fixed_servers',
+      proxyRules: `127.0.0.1:${port}`,
+      proxyBypassRules: '<-loopback>,api.example.com'
+    })
+
+    const answered = await new Promise<string>((resolve, reject) => {
+      const socket = net.connect(port, '127.0.0.1', () => socket.write('CONNECT example.com:443 HTTP/1.1\r\n\r\n'))
+      let got = ''
+      socket.on('data', chunk => (got += chunk.toString()))
+      socket.on('close', () => resolve(got))
+      // A reset is the proxy closing on us too.
+      socket.on('error', error => ((error as NodeJS.ErrnoException).code === 'ECONNRESET' ? resolve(got) : reject(error)))
+    })
+
+    expect(answered).toBe('')
+  })
+})
+
+describe('the network wall', () => {
+  const identity = { id: 'weather', workspace: '1', draft: false }
+  const hosts = ['api.example.com']
+
+  const resolveTo =
+    (addresses: Record<string, string[]>) =>
+    async (host: string) => {
+      if (!addresses[host]) {
+        throw new Error('no such host')
+      }
+
+      return { endpoints: addresses[host].map(address => ({ address })) }
+    }
+
+  const publicDns = resolveTo({ 'api.example.com': ['93.184.216.34'] })
+
+  it('lets through its own scheme and an allowed host', async () => {
+    expect(await wallAllows({ url: 'joyfillia-plugin://weather/app.js' }, identity, hosts, publicDns)).toBe(true)
+    expect(
+      await wallAllows({ url: 'joyfillia-plugin://weather/', resourceType: 'mainFrame' }, identity, hosts, publicDns)
+    ).toBe(true)
+    expect(await wallAllows({ url: 'https://api.example.com/v1?q=1' }, identity, hosts, publicDns)).toBe(true)
+    expect(await wallAllows({ url: 'https://api.example.com:443/v1' }, identity, hosts, publicDns)).toBe(true)
+  })
+
+  it('refuses http, ws, wss, file, data and another plugin', async () => {
+    for (const url of [
+      'http://api.example.com/',
+      'ws://api.example.com/',
+      'wss://api.example.com/',
+      'file:///C:/Windows/win.ini',
+      'data:text/html,hi',
+      'joyfillia-plugin://board/door/data.get',
+      'ftp://api.example.com/',
+      'blob:joyfillia-plugin://weather/1',
+      'not a url'
+    ]) {
+      expect(await wallAllows({ url }, identity, hosts, publicDns)).toBe(false)
+    }
+  })
+
+  it('refuses a host not allowed, another port, a user name and an address in place of a name', async () => {
+    const dns = resolveTo({ 'api.example.com': ['93.184.216.34'], 'evil.example.com': ['93.184.216.35'] })
+
+    for (const url of [
+      'https://evil.example.com/',
+      'https://api.example.com:8443/',
+      'https://user@api.example.com/',
+      'https://93.184.216.34/',
+      'https://sub.api.example.com/'
+    ]) {
+      expect(await wallAllows({ url }, identity, hosts, dns)).toBe(false)
+    }
+  })
+
+  it('refuses an allowed host that resolves to 127.0.0.1, a private or a link-local address', async () => {
+    for (const address of ['127.0.0.1', '10.0.0.5', '192.168.1.1', '172.16.0.1', '169.254.169.254', '::1', 'fe80::1', 'fd00::1', '::ffff:127.0.0.1', '0.0.0.0']) {
+      const dns = resolveTo({ 'api.example.com': [address] })
+      expect(await wallAllows({ url: 'https://api.example.com/' }, identity, hosts, dns)).toBe(false)
+    }
+
+    const mixed = resolveTo({ 'api.example.com': ['93.184.216.34', '10.0.0.1'] })
+    expect(await wallAllows({ url: 'https://api.example.com/' }, identity, hosts, mixed)).toBe(false)
+    expect(await wallAllows({ url: 'https://api.example.com/' }, identity, hosts, resolveTo({}))).toBe(false)
+  })
+
+  it('refuses a navigation or a frame to an allowed host', async () => {
+    for (const resourceType of ['mainFrame', 'subFrame']) {
+      expect(await wallAllows({ url: 'https://api.example.com/', resourceType }, identity, hosts, publicDns)).toBe(false)
+    }
+  })
+
+  it('knows the addresses a plugin must not reach', () => {
+    for (const address of ['127.0.0.1', '127.8.8.8', '10.1.2.3', '172.31.255.255', '192.168.0.1', '169.254.1.1', '100.64.0.1', '0.0.0.0', '224.0.0.1', '255.255.255.255', '::', '::1', 'fc00::1', 'fe80::abcd', '::ffff:10.0.0.1', '64:ff9b::7f00:1', 'nonsense']) {
+      expect(isPrivateAddress(address)).toBe(true)
+    }
+
+    for (const address of ['93.184.216.34', '8.8.8.8', '172.32.0.1', '2606:2800:220:1:248:1893:25c8:1946']) {
+      expect(isPrivateAddress(address)).toBe(false)
+    }
+  })
+
+  it("is the session's wall, and refuses a redirect off an allowed host", async () => {
+    install('weather', { 'index.html': '<p>hi</p>' }, { reach: { network: ['api.example.com'] } })
+    start()
+    attachPlugin('weather')
+    const ses = sessionOf('joyfillia-plugin-weather-1')
+    ses.resolved = { 'api.example.com': ['93.184.216.34'], 'evil.example.com': ['93.184.216.35'] }
+
+    expect(await wallSays(ses, 'https://api.example.com/v1')).toBe(true)
+    expect(await wallSays(ses, 'https://evil.example.com/')).toBe(false)
+    expect(await wallSays(ses, 'http://api.example.com/')).toBe(false)
+    expect(await wallSays(ses, 'joyfillia-plugin://board/')).toBe(false)
+
+    const redirect = (location: string) =>
+      new Promise<boolean>(resolve =>
+        ses.headersReceived!(
+          {
+            url: 'https://api.example.com/v1',
+            statusCode: 302,
+            resourceType: 'xhr',
+            responseHeaders: { Location: [location] }
+          },
+          r => resolve(!r.cancel)
+        )
+      )
+
+    expect(await redirect('https://evil.example.com/')).toBe(false)
+    expect(await redirect('http://api.example.com/')).toBe(false)
+    expect(await redirect('/v2')).toBe(true)
+  })
+
+  it('gives a draft no reach, even when its manifest names a host', async () => {
+    draft('weather', { 'index.html': '<p>hi</p>' })
+    start()
+    expect(attach({ partition: 'joyfillia-draft-weather-1', src: 'joyfillia-plugin://weather/' }).cancelled).toBe(false)
+    const ses = sessionOf('joyfillia-draft-weather-1')
+    ses.resolved = { 'api.example.com': ['93.184.216.34'] }
+
+    expect(await wallSays(ses, 'https://api.example.com/')).toBe(false)
+    expect(await wallSays(ses, 'joyfillia-plugin://weather/index.html')).toBe(true)
+  })
+})
+
+describe('serving its files', () => {
+  let ses: FakeSession
+
+  beforeEach(() => {
+    install('notepad', { 'index.html': '<p>hi</p>', 'app.js': 'void 0', 'img/logo.svg': '<svg/>' })
+    // Files on disk beside the plugin that files.json does not list.
+    const dir = path.join(dataFolder, 'joybot', 'plugins', 'notepad', '1.0.0')
+    fs.writeFileSync(path.join(dir, 'secret.js'), 'unlisted')
+    fs.writeFileSync(path.join(dataFolder, 'joybot', 'plugins', 'outside.js'), 'outside')
+    start()
+    attachPlugin()
+    ses = sessionOf('joyfillia-plugin-notepad-1')
+  })
+
+  it('serves its start page and listed files, with the content policy and prefetch off', async () => {
+    const page = await fetchIn(ses, 'joyfillia-plugin://notepad/')
+    expect(page.status).toBe(200)
+    expect(await page.text()).toBe('<p>hi</p>')
+    expect(page.headers.get('content-type')).toMatch(/^text\/html/)
+    expect(page.headers.get('x-dns-prefetch-control')).toBe('off')
+    expect(page.headers.get('content-security-policy')).toBe(contentPolicy([]))
+
+    expect((await fetchIn(ses, 'joyfillia-plugin://notepad/app.js')).status).toBe(200)
+    expect((await fetchIn(ses, 'joyfillia-plugin://notepad/img/logo.svg')).status).toBe(200)
+  })
+
+  it('refuses every path files.json does not list, however it is spelled', async () => {
+    for (const spelled of [
+      '/secret.js',
+      '/../outside.js',
+      '/%2e%2e/outside.js',
+      '/img/..%2f..%2foutside.js',
+      '/C:/Windows/win.ini',
+      '/C:%5cWindows%5cwin.ini',
+      '/img%5clogo.svg',
+      '/nul.js',
+      '/con',
+      '/app.js:x',
+      '/app.js.',
+      '/PROGRA~1/x.js',
+      '/APP.JS',
+      '/files.json',
+      '/kit/joyfillia.js',
+      '/%E0%A4%A'
+    ]) {
+      const answer = await fetchIn(ses, `joyfillia-plugin://notepad${spelled}`)
+      expect(answer.status, spelled).not.toBe(200)
+    }
+  })
+
+  it('refuses a listed file whose size changed after install', async () => {
+    fs.writeFileSync(path.join(dataFolder, 'joybot', 'plugins', 'notepad', '1.0.0', 'app.js'), 'changed!!')
+    expect((await fetchIn(ses, 'joyfillia-plugin://notepad/app.js')).status).toBe(404)
+  })
+
+  it("refuses a URL that names another plugin, even on this plugin's session", async () => {
+    install('board', { 'index.html': '<p>board</p>' })
+    expect((await fetchIn(ses, 'joyfillia-plugin://board/')).status).toBe(404)
+  })
+
+  it('names the paths Windows treats specially', () => {
+    for (const bad of ['..', 'a/../b', 'nul.js', 'con', 'CON.txt', 'a.js:x', 'a.js.', 'a.js ', 'PROGRA~1', 'a\\b', 'C:/x', '/x', 'a//b', 'x%2e']) {
+      expect(isServablePath(bad), bad).toBe(false)
+    }
+
+    for (const good of ['index.html', 'img/logo.svg', 'a.b.c.js', 'console.js']) {
+      expect(isServablePath(good), good).toBe(true)
+    }
+  })
+})
+
+describe('the door', () => {
+  let ses: FakeSession
+
+  beforeEach(() => {
+    install('notepad', { 'index.html': '<p>hi</p>' })
+    draft('notepad', { 'index.html': '<p>draft</p>' })
+    start()
+    attachPlugin('notepad', '4')
+    ses = sessionOf('joyfillia-plugin-notepad-4')
+  })
+
+  const post = (target: FakeSession, url: string, body: unknown) =>
+    fetchIn(target, url, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) })
+
+  it('stamps the recorded plugin and Workspace, whatever the request or the URL names', async () => {
+    const answer = await post(ses, 'joyfillia-plugin://notepad/door/data.get', {
+      key: 'x',
+      plugin: 'board',
+      workspace: '9',
+      draft: true
+    })
+
+    expect(answer.status).toBe(200)
+    expect(callAddon).toHaveBeenCalledTimes(1)
+    expect(callAddon.mock.calls[0][0]).toEqual({
+      method: 'POST',
+      path: '/api/plugins/joybot/plugins/door',
+      body: {
+        plugin: 'notepad',
+        workspace: '4',
+        draft: false,
+        verb: 'data.get',
+        input: { key: 'x', plugin: 'board', workspace: '9', draft: true }
+      }
+    })
+
+    expect((await post(ses, 'joyfillia-plugin://board/door/data.get', { key: 'x' })).status).toBe(404)
+    expect(callAddon).toHaveBeenCalledTimes(1)
+  })
+
+  it("says draft for a draft's box", async () => {
+    attach({ partition: 'joyfillia-draft-notepad-4', src: 'joyfillia-plugin://notepad/' })
+    await post(sessionOf('joyfillia-draft-notepad-4'), 'joyfillia-plugin://notepad/door/data.list', {})
+    expect(callAddon.mock.calls[0][0]).toMatchObject({ body: { plugin: 'notepad', workspace: '4', draft: true } })
+  })
+
+  it('refuses the 31st call in a second, and takes calls again a second later', async () => {
+    for (let call = 0; call < 30; call++) {
+      expect((await post(ses, 'joyfillia-plugin://notepad/door/data.list', {})).status).toBe(200)
+    }
+
+    expect((await post(ses, 'joyfillia-plugin://notepad/door/data.list', {})).status).toBe(429)
+    expect(callAddon).toHaveBeenCalledTimes(30)
+    clock += 1000
+    expect((await post(ses, 'joyfillia-plugin://notepad/door/data.list', {})).status).toBe(200)
+  })
+
+  it('refuses a body of 2 MB + 1, and lets files.save take more', async () => {
+    const over = JSON.stringify('x'.repeat(DOOR_MAX_BODY - 1))
+    expect(Buffer.byteLength(over)).toBe(DOOR_MAX_BODY + 1)
+    expect((await post(ses, 'joyfillia-plugin://notepad/door/data.set', over)).status).toBe(413)
+
+    const exactly = JSON.stringify('x'.repeat(DOOR_MAX_BODY - 2))
+    expect((await post(ses, 'joyfillia-plugin://notepad/door/data.set', exactly)).status).toBe(200)
+    expect((await post(ses, 'joyfillia-plugin://notepad/door/files.save', over)).status).toBe(200)
+  })
+
+  it('refuses a GET, a verb that is not one and a body that is not JSON', async () => {
+    expect((await fetchIn(ses, 'joyfillia-plugin://notepad/door/data.get')).status).toBe(405)
+    expect((await post(ses, 'joyfillia-plugin://notepad/door/../data.get', {})).status).not.toBe(200)
+    expect((await post(ses, 'joyfillia-plugin://notepad/door/Data-Get', {})).status).toBe(404)
+    expect((await post(ses, 'joyfillia-plugin://notepad/door/data.get', '{nope')).status).toBe(400)
+    expect(callAddon).not.toHaveBeenCalled()
+  })
+
+  it('keeps one limit per box', () => {
+    let now = 0
+    const limit = createDoorLimit(() => now, 2)
+    expect([limit(), limit(), limit()]).toEqual([true, true, false])
+    now = 999
+    expect(limit()).toBe(false)
+    now = 1000
+    expect(limit()).toBe(true)
+  })
+})

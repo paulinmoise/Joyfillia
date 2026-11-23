@@ -1,5 +1,6 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 
+import { JOYFILLIA_PLUGIN_SCHEME_PRIVILEGE, startJoyfilliaPluginBox } from './joyfillia-plugin-box'
 import type { GatewayEndpoint } from './local-gateway'
 import { configurePythonGatewayTicketClient, createLocalGatewayDials, createStaleGatewayRestarter, ensureLocalGateway, gatewayOwnerProfile, localGatewayDial, nativeGatewayHttpHeaders, redialLocalGateway, runGatewayEnsure, runGatewayOwnerRestart } from './local-gateway'
 import { closeGatewayTicketBridges, createGatewayTicketResolver } from './local-gateway-python'
@@ -1802,6 +1803,8 @@ app.setAboutPanelOptions({
 // with main-process authentication. This avoids whole-file data URLs and keeps
 // playback seekable and Range-aware. Must be registered before app readiness.
 protocol.registerSchemesAsPrivileged([
+  // JOYBOT: Joyfillia's plugin scheme; its privileges (standard, secure, fetch, nothing more) are owned by joyfillia-plugin-box.ts.
+  JOYFILLIA_PLUGIN_SCHEME_PRIVILEGE,
   {
     scheme: MEDIA_PROTOCOL,
     privileges: {
@@ -17632,6 +17635,8 @@ app.whenReady().then(() => {
 
   installPreviewGuestEscapeHatch()
   installPreviewGuestPreload()
+  // JOYBOT: Joyfillia's plugin box walls every plugin's webview; it is imported at the top (electron/joyfillia-plugin-box.ts).
+  startJoyfilliaPluginBox({ dataFolder: HERMES_HOME, sandboxOff: () => windowsSandboxFallbackActive, callAddon: handleHermesApiRequest })
 
   ensureWslWindowsFonts()
   configureSpellChecker()

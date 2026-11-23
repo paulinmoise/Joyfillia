@@ -1,0 +1,955 @@
+/**
+ * Joyfillia's plugin box: the wall around a plugin's page (docs/plan/stage-6-design.md, "The box it runs
+ * in"; docs/plan/stage-6-plan.md, phase 1). This file owns every rule of the box; main.ts only starts it
+ * and lists its scheme. A plugin is hostile until proved otherwise, the first set included.
+ *
+ * A plugin runs in a `<webview>` on an in-memory partition of one of two families:
+ * `joyfillia-plugin-<id>-<workspace>` (installed) and `joyfillia-draft-<id>-<workspace>` (a draft). For
+ * a guest of those families, and for no other, the box:
+ *  - overwrites what the embedding page asked for on attach, refuses any `src` but
+ *    `joyfillia-plugin://<id>/` of an installed plugin (or a waiting draft), and records who the session
+ *    is in a WeakMap: the only source of who is asking;
+ *  - refuses every permission but `clipboard-sanitized-write`, every download, pop-up, dialog and
+ *    navigation away;
+ *  - gives the session a proxy that leads nowhere but its allowed hosts, and holds WebRTC to proxied UDP;
+ *  - refuses every request but its own scheme and https on 443 to an allowed host whose address is public;
+ *  - serves only the paths its `files.json` lists, with a strict content policy, on that session alone;
+ *  - answers the door at `/door/<verb>` with the recorded identity, never the request's, within limits;
+ *  - opens nothing while the app runs without its sandbox.
+ *
+ * The box reads the installed layout and writes nothing (plan, "The installed layout").
+ */
+import fs from 'node:fs'
+import net from 'node:net'
+import path from 'node:path'
+
+import { app, session as electronSession, type Session, type WebContents } from 'electron'
+
+import { alreadyHasNoSandbox } from './windows-sandbox-fallback'
+
+export const JOYFILLIA_PLUGIN_SCHEME = 'joyfillia-plugin'
+
+/** The scheme's entry in main.ts's privileged list: exactly these three, nothing that loosens a page. */
+export const JOYFILLIA_PLUGIN_SCHEME_PRIVILEGE = {
+  scheme: JOYFILLIA_PLUGIN_SCHEME,
+  privileges: { standard: true, secure: true, supportFetchAPI: true }
+} as const
+
+/** Who a box is. Fixed when its session is first attached; never read from a request. */
+export interface BoxIdentity {
+  id: string
+  workspace: string
+  draft: boolean
+}
+
+/** What the box hands the add-on for one door call (phase 3 adds the door key). */
+export interface AddonRequest {
+  method: 'POST'
+  path: string
+  body: { plugin: string; workspace: string; draft: boolean; verb: string; input: unknown }
+}
+
+export interface PluginBoxOptions {
+  /** The data folder all Agents share (main.ts's HERMES_HOME). */
+  dataFolder: string
+  /** True while the app runs without its sandbox (main.ts's `windowsSandboxFallbackActive`). */
+  sandboxOff: () => boolean
+  /** The main process's caller of the add-on's web address (main.ts's `handleHermesApiRequest`). */
+  callAddon: (request: AddonRequest) => Promise<unknown>
+  /** For tests: the clock of the door's limit. */
+  now?: () => number
+}
+
+const PLUGIN_ID = '[a-z0-9-]{3,40}'
+const PARTITION_RE = new RegExp(`^joyfillia-(plugin|draft)-(${PLUGIN_ID})-([1-9][0-9]{0,15})$`)
+const PLUGIN_ID_RE = new RegExp(`^${PLUGIN_ID}$`)
+const VERSION_RE = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/
+const VERB_RE = /^[a-z][a-z0-9_]{0,30}(\.[a-z][a-z0-9_]{0,30})?$/
+
+export const DOOR_PATH = '/door/'
+/** Joyfillia's own path in every plugin; `joyfillia.js` is served here from phase 3. */
+export const KIT_PATH = '/kit/'
+export const DOOR_CALLS_PER_SECOND = 30
+export const DOOR_MAX_BODY = 2 * 1024 * 1024
+export const DOOR_MAX_SAVE_BODY = 25 * 1024 * 1024
+const ADDON_DOOR_PATH = '/api/plugins/joybot/plugins/door'
+const GRANTED_PERMISSION = 'clipboard-sanitized-write'
+
+/** The family a partition belongs to, or null: anything else gets nothing from the box. */
+export function parseBoxPartition(partition: unknown): BoxIdentity | null {
+  if (typeof partition !== 'string') {
+    return null
+  }
+
+  const match = PARTITION_RE.exec(partition)
+
+  return match ? { id: match[2], workspace: match[3], draft: match[1] === 'draft' } : null
+}
+
+export function boxPartition(identity: BoxIdentity): string {
+  return `joyfillia-${identity.draft ? 'draft' : 'plugin'}-${identity.id}-${identity.workspace}`
+}
+
+export function boxStartUrl(id: string): string {
+  return `${JOYFILLIA_PLUGIN_SCHEME}://${id}/`
+}
+
+// ---------------------------------------------------------------------------
+// Who a session is
+// ---------------------------------------------------------------------------
+
+const identities = new WeakMap<Session, BoxIdentity>()
+
+/** Who is asking, for a session the box attached; undefined for every other session. */
+export function boxIdentityOf(session: Session | undefined): BoxIdentity | undefined {
+  return session ? identities.get(session) : undefined
+}
+
+function sameIdentity(a: BoxIdentity, b: BoxIdentity): boolean {
+  return a.id === b.id && a.workspace === b.workspace && a.draft === b.draft
+}
+
+// ---------------------------------------------------------------------------
+// The installed layout: what a box may serve and reach
+// ---------------------------------------------------------------------------
+
+interface ListedFile {
+  size: number
+}
+
+/** One box's files and reach, read again on every attach (an update between two openings). */
+export interface BoxSite {
+  dir: string
+  files: Map<string, ListedFile>
+  start: string
+  hosts: string[]
+}
+
+const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)$/i
+
+/** A relative path a box may serve: plain `/`-separated names, nothing Windows reads specially. */
+export function isServablePath(relative: string): boolean {
+  if (!relative || relative.length > 260 || relative.startsWith('/') || relative.endsWith('/')) {
+    return false
+  }
+
+  if (/[\\:*?"<>|%]/.test(relative) || [...relative].some(char => char.charCodeAt(0) < 32)) {
+    return false
+  }
+
+  return relative.split('/').every(segment => {
+    if (!segment || segment === '.' || segment === '..') {
+      return false
+    }
+
+    if (segment.endsWith('.') || segment.endsWith(' ') || segment.startsWith(' ')) {
+      return false
+    }
+
+    // A short name (`PROGRA~1`) can stand for another file.
+    if (/~\d/.test(segment)) {
+      return false
+    }
+
+    return !WINDOWS_DEVICE.test(segment.split('.')[0])
+  })
+}
+
+function readJson(file: string): unknown {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+function readFilesList(dir: string): Map<string, ListedFile> | null {
+  const parsed = readJson(path.join(dir, 'files.json')) as { files?: unknown } | null
+
+  if (!parsed || !Array.isArray(parsed.files)) {
+    return null
+  }
+
+  const files = new Map<string, ListedFile>()
+
+  for (const entry of parsed.files as unknown[]) {
+    const { path: relative, size } = (entry ?? {}) as { path?: unknown; size?: unknown }
+
+    if (typeof relative !== 'string' || typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0) {
+      return null
+    }
+
+    // A listed path the box would never serve, or Joyfillia's own `kit/`, spoils the whole list.
+    if (!isServablePath(relative) || relative === 'kit' || relative.startsWith('kit/')) {
+      return null
+    }
+
+    files.set(relative, { size })
+  }
+
+  return files
+}
+
+function manifestOf(dir: string): { start: string; hosts: string[] } | null {
+  const manifest = readJson(path.join(dir, 'plugin.json')) as {
+    start?: unknown
+    reach?: { network?: unknown }
+  } | null
+
+  if (!manifest || typeof manifest !== 'object') {
+    return null
+  }
+
+  const start = typeof manifest.start === 'string' ? manifest.start : 'index.html'
+  const network = manifest.reach?.network
+
+  // The shelf checked the hosts at install (phase 2); the box keeps only whole lowercase names.
+  const hosts = Array.isArray(network)
+    ? network.filter((host): host is string => typeof host === 'string' && /^[a-z0-9.-]{1,253}$/.test(host))
+    : []
+
+  return { start, hosts: hosts.slice(0, 3) }
+}
+
+/** What an installed plugin (or a waiting draft) serves, or null when there is none to open. */
+export function readBoxSite(dataFolder: string, identity: BoxIdentity): BoxSite | null {
+  if (!PLUGIN_ID_RE.test(identity.id)) {
+    return null
+  }
+
+  const plugins = path.join(dataFolder, 'joybot', 'plugins')
+  let dir: string
+
+  if (identity.draft) {
+    dir = path.join(plugins, '.drafts', identity.id)
+  } else {
+    const current = readJson(path.join(plugins, identity.id, 'current.json')) as { version?: unknown } | null
+    const version = current?.version
+
+    if (typeof version !== 'string' || !VERSION_RE.test(version)) {
+      return null
+    }
+
+    dir = path.join(plugins, identity.id, version)
+  }
+
+  const files = readFilesList(dir)
+  const manifest = manifestOf(dir)
+
+  if (!files || !manifest || !files.has(manifest.start)) {
+    return null
+  }
+
+  // A draft has no reach (design, "How an Agent builds one").
+  return { dir, files, start: manifest.start, hosts: identity.draft ? [] : manifest.hosts }
+}
+
+// ---------------------------------------------------------------------------
+// The network wall
+// ---------------------------------------------------------------------------
+
+function ipv4Private(address: string): boolean {
+  const parts = address.split('.').map(Number)
+
+  if (parts.length !== 4 || parts.some(part => !Number.isInteger(part) || part < 0 || part > 255)) {
+    return true
+  }
+
+  const [a, b] = parts
+
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 192 && b === 0 && parts[2] === 0) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    a >= 224
+  )
+}
+
+/** Loopback, private, link-local, unspecified or multicast: anywhere a plugin must not reach. */
+export function isPrivateAddress(address: string): boolean {
+  const kind = net.isIP(address)
+
+  if (kind === 4) {
+    return ipv4Private(address)
+  }
+
+  if (kind !== 6) {
+    return true
+  }
+
+  const lower = address.toLowerCase()
+  const mapped = /^(?:::ffff:|::|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/.exec(lower)
+
+  if (mapped) {
+    return ipv4Private(mapped[1])
+  }
+
+  if (lower.startsWith('::ffff:') || lower.startsWith('64:ff9b:')) {
+    return true
+  }
+
+  const first = Number.parseInt(lower.split(':')[0] || '0', 16)
+
+  return (
+    lower === '::' ||
+    lower === '::1' ||
+    (first & 0xfe00) === 0xfc00 ||
+    (first & 0xffc0) === 0xfe80 ||
+    (first & 0xffc0) === 0xfec0 ||
+    (first & 0xff00) === 0xff00 ||
+    first === 0
+  )
+}
+
+export type ResolveHost = (host: string) => Promise<{ endpoints: { address: string }[] }>
+
+export interface WallRequest {
+  url: string
+  resourceType?: string
+}
+
+/** True only for the box's own scheme and id, or https on 443 to an allowed host with a public address. */
+export async function wallAllows(
+  request: WallRequest,
+  identity: BoxIdentity,
+  hosts: readonly string[],
+  resolveHost: ResolveHost
+): Promise<boolean> {
+  let url: URL
+
+  try {
+    url = new URL(request.url)
+  } catch {
+    return false
+  }
+
+  if (url.protocol === `${JOYFILLIA_PLUGIN_SCHEME}:`) {
+    return url.hostname === identity.id && !url.username && !url.password && !url.port
+  }
+
+  // Only its own pages are documents: a frame or a navigation to anything else is refused.
+  if (request.resourceType === 'mainFrame' || request.resourceType === 'subFrame') {
+    return false
+  }
+
+  if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) {
+    return false
+  }
+
+  const host = url.hostname.toLowerCase()
+
+  if (!hosts.includes(host) || net.isIP(host.replace(/^\[|\]$/g, ''))) {
+    return false
+  }
+
+  try {
+    const { endpoints } = await resolveHost(host)
+
+    return endpoints.length > 0 && endpoints.every(endpoint => !isPrivateAddress(endpoint.address))
+  } catch {
+    return false
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Serving its files
+// ---------------------------------------------------------------------------
+
+const CONTENT_TYPES: Record<string, string> = {
+  '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2'
+}
+
+/** The content policy every answer of the box carries. */
+export function contentPolicy(hosts: readonly string[]): string {
+  const connect = ["'self'", ...hosts.map(host => `https://${host}`)].join(' ')
+
+  return [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    "media-src 'self'",
+    `connect-src ${connect}`,
+    "frame-src 'none'",
+    "child-src 'none'",
+    "worker-src 'none'",
+    "object-src 'none'",
+    "manifest-src 'none'",
+    "form-action 'none'",
+    "base-uri 'none'"
+  ].join('; ')
+}
+
+function boxHeaders(hosts: readonly string[], contentType: string): Record<string, string> {
+  return {
+    'Cache-Control': 'no-store',
+    'Content-Security-Policy': contentPolicy(hosts),
+    'Content-Type': contentType,
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'Referrer-Policy': 'no-referrer',
+    'X-Content-Type-Options': 'nosniff',
+    'X-DNS-Prefetch-Control': 'off'
+  }
+}
+
+function refused(status: number, hosts: readonly string[] = []): Response {
+  return new Response(null, { status, headers: boxHeaders(hosts, 'text/plain; charset=utf-8') })
+}
+
+function insideFolder(folder: string, file: string): boolean {
+  const relative = path.relative(folder, file)
+
+  return Boolean(relative) && !relative.startsWith('..') && !path.isAbsolute(relative)
+}
+
+/** A listed file of the box's folder, or a refusal. The request names a path; only the list decides. */
+export async function serveListedFile(site: BoxSite, pathname: string): Promise<Response> {
+  let relative: string
+
+  try {
+    relative = decodeURIComponent(pathname).replace(/^\//, '')
+  } catch {
+    return refused(404, site.hosts)
+  }
+
+  if (relative === '') {
+    relative = site.start
+  }
+
+  const listed = site.files.get(relative)
+
+  if (!listed || !isServablePath(relative)) {
+    return refused(404, site.hosts)
+  }
+
+  const contentType = CONTENT_TYPES[path.extname(relative).toLowerCase()]
+
+  if (!contentType) {
+    return refused(404, site.hosts)
+  }
+
+  const file = path.join(site.dir, ...relative.split('/'))
+
+  try {
+    const stat = await fs.promises.lstat(file)
+    const [realDir, realFile] = await Promise.all([fs.promises.realpath(site.dir), fs.promises.realpath(file)])
+
+    if (!stat.isFile() || stat.size !== listed.size || !insideFolder(realDir, realFile)) {
+      return refused(404, site.hosts)
+    }
+
+    const bytes = await fs.promises.readFile(realFile)
+
+    if (bytes.length !== listed.size) {
+      return refused(404, site.hosts)
+    }
+
+    return new Response(new Uint8Array(bytes), { status: 200, headers: boxHeaders(site.hosts, contentType) })
+  } catch {
+    return refused(404, site.hosts)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The door
+// ---------------------------------------------------------------------------
+
+/** At most `limit` calls in any second, per box. */
+export function createDoorLimit(now: () => number, limit = DOOR_CALLS_PER_SECOND): () => boolean {
+  const calls: number[] = []
+
+  return () => {
+    const at = now()
+
+    while (calls.length > 0 && at - calls[0] >= 1000) {
+      calls.shift()
+    }
+
+    if (calls.length >= limit) {
+      return false
+    }
+
+    calls.push(at)
+
+    return true
+  }
+}
+
+function jsonAnswer(status: number, value: unknown): Response {
+  return new Response(JSON.stringify(value ?? null), {
+    status,
+    headers: boxHeaders([], 'application/json; charset=utf-8')
+  })
+}
+
+async function readCapped(request: Request, cap: number): Promise<Uint8Array | null> {
+  const declared = Number(request.headers.get('content-length') ?? '0')
+
+  if (Number.isFinite(declared) && declared > cap) {
+    return null
+  }
+
+  if (!request.body) {
+    return new Uint8Array()
+  }
+
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+
+  for (;;) {
+    const { done, value } = await reader.read()
+
+    if (done) {
+      break
+    }
+
+    total += value.byteLength
+
+    if (total > cap) {
+      await reader.cancel().catch(() => undefined)
+
+      return null
+    }
+
+    chunks.push(value)
+  }
+
+  const body = new Uint8Array(total)
+  let offset = 0
+
+  for (const chunk of chunks) {
+    body.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+
+  return body
+}
+
+/** One door call. The plugin, the Workspace and `draft` come from `identity`, never from the request. */
+export async function answerDoor(
+  identity: BoxIdentity,
+  request: Request,
+  verb: string,
+  withinLimit: () => boolean,
+  callAddon: PluginBoxOptions['callAddon']
+): Promise<Response> {
+  if (!withinLimit()) {
+    return jsonAnswer(429, { error: 'too many calls' })
+  }
+
+  if (request.method !== 'POST') {
+    return jsonAnswer(405, { error: 'POST only' })
+  }
+
+  if (!VERB_RE.test(verb)) {
+    return jsonAnswer(404, { error: 'no such verb' })
+  }
+
+  const body = await readCapped(request, verb === 'files.save' ? DOOR_MAX_SAVE_BODY : DOOR_MAX_BODY)
+
+  if (!body) {
+    return jsonAnswer(413, { error: 'too large' })
+  }
+
+  let input: unknown = null
+
+  if (body.byteLength > 0) {
+    try {
+      input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body))
+    } catch {
+      return jsonAnswer(400, { error: 'not JSON' })
+    }
+  }
+
+  try {
+    const answer = await callAddon({
+      method: 'POST',
+      path: ADDON_DOOR_PATH,
+      body: { plugin: identity.id, workspace: identity.workspace, draft: identity.draft, verb, input }
+    })
+
+    return jsonAnswer(200, answer)
+  } catch {
+    return jsonAnswer(502, { error: 'Joyfillia could not answer' })
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The proxy that leads nowhere
+// ---------------------------------------------------------------------------
+
+/** A loopback port the box holds and closes every connection on: a proxy that leads nowhere. */
+export function startDeadProxy(): Promise<{ port: number; close: () => void }> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer(socket => socket.destroy())
+
+    server.on('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address()
+
+      if (!address || typeof address === 'string') {
+        server.close()
+        reject(new Error('dead proxy has no port'))
+
+        return
+      }
+
+      server.unref()
+      resolve({ port: address.port, close: () => server.close() })
+    })
+  })
+}
+
+/** Everything goes to the dead proxy but the allowed hosts; loopback is not let past it either. */
+export function proxyConfigFor(port: number, hosts: readonly string[]) {
+  return {
+    mode: 'fixed_servers' as const,
+    proxyRules: `127.0.0.1:${port}`,
+    proxyBypassRules: ['<-loopback>', ...hosts].join(',')
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Attaching a guest and walling its session
+// ---------------------------------------------------------------------------
+
+interface SessionState {
+  identity: BoxIdentity
+  site: BoxSite
+  ready: Promise<void>
+  withinLimit: () => boolean
+}
+
+type Prefs = Record<string, unknown>
+
+/** What an embedding page may not choose for a plugin's guest. */
+export function overwriteGuestPreferences(webPreferences: Prefs, params: Prefs, partition: string, src: string): void {
+  for (const key of ['preload', 'preloadURL', 'session', 'additionalArguments', 'enableBlinkFeatures']) {
+    delete webPreferences[key]
+  }
+
+  Object.assign(webPreferences, {
+    partition,
+    sandbox: true,
+    contextIsolation: true,
+    nodeIntegration: false,
+    nodeIntegrationInSubFrames: false,
+    nodeIntegrationInWorker: false,
+    webSecurity: true,
+    allowRunningInsecureContent: false,
+    plugins: false,
+    experimentalFeatures: false,
+    webviewTag: false,
+    disableDialogs: true,
+    disablePopups: true,
+    navigateOnDragDrop: false,
+    enableWebSQL: false,
+    spellcheck: false,
+    javascript: true
+  })
+
+  for (const key of [
+    'preload',
+    'nodeintegration',
+    'nodeintegrationinsubframes',
+    'allowpopups',
+    'disablewebsecurity',
+    'webpreferences',
+    'plugins',
+    'blinkfeatures',
+    'httpreferrer',
+    'useragent'
+  ]) {
+    delete params[key]
+  }
+
+  params.partition = partition
+  params.src = src
+}
+
+export interface PluginBox {
+  /** The dead proxy's port, once it is up. */
+  ready: Promise<number>
+  stop: () => void
+}
+
+/** Starts the box. Called once, after the app is ready, by one marked line in main.ts. */
+export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
+  const now = options.now ?? Date.now
+  const states = new WeakMap<Session, SessionState>()
+  const proxy = startDeadProxy()
+  // Never an unhandled rejection: each box's `ready` reports it, and the box then opens nothing.
+  proxy.catch(() => undefined)
+
+  const sandboxOff = () =>
+    options.sandboxOff() || alreadyHasNoSandbox(process.argv, process.env) || app.commandLine.hasSwitch('no-sandbox')
+
+  const resolveFor =
+    (ses: Session): ResolveHost =>
+    host =>
+      ses.resolveHost(host)
+
+  function wallSession(ses: Session): void {
+    ses.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === GRANTED_PERMISSION))
+    ses.setPermissionCheckHandler((_contents, permission) => permission === GRANTED_PERMISSION)
+    ses.setDevicePermissionHandler(() => false)
+    ses.setDisplayMediaRequestHandler((_request, callback) => callback(null))
+    ses.setBluetoothPairingHandler((_details, callback) => callback({ confirmed: false }))
+    ses.on('select-hid-device', (event, _details, callback) => {
+      event.preventDefault()
+      callback()
+    })
+    ses.on('select-serial-port', (event, _ports, _contents, callback) => {
+      event.preventDefault()
+      callback('')
+    })
+    ses.on('select-usb-device', (event, _details, callback) => {
+      event.preventDefault()
+      callback()
+    })
+    ses.on('will-download', event => event.preventDefault())
+
+    ses.webRequest.onBeforeRequest((details, callback) => {
+      const current = states.get(ses)
+
+      if (!current) {
+        callback({ cancel: true })
+
+        return
+      }
+
+      current.ready
+        .then(() => wallAllows(details, current.identity, current.site.hosts, resolveFor(ses)))
+        .then(
+          allowed => callback({ cancel: !allowed }),
+          () => callback({ cancel: true })
+        )
+    })
+
+    // A redirect is a new request; it is judged here too, before it is followed.
+    ses.webRequest.onHeadersReceived((details, callback) => {
+      const location = redirectTarget(details)
+      const current = states.get(ses)
+
+      if (!location || !current) {
+        callback({ cancel: !current })
+
+        return
+      }
+
+      wallAllows({ url: location, resourceType: details.resourceType }, current.identity, current.site.hosts, resolveFor(ses)).then(
+        allowed => callback({ cancel: !allowed }),
+        () => callback({ cancel: true })
+      )
+    })
+
+    ses.protocol.handle(JOYFILLIA_PLUGIN_SCHEME, async (request: Request) => {
+      const current = states.get(ses)
+
+      if (!current) {
+        return refused(404)
+      }
+
+      try {
+        await current.ready
+      } catch {
+        return refused(503)
+      }
+
+      let url: URL
+
+      try {
+        url = new URL(request.url)
+      } catch {
+        return refused(404)
+      }
+
+      // The identity is the session's; a URL naming another plugin is refused, never served as it.
+      if (url.hostname !== current.identity.id) {
+        return refused(404)
+      }
+
+      if (url.pathname.startsWith(DOOR_PATH)) {
+        return answerDoor(
+          current.identity,
+          request,
+          url.pathname.slice(DOOR_PATH.length),
+          current.withinLimit,
+          options.callAddon
+        )
+      }
+
+      if (url.pathname.startsWith(KIT_PATH)) {
+        return refused(404, current.site.hosts)
+      }
+
+      if (request.method !== 'GET') {
+        return refused(405, current.site.hosts)
+      }
+
+      return serveListedFile(current.site, url.pathname)
+    })
+  }
+
+  function attach(event: { preventDefault: () => void }, webPreferences: Prefs, params: Prefs): void {
+    const asked = [webPreferences.partition, params.partition].filter(value => value !== undefined && value !== '')
+
+    const mentionsBox =
+      asked.some(value => typeof value === 'string' && value.includes('joyfillia-')) ||
+      (typeof params.src === 'string' && params.src.toLowerCase().startsWith(`${JOYFILLIA_PLUGIN_SCHEME}:`))
+
+    const identity = parseBoxPartition(webPreferences.partition)
+
+    if (!identity) {
+      // Not the box's: left to the engine. A guest that names the box's scheme or family is refused.
+      if (mentionsBox) {
+        event.preventDefault()
+      }
+
+      return
+    }
+
+    const partition = boxPartition(identity)
+    const src = boxStartUrl(identity.id)
+
+    if (asked.some(value => value !== partition) || params.src !== src || sandboxOff()) {
+      event.preventDefault()
+
+      return
+    }
+
+    const site = readBoxSite(options.dataFolder, identity)
+
+    if (!site) {
+      event.preventDefault()
+
+      return
+    }
+
+    const ses = electronSession.fromPartition(partition)
+    const recorded = identities.get(ses)
+
+    if (recorded && !sameIdentity(recorded, identity)) {
+      event.preventDefault()
+
+      return
+    }
+
+    overwriteGuestPreferences(webPreferences, params, partition, src)
+
+    const existing = states.get(ses)
+
+    if (existing) {
+      existing.site = site
+      existing.ready = proxy.then(({ port }) => ses.setProxy(proxyConfigFor(port, site.hosts)))
+      existing.ready.catch(() => undefined)
+
+      return
+    }
+
+    identities.set(ses, identity)
+    const ready = proxy.then(({ port }) => ses.setProxy(proxyConfigFor(port, site.hosts)))
+    ready.catch(() => undefined)
+    const state: SessionState = { identity, site, ready, withinLimit: createDoorLimit(now) }
+    states.set(ses, state)
+    wallSession(ses)
+  }
+
+  function hardenGuest(contents: WebContents): void {
+    const identity = identities.get(contents.session)
+
+    if (!identity) {
+      return
+    }
+
+    const ownPage = (url: string) => {
+      try {
+        const parsed = new URL(url)
+
+        return parsed.protocol === `${JOYFILLIA_PLUGIN_SCHEME}:` && parsed.hostname === identity.id
+      } catch {
+        return false
+      }
+    }
+
+    contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    contents.on('will-frame-navigate', details => {
+      if (!details.isMainFrame || !ownPage(details.url)) {
+        details.preventDefault()
+      }
+    })
+    contents.on('will-navigate', (event, url) => {
+      if (!ownPage(url)) {
+        event.preventDefault()
+      }
+    })
+    contents.on('will-redirect', (event, url) => {
+      if (!ownPage(url)) {
+        event.preventDefault()
+      }
+    })
+    contents.on('select-bluetooth-device', (event, _devices, callback) => {
+      event.preventDefault()
+      callback('')
+    })
+  }
+
+  const onContents = (_event: unknown, contents: WebContents) => {
+    contents.on('will-attach-webview', (event, webPreferences, params) =>
+      attach(event, webPreferences as Prefs, params as Prefs)
+    )
+
+    if (contents.getType() === 'webview') {
+      hardenGuest(contents)
+    }
+  }
+
+  app.on('web-contents-created', onContents)
+
+  return {
+    ready: proxy.then(({ port }) => port),
+    stop: () => {
+      app.off('web-contents-created', onContents)
+      void proxy.then(({ close }) => close(), () => undefined)
+    }
+  }
+}
+
+function redirectTarget(details: {
+  url: string
+  statusCode: number
+  responseHeaders?: Record<string, string[] | string>
+}): null | string {
+  if (details.statusCode < 300 || details.statusCode > 399) {
+    return null
+  }
+
+  const header = Object.entries(details.responseHeaders ?? {}).find(([name]) => name.toLowerCase() === 'location')
+  const value = Array.isArray(header?.[1]) ? header?.[1][0] : header?.[1]
+
+  if (!value) {
+    return null
+  }
+
+  try {
+    return new URL(value, details.url).href
+  } catch {
+    return 'invalid:'
+  }
+}
