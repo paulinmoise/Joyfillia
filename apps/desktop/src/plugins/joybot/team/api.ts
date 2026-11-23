@@ -85,6 +85,82 @@ export interface Merged {
   refused?: string
 }
 
+/** How far one worker's report is (brief 039): kept once it is done, then claimed, sent, or waiting. */
+export type ReportState = 'sending' | 'sent' | 'unreadable' | 'unsure' | 'waiting'
+
+export interface TeamReport {
+  boardId: string
+  position: number
+  agent: string
+  title: string
+  state: ReportState
+  /** The worker's switch: whether it reports to the Boss at all. */
+  reports: boolean
+  /** How many files changed in its copy. */
+  files: number
+  /** The fence line it was sent in, once claimed: how the conversation knows a message is this report. */
+  fence?: null | string
+}
+
+/** A team at work with its workers' reports, as the watcher sees it. Never a worker's words. */
+export interface TeamReports {
+  missionId: number
+  boss: string
+  bossSession: string
+  actsByItself: boolean
+  budgetReached: boolean
+  /** The claims by itself in the last hour, of at most `most`; when the next place is free. */
+  cap: { used: number; most: number; freeAt: null | string }
+  reports: TeamReport[]
+  /** Each worker's switch, done or not. Absent from an add-on before brief 039's last change. */
+  workers?: Array<{ position: number; reports: boolean }>
+}
+
+interface WireTeamReports {
+  mission_id: number
+  boss: string
+  boss_session: string
+  acts_by_itself: boolean
+  budget_reached: boolean
+  cap: { used: number; most: number; free_at: null | string }
+  workers?: Array<{ position: number; reports: boolean }>
+  reports: Array<{
+    board_id: string
+    position: number
+    agent: string
+    title: string
+    state: ReportState
+    reports: boolean
+    files: number
+    fence?: null | string
+  }>
+}
+
+export function toTeamReports(wire: WireTeamReports): TeamReports {
+  return {
+    missionId: wire.mission_id,
+    boss: wire.boss,
+    bossSession: wire.boss_session,
+    actsByItself: wire.acts_by_itself,
+    budgetReached: wire.budget_reached,
+    cap: { used: wire.cap.used, most: wire.cap.most, freeAt: wire.cap.free_at },
+    ...(wire.workers ? { workers: wire.workers } : {}),
+    reports: wire.reports.map(one => ({
+      boardId: one.board_id,
+      position: one.position,
+      agent: one.agent,
+      title: one.title,
+      state: one.state,
+      reports: one.reports,
+      files: one.files,
+      fence: one.fence ?? null
+    }))
+  }
+}
+
+/** Who sends a report: the Boss by itself, under the cap, or the Owner's click. */
+export type ReportBy = 'boss' | 'owner'
+
 /** A worker as the Owner left it in the dialog. */
 export interface StartWorker {
   agent: string
@@ -185,6 +261,8 @@ export const teamApi = {
     line?: string
     /** The team's own Budget, in dollars. Left out when it is the engine's own $2.00. */
     budget?: number
+    /** "<Boss> acts on reports by itself" (brief 039). Left out when it is the dialog's own default, on. */
+    actsByItself?: boolean
   }): Promise<{ missionId: number; team: null | Team }> {
     const wire = await call<{ mission: { id: number }; team: WireTeam }>('/teams', {
       method: 'POST',
@@ -195,7 +273,8 @@ export const teamApi = {
         sentence: asked.sentence,
         workers: asked.workers,
         ...(asked.line ? { line: asked.line } : {}),
-        ...(asked.budget !== undefined && asked.budget !== DEFAULT_MISSION_BUDGET ? { budget: asked.budget } : {})
+        ...(asked.budget !== undefined && asked.budget !== DEFAULT_MISSION_BUDGET ? { budget: asked.budget } : {}),
+        ...(asked.actsByItself !== undefined ? { acts_by_itself: asked.actsByItself } : {})
       }
     })
 
@@ -215,6 +294,40 @@ export const teamApi = {
   /** After a clash: the folder's version of those files is kept in that worker's own copy. The folder is not touched. */
   keepFolders(missionId: number, position: number, paths: string[]): Promise<{ kept: string[] }> {
     return call<{ kept: string[] }>(`/teams/${missionId}/keep-folders`, { method: 'POST', body: { position, paths } })
+  },
+
+  /** Every team at work with its workers' reports (brief 039). */
+  async reports(): Promise<TeamReports[]> {
+    const wire = await call<{ teams: WireTeamReports[] }>('/teams/reports')
+
+    return wire.teams.map(toTeamReports)
+  },
+
+  /** The one way a report is sent: claimed first, once. Rejects, with the add-on's reason, when it may not go now. */
+  async claim(missionId: number, boardId: string, by: ReportBy): Promise<string> {
+    const wire = await call<{ text: string }>(`/teams/${missionId}/reports/${encodeURIComponent(boardId)}/claim`, { method: 'POST', body: { by } })
+
+    return wire.text
+  },
+
+  /** The report was seen going out in the Boss's conversation. */
+  async sent(missionId: number, boardId: string): Promise<void> {
+    await call<unknown>(`/teams/${missionId}/reports/${encodeURIComponent(boardId)}/sent`, { method: 'POST' })
+  },
+
+  /** The report never reached the Boss's message box: it waits again. */
+  async back(missionId: number, boardId: string): Promise<void> {
+    await call<unknown>(`/teams/${missionId}/reports/${encodeURIComponent(boardId)}/back`, { method: 'POST' })
+  },
+
+  /** The Owner's switch on the Boss. */
+  async setActs(missionId: number, on: boolean): Promise<void> {
+    await call<unknown>(`/teams/${missionId}/acts`, { method: 'PUT', body: { on } })
+  },
+
+  /** The Owner's switch on one worker. */
+  async setReports(missionId: number, position: number, on: boolean): Promise<void> {
+    await call<unknown>(`/teams/${missionId}/workers/${position}/reports`, { method: 'PUT', body: { on } })
   },
 
   /** "Throw this away", after the Owner's "Yes, throw it away": that worker's copy is removed with its work. */

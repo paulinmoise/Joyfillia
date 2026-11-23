@@ -16,6 +16,9 @@ export interface ProposedWorker {
 export interface Proposal {
   job: string
   workers: ProposedWorker[]
+  /** The Workspace it is proposed in, as the Chief of Staff wrote it on a line `IN: <Workspace name>`
+   *  (`HOME_MISSION_BRIEFING` in teams.py, brief 040). Absent in a Session's own split. */
+  workspace?: string
 }
 
 /** As the add-on takes them (`MOST_WORKERS` in teams.py). */
@@ -40,9 +43,18 @@ function effortOf(said: string): Effort {
 /** The split in a reply, or null when it has none. */
 export function proposalIn(text: string): null | Proposal {
   let job: null | string = null
+  let workspace = ''
   const workers: ProposedWorker[] = []
 
   for (const line of text.split(/\r?\n/).map(plain)) {
+    const where = /^in\s*:\s*(.*)$/i.exec(line)
+
+    if (where) {
+      workspace = where[1].trim()
+
+      continue
+    }
+
     const whole = /^workers\s*:\s*(.*)$/i.exec(line)
 
     if (whole) {
@@ -65,7 +77,11 @@ export function proposalIn(text: string): null | Proposal {
     }
   }
 
-  return job !== null && workers.length > 0 ? { job, workers } : null
+  if (job === null || workers.length === 0) {
+    return null
+  }
+
+  return workspace ? { job, workers, workspace } : { job, workers }
 }
 
 /** The split in the conversation's last message, when that is a finished reply of the Agent. */

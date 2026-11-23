@@ -43,7 +43,8 @@ export const brain = {
     source: {
       conversation: 'from a conversation',
       notes: "from the Agent's notes",
-      owner: 'added here'
+      owner: 'added here',
+      folder: 'from a note changed outside Joyfillia'
     },
     youSaid: 'You said this',
     /** An Agent's word that the Owner said it. Not the same as the Owner's own hand. */

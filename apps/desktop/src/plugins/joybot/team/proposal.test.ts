@@ -66,3 +66,21 @@ describe('lastProposal', () => {
     expect(lastProposal([{ id: '9', role: 'assistant', parts }])?.proposal.workers).toEqual([{ agent: 'frank', job: 'Prices', effort: 'through' }])
   })
 })
+
+describe('the Workspace a team is proposed in (brief 040)', () => {
+  it('is read from an IN line after the split, as written', () => {
+    const fromHome = 'This is a job for a team.\nWORKERS: Research a bakery idea\nWORKER: frank | Find the numbers | hard\nIN: MenyaAI'
+
+    expect(proposalIn(fromHome)).toEqual({
+      job: 'Research a bakery idea',
+      workers: [{ agent: 'frank', job: 'Find the numbers', effort: 'hard' }],
+      workspace: 'MenyaAI'
+    })
+    expect(proposalIn('**IN:** Kigali Cakes\nWORKERS: Job\nWORKER: frank | Part')?.workspace).toBe('Kigali Cakes')
+  })
+
+  it('is absent when no IN line names one, so a split in a Session is as before', () => {
+    expect(proposalIn(SPLIT)?.workspace).toBeUndefined()
+    expect(proposalIn('WORKERS: Job\nWORKER: frank | Part\nIN:   ')?.workspace).toBeUndefined()
+  })
+})
