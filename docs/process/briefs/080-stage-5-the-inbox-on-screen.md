@@ -65,7 +65,14 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+Where it departs from the plan or the plan is silent (owner module and files unchanged):
+
+1. `books/` gets one new file, `books/inbox.ts`: the call for `/inbox` and a second, small one for `/inbox/notes/{id}/read` (the plan says "one call"; reading a note is the only way it leaves For your info), and `useInbox`, built on `useBooks.ts`'s existing refresh (its helper is exported, nothing else changes there).
+2. `/approvals` stays the address and renders `Inbox`; no second route. `Approvals.tsx` keeps its screen and its tests where they stand; `Inbox` reuses its `Detail` (Approve and Decline unchanged) and `OutcomeMark`, which become exports.
+3. A request in Needs you is answered from the full request `useApprovals` already has, matched by number, so the answer path is today's `useAnswers`.
+4. Needs you items that are not requests (a Budget, an Agent waiting, a Mission) send the Owner where Home answers them: Settings, the conversation, the Mission.
+5. The count on the list's row and the bar's button stays the number of waiting requests; showing the whole Needs you there needs `useInbox` in `Sidebar` and `Bar`, whose tests mock `useBooks` without it. Named as debt in the report.
+6. Renaming "Approvals" to "Inbox" in the list and the bar changes assertions of existing tests in `shell/Bar.test.tsx` and `shell/Sidebar.test.tsx`: asked of the orchestrator before it is done.
 
 ## Report
 
