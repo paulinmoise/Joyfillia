@@ -57,7 +57,22 @@ The engine's folders. The add-on. The data folder. Existing tests: add, do not c
 
 ## Approach
 
-(The worker writes this.)
+**Found.** The plugin draws no event lines itself: the engine's app does (`components/assistant-ui/thread/system-message.tsx`, fed by `gateway-event/status.ts`, which writes `review:<engine's text>`). The plugin has no place that words events today (`chat/thread.ts` words only "what it is doing now", from tool names). But there is one funnel every line of every Session passes (main chat and tiles): `toRuntimeMessage` in `apps/desktop/src/lib/chat-runtime.ts:436`, called from `app/chat/runtime-repository.ts:70`. It already branches by role (user / system / assistant).
+
+**The one place.** A new pure file `plugins/joybot/chat/words.ts`, exporting `inJoyfilliasWords(message)`, which the funnel calls once. It touches only what the app itself words:
+- `system` messages: the whole text (events, notes, slash output).
+- `assistant` `tool-call` parts: `toolName` and the `args`/`result` fields that are names shown as titles (skill name, tool name), not paths the app opens.
+- `user` messages and an Agent's `text` parts: never touched.
+
+**The rule.** (1) The self-improvement event becomes a plain sentence: label "Self-improvement review" becomes "Noted something it learned"; its detail keeps what was saved. (2) The engine's name in all its forms (`hermes-agent`, `hermes_agent`, `HermesAgent`, `Hermes Agent`, `Hermes`, any case; also `NousResearch` / `Nous Research`) becomes "Joyfillia", in one replacement. A file path is left as it is on disk, because the app opens it; a path that holds the name is the one case I ask about (question a).
+
+**The edit outside the plugin.** One import and one call in `lib/chat-runtime.ts`, marked `JOYBOT:` (the same pattern as `approval.tsx`). `status.ts` and `system-message.tsx` stay as they are: the funnel makes them unnecessary to touch.
+
+**Order.** (1) test: the Goal's event and others in `chat/words.test.ts`, red; (2) `words.ts`, green; (3) one test through `toRuntimeMessage` that a system message and a tool call come out clean and a user message and an Agent's reply holding the word do not change; (4) the marked call.
+
+**Two questions for you.** (a) Replacement word "Joyfillia" for the engine's name, and a path that holds the name left as it is (the screen would still show it in a path): yes, or hide the path's name too? (b) The label: "Noted something it learned" (no Agent's name, since the funnel does not know whose Session it is; adding the name is a later step through `useSpeaker`): ok?
+
+**The two questions of the brief.** Today: the one line stops naming the engine. Next change: any new event or tool title is worded in one file, with one test list to extend.
 
 ## Report
 
