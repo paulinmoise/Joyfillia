@@ -21,7 +21,12 @@ export const approvals = {
     /** The tag on a card about a folder's hidden history, whoever it came from. */
     history: 'Hidden history',
     /** The tag on a card of the wall around a team's worker: something changed outside its own copy. */
-    outsideCopy: 'Outside its copy'
+    outsideCopy: 'Outside its copy',
+    /** The four kinds of card of stage 5 (`KINDS` in joybot-engine/addon/joybot/actions.py). */
+    spend: 'Spending',
+    delete: 'Deleting files',
+    install: 'Installing',
+    login: 'Saved login'
   },
   ago: {
     now: 'just now',
@@ -47,6 +52,12 @@ export const approvals = {
     asksHistory: (agent: string) => `${agent} wants to change this folder's hidden history`,
     appeared: "Something appeared in this folder's hidden history",
     changedOutside: (agent: string) => `Something changed outside ${agent}'s copy while it worked`,
+    /** The heads of the four kinds of card of stage 5. Paying always asks: the second line says so. */
+    asksSpend: (agent: string) => `${agent} wants to pay for something`,
+    spendLine: 'Spending · cannot be switched off',
+    asksDelete: (agent: string) => `${agent} wants to delete files that cannot be brought back`,
+    asksInstall: (agent: string) => `${agent} wants to install something`,
+    asksLogin: (agent: string) => `${agent} wants to use a saved login for the first time`,
     to: 'To',
     place: 'What it would change',
     why: 'Why you are asked',

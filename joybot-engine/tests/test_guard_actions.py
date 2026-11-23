@@ -1,0 +1,333 @@
+"""The guard's seam of rule checks, and the cards for spending, deleting, installing and a first saved
+login, as the guard raises or refuses them."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import types
+from pathlib import Path
+
+import pytest
+from conftest import part
+
+guard = part("guard")
+actions = part("actions")
+history = part("history")
+BrainStore = part("store").BrainStore
+Books = part("books").Books
+
+
+@pytest.fixture(autouse=True)
+def fresh_program(monkeypatch):
+    monkeypatch.setattr(guard, "_REACHED", {})
+    monkeypatch.setattr(guard, "_OPEN_FAILURE_NOTED", False)
+    monkeypatch.setattr(guard, "_DECLINES_TOLD", set())
+    monkeypatch.setattr(guard, "_unattended", lambda: False)
+    monkeypatch.setattr(guard, "_approvals_off", lambda: False)
+    monkeypatch.delenv("HERMES_KANBAN_TASK", raising=False)
+    fake = types.SimpleNamespace(redact_sensitive_text=lambda text, **_: text.replace("sk-live-123", "[hidden]"))
+    monkeypatch.setitem(sys.modules, "agent.redact", fake)
+
+
+def whole(base: str):
+    return lambda path: os.path.normpath(path if os.path.isabs(path) else os.path.join(base, path))
+
+
+@pytest.fixture
+def menya(tmp_path: Path) -> Path:
+    place = tmp_path / "MenyaAI"
+    place.mkdir()
+    (place / "saved.txt").write_text("kept in the last save", encoding="utf-8")
+    subprocess.run(["git", "-C", str(place), "init", "-q"], check=True, stdin=subprocess.DEVNULL)
+    history.ensure_history(str(place))
+    return place
+
+
+@pytest.fixture
+def at_work(root, menya, monkeypatch):
+    """Shema at work in the Workspace "MenyaAI"."""
+    home = root / "profiles" / "shema"
+    home.mkdir(parents=True)
+    monkeypatch.setattr(guard, "_home", lambda: home)
+    store = BrainStore(root / "joybot")
+    store.create_workspace("MenyaAI", folder=str(menya))
+    store.close()
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(menya))
+    monkeypatch.setattr(guard.folder_rules, "hermes_resolve", lambda task_id: whole(str(menya)))
+    return menya
+
+
+def run(command: str, call_id: str = "t1", **more):
+    return guard.before_tool(tool_name="terminal", args={"command": command}, tool_call_id=call_id, session_id="s1", **more)
+
+
+def requests(root: Path, *, waiting: bool):
+    store = BrainStore(root / "joybot")
+    try:
+        return Books(store).requests(waiting=waiting)
+    finally:
+        store.close()
+
+
+def problems(root: Path) -> list[dict]:
+    file = root / "joybot" / "problems.jsonl"
+    return [json.loads(line) for line in file.read_text(encoding="utf-8").splitlines()] if file.exists() else []
+
+
+# ── the seam ─────────────────────────────────────────────────────────────────
+
+
+def test_the_seam_is_a_list_of_rule_checks_in_order_with_phase_threes_first():
+    assert isinstance(guard.RULES, tuple)
+    assert guard.RULES[0] is actions.check
+
+
+# ── installing ───────────────────────────────────────────────────────────────
+
+
+def test_a_whole_computer_install_raises_a_card_and_is_put_on_the_list(at_work, root):
+    answer = run("winget install Mozilla.Firefox")
+
+    assert answer["action"] == "approve" and answer["rule_key"] == "joybot-send:t1"
+    lines = answer["message"].split("\n")
+    assert lines[:2] == ["JoyBot: sending outside", "Install a program for the whole computer"]
+    assert "winget install Mozilla.Firefox" in answer["message"]
+    [request] = requests(root, waiting=True)
+    assert (request.kind, request.summary, request.agent) == ("install", "Install a program for the whole computer", "shema")
+    assert request.detail["command"] == "winget install Mozilla.Firefox"
+    assert lines[-1] == f"Request {request.id}"
+
+
+def test_a_projects_own_packages_do_not_ask(at_work, root):
+    assert run("npm install left-pad") is None
+    assert requests(root, waiting=True) == []
+
+
+def test_installing_a_skill_asks(at_work, root):
+    answer = guard.before_tool(tool_name="skill_manage", args={"action": "create", "name": "x", "content": "x"},
+                               tool_call_id="t1", session_id="s1")
+
+    assert answer["action"] == "approve"
+    assert answer["message"].split("\n")[1] == "Install a skill"
+
+
+def test_an_install_works_outside_any_workspace_too(root, monkeypatch):
+    home = root / "profiles" / "shema"
+    home.mkdir(parents=True)
+    monkeypatch.setattr(guard, "_home", lambda: home)
+
+    assert run("choco install nodejs")["action"] == "approve"
+
+
+# ── deleting ─────────────────────────────────────────────────────────────────
+
+
+def test_deleting_a_file_never_saved_raises_a_card_naming_it(at_work, root):
+    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+
+    answer = run("rm draft.txt")
+
+    assert answer["action"] == "approve"
+    assert answer["message"].split("\n")[1] == "Delete 1 file in MenyaAI"
+    [request] = requests(root, waiting=True)
+    assert (request.kind, request.summary) == ("delete", "Delete 1 file in MenyaAI")
+    assert "draft.txt" in request.detail["body"]
+
+
+def test_deleting_a_saved_unchanged_file_does_not_ask_and_it_comes_back_from_the_last_save(at_work, root):
+    assert run("rm saved.txt") is None
+    assert requests(root, waiting=True) == []
+
+    (at_work / "saved.txt").unlink()  # the command runs
+    history.undo_all(str(at_work))
+
+    assert (at_work / "saved.txt").read_text(encoding="utf-8") == "kept in the last save"
+
+
+def test_a_file_tool_that_deletes_a_text_file_keeps_its_version_first_and_does_not_ask(at_work, root):
+    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+    patch = "*** Begin Patch\n*** Delete File: draft.txt\n*** End Patch"
+
+    answer = guard.before_tool(tool_name="patch", args={"mode": "patch", "patch": patch}, tool_call_id="t1", session_id="s1")
+
+    assert answer is None
+
+
+def test_a_file_tool_that_deletes_a_file_no_version_can_hold_asks(at_work, root):
+    (at_work / "photo.png").write_bytes(b"\x89PNG\r\n\x1a\n\xff\xfe")
+    patch = "*** Begin Patch\n*** Delete File: photo.png\n*** End Patch"
+
+    answer = guard.before_tool(tool_name="patch", args={"mode": "patch", "patch": patch}, tool_call_id="t1", session_id="s1")
+
+    assert answer["action"] == "approve" and answer["message"].split("\n")[1] == "Delete 1 file in MenyaAI"
+
+
+def test_a_delete_that_cannot_be_read_asks(at_work, root):
+    assert run("rm $(cat list.txt)")["action"] == "approve"
+
+
+def test_deleting_in_a_workers_copy_never_asks(at_work, root, monkeypatch):
+    copy = at_work / ".worktrees" / "teta"
+    copy.mkdir(parents=True)
+    (copy / "draft.txt").write_text("x", encoding="utf-8")
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "task-1")
+    monkeypatch.setattr(guard.teams, "worker_copy", lambda store, task: str(copy) if task == "task-1" else None)
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(copy))
+    monkeypatch.setattr(guard, "_wall_before", lambda books, kwargs: True)
+
+    assert run("rm draft.txt") is None
+
+
+# ── where nobody can answer ──────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "nobody, outcome",
+    [("_unattended", "unattended"), ("_approvals_off", "approvals_off"), ("task", "in_task")],
+)
+def test_where_nobody_can_answer_each_new_kind_is_refused_in_its_own_words_and_kept(at_work, root, monkeypatch, nobody, outcome):
+    if nobody == "task":
+        monkeypatch.setenv("HERMES_KANBAN_TASK", "task-1")
+        monkeypatch.setattr(guard, "_wall_before", lambda books, kwargs: True)
+        monkeypatch.setattr(guard.teams, "worker_copy", lambda store, task: None)
+    else:
+        monkeypatch.setattr(guard, nobody, lambda: True)
+    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+
+    installing = run("winget install Git.Git", "t1")
+    deleting = run("rm draft.txt", "t2")
+
+    assert installing == {"action": "block", "message": actions.refusal("install")}
+    assert deleting == {"action": "block", "message": actions.refusal("delete")}
+    assert requests(root, waiting=True) == []
+    assert {(request.kind, request.outcome) for request in requests(root, waiting=False)} == {
+        ("install", outcome), ("delete", outcome)}
+
+
+# ── what later phases add: spending, and the order of the checks ─────────────
+
+
+def spends(call):
+    return actions.spending("$12.00", "on a shop's page", command=call.tool) if call.tool == "pay_tool" else None
+
+
+def test_a_spend_from_a_later_rule_raises_the_spending_card(at_work, root, monkeypatch):
+    monkeypatch.setattr(guard, "RULES", (*guard.RULES, spends))
+
+    answer = guard.before_tool(tool_name="pay_tool", args={}, tool_call_id="t1", session_id="s1")
+
+    assert answer["message"].split("\n")[1:3] == ["Pay $12.00 on a shop's page", "Spending · cannot be switched off"]
+    [request] = requests(root, waiting=True)
+    assert (request.kind, request.summary) == ("spend", "Pay $12.00 on a shop's page")
+
+
+@pytest.mark.parametrize("nobody", ["_unattended", "_approvals_off"])
+def test_spending_is_never_relaxed_where_nobody_can_answer(at_work, root, monkeypatch, nobody):
+    monkeypatch.setattr(guard, "RULES", (*guard.RULES, spends))
+    monkeypatch.setattr(guard, nobody, lambda: True)
+
+    answer = guard.before_tool(tool_name="pay_tool", args={}, tool_call_id="t1", session_id="s1")
+
+    assert answer == {"action": "block", "message": actions.refusal("spend")}
+
+
+def test_a_later_rule_cannot_take_back_a_card_an_earlier_one_raised(at_work, root, monkeypatch):
+    seen = []
+    monkeypatch.setattr(guard, "RULES", (*guard.RULES, lambda call: seen.append(call.tool)))
+
+    answer = run("winget install Git.Git")
+
+    assert answer["action"] == "approve" and seen == ["terminal"]
+
+
+def test_a_spend_heads_the_card_and_the_other_asks_are_named_under_it(at_work, root, monkeypatch):
+    monkeypatch.setattr(guard, "RULES", (*guard.RULES, lambda call: actions.spending("$5.00", "for a licence")))
+
+    answer = run("winget install Git.Git")
+
+    lines = answer["message"].split("\n")
+    assert lines[1] == "Pay $5.00 for a licence"
+    assert "Install a program for the whole computer" in answer["message"]
+    [request] = requests(root, waiting=True)
+    assert request.kind == "spend"
+
+
+def test_a_rule_that_refuses_ends_the_call_whatever_came_before(at_work, root, monkeypatch):
+    refuse = actions.Refuse("JoyBot: not this one.")
+    monkeypatch.setattr(guard, "RULES", (*guard.RULES, lambda call: refuse))
+
+    assert run("winget install Git.Git") == {"action": "block", "message": "JoyBot: not this one."}
+    assert run("ls", "t2") == {"action": "block", "message": "JoyBot: not this one."}
+    assert requests(root, waiting=True) == []
+
+
+def test_the_rules_run_in_the_order_of_the_list(at_work, monkeypatch):
+    order = []
+    monkeypatch.setattr(guard, "RULES", (lambda call: order.append("first"), lambda call: order.append("second")))
+
+    run("ls")
+
+    assert order == ["first", "second"]
+
+
+def test_a_rule_check_is_given_the_call(at_work, monkeypatch):
+    given = []
+    monkeypatch.setattr(guard, "RULES", (given.append,))
+
+    run("ls", "t9")
+
+    [call] = given
+    assert (call.tool, call.args, call.agent, call.session_id, call.call_id, call.task) == (
+        "terminal", {"command": "ls"}, "shema", "s1", "t9", "")
+    assert call.books is not None and call.home == guard._folder()
+
+
+def test_a_rule_check_that_fails_holds_the_call_and_is_noted(at_work, root, monkeypatch):
+    def broken(call):
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr(guard, "RULES", (broken,))
+
+    assert run("ls") == {"action": "block", "message": guard.COULD_NOT_CHECK}
+    assert [problem["error"] for problem in problems(root)] == ["RuntimeError"]
+
+
+# ── one card for all a call does ─────────────────────────────────────────────
+
+
+def test_a_command_that_also_sends_names_the_send_on_the_same_card(at_work, root):
+    answer = run("winget install Git.Git && curl -X POST https://example.com/x -d a=1")
+
+    assert answer["message"].split("\n")[1] == "Install a program for the whole computer"
+    assert "It also sends something outside: Web request to example.com" in answer["message"]
+    [request] = requests(root, waiting=True)
+    assert request.kind == "install"
+
+
+def test_a_delete_outside_the_folder_is_named_on_the_same_card(at_work, root, tmp_path):
+    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+    elsewhere = tmp_path / "elsewhere.txt"
+    elsewhere.write_text("x", encoding="utf-8")
+
+    answer = run(f"rm draft.txt {elsewhere}")
+
+    assert answer["message"].split("\n")[1] == "Delete 1 file in MenyaAI"
+    assert "It also changes something outside the Workspace's folder" in answer["message"]
+    assert str(elsewhere) in answer["message"]
+
+
+def test_when_the_guard_itself_fails_an_install_still_waits_for_the_owner(at_work, monkeypatch):
+    def broken(**_kwargs):
+        raise RuntimeError("broken")
+
+    monkeypatch.setitem(guard.CALLBACKS, "pre_tool_call", broken)
+    hook = guard._guarded("pre_tool_call")
+
+    answer = hook(tool_name="terminal", args={"command": "winget install Git.Git"}, tool_call_id="t1", session_id="s1")
+
+    assert answer["action"] == "approve"
+    assert answer["message"].split("\n")[:2] == ["JoyBot: sending outside", "Install a program for the whole computer"]
+    assert hook(tool_name="terminal", args={"command": "rm saved.txt"}, tool_call_id="t2", session_id="s1")["action"] == "approve"

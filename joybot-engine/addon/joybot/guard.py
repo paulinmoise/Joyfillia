@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from . import actions
 from .attach import ADDON_NAME, brain_root
 from .books import Books
 from . import folder as folder_rules
@@ -26,7 +27,8 @@ from . import versions as version_rules
 from . import worker_wall
 from .budget import Reached, pause_message, reached, read_budgets, start_of_day, tool_refusal
 from .mission_books import MissionBooks
-from .outside import CARD_MARK, UNCHECKED, UNREADABLE, Send, card_text, classify, detail, handoff, handoff_send, rule_key, summary
+from .actions import card_text, summary
+from .outside import CARD_MARK, UNCHECKED, UNREADABLE, Send, classify, detail, handoff, handoff_send, rule_key
 from .store import BrainStore, note_problem, utc_now
 
 _MARK = "_joybot_hooks_registered"
@@ -866,6 +868,39 @@ def session_call_done(tool_name: str, args: dict[str, Any], call_id: str, result
         _note("finish a call of the small server for a Session", error)
 
 
+# ── the rule checks (phase 3's seam) ─────────────────────────────────────────
+
+RULES: tuple[actions.Rule, ...] = (
+    actions.check,  # spending, deleting, installing (stage 5, phase 3)
+)
+"""The rule checks run before every tool call, in this order, one line each. A check is given the
+call (`actions.Call`) and answers None, a card to raise (`actions.Ask`) or words that refuse the call
+(`actions.Refuse`). The first refusal ends the call. Cards only add up, so no check takes back
+another's; a spend heads the card (`actions.joined`)."""
+
+
+def _rule_checks(kwargs: dict[str, Any], agent: str, books: Books | None) -> actions.Ask | actions.Refuse | None:
+    """What the rule checks say of this call. A check that fails holds the call, and is noted."""
+    args = kwargs.get("args")
+    call = actions.Call(
+        tool=str(kwargs.get("tool_name") or ""), args=args if isinstance(args, Mapping) else {}, agent=agent,
+        session_id=str(kwargs.get("session_id") or ""), task=_task(),
+        call_id=str(kwargs.get("tool_call_id") or "").strip(), books=books, home=_folder(), hook=dict(kwargs),
+    )
+    asks: list[actions.Ask] = []
+    for rule in RULES:
+        try:
+            found = rule(call)
+        except Exception as error:
+            _note("check a rule", error)
+            return actions.Refuse(COULD_NOT_CHECK)
+        if isinstance(found, actions.Refuse):
+            return found
+        if isinstance(found, actions.Ask):
+            asks.append(found)
+    return actions.joined(asks)
+
+
 def _before_tool(**kwargs: Any) -> dict | None:
     """Before every tool call.
 
@@ -919,6 +954,12 @@ def _before_tool(**kwargs: Any) -> dict | None:
                 kind="folder", to=held.path, subject="", body=body,
                 command=str(typed or "") if typed is not None else str(tool_name), headline=held.headline(),
             )
+        asked = _rule_checks(kwargs, agent, books)
+        if isinstance(asked, actions.Refuse):
+            return {"action": "block", "message": asked.message}
+        if asked is not None:
+            # One card for all the call does: what was asked heads it, a send or a change outside is named under it.
+            send = actions.as_send(asked, also=send)
         if send is None:
             # Not a send. It may still hand work to Claude Code or Codex with file tools only:
             # that needs no Approval, but only two such programs may run at once.
@@ -944,7 +985,9 @@ def _before_tool(**kwargs: Any) -> dict | None:
             else (APPROVALS_OFF, "approvals_off") if _approvals_off()
             else None
         )
-        if refusal and held is not None:
+        if refusal and asked is not None:
+            refusal = (actions.refusal(asked.kind), refusal[1])
+        elif refusal and held is not None:
             refusal = (held.refusal(), refusal[1])
         number = None
         if call_id and books is not None:
@@ -1231,6 +1274,9 @@ def _tool_fallback(**kwargs: Any) -> dict | None:
     if found:
         return {"action": "block", "message": tool_refusal(found)}
     send = classify(kwargs.get("tool_name"), kwargs.get("args"))
+    asked = actions.at_a_glance(kwargs.get("tool_name"), kwargs.get("args"))
+    if asked is not None:
+        send = actions.as_send(asked, also=send)
     if send is None:
         return None
     return {"action": "approve", "message": card_text(send, _redactor()), "rule_key": rule_key(uuid4().hex)}
