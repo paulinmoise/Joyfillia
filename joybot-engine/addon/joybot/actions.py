@@ -327,8 +327,24 @@ def _tripwire(text: str) -> tuple[bool, bool]:
         "git" in tokens and "clean" in tokens) or ("rsync" in tokens and any(t.startswith("--del") for t in tokens)) or (
         "robocopy" in tokens and bool(tokens & {"mir", "purge"}))
     installs = bool(tokens & INSTALL_WORDS) or (bool(tokens & _MANAGERS) and bool(tokens & {"install", "add"})) or any(
-        token.endswith(_PACKAGES) for token in tokens) or (bool(tokens & _FETCH_WORDS) and bool(tokens & _SCRIPT_RUNNERS))
+        token.endswith(_PACKAGES) for token in tokens) or (
+        bool(tokens & _FETCH_WORDS) and bool(tokens & _SCRIPT_RUNNERS) and _from_the_web(text))
     return deletes, installs
+
+
+def _from_the_web(text: str) -> bool:
+    """Whether a text fetches from somewhere other than this computer: a fetch command that names a place
+    elsewhere, or none it can be told from, or a fetch word anywhere but as a command's program
+    (`DownloadString`, a fetch inside a script handed to a shell)."""
+    found = len(_FETCHES.findall(text))
+    local = 0
+    for piece in _lex(text) if found else []:
+        command = _through(piece.words) or _UNSEEN
+        if command.words and folder_rules._program(command.words[0]) in _FETCH_WORDS:
+            if _fetches_the_web(command.words):
+                return True
+            local += 1
+    return found > local
 
 
 _KEYWORDS = frozenset({
@@ -339,8 +355,229 @@ _KEYWORDS = frozenset({
 })
 """First words that open a block, run a string, or run in the current shell: never a simple command."""
 _NOT_SIMPLE_TEXT = re.compile(r"\$|`|<<|<\(|>\(|@['\"(]|%[A-Za-z_]\w*%")
-_SIMPLE_JOINS = frozenset({"", ";", "\n", "&&", "||", "|"})
+_SIMPLE_JOINS = frozenset({"", ";", "\n", "&&", "||", "|", "&"})
 _TILDE_KNOWN = re.compile(r"^~([\\/]|$)")
+
+
+# ── text that is written or printed, not run ─────────────────────────────────
+# A page or a file's text an Agent writes is not read as commands (ledger, 23 November 2026): the body of
+# a here-document and the quoted words handed to a program that only writes or prints them. Text handed
+# to a shell, an interpreter, `eval`, a pipe, or a substitution that is run, is read.
+
+PRINTERS = frozenset({"cat", "tee", "echo", "printf", "write-output", "write-host", "set-content", "add-content",
+                      "out-file"})
+"""The programs that only write or print the text they are handed."""
+_FREE_BEFORE = frozenset({"", ";", "\n", "&&", "||", "&"})
+_HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]*)'|\"([^\"\n]*)\"|\\?([A-Za-z0-9_.\-]+))")
+_RUNS_INSIDE = re.compile(r"\$\(|`")
+
+
+_HEAD = 400
+"""How far into a command its program and git's verb are looked for: the rest is never sliced again."""
+_PIPES_ON = re.compile(r"(?<!\|)\|(?!\|)|[<>]\(")
+
+
+@dataclass
+class _Frame:
+    """Where the scanner is: a command context (`root`, `subst` for `$(`, `tick` for a backtick, `group`
+    for `(`), or a quote (`dq`, `sq`). A command context keeps the command it is in."""
+
+    kind: str
+    start: int = 0               # where its current command starts
+    before: str = ""             # what stood before that command
+    spans: list[tuple[int, int]] = field(default_factory=list)  # quoted text of that command, maskable
+    runs: bool = False           # that command holds a substitution that is run, a group, `>(` or `<(`
+    opened: int = 0              # where a quote or a substitution opened
+
+
+@dataclass
+class _Marker:
+    """A here-document's marker, waiting for the end of its line."""
+
+    match: re.Match
+    frame: _Frame
+    enclosing: _Frame | None     # inside a substitution: the command context around it
+    piped: bool = False          # its command already ran a group, a substitution or `>(` when it was met
+
+
+_HEAD_WORDS = 8
+
+
+def _head(text: str, start: int, end: int) -> list[str]:
+    """The first words (at most `_HEAD_WORDS`) of the command written from `start` to `end`, past
+    `NAME=value`."""
+    words = text[start:min(end, start + _HEAD)].split(None, _HEAD_WORDS)
+    return [word for word in words[:_HEAD_WORDS] if not _assignment(word)]
+
+
+def _program_of(words: list[str]) -> str:
+    return folder_rules._program(words[0]) if words and words[0][:1] not in "'\"" else ""
+
+
+def _takes_text(text: str, frame: _Frame | None, at: int) -> bool:
+    """Whether a substitution opened at `at` in the command of `frame` gives text to a printer or to git's
+    message (`git commit -m "$(cat <<'EOF' … EOF)"`), not a command, a value git runs, or a name."""
+    if frame is None or frame.kind != "root" or frame.runs:
+        return False
+    words = [word for word in _head(text, frame.start, at) if word not in ('"', "'")]
+    program = _program_of(words)
+    if not words:
+        return False
+    if program in PRINTERS:
+        return True
+    if program != "git":
+        return False
+    verbs = [word for word in words[1:] if not word.startswith("-")]
+    return verbs[:1] in (["commit"], ["tag"]) and not any(
+        word in ("-c", "--config-env") or word.startswith("--config-env=") for word in words[:words.index(verbs[0])])
+
+
+def _written(text: str) -> list[tuple[int, int]]:
+    """The places of the text that are only written or printed, in one pass: each here-document's marker
+    and body handed to a program of `PRINTERS` whose output is not run, and the quoted words of such a
+    program's command at the top of the line. Quotes, `$(…)` inside double quotes and backticks are
+    followed, so that text which runs is never taken for text."""
+    regions: list[tuple[int, int]] = []
+    stack = [_Frame("root")]
+    pending: list[_Marker] = []
+    line_piped = False  # the line of the markers waiting pipes the output on, or runs a group or `>(`
+    index, length = 0, len(text)
+
+    def command_ends(frame: _Frame, after: str) -> None:
+        if (frame.kind == "root" and frame.spans and frame.before in _FREE_BEFORE and not frame.runs
+                and after not in ("|", "|&") and _program_of(_head(text, frame.start, index)) in PRINTERS):
+            regions.extend(frame.spans)
+        frame.spans, frame.runs = [], False
+
+    while index < length:
+        frame, ch = stack[-1], text[index]
+        if frame.kind == "sq":
+            if ch == "'":
+                stack.pop()
+                stack[-1].spans.append((frame.opened + 1, index))
+            index += 1
+            continue
+        if frame.kind == "dq":
+            if ch == "\\":
+                index += 2
+            elif ch == '"':
+                stack.pop()
+                if not frame.runs:
+                    stack[-1].spans.append((frame.opened + 1, index))
+                index += 1
+            elif text.startswith("$(", index) or ch == "`":
+                frame.runs = True
+                outer = stack[-2]
+                outer.runs = outer.runs or not _takes_text(text, outer, frame.opened)
+                step = 2 if ch == "$" else 1
+                stack.append(_Frame("subst" if ch == "$" else "tick", start=index + step, opened=frame.opened))
+                index += step
+            else:
+                index += 1
+            continue
+        # A command context.
+        if ch == "\\":
+            index += 2
+        elif ch in "'\"":
+            stack.append(_Frame("sq" if ch == "'" else "dq", opened=index))
+            index += 1
+        elif ch == "@" and text[index + 1:index + 2] in ("'", '"') and text[index + 2:index + 3] in ("\n", "\r"):
+            end = text.find("\n" + text[index + 1] + "@", index)  # a PowerShell here-string
+            end = length if end < 0 else end
+            if text[index + 1] == "'" or not _RUNS_INSIDE.search(text, index, end):
+                frame.spans.append((index + 2, end))
+            else:
+                frame.runs = True
+            index = end + 3
+        elif text.startswith("<<", index) and not text.startswith("<<<", index) and text[index - 1:index] != "<" and (
+                marker := _HEREDOC.match(text, index)):
+            enclosing = next((outer for outer in reversed(stack[:-1]) if outer.kind not in ("dq", "sq")), None)
+            pending.append(_Marker(marker, frame, enclosing, piped=frame.runs))
+            index = marker.end()
+        elif text.startswith("$(", index) or (ch == "`" and frame.kind != "tick"):
+            frame.runs = frame.runs or not _takes_text(text, frame, index)
+            step = 2 if ch == "$" else 1
+            stack.append(_Frame("subst" if ch == "$" else "tick", start=index + step, opened=index))
+            index += step
+        elif ch == "(" or text.startswith((">(", "<("), index):
+            frame.runs = True
+            line_piped = line_piped or bool(pending)
+            index += 1 if ch == "(" else 2
+            stack.append(_Frame("group", start=index, opened=index))
+        elif (ch == ")" and frame.kind in ("subst", "group")) or (ch == "`" and frame.kind == "tick"):
+            stack.pop()
+            index += 1
+        elif ch == "\n" and pending:
+            index = _bodies(text, index, pending, regions, piped=line_piped)
+            pending, line_piped = [], False
+        elif ch in ";\n&|":
+            doubled = ch in "&|" and text[index + 1:index + 2] == ch
+            joint = ch * 2 if doubled else ch
+            if joint == "|":
+                line_piped = line_piped or bool(pending)
+            command_ends(frame, joint)
+            index += 2 if doubled else 1
+            frame.start, frame.before = index, joint
+        else:
+            index += 1
+    del stack[1:]  # an unclosed quote or substitution: nothing in it was taken for text
+    command_ends(stack[0], "")
+    return regions
+
+
+def _bodies(text: str, line_end: int, pending: list[_Marker], regions: list[tuple[int, int]], *, piped: bool) -> int:
+    """Read the bodies of the here-documents whose markers stand on the line ending at `line_end`, in
+    order; where scanning goes on: the end of the last body's end line. A body and its marker are text
+    (added to `regions`) only when the line holds that one marker, the program it is handed to is a
+    printer, nothing on its line pipes the output on, the body runs nothing (`$(…)` or a backtick in a
+    body whose end word is not quoted), and, inside a substitution, that substitution gives text
+    (`_takes_text`) and nothing after the body pipes it on."""
+    at = line_end + 1
+    for waiting in pending:
+        match = waiting.match
+        dash, word = match.group(1), next(group for group in match.groups()[1:] if group is not None)
+        quoted = match.group(4) is None or "\\" in match.group(0)
+        body, body_end, resume = at, len(text), len(text)
+        while at < len(text):
+            stop = text.find("\n", at)
+            stop = len(text) if stop < 0 else stop
+            line = text[at:stop]
+            if (line.lstrip("\t") if dash else line) == word:
+                body_end, resume = at, stop
+                at = stop + 1
+                break
+            at = stop + 1
+        frame = waiting.frame
+        text_only = (
+            len(pending) == 1 and not waiting.piped and not piped
+            and _program_of(_head(text, frame.start, match.start())) in PRINTERS
+            and (quoted or not _RUNS_INSIDE.search(text, body, body_end))
+        )
+        if frame.kind in ("subst", "tick"):
+            after = text.find("\n", resume + 1)
+            text_only = text_only and _takes_text(text, waiting.enclosing, frame.opened) and not _PIPES_ON.search(
+                text, resume, len(text) if after < 0 else after)
+        elif frame.kind != "root":
+            text_only = False
+        if text_only:
+            regions += [(match.start(), match.end()), (body, resume)]
+        if resume == len(text):
+            return resume
+    return resume
+
+
+def _as_commands(text: str) -> str:
+    """The command line with what is only written or printed taken out (`_written`)."""
+    regions = sorted(_written(text))
+    if not regions:
+        return text
+    kept, at = [], 0
+    for start, end in regions:
+        if start >= at:
+            kept.append(text[at:start])
+            at = end
+    kept.append(text[at:])
+    return "".join(kept)
 
 
 def _unquoted(text: str) -> str:
@@ -411,8 +648,11 @@ def _simple(text: str, depth: int = 0) -> bool:
     return True
 
 
+_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+
 def _assignment(word: str) -> bool:
-    return bool(re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", word))
+    return bool(_ASSIGNMENT.match(word))
 
 
 def _untold(text: str) -> str:
@@ -454,15 +694,31 @@ _SCRIPT_SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish", "pwsh", 
 _INTERPRETERS = re.compile(r"^(python[\d.]*|py|node|nodejs|perl|ruby|php|deno|bun)$")
 
 
+def _local_only(words: Iterable[str]) -> bool:
+    """Whether the places named among the words are all on this computer (`localhost`, `127.0.0.1`...),
+    and there is at least one. A word that may be a site elsewhere (`example.com`, `x.sh`) is not."""
+    hosts = [sends._host(word) for word in words
+             if "://" in word or sends._HOSTLIKE.match(word) or word.startswith(("127.", "[::1]"))]
+    return bool(hosts) and all(host in sends._LOCAL_HOSTS or host.startswith("127.") for host in hosts)
+
+
+def _fetches_the_web(words: list[str]) -> bool:
+    """Whether a command is a fetch from somewhere other than this computer."""
+    return bool(words) and folder_rules._program(words[0]) in _FETCH_WORDS and not _local_only(words[1:])
+
+
 def _runs_from_the_web(text: str) -> bool:
     """Whether a command line fetches something from the web and runs a script in the same line: piped
     into a shell, an expression runner or an interpreter reading its script from what it is fed, run
     from a substitution (`sh -c "$(curl …)"`, `bash <(curl …)`), or downloaded and then run by a shell."""
     if not _FETCHES.search(text):
         return False
+    if not _from_the_web(text):
+        return False
+    commands = _commands(text)
     if _RUNS_TEXT.search(text):
         return True
-    for command in _commands(text):
+    for command in commands:
         words = command.words
         if not words:
             continue
@@ -608,6 +864,7 @@ def installs(tool: object, args: object, *, base: str | None = None) -> str | No
         return None
     if len(text) > MOST_READ:
         return "computer"  # not read at all (`check` asks with TOO_LONG first)
+    text = _as_commands(text)
     if not _simple(text):
         # Not all of it is understood: an install named anywhere in it asks.
         return "computer" if _tripwire(text)[1] else None
@@ -670,7 +927,7 @@ def _fetch_handed_on(text: str) -> bool:
             json_printer = bool(re.match(r"^python[\d.]*$|^py$", program)) and "json.tool" in command.words
             if program not in _READERS and not json_printer:
                 return True
-        fetched = program in _FETCH_WORDS or (piece.before == "|" and fetched)
+        fetched = _fetches_the_web(command.words) or (piece.before == "|" and fetched)
     return False
 
 
@@ -947,7 +1204,7 @@ _HARMLESS = frozenset({
     "echo", "printf", "write-host", "write-output", "grep", "egrep", "fgrep", "rg", "findstr", "select-string", "sls",
     "man", "help", "get-help", "which", "where", "type", "get-command", "gcm", "ls", "dir", "cat", "gc", "get-content",
     "less", "more", "head", "tail", "git", "jq", "sort", "wc", "test", "[",
-})
+}) | PRINTERS
 """Programs known not to run the words they are given: a delete word among them is only a word."""
 
 
@@ -1097,11 +1354,12 @@ def deleted(tool: object, args: object, *, base: str | None, resolve: Callable[[
     text = _command(readable)
     if len(text) > MOST_READ:
         return Deleted(paths=[], unknown=[_untold(text[:400])])  # not read at all
-    if not _simple(text):
-        # Not all of it is understood: a delete named anywhere in it asks, without guessing which files.
-        return Deleted(paths=[], unknown=[_untold(text)] if _tripwire(text)[0] else [])
+    read = _as_commands(text)
+    if not _simple(read):
+        # Not all of it is understood: a delete named where a command stands asks, without guessing which files.
+        return Deleted(paths=[], unknown=[_untold(text)] if _tripwire(read)[0] else [])
     reading = _Reading(here=here)
-    _read_line(text, reading)
+    _read_line(read, reading)
     return Deleted(paths=reading.paths, unknown=reading.unknown)
 
 

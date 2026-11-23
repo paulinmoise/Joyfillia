@@ -542,3 +542,76 @@ def test_net_finding_1_a_delete_not_read_whole_asks_when_the_work_starts_outside
 
     assert answer is not None and answer["action"] == "approve"
     assert answer["message"].split("\n")[1].startswith("Delete files")
+
+
+# ── the net: ordinary commands get no card (re-check 2's 50, rebuilt from its description; brief 085) ──
+
+
+_PAGE = """<!doctype html>
+<html><body>
+<h1>Menú del día</h1>
+<p>Add your name and go explore. <del>Old price</del></p>
+<p>Install with brew, scoop, gem, snap or apt; or rm the old one and del the rest.</p>
+</body></html>"""
+
+_ORDINARY = [
+    "mkdir -p src/components",
+    "touch notes.md",
+    "ls -la",
+    "cat saved.txt",
+    'echo "hello" > hello.txt',
+    "cp saved.txt copy.txt",
+    "mv copy.txt moved.txt",
+    "sed -i 's/kept/held/' saved.txt",
+    'grep -rn "kept" .',
+    "rg TODO",
+    'find . -name "*.txt"',
+    'find . -name "*.py" | xargs wc -l',
+    "head -20 saved.txt",
+    "tail -n 50 app.log",
+    "tree -L 2",
+    "git init",
+    "git add -A",
+    'git commit -m "Add the first page"',
+    "git status",
+    "git diff",
+    "git log --oneline -5",
+    "node --version",
+    "python3 --version",
+    "npm --version",
+    "npm run build",
+    "npm test",
+    "npm start",
+    "node build.js",
+    "python3 -m http.server 8000",
+    "curl -I https://example.com",
+    "curl -s https://example.com | head -20",
+    "curl -s https://api.github.com/repos/x/y | grep stargazers",
+    "curl -s https://api.github.com/repos/x/y | jq .stargazers_count",
+    "curl -s https://api.github.com/repos/x/y | python3 -m json.tool",
+    "chmod +x run.sh",
+    'for f in *.txt; do echo "$f"; done',
+    'echo "Built on $(date)" >> build.log',
+    "kill $(lsof -t -i:8000)",
+    "cat > index.html <<'EOF'\n" + _PAGE + "\nEOF",
+    "cat <<EOF > README.md\n# Menya\nRun npm install to add the packages, then go build.\nTo start over: rm -rf node_modules\nEOF",
+    "Get-ChildItem -Recurse -Filter *.md",
+    'Set-Content -Path notes.md -Value "Remove the old del tag"',
+    "Copy-Item saved.txt backup.txt",
+    'python3 -m http.server 8000 & sleep 1; curl -s -o /dev/null -w "%{http_code}" http://localhost:8000',
+    "git commit -m \"$(cat <<'EOF'\nAdd npm scripts and remove the old del step\nEOF\n)\"",
+    "ls | sort | uniq -c",
+    "wc -l *.txt",
+    "du -sh .",
+    "ps aux | grep node",
+    "npm install left-pad",
+    'echo "Install it with: brew install menya, $USER"',
+    'node -e "console.log(process.version)"',
+]
+
+
+def test_net_none_of_the_ordinary_commands_asks(at_work, root):
+    asked = [command[:60] for command in _ORDINARY if run(command) is not None]
+
+    assert asked == []
+    assert len(_ORDINARY) >= 50
