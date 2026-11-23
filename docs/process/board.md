@@ -114,6 +114,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 099 | [A vendor program switched off for everyone (stage 7, phase 13)](briefs/099-stage-7-a-vendor-program-switched-off.md) | Sonnet 5.5, high | cloud | thr_seipum4vnr | running | the checks in the brief, run again; a security review by Opus medium | | |
 | 100 | [The add-on inside the package (stage 7, phase 7b)](briefs/100-stage-7-the-add-on-inside-the-package.md) | Opus 5.5, high | local | thr_pdbzcdwjt2 | running | the checks in the brief, run again; a security review by Sonnet high | | |
 | 101 | [Review of 047: the box a plugin runs in](briefs/101-review-of-047.md) | Sonnet 5.5, high | cloud | thr_ew5bxf4buz | verified | the verdict is read; each finding is tried here | 24 November 2026: pass with should-fix; read, sent to 047 | |
+| 102 | [Review of 080 and 079: the Inbox and Free on screen](briefs/102-review-of-080-and-079.md) | Sonnet 5.5, high | cloud | (starting) | running | the verdict is read; each finding is tried here | | |
 
 ## Scheduled jobs
 
