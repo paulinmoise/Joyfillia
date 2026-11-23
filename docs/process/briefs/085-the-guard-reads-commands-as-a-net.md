@@ -65,7 +65,12 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as corrected by the ruling, owner `actions.py`; only where it is silent or must give way:
+
+1. **The wall makes a never-saved text file one that can be brought back.** The plan's own rule (a delete asks only when the file cannot be brought back, asked of `history.py` and `versions.py`) then gives no card for a plain `rm` of a text file the wall kept, as a file tool's delete already does. The card stays for a file no version holds (not text, over `MOST_BYTES`, past the budget) and for every form not read whole. The guard tests that used a text file to raise the card use a file no version holds; listed in the Report with the ruling. The real-app proof "deleting a file never saved raises a card" is done with such a file.
+2. **Which files the wall keeps:** `git status` through `history.py` (changed, new, and ignored files, not ignored folders such as `node_modules`); with no history, or one `history.py` refuses, every text file of the folder. Never `.git` or `.worktrees`. Budget: `MOST_FILES_LOOKED` files and `MOST_CPU_SECONDS` of the process's CPU time; an early end is noted (`BudgetEnded`).
+3. **Not read at all:** over 32 KB the guard does not hand the command to `folder.outside` or the settings rule either (they would read it); the card asks. `folder._command_words` is quadratic in one word's length (stage 4, not my file): `actions.py` gets its own linear reader (`_lex`) and stops calling it. `folder.outside` itself still costs about 9 s on a 32 KB single word, as on `main`: named in the Report, not fixed here.
+4. A background `&` is a plain join; a fetch of `localhost`/`127.0.0.1` is not the web; a word the reader cannot tell asks wherever the work runs, except in a worker's copy.
 
 ## Report
 
