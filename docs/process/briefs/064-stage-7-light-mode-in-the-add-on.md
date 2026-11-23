@@ -85,7 +85,7 @@ Commit `7b63fb2ea9` on branch `room/064-stage-7-light-mode-in-the-add-on-bui-3n9
 - **Check:** `test_attach.py`: 97 passed (58 before; 39 new tests fail on old `attach.py`, pass on new). Covers: light on gives 2, off gives the memory's number, a hand-set number is kept (on, off, automatic), 8 GB or less is on by itself, junk values are ignored, no empty section is left behind, reading never writes, only the first Agent's folder is written.
 - **Whole add-on suite:** mine 14 failed, 2544 passed, 43 skipped. `origin/main` 14 failed, 2496 passed, 43 skipped (48 fewer tests). Both lists are git and clash tests in `test_team_api.py`, `test_team_hold.py` and `test_history_copies.py`. They differ between runs on both branches (rerun alone: mine 6 and 7 failed, main 9). So they are flaky on Linux, not mine. I changed no file they use.
 - **Engine untouched:** `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` printed nothing.
-- **VERSION:** 66 to 67.
+- **VERSION:** 68 (`origin/main` was 67 at the merge; the orchestrator renumbers).
 - **Not done:** no door, no screen (6b). No Windows-only test was needed. Memory is judged by `psutil` total; the real 8 GB reading on Windows is for 6b's real-app check.
 - **Surprising:** nothing. The setup command in the brief gives the interpreter only through `$__HERMES_TEST_PYTHON` inside `run-in-hermes-env`, and `sys.executable` is the bare python. I used the venv one under `/tmp/hh/installs/.../venv/bin/python`.
 
