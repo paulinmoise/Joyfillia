@@ -107,6 +107,18 @@ Code commit `94f67b24a7` on `room/099-stage-7-a-vendor-program-switched-of-4vnr`
 
 **Debt:** none taken. **Surprising:** none.
 
+
+**Send back 1 (after review 107).** Merged `origin/main` (VERSION stays 76: main's 75 plus one). Each item test-first and seen failing; 82 tests in `test_online_notices.py` now.
+1. **A turn on the plan asks `plan.off`:** `guard._plan_run` stops with the notice's sentence (not counted as a run); with a newer notice that does not name Codex the turn runs. `/plans`: `new_agents` is `key` while Codex is off, and `codex.notice` / `claude.notice` carry the sentence only when a notice holds it (so the existing exact-keys test is unchanged). Where there are no books at all (store would not open) `_plan_run` still returns None as before: existing tests (`test_plan_board_task`) fix that, and nothing else can be asked then either.
+   **Every reader of "is this program usable":** `guard._plan_run` (turn on the plan, new), `guard._switched_off` (hand-off to a program, via `plan.off`), `__init__._handoff_briefing` (via `plan.off`), `plugin_api` `/plans` (`plan.off`, `off_by_notice`), `PUT /plans/{p}/off` (409 on switch-on), `_plan_usable` (`plan.off`; used by setting an Agent to the plan and new Agents). Searched `off_key`, `CODEX`, `CLAUDE`, `on_plan`, `to_plan`, `looked`, `NEW_AGENTS_KEY`: the rest only read or write how an Agent is set up, not whether to use the program; the only `off_key` left is the Owner's own write.
+2. **Race test:** another reader keeps serial 2 between this reader's check and write; serial 1 does not overwrite it. Removing the check fails it.
+3. **Way out:** `POST /online/notices/read?again=true` (the Owner's button; a minute apart at most): a trusted answer replaces the unreadable value; a service with no notice (`null`) removes only a value that cannot be read, never a readable one, and the start/daily reads never remove anything. The sentence says to press "Read the notice again" in Settings. Note: `null` is not signed (the contract's answer for "none"), so someone on the connection could forge it at the press, but only after something has already damaged the kept value; the damage is then what the press undoes. The button itself is the app's (not built).
+4. **Unknown names:** left out for that name only, in a trusted notice and in the kept value; a list that is not a list of text, longer than 16, or any other field is still refused whole. **This reverses the first Done-when line for names:** a notice naming only an unknown program now applies and switches nothing off (and so lifts an older hold); the old "unknown program changes nothing" tests became "left out for that name only".
+5. **Briefing test:** reverting `__init__.py` to the Owner's switch fails it.
+6. **Read at start:** `BrainProvider.initialize` starts a daemon thread (own store connection, never raising, helpers and a failed store skipped) calling `online.refresh_notices(start=True)`, so the one-hour and one-day limits decide how often. Tests: called once with `start=True`; a raising read does not reach the session; a helper does not read.
+
+Done when: `test_online_notices.py test_plan.py test_guard.py test_guard_notes.py test_provider.py`: `286 passed`. Whole add-on suite: `17 failed, 3696 passed, 74 skipped`; main's was `17 failed, 3614 passed`; the failing names differ only in the git-clash tests that flip run to run (re-run alone: 1, 2, 1 of 3 failing). Engine check prints nothing. Mutations seen failing: race check removed, briefing reverted, guard check removed.
+
 ## Verification
 
 (The orchestrator writes this.)
