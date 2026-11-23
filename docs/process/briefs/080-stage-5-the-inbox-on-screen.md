@@ -87,7 +87,7 @@ Where it departs from the plan or the plan is silent (owner module and files unc
 
 **Interface for later phases.** `InboxItem` (`id`, `kind`, `line`, `at`, `agentId`, `ref`, `link`, `read`, `outcome`, `note`) mirrors `inbox.py`'s `Item`; sections come only from the add-on. A new card kind (phase 15) adds its kind to `InboxKind`, its soft line in `text.kinds` and its detail branch in `Inbox.tsx`. `useInbox(waitingAgents)` is shared by the list and the page (one query). `Detail` and `OutcomeMark` are exports of `Approvals.tsx`.
 
-**Outside the plan's file list (accepted or small):** `i18n/index.ts`, `books/useBooks.ts` (one `export`), `ui/components/icons.tsx` (`IconInbox`). The reminder's "Open Approvals" button (`i18n/en/approvals.ts`) still says Approvals: left, not in scope.
+**Outside the plan's file list (accepted or small):** `i18n/index.ts`, `books/useBooks.ts` (one `export`), `ui/components/icons.tsx` (`IconInbox`). The reminder's button now reads "Open the Inbox" (`i18n/en/approvals.ts`, the orchestrator's yes, 24 November 2026); no test line changed, none names it; `books` tests 65 passed, typecheck clean.
 
 **Checks run, 23 Nov 2026** (from `apps/desktop`, tools active, after the last code change):
 - `pnpm exec vitest run --project ui src/plugins/joybot`: `Test Files 92 passed (92)`, `Tests 1258 passed (1258)`
