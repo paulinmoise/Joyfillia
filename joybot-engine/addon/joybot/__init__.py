@@ -17,7 +17,7 @@ from typing import Any
 
 from agent.memory_provider import MemoryProvider
 
-from . import attach, handoff, library, missions, notes, online, plan, recall, roadmap, teams
+from . import attach, handoff, library, missions, notes, online, plan, plugin_door, recall, roadmap, teams
 from .access import CHIEF_OF_STAFF, home_for, scope_for, target_for, writable_for
 from .attach import ADDON_NAME, brain_root
 from .books import Books
@@ -249,7 +249,10 @@ class BrainProvider(MemoryProvider):
     # ── the Agent's tools ────────────────────────────────────────────────────
 
     def get_tool_schemas(self) -> list[dict[str, Any]]:
-        return [recall.REMEMBER_TOOL, recall.SEARCH_TOOL, missions.PLAN_TOOL, roadmap.ROADMAP_TOOL]
+        return [
+            recall.REMEMBER_TOOL, recall.SEARCH_TOOL, missions.PLAN_TOOL, roadmap.ROADMAP_TOOL,
+            plugin_door.LIST_TOOL_SCHEMA, plugin_door.USE_TOOL_SCHEMA,  # stage 6, phase 4
+        ]
 
     def handle_tool_call(self, tool_name: str, args: dict[str, Any], **kwargs: Any) -> str:
         args = args if isinstance(args, dict) else {}
@@ -262,10 +265,21 @@ class BrainProvider(MemoryProvider):
                 return self._plan(args)
             if tool_name == "roadmap":
                 return self._roadmap(args)
+            if tool_name in (plugin_door.LIST_TOOL, plugin_door.USE_TOOL):
+                return self._plugins(tool_name, args)
             return _refusal(f"The Brain has no tool called {tool_name}.")
         except Exception as error:
             self._problem(tool_name, error)
             return _refusal(_UNREACHABLE)
+
+    def _plugins(self, tool_name: str, args: dict[str, Any]) -> str:
+        """Stage 6, phase 4: `plugin_door.py` owns both tools; whatever a plugin wrote comes back inside its frame."""
+        store = self._opened()
+        if store is None or self._folder is None:
+            return _refusal(_UNREACHABLE)
+        if tool_name == plugin_door.LIST_TOOL:
+            return plugin_door.listed(store, self._folder)
+        return plugin_door.use(store, self._folder, args, agent=self._agent)
 
     def _remember(self, args: dict[str, Any]) -> str:
         if self._helper:

@@ -23,6 +23,7 @@ from . import handoff as handoff_rules
 from . import history_watch
 from . import low as low_rules
 from . import plan as plan_rules
+from . import plugin_door
 from . import session_copies
 from . import teams
 from . import versions as version_rules
@@ -699,6 +700,7 @@ READERS = frozenset({
     "read_window_below", "desktop_preview", "drive_preview", "focus_pane", "show_tip", "gui_tour",
     "react_to_message", "setup_beat", "feishu_doc_read", "feishu_drive_list_comments",
     "feishu_drive_list_comment_replies", "brain_search", "brain_remember", "mission_plan",
+    plugin_door.LIST_TOOL,  # what it returns of a plugin's words is framed as the plugin's data
 })
 
 
@@ -1063,6 +1065,9 @@ def _before_tool(**kwargs: Any) -> dict | None:
         if blocked is not None:
             return blocked
         tool_name = kwargs.get("tool_name")
+        if tool_name == plugin_door.USE_TOOL:
+            # Stage 6, phase 4: `plugin_door.judge` owns the rule, read only included; the guard acts on it.
+            return _plugin_use(agent, kwargs, books)
         if tool_name not in READERS and _reads_only(agent, books):
             return {"action": "block", "message": READS_ONLY}
         if tool_name in low_rules.SHUT_TOOLS and _shut_at_low():
@@ -1144,6 +1149,48 @@ def _before_tool(**kwargs: Any) -> dict | None:
         return {"action": "block", "message": refusal[0]}
     return {
         "action": "approve", "message": card_text(send, redact, number), "rule_key": rule_key(call_id or uuid4().hex),
+    }
+
+
+def _plugin_use(agent: str, kwargs: dict[str, Any], books: Books | None) -> dict | None:
+    """An Agent's action of a plugin, as `plugin_door.judge` says: go; refused in its words; or the Owner's card, put
+    on the Approvals list as a send is. An ask where nobody would answer is refused and kept on the list, decided.
+    Whether the Agent reads only, not known, is taken as yes: the judge then lets through only what changes nothing."""
+    if books is None:
+        return {"action": "block", "message": COULD_NOT_CHECK}
+    try:
+        reads_only = books.setting(reads_only_key(agent)) == "1"
+    except Exception as error:
+        _note("read the Agent's settings", error)
+        reads_only = True
+    unwatched = "in_task" if _task() else "unattended" if _unattended() else "approvals_off" if _approvals_off() else None
+    verdict = plugin_door.judge(books.store, _folder(), kwargs.get("args"), agent=agent, reads_only=reads_only, unwatched=unwatched)
+    if verdict.go == plugin_door.GO:
+        return None
+    if verdict.go != plugin_door.ASK and not verdict.outcome:
+        return {"action": "block", "message": verdict.words or plugin_door.COULD_NOT_JUDGE}
+    redact = _redactor()
+    call_id = str(kwargs.get("tool_call_id") or "").strip()
+    session_id = str(kwargs.get("session_id") or "")
+    number = None
+    if call_id:
+        send = verdict.send()
+        try:
+            number = books.open_request(
+                call_id=call_id, agent=agent, session_id=session_id, tool=plugin_door.USE_TOOL, kind=send.kind,
+                summary=summary(send, redact), detail=detail(send, redact),
+            ).id
+            if verdict.outcome:
+                books.close_request(call_id, verdict.outcome, session_id=session_id or None)
+            else:
+                _ASKED.add((session_id, call_id))
+        except Exception as error:
+            _note("record a request", error)
+    if verdict.go != plugin_door.ASK:
+        return {"action": "block", "message": verdict.words}
+    return {
+        "action": "approve", "message": plugin_door.card(verdict, redact, number),
+        "rule_key": rule_key(call_id or uuid4().hex),
     }
 
 
@@ -1457,6 +1504,9 @@ def _turn_fallback(**_kwargs: Any) -> dict | None:
 def _tool_fallback(**kwargs: Any) -> dict | None:
     """When `before_tool` itself failed: a reached Budget still refuses, and a send still waits for
     the Owner. It is asked about in the conversation only: nothing could be put on the list."""
+    if kwargs.get("tool_name") == plugin_door.USE_TOOL:
+        # A plugin's action that could not be judged is never made (stage 6, phase 4).
+        return {"action": "block", "message": plugin_door.COULD_NOT_JUDGE}
     kwargs = _as_typed(kwargs)
     held = _launcher_held(kwargs)
     if held is not None:
