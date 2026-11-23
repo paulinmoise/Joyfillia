@@ -156,6 +156,7 @@ Each fix was test-first. I saw each new test fail: by running it before the code
 - ruff check with the hook's config (`ruff.pre-commit.toml`) on the add-on and its tests: `All checks passed!`. The commit hook passed too.
 - vitest joybot: `Test Files 128 passed (128)`, `Tests 1543 passed (1543)`. Typecheck: exit 0 (`NODE_OPTIONS=--max-old-space-size=5500`). `pnpm run lint`: exit 0, `0 errors, 382 warnings`, none in my files. Send back 1 touched no TS.
 - The engine check against `v0.23.1` printed nothing.
+- Whole add-on suite on the merged tree: 16 failed, all in `test_folder_history`, `test_history_copies`, `test_history_online`, `test_plan_board_path`, `test_plugin_shelf`, `test_team_api` and `test_team_hold` (Windows paths, junctions, git copies). Those seven files on `origin/main` `6e5d040a9e` and on the branch, same run: `18 failed, 833 passed, 9 skipped` each. The 8 stable failures are the same on both sides; the others are git-copy tests that change from run to run on both. None is in credits.
 - Not run on Windows: the Low door test and the real app.
 
 ## Verification
