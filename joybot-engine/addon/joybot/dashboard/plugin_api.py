@@ -1964,6 +1964,60 @@ def online_state() -> dict:
     return _part("online").state()
 
 
+# ── Stage 7, phase 3c: Get Pro and the Pro code (brief 097) ──────────────────
+# `licence.py` owns what a Pro token means, `signing.py` its signature, `online.py` the calls. These doors
+# answer with the add-on's own sentences; never the token, the code or this computer's id.
+
+_PRO_ACTIVATE_FIELDS = frozenset({"code", "move"})
+
+
+def _licence(store: Any) -> Any:
+    return _part("licence").Licence(_part("books").Books(store))
+
+
+def _pro_screen(store: Any) -> dict:
+    online = _part("online")
+    return {**_licence(store).pro_state(), "buy_url": online.page("pro"), "test_service": online.state()["test_service"]}
+
+
+@router.get("/licence/pro")
+def licence_pro(why: str | None = Query(None, max_length=300, description="The sentence of the limit that was met.")) -> dict:
+    """Pro on this computer for Get Pro: Pro or not, the plan, until when, the sentence why not, the
+    address where Pro is bought (the service's own page, opened in the browser; None when it is off),
+    and the title when a limit was met (`why`, one of the add-on's own sentences)."""
+    with _store() as store:
+        return {**_pro_screen(store), "title": _part("licence").title_for(why)}
+
+
+@router.post("/licence/pro/activate")
+def licence_pro_activate(payload: dict = Body(...)) -> dict:
+    """A Pro code typed by the Owner, and `move` once they said yes to moving Pro here."""
+    if (not isinstance(payload, dict) or not set(payload) <= _PRO_ACTIVATE_FIELDS
+            or not isinstance(payload.get("code"), str) or not isinstance(payload.get("move", False), bool)):
+        raise HTTPException(status_code=422, detail="A Pro code, and whether to move Pro here, are all this takes.")
+    with _store() as store:
+        answer = _licence(store).activate(payload["code"], move=payload.get("move", False))
+        return {**answer, "pro": _pro_screen(store)} if answer["ok"] else answer
+
+
+@router.post("/licence/pro/renew")
+def licence_pro_renew() -> dict:
+    """Renews this computer's Pro token when it is due (the plugin asks at start and every few hours)."""
+    with _store() as store:
+        _licence(store).renew()
+        return _pro_screen(store)
+
+
+@router.post("/licence/pro/remove")
+def licence_pro_remove(payload: dict | None = Body(None)) -> dict:
+    """Takes Pro off this computer, and only this one: another computer is removed from Your account."""
+    if payload:
+        raise HTTPException(status_code=422, detail="Only this computer can be removed here.")
+    with _store() as store:
+        answer = _licence(store).remove()
+        return {**answer, "pro": _pro_screen(store)} if answer["ok"] else answer
+
+
 # ── stage 6, phase 2: the shelf of plugins (brief 048) ──────────────────────
 
 _FIRST_SET = _ADDON_DIR / "first_set"
