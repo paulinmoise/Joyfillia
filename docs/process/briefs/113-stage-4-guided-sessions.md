@@ -64,7 +64,13 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's approach holds: `library.py` already reads `instruction` as written (never stripped or changed) and the screen is `chat/GuidedSession.tsx`. Where the plan is silent:
+
+- `library/api.ts` gains `guidedOf(item)`: the guided parts of an item (`name`, `line`, `steps`, `instruction`) only when the kind is `guided`, there are steps and the instruction is non-empty words; anything else is null and nothing guided is shown (fail closed). The screen takes only what `guidedOf` gives.
+- `chat/GuidedSession.tsx` owns the waiting guided start: `startGuided(item, agentId, folder)` keeps the item for that folder and Agent, then calls `startSession` (Free's limit: its sentence is returned, and nothing is kept). `NewSession` asks `useGuided(draft)` and draws `GuidedSession` in its place. "Start" sends `instruction` through `host.composer.submit` unchanged; "Change it first" puts it in the box with `setDraft` and the Session is ordinary; both forget the item. The instruction is a React text node in a `pre-wrap` box, never HTML.
+- `shell/QuickActions.tsx` gains a `useGuidedActions` hook beside `usePromptActions`: the shelf's guided items as "Do" rows for the Workspace the list shows.
+- A new test `joybot-engine/tests/test_library_guided.py` holds the owner's half: the instruction comes off the shelf byte for byte (spaces, line breaks, non-Latin letters).
+- **Departure (waits for a yes):** "Start a Session with it" on the Library screen calls `startSession` directly in `screens/Library.tsx` (phase 7's file, not named in this phase). Opening JF-16 from the Library needs that one call to become `startGuided` for a guided item. I build everything else first and stop before touching that file.
 
 ## Report
 
