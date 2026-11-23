@@ -74,7 +74,16 @@ Interface for 3c, 13, 14a: `signing.check(store, purpose, text, *, keys=None, no
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+- **Commits:** `18c8954fb3` (signing.py, its tests, the store's step, VERSION 67); `bfd79295ed` (send-back 1: short test ids; a sturdier forgery).
+- **Today's problem:** solved. `signing.check(store, purpose, text, *, keys=None, home=None, now=None)` returns `Signed(purpose, key, serial, ends, body)` or raises `Refused` (`.reason`: keys, env, form, purpose, key, signature, ended, serial; one sentence, never the thing or a key).
+- **The next change:** easier. 3c, 13 and 14a call `check()` with `PRO`, `NOTICE` or `STORE`; the format and `JOYFILLIA_PUBLIC_KEYS` are in the module's docstring; `signing.sign()` and `public_key_text()` let the stand-in (phase 1) and tests make signed things in the one format. Phase 1 must sign with `sign()`'s format, and phase 2's `backend-env.ts` must hand `JOYFILLIA_PUBLIC_KEYS` as written; the orchestrator holds both to it.
+- **Check, `test_signing.py`:** `47 passed in 1.18s`, 40 runs in a row. Cases: every one-byte edit of the line refused, a payload edited and encoded again refused; a Pro token as a notice refused; an old serial after a newer one refused (kept in the store, across reopening, per purpose, not raised by a refused thing); an expired one refused; the next key passes once shipped, not before, and the old one is refused once retired; unreadable keys, one key under two purposes, keys named in `.env` refuse everything. Removing any one guard fails at least one test (7 guards tried).
+- **Whole suite, Linux:** branch `15 failed, 2542 passed, 43 skipped`; `origin/main` (c503f54e76) `19 failed, 2491 passed, 43 skipped`. All 15 are git clash/history and path tests; the two that failed only on the branch fail on main too when re-run (4 to 6 of 7 each run, both trees). None is mine.
+- **Engine untouched:** `git diff --stat v0.23.1 -- agent gateway ...` printed nothing.
+- **Send-back 1:** the 300,000-character parameter became a test id longer than Windows allows; now ids are short names, same values. A flake found then: the "forged" signature replaced its last two characters with `AA`, unchanged about 1 time in 32; now one middle character is always changed, and the test asks for `signature` exactly.
+- **Not done:** nothing needs Windows beyond the orchestrator's run of `test_signing.py`. No TypeScript in this phase.
+- **Debt:** until `online.py` lands, `signing.py` makes the `.env` refusal itself (both the launch and the active data folder). Owner: phase 2; then `signing.py` takes the handed values from `online.py`.
+- **Surprising:** the engine loads more than the data folder's `.env` into the environment (`.op.env`, external secret sources, a project `.env` next to the install, `hermes_cli/env_loader.py:652-720`). Any of them could set `JOYFILLIA_PUBLIC_KEYS`; only `.env` is refused, as the design says. For phase 2 and the security review. The skills `tdd` and `agent-skills:security-and-hardening` were not in this session's list; worked test-first without them.
 
 ## Verification
 
