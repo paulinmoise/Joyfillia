@@ -12,6 +12,10 @@ No model reads the Brain, so a copy is found by its words alone:
 
 `plan` and `line` are pure, over a list of Memories. `run` is one night against the store; `last_night`,
 `waiting` and `answer` are what the Owner's doors use.
+
+`run` and `answer` are the only places the tidy-up changes Memories, and each ends by writing the notes
+of the Workspaces it touched (`notes`), so no caller has to remember it. A note that cannot be written
+never undoes or stops the change: it is noted in the Brain's problem log.
 """
 
 from __future__ import annotations
@@ -25,7 +29,8 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 
-from .store import BrainStore, Memory, Workspace, utc_now
+from . import notes
+from .store import BrainStore, Memory, Workspace, note_problem, utc_now
 
 _WORD = re.compile(r"[^\W_]+")
 
@@ -163,25 +168,34 @@ def _about(kind: str, copies: Sequence[Memory]) -> str:
     return hashlib.sha256(" ".join(words(copies[0].text)).encode("utf-8")).hexdigest()
 
 
+_THROUGH_NOTES = object()
+
+
 def run(
-    store: BrainStore, *, night: str | None = None, write_notes: Callable[[Workspace], object] | None = None
+    store: BrainStore,
+    *,
+    night: str | None = None,
+    write_notes: Callable[[Workspace], object] | None | object = _THROUGH_NOTES,
 ) -> Night:
     """One night's tidy-up. A second run the same night finds nothing more and changes nothing.
 
-    `night` is the local date it counts for (today when None). `write_notes` writes one Workspace's
-    notes again (phase 1's writer, or a wrapper of it); None writes none.
+    `night` is the local date it counts for (today when None). Every Workspace's notes are written
+    again through `notes.refresh`; `write_notes` puts another writer of one Workspace in its place,
+    and None writes none.
     """
+    writer = (lambda workspace: notes.refresh(store, workspace.id)) if write_notes is _THROUGH_NOTES else write_notes
     night = date.fromisoformat(night).isoformat() if night else date.today().isoformat()
     found = plan(store.every_memory())
     merged = sum(store.delete_copies(merge.keep, merge.drop) for merge in found.merges)
     proposed = _keep_proposals(store, found)
     failed = []
-    if write_notes is not None:
+    if callable(writer):
         for workspace in store.workspaces():
             try:
-                write_notes(workspace)
-            except Exception:  # one Workspace's folder must not stop the others or undo the night
+                writer(workspace)
+            except Exception as error:  # one Workspace's folder must not stop the others or undo the night
                 failed.append(workspace.id)
+                note_problem(store.folder, agent="", operation="notes", error=error)
     return replace(_write_night(store, night, merged, proposed), notes_failed=tuple(failed))
 
 
@@ -280,3 +294,6 @@ def answer(store: BrainStore, proposal_id: int, given: str) -> None:
             "UPDATE tidy_proposals SET answer = ?, answered_at = ? WHERE id = ?", (given, utc_now(), proposal_id)
         )
     )
+    if given in ("merge", "move"):
+        # Never raises: the answer stands whatever happens to a note, and a failure is noted.
+        notes.after_change(store, *(m.workspace_id for m in memories))
