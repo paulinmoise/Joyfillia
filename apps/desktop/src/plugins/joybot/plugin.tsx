@@ -10,9 +10,9 @@ import { COMPOSER_AREAS, type HermesPlugin, host, type RouteContribution, ROUTES
 import { bindBrainApi, call } from './brain/api'
 import { AsksFirst } from './chat/AsksFirst'
 import { AiAccounts } from './screens/AiAccounts'
-import { Approvals } from './screens/Approvals'
 import { Brain } from './screens/Brain'
 import { Home } from './screens/Home'
+import { Inbox } from './screens/Inbox'
 import { Mission } from './screens/Mission'
 import { Roadmap } from './screens/Roadmap'
 import { Settings } from './screens/Settings'
@@ -22,6 +22,7 @@ import { BossStrip } from './team/BossStrip'
 
 const HOME = '/home'
 const BRAIN = '/brain'
+/** The Inbox. Its address is still Approvals', which it replaced. */
 const APPROVALS = '/approvals'
 /** Not `/settings`: that is Hermes's own settings page, which stays where it is. */
 const SETTINGS = '/joybot-settings'
@@ -63,7 +64,7 @@ const plugin: HermesPlugin = {
         id: 'approvals',
         area: ROUTES_AREA,
         data: { path: APPROVALS } satisfies RouteContribution,
-        render: () => <Approvals />
+        render: () => <Inbox />
       },
       {
         id: 'joybot-settings',
