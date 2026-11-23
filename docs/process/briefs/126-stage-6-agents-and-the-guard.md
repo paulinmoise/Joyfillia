@@ -66,7 +66,14 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase is kept: `plugin_door.judge` owns the judging, `guard.py` only calls it, the tools are in `__init__.py`, the test is `test_plugin_guard.py`. Where the plan is silent, or the code made me choose:
+
+1. **Which Workspace.** `plugin_use` takes `plugin`, `action`, `input` and an optional `workspace` (its name), resolved by `access.target_for` as `brain_remember` is: a Workspace the Agent is a Member of, its oldest one when none is named; none (Company memory) is refused.
+2. **The card shows the whole input.** Besides the plan's 4,000 for a plugin that reaches outside, an "Asks first" of any plugin whose input is over 4,000 characters as JSON is refused, so no card is ever cut (the Approvals list keeps 4,000).
+3. **The card's first line** is the send card's mark (`outside.CARD_MARK`): the app answers and limits to yes/no only cards with one of its two marks (`hermes.tsx:350`, `approval.tsx:291`), files outside this phase. Debt: a mark of its own for a plugin's action.
+4. **Fail closed twice.** When the guard's hook fails, its fallback refuses `plugin_use`; the tool's handler judges again (not allowed, unknown, a wrong input, paused) before anything is put on the list. A choice that is not exactly `allowed` or `asks_first`, a read-only setting that cannot be read, a store or manifest that cannot be read: refused.
+5. **"Told" shared in one process.** The dashboard loads the add-on under its own package name, so `plugin_door._TOLD` is kept on `sys` (as `guard.STARTED_AT` is), where both copies find it. A process the box never told (a Task's own) stays paused, so its `plugin_use` is refused.
+6. **One existing test must change, not changed:** `test_mission_tool.py:65` asserts the Agent's tools are exactly four; the plan adds `plugins_list` and `plugin_use`. Asked in the report.
 
 ## Report
 
