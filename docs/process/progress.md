@@ -4,23 +4,26 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
-The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026. [The board](board.md) has every job; this is the short form, as of the evening of 23 November.
+The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026. [The board](board.md) has every job; this is the short form, as of the night of 23 to 24 November.
 
-- **On `main` today:** the designs and plans of stages 4 to 8 (corrected after their second readings), the drawings JF-13 to JF-30, 041 (the engine's name never shows in a Session), 044 (the tidy-up's rules), 046 (the first Library). `VERSION` is 67.
-- **Joined and tested on Windows, not yet on `main`** (the checkout `D:\VIBE CODING\jf-verify`, branch `verify/wave-1`; ledger, 23 November): 045 (saved prompts), 056 (the website), 057 (the Inbox's record), 058 (the guard's new kinds), 059 (the guard around notes and skills), 060 (the contract and stand-in), 061 (signatures), 062 (Free's limits), 063 (the key check), 064 (light mode), 065 (the update settings). Their own tests pass there; the whole add-on suite runs from `%TEMP%\jf-msgs\run-suite.ps1` and writes `%TEMP%\jf-msgs\verify-suite.txt`. 058 and 063 were blocked by their reviews, fixed, and are being re-checked (threads thr_nf8ygvmfgj, thr_7btye7jn5n). 059, 060, 061, 065 passed with fixes, which are in.
-- **Sent back, at work:** 031 (a filter name with `=`, `--no-textconv`; thr_rzpf8cpcad), 039 (fixed after review 076; needs the full suite and the real app), 040 (review 077's four; thr_kfu6hijcbr), 048 (the shelf: an update never loosens an action; thr_fyxn3cccxv), 043 (the notes: waits for 059 on `main`, then takes the folder's name from `folder.py`).
-- **Building:** 047 (stage 6's box), 074 (stage 7's release identity). 073 ("Ask for a review") reported, not yet verified. 033 waits for 031.
-- **Not run by anyone yet:** every "on the real app" check of today's jobs. One user of the real app at a time; Approvals counted as 0 before any gateway stop.
+- **On `main` today (`63c9cfa6da0`, `VERSION` 75):** everything of the evening of 23 November, and the wave of 24 November: 031 (Agents on a key run at Low), 043 (notes from the store), 048 (the shelf of plugins), 073 ("Ask for a review"), 074 (the release identity and its install stamp), 078 (the add-on's one client), 079 (Free on screen), 080 (the Inbox on screen), 081 (the Library's shelf and adding), 088 (one signed format). Checked joined, on Windows, in `D:\VIBE CODING\jf-verify` (branch `verify/wave-3`): add-on 3,790 pass, 0 fail; screens 1,317 pass; platform tests at the baseline.
+- **Blocked three times, design changed (ledger, 23 November), rebuilt by a new thread:** the key check (063, now 084: finds accidents; re-check 2 running, thr_ergdp6g8yk) and the guard's new kinds (058, now 085: a net, with kept versions as the wall; sent back 1 after review 093).
+- **Sent back, at work:** 047 (the box, review 101). 039 and 040 are fixed and pushed, not yet joined or merged.
+- **Building (wave of 24 November):** 094 (reading back a note), 095 (the Library's screen), 096 (the tidy-up writes notes), 097 (Get Pro), 098 (Sign in), 099 (a vendor program switched off), 100 (the add-on inside the package).
+- **Not run by anyone yet:** every "on the real app" check of these jobs, and the add-on on `main` is not installed in the running app. One user of the real app at a time; Approvals counted as 0 before any gateway stop.
 
 ## Next
 
-- Read the suite's result; merge the wave to `main` in this order: 056, 057, 062, 064, 045, 059, 061, 060, 065, then 058 and 063 when their re-checks pass. `VERSION` 68. Then tell 043 to take 059 in.
-- 031: read its send back 3, run `test:desktop:platforms` against the baseline, merge, then 033 (full suite, a board Task on the plan on the real app). Install the add-on only after Approvals is 0.
-- The real-app round, one job at a time: 041, 045, 039, 040, 058, 059, 073.
-- The next wave, once the guard's seam (058) is on `main`: stage 5 phases 4 and 6, then 1 (needs 031), 2, 12a, 12b; stage 4 phases 3, 5b, 6, 4a; stage 6 phases 3, 5b, 10, 11 after 047 and 048; stage 7 phases 2, 3b, 5, 7b, 8, 13.
+- Read 084's re-check 2 and 085's and 047's fixes; join each in `jf-verify` on a new branch from `main`, run its tests and the fast loop, merge. Then 039, 040, 033.
+- After 085 is on `main`: stage 5 phases 4 and 6 (they rebase on its seam), then 12b. After 031 is installed: stage 5 phase 1 (measuring), then 2, 7, 8, 9.
+- After 084: stage 7 phases 5, 10, 14. After 047: stage 6 phases 3, 4, 5. After 100: 7c waits for the Owner's yes to test certificates.
+- A review of 080 (the Inbox on screen) and of each job of the wave, by another model, as its brief says.
+- The real-app round, one job at a time, Approvals 0 first: install VERSION 75; 031 on a key, 041, 045, 039, 040, 059, 073, 079, 080, 081, 047's measuring; keep pictures.
+- Owed in the briefs: "Verification" for the jobs merged on 23 and 24 November (the board's "Verified" column holds the result meanwhile).
 - Stage 3's rest: phase 3's rest, phase 9 (the proof workflow on two models), 016b, "Try again" (needs a drawing), a job for the instruction files (known issues).
 - For the Owner, kept for the end: the list under "Needs the Owner" in stage 7's design; whether to rotate the model key and messaging token seen in 023's chat; the new drawings and the Library's words.
 - Clean up the Workspace "Zz check" and the probe Tasks when the real-app checks are done.
+
 ## Done
 
 - 023 and 025 (board Tasks on the plan), 026 (a Boss on the plan makes a Plan), 027 (a Budget for one Mission), with reviews 024, 028 and 029. Verified and merged on 22 November 2026.
@@ -50,3 +53,4 @@ One dated line per session, newest last.
 - 22 November 2026: 016 and 016c merged (a team of workers in copies, the wall holds a call it cannot check); board Tasks on the plan merged (023, 025) after review 024's block and two re-checks.
 - 23 November 2026: 027 and 026 merged; 030 ruled by the Owner and built as 031, sent back twice after review 032; 033 built, 034 reviewing; strategic programming made the default; handed over to a new session with the Owner's direction to build the rest in parallel.
 - 23 November 2026 (evening): eleven jobs built in the cloud and here, joined on Windows in one checkout; eight security reviews, two blocks, all sent back and fixed; drawings JF-17 to JF-30 recorded; the cloud allowance and a host restart each cut the work once, nothing lost.
+- 24 November 2026 (night): ten jobs merged after a joined run on Windows (`63c9cfa6da0`, VERSION 75); nine reviews read; the key check and the guard's command reader each blocked a third time, so their rule was changed in the ledger (find accidents; a net with versions as the wall) and each rebuilt by a new thread; one signed format ruled; seven more builders started.
