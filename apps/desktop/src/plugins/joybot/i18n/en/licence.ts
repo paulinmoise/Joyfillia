@@ -44,6 +44,9 @@ export const licence = {
       plan === 'lifetime'
         ? 'This computer has Pro, bought once, for life.'
         : `This computer has Pro, ${plan}${until ? `, until ${until}` : ''}.`,
+    /** How long Pro holds without a connection: the token's own end (30 days after it was last renewed). */
+    offline: (date: string) =>
+      `Without an internet connection, Pro holds until ${date}. It renews by itself whenever this computer is online.`,
     remove: 'Remove this computer',
     removing: 'Removing…',
     done: 'Done',

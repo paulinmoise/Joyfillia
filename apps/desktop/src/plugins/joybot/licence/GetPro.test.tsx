@@ -22,6 +22,7 @@ const free = (more: Record<string, unknown> = {}) => ({
   pro: false,
   plan: null,
   until: null,
+  offline_until: null,
   sentence: null,
   buy_url: BUY,
   title: null,
@@ -29,7 +30,9 @@ const free = (more: Record<string, unknown> = {}) => ({
   ...more
 })
 
-const pro = (more: Record<string, unknown> = {}) => free({ pro: true, plan: 'yearly', until: 1826971200, ...more })
+const OFFLINE_UNTIL = 1797595200
+
+const pro = (more: Record<string, unknown> = {}) => free({ pro: true, plan: 'yearly', until: 1826971200, offline_until: OFFLINE_UNTIL, ...more })
 
 /** The add-on, by door: what each answers. */
 function addOn(doors: Record<string, unknown>) {
@@ -171,6 +174,26 @@ describe('Get Pro', () => {
     expect(await screen.findByText(why)).toBeTruthy()
   })
 
+  it('on Pro, says in plain words until when Pro holds without a connection', async () => {
+    addOn({ '/licence/pro': pro() })
+
+    render(<GetPro onClose={() => undefined} />)
+
+    expect(await screen.findByText(text.offline(dateOf(OFFLINE_UNTIL)))).toBeTruthy()
+    expect(text.offline('23 December 2026')).toBe(
+      'Without an internet connection, Pro holds until 23 December 2026. It renews by itself whenever this computer is online.'
+    )
+  })
+
+  it('on Pro, says why when the service said Pro is ending here', async () => {
+    const soon = 'Pro is now on another computer. This computer keeps Pro until 23 December 2026, then it is on Free.'
+    addOn({ '/licence/pro': pro({ sentence: soon }) })
+
+    render(<GetPro onClose={() => undefined} />)
+
+    expect(await screen.findByText(soon)).toBeTruthy()
+  })
+
   it('on Pro, removes this computer and goes back to Free', async () => {
     addOn({ '/licence/pro': pro({ plan: 'lifetime', until: null }), '/licence/pro/remove': { ok: true, pro: free() } })
     render(<GetPro onClose={() => undefined} />)
@@ -196,7 +219,7 @@ describe('toProScreen', () => {
   it('takes only an answer it can fully read', () => {
     expect(toProScreen(free())).toMatchObject({ pro: false, buyUrl: BUY })
 
-    for (const odd of [null, 'yes', {}, free({ pro: 'yes' }), free({ plan: 'forever' }), free({ until: -1 }), free({ until: 1.5 }), free({ title: 3 }), free({ test_service: 1 })]) {
+    for (const odd of [null, 'yes', {}, free({ pro: 'yes' }), free({ plan: 'forever' }), free({ until: -1 }), free({ until: 1.5 }), free({ title: 3 }), free({ test_service: 1 }), free({ offline_until: -5 }), free({ offline_until: 'soon' })]) {
       expect(toProScreen(odd)).toBeNull()
     }
   })

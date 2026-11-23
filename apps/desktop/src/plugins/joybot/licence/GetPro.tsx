@@ -18,6 +18,8 @@ export interface ProScreen {
   plan: null | string
   /** The end of what was paid, in seconds; null for the lifetime price. */
   until: null | number
+  /** When the token ends, in seconds: how long Pro holds without a connection. */
+  offlineUntil: null | number
   /** Why this computer is not Pro, when there is something to explain (a move, a removal, 30 days offline). */
   sentence: null | string
   /** The service's own page where Pro is bought; null when the online service is off. */
@@ -50,6 +52,7 @@ export function toProScreen(wire: unknown): null | ProScreen {
     typeof w.pro !== 'boolean' ||
     !(w.plan === null || (typeof w.plan === 'string' && PLANS.has(w.plan))) ||
     !(w.until === null || isWhole(w.until)) ||
+    !(w.offline_until === null || isWhole(w.offline_until)) ||
     !isText(w.sentence) ||
     !isText(w.buy_url) ||
     !isText(w.title) ||
@@ -62,6 +65,7 @@ export function toProScreen(wire: unknown): null | ProScreen {
     pro: w.pro,
     plan: w.plan as null | string,
     until: w.until as null | number,
+    offlineUntil: w.offline_until as null | number,
     sentence: w.sentence || null,
     buyUrl: w.buy_url && /^https?:\/\/[^\s]+$/.test(w.buy_url) ? w.buy_url : null,
     title: w.title || null,
@@ -217,6 +221,8 @@ export function GetPro({ why, onClose }: { why?: string; onClose: () => void }) 
       {screen?.pro ? (
         <div className="flex flex-col gap-5">
           <p className="text-body-lg">{text.onPro(screen.plan ?? '', screen.until === null ? null : dateOf(screen.until))}</p>
+          {screen.offlineUntil !== null && <p className="-mt-3 text-body text-ink-soft">{text.offline(dateOf(screen.offlineUntil))}</p>}
+          {screen.sentence && <p className="text-body text-ink-soft">{screen.sentence}</p>}
           {problem && <p className="text-body text-ink-soft" role="alert">{problem}</p>}
           <div className="flex justify-end gap-2">
             <Button disabled={busy} onClick={remove} size="lg" variant="outline">

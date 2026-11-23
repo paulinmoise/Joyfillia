@@ -379,6 +379,7 @@ def test_more_workers_than_the_engine_allows_keep_the_engines_own_words_on_free(
 import datetime as _dt
 import importlib.util as _importlib_util
 import json as _json
+import os as _os
 import sys as _sys
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -638,13 +639,19 @@ def test_an_old_setting_that_says_pro_is_not_pro_without_a_token(computers):
     assert pc.licence().is_pro() is False
 
 
-def test_reading_pro_writes_nothing(own_keys):
+def test_reading_pro_remembers_the_time_at_most_once_an_hour(own_keys, monkeypatch):
     pc, sign = own_keys
     pc.books.set_setting(licence.TOKEN_KEY, sign(_body(pc)))
-    before = pc.store.read("SELECT key, value FROM settings ORDER BY key")
+    noted = []
+    real = signing.commit
+    monkeypatch.setattr(signing, "commit", lambda *a, **k: noted.append(1) or real(*a, **k))
     assert pc.licence().is_pro() is True
-    assert pc.store.read("SELECT key, value FROM settings ORDER BY key") == before
-    assert pc.store.read("SELECT * FROM signed_serials") == []
+    pc.days = 30 / (24 * 60)  # half an hour later
+    assert pc.licence().is_pro() is True
+    assert noted == [1]
+    pc.days = 2 / 24  # two hours after the first read
+    assert pc.licence().is_pro() is True
+    assert noted == [1, 1]
 
 
 # ── renewal every 7 days, 30 days without a connection ───────────────────────
@@ -752,10 +759,14 @@ def test_a_third_computer_moves_pro_and_the_one_that_lost_it_reads_why(standin, 
     assert moved["ok"] is True and three.licence().is_pro() is True
 
     later(standin, one, two, three, days=8)  # the next renewal of the computer seen least lately
-    assert one.licence().renew()["pro"] is False
+    one.licence().renew()
+    # The service's "not Pro any more" is not signed: the token holds to its own end, and says why.
+    assert one.licence().is_pro() is True
+    assert one.licence().pro_state()["sentence"].startswith(licence.LOST_SOON["moved"])
+    assert two.licence().renew()["pro"] is True
+    one.days = 31  # past the end of the token signed on day 0
     assert one.licence().is_pro() is False
     assert one.licence().pro_state()["sentence"] == licence.LOST["moved"]
-    assert two.licence().renew()["pro"] is True
 
 
 def test_a_second_move_inside_7_days_is_refused(standin, computers):
@@ -791,8 +802,12 @@ def test_a_renewed_code_ends_the_old_one_and_its_computers_read_why(standin, com
     assert standin.call("POST", "/v1/pro/replace-code", {"code": old}, token=account).status == 200
     later(standin, pc, days=8)
     pc.licence().renew()
+    assert pc.licence().is_pro() is True  # to the token's own end
+    assert pc.licence().pro_state()["sentence"].startswith(licence.LOST_SOON["replaced"])
+    pc.days = 31
     assert pc.licence().is_pro() is False
     assert pc.licence().pro_state()["sentence"] == licence.LOST["replaced"]
+    pc.days = 8
     # The new code from the purchase email brings Pro back, and the reason is gone.
     assert pc.licence().activate(standin.pro_code_for("buyer@example.com"))["ok"] is True
     assert pc.licence().pro_state()["sentence"] is None
@@ -826,7 +841,8 @@ def test_the_doors_unlock_pro_with_a_code_and_licence_says_pro(pro_api, standin,
     assert pro_api.get("/licence").json()["pro"] is True
     state = pro_api.get("/licence/pro").json()
     assert state["pro"] is True and state["plan"] == "yearly"
-    assert set(state) == {"pro", "plan", "until", "sentence", "buy_url", "test_service", "title"}
+    assert set(state) == {"pro", "plan", "until", "offline_until", "sentence", "buy_url", "test_service", "title"}
+    assert state["offline_until"] > state["until"] - 366 * DAY  # about 30 days from now
 
 
 def test_the_pro_door_never_shows_the_token_or_the_computer_id(pro_api, standin, root):
@@ -895,3 +911,88 @@ def test_writing_the_old_setting_licence_pro_gives_free_at_the_doors(api, data):
     for name in ("One", "Two", "Three"):
         assert api.post("/workspaces", json={"name": name}).status_code == 200
     assert api.post("/workspaces", json={"name": "Four"}).status_code == 402
+
+
+
+# ── send-back 1 after review 105 ─────────────────────────────────────────────
+
+
+def test_a_clock_held_back_more_than_a_day_after_pro_was_read_is_not_pro(standin, computers):
+    pc = computers("one")
+    pc.licence().activate(buy(standin))
+    pc.days = 29.5
+    assert pc.licence().is_pro() is True  # read on day 29.5: that time is remembered
+    pc.days = 31
+    assert pc.licence().is_pro() is False  # ended without a connection
+    pc.days = 28  # the clock set back to keep Pro
+    assert pc.licence().is_pro() is False
+    assert "clock" in pc.licence().pro_state()["sentence"]
+
+
+def test_renewal_remembers_the_time_too(standin, computers):
+    pc = computers("one")
+    pc.licence().activate(buy(standin))
+    later(standin, pc, days=8)
+    assert pc.licence().renew()["pro"] is True
+    pc.days = 6
+    assert pc.licence().is_pro() is False
+
+
+def _serial(machine: Computer):
+    return machine.store.read("SELECT serial FROM signed_serials WHERE purpose = 'pro'")
+
+
+def test_another_computers_newer_token_from_activate_or_renew_is_refused_and_nothing_is_kept(standin, computers, monkeypatch):
+    one, two = computers("one"), computers("two")
+    code = buy(standin)
+    one.licence().activate(code)
+    good, mark = one.token(), _serial(one)
+    two.licence().activate(code)
+    theirs = two.token()
+    assert payload_of(theirs)["serial"] > payload_of(good)["serial"]
+
+    with monkeypatch.context() as patched:
+        patched.setattr(online.Client, "pro_activate", lambda self, *a, **k: {"pro_token": theirs})
+        answer = one.licence().activate(code)
+    assert answer["ok"] is False and answer["sentence"] == licence.NOT_THIS_COMPUTER
+    assert one.token() == good and _serial(one) == mark and one.licence().is_pro() is True
+
+    later(standin, one, days=8)
+    with monkeypatch.context() as patched:
+        patched.setattr(online.Client, "pro_renew", lambda self, *a, **k: {"pro": True, "pro_token": theirs})
+        one.licence().renew(force=True)
+    assert one.token() == good and _serial(one) == mark and one.licence().is_pro() is True
+
+
+def test_an_unsigned_not_pro_answer_keeps_a_token_valid_by_its_own_end(standin, computers, monkeypatch):
+    pc = computers("one")
+    pc.licence().activate(buy(standin))
+    later(standin, pc, days=8)
+    monkeypatch.setattr(online.Client, "pro_renew", lambda self, *a, **k: {"pro": False, "reason": "removed", "message": "x"})
+    pc.licence().renew()
+    assert pc.token() is not None and pc.licence().is_pro() is True
+    state = pc.licence().pro_state()
+    assert state["sentence"].startswith(licence.LOST_SOON["removed"]) and "x" not in state["sentence"].split()
+    pc.days = 31
+    assert pc.licence().is_pro() is False
+    assert pc.licence().pro_state()["sentence"] == licence.LOST["removed"]
+
+
+@pytest.mark.skipif(_os.name != "nt", reason="Windows integrity levels: a caller's level is read only on Windows")
+@pytest.mark.parametrize(("method", "path"), [("get", "/licence/pro"), ("post", "/licence/pro/activate"),
+                                              ("post", "/licence/pro/renew"), ("post", "/licence/pro/remove")],
+                         ids=["pro", "activate", "renew", "remove"])
+def test_a_caller_at_low_is_refused_at_the_pro_doors(root, monkeypatch, method, path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    api = load_api("licence_low_api_under_test")
+    monkeypatch.setattr(api._part("low"), "caller_level", lambda client, server: 0x1000)
+    app = FastAPI()
+    app.include_router(api.router, prefix="/api/plugins/joybot")
+    caller = TestClient(app, client=("127.0.0.1", 50123))
+    body = {"json": {"code": "JF-AAAA-BBBB-CCCC-DDDD"}} if path.endswith("activate") else {}
+    answer = getattr(caller, method)(f"/api/plugins/joybot{path}", **body)
+    assert answer.status_code == 403
+    assert answer.json()["detail"] == api.ONLY_FROM_THE_APP

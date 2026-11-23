@@ -18,13 +18,15 @@ signed, so Pro holds 30 days without a connection, for the lifetime price too un
 (Needs the Owner 11). It is renewed once `renew_after` (7 days) has passed; a token that ended without a
 connection is kept, so Pro comes back by itself at the next renewal, with nothing lost meanwhile.
 
-- Reading (`is_pro`, `pro_state`) writes nothing: `signing.verify` and the same computer check `accept`
-  makes. Activation and renewal use `signing.check(..., accept=)`, and `accept` saves the token before
+- Reading (`is_pro`, `pro_state`) uses `signing.verify` and the same computer check `accept` makes, and
+  at most once an hour asks `signing.commit` to remember the time on the token that passed: so a clock
+  held back more than a day (`signing.CLOCK_SLACK`) is not Pro, by `signing.py`'s one clock rule. Activation and renewal use `signing.check(..., accept=)`, and `accept` saves the token before
   `check` remembers its serial: a renewed token that could not be saved is refused, nothing is
   remembered, and the old token keeps working (`signing.py`'s note on a renewed token lost).
 - When the service answers a renewal with "not Pro any more" and one of the contract's reasons (moved,
-  removed, replaced, refunded, ended), the token is dropped and the reason kept (`LOST_KEY`), so the
-  computer that lost Pro reads why (`LOST`). Any other answer takes nothing away. The service's own
+  removed, replaced, refunded, ended), the reason is kept (`LOST_KEY`) and the computer reads why
+  (`LOST_SOON`, then `LOST`). That answer is not signed, so it ends nothing early: the token holds to its
+  own end date (send-back 1, review 105). Only the token's end, or a newer signed token, changes Pro. Any other answer takes nothing away. The service's own
   words never reach a screen: every sentence is this module's or `online.py`'s.
 - A failed renewal is tried again after an hour (`RETRY_AFTER`), so a screen asking often never makes
   the add-on call the service often.
@@ -59,6 +61,9 @@ LOST_KEY = "licence.pro_lost"
 TRIED_KEY = "licence.renew_tried_at"
 """When a renewal last failed, so it is not tried again within `RETRY_AFTER`."""
 RETRY_AFTER = timedelta(hours=1)
+NOTED_KEY = "licence.time_noted_at"
+"""When reading Pro last asked `signing.py` to remember the time, so it asks at most once in `NOTE_EVERY`."""
+NOTE_EVERY = timedelta(hours=1)
 
 WORKSPACES, SESSIONS, WORKERS, AGENTS = "workspaces", "sessions", "workers", "agents"
 KINDS = (WORKSPACES, SESSIONS, WORKERS, AGENTS)
@@ -143,6 +148,15 @@ LOST = {
     "ended": "This Pro has ended, so this computer is on Free. Nothing you made is locked or deleted.",
 }
 """Why the computer that lost Pro is on Free, by the contract's reasons for "not Pro any more"."""
+LOST_SOON = {
+    "moved": "Pro is now on another computer.",
+    "removed": "Pro was taken off this computer.",
+    "replaced": "The Pro code was replaced with a new one, sent to the buyer.",
+    "refunded": "The payment for this Pro was refunded.",
+    "ended": "What was paid for this Pro has run out.",
+}
+"""The same, while the token still holds: the service's answer is not signed, so it ends nothing before
+the token's own end (send-back 1 of brief 097). `_soon` adds until when."""
 
 _PRO_LOCK = threading.Lock()
 """Held through every activation, renewal and removal, so two at once never save one token over another."""
@@ -150,13 +164,15 @@ _PRO_LOCK = threading.Lock()
 
 @dataclass(frozen=True)
 class Pro:
-    """What this computer's Pro token says, read without writing anything."""
+    """What this computer's Pro token says."""
 
     active: bool
     plan: str | None = None
     until: int | None = None
     """The end of what was paid, in seconds; None for the lifetime price or when not Pro."""
     renew_after: int | None = None
+    offline_until: int | None = None
+    """When the token ends, in seconds: how long Pro holds without a connection."""
     sentence: str | None = None
     """Why this computer is not Pro, when there is something to explain; None otherwise."""
     kept: bool = False
@@ -188,15 +204,15 @@ class Licence:
         return self._read
 
     def _read_pro(self) -> Pro:
-        token = self._setting(TOKEN_KEY)
+        token, lost = self._setting(TOKEN_KEY), self._setting(LOST_KEY)
+        lost = lost if lost in LOST else None
         if not token:
-            lost = self._setting(LOST_KEY)
-            return Pro(active=False, sentence=LOST.get(lost) if lost else None)
+            return Pro(active=False, sentence=LOST[lost] if lost else None)
         try:
             found = signing.verify(self._store(), signing.PRO, token, home=self._home, now=self._now)
         except signing.Refused as refused:
-            sentence = OFFLINE_TOO_LONG if refused.reason == "ended" else str(refused)
-            return Pro(active=False, sentence=sentence, kept=True)
+            ended = LOST[lost] if lost else OFFLINE_TOO_LONG
+            return Pro(active=False, sentence=ended if refused.reason == "ended" else str(refused), kept=True)
         except Exception:  # anything unforeseen while checking: not trusted
             return Pro(active=False, sentence=NOT_READABLE, kept=True)
         body = _body(found)
@@ -204,12 +220,34 @@ class Licence:
             return Pro(active=False, sentence=NOT_READABLE, kept=True)
         if body["computer_id"] != self._computer_id():
             return Pro(active=False, sentence=NOT_THIS_COMPUTER, kept=True)
-        return Pro(active=True, plan=body["plan"], until=body["pro_until"], renew_after=body["renew_after"], kept=True)
+        self._note_time(found)
+        return Pro(active=True, plan=body["plan"], until=body["pro_until"], renew_after=body["renew_after"],
+                   offline_until=int(found.ends.timestamp()), sentence=_soon(lost, found.ends) if lost else None,
+                   kept=True)
+
+    def _note_time(self, found: signing.Signed) -> None:
+        """Asks `signing.py` to remember now as a time this computer has seen (its `commit`, on the token that
+        just passed every check, ours included), at most once in `NOTE_EVERY`. Its clock rule then refuses a
+        clock set back more than a day before it: one rule, in `signing.py`. A time remembered is always before
+        the token's end, so a clock once set ahead and put right refuses for at most the token's life."""
+        now = self._now()
+        try:
+            noted = datetime.fromisoformat(self._setting(NOTED_KEY) or "")
+            if timedelta(0) <= now - noted < NOTE_EVERY:
+                return
+        except (TypeError, ValueError):
+            pass
+        try:
+            signing.commit(self._store(), found, now=lambda: now)
+            self._store().write(lambda db: _set(db, NOTED_KEY, now.astimezone(UTC).isoformat()))
+        except Exception:
+            pass  # not remembered this time; the next read asks again
 
     def pro_state(self) -> dict:
         """What a screen shows about Pro. Never the token, the computer's id or the code."""
         pro = self.pro()
-        return {"pro": pro.active, "plan": pro.plan, "until": pro.until, "sentence": pro.sentence}
+        return {"pro": pro.active, "plan": pro.plan, "until": pro.until, "offline_until": pro.offline_until,
+                "sentence": pro.sentence}
 
     # ── getting it, keeping it, giving it up ─────────────────────────────────
 
@@ -278,7 +316,8 @@ class Licence:
             return
         reason = answer.get("reason")
         if answer.get("pro") is False and isinstance(reason, str) and reason in LOST:
-            self._store().write(lambda db: _end_pro(db, reason))
+            # Not signed, so it ends nothing early: the reason is kept, the token holds to its own end.
+            self._store().write(lambda db: _set(db, LOST_KEY, reason))
             return
         self._tried()  # an answer that is not the contract's takes nothing away
 
@@ -430,6 +469,12 @@ def _end_pro(db, reason: str | None) -> None:
     _set(db, TOKEN_KEY, None)
     _set(db, LOST_KEY, reason)
     _set(db, TRIED_KEY, None)
+
+
+def _soon(reason: str, ends: datetime) -> str:
+    day = ends.astimezone(UTC)
+    return (f"{LOST_SOON[reason]} This computer keeps Pro until {day.day} {day:%B %Y}, then it is on Free."
+            " Nothing you made is locked or deleted.")
 
 
 def _no(code: str, sentence: str) -> dict:
