@@ -59,6 +59,23 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 **For Windows:** the two skipped tests; a chosen name ending in dots or spaces (`.. `, `...`) and 8.3 short names; `CON`/`NUL`; a lone-surrogate file name (`refuse` raises); a junction swapped during a pack; a file with a real alternate stream; timing of a 25 MB folder.
 
+### Re-check (second reviewer, Sonnet 5.5, on the builder's fix commit `350c42bcde`)
+
+**Verdict: BLOCK.** The three old blockers and the four should-fixes are fixed, but I found two more ways to walk a key past the PDF reader and two more inputs that take quadratic time. Tests here: `test_secretscan.py` is `213 passed, 2 skipped`. Probe keys were built at run time; nothing was committed.
+
+**Still gets through, worst first** (all in `joybot-engine/addon/joybot/secretscan.py`):
+1. **Block, certain. Line 407 (`check`): a PDF with no control byte is read as text, so its streams are never opened.** An all-ASCII PDF with `/Filter /ASCII85Decode`, `/ASCIIHexDecode`, or either followed by `/FlateDecode` holds a key that passes (`ok=True`). One control byte in a comment makes the same file fail with `key`. Fix: test `%PDF-` (and the other signatures) before the text path, or run `_pdf` whenever the file starts with `%PDF-`; test with an ASCII-only PDF.
+2. **Block, certain. Line 533 (`_pdf_stream`): a name written with `#xx` hides `/Filter`.** `/Fi#6Cter /FlateDecode` on a deflated key: `ok=True`, because `b"/Filter" not in top`. Real readers decode `#6C`. Fix: refuse a dictionary whose top level holds `#` inside a name, or decode names before looking.
+3. **Block, certain. Lines 732 and 754 (`_JPEG_CODED_END`): quadratic.** `\xff` run then `\x00`: 20k bytes 2.7 s, 40k 10.9 s, 80k 43.6 s. A 25 MB file runs for days; the 30 s deadline is only checked between scans, so it cannot stop one regex. Fix: `\xff++`, or step through the run with `find`.
+4. **Block, certain. Line 535 (`_pdf_stream`): quadratic.** `/Filter [ ` repeated with no `]` in the dictionary: 4k repeats 0.08 s, 8k 0.31 s, 16k 1.2 s, 32k 4.9 s (320 KB). 25 MB is hours. Fix: bound it (`\[[^\]]{0,512}\]`), and add a worst-input test for every parser that has a regex over a run (the builder's 38 cases were all text rules).
+5. **Should fix, certain. Line 452: a zip member named `d/` is skipped as a directory even when it holds data.** A deflated key in it passes. Fix: refuse a directory member with `file_size > 0`.
+6. **Should fix, certain. Line 160: JSON-escaped slashes.** `"postgres:\/\/user:pw@host"` (PHP's `json_encode`) passes; the plain form is found. Fix: let `://` also match `:\/\/`.
+7. **Note.** Passing by design or by hand-encoding: a key in a PDF hex string, a base64 data URI in HTML, a second zlib stream after the first in an IDAT, deflated bytes in an `eXIf` chunk, a zero-width space inside a key. Say so in the user-facing words for phase 5.
+
+**Held (old probes, all now refused):** key after `\n`, `\t`, `%20` for `sk-`, `AKIA`, RSA; PGP, `npm_`, Telegram shapes; `Pa$$w0rd`, `Tr0ub4dor&3$x9`, `abc(def)ghi12`; `"pass"*25000` 0.01 s; `pass`, `token`, `pwd`, `auth` at 24 MB 1.9-2.7 s; two 50 MB members in a zip 6-10 s; PDF `(obj)` and padding; PNG unknown chunk, after-IEND bytes, zTXt/iTXt/iCCP/fdAT/pixels; names and folder names with a key (value never in a finding); UTF-16 with a BOM; a file in Latin-1 or UTF-16 without a mark is refused; about 20 worst-case text shapes at 24 MB, each under 4.2 s.
+
+**For Windows (unchanged, still unrun):** the two skipped tests; names ending in dots or spaces, 8.3 short names, `CON`/`NUL`; a lone-surrogate file name; a junction swapped during a pack; a real alternate stream; a 25 MB pack timed (the deadline matters more on a slower computer); `isjunction` fallback on Python 3.11.
+
 ## Verification
 
 (The orchestrator writes this.)
