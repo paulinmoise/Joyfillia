@@ -8,6 +8,8 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 - 031 (an Agent on a key runs its commands at Low; the Owner's ruling on 030) is on send back 2, the last: the token at `/`, `git diff` broken by an empty `diff.external`, planted git filters. Its worker (thr_rzpf8cpcad) runs the full add-on suite and the real-app proof. Review 032 (thr_2zef7yrbw5) re-checks after.
 - 033 (the board server on the standard library) reported; review 034 (thr_2gzr5ftzii, Opus) reads it. The orchestrator runs 033's tests and its real-app step after 031 frees the computer.
 - 031 and 033 both raise VERSION to 67: the second merged takes 68.
+- A new orchestrator thread (thr_ibmsgk9igz, in the main folder) took over on 23 November 2026. The four threads above are children of the old one (thr_nr55465t87): they do not message the new one, so it asks them.
+- Started the same day, three lanes (ledger): 035 to 038 write the ground, design and plan of stages 4, 5, 6, and 7 with 8; 039 (phase 5), 040 (phase 8) and 041 (the engine's name in a Session) stop at their approach.
 
 ## Next
 

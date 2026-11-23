@@ -41,6 +41,14 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 032 | [Security review of 031](briefs/032-review-agents-at-low.md) | Sonnet 5.5, high | local, own worktree | thr_2zef7yrbw5 | reported | a finding list and a verdict | Re-check 1 (23 Nov): block, token at `/`; two git faults | |
 | 033 | [The board's small server on the standard library](briefs/033-board-server-on-the-standard-library.md) | Sonnet 5.5, high | local, own worktree | thr_jhtzpdxqb4 | reported (send back 1) | five checks in the brief; the real app by the orchestrator | | |
 | 034 | [Security review of 033](briefs/034-review-board-server.md) | Opus 5.5, high | local, own worktree | thr_2gzr5ftzii | reported | a finding list and a verdict | should-fix: the bootstrap runs on the first call | |
+| 035 | [Stage 4: the ground, the design and the plan](briefs/035-stage-4-design-and-plan.md) | Opus 5.5, medium | local, own worktree | | briefed | four checks in the brief; the orchestrator reads the design | | |
+| 036 | [Stage 5: the ground, the design and the plan](briefs/036-stage-5-design-and-plan.md) | Opus 5.5, high | local, own worktree | | briefed | four checks in the brief; the orchestrator reads the design | | |
+| 037 | [Stage 6: the ground, the design and the plan](briefs/037-stage-6-design-and-plan.md) | Opus 5.5, high | local, own worktree | | briefed | four checks in the brief; the orchestrator reads the design | | |
+| 038 | [Stages 7 and 8: the ground, the designs and the plans](briefs/038-stages-7-and-8-design-and-plan.md) | Opus 5.5, high | local, own worktree | | briefed | four checks in the brief; the orchestrator reads the designs | | |
+| 039 | [Reports, and the Boss acting on them (stage 3, phase 5)](briefs/039-reports-and-the-boss-acting-on-them.md) | Opus 5.5, high | local, own worktree | | briefed | five checks in the brief, the real app | | |
+| 040 | [A Session on its own copy, and a Mission from Home (stage 3, phase 8)](briefs/040-a-session-on-its-own-copy-and-a-mission-from-home.md) | Opus 5.5, high | local, own worktree | | briefed | six checks in the brief, the real app | | |
+| 041 | [The engine's name never shows in a Session](briefs/041-no-engine-name-in-a-session.md) | Sonnet 5.5, high | local, own worktree | | briefed | three checks in the brief; the real app by the orchestrator | | |
+
 ## Scheduled jobs
 
 Every scheduled or triggered job that exists, with its prompt, schedule, model, and the day the Owner approved it. None exists.
