@@ -68,6 +68,9 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 054 | [Stage 6's design and plan, corrected](briefs/054-stage-6-design-corrected.md) | Opus 5.5, high | cloud | thr_e54g9ry5ea | running | four checks in the brief; the orchestrator reads the changes | | |
 | 055 | [Stage 7's and 8's designs and plans, corrected](briefs/055-stage-7-design-corrected.md) | Opus 5.5, high | cloud | thr_kfnhjks4nx | running | four checks in the brief; the orchestrator reads the changes | | |
 
+| 056 | [The website, as files (stage 7, phase 15)](briefs/056-stage-7-the-website-as-files.md) | Opus 5.5, medium | cloud | | briefed | three checks in the brief; the orchestrator reads every page | | |
+| 057 | [The Inbox's record (stage 5, phase 5)](briefs/057-stage-5-the-inbox-record.md) | Sonnet 5.5, high | cloud (the first add-on job there) | | briefed | two checks in the brief, run again here on Windows | | |
+
 ## Scheduled jobs
 
 Every scheduled or triggered job that exists, with its prompt, schedule, model, and the day the Owner approved it. None exists.
