@@ -553,9 +553,29 @@ def _started_by_powershell(words: list[str]) -> bool:
     return program == "start" and any(word in ("-argumentlist", "-args", "-filepath") for word in lowered)
 
 
+_RECENT: dict[tuple[str, int], tuple[_Command, ...]] = {}
+"""The commands of the last few lines read: the rules of one step read its line several times (send back 2
+of brief 085, time)."""
+_MOST_RECENT = 8
+
+
 def _commands(text: str, depth: int = 0) -> list[_Command]:
     """Every command a command line runs, the ones it hands to another shell (`cmd /c`, `bash -c`,
     `powershell -Command`) included."""
+    known = _RECENT.get((text, depth))
+    if known is not None:
+        return list(known)
+    found = _read_commands(text, depth)
+    while len(_RECENT) >= _MOST_RECENT:
+        try:
+            del _RECENT[next(iter(_RECENT))]
+        except (KeyError, StopIteration, RuntimeError):
+            break
+    _RECENT[(text, depth)] = tuple(found)
+    return found
+
+
+def _read_commands(text: str, depth: int) -> list[_Command]:
     found: list[_Command] = []
     for words in _command_words(text):
         command = _looked_through(words)
@@ -1075,7 +1095,10 @@ def outside(
     else:
         wholes = [resolve(path) for path in named_paths(tool_name, args)]
         histories, gits = wholes, []
-    changed = [spelled for whole in histories + [git.place for git in gits if git.kind == "judge"] for spelled in (whole, _real(whole))]
+    # A place named again is judged once: what a place is judged does not change within one call (time).
+    wholes, histories = list(dict.fromkeys(wholes)), list(dict.fromkeys(histories))
+    changed = list(dict.fromkeys(
+        spelled for whole in histories + [git.place for git in gits if git.kind == "judge"] for spelled in (whole, _real(whole))))
     # The notes first: a refusal wins over a card, so that approving one never lets a note be written.
     for spelled in changed:
         if any(in_notes(spelled, root, named_by=found[1]) for root in (folder, found[1])):
@@ -1119,6 +1142,8 @@ def _outside_as_written(
     else:
         wholes = [resolve(path) for path in named_paths(tool_name, args)]
         histories, gits = wholes, []
+    # A place named again is judged once: what a place is judged does not change within one call (time).
+    wholes, histories = list(dict.fromkeys(wholes)), list(dict.fromkeys(histories))
     if not wholes and not histories and not gits:
         return None
     found = workspace_of(base, workspaces)

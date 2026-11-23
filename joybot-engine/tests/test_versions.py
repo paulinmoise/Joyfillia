@@ -151,10 +151,9 @@ def test_the_wall_keeps_every_text_file_not_in_the_last_save(root, saved):
     assert done.ended_early is False
 
 
-def test_the_wall_keeps_a_file_changed_since_the_last_save_and_not_one_unchanged(root, saved):
-    versions.keep_unsaved(root, 4, str(saved))
-    assert shelf(root, "site/index.html") is None
-
+def test_the_wall_keeps_a_file_changed_since_the_last_save(root, saved):
+    # Changed by the ruling of 24 November 2026: a folder whose history git keeps gets a hidden save
+    # (`history.keep_unsaved`); this walk no longer asks git which files changed, so it keeps them all.
     (saved / "site" / "index.html").write_text("changed", encoding="utf-8")
     versions.keep_unsaved(root, 4, str(saved))
 
@@ -385,3 +384,16 @@ def test_send_back_1_walls_in_one_step_share_one_budget(root, tmp_path, monkeypa
     two = versions.keep_unsaved(root, 2, str(second), budget=budget)
 
     assert one.looked + two.looked == 4 and two.ended_early
+
+
+def test_send_back_2_the_one_list_of_secrets_leaves_out_creds_and_service_accounts(root, cakes):
+    """Review 093, re-check, notes: `creds.json`, `service-account.json` and `.git-credentials` were copied."""
+    names = ("creds.json", "creds-prod.json", "service-account.json", "service-account-shop.json", ".git-credentials")
+    for name in names:
+        (cakes / name).write_text("secret", encoding="utf-8")
+
+    done = versions.keep_unsaved(root, 4, str(cakes))
+
+    assert [name for name in names if versions.listed(root, 4, name)] == []
+    assert done.left_out == len(names)
+    assert versions.SECRETS is part("history").SECRETS

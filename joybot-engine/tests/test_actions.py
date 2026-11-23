@@ -778,26 +778,26 @@ def read_whole(command: str, folder: Path) -> None:
     actions.at_a_glance("terminal", {"command": command})
 
 
-_LONG = {
-    "arrows": "echo " + "2>&1 " * 6500,
-    "one-word": "echo " + "a" * 32_000,
-    "quoted-word": "rm '" + "a " * 16_000 + "'",
-    "nested-shells": "bash -c " + repr("bash -c " + repr("bash -c " + repr("echo " + "x" * 24_000))),
-    "assignments": "a=1 " * 8000 + "rm notes.txt",
-    "pipes": "ls " + "| cat " * 5000,
-    "braces": "rm {" + "a," * 15_000 + "b",
-    "parens": "(" * 16_000,
-    "sudo-flags": "sudo " + "-E " * 10_900 + "rm notes.txt",
-    "env-flags": "env " + "-i " * 10_900 + "rm notes.txt",
-    "markers": "cat " + "<<A " * 8000 + "\nA\n",
-    "markers-pipes": "cat " + "<<A | " * 5000 + "\nA\n",
-    "substitutions": "echo " + "$(a) " * 6500,
-    "quoted-substitutions": 'echo "' + "$(a)" * 8000 + '"',
-    "unclosed": "echo " + "$(" * 16_000,
-    "quotes": "echo " + "'a' " * 8000,
-    "printers": "echo 'a'\n" * 3600,
-    "body": "cat <<'EOF' > a.txt\n" + "rm x\n" * 6000 + "EOF",
-    "here-strings": "@'\n" * 10_000,
+_LONG = {  # at most `MOST_READ`, 8 KB since send back 2 of brief 085 (was 32 KB, and four times as many)
+    "arrows": "echo " + "2>&1 " * 1600,
+    "one-word": "echo " + "a" * 8000,
+    "quoted-word": "rm '" + "a " * 4000 + "'",
+    "nested-shells": "bash -c " + repr("bash -c " + repr("bash -c " + repr("echo " + "x" * 6000))),
+    "assignments": "a=1 " * 2000 + "rm notes.txt",
+    "pipes": "ls " + "| cat " * 1250,
+    "braces": "rm {" + "a," * 3750 + "b",
+    "parens": "(" * 8000,
+    "sudo-flags": "sudo " + "-E " * 2700 + "rm notes.txt",
+    "env-flags": "env " + "-i " * 2700 + "rm notes.txt",
+    "markers": "cat " + "<<A " * 2000 + "\nA\n",
+    "markers-pipes": "cat " + "<<A | " * 1250 + "\nA\n",
+    "substitutions": "echo " + "$(a) " * 1600,
+    "quoted-substitutions": 'echo "' + "$(a)" * 2000 + '"',
+    "unclosed": "echo " + "$(" * 4000,
+    "quotes": "echo " + "'a' " * 2000,
+    "printers": "echo 'a'\n" * 900,
+    "body": "cat <<'EOF' > a.txt\n" + "rm x\n" * 1500 + "EOF",
+    "here-strings": "@'\n" * 2700,
 }
 
 
@@ -809,9 +809,9 @@ def test_net_every_long_command_up_to_the_limit_is_read_in_under_two_seconds(nam
     assert cpu_seconds(lambda: read_whole(command, folder)) < 2
 
 
-def test_net_a_command_over_32_kb_asks_without_being_read(folder, monkeypatch):
-    command = "echo " + "x " * 20_000
-    assert len(command) > actions.MOST_READ == 32 * 1024
+def test_net_a_command_over_8_kb_asks_without_being_read(folder, monkeypatch):
+    command = "echo " + "x " * 5000
+    assert len(command) > actions.MOST_READ == 8 * 1024
 
     def never(*_args, **_kwargs):
         raise AssertionError("read")
@@ -1025,10 +1025,10 @@ def check_seconds(command: str, folder: Path, root: Path) -> float:
     return cpu_seconds(lambda: actions.check(call))
 
 
-@pytest.mark.parametrize("command", ["rm a;" * 6553, "rm */*/*/*;" * 2978, "rm a$((n));" * 2900,
-                                     "rm site/x" + "".join(f"; rm */*/z{n}" for n in range(2300))],
+@pytest.mark.parametrize("command", ["rm a;" * 1638, "rm */*/*/*;" * 744, "rm a$((n));" * 725,
+                                     "rm site/x" + "".join(f"; rm */*/z{n}" for n in range(575))],
                          ids=["many-deletes", "many-patterns", "many-unread", "distinct-patterns"])
-def test_send_back_1_no_command_up_to_32_kb_takes_a_second_in_the_rule_check(command, folder, root, monkeypatch):
+def test_send_back_1_no_command_up_to_the_limit_takes_a_second_in_the_rule_check(command, folder, root, monkeypatch):
     assert len(command) <= actions.MOST_READ
     for n in range(30):
         (folder / f"d{n}" / "e" / "f").mkdir(parents=True)
@@ -1054,3 +1054,51 @@ def test_send_back_1_npx_of_a_tool_already_in_the_folder_is_not_an_install(folde
     for command in ("npx create-react-app x", "npx tsc@5.4 --noEmit", "npx -p typescript tsc", "npx --package=x tsc"):
         assert actions.installs("terminal", {"command": command}, base=str(folder)) == "user", command
     assert actions.installs("terminal", {"command": "npx tsc"}) == "user"  # no folder known: it may fetch
+
+
+# ── send back 2 (review 093, re-check): a scoped npx, reaches, 8 KB ──
+
+
+def test_send_back_2_a_scoped_npx_is_local_only_when_that_package_gives_the_tool(folder):
+    bin_folder = folder / "node_modules" / ".bin"
+    bin_folder.mkdir(parents=True)
+    (bin_folder / "tsc").write_text("#!/bin/sh\n", encoding="utf-8")
+    command = {"command": "npx @scope/tsc --noEmit"}
+
+    assert actions.installs("terminal", command, base=str(folder)) == "user"  # `.bin/tsc` is another package's
+
+    package = folder / "node_modules" / "@scope" / "tsc"
+    package.mkdir(parents=True)
+    (package / "package.json").write_text('{"name": "@scope/tsc", "bin": {"other": "x.js"}}', encoding="utf-8")
+    assert actions.installs("terminal", command, base=str(folder)) == "user"  # it gives no `tsc`
+
+    (package / "package.json").write_text('{"name": "@scope/tsc", "bin": {"tsc": "x.js"}}', encoding="utf-8")
+    assert actions.installs("terminal", command, base=str(folder)) is None
+    (package / "package.json").write_text('{"name": "@scope/tsc", "bin": "x.js"}', encoding="utf-8")
+    assert actions.installs("terminal", command, base=str(folder)) is None
+
+
+def reached(command: str, base: Path) -> list[str] | None:
+    return actions.reaches({"tool_name": "terminal", "args": {"command": command}}, str(base))
+
+
+@pytest.mark.parametrize("command", [
+    "python3 -c \"import os; os.remove('/w/d.txt')\"", "node -e \"x\"", "env -C /w python3 -c 'x'", "python3 clean.py",
+    "./clean.sh", "bash clean.sh", "npm run tidy", "make clean", "ls | xargs cat", "deno run x.ts", "clean.ps1",
+])
+def test_send_back_2_a_command_that_runs_code_may_reach_any_workspace(command, folder):
+    assert reached(command, folder) is None
+
+
+@pytest.mark.parametrize("command", ["ls -la", "cat notes.txt", "rm notes.txt", "git status", "bash -c 'ls'"])
+def test_send_back_2_a_command_read_whole_reaches_only_what_it_names(command, folder):
+    assert reached(command, folder) is not None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a Unix link; a junction resolves the same way")
+def test_send_back_2_cd_through_a_link_reaches_where_the_link_leads(folder, tmp_path):
+    target = tmp_path / "Workspace"
+    target.mkdir()
+    (folder / "lnk").symlink_to(target, target_is_directory=True)
+
+    assert str(target) in reached("cd lnk && ls", folder)

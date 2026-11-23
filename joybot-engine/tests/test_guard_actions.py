@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import types
@@ -128,18 +129,22 @@ NO_VERSION_HOLDS = b"never saved \xff\xfe"
 """What a file no version can hold holds (not text). Since the wall (ledger, 23 November 2026) a
 never-saved text file is kept before every command, so it can be brought back and its delete does
 not ask: the tests of the delete card use a file like this one (brief 085)."""
+UNKEPT = "server.key"
+"""A file the wall never keeps, in a hidden save or a version: its name says it holds secrets
+(`history.SECRETS`). Since the hidden save (ledger, 24 November 2026) every other file, text or not, is
+kept before a command, so the tests of the delete card use one of this name (send back 2 of brief 085)."""
 
 
 def test_deleting_a_file_never_saved_raises_a_card_naming_it(at_work, root):
-    (at_work / "draft.txt").write_bytes(NO_VERSION_HOLDS)
+    (at_work / UNKEPT).write_bytes(NO_VERSION_HOLDS)
 
-    answer = run("rm draft.txt")
+    answer = run(f"rm {UNKEPT}")
 
     assert answer["action"] == "approve"
     assert answer["message"].split("\n")[1] == "Delete 1 file in MenyaAI"
     [request] = requests(root, waiting=True)
     assert (request.kind, request.summary) == ("delete", "Delete 1 file in MenyaAI")
-    assert "draft.txt" in request.detail["body"]
+    assert UNKEPT in request.detail["body"]
 
 
 def test_the_wall_a_never_saved_text_file_is_kept_so_its_plain_delete_does_not_ask(at_work, root):
@@ -208,10 +213,10 @@ def test_where_nobody_can_answer_each_new_kind_is_refused_in_its_own_words_and_k
         monkeypatch.setattr(guard.teams, "worker_copy", lambda store, task: None)
     else:
         monkeypatch.setattr(guard, nobody, lambda: True)
-    (at_work / "draft.txt").write_bytes(NO_VERSION_HOLDS)
+    (at_work / UNKEPT).write_bytes(NO_VERSION_HOLDS)
 
     installing = run("winget install Git.Git", "t1")
-    deleting = run("rm draft.txt", "t2")
+    deleting = run(f"rm {UNKEPT}", "t2")
 
     assert installing == {"action": "block", "message": actions.refusal("install")}
     assert deleting == {"action": "block", "message": actions.refusal("delete")}
@@ -321,11 +326,11 @@ def test_a_command_that_also_sends_names_the_send_on_the_same_card(at_work, root
 
 
 def test_a_delete_outside_the_folder_is_named_on_the_same_card(at_work, root, tmp_path):
-    (at_work / "draft.txt").write_bytes(NO_VERSION_HOLDS)
+    (at_work / UNKEPT).write_bytes(NO_VERSION_HOLDS)
     elsewhere = tmp_path / "elsewhere.txt"
     elsewhere.write_text("x", encoding="utf-8")
 
-    answer = run(f"rm draft.txt {elsewhere}")
+    answer = run(f"rm {UNKEPT} {elsewhere}")
 
     assert answer["message"].split("\n")[1] == "Delete 1 file in MenyaAI"
     assert "It also changes something outside the Workspace's folder" in answer["message"]
@@ -411,9 +416,20 @@ def test_recheck_a_run_now_command_asks_as_an_install(at_work):
 versions = part("versions")
 
 
-def shelf(path: str) -> str | None:
-    found = versions.listed(guard._folder(), 1, path)
-    return versions.read(guard._folder(), 1, path, found[0]["id"])["text"] if found else None
+def shelf(path: str, ident: int = 1) -> str | None:
+    """What the wall kept of `path` in Workspace `ident`: the hidden save of a folder whose history git keeps
+    (changed by the ruling of 24 November 2026), or the versions of one with none."""
+    store = BrainStore(guard._folder())
+    try:
+        folder = {space.id: space.folder for space in store.workspaces()}[ident]
+    finally:
+        store.close()
+    done = subprocess.run(["git", "-C", folder, "show", f"{history.UNSAVED}:{path}"], capture_output=True,
+                          stdin=subprocess.DEVNULL, check=False)
+    if done.returncode == 0:
+        return done.stdout.decode("utf-8")
+    found = versions.listed(guard._folder(), ident, path)
+    return versions.read(guard._folder(), ident, path, found[0]["id"])["text"] if found else None
 
 
 def run_for_real(command: str, folder: Path) -> None:
@@ -450,14 +466,10 @@ def test_the_wall_runs_for_a_command_typed_into_a_running_shell(at_work):
     assert shelf("draft.txt") == "never saved"
 
 
-def test_the_wall_does_not_run_in_a_workers_copy_or_outside_every_workspace(at_work, monkeypatch, tmp_path):
+def test_the_wall_does_not_run_in_a_workers_copy(at_work, monkeypatch, tmp_path):
+    # Changed by the ruling of 24 November 2026: a step that starts outside every Workspace now walls
+    # every one (`test_send_back_2_a_step_that_starts_outside_every_workspace_walls_every_one`).
     (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(elsewhere))
-    run("ls")
-    assert shelf("draft.txt") is None
-
     copy = at_work / ".worktrees" / "teta"
     copy.mkdir(parents=True)
     monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(copy))
@@ -465,10 +477,17 @@ def test_the_wall_does_not_run_in_a_workers_copy_or_outside_every_workspace(at_w
     assert shelf("draft.txt") is None
 
 
+def no_history(folder: Path) -> None:
+    """Changed by the ruling of 24 November 2026: the versions are the wall only of a folder git keeps no
+    history of, so the tests of the versions' wall take MenyaAI's history away."""
+    shutil.rmtree(folder / ".git")
+
+
 def test_the_wall_never_stops_the_call_and_what_fails_is_noted(at_work, root, monkeypatch):
     def broken(*_args, **_kwargs):
         raise OSError("the disk is full")
 
+    no_history(at_work)
     monkeypatch.setattr(guard.version_rules, "keep_unsaved", broken)
 
     assert run("ls") is None
@@ -478,6 +497,7 @@ def test_the_wall_never_stops_the_call_and_what_fails_is_noted(at_work, root, mo
 def test_the_wall_says_when_its_budget_ended_early_once_per_workspace(at_work, root, monkeypatch):
     for n in range(5):
         (at_work / f"d{n}.txt").write_text(str(n), encoding="utf-8")
+    no_history(at_work)
     monkeypatch.setattr(versions, "MOST_FILES_LOOKED", 2)
     monkeypatch.setattr(guard, "_BUDGET_NOTED", set())
 
@@ -639,6 +659,7 @@ def test_the_wall_says_how_many_files_holding_secrets_it_left_out(at_work, root,
     assert run("ls") is None
 
     assert versions.listed(guard._folder(), 1, ".env") == []
+    assert shelf(".env") is None and shelf("id_rsa") is None
     noted = [line for line in problems(root) if line["error"] == "SecretsLeftOut"]
     assert len(noted) == 1 and "2 files" in noted[0]["operation"]
 
@@ -704,13 +725,25 @@ def test_send_back_1_a_command_not_read_whole_walls_every_workspace(from_elsewhe
     assert found and versions.read(guard._folder(), second, "menu.txt", found[0]["id"])["text"] == "never saved either"
 
 
-def test_send_back_1_a_command_read_whole_that_names_no_workspace_walls_none(from_elsewhere, at_work):
-    run("ls -la && python3 tidy.py notes.txt")
+def test_send_back_1_a_command_read_whole_that_names_no_workspace_walls_none(at_work, root, tmp_path):
+    # Changed by the ruling of 24 November 2026: from outside every Workspace, and for an interpreter, every
+    # Workspace is walled; a command read whole that starts in one and names no other walls only that one.
+    other = tmp_path / "Kigali"
+    other.mkdir()
+    (other / "menu.txt").write_text("never saved either", encoding="utf-8")
+    store = BrainStore(root / "joybot")
+    second = store.create_workspace("Kigali", folder=str(other)).id
+    store.close()
 
-    assert shelf("draft.txt") is None
+    run("ls -la && cat notes.txt")
+    assert shelf("menu.txt", second) is None
+
+    run("python3 tidy.py notes.txt", "t2")
+    assert shelf("menu.txt", second) == "never saved either"
 
 
 def test_send_back_1_the_note_counts_the_folders_of_packages_left_out(at_work, root, monkeypatch):
+    no_history(at_work)
     (at_work / "node_modules").mkdir()
     (at_work / "node_modules" / "x.js").write_text("a package", encoding="utf-8")
     monkeypatch.setattr(guard, "_LEFT_OUT_NOTED", set())
@@ -719,3 +752,119 @@ def test_send_back_1_the_note_counts_the_folders_of_packages_left_out(at_work, r
 
     noted = [line for line in problems(root) if line["error"] == "FoldersLeftOut"]
     assert len(noted) == 1 and "1 folder" in noted[0]["operation"]
+
+
+# ── send back 2 (review 093, re-check): the wall is a hidden save; which folders; time ──
+
+
+@pytest.fixture
+def kigali(root, tmp_path):
+    """A second Workspace, "Kigali", with no history, and a link in it that leads to MenyaAI."""
+    other = tmp_path / "Kigali"
+    other.mkdir()
+    store = BrainStore(root / "joybot")
+    store.create_workspace("Kigali", folder=str(other))
+    store.close()
+    return other
+
+
+_MISSES = [
+    "python3 -c \"import os; os.remove('{ws}/draft.txt')\"",
+    "node -e \"require('fs').unlinkSync('{ws}/draft.txt')\"",
+    "env -C {ws} python3 -c \"import os; os.remove('draft.txt')\"",
+    "python3 clean.py",
+    "cd lnk && ls",
+]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the link is a Unix one; a junction is judged the same way")
+@pytest.mark.parametrize("start", ["outside", "in-another-workspace"])
+@pytest.mark.parametrize("command", _MISSES, ids=["python-c", "node-e", "env-C", "script", "cd-link"])
+def test_send_back_2_each_of_the_five_misses_leaves_a_hidden_save_in_the_workspace(
+        at_work, kigali, monkeypatch, tmp_path, start, command):
+    """Review 093, re-check (d): from a folder outside every Workspace, and from inside another one."""
+    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+    here = kigali if start == "in-another-workspace" else tmp_path / "elsewhere"
+    here.mkdir(exist_ok=True)
+    (here / "lnk").symlink_to(at_work, target_is_directory=True)
+    (here / "clean.py").write_text(f"import os\nos.remove({str(at_work / 'draft.txt')!r})\n", encoding="utf-8")
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(here))
+
+    run(command.format(ws=at_work))
+
+    assert shelf("draft.txt") == "never saved"
+
+
+def test_send_back_2_a_step_that_starts_outside_every_workspace_walls_every_one(at_work, kigali, monkeypatch, tmp_path):
+    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+    (kigali / "menu.txt").write_text("never saved either", encoding="utf-8")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(elsewhere))
+
+    assert run("ls") is None
+
+    assert shelf("draft.txt") == "never saved"
+    assert shelf("menu.txt", 2) == "never saved either"
+
+
+def test_send_back_2_the_wall_keeps_any_file_so_its_delete_does_not_ask(at_work):
+    (at_work / "photo.png").write_bytes(NO_VERSION_HOLDS)
+
+    assert run("rm photo.png") is None
+    assert subprocess.run(["git", "-C", str(at_work), "cat-file", "-e", f"{history.UNSAVED}:photo.png"],
+                          capture_output=True, stdin=subprocess.DEVNULL, check=False).returncode == 0
+
+
+def test_send_back_2_a_hidden_save_that_runs_out_of_time_asks_on_the_delete_card(at_work, root, monkeypatch):
+    (at_work / "draft.txt").write_text("never saved", encoding="utf-8")
+    monkeypatch.setattr(history, "UNSAVED_SECONDS", 0)
+
+    answer = run("ls")
+
+    assert answer["action"] == "approve"
+    assert answer["message"].split("\n")[1] == "Run a command in MenyaAI before its unsaved work is kept"
+    assert actions.UNKEPT in answer["message"]
+    [request] = requests(root, waiting=True)
+    assert request.kind == "delete"
+
+
+def test_send_back_2_a_hidden_save_that_fails_asks_and_is_noted(at_work, root, monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise ValueError("The folder's history could not be read or changed. Try again in a moment.")
+
+    monkeypatch.setattr(guard.history, "keep_unsaved", broken)
+
+    answer = run("ls")
+
+    assert actions.UNKEPT in answer["message"]
+    assert any(line["error"] == "ValueError" for line in problems(root))
+
+
+@pytest.mark.parametrize("nobody", ["_unattended", "_approvals_off"])
+def test_send_back_2_where_nobody_can_answer_a_step_unkept_is_refused(at_work, monkeypatch, nobody):
+    monkeypatch.setattr(guard, nobody, lambda: True)
+    monkeypatch.setattr(history, "UNSAVED_SECONDS", 0)
+
+    assert run("ls") == {"action": "block", "message": actions.refusal("delete")}
+
+
+def test_send_back_2_when_the_guard_itself_fails_a_terminal_step_asks(at_work, monkeypatch):
+    def broken(**_kwargs):
+        raise RuntimeError("broken")
+
+    monkeypatch.setitem(guard.CALLBACKS, "pre_tool_call", broken)
+
+    answer = guard._guarded("pre_tool_call")(tool_name="terminal", args={"command": "ls"}, tool_call_id="t1",
+                                             session_id="s1")
+
+    assert answer["action"] == "approve" and actions.UNKEPT in answer["message"]
+
+
+@pytest.mark.parametrize("command", ["x;" * 4096, "rm a;" * 1638, "rm a b;" * 1170], ids=["x", "rm-a", "rm-a-b"])
+def test_send_back_2_the_reviewers_three_inputs_at_8_kb_take_under_half_a_second(at_work, command):
+    """Review 093, re-check (c): the whole hook, every rule and the wall, in CPU time of this program."""
+    assert len(command) <= actions.MOST_READ
+    run("ls", "warm")
+
+    assert cpu_seconds(lambda: run(command)) < 0.5

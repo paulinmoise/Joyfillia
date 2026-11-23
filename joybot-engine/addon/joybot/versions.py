@@ -6,17 +6,16 @@ never in the Workspace's folder, so they do not show up among the Owner's files.
 
 Only text files of a size the screen can show are kept, and only the last few of each.
 
-The wall (ledger, 23 November 2026): before an Agent's terminal command runs in a Workspace's folder,
-`keep_unsaved` keeps every text file there that is not in the folder's last save or changed since it,
-as the folder's history tells (`history.py`). Whatever the command then does, by any spelling, the
-Owner can bring the text back. A folder the history prints as one line (new, ignored, a history of its
-own) is walked, except folders of packages and builds (`DEPENDENCIES`); a file whose name says it holds secrets
-(`SECRETS`) is never kept. The newest change goes first, within a budget of files and of CPU time.
+The wall (ledger, 23 and 24 November 2026): before an Agent's terminal command runs in a Workspace's
+folder, its unsaved work is kept. A folder whose history git keeps gets a hidden save (`history.keep_unsaved`).
+This module's `keep_unsaved` is for a folder that is not a repository yet, or whose history `history.py`
+will not use, only: it walks the whole folder and keeps every text file in it, past folders of packages
+and builds (`DEPENDENCIES`), the newest change first, within a budget of files and of CPU time. A file
+whose name says it holds secrets (`history.SECRETS`) is never kept.
 """
 
 from __future__ import annotations
 
-import fnmatch
 import hashlib
 import json
 import os
@@ -83,11 +82,9 @@ DEPENDENCIES = ("node_modules", ".venv", "venv", "__pycache__", ".git", "dist", 
 """Folders of packages, builds and histories, left out by name at any depth and counted: what is in them
 is made again by a program, not written by the Owner (send back 1 of brief 085)."""
 
-SECRETS = (".env", ".env.*", ".envrc", ".npmrc", ".netrc", ".pypirc", "*.pem", "*.key", "*.pfx", "*.p12", "*.ppk",
-           "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", "*.kdbx", "credentials*")
-"""Names of files that hold secrets. The wall never keeps such a file, at any depth, whether or not git
-ignores it, nor a link whose target has such a name: a copy on the shelf would be one more place the
-secret lies. Cost: such a file deleted by a command cannot be brought back."""
+SECRETS = _history.SECRETS
+"""Names of files that hold secrets: one list, `history.SECRETS`. The wall never keeps such a file, at any
+depth, nor a link whose target has such a name."""
 
 
 class BudgetEnded(Exception):
@@ -130,36 +127,7 @@ changed since costs no read, so the budget reaches the other files in turn."""
 _MOST_REMEMBERED = 200_000
 
 
-def _holds_secrets(name: str) -> bool:
-    name = name.replace("\\", "/").rsplit("/", 1)[-1].lower()
-    return any(fnmatch.fnmatchcase(name, pattern) for pattern in SECRETS)
-
-
-def _status(folder: str) -> tuple[list[str], list[str]] | None:
-    """By the history, the files of the folder not in its last save or changed since it, and the folders
-    it prints as one line (new, ignored, or a history of their own) for the wall to walk. None when the
-    folder has no history kept by itself, or one `history.py` will not use: the whole folder is walked."""
-    try:
-        whole = _history._folder(folder)
-        if not _history._kept(whole):
-            return None
-        listed = _history._text(_history._run(
-            whole, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignored=matching", "--", "."))
-    except Exception:
-        return None
-    files, folders, parts, at = [], [], listed.split("\0"), 0
-    while at < len(parts):
-        entry = parts[at]
-        at += 1
-        if len(entry) < 4:
-            continue
-        code, path = entry[:2], entry[3:]
-        if "R" in code or "C" in code:
-            at += 1  # the name it had before
-        if "D" in code:
-            continue
-        (folders if path.endswith("/") else files).append(path.rstrip("/"))
-    return files, folders
+_holds_secrets = _history.holds_secrets
 
 
 @dataclass
@@ -222,28 +190,14 @@ def _walk(folder: str, start: str, listing: _Listing, budget: Budget) -> None:
 
 
 def keep_unsaved(root: Path, workspace_id: int, folder: str, *, budget: Budget | None = None) -> Kept:
-    """The wall: keep a version of every text file of the folder that is not in its last save or changed
-    since it, before a step runs. The folders git prints as one line are walked; `DEPENDENCIES` and
-    `SECRETS` are left out and counted. The newest change goes first; a file unchanged since the wall last
-    read it costs nothing, so every file is reached in turn. Stops when `budget` (shared by the walls of
-    one step) is spent (`ended_early`)."""
+    """The wall for a folder with no history of its own (`history.keep_unsaved` answered None): keep a
+    version of every text file of the folder before a step runs. `DEPENDENCIES` and `SECRETS` are left out
+    and counted. The newest change goes first; a file unchanged since the wall last read it costs nothing,
+    so every file is reached in turn. Stops when `budget` (shared by the walls of one step) is spent
+    (`ended_early`)."""
     budget = budget if budget is not None else Budget()
     listing = _Listing()
-    status = _status(folder)
-    if status is None:
-        _walk(folder, "", listing, budget)
-    else:
-        files, folders = status
-        for name in files:
-            if _left_out_folder(name, listing):
-                continue
-            if _holds_secrets(name):
-                listing.left_out += 1
-            else:
-                _add(folder, name, listing, budget)
-        for name in folders:
-            if not _left_out_folder(name, listing):
-                _walk(folder, name, listing, budget)
+    _walk(folder, "", listing, budget)
     listing.found.sort(reverse=True)  # the newest change first
     kept = looked = 0
     for changed, size, name in listing.found:

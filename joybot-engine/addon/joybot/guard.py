@@ -20,6 +20,7 @@ from .attach import ADDON_NAME, brain_root
 from .books import Books
 from . import folder as folder_rules
 from . import handoff as handoff_rules
+from . import history
 from . import history_watch
 from . import plan as plan_rules
 from . import teams
@@ -760,42 +761,78 @@ _LEFT_OUT_NOTED: set[int] = set()
 """The Workspaces whose wall left out files that hold secrets, noted once while this program runs."""
 
 
-def _keep_unsaved(kwargs: dict[str, Any], books: Books | None) -> None:
-    """The wall (ledger, 23 November 2026): before a terminal command, or one typed into a running
-    program, keep every text file not in the last save or changed since it (`versions.keep_unsaved`) in
-    each Workspace the step can reach: the one it starts in, each one it names (`actions.reaches`), and,
-    for a command not read whole, every Workspace with a folder; one budget for them all. Never in a
-    worker's copy. Never stops the call: what fails, a budget that ended early, and what was left out are
-    noted, once per Workspace while this program runs."""
-    tool_name, _args = actions._typed(kwargs.get("tool_name"), kwargs.get("args"))
+def _keep_unsaved(kwargs: dict[str, Any], books: Books | None) -> actions.Ask | None:
+    """The wall (ledger, 23 and 24 November 2026): before a terminal command, or one typed into a running
+    program, keep the unsaved work of each Workspace the step can reach. A folder whose history git keeps
+    gets a hidden save (`history.keep_unsaved`); one with no history, versions (`versions.keep_unsaved`).
+
+    Which Workspaces: the one the step starts in, always, and each one it names (`actions.reaches`); every
+    Workspace with a folder when the step starts outside every Workspace, or runs code or a command not
+    read whole (`reaches` is None). Never in a worker's copy.
+
+    The card it answers (`actions.unkept`) is raised with the rule checks' when a hidden save ran out of
+    time or failed, or when which Workspaces cannot be told: the step is never let through unkept in
+    silence. What was left out is noted once per Workspace while this program runs."""
+    tool_name, readable = actions._typed(kwargs.get("tool_name"), kwargs.get("args"))
     if tool_name != "terminal" or books is None:
-        return
+        return None
+    command = actions._command(readable)
     try:
         here = actions.working_folder(kwargs)
         copy = teams.worker_copy(books.store, _task())
         if here and copy and folder_rules.inside(here, os.path.realpath(copy)):
-            return
-        spaces = [(space.id, os.path.realpath(space.folder)) for space in books.store.workspaces() if space.folder]
+            return None
+        spaces = [(space.id, space.name, os.path.realpath(space.folder))
+                  for space in books.store.workspaces() if space.folder]
         if here and any(folder_rules.inside(here, folder) and not actions._outside_copies(here, folder)
-                        for _, folder in spaces):
-            return  # in a copy under a Workspace's `.worktrees`
+                        for _, _, folder in spaces):
+            return None  # in a copy under a Workspace's `.worktrees`
+        starts_in = {ident for ident, _, folder in spaces if here and folder_rules.inside(here, folder)}
         named = actions.reaches(kwargs, here)
-        reached = [(ident, folder) for ident, folder in spaces if named is None or any(
-            folder_rules.inside(place, folder) or folder_rules.inside(folder, place) for place in named)]
-        budget = version_rules.Budget()
-        for ident, folder in reached:
-            done = version_rules.keep_unsaved(_folder(), ident, folder, budget=budget)
-            if done.ended_early and ident not in _BUDGET_NOTED:
-                _BUDGET_NOTED.add(ident)
-                _note("keep versions before a command", version_rules.BudgetEnded())
-            if (done.left_out or done.folders_left_out) and ident not in _LEFT_OUT_NOTED:
-                _LEFT_OUT_NOTED.add(ident)
-                files = f"{done.left_out} file{'' if done.left_out == 1 else 's'} that hold secrets"
-                folders = f"{done.folders_left_out} folder{'' if done.folders_left_out == 1 else 's'} of packages or builds"
-                _note(f"keep versions before a command: {files} and {folders} left out",
-                      version_rules.SecretsLeftOut() if done.left_out else version_rules.FoldersLeftOut())
+        reached = spaces if not starts_in or named is None else [
+            (ident, name, folder) for ident, name, folder in spaces if ident in starts_in or any(
+                folder_rules.inside(place, folder) or folder_rules.inside(folder, place) for place in named)]
+    except Exception as error:
+        _note("keep the unsaved work before a command", error)
+        return actions.unkept([""], command=command)
+    unkept: list[str] = []
+    budget = version_rules.Budget()
+    for ident, name, folder in reached:
+        try:
+            done = history.keep_unsaved(folder, _folder() / "unsaved" / str(int(ident)))
+            if done is None:
+                _keep_versions_of(ident, folder, budget)
+                continue
+        except Exception as error:
+            _note("keep the unsaved work before a command", error)
+            unkept.append(name)
+            continue
+        if not done.whole:
+            _note("keep the unsaved work before a command", TimeoutError())
+            unkept.append(name)
+        if done.left_out and ident not in _LEFT_OUT_NOTED:
+            _LEFT_OUT_NOTED.add(ident)
+            _note(f"keep the unsaved work before a command: {done.left_out} file{'' if done.left_out == 1 else 's'} "
+                  "that hold secrets left out", version_rules.SecretsLeftOut())
+    return actions.unkept(unkept, command=command) if unkept else None
+
+
+def _keep_versions_of(ident: int, folder: str, budget: version_rules.Budget) -> None:
+    """The wall for a folder with no history of its own: versions, within one budget for the step."""
+    try:
+        done = version_rules.keep_unsaved(_folder(), ident, folder, budget=budget)
     except Exception as error:
         _note("keep versions before a command", error)
+        return
+    if done.ended_early and ident not in _BUDGET_NOTED:
+        _BUDGET_NOTED.add(ident)
+        _note("keep versions before a command", version_rules.BudgetEnded())
+    if (done.left_out or done.folders_left_out) and ident not in _LEFT_OUT_NOTED:
+        _LEFT_OUT_NOTED.add(ident)
+        files = f"{done.left_out} file{'' if done.left_out == 1 else 's'} that hold secrets"
+        folders = f"{done.folders_left_out} folder{'' if done.folders_left_out == 1 else 's'} of packages or builds"
+        _note(f"keep versions before a command: {files} and {folders} left out",
+              version_rules.SecretsLeftOut() if done.left_out else version_rules.FoldersLeftOut())
 
 
 def before_tool(**kwargs: Any) -> dict | None:
@@ -992,7 +1029,7 @@ def _before_tool(**kwargs: Any) -> dict | None:
             return {"action": "block", "message": COULD_NOT_CHECK}
         send = None if unread else classify(tool_name, kwargs.get("args"))
         _keep_versions(kwargs, books)
-        _keep_unsaved(kwargs, books)
+        unkept = _keep_unsaved(kwargs, books)
         outside = None if unread else _outside_workspace(kwargs, books)
         if outside is not None and outside.notes:
             return {"action": "block", "message": outside.refusal()}  # never asked, never listed (stage 4, phase 2)
@@ -1014,6 +1051,8 @@ def _before_tool(**kwargs: Any) -> dict | None:
         asked = _rule_checks(kwargs, agent, books)
         if isinstance(asked, actions.Refuse):
             return {"action": "block", "message": asked.message}
+        if unkept is not None:
+            asked = actions.joined([ask for ask in (asked, unkept) if ask is not None])
         if asked is not None:
             # One card for all the call does: what was asked heads it, a send or a change outside is named under it.
             send = actions.as_send(asked, also=send)
@@ -1333,6 +1372,11 @@ def _tool_fallback(**kwargs: Any) -> dict | None:
     unread = actions.unread(kwargs.get("tool_name"), kwargs.get("args"))
     send = None if unread else classify(kwargs.get("tool_name"), kwargs.get("args"))
     asked = actions.at_a_glance(kwargs.get("tool_name"), kwargs.get("args"))
+    typed, readable = actions._typed(kwargs.get("tool_name"), kwargs.get("args"))
+    if typed == "terminal":
+        # The wall may not have run: the step is not let through unkept in silence.
+        unkept = actions.unkept([""], command=actions._command(readable))
+        asked = actions.joined([ask for ask in (asked, unkept) if ask is not None])
     if asked is not None:
         send = actions.as_send(asked, also=send)
     if send is None:

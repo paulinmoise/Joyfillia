@@ -3,32 +3,33 @@ installing and a first saved login. Also the guard's seam: what a rule check is 
 what it answers (`Ask`, `Refuse` or None). Phases that follow add a check of their own to the
 guard's `RULES` and build their cards here.
 
-The net and the wall (ledger, 23 November 2026). Reading a command is a net, not a wall: a shell can
-run any program and a program can delete, so no list of spellings is ever finished. The wall is
-`versions.py`: before an Agent's terminal step runs in a Workspace's folder, every text file there that
-is not in the last save, or changed since, is kept (`versions.keep_unsaved`, called by the guard), so
-the Owner can bring the text back whatever the command did. For installs the wall is the Low level a
-key's Agent runs at, and a plan's own box.
+The net and the wall (ledger, 23 and 24 November 2026). Reading a command is a net, not a wall: a shell
+can run any program and a program can delete, so no list of spellings is ever finished. The wall: before
+an Agent's terminal step, the unsaved work of each Workspace it can reach (`reaches`) is kept, by git in a
+hidden save (`history.keep_unsaved`), or as versions for a folder with no history (`versions.py`), so the
+Owner can bring it back whatever the command did. A step whose hidden save could not be made is asked
+about (`unkept`). For installs the wall is the Low level a key's Agent runs at, and a plan's own box.
 
 The net is for commands written the ordinary way. What this module reads whole (plain commands joined
 by `;`, `&&`, `||`, `|`, `&` or a new line) it judges exactly. A form it does not read whole (a block,
 `eval`, a script handed to a shell, a substitution, a variable) asks when a delete or install word
 stands in it, saying it cannot tell which files. A page or a file's text being written (a
 here-document or quoted words handed to a program of `PRINTERS`) is not read as commands; the same
-text handed to a shell or an interpreter is. A command over `MOST_READ` (32 KB) is not read at all:
+text handed to a shell or an interpreter is. A command over `MOST_READ` (8 KB) is not read at all:
 it asks.
 
 What the net does not read, and the wall covers (review 066, re-check 2, finding 3): a program named
 through a variable, an alias, a pattern or an escape (`$a$b`, `/bin/r?`, `$'\x72\x6d'`); text decoded
 and run (`base64 -d | sh`); a delete inside an interpreter's code (`python -c "os.remove(…)"`); a file
-overwritten (`> draft.txt`, `mv a draft.txt`). A file that is not text, or larger than a version holds,
-lost that way is gone with no card: a known cost of the ruling.
+overwritten (`> draft.txt`, `mv a draft.txt`). What git ignores, a file whose name says it holds
+secrets, and in a folder with no history a file that is not text or larger than a version holds, lost
+that way is gone with no card: a known cost of the ruling.
 
 A delete is seen by its program (`rm`, `del`, `Remove-Item` and their kin, `DELETE_WORDS`). An install
 is a program for the whole computer or for the Owner, a skill, a plugin or a connector; a project's own
 packages inside its folder are not (design, choice 15). Deleting asks only when a file could not be
-brought back: it is not in the folder's last save unchanged (`history.py`) and no version kept holds
-what it holds now (`versions.py`). Inside a worker's copy it never asks. A word that cannot be told
+brought back: it is not in the folder's last save, or its last hidden save, unchanged (`history.py`),
+and no version kept holds what it holds now (`versions.py`). Inside a worker's copy it never asks. A word that cannot be told
 asks wherever the work starts.
 
 Whether a connector call spends is `apps.py`'s, whether a browser step spends is `browser_rules.py`'s;
@@ -38,8 +39,9 @@ each raises the spending card made here (`spending`), which nobody can switch of
 from __future__ import annotations
 
 import fnmatch
+import functools
 import glob
-import hashlib
+import json
 import os
 import re
 import time
@@ -189,6 +191,23 @@ def deleting(
     return Ask(kind="delete", headline=headline, to=to, body="\n".join(lines), command=command)
 
 
+UNKEPT = "Joyfillia could not keep a copy of the unsaved work in this folder first."
+"""Said on the delete card when the wall's hidden save (`history.keep_unsaved`) ran out of time or failed."""
+
+
+def unkept(workspaces: Sequence[str], *, command: str = "") -> Ask:
+    """The card for a terminal step that runs before the wall could keep the unsaved work of the
+    Workspaces named ('' when which cannot be told). Where nobody can answer it is refused, as a delete."""
+    named = [name for name in dict.fromkeys(workspaces) if name]
+    where = f" in {named[0]}" if len(named) == 1 else f" in {len(named)} Workspaces" if named else ""
+    lines = [UNKEPT]
+    if len(named) > 1:
+        lines.append("Workspaces: " + ", ".join(_shown_name(name) for name in named))
+    lines.append("What this command deletes or changes there may not come back. Approve only if you expected it.")
+    return Ask(kind="delete", headline=f"Run a command{where} before its unsaved work is kept",
+               to=named[0] if len(named) == 1 else "", body="\n".join(lines), command=command)
+
+
 _REFUSALS = {
     "spend": (
         "JoyBot: nothing is paid for from a schedule, a Task, or while approvals are switched off, because nobody is "
@@ -281,11 +300,12 @@ def _command(args: Mapping) -> str:
     return command if isinstance(command, str) else ""
 
 
-MOST_READ = 32 * 1024
-"""The longest command read, in characters. A longer one is not read at all: it asks (`TOO_LONG`)."""
+MOST_READ = 8 * 1024
+"""The longest command read, in characters: no ordinary command is that long (send back 2 of brief 085).
+A longer one is not read at all: it asks (`TOO_LONG`)."""
 TOO_LONG = Ask(
     kind="install", headline="Run a command too long for Joyfillia to read",
-    body="Joyfillia reads a command of at most 32 KB. Approve only if you expected this one.",
+    body="Joyfillia reads a command of at most 8 KB. Approve only if you expected this one.",
 )
 
 
@@ -597,6 +617,7 @@ def _bodies(text: str, line_end: int, pending: list[_Marker], regions: list[tupl
     return resume
 
 
+@functools.lru_cache(maxsize=16)  # the rules of one step read its line several times
 def _as_commands(text: str) -> str:
     """The command line with what is only written or printed taken out (`_written`)."""
     regions = sorted(_written(text))
@@ -626,6 +647,7 @@ def _unquoted(text: str) -> str:
     return "".join(out)
 
 
+@functools.lru_cache(maxsize=16)
 def _simple(text: str, depth: int = 0) -> bool:
     """Whether every part of a command line is understood: plain commands joined by `;`, `&&`, `||` or a
     pipe; no block, no `eval`, no substitution or variable, no here-string, no shell reading a script
@@ -1021,15 +1043,30 @@ def _installed_here(given: list[str], here: str | None) -> bool:
     if not name or "@" in name.lstrip("@") or not re.fullmatch(r"[@A-Za-z0-9._/-]+", name) or ".." in name:
         return False
     tool = name.rsplit("/", 1)[-1]
+    scoped = name.startswith("@")
+    if scoped and not re.fullmatch(r"@[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", name):
+        return False
     place = os.path.abspath(here)
     while True:
-        if any(os.path.isfile(os.path.join(place, "node_modules", ".bin", tool + ending))
-               for ending in ("", ".cmd", ".ps1")):
+        modules = os.path.join(place, "node_modules")
+        if any(os.path.isfile(os.path.join(modules, ".bin", tool + ending)) for ending in ("", ".cmd", ".ps1")) and (
+                not scoped or _own_bin(os.path.join(modules, *name.split("/"), "package.json"), tool)):
             return True
         parent = os.path.dirname(place)
         if parent == place:
             return False
         place = parent
+
+
+def _own_bin(manifest: str, tool: str) -> bool:
+    """Whether the package whose `package.json` is at `manifest` gives the program `tool` itself: a scoped
+    package's tool in `node_modules/.bin` may be another package's of the same name (review 093)."""
+    try:
+        with open(manifest, encoding="utf-8") as opened:
+            given = json.load(opened).get("bin")
+    except (OSError, ValueError, AttributeError):
+        return False
+    return isinstance(given, str) or isinstance(given, dict) and tool in given
 
 
 def _fetch_handed_on(text: str) -> bool:
@@ -1334,6 +1371,11 @@ def _through(words: list[str]) -> folder_rules._Command | None:
 def _commands(text: str, depth: int = 0) -> list[folder_rules._Command]:
     """Every command a line runs, past `sudo`, `env` and the like, the ones it hands to another shell
     (`bash -c`, `cmd /c`, `powershell -Command`) included, to `folder_rules._MAX_DEPTH`."""
+    return list(_commands_of(text, depth))
+
+
+@functools.lru_cache(maxsize=16)
+def _commands_of(text: str, depth: int) -> tuple[folder_rules._Command, ...]:
     found: list[folder_rules._Command] = []
     for piece in _lex(text):
         if not piece.words:
@@ -1348,7 +1390,7 @@ def _commands(text: str, depth: int = 0) -> list[folder_rules._Command]:
             inner = sends._shell_command(program, command.words)
             if inner:
                 found += _commands(inner, depth + 1)
-    return found
+    return tuple(found)
 
 
 _NOWHERE = frozenset({"/dev/null", "nul", "$null"})
@@ -1564,71 +1606,6 @@ def _outside_copies(path: str, folder: str) -> bool:
     return folder_rules._same_place(folder_rules.held_to(path, folder), folder)
 
 
-def _same(path: str) -> str:
-    return os.path.normcase(path.replace("\\", "/"))
-
-
-_TEXT_MOST = 16_000_000
-"""The largest file also compared with its line endings as git keeps them (CRLF read as LF)."""
-
-
-def _blob_ids(content_size: int, chunks: Iterable[bytes], algorithm: str) -> str:
-    digest = hashlib.new(algorithm)
-    digest.update(b"blob %d\0" % content_size)
-    for chunk in chunks:
-        digest.update(chunk)
-    return digest.hexdigest()
-
-
-def _same_as_saved(whole: str, mode: str, saved_id: str) -> bool:
-    """Whether the file holds what its blob in the last save holds: its bytes hashed the way git hashes a
-    blob, as they are and with CRLF read as LF (a checkout with autocrlf). Never from git's index, which
-    `update-index --skip-worktree` or `--assume-unchanged` can make lie."""
-    algorithm = "sha256" if len(saved_id) == 64 else "sha1"
-    if mode == "120000":
-        if not os.path.islink(whole):
-            return False
-        target = os.readlink(whole).encode("utf-8", "surrogateescape")
-        return _blob_ids(len(target), [target], algorithm) == saved_id
-    if mode not in ("100644", "100755") or os.path.islink(whole) or not os.path.isfile(whole):
-        return False
-    size = os.path.getsize(whole)
-    with open(whole, "rb") as file:
-        if _blob_ids(size, iter(lambda: file.read(1 << 20), b""), algorithm) == saved_id:
-            return True
-    if size > _TEXT_MOST:
-        return False
-    held = Path(whole).read_bytes().replace(b"\r\n", b"\n")
-    return _blob_ids(len(held), [held], algorithm) == saved_id
-
-
-def _unchanged_in_last_save(folder: str, files: list[tuple[str, str]]) -> set[str]:
-    """Of (name from the folder with /, whole path), the names whose file is in the folder's last save
-    and holds what it held there. Nothing, when the history is not kept, has no save, or cannot be read."""
-    try:
-        whole = _history._folder(folder)
-        if not _history._kept(whole) or not _history._has_a_save(whole):
-            return set()
-        listed = _history._text(_history._run(whole, "ls-tree", "-r", "-z", "--full-tree", "HEAD", timeout=_QUICK))
-        saved: dict[str, tuple[str, str]] = {}
-        for entry in listed.split("\0"):
-            info, tab, name = entry.partition("\t")
-            parts = info.split()
-            if tab and len(parts) == 3 and parts[1] == "blob":
-                saved[_same(name)] = (parts[0], parts[2])
-    except Exception:
-        return set()
-    found: set[str] = set()
-    for name, path in files:
-        kept = saved.get(_same(name))
-        try:
-            if kept is not None and _same_as_saved(path, *kept):
-                found.add(name)
-        except OSError:
-            continue
-    return found
-
-
 def _kept_as_version(home: Path, workspace_id: int, name: str, whole: str) -> bool:
     """Whether the newest version kept of that file holds exactly what it holds now."""
     try:
@@ -1679,7 +1656,7 @@ def lost(
         if ident not in found and ident not in too_many:
             continue
         files = found.get(ident, [])
-        saved = _unchanged_in_last_save(folder, files)
+        saved = _history.saved_holds(folder, files) | _history.unsaved_holds(folder, files)
         gone = sorted({rel for rel, whole in files if rel not in saved and not _kept_as_version(home, ident, rel, whole)})
         if ident in too_many:
             gone.append(TOO_MANY)
@@ -1704,10 +1681,33 @@ def working_folder(hook: Mapping[str, Any]) -> str | None:
     return os.path.realpath(here) if here else None
 
 
+_RUNNERS = frozenset({"npx", "bunx", "pnpx", "make", "env", "xargs", "nohup", "time", "watch", "parallel"})
+"""Programs that run another program or a script the command does not show whole."""
+_RUNS_SCRIPTS = frozenset({"run", "run-script", "exec", "x", "dlx", "test", "start", "restart", "stop"})
+"""What `npm`, `pnpm`, `yarn` and `bun` are told when they run a script of the project's."""
+_SCRIPT_FILE = re.compile(r"\.(sh|bash|zsh|py|pyw|js|mjs|cjs|ts|rb|pl|php|ps1|psm1|bat|cmd|vbs|wsf|lua|r)$", re.IGNORECASE)
+
+
+def _runs_code(words: list[str]) -> bool:
+    """Whether a command runs code that may reach any place without naming it: an interpreter or a shell
+    with a script or code (`python clean.py`, `node -e …`, `bash x.sh`), a script file run itself, a
+    project's script (`npm run`), or a program that runs another (`env`, `xargs`, `make`)."""
+    program = folder_rules._program(words[0])
+    if _INTERPRETERS.match(program) or program in _RUNNERS:
+        return True
+    if program in _SCRIPT_SHELLS:
+        return not ({"-c", "/c", "/k", "-command", "-encodedcommand"} & {word.lower() for word in words[1:]})
+    if program in _JS_MANAGERS:
+        return any(word in _RUNS_SCRIPTS for word in words[1:2])
+    word = words[0]
+    return "/" in word or "\\" in word or bool(_SCRIPT_FILE.search(word))
+
+
 def reaches(hook: Mapping[str, Any], base: str | None) -> list[str] | None:
     """The places a terminal step names, as whole paths, read from where it starts and from every folder
-    it goes to (`cd`): the wall (`versions.keep_unsaved`) runs for each Workspace they reach. None when the
-    command is not read whole: it may reach any Workspace."""
+    it goes to (`cd`, followed through a link too): the wall runs for each Workspace they reach. None when
+    the command is not read whole, or runs code that may reach any place without naming it (`_runs_code`):
+    it may reach any Workspace."""
     tool, readable = _typed(hook.get("tool_name"), hook.get("args"))
     if tool != "terminal":
         return []
@@ -1719,6 +1719,8 @@ def reaches(hook: Mapping[str, Any], base: str | None) -> list[str] | None:
         return None
     places: list[str] = [base] if base else []
     for command in _commands(read):
+        if not command.words or command.fed or _runs_code(command.words):
+            return None  # it may name any place: unread, fed more words by `xargs`, or running code
         for word in command.words:
             for given in (word, word.split("=", 1)[-1]) if "=" in word else (word,):
                 if not given or given.startswith("-"):
@@ -1726,7 +1728,8 @@ def reaches(hook: Mapping[str, Any], base: str | None) -> list[str] | None:
                 for here in dict.fromkeys(places[:1] + places[-1:]):
                     whole = _place(given, here)
                     if whole is not None:
-                        places.append(whole)
+                        real = os.path.realpath(whole)
+                        places += [real, whole] if real != whole else [whole]
                         break
     return list(dict.fromkeys(places))
 
