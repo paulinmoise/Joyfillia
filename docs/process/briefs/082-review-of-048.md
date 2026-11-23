@@ -41,7 +41,25 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 ## Report
 
-(The reviewer writes this.)
+**Verdict: pass with should-fix.** Nothing found that an Agent can use today without the Owner's yes; findings 1 and 2 become real when phase 3 reads `plugin_data` and when the doors are reachable by an Agent. Reviewed `d3025b54902` (diff vs `origin/main`, all 6 files, in scope; no existing test, check or CI file changed; no new dependency; no secret, TODO or debug code; engine folders untouched).
+
+**Findings, most serious first**
+1. **Should fix, certain (run).** `plugin_shelf.py` `remove` (keep_data defaults True) + `_install_copy` `work()`: kept `plugin_data` rows are keyed by id only. Attacker: a plugin maker (or an Agent in another folder) installs, after the Owner removes `my-notes` keeping its data, a different plugin with the same id and a host; the sheet shows a new plugin. Gain: it inherits the Owner's old rows (probe: row `secret` was still there after the second install). Fix: on a fresh install (`before is None`) delete the id's `plugin_data` rows unless the latest `remove` record in `plugin_installs` has the same `(came_from, source)`; one test.
+2. **Should fix, certain (run).** `Shelf.stage`: no limit on staged copies. 50 calls of `/plugins/look` left 50 copies (each up to 10 MB); the sweep runs only at the next stage, after an hour. Gain: fill the disk. Fix: keep at most 5 staged copies (drop the oldest); and a test of the sweep (it has none: mutation 19 survived).
+3. **Should fix, likely (Windows settles it).** `checked_id` accepts `nul`, `con`, `aux`, `prn`, `com1`..`lpt9` (run: all pass `check_folder`). The id is a folder name under `plugins\`, where the file rule already refuses these names. Gain: a plugin that "installs" into a device and leaves nothing on disk. Fix: refuse `id.upper() in _DEVICES` in `checked_id`; one test.
+4. **Should fix, test gaps (certain).** Rules held only by a line no test fails on (mutations that left the file's tests green): `folder_in` outside check (the "outside" test uses a folder that does not exist; `_source` is the second layer); `stage` checking the source instead of the copy; the fingerprint recheck in `_install_copy`; the inode/link recheck in `_copy_checked`; the size cap in `_copy_checked`; the sweep; the directory-link check (only a `cmd mklink /J` test, so it never runs off Windows). Fix: a test each: an existing folder outside the Workspace; swap the staged copy's file then install; a `os.symlink` to a directory.
+5. **Note, certain.** `/plugins` retries a broken first-set plugin on every call and `note_problem` appends a line each time (`had` holds only successes): the problems file grows without bound. Fix: remember the failure per id for the run.
+6. **Note, certain.** `_checkout` lets `urlsplit` raise a plain `ValueError` (port `abc`, `https://[::1/x`), not `Refused`; the door shows it as 422, but `install_first_set` would not catch it. Fix: catch `ValueError` there. Also `a.js` and `A.js` both pass `_walk`; on Windows the copy then raises `FileExistsError` (500, fails closed): compare lower-cased paths. Directories and depth have no cap (20,000 empty folders: 1.8 s).
+7. **Note, unsure.** All six doors need only the app's sign-in; "the Owner's yes" is the screen's habit, not a check. Anyone holding the sign-in can look, install, and set an action to Allowed. Settled by: whether an Agent's shell can reach the dashboard with its token. Phases 3-6 must gate these; do not leave it to the screens.
+8. **Note for phase 5.** `169.254.169.254.nip.io` passes the host rule; only the box's resolved-address wall stops it.
+
+**Three rules I broke (scratch copy, put back) and what caught them:** hard-link refusal removed -> `test_a_hard_link_refuses_and_is_named`; the update's "Allowed becomes Asks first when a host is added" removed -> `test_an_update_that_adds_a_host_asks_first_again`; the `.local`/`localhost` host rule removed -> `test_a_reach_beyond_the_contract_refuses_and_says_which[data12-host]`. Also caught: `kit/`, stricter-choice (7 tests), `seen`, first-set id, other-source id, no-Workspace folder, https only.
+
+**Tried and held:** path tricks in names (devices, `:`, trailing dot/space, `~1`, dot-names, Unicode, newline in id/host), `..`/absolute/drive paths and `plugin.json` in sub-folders, dirs and links in `_walk`, a token with `../`, a first-set claim through the door (hard-wired to `workspace`), host tricks (IP forms, port, path, query, trailing dot, Kelvin sign, brackets), SQL (all parameterised), a failed install leaving rows (rolled back), deep JSON.
+
+**Ran:** Python 3.14 venv (`/tmp/hh`): `test_plugin_shelf.py` 142 passed, 2 failed (both `cmd mklink /J`, Windows only). `-k store` (ignoring `test_staff.py`, which needs a package my venv lacks): 77 passed, 6 failed: 5 pin store version 15 (main fixed them in `c4fb3e32e15`) and 1 junction test.
+
+**For Windows:** the 2 junction tests and `test_team_hold` junction test; a plugin with id `nul`/`con`; other reparse points (cloud placeholders, mount points) in a plugin folder; `st_nlink` and `st_ino` (lstat equals fstat) on NTFS; `a.js` + `A.js`; paths over 260 characters; replacing a version folder a box holds open; `PROGRA~1` on a volume with short names.
 
 ## Verification
 
