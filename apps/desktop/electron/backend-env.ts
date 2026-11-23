@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { resolveDesktopHermesHome } from './data-paths'
+import { INSTALL_STAMP, type InstallStamp } from './install-stamp'
 
 // macOS apps launched from Finder/Dock inherit only /usr/bin:/bin:/usr/sbin:/sbin,
 // which misses Homebrew and user-installed CLI tools (codex, git credential
@@ -212,6 +213,46 @@ function storeFirstPath(
   return appendUniquePathEntries([entries.filter(entry => entry && owned(entry)), entries], { delimiter })
 }
 
+// JOYBOT: Joyfillia's online service (stage 7, phase 2, brief 078). The add-on runs from a writable copy
+// in the data folder and cannot read this app's install stamp, so the app hands it, at every spawn, the
+// release values from the stamp's `joyfillia` block: whether this is a release, the service's address,
+// the public keys by purpose and the app's version. The add-on's `online.py` owns what they mean (a
+// release reaches only its own https address; another build only this computer's) and refuses them when
+// the data folder's `.env` or another layer of the engine's loader names them. A build with no block
+// hands non-release only, so a run from source can reach the stand-in named in its own environment. A
+// block that cannot be read hands a release with nothing in it: the add-on's online service stays off.
+// Writing the block into the stamp is stage 7's phase 17 (scripts/write-build-stamp.mjs).
+type JoyfilliaStamp = Readonly<InstallStamp> & { joyfillia?: unknown }
+
+function joyfilliaOnlineEnv(stamp: JoyfilliaStamp | null = INSTALL_STAMP): Record<string, string> {
+  if (!stamp || !Object.prototype.hasOwnProperty.call(stamp, 'joyfillia')) {
+    return { JOYFILLIA_RELEASE: '0' }
+  }
+
+  const block = stamp.joyfillia as Record<string, unknown> | null
+  const keys = block?.publicKeys
+
+  if (
+    !block ||
+    typeof block !== 'object' ||
+    typeof block.release !== 'boolean' ||
+    typeof block.serviceUrl !== 'string' ||
+    typeof block.version !== 'string' ||
+    !keys ||
+    typeof keys !== 'object' ||
+    Array.isArray(keys)
+  ) {
+    return { JOYFILLIA_RELEASE: '1', JOYFILLIA_SERVICE_URL: '', JOYFILLIA_PUBLIC_KEYS: '', JOYFILLIA_APP_VERSION: '' }
+  }
+
+  return {
+    JOYFILLIA_RELEASE: block.release ? '1' : '0',
+    JOYFILLIA_SERVICE_URL: block.serviceUrl,
+    JOYFILLIA_PUBLIC_KEYS: JSON.stringify(keys),
+    JOYFILLIA_APP_VERSION: block.version
+  }
+}
+
 /**
  * The environment for the spawned Python backend. Electron knows ONE thing:
  * where the interpreter is (by convention). Everything else — managed tool
@@ -223,7 +264,8 @@ function storeFirstPath(
 function buildDesktopBackendEnv({
   currentEnv = process.env,
   platform = process.platform,
-  homedir = os.homedir()
+  homedir = os.homedir(),
+  stamp = INSTALL_STAMP
 }: any = {}) {
   const delimiter = delimiterForPlatform(platform)
   const key = pathEnvKey(currentEnv, platform)
@@ -240,7 +282,9 @@ function buildDesktopBackendEnv({
     // pre-bootstrap tracebacks) still decodes with the locale default without
     // this. User's explicit setting wins. Re-port of PR #56499 (echoriver89).
     PYTHONUTF8: currentEnv?.PYTHONUTF8 ?? '1',
-    [key]: appendUniquePathEntries([inherited, saneEntries], { delimiter })
+    [key]: appendUniquePathEntries([inherited, saneEntries], { delimiter }),
+    // JOYBOT: the release values for the add-on's online service (joyfilliaOnlineEnv, above).
+    ...joyfilliaOnlineEnv(stamp)
   }
 }
 
@@ -248,6 +292,7 @@ export {
   appendUniquePathEntries,
   buildDesktopBackendEnv,
   delimiterForPlatform,
+  joyfilliaOnlineEnv,
   normalizeHermesHomeRoot,
   pathEnvKey,
   POSIX_SANE_PATH_ENTRIES,
