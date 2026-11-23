@@ -4,6 +4,7 @@ import { faceOf } from '../agents'
 import type { DraftSession } from '../draft'
 import { t } from '../i18n'
 import { useLook } from '../looks'
+import { CHIP, PromptStarts } from '../prompts/PromptStarts'
 import { Mascot } from '../ui/mascots/Mascot'
 
 const text = t.shell.sessions
@@ -39,7 +40,7 @@ export function NewSession({ draft }: { draft: DraftSession }) {
       <div aria-label={text.starts} className="flex flex-wrap justify-center gap-2.5" role="group">
         {text.starters.map(starter => (
           <button
-            className="glass-field flex h-11 items-center rounded-field px-4 text-body font-bold hover:bg-white/80"
+            className={CHIP}
             key={starter.label}
             onClick={() => start(starter.words)}
             type="button"
@@ -47,6 +48,7 @@ export function NewSession({ draft }: { draft: DraftSession }) {
             {starter.label}
           </button>
         ))}
+        <PromptStarts folder={draft.folder} onStart={start} />
       </div>
     </div>
   )
