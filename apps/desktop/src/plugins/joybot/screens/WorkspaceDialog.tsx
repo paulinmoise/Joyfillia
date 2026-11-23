@@ -3,6 +3,8 @@ import { type FormEvent, useState } from 'react'
 import { CHIEF_OF_STAFF_ID, type JoyAgent } from '../agents'
 import { brainApi, refusal, type Workspace } from '../brain/api'
 import { t } from '../i18n'
+import { openGetPro } from '../licence/getPro'
+import { limitSentence } from '../licence/model'
 import { Button } from '../ui/components/Button'
 import { Dialog } from '../ui/components/Dialog'
 import { Mascot } from '../ui/mascots/Mascot'
@@ -37,6 +39,8 @@ export function WorkspaceDialog({
   )
 
   const [error, setError] = useState<null | string>(null)
+  // Free's own sentence when it has no room for another Workspace.
+  const [limit, setLimit] = useState<null | string>(null)
   const [saving, setSaving] = useState(false)
   const ready = name.trim().length > 0 && !saving
 
@@ -64,13 +68,20 @@ export function WorkspaceDialog({
         )
 
     setError(null)
+    setLimit(null)
     setSaving(true)
     work
       .then(() => {
         onSaved()
         onClose()
       })
-      .catch((failure: unknown) => setError(refusal(failure) ?? t.brain.states.failed))
+      .catch((failure: unknown) => {
+        // The add-on's door says 402 and its sentence when Free is full; a mistake or a failure is the dialog's own.
+        const full = workspace ? null : limitSentence(failure)
+
+        setLimit(full)
+        setError(full ? null : (refusal(failure) ?? t.brain.states.failed))
+      })
       .finally(() => setSaving(false))
   }
 
@@ -119,6 +130,15 @@ export function WorkspaceDialog({
         {error && (
           <p className="text-small font-semibold text-stop-ink" role="alert">
             {error}
+          </p>
+        )}
+
+        {limit && (
+          <p className="flex items-baseline gap-3 text-small font-semibold text-ink" role="alert">
+            {limit}
+            <button className="shrink-0 font-bold underline decoration-1" onClick={() => openGetPro(limit)} type="button">
+              {t.licence.getPro}
+            </button>
           </p>
         )}
 
