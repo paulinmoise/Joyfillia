@@ -435,6 +435,17 @@ _SCHEMA = (
     # 15: a mark that a team was started with a Budget of its own (brief 027). It tells a Budget that
     # was kept and then garbled or lost, which holds the team's workers, from a Mission made before.
     (_NewColumn("missions", "has_budget", "INTEGER NOT NULL DEFAULT 0"),),
+    # Stage 7, phase 2b (brief 061): the highest serial of a signed thing seen for each purpose, so an
+    # older one cannot be played again after a newer one (`signing.py`).
+    (
+        """
+        CREATE TABLE IF NOT EXISTS signed_serials (
+            purpose TEXT PRIMARY KEY,
+            serial INTEGER NOT NULL,
+            seen_at TEXT NOT NULL
+        )
+        """,
+    ),
 )
 
 _COLUMNS = (
