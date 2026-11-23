@@ -62,6 +62,24 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 **For Windows.** The real bridge on `.door-key` before and after fix 1 (`readFileText`, `readFileDataUrl`, `readPluginSource`, with `DOOR-K~1` and `::$DATA`); the hostile fixture's door call for another id's data; the key file's ACL (who can read it); `make_door_key`'s `os.replace` while the box reads; `/kit\joyfillia.js` in Electron; a draft box closing while a second opens.
 
+### Re-check (head `b117d081f9`)
+
+**Verdict: BLOCK, on one new finding. Fixes 2 and 3 pass; fix 1 closes the read but not the key.**
+
+**A. BLOCKS. The renderer can still choose the door key: it can write the file.** `apps/desktop/electron/fs-ipc.ts:240` (`hermes:fs:writeText`) writes any path the renderer names: it runs only `resolveRequestedPathForIpc` (syntax, device paths), not the sensitive-name rule. Attacker: renderer code or an engine-app runtime plugin calls `writeText(<data folder>/joybot/plugins/.door-key, "<64 hex of its own>")`. The box (`readDoorKey`, every call) and the add-on (`door_key`, every call) both read that file again, so the attacker's value is now the valid key, and nothing needed reading. Same door as before: speak as any plugin, any Workspace. `hermes:fs:rename` (`:213`, a rename in the same folder, refused only if the target exists) and `hermes:fs:trash` (`:266`) reach the file too (swap or delete: the add-on then writes a new key only at its next start; until then every door call gets 403). Read by the code; I did not run the IPC. Smallest fix: the same `.door-key` name rule on `writeText`, `rename` (source and new name) and `trash` (one helper over `sensitiveFileBlockReason`). Better, and one owner: keep the key out of any file, as the main process makes it and hands it to the add-on at spawn (env), so no renderer path can reach it; that changes `main.ts` and the add-on's start, so it is the Owner's call. Until then fix 1 is a denylist of the paths I found, not a wall.
+
+**Fix 1, the read rule, passes as far as it goes.** Spellings I tried by reading the regex and its test: case, trailing dots and spaces, `::$DATA`, `:name`, the `.door-key.<32 hex>` temp file, a symlink under another name (real path is checked): all refused. Not shown here: the 8.3 name `DOOR-K~1`, a junction, a hard link (a second name for the same file: not caught by name or realpath; needs the folder's rights to make) and `fs.promises.realpath`'s long-name behaviour: Windows list.
+
+**Fix 2, numbers, passes.** `parse_int`/`parse_float` refuse a whole number past 2**53 and any non-finite float at parse; `_is_number` for Agent input; `call` in 1..2**53; `ArithmeticError` caught at the route. Tried: 4,000 digits, 2**53±1, `-0`, `1e999`, `1E400`, `-1e999`, `1e308`, `0.1e-400`, true, `1.0`, `"5"`, nested in lists and objects, a 30-digit `call`, a huge Agent number: each refused with a sentence or dropped, none raises. A plugin can no longer keep an integer over 2**53 (refused, with a sentence): a disclosed cost. Cosmetic: a huge float says "whole numbers".
+
+**Fix 3, the cut, passes.** The cut and `frame` share `_escaped`; a cut is by whole character, then re-escaped, so no escape is split. For emoji, accents, `"`, `<`, `\`, a lone surrogate and `\n\u2028` (4,000 repeats of each, in a text and in a list) the frame's body is 7,991 to 8,000 characters and valid JSON.
+
+**Mutations (put back).** `_size` back to the unescaped length: 3 tests red (`test_the_cut_measures_what_the_agent_receives`). Parse bounds removed: 5 red (`…refuses_a_huge_number_with_a_sentence_not_a_500`).
+
+**Ran.** `test_plugin_door.py` + `test_plugin_shelf.py`: 295 passed, 2 failed (the Windows junction tests, as before). Box, kit, hardening vitest: 126 passed, 2 failed: `writeSecretFileAtomic` and `tightenSecretFileMode` (file modes); both fail the same on `origin/main` here. No dependency, secret or skipped test added. The phase 1 test change has the orchestrator's yes.
+
+**For Windows, added:** `writeText`, `rename` and `trash` on `.door-key` before and after fix A; the short name; a hard link to the key.
+
 ## Verification
 
 (The orchestrator writes this.)
