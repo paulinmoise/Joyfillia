@@ -983,6 +983,7 @@ def _writes_a_file(words: list[str]) -> bool:
 class _Reading:
     here: str | None
     made: bool = False          # an earlier command of the line made, moved or changed names
+    chained: bool = False       # `here` follows a `cd` after `&&` that may not have run: true only in its chain
     paths: list[str] = field(default_factory=list)
     unknown: list[str] = field(default_factory=list)
 
@@ -991,6 +992,8 @@ def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 
     """Read one command line into `reading`, following where the work goes (`cd`)."""
     substituted = "`" in text or "$(" in text
     for piece in _lex(text):
+        if reading.chained and piece.before != "&&":
+            reading.here, reading.chained = None, False  # the chain a `cd` was followed in has ended
         raw = piece.words
         if not raw:
             continue
@@ -1014,7 +1017,15 @@ def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 
             continue
         if program in _MOVERS or program in _BACK:
             plain = [word for word in words[1:] if not word.startswith("-") and not _CMD_SWITCH.match(word)]
-            if program in _BACK or not plain or plain[0] == "-" or piece.parens > 0:
+            # A `cd` in a pipe or in the background runs in a shell of its own; one after `&&` or `||`
+            # may not run; one before `||` runs what follows only when it failed (re-check 2, finding 2).
+            # In a chain of `&&` only, a `cd` that does not run stops what follows it too: it is followed
+            # until the chain ends (`reading.chained`).
+            chained = piece.before == "&&" and piece.after in ("&&", "")
+            uncertain = piped or piece.before in ("||", "&") or piece.after in ("|", "||", "&") or (
+                piece.before == "&&" and not chained)
+            reading.chained = reading.chained or chained
+            if program in _BACK or not plain or plain[0] == "-" or piece.parens > 0 or uncertain:
                 reading.here = None  # back to a folder not followed, or a group whose folder is left behind
             else:
                 reading.here = _place(plain[0], reading.here)
@@ -1034,7 +1045,10 @@ def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 
         if piped or (substituted and not targets):
             reading.unknown.append(" ".join(words))
             continue
-        for given in targets:
+        for at, given in enumerate(targets):
+            if _the_shells_own(given, last=at == len(targets) - 1):
+                reading.unknown.append(given)
+                continue
             # A backslash is an escape on a Unix shell and a folder's mark on Windows: both are named.
             spellings = [given] + ([given.replace("\\", ""), given.replace("\\", "/")] if "\\" in given else [])
             for word in dict.fromkeys(spellings):
@@ -1047,6 +1061,13 @@ def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 
                     reading.unknown.append(whole)
                 else:
                     reading.paths += matched
+
+
+def _the_shells_own(word: str, *, last: bool) -> bool:
+    """Whether a delete's word is read by the shell's own pattern rules, which Joyfillia does not follow:
+    brackets (`d[1].txt`, `[[:alpha:]]`, quoted or escaped: PowerShell reads them too), `**`, or a
+    backslash before a space (`sp\\ ace.txt`: a word that ends in one with more words after it)."""
+    return "[" in word or "**" in word or (word.endswith("\\") and not last)
 
 
 def deleted(tool: object, args: object, *, base: str | None, resolve: Callable[[str], str] | None = None) -> Deleted:
@@ -1304,14 +1325,17 @@ def _deleting(call: Call, tool: object, readable: Mapping, base: str | None, sho
         copy = None
     spaces = [(space.id, space.name, space.folder) for space in call.books.store.workspaces() if space.folder]
     gone = lost(found.paths, workspaces=spaces, home=call.home, copy=copy)
-    # A word that cannot be told asks only for work in a Workspace's folder, outside any worker's copy.
+    # A word that cannot be told asks wherever the work starts (re-check 2, finding 1), except in a
+    # worker's copy: its own, or any under a Workspace's `.worktrees`.
     here = os.path.realpath(base) if base else ""
-    holding = [] if not here or (copy and folder_rules.inside(here, os.path.realpath(copy))) else [
+    in_a_copy = bool(here) and (bool(copy) and folder_rules.inside(here, os.path.realpath(copy)) or any(
+        folder_rules.inside(here, os.path.realpath(folder)) and not _outside_copies(here, os.path.realpath(folder))
+        for _, _, folder in spaces))
+    holding = [] if not here or in_a_copy else [
         (len(os.path.realpath(folder)), name) for _, name, folder in spaces
-        if folder_rules.inside(here, os.path.realpath(folder)) and _outside_copies(here, os.path.realpath(folder))
+        if folder_rules.inside(here, os.path.realpath(folder))
     ]
-    in_a_folder = not here or bool(holding)
-    unknown = found.unknown if in_a_folder else []
+    unknown = [] if in_a_copy else found.unknown
     if not gone and not unknown:
         return None
     return deleting(dict(gone), unknown=unknown, command=shown, where=max(holding)[1] if holding else "")

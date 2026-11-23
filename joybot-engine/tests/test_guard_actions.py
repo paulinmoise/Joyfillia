@@ -523,3 +523,22 @@ def test_net_the_two_long_inputs_of_recheck_2_answer_in_under_two_seconds(at_wor
     monkeypatch.setattr(guard, "_outside_workspace", lambda kwargs, books: None)
 
     assert cpu_seconds(lambda: run(command)) < 2
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["cd {ws} && eval 'rm draft.txt'", 'cd {ws} && for f in *.txt; do rm "$f"; done', "rm $(echo {ws}/draft.txt)",
+     "cd {ws}; ls | xargs rm", "cd {ws} && git clean -fd", "git -C {ws} clean -fd"],
+    ids=["eval", "loop", "substitution", "xargs", "git-clean", "git-C"],
+)
+def test_net_finding_1_a_delete_not_read_whole_asks_when_the_work_starts_outside_every_workspace(
+        at_work, monkeypatch, tmp_path, command):
+    (at_work / "draft.txt").write_bytes(NO_VERSION_HOLDS)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(elsewhere))
+
+    answer = run(command.format(ws=at_work))
+
+    assert answer is not None and answer["action"] == "approve"
+    assert answer["message"].split("\n")[1].startswith("Delete files")

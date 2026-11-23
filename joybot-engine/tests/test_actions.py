@@ -812,3 +812,46 @@ def test_net_a_command_over_32_kb_asks_without_being_read(folder, monkeypatch):
 
     assert asked is not None and asked.headline == actions.TOO_LONG.headline
     assert actions.deleted("terminal", {"command": command}, base=str(folder)).unknown
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["cd site | cat; rm notes.txt", "false && cd site; rm notes.txt", "[ -f nosuch ] && cd site; rm notes.txt",
+     "true || cd site; rm notes.txt", "cd site || rm notes.txt", "cd site & rm notes.txt",
+     "cd site | cat; Remove-Item notes.txt"],
+)
+def test_net_finding_2_a_cd_in_a_pipe_or_after_and_or_is_not_followed(command, folder):
+    (folder / "site" / "notes.txt").write_text("x", encoding="utf-8")
+
+    found = deleted(command, folder)
+
+    assert found.unknown and str(folder / "site" / "notes.txt") not in found.paths
+
+
+def test_net_finding_2_a_cd_that_runs_first_is_still_followed(folder):
+    assert deleted("cd site && rm index.html", folder).paths == [str(folder / "site" / "index.html")]
+    assert deleted("cd site; rm index.html", folder).paths == [str(folder / "site" / "index.html")]
+    # In a chain of `&&` only, a `cd` that does not run stops the delete after it too.
+    assert deleted("ls && cd site && rm index.html", folder).paths == [str(folder / "site" / "index.html")]
+    found = deleted("ls && cd site && ls; rm index.html", folder)
+    assert found.unknown and found.paths == []
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["rm 'd[1].txt'", "rm d\\[1\\].txt", "rm sp\\ ace.txt", "rm [[:alpha:]]1.txt", "rm site/**/index.html",
+     "shopt -s globstar; rm site/**/index.html", "Remove-Item 'd[1].txt'"],
+    ids=["quoted-brackets", "escaped-brackets", "escaped-space", "class", "globstar", "shopt", "ps-brackets"],
+)
+def test_net_finding_2_brackets_escaped_spaces_and_double_stars_are_the_shells_own_so_they_ask(command, folder):
+    (folder / "d[1].txt").write_text("x", encoding="utf-8")
+    (folder / "d1.txt").write_text("x", encoding="utf-8")
+    (folder / "sp ace.txt").write_text("x", encoding="utf-8")
+
+    assert deleted(command, folder).unknown
+
+
+def test_net_finding_2_a_windows_folder_ending_in_a_backslash_is_still_read(folder):
+    found = deleted("rmdir /s /q site\\", folder)
+
+    assert str(folder / "site") in found.paths and found.unknown == []
