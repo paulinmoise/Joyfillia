@@ -80,7 +80,6 @@ export function ShareDialog({
   const [tab, setTab] = useState<Tab>('publish')
   const [checked, setChecked] = useState<Checked | null>(null)
   const [checking, setChecking] = useState(true)
-  const [waived, setWaived] = useState<string[]>([])
   const [links, setLinks] = useState<Links | null>(null)
   const [link, setLink] = useState<Link | null>(null)
   const [busy, setBusy] = useState(false)
@@ -89,22 +88,18 @@ export function ShareDialog({
   const [copied, setCopied] = useState(false)
   const chosenRef = useRef(chosen)
 
-  const check = useCallback(
-    (letThrough: string[]) => {
-      setChecking(true)
-      setChecked(null)
+  const run = useCallback((asked: Promise<Checked>) => {
+    setChecking(true)
+    setChecked(null)
 
-      return shareApi
-        .check(workspaceId, chosenRef.current, letThrough)
-        .then(setChecked)
-        .catch((failure: unknown) => setError(failed(failure)))
-        .finally(() => setChecking(false))
-    },
-    [workspaceId]
-  )
+    return asked
+      .then(setChecked)
+      .catch((failure: unknown) => setError(failed(failure)))
+      .finally(() => setChecking(false))
+  }, [])
 
   useEffect(() => {
-    void check([])
+    void run(shareApi.check(workspaceId, chosenRef.current))
     shareApi
       .links()
       .then(found => {
@@ -113,17 +108,13 @@ export function ShareDialog({
       })
       // Without the list the foot says nothing; a refusal comes back when the Owner presses Publish.
       .catch(() => setLinks(null))
-  }, [check, workspaceId])
+  }, [run, workspaceId])
 
-  const waive = (id: string) => {
-    const next = [...waived, id]
-
-    setWaived(next)
-    void check(next)
-  }
+  // One finding per press: the add-on checks again with what this check let through, and this one.
+  const waive = (id: string) => checked && void run(shareApi.checkAgain(checked.check, id))
 
   // A pack is sent once; what is sent next is checked again.
-  const send = (sending: Promise<Link>, isNew: boolean) => {
+  const send = (sending: Promise<Link>, isNew: boolean, sentCheck: string) => {
     setError(null)
     setNotice(null)
     setBusy(true)
@@ -135,14 +126,14 @@ export function ShareDialog({
           setLinks(now => (now ? { ...now, links: [...now.links, sent] } : now))
         }
 
-        void check(waived)
+        void run(shareApi.checkAgain(sentCheck))
       })
       .catch((failure: unknown) => setError(failed(failure)))
       .finally(() => setBusy(false))
   }
 
-  const publish = () => checked?.ok && send(shareApi.publish(checked.check, title), true)
-  const update = () => checked?.ok && link && send(shareApi.update(link.id, checked.check), false)
+  const publish = () => checked?.ok && send(shareApi.publish(checked.check, title), true, checked.check)
+  const update = () => checked?.ok && link && send(shareApi.update(link.id, checked.check), false, checked.check)
 
   const takeDown = () => {
     if (!link) {

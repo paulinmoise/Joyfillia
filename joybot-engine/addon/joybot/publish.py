@@ -7,9 +7,14 @@ nothing is read from the folder at the send. So a file changed after the check i
 send the change, the files are checked again. A pack is held for HELD_FOR_S, MOST_HELD at a time (the
 oldest goes first), and once sent it is dropped. A pack with a finding has no bytes and cannot be sent.
 
-**Letting a finding through** is the Owner's alone, one finding at a time: the dialog checks again with
-the ids pressed so far (`waived`). Only what `secretscan.WAIVABLE` names can be let through; a value held
-in the Vault never can (secretscan's rule, not repeated here). An Agent's tool takes no `waived`.
+**Letting a finding through** is the Owner's alone, one finding per call: `check_again(check_id, waive=id)`
+checks the same files again with what that check let through and one more id, which must be a finding that
+check showed and that only looks like a secret (`secretscan.WAIVABLE`; never a Vault value). `check` itself
+lets nothing through, and an Agent's tool cannot reach `check_again`.
+
+**The title** is sent in the one-line form the Approval card shows (`outside.publish_title`) and is
+key-checked (`secretscan.check_text`) before anything is sent; any finding refuses. A file's name is
+key-checked by the pack itself.
 
 **What the dialog is shown** (`shown`): the files and their size, what was left out, every finding in
 the key check's own sentence with its file and line, and the names the web copy cannot hold. Never a value.
@@ -17,7 +22,9 @@ the key check's own sentence with its file and line, and the names the web copy 
 **An Agent's publish** is the tool `publish_copy` (`PUBLISH_TOOL`, handled by `use_tool`). `outside.py`
 reads it as a send, so the guard asks the Owner on the Approvals screen and nothing runs before the yes.
 At the yes the files are packed and checked then, and any finding refuses: nothing is sent, and the
-Agent is told each file, line and kind in plain words. An Agent publishes only from a Workspace it is a
+Agent is told each file, line and kind in plain words. The yes counts only for what the card showed: a
+call whose files the card could not list whole (`outside.publish_shown_whole`), or whose title the card
+would show otherwise than it is sent, is refused. An Agent publishes only from a Workspace it is a
 Member of, and updates only a link published from that Workspace.
 
 **The account** is phase 9's `online.Account`: every call is `account.call(work)`, with `work(client,
@@ -36,6 +43,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import secrets
 import threading
@@ -70,6 +78,13 @@ TOO_MANY = f"A published copy holds {MOST_FILES} files at most. Choose fewer, th
 TITLE = f"Give the copy a title of one line, {TITLE_MAX} characters at most."
 FREE_LIMIT = "On Free you have 3 published links. Take one down, or get Pro."
 NOT_THIS_WORKSPACES = "That link was not published from this Workspace, so it was not changed."
+TITLE_SECRET = "The title looks like it holds a key or a password, so nothing was sent. Change the title."
+TITLE_NOT_SHOWN = ("The Approval card could not show this title as it would be sent, so nothing was sent. Choose"
+                   " a plainer title.")
+ONE_AT_A_TIME = "Let one finding through at a time."
+NOT_WAIVABLE = "Only a finding this check showed, that only looks like a secret, can be let through."
+MOST_RECORDS = 32
+"""How many checks are remembered (without their bytes) so the next one keeps what the Owner let through."""
 
 _SEGMENT = re.compile(r"[A-Za-z0-9._ ()@+,=~-]{1,120}")
 """A part of a file's path, as the contract's `files` takes it."""
@@ -98,6 +113,9 @@ class Checked:
     """What was chosen in the folder; None for all of it."""
     workspace_id: int | None = None
     """The Workspace whose folder it is, when the caller said; kept with the link for Update."""
+    waived: tuple[str, ...] = ()
+    """The findings the Owner let through, one per call of `check_again`."""
+    folder: str = ""
 
     @property
     def ok(self) -> bool:
@@ -106,6 +124,8 @@ class Checked:
 
 _HELD: OrderedDict[str, tuple[float, Checked, bytes | None]] = OrderedDict()
 _HELD_LOCK = threading.Lock()
+_RECORDS: OrderedDict[str, tuple[Checked, scan.VaultMatch | None]] = OrderedDict()
+"""Each check, without its bytes, and the Vault's match call it used, for `check_again` and the title."""
 
 
 def _bad_names(paths: Iterable[str]) -> tuple[str, ...]:
@@ -119,10 +139,34 @@ def _bad_names(paths: Iterable[str]) -> tuple[str, ...]:
     return tuple(bad)
 
 
-def check(folder: str | Path, chosen: str | Iterable[str] | None = None, *, waived: Iterable[str] = (),
+def check(folder: str | Path, chosen: str | Iterable[str] | None = None, *,
           vault_match: scan.VaultMatch | None = None, workspace_id: int | None = None) -> Checked:
     """Packs and checks the chosen files of `folder` (all of it when none are chosen), and holds the pack
-    for `publish` or `update`. A chosen name out of the folder raises ValueError (secretscan's)."""
+    for `publish` or `update`. Nothing is let through here. A chosen name out of the folder raises
+    ValueError (secretscan's)."""
+    return _check(folder, chosen, (), vault_match, workspace_id)
+
+
+def check_again(check_id: object, *, waive: object = None) -> Checked:
+    """The same files checked again, with what `check_id` let through and, with `waive`, one more finding:
+    one that check showed and that only looks like a secret. Anything else is refused."""
+    with _HELD_LOCK:
+        record = _RECORDS.get(check_id) if isinstance(check_id, str) else None
+    if record is None:
+        raise online.Problem("check_again", CHECK_AGAIN)
+    before, vault_match = record
+    waived = before.waived
+    if waive is not None:
+        if not isinstance(waive, str):
+            raise online.Problem("one_at_a_time", ONE_AT_A_TIME)
+        if not any(finding.id == waive and finding.waivable and finding.kind in scan.WAIVABLE
+                   for finding in before.findings):
+            raise online.Problem("not_waivable", NOT_WAIVABLE)
+        waived = (*waived, waive)
+    return _check(before.folder, before.chosen, waived, vault_match, before.workspace_id)
+
+
+def _check(folder, chosen, waived: tuple[str, ...], vault_match, workspace_id) -> Checked:
     if isinstance(chosen, str):
         chosen = [chosen]
     chosen = None if chosen is None else tuple(chosen)
@@ -138,13 +182,22 @@ def check(folder: str | Path, chosen: str | Iterable[str] | None = None, *, waiv
         names = _bad_names(paths)
         problem = ("empty" if not paths else "too_many" if len(paths) > MOST_FILES else "names" if names else "")
     checked = Checked(secrets.token_urlsafe(18), packed.findings, packed.files, packed.size, packed.left_out,
-                      names, problem, chosen, workspace_id)
+                      names, problem, chosen, workspace_id, tuple(waived), os.fspath(folder))
     with _HELD_LOCK:
         _drop_old()
         _HELD[checked.id] = (_clock(), checked, packed.data if checked.ok else None)
         while len(_HELD) > MOST_HELD:
             _HELD.popitem(last=False)
+        _RECORDS[checked.id] = (checked, vault_match)
+        while len(_RECORDS) > MOST_RECORDS:
+            _RECORDS.popitem(last=False)
     return checked
+
+
+def _vault_match_of(check_id: object) -> scan.VaultMatch | None:
+    with _HELD_LOCK:
+        record = _RECORDS.get(check_id) if isinstance(check_id, str) else None
+    return record[1] if record else None
 
 
 def _drop_old() -> None:
@@ -195,10 +248,14 @@ def shown(checked: Checked) -> dict:
 # ── the service ──────────────────────────────────────────────────────────────
 
 
-def _title(title: object) -> str:
+def _title(title: object, vault_match: scan.VaultMatch | None = None) -> str:
+    """The title as it is sent, which is as the Approval card shows it; key-checked, and refused on any finding."""
     if (not isinstance(title, str) or not title.strip() or len(title) > TITLE_MAX or not title.isprintable()):
         raise online.Problem("title", TITLE)
-    return title.strip()
+    sent = outside.publish_title(title)
+    if scan.check_text("title", sent, vault_match):
+        raise online.Problem("title_secret", TITLE_SECRET)
+    return sent
 
 
 def _link_id(link_id: object) -> str:
@@ -248,7 +305,7 @@ def _calling(account, work):
 def publish(account, check_id: str, title: object, *, store=None) -> dict:
     """Sends the held pack `check_id` as a new published copy and returns the link. With `store`, and a
     check made for a Workspace, which folder it came from is kept for Update."""
-    title = _title(title)
+    title = _title(title, _vault_match_of(check_id))
     with _sending(check_id) as (checked, files):
         link = _link(_calling(account, lambda client, token: client.links_publish(token, title, files)))
     if store is not None and checked.workspace_id is not None:
@@ -259,7 +316,7 @@ def publish(account, check_id: str, title: object, *, store=None) -> dict:
 def update(account, link_id: str, check_id: str, *, title: object = None) -> dict:
     """Replaces a published copy with the held pack `check_id`. Files not in it are gone from the copy."""
     link_id = _link_id(link_id)
-    title = None if title is None else _title(title)
+    title = None if title is None else _title(title, _vault_match_of(check_id))
     with _sending(check_id) as (_checked, files):
         return _link(_calling(account, lambda client, token: client.links_update(token, link_id, files, title=title)))
 
@@ -391,9 +448,20 @@ def _finding_words(finding: scan.Finding) -> str:
     return f"{finding.sentence} In {where}."
 
 
+def _card_redactor():
+    """The engine's way of hiding secrets, as the guard uses it for the card; without it, nothing is shown."""
+    try:
+        from agent.redact import redact_sensitive_text
+    except Exception:
+        return lambda _text: outside.UNCHECKED
+    return lambda text: redact_sensitive_text(text, force=True)
+
+
 def use_tool(store, agent: str, args: object, *, account=None) -> str:
     """The Agent's `publish_copy`, run after the Owner's yes. Packs and checks now; any finding refuses."""
     args = args if isinstance(args, dict) else {}
+    if not outside.publish_shown_whole(args):
+        return _refusal(outside.PUBLISH_FROM_DIALOG)  # the Owner's yes was on a card that did not list every file
     try:
         workspace = _agents_workspace(store, agent, args.get("workspace"))
         files = args.get("files")
@@ -405,7 +473,9 @@ def use_tool(store, agent: str, args: object, *, account=None) -> str:
             if kept is None or kept["workspace_id"] != workspace.id:
                 return _refusal(NOT_THIS_WORKSPACES)
         title = _title(args.get("title"))
-        # No `waived`: an Agent never lets a finding through.
+        if outside.publish_card_subject(args.get("title"), _card_redactor()) != title:
+            return _refusal(TITLE_NOT_SHOWN)  # the Owner's yes was on another title than the one that would go
+        # `check`, never `check_again`: an Agent never lets a finding through.
         checked = check(workspace.folder, files, workspace_id=workspace.id)
         if not checked.ok:
             words = [_SENTENCES.get(checked.problem, FINDINGS)]

@@ -19,6 +19,7 @@ from conftest import part
 from test_online import hand, standin  # the stand-in fixture, shared
 
 online = part("online")
+outside = part("outside")
 publish = part("publish")
 scan = part("secretscan")
 store_part = part("store")
@@ -232,9 +233,9 @@ def test_the_owner_lets_a_finding_through_one_at_a_time(site, account, standin, 
     first = publish.check(site)
     assert [f.path for f in first.findings] == ["a.md", "b.md"]
 
-    one = publish.check(site, waived=[first.findings[0].id])
+    one = publish.check_again(first.id, waive=first.findings[0].id)
     assert not one.ok and [f.path for f in one.findings] == ["b.md"]
-    both = publish.check(site, waived=[first.findings[0].id, first.findings[1].id])
+    both = publish.check_again(one.id, waive=one.findings[0].id)
     assert both.ok
 
     link = publish.publish(account, both.id, "Notes")
@@ -252,10 +253,11 @@ def test_a_vault_value_can_never_be_let_through(site, account, sent):
     checked = publish.check(site, vault_match=vault_match)
     vault = [f for f in checked.findings if f.kind == "vault"]
     assert vault and not vault[0].waivable
-    again = publish.check(site, waived=[f.id for f in checked.findings], vault_match=vault_match)
-    assert not again.ok and any(f.kind == "vault" for f in again.findings)
+    with pytest.raises(online.Problem) as refused:
+        publish.check_again(checked.id, waive=vault[0].id)
+    assert refused.value.code == "not_waivable"
     with pytest.raises(online.Problem):
-        publish.publish(account, again.id, "Title")
+        publish.publish(account, checked.id, "Title")
     assert requests_to_links(sent) == []
 
 
@@ -565,16 +567,15 @@ def test_the_owner_lets_one_finding_through_at_the_check_door(doors, site):
     (site / "notes.md").write_text(f"{a_key()}\n", encoding="utf-8")
     first = doors.post("/online/links/check", json={"workspace_id": doors.workspace_id}).json()
 
-    second = doors.post("/online/links/check", json={"workspace_id": doors.workspace_id,
-                                                      "waived": [first["findings"][0]["id"]]}).json()
+    second = doors.post("/online/links/check/again", json={"check": first["check"], "waive": first["findings"][0]["id"]})
 
-    assert second["ok"] is True
+    assert second.status_code == 200 and second.json()["ok"] is True
 
 
 @pytest.mark.parametrize("payload", [
     {"workspace_id": 999}, {"workspace_id": "1"}, {"workspace_id": 1, "chosen": ["../out"]},
-    {"workspace_id": 1, "chosen": "index.html"}, {"workspace_id": 1, "waived": "x"}, {"workspace_id": 1, "other": 1},
-], ids=["no-such", "text-id", "out", "str-chosen", "str-waived", "unknown"])
+    {"workspace_id": 1, "chosen": "index.html"}, {"workspace_id": 1, "waived": ["x"]}, {"workspace_id": 1, "other": 1},
+], ids=["no-such", "text-id", "out", "str-chosen", "waived", "unknown"])
 def test_the_check_door_refuses_what_it_cannot_read(doors, payload):
     answer = doors.post("/online/links/check", json=payload)
 
@@ -593,7 +594,8 @@ def test_every_links_door_has_the_callers_check(doors):
 
     api = load_api()
     paths = {route.path for route in api.router.routes if "/online/links" in getattr(route, "path", "")}
-    assert paths == {"/online/links", "/online/links/check", "/online/links/publish", "/online/links/{link_id}"}
+    assert paths == {"/online/links", "/online/links/check", "/online/links/check/again", "/online/links/publish",
+                     "/online/links/{link_id}"}
     assert any(getattr(dep.dependency, "__name__", "") == "_from_the_app" for dep in api.router.dependencies)
 
 
@@ -748,3 +750,212 @@ def test_free_limit_in_publishs_words_keeps_what_the_service_said_it_was_about(s
 
     assert (refused.value.code, refused.value.status) == ("free_limit", 403)
     assert refused.value.sent_with == online.fingerprint(online.account_vault().take(online.ACCOUNT_TOKEN))
+
+
+# ── send back 1 of 111 (review 119) ──────────────────────────────────────────
+
+
+def a_workbook(path: Path) -> None:
+    """A small spreadsheet: a zip with one sheet of plain text."""
+    import zipfile
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as book:
+        book.writestr("xl/worksheets/sheet1.xml", "<sheetData><row><c><v>Salary</v></c></row></sheetData>")
+
+
+def test_the_reviewers_case_is_on_the_card_and_publishes_exactly_those_two(frank, site, account, standin, sent, store):
+    (site / "notes.txt").write_bytes(b"notes\n")
+    a_workbook(site / "private" / "payroll.xlsx")
+    args = {"workspace": "Launch week", "files": ["notes.txt"] * 70 + ["private/payroll.xlsx"], "title": "Notes"}
+
+    asked = guard.before_tool(tool_name=publish.TOOL_NAME, args=args, tool_call_id="p1", session_id="s1")
+
+    assert "private/payroll.xlsx" in asked["message"] and asked["message"].count("notes.txt") == 1
+    said = json.loads(publish.use_tool(store, "frank", args, account=account))
+    assert said["ok"] is True and said["files"] == 2
+
+
+def test_a_list_not_shown_whole_is_refused_after_the_yes_and_nothing_is_sent(frank, site, account, sent, store):
+    names = []
+    for n in range(60):
+        (site / f"folder-{n:03d}").mkdir()
+        (site / f"folder-{n:03d}" / "page.html").write_bytes(b"<p>page</p>")
+        names.append(f"folder-{n:03d}/page.html")
+    args = {"workspace": "Launch week", "files": names, "title": "Pages"}
+
+    asked = guard.before_tool(tool_name=publish.TOOL_NAME, args=args, tool_call_id="p2", session_id="s1")
+    assert asked["message"].splitlines()[1] == outside.PUBLISH_NOT_WHOLE
+
+    said = json.loads(publish.use_tool(store, "frank", args, account=account))  # the Owner said yes anyway
+
+    assert said == {"ok": False, "error": outside.PUBLISH_FROM_DIALOG}
+    assert requests_to_links(sent) == []
+
+
+def test_a_key_in_the_title_refuses_in_the_dialogs_door_and_never_shows_it(site, account, sent, doors):
+    planted = a_key()
+    checked = doors.post("/online/links/check", json={"workspace_id": doors.workspace_id, "chosen": ["index.html"]}).json()
+
+    answer = doors.post("/online/links/publish", json={"check": checked["check"], "title": f"Report {planted}"})
+
+    assert answer.status_code == 422 and answer.json()["detail"] == publish.TITLE_SECRET
+    assert planted not in answer.text
+    assert planted.encode() not in every_byte_sent(sent) and requests_to_links(sent) == []
+
+
+def test_a_key_in_the_title_refuses_the_agents_publish(frank, account, sent, store):
+    planted = a_key()
+
+    said = publish.use_tool(store, "frank", {"workspace": "Launch week", "title": f"Report {planted}"}, account=account)
+
+    assert json.loads(said) == {"ok": False, "error": publish.TITLE_SECRET}
+    assert planted not in said and requests_to_links(sent) == []
+
+
+def test_a_key_in_an_updated_title_refuses_too(site, account, sent):
+    link = publish.publish(account, publish.check(site, ["index.html"]).id, "Ours")
+    before = len(requests_to_links(sent))
+
+    with pytest.raises(online.Problem) as refused:
+        publish.update(account, link["id"], publish.check(site, ["index.html"]).id, title=f"x {a_key()}")
+
+    assert refused.value.code == "title_secret" and len(requests_to_links(sent)) == before
+
+
+def test_a_vault_value_in_the_title_refuses(site, account, sent):
+    held = "plum-river-" + "".join(secrets.choice(ALNUM) for _ in range(24))
+
+    def vault_match(text: str):
+        at = text.find(held)
+        return [(at, at + len(held))] if at >= 0 else []
+
+    checked = publish.check(site, ["index.html"], vault_match=vault_match)
+    with pytest.raises(online.Problem) as refused:
+        publish.publish(account, checked.id, f"Prices {held}")
+
+    assert refused.value.code == "title_secret" and requests_to_links(sent) == []
+
+
+def test_a_key_in_a_files_name_refuses(site, account, sent):
+    (site / f"{a_key()}.txt").write_bytes(b"plain")
+
+    checked = publish.check(site)
+
+    assert not checked.ok and checked.findings[0].kind == "key"
+    assert requests_to_links(sent) == []
+
+
+def test_what_the_card_shows_as_the_title_is_what_is_sent(frank, account, sent, store):
+    args = {"workspace": "Launch week", "files": ["index.html"], "title": "  Our   prices — winter "}
+
+    asked = guard.before_tool(tool_name=publish.TOOL_NAME, args=args, tool_call_id="p3", session_id="s1")
+    said = json.loads(publish.use_tool(store, "frank", args, account=account))
+
+    assert said["ok"] is True
+    [on_card] = [line[len("Subject: "):] for line in asked["message"].splitlines() if line.startswith("Subject: ")]
+    [request] = [r for r in sent if r["path"] == "/v1/links/publish"]
+    assert json.loads(request["body"])["title"] == on_card == "Our prices — winter"
+
+
+def test_a_title_the_card_would_hide_part_of_is_not_sent(frank, account, sent, store, monkeypatch):
+    monkeypatch.setitem(sys.modules, "agent.redact",
+                        types.SimpleNamespace(redact_sensitive_text=lambda text, **_: text.replace("hush", "[hidden]")))
+
+    said = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "title": "Prices hush"}, account=account))
+
+    assert said == {"ok": False, "error": publish.TITLE_NOT_SHOWN}
+    assert requests_to_links(sent) == []
+
+
+def test_without_the_engines_hider_the_agents_title_is_not_sent(frank, account, sent, store, monkeypatch):
+    monkeypatch.setitem(sys.modules, "agent.redact", None)  # importing it fails
+
+    said = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "title": "Prices"}, account=account))
+
+    assert said == {"ok": False, "error": publish.TITLE_NOT_SHOWN}
+    assert requests_to_links(sent) == []
+
+
+def test_one_call_lets_through_one_finding_and_only_one_the_check_showed(site):
+    (site / "a.md").write_text(f"{a_key()}\n", encoding="utf-8")
+    (site / "b.md").write_text(f"{a_key()}\n", encoding="utf-8")
+    first = publish.check(site)
+    ids = [f.id for f in first.findings]
+
+    for waive in (ids, ",".join(ids), "not-a-finding-of-this-check", 5):
+        with pytest.raises(online.Problem) as refused:
+            publish.check_again(first.id, waive=waive)
+        assert refused.value.code in ("not_waivable", "one_at_a_time")
+    one = publish.check_again(first.id, waive=ids[0])
+    assert [f.id for f in one.findings] == [ids[1]]
+    with pytest.raises(online.Problem):
+        publish.check_again(one.id, waive=ids[0])  # already let through: not a finding of this check
+    assert "waived" not in publish.check.__kwdefaults__
+
+
+def test_the_check_door_refuses_a_call_that_lets_through_more_than_one(doors, site):
+    (site / "a.md").write_text(f"{a_key()}\n", encoding="utf-8")
+    (site / "b.md").write_text(f"{a_key()}\n", encoding="utf-8")
+    first = doors.post("/online/links/check", json={"workspace_id": doors.workspace_id}).json()
+    ids = [f["id"] for f in first["findings"]]
+
+    for payload in ({"check": first["check"], "waive": ids}, {"check": first["check"], "waived": ids},
+                    {"workspace_id": doors.workspace_id, "waived": ids}):
+        url = "/online/links/check" if "workspace_id" in payload else "/online/links/check/again"
+        assert doors.post(url, json=payload).status_code == 422
+    one = doors.post("/online/links/check/again", json={"check": first["check"], "waive": ids[0]}).json()
+    assert len(one["findings"]) == 1
+
+
+def test_after_a_send_the_next_check_keeps_what_the_owner_let_through(site, account):
+    (site / "a.md").write_text(f"{a_key()}\n", encoding="utf-8")
+    first = publish.check(site)
+    ok = publish.check_again(first.id, waive=first.findings[0].id)
+    publish.publish(account, ok.id, "Notes")
+
+    again = publish.check_again(ok.id)
+
+    assert again.ok and again.id != ok.id
+
+
+def test_an_agent_updates_no_link_of_another_workspace_it_belongs_to(frank, store, account, sent, site, tmp_path):
+    other = tmp_path / "bakery"
+    other.mkdir()
+    (other / "index.html").write_bytes(b"<p>bakery</p>")
+    bakery = store.create_workspace("Bakery", folder=str(other))
+    store.set_members(bakery.id, ["frank"])
+    theirs = publish.publish(account, publish.check(other, workspace_id=bakery.id).id, "Bakery", store=store)
+    before = len(requests_to_links(sent))
+
+    said = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "title": "T", "link": theirs["id"]},
+                                       account=account))
+
+    assert said == {"ok": False, "error": publish.NOT_THIS_WORKSPACES}
+    assert len(requests_to_links(sent)) == before
+
+
+def test_an_agent_cannot_take_a_link_down(frank, store, account, standin, sent, site):
+    mine = publish.publish(account, publish.check(site, ["index.html"], workspace_id=frank.id).id, "Mine", store=store)
+
+    for args in ({"workspace": "Launch week", "title": "T", "link": mine["id"], "action": "take_down"},
+                 {"workspace": "Launch week", "link": mine["id"], "take_down": True}):
+        publish.use_tool(store, "frank", args, account=account)
+
+    assert not [r for r in sent if r["method"] == "DELETE"]
+    assert page(standin, mine, "index.html").status == 200
+    assert set(publish.PUBLISH_TOOL["parameters"]["properties"]) == {"workspace", "files", "title", "link"}
+
+
+def test_two_file_names_that_differ_only_by_case_stop_the_publish(site, account, sent):
+    (site / "Prices.html").write_bytes(b"<p>one</p>")
+    if (site / "prices.html").exists():
+        pytest.skip("this computer keeps one name for both")
+    (site / "prices.html").write_bytes(b"<p>two</p>")
+
+    checked = publish.check(site, ["Prices.html", "prices.html"])
+
+    assert checked.problem == "names" and checked.names == ("prices.html",)
+    with pytest.raises(online.Problem):
+        publish.publish(account, checked.id, "T")
+    assert requests_to_links(sent) == []

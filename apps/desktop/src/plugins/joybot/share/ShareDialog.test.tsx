@@ -5,6 +5,7 @@ import type * as ShareApi from './api'
 
 const api = vi.hoisted(() => ({
   check: vi.fn(),
+  checkAgain: vi.fn(),
   publish: vi.fn(),
   update: vi.fn(),
   takeDown: vi.fn(),
@@ -48,6 +49,7 @@ const button = (name: string) => screen.getByRole('button', { name }) as HTMLBut
 
 beforeEach(() => {
   api.check.mockResolvedValue(clean)
+  api.checkAgain.mockResolvedValue({ ...clean, check: 'c-again' })
   api.links.mockResolvedValue({ links: [{ ...LINK, id: 'other', workspaceId: 2 }], publishedLimit: 3 })
   api.publish.mockResolvedValue(LINK)
   api.update.mockResolvedValue(LINK)
@@ -68,7 +70,7 @@ describe('Share to the web: Publish a copy', () => {
     expect(screen.getByRole('tab', { name: 'Publish a copy' }).getAttribute('aria-selected')).toBe('true')
     expect(screen.getByText(/A copy of this goes online, at a link anyone can open\./)).toBeTruthy()
     expect(await screen.findByText('12 files, 2.4 MB')).toBeTruthy()
-    expect(api.check).toHaveBeenCalledWith(7, ['site'], [])
+    expect(api.check).toHaveBeenCalledWith(7, ['site'])
     expect(await screen.findByText('1 of 3 links on Free')).toBeTruthy()
     expect(button('Publish').disabled).toBe(false)
   })
@@ -92,8 +94,8 @@ describe('Share to the web: Publish a copy', () => {
     expect(button('Copy')).toBeTruthy()
     expect(button('Update')).toBeTruthy()
     expect(button('Take down')).toBeTruthy()
-    // A pack is sent once: what Update sends is checked again.
-    await waitFor(() => expect(api.check).toHaveBeenCalledTimes(2))
+    // A pack is sent once: what Update sends is checked again, keeping what the Owner let through.
+    await waitFor(() => expect(api.checkAgain).toHaveBeenCalledWith('c1'))
   })
 
   it("shows this Workspace's link at once, and Update sends a fresh check of the files", async () => {
@@ -182,22 +184,22 @@ describe('Share to the web: the key check found something (JF-28-b)', () => {
     expect(looks.textContent).toContain('This is not a secret')
   })
 
-  it('lets one finding through at a time, by checking again with the ones pressed so far', async () => {
+  it('lets one finding through per press: the add-on checks again with that one id', async () => {
     const two = { ...blocked, findings: [keyIn('f1', 'a.md', 1), keyIn('f2', 'b.md', 2)] }
-    api.check
-      .mockResolvedValueOnce(two)
-      .mockResolvedValueOnce({ ...two, findings: [keyIn('f2', 'b.md', 2)] })
+    api.check.mockResolvedValueOnce(two)
+    api.checkAgain
+      .mockResolvedValueOnce({ ...two, check: 'c-one', findings: [keyIn('f2', 'b.md', 2)] })
       .mockResolvedValueOnce({ ...clean, check: 'c3' })
     show()
     await screen.findByText('Publish is off: 2 things look like keys')
 
     fireEvent.click(screen.getAllByRole('button', { name: 'This is not a secret' })[0])
     await screen.findByText('Publish is off: 1 thing looks like a key')
-    expect(api.check).toHaveBeenLastCalledWith(7, ['site'], ['f1'])
+    expect(api.checkAgain).toHaveBeenLastCalledWith('c2', 'f1')
 
     fireEvent.click(button('This is not a secret'))
     await waitFor(() => expect(button('Publish').disabled).toBe(false))
-    expect(api.check).toHaveBeenLastCalledWith(7, ['site'], ['f1', 'f2'])
+    expect(api.checkAgain).toHaveBeenLastCalledWith('c-one', 'f2')
   })
 
   it('opens the file a finding is in', async () => {

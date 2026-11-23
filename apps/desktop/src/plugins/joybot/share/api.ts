@@ -93,14 +93,23 @@ export function toLink(wire: Record<string, unknown>): Link {
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 
 export const shareApi = {
-  async check(workspaceId: number, chosen: null | string[], waived: string[]): Promise<Checked> {
-    const body: Record<string, unknown> = { workspace_id: workspaceId, waived }
+  /** Packs and checks the files; nothing is let through. */
+  async check(workspaceId: number, chosen: null | string[]): Promise<Checked> {
+    const body: Record<string, unknown> = { workspace_id: workspaceId }
 
     if (chosen) {
       body.chosen = chosen
     }
 
     return toChecked(await call<Record<string, unknown>>('/online/links/check', { method: 'POST', body, timeoutMs: 60_000 }))
+  },
+
+  /** The same files checked again, keeping what that check let through, and with `waive` one more finding:
+   *  the add-on takes one per call, and only one that check showed. */
+  async checkAgain(check: string, waive?: string): Promise<Checked> {
+    const body: Record<string, unknown> = waive === undefined ? { check } : { check, waive }
+
+    return toChecked(await call<Record<string, unknown>>('/online/links/check/again', { method: 'POST', body, timeoutMs: 60_000 }))
   },
 
   async publish(check: string, title: string): Promise<Link> {

@@ -690,6 +690,74 @@ PUBLISH_TOOL_NAME = "publish_copy"
 PUBLISH_TO = "a link anyone can open"
 PUBLISH_CHECKED = ("Joyfillia checks the files for keys and passwords when it sends them. If it finds one,"
                    " nothing is sent.")
+PUBLISH_NOT_WHOLE = ("Publish a copy: not every file fits on this card, so this cannot be approved here."
+                     " Nothing will be sent.")
+PUBLISH_FROM_DIALOG = ("Not every file could be shown to the Owner on the Approval card, so nothing was sent. Name"
+                       " fewer files, or ask the Owner to publish from the Share dialog, where every file is listed.")
+
+
+def publish_title(value: object) -> str:
+    """The title as the card shows it and as it is sent: one line, single spaces. `publish.py` sends this."""
+    return _one_line(value) if isinstance(value, str) else ""
+
+
+def publish_card_subject(title: object, redact: Callable[[str], str]) -> str:
+    """The title exactly as the card shows it, after the secrets are hidden. `publish.py` sends nothing when
+    this is not the title it sends: the Owner said yes to what the card showed."""
+    return _checked(publish_title(title), redact)
+
+
+def _publish_names(files: object) -> list[str] | None:
+    """The names an Agent gave, each once, in the form the pack reads them (`\\` as `/`, no spaces around);
+    None when they cannot be read."""
+    if not isinstance(files, list) or not files or not all(isinstance(one, str) and one.strip() for one in files):
+        return None
+    names: list[str] = []
+    for one in files:
+        name = one.replace("\\", "/").strip()  # as `secretscan` reads a chosen name, so two names are never one
+        if not name.isprintable():
+            return None
+        if name not in names:
+            names.append(name)
+    return names
+
+
+def _publish_body(args: Mapping) -> tuple[str, bool]:
+    """The card's body for a publish, and whether every file in it is shown. The list is cut here, by whole
+    names, so the card's own cut (CARD_BODY_MAX) never falls inside it."""
+    workspace = _plain_text(args.get("workspace")) or "its Workspace"
+    link = _plain_text(args.get("link"))
+    files = args.get("files")
+    if files is None:
+        what, whole = f"the whole folder of {workspace}.", True
+    else:
+        names = _publish_names(files)
+        if names is None:
+            what, whole = f"files of {workspace} that could not be read.", False
+        else:
+            count = len(names)
+            head = f"{count} {'file or folder' if count == 1 else 'files or folders'} from {workspace}: "
+            room = CARD_BODY_MAX - len(PUBLISH_CHECKED) - len("A copy of ") - len("Updates the published link  with ")\
+                - len(link) - len(head) - len(" …and 9999 more files.") - 2
+            shown: list[str] = []
+            for name in names:
+                if len(", ".join([*shown, name])) > room:
+                    break
+                shown.append(name)
+            whole = len(shown) == count
+            what = head + ", ".join(shown) + ("." if whole else f" …and {count - len(shown)} more files.")
+    first = f"Updates the published link {link} with {what}" if link else f"A copy of {what}"
+    body = first + "\n" + PUBLISH_CHECKED
+    return body, whole and len(body) <= CARD_BODY_MAX
+
+
+def publish_shown_whole(args: object) -> bool:
+    """Whether the card for this `publish_copy` call shows every file that would go. When not, the Owner's
+    yes on it is not enough: `publish.py` refuses with PUBLISH_FROM_DIALOG."""
+    try:
+        return _publish_body(args if isinstance(args, Mapping) else {})[1]
+    except Exception:
+        return False
 
 
 def _plain_text(value: object) -> str:
@@ -698,19 +766,11 @@ def _plain_text(value: object) -> str:
 
 def publish_send(args: Mapping, command: str) -> Send:
     """What an Agent's `publish_copy` call sends, in the Owner's words. Whatever cannot be read is said
-    to be unread, never left out: the call is a send whatever its arguments are."""
-    workspace = _plain_text(args.get("workspace")) or "its Workspace"
-    files = args.get("files")
-    if files is None:
-        what = f"the whole folder of {workspace}"
-    elif isinstance(files, list) and files and all(isinstance(one, str) and one.strip() for one in files):
-        what = f"from {workspace}: " + ", ".join(_one_line(one) for one in files)
-    else:
-        what = f"files of {workspace} that could not be read"
-    link = _plain_text(args.get("link"))
-    first = f"Updates the published link {link} with {what}." if link else f"A copy of {what}."
-    return Send(kind="publish", to=PUBLISH_TO, subject=_plain_text(args.get("title")),
-                body=first + "\n" + PUBLISH_CHECKED, command=command)
+    to be unread, never left out: the call is a send whatever its arguments are. When not every file can
+    be shown, the card's first line says so (PUBLISH_NOT_WHOLE)."""
+    body, whole = _publish_body(args)
+    return Send(kind="publish", to=PUBLISH_TO, subject=publish_title(args.get("title")), body=body,
+                command=command, headline="" if whole else PUBLISH_NOT_WHOLE)
 
 
 # ── what the Owner is shown ──────────────────────────────────────────────────
@@ -734,6 +794,8 @@ def _cut(text: str, most: int) -> str:
 
 def _where(send: Send) -> str:
     to = _one_line(send.to)
+    if send.kind == "publish" and send.headline.strip():
+        return _one_line(send.headline)
     if send.kind == "folder":
         if send.headline.strip():
             return _one_line(send.headline)

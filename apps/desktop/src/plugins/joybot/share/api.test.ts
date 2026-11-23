@@ -27,3 +27,27 @@ describe('reading the check door', () => {
     expect(toLink({ workspace_id: '7' }).workspaceId).toBeNull()
   })
 })
+
+describe('the calls the dialog makes', () => {
+  it('checks without letting anything through, and lets one finding through per call', async () => {
+    const sent: { path: string; body: unknown }[] = []
+    const { bindBrainApi } = await import('../brain/api')
+    const { shareApi } = await import('./api')
+    bindBrainApi(async <T,>(path: string, opts?: { body?: unknown }) => {
+      sent.push({ path, body: opts?.body })
+
+      return { check: 'c', ok: true } as T
+    })
+
+    await shareApi.check(7, ['site'])
+    await shareApi.checkAgain('c', 'f1')
+    await shareApi.checkAgain('c')
+
+    expect(sent.map(one => [one.path.split('?')[0], one.body])).toEqual([
+      ['/online/links/check', { workspace_id: 7, chosen: ['site'] }],
+      ['/online/links/check/again', { check: 'c', waive: 'f1' }],
+      ['/online/links/check/again', { check: 'c' }]
+    ])
+    bindBrainApi(null)
+  })
+})

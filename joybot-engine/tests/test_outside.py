@@ -371,3 +371,91 @@ def test_an_agents_publish_that_cannot_be_read_is_still_a_send(args):
     send = classify("publish_copy", args)
 
     assert send is not None and send.kind == "publish"
+
+
+# ── send back 1 of 111 (review 119): the card shows every file that will go ──
+
+PAYROLL_CASE = {"workspace": "Docs", "files": ["notes.txt"] * 70 + ["private/payroll.xlsx"], "title": "Notes"}
+
+
+def card_of(args) -> str:
+    return outside.card_text(classify("publish_copy", args), same)
+
+
+def test_the_reviewers_case_shows_every_file_once_and_payroll_is_on_the_card():
+    card = card_of(PAYROLL_CASE)
+
+    assert "private/payroll.xlsx" in card
+    assert card.count("notes.txt") == 1
+    assert "2 files or folders from Docs: notes.txt, private/payroll.xlsx" in card
+    assert outside.publish_shown_whole(PAYROLL_CASE) is True
+    assert "keys and passwords" in card  # the last line is not pushed off
+
+
+def test_the_same_file_written_two_ways_is_listed_once():
+    args = {"workspace": "Docs", "files": ["site\\index.html", " site/index.html ", "site/index.html"], "title": "T"}
+
+    assert card_of(args).count("index.html") == 1
+    assert "1 file or folder from Docs" in card_of(args)
+
+
+def test_a_list_too_long_for_the_card_is_cut_by_whole_names_with_the_true_count():
+    names = [f"folder-{n:03d}/page.html" for n in range(60)] + ["private/payroll.xlsx"]
+    args = {"workspace": "Docs", "files": names, "title": "Notes"}
+
+    card = card_of(args)
+    send = classify("publish_copy", args)
+
+    first = send.body.splitlines()[0]
+    listed, more = first.split(": ", 1)[1].split(" …and ")
+    shown = listed.split(", ")
+    assert shown == names[: len(shown)] and 0 < len(shown) < len(names)  # whole names, in order
+    assert more == f"{len(names) - len(shown)} more files."
+    assert "private/payroll.xlsx" not in card
+    assert len(send.body) <= outside.CARD_BODY_MAX  # the card's own cut never falls inside the list
+
+
+def test_a_list_that_cannot_be_shown_whole_says_so_first_and_cannot_be_approved_on_the_card():
+    names = [f"folder-{n:03d}/page.html" for n in range(60)]
+    args = {"workspace": "Docs", "files": names, "title": "Notes"}
+
+    card = card_of(args).splitlines()
+
+    assert card[1] == outside.PUBLISH_NOT_WHOLE
+    assert outside.publish_shown_whole(args) is False
+    assert "Share dialog" in outside.PUBLISH_FROM_DIALOG
+
+
+def test_one_very_long_name_is_not_shown_whole_either():
+    args = {"workspace": "Docs", "files": ["a" * 700 + ".html"], "title": "T"}
+
+    assert outside.publish_shown_whole(args) is False
+    assert card_of(args).splitlines()[1] == outside.PUBLISH_NOT_WHOLE
+
+
+def test_a_list_that_cannot_be_read_is_not_shown_whole():
+    for files in ("index.html", [1, None], []):
+        assert outside.publish_shown_whole({"workspace": "Docs", "files": files, "title": "T"}) is False
+
+
+def test_the_card_reads_plainly():
+    body = classify("publish_copy", {"workspace": "Docs", "files": ["a.html"], "title": "T"}).body
+
+    assert "A copy of from" not in body and body.startswith("A copy of 1 file or folder from Docs: a.html")
+
+
+def test_the_cards_title_is_the_title_as_sent():
+    for title in ("Our prices", "  Our   prices ", "Prices — winter"):
+        send = classify("publish_copy", {"workspace": "Docs", "title": title})
+        assert ("Subject: " + outside.publish_card_subject(title, same)) in outside.card_text(send, same)
+        assert outside.publish_card_subject(title, same) == outside.publish_title(title)
+
+
+def test_two_names_that_differ_only_in_spaces_are_both_listed():
+    card = card_of({"workspace": "Docs", "files": ["a  b.txt", "a b.txt"], "title": "T"})
+
+    assert "a  b.txt" in card and "a b.txt" in card and "2 files or folders" in card
+
+
+def test_a_name_with_a_line_break_is_not_shown_whole():
+    assert outside.publish_shown_whole({"workspace": "Docs", "files": ["a.txt\nb.txt"], "title": "T"}) is False

@@ -2356,7 +2356,7 @@ def online_notices_read(start: bool = False, again: bool = False) -> dict:
 # ── Stage 7, phase 10: published links (brief 111) ───────────────────────────
 # `publish.py` owns the rule: what is checked is what is sent. The check door packs and checks a
 # Workspace's chosen files and holds the pack; publish and update send exactly that pack. Letting a
-# finding through is one id per press, re-checked here; never a Vault value (secretscan's rule). The
+# finding through is one id per call of `check/again` (`publish.check_again`); never a Vault value. The
 # account is phase 9's `online.Account` (`publish.account_for`). A refusal is a 422 with the add-on's own sentence.
 
 
@@ -2388,14 +2388,23 @@ def _publishing() -> Iterator[tuple[Any, Any]]:
 @router.post("/online/links/check")
 def links_check(payload: dict = Body(...)) -> dict:
     """Pack and check a Workspace's chosen files (all of it when none are chosen), and hold the pack."""
-    fields = _links_payload(payload, ("workspace_id",), ("chosen", "waived"))
+    fields = _links_payload(payload, ("workspace_id",), ("chosen",))
     workspace_id = fields["workspace_id"]
     if type(workspace_id) is not int:
         raise HTTPException(status_code=422, detail="Say which Workspace.")
-    chosen, waived = _id_list(fields.get("chosen")), _id_list(fields.get("waived")) or []
+    chosen = _id_list(fields.get("chosen"))
     with _publishing() as (store, publish):
         folder = _folder_of(store, workspace_id)
-        return publish.shown(publish.check(folder, chosen, waived=waived, workspace_id=workspace_id))
+        return publish.shown(publish.check(folder, chosen, workspace_id=workspace_id))
+
+
+@router.post("/online/links/check/again")
+def links_check_again(payload: dict = Body(...)) -> dict:
+    """The same files checked again, keeping what that check let through, and letting through at most one
+    more finding (`waive`): one that check showed and that only looks like a secret."""
+    fields = _links_payload(payload, ("check",), ("waive",))
+    with _publishing() as (_store_open, publish):
+        return publish.shown(publish.check_again(fields["check"], waive=fields.get("waive")))
 
 
 @router.post("/online/links/publish")
