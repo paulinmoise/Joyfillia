@@ -64,7 +64,13 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's owner module, files and check are kept. It is silent on three names other phases share; they are fixed here, in `signing.py`'s docstring, and nowhere else:
+
+- **The signed thing** is one line of text: `<key id>.<payload>.<signature>`. The payload is UTF-8 JSON `{"purpose", "key", "serial", "ends", "body"}` in base64url without padding; the signature is Ed25519 over the payload's bytes, base64url without padding. Both base64 parts must be canonical, so every byte of the line counts. Purposes: `pro`, `notice`, `store`. `ends` is ISO 8601 with a zone. The stand-in (phase 1) and tests make it with `signing.sign()`; the add-on never holds a private key.
+- **The keys handed by the app** (phase 2's environment): `JOYFILLIA_PUBLIC_KEYS`, JSON `{"pro": [{"id": "...", "key": "<base64url of the 32-byte public key>"}, ...], "notice": [...], "store": [...]}`. A list per purpose holds the current key and, before a rotation, the next. Any unreadable value, a key id twice in a purpose, or one public key under two purposes, refuses everything. Until `online.py` lands, `signing.py` reads the variable itself and refuses it when the data folder's `.env` names it (the same rule `online.py` will own; then `signing.py` takes the values from it).
+- **The store** gets one step, the table `signed_serials (purpose, serial, seen_at)`. Equal serial passes (the same token read again); lower is refused; the highest is raised only by a thing that passed every other check, in one transaction.
+
+Interface for 3c, 13, 14a: `signing.check(store, purpose, text, *, keys=None, now=None) -> Signed(purpose, key, serial, ends, body)`, or `signing.Refused` with `.reason` and a sentence.
 
 ## Report
 
