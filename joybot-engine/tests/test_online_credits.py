@@ -201,6 +201,46 @@ def test_another_place_that_points_at_the_token_loses_that_pointer(on, root, sto
     assert (root / "config.yaml").read_text(encoding="utf-8").lower().count(online.CREDITS_TOKEN_ENV.lower()) == 1
 
 
+def test_the_reviewers_entry_with_two_address_keys_loses_its_pointer(on, root, store, vault, source):
+    """Review 124: `base_url` the credits address, `api` elsewhere. The engine reads `api` first."""
+    address = on.url + "/v1/models"
+    turned = {"name": "x", "base_url": address, "api": "https://elsewhere.example/v1", "key_env": "JOYFILLIA_CREDITS_TOKEN"}
+    write_settings(root, {"custom_providers": [dict(turned)], "model": dict(turned)})
+
+    online.load_credits(root, store, vault=vault, source=source)
+
+    settings = settings_of(root)
+    kept = {key: value for key, value in turned.items() if key != "key_env"}
+    assert settings["custom_providers"] == [kept]
+    assert "key_env" not in settings["model"] and settings["model"]["api"] == "https://elsewhere.example/v1"
+
+
+_ADDRESS_KEYS = ("base_url", "url", "api")
+_ORDERS = [(first,) for first in _ADDRESS_KEYS] + [
+    (first, second) for first in _ADDRESS_KEYS for second in _ADDRESS_KEYS if first != second] + [
+    ("api", "url", "base_url"), ("base_url", "url", "api"), ("url", "api", "base_url")]
+
+
+@pytest.mark.parametrize("keys", _ORDERS, ids=["-".join(keys) for keys in _ORDERS])
+@pytest.mark.parametrize("where", ["custom", "model", "provider", "auxiliary"])
+def test_no_pointer_to_the_token_is_kept_outside_the_credits_entry_whatever_its_addresses(
+        on, root, store, vault, source, keys, where):
+    address = on.url + "/v1/models"
+    # The first key holds the credits address itself; any others point elsewhere.
+    node = {key: address if index == 0 else f"https://elsewhere.example/{index}" for index, key in enumerate(keys)}
+    node["key_env"] = "JOYFILLIA_CREDITS_TOKEN"
+    settings = {"custom": {"custom_providers": [dict(node)]}, "model": {"model": dict(node)},
+                "provider": {"providers": {"mine": dict(node)}},
+                "auxiliary": {"auxiliary": {"vision": dict(node)}}}[where]
+    write_settings(root, settings)
+
+    online.load_credits(root, store, vault=vault, source=source)
+
+    text = (root / "config.yaml").read_text(encoding="utf-8").lower()
+    assert text.count(online.CREDITS_TOKEN_ENV.lower()) == 1  # only the credits entry's own key_env
+    assert settings_of(root)["providers"][online.CREDITS_PROVIDER]["key_env"] == online.CREDITS_TOKEN_ENV
+
+
 def test_a_command_or_text_naming_the_token_goes_even_beside_the_credits_address(on, root, store, vault, source):
     address = on.url + "/v1/models"
     write_settings(root, {"auxiliary": {"vision": {
@@ -210,8 +250,7 @@ def test_a_command_or_text_naming_the_token_goes_even_beside_the_credits_address
 
     online.load_credits(root, store, vault=vault, source=source)
 
-    assert settings_of(root)["auxiliary"]["vision"] == {"base_url": address, "key_env": "JOYFILLIA_CREDITS_TOKEN",
-                                                         "extra_headers": {}}
+    assert settings_of(root)["auxiliary"]["vision"] == {"base_url": address, "extra_headers": {}}
 
 
 def test_with_the_service_off_the_entry_is_removed_and_the_source_emptied(on, root, store, vault, source, clean_env, account):

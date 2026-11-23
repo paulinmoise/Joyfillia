@@ -1460,33 +1460,28 @@ def _names_the_token(value: object) -> bool:
     return isinstance(value, str) and CREDITS_TOKEN_ENV.lower() in value.lower()
 
 
-_KEY_POINTERS = ("key_env", "api_key_env")
-
-
-def _strip_token_pointers(node: object, address: str | None) -> bool:
-    """Removes, everywhere in the settings, a value that names the credits token. The one kept is a plain
-    `key_env` (or `api_key_env`) of exactly the token's name beside the credits address itself: that
-    sends the token nowhere else. A command, a header or a text that names it goes, whatever stands
-    beside it. True when anything was removed."""
+def _strip_token_pointers(node: object) -> bool:
+    """Removes, everywhere it is called on, every value that names the credits token: a key's variable,
+    a command, a header, a text. No exception: the one place that may name it is the credits provider's
+    own entry, which `credits_settings` writes whole and never passes here (review 124: an exception
+    "beside the credits address" could be turned by a second address key, which the engine reads first).
+    True when anything was removed."""
     changed = False
     if isinstance(node, dict):
-        ours = any(_same_address(node.get(key), address) for key in _URL_KEYS)
         for key in list(node):
             value = node[key]
-            pointer = (ours and key in _KEY_POINTERS and isinstance(value, str)
-                       and value.strip().lower() == CREDITS_TOKEN_ENV.lower())
-            if (_names_the_token(value) or _names_the_token(key)) and not pointer:
+            if _names_the_token(value) or _names_the_token(key):
                 del node[key]
                 changed = True
             else:
-                changed = _strip_token_pointers(value, address) or changed
+                changed = _strip_token_pointers(value) or changed
     elif isinstance(node, list):
         for index in range(len(node) - 1, -1, -1):
             if _names_the_token(node[index]):
                 del node[index]
                 changed = True
             else:
-                changed = _strip_token_pointers(node[index], address) or changed
+                changed = _strip_token_pointers(node[index]) or changed
     return changed
 
 
@@ -1524,14 +1519,14 @@ def credits_settings(settings: dict, address: str | None, models: Iterable[str] 
                         del settings[key][name]
                         changed = True
                     else:
-                        changed = _strip_token_pointers(settings[key][name], None) or changed
+                        changed = _strip_token_pointers(settings[key][name]) or changed
             continue
         value = settings[key]
         if _names_the_token(value) or _names_the_token(key):
             del settings[key]
             changed = True
         else:
-            changed = _strip_token_pointers(value, address) or changed
+            changed = _strip_token_pointers(value) or changed
     return changed
 
 
