@@ -10,6 +10,7 @@ import { plugins as words } from '../i18n/en/plugins'
 import { cn } from '../ui/cn'
 
 import {
+  closeOldOutOfSight,
   lookAtWaiting,
   openPlugin,
   OUT_OF_SIGHT,
@@ -117,17 +118,26 @@ export function PluginTabs({ workspace }: { workspace?: number }) {
 }
 
 /**
- * The boxes opened out of sight for an Agent's waiting action. Drawn by the bar, which is on screen whichever page
- * is open: the waiting list is read every 2 seconds while the window is open; `api.ts` decides what opens and closes.
+ * The Plugins tool of the bar: the boxes opened out of sight for an Agent's waiting action, their sign, and the
+ * Plugins button with its menu. One component, so a box drawn out of sight is never without its dot and its Stop
+ * (send back 1 of brief 125): the button is drawn beside a conversation (`onShow` given), and on every other page
+ * while a box runs out of sight. The bar draws it in one place on every page, so a box out of sight keeps running
+ * when the page changes. The waiting list is read every 2 seconds while the window is open, and the close by age
+ * runs on every tick whatever that request is doing; `api.ts` decides what opens and closes.
  */
-export function OutOfSightBoxes() {
+export function PluginsTool({ onShow, shown = null }: { onShow?: (tool: 'plugin') => void; shown?: null | string }) {
   const open = usePluginsOpen()
+  const [menu, setMenu] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     let looks = 0
     let busy = false
 
     const look = async () => {
+      // A request that hangs holds nothing open: the close by age does not wait for it.
+      closeOldOutOfSight(Date.now())
+
       if (busy) {
         return
       }
@@ -154,46 +164,29 @@ export function OutOfSightBoxes() {
     return () => window.clearInterval(every)
   }, [])
 
-  if (open.paused !== false || open.outOfSight.length === 0) {
-    return null
-  }
-
-  // Off screen, at a size a page can lay itself out in, and hidden from reading and from the keyboard.
-  return createPortal(
-    <div aria-hidden="true" className="pointer-events-none fixed top-0 -left-[10000px] flex h-[600px] w-[800px]" data-joy-plugins-out-of-sight="" inert>
-      {open.outOfSight.map(box => (
-        <Box id={box.id} key={`${box.id} ${box.workspace}`} workspace={box.workspace} />
-      ))}
-    </div>,
-    document.body
-  )
-}
-
-/** The Plugins button in the bar, after Terminal, with its menu. `shown` and `onShow` are the bar's own tools. */
-export function PluginsButton({ onShow, shown }: { onShow: (tool: 'plugin') => void; shown: null | string }) {
-  const open = usePluginsOpen()
-  const [menu, setMenu] = useState(false)
-  const button = useRef<HTMLButtonElement>(null)
-  const running = open.outOfSight.length
-
-  // A plugin opened from the Plugins page, or from this menu, is shown in the panel.
+  // A plugin opened from the Plugins page, or from this menu, is shown in the panel once there is one.
   useEffect(() => {
-    if (takeAsked() && shown !== 'plugin') {
+    if (onShow && takeAsked() && shown !== 'plugin') {
       onShow('plugin')
     }
   }, [open, shown, onShow])
 
+  const running = open.paused === false ? open.outOfSight : []
   const on = menu || shown === 'plugin'
+
+  if (!onShow && running.length === 0) {
+    return null
+  }
 
   return (
     <>
       <button
         aria-expanded={menu}
         aria-haspopup="menu"
-        aria-label={running > 0 ? words.menu.running(running) : words.menu.button}
+        aria-label={running.length > 0 ? words.menu.running(running.length) : words.menu.button}
         aria-pressed={on}
         className={cn(
-          'relative flex h-10 shrink-0 items-center justify-center gap-2 rounded-field text-body font-bold',
+          'relative flex h-10 shrink-0 items-center justify-center gap-2 rounded-field text-body font-bold [-webkit-app-region:no-drag]',
           on ? 'bg-ink px-3.5 text-on-ink' : 'w-10 bg-ink/6 text-ink hover:bg-ink/10'
         )}
         onClick={() => setMenu(now => !now)}
@@ -202,9 +195,19 @@ export function PluginsButton({ onShow, shown }: { onShow: (tool: 'plugin') => v
       >
         <PluginsIcon size={17} />
         {on && words.menu.button}
-        {running > 0 && <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-signal ring-2 ring-white" data-joy-plugins-dot="" />}
+        {running.length > 0 && <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-signal ring-2 ring-white" data-joy-plugins-dot="" />}
       </button>
       {menu && <PluginsMenu anchor={button.current} onClose={() => setMenu(false)} open={open} />}
+      {running.length > 0 &&
+        // Off screen, at a size a page can lay itself out in, muted, and hidden from reading and from the keyboard.
+        createPortal(
+          <div aria-hidden="true" className="pointer-events-none fixed top-0 -left-[10000px] flex h-[600px] w-[800px]" data-joy-plugins-out-of-sight="" inert>
+            {running.map(box => (
+              <Box id={box.id} key={`${box.id} ${box.workspace}`} muted workspace={box.workspace} />
+            ))}
+          </div>,
+          document.body
+        )}
     </>
   )
 }

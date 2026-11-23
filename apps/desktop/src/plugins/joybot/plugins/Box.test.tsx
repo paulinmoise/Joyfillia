@@ -112,7 +112,10 @@ describe('the box element', () => {
   })
 
   it('as a tab, closes the box out of sight for the same plugin in that Workspace, and only that one', async () => {
-    brain.call.mockResolvedValueOnce({ plugins: [], paused: false })
+    brain.call.mockResolvedValueOnce({
+      plugins: [{ id: 'notepad', name: 'Notepad', description: '', version: '1.0.0', kind: 'simple', reach: { network: [], account: null, files: [], checkout: null }, actions: [], maker: 'Joyfillia', came_from: 'first_set' }],
+      paused: false
+    })
     await pluginsApi.list()
     lookAtWaiting(
       [

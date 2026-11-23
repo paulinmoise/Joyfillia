@@ -12,7 +12,7 @@ vi.mock('./usePlugins', () => shelf)
 vi.mock('../hermes', () => hermes)
 
 import { closeAllPlugins, lookAtWaiting, openPlugin, OUT_OF_SIGHT, type Plugin, pluginsApi, pluginsOpen } from './api'
-import { OutOfSightBoxes, pluginHeading, PluginsButton, PluginTabs } from './PluginTabs'
+import { pluginHeading, PluginsTool, PluginTabs } from './PluginTabs'
 
 const plugin = (over: Partial<Plugin> = {}): Plugin => ({
   id: 'notepad',
@@ -197,7 +197,7 @@ describe('the Plugins button and its menu', () => {
 
     const given = tools()
 
-    render(<PluginsButton onShow={given.onShow} shown={given.shown} />)
+    render(<PluginsTool onShow={given.onShow} shown={given.shown} />)
     fireEvent.click(screen.getByRole('button', { name: 'Plugins' }))
 
     const menu = screen.getByRole('menu', { name: 'Plugins' })
@@ -216,7 +216,7 @@ describe('the Plugins button and its menu', () => {
 
     const given = tools('plugin')
 
-    render(<PluginsButton onShow={given.onShow} shown={given.shown} />)
+    render(<PluginsTool onShow={given.onShow} shown={given.shown} />)
     fireEvent.click(screen.getByRole('button', { name: 'Plugins' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Notepad' }))
 
@@ -230,7 +230,7 @@ describe('the Plugins button and its menu', () => {
 
     const given = tools('preview')
 
-    render(<PluginsButton onShow={given.onShow} shown={given.shown} />)
+    render(<PluginsTool onShow={given.onShow} shown={given.shown} />)
 
     expect(given.onShow).toHaveBeenCalledTimes(1)
     expect(given.onShow).toHaveBeenCalledWith('plugin')
@@ -238,7 +238,7 @@ describe('the Plugins button and its menu', () => {
 
   it('goes to the Plugins page from All plugins…', async () => {
     await listed([NOTEPAD])
-    render(<PluginsButton onShow={vi.fn()} shown={null} />)
+    render(<PluginsTool onShow={vi.fn()} shown={null} />)
     fireEvent.click(screen.getByRole('button', { name: 'Plugins' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'All plugins…' }))
 
@@ -250,7 +250,7 @@ describe('the Plugins button and its menu', () => {
 
     const given = tools()
 
-    render(<PluginsButton onShow={given.onShow} shown={given.shown} />)
+    render(<PluginsTool onShow={given.onShow} shown={given.shown} />)
     fireEvent.click(screen.getByRole('button', { name: 'Plugins' }))
 
     expect(screen.getByText('Plugins are paused: Joyfillia is running without its safety sandbox on this computer.')).toBeTruthy()
@@ -259,7 +259,7 @@ describe('the Plugins button and its menu', () => {
 
   it('carries a dot while a box runs out of sight, and lists it with Stop', async () => {
     await listed([NOTEPAD])
-    render(<PluginsButton onShow={vi.fn()} shown={null} />)
+    render(<PluginsTool onShow={vi.fn()} shown={null} />)
 
     expect(document.querySelector('[data-joy-plugins-dot]')).toBeNull()
 
@@ -288,7 +288,7 @@ describe('boxes out of sight', () => {
   it('looks at the waiting list every 2 seconds and opens a box out of sight, off screen and hidden from reading', async () => {
     vi.useFakeTimers()
     waiting([{ plugin: 'notepad', workspace: 3, draft: false }])
-    render(<OutOfSightBoxes />)
+    render(<PluginsTool />)
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(OUT_OF_SIGHT.lookEveryMs)
@@ -309,7 +309,7 @@ describe('boxes out of sight', () => {
   it('closes a box out of sight 10 minutes after it opened, even while it is kept busy', async () => {
     vi.useFakeTimers()
     waiting([{ plugin: 'notepad', workspace: 3, draft: false }])
-    render(<OutOfSightBoxes />)
+    render(<PluginsTool />)
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2 * OUT_OF_SIGHT.lookEveryMs)
@@ -337,7 +337,7 @@ describe('boxes out of sight', () => {
     brain.call.mockImplementation(async (path: string) =>
       path === '/plugins/waiting' ? { waiting: [{ plugin: 'notepad', workspace: 3, draft: false }] } : { plugins: [wire(NOTEPAD)], paused: true }
     )
-    render(<OutOfSightBoxes />)
+    render(<PluginsTool />)
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5 * OUT_OF_SIGHT.lookEveryMs)
@@ -346,11 +346,49 @@ describe('boxes out of sight', () => {
     expect(webviews()).toHaveLength(0)
   })
 
+  it('closes a box by its age on every tick, while the request for the waiting list hangs', async () => {
+    vi.useFakeTimers()
+    waiting([{ plugin: 'notepad', workspace: 3, draft: false }])
+    render(<PluginsTool />)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * OUT_OF_SIGHT.lookEveryMs)
+    })
+
+    expect(webviews()).toHaveLength(1)
+
+    brain.call.mockImplementation(() => new Promise(() => undefined))
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(OUT_OF_SIGHT.idleMs + OUT_OF_SIGHT.lookEveryMs)
+    })
+
+    expect(webviews()).toHaveLength(0)
+  })
+
+  it('mutes a box out of sight', async () => {
+    vi.useFakeTimers()
+    waiting([{ plugin: 'notepad', workspace: 3, draft: false }])
+    render(<PluginsTool />)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * OUT_OF_SIGHT.lookEveryMs)
+    })
+
+    const view = webviews()[0] as HTMLElement & { setAudioMuted?: (muted: boolean) => void }
+    const muted = vi.fn()
+
+    view.setAudioMuted = muted
+    view.dispatchEvent(new Event('did-attach'))
+
+    expect(muted).toHaveBeenCalledWith(true)
+  })
+
   it('stops looking when it is gone', async () => {
     vi.useFakeTimers()
     waiting([])
 
-    const view = render(<OutOfSightBoxes />)
+    const view = render(<PluginsTool />)
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(OUT_OF_SIGHT.lookEveryMs)

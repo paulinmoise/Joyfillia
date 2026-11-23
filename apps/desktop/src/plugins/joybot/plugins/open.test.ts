@@ -7,6 +7,7 @@ vi.mock('../brain/api', async original => ({ ...(await original<Record<string, u
 
 import {
   closeAllPlugins,
+  closeOldOutOfSight,
   isPluginId,
   lookAtWaiting,
   openPlugin,
@@ -201,8 +202,10 @@ describe('which plugins have an action waiting', () => {
 describe('boxes out of sight', () => {
   const waits = (plugin: string, workspace: number, draft = false) => ({ plugin, workspace, draft })
 
+  const INSTALLED = ['notepad', 'timer', 'board', 'colours', 'qr-code'].map(id => listed({ id, name: id }))
+
   beforeEach(async () => {
-    brain.call.mockResolvedValueOnce({ plugins: [], paused: false })
+    brain.call.mockResolvedValueOnce({ plugins: INSTALLED, paused: false })
     await pluginsApi.list()
   })
 
@@ -240,6 +243,49 @@ describe('boxes out of sight', () => {
     expect(pluginsOpen().outOfSight).toHaveLength(1)
 
     lookAtWaiting([waits('notepad', 3)], OUT_OF_SIGHT.longestMs)
+
+    expect(pluginsOpen().outOfSight).toEqual([])
+
+    // Closed at the limit, it is not opened again while its actions keep coming, for 10 minutes.
+    lookAtWaiting([waits('notepad', 3)], OUT_OF_SIGHT.longestMs + OUT_OF_SIGHT.lookEveryMs)
+    lookAtWaiting([waits('notepad', 3)], 2 * OUT_OF_SIGHT.longestMs - 1)
+
+    expect(pluginsOpen().outOfSight).toEqual([])
+
+    lookAtWaiting([waits('notepad', 3)], 2 * OUT_OF_SIGHT.longestMs)
+
+    expect(pluginsOpen().outOfSight).toHaveLength(1)
+  })
+
+  it('closes one by its age without a look at the list (a request that hangs holds nothing open)', () => {
+    lookAtWaiting([waits('notepad', 3), waits('timer', 3)], 0)
+    lookAtWaiting([waits('timer', 3)], OUT_OF_SIGHT.idleMs - 1)
+    closeOldOutOfSight(OUT_OF_SIGHT.idleMs)
+
+    expect(pluginsOpen().outOfSight.map(box => box.id)).toEqual(['timer'])
+
+    closeOldOutOfSight(OUT_OF_SIGHT.longestMs)
+
+    expect(pluginsOpen().outOfSight).toEqual([])
+
+    lookAtWaiting([waits('timer', 3)], OUT_OF_SIGHT.longestMs + 1)
+
+    expect(pluginsOpen().outOfSight).toEqual([])
+  })
+
+  it('opens at most 3 at once; the rest wait their turn', () => {
+    lookAtWaiting(['notepad', 'timer', 'board', 'colours', 'qr-code'].map(id => waits(id, 3)), 0)
+
+    expect(pluginsOpen().outOfSight.map(box => box.id)).toEqual(['notepad', 'timer', 'board'])
+
+    stopOutOfSight('timer', 3, 1)
+    lookAtWaiting(['notepad', 'timer', 'board', 'colours', 'qr-code'].map(id => waits(id, 3)), 2)
+
+    expect(pluginsOpen().outOfSight.map(box => box.id)).toEqual(['notepad', 'board', 'colours'])
+  })
+
+  it('opens none for a plugin the shelf does not list as installed', () => {
+    lookAtWaiting([waits('ghost', 3)], 0)
 
     expect(pluginsOpen().outOfSight).toEqual([])
   })
@@ -288,10 +334,55 @@ describe('boxes out of sight', () => {
     expect(pluginsOpen().outOfSight).toEqual([])
   })
 
-  it('Stop closes one at once', () => {
+  it('Stop closes one at once, and it stays closed while its actions wait, for 10 minutes', () => {
     lookAtWaiting([waits('notepad', 3), waits('timer', 3)], 0)
-    stopOutOfSight('notepad', 3)
+    stopOutOfSight('notepad', 3, 1000)
 
     expect(pluginsOpen().outOfSight.map(box => box.id)).toEqual(['timer'])
+
+    const ids = () => pluginsOpen().outOfSight.map(box => `${box.id} ${box.workspace}`)
+
+    lookAtWaiting([waits('notepad', 3), waits('timer', 3)], 1000 + OUT_OF_SIGHT.lookEveryMs)
+
+    expect(ids()).toEqual(['timer 3'])
+
+    lookAtWaiting([waits('notepad', 3)], 1000 + OUT_OF_SIGHT.stoppedMs - 1)
+
+    expect(ids()).not.toContain('notepad 3')
+
+    // Stopped in Workspace 3 only.
+    lookAtWaiting([waits('notepad', 4)], 1000 + OUT_OF_SIGHT.stoppedMs - 1)
+
+    expect(ids()).toContain('notepad 4')
+
+    lookAtWaiting([waits('notepad', 3), waits('notepad', 4)], 1000 + OUT_OF_SIGHT.stoppedMs)
+
+    expect(ids()).toContain('notepad 3')
+  })
+
+  it("Stop on a tab sticks too, in that tab's Workspace", () => {
+    openPlugin('notepad')
+    stopPlugin('notepad', 3, 0)
+    lookAtWaiting([waits('notepad', 3), waits('notepad', 4)], OUT_OF_SIGHT.lookEveryMs)
+
+    expect(pluginsOpen().outOfSight.map(box => box.workspace)).toEqual([4])
+  })
+
+  it('Stop on a tab with no Workspace on screen sticks in every Workspace', () => {
+    openPlugin('notepad')
+    stopPlugin('notepad', undefined, 0)
+    lookAtWaiting([waits('notepad', 3), waits('notepad', 4)], OUT_OF_SIGHT.lookEveryMs)
+
+    expect(pluginsOpen().outOfSight).toEqual([])
+  })
+
+  it('the Owner opening it himself ends the stop', () => {
+    lookAtWaiting([waits('notepad', 3)], 0)
+    stopOutOfSight('notepad', 3, 0)
+    openPlugin('notepad')
+    stopPlugin('timer')
+    lookAtWaiting([waits('notepad', 3)], OUT_OF_SIGHT.lookEveryMs)
+
+    expect(pluginsOpen().outOfSight.map(box => box.id)).toEqual(['notepad'])
   })
 })

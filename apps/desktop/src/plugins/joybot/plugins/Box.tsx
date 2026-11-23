@@ -6,7 +6,19 @@ import { useEffect, useRef } from 'react'
 
 import { boxInTab, pluginPartition, pluginStartUrl } from './api'
 
-export function Box({ id, inTab = false, workspace }: { id: string; /** On screen as a tab, not out of sight. */ inTab?: boolean; workspace: number }) {
+export function Box({
+  id,
+  inTab = false,
+  muted = false,
+  workspace
+}: {
+  id: string
+  /** On screen as a tab, not out of sight. */
+  inTab?: boolean
+  /** Plays no sound: a box out of sight. The webview has no attribute for it, so its guest is muted once attached. */
+  muted?: boolean
+  workspace: number
+}) {
   const place = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -25,6 +37,13 @@ export function Box({ id, inTab = false, workspace }: { id: string; /** On scree
     // The partition first: a page given a source before its partition would load in the window's own session.
     view.setAttribute('partition', partition)
     view.setAttribute('src', pluginStartUrl(id))
+    const mute = () => (view as HTMLElement & { setAudioMuted?: (muted: boolean) => void }).setAudioMuted?.(true)
+
+    if (muted) {
+      view.addEventListener('did-attach', mute)
+      view.addEventListener('dom-ready', mute)
+    }
+
     into.append(view)
 
     const leave = inTab ? boxInTab(id, workspace) : () => undefined
@@ -33,7 +52,7 @@ export function Box({ id, inTab = false, workspace }: { id: string; /** On scree
       leave()
       view.remove()
     }
-  }, [id, inTab, workspace])
+  }, [id, inTab, muted, workspace])
 
   return <div className="flex min-h-0 flex-1" data-joy-plugin-box={id} ref={place} />
 }

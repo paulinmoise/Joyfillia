@@ -19,7 +19,7 @@ vi.mock('../hermes', () => hermes)
 vi.mock('../brain/api', async original => ({ ...(await original<Record<string, unknown>>()), call: brain.call }))
 vi.mock('./FilesPanel', () => ({ FilesPanel: () => null }))
 
-import { closeAllPlugins, openPlugin, pluginsApi, pluginsOpen } from '../plugins/api'
+import { closeAllPlugins, lookAtWaiting, openPlugin, pluginsApi, pluginsOpen } from '../plugins/api'
 
 import { ToolPanel } from './ToolPanel'
 
@@ -94,6 +94,21 @@ describe('a plugin in the tool panel', () => {
     expect(pluginsOpen().tabs).toEqual(['notepad'])
     expect(Array.from(document.querySelectorAll('webview')).map(view => view.getAttribute('partition'))).toEqual(['joyfillia-plugin-notepad-4'])
     expect(screen.getByRole('heading', { name: 'Notepad' })).toBeTruthy()
+  })
+
+  it("Stop sticks in the panel's Workspace: no box opens out of sight for it there", () => {
+    openPlugin('timer')
+    show()
+    fireEvent.click(screen.getByRole('button', { name: 'Stop Timer' }))
+    lookAtWaiting(
+      [
+        { plugin: 'timer', workspace: 4, draft: false },
+        { plugin: 'timer', workspace: 5, draft: false }
+      ],
+      Date.now() + 2000
+    )
+
+    expect(pluginsOpen().outOfSight.map(box => box.workspace)).toEqual([5])
   })
 
   it('has no Stop when no plugin is open', () => {

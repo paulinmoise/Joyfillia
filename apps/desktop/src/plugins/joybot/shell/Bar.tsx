@@ -11,7 +11,7 @@ import { library } from '../i18n/en/library'
 import { plugins } from '../i18n/en/plugins'
 import { roadmap } from '../i18n/en/roadmap'
 import { PluginsIcon } from '../plugins/PluginsIcon'
-import { OutOfSightBoxes, PluginsButton } from '../plugins/PluginTabs'
+import { PluginsTool } from '../plugins/PluginTabs'
 import { cn } from '../ui/cn'
 import {
   IconBook,
@@ -188,12 +188,11 @@ export function Bar({
             <Tool icon={<IconFolder size={17} />} label={text.tools.files} on={tools.shown === 'files'} onClick={() => tools.onShow('files')} />
           )}
           <Tool icon={<IconTerminal size={17} />} label={text.tools.terminal} on={tools.shown === 'terminal'} onClick={() => tools.onShow('terminal')} />
-          {/* Stage 6, phase 5a (brief 125): the Plugins button and its menu. */}
-          <PluginsButton onShow={tools.onShow} shown={tools.shown} />
         </div>
       )}
-      {/* Stage 6, phase 5a: the boxes opened out of sight for an Agent's action, whichever page is open. */}
-      <OutOfSightBoxes />
+      {/* Stage 6, phase 5a (brief 125): the Plugins button after the tools, and the boxes out of sight with their dot
+          and Stop on every page. Always in this place, so a page change never draws a running box again. */}
+      <PluginsTool onShow={tools?.onShow} shown={tools?.shown ?? null} />
       {onSearch && (
         <button
           aria-keyshortcuts="Control+K"

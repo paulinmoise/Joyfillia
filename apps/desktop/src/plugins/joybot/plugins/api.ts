@@ -363,8 +363,11 @@ export interface PluginsOpen {
   plugins: ReadonlyMap<string, Plugin>
 }
 
-/** How often the waiting list is read, and when a box out of sight closes (design, choice 23). */
-export const OUT_OF_SIGHT = { lookEveryMs: 2_000, idleMs: 60_000, longestMs: 10 * 60_000 } as const
+/**
+ * How often the waiting list is read, when a box out of sight closes (design, choice 23), how long one stopped or
+ * closed at the limit stays closed (send back 1 of brief 125), and how many may run at once.
+ */
+export const OUT_OF_SIGHT = { lookEveryMs: 2_000, idleMs: 60_000, longestMs: 10 * 60_000, stoppedMs: 10 * 60_000, most: 3 } as const
 
 // The box's own rules (`isPluginId` and `PARTITION_RE` of electron/joyfillia-plugin-box.ts), copied because the
 // renderer cannot import the main process's file. A name the box would refuse is never asked for.
@@ -394,6 +397,11 @@ export function pluginStartUrl(id: string): string {
 let open: PluginsOpen = { tabs: [], shown: null, outOfSight: [], paused: null, plugins: new Map() }
 let asked = false
 const inTabs = new Map<string, number>()
+// Stopped until: by plugin and Workspace (`boxKey`), or by plugin in every Workspace (`anyWorkspace`). Set by Stop
+// (a tab's or one out of sight's) and by the 10-minute close; ended by the Owner opening the plugin himself. While
+// it holds, no box opens out of sight for it, and its waiting actions time out with the door's own sentence.
+const stoppedUntil = new Map<string, number>()
+const anyWorkspace = (id: string) => `${id} *`
 const watchers = new Set<() => void>()
 
 const boxKey = (id: string, workspace: number) => `${id} ${workspace}`
@@ -419,6 +427,7 @@ export function pluginsOpen(): PluginsOpen {
 export function closeAllPlugins(): void {
   asked = false
   inTabs.clear()
+  stoppedUntil.clear()
   change({ tabs: [], shown: null, outOfSight: [], paused: null, plugins: new Map() })
 }
 
@@ -444,6 +453,14 @@ export function openPlugin(id: string): void {
   }
 
   asked = true
+
+  // The Owner opening it himself ends any stop of it.
+  for (const key of [...stoppedUntil.keys()]) {
+    if (key.startsWith(`${id} `)) {
+      stoppedUntil.delete(key)
+    }
+  }
+
   change({ tabs: open.tabs.includes(id) ? open.tabs : [...open.tabs, id], shown: id })
 }
 
@@ -462,13 +479,34 @@ export function showPlugin(id: string): void {
   }
 }
 
-/** Stop: the tab and its box close at once; its neighbour is shown. */
-export function stopPlugin(id: string): void {
+function stopFor(id: string, workspace: number | undefined, now: number): void {
+  stoppedUntil.set(workspace === undefined ? anyWorkspace(id) : boxKey(id, workspace), now + OUT_OF_SIGHT.stoppedMs)
+}
+
+function isStopped(id: string, workspace: number, now: number): boolean {
+  return [boxKey(id, workspace), anyWorkspace(id)].some(key => {
+    const until = stoppedUntil.get(key)
+
+    if (until !== undefined && now >= until) {
+      stoppedUntil.delete(key)
+    }
+
+    return until !== undefined && now < until
+  })
+}
+
+/**
+ * Stop: the tab and its box close at once; its neighbour is shown. No box opens out of sight for it in `workspace`
+ * (in every Workspace when none is given) for 10 minutes, unless the Owner opens it again.
+ */
+export function stopPlugin(id: string, workspace?: number, now = Date.now()): void {
   const at = open.tabs.indexOf(id)
 
   if (at < 0) {
     return
   }
+
+  stopFor(id, workspace, now)
 
   const tabs = open.tabs.filter(found => found !== id)
 
@@ -496,38 +534,20 @@ export function boxInTab(id: string, workspace: number): () => void {
   }
 }
 
-/**
- * What the waiting list says at `now`: a box out of sight for each installed plugin and Workspace with an action
- * waiting and no box of its own (drafts are phase 6's); one idle for a minute, or open for 10 minutes, closes.
- * Nothing opens while plugins are paused or before the shelf has said they are not.
- */
-export function lookAtWaiting(waiting: readonly Waiting[], now: number): void {
-  const listed = new Set(waiting.filter(row => !row.draft).map(row => boxKey(row.plugin, row.workspace)))
-  const seen = open.outOfSight.map(box => (listed.has(boxKey(box.id, box.workspace)) ? { ...box, lastWaiting: now } : box))
-  const kept = seen.filter(box => now - box.openedAt < OUT_OF_SIGHT.longestMs && now - box.lastWaiting < OUT_OF_SIGHT.idleMs)
-  // One closed now is not opened again in the same look: a new page for it waits for the next.
-  const closed = new Set(seen.filter(box => !kept.includes(box)).map(box => boxKey(box.id, box.workspace)))
+/** The boxes out of sight with those idle for a minute or open for 10 minutes closed; one closed at the limit stays stopped. */
+function closeByAge(boxes: readonly OutOfSight[], now: number): OutOfSight[] {
+  return boxes.filter(box => {
+    if (now - box.openedAt >= OUT_OF_SIGHT.longestMs) {
+      stopFor(box.id, box.workspace, now)
 
-  const added: OutOfSight[] = []
-
-  if (open.paused === false) {
-    for (const row of waiting) {
-      const key = boxKey(row.plugin, row.workspace)
-
-      if (
-        !row.draft &&
-        pluginPartition(row.plugin, row.workspace) !== null &&
-        !inTabs.has(key) &&
-        !closed.has(key) &&
-        !kept.some(box => boxKey(box.id, box.workspace) === key) &&
-        !added.some(box => boxKey(box.id, box.workspace) === key)
-      ) {
-        added.push({ id: row.plugin, workspace: row.workspace, openedAt: now, lastWaiting: now })
-      }
+      return false
     }
-  }
 
-  const next = [...kept, ...added]
+    return now - box.lastWaiting < OUT_OF_SIGHT.idleMs
+  })
+}
+
+function setOutOfSight(next: OutOfSight[]): void {
   const same = next.length === open.outOfSight.length && next.every((box, at) => sameBox(box, open.outOfSight[at]))
 
   if (!same) {
@@ -535,12 +555,55 @@ export function lookAtWaiting(waiting: readonly Waiting[], now: number): void {
   }
 }
 
+/** The close by age alone, run on every tick whatever the waiting list's request is doing. */
+export function closeOldOutOfSight(now: number): void {
+  setOutOfSight(closeByAge(open.outOfSight, now))
+}
+
+/**
+ * What the waiting list says at `now`: a box out of sight for each plugin the shelf lists as installed and Workspace
+ * with an action waiting, no box of its own and no stop holding (drafts are phase 6's), at most 3 at once (the rest
+ * wait their turn); one idle for a minute, or open for 10 minutes, closes. Nothing opens while plugins are paused or
+ * before the shelf has said they are not.
+ */
+export function lookAtWaiting(waiting: readonly Waiting[], now: number): void {
+  const listed = new Set(waiting.filter(row => !row.draft).map(row => boxKey(row.plugin, row.workspace)))
+
+  const kept = closeByAge(
+    open.outOfSight.map(box => (listed.has(boxKey(box.id, box.workspace)) ? { ...box, lastWaiting: now } : box)),
+    now
+  )
+
+  const next = [...kept]
+
+  if (open.paused === false) {
+    for (const row of waiting) {
+      const key = boxKey(row.plugin, row.workspace)
+
+      if (
+        next.length < OUT_OF_SIGHT.most &&
+        !row.draft &&
+        open.plugins.has(row.plugin) &&
+        pluginPartition(row.plugin, row.workspace) !== null &&
+        !inTabs.has(key) &&
+        !isStopped(row.plugin, row.workspace, now) &&
+        !next.some(box => boxKey(box.id, box.workspace) === key)
+      ) {
+        next.push({ id: row.plugin, workspace: row.workspace, openedAt: now, lastWaiting: now })
+      }
+    }
+  }
+
+  setOutOfSight(next)
+}
+
 function sameBox(a: OutOfSight, b: OutOfSight | undefined): boolean {
   return b !== undefined && a.id === b.id && a.workspace === b.workspace && a.openedAt === b.openedAt && a.lastWaiting === b.lastWaiting
 }
 
-/** Stop, from the Plugins menu: a box out of sight closes at once. */
-export function stopOutOfSight(id: string, workspace: number): void {
+/** Stop, from the Plugins sign: a box out of sight closes at once, and stays closed for 10 minutes unless the Owner opens it. */
+export function stopOutOfSight(id: string, workspace: number, now = Date.now()): void {
+  stopFor(id, workspace, now)
   change({ outOfSight: open.outOfSight.filter(box => box.id !== id || box.workspace !== workspace) })
 }
 

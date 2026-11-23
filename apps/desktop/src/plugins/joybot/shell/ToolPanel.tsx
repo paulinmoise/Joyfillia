@@ -172,7 +172,7 @@ export function ToolPanel({
         )}
         <div className="contents" ref={setHeadingPlace} />
         {tool === 'plugin' && plugin.id !== null && (
-          <HeadButton label={pluginWords.tab.stop(plugin.title)} onClick={() => plugin.id !== null && stopPlugin(plugin.id)}>
+          <HeadButton label={pluginWords.tab.stop(plugin.title)} onClick={() => plugin.id !== null && stopPlugin(plugin.id, workspace?.id)}>
             <IconStop size={14} />
           </HeadButton>
         )}
