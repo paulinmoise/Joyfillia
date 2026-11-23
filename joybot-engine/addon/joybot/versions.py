@@ -112,7 +112,8 @@ def _status(folder: str) -> list[str] | None:
         if path.endswith("/") or "D" in code:
             continue
         (ignored if code == "!!" else changed).append(path)
-    return changed + ignored
+    # The Owner's own files sit near the top; a tree of packages never saved sits deep.
+    return sorted(changed, key=lambda path: path.count("/")) + sorted(ignored, key=lambda path: path.count("/"))
 
 
 def _every_file(folder: str):

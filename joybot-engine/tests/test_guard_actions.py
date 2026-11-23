@@ -475,13 +475,15 @@ def test_the_wall_never_stops_the_call_and_what_fails_is_noted(at_work, root, mo
     assert any(line["error"] == "OSError" for line in problems(root))
 
 
-def test_the_wall_says_when_its_budget_ended_early(at_work, root, monkeypatch):
+def test_the_wall_says_when_its_budget_ended_early_once_per_workspace(at_work, root, monkeypatch):
     for n in range(5):
         (at_work / f"d{n}.txt").write_text(str(n), encoding="utf-8")
     monkeypatch.setattr(versions, "MOST_FILES_LOOKED", 2)
+    monkeypatch.setattr(guard, "_BUDGET_NOTED", set())
 
     assert run("ls") is None
-    assert any(line["error"] == "BudgetEnded" for line in problems(root))
+    assert run("ls", "t2") is None
+    assert [line["error"] for line in problems(root)].count("BudgetEnded") == 1
 
 
 # ── the net: what the hook does not read, and how long it takes (brief 085) ──

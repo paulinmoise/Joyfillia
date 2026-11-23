@@ -212,3 +212,16 @@ def test_the_wall_stops_at_its_budget_of_cpu_time_and_says_so(root, cakes, monke
     monkeypatch.setattr(versions, "MOST_CPU_SECONDS", 0.0)
 
     assert versions.keep_unsaved(root, 4, str(cakes)).ended_early is True
+
+
+def test_the_wall_looks_at_files_near_the_top_before_a_deep_tree_never_saved(root, saved, monkeypatch):
+    deep = saved / "node_modules" / "a" / "b"
+    deep.mkdir(parents=True)
+    for n in range(5):
+        (deep / f"p{n}.js").write_text(str(n), encoding="utf-8")
+    (saved / "zeta.txt").write_text("the owner's", encoding="utf-8")
+    monkeypatch.setattr(versions, "MOST_FILES_LOOKED", 3)
+
+    versions.keep_unsaved(root, 4, str(saved))
+
+    assert shelf(root, "zeta.txt") == "the owner's"

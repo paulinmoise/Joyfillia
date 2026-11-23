@@ -3,15 +3,33 @@ installing and a first saved login. Also the guard's seam: what a rule check is 
 what it answers (`Ask`, `Refuse` or None). Phases that follow add a check of their own to the
 guard's `RULES` and build their cards here.
 
-A step is read the way `outside.py` reads a send: the command itself, never what a program does once
-it runs. A delete is seen by its program (`rm`, `del`, `Remove-Item` and their kin); a script,
-`python -c` or `git clean` deletes unseen, and the folder's history is the net for those (design,
-choice 14). An install is a program for the whole computer or for the Owner, a skill, a plugin or a
-connector; a project's own packages inside its folder are not (choice 15).
+The net and the wall (ledger, 23 November 2026). Reading a command is a net, not a wall: a shell can
+run any program and a program can delete, so no list of spellings is ever finished. The wall is
+`versions.py`: before an Agent's terminal step runs in a Workspace's folder, every text file there that
+is not in the last save, or changed since, is kept (`versions.keep_unsaved`, called by the guard), so
+the Owner can bring the text back whatever the command did. For installs the wall is the Low level a
+key's Agent runs at, and a plan's own box.
 
-Deleting inside a Workspace's folder asks only when a file could not be brought back: it is not in
-the folder's last save unchanged (`history.py`), and no version kept holds what it holds now
-(`versions.py`). Inside a worker's copy it never asks. Whatever cannot be told asks.
+The net is for commands written the ordinary way. What this module reads whole (plain commands joined
+by `;`, `&&`, `||`, `|`, `&` or a new line) it judges exactly. A form it does not read whole (a block,
+`eval`, a script handed to a shell, a substitution, a variable) asks when a delete or install word
+stands in it, saying it cannot tell which files. A page or a file's text being written (a
+here-document or quoted words handed to a program of `PRINTERS`) is not read as commands; the same
+text handed to a shell or an interpreter is. A command over `MOST_READ` (32 KB) is not read at all:
+it asks.
+
+What the net does not read, and the wall covers (review 066, re-check 2, finding 3): a program named
+through a variable, an alias, a pattern or an escape (`$a$b`, `/bin/r?`, `$'\x72\x6d'`); text decoded
+and run (`base64 -d | sh`); a delete inside an interpreter's code (`python -c "os.remove(…)"`); a file
+overwritten (`> draft.txt`, `mv a draft.txt`). A file that is not text, or larger than a version holds,
+lost that way is gone with no card: a known cost of the ruling.
+
+A delete is seen by its program (`rm`, `del`, `Remove-Item` and their kin, `DELETE_WORDS`). An install
+is a program for the whole computer or for the Owner, a skill, a plugin or a connector; a project's own
+packages inside its folder are not (design, choice 15). Deleting asks only when a file could not be
+brought back: it is not in the folder's last save unchanged (`history.py`) and no version kept holds
+what it holds now (`versions.py`). Inside a worker's copy it never asks. A word that cannot be told
+asks wherever the work starts.
 
 Whether a connector call spends is `apps.py`'s, whether a browser step spends is `browser_rules.py`'s;
 each raises the spending card made here (`spending`), which nobody can switch off.
