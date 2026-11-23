@@ -159,6 +159,24 @@ Each fix was test-first. I saw each new test fail: by running it before the code
 - Whole add-on suite on the merged tree: 16 failed, all in `test_folder_history`, `test_history_copies`, `test_history_online`, `test_plan_board_path`, `test_plugin_shelf`, `test_team_api` and `test_team_hold` (Windows paths, junctions, git copies). Those seven files on `origin/main` `6e5d040a9e` and on the branch, same run: `18 failed, 833 passed, 9 skipped` each. 13 failures are the same on both sides; the 5 that differ are git-copy tests that change from run to run on both. None is in credits.
 - Not run on Windows: the Low door test and the real app.
 
+### The re-check's should-fix (124, re-check of `82ee7f6957`)
+
+- **One fact decides the design.** The engine turns `key_env` into the key itself when it builds an Agent (`hermes_cli/runtime_provider_custom.py`, `_key_env_secret`). An Agent built while the name could be read holds the token whatever its settings say later. A note forgotten across the whole home once the repair has written would let that one Agent carry the token to the turned address. So I did not forget it that way. I scoped it instead:
+  - **Held only where the name could really have been read.** A start notes the turned addresses only once the name has been in this program's environment. Before each call, the settings are read only when the name was just in the environment. With the name never readable (today's normal case: nothing puts it there), nothing is ever refused, and the settings are not even read.
+  - **Held only against that Agent, until it ends.** The note is keyed by the Agent's folder and session id. It follows the Agent to a new session id (`on_session_switch`: compression, `/new`, `/resume`) and goes at `shutdown`. Another Agent, and any start after the repair, is never refused. The sentence now says to start the Agent again, which is true, and says who did it: "A change to this Agent's settings sent Joyfillia credits to an address that is not Joyfillia's, so Joyfillia did not make this call. Joyfillia has put the settings back. Start this Agent again to carry on."
+  - Why "has been in the environment", not only "at that start": two Agents built together could both read the name before the first start removed it. The second start would then see nothing.
+  - If you want the literal rule (forget the home's note after the repair), it is one line, but it reopens the hole above for that one Agent.
+- **One spelling of the home.** `online.home_key` resolves the folder, then uses `folder._spelled`: case folded on Windows, long-path prefix dropped, `..` removed. The start's note and the check's lookup both use it.
+- **Tests** (in `test_online_credits.py`; each seen failing first except the last):
+  - the reviewer's case: `custom_providers` pointing the Owner's provider at the token, the name never readable, so calls from this Agent and another are made;
+  - the same with the name readable at the start: that Agent is refused; another Agent, and a start after the repair, are not; the hold follows a session switch and ends at `shutdown`;
+  - the start under another spelling of the home (a link here; on Windows another case and a `..`), found by the check;
+  - Windows only: another case and a `\\?\` prefix give the same key (skips here);
+  - damaged settings with the name never readable cut nothing off. Written after the code: the order slipped for this one.
+- **Tests of my own changed:** the five fix-4 tests from send back 1 expected a refusal with the name never readable. Each now makes the name readable at the start or at the call, and passes the session id. They are tests this brief added, not tests on `main`.
+- **Not done:** the session id the engine gives a memory provider at start and the one it gives the wrapper are taken to be the same id (both are `agent.session_id`, from reading the code). Not seen in the real app.
+- **Next change:** easier. The rule lives in `online.check_model_call` and the three small functions beside it.
+
 ## Verification
 
 (The orchestrator writes this.)
