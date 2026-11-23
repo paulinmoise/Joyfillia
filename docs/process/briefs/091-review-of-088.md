@@ -43,7 +43,25 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 ## Report
 
-(The reviewer writes this.)
+**Verdict: pass with should-fix.** 088 may merge. Items 1 and 2 must be fixed before 3c builds on `signing.check`.
+
+**Findings (most serious first)**
+
+1. **Should fix, before 3c (likely a flaw in 061's module; 088's global counters make it real).** `signing.py` `check()`, the `store.write(... _keep_highest ...)` line. The serial mark is raised before the caller's own checks (computer id). Tried it: a Pro token the service signed for another computer, with a higher serial, passes `check`, and the person's own unexpired token is then refused with `serial`. Someone who can put an answer on the person's connection (the network, in the design's model) swaps a renewal answer for their own account's token. That drops the person to Free at once. Blocking the connection only costs them 30 days. Fix: `check(..., accept=callable)` run on the `Signed` before `_keep_highest`, so a token for another computer raises nothing, or split into `verify()` and `commit()`.
+2. **Should fix, 3c (note on 088).** `signing.py` `at >= found.ends` uses the person's clock. Tried it: with the clock set back, an ended token passes again (stays Pro past its 30 days). Smallest fix: keep the latest `seen_at` already in `signed_serials` and refuse with `ended` when now is more than a day before it. The module's docstring names the limit; the cheap floor is not built.
+3. **Note, for 14a.** One store serial per purpose, signed at serve. A package fetched first and checked after a later one is refused. Someone who delays one answer makes a good install fail. 14a must check at arrival or use a mark per item; the builder said so.
+4. **Note.** A line naming any of the four handed values in the data folder's `.env` refuses every signed thing (stricter than 061, which named only the keys). An Agent that writes that line switches off Pro and also stops notices being read, so 13 must not read "not verified" as "nothing switched off". It was already possible with the keys' name, so this is not wider. The guard's `.env` rule is the defence.
+5. **Note.** `check(keys=)` and `handed_keys(environ=)` let an in-process caller supply keys. The default path takes them only from `online.handed_keys_text()`, which reads `os.environ` after the source check, and no door passes `keys`. 3c, 13 and 14a must never pass it.
+
+**Other asked questions.** Replay of an old answer: refused, mark unchanged, so it cannot lock anyone out (only finding 1 can). No secret, TODO, debug code, new dependency or skipped test. The engine diff against v0.23.1 prints nothing. 088's own commits touch only the plan's files and the brief. In `test_contract.py` the four changes each still check what they did: `verify()` (signature, purpose, key id, serial >= 1, end after issue; it drops only the old `algorithm` field), the one-byte edit (still a 401), the 30-day sum (`ends`) and the key-field name. `test_signing.py` and `test_online.py` only gain tests and imports. Both questions: solved; and one owner, `signing.py`, with the `.env` rule written once in `online.py`.
+
+**Three rules broken (scratch copy, put back):** (a) purpose isolation removed, 4 tests failed, among them `test_whole_way_a_thing_of_one_purpose_is_refused_for_another`; (b) the serial rule removed, 3 failed, among them `test_whole_way_a_serial_seen_before_is_refused`; (c) the end date removed, 4 failed, among them `test_whole_way_an_ended_thing_is_refused`. A fourth, `handed_keys_text` without the source check: 11 failed in `test_signing.py`.
+
+**Ran:** `test_signing.py`, `test_online.py` and the contract tests together: all pass. Not run: the whole add-on suite (the builder's 18 against main's 12 failures, all in the git-clash files, is unchecked here).
+
+**Held:** unique-purpose key lookup; key id equal inside and outside; canonical base64url; end-of-line, space and unicode-digit tricks refused; `bool` serial refused; any non-`Refused` exception is documented as "not trusted"; refusal sentences hold no path or value.
+
+**For Windows:** the `.env` reader tests (BOM, UTF-16, tabs, the case of names) and `test_with_no_folder_given_the_data_folders_own_env_file_is_read`; the whole-way tests, which start the stand-in as a subprocess on a free port; and the loader layers (`launch_dotenv_keys`, `managed_dotenv_keys`) with a real data folder. The app handing `JOYFILLIA_PUBLIC_KEYS` from the stamp is phase 2's `backend-env.ts`, not this brief.
 
 ## Verification
 
