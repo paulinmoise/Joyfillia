@@ -66,7 +66,9 @@ describe('Sign in', () => {
   })
 
   it('lets a code be sent again only after 60 seconds', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    // Only the countdown's own clock is faked, and it moves only when the test moves it: with every
+    // timer faked and real time let through, a slow run showed 59 where the test reads 60.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     render(<SignIn onClose={vi.fn()} onSignedIn={vi.fn()} />)
     await askForCode()
     const again = () => screen.getByRole('button', { name: /Send it again/ }) as HTMLButtonElement
