@@ -54,12 +54,21 @@ once; the other layers are asked of the engine's loader (`launch_dotenv_keys`, `
 - Tokens are passed in by the caller and never written down here. Pro tokens and other signed things are
   passed through as the service sent them: `signing.py` checks them, not this module.
 
+**The account (phase 9).** `Account(client, vault, store)` signs in with a code sent by email, shows the
+account, signs out (here, or everywhere) and deletes it. The account's token is kept only in the Vault,
+by the interface below (`AccountVault`, `account_vault()`), never in the store, a log, a file or an answer.
+The phases that call the service as the account (10, 12, 14b) use `Account.call(work)`: `work(client,
+token)` is one `Client` call made with the account token; only a `401 signed_out` for a request that
+carried that token forgets it (`Problem.sent_with`, a fingerprint), and only while it is still the one
+kept. A credits token or a live ticket has its own path, never `Account.call`. No door returns the token.
+
 Stated plainly (the design): this defends against the network and the service, and against a writer of
 `.env`; it does not defend against a program that can write the add-on itself.
 """
 
 from __future__ import annotations
 
+import hashlib
 import http.client
 import ipaddress
 import json
@@ -73,7 +82,7 @@ import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import quote, urlencode
 
 RELEASE_ENV = "JOYFILLIA_RELEASE"
@@ -195,6 +204,7 @@ _SENTENCES = {
     "too_many_codes": "Too many codes were asked for. Try again in an hour.",
     "too_many_tries": "Too many wrong codes today. Try again tomorrow.",
     "signed_out": "You are signed out. Sign in again.",
+    "wrong_account": "That code was sent to another email. Ask for a new one.",
     "two_computers": "Pro is on two computers already. Move it here, or remove one first.",
     "move_too_soon": "Pro was moved less than 7 days ago, so it cannot move again yet.",
     "bad_pro_token": "This computer's Pro could not be checked by the service.",
@@ -237,6 +247,14 @@ class Problem(Exception):
         self.code = code
         self.status = status
         self.extra = extra or {}
+        self.sent_with: str | None = None
+        """For a refusal the service answered: `fingerprint(token)` of the bearer token the request carried,
+        or `None` when it carried none. Never the token itself."""
+
+
+def fingerprint(token: str) -> str:
+    """A SHA-256 of a token, to tell which token a refusal was about without keeping the token."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 # ── the values the app hands ─────────────────────────────────────────────────
@@ -520,6 +538,10 @@ class Client:
     def handed(self) -> Handed:
         return handed(home=self._home, homes=self._homes, environ=self._environ)
 
+    def state(self) -> dict:
+        """`state()` for this client's data folders and environment."""
+        return state(home=self._home, homes=self._homes, environ=self._environ)
+
     def _call(self, call: str, *, path: Mapping[str, str] | None = None, token: str | None = None,
               body: Mapping[str, Any] | None = None, query: Iterable[tuple[str, Any]] = (),
               timeout: float | None = None) -> dict | None:
@@ -564,7 +586,11 @@ class Client:
             raise Problem("unreadable", UNREADABLE) from None
         except OSError:
             raise Problem("unreachable", UNREACHABLE) from None
-        return _answer(status, ctype, raw)
+        try:
+            return _answer(status, ctype, raw)
+        except Problem as refused:
+            refused.sent_with = fingerprint(token) if token is not None else None
+            raise
 
     # ── the account ──
     def code(self, email: str, *, computer_name: str | None = None) -> dict:
@@ -806,6 +832,325 @@ def page(name: str, *, home: Path | None = None, homes: Iterable[Path] | None = 
         return f"{handed(home=home, homes=homes, environ=environ).url}/{name}"
     except Problem:
         return None
+
+
+# ── the account: the Vault's interface, and signing in (phase 9, brief 098) ──
+
+ACCOUNT_TOKEN = "joyfillia.account-token"
+"""The Vault's name for the account's token."""
+ACCOUNT_EMAIL = "joyfillia.account-email"
+"""The Vault's name for the email the account was signed in with, kept beside its token."""
+
+VAULT_FAILED = "Joyfillia could not keep the sign-in safely, so you are not signed in."
+OLD_SIGN_IN_NOT_ENDED = ("Joyfillia could not end the sign-in already on this computer, so it did not sign in"
+                         " again. Try again.")
+
+_ACCOUNT_LOCK = threading.Lock()
+"""Held while the kept token is replaced or removed, so a check of which token is kept and its removal are
+one step in this process (the doors run on several threads)."""
+
+
+class AccountVault(Protocol):
+    """What the account needs of stage 5's Vault, and nothing more: keep a value under a name, take it back
+    for this module, remove it. The design's "What it stands on" names the second; stage 5's brief adds it
+    to the Vault's list of exits. `take` gives `None` for a name it does not hold."""
+
+    def keep(self, name: str, value: str) -> None: ...
+
+    def take(self, name: str) -> str | None: ...
+
+    def remove(self, name: str) -> None: ...
+
+
+class MemoryVault:
+    """The Vault's interface, held in this process's memory only: the tests' fake, and until stage 5's Vault
+    lands, what `account_vault()` gives, so a sign-in ends when the engine restarts. Never written to a
+    file; `repr` shows no value."""
+
+    def __init__(self) -> None:
+        self._values: dict[str, str] = {}
+        self._lock = threading.Lock()
+
+    def keep(self, name: str, value: str) -> None:
+        if not isinstance(name, str) or not name or not isinstance(value, str):
+            raise ValueError("The Vault keeps a text under a name.")
+        with self._lock:
+            self._values[name] = value
+
+    def take(self, name: str) -> str | None:
+        with self._lock:
+            return self._values.get(name)
+
+    def remove(self, name: str) -> None:
+        with self._lock:
+            self._values.pop(name, None)
+
+    def __repr__(self) -> str:
+        return "MemoryVault(values not shown)"
+
+    def __reduce__(self):
+        raise TypeError("The Vault is not copied.")
+
+
+_VAULT: AccountVault = MemoryVault()
+
+
+def account_vault() -> AccountVault:
+    """The one place joined to stage 5's Vault when it lands (`vault.py`, by its interface): today the
+    process's memory (`MemoryVault`)."""
+    return _VAULT
+
+
+_EMAIL = re.compile(r"[!-?A-~]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+")
+"""An email this module can read: printable ASCII without spaces before the one `@`, a host name after it."""
+_EMAIL_MAX = 254
+_CODE = re.compile(r"[0-9]{8}")
+_REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{8,128}")
+_ACCOUNT_TOKEN_SHAPE = re.compile(r"acc_[A-Za-z0-9_-]{20,200}")
+_SENDABLE_COMPUTER_NAME = re.compile(r"[A-Za-z0-9_. -]{1,40}")
+"""The contract's shape for a computer's name in the email: anything else is left out, not sent."""
+_UNSET: Any = object()
+
+
+def this_computer_name() -> str | None:
+    """This computer's name, when the contract's shape allows it in the email; else `None`."""
+    try:
+        name = socket.gethostname()
+    except OSError:
+        return None
+    return name if isinstance(name, str) and _SENDABLE_COMPUTER_NAME.fullmatch(name) else None
+
+
+def _readable_email(value: Any) -> str:
+    if (not isinstance(value, str) or len(value) > _EMAIL_MAX or not _EMAIL.fullmatch(value)
+            or value.count("@") != 1):
+        raise Problem("not_in_contract", NOT_IN_CONTRACT)
+    return value
+
+
+def _readable_code(value: Any) -> str:
+    """An 8-digit code, as typed: spaces between the digits are left out. Only the digits 0 to 9."""
+    if not isinstance(value, str):
+        raise Problem("not_in_contract", NOT_IN_CONTRACT)
+    code = "".join(value.split(" ")).strip()
+    if not _CODE.fullmatch(code):
+        raise Problem("not_in_contract", NOT_IN_CONTRACT)
+    return code
+
+
+def _object(answer: Any) -> dict:
+    """An answer of the service that must be an object; anything else cannot be read."""
+    if not isinstance(answer, dict):
+        raise Problem("unreadable", UNREADABLE)
+    return answer
+
+
+def _done(answer: Any) -> None:
+    """The service said done (`{"done": true}`); anything else cannot be read."""
+    if _object(answer).get("done") is not True:
+        raise Problem("unreadable", UNREADABLE)
+
+
+def _readable_request_id(value: Any) -> str:
+    if not isinstance(value, str) or not _REQUEST_ID.fullmatch(value):
+        raise Problem("not_in_contract", NOT_IN_CONTRACT)
+    return value
+
+
+class Account:
+    """The account on this computer: signing in with a code sent by email, its state, signing out (here
+    or everywhere) and deleting it. The token is kept only in `vault`; nothing here returns it.
+
+    `computer_name`: the name sent with a code, when it has the contract's shape (`this_computer_name()`
+    by default); otherwise none is sent."""
+
+    def __init__(self, client: Client, vault: AccountVault, store, *, computer_name: str | None = _UNSET) -> None:
+        self._client = client
+        self._vault = vault
+        self._store = store
+        self._computer_name = this_computer_name() if computer_name is _UNSET else computer_name
+
+    # ── the token, in the Vault ──
+
+    def _token(self) -> str | None:
+        """The kept token, or `None`. A kept value that cannot be read is no sign-in, and is removed."""
+        token = self._vault.take(ACCOUNT_TOKEN)
+        if token is None:
+            return None
+        if not isinstance(token, str) or not _ACCOUNT_TOKEN_SHAPE.fullmatch(token):
+            self._forget()
+            return None
+        return token
+
+    def _kept_email(self) -> str | None:
+        email = self._vault.take(ACCOUNT_EMAIL)
+        try:
+            return _readable_email(email)
+        except Problem:
+            return None
+
+    def _forget(self) -> None:
+        with _ACCOUNT_LOCK:
+            self._vault.remove(ACCOUNT_TOKEN)
+            self._vault.remove(ACCOUNT_EMAIL)
+
+    def _forget_if(self, token: str) -> None:
+        """Forgets the sign-in only while `token` is still the one kept: a sign-in made since stays."""
+        with _ACCOUNT_LOCK:
+            if self._vault.take(ACCOUNT_TOKEN) == token:
+                self._vault.remove(ACCOUNT_TOKEN)
+                self._vault.remove(ACCOUNT_EMAIL)
+
+    @staticmethod
+    def _ended(refused: Problem, token: str) -> bool:
+        """The service said this account token has ended: `401 signed_out`, for a request that carried it.
+        `signed_out` at any other status, or for another token (a credits token, a live ticket), is not."""
+        return refused.code == "signed_out" and refused.status == 401 and refused.sent_with == fingerprint(token)
+
+    def _with_token(self, work) -> tuple[str, Any]:
+        token = self._token()
+        if token is None:
+            raise Problem("signed_out", sentence_for("signed_out"))
+        try:
+            return token, work(self._client, token)
+        except Problem as refused:
+            if self._ended(refused, token):
+                self._forget_if(token)
+            raise
+
+    def call(self, work):
+        """`work(client, token)`, one call of the client made with the account token. Without a sign-in
+        nothing is sent (`Problem("signed_out")`). Only a `401 signed_out` for a request that carried this
+        token forgets it here, and only while it is still the one kept."""
+        return self._with_token(work)[1]
+
+    # ── signing in ──
+
+    def _sent_code(self, email: str) -> dict:
+        name = self._computer_name
+        if not isinstance(name, str) or not _SENDABLE_COMPUTER_NAME.fullmatch(name):
+            name = None
+        answer = _object(self._client.code(email, computer_name=name))
+        request_id, expires_in = answer.get("request_id"), answer.get("expires_in")
+        if (not isinstance(request_id, str) or not _REQUEST_ID.fullmatch(request_id)
+                or type(expires_in) is not int or not 0 < expires_in <= 3600):
+            raise Problem("unreadable", UNREADABLE)
+        return {"request_id": request_id, "expires_in": expires_in, "email": email}
+
+    def ask_code(self, email: Any) -> dict:
+        """Asks the service to email a code. `{request_id, expires_in, email}`; the request id goes back
+        with the code to `sign_in`."""
+        return self._sent_code(_readable_email(email))
+
+    def sign_in(self, request_id: Any, code: Any) -> dict:
+        """Signs in with the code from the email; the token goes to the Vault. `{signed_in, email}`.
+
+        A sign-in already kept here is ended on the service first (before the new code is used), so no
+        live token is left that nobody holds. When the service cannot end it, nothing changes:
+        `Problem("still_signed_in")`, the old sign-in kept, the new code unused. A new code that then fails
+        leaves this computer signed out. (The page offers Sign in only when signed out; this is the door's rule.)"""
+        request_id, code = _readable_request_id(request_id), _readable_code(code)
+        old = self._token()
+        if old is not None:
+            # A sign-in already here is ended on the service first, so no live token is left that nobody holds.
+            try:
+                _done(self._client.sign_out(old, everywhere=False))
+            except Problem as refused:
+                if not self._ended(refused, old):
+                    raise Problem("still_signed_in", OLD_SIGN_IN_NOT_ENDED) from None
+            self._forget_if(old)
+        answer = _object(self._client.sign_in(request_id, code, computer_id(self._store)))
+        token, email = answer.get("account_token"), answer.get("email")
+        if not isinstance(token, str) or not _ACCOUNT_TOKEN_SHAPE.fullmatch(token):
+            raise Problem("unreadable", UNREADABLE)
+        try:
+            email = _readable_email(email)
+        except Problem:
+            raise Problem("unreadable", UNREADABLE) from None
+        try:
+            with _ACCOUNT_LOCK:
+                self._vault.keep(ACCOUNT_TOKEN, token)
+                self._vault.keep(ACCOUNT_EMAIL, email)
+        except Exception:
+            try:
+                self._forget()
+            except Exception:
+                pass
+            raise Problem("vault", VAULT_FAILED) from None
+        return {"signed_in": True, "email": email}
+
+    # ── the state ──
+
+    def status(self) -> dict:
+        """What Your account shows: `/online`'s state, and `signed_in`, `email`, `checked` (the service
+        answered for this token just now). A service that does not answer leaves the sign-in as it is,
+        with its sentence; one that says the token ended signs out here."""
+        shown = {**self._client.state(), "signed_in": False, "email": None, "checked": False}
+        token = self._token()
+        if token is None:
+            return shown
+        shown.update(signed_in=True, email=self._kept_email())
+        if not shown["on"]:
+            return shown
+        try:
+            answer = _object(self.call(lambda client, kept: client.account(kept)))
+        except Problem as refused:
+            if self._ended(refused, token):
+                shown.update(signed_in=False, email=None)
+            else:
+                shown["sentence"] = str(refused)
+            return shown
+        try:
+            shown["email"] = _readable_email(answer.get("email"))
+        except Problem:
+            shown["sentence"] = UNREADABLE
+            return shown
+        shown["checked"] = True
+        return shown
+
+    # ── signing out ──
+
+    def sign_out(self, everywhere: Any = False) -> dict:
+        """Signs out. Here, the token is removed even when the service cannot be told
+        (`told_service: False`): no copy of it is left on this computer. Everywhere needs the service:
+        until it says done, the token is kept, so it can be asked again."""
+        if not isinstance(everywhere, bool):
+            raise Problem("not_in_contract", NOT_IN_CONTRACT)
+        token = self._token()
+        if token is None:
+            self._forget()
+            return {"signed_in": False, "told_service": False}
+        try:
+            _done(self._client.sign_out(token, everywhere=everywhere))
+        except Problem as refused:
+            if self._ended(refused, token):
+                self._forget_if(token)
+                return {"signed_in": False, "told_service": True}
+            if everywhere:
+                raise
+            self._forget_if(token)
+            return {"signed_in": False, "told_service": False}
+        self._forget_if(token)
+        return {"signed_in": False, "told_service": True}
+
+    # ── deleting the account ──
+
+    def ask_delete_code(self) -> dict:
+        """Asks for a fresh code to the account's own email, as the service names it now."""
+        answer = _object(self.call(lambda client, token: client.account(token)))
+        try:
+            email = _readable_email(answer.get("email"))
+        except Problem:
+            raise Problem("unreadable", UNREADABLE) from None
+        return self._sent_code(email)
+
+    def delete(self, request_id: Any, code: Any) -> dict:
+        """Deletes the account with the fresh code; the token is removed once the service said done."""
+        request_id, code = _readable_request_id(request_id), _readable_code(code)
+        token, answer = self._with_token(lambda client, kept: client.delete_account(kept, request_id, code))
+        _done(answer)
+        self._forget_if(token)
+        return {"deleted": True}
 
 
 def state(*, home: Path | None = None, homes: Iterable[Path] | None = None,

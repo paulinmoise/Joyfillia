@@ -2018,6 +2018,75 @@ def licence_pro_remove(payload: dict | None = Body(None)) -> dict:
         return {**answer, "pro": _pro_screen(store)} if answer["ok"] else answer
 
 
+# ── Stage 7, phase 9: sign in, and Your account (brief 098) ──────────────────
+# `online.Account` owns the rules; the token stays in the Vault (`online.account_vault()`). No door
+# here returns the token. A refusal is a 422 with the add-on's own sentence.
+
+
+def _only(payload: Any, required: tuple[str, ...], optional: tuple[str, ...] = ()) -> dict:
+    """The payload, when it is an object with exactly these fields; else refused."""
+    if not isinstance(payload, dict) or not set(required) <= set(payload) <= set(required) | set(optional):
+        raise HTTPException(status_code=422, detail=_part("online").NOT_IN_CONTRACT)
+    return payload
+
+
+@contextmanager
+def _account() -> Iterator[Any]:
+    """The account, for one call; a `Problem` becomes a 422 with its sentence, never the service's words."""
+    online = _part("online")
+    with _store() as store:
+        try:
+            yield online.Account(online.Client(), online.account_vault(), store)
+        except online.Problem as refused:
+            raise HTTPException(status_code=422, detail=str(refused)) from None
+
+
+@router.get("/online/account")
+def online_account() -> dict:
+    """Signed in or not, the email, and `/online`'s state (the banner for the test service)."""
+    with _account() as account:
+        return account.status()
+
+
+@router.post("/online/account/code")
+def online_account_code(payload: Any = Body(None)) -> dict:
+    """Step 1 of Sign in: a code is emailed. Answers `{request_id, expires_in, email}`."""
+    fields = _only(payload, ("email",))
+    with _account() as account:
+        return account.ask_code(fields["email"])
+
+
+@router.post("/online/account/sign-in")
+def online_account_sign_in(payload: Any = Body(None)) -> dict:
+    """Step 2 of Sign in: the code from the email. Answers `{signed_in, email}`."""
+    fields = _only(payload, ("request_id", "code"))
+    with _account() as account:
+        return account.sign_in(fields["request_id"], fields["code"])
+
+
+@router.post("/online/account/sign-out")
+def online_account_sign_out(payload: Any = Body(None)) -> dict:
+    """Sign out, or sign out everywhere (`{"everywhere": true}`)."""
+    fields = _only(payload, (), ("everywhere",))
+    with _account() as account:
+        return account.sign_out(fields.get("everywhere", False))
+
+
+@router.post("/online/account/delete-code")
+def online_account_delete_code() -> dict:
+    """Delete my account, step 1: a fresh code to the account's email."""
+    with _account() as account:
+        return account.ask_delete_code()
+
+
+@router.post("/online/account/delete")
+def online_account_delete(payload: Any = Body(None)) -> dict:
+    """Delete my account, step 2: the fresh code. Answers `{deleted}`."""
+    fields = _only(payload, ("request_id", "code"))
+    with _account() as account:
+        return account.delete(fields["request_id"], fields["code"])
+
+
 # ── stage 6, phase 2: the shelf of plugins (brief 048) ──────────────────────
 
 _FIRST_SET = _ADDON_DIR / "first_set"
