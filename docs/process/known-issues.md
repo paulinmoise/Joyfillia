@@ -273,3 +273,17 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** the package's publisher, link scheme and update feed are the engine maker's, and nothing runs `install.py` inside the package.
 - **Fix:** stage 7's phases 7a and 7b. No installer is given to anyone before both are on `main`.
 - **Spot it early:** an installer built before those phases.
+
+## "Commit all" stores real files in a folder that uses large-file storage (debt, brief 031)
+
+- **Symptom:** in a Workspace whose history uses git's large-file filter, a save from the app stores the real file, not the small pointer.
+- **Cause:** the app empties every filter a folder names before it runs git, so that no program planted in the folder runs at the Owner's level; the large-file filter is emptied with the rest.
+- **Fix:** empty only the filters the folder's own config defines, and keep the Owner's own. Owner: the orchestrator. Revisit: before stage 7's release, or the first time a Workspace with large files is saved.
+- **Spot it early:** a save that suddenly grows the history by the size of a picture or a video.
+
+## The cloud account's allowance can end in the middle of a wave
+
+- **Symptom:** several cloud workers "failed" at once; their thread says the work is blocked by the usage limit.
+- **Cause:** the cloud account's weekly allowance, not the work.
+- **Fix:** `room-cli vm run --thread <id>` reaches each sandbox without the model: commit what is there (the hook needs the tools; where it cannot run, take a patch with `git diff --cached --binary` and `room-cli vm pull`), push the branch, verify here. A cloud brief's set-up must name the venv's python (`$__HERMES_TEST_PYTHON` inside the environment), not the one the set-up line prints.
+- **Spot it early:** two cloud workers stopping in the same minute.
