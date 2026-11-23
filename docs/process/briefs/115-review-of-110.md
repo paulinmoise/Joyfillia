@@ -63,6 +63,21 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 **For Windows:** time of `GET /health/memory` with hundreds of processes; `psutil` `cmdline` of other users' or protected processes; a junction as `logs`; the real app copy, paste and a picture of Help; the screen's vitest (`Help.test.tsx`, `Settings.help.test.tsx`) not run here.
 
 
+### Re-check (head c7b3ba00b0)
+
+**Verdict: PASS WITH SHOULD-FIX.** `test_health.py` and `test_low_api.py` 84 passed, 16 skipped (Windows-only). The tests changed since the first pass are 110's own new ones, not tests from `main`. Nothing from `main` was touched; no new dependency.
+
+**My eight, again:** 1 (key over two lines) fixed: the neighbours go; `\x0b`, `\x85`, wrapped key, a key in three pieces all leave no piece. 2 (plain `password=`, `token=`, `secret=`, `passwd=`, `pwd=`, `password is X`) fixed, the line is left out. 3 fixed as ruled: the real data folder, home and user name print `<data>`, `<home>`, `<user>` (both slashes). 4 fixed: `force=False`, the final scan, the name rule, the joined check and the hard-link check each, broken in a scratch copy, now fail a test. 5 fixed: a symlinked or linked `logs`, a symlink, a hard link and a pipe all give "not a plain file". 6 fixed: every line is after `| `, and the counts come from code; the marker text itself can still be written by an Agent but can no longer pass for a count or a footer. 7 fixed: the command line is read only for python* and hermes*. 8: full-width letters now held (NFKC); base64, hex, percent and reversed keys pass as before (documented, not a wall).
+
+**What the fixes opened or left (should-fix):**
+1. **A key over a wider gap leaks.** The joined check compares what it finds with what the lines hold alone, so a head already found as a key hides the tail. Tried: head line, one filler line, tail line: the 45-character tail prints in the clear (the "beside" rule drops only the lines next to it). Same at a gap of 100, 161 and 400 characters, and across 30 short lines. No scanner can see this; a smallest fix is to leave out the next 3 lines after any removed or found line, with the limit said in the header. Needs a deliberate or interleaved log to happen.
+2. **`<user>` is written before the removal and the check.** A 2-letter user name inside a key cuts it: `[a key was removed]<user>vteGRk8e...` and the tail prints (397 of 400 made-up keys with the name `ab`). Not a real risk for 4 letters or more. Fix: removal and check on the raw line, place the names after.
+3. **The password rule is a list, and some names are not on it and are kept:** `key=...`, `private_key: ...`, `sessionid=...`, `pin=`, `otp`, and a bare 40-character AWS secret. Fix: add `key`, `private[_-]?key`, `session\w*`, `cookie`, `pin`, `otp` to `_NAMED_VALUE`.
+4. **It drops ordinary lines:** `passed in 3 tries`, `token limit exceeded`, `authentication failed` and their neighbours are left out (safe, noisy; the header says how many).
+5. **Note.** A log of only lines over 2000 characters says "could not be fully checked" rather than "too long".
+
+Held: time, 200 hostile lines 0.51 s CPU at most, wrapped-key logs 0.12 s; no log line can pass for a field; both doors sit behind the Medium guard (existing test).
+
 ## Verification
 
 (The orchestrator writes this.)
