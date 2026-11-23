@@ -1,0 +1,787 @@
+"""Every call the add-on makes to Joyfillia's online service, in one module (stage 7, phase 2, brief 078).
+
+The screens never call the service; they call the add-on's doors, and the doors call this. The written
+contract is `joybot-engine/online/contract/v1.md`; this module keeps a copy of its list of fields
+(`FIELDS`), a test holds the copy equal to the contract, and a body is checked against it before
+anything is sent. So nothing leaves that the contract does not list. One call is not this module's: a
+turn on credits (`/v1/models/…`) is made by the engine itself (design, part 3).
+
+**What the app hands at spawn**, from its install stamp (`apps/desktop/electron/backend-env.ts`, marked):
+
+- `JOYFILLIA_RELEASE`: `1` for a release build, `0` for any other. Anything else, or nothing, cannot be
+  read, and every call refuses.
+- `JOYFILLIA_SERVICE_URL`: the service's address. A release takes only an `https` address with a host
+  name that is not this computer's, so a release never reaches the stand-in. Any other build takes only
+  this computer's own address, `http(s)://127.0.0.1` or `http(s)://[::1]`, with a port: that is how the
+  stand-in is reached. Never a user, a path, a query or a fragment.
+- `JOYFILLIA_PUBLIC_KEYS`: the public keys by purpose, in `signing.py`'s shape. `signing.py` reads it;
+  this module only refuses it with the others when it came from somewhere else.
+- `JOYFILLIA_APP_VERSION`: the app's version, carried by every call (the contract's `Joyfillia-Version`).
+  A release without one that can be read is off; any other build without one says `0.0.0-dev`.
+
+**Where they came from.** The engine loads the data folder's `.env` over its environment
+(`hermes_cli/env_loader.py:652-659`), and its loader has other layers too: `.op.env`, a `.env` beside the
+engine's install, the administrator's `.env`, and the secret sources `config.yaml` names. When any of
+them names one of the four values, every call refuses with a sentence that says which and where (the
+design's threat row "A program that writes the data folder"). The data folder's `.env` is read at each
+call by the engine's own reader (launch and active folder), so a line written after start counts at
+once; the other layers are asked of the engine's loader (`launch_dotenv_keys`, `managed_dotenv_keys`,
+`source_supplied_names`). Anything that cannot be read or asked counts as naming them.
+
+**For the phases that call it (3c, 9 to 14):**
+
+- `Client()` has one method per call of the contract the add-on makes (`CALLS`), named after it. Each
+  returns the service's JSON answer as a dict (`None` for `204`), or raises `Problem`.
+- `Problem.code` is the service's error code (`two_computers`, `free_limit`, …) or one of this module's:
+  `env`, `release`, `version`, `address` (the values handed), `not_in_contract` (refused before sending:
+  a field, path part, token or query the contract does not allow), `too_large`, `unreachable` (no answer
+  in time), `unreadable` (an answer that is not the contract's). `str(problem)` is the add-on's own
+  sentence, never the service's; `problem.extra` keeps what the service added for the screen
+  (`computers`, `next_move_at`, `fields`): only the names the contract gives for that error, each of
+  its type and length; anything else the service sends is dropped. `certificate`: the service's
+  certificate did not pass.
+- One deadline per call (`TIMEOUT_S`, or the client's `timeout`), from connecting to the last byte; an
+  answer is read up to `MAX_SMALL_ANSWER`, `MAX_ANSWER` for the calls that return a package, and
+  `MAX_ERROR_ANSWER` for an error. The address the socket really connected to is checked before
+  anything is sent: in a release, never this computer or a private network, whatever the name resolved to.
+- `computer_id(store)` is this computer's random id, made once and kept in the store's `settings`.
+- `handed()` reads the four values with every check; `/online` shows its answer.
+- Tokens are passed in by the caller and never written down here. Pro tokens and other signed things are
+  passed through as the service sent them: `signing.py` checks them, not this module.
+
+Stated plainly (the design): this defends against the network and the service, and against a writer of
+`.env`; it does not defend against a program that can write the add-on itself.
+"""
+
+from __future__ import annotations
+
+import http.client
+import ipaddress
+import json
+import os
+import re
+import secrets
+import socket
+import ssl
+import threading
+import time
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote, urlencode
+
+RELEASE_ENV = "JOYFILLIA_RELEASE"
+URL_ENV = "JOYFILLIA_SERVICE_URL"
+KEYS_ENV = "JOYFILLIA_PUBLIC_KEYS"
+VERSION_ENV = "JOYFILLIA_APP_VERSION"
+HANDED = (RELEASE_ENV, URL_ENV, KEYS_ENV, VERSION_ENV)
+DEVELOPMENT_VERSION = "0.0.0-dev"
+
+TIMEOUT_S = 15.0
+"""How long a whole call may take, from connecting to the last byte read: one deadline, so a service
+that drips its answer cannot hold a door longer than this."""
+LIVE_WAIT_EXTRA_S = 10.0
+"""A live link's `next` waits up to 25 seconds at the service; the client waits that and this much more."""
+MAX_ANSWER = 40 * 1024 * 1024
+"""Largest answer read for a call that returns a package (or a live visitor's request), in bytes: a
+synced plugin's 25 MB in base64, and room for the rest."""
+MAX_SMALL_ANSWER = 256 * 1024
+"""Largest answer read for every other call: a list of store items or links fits; a page of text does not."""
+MAX_ERROR_ANSWER = 16 * 1024
+"""Largest error answer read, whatever the call."""
+_LARGE_ANSWERS = frozenset({"GET /v1/store/items/{id}/package", "GET /v1/sync/plugins/{name}",
+                            "GET /v1/share/plugins/{id}", "GET /v1/live/{id}/next"})
+_READ_CHUNK = 64 * 1024
+MAX_SMALL_BODY = 64 * 1024
+MAX_LARGE_BODY = 36 * 1024 * 1024
+_LARGE_BODIES = frozenset({"POST /v1/links/publish", "PUT /v1/links/{id}", "POST /v1/store/submit",
+                           "PUT /v1/sync/plugins/{name}", "POST /v1/live/{id}/answer"})
+
+COMPUTER_ID_KEY = "online.computer_id"
+
+# ── the contract ─────────────────────────────────────────────────────────────
+
+CALLS = (
+    "POST /v1/account/code", "POST /v1/account/sign-in", "GET /v1/account", "POST /v1/account/sign-out",
+    "POST /v1/account/delete",
+    "POST /v1/pro/activate", "POST /v1/pro/renew", "POST /v1/pro/release",
+    "GET /v1/credits/prices", "POST /v1/credits/token", "POST /v1/credits/starter", "GET /v1/credits/charges",
+    "POST /v1/links/publish", "PUT /v1/links/{id}", "DELETE /v1/links/{id}", "GET /v1/links",
+    "POST /v1/live/open", "DELETE /v1/live/{id}", "GET /v1/live/{id}/next", "POST /v1/live/{id}/answer",
+    "GET /v1/store/items", "GET /v1/store/items/{id}", "GET /v1/store/items/{id}/package",
+    "GET /v1/store/makers/{id}", "POST /v1/store/report", "POST /v1/store/submit",
+    "GET /v1/sync/plugins", "GET /v1/sync/plugins/{name}", "PUT /v1/sync/plugins/{name}",
+    "DELETE /v1/sync/plugins/{name}",
+    "POST /v1/share/plugin", "GET /v1/share/plugins", "GET /v1/share/plugins/{id}", "DELETE /v1/share/plugins/{id}",
+    "POST /v1/broker/connect", "POST /v1/broker/call",
+    "GET /v1/notices",
+)
+"""Every call of the contract the add-on makes. Not the models endpoint (the engine's), the payment
+callback (the payment company's), `replace-code` (the website's) or the queue (the reviewer's)."""
+
+FIELDS: dict[str, dict[str, list[str]]] = {
+    "POST /v1/account/code": {"required": ["email"], "optional": ["computer_name"]},
+    "POST /v1/account/sign-in": {"required": ["request_id", "code", "computer_id"], "optional": []},
+    "POST /v1/account/sign-out": {"required": [], "optional": ["everywhere"]},
+    "POST /v1/account/delete": {"required": ["request_id", "code"], "optional": []},
+    "POST /v1/pro/activate": {"required": ["computer_id", "computer_name"], "optional": ["code", "move"]},
+    "POST /v1/pro/renew": {"required": ["pro_token", "computer_id"], "optional": []},
+    "POST /v1/pro/release": {"required": ["computer_id"], "optional": ["pro_token"]},
+    "POST /v1/credits/token": {"required": ["computer_id"], "optional": []},
+    "POST /v1/credits/starter": {"required": ["computer_id"], "optional": []},
+    "POST /v1/links/publish": {"required": ["title", "files"], "optional": []},
+    "PUT /v1/links/{id}": {"required": ["files"], "optional": ["title"]},
+    "POST /v1/live/open": {"required": ["hours", "password"], "optional": ["title"]},
+    "POST /v1/live/{id}/answer": {"required": ["request_id", "status"], "optional": ["headers", "body"]},
+    "POST /v1/store/report": {"required": ["item_id", "reason"], "optional": []},
+    "POST /v1/store/submit": {"required": ["kind", "name", "line", "reaches", "price", "package"],
+                              "optional": ["maker_name", "maker_about"]},
+    "PUT /v1/sync/plugins/{name}": {"required": ["package"], "optional": []},
+    "POST /v1/share/plugin": {"required": ["name", "emails"], "optional": []},
+    "POST /v1/broker/connect": {"required": ["app"], "optional": []},
+    "POST /v1/broker/call": {"required": ["app", "action"], "optional": ["input"]},
+}
+"""The contract's list of body fields (`v1.md`, the fields block), for the calls the add-on makes. A call
+not in it takes no body."""
+
+QUERIES: dict[str, frozenset[str]] = {
+    "GET /v1/credits/charges": frozenset({"request_id"}),
+    "GET /v1/live/{id}/next": frozenset({"wait"}),
+    "GET /v1/store/items": frozenset({"q", "kind"}),
+}
+
+_PATH_PARTS = {"id": re.compile(r"[A-Za-z0-9_-]{1,128}"), "name": re.compile(r"[a-z0-9-]{1,64}")}
+_TOKEN = re.compile(r"[A-Za-z0-9._~+/=-]{1,1024}")
+_ERROR_CODE = re.compile(r"[a-z][a-z_]{0,39}")
+_COMPUTER_ID = re.compile(r"[A-Za-z0-9_-]{16,64}")
+_VERSION = re.compile(r"\d{1,4}\.\d{1,4}\.\d{1,6}(?:[-+][0-9A-Za-z.-]{1,30})?")
+_URL = re.compile(r"(https?)://(\[::1\]|[A-Za-z0-9.-]{1,253})(?::(\d{1,5}))?/?")
+_HOST_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+_THIS_COMPUTER = frozenset({"127.0.0.1", "[::1]"})
+
+# ── the add-on's own sentences ───────────────────────────────────────────────
+
+FLAG_UNREADABLE = "This copy of Joyfillia was not told whether it is a release, so its online service is off."
+VERSION_UNREADABLE = "This copy of Joyfillia was not told its own version, so its online service is off."
+NO_ADDRESS = "This copy of Joyfillia has no address for its online service, so the online service is off."
+ADDRESS_UNREADABLE = "The address this copy of Joyfillia was given for its online service cannot be read, so the online service is off."
+RELEASE_ONLY_ITS_OWN = "A release of Joyfillia reaches only its own online service, so the address it was given is refused."
+TEST_ONLY_THIS_COMPUTER = "A test copy of Joyfillia reaches only a service on this computer, so the address it was given is refused."
+ENV_UNREADABLE = ("Joyfillia cannot tell where the values for its online service came from ({where}), so the online"
+                  " service is off until that can be read.")
+NOT_IN_CONTRACT = "Joyfillia did not send this, because it is not what its online service takes."
+TOO_LARGE = "This is too large to send to Joyfillia's online service."
+UNREACHABLE = "Joyfillia's online service did not answer. Check the connection and try again."
+UNREADABLE = "Joyfillia's online service gave an answer Joyfillia cannot read, so nothing was done."
+CERTIFICATE = ("Joyfillia could not check that this is its own online service (its certificate did not pass), so"
+               " nothing was sent.")
+REFUSED = "Joyfillia's online service refused this."
+
+WHERE_DATA_FOLDER_ENV = "the data folder's .env file"
+WHERE_ENGINE_ENV = "an .env file the engine loads"
+WHERE_MANAGED_ENV = "the administrator's .env file"
+WHERE_SECRET_SOURCE = "a secret source the engine reads"
+
+_SENTENCES = {
+    "wrong_code": "That code is not the one we sent. Check it and try again.",
+    "code_expired": "That code has ended. Ask for a new one.",
+    "code_locked": "That code was tried too many times. Ask for a new one.",
+    "too_many_codes": "Too many codes were asked for. Try again in an hour.",
+    "too_many_tries": "Too many wrong codes today. Try again tomorrow.",
+    "signed_out": "You are signed out. Sign in again.",
+    "two_computers": "Pro is on two computers already. Move it here, or remove one first.",
+    "move_too_soon": "Pro was moved less than 7 days ago, so it cannot move again yet.",
+    "bad_pro_token": "This computer's Pro could not be checked by the service.",
+    "not_pro": "This account has no Pro.",
+    "pro_ended": "This Pro has ended.",
+    "unknown_code": "That Pro code is not one we know. Check it and try again.",
+    "free_limit": "You have reached Free's limit for this. Get Pro for more.",
+    "pro_limit": "You have reached Pro's limit for this.",
+    "balance_low": "There are not enough credits left for this.",
+    "daily_cap": "Today's credits limit is reached. It resets tomorrow.",
+    "starter_used": "The starter credit was already used on this account or this computer.",
+    "starter_not_offered": "The starter credit is not offered for this email.",
+    "too_large": TOO_LARGE,
+    "queue_full": "Ten of your items are waiting to be checked already.",
+    "sync_full": "There is no more room for your plugins online.",
+    "too_many_shares": "Too many shares in the last hour. Try again later.",
+    "recipient_full": "That person has too many shared plugins waiting.",
+    "too_many_reports": "Too many reports in the last hour. Try again later.",
+    "not_connected": "That app is not connected yet.",
+    "not_found": "The service has no such thing.",
+    "service_error": "Joyfillia's online service had a problem. Try again later.",
+}
+
+
+def sentence_for(code: str) -> str:
+    """The add-on's own sentence for a code the service answered with."""
+    return _SENTENCES.get(code, REFUSED)
+
+
+def env_sentence(name: str, where: str) -> str:
+    return (f"{where[0].upper()}{where[1:]} sets {name}, which only the app may hand, so Joyfillia's online"
+            " service is off until that is removed.")
+
+
+class Problem(Exception):
+    """A call that was not made, or that the service refused. `str()` is the add-on's sentence."""
+
+    def __init__(self, code: str, sentence: str, *, status: int | None = None, extra: dict | None = None) -> None:
+        super().__init__(sentence)
+        self.code = code
+        self.status = status
+        self.extra = extra or {}
+
+
+# ── the values the app hands ─────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Handed:
+    """The values the app handed, once every check passed."""
+
+    release: bool
+    url: str
+    version: str
+    test_service: bool
+    keys_text: str | None = field(default=None, repr=False)
+
+
+def handed(*, home: Path | None = None, homes: Iterable[Path] | None = None,
+           environ: Mapping[str, str] | None = None) -> Handed:
+    """The four values, refused with a `Problem` when another layer names them or they cannot be read."""
+    environ = os.environ if environ is None else environ
+    _refuse_other_sources(_homes(home, homes))
+
+    flag = environ.get(RELEASE_ENV)
+    if flag not in ("0", "1"):
+        raise Problem("release", FLAG_UNREADABLE)
+    release = flag == "1"
+
+    version = environ.get(VERSION_ENV)
+    if not version and not release:
+        version = DEVELOPMENT_VERSION
+    if not isinstance(version, str) or not _VERSION.fullmatch(version):
+        raise Problem("version", VERSION_UNREADABLE)
+
+    url = environ.get(URL_ENV)
+    if not url:
+        raise Problem("address", NO_ADDRESS)
+    url, test_service = _address(url, release)
+    return Handed(release, url, version, test_service, environ.get(KEYS_ENV))
+
+
+def _address(url: str, release: bool) -> tuple[str, bool]:
+    found = _URL.fullmatch(url)
+    if found is None:
+        raise Problem("address", ADDRESS_UNREADABLE)
+    scheme, host, port = found.groups()
+    if port is not None and not 1 <= int(port) <= 65535:
+        raise Problem("address", ADDRESS_UNREADABLE)
+    here = host in _THIS_COMPUTER
+    if release:
+        named = host.rstrip(".").lower()
+        labels = named.split(".")
+        if (scheme != "https" or here or len(labels) < 2 or not all(_HOST_LABEL.fullmatch(part) for part in labels)
+                or labels[-1].isdigit() or labels[-1] == "localhost"):
+            raise Problem("address", RELEASE_ONLY_ITS_OWN)
+    elif not here or port is None:
+        raise Problem("address", TEST_ONLY_THIS_COMPUTER)
+    return f"{scheme}://{host}" + (f":{port}" if port else ""), here
+
+
+def _homes(home: Path | None, homes: Iterable[Path] | None) -> list[Path]:
+    if homes is not None:
+        return [Path(h) for h in homes]
+    if home is not None:
+        return [Path(home)]
+    try:
+        from hermes_constants import get_hermes_home, get_process_hermes_home
+
+        return [Path(get_process_hermes_home()), Path(get_hermes_home())]
+    except Exception:
+        raise Problem("env", ENV_UNREADABLE.format(where="the data folder cannot be found")) from None
+
+
+def _refuse_other_sources(homes: list[Path]) -> None:
+    for home in homes:
+        named = _named_in_env_file(home / ".env")
+        if named:
+            raise Problem("env", env_sentence(named, WHERE_DATA_FOLDER_ENV))
+    try:
+        from hermes_cli import env_loader
+
+        layers = ((env_loader.launch_dotenv_keys(), WHERE_ENGINE_ENV),
+                  (env_loader.managed_dotenv_keys(), WHERE_MANAGED_ENV),
+                  (env_loader.source_supplied_names(), WHERE_SECRET_SOURCE))
+        found = [(str(name).upper(), where) for names, where in layers for name in names]
+    except Exception:
+        raise Problem("env", ENV_UNREADABLE.format(where="the engine's loader could not be asked")) from None
+    for name, where in found:
+        if name in HANDED:
+            raise Problem("env", env_sentence(name, where))
+
+
+def _named_in_env_file(path: Path) -> str | None:
+    """Which handed value `path` sets, as the engine's own reader reads it (a BOM stripped, UTF-16
+    rewritten, NULs dropped, its dotenv parser: `hermes_cli/env_loader.py:454-481`). A name is compared
+    in upper case: on Windows the environment has one variable for every case of a name. A file that
+    cannot be read or parsed raises `Problem`: it cannot be shown not to name them."""
+    try:
+        from hermes_cli.env_loader import _dotenv_assignments
+
+        names = [str(name).upper() for name, _value in _dotenv_assignments(path)]
+    except FileNotFoundError:
+        return None
+    except Exception:
+        raise Problem("env", ENV_UNREADABLE.format(where=f"{WHERE_DATA_FOLDER_ENV} cannot be read")) from None
+    return next((name for name in names if name in HANDED), None)
+
+
+# ── this computer's id ───────────────────────────────────────────────────────
+
+
+def computer_id(store) -> str:
+    """This computer's id: a random number made once, used only for Pro and credits. Never a device
+    fingerprint. A kept value not in the contract's shape is made again."""
+
+    def work(db) -> str:
+        row = db.execute("SELECT value FROM settings WHERE key = ?", (COMPUTER_ID_KEY,)).fetchone()
+        if row is not None and isinstance(row[0], str) and _COMPUTER_ID.fullmatch(row[0]):
+            return row[0]
+        made = secrets.token_urlsafe(24)
+        db.execute("INSERT INTO settings (key, value) VALUES (?, ?)"
+                   " ON CONFLICT (key) DO UPDATE SET value = excluded.value", (COMPUTER_ID_KEY, made))
+        return made
+
+    return store.write(work)
+
+
+# ── sending ──────────────────────────────────────────────────────────────────
+
+
+class _TooLarge(Exception):
+    pass
+
+
+class _Late(Exception):
+    pass
+
+
+class _NotItsOwn(Exception):
+    pass
+
+
+def _peer_allowed(ip: str, release: bool) -> bool:
+    """Whether the address a socket really connected to may be talked to. A release talks only to an
+    address on the internet (never this computer, a private or link-local network, or a special range),
+    so a name that resolves to this computer is refused whatever the name. Any other build talks only to
+    this computer. An address that cannot be read is refused."""
+    try:
+        found = ipaddress.ip_address(ip.split("%", 1)[0])
+    except ValueError:
+        return False
+    if isinstance(found, ipaddress.IPv6Address) and found.ipv4_mapped is not None:
+        found = found.ipv4_mapped
+    if release:
+        return found.is_global and not found.is_multicast
+    return found.is_loopback
+
+
+def _check_peer(sock, release: bool) -> None:
+    try:
+        peer = sock.getpeername()[0]
+    except (OSError, IndexError, TypeError):
+        peer = ""
+    if not _peer_allowed(str(peer), release):
+        sock.close()
+        raise _NotItsOwn
+
+
+class _Connection(http.client.HTTPConnection):
+    """Plain http, for this computer only: the address connected to is checked before anything is sent."""
+
+    def __init__(self, host: str, port: int | None, *, timeout: float, release: bool) -> None:
+        super().__init__(host, port, timeout=timeout)
+        self._release = release
+
+    def connect(self) -> None:
+        super().connect()
+        _check_peer(self.sock, self._release)
+
+
+class _TLSConnection(http.client.HTTPSConnection):
+    """https: the address connected to is checked before the secure connection starts, then the
+    certificate is checked against the name with the system's own trust (the default context)."""
+
+    def __init__(self, host: str, port: int | None, *, timeout: float, release: bool) -> None:
+        super().__init__(host, port, timeout=timeout, context=ssl.create_default_context())
+        self._release = release
+
+    def connect(self) -> None:
+        http.client.HTTPConnection.connect(self)
+        _check_peer(self.sock, self._release)
+        self.sock = self._context.wrap_socket(self.sock, server_hostname=self.host)
+
+
+def _abort(conn: http.client.HTTPConnection) -> None:
+    """At the deadline: cut the connection, so a read waiting on it ends at once."""
+    sock = conn.sock
+    if sock is not None:
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
+def _exchange(url: str, method: str, path: str, headers: dict, body: bytes | None, timeout: float, *,
+              release: bool = False, cap: int = MAX_SMALL_ANSWER):
+    """One request, sent as it is; `(status, content type, raw answer)`. No redirect is followed.
+
+    One deadline for the whole call: a watchdog cuts the connection when it passes, and the answer is
+    read in pieces with the deadline checked between them. A `200` answer is read up to `cap`; any
+    other up to `MAX_ERROR_ANSWER`. Raises `_Late`, `_TooLarge`, `_NotItsOwn`, or what the socket,
+    TLS or `http.client` raised."""
+    deadline = time.monotonic() + timeout
+    scheme, rest = url.split("://", 1)
+    host, _, port = rest.rpartition(":") if not rest.endswith("]") and ":" in rest else (rest, "", "")
+    host = host.strip("[]")
+    kind = _TLSConnection if scheme == "https" else _Connection
+    conn = kind(host, int(port) if port else None, timeout=timeout, release=release)
+    watchdog = threading.Timer(timeout, _abort, (conn,))
+    watchdog.daemon = True
+    watchdog.start()
+    try:
+        try:
+            conn.request(method, path, body=body, headers=headers)
+            answer = conn.getresponse()
+            limit = cap if answer.status == 200 else MAX_ERROR_ANSWER
+            length = answer.getheader("Content-Length")
+            if length is not None and length.strip().isdigit() and int(length) > limit:
+                raise _TooLarge
+            raw = bytearray()
+            while True:
+                if time.monotonic() >= deadline:
+                    raise _Late
+                piece = answer.read1(_READ_CHUNK)
+                if not piece:
+                    break
+                raw += piece
+                if len(raw) > limit:
+                    raise _TooLarge
+            if time.monotonic() >= deadline:
+                raise _Late
+            return answer.status, (answer.getheader("Content-Type") or ""), bytes(raw)
+        except (_TooLarge, _NotItsOwn, ssl.SSLCertVerificationError):
+            raise
+        except Exception:
+            if time.monotonic() >= deadline:
+                raise _Late from None
+            raise
+    finally:
+        watchdog.cancel()
+        conn.close()
+
+
+def _json(raw: bytes) -> Any:
+    return json.loads(raw.decode("utf-8"), parse_constant=_no_constant)
+
+
+def _no_constant(_name: str):
+    raise ValueError
+
+
+class Client:
+    """The one client. `home`/`homes`: the data folders whose `.env` is read (the engine's, by default)."""
+
+    def __init__(self, *, home: Path | None = None, homes: Iterable[Path] | None = None,
+                 environ: Mapping[str, str] | None = None, timeout: float = TIMEOUT_S) -> None:
+        self._home = home
+        self._homes = list(homes) if homes is not None else None
+        self._environ = environ
+        self._timeout = timeout
+
+    def handed(self) -> Handed:
+        return handed(home=self._home, homes=self._homes, environ=self._environ)
+
+    def _call(self, call: str, *, path: Mapping[str, str] | None = None, token: str | None = None,
+              body: Mapping[str, Any] | None = None, query: Iterable[tuple[str, Any]] = (),
+              timeout: float | None = None) -> dict | None:
+        if call not in CALLS:
+            raise Problem("not_in_contract", NOT_IN_CONTRACT)
+        values = self.handed()  # every call, so a line written in `.env` after start counts at once
+        method, template = call.split(" ", 1)
+        target = _fill(template, path or {})
+        query = list(query)
+        if query:
+            allowed = QUERIES.get(call, frozenset())
+            if any(name not in allowed or not isinstance(value, str | int | float) or isinstance(value, bool)
+                   for name, value in query):
+                raise Problem("not_in_contract", NOT_IN_CONTRACT)
+            target += "?" + urlencode(query)
+        data = _body(call, body)
+        headers = {"Joyfillia-Version": values.version, "Accept": "application/json"}
+        if token is not None:
+            if not isinstance(token, str) or not _TOKEN.fullmatch(token):
+                raise Problem("not_in_contract", NOT_IN_CONTRACT)
+            headers["Authorization"] = f"Bearer {token}"
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+            headers["Content-Length"] = str(len(data))
+        elif method in ("POST", "PUT"):
+            headers["Content-Length"] = "0"
+        try:
+            status, ctype, raw = _exchange(values.url, method, target, headers, data, timeout or self._timeout,
+                                           release=values.release,
+                                           cap=MAX_ANSWER if call in _LARGE_ANSWERS else MAX_SMALL_ANSWER)
+        except _TooLarge:
+            raise Problem("unreadable", UNREADABLE) from None
+        except _NotItsOwn:
+            raise Problem("address", RELEASE_ONLY_ITS_OWN if values.release else TEST_ONLY_THIS_COMPUTER) from None
+        except _Late:
+            raise Problem("unreachable", UNREACHABLE) from None
+        except ssl.SSLCertVerificationError:
+            raise Problem("certificate", CERTIFICATE) from None
+        except http.client.RemoteDisconnected:
+            raise Problem("unreachable", UNREACHABLE) from None
+        except (http.client.HTTPException, ValueError):
+            raise Problem("unreadable", UNREADABLE) from None
+        except OSError:
+            raise Problem("unreachable", UNREACHABLE) from None
+        return _answer(status, ctype, raw)
+
+    # ── the account ──
+    def code(self, email: str, *, computer_name: str | None = None) -> dict:
+        return self._call("POST /v1/account/code", body={"email": email, "computer_name": computer_name})
+
+    def sign_in(self, request_id: str, code: str, computer_id: str) -> dict:
+        return self._call("POST /v1/account/sign-in",
+                          body={"request_id": request_id, "code": code, "computer_id": computer_id})
+
+    def account(self, token: str) -> dict:
+        return self._call("GET /v1/account", token=token)
+
+    def sign_out(self, token: str, *, everywhere: bool | None = None) -> dict:
+        return self._call("POST /v1/account/sign-out", token=token, body={"everywhere": everywhere})
+
+    def delete_account(self, token: str, request_id: str, code: str) -> dict:
+        return self._call("POST /v1/account/delete", token=token, body={"request_id": request_id, "code": code})
+
+    # ── Pro ──
+    def pro_activate(self, computer_id: str, computer_name: str, *, token: str | None = None,
+                     code: str | None = None, move: bool | None = None) -> dict:
+        return self._call("POST /v1/pro/activate", token=token, body={
+            "computer_id": computer_id, "computer_name": computer_name, "code": code, "move": move})
+
+    def pro_renew(self, pro_token: Any, computer_id: str) -> dict:
+        return self._call("POST /v1/pro/renew", body={"pro_token": pro_token, "computer_id": computer_id})
+
+    def pro_release(self, computer_id: str, *, token: str | None = None, pro_token: Any = None) -> dict:
+        return self._call("POST /v1/pro/release", token=token,
+                          body={"computer_id": computer_id, "pro_token": pro_token})
+
+    # ── credits ──
+    def credits_prices(self) -> dict:
+        return self._call("GET /v1/credits/prices")
+
+    def credits_token(self, token: str, computer_id: str) -> dict:
+        return self._call("POST /v1/credits/token", token=token, body={"computer_id": computer_id})
+
+    def credits_starter(self, token: str, computer_id: str) -> dict:
+        return self._call("POST /v1/credits/starter", token=token, body={"computer_id": computer_id})
+
+    def credits_charges(self, token: str, request_ids: Iterable[str]) -> dict:
+        ids = list(request_ids)
+        if not 1 <= len(ids) <= 100 or not all(isinstance(i, str) for i in ids):
+            raise Problem("not_in_contract", NOT_IN_CONTRACT)
+        return self._call("GET /v1/credits/charges", token=token, query=[("request_id", i) for i in ids])
+
+    # ── published links ──
+    def links_publish(self, token: str, title: str, files: list[dict]) -> dict:
+        return self._call("POST /v1/links/publish", token=token, body={"title": title, "files": files})
+
+    def links_update(self, token: str, link_id: str, files: list[dict], *, title: str | None = None) -> dict:
+        return self._call("PUT /v1/links/{id}", path={"id": link_id}, token=token,
+                          body={"files": files, "title": title})
+
+    def links_delete(self, token: str, link_id: str) -> dict:
+        return self._call("DELETE /v1/links/{id}", path={"id": link_id}, token=token)
+
+    def links(self, token: str) -> dict:
+        return self._call("GET /v1/links", token=token)
+
+    # ── live links ──
+    def live_open(self, token: str, hours: int, password: str, *, title: str | None = None) -> dict:
+        return self._call("POST /v1/live/open", token=token, body={"hours": hours, "password": password, "title": title})
+
+    def live_close(self, token: str, link_id: str) -> dict:
+        return self._call("DELETE /v1/live/{id}", path={"id": link_id}, token=token)
+
+    def live_next(self, ticket: str, link_id: str, wait: float) -> dict | None:
+        if isinstance(wait, bool) or not isinstance(wait, int | float) or not 0 <= wait <= 25:
+            raise Problem("not_in_contract", NOT_IN_CONTRACT)
+        return self._call("GET /v1/live/{id}/next", path={"id": link_id}, token=ticket, query=[("wait", wait)],
+                          timeout=max(self._timeout, wait + LIVE_WAIT_EXTRA_S))
+
+    def live_answer(self, ticket: str, link_id: str, request_id: str, status: int, *,
+                    headers: dict | None = None, body: str | None = None) -> dict:
+        return self._call("POST /v1/live/{id}/answer", path={"id": link_id}, token=ticket,
+                          body={"request_id": request_id, "status": status, "headers": headers, "body": body})
+
+    # ── the store ──
+    def store_items(self, *, q: str | None = None, kind: str | None = None) -> dict:
+        query = [(name, value) for name, value in (("q", q), ("kind", kind)) if value is not None]
+        return self._call("GET /v1/store/items", query=query)
+
+    def store_item(self, item_id: str) -> dict:
+        return self._call("GET /v1/store/items/{id}", path={"id": item_id})
+
+    def store_package(self, item_id: str) -> dict:
+        return self._call("GET /v1/store/items/{id}/package", path={"id": item_id})
+
+    def store_maker(self, maker_id: str) -> dict:
+        return self._call("GET /v1/store/makers/{id}", path={"id": maker_id})
+
+    def store_report(self, item_id: str, reason: str) -> dict:
+        return self._call("POST /v1/store/report", body={"item_id": item_id, "reason": reason})
+
+    def store_submit(self, token: str, kind: str, name: str, line: str, reaches: list[str], price: dict,
+                     package: str, *, maker_name: str | None = None, maker_about: str | None = None) -> dict:
+        return self._call("POST /v1/store/submit", token=token, body={
+            "kind": kind, "name": name, "line": line, "reaches": reaches, "price": price, "package": package,
+            "maker_name": maker_name, "maker_about": maker_about})
+
+    # ── sync, and sharing a plugin ──
+    def sync_plugins(self, token: str) -> dict:
+        return self._call("GET /v1/sync/plugins", token=token)
+
+    def sync_get(self, token: str, name: str) -> dict:
+        return self._call("GET /v1/sync/plugins/{name}", path={"name": name}, token=token)
+
+    def sync_put(self, token: str, name: str, package: str) -> dict:
+        return self._call("PUT /v1/sync/plugins/{name}", path={"name": name}, token=token, body={"package": package})
+
+    def sync_delete(self, token: str, name: str) -> dict:
+        return self._call("DELETE /v1/sync/plugins/{name}", path={"name": name}, token=token)
+
+    def share_plugin(self, token: str, name: str, emails: list[str]) -> dict:
+        return self._call("POST /v1/share/plugin", token=token, body={"name": name, "emails": emails})
+
+    def shared_plugins(self, token: str) -> dict:
+        return self._call("GET /v1/share/plugins", token=token)
+
+    def shared_get(self, token: str, share_id: str) -> dict:
+        return self._call("GET /v1/share/plugins/{id}", path={"id": share_id}, token=token)
+
+    def shared_delete(self, token: str, share_id: str) -> dict:
+        return self._call("DELETE /v1/share/plugins/{id}", path={"id": share_id}, token=token)
+
+    # ── the broker ──
+    def broker_connect(self, token: str, app: str) -> dict:
+        return self._call("POST /v1/broker/connect", token=token, body={"app": app})
+
+    def broker_call(self, token: str, app: str, action: str, *, input: Any = None) -> dict:
+        return self._call("POST /v1/broker/call", token=token, body={"app": app, "action": action, "input": input})
+
+    # ── notices ──
+    def notices(self) -> dict:
+        return self._call("GET /v1/notices")
+
+
+def _fill(template: str, parts: Mapping[str, str]) -> str:
+    def one(found: re.Match) -> str:
+        name = found.group(1)
+        value = parts.get(name)
+        shape = _PATH_PARTS.get(name)
+        if shape is None or not isinstance(value, str) or not shape.fullmatch(value):
+            raise Problem("not_in_contract", NOT_IN_CONTRACT)
+        return quote(value, safe="")
+
+    return re.sub(r"\{([a-z_]+)\}", one, template)
+
+
+def _body(call: str, body: Mapping[str, Any] | None) -> bytes | None:
+    spec = FIELDS.get(call)
+    if spec is None:
+        if body is not None:
+            raise Problem("not_in_contract", NOT_IN_CONTRACT)
+        return None
+    if not isinstance(body, Mapping):
+        raise Problem("not_in_contract", NOT_IN_CONTRACT)
+    sent = {name: value for name, value in body.items() if value is not None}
+    if not set(spec["required"]) <= set(sent) or not set(sent) <= set(spec["required"]) | set(spec["optional"]):
+        raise Problem("not_in_contract", NOT_IN_CONTRACT)
+    try:
+        data = json.dumps(sent, allow_nan=False, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+    except (TypeError, ValueError, RecursionError):
+        raise Problem("not_in_contract", NOT_IN_CONTRACT) from None
+    if len(data) > (MAX_LARGE_BODY if call in _LARGE_BODIES else MAX_SMALL_BODY):
+        raise Problem("too_large", TOO_LARGE)
+    return data
+
+
+def _answer(status: int, ctype: str, raw: bytes) -> dict | None:
+    if status == 204:
+        return None
+    json_answer = ctype.split(";", 1)[0].strip().lower() == "application/json"
+    try:
+        found = _json(raw) if json_answer else None
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        found = None
+    if status == 200:
+        if not isinstance(found, dict):
+            raise Problem("unreadable", UNREADABLE)
+        return found
+    error = found.get("error") if isinstance(found, dict) else None
+    code = error.get("code") if isinstance(error, dict) else None
+    if not 400 <= status <= 599 or not isinstance(code, str) or not _ERROR_CODE.fullmatch(code):
+        raise Problem("unreadable", UNREADABLE)
+    extra = _kept_extra(code, error)
+    return _refused(code, status, extra)
+
+
+_FIELD_NAME = re.compile(r"[a-z_]{1,40}")
+_SHOWN_NAME_MAX = 40
+
+
+def _kept_extra(code: str, error: dict) -> dict:
+    """Only what the contract gives with that error, each of its type and within its length; the rest of
+    the service's error (its `message` included) is dropped, so no text of the service reaches a card.
+
+    `two_computers`: `computers`, at most two `{name, last_seen}` (a name as the list shows it, 40
+    characters at most; a whole number). `move_too_soon`: `next_move_at`, a whole number.
+    `unknown_field` and `missing_field`: `fields`, at most 20 field names."""
+    kept: dict = {}
+    if code == "two_computers" and isinstance(error.get("computers"), list):
+        computers = []
+        for item in error["computers"][:2]:
+            if not isinstance(item, dict):
+                continue
+            name, seen = item.get("name"), item.get("last_seen")
+            if (isinstance(name, str) and 0 < len(name) <= _SHOWN_NAME_MAX and name.isprintable()
+                    and type(seen) is int and seen >= 0):
+                computers.append({"name": name, "last_seen": seen})
+        kept["computers"] = computers
+    elif code == "move_too_soon" and type(error.get("next_move_at")) is int and error["next_move_at"] >= 0:
+        kept["next_move_at"] = error["next_move_at"]
+    elif code in ("unknown_field", "missing_field") and isinstance(error.get("fields"), list):
+        kept["fields"] = [name for name in error["fields"][:20]
+                          if isinstance(name, str) and _FIELD_NAME.fullmatch(name)]
+    return kept
+
+
+def _refused(code: str, status: int, extra: dict):
+    raise Problem(code, sentence_for(code), status=status, extra=extra)
+
+
+def state(*, home: Path | None = None, homes: Iterable[Path] | None = None,
+          environ: Mapping[str, str] | None = None) -> dict:
+    """What `/online` shows: whether the service can be called, and if not, the sentence why."""
+    environ = os.environ if environ is None else environ
+    try:
+        values = handed(home=home, homes=homes, environ=environ)
+    except Problem as off:
+        flag = environ.get(RELEASE_ENV)
+        return {"on": False, "release": {"1": True, "0": False}.get(flag), "test_service": False, "sentence": str(off)}
+    return {"on": True, "release": values.release, "test_service": values.test_service, "sentence": None}
