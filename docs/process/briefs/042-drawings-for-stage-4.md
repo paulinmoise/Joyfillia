@@ -63,7 +63,28 @@ None beyond the Paper guide.
 
 ## Report
 
-(The worker writes this. 30 lines at most. Name each picture's path.)
+Done, 23 November 2026, commit `b79c2021b28` (`git diff --stat HEAD~1`: the four pictures and `design/README.md`, 5 files, 4 insertions). Note for check 3: `origin/main` has moved since my base, so diff against the merge base (`git diff --stat origin/main...`), not the tip. Four new artboards in the design file (row under JF-11), each a duplicate of an approved one with only the middle changed; no approved artboard was touched. Exported at 2x, each checked as 2880 x 1800:
+
+- `design/screens/JF-13-brain-notes.png`: copy of JF-06. Brain open in the list, the Session row unselected, tool buttons removed from the bar (no tool panel). Switch Notes/Map/List, "23 Memories", "4 new today", Add. Pages column 260, page in the brightest glass, right column 328 with both yellow-edged cards and Layers (Company memory, MenyaAI, GreenLend, as the built screen's words).
+- `design/screens/JF-14-brain-map.png`: copy of JF-13 with Map chosen. Dots 28 to 72 by count, Front page 84 with Stella faint inside, thin links, a dark Prices–Delivery link, dashed "Company memory 9", one dot label shown open (How we work), legend, −, + and Fit.
+- `design/screens/JF-15-library.png`: copy of JF-06. Book icon in a white tile, six chips, "Added to MenyaAI: 3", five sections of three cards (tiles in the agent colours of the kit), "A shop page" chosen and white, the right panel with every named line and both buttons.
+- `design/screens/JF-16-guided-session.png`: copy of JF-07. List and bar named "Plan a launch week" with "New", the steps card, the link open on a white box with a scroll bar, the helper line, Copy, Change it first, Start and its line, composer and chips unchanged.
+
+Not on the pictures (the design names them as other states of the same screen; drawing them would put two states on one frame):
+- JF-13: the right column with nothing waiting (no yellow edge, second card gone).
+- JF-14: the empty map state (Stella idle and its sentence).
+- JF-15: the right panel's wording for a skill, and the empty search ("Nothing in the Library matches that.").
+If the Owner wants these, they are each a duplicate of the drawn artboard with one part changed.
+
+Smallest changes where frame and design met:
+- JF-13 and JF-15: the five tool buttons of JF-06's bar removed, since these places have no tool panel; search widened to 220.
+- JF-15: the right panel shows "Start a Session with it" next to "Add to MenyaAI", although it appears only after adding, so both are on one drawing.
+- JF-16: the character and the title are made smaller (64 px, 36 px) so the card, the open instruction and Start fit above the composer; the "Ways to start" chips are replaced by the guide.
+- Sample text I made up, in the sample names only: the Memories, the first line of each page, the card names past the four in the design, and the full instruction text.
+
+`design/README.md`: four rows added to the table. Its "Not designed yet" list still names the Brain as notes and the Library; I left it alone (not in scope), so the orchestrator should update it.
+
+Two questions. Today: stage 4's builders have a picture for each screen. Next change: every new artboard is a named duplicate whose parts can be cloned (the Pages column, the cards, the switch, the steps card), so stages 5 to 7 start from the same pattern.
 
 ## Verification
 
