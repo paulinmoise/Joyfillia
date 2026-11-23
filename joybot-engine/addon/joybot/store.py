@@ -29,7 +29,10 @@ MAX_WORKSPACE_NAME = 60
 
 OWNER = "owner"
 LAYERS = ("company", "workspace")
-SOURCE_KINDS = ("conversation", "notes", "owner")
+SOURCE_KINDS = ("conversation", "notes", "owner", "folder")
+FROM_FOLDER = "folder"
+"""Who recorded a Memory taken from a note changed outside Joyfillia, once the Owner kept the change
+(stage 4, phase 3). Never the Owner's own hand: another program wrote it."""
 
 _WRITE_ATTEMPTS = 8
 _WRITE_WAIT_S = 0.05
@@ -591,6 +594,20 @@ _SCHEMA = (
         )
         """,
     ),
+    # Stage 4, phase 3 (brief 094): each note file Joyfillia wrote, its fingerprint and when, and per line
+    # its fingerprint and the Memory it shows (`notes.py`). No words: a deleted Memory must not live on here.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS note_files (
+            workspace_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            digest TEXT NOT NULL,
+            lines TEXT NOT NULL,
+            written_at TEXT NOT NULL,
+            PRIMARY KEY (workspace_id, name)
+        )
+        """,
+    ),
 )
 
 _COLUMNS = (
@@ -830,6 +847,17 @@ class BrainStore:
         text = _checked_text(text)
         self._change(
             memory_id, "text = ?, stated_by_owner = 1, owner_reported = 0, edited_at = ?", (text, self._now())
+        )
+        self._wipe_log()
+        return self._existing(memory_id)
+
+    def reword_from_folder(self, memory_id: int, text: str) -> Memory:
+        """Words taken from a note changed outside Joyfillia, kept by the Owner: they replace the old, and
+        are nobody's own hand, the Owner's least of all (stage 4, phase 3)."""
+        text = _checked_text(text)
+        self._change(
+            memory_id, "text = ?, stated_by_owner = 0, owner_reported = 0, source_kind = 'folder', edited_at = ?",
+            (text, self._now()),
         )
         self._wipe_log()
         return self._existing(memory_id)
