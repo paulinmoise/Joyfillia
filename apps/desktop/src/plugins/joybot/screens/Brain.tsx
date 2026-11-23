@@ -3,9 +3,11 @@ import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useState
 import type { JoyAgent } from '../agents'
 import { brainApi, type Layer, type Memory, refusal, type Workspace } from '../brain/api'
 import { dayLabel, notConnected, problemToday, whereLabel, whoRecorded } from '../brain/model'
+import { notesOffered } from '../brain/notes'
 import { useAttachFailed, useMemories, useSummary } from '../brain/useBrain'
 import { useAgents } from '../hermes'
 import { t } from '../i18n'
+import { usePlace } from '../shell/place'
 import { cn } from '../ui/cn'
 import { Tag } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
@@ -14,6 +16,7 @@ import { Glass } from '../ui/components/Glass'
 import { IconPlus, IconSearch } from '../ui/components/icons'
 import { Mascot } from '../ui/mascots/Mascot'
 
+import { BrainNotes, type BrainView } from './BrainNotes'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
 const text = t.brain
@@ -43,6 +46,9 @@ export function Brain() {
   const { memories, loading, failed, refresh: refreshMemories } = useMemories({ query, ...place })
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<'new' | null | Workspace>(null)
+  // Stage 4, phase 4: the switch of three. Notes and Map read the Workspace chosen in the list.
+  const chosenPlace = usePlace()
+  const [view, setView] = useState<BrainView>('notes')
 
   useEffect(() => {
     const pause = setTimeout(() => setQuery(typed.trim()), SEARCH_PAUSE_MS)
@@ -76,6 +82,15 @@ export function Brain() {
   const problemAt = problemToday(summary.problem, new Date())
   const unconnected = reach === 'ready' ? notConnected(agents, summary.connected, attachFailed) : []
   const narrowed = place.layer !== undefined || place.workspaceId !== undefined
+  const offered = notesOffered(chosenPlace, workspaces)
+  const shown: BrainView = offered.workspace ? view : 'list'
+
+  const right = (
+    <>
+      <Layers agents={agents} company={summary.company} onEdit={setEditing} onPlace={setPlace} place={place} workspaces={workspaces} />
+      {unconnected.length > 0 && <p className="px-2 text-small text-ink-soft">{text.connection.missing(unconnected)}</p>}
+    </>
+  )
 
   return (
     <Frame>
@@ -87,12 +102,17 @@ export function Brain() {
       )}
 
       <div className={cn('flex shrink-0 items-center gap-2.5', stale && 'opacity-60')} data-stale={stale}>
+        <ViewSwitch listOnly={offered.workspace === null} onView={setView} view={shown} />
         <label className="glass-field flex h-12 min-w-0 flex-1 items-center gap-2.5 rounded-sheet pr-[18px] pl-4">
           <IconSearch strokeWidth={2} />
           <input
             aria-label={text.search.label}
             className="min-w-0 flex-1 bg-transparent text-body-lg leading-[22px] outline-none placeholder:text-placeholder"
-            onChange={event => setTyped(event.target.value)}
+            onChange={event => {
+              setTyped(event.target.value)
+              // A search is answered by the List.
+              setView('list')
+            }}
             placeholder={text.search.placeholder}
             type="search"
             value={typed}
@@ -110,6 +130,25 @@ export function Brain() {
         <p className="shrink-0 px-2 text-small font-semibold text-stop-ink">{text.states.problem(problemAt)}</p>
       )}
 
+      {offered.why && <p className="shrink-0 px-2 text-body text-ink-soft">{text.notes.listOnly[offered.why]}</p>}
+
+      {offered.workspace && shown !== 'list' ? (
+        <div className={cn('flex min-h-0 flex-1', stale && 'opacity-60')}>
+          <BrainNotes
+            aside={right}
+            company={summary.company}
+            key={offered.workspace.id}
+            names={names}
+            onCompany={() => {
+              setPlace({ layer: 'company' })
+              setView('list')
+            }}
+            onView={setView}
+            view={shown}
+            workspace={offered.workspace}
+          />
+        </div>
+      ) : (
       <div className={cn('flex min-h-0 flex-1 gap-3.5', stale && 'opacity-60')}>
         <Glass className="flex min-h-0 min-w-0 flex-1 basis-0 flex-col px-[22px] pt-[18px] pb-2.5">
           <div className="flex shrink-0 items-baseline justify-between gap-3 pb-2">
@@ -127,18 +166,9 @@ export function Brain() {
           )}
         </Glass>
 
-        <div className="flex min-h-0 w-[328px] shrink-0 flex-col gap-3.5">
-          <Layers
-            agents={agents}
-            company={summary.company}
-            onEdit={setEditing}
-            onPlace={setPlace}
-            place={place}
-            workspaces={workspaces}
-          />
-          {unconnected.length > 0 && <p className="px-2 text-small text-ink-soft">{text.connection.missing(unconnected)}</p>}
-        </div>
+        <div className="flex min-h-0 w-[328px] shrink-0 flex-col gap-3.5">{right}</div>
       </div>
+      )}
 
       {adding && <AddDialog change={change} onClose={() => setAdding(false)} startIn={place} workspaces={workspaces} />}
       {editing && (
@@ -161,6 +191,31 @@ function Frame({ children }: { children: ReactNode }) {
         <p className="text-body-lg leading-[22px] text-ink-soft">{text.subtitle}</p>
       </header>
       {children}
+    </div>
+  )
+}
+
+/** Notes, Map, List (JF-13). With `listOnly`, Notes and Map cannot be chosen. */
+function ViewSwitch({ view, onView, listOnly }: { view: BrainView; onView: (view: BrainView) => void; listOnly: boolean }) {
+  const views: BrainView[] = ['notes', 'map', 'list']
+
+  return (
+    <div aria-label={text.views.label} className="glass flex h-12 shrink-0 items-center gap-1 rounded-full p-1" role="group">
+      {views.map(each => (
+        <button
+          aria-pressed={view === each}
+          className={cn(
+            'h-10 rounded-full px-4 text-body-lg font-semibold disabled:opacity-40',
+            view === each ? 'bg-ink text-on-ink' : 'text-ink hover:bg-ink/6 disabled:hover:bg-transparent'
+          )}
+          disabled={listOnly && each !== 'list'}
+          key={each}
+          onClick={() => onView(each)}
+          type="button"
+        >
+          {text.views[each]}
+        </button>
+      ))}
     </div>
   )
 }
