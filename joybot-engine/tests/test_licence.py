@@ -74,10 +74,11 @@ def free(tmp_path):
 
 
 @pytest.fixture
-def pro(tmp_path):
+def pro(tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     store = store_part.BrainStore(tmp_path / "joybot")
     books = books_part.Books(store)
-    books.set_setting(licence.PRO_KEY, "1")
+    store_pro_token(store)
     yield licence.Licence(books)
     store.close()
 
@@ -165,13 +166,13 @@ def make_workspaces(root: Path, how_many: int, *, pro: bool = False) -> None:
         for number in range(how_many):
             store.create_workspace(f"Workspace {number}")
         if pro:
-            books_part.Books(store).set_setting(licence.PRO_KEY, "1")
+            store_pro_token(store)
 
     in_store(root, work)
 
 
 def set_pro(root: Path, on: bool) -> None:
-    in_store(root, lambda store: books_part.Books(store).set_setting(licence.PRO_KEY, "1" if on else None))
+    in_store(root, lambda store: store_pro_token(store) if on else books_part.Books(store).set_setting(licence.TOKEN_KEY, None))
 
 
 def workspace_names(api) -> list[str]:
@@ -386,6 +387,25 @@ online = part("online")
 signing = part("signing")
 
 _CONTRACT_TESTS = Path(__file__).resolve().parents[1] / "online" / "contract" / "tests"
+
+_RUN_KEY = Ed25519PrivateKey.generate()
+"""The Pro key made for this run: 3a's tests make Pro with a token it signs (ruling of 24 November 2026)."""
+_RUN_KEYS_TEXT = _json.dumps({"pro": [{"id": "pro-run", "key": signing.public_key_text(_RUN_KEY)}]})
+
+
+@pytest.fixture(autouse=True)
+def run_keys_handed(monkeypatch):
+    """The run's public Pro key, handed as the app would, for every test here (a test may hand others)."""
+    monkeypatch.setenv("JOYFILLIA_PUBLIC_KEYS", _RUN_KEYS_TEXT)
+
+
+def store_pro_token(store) -> None:
+    """Pro on this store's computer, the only way there is: a Pro token signed with the run's key."""
+    now = int(_dt.datetime.now(_dt.UTC).timestamp())
+    body = {"computer_id": online.computer_id(store), "plan": "yearly", "pro_until": now + 365 * DAY,
+            "renew_after": now + 7 * DAY, "code_ref": "run-code", "issued_at": now}
+    ends = _dt.datetime.now(_dt.UTC) + _dt.timedelta(days=30)
+    books_part.Books(store).set_setting(licence.TOKEN_KEY, signing.sign(_RUN_KEY, "pro", "pro-run", 1, ends, body))
 _HANDED = ("JOYFILLIA_RELEASE", "JOYFILLIA_SERVICE_URL", "JOYFILLIA_PUBLIC_KEYS", "JOYFILLIA_APP_VERSION")
 DAY = 24 * 3600
 
@@ -867,3 +887,11 @@ def test_get_pro_is_titled_by_the_limit_that_was_met_and_by_nothing_else(pro_api
 def test_each_title_names_the_number_of_its_limit():
     for (kind, who), title in licence._TITLES.items():
         assert str(getattr(licence.FREE if who == "free" else licence.PRO, kind)) in title
+
+
+def test_writing_the_old_setting_licence_pro_gives_free_at_the_doors(api, data):
+    in_store(data, lambda store: books_part.Books(store).set_setting(licence.PRO_KEY, "1"))
+    assert api.get("/licence").json()["pro"] is False
+    for name in ("One", "Two", "Three"):
+        assert api.post("/workspaces", json={"name": name}).status_code == 200
+    assert api.post("/workspaces", json={"name": "Four"}).status_code == 402
