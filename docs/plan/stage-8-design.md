@@ -20,24 +20,24 @@ The words are those of the [glossary](../GLOSSARY.md). The features are the rows
 
 ### 1. A Mac version
 
-- **Built and proved here.** Joyfillia's own Windows-only parts each get one seam, so a Mac counterpart can be added beside them without touching their callers: the plan's starter (a `.cmd` file today), commands at Low integrity (brief 031), the Vault in Windows' protected storage (stage 5), Windows paths. Tests run Joyfillia's path rules for Mac paths. The Mac half of the build config gets Joyfillia's names under `JOYBOT:` markers, as stage 7 does for Windows.
+- **Built and proved here.** Joyfillia's own Windows-only parts each get one seam, so a Mac counterpart can be added beside them without touching their callers: the plan's starter (a `.cmd` file today), commands at Low integrity (brief 031), the Vault in Windows' protected storage (stage 5), Windows paths. Tests run Joyfillia's path rules for Mac paths. The Mac half of the build config gets Joyfillia's names under `JOYBOT:` markers, as stage 7 does for Windows. The Mac updater reads the same feed setting as Windows (`electron/main.ts:3492`); stage 7's rule holds for it: a release build ignores the setting and uses its stamp's feed address. The Vault's seam is made by stage 5's own brief, in its own file, not here.
 - **Needs a Mac and the Owner.** The Mac build, its signing and its notarising run only on a Mac; the Mac counterparts (the keychain for the Vault, a starter script, a way to run an Agent's commands with less permission) are proved only there; a Mac developer account is needed to sign.
 
 ### 2. The phone
 
 **2a. Drive a Session and answer an Approval from a messaging app.**
 
-- **Built and proved here.** The engine already lets a person talk to an Agent from about 25 messaging apps. Joyfillia adds what the engine does not have: its own Approval cards and the lines of Needs you, sent to the Owner's one paired chat, with "Approve" and "Decline" answered there. Pairing is by a code shown in the app and sent from the phone. Only that chat is listened to. Each card carries its full words, as on the Approvals screen. An answer older than 10 minutes is refused, and the card stays on the Approvals screen. The engine maker's relay is never used. Built and tested with a stand-in for the messaging app.
+- **Built and proved here.** The engine already lets a person talk to an Agent from about 25 messaging apps. Joyfillia adds what the engine does not have: its own Approval cards and the lines of Needs you, sent to the Owner's one paired chat, with "Approve" and "Decline" answered there. Pairing is by a six-digit code shown in the app and sent from the phone; the code lasts 10 minutes and allows 5 tries. A chat robot is public, so an answer counts only when it comes from the paired person's own user id, in a private chat with the robot; a group, or another person in any chat, is never heard. The engine's adapter is set to take messages only from that one id (its allow-list, `gateway/run.py:2235-2246`), so the chat is not a command line to Agents for anyone else. A card's words pass the engine's redaction and stage 7's key check before they leave, because a command line can hold a secret and the messaging company reads what it carries; a long card is cut, with "See it in the app". An answer older than 10 minutes is refused, and the card stays on the Approvals screen. Until the Owner decides which kinds may be answered from the phone (Needs the Owner 8), spends, deletes and installs arrive with "Answer this one on the computer" and no buttons. The engine maker's relay is never used. Built and tested with a stand-in for the messaging app.
 - **Needs the Owner.** His messaging account, and the token the messaging app gives for a chat robot (a secret, kept in the Vault). The real check is his phone answering a real card.
 
 **2b. A phone paired with the app, and a phone app.**
 
-- **Built here:** nothing until 2a is used. The relay of stage 7's live links can carry a phone's connection to the app, so no new service is needed.
+- **Built here:** nothing until 2a is used. How a phone app reaches the computer is designed with it; it is not stage 7's live-link relay, which by its own wall reaches only a preview's port, never the engine.
 - **Needs the Owner.** A phone app is a new program with its own dependencies, published through the two phone stores, each with its own developer account and review. It is designed when 2a has been used for a while and the Owner says what it lacks.
 
 ### 3. Voice
 
-- **Built and proved here.** Speak instead of typing, turned into text on this computer by the engine's local speech-to-text; replies read aloud by the engine's local speech. Off until switched on in Settings. Nothing leaves the computer unless the Owner picks a voice provider by key. Checked on the real app with this computer's microphone.
+- **Built and proved here.** Speak instead of typing, turned into text on this computer by the engine's local speech-to-text; replies read aloud by the engine's local speech. Off until switched on in Settings. Left to itself the engine picks local, then Groq, then OpenAI and others, by which keys it finds (`tools/transcription_tools.py:202-212,249-277`, "No local STT available, using Groq Whisper API"): with a provider key in the data folder and the local model not yet downloaded, the first press of the microphone would send the voice out. So switching voice on pins the local provider as an explicit choice the engine honours (it counts a raw `stt.provider` only when its own selection is recorded, `transcription_tools.py:259-267`); with the model missing, the microphone says so in a plain sentence and sends nothing. Nothing leaves the computer unless the Owner picks a voice provider by key himself. Checked on the real app with this computer's microphone.
 - **Needs the Owner.** His yes to download the local voice models on first use (an outward fetch, and space on the disk), after their licences and those of the programs that run them are read. Only MIT or Apache-2.0 code goes inside; a model under another licence is not shipped and is offered only as the Owner's own download, if at all.
 
 ### 4. An Agent's own computer in the cloud
@@ -54,18 +54,18 @@ The words are those of the [glossary](../GLOSSARY.md). The features are the rows
 
 | What could be abused | Who, and what they gain | What stops it |
 |---|---|---|
-| **Approval from the phone** | Someone who gets into the Owner's chat, or sends as it, approves a send or a payment | Only the one paired chat; pairing by a code shown in the app; answers older than 10 minutes refused; every card's full words in the message; "Unpair" on the computer at once; the robot's token in the Vault |
-| **Voice** | Words spoken near the computer are sent somewhere | Local by default; off until switched on; a level line and "Listening… on this computer" whenever the microphone is open |
+| **Approval from the phone** | Someone who gets into the Owner's chat, or sends as it, approves a send or a payment; anyone who finds the public robot talks to the Agents through it; a card's command line carries a secret to the messaging company | Only the paired person's user id, in a private chat; pairing by a code shown in the app, 10 minutes, 5 tries; the engine's adapter takes only that id; answers older than 10 minutes refused; a card's words redacted and key-checked, long ones cut; spends, deletes and installs answered only on the computer until the Owner decides (Needs 8); "Unpair" on the computer at once; the robot's token in the Vault |
+| **Voice** | Words spoken near the computer are sent somewhere | Local pinned when voice is switched on, so the engine's fallback to a cloud provider never runs; off until switched on; a level line and "Listening… on this computer" whenever the microphone is open |
 | **The cloud computer** | A break-in on the rented machine takes keys or sign-ins | No sign-in and no Vault value is ever copied there; models there use a key or credits made for it, which the Owner can revoke; it is turned off when not in use |
 | **Makers' payouts** | A maker is paid for sales that were refunded, or someone takes a maker's earnings | Payouts after the refund period only; done by the payment company to the identity it checked; every change of a maker's payout details confirmed by a code sent to the maker |
-| **The Mac version** | A forged update on the Mac | Signed and notarised packages only, checked by the Mac's own updater against Joyfillia's identity |
+| **The Mac version** | A forged update on the Mac | A release build ignores the feed setting in `config.yaml` (stage 7, part 8); signed and notarised packages only, checked by the Mac's own updater against Joyfillia's identity |
 
 ## Choices made for the Owner
 
 Each is a line ready for the [ledger](../decisions/ledger.md).
 
 1. Ruling (made for the Owner): the phone comes first through one messaging app, with Joyfillia's own Approval cards sent to it; a phone app waits until that has been used. Rejected: a phone app first (two store accounts, a new program, review). Cost if wrong: the Owner answers in a chat, not in an app, for a while.
-2. Ruling (made for the Owner): every Approval can be answered from the paired chat, with its full words, within 10 minutes. Rejected: phone answers for some kinds only (the Owner is the same person on the phone). Cost if wrong: a stolen phone with an open chat could approve; "Unpair" and the 10 minutes limit it.
+2. Moved to Needs the Owner (row 8) after the second reading: whether every Approval, spends and deletes included, may be answered from the phone is a risk he holds. Until then (made for the Owner): sends may be answered from the phone; spends, deletes and installs only on the computer. Cost if wrong: he walks to the computer for a spend.
 3. Ruling (made for the Owner): voice is local by default and off until switched on. Rejected: a voice provider by default (words would leave the computer). Cost if wrong: local speech is slower on a small laptop.
 4. Ruling (made for the Owner): Joyfillia's Windows-only parts each get one seam now, so the Mac work later adds beside them. Rejected: waiting for the Mac to start (the parts would spread further). Cost if wrong: a seam that the Mac does not need.
 5. Ruling (made for the Owner): makers are paid only after the refund period, by a payment company that pays others. Rejected: paying makers from Joyfillia's own account by hand. Cost if wrong: makers wait 30 days for their money.
@@ -93,6 +93,7 @@ Rough costs from general knowledge on 23 November 2026, read again on the day.
 | 5 | A rented machine for one Agent, and a viewer for its screen | Account, money | per hour while on | An Agent's own computer in the cloud |
 | 6 | A store with buyers, terms for makers, and a payment company that pays others | Business, account | fees per payout | Makers paid from the store |
 | 7 | Two phone store accounts, if a phone app is wanted | Account, money | about $99 a year and $25 once | A phone app |
+| 8 | Whether every Approval, spends, deletes and installs included, may be answered from the paired chat, or only sends (the default until he says) | Yes, a risk he holds | none | Spends and deletes answered from the phone |
 
 ## What is not in stage 8
 
@@ -111,8 +112,12 @@ Rough costs from general knowledge on 23 November 2026, read again on the day.
 ## How it is known to be done
 
 - The Owner speaks a request on this computer, reads it in the box, sends it; a reply is read aloud; nothing left the computer.
-- An Approval card reaches his paired chat; he approves it from the phone and the send goes out; an answer from another chat, or older than 10 minutes, is refused.
+- An Approval card reaches his paired chat; he approves it from the phone and the send goes out; an answer from another chat or another person, or older than 10 minutes, is refused.
 - Joyfillia's Windows-only parts sit behind their seams, with tests; the Mac build installs and starts on a Mac and finishes a first piece of work.
 - An Agent works on its own cloud computer, shown live in the app, with no secret of the Owner's on that machine.
 - A maker's sale is recorded and, after the refund period, paid by the payment company.
 - The checks pass for Joyfillia's own parts, and the engine's folders are unchanged.
+
+## Changed after the second reading (23 November 2026)
+
+The findings of brief 051 that touch stage 8 (1, 13, 14, 15, 17) are answered one by one at the foot of [stage 7's design](stage-7-design.md#changed-after-the-second-reading-23-november-2026).
