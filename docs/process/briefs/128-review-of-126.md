@@ -42,7 +42,31 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 ## Report
 
-(The worker writes this.)
+**Verdict: pass with should-fix.** Nothing found lets an Agent run a "Not allowed" action or an "Asks first" one without a card, through the Agent's own tools. Reviewed `a307cb256f`. 78 tests in `test_plugin_guard.py` pass on Linux.
+
+**Should-fix, most serious first**
+1. `plugin_door.py:924-937` (`use`). The tool judges again with `unwatched=None` and treats ASK as go. It has no proof that the Owner said yes, so it trusts that the guard hook ran and that Hermes asked. Proved: with "Asks first" and no guard call, `handle_tool_call("plugin_use", …)` reaches the box (my probe, deleted). Two ways it opens: (a) `guard._unattended` and `guard._approvals_off` return False when their Hermes import fails (`guard.py:654-680`). The hook then returns "approve", and Hermes's yolo or "off" mode runs the call unasked, a cron "approve" context too. (b) The Owner flips Allowed to Asks first between hook and tool, and the call runs unasked. Fix: the guard's `after_answer` records a one-shot yes in memory, keyed by (agent, plugin, action, hash of shown). `use` consumes it for an `asks_first` choice and refuses without it. It is also a good place to pass the Task, unattended and approvals-off facts.
+2. `plugin_door.py:940-973` (`listed`). It lists every plugin of the Company and `maker` as "Made in <Workspace name>". Proved: Frank, a Member of Bakery only, saw the plugin `hr-tool` and the name "Layoffs Plan 2027" of a Workspace he is not in. The Agent learns the names and descriptions of Workspaces and plugins outside its Memberships, hosts, makers' links, and the choice per action. Fix: show `maker` as "Made in a Workspace" or the id, or list only the plugins from Workspaces the Agent is a Member of, plus first-set and link plugins.
+3. `plugin_door.py:914` (`card`: `redact(verdict.shown)`). The card skips `outside._checked`, which the send card and the Approvals row use. Proved: `{"title":"curl -u bob:s3cretpw https://x"}` shows `bob:s3cretpw` on the card, while the Approvals row hides it. Fix: `outside._checked(verdict.shown, redact)`. A failed check then shows UNCHECKED, not the input.
+4. `_shown` (`plugin_door.py:831`) escapes NEL, LS and PS only. Bidi overrides (U+202E, U+2066-69), zero-width characters, Unicode tag characters (U+E0000..), DEL and C1 controls reach the card raw. Proved on the card text. The Owner can "read the whole input" and still miss hidden text. Fix: escape all of `\p{Cf}`, `\p{Cc}` and tag characters as `\uXXXX` in `_shown`.
+5. The card does not name the Workspace the action runs in. The Agent picks it with `workspace`, and it decides whose plugin data the action touches. Fix: add a line "In Workspace X".
+
+**Notes**
+- The 4,000 limit counts characters of the unescaped JSON (`ensure_ascii=False`). `put` stores `json.dumps(fitted)` as ASCII: 3,990 emoji give shown 4,002 and stored 47,893 characters. The box gets the decoded text, so the real hand-over is the same 4,000 characters (≤16 KB UTF-8). No fix needed; state it in the design.
+- `rule_key` is `joybot-send:<call_id>`, shared with sends. Cards from a front-end that offers "always" or "session" persist that key. A provider that repeats call ids would then pass a later card silently. Pre-existing; add the hash of the input to the key for plugin cards.
+- The guard names the Agent with `agent_id_for("", home)`, the tool with Hermes's identity. They differ only for an unusual home with an identity set. Pre-existing; `reads_only` and Budget would then be read for "default". Unsure.
+- `_plugins` does not check `self._helper`. Hermes does not load the add-on for Helpers today (`__init__.py:107`).
+- The "Request N" last line and the framing hold: JSON-escaped input cannot add a line, and `<>&` never survive inside the frame (`frame`, tested).
+
+**Three rules I broke (scratch copy, put back with `git checkout`)** All four mutants were caught.
+1. Removed the "Not allowed" refusal in `_judged`: `test_not_allowed_is_refused_before_anything_is_put_on_the_list` failed.
+2. Removed the guard's `_tool_fallback` line for `plugin_use`: `test_when_the_guard_fails_a_plugin_s_action_is_refused` failed.
+3. `_choice` let any string through: `test_a_choice_the_add_on_cannot_read_is_not_allowed[]` failed.
+4. (extra) `paused()` read from the store's row again: `test_not_paused_written_into_the_store_does_not_unpause` failed.
+
+**Held** Unknown plugin, action and workspace; wrong input before a card; paused; Budget first; a read-only Agent; Task, unattended and approvals-off refused and kept on the list; "told" on `sys` is writable only from inside the process, and a Task's process stays paused; `plugin_use` is judged in the hook and in the tool; the answer and the plugin's error come back only through `frame`. No existing test was weakened (only `test_mission_tool.py:65`, with the orchestrator's yes). No new dependency, secret, debug code or TODO; the engine diff is empty.
+
+**For Windows or the real app** (a) The Approvals card of "Asks first" holds a 4,000-character one-line input: does the app's card cut or scroll it? Hermes's gate was not read for any cut. (b) Which process serves `plugin_use`, and is it the one the box told ("not proven" in 126)? If not, every `plugin_use` says paused. (c) The picture of the Board on Asks first, waiting on the Approvals screen. (d) Card text with bidi and zero-width characters in the app.
 
 ## Verification
 
