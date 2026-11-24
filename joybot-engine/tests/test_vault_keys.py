@@ -59,6 +59,17 @@ def data(monkeypatch) -> Path:
     assert api._root().resolve() == home.resolve()
     yield home
     made_here(home, token)
+    # A sweep's thread may outlive its hook (the note is written after the answer) and it holds the store's file
+    # until it ends: Windows will not remove a file a program still has open. Wait for it, then let go of what
+    # a test left unclosed.
+    import gc
+    import threading
+
+    monkeypatch.undo()  # a test may have replaced `threading.Thread`; the names it set are put back here, early
+    for thread in threading.enumerate():
+        if thread.name == "joyfillia-vault-keys-sweep":
+            thread.join(30)
+    gc.collect()
     if WINDOWS:
         subprocess.run(["icacls", str(base), "/reset", "/T", "/C", "/Q"], check=False, capture_output=True)
     shutil.rmtree(base, onexc=lambda func, path, _exc: (os.chmod(path, 0o666), func(path)))
