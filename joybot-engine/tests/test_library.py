@@ -813,3 +813,14 @@ def test_replacing_a_pack_does_not_delete_through_a_folder_swapped_for_a_link(li
     lib.add(BAKERY, "calm", replace=True)
     assert (outside / "Design.md").read_text() == "# orange\n"
     assert (outside / "style.css").read_text() == "body { color: orange; }\n"
+
+
+# ── stage 7, phase 14a, send back 1 (brief 131): the Library's path rule is `secretscan.plain_path` ──
+
+@pytest.mark.parametrize("path", ["COM¹.md", "site/café.md", "a$b.md", "site/lpt².txt", "a‮b.md"],
+                         ids=["com-sup1", "accent", "dollar", "lpt-sup2", "rlo"])
+def test_a_path_outside_the_one_name_rule_is_left_out(path):
+    # The path rule itself: writing these names to disk is what Windows cannot do.
+    with pytest.raises(library._LeftOut):
+        library._path(path)
+    assert library._path("site/a b(1).md") == "site/a b(1).md"

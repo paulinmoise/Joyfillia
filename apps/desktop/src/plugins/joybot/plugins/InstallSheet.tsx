@@ -234,7 +234,13 @@ export function InstallSheet({
   const address = look.cameFrom === 'link' ? `${hostShown(slash < 0 ? look.maker : look.maker.slice(0, slash)).text}${slash < 0 ? '' : look.maker.slice(slash)}` : look.maker
 
   const byLine =
-    look.cameFrom === 'link' ? words.from(address) : look.cameFrom === 'workspace' ? look.maker : words.by(look.maker)
+    look.cameFrom === 'link'
+      ? words.from(address)
+      : look.cameFrom === 'workspace'
+        ? look.maker
+        : look.cameFrom === 'store'
+          ? words.fromStore(look.maker)
+          : words.by(look.maker)
 
   return (
     <Dialog className="w-[560px] gap-5" onClose={onCancel} title={look.name}>
@@ -244,7 +250,8 @@ export function InstallSheet({
           <p className="text-body-lg break-words">{byLine}</p>
           <p className="text-small text-ink-quiet">
             {words.version(look.version)}
-            {look.commit && <span className="font-mono"> · {words.commit(look.commit)}</span>}
+            {/* A store plugin's commit is the store's fingerprint, not a commit: not shown as one. */}
+            {look.commit && look.cameFrom !== 'store' && <span className="font-mono"> · {words.commit(look.commit)}</span>}
           </p>
         </div>
       </div>

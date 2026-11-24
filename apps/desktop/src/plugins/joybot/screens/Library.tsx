@@ -4,9 +4,11 @@ import { createPortal } from 'react-dom'
 import type { Workspace } from '../brain/api'
 import { startGuided } from '../chat/GuidedSession'
 import { startSession } from '../hermes'
+import { t } from '../i18n'
 import { library as text } from '../i18n/en/library'
 import { type Added, AsksToReplace, guidedOf, type Kind, KINDS, libraryApi, type LibraryItem, sentenceOf, type Trust } from '../library/api'
 import { alsoAdds, isAdded, type KindFilter, narrow, pathsAdded, sectionsOf, usesSkills } from '../library/model'
+import { StoreShelf } from '../library/StoreShelf'
 import { useLibrary } from '../library/useLibrary'
 import { useBarSlot } from '../shell/barSlot'
 import { usePlace } from '../shell/place'
@@ -70,6 +72,8 @@ export function Library() {
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string[]>([])
   const [question, setQuestion] = useState<null | { item: LibraryItem; sentence: string }>(null)
+  // Stage 7, phase 14a (brief 131): the store is the Library's second shelf, "From other people" (JF-29).
+  const [which, setWhich] = useState<'others' | 'own'>('own')
 
   const items = shelf?.items ?? []
   const added = shelf?.added ?? []
@@ -147,7 +151,7 @@ export function Library() {
       </Controls>
 
       <div aria-label={text.chips} className="flex shrink-0 flex-wrap items-center gap-2" role="group">
-        {(['all', ...KINDS] as const).map(chip => (
+        {which === 'own' && (['all', ...KINDS] as const).map(chip => (
           <button
             aria-pressed={kind === chip}
             className={cn(
@@ -179,7 +183,20 @@ export function Library() {
               </select>
             </label>
           )}
-          {target && <span>{text.addedCount(target.name, added.length)}</span>}
+          {target && which === 'own' && <span>{text.addedCount(target.name, added.length)}</span>}
+          <span aria-label={t.store.shelves} className="flex rounded-full bg-ink/6 p-1" role="group">
+            {(['own', 'others'] as const).map(shelfName => (
+              <button
+                aria-pressed={which === shelfName}
+                className={cn('h-8 rounded-full px-4 text-body font-semibold', which === shelfName ? 'bg-white text-ink shadow-sm' : 'text-ink-soft')}
+                key={shelfName}
+                onClick={() => setWhich(shelfName)}
+                type="button"
+              >
+                {t.store[shelfName]}
+              </button>
+            ))}
+          </span>
         </span>
       </div>
 
@@ -200,7 +217,9 @@ export function Library() {
         </Glass>
       )}
 
-      {shelf === null ? (
+      {which === 'others' ? (
+        <StoreShelf query={query} target={target} />
+      ) : shelf === null ? (
         <Notice>{unreachable ? text.unreachable : text.loading}</Notice>
       ) : items.length === 0 ? (
         <Notice>{text.empty}</Notice>
