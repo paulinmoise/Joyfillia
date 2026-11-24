@@ -1,0 +1,23 @@
+{
+  "id": "my-plugin",
+  "name": "My plugin",
+  "description": "A list kept in this Workspace.",
+  "version": "1.0.0",
+  "kind": "simple",
+  "actions": [
+    {
+      "name": "list_items",
+      "says": "List the items",
+      "input": {},
+      "output": {"items": {"type": "list", "of": {"type": "text", "longest": 200}, "most": 100}},
+      "changes": false
+    },
+    {
+      "name": "add_item",
+      "says": "Add an item to the list",
+      "input": {"text": {"type": "text", "longest": 200}},
+      "output": {"count": {"type": "number"}},
+      "changes": true
+    }
+  ]
+}

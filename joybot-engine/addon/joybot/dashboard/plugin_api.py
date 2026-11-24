@@ -2626,6 +2626,19 @@ def plugins_with_calls_waiting() -> dict:
         return {"waiting": door_part.Door(store, _folder()).waiting()}
 
 
+# ── stage 6, phase 6: an Agent builds a plugin (brief 136) ──────────────────
+# `plugin_shelf.py` owns building. An Agent's `plugin_install` stages the folder and raises a card; the screen reads
+# here what each staged copy shows on the install sheet, and the Owner's Install is `/plugins/install` as for any
+# folder. Nothing here installs.
+
+
+@router.get("/plugins/asked")
+def plugins_agents_asked_to_install() -> dict:
+    """The staged copies Agents asked to install, newest first: what the sheet shows, the token, the request."""
+    with _store() as store, _refusals():
+        return {"asked": _shelf(store).asked()}
+
+
 # ── Stage 4, phase 6: the Library's shelf and adding (brief 081) ─────────────
 # `library.py` owns what an item is, adding it and which folders may be trusted; `attach.py` writes the
 # trust lists. Every add, remove and change of Members writes them again.
