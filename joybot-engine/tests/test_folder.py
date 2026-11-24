@@ -635,6 +635,44 @@ def test_reading_the_engines_settings_into_a_settings_file_is_held(data):
     assert changes("terminal", {"command": "hermes config get model > notes.txt"}, data, data) is None
 
 
+# ── the word splitter is linear (brief 085, the orchestrator's answer 2) ──
+
+
+@pytest.mark.parametrize("size", [32_000, 100_000], ids=["32kb", "100kb"])
+def test_one_long_word_is_split_in_under_two_seconds(size):
+    import time
+
+    started = time.process_time()
+    found = folder._command_words("echo " + "a" * size)
+
+    assert time.process_time() - started < 2
+    assert found == [["echo", "a" * size]]
+
+
+_SPLIT = [
+    ("echo a>b", [["echo", "a", ">b"]]),
+    ("ls 2>&1 | grep x", [["ls", "2>&1"], ["grep", "x"]]),
+    ("x>|y", [["x", ">|y"]]),
+    ("cmd >&2", [["cmd", ">&2"]]),
+    ("a  'b c'\"d\" ;e", [["a", "b cd"], ["e"]]),
+    ('cp ("a b") c', [["cp", "a b", "c"]]),
+    ("*>out", [["*>out"]]),
+    ("echo 12>x", [["echo", "12", ">x"]]),
+    ("a>>b>c", [["a", ">>b", ">c"]]),
+    ("''", [[""]]),
+    ("echo '' x", [["echo", "", "x"]]),
+    ("a|b&&c||d", [["a"], ["b"], ["c"], ["d"]]),
+    ("x 2>>&1", [["x", "2>>&1"]]),
+    ("rm -rf site\\\nnext", [["rm", "-rf", "site\\"], ["next"]]),
+    ('echo "un closed', [["echo", "un closed"]]),
+]
+
+
+@pytest.mark.parametrize("text, words", _SPLIT, ids=[f"s{n}" for n in range(len(_SPLIT))])
+def test_the_splitter_returns_what_it_always_returned(text, words):
+    assert folder._command_words(text) == words
+
+
 # ── the credits provider's entry behind the guard (stage 7, phase 12, brief 123) ───────────────────
 # Beside 7e's rule: an Agent changes the credits provider's entry, or points any setting at the credits
 # token, only with the Owner's yes. A second layer: `online.py` writes the entry back at every load.
@@ -695,3 +733,25 @@ def test_a_command_that_changes_the_entry_or_points_at_the_token_is_held(data, c
 )
 def test_reading_the_entry_or_setting_another_providers_own_key_is_not_held(data, command):
     assert changes("terminal", {"command": command}, data, data) is None, command
+
+
+def link_folder(link, target):
+    """A link to a folder: a junction on Windows, where a symbolic link needs a right most people lack."""
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        os.symlink(target, link, target_is_directory=True)
+
+
+def test_129_a_link_changed_between_two_calls_is_seen_by_the_second(data, tmp_path):
+    """Where a path leads is asked once per call (brief 129), never kept for the next: review 144, finding 4."""
+    owner = tmp_path / "owner"
+    owner.mkdir()
+    work = tmp_path / "work"
+    link_folder(work, owner)
+
+    assert changes("terminal", {"command": "cp mine.yaml config.yaml"}, work, data) is None
+    os.rmdir(work) if os.name == "nt" else os.unlink(work)
+    link_folder(work, data)
+    assert changes("terminal", {"command": "cp mine.yaml config.yaml"}, work, data) is not None
