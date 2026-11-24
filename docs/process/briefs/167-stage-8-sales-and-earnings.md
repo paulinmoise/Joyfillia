@@ -71,7 +71,13 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as written: owner module `joybot-engine/online/contract/` and `standin/` (the plan's `joyfillia-online/`, per stage 7's folder rule); files `contract/v2.md`, `contract/tests/test_contract_v2.py`, `standin/books.py`; its check. Where the plan is silent:
+
+- **The rules live in `books.py`, and the v2 tests call it directly.** The plan names `books.py` but not `server.py` or `conftest.py`, so the stand-in records sales, refunds, earnings, payouts and payout-detail codes in its own database (`books.setup`, which `server.py` already runs), and no `/v2/` route is answered yet. `v2.md` writes the calls (`/v2/...`, their fields, their errors) so the routes and an over-the-wire harness come next in one small brief that touches `server.py` and `conftest.py` (the orchestrator's call; not taken here, it would depart from the plan's files).
+- **Version 1 is not touched**: new tables only, v1's functions unchanged; v1.md, server.py, conftest.py, test_contract.py unchanged.
+- **Not invented:** the maker's share (terms for makers, Needs the Owner 6) is passed in by the caller with each sale, never a constant; payout details are only the payment company's reference for the maker (no bank number, no address). A deleted maker's held earnings: written as a known limit for phase 8.
+- **Fail closed:** every value is checked for type and shape (a bool is not a whole number, ids by one pattern, cents bounded); an unknown sale, a second refund, an unconfirmed detail change, a stale or locked code all refuse or change nothing.
+- Slices, each test-first: a sale counted once; a refund inside 30 days never paid; payout only after the period, once, only to confirmed details, debts from a later chargeback carried; payout details changed only with a code (10 minutes, one use, 5 tries, 3 an hour, one maker's code never another's); the numbers in `v2.md` read back against `books.py`.
 
 ## Report
 
