@@ -71,7 +71,15 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase is followed: owner `mail_server.py`, files `mail_server.py`, `tests/test_mail_server.py`, `VERSION`, the plan's check. Where the plan is silent:
+
+1. **The Vault has no exit for Mail.** `vault.py` hands a value out through three calls only (secret source, a command, a page field) and none fits a server that signs in to a mail host. `vault.py` is not in this brief's files, so it is not touched. `mail_server.py` asks the Vault by name for a fourth call, `Vault.for_mail(name, host)`: the saved login (site, sign-in name, password) only when `host` is the login's site or a name under it. While that call is missing, every connection is refused in plain words, with no fallback (as `cloud_pack.make` refused while `Vault.match` was missing). The call is named for its own brief. The tests stand a reader in for it (the Vault cannot run off Windows anyway).
+2. **What 10b writes** (the interface): the engine starts `python -P <data folder>/plugins/joybot/mail_server.py --entry joybot_mail_<n> --login <Vault name> --imap <host>[:port] --smtp <host>[:port] [--starttls]`. Nothing secret. The sign-in name and the From address come from the Vault login, never from an argument. The password goes only to a host under the login's site, resolved once, on the internet (`apps.py`'s rule), connected to that same address (no second lookup), over TLS with the certificate and host name checked.
+3. **The wrap.** `vault.py`'s one result hook (phase 8) is not built yet, so `mail_server.py` returns every answer that holds a stranger's words already passed through `apps.wrap`. When phase 8 lands, the hook wraps it again: a double frame, never none.
+4. **The key check** (`secretscan.check_text`) runs on the subject and body of a send or a draft, because those words leave the computer. Any finding refuses, naming the kind and never the value. What a message brings in is not filtered: it arrives wrapped.
+5. **Tools:** `search_mail`, `read_message`, `list_folders` (marked read-only); `draft_message`, `send_message` (fixed fields: to, cc, bcc, subject, body; anything else refused). Every place where text meets IMAP or SMTP syntax is a test: folder names (only a name the server listed, quoted), search words (quoted, one non-ASCII field at most, as a literal), message numbers (digits), the sign-in (quoted, no line break), addresses (a bare ASCII address only), subject (no line break), body (MIME-encoded and dot-stuffed). Reading opens folders read-only and fetches with PEEK. Sizes, counts, bytes per connection and time are capped; a referral or redirect is not followed.
+
+Order of slices: the tool list and the wire; the account and the host rule; TLS and the stand-in servers; list, search, read; send and draft; the lying server; the guard and the wrap; the password searched in everything.
 
 ## Report
 
