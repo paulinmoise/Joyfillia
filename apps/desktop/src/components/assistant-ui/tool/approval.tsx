@@ -24,6 +24,8 @@ import { triggerHaptic } from '@/lib/haptics'
 import { ChevronDown, Loader2 } from '@/lib/icons'
 import { releaseApprovalKey } from '@/lib/keybinds/approval-keys'
 import { cn } from '@/lib/utils'
+// JOYBOT: JoyBot's card marks, from one small module of the plugin with no imports (brief 140).
+import { isJoybotCard } from '@/plugins/joybot/cardMarks'
 // JOYBOT: the words on the card for a send are kept with JoyBot's own wording.
 import { t as joybot } from '@/plugins/joybot/i18n'
 import { $gateway } from '@/store/gateway'
@@ -282,13 +284,12 @@ const ApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, stack }
   const allowPermanent = request.allowPermanent !== false
   const choices = request.choices ?? (request.smartDenied ? ['once', 'deny'] : undefined)
 
-  // JOYBOT: a send outside the Company, and a change outside a Workspace's folder, get one answer
-  // each, yes or no. The engine marks such a request with one of these first lines
-  // (joybot-engine/addon/joybot/outside.py, CARD_MARK and FOLDER_MARK) and raises it through the
-  // plugin gate, whose command is always the synthetic `<tool> (...)`.
-  const joybotSend =
-    /^<[^>]+> \(/.test(request.command.trim()) &&
-    ['JoyBot: sending outside', "JoyBot: outside the Workspace's folder"].some(mark => request.description.trimStart().startsWith(mark))
+  // JOYBOT: a send outside the Company, a change outside a Workspace's folder, a plugin's action and an
+  // Agent's publish get one answer each, yes or no. The engine marks such a request with one of its
+  // first lines (joybot-engine/addon/joybot/outside.py, CARD_MARKS; the plugin's cardMarks.ts holds the
+  // same, so a new kind is added in one place on each side) and raises it through the plugin gate,
+  // whose command is always the synthetic `<tool> (...)`.
+  const joybotSend = /^<[^>]+> \(/.test(request.command.trim()) && isJoybotCard(request.description.trimStart())
 
   const allowSession = !joybotSend && (choices ? choices.includes('session') : true)
   const allowAlways = !joybotSend && (choices ? choices.includes('always') : allowPermanent)

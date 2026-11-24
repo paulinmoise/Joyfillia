@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Any
 
 from .access import target_for, writable_for
-from .outside import CARD_MARK, REQUEST_LINE, UNCHECKED, Send, _checked
+from .outside import CARD_MARK, PLUGIN_MARK, REQUEST_LINE, UNCHECKED, Send, _checked
 from .plugin_shelf import PLUGINS, Action, Manifest, Refused, Shelf, checked_id, reaches_nothing
 from .store import BrainStore, utc_now
 
@@ -1016,12 +1016,13 @@ def _judged(
 
 def card(verdict: Verdict, redact: Callable[[str], str], number: int | None = None) -> str:
     """The Owner's card for an ask: the plugin's id, the action, where it reaches and the whole input. Its first line
-    is the send card's, the only marks the app answers from its Approvals screen; its last names the request, after
-    everything the Agent wrote, so nothing in the input can pass for it."""
+    is one of the marks the app answers from its Approvals screen: the send card's when the plugin talks to a host,
+    else "a plugin's action" (brief 140); its last names the request, after everything the Agent wrote, so nothing
+    in the input can pass for it."""
     if verdict.go != ASK or verdict.stamp is None:
         raise ValueError("Only an ask has a card.")
     on_card = verdict.on_card or _checked(verdict.shown, redact)
-    lines = [CARD_MARK, visible(f"The plugin {verdict.stamp.plugin}: {verdict.action}")]
+    lines = [CARD_MARK if verdict.hosts else PLUGIN_MARK, visible(f"The plugin {verdict.stamp.plugin}: {verdict.action}")]
     lines.append(visible(f"Workspace: {verdict.workspace}"))
     if verdict.hosts:
         lines.append(visible("It talks to " + ", ".join(verdict.hosts)))

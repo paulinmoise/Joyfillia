@@ -33,6 +33,17 @@ vi.mock('./FilesPanel', () => ({
   )
 }))
 
+vi.mock('../share/ShareDialog', () => ({
+  ShareDialog: ({ workspaceId, chosen, title, subtitle, onClose }: { workspaceId: number; chosen: null | string[]; title: string; subtitle: string; onClose: () => void }) => (
+    <div role="dialog">
+      {`share ${workspaceId} ${chosen === null ? 'the whole folder' : chosen.join(',')} "${title}" "${subtitle}"`}
+      <button onClick={onClose} type="button">
+        share: close
+      </button>
+    </div>
+  )
+}))
+
 import { type Tool, ToolPanel } from './ToolPanel'
 
 const CAKES: Workspace = { id: 4, name: 'Kigali Cakes', memberIds: ['frank'], readerIds: [], memoryCount: 0, folder: 'D:\\cakes', tint: null }
@@ -93,6 +104,28 @@ describe('the tool panel', () => {
 })
 
 describe('the preview', () => {
+  // Brief 140: ShareDialog was drawn only by its own test. D3 and JF-09 open it from "Share" on the preview's bar.
+  it("opens Share to the web for the Workspace's whole folder from Share on its bar, and closes it", () => {
+    hermes.useToolTabs.mockReturnValue([page('index')])
+    show('preview')
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }))
+    expect(screen.getByRole('dialog').textContent).toContain('share 4 the whole folder "Kigali Cakes" "Kigali Cakes · the whole folder"')
+
+    fireEvent.click(screen.getByRole('button', { name: 'share: close' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('offers no Share for a conversation in no Workspace, or a Workspace with no folder', () => {
+    hermes.useToolTabs.mockReturnValue([page('index')])
+    const view = show('preview', { workspace: undefined })
+    expect(screen.queryByRole('button', { name: 'Share' })).toBeNull()
+
+    view.rerender(<ToolPanel agent={FRANK} filled={false} size="desktop" tool="preview" workspace={{ ...CAKES, folder: null }} {...handlers} />)
+    expect(screen.queryByRole('button', { name: 'Share' })).toBeNull()
+  })
+
   it('says so while there is no page, and offers no size and no picture', () => {
     show('preview')
 

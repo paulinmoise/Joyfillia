@@ -85,6 +85,8 @@ export function ShareDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<null | string>(null)
   const [notice, setNotice] = useState<null | string>(null)
+  // The add-on's sentence when it refused the links as the dialog opened (signed out, the service off).
+  const [shut, setShut] = useState<null | string>(null)
   const [copied, setCopied] = useState(false)
   const chosenRef = useRef(chosen)
 
@@ -106,8 +108,12 @@ export function ShareDialog({
         setLinks(found)
         setLink(found.links.find(one => one.workspaceId === workspaceId) ?? null)
       })
-      // Without the list the foot says nothing; a refusal comes back when the Owner presses Publish.
-      .catch(() => setLinks(null))
+      // Without the list the foot says nothing. A refusal (signed out, the service off) is said at once, and
+      // Publish stays off: nothing could be sent (brief 140). No answer at all says nothing until a press.
+      .catch((failure: unknown) => {
+        setLinks(null)
+        setShut(refusal(failure))
+      })
   }, [run, workspaceId])
 
   // One finding per press: the add-on checks again with what this check let through, and this one.
@@ -161,7 +167,7 @@ export function ShareDialog({
 
   const findings = checked?.findings ?? []
   const keyish = findings.every(finding => KEYISH.has(finding.kind))
-  const ready = Boolean(checked?.ok) && !checking && !busy
+  const ready = Boolean(checked?.ok) && !checking && !busy && !shut
 
   return (
     <Dialog className="w-[640px]" onClose={onClose} title={text.title}>
@@ -230,9 +236,9 @@ export function ShareDialog({
           )}
 
           {notice && <p className="text-small text-ink-soft">{notice}</p>}
-          {error && (
+          {(error ?? shut) && (
             <p className="text-small font-semibold text-stop-ink" role="alert">
-              {error}
+              {error ?? shut}
             </p>
           )}
         </>

@@ -22,6 +22,12 @@ CARD_BODY_MAX = 600
 CARD_MARK = "JoyBot: sending outside"
 # The first line of the card for a change outside the folder of the Workspace the work is in.
 FOLDER_MARK = "JoyBot: outside the Workspace's folder"
+# The first line of the card for a plugin's action that reaches nothing outside (`plugin_door.card`), and for an
+# Agent's publish (`publish_send`): each kind says what it is, not "sending outside" (brief 140).
+PLUGIN_MARK = "JoyBot: a plugin's action"
+PUBLISH_MARK = "JoyBot: publishing a copy"
+CARD_MARKS = (CARD_MARK, FOLDER_MARK, PLUGIN_MARK, PUBLISH_MARK)
+"""Every first line the app answers a card by (`apps/desktop/src/plugins/joybot/cardMarks.ts` holds the same four)."""
 UNCHECKED = "[could not be checked for secrets]"
 UNREADABLE = "This call could not be read, so it is treated as sending something outside."
 
@@ -731,7 +737,7 @@ def _publish_body(args: Mapping) -> tuple[str, bool]:
     """The card's body for a publish, and whether every file in it is shown. The list is cut here, by whole
     names, so the card's own cut (CARD_BODY_MAX) never falls inside it."""
     workspace = _plain_text(args.get("workspace")) or "its Workspace"
-    link = _plain_text(args.get("link"))
+    link = _plain_text(publish_link(args))
     files = args.get("files")
     if files is None:  # an Agent names files one by one: refused at the tool (`publish.py`)
         what, whole = f"the whole folder of {workspace}.", False
@@ -754,6 +760,17 @@ def _publish_body(args: Mapping) -> tuple[str, bool]:
     first = f"Updates the published link {link} with {what}" if link else f"A copy of {what}"
     body = first + "\n" + PUBLISH_CHECKED
     return body, whole and len(body) <= CARD_BODY_MAX
+
+
+def publish_link(args: Mapping) -> object:
+    """The link an Agent's `publish_copy` updates, as the card and `publish.py` both read it, or None for a new
+    copy. A link that holds nothing but spaces and quotes (`""`, as a model writes an empty choice) names no link:
+    the card then says "A copy of", and a new copy is published. Anything else is handed on as given, and
+    `publish.py` refuses what is not one of this Workspace's links."""
+    link = args.get("link")
+    if isinstance(link, str) and not link.strip().strip("\"'").strip():
+        return None
+    return link
 
 
 def publish_shown_whole(args: object) -> bool:
@@ -870,7 +887,12 @@ def card_text(send: Send, redact: Callable[[str], str], request_number: int | No
             lines.append(_cut(_checked(send.command.strip(), redact), CARD_BODY_MAX))
     if request_number is not None:
         lines.append(f"{REQUEST_LINE}{request_number}")
-    return (FOLDER_MARK if send.kind == "folder" else CARD_MARK) + "\n" + "\n".join(lines)
+    return card_mark(send) + "\n" + "\n".join(lines)
+
+
+def card_mark(send: Send) -> str:
+    """The card's first line, by the kind of request: one of `CARD_MARKS`."""
+    return {"folder": FOLDER_MARK, "publish": PUBLISH_MARK}.get(send.kind, CARD_MARK)
 
 
 HISTORY_HEADLINE = "Something appeared in this folder's hidden history that would make git run a program"
