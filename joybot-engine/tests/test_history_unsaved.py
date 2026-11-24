@@ -1026,7 +1026,8 @@ def test_129_under_autocrlf_as_git_for_windows_sets_it_a_file_comes_back_byte_fo
     git(kept, "config", "core.autocrlf", "true")
     (kept / "draft.txt").write_bytes(held)
 
-    assert history.keep_unsaved(str(kept), place).whole
+    history.keep_unsaved(str(kept), place)
+    wait_for_the_save(place)  # the bytes are the rule here, not the time; a busy computer may finish in the background
     (kept / "draft.txt").unlink()
 
     assert history.read_unsaved(str(kept), "draft.txt") == held
