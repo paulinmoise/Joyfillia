@@ -17,6 +17,7 @@ from typing import Any
 from uuid import uuid4
 
 from . import actions
+from . import apps
 from .attach import ADDON_NAME, brain_root
 from .books import Books, credits_middleware
 from . import folder as folder_rules
@@ -1171,6 +1172,7 @@ def session_call_done(tool_name: str, args: dict[str, Any], call_id: str, result
 
 RULES: tuple[actions.Rule, ...] = (
     actions.check,  # spending, deleting, installing (stage 5, phase 3)
+    apps.check,  # what an Agent may do in each connected app (stage 5, phase 4)
 )
 """The rule checks run before every tool call, in this order, one line each. A check is given the
 call (`actions.Call`) and answers None, a card to raise (`actions.Ask`) or words that refuse the call
