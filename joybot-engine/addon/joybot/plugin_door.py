@@ -1077,6 +1077,13 @@ def visible(text: str) -> str:
     return "".join(out)
 
 
+def shows_as_is(text: str) -> bool:
+    """Whether every character of `text` is seen as it is (`visible` changes nothing): no character of `_UNSEEN` or
+    `_UNSEEN_CODES`, no combining mark on nothing, no new line. The one list of what the Owner cannot see; a rule that
+    refuses such text (a Loop's fields, `loops.py`) asks this."""
+    return visible(text) == text
+
+
 def _shown(value: Any) -> str:
     """An Agent's input as the Owner reads it on a card: compact JSON on one line, nothing hidden in it."""
     return visible(json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")))

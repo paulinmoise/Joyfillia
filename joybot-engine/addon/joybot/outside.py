@@ -772,7 +772,15 @@ def _publish_body(args: Mapping) -> tuple[str, bool]:
             what = head + ", ".join(shown) + ("." if whole else f" …and {count - len(shown)} more files.")
     first = f"Updates the published link {link} with {what}" if link else f"A copy of {what}"
     body = first + "\n" + PUBLISH_CHECKED
-    return body, whole and len(body) <= CARD_BODY_MAX
+    return body, whole and fits_on_card(body)
+
+
+def fits_on_card(text: str, redact: Callable[[str], str] | None = None) -> bool:
+    """Whether `text` is shown whole as a card's body: the card cuts its body at `CARD_BODY_MAX`, after hiding secrets
+    (`_checked`). A card that would not show whole cannot be approved (ruling of 24 November 2026, briefs 111 and
+    119): publish and an Agent's Loop ask this one helper. Text whose secrets cannot be hidden is not shown at all."""
+    shown = text.strip() if redact is None else _checked(text.strip(), redact)
+    return shown != UNCHECKED and len(shown) <= CARD_BODY_MAX
 
 
 def publish_link(args: Mapping) -> object:
