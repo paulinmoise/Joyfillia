@@ -13,9 +13,13 @@ import { IconChevronDown, IconMore } from '../ui/components/icons'
 import { MASCOT_NAMES } from '../ui/mascots/names'
 
 import { type Choice, CHOICES, openPlugin, type Plugin, pluginsApi, pluginsPaused, type Reach, why } from './api'
+import { InstallSheet, type ShownToInstall } from './InstallSheet'
+import type { Look } from './sheetApi'
 import { usePlugins } from './usePlugins'
 
 const words = text.shelf
+const linkWords = text.link
+const SHOWN_COMMIT = 12
 const SHOWN_HOSTS = 2
 
 /** Where a plugin may talk to: its hosts, its account's and its checkout's. Files the Owner picks are not a place. */
@@ -48,6 +52,13 @@ export function Shelf() {
   const [busy, setBusy] = useState(false)
   const [removing, setRemoving] = useState<null | Plugin>(null)
   const paused = pluginsPaused()
+  // Stage 6, phase 7 (brief 137): the field of "Install from a link", and the sheet of what a look staged.
+  const [linking, setLinking] = useState(false)
+  const [address, setAddress] = useState('')
+  const [folder, setFolder] = useState('')
+  const [sheet, setSheet] = useState<null | { look: Look | null }>(null)
+  const [installing, setInstalling] = useState(false)
+  const [sheetError, setSheetError] = useState<string | undefined>(undefined)
 
   /** Runs one change, then reads the page again. What the add-on said is shown as it is. */
   const change = async (work: () => Promise<null | string>) => {
@@ -95,10 +106,112 @@ export function Shelf() {
     })
   }
 
+  /** Shows the sheet of a staged copy (null: what the add-on said could not be read whole, so no Install). */
+  const showSheet = (look: Look | null) => {
+    setSheetError(undefined)
+    setSheet({ look })
+  }
+
+  const lookAtLink = () => {
+    if (!address.trim()) {
+      return
+    }
+
+    void change(async () => {
+      showSheet(await pluginsApi.lookAtLink(address.trim(), folder.trim()))
+
+      return null
+    })
+  }
+
+  const lookForUpdate = (plugin: Plugin) =>
+    void change(async () => {
+      const found = await pluginsApi.lookForUpdate(plugin.id)
+
+      if (found.upToDate) {
+        return linkWords.upToDate(plugin.name, found.commit.slice(0, SHOWN_COMMIT))
+      }
+
+      showSheet(found.look)
+
+      return null
+    })
+
+  /** The Owner's yes on the sheet: installs the copy it showed. A refusal stays on the sheet. */
+  const install = async (shown: ShownToInstall) => {
+    if (installing) {
+      return
+    }
+
+    setInstalling(true)
+    setSheetError(undefined)
+
+    try {
+      const done = await pluginsApi.install(shown.staged, shown.seen)
+      setSheet(null)
+      setLinking(false)
+      setAddress('')
+      setFolder('')
+      setSaid(linkWords.installed(done.plugin.name))
+    } catch (error) {
+      setSheetError(why(error) ?? words.failed)
+    } finally {
+      setInstalling(false)
+      refresh()
+    }
+  }
+
   const plugins = shelf?.plugins ?? []
 
   return (
     <div className="canvas-paper @container flex h-full min-h-0 flex-col gap-3.5 overflow-auto p-3 pl-1.5 text-ink">
+      <div className="flex shrink-0 justify-end">
+        <Button aria-expanded={linking} onClick={() => setLinking(now => !now)} size="md" variant="outline">
+          {linkWords.open}
+        </Button>
+      </div>
+      {linking && (
+        <form
+          className="shrink-0"
+          onSubmit={event => {
+            event.preventDefault()
+            lookAtLink()
+          }}
+        >
+          <Glass className="flex flex-wrap items-center gap-2 p-3" level="group">
+            <input
+              aria-label={linkWords.address}
+              autoComplete="off"
+              autoFocus
+              className="glass-field h-10 min-w-[260px] flex-[3] rounded-field px-3.5 text-body font-semibold outline-none placeholder:font-normal placeholder:text-placeholder focus-visible:border-ink"
+              disabled={busy}
+              onChange={event => setAddress(event.target.value)}
+              placeholder={linkWords.addressHint}
+              spellCheck={false}
+              type="text"
+              value={address}
+            />
+            <input
+              aria-label={linkWords.folder}
+              autoComplete="off"
+              className="glass-field h-10 min-w-[140px] flex-1 rounded-field px-3.5 text-body font-semibold outline-none placeholder:font-normal placeholder:text-placeholder focus-visible:border-ink"
+              disabled={busy}
+              onChange={event => setFolder(event.target.value)}
+              placeholder={linkWords.folderHint}
+              spellCheck={false}
+              type="text"
+              value={folder}
+            />
+            <Button disabled={busy || !address.trim()} size="md" type="submit">
+              {busy ? linkWords.looking : linkWords.look}
+            </Button>
+            <Button disabled={busy} onClick={() => setLinking(false)} size="md" variant="outline">
+              {linkWords.cancel}
+            </Button>
+          </Glass>
+        </form>
+      )}
+      {sheet && <InstallSheet busy={installing} error={sheetError} look={sheet.look} onCancel={() => setSheet(null)} onInstall={shown => void install(shown)} />}
       {paused && <Notice>{words.paused}</Notice>}
       {unreachable && shelf !== null && <Notice>{words.stale}</Notice>}
       {shelf !== null && shelf.unreadable > 0 && <Notice>{words.unreadable(shelf.unreadable)}</Notice>}
@@ -137,6 +250,7 @@ export function Shelf() {
               onAsk={() => setRemoving(plugin)}
               onChoice={(action, choice) => void change(async () => (await pluginsApi.setChoice(plugin.id, action, choice), null))}
               onCopy={() => copy(plugin)}
+              onUpdate={plugin.cameFrom === 'link' ? () => lookForUpdate(plugin) : undefined}
               paused={paused}
               plugin={plugin}
               question={
@@ -180,7 +294,8 @@ function Row({
   question,
   onAsk,
   onChoice,
-  onCopy
+  onCopy,
+  onUpdate
 }: {
   plugin: Plugin
   index: number
@@ -192,6 +307,8 @@ function Row({
   onAsk: () => void
   onChoice: (action: string, choice: Choice) => void
   onCopy: () => void
+  /** "Look for an update": only for a plugin installed from a link. */
+  onUpdate?: () => void
 }) {
   const [unfolded, setUnfolded] = useState(false)
   const [menu, setMenu] = useState(false)
@@ -235,6 +352,20 @@ function Row({
             </button>
             {menu && (
               <div className="absolute top-11 right-0 z-10 flex min-w-[160px] flex-col rounded-group border border-white bg-white p-1 shadow-md" role="menu">
+                {onUpdate && (
+                  <button
+                    className="rounded-field px-3 py-2 text-left text-body font-semibold hover:bg-ink/6 disabled:opacity-40"
+                    disabled={busy}
+                    onClick={() => {
+                      setMenu(false)
+                      onUpdate()
+                    }}
+                    role="menuitem"
+                    type="button"
+                  >
+                    {linkWords.update}
+                  </button>
+                )}
                 <button
                   className="rounded-field px-3 py-2 text-left text-body font-semibold hover:bg-ink/6 disabled:opacity-40"
                   disabled={busy}

@@ -56,9 +56,22 @@ export const shell = {
       note: (agent: string) => `What ${agent} is building, live`,
       none: 'Nothing to preview yet. A page shows here when an Agent makes one.',
       pages: 'Pages to preview',
+      // Stage 6, phase 10: the preview board.
+      views: 'How to show the pages',
+      view: { one: 'One page', board: 'Board' },
+      board: 'Every open page, side by side',
+      alone: (page: string) => `Show ${page} as one page`,
       picture: 'Send a picture',
       sent: 'The picture is in the message box.',
       failed: 'The picture could not be taken.',
+      // Stage 6, phase 11: comments on a page.
+      comment: 'Comment',
+      commentStrip: 'Comments on this page',
+      comments: (count: number) => (count === 1 ? '1 comment' : `${count} comments`),
+      sendTo: (agent: string) => `Send to ${agent}`,
+      clear: 'Clear',
+      commentsPut: 'The comments are in the message box. Read them, then press Send.',
+      commentsRefused: 'The comments could not be read, so nothing was put in the message box.',
       share: 'Share',
       shareWhat: (workspace: string) => `${workspace} · the whole folder`
     },
