@@ -68,7 +68,14 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+Written where the plan is silent or the code does not match it (24 November 2026).
+
+1. **The door (a file beyond the plan's list).** The switch needs a door over 6a's `read_light_mode` / `write_light_mode`; 6a's verified report gives that door to 6b. `GET /light` and `PUT /light` (`{"on": true|false|null}`, anything else 422), in one block under a phase 6b comment in `dashboard/plugin_api.py`, with `joybot-engine/tests/test_light_api.py` and `VERSION` one above `origin/main`. `attach.py` stays the owner; the door only reads and passes on.
+2. **The switch** in `settings/Light.tsx` (the plugin's `settings/`), mounted with one line in `screens/Settings.tsx`. Three states: on, off, and back to the computer's memory.
+3. **The card on Home** (`screens/Home.tsx`): shown when light mode is on because of the memory (no choice made) and the memory was read (above 0, below 9 GB); closed once, remembered on this computer (`localStorage`, as `shell/place.ts` does).
+4. **Not built now, and why (asked, not departed from):**
+   - *A third Agent's turn waits.* No file of 6b can hold a turn. Home's box speaks only to the Chief of Staff; other turns start in the engine's own message box, Rooms and Loops. The only real hold is the add-on's `pre_llm_call` (`guard.py`, beside the Budget pause), or the plugin's sends in `hermes.tsx`; both are outside 6b's files. A line saying an Agent waits while it is in fact working would be false, so none is shown.
+   - *The preview's page put to sleep.* JoyBot's panel already unmounts its `PreviewTab` when another tool is shown. The engine's own preview pane stays mounted under `display: none` (`ui/shell.css:85`), so its page may keep running; only the real app can tell, and putting it to sleep needs the SDK (`src/sdk/index.ts`, engine's app) or the preview store, outside 6b's files.
 
 ## Report
 
