@@ -66,7 +66,13 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+Owner module, file and check as the plan says. Only where the plan is silent:
+
+- **Three steps, one script.** `claim --folder D` (D missing or empty: makes it and writes the marker `.joyfillia-measure-hundred.json`, which names D's resolved path), `register --folder D [--agents N]` (hires, measures, prints the table and the steps by hand), `clean --folder D` (deletes the recorded ids). Between claim and register the orchestrator installs the add-on into D and starts the app on it once; between register and clean he measures in the window and runs proofs 1 to 6. `register` and `clean` refuse a folder whose marker is missing, unreadable, not a file, or names another path (a copied folder). The platform's default data folder is refused at every step. `--folder` is required; the environment is never read for it, and the script sets `HERMES_HOME` to D for itself before it imports the engine.
+- **The doors.** In process, the same code the hire flow reaches (`hire.ts` order): `/staff/soul`, the engine's `profiles.create` (same parameters as `hermes.tsx`), `profiles.configure` (record, unfinished), `/agents/attach`, `profiles.configure` (finished). Through `tui_gateway.server.dispatch` and the installed add-on's `plugin_api` functions. Left out, said in the code: the key step (it reads keys; a folder made for this has no Agent mail key to drop), the Workspace step (hired with no Workspace, as the dialog allows; there is no door to delete a Workspace), and thinking/hello (a model call per Agent). Deletion: the engine's `delete_profile`, the code behind the app's delete door, only for ids matching `measure-NNN`, recorded in the marker before each create, and whose folder is inside `D/profiles`.
+- **Clean-up after a failure.** Any exception or Ctrl+C during register deletes what was recorded, then the error stands (exit 1). An id that already exists stops the run and is never recorded. Exit 2 is a refusal.
+- **Measured by the script:** time per hire (median, slowest, first and last ten), the reads Home and the staff list make (`profiles.list`, `/staff`, `/summary`) with 100 registered, the Agents' folders on disk. **By hand**, printed as steps: the app's start to Home drawn (< 5 s), opening an Agent (< 2 s), the staff list, memory in use, proofs 1 to 6.
+- **Tests** (`test_measure_hundred.py`): the refusals with fake doors; the clean-up after a failure and after Ctrl+C; clean leaves what it did not make; one end-to-end run with the real engine at 2 Agents in a temporary folder, with a canary in its `.env` that must not appear in the output.
 
 ## Report
 
