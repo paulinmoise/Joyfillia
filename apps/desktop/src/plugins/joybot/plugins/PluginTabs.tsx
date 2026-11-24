@@ -23,6 +23,7 @@ import {
   watchPluginsOpen
 } from './api'
 import { Box } from './Box'
+import { PayTheMaker } from './PayTheMaker'
 import { PluginsIcon } from './PluginsIcon'
 import { usePlugins } from './usePlugins'
 
@@ -116,6 +117,8 @@ export function PluginTabs({ workspace }: { workspace?: number }) {
           ))}
         </div>
       )}
+      {/* Stage 6, phase 8a: "Pay the maker", for the plugin in sight only. */}
+      {open.paused === false && <PayTheMaker shown={open.shown} workspace={workspace} />}
     </>
   )
 }

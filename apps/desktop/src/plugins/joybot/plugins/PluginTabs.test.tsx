@@ -189,6 +189,32 @@ describe('the tabs', () => {
   })
 })
 
+describe('Pay the maker beside the tabs (phase 8a)', () => {
+  it('shows a paid plugin\'s ask for the tab in sight, and answers another\'s "not now"', async () => {
+    const PAID = plugin({ id: 'lemon-press', name: 'Lemon press', kind: 'paid', maker: 'lemons.example.com/ada', cameFrom: 'link' })
+    await listed([NOTEPAD, PAID])
+    act(() => {
+      openPlugin('notepad')
+      openPlugin('lemon-press')
+    })
+    const answered: string[] = []
+    const ask = (n: number, id: string) => ({ ask: n, plugin: id, workspace: 3, name: id, maker: 'lemons.example.com/ada', came_from: 'link', host: 'pay.example.com' })
+    brain.call.mockImplementation(async (path: string) => {
+      if (path === '/plugins/checkouts') {
+        return { checkouts: [ask(1, 'notepad'), ask(2, 'lemon-press')] }
+      }
+
+      answered.push(path)
+
+      return {}
+    })
+    render(<PluginTabs workspace={3} />)
+
+    expect((await screen.findByRole('dialog')).textContent).toContain('Pay lemons.example.com/ada?')
+    expect(answered).toEqual(['/plugins/checkouts/1'])
+  })
+})
+
 describe('the Plugins button and its menu', () => {
   const tools = (shown: 'plugin' | 'preview' | null = null) => ({ shown, onShow: vi.fn() })
 

@@ -97,3 +97,14 @@ export const pluginBuilds = {
   draftRunning: (id: string) => `A draft of ${id} is being checked`,
   draftStop: (id: string) => `Stop the draft of ${id}`
 } as const
+
+// Stage 6, phase 8a (brief 162): "Pay the maker", when a paid plugin in sight asks to be paid. The maker is the one
+// the shelf kept, never the plugin's claim; the host is its installed checkout's.
+export const payTheMaker = {
+  title: (maker: string) => `Pay ${maker}?`,
+  titleMadeHere: (name: string) => `Pay for ${name}?`,
+  line: (host: string) => `This opens ${host} in your browser. Joyfillia does not see or take the payment.`,
+  open: 'Open the checkout',
+  notNow: 'Not now',
+  failed: 'The checkout could not be opened. Nothing was paid.'
+} as const
