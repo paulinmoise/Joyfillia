@@ -2457,6 +2457,56 @@ def links_list() -> dict:
         return publish.links(publish.account_for(store), store=store)
 
 
+# ── Stage 7, phase 11: live links (brief 135) ────────────────────────────────
+# `live.py` owns the rule: a visitor reaches only the one program on the one loopback port the Owner was
+# shown. The target door names that program (and suggests a password); start opens the link only when the
+# program on the port is still the one named; stop marks it stopped here first, then at the service. The
+# ticket is never answered. A refusal is a 422 with the add-on's own sentence.
+
+
+@contextmanager
+def _live_links() -> Iterator[tuple[Any, Any]]:
+    """The store and `live.py`, for one call; a `Problem` becomes a 422 with its sentence."""
+    online = _part("online")
+    with _store() as store, _refusals():
+        try:
+            yield store, _part("live")
+        except online.Problem as refused:
+            raise HTTPException(status_code=422, detail=str(refused)) from None
+
+
+@router.get("/online/live/target")
+def live_target(port: int) -> dict:
+    """The program a live link on this port would show (`address`, `port`, `program`), and a password made up for the Owner."""
+    with _live_links() as (_store_open, live):
+        return {**live.target(port).as_dict(), "password": live.suggest_password()}
+
+
+@router.post("/online/live/start")
+def live_start(payload: Any = Body(...)) -> dict:
+    """Open a live link to the program named, on its port, for 1, 2, 4 or 8 hours, with the password."""
+    fields = _links_payload(payload, ("port", "program", "hours", "password"), ("title",))
+    with _live_links() as (store, live):
+        return {"live": live.start(live.account_for(store), _part("online").Client(), port=fields["port"],
+                                   program=fields["program"], hours=fields["hours"], password=fields["password"],
+                                   title=fields.get("title"))}
+
+
+@router.post("/online/live/{link_id}/stop")
+def live_stop(link_id: str) -> dict:
+    """Stop now: nothing more is passed on, then the link is closed at the service."""
+    with _live_links() as (store, live):
+        live.stop(live.account_for(store), link_id)
+        return {"done": True}
+
+
+@router.get("/online/live")
+def live_list() -> dict:
+    """The live links running from this computer's engine: link, password, port, program, end."""
+    with _live_links() as (_store_open, live):
+        return {"live": live.running()}
+
+
 # ── Stage 7, phase 12: credits, on the app's side (brief 123) ────────────────
 # `online.credits_state` owns what is shown; the price of a call on credits is `books.py`'s. This door
 # takes nothing and never answers with a token: the prices, and signed in, the balance; "Not available

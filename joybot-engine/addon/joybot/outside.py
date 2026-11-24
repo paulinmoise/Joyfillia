@@ -673,6 +673,8 @@ def _classify(tool_name: object, args: object) -> Send | None:
         return Send(kind="email", to=everyone, subject=_field(readable, ("subject",)), body=body, command=shown)
     if tool_name == PUBLISH_TOOL_NAME:
         return publish_send(readable, shown)
+    if tool_name == LIVE_TOOL_NAME:
+        return live_send(readable, shown)
     if tool_name == "cronjob_manage":
         deliver = readable.get("deliver")
         if not isinstance(deliver, str) or deliver.strip().lower() in _INSIDE_DELIVERY:
@@ -781,10 +783,71 @@ def publish_send(args: Mapping, command: str) -> Send:
                 command=command, headline=headline)
 
 
+# ── stage 7, phase 11: an Agent's live link (brief 135) ──────────────────────
+# `live.py` owns the tool and the relay; this file owns that it is a send and what its card names: the
+# port, the program listening on it and the hours. A card that cannot name all three says it cannot be
+# approved, and `live.py` opens nothing for it.
+
+LIVE_TOOL_NAME = "show_live"
+LIVE_TO = "people with the link and its password"
+LIVE_HOURS = (1, 2, 4, 8)
+LIVE_NOT_WHOLE = ("Show it live: this request does not name a port, the program on it and the hours plainly, so it"
+                  " cannot be approved here. Nothing will be opened.")
+LIVE_NOT_WHOLE_REFUSED = ("The Approval card could not name the port, the program on it and the hours, so nothing was"
+                          " opened. Name all three plainly, or ask the Owner to show it live from the Share dialog.")
+LIVE_TITLE_NOT_SHOWN = ("The Approval card could not show this title as it would be sent, so nothing was opened."
+                        " Choose a plainer title.")
+LIVE_CHECKED = ("Only that program on that port is reached, never Joyfillia's own. At the yes Joyfillia checks it is"
+                " still the program on that port; if not, nothing is opened.")
+_LIVE_PROGRAM = re.compile(r"[A-Za-z0-9._ +()-]{1,64}")
+
+
+def live_title(value: object) -> str:
+    """The title as the card shows it and as it is sent: one line, single spaces."""
+    return _one_line(value) if isinstance(value, str) else ""
+
+
+def live_card_subject(title: object, redact: Callable[[str], str]) -> str:
+    """The title exactly as the card shows it, after the secrets are hidden."""
+    return _checked(live_title(title), redact)
+
+
+def _live_parts(args: Mapping) -> tuple[int, str, int] | None:
+    """The port, the program and the hours, when each can be read plainly; else None."""
+    port, program, hours = args.get("port"), args.get("program"), args.get("hours")
+    if type(port) is not int or not 1 <= port <= 65535 or type(hours) is not int or hours not in LIVE_HOURS:
+        return None
+    if not isinstance(program, str) or not _LIVE_PROGRAM.fullmatch(program.strip()):
+        return None
+    return port, program.strip(), hours
+
+
+def live_shown_whole(args: object) -> bool:
+    """Whether the card for this `show_live` call names the port, the program and the hours. When not,
+    the Owner's yes on it is not enough: `live.py` refuses."""
+    try:
+        return isinstance(args, Mapping) and _live_parts(args) is not None
+    except Exception:
+        return False
+
+
+def live_send(args: Mapping, command: str) -> Send:
+    """What an Agent's `show_live` call opens, in the Owner's words: the port and the program the visitor
+    reaches, and for how long. Whatever cannot be read makes the card say it cannot be approved."""
+    parts = _live_parts(args)
+    if parts is None:
+        return Send(kind="live", to=LIVE_TO, subject=live_title(args.get("title")), body="",
+                    command=command, headline=LIVE_NOT_WHOLE)
+    port, program, hours = parts
+    body = (f"Shows localhost:{port}, run by {program}, for {hours} {'hour' if hours == 1 else 'hours'}, while"
+            f" Joyfillia is open.\n{LIVE_CHECKED}")
+    return Send(kind="live", to=LIVE_TO, subject=live_title(args.get("title")), body=body, command=command)
+
+
 # ── what the Owner is shown ──────────────────────────────────────────────────
 
 _KINDS = {"email": "Email", "message": "Message", "web": "Web request", "handoff": "Hand-off",
-          "publish": "Publish a copy"}
+          "publish": "Publish a copy", "live": "Show it live"}
 
 
 def rule_key(tool_call_id: str) -> str:
@@ -802,7 +865,7 @@ def _cut(text: str, most: int) -> str:
 
 def _where(send: Send) -> str:
     to = _one_line(send.to)
-    if send.kind == "publish" and send.headline.strip():
+    if send.kind in ("publish", "live") and send.headline.strip():
         return _one_line(send.headline)
     if send.kind == "folder":
         if send.headline.strip():
