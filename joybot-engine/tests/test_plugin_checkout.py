@@ -127,6 +127,17 @@ def test_checkout_without_reach_checkout_is_refused(door, bakery):
     assert door.checkouts() == []
 
 
+def test_a_plugin_not_of_the_paid_kind_cannot_ask_even_with_a_checkout_kept(door, store, bakery):
+    """The shelf allows reach.checkout only for the paid kind. A kept manifest someone changed to give a simple plugin a
+    good address is refused by the door's own line, not only by the shelf's rule of the address."""
+    row = json.loads(store.read("SELECT manifest FROM plugins WHERE id = 'pickles'")[0][0])
+    row["reach"]["checkout"] = CHECKOUT
+    store.write(lambda db: db.execute("UPDATE plugins SET manifest = ? WHERE id = 'pickles'", (json.dumps(row),)))
+    with pytest.raises(Refused, match="declared no checkout"):
+        ask(door, "pickles", bakery)
+    assert door.checkouts() == []
+
+
 def test_a_draft_cannot_ask_to_be_paid(door, bakery):
     with pytest.raises(Refused, match="draft"):
         ask(door, "jam-jar", bakery, draft=True)
@@ -157,6 +168,19 @@ def test_while_plugins_are_paused_no_plugin_asks(door, bakery):
     assert door.checkouts() == []
 
 
+def test_a_paused_plugin_s_ask_is_not_listed_and_cannot_be_answered(door, bakery):
+    """Send back 1 (review 163, finding 4)."""
+    ask(door, "jam-jar", bakery)
+    one = door.checkouts()[0]["ask"]
+    door.set_paused(True)
+    assert door.checkouts() == []
+    for open_it in (True, False):
+        with pytest.raises(Refused, match="paused"):
+            door.answer_checkout(one, open_it=open_it)
+    door.set_paused(False)
+    assert door.answer_checkout(one, open_it=True) == CHECKOUT
+
+
 def test_one_ask_at_a_time_for_a_plugin_in_a_workspace(door, bakery, dairy):
     ask(door, "jam-jar", bakery)
     with pytest.raises(Refused, match="already"):
@@ -165,11 +189,19 @@ def test_one_ask_at_a_time_for_a_plugin_in_a_workspace(door, bakery, dairy):
     assert sorted(row["workspace"] for row in door.checkouts()) == sorted([bakery, dairy])
 
 
-def test_an_ask_nobody_answers_goes_after_a_minute(door, bakery, clock):
+def test_an_ask_nobody_answers_goes_after_a_minute_and_counts_for_the_wait(door, bakery, clock):
+    """Send back 1 (review 163, finding 2): an ask that ran out is not renewed at once, or a box out of sight could
+    keep one standing until the Owner next opens the tab."""
     ask(door, "jam-jar", bakery)
     clock.at += door_part.CHECKOUT_KEPT_S
     assert door.checkouts() == []
-    ask(door, "jam-jar", bakery)  # and the plugin may ask again
+    with pytest.raises(Refused, match="a moment ago"):
+        ask(door, "jam-jar", bakery)
+    clock.at += door_part.ASK_AGAIN_AFTER_S - 1
+    with pytest.raises(Refused, match="a moment ago"):
+        ask(door, "jam-jar", bakery)
+    clock.at += 1
+    ask(door, "jam-jar", bakery)
     assert len(door.checkouts()) == 1
 
 
@@ -197,6 +229,53 @@ def test_the_plugin_cannot_tell_a_yes_from_not_now(door, bakery, dairy):
             ask(door, "jam-jar", workspace)
         said.append(str(refused.value))
     assert said[0] == said[1]
+
+
+# ── the names the dialog may show (send back 1, review 163, finding 3) ─────
+
+
+def kept_names(store, plugin: str = "jam-jar", **changes) -> None:
+    row = json.loads(store.read("SELECT manifest FROM plugins WHERE id = ?", (plugin,))[0][0])
+    row.update(changes)
+    store.write(lambda db: db.execute("UPDATE plugins SET manifest = ? WHERE id = ?", (json.dumps(row), plugin)))
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "x" * (door_part.MOST_SHOWN_NAME + 1),
+        "Jam\u3164jar",
+        "Jam\u115fjar",
+        "Jam\u2800jar",
+        "Jam\u00a0jar",
+        "Jam\u202ejar",
+        "Jam\u200bjar",
+        'Say "pay" now',
+        "Jam \u201cjar\u201d",
+        " Jam",
+        "Jam\njar",
+        "",
+        "\u0301Jam",
+    ],
+    ids=["long", "hangul-filler", "choseong-filler", "braille-blank", "nbsp", "bidi", "zero-width", "quote", "curly", "lead-space", "newline", "empty", "lone-mark"],
+)
+def test_a_name_the_owner_cannot_read_whole_is_handed_over_as_nothing(door, store, bakery, name):
+    kept_names(store, name=name)
+    ask(door, "jam-jar", bakery)
+    assert door.checkouts()[0]["name"] is None
+
+
+def test_a_plain_name_and_maker_are_handed_over_whole(door, store, bakery):
+    kept_names(store, name="Café Crème, n°2 (big)")
+    ask(door, "jam-jar", bakery)
+    shown = door.checkouts()[0]
+    assert (shown["name"], shown["maker"]) == ("Café Crème, n°2 (big)", "Made in Bakery")
+
+
+def test_a_maker_the_owner_cannot_read_whole_is_handed_over_as_nothing(door, store, bakery):
+    store.write(lambda db: db.execute("UPDATE workspaces SET name = ? WHERE name = 'Bakery'", ("Bake\u3164ry",)))
+    ask(door, "jam-jar", bakery)
+    assert door.checkouts()[0]["maker"] is None
 
 
 # ── the Owner's answer ──────────────────────────────────────────────────────

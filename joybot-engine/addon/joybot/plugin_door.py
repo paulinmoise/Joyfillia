@@ -132,6 +132,24 @@ ASK_AGAIN_AFTER_S = 60.0
 it cannot nag, and it cannot tell the two answers apart."""
 ASKED_LATELY = "Joyfillia asked the Owner a moment ago. Ask again in a minute, on the Owner's press."
 _CHECKOUT_ROWS_KEPT_S = 600.0
+MOST_SHOWN_NAME = 60
+"""The longest name of a plugin or of its maker the dialog shows. A longer one is "this plugin" (or "its maker")."""
+_QUOTES = frozenset('"\u201c\u201d\u201e\u201f\u00ab\u00bb')
+
+
+def shown_name(value: Any) -> str | None:
+    """A plugin's name, or its maker, as "Pay the maker" may show it in quote marks: whole, or not at all (None, which
+    the screen says as "this plugin" or "its maker"). Shown only when it is 1 to MOST_SHOWN_NAME characters, every one
+    of them seen (`visible` changes nothing: no control, format, filler, blank or stray mark), its only space the
+    plain one, never at an end, and no quote mark to close the quotes. The rule of brief 151's `_word` (a word is named
+    only when it is plain and short; otherwise its kind stands for it), for a name, which may hold spaces."""
+    if not isinstance(value, str) or not 1 <= len(value) <= MOST_SHOWN_NAME or value != value.strip(" "):
+        return None
+    if visible(value) != value:
+        return None
+    if any(c != " " and (c.isspace() or unicodedata.category(c) == "Zs") or c in _QUOTES for c in value):
+        return None
+    return value
 
 
 class NoAnswer(Exception):
@@ -795,9 +813,10 @@ class Door:
             ).fetchone():
                 raise Refused("Joyfillia is already asking the Owner to pay for this plugin.")
             if db.execute(
-                "SELECT 1 FROM plugin_checkouts WHERE plugin_id = ? AND workspace_id = ? AND state != 'asked'"
-                " AND answered_at > ?",
-                (me.plugin, me.workspace, now - ASK_AGAIN_AFTER_S),
+                "SELECT 1 FROM plugin_checkouts WHERE plugin_id = ? AND workspace_id = ? AND ("
+                " (state != 'asked' AND answered_at > ?) OR (state = 'asked' AND asked_at > ?))",
+                # An ask that ran out unanswered counts as answered when it ran out (review 163, finding 2).
+                (me.plugin, me.workspace, now - ASK_AGAIN_AFTER_S, now - CHECKOUT_KEPT_S - ASK_AGAIN_AFTER_S),
             ).fetchone():
                 raise Refused(ASKED_LATELY)
             db.execute(
@@ -810,7 +829,10 @@ class Door:
     def checkouts(self) -> list[dict]:
         """The open asks, for the screen's "Pay the maker": the plugin, its Workspace, its name, the maker the shelf
         kept and the checkout's host. Never the address. An ask whose plugin is gone, or whose checkout is not the one
-        it asked with, is left out."""
+        it asked with, is left out; while plugins are paused, every ask is. A name or maker the Owner could not read
+        whole is None (`shown_name`)."""
+        if self.paused():
+            return []
         rows = self._store.read(
             "SELECT id, plugin_id, workspace_id, address FROM plugin_checkouts WHERE state = 'asked' AND asked_at > ?"
             " ORDER BY id",
@@ -830,8 +852,8 @@ class Door:
                     "ask": ask,
                     "plugin": plugin,
                     "workspace": workspace,
-                    "name": installed.manifest.name,
-                    "maker": installed.maker,
+                    "name": shown_name(installed.manifest.name),
+                    "maker": shown_name(installed.maker),
                     "came_from": installed.came_from,
                     "host": host,
                 }
@@ -846,6 +868,8 @@ class Door:
             raise Refused("An answer names the number of the ask it answers.")
         if not isinstance(open_it, bool):
             raise Refused("The answer to an ask to be paid is yes or no.")
+        if self.paused():
+            raise Refused(PAUSED)
         now = self._now()
         gone = "No such ask to be paid is waiting; it may have gone. Nothing was opened."
         rows = self._store.read(
