@@ -598,3 +598,14 @@ def register(ctx) -> None:
     _install_first_set()
     ctx.register_memory_provider(BrainProvider())
     register_hooks(ctx)
+    _register_vault_source()
+
+
+def _register_vault_source() -> None:
+    """Stage 5, phase 7: the engine reads the Agents' moved keys from the Vault (`vault_keys.py`)."""
+    try:
+        from . import vault_keys
+
+        vault_keys.register_source()
+    except Exception:
+        pass  # the keys still in the old files keep working; the Vault page tells the Owner if moved ones do not
