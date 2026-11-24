@@ -38,7 +38,16 @@ function useCountdown(from: number, restart: unknown): number {
  * Sign in with a code sent by email: step 1 asks for the email, step 2 for the 8-digit code. A dialog over
  * the page, as New Workspace (JF-05). The add-on keeps the account's token; this screen never sees it.
  */
-export function SignIn({ onClose, onSignedIn }: { onClose: () => void; onSignedIn: (email: string) => void }) {
+export function SignIn({
+  off = null,
+  onClose,
+  onSignedIn
+}: {
+  /** Why the online service is off, said in the dialog; then nothing can be sent. Null when it is on. */
+  off?: null | string
+  onClose: () => void
+  onSignedIn: (email: string) => void
+}) {
   const [email, setEmail] = useState('')
   const [sent, setSent] = useState<CodeSent | null>(null)
   const [code, setCode] = useState('')
@@ -62,7 +71,7 @@ export function SignIn({ onClose, onSignedIn }: { onClose: () => void; onSignedI
   const askCode = (event: FormEvent) => {
     event.preventDefault()
 
-    if (!busy && email.trim()) {
+    if (!busy && !off && email.trim()) {
       send(email.trim())
     }
   }
@@ -109,13 +118,18 @@ export function SignIn({ onClose, onSignedIn }: { onClose: () => void; onSignedI
             type="email"
             value={email}
           />
+          {off && (
+            <p className="text-small font-semibold" role="status">
+              {off}
+            </p>
+          )}
           {problem}
           <div className="flex items-center justify-end gap-2">
             <span className="mr-auto">{foot}</span>
             <Button onClick={onClose} size="md" variant="outline">
               {text.cancel}
             </Button>
-            <Button disabled={busy || !email.trim()} size="md" type="submit">
+            <Button disabled={busy || Boolean(off) || !email.trim()} size="md" type="submit">
               {text.send}
             </Button>
           </div>

@@ -26,7 +26,7 @@ from . import history
 from . import history_watch
 from . import low as low_rules
 from . import plan as plan_rules
-from . import plugin_door
+from . import plugin_door, plugin_shelf
 from . import session_copies
 from . import teams
 from . import versions as version_rules
@@ -709,6 +709,7 @@ READERS = frozenset({
     "react_to_message", "setup_beat", "feishu_doc_read", "feishu_drive_list_comments",
     "feishu_drive_list_comment_replies", "brain_search", "brain_remember", "mission_plan",
     plugin_door.LIST_TOOL,  # what it returns of a plugin's words is framed as the plugin's data
+    plugin_shelf.CHECK_TOOL,  # stage 6, phase 6: copies to the shelf's drafts and runs a draft box; writes no Agent's file
 })
 
 
@@ -1234,6 +1235,9 @@ def _before_tool(**kwargs: Any) -> dict | None:
             return _plugin_use(agent, kwargs, books)
         if tool_name not in READERS and _reads_only(agent, books):
             return {"action": "block", "message": READS_ONLY}
+        if tool_name == plugin_shelf.INSTALL_TOOL:
+            # Stage 6, phase 6: the shelf stages the folder; the Owner's Install on the sheet is the only yes.
+            return _plugin_install(agent, kwargs, books)
         if tool_name in low_rules.SHUT_TOOLS and _shut_at_low():
             # They run an Agent's code or clicks outside the terminal, where the data folder is not shut.
             return {"action": "block", "message": low_rules.tool_off(str(tool_name))}
@@ -1372,6 +1376,44 @@ def _plugin_use(agent: str, kwargs: dict[str, Any], books: Books | None) -> dict
         _PLUGIN_ASKED[(session_id, call_id)] = verdict.yes_key(agent)
     return {
         "action": "approve", "message": plugin_door.card(verdict, redact, number),
+        "rule_key": rule_key(call_id or uuid4().hex),
+    }
+
+
+def _plugin_install(agent: str, kwargs: dict[str, Any], books: Books | None) -> dict:
+    """An Agent's `plugin_install`, as `plugin_shelf.ask_install` says: refused in its words, or the Owner's card that
+    opens the install sheet, put on the Approvals list as a send is. The card's yes installs nothing: only the sheet's
+    Install does. Where nobody would see the sheet it is refused and kept on the list, decided."""
+    if books is None:
+        return {"action": "block", "message": COULD_NOT_CHECK}
+    unwatched = "in_task" if _task() else "unattended" if _unattended() else "approvals_off" if _approvals_off() else None
+    asked = plugin_shelf.ask_install(books.store, _folder(), kwargs.get("args"), agent=agent, unwatched=unwatched)
+    if asked.go != "ask" or not asked.staged:
+        return {"action": "block", "message": asked.words or COULD_NOT_CHECK}
+    call_id = str(kwargs.get("tool_call_id") or "").strip()
+    session_id = str(kwargs.get("session_id") or "")
+    plugin = asked.staged["plugin"]
+    send = Send(
+        kind="tool", to="the install sheet", subject=f"Install the plugin {plugin['id']} {plugin['version']}",
+        body=f"Install sheet: {asked.staged['staged']}", command=f"{plugin_shelf.INSTALL_TOOL} {plugin['id']}",
+    )
+    redact = _redactor()
+    number = None
+    if call_id:
+        try:
+            number = books.open_request(
+                call_id=call_id, agent=agent, session_id=session_id, tool=plugin_shelf.INSTALL_TOOL, kind=send.kind,
+                summary=summary(send, redact), detail=detail(send, redact),
+            ).id
+            _ASKED.add((session_id, call_id))
+        except Exception as error:
+            _note("record a request", error)
+    try:
+        plugin_shelf.Shelf(books.store, _folder()).mark_asked(asked.staged["staged"], number)
+    except Exception as error:
+        _note("keep a plugin's install request", error)
+    return {
+        "action": "approve", "message": plugin_shelf.install_card(asked, number),
         "rule_key": rule_key(call_id or uuid4().hex),
     }
 

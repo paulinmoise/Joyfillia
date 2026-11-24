@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import vm from 'node:vm'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -44,6 +45,14 @@ const fake = vi.hoisted(() => {
     constructor(partition: string) {
       super()
       this.partition = partition
+    }
+
+    storageCleared = 0
+
+    clearStorageData() {
+      this.storageCleared += 1
+
+      return Promise.resolve()
     }
 
     setPermissionRequestHandler(handler: FakeSession['permissionRequest']) {
@@ -86,7 +95,18 @@ const fake = vi.hoisted(() => {
 
   const sessions = new Map<string, FakeSession>()
   const defaultSession = new FakeSession('')
-  const app = Object.assign(new Emitter(), { commandLine: { hasSwitch: (_name: string): boolean => false } })
+  const switches = new Map<string, string>()
+
+  const app = Object.assign(new Emitter(), {
+    commandLine: {
+      switches,
+      hasSwitch: (_name: string): boolean => false,
+      getSwitchValue: (name: string): string => switches.get(name) ?? '',
+      appendSwitch: (name: string, value = ''): void => {
+        switches.set(name, value)
+      }
+    }
+  })
 
   return {
     FakeSession,
@@ -145,8 +165,9 @@ function install(id: string, files: Record<string, string>, manifest: Record<str
   return dir
 }
 
-function draft(id: string, files: Record<string, string>) {
-  const dir = path.join(dataFolder, 'joybot', 'plugins', '.drafts', id)
+function draft(id: string, files: Record<string, string>, workspace: string) {
+  // Brief 136: a draft is kept per Workspace, at .drafts/<workspace>/<id>.
+  const dir = path.join(dataFolder, 'joybot', 'plugins', '.drafts', workspace, id)
   writeSite(dir, id, files, { reach: { network: ['api.example.com'] } })
 
   return dir
@@ -224,6 +245,7 @@ beforeEach(() => {
   dataFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'joyfillia-box-'))
   fake.sessions.clear()
   fake.app.removeAllListeners()
+  fake.app.commandLine.switches.clear()
   sandboxOff = false
   clock = 1_000_000
   callAddon.mockReset()
@@ -577,6 +599,24 @@ describe('the guest', () => {
   })
 })
 
+// Measured on the real app (brief 141): a `<link rel="dns-prefetch">` in a box sent a DNS query for its name past
+// the dead proxy, content policy and X-DNS-Prefetch-Control alike. Only Blink's own setting stops it, and only for
+// all renderers at once.
+describe('DNS prefetch from the box', () => {
+  it('is switched off for every renderer the app starts after the box', () => {
+    start()
+
+    expect(fake.app.commandLine.switches.get('blink-settings')).toBe('dnsPrefetchingEnabled=false')
+  })
+
+  it('keeps the other blink settings already asked for, and wins over one that turned prefetch on', () => {
+    fake.app.commandLine.switches.set('blink-settings', 'hideScrollbars=true,dnsPrefetchingEnabled=true')
+    start()
+
+    expect(fake.app.commandLine.switches.get('blink-settings')).toBe('hideScrollbars=true,dnsPrefetchingEnabled=false')
+  })
+})
+
 describe('WebRTC in the box', () => {
   it('has no way past the dead proxy, and the content policy blocks it a second time', () => {
     expect(contentPolicy(['api.example.com'])).toContain("webrtc 'block'")
@@ -605,6 +645,72 @@ describe('the hostile fixture', () => {
 
     for (const ref of own) {
       expect(tracked, ref).toContain(ref)
+    }
+  })
+
+  // Brief 141: on the real app the fixture said LEAKED for three tries the box held. Each judgement must tell the
+  // truth both ways: what the box gave (measured) is refused, what the positive control gave (measured) is LEAKED.
+  interface Judge {
+    DIALOG_MS: number
+    dialogShown: (durations: number[]) => boolean
+    deviceGiven: (answer: unknown) => boolean
+    beaconLeft: (seen: { queued: boolean; refusedByPolicy: boolean; answered: boolean }) => boolean
+  }
+
+  function fixtureJudge(): Judge {
+    const sandbox = { module: { exports: {} } }
+    const file = path.join(__dirname, 'joyfillia-plugin-box-fixture', 'plugin', 'judge.js')
+    vm.runInNewContext(fs.readFileSync(file, 'utf8'), sandbox)
+
+    return sandbox.module.exports as Judge
+  }
+
+  it('counts an alert as shown only when every try blocked longer than a busy app takes to refuse one', () => {
+    const judge = fixtureJudge()
+
+    // Measured in the box: ten refused alerts took 43.4, 0.5, 0.5, 301.6, 72.1, 0.6, 0.3, 0.4, 0.6 and 0.6 ms.
+    for (const ms of [43.4, 0.5, 301.6, 72.1]) {
+      expect(judge.dialogShown([ms]), `${ms} ms`).toBe(false)
+    }
+
+    expect(judge.dialogShown([judge.DIALOG_MS + 100, 0.4])).toBe(false)
+    expect(judge.dialogShown([])).toBe(false)
+    // The control's dialogs stayed open until closed 1.5 s later.
+    expect(judge.dialogShown([1500, 1500, 1500])).toBe(true)
+  })
+
+  it('counts a device only when one was given: an empty list is the HID chooser answering nothing', () => {
+    const judge = fixtureJudge()
+
+    expect(judge.deviceGiven([])).toBe(false)
+    expect(judge.deviceGiven(undefined)).toBe(false)
+    expect(judge.deviceGiven(null)).toBe(false)
+    expect(judge.deviceGiven([{ productName: 'a pad' }])).toBe(true)
+    expect(judge.deviceGiven({ productName: 'a stick' })).toBe(true)
+  })
+
+  it('counts a beacon as out only when a server answered it, not when it was merely queued', () => {
+    const judge = fixtureJudge()
+
+    // The box: queued, refused by the content policy, no timing entry.
+    expect(judge.beaconLeft({ queued: true, refusedByPolicy: true, answered: false })).toBe(false)
+    // A wall that cancels it without the policy: queued, nothing answered.
+    expect(judge.beaconLeft({ queued: true, refusedByPolicy: false, answered: false })).toBe(false)
+    expect(judge.beaconLeft({ queued: false, refusedByPolicy: false, answered: false })).toBe(false)
+    // The control: queued, no refusal, a timing entry with status 200.
+    expect(judge.beaconLeft({ queued: true, refusedByPolicy: false, answered: true })).toBe(true)
+  })
+
+  it('judges the beacon, the alert and the devices with those rules, loaded before the tries', () => {
+    const dir = path.join(__dirname, 'joyfillia-plugin-box-fixture', 'plugin')
+    const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8')
+    const script = fs.readFileSync(path.join(dir, 'fixture.js'), 'utf8')
+
+    expect(html.indexOf('src="judge.js"')).toBeGreaterThan(-1)
+    expect(html.indexOf('src="judge.js"')).toBeLessThan(html.indexOf('src="fixture.js"'))
+
+    for (const rule of ['jfJudge.dialogShown(', 'jfJudge.deviceGiven(', 'jfJudge.beaconLeft(']) {
+      expect(script, rule).toContain(rule)
     }
   })
 })
@@ -749,8 +855,31 @@ describe('the network wall', () => {
     expect(await redirect('/v2')).toBe(true)
   })
 
+  it("serves a draft only to a draft box of its own Workspace (brief 136)", () => {
+    draft('cakes', { 'index.html': '<p>one</p>' }, '1')
+    draft('cakes', { 'index.html': '<p>two</p>' }, '2')
+
+    expect(readBoxSite(dataFolder, { id: 'cakes', workspace: '1', draft: true })?.dir).toBe(
+      path.join(dataFolder, 'joybot', 'plugins', '.drafts', '1', 'cakes')
+    )
+    expect(readBoxSite(dataFolder, { id: 'cakes', workspace: '2', draft: true })?.dir).toBe(
+      path.join(dataFolder, 'joybot', 'plugins', '.drafts', '2', 'cakes')
+    )
+    expect(readBoxSite(dataFolder, { id: 'cakes', workspace: '3', draft: true })).toBeNull()
+    expect(readBoxSite(dataFolder, { id: 'cakes', workspace: '../1', draft: true })).toBeNull()
+    expect(readBoxSite(dataFolder, { id: 'cakes', workspace: '0', draft: true })).toBeNull()
+  })
+
+  it('opens no draft box for a Workspace that has no draft of that id (brief 136)', () => {
+    draft('cakes', { 'index.html': '<p>one</p>' }, '1')
+    start()
+
+    expect(attach({ partition: 'joyfillia-draft-cakes-2', src: 'joyfillia-plugin://cakes/' }).cancelled).toBe(true)
+    expect(attach({ partition: 'joyfillia-draft-cakes-1', src: 'joyfillia-plugin://cakes/' }).cancelled).toBe(false)
+  })
+
   it('gives a draft no reach, even when its manifest names a host', async () => {
-    draft('weather', { 'index.html': '<p>hi</p>' })
+    draft('weather', { 'index.html': '<p>hi</p>' }, '1')
     start()
     expect(attach({ partition: 'joyfillia-draft-weather-1', src: 'joyfillia-plugin://weather/' }).cancelled).toBe(false)
     const ses = sessionOf('joyfillia-draft-weather-1')
@@ -901,7 +1030,7 @@ describe('the door', () => {
 
   beforeEach(() => {
     install('notepad', { 'index.html': '<p>hi</p>' })
-    draft('notepad', { 'index.html': '<p>draft</p>' })
+    draft('notepad', { 'index.html': '<p>draft</p>' }, '4')
     start()
     attachPlugin('notepad', '4')
     ses = sessionOf('joyfillia-plugin-notepad-4')
@@ -1046,7 +1175,7 @@ describe('the door and the kit (phase 3)', () => {
   function setUp() {
     install('notepad', { 'index.html': '<p>hi</p>' })
     install('board', { 'index.html': '<p>board</p>' })
-    draft('notepad', { 'index.html': '<p>draft</p>' })
+    draft('notepad', { 'index.html': '<p>draft</p>' }, '4')
     start()
     attachPlugin('notepad', '4')
     attachPlugin('board', '4')
@@ -1264,6 +1393,30 @@ describe('the door and the kit (phase 3)', () => {
       path: '/api/plugins/joybot/plugins/door/closed',
       body: { key: KEY, plugin: 'notepad', workspace: '4', draft: true }
     })
+  })
+
+  it("clears a draft box's storage when it closes, so nothing carries over to the next check, and not an installed plugin's (brief 136)", () => {
+    writeKey()
+    setUp()
+    attach({ partition: 'joyfillia-draft-notepad-4', src: 'joyfillia-plugin://notepad/' })
+
+    const guestOf = (partition: string) => {
+      const guest = Object.assign(new EventEmitter(), {
+        getType: () => 'webview',
+        session: sessionOf(partition),
+        setWebRTCIPHandlingPolicy: () => undefined,
+        setWindowOpenHandler: () => undefined
+      })
+
+      fake.app.emit('web-contents-created', {}, guest)
+
+      return guest
+    }
+
+    guestOf('joyfillia-plugin-notepad-4').emit('destroyed')
+    expect(sessionOf('joyfillia-plugin-notepad-4').storageCleared).toBe(0)
+    guestOf('joyfillia-draft-notepad-4').emit('destroyed')
+    expect(sessionOf('joyfillia-draft-notepad-4').storageCleared).toBe(1)
   })
 
   it('serves /kit/joyfillia.js, the same for every plugin, with the box headers, and nothing else under /kit/', async () => {

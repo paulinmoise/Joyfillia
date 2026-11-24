@@ -1,0 +1,17 @@
+{
+  "id": "my-plugin",
+  "name": "My plugin",
+  "description": "A simple plugin the maker sells through their own checkout.",
+  "version": "1.0.0",
+  "kind": "paid",
+  "reach": {"network": ["licence.example.com"], "checkout": "https://checkout.example.com/my-plugin"},
+  "actions": [
+    {
+      "name": "list_items",
+      "says": "List the items",
+      "input": {},
+      "output": {"items": {"type": "list", "of": {"type": "text", "longest": 200}, "most": 100}},
+      "changes": false
+    }
+  ]
+}

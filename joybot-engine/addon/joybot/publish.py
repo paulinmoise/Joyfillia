@@ -494,7 +494,7 @@ def use_tool(store, agent: str, args: object, *, account=None) -> str:
             raise ValueError("Name the files as a list of paths inside the Workspace's folder.")
         if any(_SHORT_NAME.search(part) for name in files for part in name.replace("\\", "/").split("/")):
             return _refusal(SHORT_NAME)
-        link_id = args.get("link")
+        link_id = outside.publish_link(args)  # read as the card read it: a link of only quotes is a new copy
         if link_id is not None:
             kept = kept_link(store, link_id) if isinstance(link_id, str) and _LINK_ID.fullmatch(link_id) else None
             if kept is None or kept["workspace_id"] != workspace.id:

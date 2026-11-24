@@ -136,8 +136,14 @@ export function GuidedSession({ guided, agent }: { guided: Guided; agent: { name
     }
   }
 
+  // The message box lies over the bottom of the thread. The engine's own opening keeps clear of it with
+  // `padding-bottom: var(--composer-measured-height)` (styles.css, [data-slot='aui_intro']); this page is
+  // drawn in its place, so it leaves the same room, and Start scrolls above the box on a short window.
   return (
-    <div className="pointer-events-auto flex w-full min-w-0 flex-col items-center gap-5 px-6 py-6 text-ink" data-slot="joybot-guided-session">
+    <div
+      className="pointer-events-auto flex w-full min-w-0 flex-col items-center gap-5 px-6 pt-6 pb-[var(--composer-measured-height)] text-ink"
+      data-slot="joybot-guided-session"
+    >
       <Mascot mood="idle" name={agent.face} size={110} />
       <h2 className="text-center font-display text-[46px] leading-[54px] font-semibold tracking-display">{guided.name}</h2>
       <p className="max-w-[640px] text-center text-[17px] leading-6 text-ink-soft">{text.lead(agent.name, guided.line)}</p>
