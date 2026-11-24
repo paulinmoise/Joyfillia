@@ -1314,9 +1314,24 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
         event.preventDefault()
       }
     })
+    // Chromium does not let a navigation be cancelled from inside its own start: stop() called in this event ended
+    // the app's main process on the real app. So it is stopped on the next turn, before the page can commit; a
+    // plugin's page that commits all the same is replaced by a blank page at once.
+    const later = (step: () => unknown) =>
+      setImmediate(() => {
+        if (!contents.isDestroyed()) {
+          step()
+        }
+      })
+
     contents.on('did-start-navigation', details => {
       if (details.isMainFrame && pluginPage(details.url)) {
-        contents.stop()
+        later(() => contents.stop())
+      }
+    })
+    contents.on('did-navigate', (_event, url) => {
+      if (pluginPage(url)) {
+        later(() => contents.loadURL('about:blank').catch(() => undefined))
       }
     })
   }

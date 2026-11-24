@@ -631,6 +631,13 @@ describe("a plugin's page outside its box", () => {
       stop() {
         this.stopped += 1
       },
+      loaded: [] as string[],
+      loadURL(address: string) {
+        this.loaded.push(address)
+
+        return Promise.resolve()
+      },
+      isDestroyed: () => false,
       setWebRTCIPHandlingPolicy() {},
       setWindowOpenHandler() {}
     })
@@ -640,13 +647,19 @@ describe("a plugin's page outside its box", () => {
     return contents
   }
 
-  function refusedOn(contents: ReturnType<typeof contentsOf>, target: string) {
+  const nextTurn = () => new Promise(resolve => setImmediate(resolve))
+
+  async function refusedOn(contents: ReturnType<typeof contentsOf>, target: string) {
     const said = { navigate: false, frame: false, redirect: false }
     contents.emit('will-navigate', { preventDefault: () => (said.navigate = true) }, target)
     contents.emit('will-frame-navigate', { url: target, isMainFrame: false, preventDefault: () => (said.frame = true) })
     contents.emit('will-redirect', { preventDefault: () => (said.redirect = true) }, target)
     const before = contents.stopped
     contents.emit('did-start-navigation', { url: target, isMainFrame: true }, target, false, true)
+    // Measured on the real app: stop() called inside Chromium's own start of a navigation ends the app's main
+    // process. It is never called there, only on the next turn.
+    expect(contents.stopped).toBe(before)
+    await nextTurn()
 
     return { ...said, stopped: contents.stopped > before }
   }
@@ -732,31 +745,45 @@ describe("a plugin's page outside its box", () => {
     }
   })
 
-  it('stops a navigation, a nested frame, a redirect and a load by the app itself, in a preview and in a window', () => {
+  it('stops a navigation, a nested frame, a redirect and a load by the app itself, in a preview and in a window', async () => {
     const target = url(plugin(path.join(workspace, 'plugins', 'cake-orders')))
     const ordinary = url(path.join(workspace, 'page.html'))
 
     for (const contents of [contentsOf('webview'), contentsOf('window', ''), contentsOf('browserView', 'persist:other')]) {
-      expect(refusedOn(contents, target)).toEqual({ navigate: true, frame: true, redirect: true, stopped: true })
-      expect(refusedOn(contents, ordinary)).toEqual({ navigate: false, frame: false, redirect: false, stopped: false })
+      expect(await refusedOn(contents, target)).toEqual({ navigate: true, frame: true, redirect: true, stopped: true })
+      expect(await refusedOn(contents, ordinary)).toEqual({ navigate: false, frame: false, redirect: false, stopped: false })
     }
   })
 
-  it("stops a new window's first load of a plugin's page", () => {
+  it("stops a new window's first load of a plugin's page", async () => {
     const target = url(plugin(path.join(workspace, 'plugins', 'cake-orders')))
     const opened = contentsOf('window', 'persist:hermes-preview-shema')
 
     opened.emit('did-start-navigation', { url: target, isMainFrame: true }, target, false, true)
+    await nextTurn()
 
     expect(opened.stopped).toBe(1)
   })
 
-  it("leaves a box's own guest to the box's own rules", () => {
+  it("blanks a plugin's page that committed all the same, and leaves an ordinary page that committed", async () => {
+    const target = url(plugin(path.join(workspace, 'plugins', 'cake-orders')))
+    const preview = contentsOf('webview')
+
+    preview.emit('did-navigate', {}, url(path.join(workspace, 'page.html')))
+    preview.emit('did-navigate', {}, target)
+    expect(preview.loaded).toEqual([])
+    await nextTurn()
+
+    expect(preview.loaded).toEqual(['about:blank'])
+  })
+
+  it("leaves a box's own guest to the box's own rules", async () => {
     install('notepad', { 'index.html': '<p>hi</p>' })
     attachPlugin()
     const guest = contentsOf('webview', 'joyfillia-plugin-notepad-1')
 
     guest.emit('did-start-navigation', { url: 'joyfillia-plugin://notepad/', isMainFrame: true }, 'joyfillia-plugin://notepad/', false, true)
+    await nextTurn()
 
     expect(guest.stopped).toBe(0)
   })
