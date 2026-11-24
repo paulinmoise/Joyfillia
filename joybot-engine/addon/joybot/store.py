@@ -689,6 +689,21 @@ _SCHEMA = (
         "DROP TABLE plugins",
         "ALTER TABLE plugins_from_anywhere RENAME TO plugins",
     ),
+    # Stage 7, phase 6b (brief 149): light mode's places, one per turn at work, shared by every Agent's
+    # program (`light.py`). The process id and its start time tell a turn whose program is gone.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS light_places (
+            session_id TEXT PRIMARY KEY,
+            agent TEXT NOT NULL,
+            chief INTEGER NOT NULL,
+            task INTEGER NOT NULL,
+            pid INTEGER NOT NULL,
+            born REAL NOT NULL,
+            seen REAL NOT NULL
+        )
+        """,
+    ),
 )
 
 _COLUMNS = (

@@ -20,6 +20,7 @@ from .attach import ADDON_NAME, brain_root
 from .books import Books, credits_middleware
 from . import folder as folder_rules
 from . import handoff as handoff_rules
+from . import light as light_rules
 from . import history_watch
 from . import low as low_rules
 from . import plan as plan_rules
@@ -226,6 +227,13 @@ def _record(kind: str, kwargs: dict[str, Any]) -> None:
 def on_api_request(**kwargs: Any) -> None:
     """After every model call of a turn (`post_api_request`)."""
     _record("turn", kwargs)
+    # Stage 7, phase 6b (brief 149): the turn's last call frees its light mode place, any other renews it.
+    try:
+        with _books() as books:
+            if books is not None:
+                light_rules.after_call(books.store, kwargs=kwargs, now=_now().timestamp())
+    except Exception as error:
+        _note("free or renew a light mode place", error)
 
 
 def on_auxiliary_call(**kwargs: Any) -> None:
@@ -456,6 +464,24 @@ def _mission_budget_refusal(task: str, books: Books | None, *, in_turn: bool, to
 
 
 def before_turn(**kwargs: Any) -> dict | None:
+    """Before a turn's first model call (`pre_llm_call`): every rule below, then light mode's place.
+    A turn another rule refuses takes no place."""
+    answer = _before_turn_rules(**kwargs)
+    if isinstance(answer, dict) and answer.get("action") == "block":
+        return answer
+    # Stage 7, phase 6b (brief 149): the Chief of Staff and one more at work at once; `light.py` decides.
+    # The engine's hook can only refuse a turn, never hold it, so a turn without a place is refused.
+    with _books() as books:
+        waits = (
+            light_rules.before_turn(books.store, data_root=brain_root(_home()), agent=_agent(), task=_task(),
+                                    kwargs=kwargs, now=_now().timestamp(), note=_note)
+            if books is not None
+            else (light_rules.UNCOUNTED if light_rules.light_on_for(brain_root(_home())) else None)
+        )
+    return {"action": "block", "message": waits} if waits else answer
+
+
+def _before_turn_rules(**kwargs: Any) -> dict | None:
     """Before a turn's first model call (`pre_llm_call`). Refuses the turn when a Budget is reached,
     and, inside a Task, when the Owner stopped its Mission.
 
