@@ -1,4 +1,5 @@
-"""The Vault's doors (stage 5, phase 2): list, add, change, remove, choose, and take back a first-use yes.
+"""The Vault's doors (stage 5, phase 2): list, add, change, remove, choose, and take back a first-use yes; and
+(phase 7) where the Agents' keys are, "Move them into the Vault" and "Put them back".
 
 `plugin_api.py` loads this file through the add-on's package and includes its router with one line
 (`make_router`), handing over the store for one call, the refusals turned into answers, and the check that
@@ -13,10 +14,12 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from .. import vault_keys
 from ..vault import Vault
 
 _LONGEST_BODY = 64 * 1024
@@ -26,6 +29,8 @@ _FIELDS = {
     "remove": ({"name"}, set()),
     "choose": ({"workspace_id", "names"}, set()),
     "take-back": ({"name", "agent_id"}, set()),
+    "move": (set(), set()),
+    "put-back": (set(), set()),
 }
 
 
@@ -103,5 +108,35 @@ def make_router(
         with store() as opened, refusals():
             Vault(opened).take_back_yes(given["name"], given["agent_id"])
             return {"ok": True}
+
+    # ── Stage 5, phase 7: keys moved into the Vault (the rules are `vault_keys.py`'s) ──
+    # The data folder is the one the store is in. Each answer holds names and counts, never a key.
+
+    def _keys(opened: Any) -> vault_keys.Keys:
+        return vault_keys.Keys(opened, Path(opened.folder).parent)
+
+    @router.get("/vault/keys")
+    def keys_where() -> dict:
+        """How many Agents' keys are still in an old file, and how many are in the Vault."""
+        with store() as opened, refusals():
+            return _keys(opened).counts()
+
+    @router.post("/vault/move")
+    def move(payload: dict = Depends(_body)) -> dict:
+        """Every Agent's keys from its old file into the Vault."""
+        _fields("move", payload)
+        with store() as opened, refusals():
+            keys = _keys(opened)
+            steps = keys.move()
+            return {"steps": [step.as_dict() for step in steps], "refreshed": keys.refreshed}
+
+    @router.post("/vault/put-back")
+    def put_back(payload: dict = Depends(_body)) -> dict:
+        """Every Agent's key in the Vault back into its old file."""
+        _fields("put-back", payload)
+        with store() as opened, refusals():
+            keys = _keys(opened)
+            steps = keys.put_back()
+            return {"steps": [step.as_dict() for step in steps], "refreshed": keys.refreshed}
 
     return router
