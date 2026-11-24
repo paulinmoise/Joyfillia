@@ -63,7 +63,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import attach, secretscan
+from . import attach, secretscan, system
 
 APP_NAMES = frozenset({"joyfillia", "electron"})
 """The app's own program, by its file name without `.exe`: packaged, and run from source."""
@@ -384,7 +384,7 @@ def _size(figure: int | None) -> str:
 
 
 def _fields(root: Path, memory: Memory) -> list[str]:
-    system = " ".join(_read(part) for part in (platform.system, platform.release)) + f" ({_read(platform.machine)})"
+    this_system = " ".join(_read(part) for part in (platform.system, platform.release)) + f" ({_read(platform.machine)})"
     try:
         light = attach.read_light_mode(root)
         light_line = (f"on, {_plain(light['tasks_at_once'])} Tasks at once" if light["on"] is True
@@ -402,7 +402,7 @@ def _fields(root: Path, memory: Memory) -> list[str]:
         f"Joyfillia add-on: {_read(_addon_version)}",
         f"Engine: {_version(_engine_version)}",
         f"Python: {_read(platform.python_version)}",
-        f"System: {system}",
+        f"System: {this_system}",
         f"Memory in use: {_size(memory.in_use)}{of_all}",
         f"  Joyfillia: {_size(memory.app)}",
         f"  The engine: {_size(memory.engine)}",
@@ -522,22 +522,16 @@ def _user_names() -> tuple[str, ...]:
     return tuple(name for name in names if name and name.strip())
 
 
-def _short_form(path: str) -> str:
-    """Windows' short 8.3 form of a folder (`C:\\Users\\ALICES~1`); the path itself elsewhere."""
-    if sys.platform != "win32":
-        return path
-    import ctypes
-
-    buffer = ctypes.create_unicode_buffer(1024)
-    length = ctypes.windll.kernel32.GetShortPathNameW(path, buffer, len(buffer))
-    return buffer.value if 0 < length < len(buffer) else path
+def _short_form(path: str) -> str | None:
+    """Windows' short 8.3 form of a folder (`C:\\Users\\ALICES~1`); None elsewhere, and when it cannot be told."""
+    return system.short_path(path)
 
 
 def _path_forms(path: str) -> set[str]:
     """A folder as a log may write it: either slash, doubled backslashes, and its short form."""
     forms = set()
     for one in {path, _short_form(path)}:
-        one = one.rstrip("/\\")
+        one = (one or "").rstrip("/\\")
         if not one:
             continue
         forward, back = one.replace("\\", "/"), one.replace("/", "\\")

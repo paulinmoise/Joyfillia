@@ -71,11 +71,36 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as written: owner module `joybot-engine/online/contract/` and `standin/` (the plan's `joyfillia-online/`, per stage 7's folder rule); files `contract/v2.md`, `contract/tests/test_contract_v2.py`, `standin/books.py`; its check. Where the plan is silent:
+
+- **The rules live in `books.py`, and the v2 tests call it directly.** The plan names `books.py` but not `server.py` or `conftest.py`, so the stand-in records sales, refunds, earnings, payouts and payout-detail codes in its own database (`books.setup`, which `server.py` already runs), and no `/v2/` route is answered yet. `v2.md` writes the calls (`/v2/...`, their fields, their errors) so the routes and an over-the-wire harness come next in one small brief that touches `server.py` and `conftest.py` (the orchestrator's call; not taken here, it would depart from the plan's files).
+- **Version 1 is not touched**: new tables only, v1's functions unchanged; v1.md, server.py, conftest.py, test_contract.py unchanged.
+- **Not invented:** the maker's share (terms for makers, Needs the Owner 6) is passed in by the caller with each sale, never a constant; payout details are only the payment company's reference for the maker (no bank number, no address). A deleted maker's held earnings: written as a known limit for phase 8.
+- **Fail closed:** every value is checked for type and shape (a bool is not a whole number, ids by one pattern, cents bounded); an unknown sale, a second refund, an unconfirmed detail change, a stale or locked code all refuse or change nothing.
+- Slices, each test-first: a sale counted once; a refund inside 30 days never paid; payout only after the period, once, only to confirmed details, debts from a later chargeback carried; payout details changed only with a code (10 minutes, one use, 5 tries, 3 an hour, one maker's code never another's); the numbers in `v2.md` read back against `books.py`.
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Commits:** `ea628b67b5` approach; `0ef2f62239` books, v2.md, books tests; `9b108a655e` `/v2/` served (the orchestrator's yes); `6f463f7b5b` send-back 1 (review 175); merges of `origin/main`. Files: `contract/v2.md`, `contract/tests/test_contract_v2.py` (80 tests), `contract/tests/conftest.py` (adds `hold()` and `run_payouts()`), `standin/books.py`, `standin/server.py` (one "Version 2" block; v1's signature check moved into a helper; the version header checked on `/v2/`; `clock.json` may hold `at`). No add-on file: `VERSION` stays. v1.md and test_contract.py untouched.
+
+**Today's problem:** solved. A sale is counted once. A refund inside 30 days means it is never paid. A payout takes only sales 30 days old or more, each once, only to confirmed details, less what a later chargeback took back. Payout details change only with an 8-digit code: 10 minutes, one use, locked after 5 wrong tries, 3 an hour, kept as a keyed hash. A maker reads and changes only its own; no answer carries `account_ref`; no route pays; payouts happen only in the test harness.
+
+**Send-back 1:**
+1. Deleting the account calls the new `books.forget_maker`, which deletes `payout_details`, the waiting codes and the asks. Tested through `/v1/account/delete` (the reference is gone from the database, and a payout run afterwards pays only the other maker). **The deleted maker's sales stay in the books, unpaid**; past payouts keep the reference they were paid to, as the record. Both are the Owner's to decide (v2.md "Known limits"). v1.md and `site/privacy.html` still say everything is deleted: they are other phases' files, so not changed.
+2. New test, books and served: a new sale after a payout does not pay the old sale again. With `_ready_sales`'s `payout_id IS NULL` removed, 3 tests fail. Removing the maker-list filter in `run_payouts`, or the `AND payout_id IS NULL` on its UPDATE, fails nothing: the first only narrows the loop, the second guards again inside the same transaction. The rule lives in `_ready_sales` alone.
+3. Served, with the clock held (`hold()`): code expiry (`410` at 600 s, `200` at 599 s), one use, 3 asks an hour, the debt after a chargeback, a sale and a refund sent twice, a new sale after a payout. Two concurrent tests: one sale sent 8 times at once is counted once; the right code sent 8 times at once gives one `200` and seven `404`, and one "changed" email. Both start on a barrier and assert counts only, so this computer's speed doesn't matter. To make expiry answer `410` over the wire, pruning now erases a code's hash and details at 10 minutes and the bare request at 1 hour. I changed my own branch's prune test to match; no test from `main` was changed.
+4. The emailed code says it changes where Joyfillia pays you, and names no payout detail. A sale of a `free` item (or any price kind not known) is `409 not_for_sale`. v2.md: amounts are whole US cents, one currency.
+**Rule removed, test fails:** forget_maker, the paid clause, pruning the request too early, a free item sold, the email's words, the clock not held, the hourly limit, a code reused; the earlier 13 books and 12 server rules.
+
+**Interface for phase 8:** the books functions (`record_sale`, `record_sale_refund`, `earnings`, `run_payouts`, `payouts_of`, `ask/confirm_payout_details`, `prune_payout_codes`, `forget_maker`; `Refused.keep` = commit before answering) and the 5 `/v2/` calls; a staging harness gives `hold()` and `run_payouts()`. **Next change:** easier: one owner module, numbers read back against v2.md, the share from the terms.
+
+**Done when** (on `6f463f7b5b`):
+- `pytest joybot-engine/online/contract/tests -q`: `174 passed in 21.86s` (v1's 94 unchanged). Add-on tests that start the stand-in (11 files): `1141 passed, 48 skipped`.
+- `python -m ruff check joybot-engine`: `All checks passed!`. Engine `git diff --stat v0.23.1 …`: nothing.
+- Whole add-on suite (before send-back 1): 17 failed against main's 18; the extra ones are git merge tests that also fail alone on `origin/main`.
+
+**For Windows (orchestrator):** the contract tests as a whole, especially the 8-thread races and `run_payouts` taking `BEGIN IMMEDIATE` on the stand-in's database file while the stand-in holds it open.
+**Surprising:** the first docs commit went in before the hook was installed in the cloud copy; every later commit ran it.
 
 ## Verification
 

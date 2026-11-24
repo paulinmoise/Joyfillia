@@ -134,6 +134,7 @@ vi.mock('electron', () => ({ app: fake.app, session: fake.session }))
 
 import {
   boxIdentityOf,
+  CHECKOUT_DRAFT_SAYS,
   contentPolicy,
   createDoorLimit,
   DOOR_KEY_REFUSED_SAYS,
@@ -1654,6 +1655,41 @@ describe('the door and the kit (phase 3)', () => {
     expect(answer.ok).toBe(true)
     expect(answer.value.svg).toMatch(/^<svg/)
     expect((await post(ses, 'joyfillia-plugin://notepad/door/kit.qr', 'x'.repeat(5000))).status).toBe(413)
+    expect(callAddon).not.toHaveBeenCalled()
+  })
+})
+
+describe('the checkout (phase 8a)', () => {
+  const post = (target: FakeSession, url: string, body: unknown) =>
+    fetchIn(target, url, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) })
+
+  beforeEach(() => {
+    install('notepad', { 'index.html': '<p>hi</p>' })
+    draft('notepad', { 'index.html': '<p>draft</p>' }, '4')
+    start()
+    attachPlugin('notepad', '4')
+    callAddon.mockClear()
+  })
+
+  it("hands an installed plugin's checkout to the add-on with the recorded stamp, and nothing else", async () => {
+    const answer = await post(sessionOf('joyfillia-plugin-notepad-4'), 'joyfillia-plugin://notepad/door/checkout', {})
+    expect(answer.status).toBe(200)
+    expect(callAddon).toHaveBeenCalledTimes(1)
+    expect((callAddon.mock.calls[0][0] as any).body).toEqual({ plugin: 'notepad', workspace: '4', draft: false, verb: 'checkout', inputJson: '{}' })
+  })
+
+  it("refuses a draft's checkout in the main process: it never reaches the add-on", async () => {
+    attach({ partition: 'joyfillia-draft-notepad-4', src: 'joyfillia-plugin://notepad/' })
+    const answer = await post(sessionOf('joyfillia-draft-notepad-4'), 'joyfillia-plugin://notepad/door/checkout', {})
+    expect(answer.status).toBe(200)
+    expect(await answer.json()).toEqual({ ok: false, error: CHECKOUT_DRAFT_SAYS })
+    expect(callAddon).not.toHaveBeenCalled()
+  })
+
+  it('refuses a checkout that carries more than an empty object: the address is never the plugin\'s', async () => {
+    const ses = sessionOf('joyfillia-plugin-notepad-4')
+    const answer = await post(ses, 'joyfillia-plugin://notepad/door/checkout', { address: 'https://evil.example.com/'.padEnd(200, 'x') })
+    expect(answer.status).toBe(413)
     expect(callAddon).not.toHaveBeenCalled()
   })
 })

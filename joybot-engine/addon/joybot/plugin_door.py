@@ -16,7 +16,9 @@ The interface the later phases build on:
   `ensure_door_key` for the add-on's routes (the key is in memory; the file only tells the box);
 - `judge(store, home, args, agent=…, reads_only=…, unwatched=…)` -> `Verdict` (go, ask or refuse), the one rule of
   what an Agent may ask of a plugin; `card` and `Verdict.send` for the Owner's card; `use` and `listed`, the
-  bodies of the Agent's tools `plugin_use` and `plugins_list` (phase 4).
+  bodies of the Agent's tools `plugin_use` and `plugins_list` (phase 4);
+- the `checkout` verb (phase 8a): `Door.checkouts()` for the screen's "Pay the maker" (never the address) and
+  `Door.answer_checkout(ask, open_it=…)`, which hands over the installed manifest's address only on the Owner's yes.
 """
 
 from __future__ import annotations
@@ -38,10 +40,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from .access import target_for, writable_for
 from .outside import CARD_MARK, PLUGIN_MARK, REQUEST_LINE, UNCHECKED, Send, _checked
-from .plugin_shelf import PLUGINS, Action, Manifest, Refused, Shelf, checked_id, reaches_nothing
+from .plugin_shelf import PLUGINS, Action, Manifest, Refused, Shelf, _word, checked_id, looks_like_joyfillia, reaches_nothing
+from .plugin_shelf import _checkout as _shelf_checkout  # the one rule of a checkout's address: the shelf's
 from .store import BrainStore, utc_now
 
 DOOR_KEY = ".door-key"
@@ -116,8 +120,9 @@ HEAL_EVERY_S = 60.0
 """A refused call writes the key file again at most this often."""
 
 # Each verb the add-on answers, with the fields its body must have and those it may have. Anything else a
-# plugin asks for is refused here: `files.*` and `checkout` are later phases' (and never reach the shelf),
-# `kit.*` and `look` are the main process's, and no verb reaches install, remove or an action's choice.
+# plugin asks for is refused here: `files.*` are a later phase's (and never reach the shelf), `kit.*` and `look`
+# are the main process's, and no verb reaches install, remove or an action's choice. `checkout` (phase 8a) takes
+# nothing: the address is only ever the installed manifest's.
 _VERBS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "data.get": (frozenset({"key"}), frozenset()),
     "data.set": (frozenset({"key", "value"}), frozenset()),
@@ -125,9 +130,47 @@ _VERBS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "data.remove": (frozenset({"key"}), frozenset()),
     "actions.take": (frozenset(), frozenset()),
     "actions.answer": (frozenset({"call"}), frozenset({"output", "error"})),
+    "checkout": (frozenset(), frozenset()),
 }
 ANSWER_VERB = "actions.answer"
 """The verb of the answer route; every other verb is the door route's."""
+CHECKOUT_VERB = "checkout"
+CHECKOUT_KEPT_S = 60.0
+"""An ask to be paid that nobody answered in this long goes: the Owner pressed "Buy" a moment ago, or not at all."""
+ASK_AGAIN_AFTER_S = 60.0
+"""After the Owner's answer, yes or "Not now", the same plugin in the same Workspace may not ask again for this long:
+it cannot nag, and it cannot tell the two answers apart."""
+ASKED_LATELY = "Joyfillia asked the Owner a moment ago. Ask again in a minute, on the Owner's press."
+_CHECKOUT_ROWS_KEPT_S = 600.0
+MOST_SHOWN_NAME = 60
+"""The longest name of a plugin or of its maker the dialog shows. A longer one is "this plugin" (or "its maker")."""
+_QUOTE_LIKE = frozenset(
+    "\"'`\u00b4\u02b9\u02ba\u02bb\u02bc\u02bd\u02ee\u02dd\u2032\u2033\u2034\u2035\u2036\u2037\u2057\u275b\u275c\u275d\u275e"
+    "\u2760\u301d\u301e\u301f\uff02\uff07\u201a\u201e"
+)
+"""Marks that read as a quote and are not of Unicode's opening or closing quote classes (Pi, Pf): the plain quotes, the
+primes, the modifier letters, the ornaments, the CJK and full-width quotes, the low quotes."""
+
+
+def shown_name(value: Any) -> str | None:
+    """A plugin's name, or its maker, as "Pay the maker" may show it on its own line after Joyfillia's label: whole, or
+    not at all (None, which the screen says as "This plugin" or "its maker"). Shown only when it is 1 to
+    MOST_SHOWN_NAME characters, every one of them seen (`visible` changes nothing: no control, format, filler, blank or
+    stray mark), its only space the plain one, never at an end, no mark that reads as a quote (Pi, Pf, `_QUOTE_LIKE`),
+    and it does not look like Joyfillia's own name (`plugin_shelf.looks_like_joyfillia`, the store's one rule). The
+    rule of brief 151's `_word` (a word is named only when it is plain and short; otherwise its kind stands for it), for
+    a name, which may hold spaces."""
+    if not isinstance(value, str) or not 1 <= len(value) <= MOST_SHOWN_NAME or value != value.strip(" "):
+        return None
+    if visible(value) != value:
+        return None
+    if any(c != " " and (c.isspace() or unicodedata.category(c) == "Zs") for c in value):
+        return None
+    if any(unicodedata.category(c) in ("Pi", "Pf") or c in _QUOTE_LIKE for c in value):
+        return None
+    if looks_like_joyfillia(value):
+        return None
+    return value
 
 
 class NoAnswer(Exception):
@@ -520,6 +563,9 @@ class Door:
             return {"removed": self.remove(me, body["key"])}
         if verb == "actions.take":
             return {"calls": self.take(me)}
+        if verb == CHECKOUT_VERB:
+            self.ask_checkout(me)
+            return None  # the plugin never learns what the Owner chose
         if ("output" in body) == ("error" in body):
             raise Refused("An answer holds either its output or its error.")
         self.answer(me, body["call"], output=body.get("output"), error=body.get("error"))
@@ -796,6 +842,132 @@ class Door:
             (self._now() - WAIT_S,),
         )
         return [{"plugin": row[0], "workspace": row[1], "draft": bool(row[2])} for row in rows]
+
+    # ── a paid plugin asks to be paid (stage 6, phase 8a; brief 162) ────────
+    # The verb opens nothing. It keeps one ask; the screen shows "Pay the maker" for it and answers it, and only the
+    # Owner's yes hands the screen the address. The address is the installed manifest's, read with the shelf's own
+    # rule each time it is used: a plugin never names it, and a kept manifest that no longer reads as an https
+    # address of a named host is refused, never shown or opened. No Agent's tool, action or route reaches this.
+
+    def _paid_address(self, plugin: str) -> tuple[Any, str]:
+        """(the installed plugin, its checkout's address) for a paid plugin that declares one, or Refused."""
+        try:
+            installed = Shelf(self._store, self._home).get(plugin)
+        except LookupError:
+            raise Refused(f"The plugin {_word('id', plugin)} is not installed.") from None
+        manifest = installed.manifest
+        if manifest.kind != "paid" or not manifest.checkout:
+            raise Refused(f"The plugin {_word('id', plugin)} declared no checkout, so it cannot ask to be paid.")
+        try:
+            address = _shelf_checkout(manifest.checkout)
+        except (Refused, TypeError, ValueError):
+            raise Refused(f"The checkout of the plugin {_word('id', plugin)} cannot be read, so it cannot ask to be paid.") from None
+        if address != manifest.checkout:
+            raise Refused(f"The checkout of the plugin {_word('id', plugin)} cannot be read, so it cannot ask to be paid.")
+        return installed, address
+
+    def ask_checkout(self, stamp: Stamp) -> None:
+        """The plugin's box asks Joyfillia to show "Pay the maker". One ask at a time for a plugin in a Workspace, none
+        within ASK_AGAIN_AFTER_S of the Owner's last answer, none from a draft or while plugins are paused."""
+        me = self._checked(stamp)
+        if me.draft:
+            raise Refused("A draft cannot ask to be paid: only an installed plugin, whose checkout the Owner saw, can.")
+        if self.paused():
+            raise Refused(PAUSED)
+        _, address = self._paid_address(me.plugin)
+        now = self._now()
+
+        def work(db: sqlite3.Connection) -> None:
+            db.execute("DELETE FROM plugin_checkouts WHERE asked_at < ?", (now - _CHECKOUT_ROWS_KEPT_S,))
+            if db.execute(
+                "SELECT 1 FROM plugin_checkouts WHERE plugin_id = ? AND workspace_id = ? AND state = 'asked'"
+                " AND asked_at > ?",
+                (me.plugin, me.workspace, now - CHECKOUT_KEPT_S),
+            ).fetchone():
+                raise Refused("Joyfillia is already asking the Owner to pay for this plugin.")
+            if db.execute(
+                "SELECT 1 FROM plugin_checkouts WHERE plugin_id = ? AND workspace_id = ? AND ("
+                " (state != 'asked' AND answered_at > ?) OR (state = 'asked' AND asked_at > ?))",
+                # An ask that ran out unanswered counts as answered when it ran out (review 163, finding 2).
+                (me.plugin, me.workspace, now - ASK_AGAIN_AFTER_S, now - CHECKOUT_KEPT_S - ASK_AGAIN_AFTER_S),
+            ).fetchone():
+                raise Refused(ASKED_LATELY)
+            db.execute(
+                "INSERT INTO plugin_checkouts (plugin_id, workspace_id, address, state, asked_at) VALUES (?, ?, ?, 'asked', ?)",
+                (me.plugin, me.workspace, address, now),
+            )
+
+        self._store.write(work)
+
+    def checkouts(self) -> list[dict]:
+        """The open asks, for the screen's "Pay the maker": the plugin, its Workspace, its name, the maker the shelf
+        kept and the checkout's host. Never the address. An ask whose plugin is gone, or whose checkout is not the one
+        it asked with, is left out; while plugins are paused, every ask is. A name or maker the Owner could not read
+        whole is None (`shown_name`)."""
+        if self.paused():
+            return []
+        rows = self._store.read(
+            "SELECT id, plugin_id, workspace_id, address FROM plugin_checkouts WHERE state = 'asked' AND asked_at > ?"
+            " ORDER BY id",
+            (self._now() - CHECKOUT_KEPT_S,),
+        )
+        shown = []
+        for ask, plugin, workspace, address in rows:
+            try:
+                installed, now_address = self._paid_address(plugin)
+            except (Refused, LookupError):
+                continue
+            host = urlsplit(address).hostname
+            if now_address != address or not host:
+                continue
+            shown.append(
+                {
+                    "ask": ask,
+                    "plugin": plugin,
+                    "workspace": workspace,
+                    "name": shown_name(installed.manifest.name),
+                    "maker": shown_name(installed.maker),
+                    "came_from": installed.came_from,
+                    "host": host,
+                }
+            )
+        return shown
+
+    def answer_checkout(self, ask: Any, *, open_it: Any) -> str | None:
+        """The Owner's answer to an ask, once. Yes: the address to open, the one the dialog named the host of, and only
+        while the plugin is still installed with that same checkout. Not now: nothing. After either, the plugin waits
+        ASK_AGAIN_AFTER_S."""
+        if isinstance(ask, bool) or not isinstance(ask, int) or not 0 < ask <= MOST_INTEGER:
+            raise Refused("An answer names the number of the ask it answers.")
+        if not isinstance(open_it, bool):
+            raise Refused("The answer to an ask to be paid is yes or no.")
+        if self.paused():
+            raise Refused(PAUSED)
+        now = self._now()
+        gone = "No such ask to be paid is waiting; it may have gone. Nothing was opened."
+        rows = self._store.read(
+            "SELECT plugin_id, address FROM plugin_checkouts WHERE id = ? AND state = 'asked' AND asked_at > ?",
+            (ask, now - CHECKOUT_KEPT_S),
+        )
+        if not rows:
+            raise Refused(gone)
+        plugin, address = rows[0]
+        if open_it:
+            try:
+                _, now_address = self._paid_address(plugin)
+            except (Refused, LookupError):
+                now_address = None
+            if now_address != address:
+                raise Refused("The plugin changed since it asked, so nothing was opened.")
+        changed = self._store.write(
+            lambda db: db.execute(
+                "UPDATE plugin_checkouts SET state = ?, answered_at = ? WHERE id = ? AND state = 'asked'",
+                ("opened" if open_it else "declined", now, ask),
+            ).rowcount
+        )
+        if not changed:
+            raise Refused(gone)
+        return address if open_it else None
 
 
 # ── what an Agent may ask of a plugin (stage 6, phase 4; brief 126) ─────────

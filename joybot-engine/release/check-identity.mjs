@@ -37,18 +37,19 @@ function childEnv(extra = {}) {
 
 // Loads the config in a fresh process. `swap` replaces fields of Joyfillia's
 // identity in memory before the config reads it (a stand-in Publisher).
-function loadConfig(extraEnv, swap = null) {
+function loadConfig(extraEnv, swap = null, platform = null) {
   const script = `
 const identityPath = process.argv[1]
 const configPath = process.argv[2]
 const swap = JSON.parse(process.argv[3])
+if (process.argv[4]) Object.defineProperty(process, 'platform', { value: process.argv[4] })
 if (swap) {
   const real = require(identityPath)
   require.cache[require.resolve(identityPath)].exports = { ...real, identity: Object.freeze({ ...real.identity, ...swap }) }
 }
 process.stdout.write(JSON.stringify(require(configPath)))
 `
-  return spawnSync(process.execPath, ['-e', script, identityPath, configPath, JSON.stringify(swap)], {
+  return spawnSync(process.execPath, ['-e', script, identityPath, configPath, JSON.stringify(swap), platform ?? ''], {
     cwd: desktop,
     env: childEnv(extraEnv),
     encoding: 'utf8'
@@ -149,6 +150,42 @@ for (const [variant, base] of VARIANTS) {
       if (!ok) fail(`${label}: identity or feed is not Joyfillia's: ${JSON.stringify({ msix: config.msix, publish: config.publish })}`)
       else pass(`${label}: Name ${identity.releaseName}, Publisher and feed from identity.cjs only`)
     }
+  }
+}
+
+// 2a. The Mac half (stage 8, phase 3): the config loaded as on a Mac (its hooks and icon step too) names
+//     Joyfillia and publishes no feed but Joyfillia's own, and only for a release. Stand-ins in memory only.
+for (const [variant, base] of VARIANTS) {
+  const test = loadConfig(base, null, 'darwin')
+  if (test.status !== 0) fail(`${variant} Mac test build: the config did not load: ${test.stderr.trim().split('\n').slice(-3).join(' | ')}`)
+  else {
+    const config = JSON.parse(test.stdout)
+    scanConfig(`${variant} Mac test build`, config, publisher)
+    const info = config.mac?.extendInfo ?? {}
+    const named = ['CFBundleDisplayName', 'CFBundleExecutable', 'CFBundleName'].every(key => info[key] === identity.displayName)
+    if (!named) fail(`${variant} Mac test build: the bundle names are ${JSON.stringify([info.CFBundleDisplayName, info.CFBundleExecutable, info.CFBundleName])}, expected ${identity.displayName}`)
+    else pass(`${variant} Mac test build: the bundle is named ${identity.displayName}`)
+    if (config.dmg?.title !== identity.installerTitle) fail(`${variant} Mac test build: the disk image is titled ${config.dmg?.title}, expected ${identity.installerTitle}`)
+    else pass(`${variant} Mac test build: the disk image is titled ${identity.installerTitle}`)
+    if (config.mac?.publish !== null) fail(`${variant} Mac test build: has a Mac feed ${JSON.stringify(config.mac?.publish)}`)
+    else pass(`${variant} Mac test build: no Mac feed is published`)
+  }
+
+  const feed = 'https://feed.check.invalid/joyfillia'
+  const swap = { publisher: 'CN=Check Stand-in Publisher', feedBaseUrl: feed }
+  // The engine's own feed variables are set on purpose: a release must not take either.
+  const engineFeeds = { CLOUDFLARE_R2_PUBLIC_URL: 'https://engine.check.invalid/bucket', GITHUB_REPOSITORY: 'someone/else' }
+  const release = loadConfig({ ...base, JOYFILLIA_RELEASE: '1', ...engineFeeds }, swap, 'darwin')
+  if (release.status !== 0) fail(`${variant} Mac release build: the config did not load with a stand-in Publisher: ${release.stderr.trim().split('\n').slice(-3).join(' | ')}`)
+  else {
+    const config = JSON.parse(release.stdout)
+    scanConfig(`${variant} Mac release build`, config, publisher)
+    const urls = (config.mac?.publish ?? []).map(entry => entry.url)
+    const ok = urls.length === 1 && urls[0].startsWith(`${feed}/`) && config.mac.publish[0].provider === 'generic' && config.dmg?.title === identity.installerTitle
+    if (!ok) fail(`${variant} Mac release build: the Mac feed or title is not Joyfillia's: ${JSON.stringify({ publish: config.mac?.publish, title: config.dmg?.title })}`)
+    else pass(`${variant} Mac release build: the Mac feed is Joyfillia's own feed and nothing else`)
+    if (release.stdout.includes('engine.check.invalid') || release.stdout.includes('someone/else')) fail(`${variant} Mac release build: the engine's feed settings reached the config`)
+    else pass(`${variant} Mac release build: the engine's feed settings are not read`)
   }
 }
 

@@ -21,8 +21,8 @@ import re
 import shutil
 import sqlite3
 import stat
-import sys
 import time
+import unicodedata
 import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from . import system
 from .store import BrainStore, note_problem, utc_now
 
 
@@ -127,15 +128,35 @@ _OWN_NAMES = ("joyfla", "joybot")
 _MAKER_NAME = re.compile(r"[A-Za-z0-9 .,&'-]+")
 _MAKER_MARKS = re.compile(r"[ .,&'-]+")
 _LOOK_ALIKE = str.maketrans({"1": "l", "0": "o", "i": "l"})
+_OTHER_ALPHABETS = str.maketrans(
+    {
+        # Letters of other alphabets that are drawn like a Latin one (after case folding): Cyrillic, Greek and IPA.
+        "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c", "\u0443": "y", "\u0445": "x",
+        "\u0456": "i", "\u0457": "i", "\u0458": "j", "\u04cf": "l", "\u0501": "d", "\u051b": "q", "\u051d": "w",
+        "\u04bb": "h", "\u0455": "s", "\u0432": "b", "\u043d": "h", "\u0442": "t", "\u043a": "k", "\u043c": "m",
+        "\u03bf": "o", "\u03b9": "i", "\u03b1": "a", "\u03bd": "v", "\u03f3": "j", "\u03ba": "k", "\u03c1": "p",
+        "\u03c4": "t", "\u03c5": "u", "\u03b5": "e", "\u03b7": "n", "\u0131": "i", "\u0269": "i", "\u029d": "j",
+        "\u0251": "a", "\u0261": "g", "\u026a": "i", "\u029f": "l", "\u1d0f": "o", "\u0185": "b",
+    }
+)
 MAKER_LETTERS = "A maker's name may hold only the letters A to Z, digits, spaces and . , & ' -"
 MAKER_FORGED = "A maker in the store may not use Joyfillia's name"
+
+
+def _folded(name: str) -> str:
+    """`name` as the eye may read it in Latin letters: compatibility forms made plain (full-width, mathematical), case
+    folded, accents and other marks taken off, and letters of other alphabets drawn like a Latin one turned into it."""
+    plain = unicodedata.normalize("NFKD", unicodedata.normalize("NFKC", name).casefold())
+    return "".join(c for c in plain if not unicodedata.category(c).startswith("M")).translate(_OTHER_ALPHABETS)
 
 
 def looks_like_joyfillia(name: str) -> bool:
     """Whether a maker's name is, or looks like, Joyfillia's own (or JoyBot's), from the start of one of its
     words, in any case, with marks or spaces inside, `1` for `l`, `0` for `o` and a letter written twice:
-    "Joy Bot", "The J0yfi11ia team". Inside a word it is not: "Enjoy Bots Ltd" passes (review 133)."""
-    words = [w for w in _MAKER_MARKS.split(name.casefold().translate(_LOOK_ALIKE)) if w]
+    "Joy Bot", "The J0yfi11ia team". Inside a word it is not: "Enjoy Bots Ltd" passes (review 133). A name in other
+    alphabets is folded first (`_folded`): "J\u043eyfillia" with a Cyrillic o, full-width and mathematical letters, accents
+    (send back 2 of brief 162: the pay dialog asks the same question of a plugin's name)."""
+    words = [w for w in _MAKER_MARKS.split(_folded(name).translate(_LOOK_ALIKE)) if w]
     for start in range(len(words)):
         letters = re.sub(r"[^a-z]", "", "".join(words[start:]))
         if any(re.sub(r"(.)\1+", r"\1", letters).startswith(own) for own in _OWN_NAMES):
@@ -1945,70 +1966,15 @@ def _copy_by_handles(folder_fd: int, prefix: str, copy: _Copy) -> None:
             copy.file(shown, handle, now)
 
 
-def _plain_final(found: str) -> str:
-    """A path as GetFinalPathNameByHandleW gives it, without its `\\\\?\\` prefix."""
-    if found.startswith("\\\\?\\UNC\\"):
-        return "\\\\" + found[8:]
-    return found.removeprefix("\\\\?\\")
-
-
-def _final_of_handle(handle: int) -> str | None:
-    """Where an open Windows handle really is (GetFinalPathNameByHandleW), or None when it cannot be told."""
-    try:
-        import ctypes
-        from ctypes import wintypes
-
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        final = kernel.GetFinalPathNameByHandleW
-        final.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
-        final.restype = wintypes.DWORD
-        room = 32768
-        written = ctypes.create_unicode_buffer(room)
-        length = final(handle, written, room, 0)
-    except (OSError, AttributeError, ValueError):
-        return None
-    return _plain_final(written.value) if 0 < length < room else None
-
-
 def _file_final_path(handle: Any, path: Path) -> str | None:
     """Where the open file `handle` (opened from `path`) really is: on Windows, read from the handle; None elsewhere."""
-    if sys.platform != "win32":
-        return None
-    try:
-        import msvcrt
-
-        return _final_of_handle(msvcrt.get_osfhandle(handle.fileno()))
-    except (OSError, ValueError):
-        return None
+    return system.final_path_of_file(handle)
 
 
 def _folder_final_path(folder: Path) -> str | None:
     """Where the folder `folder` really is: on Windows, opened (following a junction, never opening the junction
     itself) and read from its handle; None elsewhere or when it cannot be opened."""
-    if sys.platform != "win32":
-        return None
-    try:
-        import ctypes
-        from ctypes import wintypes
-
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        create = kernel.CreateFileW
-        create.argtypes = [
-            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD,
-            wintypes.HANDLE,
-        ]
-        create.restype = wintypes.HANDLE
-        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-        read_attributes, share_read_write, open_existing, backup_semantics = 0x80, 0x1 | 0x2, 3, 0x02000000
-        handle = create(str(folder), read_attributes, share_read_write, None, open_existing, backup_semantics, None)
-    except (OSError, AttributeError, ValueError):
-        return None
-    if handle is None or handle == wintypes.HANDLE(-1).value:
-        return None
-    try:
-        return _final_of_handle(handle)
-    finally:
-        kernel.CloseHandle(handle)
+    return system.final_path_of_folder(folder)
 
 
 def _inside(found: str | None, root: str, shown: str) -> None:
