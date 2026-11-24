@@ -18,6 +18,7 @@
  *  - answers the door at `/door/<verb>` with the recorded identity, never the request's, within limits, and
  *    hands each call to the add-on with the door key (phase 3), the kit's own services excepted;
  *  - serves Joyfillia's one copy of `joyfillia.js` at `/kit/joyfillia.js` (joyfillia-plugin-kit.ts);
+ *  - hands on a paid plugin's `checkout` with an empty body only, never a draft's (phase 8a);
  *  - opens nothing while the app runs without its sandbox.
  *
  * The box reads the installed layout and writes nothing (plan, "The installed layout").
@@ -94,6 +95,14 @@ const ADDON_ANSWER_PATH = '/api/plugins/joybot/plugins/door/answer'
 const ADDON_PAUSED_PATH = '/api/plugins/joybot/plugins/door/paused'
 const ADDON_CLOSED_PATH = '/api/plugins/joybot/plugins/door/closed'
 const ANSWER_VERB = 'actions.answer'
+/**
+ * Stage 6, phase 8a (brief 162): a paid plugin asks Joyfillia to show "Pay the maker". It names nothing, so its body
+ * is at most an empty object; the address is only ever the installed manifest's, read by the add-on. A draft was never
+ * shown to the Owner on a sheet and is refused here, before the add-on, which refuses it too (`plugin_door.py`).
+ */
+const CHECKOUT_VERB = 'checkout'
+export const CHECKOUT_MAX_BODY = 16
+export const CHECKOUT_DRAFT_SAYS = 'A draft cannot ask to be paid: only an installed plugin, whose checkout the Owner saw, can.'
 /** How often, and how many times, the box tries to tell the add-on whether plugins are paused at its start. */
 export const PAUSED_RETRY_MS = 15_000
 export const PAUSED_TRIES = 40
@@ -730,6 +739,11 @@ export async function answerDoor(
   }
 
   const saving = verb === 'files.save'
+  const checkout = verb === CHECKOUT_VERB
+
+  if (checkout && identity.draft) {
+    return jsonAnswer(200, { ok: false, error: CHECKOUT_DRAFT_SAYS })
+  }
 
   if ((saving && !limits.saves()) || limits.inFlight >= DOOR_MAX_IN_FLIGHT) {
     return jsonAnswer(429, { error: 'too many calls' })
@@ -739,7 +753,7 @@ export async function answerDoor(
 
   try {
     const kit = isKitVerb(verb)
-    const body = await readCapped(request, kit ? KIT_MAX_BODY : saving ? DOOR_MAX_SAVE_BODY : DOOR_MAX_BODY)
+    const body = await readCapped(request, kit ? KIT_MAX_BODY : saving ? DOOR_MAX_SAVE_BODY : checkout ? CHECKOUT_MAX_BODY : DOOR_MAX_BODY)
 
     if (!body) {
       return jsonAnswer(413, { error: 'too large' })
