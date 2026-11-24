@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import pytest
 from conftest import part
 
@@ -489,3 +492,25 @@ def test_two_names_that_differ_only_in_spaces_are_both_listed():
 
 def test_a_name_with_a_line_break_is_not_shown_whole():
     assert outside.publish_shown_whole({"workspace": "Docs", "files": ["a.txt\nb.txt"], "title": "T"}) is False
+
+
+# ── brief 140: the card's first lines are the same in the add-on and the app ──
+
+CARD_MARKS_TS = Path(__file__).resolve().parents[2] / "apps" / "desktop" / "src" / "plugins" / "joybot" / "cardMarks.ts"
+
+
+def test_the_apps_card_marks_are_the_add_ons_own():
+    """The app answers a card, and gives it only Approve and Decline, by these first lines: a change on one side
+    alone leaves a card the app does not know. The file is read as text; nothing in it is run."""
+    text = CARD_MARKS_TS.read_text(encoding="utf-8")
+    in_app = {name: value for name, _, value in re.findall(r"export const (\w+)_CARD_MARK = (['\"])(.*?)\2$", text, re.MULTILINE)}
+    listed = re.search(r"JOYBOT_CARD_MARKS: readonly string\[] = \[([^\]]*)]", text)
+
+    assert in_app == {
+        "SEND": outside.CARD_MARK,
+        "FOLDER": outside.FOLDER_MARK,
+        "PLUGIN": outside.PLUGIN_MARK,
+        "PUBLISH": outside.PUBLISH_MARK,
+    }
+    assert listed is not None
+    assert [in_app[name.strip().removesuffix("_CARD_MARK")] for name in listed.group(1).split(",")] == list(outside.CARD_MARKS)
