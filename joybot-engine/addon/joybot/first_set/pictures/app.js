@@ -1,9 +1,9 @@
-// Pictures: one picture the Owner picks, changed on a canvas inside this page. Nothing is sent anywhere. The
-// Owner's own picker opens the picture and, where he chooses, saves it (joyfillia.files, when Joyfillia has it).
-// Pictures are held as data: addresses (the box allows pictures from itself and data: only).
+// Pictures: one picture the Owner picks, changed on a canvas inside this page. Nothing is sent anywhere. Joyfillia's
+// own file window opens the picture on his press (`files.pick` gives only its bytes, never its name or place) and, where
+// he chooses, saves it (`files.save`). Pictures are held as data: addresses (the box allows pictures from itself and
+// data: only).
 const { data, files } = window.joyfillia
 
-const MOST_BYTES = 25 * 1024 * 1024
 const MOST_SIDE = 8000
 const EXTENSION = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }
 
@@ -13,10 +13,9 @@ const canvas = document.getElementById('canvas')
 const size = document.getElementById('size')
 const kind = document.getElementById('kind')
 const saveButton = document.getElementById('save')
-const file = document.getElementById('file')
 const context = canvas.getContext('2d')
 
-let baseName = 'picture'
+const BASE_NAME = 'picture'
 
 function say(words) {
   note.textContent = words
@@ -47,7 +46,7 @@ function snapshot() {
   return copy
 }
 
-function load(address, name) {
+function load(address) {
   return new Promise(resolve => {
     const picture = new Image()
     picture.onload = () => {
@@ -55,7 +54,6 @@ function load(address, name) {
         say('That picture is larger than ' + MOST_SIDE + ' pixels on a side. Pick a smaller one.')
         return resolve(false)
       }
-      baseName = String(name || 'picture').replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 60) || 'picture'
       canvas.width = picture.naturalWidth
       canvas.height = picture.naturalHeight
       context.clearRect(0, 0, canvas.width, canvas.height)
@@ -83,33 +81,31 @@ function readAsAddress(blob) {
   })
 }
 
-async function open() {
-  if (files && typeof files.pick === 'function') {
-    try {
-      const picked = await files.pick(['png', 'jpg', 'webp', 'gif'])
-      if (!picked) return
-      const blob = new Blob([picked.bytes], { type: picked.type || 'image/png' })
-      if (blob.size > MOST_BYTES) return say('That picture is larger than 25 MB.')
-      await load(await readAsAddress(blob), picked.name)
-    } catch (error) {
-      say('Joyfillia could not open that picture.')
-    }
-    return
-  }
-  file.click() // Joyfillia's picker is not there: the page's own picker, still the Owner's press and choice
+// The kind of picture, read from its first bytes: the page is given no file name to read it from.
+function kindOf(bytes) {
+  const starts = (...values) => values.every((value, at) => bytes[at] === value)
+  if (starts(0x89, 0x50, 0x4e, 0x47)) return 'image/png'
+  if (starts(0xff, 0xd8, 0xff)) return 'image/jpeg'
+  if (starts(0x47, 0x49, 0x46, 0x38)) return 'image/gif'
+  if (starts(0x52, 0x49, 0x46, 0x46) && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp'
+  return null
 }
 
-file.addEventListener('change', async () => {
-  const chosen = file.files && file.files[0]
-  file.value = ''
-  if (!chosen) return
-  if (chosen.size > MOST_BYTES) return say('That picture is larger than 25 MB.')
+function wordsOf(error, otherwise) {
+  return error && typeof error.message === 'string' && error.message ? error.message : otherwise
+}
+
+async function open() {
   try {
-    await load(await readAsAddress(chosen), chosen.name)
+    const bytes = await files.pick(['png', 'jpg', 'jpeg', 'webp', 'gif'])
+    if (bytes === null) return
+    const type = kindOf(bytes)
+    if (!type) return say('That file is not a picture this page can open.')
+    await load(await readAsAddress(new Blob([bytes], { type })))
   } catch (error) {
-    say('Joyfillia could not open that picture.')
+    say(wordsOf(error, 'Joyfillia could not open that picture.'))
   }
-})
+}
 
 function whole(id, least, most) {
   const value = Number(document.getElementById(id).value)
@@ -163,15 +159,14 @@ function bytesOf(address) {
 }
 
 async function save() {
-  if (!files || typeof files.save !== 'function') return say('Joyfillia cannot save a file for this page yet.')
   const type = Object.hasOwn(EXTENSION, kind.value) ? kind.value : 'image/png'
   const address = canvas.toDataURL(type, 0.92)
   if (!address.startsWith('data:' + type)) return say('This computer cannot make that kind of picture.')
   try {
-    await files.save(baseName + '.' + EXTENSION[type], bytesOf(address))
-    say('Saved.')
+    const saved = await files.save(BASE_NAME + '.' + EXTENSION[type], bytesOf(address))
+    say(saved ? 'Saved.' : '')
   } catch (error) {
-    say('Joyfillia could not save the picture.')
+    say(wordsOf(error, 'Joyfillia could not save the picture.'))
   }
 }
 

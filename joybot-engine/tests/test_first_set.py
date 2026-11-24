@@ -155,6 +155,30 @@ def test_it_installs_once_through_the_shelfs_first_start_install_and_every_actio
         store.close()
 
 
+@pytest.mark.parametrize(("plugin", "actions", "changing", "files", "rules"), PLUGINS, ids=IDS)
+def test_it_reaches_a_file_only_through_joyfillias_own_file_window(plugin, actions, changing, files, rules):
+    """Brief 172: a file comes only from the kit's `files.pick` and goes only through `files.save`, each the Owner's
+    own press in Joyfillia's window; no page has a file input of its own. Icons and QR codes copy a drawing only."""
+    script = "".join(p.read_text(encoding="utf-8") for p in files_of(plugin) if p.suffix == ".js")
+    pages = "".join(p.read_text(encoding="utf-8") for p in files_of(plugin) if p.suffix == ".html")
+    assert not re.search(r"type\s*=\s*['\"]?file", pages, re.IGNORECASE)
+    assert not re.search(r"\bFileReader\b[^\n]*\.files\b|\.files\[", script)
+    assert set(re.findall(r"\bfiles\.(pick|save)\(", script)) == set(files)
+    if plugin in {"icons", "qr-codes"}:
+        assert "Copy as drawing" in pages
+
+
+@pytest.mark.parametrize("plugin", IDS)
+def test_its_style_wears_the_kits_look_and_copies_no_token_of_its_own(plugin):
+    """Brief 172: the kit sets the app's tokens on the page as `--joy-*`; a style declares none of its own."""
+    style = (folder_of(plugin) / "style.css").read_text(encoding="utf-8")
+    assert ":root" not in style
+    assert not re.search(r"(?:^|[{;\s])--[a-z][a-z0-9-]*\s*:", style), "a token block copied into the plugin"
+    for colour in ("#17141f", "#5e587a", "#e6e1d8", "#eae4da", "#ffc400", "#3d8bff", "#8a1e44"):
+        assert colour not in style.lower(), colour
+    assert "var(--joy-ink)" in style and "var(--joy-font-sans)" in style
+
+
 # ── the rules of each plugin, run with node ─────────────────────────────────────────────────────────────────────
 
 needs_node = pytest.mark.skipif(NODE is None, reason="node is needed to run a plugin's rules")

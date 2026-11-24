@@ -477,3 +477,22 @@ describe('the kit’s script: files and look', () => {
     }
   })
 })
+
+describe('the first set wears the look', () => {
+  it('reads only --joy- properties the kit sets (brief 172)', () => {
+    const firstSet = path.join(__dirname, '..', '..', '..', 'joybot-engine', 'addon', 'joybot', 'first_set')
+    const known = new Set(Object.keys(lookProperties()))
+    const plugins = fs.readdirSync(firstSet).filter(name => fs.statSync(path.join(firstSet, name)).isDirectory())
+    expect(plugins.length).toBe(9)
+
+    for (const plugin of plugins) {
+      const style = fs.readFileSync(path.join(firstSet, plugin, 'style.css'), 'utf8')
+      const read = [...style.matchAll(/var\((--joy-[a-z0-9-]+)\)/g)].map(match => match[1])
+      expect(read.length, plugin).toBeGreaterThan(0)
+
+      for (const name of read) {
+        expect(known.has(name), `${plugin} reads ${name}`).toBe(true)
+      }
+    }
+  })
+})

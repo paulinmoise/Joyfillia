@@ -1,23 +1,18 @@
-:root {
-  --ink: #17141f; --muted: #5e587a; --line: #e6e1d8; --canvas: #eae4da; --white: #ffffff;
-  --info: #3d8bff; --ok-ink: #0e6b3a; --stop-ink: #8a1e44;
-  --radius-key: 8px; --radius-field: 14px; --radius-card: 20px;
-}
 * { box-sizing: border-box; }
-body { margin: 0; font: 14px/20px 'Figtree Variable', 'Figtree', system-ui, sans-serif; color: var(--ink); background: var(--white); }
+body { margin: 0; font: var(--joy-text-body)/var(--joy-text-body-line) var(--joy-font-sans); color: var(--joy-ink); background: var(--joy-white); }
 main { display: grid; gap: 16px; padding: 16px; max-width: 520px; margin: 0 auto; }
-section { border: 1px solid var(--line); border-radius: var(--radius-card); padding: 16px; text-align: center; }
-h2 { margin: 0 0 8px; font: 600 16px/22px 'Outfit Variable', 'Outfit', system-ui, sans-serif; text-align: left; }
-.face { margin: 4px 0 12px; font: 600 46px/54px 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
-.face.done { color: var(--ok-ink); font-size: 26px; }
-.label { margin: 0; color: var(--muted); min-height: 20px; }
+section { border: 1px solid var(--joy-line); border-radius: var(--joy-radius-card); padding: 16px; text-align: center; }
+h2 { margin: 0 0 8px; font: 600 var(--joy-text-strong)/var(--joy-text-strong-line) var(--joy-font-display); text-align: left; }
+.face { margin: 4px 0 12px; font: 600 var(--joy-text-display)/var(--joy-text-display-line) var(--joy-font-mono); font-variant-numeric: tabular-nums; }
+.face.done { color: var(--joy-ok-ink); font-size: var(--joy-text-heading); }
+.label { margin: 0; color: var(--joy-muted); min-height: 20px; }
 .presets, .row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 8px; }
 form { display: flex; gap: 8px; justify-content: center; margin-bottom: 8px; }
-input { width: 110px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius-field); font: inherit; color: var(--ink); }
-button { font: inherit; cursor: pointer; padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--white); color: var(--ink); }
-button:hover { background: var(--canvas); }
-.primary, form button { background: var(--ink); color: var(--white); border-color: var(--ink); }
-.primary:hover, form button:hover { background: #2e2b44; }
-.quiet { border-color: transparent; color: var(--stop-ink); }
+input { width: 110px; padding: 6px 10px; border: 1px solid var(--joy-line); border-radius: var(--joy-radius-field); font: inherit; color: var(--joy-ink); }
+button { font: inherit; cursor: pointer; padding: 6px 14px; border: 1px solid var(--joy-line); border-radius: 999px; background: var(--joy-white); color: var(--joy-ink); }
+button:hover { background: var(--joy-canvas); }
+.primary, form button { background: var(--joy-ink); color: var(--joy-white); border-color: var(--joy-ink); }
+.primary:hover, form button:hover { background: var(--joy-ink-soft); }
+.quiet { border-color: transparent; color: var(--joy-stop-ink); }
 [hidden] { display: none !important; }
-input:focus-visible, button:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
+input:focus-visible, button:focus-visible { outline: 2px solid var(--joy-info); outline-offset: 1px; }

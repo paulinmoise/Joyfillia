@@ -1,24 +1,23 @@
-:root { --ink: #17141f; --muted: #5e587a; --line: #e6e1d8; --paper: #fff; --signal: #ffc400; }
 * { box-sizing: border-box; }
-body { margin: 0; font: 14px/20px 'Figtree Variable', Figtree, system-ui, sans-serif; color: var(--ink); background: var(--paper); }
+body { margin: 0; font: var(--joy-text-body)/var(--joy-text-body-line) var(--joy-font-sans); color: var(--joy-ink); background: var(--joy-white); }
 main { padding: 16px; }
 .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
-.bar input { font: inherit; border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; background: var(--paper); color: var(--ink); }
+.bar input { font: inherit; border: 1px solid var(--joy-line); border-radius: 999px; padding: 4px 10px; background: var(--joy-white); color: var(--joy-ink); }
 #add-title { flex: 1; min-width: 140px; }
 .scroll { overflow-x: auto; padding: 8px 0 12px; }
 .line { list-style: none; margin: 0; padding: 0 4px; display: flex; gap: 12px; align-items: flex-start; position: relative; min-width: min-content; }
-.line::before { content: ''; position: absolute; left: 0; right: 0; top: 22px; height: 2px; background: var(--line); }
+.line::before { content: ''; position: absolute; left: 0; right: 0; top: 22px; height: 2px; background: var(--joy-line); }
 .line li { flex: 0 0 150px; position: relative; padding-top: 34px; }
-.line li::before { content: ''; position: absolute; top: 16px; left: 8px; width: 14px; height: 14px; border-radius: 50%; background: var(--ink); border: 3px solid var(--paper); box-shadow: 0 0 0 1px var(--ink); }
-.line li.open::before { background: var(--signal); }
-.line .when { position: absolute; top: 0; left: 4px; font-size: 12px; color: var(--muted); }
-.line button.item { display: block; width: 100%; text-align: left; font: inherit; background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 8px; cursor: pointer; overflow-wrap: anywhere; }
-.line button.item:hover, .line li.open button.item { border-color: var(--ink); }
-.empty { color: var(--muted); }
-.edit { display: flex; flex-direction: column; gap: 8px; max-width: 420px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: #f6f3ee; }
-.edit input, .edit textarea { font: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 4px 10px; background: var(--paper); color: var(--ink); }
+.line li::before { content: ''; position: absolute; top: 16px; left: 8px; width: 14px; height: 14px; border-radius: 50%; background: var(--joy-ink); border: 3px solid var(--joy-white); box-shadow: 0 0 0 1px var(--joy-ink); }
+.line li.open::before { background: var(--joy-signal); }
+.line .when { position: absolute; top: 0; left: 4px; font-size: var(--joy-text-caption); color: var(--joy-muted); }
+.line button.item { display: block; width: 100%; text-align: left; font: inherit; background: var(--joy-white); color: var(--joy-ink); border: 1px solid var(--joy-line); border-radius: 12px; padding: 8px; cursor: pointer; overflow-wrap: anywhere; }
+.line button.item:hover, .line li.open button.item { border-color: var(--joy-ink); }
+.empty { color: var(--joy-muted); }
+.edit { display: flex; flex-direction: column; gap: 8px; max-width: 420px; padding: 12px; border: 1px solid var(--joy-line); border-radius: var(--joy-radius-field); background: color-mix(in srgb, var(--joy-canvas) 40%, var(--joy-white)); }
+.edit input, .edit textarea { font: inherit; border: 1px solid var(--joy-line); border-radius: var(--joy-radius-chip); padding: 4px 10px; background: var(--joy-white); color: var(--joy-ink); }
 .edit .bar { margin: 0; }
-button { font: inherit; border: 0; border-radius: 999px; padding: 4px 12px; background: var(--ink); color: #fff; cursor: pointer; }
-button.quiet { background: transparent; color: var(--ink); border: 1px solid var(--line); }
-button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
-.problem { margin: 0 0 12px; padding: 6px 10px; border-radius: 10px; background: #fff4cc; border: 1px solid var(--signal); }
+button { font: inherit; border: 0; border-radius: 999px; padding: 4px 12px; background: var(--joy-ink); color: var(--joy-white); cursor: pointer; }
+button.quiet { background: transparent; color: var(--joy-ink); border: 1px solid var(--joy-line); }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--joy-ink); outline-offset: 1px; }
+.problem { margin: 0 0 12px; padding: 6px 10px; border-radius: var(--joy-radius-chip); background: color-mix(in srgb, var(--joy-signal) 20%, var(--joy-white)); border: 1px solid var(--joy-signal); }

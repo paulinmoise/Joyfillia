@@ -59,33 +59,21 @@ document.getElementById('new-column').addEventListener('submit', (event) => {
 })
 document.getElementById('add-row').addEventListener('click', () => run(() => table.addRow()))
 
-// A file is only ever the Owner's own pick, through Joyfillia's picker. This page offers the two buttons only
-// where the kit has that picker; it never reaches a file by itself.
-async function textOf(picked) {
-  const first = Array.isArray(picked) ? picked[0] : picked
-  if (typeof first === 'string') return first
-  const bytes = first && (first.bytes || first.data || first.text)
-  if (typeof bytes === 'string') return bytes
-  if (bytes) return new TextDecoder('utf-8').decode(bytes)
-  throw new Error('No file was picked.')
-}
-
-if (files && typeof files.pick === 'function') {
-  const open = document.getElementById('open-file')
-  open.hidden = false
-  open.addEventListener('click', () =>
-    run(async () => {
-      const picked = await files.pick(['csv'])
-      if (!picked || (Array.isArray(picked) && picked.length === 0)) return
-      await table.importCsv(await textOf(picked))
-    })
-  )
-}
-if (files && typeof files.save === 'function') {
-  const save = document.getElementById('save-file')
-  save.hidden = false
-  save.addEventListener('click', () => run(async () => files.save('table.csv', new TextEncoder().encode(await table.csv()))))
-}
+// A file is only ever the Owner's own pick, through Joyfillia's own file window, opened by his press on these buttons:
+// `files.pick` gives the bytes of the one file he picked (or null when he closed the window), never its name or place;
+// `files.save` writes where he chooses and says whether it did.
+document.getElementById('open-file').addEventListener('click', () =>
+  run(async () => {
+    const bytes = await files.pick(['csv'])
+    if (bytes === null) return
+    await table.importCsv(new TextDecoder('utf-8').decode(bytes))
+  })
+)
+document.getElementById('save-file').addEventListener('click', () =>
+  run(async () => {
+    await files.save('table.csv', await table.csv())
+  })
+)
 
 actions.on('list_rows', async (input) => table.list(input || {}))
 actions.on('add_row', async (input) => {
