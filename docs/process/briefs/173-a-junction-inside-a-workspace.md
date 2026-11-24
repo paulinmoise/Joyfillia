@@ -61,7 +61,29 @@ Speed of the hidden save in very large folders. The guard's rules for Joyfillia'
 
 ## Report
 
-(The worker writes this.)
+**Cause:** `_as_path` dropped a plain relative word ("cannot lead outside"), so `elsewhere/theirs.txt` never reached the link check. **Owner:** `folder.py` (the hold); `history.py` for the save. **On `main`:** yes, add-on 91, since `267aeb44e3f` (20 Nov). Moving the hold half to `main` needs brief 129's `_one_look` (~30 lines) too. Commits: hold `eaaf9c4801b` and `fe15d2eadcd`; save `63ae6e8e58e`; `VERSION` 103 `70dcf78f647`.
+
+**Built.** `_leads_to` (realpath strict-missing, the open handle's own path) judges every place a command or tool changes, plain ones too. Unknowable cases ask: denied, loop, NUL, an unexpected error, a dangling junction, a folder that cannot be listed, over 10 000 entries. Patterns are listed part by part. A recursive delete (`rm -r`, `rd /s`, `del /s`, `Remove-Item -Recurse`) or robocopy `/MIR /PURGE /MOVE /MOV` walks the folder for a link leading out. `outside()` runs in `_one_look`: once per call, nothing kept between calls. The save leaves out what lies beyond an outward junction and names it (`elsewhere/`) with the files git could not read. The index keeps what was saved before. Bringing back through it stays refused.
+
+| Kind (tests in `test_folder.py`, `test_history_unsaved.py`) | Junction | Link | Short name |
+|---|---|---|---|
+| `rm`, `mv` out, `cp` onto, `>`, `rm j/*`, the junction itself | asks | asks | asks |
+| `del` | asks | not run | asks |
+| `Remove-Item`, `tee`, `sed -i`, `..`, `cd j && rm`, `bash -c` | asks | not run | not run |
+| `els*/…`, `?lsewhere/…`, `rm -rf *` | asks | not run | n/a |
+| `workdir`, `write_file`, `patch` (asked before too) | asks | not run | not run |
+| Delete or mirror whole, a junction 2 folders down (19 forms) | asks | not run | not run |
+| Hidden save: beyond stored / brought back | neither | git keeps a link as one | n/a |
+
+**Measured, Windows 11.** These follow a nested junction: robocopy `/MIR`, `/PURGE` (even with `/XJ` or `/XJD`), `/MOVE`, and `rm -r j/*`. These empty a named junction: `rm -rf j/`, `del /s j`. These did not follow one: `rm -rf dir`, `rm -rf dir/`, `rd /s`, `del /s`, both PowerShells (also `gci -Recurse | Remove-Item`), `find -delete`, `git clean -ffdx`. **Not covered:** `rsync --delete` (not installed), a program the Agent writes, a junction swapped mid-command.
+
+**Cost per command** (median of 30, base → mine): one file 2.24 → 1.95 ms; 50 files 41.3 → 40.8; `rm site/*.txt` (200) 2.08 → 2.26; `rm -rf site` (200-entry walk) 1.89 → 1.38; no place 0.74 → 0.27. The save's check: 5.4 ms for 1 000 names in 200 folders.
+
+**The race:** a junction swapped between the reading and the run; the hold cannot pin it. Behind it, measured: a program at Low could not make a junction, nor delete through one to an unlabelled folder. Not behind it: Low off, work not at Low.
+
+**Checks.** 13 hold rules and 3 save rules each removed once: their tests fail (the robocopy one after a no-op mutation was fixed). `test_folder.py` 247 passed (at `fe15d2eadcd`); 13 other hold suites 1257 passed (at `eaaf9c4801b`); ruff `All checks passed!`; engine check prints nothing. **Done-when set (4 files) not green:** `9 failed, 948 passed, 26 skipped in 1448.91s`. All 9 are in `test_history_unsaved` (saves not whole within 5 s, the computer 60–84% busy, git calls 0.25–0.39 s each). The same 11 tests back to back: base 22/22 twice at 74–75% busy; mine 20/22 at 84%, 22/22 at 45%. Same git call count. Second failure of the same check, so reported, not retried further.
+
+**Two questions.** Today: yes, every kind tested asks, through a junction, link or short name. Next change: easier. One `_leads_to` owns "where does this lead"; the save reuses the left-out list. **Debt:** the hold's walk asks on a big recursive delete (over 10 000 entries), more cards in big folders; owner `folder.py`, revisit with the large-folder job.
 
 ## Verification
 
