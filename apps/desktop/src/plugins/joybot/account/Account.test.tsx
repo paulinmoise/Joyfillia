@@ -73,11 +73,28 @@ describe('Your account', () => {
     expect(api.signOut).toHaveBeenCalledWith(true)
   })
 
-  it("shows why the service is off, and Sign in cannot be pressed", async () => {
+  // Brief 140: with no service address the dialog still opens, says the service is off, and sends nothing.
+  it('shows why the service is off; Sign in still opens, says so in the dialog, and sends nothing', async () => {
     api.status.mockResolvedValue({ ...OUT, on: false, sentence: 'The online service is off.' })
     render(<Account />)
     expect(await screen.findByText('The online service is off.')).toBeTruthy()
-    expect((screen.getByRole('button', { name: text.signIn }) as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: text.signIn }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText('The online service is off.')).toBeTruthy()
+
+    fireEvent.change(within(dialog).getByLabelText(words.signIn.email), { target: { value: 'owner@example.test' } })
+    const send = within(dialog).getByRole('button', { name: words.signIn.send }) as HTMLButtonElement
+    expect(send.disabled).toBe(true)
+    fireEvent.submit(send.closest('form') as HTMLFormElement)
+    expect(api.askCode).not.toHaveBeenCalled()
+  })
+
+  it('says the service is off in the dialog in its own words when the add-on gave none', async () => {
+    api.status.mockResolvedValue({ ...OUT, on: false, sentence: null })
+    render(<Account />)
+    fireEvent.click(await screen.findByRole('button', { name: text.signIn }))
+    expect(within(screen.getByRole('dialog')).getByText(words.signIn.off)).toBeTruthy()
   })
 
   it('opens Sign in and reads the account again once signed in', async () => {

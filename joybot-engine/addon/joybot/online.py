@@ -292,6 +292,20 @@ def handed_keys_text(*, home: Path | None = None, homes: Iterable[Path] | None =
     return environ.get(KEYS_ENV) or None
 
 
+def handed_app_version(*, home: Path | None = None, homes: Iterable[Path] | None = None,
+                       environ: Mapping[str, str] | None = None) -> str | None:
+    """The app's own version as the app handed it, for the report to copy (`health.py`, brief 140). None when it
+    was not handed, is not of a version's form, or another layer names any of the four values: never a guess,
+    and never the development stand-in `handed()` puts in its place."""
+    environ = os.environ if environ is None else environ
+    try:
+        _refuse_other_sources(_homes(home, homes))
+    except Problem:
+        return None
+    version = environ.get(VERSION_ENV)
+    return version if isinstance(version, str) and _VERSION.fullmatch(version) else None
+
+
 def handed(*, home: Path | None = None, homes: Iterable[Path] | None = None,
            environ: Mapping[str, str] | None = None) -> Handed:
     """The four values, refused with a `Problem` when another layer names them or they cannot be read."""

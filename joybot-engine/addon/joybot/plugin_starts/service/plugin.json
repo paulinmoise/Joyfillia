@@ -1,0 +1,17 @@
+{
+  "id": "my-plugin",
+  "name": "My plugin",
+  "description": "Looks something up at one service.",
+  "version": "1.0.0",
+  "kind": "service",
+  "reach": {"network": ["api.example.com"]},
+  "actions": [
+    {
+      "name": "look_up",
+      "says": "Look something up at the service",
+      "input": {"query": {"type": "text", "longest": 200}},
+      "output": {"answer": {"type": "text", "longest": 2000}},
+      "changes": false
+    }
+  ]
+}

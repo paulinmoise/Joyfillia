@@ -373,3 +373,15 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Symptom:** three of the store's tests failed on Windows only: the text shown was not the text the test wrote.
 - **Cause:** `Path.write_text` turns each line end into two characters on Windows.
 - **Fix:** `write_text(..., newline="\n")` where the bytes matter (`joybot-engine/tests/test_shelf.py`).
+
+## A connected app at "Read only" refuses many ordinary reading actions (24 November, briefs 146 and 155)
+
+- **Symptom:** `list_orders`, `list_posts`, `get_comments`, `get_payload` and the like are refused at "Read only"; with a money word in the name they need "Everything" and never run in a Loop. In the review 23 of 40 ordinary reading names did not read.
+- **Cause:** the name's words take a call out of "reading" whenever a changing or spending word appears anywhere in it. That is on purpose: it fails closed (ledger, the same day).
+- **Fix:** not built. The Owner's own press on one action ("only reads", "does not pay"), which needs a drawing. Owner: `apps.py`. Revisit before phase 10b ships "Add by address".
+- **Also open there, from the same review:** an app's server can answer a call with a redirect, and the engine follows it (the reviewer delivered a call's body to a plain service on this computer); a name can resolve to a private address after the guard's check, because the engine connects when the conversation starts. Both must be closed, or "Add by address" stays off.
+
+## Tier 3 jobs built on a branch that is not on `main` wait in a chain (24 November)
+
+- **Symptom:** 146 and 147 (stage 5, phases 4 and 6) passed their reviews and cannot merge: they stand on 129's branch, which is still being fixed.
+- **Fix:** none needed; a note for planning. Starting them early saved hours, and costs one more join when 129 lands. A job that stands on an unmerged branch says so on the board.

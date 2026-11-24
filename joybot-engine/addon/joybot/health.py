@@ -319,10 +319,28 @@ def _addon_version() -> object:
 
 
 def _engine_version() -> object:
-    """The engine's version from its install stamp; never asked of git or the network."""
+    """The engine's version from its install stamp; never asked of git or the network. Without a stamp (a run
+    from source) the engine answers its placeholder 0.0.0, which `_version` writes "not read"."""
     import hermes_cli
 
     return hermes_cli.__version__
+
+
+def _app_version(root: Path) -> object:
+    """The app's own version, as the app hands it to the add-on at every start of the engine (`online.py` owns
+    the four values it hands). An engine not started by the app has none: "not read"."""
+    from . import online
+
+    return online.handed_app_version(home=root)
+
+
+_PLACEHOLDER_VERSION = re.compile(r"0\.0\.0(?:[-+].*)?")
+"""A version that only stands in for one (the engine without a stamp, the app run from source): never shown."""
+
+
+def _version(field) -> str:
+    text = _read(field)
+    return "not read" if _PLACEHOLDER_VERSION.fullmatch(text) else text
 
 
 def _read(field) -> str:
@@ -355,8 +373,9 @@ def _fields(root: Path, memory: Memory) -> list[str]:
     of_all = f" of {_size(memory.total)}" if memory.total is not None else ""
     lines = [
         "Joyfillia report",
+        f"Joyfillia app: {_version(lambda: _app_version(root))}",
         f"Joyfillia add-on: {_read(_addon_version)}",
-        f"Engine: {_read(_engine_version)}",
+        f"Engine: {_version(_engine_version)}",
         f"Python: {_read(platform.python_version)}",
         f"System: {system}",
         f"Memory in use: {_size(memory.in_use)}{of_all}",
