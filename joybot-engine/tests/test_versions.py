@@ -344,12 +344,19 @@ def test_send_back_1_dependency_folders_are_left_out_by_name_and_counted(root, s
                                          "target", ".next", ".cache"}
 
 
-def test_send_back_1_sixty_thousand_package_files_do_not_starve_the_owners_file(root, cakes):
+def test_send_back_1_sixty_thousand_package_files_do_not_starve_the_owners_file(root, cakes, monkeypatch):
+    """At a tenth of the size (brief 129, send back 2): 6 000 package files against a list and a count of files
+    looked at cut to a tenth, so the packages are three times the list, as 60 000 are three times 20 000. The CPU
+    budget is held wide: the outcome must not depend on how busy this computer is. What fails when the packages
+    are read is the list cut short."""
+    monkeypatch.setattr(versions, "MOST_LISTED", 2_000)
+    monkeypatch.setattr(versions, "MOST_FILES_LOOKED", 200)
+    monkeypatch.setattr(versions, "MOST_CPU_SECONDS", 600)
     git(cakes, "init", "-q")
     git(cakes, "add", "-A")
     git(cakes, "commit", "-q", "-m", "first")  # no .gitignore, as `history.ensure_history` leaves it
     packages = cakes / "node_modules"
-    for n in range(600):
+    for n in range(60):
         folder = packages / f"p{n}"
         folder.mkdir(parents=True)
         for m in range(100):
@@ -357,9 +364,10 @@ def test_send_back_1_sixty_thousand_package_files_do_not_starve_the_owners_file(
     (cakes / "src" / "a" / "b").mkdir(parents=True)
     (cakes / "src" / "a" / "b" / "mine.ts").write_text("the owner's", encoding="utf-8")
 
-    versions.keep_unsaved(root, 4, str(cakes))
+    done = versions.keep_unsaved(root, 4, str(cakes))
 
     assert shelf(root, "src/a/b/mine.ts") == "the owner's"
+    assert not done.ended_early
 
 
 def test_send_back_1_the_budget_goes_to_the_newest_change_and_reaches_every_file_in_turn(root, cakes, monkeypatch):

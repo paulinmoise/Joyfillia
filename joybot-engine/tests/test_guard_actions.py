@@ -12,7 +12,7 @@ import types
 from pathlib import Path
 
 import pytest
-from conftest import part
+from conftest import HELD, part, slow, within
 
 guard = part("guard")
 actions = part("actions")
@@ -533,7 +533,7 @@ def test_net_a_command_over_32_kb_asks_without_any_rule_reading_it(at_work, monk
 
     assert answers[-1]["action"] == "approve"
     assert answers[-1]["message"].split("\n")[1] == actions.TOO_LONG.headline
-    assert took < 2
+    assert within(took, 2)
 
 
 answers: list = []
@@ -544,6 +544,7 @@ answers: list = []
     ["echo " + "2>&1 " * 5000, "bash -c " + repr("bash -c " + repr("bash -c " + repr("echo " + "x " * 12_000)))],
     ids=["arrows-25kb", "nested-shells-24kb"],
 )
+@slow
 def test_net_the_two_long_inputs_of_recheck_2_answer_in_under_two_seconds(at_work, monkeypatch, command):
     # Stage 4's hold of the folder (`folder.outside`) is timed on its own: not this phase's (brief 085, Report).
     monkeypatch.setattr(guard, "_outside_workspace", lambda kwargs, books: None)
@@ -636,7 +637,24 @@ _ORDINARY = [
 ]
 
 
-def test_net_none_of_the_ordinary_commands_asks(at_work, root):
+@pytest.fixture
+def one_save(monkeypatch):
+    """A table of commands is read, never run, so the folder is the same before each: its hidden save is made once and
+    the answer given to every step (brief 129, send back 2: 66 saves of an unchanged folder took 51 s and proved
+    nothing more). What a step asks is still decided by the rules, for each command."""
+    real = history.keep_unsaved
+    made: dict = {}
+
+    def once(folder, place, **more):
+        key = (os.fspath(folder), os.fspath(place))
+        if key not in made:
+            made[key] = real(folder, place, **more)
+        return made[key]
+
+    monkeypatch.setattr(history, "keep_unsaved", once)
+
+
+def test_net_none_of_the_ordinary_commands_asks(at_work, root, one_save):
     asked = [command[:60] for command in _ORDINARY if run(command) is not None]
 
     assert asked == []
@@ -649,6 +667,7 @@ def test_net_none_of_the_ordinary_commands_asks(at_work, root):
      "bash -c " + repr("bash -c " + repr("bash -c " + repr("echo " + "x " * 12_000)))],
     ids=["one-word-32kb", "arrows-25kb", "nested-shells-24kb"],
 )
+@slow
 def test_net_the_whole_hook_answers_a_long_command_in_under_two_seconds(at_work, command):
     assert cpu_seconds(lambda: run(command)) < 2
 
@@ -675,7 +694,7 @@ def test_send_back_1_a_megabyte_of_any_word_answers_in_under_a_second_and_asks(a
 
     took = cpu_seconds(lambda: answers.append(run(command)))
 
-    assert took < 1
+    assert within(took, 1)
     assert answers[-1]["message"].split("\n")[1] == actions.TOO_LONG.headline
 
 
@@ -866,6 +885,7 @@ def test_send_back_2_when_the_guard_itself_fails_a_terminal_step_asks(at_work, m
 
 
 @pytest.mark.parametrize("command", ["x;" * 4096, "rm a;" * 1638, "rm a b;" * 1170], ids=["x", "rm-a", "rm-a-b"])
+@slow
 def test_send_back_2_the_reviewers_three_inputs_at_8_kb_take_under_half_a_second(at_work, command):
     """Review 093, re-check (c): the whole hook, every rule and the wall, in CPU time of this program."""
     assert len(command) <= actions.MOST_READ
@@ -996,7 +1016,7 @@ def test_108_a_save_that_goes_on_asks_once_and_the_next_step_finds_it_and_does_n
         if not history.keeping(place):
             break
         __import__("time").sleep(0.1)
-    monkeypatch.setattr(history, "UNSAVED_SECONDS", 5)
+    monkeypatch.setattr(history, "UNSAVED_SECONDS", HELD)  # the next step waits for the save that went on
     assert run("ls", "t2") is None
     assert shelf("draft.txt") == "never saved"
 
@@ -1073,7 +1093,7 @@ def shop(at_work):
     return at_work
 
 
-def test_108b_of_sixty_six_ordinary_harmless_commands_at_most_two_ask(shop):
+def test_108b_of_sixty_six_ordinary_harmless_commands_at_most_two_ask(shop, one_save):
     table = _REVIEW_114_ASKED + _ORDINARY
     assert len(table) >= 66
 
