@@ -50,6 +50,8 @@ def part(name: str):
 def no_limit_by_load(monkeypatch):
     monkeypatch.setattr(part("history"), "UNSAVED_SECONDS", HELD)
     monkeypatch.setattr(part("versions"), "MOST_CPU_SECONDS", HELD)
+    monkeypatch.setattr(part("folder"), "WALK_LIMIT", HELD)  # the hold's walk and reading (brief 173)
+    monkeypatch.setattr(part("folder"), "READING_LIMIT", HELD)
 
 
 @pytest.fixture
