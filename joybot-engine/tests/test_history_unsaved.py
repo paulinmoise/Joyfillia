@@ -945,6 +945,30 @@ def test_173_the_hidden_save_does_not_follow_a_junction_out_of_the_folder(kept, 
             os.rmdir(link)
 
 
+def test_173_sb1_nothing_beyond_a_symbolic_link_out_of_the_folder_is_given_to_git(kept, place, tmp_path):
+    """The link form, which runs on every system (review 180, finding 8): a folder put back as a link to the
+    Owner's files keeps what was saved, and the link is named as left out."""
+    (kept / "sub").mkdir()
+    (kept / "sub" / "notes.txt").write_text("kept in sub", encoding="utf-8")
+    history.keep_unsaved(str(kept), place)
+    (kept / "sub" / "notes.txt").unlink()
+    (kept / "sub").rmdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "notes.txt").write_text("the Owner's other words", encoding="utf-8")
+    try:
+        os.symlink(outside, kept / "sub", target_is_directory=True)
+    except OSError:
+        pytest.skip("this account may not make a symbolic link; the junction tests cover Windows")
+    try:
+        done = history.keep_unsaved(str(kept), place)
+        assert hidden(kept, "sub/notes.txt") == "kept in sub"
+        assert "sub/" in done.unread_names and "sub/notes.txt" not in done.unread_names
+        assert (outside / "notes.txt").read_text(encoding="utf-8") == "the Owner's other words"
+    finally:
+        os.unlink(kept / "sub")
+
+
 def test_173_a_folder_whose_kind_cannot_be_told_is_left_out_of_the_hidden_save(kept, monkeypatch):
     def fails(path):
         raise PermissionError(13, "denied")
