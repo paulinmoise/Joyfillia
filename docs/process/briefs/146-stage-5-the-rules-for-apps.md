@@ -105,6 +105,21 @@ Not mine: the connector written into the engine's settings (10b), the result hoo
 - A list saved before an app's tools change: a re-marked or new tool is off until the Owner saves again.
 - Skills `tdd`, `verification-before-completion` and `security-and-hardening` were not installed here. I followed them by hand: test first, and seen failing first.
 
+**Send back 1 (review 155), at `15941a8093`; merged base `682dcb2645` and `origin/main` `eae3d3c113`; VERSION 99.** Each of the eight has its own tests. Each was seen failing first (61 checks), and each fails again when its rule is taken out (18 changes, all caught).
+1. Reading is one-sided (`apps.reads_by_name`). A name reads only if it is plain ASCII, starts with a reading verb, and has no changing or spending word anywhere in it. Changing words are main's 14 `_WRITING` words plus 10 more, matched across any case and separator; short words count only as a whole part. For a connector Joyfillia did not add, its app must not mark it changing. A test runs the reviewer's 21 names (with and without a read-only mark, under `mcp__` and `connectors__`) and main's own cases: every name main stopped is still stopped.
+2. A pause holds for the call's conversation and for the engine's `conversation_id` (a helper reports its parent's). It also holds for every parent kept by `session_copies` at a helper's turns. A call with no conversation id, or whose parents cannot be read, is held while the app is paused anywhere.
+3. Spending: a word part that starts with pay, paid, buy, purchas, order, subscri, charg, donat, transfer, checkout, refund, tip, money or book. The longer stems also count anywhere inside the name. False alarms, which only cost a spending card: `get_payload`, `list_orders`, `get_bookmarks`, `list_subscribers`, `tips`, `chargers`. Since such a name does not read, it is refused at "Read only".
+4. When the engine cannot be asked who watches, nobody watches: changes are refused, reading runs.
+5. An address with a query, a user or a password is refused, and the refusal names the Vault. The address is kept as scheme, host, port and path only.
+6. Covered by 1. Any character outside `[A-Za-z0-9_.-]`, or a name that does not start with a letter, makes it changing.
+7. The Mail card names to, cc, bcc and attachments whatever the case of the keys. Every other key is named on the card ("Also given: …").
+8. NAT64, mapped, 6to4 and Teredo addresses are tested; taking out the inner check fails the NAT64 test.
+Check: `392 passed, 6 skipped in 5.18s`. Neighbouring suites: `628 passed`. Ruff: `All checks passed!` Engine check: empty. Whole suite: not run again; the change is confined to `apps.py`.
+**For known issues** (three lines to copy):
+- Redirects are not checked: the engine's connector transport follows them, so an app added by address can send a call, its body included, on to a plain service on this computer or the network. Review 155 did this with a 307.
+- An app's name can resolve privately after Joyfillia's check: the check before each call does not bind the connection the engine opens; only the certificate stands in the way.
+- Before "Add by address" ships in 10b: the transport's client is wrapped in memory (as brief 031 did for the engine's app), so that every hop's host and resolved address is checked with `apps._public`, redirects included.
+
 ## Verification
 
 (The orchestrator writes this.)
