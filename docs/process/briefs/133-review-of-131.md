@@ -66,3 +66,14 @@ For Windows: `test_a_low_caller_on_windows_gets_403_from_each_store_door` (6 ids
 ## Verification
 
 (The orchestrator writes this.)
+
+### Re-check (head `082751c616`)
+
+**Verdict: pass with should-fix.** The block is closed for the name itself; the old should-fixes are fixed. Three small things remain.
+- **Held (each tried again):** "Joyfillia", "JoyBot", case, spaces, dashes, `1`/`!`/`|` for i or l, `0` for o, fullwidth, zero-width, Cyrillic and Greek look-alikes, "Joyfillia team", `Joyfla` typos: all refused in the page, the maker's page and the plugin shelf. "From the store, by <maker>" is on cards, the item page, the sheet and the Plugins page. `COM¹ LPT³ CLOCK$ con .txt` now refused by `plain_path`, one rule for `unpack` and the Library. The shipped Library (18 items) reads with nothing left out. An equal store serial is refused; `ONCE` only covers the store, so Pro tokens and notices still read again.
+- **Should fix 1: look-alikes still pass.** `_skeleton` (`plugin_shelf.py:103-110`) drops any non-Latin letter it has no mapping for, so it vanishes. Proved to pass: `ᴊᴏʏꜰɪʟʟɪᴀ` (small capitals), `Joyꜰillia`, `Joʏfillia`, `Jѳyfillia`, `Jⲟyfillia`, `ᒍoyfillia`, and `Joifillia`. Smallest fix: after NFKD, refuse a maker name that holds any letter outside ASCII (a store maker with a non-Latin name loses its name, so say that in the sentence), or else read each unmapped non-Latin letter as a wildcard. Add these seven as test ids.
+- **Should fix 2: the same rule refuses honest makers.** `joybot` matches inside words: "Enjoy Bots Ltd" and "Enjoy bottles" are refused as "using Joyfillia's name". Fix: match `joybot` only at the start of the skeleton or after a word break; keep `joyfla` anywhere.
+- **Should fix 3: a starter kit's `AGENTS.md` or `CLAUDE.md` is not shown.** `shelf.py:_what_agents_follow` shows skill files and a guided Session's instruction. I proved a starter kit adding `AGENTS.md` and `CLAUDE.md` gives `adds` with both paths and `follows == []`, yet an Agent in that folder follows them. Fix: also put in `follows` any added file the Agent reads as instructions (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, anything under `.agents/`, any `*.md` at the folder's top), as text; refuse a non-UTF-8 one.
+- **Note:** a maker may still be called "Microsoft" or "Approved" ("From the store, by Approved"); the label stops "Joyfillia" only. The name rule now refuses non-ASCII Library paths that the old rule took; none is on the first shelf.
+- **Rules broken again, all caught:** `ONCE` removed (`test_the_same_store_package_is_not_taken_twice`), the maker rule removed (the `[Joyfillia]` cases and more), `.translate(_SUPERSCRIPT_DIGITS)` removed (`test_a_windows_name_is_known_in_every_form`).
+- **Ran:** `test_shelf.py`, `test_unpack.py`, `test_library.py`: 250 passed, 7 skipped. No existing test changed (the delta only adds). Not run: vitest, the whole suite.
