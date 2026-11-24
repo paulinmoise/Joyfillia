@@ -32,7 +32,7 @@ from typing import Any
 
 from . import attach
 from . import folder as folder_rule
-from . import secretscan
+from . import secretscan, system
 from .prompts import MAX_NAME, MAX_PROMPTS, MAX_WORDS, Prompts
 from .store import BrainStore
 
@@ -392,33 +392,15 @@ def _trust_lock(root: Path) -> Iterator[None]:
     try:
         deadline = time.monotonic() + TRUST_LOCK_WAIT_S
         while True:
-            try:
-                if os.name == "nt":
-                    import msvcrt
-
-                    os.lseek(handle, 0, os.SEEK_SET)
-                    msvcrt.locking(handle, msvcrt.LK_NBLCK, 1)
-                else:
-                    import fcntl
-
-                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if system.try_lock(handle):
                 break
-            except OSError:
-                if time.monotonic() > deadline:
-                    raise TimeoutError("the Library's trust lock is held") from None
-                time.sleep(0.05)
+            if time.monotonic() > deadline:
+                raise TimeoutError("the Library's trust lock is held")
+            time.sleep(0.05)
         try:
             yield
         finally:
-            if os.name == "nt":
-                import msvcrt
-
-                os.lseek(handle, 0, os.SEEK_SET)
-                msvcrt.locking(handle, msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(handle, fcntl.LOCK_UN)
+            system.unlock(handle)
     finally:
         os.close(handle)
 
