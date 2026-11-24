@@ -489,8 +489,9 @@ What costs time when building, each with how to spot it early. This page is the 
 
 - `test_actions.py`, `test_recheck_7...`: 3.8 s against a 2 s limit while suites run; passes alone in 0.6 s. Not behind `JOYFILLIA_SLOW_TESTS`. To be held by the clock in the next job that touches `test_actions.py` (184).
 
-## Two files still reach the system by themselves, past the seam (24 November, waves 13 and 14)
+## Three files still reach the system by themselves, past the seam (24 November, waves 13 to 15)
 
+- **Also, from wave 15:** `folder.py` (seventeen places, eight of them brief 173's own reader of where a junction leads, with `ctypes`): a second reader beside `system.final_path_of_folder`. It moves in the same brief, and the two readers become one.
 - **What:** `history.py` (ten places: the process group and ending of a git command, Windows' own calls for packing) and `vault_keys.py` (fifteen: the lock of Move and Put back, with `msvcrt` and `fcntl`). Both were built beside brief 168's seam, `system.py`, and joined after it. The seam test names them with their counts, so neither can grow.
 - **Tactical shortcut:** the counts were written into the test's list to join the waves, not moved. Owner: `system.py`. Revisit: one brief, after briefs 173, 183 and 184 are on `main` (they change the same files): `history.py` onto `system.end_tree` and `own_group_kwargs`, `vault_keys.py` onto `system.try_lock`, the counts back to 0.
 
