@@ -46,7 +46,13 @@ New plugins. The store. Paid plugins. Changing what a first-set plugin does beyo
 
 ## Approach
 
-(The worker writes this for slice 2.)
+Slice 2, the kit's files and look. The design gives `files.pick(kinds)`, `files.save(name, bytes)` and `look()`; I read them in their smallest form and add no other call.
+- **Owner:** the rules (shapes, sizes, the file's name, who may) in `joyfillia-plugin-kit.ts`; the box (`joyfillia-plugin-box.ts`) gives the kit who is asking, the plugin's `reach.files` (read from its installed manifest, never from the request), the Owner's last press and the window, and opens the app's own dialog. The add-on is not reached: the files never leave the main process except as bytes to the one box.
+- **Shapes (the page's side):** `files.pick(kinds)`: `kinds` a list of at most 10 file endings (`['csv']`); resolves to a `Uint8Array` of the one file the Owner picked, or `null` when he closes the window. No name, no path, no size beyond the bytes. `files.save(name, bytes)`: `name` the suggested file name (cut to a plain name: no folder, no device name, at most 80 characters), `bytes` a `Uint8Array`, `ArrayBuffer` or text (UTF-8); resolves `true` when saved, `false` when he closes the window. `look()`: `{ colours, type }` of the app's tokens; the same values are set by `joyfillia.js` as `--joy-*` custom properties on the page's root when it loads, so a `style.css` reads `var(--joy-ink)`. No new path under `/kit/`.
+- **Wire:** a POST of JSON as every door call; the bytes as base64. A file is at most 18 MB both ways, so it fits the door's existing 25 MB body for `files.save` (unchanged).
+- **Refused (each a test that fails without its rule):** no `reach.files` (or not the one asked); a draft; no real press of the Owner's in that box in the last 2 s (the press is read by the main process from the input the guest received, `input-event`, which a page cannot make; a box out of sight is off screen and inert, so it gets none), and the app's window not shown and focused; an Agent's action taken by that box and not yet answered (20 s at most); a second file window while one is open; a file over 18 MB, a picked thing that is not a plain file. One press opens one window.
+- **Risk:** `input-event` on a webview guest is seen only on the real app; named for the orchestrator.
+- **Order:** kit tests and code; box tests and code; the nine move to it (slice 3); first start (slice 4).
 
 ## Report
 
