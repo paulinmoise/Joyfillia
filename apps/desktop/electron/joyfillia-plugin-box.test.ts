@@ -108,9 +108,29 @@ const fake = vi.hoisted(() => {
     }
   })
 
+  // Brief 172: the app's window that holds a box, and its file windows.
+  const appWindow = { visible: true, minimized: false, focused: true }
+
+  const theWindow = {
+    isVisible: () => appWindow.visible,
+    isMinimized: () => appWindow.minimized,
+    isFocused: () => appWindow.focused
+  }
+
+  const BrowserWindow = { fromWebContents: (_contents: unknown) => theWindow }
+
+  const dialog = {
+    showOpenDialog: async (_window: unknown, _options: unknown): Promise<{ canceled: boolean; filePaths: string[] }> => ({ canceled: true, filePaths: [] }),
+    showSaveDialog: async (_window: unknown, _options: unknown): Promise<{ canceled: boolean; filePath?: string }> => ({ canceled: true })
+  }
+
   return {
     FakeSession,
     app,
+    appWindow,
+    theWindow,
+    BrowserWindow,
+    dialog,
     defaultSession,
     sessions,
     session: {
@@ -129,7 +149,7 @@ const fake = vi.hoisted(() => {
   }
 })
 
-vi.mock('electron', () => ({ app: fake.app, session: fake.session }))
+vi.mock('electron', () => ({ app: fake.app, session: fake.session, BrowserWindow: fake.BrowserWindow, dialog: fake.dialog }))
 
 import {
   boxIdentityOf,
@@ -148,6 +168,7 @@ import {
   startJoyfilliaPluginBox,
   wallAllows
 } from './joyfillia-plugin-box'
+import { FILES_MOST_BYTES, FILES_SAY } from './joyfillia-plugin-kit'
 
 type FakeSession = InstanceType<typeof fake.FakeSession>
 
@@ -194,7 +215,7 @@ function writeSite(dir: string, id: string, files: Record<string, string>, manif
 let box: PluginBox | null = null
 let sandboxOff = false
 let clock = 0
-const callAddon = vi.fn(async (request: unknown) => ({ ok: true, echo: request }))
+const callAddon = vi.fn(async (request: unknown): Promise<unknown> => ({ ok: true, echo: request }))
 
 function start() {
   box = startJoyfilliaPluginBox({ dataFolder, sandboxOff: () => sandboxOff, callAddon, now: () => clock })
@@ -1465,5 +1486,196 @@ describe('the door and the kit (phase 3)', () => {
     expect(answer.value.svg).toMatch(/^<svg/)
     expect((await post(ses, 'joyfillia-plugin://notepad/door/kit.qr', 'x'.repeat(5000))).status).toBe(413)
     expect(callAddon).not.toHaveBeenCalled()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Brief 172: files the Owner picks or saves, through the app's own file window
+// ---------------------------------------------------------------------------
+
+describe('the files (brief 172)', () => {
+  const FILES = { reach: { files: ['pick', 'save'] } }
+  let picked: string
+  let opened: { window: unknown; options: any }[]
+  let saved: { window: unknown; options: any }[]
+  let saveTo: null | string
+
+  const post = (target: FakeSession, url: string, body: unknown) =>
+    fetchIn(target, url, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) })
+
+  function guestOf(partition: string) {
+    const guest = Object.assign(new EventEmitter(), {
+      getType: () => 'webview',
+      session: sessionOf(partition),
+      hostWebContents: { id: 'host' },
+      isDestroyed: () => false,
+      setWebRTCIPHandlingPolicy() {},
+      setWindowOpenHandler() {}
+    })
+
+    fake.app.emit('web-contents-created', {}, guest)
+
+    return guest
+  }
+
+  const press = (guest: EventEmitter, input: Record<string, unknown> = { type: 'mouseDown', button: 'left' }) =>
+    guest.emit('input-event', {}, input)
+
+  async function pick(target: FakeSession, id = 'data-table') {
+    return (await (await post(target, `joyfillia-plugin://${id}/door/files.pick`, { kinds: ['csv'] })).json()) as {
+      ok: boolean
+      value?: { bytes: null | string }
+      error?: string
+    }
+  }
+
+  let ses: FakeSession
+  let guest: EventEmitter
+
+  beforeEach(() => {
+    picked = path.join(dataFolder, 'picked.csv')
+    fs.writeFileSync(picked, 'a,b\n')
+    opened = []
+    saved = []
+    saveTo = null
+    fake.appWindow.visible = true
+    fake.appWindow.minimized = false
+    fake.appWindow.focused = true
+
+    fake.dialog.showOpenDialog = async (window, options) => {
+      opened.push({ window, options })
+
+      return { canceled: false, filePaths: [picked] }
+    }
+
+    fake.dialog.showSaveDialog = async (window, options) => {
+      saved.push({ window, options })
+
+      return saveTo ? { canceled: false, filePath: saveTo } : { canceled: true }
+    }
+
+    install('data-table', { 'index.html': '<p>table</p>' }, FILES)
+    install('notepad', { 'index.html': '<p>hi</p>' })
+    start()
+    attachPlugin('data-table', '4')
+    ses = sessionOf('joyfillia-plugin-data-table-4')
+    guest = guestOf('joyfillia-plugin-data-table-4')
+  })
+
+  it("opens the app's own file window over its window on the Owner's press, and gives only the bytes", async () => {
+    press(guest)
+    const answer = await pick(ses)
+    expect(answer).toEqual({ ok: true, value: { bytes: Buffer.from('a,b\n').toString('base64') } })
+    expect(opened).toHaveLength(1)
+    expect(opened[0].window).toBe(fake.theWindow)
+    expect(opened[0].options.properties).toEqual(['openFile'])
+    expect(opened[0].options.filters).toEqual([{ name: 'Files', extensions: ['csv'] }])
+    expect(JSON.stringify(answer)).not.toContain('picked')
+    expect(callAddon).not.toHaveBeenCalledWith(expect.objectContaining({ body: expect.objectContaining({ verb: 'files.pick' }) }))
+  })
+
+  it('saves where the Owner chose, on his press, and answers only whether it did', async () => {
+    saveTo = path.join(dataFolder, 'out.csv')
+    press(guest)
+    const answer = await post(ses, 'joyfillia-plugin://data-table/door/files.save', { name: 'table.csv', bytes: Buffer.from('x\n').toString('base64') })
+    expect(await answer.json()).toEqual({ ok: true, value: { saved: true } })
+    expect(saved[0].window).toBe(fake.theWindow)
+    expect(saved[0].options.defaultPath).toBe('table.csv')
+    expect(fs.readFileSync(saveTo, 'utf8')).toBe('x\n')
+  })
+
+  it('opens one window for one press', async () => {
+    press(guest)
+    expect((await pick(ses)).ok).toBe(true)
+    expect(await pick(ses)).toEqual({ ok: false, error: FILES_SAY.noPress })
+    expect(opened).toHaveLength(1)
+  })
+
+  it('refuses a plugin without reach.files', async () => {
+    attachPlugin('notepad', '4')
+    const notepad = guestOf('joyfillia-plugin-notepad-4')
+    press(notepad)
+    expect(await pick(sessionOf('joyfillia-plugin-notepad-4'), 'notepad')).toEqual({ ok: false, error: FILES_SAY.noReach })
+    expect(opened).toHaveLength(0)
+  })
+
+  it('refuses a draft, even one whose manifest declares reach.files', async () => {
+    const dir = draft('data-table', { 'index.html': '<p>draft</p>' }, '4')
+    writeSite(dir, 'data-table', { 'index.html': '<p>draft</p>' }, FILES)
+    attach({ partition: 'joyfillia-draft-data-table-4', src: 'joyfillia-plugin://data-table/' })
+    const draftGuest = guestOf('joyfillia-draft-data-table-4')
+    press(draftGuest)
+    expect(await pick(sessionOf('joyfillia-draft-data-table-4'))).toEqual({ ok: false, error: FILES_SAY.draft })
+    expect(opened).toHaveLength(0)
+  })
+
+  it('refuses without a press, with one older than two seconds, and for input that is not a press', async () => {
+    expect(await pick(ses)).toEqual({ ok: false, error: FILES_SAY.noPress })
+    press(guest)
+    clock += 2001
+    expect(await pick(ses)).toEqual({ ok: false, error: FILES_SAY.noPress })
+    press(guest, { type: 'mouseMove' })
+    press(guest, { type: 'mouseDown', button: 'right' })
+    press(guest, { type: 'keyDown', keyCode: 'a' })
+    expect(await pick(ses)).toEqual({ ok: false, error: FILES_SAY.noPress })
+    press(guest, { type: 'keyDown', keyCode: 'Enter' })
+    expect((await pick(ses)).ok).toBe(true)
+    expect(opened).toHaveLength(1)
+  })
+
+  it('refuses a box out of sight: its window hidden, minimised or not in front', async () => {
+    for (const out of [{ visible: false }, { minimized: true }, { focused: false }]) {
+      Object.assign(fake.appWindow, { visible: true, minimized: false, focused: true }, out)
+      press(guest)
+      expect(await pick(ses), JSON.stringify(out)).toEqual({ ok: false, error: FILES_SAY.noPress })
+    }
+
+    expect(opened).toHaveLength(0)
+  })
+
+  it("refuses while the box holds an Agent's action it has not answered, and again lets the Owner once it has", async () => {
+    callAddon.mockImplementation(async (request: any) =>
+      request.body?.verb === 'actions.take' ? { ok: true, value: { calls: [{ call: 3, action: 'add_row', input: {} }] } } : { ok: true, value: null }
+    )
+    await post(ses, 'joyfillia-plugin://data-table/door/actions.take', {})
+    press(guest)
+    expect(await pick(ses)).toEqual({ ok: false, error: FILES_SAY.agent })
+
+    await post(ses, 'joyfillia-plugin://data-table/door/actions.answer', { call: 3, output: {} })
+    press(guest)
+    expect((await pick(ses)).ok).toBe(true)
+  })
+
+  it("lets the Owner again once an Agent's action the box never answered has timed out", async () => {
+    callAddon.mockImplementation(async () => ({ ok: true, value: { calls: [{ call: 3, action: 'add_row', input: {} }] } }))
+    await post(ses, 'joyfillia-plugin://data-table/door/actions.take', {})
+    clock += 20_001
+    press(guest)
+    expect((await pick(ses)).ok).toBe(true)
+  })
+
+  it('refuses a second file window while one is open', async () => {
+    let close: () => void = () => undefined
+
+    fake.dialog.showOpenDialog = (window, options) => {
+      opened.push({ window, options })
+
+      return new Promise(resolve => (close = () => resolve({ canceled: true, filePaths: [] })))
+    }
+
+    press(guest)
+    const first = pick(ses)
+    await vi.waitFor(() => expect(opened).toHaveLength(1))
+    clock += 1000
+    press(guest)
+    expect(await pick(ses)).toEqual({ ok: false, error: FILES_SAY.busy })
+    close()
+    expect(await first).toEqual({ ok: true, value: { bytes: null } })
+  })
+
+  it('refuses a picked file over the size limit', async () => {
+    fs.writeFileSync(picked, Buffer.alloc(FILES_MOST_BYTES + 1))
+    press(guest)
+    expect(await pick(ses)).toEqual({ ok: false, error: FILES_SAY.tooBig })
   })
 })

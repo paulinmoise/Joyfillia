@@ -18,6 +18,10 @@
  *  - answers the door at `/door/<verb>` with the recorded identity, never the request's, within limits, and
  *    hands each call to the add-on with the door key (phase 3), the kit's own services excepted;
  *  - serves Joyfillia's one copy of `joyfillia.js` at `/kit/joyfillia.js` (joyfillia-plugin-kit.ts);
+ *  - opens the app's own file window for `files.pick` and `files.save` (brief 172) only for a plugin whose manifest
+ *    declares `reach.files`, never for a draft, only on the Owner's own press in that box (input the main process
+ *    saw reach the guest, which a page cannot make) with the app's window shown and in front, and never while the
+ *    box holds an Agent's action it has not answered; the kit's rules say which (`filesRefusal`, `answerFiles`);
  *  - opens nothing while the app runs without its sandbox.
  *
  * The box reads the installed layout and writes nothing (plan, "The installed layout").
@@ -27,9 +31,20 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 
-import { app, session as electronSession, type Session, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, session as electronSession, type Session, type WebContents } from 'electron'
 
-import { answerKit, isKitVerb, KIT_MAX_BODY, kitFile } from './joyfillia-plugin-kit'
+import {
+  answerFiles,
+  answerKit,
+  type FileDialogs,
+  FILES_SAY,
+  filesRefusal,
+  isFilesVerb,
+  isKitVerb,
+  KIT_MAX_BODY,
+  type KitAnswer,
+  kitFile
+} from './joyfillia-plugin-kit'
 import { alreadyHasNoSandbox } from './windows-sandbox-fallback'
 
 export const JOYFILLIA_PLUGIN_SCHEME = 'joyfillia-plugin'
@@ -89,6 +104,8 @@ export const DOOR_MAX_SAVE_BODY = 25 * 1024 * 1024
 /** Calls of one box the add-on may be answering at once, and `files.save` calls a second. */
 export const DOOR_MAX_IN_FLIGHT = 2
 export const DOOR_SAVES_PER_SECOND = 1
+/** How long an Agent's action a box took is held open at most: the add-on's own wait (plugin_door.WAIT_S). */
+export const ACTION_WAIT_MS = 20_000
 const ADDON_DOOR_PATH = '/api/plugins/joybot/plugins/door'
 const ADDON_ANSWER_PATH = '/api/plugins/joybot/plugins/door/answer'
 const ADDON_PAUSED_PATH = '/api/plugins/joybot/plugins/door/paused'
@@ -158,6 +175,8 @@ export interface BoxSite {
   files: Map<string, ListedFile>
   start: string
   hosts: string[]
+  /** The manifest's `reach.files`: `pick`, `save`, both or neither (brief 172). */
+  fileReach: string[]
 }
 
 const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)$/i
@@ -229,10 +248,10 @@ function readFilesList(dir: string): Map<string, ListedFile> | null {
   return files
 }
 
-function manifestOf(dir: string): { start: string; hosts: string[] } | null {
+function manifestOf(dir: string): { start: string; hosts: string[]; fileReach: string[] } | null {
   const manifest = readJson(path.join(dir, 'plugin.json')) as {
     start?: unknown
-    reach?: { network?: unknown }
+    reach?: { files?: unknown; network?: unknown }
   } | null
 
   if (!manifest || typeof manifest !== 'object') {
@@ -245,7 +264,10 @@ function manifestOf(dir: string): { start: string; hosts: string[] } | null {
   // The shelf checks the hosts at install (phase 2); the box keeps only what that rule allows, again.
   const hosts = Array.isArray(network) ? network.filter(isAllowedHostName) : []
 
-  return { start, hosts: hosts.slice(0, 3) }
+  const files = manifest.reach?.files
+  const fileReach = Array.isArray(files) ? ['pick', 'save'].filter(kind => files.includes(kind)) : []
+
+  return { start, hosts: hosts.slice(0, 3), fileReach }
 }
 
 /** A whole host name of two labels or more: no address, `localhost`, one-label or `.local` name, no port. */
@@ -302,7 +324,8 @@ export function readBoxSite(dataFolder: string, identity: BoxIdentity): BoxSite 
   }
 
   // A draft has no reach (design, "How an Agent builds one").
-  return { dir, files, start: manifest.start, hosts: identity.draft ? [] : manifest.hosts }
+  // Its `reach.files` is read for a draft too, and refused by the kit's rule for drafts (brief 172).
+  return { dir, files, start: manifest.start, hosts: identity.draft ? [] : manifest.hosts, fileReach: manifest.fileReach }
 }
 
 // ---------------------------------------------------------------------------
@@ -693,16 +716,53 @@ async function readCapped(request: Request, cap: number): Promise<Uint8Array | n
   return body
 }
 
-/** One box's door limits: calls a second, `files.save` calls a second, and calls in flight. */
+/**
+ * One box's door limits: calls a second, `files.save` calls a second, and calls in flight; and the Agent's actions it
+ * took and has not answered yet, which hold its file window shut (brief 172).
+ */
 export interface DoorLimits {
   calls: () => boolean
   saves: () => boolean
   inFlight: number
+  now: () => number
+  actionsOpen: number
+  actionsUntil: number
 }
 
 export function createDoorLimits(now: () => number): DoorLimits {
-  return { calls: createDoorLimit(now), saves: createDoorLimit(now, DOOR_SAVES_PER_SECOND), inFlight: 0 }
+  return {
+    calls: createDoorLimit(now),
+    saves: createDoorLimit(now, DOOR_SAVES_PER_SECOND),
+    inFlight: 0,
+    now,
+    actionsOpen: 0,
+    actionsUntil: 0
+  }
 }
+
+/** Whether the box holds an Agent's action it took and has not answered, within the add-on's wait. */
+export function holdsAnAction(limits: DoorLimits): boolean {
+  return limits.actionsOpen > 0 && limits.now() < limits.actionsUntil
+}
+
+/** What the add-on answered to the box's own `actions.take` and `actions.answer`, counted; never the plugin's body. */
+function countActions(limits: DoorLimits, verb: string, answer: unknown): void {
+  const reply = answer as null | { ok?: unknown; value?: { calls?: unknown } }
+
+  if (reply?.ok !== true) {
+    return
+  }
+
+  if (verb === 'actions.take' && Array.isArray(reply.value?.calls) && reply.value.calls.length > 0) {
+    limits.actionsOpen = (holdsAnAction(limits) ? limits.actionsOpen : 0) + reply.value.calls.length
+    limits.actionsUntil = limits.now() + ACTION_WAIT_MS
+  } else if (verb === ANSWER_VERB) {
+    limits.actionsOpen = Math.max(0, limits.actionsOpen - 1)
+  }
+}
+
+/** The box's answer to `files.pick` and `files.save`, judged by what the main process saw (brief 172). */
+export type DoorFiles = (verb: string, body: Uint8Array) => Promise<KitAnswer>
 
 /**
  * One door call. The plugin, the Workspace and `draft` come from `identity`, never from the request. The body is
@@ -715,7 +775,8 @@ export async function answerDoor(
   verb: string,
   limits: DoorLimits,
   callAddon: PluginBoxOptions['callAddon'],
-  keys: DoorKeys = createDoorKeys(() => null)
+  keys: DoorKeys = createDoorKeys(() => null),
+  files: DoorFiles = async () => ({ ok: false, error: FILES_SAY.noReach })
 ): Promise<Response> {
   if (!limits.calls()) {
     return jsonAnswer(429, { error: 'too many calls' })
@@ -750,6 +811,11 @@ export async function answerDoor(
       return jsonAnswer(200, await answerKit(verb, body))
     }
 
+    // So are the files: a file the Owner picks or saves never passes through the add-on (brief 172).
+    if (isFilesVerb(verb)) {
+      return jsonAnswer(200, await files(verb, body))
+    }
+
     let inputJson: string
 
     try {
@@ -765,6 +831,8 @@ export async function answerDoor(
         body: { ...(key ? { key } : {}), plugin: identity.id, workspace: identity.workspace, draft: identity.draft, verb, inputJson }
       })
     )
+
+    countActions(limits, verb, answer)
 
     return jsonAnswer(200, answer)
   } catch (error) {
@@ -828,6 +896,41 @@ interface SessionState {
   site: BoxSite
   ready: Promise<void>
   limits: DoorLimits
+  /** The Owner's last press in a guest of this session, as the main process saw it reach the guest (brief 172). */
+  pressedAt: null | number
+  pressedIn: null | WebContents
+  dialogOpen: boolean
+}
+
+/**
+ * Input that is the Owner's own press: the left button down, a tap, or Enter or Space. Read from `input-event`, which
+ * Electron emits for input the browser process sends the guest; a page's own `dispatchEvent` never reaches it.
+ */
+export function isOwnersPress(input: { type?: unknown; button?: unknown; keyCode?: unknown }): boolean {
+  if (input.type === 'mouseDown') {
+    return input.button === undefined || input.button === 'left'
+  }
+
+  if (input.type === 'gestureTap') {
+    return true
+  }
+
+  return (
+    (input.type === 'keyDown' || input.type === 'rawKeyDown') &&
+    typeof input.keyCode === 'string' &&
+    /^(enter|return|space| )$/i.test(input.keyCode)
+  )
+}
+
+/** The app's window that holds a guest, when it is shown, not minimised and in front; else null. */
+function windowInSight(guest: null | WebContents): BrowserWindow | null {
+  if (!guest || guest.isDestroyed()) {
+    return null
+  }
+
+  const window = BrowserWindow.fromWebContents(guest.hostWebContents ?? guest)
+
+  return window && window.isVisible() && !window.isMinimized() && window.isFocused() ? window : null
 }
 
 type Prefs = Record<string, unknown>
@@ -958,6 +1061,58 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
     host =>
       ses.resolveHost(host)
 
+  // A plugin's `files.pick` or `files.save`: the kit's rule judges what the main process saw; one press opens one
+  // window, over the app's window that holds the box, and the press is spent when the window opens.
+  async function answerFilesFor(state: SessionState, verb: string, body: Uint8Array): Promise<KitAnswer> {
+    const window = windowInSight(state.pressedIn)
+
+    const refusal = filesRefusal({
+      verb,
+      reach: state.site.fileReach,
+      draft: state.identity.draft,
+      pressedAt: state.pressedAt,
+      now: now(),
+      windowShown: window !== null,
+      actionsOpen: holdsAnAction(state.limits),
+      dialogOpen: state.dialogOpen
+    })
+
+    if (refusal || !window) {
+      return { ok: false, error: refusal ?? FILES_SAY.noPress }
+    }
+
+    const spend = () => {
+      state.pressedAt = null
+      state.pressedIn = null
+      state.dialogOpen = true
+    }
+
+    const dialogs: FileDialogs = {
+      pick: async kinds => {
+        spend()
+
+        const chosen = await dialog.showOpenDialog(window, {
+          properties: ['openFile'],
+          filters: kinds.length > 0 ? [{ name: 'Files', extensions: kinds }] : []
+        })
+
+        return chosen.canceled || !chosen.filePaths[0] ? null : chosen.filePaths[0]
+      },
+      save: async name => {
+        spend()
+        const chosen = await dialog.showSaveDialog(window, { defaultPath: name, properties: ['showOverwriteConfirmation'] })
+
+        return chosen.canceled || !chosen.filePath ? null : chosen.filePath
+      }
+    }
+
+    try {
+      return await answerFiles(verb, body, dialogs)
+    } finally {
+      state.dialogOpen = false
+    }
+  }
+
   function wallSession(ses: Session): void {
     ses.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === GRANTED_PERMISSION))
     ses.setPermissionCheckHandler((_contents, permission) => permission === GRANTED_PERMISSION)
@@ -1045,7 +1200,8 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
           url.pathname.slice(DOOR_PATH.length),
           current.limits,
           options.callAddon,
-          keys
+          keys,
+          (verb, body) => answerFilesFor(current, verb, body)
         )
       }
 
@@ -1124,7 +1280,7 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
     identities.set(ses, identity)
     const ready = proxy.then(({ port }) => ses.setProxy(proxyConfigFor(port)))
     ready.catch(() => undefined)
-    const state: SessionState = { identity, site, ready, limits: createDoorLimits(now) }
+    const state: SessionState = { identity, site, ready, limits: createDoorLimits(now), pressedAt: null, pressedIn: null, dialogOpen: false }
     states.set(ses, state)
     wallSession(ses)
   }
@@ -1148,6 +1304,15 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
 
     contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
     contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    // The Owner's own press, seen as the input reaches the guest: the only thing that opens a file window (brief 172).
+    contents.on('input-event', (_event, input) => {
+      const state = states.get(contents.session)
+
+      if (state && isOwnersPress(input as { type?: unknown; button?: unknown; keyCode?: unknown })) {
+        state.pressedAt = now()
+        state.pressedIn = contents
+      }
+    })
     contents.on('will-frame-navigate', details => {
       if (!details.isMainFrame || !ownPage(details.url)) {
         details.preventDefault()
