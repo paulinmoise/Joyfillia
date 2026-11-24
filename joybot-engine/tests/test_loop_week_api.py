@@ -56,6 +56,17 @@ class Engine:
         minutes = job["schedule"].get("minutes", 24 * 60)
         return loops.planned_runs(first, lambda after: after + timedelta(minutes=minutes), end)
 
+    def zone(self, agent, job):
+        """The zone the job's schedule is in; None for this computer's."""
+        from zoneinfo import ZoneInfo
+
+        return ZoneInfo(job["timezone"]) if job.get("timezone") else None
+
+
+@pytest.fixture(autouse=True)
+def nothing_kept(monkeypatch):
+    monkeypatch.setattr(doors, "_PLANNED", {})
+
 
 @pytest.fixture
 def engine(monkeypatch):
@@ -249,3 +260,85 @@ def test_the_real_engine_plans_a_loop_made_through_the_door(client, root):
 
 def test_the_list_gives_the_default_budget_per_run_for_a_new_loop(client, engine):
     assert client.get("/loops").json()["default_budget_per_run"] == 0.5
+
+
+
+# ── review 189: the zone, the cap of past runs, `cut`, and what is kept ─────
+
+
+def test_a_loop_on_another_clock_is_said_with_its_zone(client, engine):
+    engine.jobs["j1"] = job("j1", timezone="Pacific/Kiritimati")
+    engine.jobs["j2"] = job("j2")
+    listed = {loop["id"]: loop for loop in client.get("/loops").json()["loops"]}
+    assert listed["j1"]["schedule_words"] == "Every weekday at 09:00, Pacific/Kiritimati time"
+    assert listed["j2"]["schedule_words"] == "Every weekday at 09:00"
+
+
+def test_when_the_engine_cannot_say_a_loop_s_clock_its_schedule_is_not_worded(client, engine):
+    def broken(agent, job):
+        raise RuntimeError("no profile")
+
+    engine.zone = broken
+    engine.jobs["j1"] = job("j1")
+    assert client.get("/loops").json()["loops"][0]["schedule_words"] == "Runs on a schedule Joyfillia cannot put in words"
+
+
+def test_the_past_runs_read_for_one_loop_stop_at_2500(monkeypatch):
+    """The engine's record, read page by page in the Agent's profile, is cut at `MOST_RECORDS`."""
+    import contextlib
+    import types
+
+    claimed = [(MONDAY + timedelta(days=7) - timedelta(seconds=n)).isoformat() for n in range(1, 4001)]
+    pages = []
+
+    def list_executions(job_id, limit, before_claimed_at):
+        rows = [{"id": f"e{n}", "status": "completed", "claimed_at": at} for n, at in enumerate(claimed) if at < before_claimed_at]
+        pages.append(len(rows[:limit]))
+        return rows[:limit]
+
+    monkeypatch.setitem(sys.modules, "cron.executions", types.SimpleNamespace(list_executions=list_executions))
+    cron = sys.modules.get("hermes_cli.web_routers.cron") or __import__("hermes_cli.web_routers.cron", fromlist=["x"])
+    monkeypatch.setattr(cron, "_owner_home_scope", lambda agent: contextlib.nullcontext())
+    rows = doors.EngineJobs().executions("mutoni", "j1", MONDAY, MONDAY + timedelta(days=7))
+    assert doors.MOST_RECORDS == 2500 and len(rows) == 2500 and sum(pages) <= 3000
+
+
+def test_a_loop_whose_record_reached_the_cap_is_said_cut(client, engine):
+    engine.jobs["j1"] = job("j1")
+    engine.records["j1"] = [{"id": f"e{n}", "status": "completed", "claimed_at": at(0, 9, n % 60)} for n in range(doors.MOST_RECORDS)]
+    _, _, cut = cards(runs(client), "j1")
+    assert cut is True
+    engine.records["j1"] = engine.records["j1"][:10]
+    _, _, cut = cards(runs(client), "j1")
+    assert cut is False
+
+
+def planned_asked(engine):
+    return len([asked for asked in engine.asked if asked[0] == "planned"])
+
+
+def test_planned_runs_are_kept_until_the_loop_changes(client, engine, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(doors, "_clock", lambda: clock[0])
+    engine.jobs["j1"] = job("j1", schedule={"kind": "interval", "minutes": 60}, next_run_at=at(2, 9))
+    runs(client)
+    runs(client)
+    assert planned_asked(engine) == 1
+    engine.jobs["j1"]["next_run_at"] = at(2, 10)
+    runs(client)
+    assert planned_asked(engine) == 2
+    engine.jobs["j1"]["schedule"] = {"kind": "interval", "minutes": 30}
+    runs(client)
+    assert planned_asked(engine) == 3
+    runs(client)
+    assert planned_asked(engine) == 3
+    clock[0] += doors.KEPT_S + 1
+    runs(client)
+    assert planned_asked(engine) == 4
+
+
+def test_what_is_kept_has_a_bound(client, engine):
+    for n in range(doors.MOST_KEPT + 5):
+        engine.jobs[f"j{n}"] = job(f"j{n}", next_run_at=at(2, 9))
+    runs(client)
+    assert len(doors._PLANNED) <= doors.MOST_KEPT

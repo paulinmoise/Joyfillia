@@ -152,6 +152,8 @@ export function Loops() {
             })}
           </div>
 
+          {loops.some(loop => week?.[weekKey(loop)]?.cut) && <p className="px-2 text-body font-semibold text-ink-soft">{text.notWhole}</p>}
+
           {loops.length === 0 ? (
             <Glass className="self-start px-6 py-5">
               <p className="text-body-lg text-ink-soft">{text.none}</p>

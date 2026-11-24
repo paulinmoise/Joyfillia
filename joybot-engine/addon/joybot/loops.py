@@ -30,7 +30,7 @@ import re
 import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -565,7 +565,7 @@ def _and(names: list[str]) -> str:
 
 def _cron_words(expr: object) -> str:
     """The forms of a cron schedule said in words: a time on every day, every weekday or named days of the week,
-    and "*/N" minutes. Anything else, a day of the month or a month included, cannot be said."""
+    each proved against the engine's own fires over a week of each clock change. Anything else cannot be said."""
     if not isinstance(expr, str):
         return CANNOT_SAY
     parts = expr.split()
@@ -574,8 +574,8 @@ def _cron_words(expr: object) -> str:
     minute, hour, day, month, weekday = parts
     if day != "*" or month != "*":
         return CANNOT_SAY
-    if minute.startswith("*/") and hour == "*" and weekday == "*" and _NUMBER.fullmatch(minute[2:]):
-        return _interval_words(int(minute[2:]))
+    # "*/N" minutes are not worded: the engine's own fires keep no even gap across a clock change (proved in
+    # `test_loop_week.py` over the spring and the autumn week), so "Every N minutes" would be wrong there.
     if not (_NUMBER.fullmatch(minute) and _NUMBER.fullmatch(hour)) or int(minute) > 59 or int(hour) > 23:
         return CANNOT_SAY
     at = f"{int(hour):02d}:{int(minute):02d}"
@@ -591,7 +591,8 @@ def _cron_words(expr: object) -> str:
     return f"Every {_and(sorted(names, key=order.__getitem__))} at {at}"
 
 
-def _once_words(run_at: object) -> str:
+def _once_words(run_at: object, here: tzinfo | None) -> str:
+    """A one-time run, said on this computer's clock (the clock of the week's cards): its instant is exact."""
     if not isinstance(run_at, str):
         return CANNOT_SAY
     try:
@@ -600,22 +601,43 @@ def _once_words(run_at: object) -> str:
         return CANNOT_SAY
     if at.tzinfo is None:
         return CANNOT_SAY
+    at = at.astimezone(here) if here is not None else at.astimezone()
     return f"Once, on {at.day} {_MONTHS[at.month - 1]} at {at.hour:02d}:{at.minute:02d}"
 
 
-def schedule_words(schedule: object) -> str:
+def same_clock(zone: tzinfo, here: tzinfo | None = None) -> bool:
+    """Whether `zone` shows the same time as this computer's clock (`here`, or the system's) on every day of the
+    coming year: a zone that agrees today but not after a clock change is another clock."""
+    now = datetime.now(UTC)
+    for day in range(367):
+        at = now + timedelta(days=day)
+        mine = at.astimezone(here) if here is not None else at.astimezone()
+        if at.astimezone(zone).utcoffset() != mine.utcoffset():
+            return False
+    return True
+
+
+def schedule_words(schedule: object, zone: tzinfo | None = None, *, here: tzinfo | None = None) -> str:
     """A Loop's schedule (the engine's parsed form: `kind` and its fields) as one sentence: "Every weekday at
-    09:00". A form not known here is never guessed at: it is said to be one Joyfillia cannot put in words."""
+    09:00". A form not known here is never guessed at: it is said to be one Joyfillia cannot put in words.
+
+    One clock: the week's cards are on this computer's clock (`here`, else the system's). A time of day is said on
+    the schedule's own clock (`zone`, None for this computer's), so when that is another clock its zone is named:
+    "Every day at 09:00, Asia/Tokyo time". A one-time run is said on this computer's clock."""
     if not isinstance(schedule, Mapping):
         return CANNOT_SAY
     kind = schedule.get("kind")
     if kind == "interval":
         return _interval_words(schedule.get("minutes"))
-    if kind == "cron":
-        return _cron_words(schedule.get("expr"))
     if kind == "once":
-        return _once_words(schedule.get("run_at"))
-    return CANNOT_SAY
+        return _once_words(schedule.get("run_at"), here)
+    if kind != "cron":
+        return CANNOT_SAY
+    words = _cron_words(schedule.get("expr"))
+    if words == CANNOT_SAY or zone is None or same_clock(zone, here):
+        return words
+    name = getattr(zone, "key", None)
+    return f"{words}, {name} time" if isinstance(name, str) and name else CANNOT_SAY
 
 
 def past_state(status: object, notes: set[str]) -> str | None:
@@ -704,12 +726,22 @@ NOTE_WAIT_S = 2.0
 connection, whose busy wait is this. The store's own writer waits longer and tries again, so it is not used."""
 
 
+def _in_child() -> bool:
+    """Whether this turn is a delegated child's (in this process or one it started): the engine's own answer.
+    If it cannot be asked, the caller is told nothing is noted (it raises, and `after_answer` gives up)."""
+    from agent.delegation_context import is_delegated_child_process_context
+
+    return bool(is_delegated_child_process_context())
+
+
 def after_answer(folder: Path, hook: Mapping[str, Any], *, wait_s: float = NOTE_WAIT_S) -> None:
     """After a turn's answer (`post_llm_call`): a known Loop's run whose answer the engine calls silent is noted
     once, for the week's "quiet · nothing new". Outside a known run nothing is opened. The note is one statement
     on a connection of its own that waits `wait_s` at most; a store that is busy, missing or not yet made is
     given up on quietly. Keeps nothing of what the run wrote. Never raises."""
     try:
+        if _in_child():
+            return  # only the run's own turn may say it had nothing new, never a child it delegated to
         run = current_run(str(hook.get("session_id") or ""))
         text = hook.get("assistant_response")
         if run is None or not run.known or not run.key or not isinstance(text, str) or not _silent(text):

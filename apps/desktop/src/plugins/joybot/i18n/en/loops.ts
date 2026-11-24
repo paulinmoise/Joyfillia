@@ -30,6 +30,8 @@ export const loops = {
   },
   /** Under a day's cards, when a Loop runs more often than three cards show. */
   moreRuns: (n: number) => `${n} more`,
+  /** Under the week, when the doors could not give every run of it (a record not read, or a cap reached). */
+  notWhole: 'Not every run of this week could be shown.',
   /** A Loop's row: "Every weekday at 09:00 · Mutoni · Thinks quickly on a key · up to $0.50 a run". */
   thinks: (effort: 'carefully' | 'quickly' | null, on: 'key' | 'plan' | null) =>
     ['Thinks', effort, on === 'plan' ? 'on your plan' : on === 'key' ? 'on a key' : ''].filter(Boolean).join(' '),

@@ -113,6 +113,16 @@ class EngineJobs:
         with cron._owner_home_scope(agent):
             return loop_rules.planned_runs(_when(job.get("next_run_at")), step, end)
 
+    def zone(self, agent: str, job: Mapping[str, Any]) -> Any:
+        """The zone the job's schedule is said in, as the engine decides it (`compute_next_run`): its own, else
+        the Agent's profile's; None for this computer's own clock."""
+        from cron import jobs_time
+        from hermes_cli.web_routers import cron
+        from hermes_time import get_timezone
+
+        with cron._owner_home_scope(agent):
+            return jobs_time.zone_for_job(job.get("timezone")) or get_timezone()
+
 
 MOST_RECORDS = 2500
 """Runs read from the engine's record for one Loop's week at most (a Loop every five minutes, near nine days)."""
@@ -130,6 +140,38 @@ def _when(value: object) -> datetime | None:
 
 
 ENGINE: Any = EngineJobs()
+
+KEPT_S = 600.0
+"""How long a Loop's planned runs for a week are kept: they change only when the Loop does (its schedule, zone,
+next run or state, all in the key), and this bounds the rest (a change of the profile's zone)."""
+MOST_KEPT = 1000
+"""Weeks of Loops kept at most; past it the oldest half is let go."""
+_PLANNED: dict[tuple, tuple[float, list[datetime], bool]] = {}
+
+
+def _clock() -> float:
+    import time
+
+    return time.monotonic()
+
+
+def _planned(agent: str, job: Mapping[str, Any], end: datetime) -> tuple[list[datetime], bool]:
+    """The engine's planned runs of the job until `end`, kept until the Loop changes (or `KEPT_S` passes)."""
+    import json
+
+    key = (agent, str(job.get("id") or ""), json.dumps(job.get("schedule"), sort_keys=True, default=str),
+           str(job.get("timezone")), str(job.get("next_run_at")), str(job.get("state")), str(job.get("enabled")),
+           end.isoformat())
+    now = _clock()
+    found = _PLANNED.get(key)
+    if found is not None and now - found[0] <= KEPT_S:
+        return list(found[1]), found[2]
+    planned, cut = ENGINE.planned(agent, job, end)
+    if len(_PLANNED) >= MOST_KEPT:
+        for old in sorted(_PLANNED, key=lambda kept: _PLANNED[kept][0])[: MOST_KEPT // 2]:
+            del _PLANNED[old]
+    _PLANNED[key] = (now, list(planned), cut)
+    return planned, cut
 """The engine the doors use, looked up on every call."""
 
 
@@ -138,7 +180,12 @@ def _shown(job: Mapping[str, Any], row: loop_rules.Loop | None, opened: Any) -> 
     shown["agent"] = str(job.get("profile") or "")
     shown["loop"] = None if row is None else {key: value for key, value in asdict(row).items() if key in _CHANGED_ROW}
     # What the Loops screen says of it (stage 5, 12b): the rules' answers, never worked out on the screen.
-    shown["schedule_words"] = loop_rules.schedule_words(job.get("schedule"))
+    try:
+        zone = ENGINE.zone(shown["agent"], job)
+    except Exception:
+        shown["schedule_words"] = loop_rules.CANNOT_SAY  # whose clock it is cannot be said: so neither can the time
+    else:
+        shown["schedule_words"] = loop_rules.schedule_words(job.get("schedule"), zone)
     shown["budget_per_run"] = budget_rules.DEFAULT_LOOP if row is None or row.budget is None else row.budget
     shown["uses_apps"] = loop_rules.uses_apps(opened, shown["agent"])
     # A job made on the engine's own page may hold more than a Loop does; the screen says so.
@@ -194,6 +241,8 @@ def _week_of(job: Mapping[str, Any], bounds: list[datetime], kept_loops: loop_ru
         records = ENGINE.executions(agent, job_id, bounds[0], bounds[-1])
     except Exception:
         records, cut = [], True
+    if len(records) >= MOST_RECORDS:
+        cut = True  # older runs of this week may not have been read
     notes = kept_loops.run_notes([str(row.get("id")) for row in records if row.get("id")])
     past = []
     for row in records:
@@ -204,7 +253,7 @@ def _week_of(job: Mapping[str, Any], bounds: list[datetime], kept_loops: loop_ru
     planned: list[datetime] = []
     if job.get("enabled") is not False and job.get("state") != "paused":
         try:
-            planned, cut_planned = ENGINE.planned(agent, job, bounds[-1])
+            planned, cut_planned = _planned(agent, job, bounds[-1])
         except Exception:
             planned, cut_planned = [], True
         cut = cut or cut_planned

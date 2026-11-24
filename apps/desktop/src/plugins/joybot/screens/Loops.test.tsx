@@ -189,6 +189,22 @@ describe('Loops', () => {
     expect(screen.getByRole('region', { name: 'Tue 24' }).textContent).toBe('Tue 24')
   })
 
+  it('says in one line when the week is not shown whole', () => {
+    shows([SUPPORT, SALES])
+    weekIs({ 'mutoni/j1': { ...weekOf({}), cut: true }, 'ganza/j2': weekOf({}) })
+    render(<Loops />)
+
+    expect(screen.getAllByText('Not every run of this week could be shown.')).toHaveLength(1)
+  })
+
+  it('says nothing of it when the week is whole', () => {
+    shows([SUPPORT])
+    weekIs({ 'mutoni/j1': weekOf({ 0: [card(23, 9, 'done')] }) })
+    render(<Loops />)
+
+    expect(screen.queryByText('Not every run of this week could be shown.')).toBeNull()
+  })
+
   it('shows no card of a Loop the week does not name', () => {
     shows([SUPPORT])
     weekIs({ 'someone/else': weekOf({ 0: [card(23, 9, 'done')] }) })

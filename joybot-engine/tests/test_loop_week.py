@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import types
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
+from zoneinfo import ZoneInfo
 
 import pytest
 from conftest import part
@@ -35,8 +37,6 @@ CANNOT = "Runs on a schedule Joyfillia cannot put in words"
     ({"kind": "cron", "expr": "0 20 * * 7"}, "Every Sunday at 20:00"),
     ({"kind": "cron", "expr": "30 7 * * 1,4"}, "Every Monday and Thursday at 07:30"),
     ({"kind": "cron", "expr": "0 9 * * *"}, "Every day at 09:00"),
-    ({"kind": "cron", "expr": "*/15 * * * *"}, "Every 15 minutes"),
-    ({"kind": "once", "run_at": "2026-12-01T09:00:00+01:00"}, "Once, on 1 December at 09:00"),
 ], ids=lambda value: value if isinstance(value, str) else None)
 def test_a_schedule_new_loop_can_make_is_said_in_plain_words(schedule, words):
     assert loops.schedule_words(schedule) == words
@@ -49,6 +49,7 @@ def test_a_schedule_new_loop_can_make_is_said_in_plain_words(schedule, words):
     {"kind": "cron", "expr": "0 9 * * 1-5 extra"},
     {"kind": "cron", "expr": "0 9 * * mon"},
     {"kind": "cron", "expr": "0 9,17 * * *"},
+    {"kind": "cron", "expr": "*/15 * * * *"},
     {"kind": "interval", "minutes": 0},
     {"kind": "interval", "minutes": True},
     {"kind": "interval"},
@@ -59,6 +60,7 @@ def test_a_schedule_new_loop_can_make_is_said_in_plain_words(schedule, words):
     None,
 ], ids=lambda value: str(value)[:40])
 def test_any_other_schedule_is_said_to_be_one_joyfillia_cannot_put_in_words(schedule):
+    # "*/15" too: proved below, the engine's fires keep no even gap across a clock change.
     assert loops.schedule_words(schedule) == CANNOT
 
 
@@ -345,3 +347,171 @@ def test_when_the_apps_cannot_be_read_the_agent_is_taken_to_use_one(store, monke
     monkeypatch.setattr(apps.Apps, "all", broken)
     assert loops.uses_apps(store, "ganza") is True
 
+
+
+# ── the sentence proved against the engine's own fire times (review 189, 1 and 4) ─────────────────────────
+
+
+PARIS = ZoneInfo("Europe/Paris")
+# The weeks of both clock changes in Paris (29 March and 25 October 2026), so a time is proved on both sides.
+PROOF_WEEKS = [datetime(2026, 3, 23, tzinfo=PARIS), datetime(2026, 10, 19, tzinfo=PARIS)]
+_DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+_MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+                "November", "December"]
+
+
+def engine_fires(schedule, start, zone=PARIS):
+    """The engine's own next-run times over the week, each from the one before (`cron.jobs.compute_next_run`)."""
+    from cron.jobs import compute_next_run
+
+    end = start + timedelta(days=8)
+    fires, at = [], start - timedelta(seconds=1)
+    for _ in range(20_000):
+        # A one-time run is asked as the engine asks it before it ran (with a last run it has none left).
+        last = None if schedule.get("kind") == "once" else at.isoformat()
+        found = compute_next_run(schedule, last, timezone=zone.key)
+        if found is not None and schedule.get("kind") == "once" and fires:
+            break
+        if found is None:
+            break
+        at = datetime.fromisoformat(found)
+        if at >= end:
+            break
+        fires.append(at.astimezone(UTC))
+    return fires
+
+
+def sentence_fires(words, start, zone=PARIS):
+    """The times a sentence says, over the same week, on the zone's own wall clock. Raises on a sentence it does
+    not know, so a new form of words cannot pass unproved."""
+    import re
+
+    every = re.fullmatch(r"Every (?:(\d+) )?(minute|hour|day)s?", words)
+    if every:
+        return ("gap", int(every.group(1) or 1) * {"minute": 1, "hour": 60, "day": 1440}[every.group(2)])
+    at = re.fullmatch(r"Every (.+) at (\d\d):(\d\d)", words)
+    if at:
+        which, hour, minute = at.group(1), int(at.group(2)), int(at.group(3))
+        if which == "day":
+            days = set(range(7))
+        elif which == "weekday":
+            days = set(range(5))
+        else:
+            days = {_DAY_NAMES.index(name) for name in re.split(r", | and ", which)}
+        fires = []
+        for offset in range(8):
+            day = (start + timedelta(days=offset)).date()
+            if day.weekday() in days:
+                fires.append(datetime(day.year, day.month, day.day, hour, minute, tzinfo=zone).astimezone(UTC))
+        return ("times", [fire for fire in fires if start <= fire < start + timedelta(days=8)])
+    once = re.fullmatch(r"Once, on (\d+) (\w+) at (\d\d):(\d\d)", words)
+    if once:
+        return ("once", (int(once.group(1)), _MONTH_NAMES.index(once.group(2)) + 1, int(once.group(3)), int(once.group(4))))
+    raise AssertionError(f"a sentence the proof does not know: {words}")
+
+
+CRON_FORMS = [f"*/{n} * * * *" for n in range(1, 121)] + [
+    "0 9 * * *", "0 9 * * 1-5", "30 7 * * 1,4", "0 8 * * 1", "0 17 * * 5", "0 20 * * 0", "0 20 * * 7",
+    "15 23 * * 6", "59 0 * * 2,3,7", "0 2 * * *", "30 2 * * *", "0 */2 * * *", "0 9,17 * * *", "0 9 * * 1-3",
+    "0 9 1 * *", "* * * * *", "0 * * * *", "5 * * * *",
+]
+
+
+@pytest.mark.parametrize("start", PROOF_WEEKS, ids=["spring", "autumn"])
+@pytest.mark.parametrize("expr", CRON_FORMS)
+def test_every_cron_form_worded_is_proved_against_the_engine_s_fires_over_a_week(expr, start):
+    schedule = {"kind": "cron", "expr": expr}
+    words = loops.schedule_words(schedule)
+    if words == CANNOT:
+        return
+    kind, said = sentence_fires(words, start)
+    fires = engine_fires(schedule, start)
+    if kind == "gap":
+        gaps = {int((later - earlier).total_seconds() // 60) for earlier, later in pairwise(fires)}
+        assert gaps == {said}, (expr, words, sorted(gaps)[:5])
+    else:
+        assert fires == said, (expr, words)
+
+
+@pytest.mark.parametrize("expr", ["*/90 * * * *", "*/120 * * * *", "*/45 * * * *", "*/7 * * * *", "*/25 * * * *",
+                                  "*/60 * * * *", "*/40 * * * *"])
+def test_minutes_that_do_not_divide_the_hour_evenly_are_not_worded(expr):
+    assert loops.schedule_words({"kind": "cron", "expr": expr}) == CANNOT
+
+
+@pytest.mark.parametrize("start", PROOF_WEEKS, ids=["spring", "autumn"])
+@pytest.mark.parametrize("minutes", [1, 5, 7, 45, 60, 90, 120, 1440, 2880])
+def test_every_interval_worded_is_proved_against_the_engine(minutes, start):
+    schedule = {"kind": "interval", "minutes": minutes}
+    kind, said = sentence_fires(loops.schedule_words(schedule), start)
+    fires = engine_fires(schedule, start)
+    gaps = {int((later - earlier).total_seconds() // 60) for earlier, later in pairwise(fires)}
+    assert kind == "gap" and gaps == {said}, (minutes, sorted(gaps)[:5])
+
+
+def test_a_one_time_run_is_said_at_the_time_the_engine_fires_it():
+    # A time still to come: the engine fires no one-time run in the past.
+    start = datetime(2027, 10, 25, tzinfo=PARIS)
+    schedule = {"kind": "once", "run_at": "2027-10-27T09:30:00+01:00"}
+    assert loops.schedule_words({"kind": "once", "run_at": "2026-12-01T09:00:00+01:00"}, here=PARIS) == "Once, on 1 December at 09:00"
+    assert loops.schedule_words({"kind": "once", "run_at": "2026-12-01T09:00:00+01:00"}, here=TOKYO) == "Once, on 1 December at 17:00"
+    kind, (day, month, hour, minute) = sentence_fires(loops.schedule_words(schedule, here=PARIS), start)
+    fire = engine_fires(schedule, start)[0].astimezone(PARIS)
+    assert kind == "once" and (fire.day, fire.month, fire.hour, fire.minute) == (day, month, hour, minute)
+
+
+# ── whose clock ─────────────────────────────────────────────────────────────
+
+TOKYO = ZoneInfo("Asia/Tokyo")
+
+
+def test_a_loop_on_another_clock_names_its_zone():
+    words = loops.schedule_words({"kind": "cron", "expr": "0 9 * * *"}, zone=TOKYO, here=PARIS)
+    assert words == "Every day at 09:00, Asia/Tokyo time"
+
+
+def test_a_loop_on_this_computer_s_clock_is_said_without_a_zone():
+    schedule = {"kind": "cron", "expr": "0 9 * * *"}
+    assert loops.schedule_words(schedule, zone=None, here=PARIS) == "Every day at 09:00"
+    assert loops.schedule_words(schedule, zone=PARIS, here=PARIS) == "Every day at 09:00"
+
+
+def test_a_zone_that_agrees_now_but_not_all_year_is_still_named():
+    # London and Lisbon agree all year; London and Casablanca do not. Paris and Lagos agree in winter only.
+    lagos = ZoneInfo("Africa/Lagos")
+    assert loops.schedule_words({"kind": "cron", "expr": "0 9 * * *"}, zone=lagos, here=PARIS).endswith("Africa/Lagos time")
+
+
+def test_an_interval_and_a_cannot_say_never_name_a_zone():
+    assert loops.schedule_words({"kind": "interval", "minutes": 5}, zone=TOKYO, here=PARIS) == "Every 5 minutes"
+    assert loops.schedule_words({"kind": "cron", "expr": "0 9 1 * *"}, zone=TOKYO, here=PARIS) == CANNOT
+
+
+# ── only the run's own turn may say it had nothing new (review 189, 2) ───────
+
+
+def test_a_delegated_child_s_silent_answer_does_not_mark_its_parent_s_run_quiet(answers, store):
+    """As the reviewer built it: the engine's real run identity, and a delegated child's context inside it."""
+    from agent.delegation_context import delegated_child_context
+    from cron.execution_identity import enter_cron_execution, exit_cron_execution
+
+    token = enter_cron_execution({"id": "job1", "name": "Check the support inbox"}, "exec-parent", {"source": "builtin"})
+    try:
+        with delegated_child_context("child-session"):
+            loops.after_answer(answers, {"session_id": "child-session", "assistant_response": "[SILENT]"})
+        assert loops.Loops(store).run_notes(["exec-parent"]) == {}
+        loops.after_answer(answers, {"session_id": "parent-session", "assistant_response": "[SILENT]"})
+    finally:
+        exit_cron_execution(token)
+    assert loops.Loops(store).run_notes(["exec-parent"]) == {"exec-parent": {"nothing-new"}}
+
+
+def test_when_the_engine_cannot_say_whether_this_is_a_child_nothing_is_noted(answers, store, monkeypatch):
+    monkeypatch.setattr(loops, "current_run", lambda session_id: RUN)
+
+    def unknown():
+        raise ImportError("moved")
+
+    monkeypatch.setattr(loops, "_in_child", unknown)
+    loops.after_answer(answers, SILENT)
+    assert loops.Loops(store).run_notes(["exec-1"]) == {}
