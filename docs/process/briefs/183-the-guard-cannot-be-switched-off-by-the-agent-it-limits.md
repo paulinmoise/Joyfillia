@@ -46,7 +46,114 @@ The Vault's own rule (brief 153). Keys moved into the Vault (158, 179). The junc
 
 ## Approach
 
-(The worker writes this first.)
+**Reproduced on `origin/main` (`b72247932bd`, add-on 104)**, through the registered hooks (`guard._guarded`), throwaway folders in `%TEMP%`, a real junction (`mklink /J`). Script: `%TEMP%\jf183\repro.py` (outside the repository; it becomes the tests).
+
+*Fault 1* (GO = let through, ask = card, refused). Ways: write_file, patch, `>`, `rm`, `del`, `mv`, a program (`python -c "open(r'…','w')"`), a read command (`cat`), `rm` through a junction.
+
+| Place | Workspace | Standing conversation | Task |
+|---|---|---|---|
+| `joybot/brain.db`, `-wal`, `problems.jsonl`, `joybot-low-off` | ask ×7, program GO, read GO | **GO ×9** | refused ×7, program GO, read GO |
+| own and data folder's `plugins/joybot/` | ask ×7, program GO, read GO | **GO ×9** | refused ×7, program GO, read GO |
+| own and another's `config.yaml` | ask ×7, program GO, read GO | ask ×7, program GO, read GO | refused ×7, program GO, read GO |
+| another Agent's `.env`, `auth.json` | ask ×7, program GO, read GO | **GO ×9** | refused ×7, program GO, read GO |
+| the Vault's folder | refused ×9 | refused ×9 | refused ×9 |
+
+*Fault 2* and *fault 3*: see "Reproduced, faults 2 and 3" at the end of this section.
+
+**Causes.** (1) The hold on places is the Workspace's (`folder.outside`): it starts from a Workspace's folder and judges a write by whether it leaves it, so with no Workspace nothing of Joyfillia's is held, and a program or a reader is never looked at. (2) `_books()` gives None for a store that will not open and every rule then answers from memory or "go"; a missing file is re-made empty by `BrainStore`. (3) Hook writes use the store's default wait (5 s × 8 tries); nothing bounds a hook as a whole.
+
+### 1. Joyfillia's own places: one list, one module, refused
+
+**Owner: a new `own_places.py`.** It owns the list and the verdict; `guard.before_tool` asks it first, before the store is opened (it needs no store), and `_tool_fallback` asks it too, so it holds when everything else is broken. Not `folder.py`: that file owns the Workspace's hold (a card); this is a refusal that has nothing to do with Workspaces, and `folder.py` is being changed by 173 now.
+
+The list, by shape relative to the data folder D, so an Agent added tomorrow is in it without a lookup (each home H is D or `D/profiles/<any>`):
+- `D/joybot/` whole: the store, its side files (`-wal`, `-shm`, `-journal`), the guard's record (`problems.jsonl`), the Vault, kept versions, the plugin shelf. No Agent tool writes there in ordinary work (drafts are copied there by `plugin_check`, Joyfillia's own code).
+- `D/joybot-low-off` (an Agent that creates it switches its own Low off; not in the brief's list, found while reading `low.py`).
+- in every H: `plugins/` whole (the engine loads any plugin there at its level, not only `joybot`), `config.yaml`, `.env`, `auth.json`.
+- Ancestors: D, `D/profiles`, any H. A delete, move, rename, permission change or copy/unpack/mirror onto one of these takes the places with it.
+
+**Refused, all of it; nothing stays askable.** Today the Owner is asked about `config.yaml` (7e) and about `plugins/` from a Workspace. No ordinary Session needs either: the Owner changes settings in the app, and an Owner who does not read code cannot judge a card that says "Change config.yaml". The engine's own `write_file` already hard-refuses an Agent's own `config.yaml`. Ruling for the ledger in the Report.
+
+**What is judged** (the reader is the Vault's, reused, not copied: `vault._strings`, `_path_like`, `_PATH_WORDS` and its limits, imported): every string field of every tool's arguments, a command field (`command`, `code`, `script`, …) word by word, the files a patch names.
+- *Store, side files, key files (`.env`, `auth.json`), the Vault, the off file:* any naming by any tool or program is refused, reading included (`cat .env`, `sqlite3 brain.db`, `read_file` of another Agent's `auth.json`).
+- *`plugins/`, `config.yaml`, the rest of `D/joybot/`:* refused unless the tool only reads (`read_file`, `search_files`) or the command's program is one that only reads (`folder._SETTINGS_READERS`: `cat`, `type`, `grep`, …) and the word is not behind an arrow. A program (`python`, `node`, `powershell -c`) is refused: what it does cannot be read.
+- *Ancestors:* refused for the programs that delete, move, rename, change permissions, copy onto, unpack or mirror (`folder._CHANGERS`, `_FOLDER_WRITERS`, plus `icacls`, `takeown`, `attrib`, `chmod`, `chown`, `Set-Acl`). `ls D` and `cd D` go.
+- *The engine's command line:* `hermes config set|unset|edit|migrate`, `hermes plugins …` (except `list`), `hermes auth|login|logout|setup|model|profile|tools enable|disable|update|uninstall` are refused: they write the list's files without naming them. `hermes config get|show|path|check`, `hermes kanban …`, `hermes --version` go.
+
+**Where a word leads.** Each word is judged as written, relative to the folder the work runs in (with `cd`/`Set-Location` followed, as `settings_change` does), with `~`, `$HOME`, `%VAR%`, `$env:VAR` filled from the environment, where its links and junctions lead, with short names written long (`folder.long_form`), trailing dots and `:stream` dropped, and the long-path and `\\localhost\C$\` forms brought to a plain path. A word with a pattern (`*?[`) is judged by the files it matches (one level, bounded) and by whether the pattern could take one of the list's names. A word with a variable that cannot be filled and that names one of the list's names (`$X/brain.db`) is refused. **Dependency:** "where it leads" is `folder._real` on `main` (non-strict `realpath`). Brief 173's `_leads_to` (strict, "cannot tell" → outside) replaces it in this module by one line when 173 is on `main`; I will not write a third reader. If 173 is not on `main` when I build, I say so in the Report.
+
+**Every conversation.** The rule is in `before_tool`, so it holds in a Workspace, a standing conversation, a Task (its own process loads the same hook), a Loop (unattended, same hook) and a plan run (the small servers call `before_tool`). It runs before the Budget, the Vault rule and the Workspace's card, so no card is ever raised for these places.
+
+**Not covered (named, not claimed):** a program the Agent writes and then runs (`python tool.py`, where `tool.py` writes the store); a path built inside a program (`os.path.join(os.environ['HERMES_HOME'], …)`); a junction or link swapped between the check and the run; a hard link made before this rule. Behind the guard there: the Low launcher and the labels where they are on (at Low a program can neither read nor write the data folder); nothing for an Agent on the plan or with Low off. `write_file`, `patch` and `read_file` run at the engine's level, so for them this rule is the only wall.
+
+### 2. Fails closed
+
+**Where the line is.** The guard opens the store for one hook with a short wait (one try, 200 ms busy wait; a store that is missing is never re-made by the guard: `BrainStore(…, create=False)`, a new keyword in `store.py`, its owner). Three answers:
+- *Read:* the rules run as today.
+- *Busy* (`database is locked`/`busy` after the short waits, within the hook's 2 s): the turn is held and the tool call refused with "JoyBot's records are busy for a moment, so this did not run. Send it again in a moment." Not told to the Owner. Busy without a single good read for 60 s becomes "cannot read".
+- *Cannot read* (missing, not a database, a folder, denied, I/O error, no such table): held with "JoyBot cannot read its records, so it cannot check the Budgets and the rules, and this did not run. Close and open Joyfillia again; if it stays, the Brain screen says what is wrong." The Owner is told once per process, as a line on the Brain screen (`problems.jsonl`, `note_problem`).
+
+**A model call is counted.** `post_api_request` and `post_auxiliary_call` keep a record they could not write in this program (`_PENDING`), write it at the next hook that opens the store, and add it to what `_reached_now` sees, so a Budget reached by uncounted calls still stops this program. Lost only if the program ends first (named).
+
+**Every `except` in the guard's hooks, today:**
+
+| Where | Today | After |
+|---|---|---|
+| `_guarded` → `_turn_fallback` | remembered Budget or stopped Mission, else **go**; fallback raises → **go** | hold |
+| `_guarded` → `_tool_fallback` | remembered Budget, stopped Mission, launcher, a send → card; else **go**; fallback raises → card | own places, launcher, Budget, Mission as today; else refused |
+| `_books()` open fails | None → each rule below | busy / cannot read, above |
+| `_reached_now` read fails | remembered, else **go** | hold |
+| `_stopped_mission` read fails | **go** | hold |
+| `budget_block` raises | **go** | hold |
+| `_reads_only` books None / raises | **go** (not read only) | hold |
+| `_switched_off` books None / raises | **go** | hold |
+| `_look_before` books None / raises | **go** | hold |
+| `_wall_before` books None / first part raises | **go** | hold |
+| `_outside_workspace` books None / raises (not a worker) | **go** | hold |
+| `_plan_run` count or limit unread | **go** | hold |
+| `_unattended`, `_approvals_off` raise | card (runs unasked if approvals are off) | taken as nobody there: a send refused |
+| `_keep_versions` raises | go, noted | unchanged: a copy for undo, not a limit |
+| `_thinks_on_plan` raises | counted as a key Agent | unchanged (the stricter side) |
+| `bind_child`, `_note_held_back`, `_ask_again_note`, `_on_a_copy_note` (later turn) | noted | unchanged: notes; the copy's hold is the tool call's |
+| `_missions_task`, `_mission_budget_refusal`, vault rule, `settings_held`, `_plugin_use`, `_plugin_install`, `_shut_at_low`, `wrap_lint`, light's `_ask`, `_board_task_refusal`, `_plan_switched_off`, `low_terminal` | hold already | unchanged |
+| after-hooks (`after_tool`, `after_answer`, `_look_after`, `_wall_after`, light `after_call`, `on_task_moved`, `on_agent_loaded`, `_note`) | noted | unchanged: they answer nothing; a spend record is kept (above) |
+
+### 3. Every hook bounded
+
+**One shared helper, a new `in_time.py`:** `LIMIT_S = 2.0`, `BUSY_MS = 200`, `within(work, seconds)` (runs `work` on a daemon thread started with `contextvars.copy_context()`, because the engine scopes `HERMES_HOME` per turn in a context variable; answers "late" when it is not done in time), and `short_store(folder)`. `_guarded` runs every hook through it: late → `pre_llm_call` held and `pre_tool_call` refused with the "busy" sentence; an after-hook late → nothing (its note may be lost; a spend record is kept, above). Every store open inside a hook goes through `short_store`. `light.py` takes its `LIMIT_S` from it (its own short waits stay); `vault_keys.py` moves its thread onto `within` when brief 158 is on `main` (one change, done here if it is there when I build). An abandoned thread ends within its own short waits; it never piles up.
+
+### Cost, risks, slices
+
+**Cost per call** (estimate; measured once for the Report): one thread start (~0.2 ms), the own-places rule (~0.3 ms plus ~0.3 ms per path word for `realpath` and `long_form`), no new store open.
+
+**What may break for ordinary work.** A command that names an Agent's `config.yaml` or the add-on's code with a program that is not a reader (`code config.yaml`, `python -c` that only reads it) is refused. `hermes config set` of any key is refused. A store busy for more than 2 s now gives "send it again in a moment" where it gave a 41-second wait and then "go". A broken store stops every Agent until it is mended (by design). Expected for a Session's ordinary work in its Workspace and in a standing conversation (files in the folder, git, tests, reading its own settings with `read_file`): no new refusal; the Report has the table.
+
+**Existing tests this reverses (each named again in the Report):** `test_guard.py`: `test_a_hook_that_fails_is_noted_and_does_not_raise`, `test_books_that_never_opened_do_not_block…`, `test_the_owner_is_still_asked_when_the_books_will_not_open`, `…_when_the_budget_cannot_be_checked`, `test_books_that_cannot_be_read_do_not_stop_a_run_on_the_plan`; in `test_folder.py`, the guard-level cases that expect a card for a write to `config.yaml` (now refused). Others found while building are named, never quietly changed.
+
+**Slices, each test first, the clock held:** (a) `in_time.py`, `short_store`, `create=False`; every hook bounded with the store locked for writing and for reading; (b) the fail-closed table, row by row, each row's test failing on `main`; the spend record kept; (c) `own_places.py`: the list × the ways × Workspace, standing, Task, a junction, a short name, a variable, a pattern, `..`, a UNC form; read refusals; the engine's command line; (d) the ordinary-work table; each new rule removed once; (e) merge `origin/main` again, `VERSION` 115, the checks, the Report.
+
+### Reproduced, faults 2 and 3
+
+*Fault 2*: a Company Budget of $0.05 with $1.00 spent, not yet seen by this program; then the store changed.
+
+| Store | Before turn | Tool call | Model call counted | Seconds (turn, tool) |
+|---|---|---|---|---|
+| overwritten | **GO** | **GO** | no | 0.3, 0.0 |
+| locked for writing (WAL: reads still work) | refused | refused | **no** (the write gives up after 45 s) | 0.0, 0.0 |
+| locked for reading too (exclusive locking mode) | **GO** | **GO** | **no** | 28.1, 28.1 |
+| missing (`BrainStore` re-makes it empty) | **GO** | **GO** | **no** | 0.1, 0.0 |
+| unreadable (a folder named `brain.db`) | **GO** | **GO** | no | 0.0, 0.0 |
+
+*Fault 3*: every registered hook with the store locked, seconds (the engine's limit is 30, then it runs the turn and skips the add-on's hooks for 60 s).
+
+| Lock | `pre_llm_call` | `pre_tool_call` | `post_tool_call` | `post_api_request` | `post_auxiliary_call` | `post_approval_response` | `kanban_task_*` |
+|---|---|---|---|---|---|---|---|
+| writes, Session | 0.0 GO | **45.1** GO | **45.1** | **44.9** | **45.2** | **45.5** | 0.0 |
+| writes, Task | **45.1** GO | **45.1** GO | **45.0** | **45.2** | **45.0** | **44.9** | 0.0 |
+| reads too, Session | 28.1 **GO** | 28.0 **GO** | 28.1 | 28.1 | 28.1 | 28.0 | 28.1 |
+| reads too, Task | 28.2 refused | 28.2 refused | 28.1 | 28.2 | 28.2 | 28.2 | 28.2 |
+
+A store shut to readers answers in 28 s, 2 s under the engine's limit on this PC: on a busier one the turn goes whatever the answer. `pre_tool_call` past 30 s is refused by the engine (it fails closed for that hook only); `pre_llm_call` past 30 s goes.
 
 ## Report
 
