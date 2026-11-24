@@ -8,6 +8,7 @@ import { t } from '../i18n'
 import { plugins as pluginWords } from '../i18n/en/plugins'
 import { stopPlugin } from '../plugins/api'
 import { IconStop, pluginHeading, PluginTabs, usePluginsOpen } from '../plugins/PluginTabs'
+import { ShareDialog } from '../share/ShareDialog'
 import type { TeamAtWork } from '../team/useTeams'
 import { cn } from '../ui/cn'
 import { Button } from '../ui/components/Button'
@@ -78,6 +79,8 @@ export function ToolPanel({
   const pages = tabs.filter(tab => tab.web)
   const [pageId, setPageId] = useState<null | string>(null)
   const [pictured, setPictured] = useState<'failed' | 'sent' | null>(null)
+  // Share to the web (D3, JF-28), opened from "Share" on the preview's bar (JF-09) for the Workspace's folder.
+  const [sharing, setSharing] = useState(false)
   // The plugin shown, named by the shelf's list (phase 5a); never by its page.
   const plugin = pluginHeading(usePluginsOpen())
   // The page that was opened last is the one shown, until the Owner picks another.
@@ -169,6 +172,11 @@ export function ToolPanel({
               {text.preview.picture}
             </Button>
           </>
+        )}
+        {tool === 'preview' && workspace?.folder && (
+          <Button onClick={() => setSharing(true)} variant="outline">
+            {text.preview.share}
+          </Button>
         )}
         <div className="contents" ref={setHeadingPlace} />
         {tool === 'plugin' && plugin.id !== null && (
@@ -278,6 +286,15 @@ export function ToolPanel({
             </>
           )}
         </footer>
+      )}
+      {sharing && workspace?.folder && (
+        <ShareDialog
+          chosen={null}
+          onClose={() => setSharing(false)}
+          subtitle={text.preview.shareWhat(workspace.name)}
+          title={workspace.name}
+          workspaceId={workspace.id}
+        />
       )}
     </section>
   )
