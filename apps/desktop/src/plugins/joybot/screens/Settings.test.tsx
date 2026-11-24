@@ -528,3 +528,18 @@ describe('When an Agent finishes', () => {
     expect((screen.getByRole('checkbox', { name: 'Play a sound as well' }) as HTMLInputElement).checked).toBe(false)
   })
 })
+
+// Stage 5, phase 9 (brief 159): the Vault is reached from a button beside AI accounts.
+describe('The Vault', () => {
+  it('opens the Vault from its own card, after AI accounts', () => {
+    show()
+
+    const regions = screen.getAllByRole('region').map(region => region.getAttribute('aria-labelledby') && region.querySelector('h2')?.textContent)
+    const vault = within(screen.getByRole('region', { name: 'The Vault' }))
+
+    expect(regions.indexOf('The Vault')).toBe(regions.indexOf('AI accounts') + 1)
+    fireEvent.click(vault.getByRole('button', { name: 'Open the Vault' }))
+
+    expect(hermes.goTo).toHaveBeenCalledWith('/vault')
+  })
+})

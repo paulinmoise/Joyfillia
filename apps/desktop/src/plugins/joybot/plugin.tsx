@@ -20,6 +20,7 @@ import { Library } from './screens/Library'
 import { Mission } from './screens/Mission'
 import { Roadmap } from './screens/Roadmap'
 import { Settings } from './screens/Settings'
+import { Vault } from './screens/Vault'
 import { bindKeyCheck, bindKeysApi, bindKeysVault, type KeptIn, type KeyCheck } from './settings/keys'
 import { Welcome } from './setup/Welcome'
 import { BossStrip } from './team/BossStrip'
@@ -46,6 +47,8 @@ const LIBRARY = '/library'
 const ACCOUNT = '/account'
 /** The Plugins page (stage 6, phase 5b): what is installed, what each reaches, what Agents may do with it. */
 const PLUGINS = '/plugins'
+/** The Vault (stage 5, phase 9): keys, passwords and saved logins, by name. */
+const VAULT = '/vault'
 
 const plugin: HermesPlugin = {
   id: 'joybot',
@@ -133,6 +136,13 @@ const plugin: HermesPlugin = {
         area: ROUTES_AREA,
         data: { path: PLUGINS } satisfies RouteContribution,
         render: () => <Shelf />
+      },
+      // Stage 5, phase 9 (brief 159): the Vault.
+      {
+        id: 'vault',
+        area: ROUTES_AREA,
+        data: { path: VAULT } satisfies RouteContribution,
+        render: () => <Vault />
       },
       // Under the message box: how much the Agent of this conversation asks.
       {
