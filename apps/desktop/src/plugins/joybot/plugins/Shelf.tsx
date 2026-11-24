@@ -27,17 +27,24 @@ export function hostsOf(reach: Reach): string[] {
   return [...new Set([...reach.network, ...(reach.account ? [reach.account.host] : []), ...(reach.checkout ? [reach.checkout] : [])])]
 }
 
-/** The chip's words: "Reaches nothing outside its box", or "Talks to a, b and 3 more". */
+/** What a plugin may do with files, each time at the Owner's own press, in the chip's short words; '' for nothing. */
+function filesWords(files: string[]): string {
+  const opens = files.includes('pick')
+  const saves = files.includes('save')
+
+  return opens && saves ? words.opensAndSaves : opens ? words.opens : saves ? words.saves : ''
+}
+
+/**
+ * The chip's words: "Talks to a, b and 3 more", then what it may do with files (brief 195), the two after a " · ";
+ * "Reaches nothing outside its box" only when it has neither.
+ */
 export function reachWords(reach: Reach): string {
   const hosts = hostsOf(reach)
-
-  if (hosts.length === 0) {
-    return words.reachNothing
-  }
-
   const shown = hosts.slice(0, SHOWN_HOSTS).join(', ')
+  const talks = hosts.length > 0 ? words.talksTo(hosts.length > SHOWN_HOSTS ? `${shown} ${words.andMore(hosts.length - SHOWN_HOSTS)}` : shown) : ''
 
-  return words.talksTo(hosts.length > SHOWN_HOSTS ? `${shown} ${words.andMore(hosts.length - SHOWN_HOSTS)}` : shown)
+  return [talks, filesWords(reach.files)].filter(Boolean).join(' · ') || words.reachNothing
 }
 
 /** The Plugins page: every plugin installed, what each reaches, and what Agents may do with it. */

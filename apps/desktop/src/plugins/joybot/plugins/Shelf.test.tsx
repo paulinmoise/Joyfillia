@@ -102,11 +102,27 @@ describe('the Plugins page', () => {
     expect(screen.getByText('Talks to a.example.com, b.example.com and 3 more')).toBeTruthy()
   })
 
-  it('does not count files the Owner picks as reaching anywhere', () => {
-    showing([plugin({ reach: { network: [], account: null, files: ['pick'], checkout: null } })])
+  // Brief 195, fault 4: a plugin that asks for files reaches past its box, at the Owner's press; the chip says so, as
+  // short as "Reaches nothing outside its box" (the install sheet's longer words did not fit on the real app).
+  it('says what a plugin that asks for files does with them, never that it reaches nothing', () => {
+    showing([
+      plugin({ id: 'a', name: 'Opens', reach: { network: [], account: null, files: ['pick'], checkout: null } }),
+      plugin({ id: 'b', name: 'Saves', reach: { network: [], account: null, files: ['save'], checkout: null } }),
+      plugin({ id: 'c', name: 'Both', reach: { network: [], account: null, files: ['save', 'pick'], checkout: null } })
+    ])
     render(<Shelf />)
 
-    expect(screen.getByText('Reaches nothing outside its box')).toBeTruthy()
+    expect(within(row('Opens')).getByText('Opens a file you pick')).toBeTruthy()
+    expect(within(row('Saves')).getByText('Saves a file where you choose')).toBeTruthy()
+    expect(within(row('Both')).getByText('Opens and saves files you choose')).toBeTruthy()
+    expect(screen.queryByText('Reaches nothing outside its box')).toBeNull()
+  })
+
+  it('names both the hosts and the files of a plugin that has both', () => {
+    showing([plugin({ reach: { network: ['api.example.com'], account: null, files: ['pick'], checkout: null } })])
+    render(<Shelf />)
+
+    expect(screen.getByText('Talks to api.example.com · Opens a file you pick')).toBeTruthy()
   })
 
   it("shows a plugin's words as text, never as markup", () => {
