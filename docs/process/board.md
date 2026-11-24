@@ -150,6 +150,11 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 135 | [Live links (stage 7, phase 11)](briefs/135-stage-7-live-links.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, on Windows; a review by another model; the real app | | |
 | 136 | [An Agent builds a plugin (stage 6, phase 6)](briefs/136-stage-6-an-agent-builds-a-plugin.md) | Opus 5.5, medium | cloud | (starting) | running | the checks in the brief, on Windows; a review by Opus high | | |
 | 137 | [A plugin from a link (stage 6, phase 7)](briefs/137-stage-6-a-plugin-from-a-link.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, on Windows; a review by another model | | |
+| 138 | [Review of 135](briefs/138-review-of-135.md) | Sonnet 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
+| 139 | [Review of 137](briefs/139-review-of-137.md) | Fable 5.2, high | cloud | (starting) | running | its verdict read against the diff | | |
+| 140 | [The faults of the second real-app round](briefs/140-faults-of-the-second-real-app-round.md) | Opus 5.5, medium | cloud | (starting) | running | its tests on Windows; each fault looked at on the real app | | |
+| 141 | [The plugin box measured on the real app](briefs/141-the-plugin-box-measured.md) | Opus 5.5, high | local | (starting) | running | its table read against the logs | | |
+| 142 | [Review of 136](briefs/142-review-of-136.md) | Opus 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
 
 ## Scheduled jobs
 
