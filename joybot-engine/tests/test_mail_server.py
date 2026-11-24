@@ -1107,8 +1107,74 @@ def test_a_strangers_address_header_is_cut_before_it_is_parsed(mail, box, monkey
     quotes = '"a" ' * 20_000 + "<x@y.example>"
     uid = box.put("INBOX", a_message(to=crowd, sender=quotes))
     message = unwrapped(mail.call("read_message", {"folder": "INBOX", "uid": uid}), "read_message")
-    assert given and max(given) <= ms.MOST_RAW_HEADER
-    assert len(message["to"]) <= ms.MOST_PEOPLE and message["to"][0] == {"name": "", "address": "p0@crowd.example"}
+    assert max(given, default=0) <= ms.MOST_RAW_HEADER
+    assert (message["to"], message["from"]) == (ms.TOO_LONG, ms.TOO_LONG)  # never parsed, never half shown
+
+
+def raw_message(*headers: tuple[str, str], body: str = "Hello.") -> bytes:
+    """A message written byte by byte, its headers on one line each as given: no library refolds them."""
+    return ("".join(f"{name}: {value}\r\n" for name, value in headers) + f"\r\n{body}\r\n").encode("utf-8")
+
+
+def _at_the_cut(before: str, after: str) -> str:
+    """A header value whose first `MOST_RAW_HEADER` characters end exactly with `before`."""
+    first = "anna@pad.example,"
+    pad = first + " " * (ms.MOST_RAW_HEADER - len(first) - len(before))
+    value = pad + before + after
+    assert value[:ms.MOST_RAW_HEADER].endswith(before)
+    return value
+
+
+CUTS = {
+    "address": ("From", _at_the_cut("ceo@company.com", ".evil.example")),
+    "quote": ("To", '"' + "q" * 5000 + '" <anna@supplier.example>'),
+    "angle": ("To", "Anna <" + "a" * 60 + "@" + "b." * 2500 + "example>"),
+    "group": ("To", "Friends: " + ", ".join(f"f{n}@group.example" for n in range(400)) + ";"),
+}
+
+
+@pytest.mark.parametrize("cut", sorted(CUTS))
+@pytest.mark.parametrize("tool", ["read_message", "search_mail"])
+def test_a_header_longer_than_the_cut_is_not_read_at_all(mail, box, cut, tool):
+    """A cut inside an address, a quote, an angle bracket or a group would show another sender or an empty
+    address: a header past the cut is not parsed, and the field says so."""
+    name, value = CUTS[cut]
+    fields = {"From": "anna@supplier.example", "To": OWNER, "Subject": "Cut", name: value}
+    uid = box.put("INBOX", raw_message(*fields.items()))
+    if tool == "read_message":
+        said = unwrapped(mail.call("read_message", {"folder": "INBOX", "uid": uid}), tool)
+    else:
+        said = next(one for one in unwrapped(mail.call("search_mail", {"subject": "Cut"}), tool)["messages"]
+                    if one["uid"] == uid)
+    assert said[name.lower()] == ms.TOO_LONG
+    assert "ceo@company.com" not in json.dumps(said)
+
+
+def test_more_addresses_than_are_shown_says_how_many_were_left_out(mail, box):
+    crowd = ", ".join(f"p{n}@c.example" for n in range(ms.MOST_PEOPLE + 50))
+    uid = box.put("INBOX", raw_message(("From", "anna@supplier.example"), ("To", crowd), ("Subject", "Crowd")))
+    for tool, said in (("read_message", lambda: unwrapped(mail.call("read_message", {"folder": "INBOX", "uid": uid}),
+                                                          "read_message")),
+                       ("search_mail", lambda: unwrapped(mail.call("search_mail", {"subject": "Crowd"}),
+                                                         "search_mail")["messages"][0])):
+        people = said()["to"]
+        assert len(people) == ms.MOST_PEOPLE + 1, tool
+        assert people[-1] == {"left_out": 50} and people[ms.MOST_PEOPLE - 1]["address"] == f"p{ms.MOST_PEOPLE - 1}@c.example"
+
+
+def test_a_header_the_fetch_cut_in_a_search_is_not_read_at_all(mail, box):
+    """A search reads `MOST_HEAD` bytes of a head: the header that limit falls inside is not shown half."""
+    filler = "S" * (ms.MOST_RAW_HEADER - 200)
+    head = [("From", "anna@supplier.example"), ("Subject", "Head " + filler), ("Cc", "c@d.example"),
+            ("X-A", filler), ("X-B", filler), ("X-C", filler)]
+    used = len(raw_message(*head, body="")) - 2
+    room = ms.MOST_HEAD - used
+    crowd = ", ".join(f"p{n}@c.example" for n in range(250))[:ms.MOST_RAW_HEADER - 10]
+    assert 0 < room < len(crowd)  # the head's limit falls inside the To header
+    uid = box.put("INBOX", raw_message(*head, ("To", crowd)))
+    [found] = [one for one in unwrapped(mail.call("search_mail", {"subject": "Head"}), "search_mail")["messages"]
+               if one["uid"] == uid]
+    assert found["to"] == ms.TOO_LONG and found["from"] == [{"name": "", "address": "anna@supplier.example"}]
 
 
 def test_reading_a_message_stops_at_the_deadline_while_parsing(monkeypatch):

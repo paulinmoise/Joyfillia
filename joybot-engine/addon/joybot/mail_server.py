@@ -75,7 +75,9 @@ MOST_BODY = 100_000
 """Characters of a message's text given back."""
 MOST_HEADER = 1_000
 MOST_RAW_HEADER = 4_096
-"""Characters of a stranger's header read before it is parsed: a header built to cost CPU is cut first."""
+"""Characters of a stranger's header past which it is not parsed at all: cutting it could show another sender
+(`ceo@company.com` out of `ceo@company.com.evil.example`) or an empty address."""
+TOO_LONG = "(header too long to read)"
 MOST_HEAD = 16_384
 """Bytes of one message's head read for a search: a stranger's huge header cannot crowd out the rest."""
 MOST_PEOPLE = 100
@@ -546,15 +548,18 @@ def _cut(text: object, most: int = MOST_HEADER) -> str:
     return text if len(text) <= most else text[:most] + "…"
 
 
-def _raw(message: Any, name: str, until: float) -> str:
-    """A header as the stranger wrote it, cut to `MOST_RAW_HEADER` before anything parses it, unfolded."""
+def _raw(message: Any, name: str, until: float, cut: frozenset[str]) -> str | None:
+    """A header as the stranger wrote it, unfolded, or None when it is longer than `MOST_RAW_HEADER` or the fetch
+    cut it (`cut`): such a header is never parsed, so never shown half."""
     _in_time(until)
+    if name.lower() in cut:
+        return None
     try:
         value = message.get(name)
-        text = "" if value is None else str(value)
+        text = "" if value is None else re.sub(r"\r?\n[ \t]", " ", str(value))
     except Exception:
         return "(could not be read)"
-    return re.sub(r"\r?\n[ \t]", " ", text[:MOST_RAW_HEADER])
+    return None if len(text) > MOST_RAW_HEADER else text
 
 
 def _decoded(text: str) -> str:
@@ -565,24 +570,41 @@ def _decoded(text: str) -> str:
         return text
 
 
-def _header(message: Any, name: str, until: float) -> str:
-    return _cut(_decoded(_raw(message, name, until)))
+def _header(message: Any, name: str, until: float, cut: frozenset[str]) -> str:
+    raw = _raw(message, name, until, cut)
+    return TOO_LONG if raw is None else _cut(_decoded(raw))
 
 
-def _people(message: Any, name: str, until: float) -> list[dict[str, str]]:
-    raw = _raw(message, name, until)
+def _people(message: Any, name: str, until: float, cut: frozenset[str]) -> list[dict[str, Any]] | str:
+    """The addresses of a header, each with its name: at most `MOST_PEOPLE`, then how many were left out."""
+    raw = _raw(message, name, until, cut)
+    if raw is None:
+        return TOO_LONG
     try:
-        found = email.utils.getaddresses([raw])[:MOST_PEOPLE] if raw else []
+        found = email.utils.getaddresses([raw]) if raw else []
     except Exception:
         return [{"name": "(could not be read)", "address": ""}]
-    return [{"name": _cut(_decoded(person)), "address": _cut(address)} for person, address in found]
+    people: list[dict[str, Any]] = [{"name": _cut(_decoded(person)), "address": _cut(address)}
+                                    for person, address in found[:MOST_PEOPLE]]
+    if len(found) > MOST_PEOPLE:
+        people.append({"left_out": len(found) - MOST_PEOPLE})
+    return people
+
+
+def _cut_off(raw: bytes) -> frozenset[str]:
+    """The header a fetch cut in the middle, by its name: the last one, when the head has no blank line to end it."""
+    if b"\r\n\r\n" in raw or b"\n\n" in raw:
+        return frozenset()
+    names = re.findall(rb"(?m)^([!-9;-~]+):", raw)
+    return frozenset({names[-1].decode("ascii").lower()}) if names else frozenset()
 
 
 def _head(raw: bytes, until: float) -> dict[str, Any]:
     """Who and what of a message's head. Parsed as raw text (`compat32`): no header is parsed whole."""
     message = BytesParser(policy=email.policy.compat32).parsebytes(raw, headersonly=True)
-    return {"from": _people(message, "From", until), "to": _people(message, "To", until),
-            "subject": _header(message, "Subject", until), "date": _header(message, "Date", until)}
+    cut = _cut_off(raw)
+    return {"from": _people(message, "From", until, cut), "to": _people(message, "To", until, cut),
+            "subject": _header(message, "Subject", until, cut), "date": _header(message, "Date", until, cut)}
 
 
 class _Words(HTMLParser):
@@ -625,6 +647,7 @@ def _letter(raw: bytes, *, until: float) -> dict[str, Any]:
     """A message as data: who, what, its text and its attachments' names. Nothing in it is opened or run. Read as
     raw text (`compat32`), its headers cut before they are parsed, and stopped at the call's deadline."""
     message = BytesParser(policy=email.policy.compat32).parsebytes(raw)
+    cut = _cut_off(raw)
     plain, pages, attachments = [], [], []
     for n, part in enumerate(message.walk()):
         _in_time(until)
@@ -654,9 +677,9 @@ def _letter(raw: bytes, *, until: float) -> dict[str, Any]:
                 pass
             pages.append("".join(words.words))
     body = "\n".join(plain) if plain else "\n".join(pages)
-    return {"from": _people(message, "From", until), "to": _people(message, "To", until),
-            "cc": _people(message, "Cc", until), "subject": _header(message, "Subject", until),
-            "date": _header(message, "Date", until), "body": body[:MOST_BODY], "attachments": attachments, "body_cut": len(body) > MOST_BODY}
+    return {"from": _people(message, "From", until, cut), "to": _people(message, "To", until, cut),
+            "cc": _people(message, "Cc", until, cut), "subject": _header(message, "Subject", until, cut),
+            "date": _header(message, "Date", until, cut), "body": body[:MOST_BODY], "attachments": attachments, "body_cut": len(body) > MOST_BODY}
 
 
 # ── what is sent ─────────────────────────────────────────────────────────────
