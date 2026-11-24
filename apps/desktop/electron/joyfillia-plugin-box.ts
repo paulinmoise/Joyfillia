@@ -100,6 +100,8 @@ const VERB_RE = /^[a-z][a-z0-9_]{0,30}(\.[a-z][a-z0-9_]{0,30})?$/
 export const DOOR_PATH = '/door/'
 /** Joyfillia's own path in every plugin; `joyfillia.js` is served here from phase 3. */
 export const KIT_PATH = '/kit/'
+/** The channel on which the window that holds a box hears that the Owner let go of a press in it (brief 195). */
+export const BOX_PRESS_CHANNEL = 'joyfillia:plugin-box:press'
 export const DOOR_CALLS_PER_SECOND = 30
 export const DOOR_MAX_BODY = 2 * 1024 * 1024
 export const DOOR_MAX_SAVE_BODY = 25 * 1024 * 1024
@@ -1407,6 +1409,25 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
     if (press && press.in === contents && press.releasedAt === null && held.size === 0) {
       press.releasedAt = now()
       press.release()
+
+      if (press.by === 'mouse') {
+        tellPress(contents, state.identity)
+      }
+    }
+  }
+
+  // Brief 195, fault 2: the window that holds a box on screen is told that the Owner's own press in it was let go
+  // (a click or a tap, never a key, never a draft, which is never on screen). The box on screen hands its guest the
+  // keyboard only after such a press (`plugins/Box.tsx`, `handKeyboardToGuest`); a page's script cannot make this input.
+  function tellPress(contents: WebContents, identity: BoxIdentity): void {
+    if (identity.draft) {
+      return
+    }
+
+    try {
+      contents.hostWebContents?.send(BOX_PRESS_CHANNEL, boxPartition(identity))
+    } catch {
+      // A window already gone has no box to hand the keyboard to.
     }
   }
 

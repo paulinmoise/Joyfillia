@@ -50,6 +50,19 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
       return () => ipcRenderer.removeListener('hermes:ui-preferences:changed', listener)
     }
   },
+  // JOYBOT: brief 195, Joyfillia's plugin box. The box's main process (joyfillia-plugin-box.ts) says which box the
+  // Owner just let go of a press in, by its partition; the box on screen then hands that box the keyboard. Listen only.
+  onPluginBoxPress: callback => {
+    const listener = (_event, partition) => {
+      if (typeof partition === 'string') {
+        callback(partition)
+      }
+    }
+
+    ipcRenderer.on('joyfillia:plugin-box:press', listener)
+
+    return () => ipcRenderer.removeListener('joyfillia:plugin-box:press', listener)
+  },
   getConnection: (profile, opts) => ipcRenderer.invoke('hermes:connection', profile, opts),
   // Loopback origin that hosts YouTube's player for the file:// renderer.
   getEmbedHostOrigin: () => ipcRenderer.invoke('hermes:embed-host:origin'),

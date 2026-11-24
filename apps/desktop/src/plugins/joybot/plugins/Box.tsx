@@ -6,6 +6,30 @@ import { useEffect, useRef, useState } from 'react'
 
 import { boxInTab, pluginPartition, pluginStartUrl } from './api'
 
+/** How far apart the box's focus and the Owner's let-go press in it may be, to hand it the keyboard (brief 195). */
+export const HAND_OVER_MS = 2000
+
+const handing = new WeakSet<HTMLElement>()
+
+/**
+ * Brief 195, fault 2: a workaround for the browser under the app, written once. Measured on the real app on
+ * 25 November 2026 with Electron 44.9.3 (Chromium 152.0.7977.167): after a guest that held the keyboard is destroyed (the preview's
+ * page, unmounted when the panel shows a plugin), a click in a box gives its field the caret and makes its webview the
+ * page's active element, but the browser keeps sending every key to the app's own page. Neither the guest's nor the
+ * window's `webContents.focus()`, nor a window blur and focus, nor `focus()` on the webview alone changes that; `blur()`
+ * then `focus()` on the webview does, and the field keeps its caret. Look at it again when Electron changes.
+ */
+export function handKeyboardToGuest(view: HTMLElement): void {
+  handing.add(view)
+
+  try {
+    view.blur()
+    view.focus()
+  } finally {
+    handing.delete(view)
+  }
+}
+
 export function Box({
   draft = false,
   id,
@@ -52,8 +76,50 @@ export function Box({
 
     const leave = inTab && !draft ? boxInTab(id, workspace) : () => undefined
 
+    // Brief 195: the keyboard is handed to the box only when its webview took the focus and the Owner let go of a press
+    // in this box, the two within HAND_OVER_MS, once for each such focus. The press is the box's main process's
+    // (`BOX_PRESS_CHANNEL`): a page's script cannot make it, and a box merely shown has neither.
+    let focusedAt = Number.NEGATIVE_INFINITY
+    let pressedAt = Number.NEGATIVE_INFINITY
+
+    const handOver = () => {
+      const now = Date.now()
+
+      if (now - focusedAt <= HAND_OVER_MS && now - pressedAt <= HAND_OVER_MS && document.activeElement === view) {
+        focusedAt = Number.NEGATIVE_INFINITY
+        pressedAt = Number.NEGATIVE_INFINITY
+        handKeyboardToGuest(view)
+      }
+    }
+
+    const tookFocus = () => {
+      if (!handing.has(view)) {
+        focusedAt = Date.now()
+        handOver()
+      }
+    }
+
+    view.addEventListener('focus', tookFocus)
+
+    const unheard =
+      window.hermesDesktop?.onPluginBoxPress?.(pressedIn => {
+        if (pressedIn === partition) {
+          pressedAt = Date.now()
+          handOver()
+        }
+      }) ?? (() => undefined)
+
     return () => {
+      unheard()
+      view.removeEventListener('focus', tookFocus)
       leave()
+
+      // A box taken down while it holds the focus gives it back first: a guest destroyed with the keyboard is what
+      // leaves the next one without keys (brief 195).
+      if (document.activeElement === view) {
+        view.blur()
+      }
+
       view.remove()
     }
   }, [draft, id, inTab, muted, workspace])
