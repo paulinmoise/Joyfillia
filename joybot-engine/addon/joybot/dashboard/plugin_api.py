@@ -2620,8 +2620,9 @@ def _plugin(shelf: Any, installed: Any) -> dict:
 
 @router.get("/plugins")
 def plugins() -> dict:
-    """The installed plugins, with each action's choice. The first set is installed here, once per
-    plugin, the first time the app asks; never again for one the Owner removed."""
+    """The installed plugins, with each action's choice. The first set is installed at the add-on's start
+    (`register`, brief 172) and asked for again here, for an engine whose Agents have not started yet: once per
+    plugin, never again for one the Owner removed."""
     with _store() as store, _refusals():
         shelf = _shelf(store)
         shelf.install_first_set(_FIRST_SET)

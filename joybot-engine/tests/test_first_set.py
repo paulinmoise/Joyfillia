@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import sqlite3
 import subprocess
 import textwrap
 from pathlib import Path
@@ -580,3 +581,99 @@ def test_colours_palette_has_nine_steps_and_notes(tmp_path):
         tmp_path,
     )
     assert got["n"] == 9 and got["ok"] and got["notes"] and got["base"]
+
+
+# ── installed at the add-on's start (brief 172) ─────────────────────────────────────────────────────────────────
+
+
+class _Ctx:
+    """What Hermes hands the add-on's `register`; every registration is kept and nothing else is done."""
+
+    def __init__(self):
+        self.registered: list[str] = []
+
+    def __getattr__(self, name):
+        if not name.startswith("register"):
+            raise AttributeError(name)
+        return lambda *args, **kwargs: self.registered.append(name)
+
+
+@pytest.fixture
+def starting(monkeypatch, root):
+    """The add-on as it starts in a fresh process, its data folder `root/joybot`."""
+    from conftest import load_addon
+
+    addon = load_addon()
+    home = root / "joybot"
+    monkeypatch.setattr(addon, "_addon_home", lambda: home)
+    monkeypatch.setattr(shelf_part, "_STARTED", set())
+    return addon, home
+
+
+def installed_ids(home: Path) -> set[str]:
+    store = BrainStore(home)
+    try:
+        return {installed.manifest.id for installed in shelf_part.Shelf(store, home).listed()}
+    finally:
+        store.close()
+
+
+def test_the_add_on_installs_the_first_set_when_it_starts(starting):
+    addon, home = starting
+    ctx = _Ctx()
+    addon.register(ctx)
+    assert installed_ids(home) == set(shelf_part.FIRST_SET)
+    assert "register_memory_provider" in ctx.registered
+
+
+def test_it_installs_the_first_set_once_in_a_process(starting, monkeypatch):
+    addon, _home = starting
+    calls = []
+    real = shelf_part.Shelf.install_first_set
+    monkeypatch.setattr(shelf_part.Shelf, "install_first_set", lambda self, folder: calls.append(folder) or real(self, folder))
+    addon.register(_Ctx())
+    addon.register(_Ctx())
+    assert len(calls) == 1
+
+
+def test_a_plugin_the_owner_removed_is_never_installed_again_at_a_start(starting, monkeypatch):
+    addon, home = starting
+    addon.register(_Ctx())
+    store = BrainStore(home)
+    try:
+        shelf_part.Shelf(store, home).remove("board")
+    finally:
+        store.close()
+    monkeypatch.setattr(shelf_part, "_STARTED", set())  # the app is started again
+    addon.register(_Ctx())
+    assert installed_ids(home) == set(shelf_part.FIRST_SET) - {"board"}
+
+
+def test_one_plugin_that_fails_stops_neither_the_others_nor_the_add_on(starting, monkeypatch):
+    addon, home = starting
+    real = shelf_part.Shelf.install
+
+    def install(self, folder, **kwargs):
+        if Path(folder).name == "colours":
+            raise RuntimeError("broken")
+        return real(self, folder, **kwargs)
+
+    monkeypatch.setattr(shelf_part.Shelf, "install", install)
+    ctx = _Ctx()
+    addon.register(ctx)
+    assert installed_ids(home) == set(shelf_part.FIRST_SET) - {"colours"}
+    assert "register_memory_provider" in ctx.registered
+    assert "plugin_first_set" in (home / part("store").PROBLEMS_FILE).read_text(encoding="utf-8")
+
+
+def test_a_first_set_that_cannot_be_installed_at_all_does_not_stop_the_add_on(starting, monkeypatch):
+    addon, home = starting
+
+    def broken(*args, **kwargs):
+        raise sqlite3.OperationalError("the store will not open")
+
+    monkeypatch.setattr(shelf_part, "BrainStore", broken)
+    ctx = _Ctx()
+    addon.register(ctx)
+    assert "register_memory_provider" in ctx.registered
+    assert "plugin_first_set" in (home / part("store").PROBLEMS_FILE).read_text(encoding="utf-8")
