@@ -107,7 +107,9 @@ class Budget:
     deadline: float = field(default_factory=lambda: time.process_time() + MOST_CPU_SECONDS)
 
     def spent(self) -> bool:
-        return self.files <= 0 or time.process_time() > self.deadline
+        # `>=`: on Windows this clock moves in steps of about 16 ms, so a budget of 0 seconds may read as not
+        # yet passed (brief 129).
+        return self.files <= 0 or time.process_time() >= self.deadline
 
 
 @dataclass(frozen=True)

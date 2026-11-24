@@ -1805,6 +1805,7 @@ def reaches(hook: Mapping[str, Any], base: str | None) -> list[str] | None:
     if not _simple(read):
         return None
     places: list[str] = [base] if base else []
+    looked: dict[str, str] = {}  # each path asked once: on Windows each ask opens it (brief 129)
     for command in _commands(read):
         if not command.words or command.fed or _runs_code(command.words):
             return None  # it may name any place: unread, fed more words by `xargs`, or running code
@@ -1815,7 +1816,9 @@ def reaches(hook: Mapping[str, Any], base: str | None) -> list[str] | None:
                 for here in dict.fromkeys(places[:1] + places[-1:]):
                     whole = _place(given, here)
                     if whole is not None:
-                        real = os.path.realpath(whole)
+                        if whole not in looked:
+                            looked[whole] = os.path.realpath(whole)
+                        real = looked[whole]
                         places += [real, whole] if real != whole else [whole]
                         break
     return list(dict.fromkeys(places))

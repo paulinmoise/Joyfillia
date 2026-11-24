@@ -28,10 +28,13 @@ Hermes's own file tools, so that a path is read here exactly as the tool will re
 
 from __future__ import annotations
 
+import contextvars
 import fnmatch
+import functools
 import os
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -488,7 +491,10 @@ def _command_words(text: str) -> list[list[str]]:
     return commands
 
 
+@functools.lru_cache(maxsize=4096)
 def _program(word: str) -> str:
+    """The program a word names, without its folder or ending, in small letters. Remembered: a long command asks
+    it of the same few words thousands of times (brief 129)."""
     name = re.split(r"[\\/]", word.strip())[-1].lower()
     for ending in (".exe", ".cmd", ".bat", ".ps1"):
         if name.endswith(ending):
@@ -1092,12 +1098,36 @@ def _reaches_out(command: _Command, base: str, copy: str) -> bool:
     return _shares(words[index].lower(), words[index + 1:], where)
 
 
+_LOOKED: contextvars.ContextVar[dict[str, str] | None] = contextvars.ContextVar("joyfillia_looked", default=None)
+"""Where paths led, while one rule reads one call (`_one_look`); None outside it."""
+
+
 def _real(path: str) -> str:
-    """Where a path leads once links are followed. The path itself when that cannot be told."""
+    """Where a path leads once links are followed. The path itself when that cannot be told. While one rule
+    reads one call, a path is asked once (`_one_look`)."""
+    looked = _LOOKED.get()
+    if looked is not None and path in looked:
+        return looked[path]
     try:
-        return os.path.realpath(path)
+        real = os.path.realpath(path)
     except (OSError, ValueError):
-        return path
+        real = path
+    if looked is not None:
+        looked[path] = real
+    return real
+
+
+@contextmanager
+def _one_look() -> Iterator[None]:
+    """Each path asked once while one call is read: on Windows asking where a path leads opens it, about 0.2 ms
+    each, and a long command names the same places and the data folder thousands of times (brief 129). Never kept
+    from one call to the next: a link made between two steps is seen."""
+    token = _LOOKED.set({}) if _LOOKED.get() is None else None
+    try:
+        yield
+    finally:
+        if token is not None:
+            _LOOKED.reset(token)
 
 
 def outside(
@@ -1528,6 +1558,7 @@ def _moved_to(words: list[str], base: str | None) -> str | None:
     return os.path.normpath(os.path.join(base, target)) if base else None
 
 
+@_one_look()
 def settings_change(
     tool_name: Any, args: Any, *, base: str | None, resolve: Callable[[str], str], data_folder: str,
 ) -> Settings | None:

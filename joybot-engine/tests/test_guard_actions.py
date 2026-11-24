@@ -479,8 +479,9 @@ def test_the_wall_does_not_run_in_a_workers_copy(at_work, monkeypatch, tmp_path)
 
 def no_history(folder: Path) -> None:
     """Changed by the ruling of 24 November 2026: the versions are the wall only of a folder git keeps no
-    history of, so the tests of the versions' wall take MenyaAI's history away."""
-    shutil.rmtree(folder / ".git")
+    history of, so the tests of the versions' wall take MenyaAI's history away. Git's object files are read-only:
+    on Windows they are made writable first (brief 129), as `test_low.py` does."""
+    shutil.rmtree(folder / ".git", onexc=lambda func, path, _exc: (os.chmod(path, 0o666), func(path)))
 
 
 def test_the_wall_that_fails_asks_and_what_fails_is_noted(at_work, root, monkeypatch):
