@@ -1,0 +1,205 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const call = vi.hoisted(() => vi.fn())
+
+vi.mock('../brain/api', () => ({ call }))
+
+import { vaultApi, VaultError } from './vault'
+
+/** A made-up value: it must reach the add-on's door and nowhere else. */
+const PLANTED = 'zz-planted-9f3c1e-not-a-real-key'
+
+const WIRE = {
+  name: 'Delivery service key',
+  kind: 'key',
+  host: 'api.delivery.example',
+  command_name: 'VAULT_DELIVERY_SERVICE_KEY',
+  workspace_ids: [2],
+  yes_agents: [],
+  added_at: '2026-11-24T08:00:00Z',
+  changed_at: '2026-11-24T08:00:00Z'
+}
+
+/** How the desktop bridge reports a refused call. */
+const refused = (status: number, detail: unknown) => new Error(`POST /api/plugins/joybot/vault/add: ${status}: ${JSON.stringify({ detail })}`)
+
+beforeEach(() => {
+  call.mockReset()
+})
+
+describe('vaultApi', () => {
+  it('lists the names, in the shapes the screens use', async () => {
+    call.mockResolvedValue({ entries: [WIRE] })
+
+    expect(await vaultApi.list()).toEqual([
+      {
+        name: 'Delivery service key',
+        kind: 'key',
+        host: 'api.delivery.example',
+        commandName: 'VAULT_DELIVERY_SERVICE_KEY',
+        workspaceIds: [2],
+        yesAgents: [],
+        addedAt: '2026-11-24T08:00:00Z',
+        changedAt: '2026-11-24T08:00:00Z'
+      }
+    ])
+    expect(call).toHaveBeenCalledWith('/vault')
+  })
+
+  it.each([
+    ['not an object', null],
+    ['no list', {}],
+    ['an entry with no name', { entries: [{ ...WIRE, name: '' }] }],
+    ['a kind it does not know', { entries: [{ ...WIRE, kind: 'token' }] }],
+    ['a Workspace that is not a number', { entries: [{ ...WIRE, workspace_ids: ['2'] }] }]
+  ])('refuses an answer it cannot read: %s', async (_name, answer) => {
+    call.mockResolvedValue(answer)
+
+    await expect(vaultApi.list()).rejects.toBeInstanceOf(VaultError)
+  })
+
+  it('never shows a field an answer should not have, such as a value', async () => {
+    call.mockResolvedValue({ entries: [{ ...WIRE, value: PLANTED }] })
+
+    expect(JSON.stringify(await vaultApi.list())).not.toContain(PLANTED)
+  })
+
+  it('sends a key with its host to the add door, and only there', async () => {
+    call.mockResolvedValue({ entry: WIRE })
+
+    const entry = await vaultApi.add({ name: 'Delivery service key', kind: 'key', value: PLANTED, host: 'api.delivery.example' })
+
+    expect(call).toHaveBeenCalledTimes(1)
+    expect(call).toHaveBeenCalledWith('/vault/add', {
+      method: 'POST',
+      body: { name: 'Delivery service key', kind: 'key', value: PLANTED, host: 'api.delivery.example' }
+    })
+    expect(JSON.stringify(entry)).not.toContain(PLANTED)
+  })
+
+  it('sends a saved login with its site and the name signed in with', async () => {
+    call.mockResolvedValue({ entry: { ...WIRE, kind: 'login', host: 'shop.example' } })
+
+    await vaultApi.add({ name: 'Shop admin', kind: 'login', value: PLANTED, host: 'shop.example', username: 'moses' })
+
+    expect(call.mock.calls[0][1].body).toEqual({ name: 'Shop admin', kind: 'login', value: PLANTED, host: 'shop.example', username: 'moses' })
+  })
+
+  it('sends a password with no host and no username', async () => {
+    call.mockResolvedValue({ entry: { ...WIRE, kind: 'password', host: null } })
+
+    await vaultApi.add({ name: 'Till', kind: 'password', value: PLANTED, host: 'shop.example', username: 'moses' })
+
+    expect(call.mock.calls[0][1].body).toEqual({ name: 'Till', kind: 'password', value: PLANTED })
+  })
+
+  it('sends a key with no host without one', async () => {
+    call.mockResolvedValue({ entry: { ...WIRE, host: null } })
+
+    await vaultApi.add({ name: 'Any key', kind: 'key', value: PLANTED, host: '  ' })
+
+    expect(call.mock.calls[0][1].body).toEqual({ name: 'Any key', kind: 'key', value: PLANTED })
+  })
+
+  it('refuses an empty value without calling the door', async () => {
+    await expect(vaultApi.add({ name: 'Any key', kind: 'key', value: '' })).rejects.toBeInstanceOf(VaultError)
+    await expect(vaultApi.change('Any key', 'key', { value: '' })).rejects.toBeInstanceOf(VaultError)
+
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('changes a value under its name, on the change door', async () => {
+    call.mockResolvedValue({ entry: WIRE })
+
+    await vaultApi.change('Delivery service key', 'key', { value: PLANTED, host: 'api.delivery.example' })
+
+    expect(call).toHaveBeenCalledWith('/vault/change', {
+      method: 'POST',
+      body: { name: 'Delivery service key', value: PLANTED, host: 'api.delivery.example' }
+    })
+  })
+
+  it("gives the door's own refusal and never the bridge's message", async () => {
+    call.mockRejectedValue(refused(422, 'That name is already in the Vault.'))
+
+    const failure = await vaultApi.add({ name: 'Delivery service key', kind: 'key', value: PLANTED }).catch((error: unknown) => error)
+
+    expect(failure).toBeInstanceOf(VaultError)
+    expect((failure as VaultError).message).toBe('That name is already in the Vault.')
+  })
+
+  it('gives a fixed sentence when the failure says nothing it can read, and keeps nothing of it', async () => {
+    call.mockRejectedValue(new Error(`bridge failed while sending ${PLANTED}`))
+
+    const failure = (await vaultApi.add({ name: 'K', kind: 'key', value: PLANTED }).catch((error: unknown) => error)) as VaultError
+
+    expect(failure).toBeInstanceOf(VaultError)
+    expect(failure.refusal).toBeNull()
+    expect(JSON.stringify({ message: failure.message, stack: failure.stack, cause: String(failure.cause) })).not.toContain(PLANTED)
+  })
+
+  it("does not repeat a refusal that would hold the value (the door never writes one, but the screen won't trust it)", async () => {
+    call.mockRejectedValue(refused(422, `Refused: ${PLANTED}`))
+
+    const failure = (await vaultApi.add({ name: 'K', kind: 'key', value: PLANTED }).catch((error: unknown) => error)) as VaultError
+
+    expect(failure.message).not.toContain(PLANTED)
+    expect(failure.refusal).toBeNull()
+  })
+
+  it('removes, chooses names for a Workspace and takes back a yes, on their doors', async () => {
+    call.mockResolvedValueOnce({ ok: true })
+    await vaultApi.remove('Delivery service key')
+    expect(call).toHaveBeenLastCalledWith('/vault/remove', { method: 'POST', body: { name: 'Delivery service key' } })
+
+    call.mockResolvedValueOnce({ chosen: ['Delivery service key'] })
+    expect(await vaultApi.choose(2, ['Delivery service key'])).toEqual(['Delivery service key'])
+    expect(call).toHaveBeenLastCalledWith('/vault/choose', { method: 'POST', body: { workspace_id: 2, names: ['Delivery service key'] } })
+
+    call.mockResolvedValueOnce({ ok: true })
+    await vaultApi.takeBack('Shop admin', 'teta')
+    expect(call).toHaveBeenLastCalledWith('/vault/take-back', { method: 'POST', body: { name: 'Shop admin', agent_id: 'teta' } })
+  })
+
+  it('fails a door that does not say it was done', async () => {
+    call.mockResolvedValue({ ok: false })
+
+    await expect(vaultApi.remove('K')).rejects.toBeInstanceOf(VaultError)
+  })
+
+  describe('keys from before (phase 7)', () => {
+    it('counts the keys still in the older file', async () => {
+      call.mockResolvedValue({ left: 3 })
+
+      expect(await vaultApi.keysFromBefore()).toEqual({ state: 'left', count: 3 })
+      expect(call).toHaveBeenCalledWith('/vault/keys-from-before')
+    })
+
+    it('says all are in the Vault when none is left', async () => {
+      call.mockResolvedValue({ left: 0 })
+
+      expect(await vaultApi.keysFromBefore()).toEqual({ state: 'moved' })
+    })
+
+    it.each([
+      ['the door is not there yet', () => call.mockRejectedValue(refused(404, 'Not Found'))],
+      ['an answer it cannot read', () => call.mockResolvedValue({ left: 'none' })],
+      ['a count below nothing', () => call.mockResolvedValue({ left: -1 })],
+      ['no answer', () => call.mockResolvedValue(null)]
+    ])('cannot tell, and never says "moved", when %s', async (_name, arrange) => {
+      arrange()
+
+      expect(await vaultApi.keysFromBefore()).toEqual({ state: 'unknown' })
+    })
+
+    it('moves them, and puts them back, on their doors', async () => {
+      call.mockResolvedValue({ ok: true })
+
+      await vaultApi.moveKeys()
+      expect(call).toHaveBeenLastCalledWith('/vault/move', { method: 'POST', body: {} })
+
+      await vaultApi.putKeysBack()
+      expect(call).toHaveBeenLastCalledWith('/vault/put-back', { method: 'POST', body: {} })
+    })
+  })
+})
