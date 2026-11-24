@@ -508,11 +508,23 @@ def _code_mac(pepper: bytes, request_id: str, code: str) -> str:
 
 
 def prune_payout_codes(db, now) -> None:
-    """Codes no longer than they last, asks no longer than their limit needs (v2.md, "What the service
-    keeps"). Run before every ask; the server, once it answers `/v2/`, runs it with its own pruning."""
+    """A code's hash and the details it would set kept no longer than the code lasts; the bare request
+    (so an ended code is told as ended) and the asks no longer than the hour the limit needs (v2.md,
+    "What the service keeps"). Run before every ask, and by the server before every call."""
     now = _time(now)
-    db.execute("DELETE FROM payout_detail_requests WHERE created_at <= ?", (now - DETAILS_CODE_LIFETIME,))
+    db.execute("UPDATE payout_detail_requests SET code_mac = '', account_ref = '' WHERE created_at <= ?",
+               (now - DETAILS_CODE_LIFETIME,))
+    db.execute("DELETE FROM payout_detail_requests WHERE created_at <= ?", (now - _HOUR,))
     db.execute("DELETE FROM payout_detail_asks WHERE at <= ?", (now - _HOUR,))
+
+
+def forget_maker(db, maker_id) -> None:
+    """A deleted account's maker: where it was paid, its waiting codes and its asks are deleted. Its sales
+    stay in the books, unpaid: with no payout details nothing is paid (what becomes of that money is the
+    Owner's to decide, v2.md "Known limits"). Its past payouts stay as the record of what was paid."""
+    maker_id = _id(maker_id, "the maker id")
+    for table in ("payout_details", "payout_detail_requests", "payout_detail_asks"):
+        db.execute(f"DELETE FROM {table} WHERE maker_id = ?", (maker_id,))
 
 
 def ask_payout_details(db, maker_id, account_ref, pepper, now) -> tuple[str, str]:
@@ -557,7 +569,7 @@ def confirm_payout_details(db, maker_id, request_id, code, pepper, now) -> None:
     if row is None:
         raise Refused("no_such_request", "No change of payout details waits under that request.", 404)
     account_ref, code_mac, created_at, tries = row
-    if now - created_at >= DETAILS_CODE_LIFETIME or now < created_at:
+    if now - created_at >= DETAILS_CODE_LIFETIME or now < created_at or not code_mac:
         db.execute("DELETE FROM payout_detail_requests WHERE request_id = ?", (request_id,))
         raise Refused("code_expired", "That code has ended; ask for a new one.", 410, keep=True)
     if tries >= DETAILS_CODE_TRIES:

@@ -11,7 +11,7 @@ When ready it writes into that folder: `addresses.json` (the three addresses), `
 `JOYFILLIA_PUBLIC_KEYS`), `callback-secret` (what a test signs a payment callback with),
 `reviewer-token` (the store's queue), and keeps `outbox.jsonl` (every email it would have sent) and
 `standin.sqlite3`. A test may put into `test-input/`: `clock.json` (seconds to
-move the clock by), `models.json`, `notice.json`, `disposable-domains.json`, and for version 2
+move the clock by, or the moment to hold it at), `models.json`, `notice.json`, `disposable-domains.json`, and for version 2
 `maker-share.json` (the terms for makers). Nothing else is read.
 
 The standard library does the work; signatures use the cryptography library already installed with
@@ -408,7 +408,10 @@ class Service:
             return default
 
     def now(self) -> int:
-        return int(time.time() + float(self._input("clock.json", {}).get("offset", 0)))
+        clock = self._input("clock.json", {})
+        if "at" in clock:  # a test holds the clock at a moment (a rule is tested with the clock held)
+            return int(clock["at"])
+        return int(time.time() + float(clock.get("offset", 0)))
 
     def models(self) -> dict[str, dict]:
         return {m["name"]: m for m in self._input("models.json", [])}
@@ -644,6 +647,7 @@ def _forget(s: Service, db, account_id: int, email: str) -> None:
     maker = db.execute("SELECT id FROM makers WHERE account_id = ?", (account_id,)).fetchone()
     if maker:
         db.execute("DELETE FROM store_items WHERE maker_id = ?", (maker[0],))
+        books.forget_maker(db, maker[0])  # version 2: where the maker was paid, and its codes
     for code_id, in db.execute("SELECT id FROM pro_codes WHERE email = ?", (email,)).fetchall():
         db.execute("DELETE FROM pro_computers WHERE code_id = ?", (code_id,))
     key = _email_key(email)
@@ -1551,6 +1555,7 @@ MAKER_SHARE_INPUT = "maker-share.json"  # the terms for makers, which the Owner 
 _SALE_FIELDS = {"id", "type", "item_id", "amount_cents"}
 _SALE_REFUND_FIELDS = {"id", "type", "refunds"}
 _SALE_REFUND_TYPES = ("sale_refunded", "sale_chargeback")
+_SOLD_PRICE_KINDS = ("maker_site",)
 
 
 def _books_refused(refused: books.Refused) -> Exception:
@@ -1594,8 +1599,9 @@ def maker_payout_details(s: Service, req) -> dict:
     except _Commit as wrong:
         raise wrong.problem from None
     s.send_email(email, "Your code to change where Joyfillia pays you",
-                 f"Your code is {code}. It lasts 10 minutes. If you did not ask to change where you are paid,"
-                 " do not enter it anywhere: your payout details stay as they are.")
+                 f"Your code is {code}. Entering it changes where Joyfillia pays you for your sales in the"
+                 " store: your payout details. It lasts 10 minutes. If you did not ask for this, do not enter"
+                 " it anywhere and do not read it to anyone: where you are paid stays as it is.")
     return {"request_id": request_id, "expires_in": books.DETAILS_CODE_LIFETIME}
 
 
@@ -1637,9 +1643,13 @@ def payments_callback_v2(s: Service, req) -> dict:
             if kind == "sale":
                 item_id = event["item_id"]
                 row = isinstance(item_id, str) and db.execute(
-                    "SELECT maker_id FROM store_items WHERE id = ? AND status = 'in'", (item_id,)).fetchone()
+                    "SELECT maker_id, price FROM store_items WHERE id = ? AND status = 'in'", (item_id,)).fetchone()
                 if not row:
                     raise Problem(404, "no_such_item", "The store has no such item.")
+                # Only an item with a price is sold; free (or any kind not known here) is not. Until
+                # Joyfillia's own checkout adds its price kind (phase 8), that is version 1's `maker_site`.
+                if json.loads(row[1]).get("kind") not in _SOLD_PRICE_KINDS:
+                    raise Problem(409, "not_for_sale", "That item is not sold, so no sale of it is counted.")
                 amount = event["amount_cents"]
                 share = _maker_share(s, amount) if type(amount) is int and amount > 0 else amount
                 counted = books.record_sale(db, event["id"], item_id, row[0], amount, share, now)

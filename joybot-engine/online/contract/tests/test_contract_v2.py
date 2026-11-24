@@ -14,6 +14,7 @@ import importlib.util
 import json
 import re
 import sqlite3
+import threading
 from pathlib import Path
 
 import pytest
@@ -382,10 +383,47 @@ def test_a_code_and_its_asks_are_kept_no_longer_than_their_limits_need(db):
     books.prune_payout_codes(db, T0 + books.DETAILS_CODE_LIFETIME - 1)
     assert db.execute("SELECT COUNT(*) FROM payout_detail_requests").fetchone()[0] == 1
     books.prune_payout_codes(db, T0 + books.DETAILS_CODE_LIFETIME)
-    assert db.execute("SELECT COUNT(*) FROM payout_detail_requests").fetchone()[0] == 0
+    # The code's hash and the details it would set are gone when the code ends; the bare request stays
+    # an hour, so the code is told as ended, not as unknown.
+    assert db.execute("SELECT code_mac, account_ref FROM payout_detail_requests").fetchall() == [("", "")]
     assert db.execute("SELECT COUNT(*) FROM payout_detail_asks").fetchone()[0] == 1
     books.prune_payout_codes(db, T0 + 3600)
+    assert db.execute("SELECT COUNT(*) FROM payout_detail_requests").fetchone()[0] == 0
     assert db.execute("SELECT COUNT(*) FROM payout_detail_asks").fetchone()[0] == 0
+
+
+def test_a_code_whose_hash_was_pruned_is_told_as_ended(db):
+    request_id, code = books.ask_payout_details(db, MAKER_A, REF_A, PEPPER, T0)
+    books.prune_payout_codes(db, T0 + books.DETAILS_CODE_LIFETIME)
+    with pytest.raises(books.Refused) as caught:
+        books.confirm_payout_details(db, MAKER_A, request_id, code, PEPPER, T0 + books.DETAILS_CODE_LIFETIME)
+    assert caught.value.code == "code_expired"
+    assert books.payout_details(db, MAKER_A) is None
+
+
+def test_a_maker_with_a_new_sale_after_a_payout_is_not_paid_the_old_sale_again(db):
+    confirmed_details(db)
+    sell(db, "sale-00000001", share=800, at=T0)
+    assert [p["sales"] for p in books.run_payouts(db, T0 + 30 * DAY)] == [["sale-00000001"]]
+    sell(db, "sale-00000002", share=300, at=T0 + 31 * DAY)
+    made = books.run_payouts(db, T0 + 61 * DAY)
+    assert [(p["cents"], p["sales"]) for p in made] == [(300, ["sale-00000002"])]
+    assert books.earnings(db, MAKER_A, T0 + 61 * DAY)["paid_cents"] == 1100
+
+
+def test_forgetting_a_maker_deletes_where_it_is_paid_and_pays_it_nothing_after(db):
+    confirmed_details(db)
+    books.ask_payout_details(db, MAKER_A, REF_B, PEPPER, T0 + 120)  # a code waiting too
+    confirmed_details(db, MAKER_B, "acct_maker_b_0002")
+    sell(db, "sale-00000001", maker=MAKER_A)
+    sell(db, "sale-00000002", maker=MAKER_B, share=250)
+    books.forget_maker(db, MAKER_A)
+    for table in ("payout_details", "payout_detail_requests", "payout_detail_asks"):
+        assert db.execute(f"SELECT COUNT(*) FROM {table} WHERE maker_id = ?", (MAKER_A,)).fetchone()[0] == 0
+    made = books.run_payouts(db, T0 + 30 * DAY)
+    assert [p["maker_id"] for p in made] == [MAKER_B]  # the other maker is still paid
+    # The deleted maker's sale stays in the books, unpaid: what becomes of it is the Owner's to decide.
+    assert books.earnings(db, MAKER_A, T0 + 30 * DAY)["ready_cents"] == 800
 
 
 
@@ -395,12 +433,15 @@ SHARE = {"percent": 80}
 REF = "acct_served_maker_01"
 
 
-def _maker(service, email="maker@example.com"):
-    """A signed-in maker with one item the store let in: (account token, item id, maker id)."""
+SOLD = {"kind": "maker_site", "url": "https://maker.example.com/timer"}
+
+
+def _maker(service, email="maker@example.com", price=None):
+    """A signed-in maker with one item the store let in, sold: (account token, item id, maker id)."""
     token = service.sign_in(email)
     submitted = service.call("POST", "/v1/store/submit", {
         "kind": "plugin", "name": "Timer", "line": "A timer for a Session.", "reaches": ["Keeps notes in its own box"],
-        "price": {"kind": "free"}, "package": "cGFja2FnZQ==", "maker_name": "A maker"}, token=token)
+        "price": price or SOLD, "package": "cGFja2FnZQ==", "maker_name": "A maker"}, token=token)
     assert submitted.status == 200, submitted
     item = submitted.json["id"]
     assert service.call("POST", f"/v1/queue/{item}/admit", token=service.harness.reviewer_token()).status == 200
@@ -622,3 +663,163 @@ def test_the_stand_in_never_calls_the_payout_step_and_serves_only_the_written_v2
                              re.MULTILINE))
     assert served == written
     assert all(method == "GET" for method, path in written if "payout" in path and "details" not in path)
+
+
+
+# ===== Send-back 1 (review 175): the same rules over the wire, with the clock held ===========
+
+
+def _delete_account(service, token, email):
+    asked = service.call("POST", "/v1/account/code", {"email": email})
+    done = service.call("POST", "/v1/account/delete",
+                        {"request_id": asked.json["request_id"], "code": service.code_for(email)}, token=token)
+    assert done.status == 200, done
+
+
+def test_deleting_the_account_deletes_where_the_maker_is_paid_and_pays_it_nothing(service):
+    service.harness.hold()
+    service.harness.set_input("maker-share", SHARE)
+    token, item, maker_id = _maker(service, "leaving-maker@example.com")
+    _details(service, token, "leaving-maker@example.com", REF)
+    _ask(service, token, "acct_waiting_000007")  # a change waiting for its code too
+    other, other_item, _ = _maker(service, "staying-maker@example.com")
+    _details(service, other, "staying-maker@example.com", "acct_staying_000002")
+    assert _sale(service, "sale-served-001", item).json == {"counted": True}
+    assert _sale(service, "sale-served-002", other_item).json == {"counted": True}
+    _delete_account(service, token, "leaving-maker@example.com")
+    stored = service.harness.stored_text()
+    assert REF not in stored and "acct_waiting_000007" not in stored
+    service.harness.advance(30 * DAY)
+    made = service.harness.run_payouts()
+    assert [p["account_ref"] for p in made] == ["acct_staying_000002"]  # nothing to the deleted maker
+    assert maker_id not in [p["maker_id"] for p in made]
+
+
+def test_served_a_code_ends_after_ten_minutes(service):
+    service.harness.hold()
+    token, _item, _ = _maker(service)
+    asked = _ask(service, token)
+    code = service.code_for("maker@example.com")
+    service.harness.advance(599)
+    late = _ask(service, token)  # a new ask ends the first code, so the first is tried on its own below
+    service.harness.advance(600)
+    expired = _confirm(service, token, late.json["request_id"], service.code_for("maker@example.com"))
+    assert expired.status == 410 and expired.error == "code_expired"
+    assert _confirm(service, token, asked.json["request_id"], code).status in (404, 410)
+    assert _earnings(service, token)["details_set"] is False
+    # One second short of ten minutes, the code still works.
+    service.harness.advance(3600)
+    fresh = _ask(service, token)
+    service.harness.advance(599)
+    assert _confirm(service, token, fresh.json["request_id"], service.code_for("maker@example.com")).status == 200
+
+
+def test_served_a_code_works_once(service):
+    service.harness.hold()
+    token, _item, _ = _maker(service)
+    asked = _ask(service, token)
+    code = service.code_for("maker@example.com")
+    assert _confirm(service, token, asked.json["request_id"], code).status == 200
+    again = _confirm(service, token, asked.json["request_id"], code)
+    assert again.status == 404 and again.error == "no_such_request"
+
+
+def test_served_the_fourth_code_for_a_maker_in_an_hour_is_refused(service):
+    service.harness.hold()
+    token, _item, _ = _maker(service)
+    for _ in range(3):
+        assert _ask(service, token).status == 200
+        service.harness.advance(60)
+    fourth = _ask(service, token)
+    assert fourth.status == 429 and fourth.error == "too_many_codes"
+    service.harness.advance(3600 - 180)  # an hour after the first ask, one more
+    assert _ask(service, token).status == 200
+
+
+def test_served_a_refund_after_the_payout_is_taken_from_the_next_payout(service):
+    service.harness.hold()
+    service.harness.set_input("maker-share", SHARE)
+    token, item, _ = _maker(service)
+    _details(service, token)
+    _sale(service, "sale-served-001", item, amount=1000)
+    service.harness.advance(30 * DAY)
+    assert [p["cents"] for p in service.harness.run_payouts()] == [800]
+    service.harness.advance(20 * DAY)
+    assert _refund(service, "chargeback-srv-01", "sale-served-001", "sale_chargeback").json == {"counted": True}
+    assert _refund(service, "chargeback-srv-01", "sale-served-001", "sale_chargeback").json == {"counted": False}
+    assert _refund(service, "refund-served-02", "sale-served-001").json == {"counted": False}
+    mine = _earnings(service, token)
+    assert mine["debt_cents"] == 800 and mine["owed_cents"] == -800
+    _sale(service, "sale-served-002", item, amount=2000)
+    service.harness.advance(30 * DAY)
+    assert [p["cents"] for p in service.harness.run_payouts()] == [800]  # 1600 less the 800 owed back
+    assert _earnings(service, token)["debt_cents"] == 0
+
+
+def test_served_a_maker_with_a_new_sale_after_a_payout_is_not_paid_the_old_sale_again(service):
+    service.harness.hold()
+    service.harness.set_input("maker-share", SHARE)
+    token, item, _ = _maker(service)
+    _details(service, token)
+    _sale(service, "sale-served-001", item, amount=1000)
+    service.harness.advance(30 * DAY)
+    assert [p["sales"] for p in service.harness.run_payouts()] == [["sale-served-001"]]
+    _sale(service, "sale-served-002", item, amount=500)
+    service.harness.advance(30 * DAY)
+    assert [(p["cents"], p["sales"]) for p in service.harness.run_payouts()] == [(400, ["sale-served-002"])]
+
+
+def test_a_sale_of_a_free_item_is_refused(service):
+    service.harness.set_input("maker-share", SHARE)
+    token, item, _ = _maker(service, price={"kind": "free"})
+    answer = _sale(service, "sale-served-001", item)
+    assert answer.status == 409 and answer.error == "not_for_sale"
+    assert _earnings(service, token)["owed_cents"] == 0
+
+
+def test_the_emailed_code_says_what_it_changes_and_names_no_payout_detail(service):
+    token, _item, _ = _maker(service)
+    _ask(service, token)
+    mail = service.harness.outbox()[-1]
+    assert "where Joyfillia pays you" in mail["subject"] and "payout details" in mail["body"]
+    assert REF not in mail["body"] and REF[-4:] not in mail["body"]
+
+
+def _at_once(count: int, call) -> list:
+    """`count` calls let go together; the result does not depend on how fast this computer is."""
+    start = threading.Barrier(count)
+    answers: list = [None] * count
+
+    def run(n: int) -> None:
+        start.wait(timeout=60)
+        answers[n] = call()
+
+    threads = [threading.Thread(target=run, args=(n,)) for n in range(count)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=120)
+    assert all(answer is not None for answer in answers)
+    return answers
+
+
+def test_the_same_sale_sent_eight_times_at_once_is_counted_once(service):
+    service.harness.hold()
+    service.harness.set_input("maker-share", SHARE)
+    token, item, _ = _maker(service)
+    answers = _at_once(8, lambda: _sale(service, "sale-served-001", item))
+    assert all(a.status == 200 for a in answers), answers
+    assert sorted(a.json["counted"] for a in answers) == [False] * 7 + [True]
+    assert _earnings(service, token)["owed_cents"] == 800
+
+
+def test_the_right_code_sent_eight_times_at_once_changes_the_details_once(service):
+    service.harness.hold()
+    token, _item, _ = _maker(service)
+    asked = _ask(service, token)
+    code = service.code_for("maker@example.com")
+    answers = _at_once(8, lambda: _confirm(service, token, asked.json["request_id"], code))
+    assert sorted(a.status for a in answers) == [200] + [404] * 7, answers
+    assert all(a.error in (None, "no_such_request") for a in answers)
+    changed = [m for m in service.harness.outbox() if m["subject"] == "Where Joyfillia pays you was changed"]
+    assert len(changed) == 1
