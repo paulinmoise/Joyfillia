@@ -39,6 +39,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -514,6 +515,13 @@ _THIN_AT = 100
 _FIRST = 2000
 """When more files than this changed, the folders with the fewest changed files are kept first, in a call
 of their own, and a hidden save is made of them at once, so a big new folder does not keep the others out."""
+_PACKED = 100
+"""When more names than this go into the private index in one call, git writes the new files into one pack
+(`core.bigFileThreshold=1`) rather than one file of its own each: on Windows each such file costs about 10 ms
+(2 000 small files: 19 s; in one pack: 1.6 s, brief 129). Fewer names stay loose, so packs stay few."""
+_TOGETHER = 8
+"""The most nested histories given their hidden saves at the same time: on Windows each call to git takes about
+50 ms, so twenty nested histories one after another took 19 s even when nothing had changed (brief 129)."""
 _STALE = 60
 """Seconds after which a hidden save's lock no longer touched was left by a program that ended."""
 _BEAT = 2
@@ -528,6 +536,11 @@ _HIDDEN_SAVE_SETTINGS = (
     # would leave it out.
     "-c", "index.skipHash=false",
     "-c", "advice.addEmbeddedRepo=false",
+    # Bytes held as they are and given back as they are, whatever the computer's own setting (git for Windows
+    # sets `core.autocrlf=true` for every folder): a file with mixed line ends comes back byte for byte, and
+    # many files can be written into one pack (`_PACKED`), which git never does for a file it might convert.
+    # The attributes of a folder's own `.gitattributes` still apply, the same way in and out (brief 129).
+    "-c", "core.autocrlf=false",
     # What `HIDDEN_SAVE_UNSAFE` does not set aside, switched off here as `_careful` does the rest.
     "-c", "credential.helper=", "-c", "core.askpass=", "-c", "commit.gpgSign=false", "-c", "sequence.editor=true",
 )
@@ -809,26 +822,33 @@ def _keep_all(whole: str, place: str, now: datetime | None) -> Unsaved:
     unread, too_big, secrets = list(found.unread), list(found.too_big), found.secrets
     waiting = [(name, os.path.join(whole, *name.split("/"))) for name in sorted(found.nested)]
     held: list[str] = []
-    left: list[str] = []
-    while waiting:
-        name, inner = waiting.pop(0)
-        if len(held) >= UNSAVED_NESTED:
-            left.append(name)
-            continue
+
+    def keep_nested(item: tuple[str, str]) -> _Found | Exception:
+        name, inner = item
         try:
             if not _kept(inner, hidden=True):
                 raise ValueError(_TRY_AGAIN)
-            own = _keep_one(inner, os.path.join(place, "nested", hashlib.sha256(name.encode("utf-8", "surrogateescape"))
-                                                .hexdigest()[:24]), now)
-        except (ValueError, OSError):
-            unread.append(name + "/")
-            continue
-        held.append(name)
-        unread += [f"{name}/{inner_name}" for inner_name in own.unread]
-        too_big += [f"{name}/{inner_name}" for inner_name in own.too_big]
-        secrets += own.secrets
-        waiting += [(f"{name}/{inner_name}", os.path.join(inner, *inner_name.split("/")))
-                    for inner_name in sorted(own.nested)]
+            return _keep_one(inner, os.path.join(place, "nested", hashlib.sha256(
+                name.encode("utf-8", "surrogateescape")).hexdigest()[:24]), now)
+        except (ValueError, OSError) as error:
+            return error
+
+    # Several at once (`_TOGETHER`), each with its own index and place, in the order one at a time would take them.
+    with ThreadPoolExecutor(max_workers=_TOGETHER, thread_name_prefix="joyfillia-nested-save") as pool:
+        while waiting and len(held) < UNSAVED_NESTED:
+            room = UNSAVED_NESTED - len(held)
+            batch, waiting = waiting[:room], waiting[room:]
+            for (name, inner), own in zip(batch, pool.map(keep_nested, batch), strict=True):
+                if isinstance(own, Exception):
+                    unread.append(name + "/")
+                    continue
+                held.append(name)
+                unread += [f"{name}/{inner_name}" for inner_name in own.unread]
+                too_big += [f"{name}/{inner_name}" for inner_name in own.too_big]
+                secrets += own.secrets
+                waiting += [(f"{name}/{inner_name}", os.path.join(inner, *inner_name.split("/")))
+                            for inner_name in sorted(own.nested)]
+    left = [name for name, _ in waiting]
     return Unsaved(found.kept, True, secrets, len(unread), tuple(unread[:_NAMED]), len(too_big),
                    tuple(too_big[:_NAMED]), tuple(held), tuple(left))
 
@@ -871,6 +891,49 @@ def _keep_one(whole: str, place: str, now: datetime | None) -> _Found:
     return _keep_once(whole, place, index, now)
 
 
+_REF_NAME = re.compile(r"refs/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+")
+
+
+def _without_a_save(path: str) -> bool:
+    """Whether the nested history in the folder `path` surely has no save yet, read from its own files: its HEAD
+    names a branch that is neither a file nor in `packed-refs`. git refuses such a folder in an index, one
+    at a time, so each one cost a call at every step (brief 129). False whenever that cannot be told for sure
+    (a `.git` file or link, reftable, a detached HEAD, a name not plain): git is asked as before."""
+    marker = os.path.join(path, ".git")
+    if not os.path.isdir(marker) or os.path.islink(marker) or os.path.lexists(os.path.join(marker, "reftable")):
+        return False
+    try:
+        with open(os.path.join(marker, "HEAD"), "rb") as opened:
+            head = opened.read(1024).decode("utf-8", "replace").strip()
+    except OSError:
+        return False
+    ref = head.removeprefix("ref:").strip()
+    if not head.startswith("ref:") or not _REF_NAME.fullmatch(ref) or ".." in ref:
+        return False
+    if os.path.lexists(os.path.join(marker, *ref.split("/"))):
+        return False
+    try:
+        with open(os.path.join(marker, "packed-refs"), "rb") as opened:
+            packed = opened.read()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return all(line.split(b" ", 1)[-1].strip() != ref.encode() for line in packed.splitlines())
+
+
+def _readable(whole: str, name: str) -> bool:
+    """Whether a file of the folder (name with /) can be opened to read, or is not a plain file there."""
+    path = os.path.join(whole, *name.split("/"))
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return True
+        with open(path, "rb"):
+            return True
+    except OSError:
+        return not os.path.lexists(path)
+
+
 def _keep_once(whole: str, place: str, index: str, now: datetime | None) -> _Found:
     found = _Found()
 
@@ -889,6 +952,8 @@ def _keep_once(whole: str, place: str, index: str, now: datetime | None) -> _Fou
             path = os.path.join(whole, *name.rstrip("/").split("/"))
             if name.endswith("/"):
                 found.nested.append(name.rstrip("/"))
+                if _without_a_save(path):
+                    continue  # nothing of it for this index to hold; it has a hidden save of its own
                 folders.add(name.rstrip("/"))
                 given.append(name.rstrip("/"))  # its last save, as git keeps a nested history; none if it has none
                 continue
@@ -897,26 +962,31 @@ def _keep_once(whole: str, place: str, index: str, now: datetime | None) -> _Fou
             except OSError:
                 given.append(name)  # gone: taken away from the index
                 continue
-            if stat.S_ISREG(status.st_mode):
-                if status.st_size > UNSAVED_LARGEST:
-                    if name not in found.too_big:
-                        found.too_big.append(name)
-                    continue
-                try:
-                    with open(path, "rb"):
-                        pass
-                except OSError:
-                    if name not in found.unread:
-                        found.unread.append(name)
-                    continue
+            if stat.S_ISREG(status.st_mode) and status.st_size > UNSAVED_LARGEST:
+                if name not in found.too_big:
+                    found.too_big.append(name)
+                continue
             given.append(name)
         tries = len(folders) + 10
+        looked = False
+        packed = ["-c", "core.bigFileThreshold=1"] if len(given) > _PACKED else []
         while given:
-            done = git("update-index", "--add", "--remove", "-z", "--stdin", index=index, feed=_nul(given), check=False)
+            done = git(*packed, "update-index", "--add", "--remove", "-z", "--stdin", index=index, feed=_nul(given),
+                       check=False)
             if done.returncode == 0:
                 return
             failed = re.findall(r"^fatal: Unable to process path (.*)$", done.stderr.decode("utf-8", "surrogateescape"),
                                 re.MULTILINE)
+            if failed and failed[0] in given and failed[0] not in folders and not looked:
+                # A file git could not read (shut, or held open by another program): every file is tried once here,
+                # and those that cannot be opened are left out together. Only now, not before each save: on Windows
+                # the antivirus makes this program's first open of a new file cost about 6 ms, git's not (brief 129).
+                looked = True
+                unread = {name for name in given if name not in folders and not _readable(whole, name)}
+                found.unread += [name for name in given if name in unread and name not in found.unread]
+                given = [name for name in given if name not in unread]
+                if failed[0] in unread:
+                    continue
             tries -= 1
             if not failed or failed[0] not in given or tries < 0:
                 raise ValueError(_TRY_AGAIN)  # not one file it could not take: the save as a whole failed
@@ -930,8 +1000,9 @@ def _keep_once(whole: str, place: str, index: str, now: datetime | None) -> _Fou
         for name in ("index", "rules"):
             if os.path.exists(os.path.join(place, name)):
                 os.remove(os.path.join(place, name))
-    last = _text(git("rev-parse", "--verify", "-q", f"{UNSAVED}^{{commit}}", check=False)).strip() or None
-    head = _text(git("rev-parse", "--verify", "-q", "HEAD^{commit}", check=False)).strip() or None
+    # Both in one call (on Windows each costs about 50 ms, brief 129): an id, or "<name> missing".
+    asked = _text(git("cat-file", "--batch-check=%(objectname)", feed=f"{UNSAVED}^{{commit}}\nHEAD^{{commit}}\n".encode()))
+    last, head = ([line if _AN_ID.fullmatch(line) else None for line in asked.splitlines()] + [None, None])[:2]
     if not os.path.exists(index) and (last or head):
         git("read-tree", f"{last or head}^{{tree}}", index=index)
     if head and state.get("head") != head:
@@ -946,10 +1017,13 @@ def _keep_once(whole: str, place: str, index: str, now: datetime | None) -> _Fou
     found.unread += re.findall(r"^warning: could not open directory '(.*)': ", listed.stderr.decode(
         "utf-8", "surrogateescape"), re.MULTILINE)  # a folder nobody may read: what is in it cannot be listed
     changed = _names(listed)
+    started = last
+    known = (state.get("kept"), state.get("tree"))
     if len(changed) > _FIRST:
         first = _first_files(changed)
         add(first)
-        last = found.kept = _commit(git, index, last, now)  # held at once, while the rest goes on
+        known = _commit(git, index, last, now, known)  # held at once, while the rest goes on
+        last = found.kept = known[0]
         chosen = set(first)
         changed = [name for name in changed if name not in chosen]
     add(changed)
@@ -975,35 +1049,42 @@ def _keep_once(whole: str, place: str, index: str, now: datetime | None) -> _Fou
         add(_names(git("ls-files", "-z", "-o", by_saved_rules, "--", ".", *_secret_patterns("exclude,"),
                        index=index, patterns=True)))
     found.secrets = len(secrets)
-    found.kept = _commit(git, index, last, now)
-    tree = _text(git("rev-parse", f"{found.kept}^{{tree}}")).strip()
+    found.kept, tree = _commit(git, index, last, now, known)
     if state.get("tree") != tree or not isinstance(state.get("gitlinks"), list):
         state["gitlinks"] = [entry.partition("\t")[2] for entry in _text(git("ls-files", "-s", "-z", index=index))
                              .split("\0") if entry.startswith("160000 ")]
         state["tree"] = tree
+    state["kept"] = found.kept
     common: list[str] = []
     kinds = {name: _nested_kind(whole, name, git, common) for name in dict.fromkeys(state["gitlinks"] + found.nested)}
     found.nested = [name for name, kind in kinds.items() if kind == "own"]
     found.unread += [f"{name}/" for name, kind in kinds.items() if kind == "elsewhere"]  # its history is not here
     state["head"] = head
     _write(place, "state.json", json.dumps(state))
-    try:
-        _thin(git, now or datetime.now(UTC))
-    except ValueError:
-        pass  # thinned at a later step
+    if found.kept != started:  # the chain grew; an unchanged step costs no count of it
+        try:
+            _thin(git, now or datetime.now(UTC))
+        except ValueError:
+            pass  # thinned at a later step
     return found
 
 
-def _commit(git, index: str, last: str | None, now: datetime | None) -> str:
-    """A hidden save of what the private index holds now, after `last`; `last` itself when nothing changed."""
+def _commit(git, index: str, last: str | None, now: datetime | None,
+            known: tuple[object, object] = (None, None)) -> tuple[str, str]:
+    """A hidden save of what the private index holds now, after `last`; `last` itself when nothing changed. With
+    its tree. `known`: a hidden save and its tree, as the last save of this place wrote them down, so the tree of
+    `last` is not asked of git again when it is that one (on Windows each call costs about 50 ms, brief 129)."""
     tree = _text(git("write-tree", index=index)).strip()
-    if last and _text(git("rev-parse", f"{last}^{{tree}}")).strip() == tree:
-        return last
+    if last:
+        last_tree = known[1] if known[0] == last and isinstance(known[1], str) else \
+            _text(git("rev-parse", f"{last}^{{tree}}")).strip()
+        if last_tree == tree:
+            return last, tree
     dated = None if now is None else f"@{int(now.timestamp())} +0000"
     kept = _text(git("-c", f"user.name={_NAME}", "-c", f"user.email={_EMAIL}", "commit-tree", "--no-gpg-sign", tree,
                      *(["-p", last] if last else []), "-m", UNSAVED_LINE, dated=dated)).strip()
     git("update-ref", UNSAVED, kept, last or "")
-    return kept
+    return kept, tree
 
 
 def _nested_history(whole: str, name: str, git, common: list[str] | None = None) -> bool:
@@ -1407,7 +1488,7 @@ def _keep_present(whole: str, name: str) -> None:
             git("read-tree", f"{last}^{{tree}}", index=index)
         git("update-index", "--add", "-z", "--index-info", index=index,
             feed=f"{mode} {blob}\t".encode() + name.encode("utf-8", "surrogateescape") + b"\0")
-        _commit(git, index, last, None)
+        _commit(git, index, last, None)  # a tree of its own: nothing known of it
     finally:
         for leftover in (index, index + ".lock"):
             if os.path.exists(leftover):

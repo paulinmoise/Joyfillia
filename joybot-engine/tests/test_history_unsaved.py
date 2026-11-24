@@ -19,6 +19,11 @@ from conftest import part
 
 history = part("history")
 
+slow = pytest.mark.skipif(
+    os.environ.get("JOYFILLIA_SLOW_TESTS") != "1",
+    reason="hundreds of thousands of files take minutes to make and save on Windows; set JOYFILLIA_SLOW_TESTS=1 "
+           "(brief 129). The same rule is proved at a small size in the everyday suite.")
+
 
 def git(folder, *args, check=True) -> str:
     done = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, timeout=60, check=check)
@@ -485,22 +490,40 @@ def test_108_a_file_over_50_mb_is_left_out_named_and_the_small_one_beside_it_is_
     assert history.UNSAVED_LARGEST == 50 * 1024 * 1024
 
 
-def test_108_three_hundred_thousand_new_files_ask_once_then_a_later_step_finds_them_all_held(kept, place):
-    """Review 093, re-check 2, block 3: the save went on being ended at the limit, so every step asked."""
-    for folder in range(3000):
+def many_new_files_ask_once_then_a_later_step_finds_them_all_held(kept, place, folders, limit=None):
+    for folder in range(folders):
         here = kept / "junk" / f"d{folder:04}"
         here.mkdir(parents=True)
         for number in range(100):
             (here / f"f{number}.txt").write_text(str(folder * 100 + number), encoding="utf-8")
-
-    first = history.keep_unsaved(str(kept), place)
+    seconds = history.UNSAVED_SECONDS
+    if limit is not None:
+        history.UNSAVED_SECONDS = limit
+    try:
+        first = history.keep_unsaved(str(kept), place)
+    finally:
+        history.UNSAVED_SECONDS = seconds
 
     assert not first.whole and first.going_on
     wait_for_the_save(place)
     later = history.keep_unsaved(str(kept), place)
     assert later.whole and not later.going_on
     names = git(kept, "ls-tree", "-r", "--name-only", "-z", history.UNSAVED, "--", "junk").split("\0")
-    assert len([name for name in names if name]) == 300_000
+    assert len([name for name in names if name]) == folders * 100
+
+
+def test_108_many_new_files_ask_once_then_a_later_step_finds_them_all_held(kept, place, monkeypatch):
+    """Review 093, re-check 2, block 3, at a size that runs in seconds (brief 129): the limit is set to none, so
+    the save goes on in the background, past the first pass of `_FIRST` files, and a later step, given the usual
+    limit, finds it whole."""
+    monkeypatch.setattr(history, "_FIRST", 200)
+    many_new_files_ask_once_then_a_later_step_finds_them_all_held(kept, place, 30, limit=0)
+
+
+@slow
+def test_108_three_hundred_thousand_new_files_ask_once_then_a_later_step_finds_them_all_held(kept, place):
+    """Review 093, re-check 2, block 3: the save went on being ended at the limit, so every step asked."""
+    many_new_files_ask_once_then_a_later_step_finds_them_all_held(kept, place, 3000)
 
 
 def test_108_a_save_that_goes_on_after_the_limit_finishes_and_the_next_step_does_not_ask(kept, place, monkeypatch):
@@ -935,3 +958,102 @@ def test_108d_a_file_in_the_way_nobody_may_read_is_refused_in_the_same_words(kep
     finally:
         (kept / "draft.txt").chmod(0o644)
     assert (kept / "draft.txt").read_text(encoding="utf-8") == "other words"
+
+
+# ── brief 129: the hidden save on Windows ─────────────────────────────────────
+
+
+@pytest.mark.parametrize("held", [b"one\ntwo\n", b"one\r\ntwo\nthree\r\n", b"one\r\ntwo\r\n"], ids=["lf", "mixed", "crlf"])
+def test_129_under_autocrlf_as_git_for_windows_sets_it_a_file_comes_back_byte_for_byte(kept, place, held):
+    """Git for Windows sets `core.autocrlf=true` for every folder; the hidden save holds and gives back bytes as they
+    are, whatever that setting says."""
+    git(kept, "config", "core.autocrlf", "true")
+    (kept / "draft.txt").write_bytes(held)
+
+    assert history.keep_unsaved(str(kept), place).whole
+    (kept / "draft.txt").unlink()
+
+    assert history.read_unsaved(str(kept), "draft.txt") == held
+    history.bring_back_unsaved(str(kept), "draft.txt")
+    assert (kept / "draft.txt").read_bytes() == held
+    assert history.unsaved_holds(str(kept), [("draft.txt", str(kept / "draft.txt"))]) == {"draft.txt"}
+
+
+def loose_objects(folder) -> int:
+    objects = folder / ".git" / "objects"
+    return sum(len(files) for here, _, files in os.walk(objects) if len(os.path.basename(here)) == 2)
+
+
+def test_129_many_new_files_go_into_one_pack_and_a_few_stay_loose(kept, place, monkeypatch):
+    """On Windows each object file git writes costs about 10 ms; past `_PACKED` names they go into one pack."""
+    monkeypatch.setattr(history, "_PACKED", 20)
+    (kept / "few").mkdir()
+    for number in range(5):
+        (kept / "few" / f"f{number}.txt").write_text(f"few {number}", encoding="utf-8")
+    history.keep_unsaved(str(kept), place)
+    loose, packs = loose_objects(kept), len(list((kept / ".git" / "objects" / "pack").glob("*.pack")))
+    (kept / "many").mkdir()
+    for number in range(50):
+        (kept / "many" / f"f{number}.txt").write_text(f"many {number}", encoding="utf-8")
+
+    assert history.keep_unsaved(str(kept), place).whole
+
+    assert len(list((kept / ".git" / "objects" / "pack").glob("*.pack"))) == packs + 1
+    assert loose_objects(kept) - loose < 50  # the trees and the commit only
+    assert hidden(kept, "many/f49.txt") == "many 49" and hidden(kept, "few/f4.txt") == "few 4"
+
+
+def test_129_nested_histories_with_no_save_cost_no_call_each_at_an_unchanged_step(kept, place, monkeypatch):
+    """Git refuses a nested history with no save in an index, one at a time: each cost a call at every step."""
+    for number in range(6):
+        sub = kept / f"p{number}"
+        sub.mkdir()
+        git(sub, "init", "-q")
+        (sub / "x.txt").write_text(str(number), encoding="utf-8")
+    assert history.keep_unsaved(str(kept), place).whole
+    calls: list[tuple[str, ...]] = []
+    real = history._run
+    monkeypatch.setattr(history, "_run", lambda folder, *args, **more: calls.append((folder, *args)) or real(folder, *args, **more))
+
+    done = history.keep_unsaved(str(kept), place)
+
+    assert done.whole and len(done.nested) == 6
+    assert [call for call in calls if "update-index" in call] == []
+    assert hidden(kept / "p5", "x.txt") == "5"
+
+
+def test_129_a_file_that_cannot_be_read_found_by_git_is_left_out_with_every_other_such_file(kept, place, monkeypatch):
+    """The look at whether a file can be read is made only once git could not read one (brief 129), and then for all."""
+    for name in ("a.txt", "b.txt", "c.txt", "mine.txt"):
+        (kept / name).write_text(name, encoding="utf-8")
+    shut = {"a.txt", "b.txt", "c.txt"}
+    real = history._run
+
+    def git_that_cannot_read(folder, *args, feed=None, **more):
+        if "update-index" in args and feed:
+            names = [name for name in feed.decode().split("\0") if name]
+            stuck = [name for name in names if name in shut]
+            if stuck:
+                return subprocess.CompletedProcess(args, 128, b"", f"fatal: Unable to process path {stuck[0]}\n".encode())
+        return real(folder, *args, feed=feed, **more)
+
+    monkeypatch.setattr(history, "_run", git_that_cannot_read)
+    monkeypatch.setattr(history, "_readable", lambda whole, name: name not in shut)
+
+    done = history.keep_unsaved(str(kept), place)
+
+    assert done.whole and done.unread == 3 and set(done.unread_names) == shut
+    assert hidden(kept, "mine.txt") == "mine.txt"
+
+
+def test_129_no_file_is_opened_by_this_program_when_git_reads_them_all(kept, place, monkeypatch):
+    """On Windows the antivirus makes this program's first open of a new file cost about 6 ms; git's does not."""
+    def opened(*_args):
+        raise AssertionError("opened before git asked")
+
+    monkeypatch.setattr(history, "_readable", opened)
+    for number in range(30):
+        (kept / f"page{number}.md").write_text(f"page {number}", encoding="utf-8")
+
+    assert history.keep_unsaved(str(kept), place).whole
+    assert hidden(kept, "page29.md") == "page 29"
