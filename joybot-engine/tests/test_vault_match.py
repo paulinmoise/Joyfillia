@@ -279,6 +279,23 @@ def test_off_windows_the_vaults_own_reader_raises_never_answers_nothing(tmp_path
         made.store.close()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows' own protection of a value at rest exists only on Windows")
+def test_on_windows_match_reads_through_windows_own_protection(tmp_path):
+    vault_part._ASKED.clear()
+    store = store_part.BrainStore(tmp_path / "joybot")
+    try:
+        asked = vault_part.Vault(store)
+        key = a_key()
+        asked.add("Delivery key", "key", key)
+        on_disk = b"".join(path.read_bytes() for path in asked.folder.iterdir())
+        assert leaked(on_disk, (key,)) == []
+        assert names(asked.match("x " + key[::-1] + " y", caller="cloud_pack")) == ["Delivery key"]
+        assert vault_part.Vault(store).match("nothing here", caller="cloud_pack") == []
+    finally:
+        store.close()
+        vault_part._ASKED.clear()
+
+
 def test_a_text_that_is_neither_letters_nor_bytes_raises(planted):
     for given in (None, 12, ["a list"], {"a": "dict"}):
         with pytest.raises(vault_part.CannotMatch):
