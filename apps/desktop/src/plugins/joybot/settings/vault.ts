@@ -85,7 +85,7 @@ function toEntry(wire: unknown): VaultEntry {
  *  reports a refusal as an Error whose message ends `<status>: {"detail":"…"}`. */
 function refusalOf(error: unknown, sent: null | string): null | string {
   const message = error instanceof Error ? error.message : ''
-  const body = /(?:^|\s)(?:404|409|422): (\{.*\})\s*$/s.exec(message)?.[1]
+  const body = /(?:^|\s)(?:404|409|413|415|422): (\{.*\})\s*$/s.exec(message)?.[1]
 
   if (!body) {
     return null

@@ -128,6 +128,27 @@ describe('vaultApi', () => {
     expect((failure as VaultError).message).toBe('That name is already in the Vault.')
   })
 
+  // The Vault's review fixes (b28cb264fc8): a request that is not JSON is 415, one too long is 413.
+  it.each([
+    [413, 'That request is too long for the Vault.'],
+    [415, 'The Vault takes requests from the app only.'],
+    [422, 'A site is a plain name of letters, digits and hyphens.']
+  ])("gives the door's own words for a %s", async (status, detail) => {
+    call.mockRejectedValue(refused(status, detail))
+
+    const failure = (await vaultApi.add({ name: 'K', kind: 'login', value: PLANTED, host: 'shop.example.' }).catch((error: unknown) => error)) as VaultError
+
+    expect(failure.refusal).toBe(detail)
+  })
+
+  it("does not take a 500's text as the add-on's words", async () => {
+    call.mockRejectedValue(refused(500, 'Internal Server Error'))
+
+    const failure = (await vaultApi.remove('K').catch((error: unknown) => error)) as VaultError
+
+    expect(failure.refusal).toBeNull()
+  })
+
   it('gives a fixed sentence when the failure says nothing it can read, and keeps nothing of it', async () => {
     call.mockRejectedValue(new Error(`bridge failed while sending ${PLANTED}`))
 
