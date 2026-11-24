@@ -38,6 +38,7 @@ from . import outside as sends
 from .actions import Ask, Call, Refuse, Verdict
 from .inbox import Inbox
 from .plan import PROVIDER as PLAN_PROVIDER
+from .plugin_door import shows_as_is, visible
 from .store import BrainStore, utc_now
 
 # ── what a job may hold ──────────────────────────────────────────────────────
@@ -52,9 +53,7 @@ LOCAL = "local"
 """The one delivery a Loop's job may have: the result is kept on this computer."""
 _TEXT_FIELDS = frozenset({"name", "prompt", "schedule", "schedule_display", "timezone", "model", "reasoning_effort"})
 MOST_TEXT = 3000
-"""Longest a field may be: a card shows every field whole, so nothing can hide past its end."""
-# Characters that do not show, or turn the text around, on a card: a field holding one is refused.
-_UNSHOWN = re.compile("[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff]")
+"""Longest a field may be. The card must still show the whole Loop (`outside.fits_on_card`), or it is refused."""
 _GRACE = re.compile(r"\d{1,5}")
 
 ONLY_A_SENTENCE = (
@@ -69,8 +68,20 @@ KEPT_HERE = (
 UNREADABLE_JOB = (
     "JoyBot: Joyfillia could not read the field {field} of this Loop, so it was not made or changed. Give it as "
     "plain text (catch_up as true or false, grace_minutes as a whole number), at most {most} characters, "
-    "with no hidden characters."
+    "with no hidden characters, and on one line (only the prompt may have more than one)."
 )
+REPEAT_ONCE = (
+    " For a Loop that runs once, leave repeat out and give a one-time schedule instead, such as \"in 30m\" or a "
+    "date and time like \"2026-12-01T09:00\"."
+)
+
+
+def _seen_whole(field: str, value: str) -> bool:
+    """Whether the Owner sees every character of a field as it is: nothing of `plugin_door`'s one list of what the
+    eye cannot see (format, private, unassigned and surrogate characters, line and paragraph separators, tag
+    characters, variation selectors, fillers, controls, a combining mark on nothing). Only the prompt may hold new
+    lines."""
+    return all(shows_as_is(line) for line in value.split("\n")) if field == "prompt" else shows_as_is(value)
 
 
 def _refused_fields(fields: Mapping[str, Any]) -> list[str]:
@@ -87,10 +98,11 @@ def job_problem(fields: Mapping[str, Any], *, controls: frozenset[str] = frozens
     refused = _refused_fields(given)
     if refused:
         allowed = ", ".join(field for field in JOB_FIELDS if field != "deliver")
-        return ONLY_A_SENTENCE.format(
+        words = ONLY_A_SENTENCE.format(
             allowed=allowed, refused=", ".join(_shown(name) for name in refused),
             them="it" if len(refused) == 1 else "them",
         )
+        return words + REPEAT_ONCE if "repeat" in refused else words
     for field in JOB_FIELDS:
         value = given.get(field)
         if value is None:
@@ -109,14 +121,14 @@ def job_problem(fields: Mapping[str, Any], *, controls: frozenset[str] = frozens
             ):
                 return UNREADABLE_JOB.format(field=field, most=MOST_TEXT)
         elif field in _TEXT_FIELDS:
-            if not isinstance(value, str) or len(value) > MOST_TEXT or _UNSHOWN.search(value):
+            if not isinstance(value, str) or len(value) > MOST_TEXT or not _seen_whole(field, value):
                 return UNREADABLE_JOB.format(field=field, most=MOST_TEXT)
     return None
 
 
 def _shown(name: str) -> str:
     """A field's name as the Agent is told it: printable and short."""
-    clean = _UNSHOWN.sub("", name)
+    clean = visible(name)
     return clean if len(clean) <= 40 else clean[:39] + "…"
 
 
@@ -138,9 +150,11 @@ NOBODY_TO_ASK = (
     "why, so the Owner can decide."
 )
 CARD_TOO_LONG = (
-    "JoyBot: this Loop is too long to show the Owner whole on one card, so it was not made or changed. Make its "
-    "prompt shorter and try again."
+    "JoyBot: this Loop does not fit whole on the Owner's card, so it cannot be approved here and was not made or "
+    "changed. Make its prompt shorter and try again, or ask the Owner to make it from the Loops screen, where every "
+    "field is shown."
 )
+_JOB_REF = re.compile(r"[A-Za-z0-9._:-]{1,128}")
 
 
 def _card_value(value: Any) -> str:
@@ -151,19 +165,24 @@ def _card_value(value: Any) -> str:
 
 def _loop_card(action: str, args: Mapping[str, Any]) -> Ask | Refuse:
     """The card for an Agent's making, changing, starting, removing or running a Loop: every field it sets,
-    each on its own line, the prompt last so a cut card loses nothing else."""
+    each on its own line, the prompt last, its later lines set in so none can pass for another field. A card
+    that would not show whole is refused: the Owner says yes only to what he read (`outside.fits_on_card`)."""
+    from . import guard
+
     headline = _JUDGED.get(action) or _ASKED[action]
     job_id = args.get("job_id")
+    if job_id is not None and not (isinstance(job_id, str) and _JOB_REF.fullmatch(job_id)):
+        return Refuse(UNREADABLE_JOB.format(field="job_id", most=128))
     lines = [headline]
     if job_id is not None:
-        lines.append(f"job: {_card_value(job_id)}")
+        lines.append(f"job: {job_id}")
     shown = [field for field in JOB_FIELDS if field != "prompt"] + ["prompt"]
     for field in shown:
         value = args.get(field)
         if value is not None:
-            lines.append(f"{field}: {_card_value(value)}")
+            lines.append(f"{field}: {_card_value(value)}".replace("\n", "\n  "))
     body = "\n".join(lines)
-    if len(body) > sends.BODY_MAX or _UNSHOWN.search(body.replace("\n", " ")):
+    if not sends.fits_on_card(body, guard._redactor()):
         return Refuse(CARD_TOO_LONG)
     name = args.get("name")
     called = name if isinstance(name, str) and name.strip() else job_id if isinstance(job_id, str) else "new"
@@ -211,7 +230,7 @@ def _agent_job(call: Call) -> Verdict:
     nobody, unwatched = _nobody_can_answer(call)
     if nobody:
         if unwatched:
-            note_refused(call.books, call.agent, f"{_JUDGED.get(action) or _ASKED[action]} ({TOOL})")
+            note_refused(call.books, call.agent, f"{_JUDGED.get(action) or _ASKED[action]} ({TOOL})", call.session_id)
         return Refuse(NOBODY_TO_ASK)
     return _loop_card(action, args)
 
@@ -227,13 +246,19 @@ class Run:
     job_id: str       # the engine's id of the job; '' when it is not known
     job_name: str     # the job's name as the engine has it; '' when not known
     known: bool       # whether the job is known (it may still have no Loop's row)
+    unread: bool = False  # the engine could not be asked at all: taken as a run, to fail closed
 
 
 def _engine_run() -> Any:
-    """The engine's identity of the scheduled run this code runs inside, or None."""
-    from cron.execution_identity import current_cron_execution
+    """The engine's identity of the scheduled run this code runs inside, or None. The engine hides it from a
+    delegated child (`current_cron_execution`), but the child runs in a copy of its run's context
+    (`tools/delegate_tool_child_run.py`), so the run it was handed from is still there: a child spends that
+    run's Budget and gets its refusals. That second read is of the engine's private context variable; a test
+    with the real engine fails the day it moves."""
+    from cron import execution_identity
 
-    return current_cron_execution()
+    found = execution_identity.current_cron_execution()
+    return found if found is not None else execution_identity._CURRENT.get()
 
 
 def _engine_cron() -> bool:
@@ -245,11 +270,17 @@ def _engine_cron() -> bool:
 
 def current_run(session_id: str) -> Run | None:
     """The Loop's run this call belongs to, or None outside a scheduled run. A run whose identity cannot be
-    read, but that the engine counts as cron, is a run of an unknown job under the default Budget."""
+    read, but that the engine counts as cron, is a run of an unknown job under the default Budget.
+
+    Fails closed, narrowly: only when neither of the engine's reads can be made at all (both raise, as after an
+    engine update that moved them) is the call taken as a run of an unknown job (`unread`). Then an ordinary
+    Session's conversation is held to the default Budget per run as if it were one, until the names are found
+    again; the tests of both names fail first. One read that fails while the other says "no run" is no run."""
+    run_failed = cron_failed = False
     try:
         found = _engine_run()
     except Exception:
-        found = None
+        found, run_failed = None, True
     if found is not None:
         job_id, execution = str(getattr(found, "job_id", "") or ""), str(getattr(found, "execution_id", "") or "")
         if job_id and execution:
@@ -257,11 +288,14 @@ def current_run(session_id: str) -> Run | None:
     try:
         cron = _engine_cron()
     except Exception:
-        cron = False
+        cron, cron_failed = False, True
+    session = (session_id or "").strip()
+    key = f"session:{session}" if session else ""
+    if run_failed and cron_failed:
+        return Run(key=key, job_id="", job_name="", known=False, unread=True)
     if found is None and not cron:
         return None
-    session = (session_id or "").strip()
-    return Run(key=f"session:{session}" if session else "", job_id="", job_name="", known=False)
+    return Run(key=key, job_id="", job_name="", known=False)
 
 
 # ── Joyfillia's row, and counting a run ──────────────────────────────────────
@@ -361,6 +395,23 @@ class Loops:
         )
         return float(dollars[0][0] or 0.0), int(runs[0][0] or 0)
 
+    def count(self, run_key: str, what: str) -> int:
+        """Count one more `what` for the run, and say how many there are now."""
+        at = self._now()
+
+        def work(db: sqlite3.Connection) -> int:
+            db.execute("INSERT OR IGNORE INTO loop_run_notes (run_key, what, noted_at, count) VALUES (?, ?, ?, 0)",
+                       (run_key, what, at))
+            db.execute("UPDATE loop_run_notes SET count = count + 1 WHERE run_key = ? AND what = ?", (run_key, what))
+            return int(db.execute("SELECT count FROM loop_run_notes WHERE run_key = ? AND what = ?",
+                                  (run_key, what)).fetchone()[0])
+
+        return int(self._store.write(work))
+
+    def counted(self, run_key: str, what: str) -> int:
+        rows = self._store.read("SELECT count FROM loop_run_notes WHERE run_key = ? AND what = ?", (run_key, what))
+        return int(rows[0][0]) if rows else 0
+
     def note_once(self, run: Run, what: str) -> bool:
         """True the first time `what` is noted for `run`, False after."""
         at = self._now()
@@ -417,15 +468,34 @@ def _add_note(books: Any, agent: str, kind: str, line: str) -> None:
     Inbox(books.store).add_note(kind, line, agent=agent if _AGENT.fullmatch(agent or "") else "")
 
 
-def note_refused(books: Any, agent: str, what: str) -> None:
-    """Keep a For your info note that `what` was refused in a run nobody watched. Never raises: the
-    refusal stands whether or not the note could be kept."""
+MOST_REFUSED_NOTES = 3
+"""Refused calls of one run noted one by one; the rest are counted, and the count is noted once when the run
+answers, so a run that keeps trying cannot push the Owner's other notes out of For your info."""
+
+
+def _note_key(run: Run | None, session_id: str) -> str:
+    if run is not None and run.key:
+        return run.key
+    session = (session_id or "").strip()
+    return f"session:{session}" if session else ""
+
+
+def _where(run: Run | None) -> str:
+    return f"in {_named(run)}" if run is not None and run.job_name else "in a run nobody watched"
+
+
+def note_refused(books: Any, agent: str, what: str, session_id: str = "") -> None:
+    """Keep a For your info note that `what` was refused in a run nobody watched: the first `MOST_REFUSED_NOTES`
+    of a run one by one, the rest counted (`after_run` notes the count). Never raises: the refusal stands whether
+    or not the note could be kept."""
     if books is None:
         return
     try:
-        run = current_run("")
-        where = f"in {_named(run)}" if run is not None and run.job_name else "in a run nobody watched"
-        _add_note(books, agent, "refused", f"Refused {where}: {sends._one_line(what)}")
+        run = current_run(session_id)
+        key = _note_key(run, session_id)
+        if key and Loops(books.store).count(key, "refused") > MOST_REFUSED_NOTES:
+            return
+        _add_note(books, agent, "refused", f"Refused {_where(run)}: {sends._one_line(what)}")
     except Exception:
         pass
 
@@ -435,12 +505,17 @@ def after_run(books: Any, agent: str, hook: Mapping[str, Any]) -> None:
     it leaves "<name> is ready" in For your info, once per run. The line holds the job's name only, never what
     the run wrote."""
     calls = hook.get("assistant_tool_call_count")
-    if not isinstance(calls, int) or isinstance(calls, bool) or calls != 0:
+    if not isinstance(calls, int) or isinstance(calls, bool) or calls != 0 or books is None:
         return
-    run = current_run(str(hook.get("session_id") or ""))
-    if run is None or not run.known or books is None:
-        return
+    session = str(hook.get("session_id") or "")
+    run = current_run(session)
     loops = Loops(books.store)
+    key = _note_key(run, session)
+    more = loops.counted(key, "refused") - MOST_REFUSED_NOTES if key else 0
+    if more > 0 and loops.note_once(Run(key=key, job_id="", job_name="", known=False), "refused-more"):
+        _add_note(books, agent, "refused", f"{more} more {'action was' if more == 1 else 'actions were'} refused {_where(run)}.")
+    if run is None or not run.known:
+        return
     row = loops.get(agent, run.job_id)
     if row is not None and row.result != "quiet":
         return

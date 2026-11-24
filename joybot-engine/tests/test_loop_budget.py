@@ -209,3 +209,49 @@ def test_the_guard_runs_the_loop_check_after_phase_three_s():
     actions = part("actions")
     assert guard.RULES[0] is actions.check
     assert loops.check in guard.RULES
+
+
+# ── send back 1 (review 154) ─────────────────────────────────────────────────
+
+
+def test_a_child_s_spending_counts_against_the_run_it_was_handed_from(root, mutoni, monkeypatch):
+    monkeypatch.undo()
+    monkeypatch.setattr(guard, "_home", lambda: mutoni)
+    monkeypatch.setattr(guard, "_unattended", lambda: True)
+    monkeypatch.setattr(guard, "_approvals_off", lambda: False)
+    monkeypatch.setitem(sys.modules, "agent.redact", types.SimpleNamespace(redact_sensitive_text=lambda t, **_: t))
+    from agent.delegation_context import delegated_child_context
+    from cron.execution_identity import enter_cron_execution, exit_cron_execution
+
+    token = enter_cron_execution({"id": "job1", "name": "Monday sales summary"}, "exec-9", {"source": "builtin"})
+    try:
+        spend(root, cost=0.30, session="run-s1")
+        assert ask(session="run-s1") is None
+        with delegated_child_context("child-s"):
+            spend(root, cost=0.30, session="child-s", call="c2")
+            answer = ask(session="child-s", call="t2")
+    finally:
+        exit_cron_execution(token)
+    assert answer["action"] == "block" and "Loop" in answer["message"]
+
+
+def test_a_plugin_s_action_in_a_run_at_its_budget_is_refused(root, mutoni, in_run, monkeypatch):
+    plugin_door = part("plugin_door")
+    judged = []
+    monkeypatch.setattr(guard.plugin_door, "judge", lambda *a, **k: judged.append(1))
+    spend(root, cost=0.50)
+    answer = ask(tool=plugin_door.USE_TOOL, args={"plugin": "p", "action": "post"})
+    assert answer["action"] == "block" and "Loop" in answer["message"]
+    assert judged == []
+
+
+def test_a_session_whose_run_cannot_be_read_is_held_to_the_default_budget(root, mutoni, monkeypatch):
+    """What failing closed costs an ordinary Session while the engine's names cannot be read: its conversation
+    is counted as a run of an unknown job, at the default Budget per run."""
+    unread = loops.Run(key="session:run-s1", job_id="", job_name="", known=False, unread=True)
+    monkeypatch.setattr(loops, "current_run", lambda session_id: unread)
+    monkeypatch.setattr(guard, "_unattended", lambda: False)
+    spend(root, cost=0.49)
+    assert ask() is None
+    spend(root, cost=0.01, call="c2")
+    assert ask(call="t2")["action"] == "block"

@@ -1182,8 +1182,11 @@ call (`actions.Call`) and answers None, a card to raise (`actions.Ask`) or words
 another's; a spend heads the card (`actions.joined`)."""
 
 
-def _rule_checks(kwargs: dict[str, Any], agent: str, books: Books | None) -> actions.Ask | actions.Refuse | None:
-    """What the rule checks say of this call. A check that fails holds the call, and is noted."""
+def _rule_checks(
+    kwargs: dict[str, Any], agent: str, books: Books | None, rules: tuple[actions.Rule, ...] | None = None,
+) -> actions.Ask | actions.Refuse | None:
+    """What the rule checks say of this call (`RULES`, or only `rules`). A check that fails holds the call, and is
+    noted."""
     args = kwargs.get("args")
     call = actions.Call(
         tool=str(kwargs.get("tool_name") or ""), args=args if isinstance(args, Mapping) else {}, agent=agent,
@@ -1191,7 +1194,7 @@ def _rule_checks(kwargs: dict[str, Any], agent: str, books: Books | None) -> act
         call_id=str(kwargs.get("tool_call_id") or "").strip(), books=books, home=_folder(), hook=dict(kwargs),
     )
     asks: list[actions.Ask] = []
-    for rule in RULES:
+    for rule in RULES if rules is None else rules:
         try:
             found = rule(call)
         except Exception as error:
@@ -1232,6 +1235,10 @@ def _before_tool(**kwargs: Any) -> dict | None:
             return blocked
         tool_name = kwargs.get("tool_name")
         if tool_name == plugin_door.USE_TOOL:
+            # Stage 5, phase 6: a Loop's Budget per run holds a plugin's action too, after the daily Budgets above.
+            looped = _rule_checks(kwargs, agent, books, rules=(loops.check,))
+            if isinstance(looped, actions.Refuse):
+                return {"action": "block", "message": looped.message}
             # Stage 6, phase 4: `plugin_door.judge` owns the rule, read only included; the guard acts on it.
             return _plugin_use(agent, kwargs, books)
         if tool_name not in READERS and _reads_only(agent, books):
@@ -1325,7 +1332,7 @@ def _before_tool(**kwargs: Any) -> dict | None:
             except Exception as error:
                 _note("record a request", error)
         if refusal and refusal[1] == "unattended":  # stage 5, phase 6: refused unwatched, noted in For your info
-            loops.note_refused(books, agent, summary(send, redact))
+            loops.note_refused(books, agent, summary(send, redact), session_id)
     if refusal:
         return {"action": "block", "message": refusal[0]}
     return {
@@ -1370,6 +1377,8 @@ def _plugin_use(agent: str, kwargs: dict[str, Any], books: Books | None) -> dict
                 _ASKED.add((session_id, call_id))
         except Exception as error:
             _note("record a request", error)
+    if verdict.outcome == "unattended":  # stage 5, phase 6: refused unwatched, noted in For your info
+        loops.note_refused(books, agent, summary(verdict.send(), redact), session_id)
     if verdict.go != plugin_door.ASK:
         return {"action": "block", "message": verdict.words}
     if call_id:

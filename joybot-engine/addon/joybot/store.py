@@ -691,7 +691,7 @@ _SCHEMA = (
     ),
     # Stage 5, phase 6 (brief 147), loops: Joyfillia's row of a Loop beside the engine's scheduled job (its
     # Agent, its Budget per run, quiet or a Session); which conversations each run used, so its Budget is
-    # counted over all of them; and what was noted once per run (`loops.py`).
+    # counted over all of them; and what was noted, and how often, per run (`loops.py`).
     (
         """
         CREATE TABLE IF NOT EXISTS loops (
@@ -718,6 +718,7 @@ _SCHEMA = (
             run_key TEXT NOT NULL,
             what TEXT NOT NULL,
             noted_at TEXT NOT NULL,
+            count INTEGER NOT NULL DEFAULT 1,
             PRIMARY KEY (run_key, what)
         )
         """,
