@@ -36,7 +36,7 @@ from .attach import (
 )
 from .keycheck import KEY_NAMES as MODEL_KEY_NAMES
 from .store import BrainStore
-from .vault import FOLDER, Vault, VaultRefused
+from .vault import FOLDER, NotSafe, Vault, VaultRefused
 
 SOURCE_NAME = VAULT_START
 """The source's name in the engine, and its section under `secrets:` in each Agent's settings."""
@@ -367,7 +367,8 @@ class Keys:
 
 
 def _for_home(root: Path, home: Path) -> tuple[dict[str, str], list[str]]:
-    """That Agent's keys the Vault holds, and the names of those that could not be read."""
+    """That Agent's keys the Vault holds, and Joyfillia's sentence for each that could not be read. When the
+    Vault's folder is no longer shut to Agents' programs, no key at all, and the Vault's own sentence."""
     agent = _agent_of(root, home)
     if agent is None or not _vault_kept(root):
         return {}, []
@@ -375,16 +376,18 @@ def _for_home(root: Path, home: Path) -> tuple[dict[str, str], list[str]]:
     try:
         vault = Vault(store)
         kept = {entry.name for entry in vault.entries() if entry.kind == "key"}
-        values, unreadable = {}, []
+        values, said = {}, []
         for key in KEY_NAMES:
             name = entry_name(agent, key)
             if name not in kept:
                 continue
             try:
                 values[key] = vault.for_secret_source(name)
+            except NotSafe as refused:
+                return {}, [str(refused)]  # a value read a moment before is not handed either
             except (VaultRefused, LookupError):
-                unreadable.append(name)
-        return values, unreadable
+                said.append(UNREADABLE.format(name=name))
+        return values, said
     finally:
         store.close()
 
@@ -392,7 +395,7 @@ def _for_home(root: Path, home: Path) -> tuple[dict[str, str], list[str]]:
 def kept_key(root: Path, names: Iterable[str]) -> str | None:
     """The Company's key under the first of those names the Vault holds, read as the engine's source reads it;
     None when the Vault holds none of them (the old file is then the caller's to read)."""
-    values, _unreadable = _for_home(Path(root), Path(root))
+    values, _said = _for_home(Path(root), Path(root))
     for name in names:
         value = values.get(name)
         if value and value.strip():
@@ -412,11 +415,11 @@ class VaultSource(SecretSource):
         result = FetchResult()
         try:
             home = Path(home_path)
-            values, unreadable = _for_home(brain_root(home), home)
+            values, said = _for_home(brain_root(home), home)
         except Exception:
             return result.fail(NOT_OPENED, ErrorKind.INTERNAL)
         result.secrets.update(values)
-        result.warnings.extend(UNREADABLE.format(name=name) for name in unreadable)
+        result.warnings.extend(said)
         return result
 
     def remediation(self, kind, cfg: dict) -> str:

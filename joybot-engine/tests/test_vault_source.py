@@ -7,9 +7,11 @@ with a running gateway is on a throwaway data folder (the brief's report).
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import uuid
 from pathlib import Path
@@ -189,6 +191,146 @@ def test_a_store_that_will_not_open_is_an_error_in_words_not_an_exception(data, 
     result = vault_keys.VaultSource().fetch({}, data)
     assert not result.ok and result.secrets == {}
     assert KEY not in result.error and "Vault" in result.error
+
+
+def test_a_vault_folder_no_longer_shut_to_agents_programs_hands_no_key_and_says_the_vaults_sentence(data, monkeypatch):
+    keep(data, "OpenRouter key", KEY)
+    keep(data, "AgentMail key", MAIL)
+    real, calls = vault_part.Vault._still_shut, []
+
+    def open_at_the_second(self):  # the label lost between two keys: the first one read is not handed either
+        calls.append(1)
+        if len(calls) > 1:
+            raise vault_part.NotSafe(vault_part.LEFT_OPEN)
+        return real(self)
+
+    monkeypatch.setattr(vault_part.Vault, "_still_shut", open_at_the_second)
+    result = vault_keys.VaultSource().fetch({}, data)
+    assert result.ok and result.secrets == {}
+    assert result.warnings == [vault_part.LEFT_OPEN]
+    assert all(KEY not in line and MAIL not in line for line in result.warnings)
+    assert vault_keys.kept_key(data, ("OPENROUTER_API_KEY",)) is None
+
+
+# ── the piece that puts the source in place at the engine's start ───────────────────────
+
+
+def placed(data: Path) -> Path:
+    """The add-on and the piece in an Agent's plugins folder, as `attach.py` places them."""
+    addon = Path(vault_keys.__file__).resolve().parent
+    plugins = data / "plugins"
+    shutil.copytree(addon, plugins / "joybot", ignore=shutil.ignore_patterns("__pycache__"))
+    assert api._part("attach").place_vault_start(data)
+    return plugins / "joybot_vault"
+
+
+@pytest.fixture
+def piece_modules():
+    """The piece loads the add-on's files under a name of its own; that name is taken away after the test."""
+    yield
+    for name in [one for one in sys.modules if one == "joybot_vault_start_parts" or one.startswith("joybot_vault_start_parts.")]:
+        del sys.modules[name]
+    sys.modules.pop("joybot_vault_piece_under_test", None)
+
+
+def load_piece(folder: Path):
+    spec = importlib.util.spec_from_file_location("joybot_vault_piece_under_test", folder / "__init__.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_engine_finds_the_placed_piece_as_a_plugin_it_loads_at_start_when_switched_on(data):
+    from hermes_cli import plugins_discovery
+
+    placed(data)
+    found = {manifest.name: manifest for manifest in plugins_discovery.scan_directory(data / "plugins", "user")}
+    piece = found["joybot_vault"]
+    assert piece.kind == "standalone" and found["joybot"].kind == "exclusive"
+    assert plugins_discovery.gate_manifest(piece, set(), {"joybot", "joybot_vault"}).action == "load"
+    assert plugins_discovery.gate_manifest(piece, set(), {"joybot"}).action == "placeholder"  # off: not loaded
+
+
+def test_the_placed_piece_puts_the_source_in_place_without_running_the_addons_own_start(data, registered,
+                                                                                       piece_modules, monkeypatch):
+    registry.restore_registration(vault_keys.SOURCE_NAME, registered, None)
+    folder = placed(data)
+    keep(data, "OpenRouter key", KEY)
+    load_piece(folder).register(object())
+    source = registry.get_source(vault_keys.SOURCE_NAME)
+    assert source is not None and type(source).__module__ == "joybot_vault_start_parts.vault_keys"
+    assert "joybot_vault_start_parts" in sys.modules and sys.modules["joybot_vault_start_parts"].__dict__.get("register") is None
+    environ: dict = {}
+    registry.apply_all(ON, data, environ=environ)
+    assert environ == {"OPENROUTER_API_KEY": KEY}
+    registry.restore_registration(vault_keys.SOURCE_NAME, source, None)
+
+
+def test_a_piece_that_cannot_put_the_source_in_place_says_so_and_hands_nothing(data, registered, piece_modules,
+                                                                              caplog):
+    registry.restore_registration(vault_keys.SOURCE_NAME, registered, None)
+    folder = placed(data)
+    keep(data, "OpenRouter key", KEY)
+    (data / "plugins" / "joybot" / "vault_keys.py").write_text("raise ImportError('made-up broken copy')\n",
+                                                                encoding="utf-8")
+    piece = load_piece(folder)
+    piece.register(object())
+    assert registry.get_source(vault_keys.SOURCE_NAME) is None
+    assert piece.NOT_IN_PLACE in caplog.text and KEY not in caplog.text
+    environ = {"OPENROUTER_API_KEY": "sk-or-v1-made-up-leftover"}  # the line is not the engine's either: see the move
+    registry.apply_all(ON, data, environ=environ)
+    assert environ == {"OPENROUTER_API_KEY": "sk-or-v1-made-up-leftover"}  # nothing from the Vault, no error raised
+
+
+# ── what the guard says to an Agent's tool reaching the piece or the switch ─────────────
+
+
+guard = api._part("guard")
+
+
+@pytest.fixture
+def at_work(data, monkeypatch):
+    """agent2 at work in the Workspace "Cakes", whose folder is not its own folder."""
+    home = data / "profiles" / "agent2"
+    home.mkdir(parents=True)
+    (home / "config.yaml").write_text("", encoding="utf-8")
+    cakes = data.parent / "Kigali Cakes"
+    cakes.mkdir()
+    store = store_part.BrainStore(data / "joybot")
+    try:
+        store.create_workspace("Cakes", folder=str(cakes))
+    finally:
+        store.close()
+    monkeypatch.setattr(guard, "_home", lambda: home)
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(cakes))
+    monkeypatch.setattr(guard.folder_rules, "hermes_resolve",
+                        lambda task_id: lambda path: os.path.normpath(path if os.path.isabs(path) else os.path.join(str(cakes), path)))
+    return home
+
+
+def _write(path: Path) -> dict | None:
+    return guard.before_tool(tool_name="write_file", args={"path": str(path), "content": "x"}, tool_call_id="t1",
+                             session_id="s1")
+
+
+@pytest.mark.parametrize("where", ["plugins/joybot_vault/__init__.py", "config.yaml", "plugins/joybot/vault_keys.py"])
+def test_an_agent_changing_the_piece_or_its_switch_waits_for_the_owner(at_work, where):
+    answer = _write(at_work / where)
+    assert answer is not None and answer["action"] == "approve"
+    assert answer["message"].startswith("JoyBot: outside the Workspace's folder")
+
+
+@pytest.mark.parametrize("where", ["plugins/joybot_vault/__init__.py", "config.yaml"])
+def test_where_nobody_can_answer_an_agent_changing_the_piece_or_its_switch_is_refused(at_work, monkeypatch, where):
+    monkeypatch.setattr(guard, "_unattended", lambda: True)
+    assert _write(at_work / where)["action"] == "block"
+
+
+def test_an_agent_reading_the_vaults_files_is_refused_by_the_vaults_own_rule(at_work, data):
+    answer = guard.before_tool(tool_name="read_file", args={"path": str(data / "joybot" / "vault" / "x.vault")},
+                               tool_call_id="t1", session_id="s1")
+    assert answer["action"] == "block"
 
 
 def test_what_it_tells_to_do_names_no_file_and_no_command():
