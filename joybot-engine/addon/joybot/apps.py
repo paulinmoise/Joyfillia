@@ -606,6 +606,12 @@ def _spending_card(where: str, shown: str) -> actions.Ask:
     return actions.spending("", f"through {where}", command=shown)
 
 
+def held_off(action: Action | None, marked: bool | None) -> bool:
+    """Whether an action is off now: not on the list the Owner last saved, switched off there, or its app's
+    read-only mark changed since he saved it. The one answer for the guard and for the page."""
+    return action is None or not action.on or action.read_only is not marked
+
+
 def judge(book: Apps | None, tool_name: str, args: object, *, agent: str, conversations: tuple[str, ...] | None,
           unwatched: bool) -> Judged:
     """What the rules say of one connector call by `agent`. `conversations`: the call's conversation and every
@@ -642,7 +648,7 @@ def judge(book: Apps | None, tool_name: str, args: object, *, agent: str, conver
         if problem is not None:
             return refused(ADDRESS_NOW.format(app=app.name, problem=problem))
     action = app.actions.get(tool.original) if tool.original is not None else None
-    if action is None or not action.on or action.read_only is not tool.marked:
+    if held_off(action, tool.marked):
         return refused(SWITCHED_OFF.format(app=app.name))
     reading = action.reads and reads(tool)
     spending = spends(tool)
