@@ -39,7 +39,12 @@ Mail itself (brief 186). The "Apps" chip and `@` (11a). Found on this computer (
 
 ## Approach
 
-(The worker writes this.)
+- **Files.** Add-on: `dashboard/apps_api.py` (three new doors), `tests/test_apps_api.py`, `VERSION`. Plugin: `apps/client.ts` (+test), `screens/ConnectedApps.tsx`, `screens/AppDialog.tsx`, `screens/AddAppDialog.tsx` (+tests), `i18n/en/apps.ts`, one line each in `plugin.tsx`, `shell/Bar.tsx`, `shell/Sidebar.tsx`, `screens/Settings.tsx`.
+- **Owners.** What an action does (reads, spends, may lose "asks"), the address, the entry name: `apps.py`, asked through the doors. Hidden characters in outside text: `plugin_door.visible`, applied in the doors. Engine settings and sign-in: the engine's `/api/mcp/*` and `/api/config`, called by `apps/client.ts` only. The screens hold no rule.
+- **New doors** (same `_from_the_app` and JSON-only checks as the Vault's): `GET /apps/catalog` (the engine's catalogue, https entries only, text through `visible`); `POST /apps/{entry}/offered` (the tools the app offers now in one Agent's settings, with the read-only mark, `reads`, `spends`, through `visible`); `GET /apps` gains per-Agent `signed_in` and per-action `spends`. Each gets refusal tests (below Medium, text/plain cross-site, unknown fields).
+- **Slices, each test first.** 1 doors; 2 client (list, add = apps door then engine's add + `trust: untrusted` per Agent, rolled back on failure; sign-in = https only, host shown first; remove = engine's then apps door); 3 page (rows, levels, catalogue, the two fixed cards); 4 add by address; 5 dialog (levels, switch, who, actions with "asks", what was done, remove); 6 wiring.
+- **Risks.** The engine's add route takes no `trust`: written after by `/api/config`'s merge; in the gap `apps.py` already refuses every action (none saved). Sign-in is per Agent (tokens per data folder): one press signs in each Agent ticked, one after the other. Mail cannot connect yet: its row is drawn, its sign-in waits on 186.
+- **Check.** The brief's "Done when", run in order.
 
 ## Report
 
