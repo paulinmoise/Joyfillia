@@ -49,6 +49,14 @@ INSTRUCTIONS = frozenset({"agents.md", "agents.override.md", "claude.md", "herme
                           ".cursorrules"})
 """File names the engine reads as an Agent's instructions, in any folder and any case (`agent/prompt_builder.py`:
 the AGENTS.md chain, CLAUDE.md, HERMES.md, SOUL.md, .cursorrules); `.cursor/rules/*.mdc` is matched by place."""
+TRUST_TAKEN = (
+    'Skills in the folder of the Workspace "{workspace}" will no longer be used by {agent}: the folder had been '
+    "trusted outside the Library, so Joyfillia took it off."
+)
+TRUST_TAKEN_UNREAD = (
+    "A folder trusted for {agent}'s skills outside the Library could not be read, so Joyfillia took it off."
+)
+"""What the Owner reads in the Inbox for each trust entry taken off (review 202; the ledger)."""
 DESIGN_PACK = "design-pack"
 SHELF = "library"
 """The shelf's folder, inside the add-on's data folder (`installed_shelf`)."""
@@ -619,7 +627,20 @@ class Library:
                 log.warning("Library: %s was on %s's trusted skills folders, put there by something other than the "
                             "Library; taken off", f'a folder of the Workspace "{name}"' if name else "an entry that "
                             "is not a whole path", agent)
+                self._tell_owner(agent, name)
         return report
+
+    def _tell_owner(self, agent: str, name: str | None) -> None:
+        """Once for each entry taken off, in the Inbox (the ledger, review 202): an entry comes off once, so it is
+        told once. A note that cannot be written is logged; the entry stays off."""
+        from .inbox import Inbox
+
+        line = (TRUST_TAKEN.format(workspace=name, agent=agent) if name
+                else TRUST_TAKEN_UNREAD.format(agent=agent))
+        try:
+            Inbox(self._store).add_note("skills", line, agent=agent)
+        except Exception as error:
+            log.warning("Library: the Owner could not be told in the Inbox: %s", type(error).__name__)
 
     def _workspace_places(self) -> list[tuple[str, str]]:
         """(name, where its folder really is) of every Workspace with a folder."""

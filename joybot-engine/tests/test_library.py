@@ -356,6 +356,24 @@ def test_a_workspace_folder_the_library_did_not_trust_is_taken_off_and_named(lib
     assert str(workspace_folder) not in caplog.text  # named, never its path (review 191's note 11)
 
 
+def test_the_owner_is_told_once_in_the_inbox_for_each_workspace_folder_taken_off(lib, store, home, workspace_folder):
+    """Review 202 and the ledger: a trust entry for a Workspace folder the Library does not want is taken off at
+    start-up, and the Owner is told once for each entry, in the Inbox, by the Workspace's name, never a path."""
+    inbox = part("inbox")
+    _trusts_by_hand(home, "teta", str(workspace_folder))
+    _trusts_by_hand(home, "frank", str(workspace_folder))
+
+    lib.trust(home)
+    lib.trust(home)
+
+    notes = [item for item in inbox.Inbox(store).look(today_from="2000-01-01T00:00:00Z").for_your_info.items
+             if item.kind == "note"]
+    assert len(notes) == 2
+    for note in notes:
+        assert 'the Workspace "Bakery"' in note.line and str(workspace_folder) not in note.line
+    assert sorted(note.agent for note in notes) == ["frank", "teta"]
+
+
 def test_a_folder_inside_a_workspace_or_another_spelling_of_it_is_taken_off(lib, home, workspace_folder, tmp_path):
     (workspace_folder / "site" / ".git").mkdir(parents=True)
     link = tmp_path / "bakery-link"

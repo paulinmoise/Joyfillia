@@ -334,6 +334,7 @@ def refusal_text(name: str, folder: str, path: str) -> str:
 
 
 SKILLS_HEADLINE = "An Agent wants to change the skills of this folder"
+ELSEWHERE_HEADLINE = "An Agent wants to change a Workspace's folder from outside it"
 """The first line of the card for a change in a folder's skills."""
 SYSTEM_SETTINGS = "git's settings for every user of this PC"
 # Whose git settings a change to the history reaches, as the Owner is told.
@@ -353,7 +354,7 @@ class Outside:
     reach: bool = False    # work held to its copy: `path` is a command that can reach past the copy, or why it is held
     notes: bool = False    # `path` is in the notes folder: refused, never asked (stage 4, phase 2)
     skills: bool = False   # `path` is in the folder's skills: the Owner is asked, as for the history
-    elsewhere: bool = False  # for `skills`: the work runs outside that Workspace (brief 196, `own_places`)
+    elsewhere: bool = False  # the work runs outside that Workspace: a Member's change there (brief 196, `own_places`)
     why: str = ""          # brief 173: "shared" (a file with a second name), "too large" (a tree not checked in
                            # time for links), "slow" (the reading of the call not done in time); "" outside
 
@@ -361,6 +362,8 @@ class Outside:
         """The first thing the Owner reads on the card: what this is. '' for a change outside the folder."""
         if self.skills:
             return SKILLS_HEADLINE
+        if self.elsewhere:
+            return ELSEWHERE_HEADLINE
         if self.why in _WHY:
             return _WHY[self.why][0]
         return f"An Agent wants to change {_WHAT[self.whose]}" if self.history else ""
@@ -374,9 +377,15 @@ class Outside:
             )
         if self.skills and self.elsewhere:
             return (
-                f'JoyBot: {self.path} is in the skills of the Workspace "{self.workspace}", whose folder is '
-                f"{self.folder}. Agents read them as instructions, so they are not changed without the Owner. Tell "
-                "the Owner what you wanted to change there and why; do not try another way to change it."
+                f'JoyBot: the Agents of the Workspace "{self.workspace}", whose folder is {self.folder}, read '
+                f"{self.path} as instructions, so it is not changed without the Owner. Tell the Owner what you wanted "
+                "to change there and why; do not try another way to change it."
+            )
+        if self.elsewhere:
+            return (
+                f'JoyBot: {self.path} is in the folder of the Workspace "{self.workspace}", or holds it, and this work '
+                "does not run in that Workspace, so it is not changed without the Owner. Tell the Owner what you "
+                "wanted to change there and why; do not try another way to change it."
             )
         if self.skills:
             return (
@@ -414,8 +423,13 @@ class Outside:
         """For the Owner, on the card that asks, under the headline."""
         if self.skills and self.elsewhere:
             return (
-                f'{self.path}\nThat is in the skills of the Workspace "{self.workspace}", whose folder is '
-                f"{self.folder}. The work does not run in that Workspace. A skill there is read by Agents as instructions."
+                f'{self.path}\nThe Agents of the Workspace "{self.workspace}", whose folder is {self.folder}, read it '
+                "as instructions. The work does not run in that Workspace."
+            )
+        if self.elsewhere:
+            return (
+                f'{self.path}\nThat is in the folder of the Workspace "{self.workspace}", {self.folder}, or holds it. '
+                "The work does not run in that Workspace."
             )
         if self.skills:
             return (

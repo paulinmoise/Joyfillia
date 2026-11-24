@@ -48,18 +48,33 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from . import folder as folder_rules
+from . import library as library_rules
 from . import low as low_rules
 from . import system
 from . import vault as vault_rules
 from .attach import ADDON_NAME
 
 SECRET, OWN, RUN, ABOVE = "secret", "own", "run", "above"
-NOTES, THEIRS, ASK = "notes", "theirs", "ask"
-"""A Workspace's notes, for its Member; its notes or skills, for any other Agent; its skills, for its Member."""
-_RANK = {SECRET: 7, THEIRS: 6, NOTES: 5, OWN: 4, RUN: 3, ABOVE: 2, ASK: 1}
-READ_ONLY = (OWN, NOTES, THEIRS, ASK)
+NOTES, THEIRS, ASK, INSIDE = "notes", "theirs", "ask", "inside"
+"""In a Workspace judged here: its notes, for its Member; anything of it, for any other Agent; its skills or a file
+its Agents read as instructions, for its Member; anything else in it, for its Member."""
+SELF, SELF_THEIRS, OVER, OVER_THEIRS = "self", "self-theirs", "over", "over-theirs"
+"""A Workspace's folder itself, or a folder above it: for its Member, for any other Agent (send back 1 of review 202:
+the folder is the place, not only the names in it)."""
+_RANK = {SECRET: 12, THEIRS: 11, SELF_THEIRS: 10, OVER_THEIRS: 9, NOTES: 8, OWN: 7, RUN: 6, ABOVE: 5, SELF: 4,
+         OVER: 3, ASK: 2, INSIDE: 1}
+READ_ONLY = (OWN, NOTES, THEIRS, ASK, INSIDE, SELF, SELF_THEIRS)
 """Kinds a reader may read and nothing else may name."""
-WORKSPACE_KINDS = (NOTES, THEIRS, ASK)
+HOLDING = (SELF, SELF_THEIRS, OVER, OVER_THEIRS)
+"""A Workspace's folder or a folder above it: a program that deletes, moves or renames it takes the whole Workspace."""
+WORKSPACE_KINDS = (NOTES, THEIRS, ASK, INSIDE, *HOLDING)
+_ASKED = (ASK, INSIDE, SELF, OVER)
+"""The kinds of a Member standing outside its Workspace: the Owner is asked."""
+REMOVERS = frozenset({
+    "rm", "rmdir", "rd", "del", "erase", "remove-item", "ri", "mv", "move", "move-item", "mi", "ren", "rename",
+    "rename-item", "rni", "unlink", "shred", "srm", "wipe", "trash", "gio",
+})
+"""Programs that delete, move or rename what they are pointed at."""
 
 KEY_FILES = (".env", "auth.json", "auth.lock")
 SETTINGS = "config.yaml"
@@ -115,9 +130,18 @@ NOT_CHECKED = (
 
 
 THEIRS_REFUSED = (
-    'JoyBot: {path} is in the notes or the skills of the Workspace "{workspace}", and this Agent is not a Member of '
-    "it, so it does not change them. Nothing was done. Tell the Owner what you wanted to change there and why; do "
-    "not try another way."
+    'JoyBot: {path} is in the folder of the Workspace "{workspace}", or holds it, and this Agent is not a Member of '
+    "it, so it does not change anything there. Nothing was done. Tell the Owner what you wanted to change there and "
+    "why; do not try another way."
+)
+WHOLE_REFUSED = (
+    'JoyBot: that would delete, move or rename the folder of the Workspace "{workspace}", or a folder that holds it. '
+    "Only the Owner does that, in Joyfillia. Nothing was done. Do not try another way."
+)
+UNPACK_REFUSED = (
+    'JoyBot: that command unpacks files into the folder of the Workspace "{workspace}", or a folder that holds it, '
+    "and this Agent is not a Member of it, so it is not run. Nothing was done. Tell the Owner what you wanted to do; "
+    "do not try another way."
 )
 
 
@@ -189,9 +213,9 @@ class Space(NamedTuple):
 
 
 def spaces(workspaces: Iterable[tuple[str, str, Iterable[str]]], *, agent: str, base: str | None) -> list[Space]:
-    """The Workspaces whose notes and skills this rule judges, from (name, folder, Members): every one but the
-    Workspace the work stands in (where `base` is), which stage 4's rule in `folder.outside` judges (a Session in a
-    Workspace is a Member's: the app makes its Agent one)."""
+    """The Workspaces this rule judges, from (name, folder, Members): every one but the Workspace the work stands in
+    (where `base` is) when the Agent is its Member, which stage 4's rule in `folder.outside` judges. Standing in a
+    Workspace (a `cd` moves the engine's folder) makes no Agent its Member (review 202, finding 2)."""
     listed = [(name, folder, agent in members) for name, folder, members in workspaces if folder]
     standing = None
     if base:
@@ -199,7 +223,23 @@ def spaces(workspaces: Iterable[tuple[str, str, Iterable[str]]], *, agent: str, 
                                                                       for name, folder, _ in listed])
         standing = found[0] if found else None
     return [Space(name, frozenset(_forms(folder)), member) for name, folder, member in listed
-            if name != standing]
+            if not (member and name == standing)]
+
+
+def _workspace_kind(form: str, folder: str, member: bool) -> str | None:
+    """What one spelling of a path is to one Workspace's folder (one of its spellings), for a Member or not."""
+    if folder_rules.inside(form, folder):
+        if folder_rules._same_place(form, folder):
+            return SELF if member else SELF_THEIRS
+        if folder_rules.in_notes(form, folder):
+            return NOTES if member else THEIRS
+        below = "/".join(folder_rules._plain_name(part) for part in folder_rules._below(form, folder))
+        if folder_rules.in_skills(form, folder) or library_rules.an_agent_follows(below):
+            return ASK if member else THEIRS
+        return INSIDE if member else THEIRS
+    if folder_rules.inside(folder, form):
+        return OVER if member else OVER_THEIRS
+    return None
 
 
 class Places:
@@ -220,6 +260,7 @@ class Places:
         self.home = {folder_rules._spelled(form) for form in _forms(str(home))} if home else set()
         self.spaces = list(workspaces)
         self.found: dict[str, tuple[str, str, str]] = {}
+        self.shown: set[str] = set()
         """For each Workspace kind met: (the Workspace's name, its folder, the path), the first one."""
         self.asked: folder_rules.Outside | None = None
 
@@ -242,23 +283,32 @@ class Places:
         return found
 
     def _in_a_workspace(self, form: str, path: str) -> str | None:
+        best: str | None = None
         for space in self.spaces:
             for folder in space.folders:
-                if folder_rules.in_notes(form, folder):
-                    kind = NOTES if space.member else THEIRS
-                elif folder_rules.in_skills(form, folder):
-                    kind = ASK if space.member else THEIRS
-                else:
+                kind = _workspace_kind(form, folder, space.member)
+                if kind is None:
                     continue
                 self.found.setdefault(kind, (space.name, min(space.folders, key=len), path))
-                return kind
-        return None
+                if best is None or _RANK[kind] > _RANK[best]:
+                    best = kind
+        return best
 
     def in_a_workspace(self, folder: str | None) -> bool:
-        """Whether work running in `folder` is inside one of the Workspaces judged here: every word is read there,
-        since a bare `brain` or `.agents` names their notes or skills."""
-        return folder is not None and any(folder_rules.inside(form, one) for form in _forms(folder)
-                                          for space in self.spaces for one in space.folders)
+        """Whether work running in `folder` is inside one of the Workspaces judged here, or above one: every word is
+        read there, since a bare `brain`, `.agents` or the Workspace's name names a place."""
+        return folder is not None and any(folder_rules.inside(form, one) or folder_rules.inside(one, form)
+                                          for form in _forms(folder) for space in self.spaces for one in space.folders)
+
+    def whole(self, kind: str) -> str:
+        """The refusal of deleting, moving or renaming a Workspace's folder or a folder above it: for everyone."""
+        return WHOLE_REFUSED.format(workspace=self.found[kind][0])
+
+    def unpacked(self, kind: str) -> str | None:
+        """An archive unpacked where the work runs, there being a Workspace's place (review 202, finding 8)."""
+        if kind in (THEIRS, SELF_THEIRS, OVER_THEIRS):
+            return UNPACK_REFUSED.format(workspace=self.found[kind][0])
+        return self.said(kind)
 
     def said(self, kind: str) -> str | None:
         """The refusal for a kind of place; for `ASK`, None, the card kept in `asked` (a refusal of another word
@@ -266,9 +316,10 @@ class Places:
         if kind not in WORKSPACE_KINDS:
             return refusal_text(kind)
         name, folder, path = self.found[kind]
-        if kind == ASK:
-            if self.asked is None:
-                self.asked = folder_rules.Outside(workspace=name, folder=folder, path=path, skills=True, elsewhere=True)
+        if kind in _ASKED:
+            if self.asked is None or (kind == ASK and not self.asked.skills):
+                self.asked = folder_rules.Outside(workspace=name, folder=folder, path=path, skills=kind == ASK,
+                                                  elsewhere=True)
             return None
         if kind == NOTES:
             return folder_rules.Outside(workspace=name, folder=folder, path=path, notes=True).refusal()
@@ -445,7 +496,7 @@ def _verdict(tool_name: object, args: object, *, base: str | None, resolve: Call
         return _file_refusal(paths, base, resolve, places, allowed=())
     if tool_name in READING_TOOLS:
         paths = [value for key, value in (args.items() if isinstance(args, dict) else []) if key in ("path", "file", "file_path") and isinstance(value, str)]
-        found = _file_refusal(paths, base, resolve, places, allowed=(*READ_ONLY, RUN, ABOVE))
+        found = _file_refusal(paths, base, resolve, places, allowed=(*READ_ONLY, RUN, ABOVE, OVER, OVER_THEIRS))
         if found:
             return found
         if tool_name in WALKERS:
@@ -468,8 +519,9 @@ def _verdict(tool_name: object, args: object, *, base: str | None, resolve: Call
                 if said:
                     return said
         elif len(text) <= vault_rules._LONGEST_PATH and "\n" not in text and vault_rules._path_like(text):
-            # A path in the words of another tool (a Memory, a message) writes no Workspace's notes or skills.
-            found = _file_refusal([text], base, resolve, places, allowed=(ABOVE, *WORKSPACE_KINDS))
+            # A whole argument that is a path is judged as a place written (`text_to_speech(output_path=…)`, any tool's,
+            # a plugin's or a server's: review 202, finding 4); a path inside a longer text is no path here.
+            found = _file_refusal([text], base, resolve, places, allowed=(ABOVE, OVER, OVER_THEIRS))
             if found:
                 return found
     return None
@@ -522,6 +574,7 @@ def _word_kind(word: str, cwd: str | None, places: Places, *, near: bool) -> str
     return best
 
 
+_GLUED = re.compile(r"^-[A-Za-z]([\\/~.].*|[A-Za-z]:.*)$")
 _QUOTED = re.compile(r"'([^'\n]+)'" + r'|"([^"\n]+)"')
 
 
@@ -535,6 +588,9 @@ def _pieces(word: str) -> list[str]:
     """A word, and the paths inside it when it is more than a path (`open(r'C:/x','w')`, `--db=x`), a quoted one
     with a space in it whole."""
     inner = [piece for piece in [*vault_rules._PATH_WORDS.findall(word), *_quoted(word)] if piece != word]
+    glued = _GLUED.match(word)  # `-oC:/x`, `-o/x`: a program's option with its folder joined to it (`7z x -o"W"`)
+    if glued:
+        inner.append(glued.group(1))
     return [word, *dict.fromkeys(inner)]
 
 
@@ -560,6 +616,9 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
         cwd = _whole(workdir.strip(), base)
         if isinstance(cwd, _Unknown):
             cwd = None
+    waiting: str | None = None
+    """A refusal for a Workspace's place, kept while the rest is read: deleting or moving the whole Workspace said
+    further on (inside `powershell -Command "…"`, after `cmd /c`) is told in its own words."""
     for command in folder_rules._commands(text):
         words = command.words
         for place in command.named:  # a GIT_DIR or GIT_CONFIG… given with it
@@ -578,23 +637,30 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
             continue
         here = places.kind(cwd) if cwd is not None else None
         near = here is not None or places.in_a_workspace(cwd)
-        if near and folder_rules._unpacks_here(program, words):
-            said = places.said(here)
-            if said:
-                return said
+        if here is not None and folder_rules._unpacks_here(program, words):
+            if here in WORKSPACE_KINDS:
+                waiting = waiting or places.unpacked(here)
+            elif places.said(here):
+                return places.said(here)
+        removes = any(folder_rules._program(one) in REMOVERS for one in words)  # `cmd /c ren "W"` split again
         for word, arrow in [(words[0], False), *folder_rules._pointed(words)]:
             kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
             if kind is None:
                 continue
             if kind == "unknown":
                 return NOT_CHECKED
+            if kind in HOLDING and removes and word is not words[0]:
+                return places.whole(kind)
             changes = (kind == SECRET
                        or (kind in READ_ONLY and (arrow or program not in COMMAND_READERS))
-                       or (kind in (RUN, ABOVE) and (arrow or program in CHANGERS) and word is not words[0]))
+                       or (kind in (RUN, ABOVE, OVER, OVER_THEIRS) and (arrow or program in CHANGERS)
+                           and word is not words[0]))
             said = places.said(kind) if changes else None
-            if said:
+            if said and kind in WORKSPACE_KINDS:
+                waiting = waiting or said
+            elif said:
                 return said
-    return None
+    return waiting
 
 
 def judge(kwargs: dict[str, Any], *, data_folder: str | Path, home: str | Path | None,

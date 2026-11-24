@@ -54,7 +54,7 @@ def at_work(root, menya, monkeypatch):
     home.mkdir(parents=True)
     monkeypatch.setattr(guard, "_home", lambda: home)
     store = BrainStore(root / "joybot")
-    store.create_workspace("MenyaAI", folder=str(menya))
+    store.set_members(store.create_workspace("MenyaAI", folder=str(menya)).id, ["shema"])  # review 202: standing in a Workspace makes no Agent its Member
     store.close()
     monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(menya))
     monkeypatch.setattr(guard.folder_rules, "hermes_resolve", lambda task_id: whole(str(menya)))
@@ -804,7 +804,7 @@ def kigali(root, tmp_path):
     other = tmp_path / "Kigali"
     other.mkdir()
     store = BrainStore(root / "joybot")
-    store.create_workspace("Kigali", folder=str(other))
+    store.set_members(store.create_workspace("Kigali", folder=str(other)).id, ["shema"])  # review 202: standing in a Workspace makes no Agent its Member
     store.close()
     return other
 

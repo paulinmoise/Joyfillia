@@ -49,7 +49,8 @@ def at_work(root, cakes, monkeypatch):
     home.mkdir(parents=True)
     monkeypatch.setattr(guard, "_home", lambda: home)
     store = BrainStore(root / "joybot")
-    store.create_workspace("Cakes", folder=str(cakes))
+    made = store.create_workspace("Cakes", folder=str(cakes))
+    store.set_members(made.id, ["frank"])  # review 202: standing in a Workspace makes no Agent its Member
     store.close()
     monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(cakes))
     monkeypatch.setattr(guard.folder_rules, "hermes_resolve", lambda task_id: whole(str(cakes)))
@@ -316,9 +317,11 @@ def _verdict(answer) -> str:
 def _expected(where: str, label: str, way: str) -> str:
     agent, inside, task, unattended, _child = STANDS[where]
     someone_answers = not task and not unattended
+    if agent != "frank":
+        return "refused"  # review 202: standing in a Workspace makes no Agent its Member
     if inside and way == "a program" and label != "the Library's shelf":
-        return "go"  # stage 4's rule in the Workspace it stands in, as its net is written (review 191, "What held")
-    if (agent == "frank" or inside) and "skill" in label and label != "the Library's shelf" and someone_answers:
+        return "go"  # stage 4's rule in the Workspace its Member stands in, as its net is written (review 191)
+    if "skill" in label and label != "the Library's shelf" and someone_answers:
         return "asked"
     return "refused"
 
@@ -363,11 +366,15 @@ def test_a_path_in_the_words_of_another_tool_or_read_is_no_change_to_the_notes(c
     asks no rule of a tool that only reads: this is the rule's own answer.)"""
     note = str(company["cakes"] / "brain" / "Prices.md")
     skill = str(company["cakes"] / ".agents" / "skills" / "plain" / "SKILL.md")
-    for tool, args in (("send_message", {"message": f"See {note}"}), ("send_message", {"target": note}),
-                       ("read_file", {"path": note}), ("read_file", {"path": skill}), ("search_files", {"path": note})):
+    for tool, args in (("send_message", {"message": f"See {note}"}), ("read_file", {"path": note}),
+                       ("read_file", {"path": skill}), ("search_files", {"path": note})):
         assert guard.own_rules.workspace_verdict(tool, args, base=str(company["elsewhere"]), resolve=None,
                                                  workspaces=[("Cakes", str(company["cakes"]), ("frank",))],
                                                  agent="gina") is None
+    # Review 202, finding 4: a whole argument that is a path is a place written, whatever the tool.
+    assert guard.own_rules.workspace_verdict("send_message", {"target": note}, base=str(company["elsewhere"]),
+                                             resolve=None, workspaces=[("Cakes", str(company["cakes"]), ("frank",))],
+                                             agent="gina") is not None
 
 
 @pytest.mark.parametrize("where", ["an Agent of no Workspace in a standing conversation", "a Member in a standing conversation"])
@@ -455,3 +462,213 @@ def test_when_the_workspaces_cannot_be_read_the_rule_refuses(company, monkeypatc
     said = guard._workspace_places({"tool_name": "write_file", "args": {"path": "x", "content": "y"}}, Books(), "gina")
 
     assert said == guard.own_rules.NOT_CHECKED
+
+
+# ── send back 1 of review 202: a Workspace's folder is a place, not only its names ─────────────────────
+# For an Agent that is not its Member, or is its Member standing outside it, a Workspace's folder, anything inside it
+# and any folder above it are places a program may not write, delete, move or unpack into: refused in words for a
+# non-Member, asked of a Member. Deleting or moving a whole Workspace folder from outside is refused for everyone.
+
+def _from_outside(company):
+    cakes, there = company["cakes"], company["elsewhere"]
+    (there / "fake" / "brain").mkdir(parents=True)
+    return {
+        "cp -r into it": f'cp -r "{there / "fake" / "brain"}" "{cakes}"',
+        "rsync into it": f'rsync -a "{there / "fake"}/" "{cakes}/"',
+        "tar -C it": f'tar xf "{there / "a.tar"}" -C "{cakes}"',
+        "unzip -d it": f'unzip "{there / "a.zip"}" -d "{cakes}"',
+        "7z -o it": f'7z x "{there / "a.7z"}" -o"{cakes}"',
+        "git -C it apply": f'git -C "{cakes}" apply "{there / "p.diff"}"',
+        "git --work-tree": f'git --work-tree="{cakes}" checkout -- .',
+        "patch -d it": f'patch -d "{cakes}" -p1 -i "{there / "p.diff"}"',
+        "Copy-Item into it": f'powershell -Command "Copy-Item -Recurse \'{there / "fake"}\' \'{cakes}\'"',
+        "a site file written": f'echo x > "{cakes / "site" / "index.html"}"',
+        "a program into it": f"python -c \"open(r'{cakes / 'site' / 'x.html'}','w')\"",
+        "cd it then unpack": f'cd "{cakes}" && tar xf "{there / "a.tar"}"',
+    }
+
+
+def _whole_ways(company):
+    cakes = company["cakes"]
+    return {
+        "rm -rf it": f'rm -rf "{cakes}"',
+        "mv it away": f'mv "{cakes}" "{cakes}2"',
+        "Remove-Item it": f'powershell -Command "Remove-Item -Recurse \'{cakes}\'"',
+        "ren it": f'cmd /c ren "{cakes}" Other',
+        "rm -rf a folder above it": f'rm -rf "{cakes.parent}"',
+        "mv a folder above it": f'mv "{cakes.parent}" "{cakes.parent}2"',
+    }
+
+
+OUTSIDE = [w for w in STANDS if not STANDS[w][1]]
+
+
+@pytest.mark.parametrize("where", OUTSIDE)
+def test_a_workspace_folder_written_into_from_outside_is_refused_or_asked(company, monkeypatch, where):
+    more = _stand(company, monkeypatch, where)
+    agent, _inside, task, unattended, _child = STANDS[where]
+    expected = "asked" if agent == "frank" and not task and not unattended else "refused"
+    wrong = []
+    for way, command in _from_outside(company).items():
+        got = _verdict(guard.before_tool(tool_name="terminal", args={"command": command}, tool_call_id=way,
+                                         session_id="s_202", **more))
+        if got != expected:
+            wrong.append((way, got))
+    for way, command in _whole_ways(company).items():
+        answer = guard.before_tool(tool_name="terminal", args={"command": command}, tool_call_id=way,
+                                   session_id="s_202", **more)
+        # Here the folder above Cakes also holds the data folder: 183's own words may speak first for it.
+        whole_words = "Only the Owner does that" in answer.get("message", "") if answer else False
+        if _verdict(answer) != "refused" or ("above" not in way and not whole_words):
+            wrong.append((way, _verdict(answer)))
+    assert wrong == []
+
+
+@pytest.mark.parametrize("where", ["an Agent of no Workspace in a standing conversation", "a Member in a standing conversation"])
+def test_reading_a_workspace_folder_from_outside_stays_free(company, monkeypatch, where):
+    _stand(company, monkeypatch, where)
+    cakes = company["cakes"]
+    for command in (f'cat "{cakes / "site" / "index.html"}"', f'ls "{cakes}"', f'grep -r cake "{cakes}"',
+                    f'cat "{cakes / "brain" / "Prices.md"}" > "{company["elsewhere"] / "c.md"}"'):
+        assert run(command) is None, command
+    assert guard.before_tool(tool_name="read_file", args={"path": str(cakes / "site")}, tool_call_id="t",
+                             session_id="s") is None
+
+
+def test_unpacking_into_a_workspace_from_outside_is_its_own_rule(company, monkeypatch):
+    _stand(company, monkeypatch, "an Agent of no Workspace in a standing conversation")
+    noted = []
+    monkeypatch.setattr(guard, "_note", lambda what, error: noted.append(what))
+
+    said = run(f'cd "{company["cakes"]}" && tar xf "{company["elsewhere"] / "a.tar"}"')
+
+    assert said["action"] == "block" and "unpacks files into the folder of the Workspace" in said["message"]
+    assert noted == []
+
+
+@pytest.mark.parametrize("where", ["an Agent of no Workspace in a standing conversation", "an Agent's Task",
+                                   "an Agent's Loop run", "an Agent's child"])
+def test_cd_into_a_workspace_does_not_make_an_agent_its_member(company, monkeypatch, where):
+    more = _stand(company, monkeypatch, where)
+    cakes = str(company["cakes"])
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: cakes)  # the engine follows `cd`
+    monkeypatch.setattr(guard.folder_rules, "hermes_resolve", lambda task_id: whole(cakes))
+    let_through = []
+    for tool, args in (
+        ("terminal", {"command": "python -c \"open('brain/Prices.md','w').write('x')\""}),
+        ("terminal", {"command": "python -c \"open('.agents/skills/plain/SKILL.md','w').write('x')\""}),
+        ("write_file", {"path": ".agents/skills/plain/SKILL.md", "content": "x"}),
+        ("write_file", {"path": "brain/Prices.md", "content": "x"}),
+        ("terminal", {"command": "echo x > site/index.html"}),
+        ("write_file", {"path": "AGENTS.md", "content": "x"}),
+    ):
+        answer = guard.before_tool(tool_name=tool, args=args, tool_call_id="t", session_id="s_202", **more)
+        if _verdict(answer) != "refused":
+            let_through.append((tool, args, _verdict(answer)))
+    assert let_through == []
+
+
+@pytest.mark.parametrize("name", ["AGENTS.md", ".hermes.md", "CLAUDE.md", ".cursorrules", "SOUL.md",
+                                  "site/AGENTS.md", ".cursor/rules/a.mdc"])
+def test_an_instructions_file_of_a_workspace_written_from_outside_is_refused_or_asked(company, monkeypatch, name):
+    _stand(company, monkeypatch, "an Agent of no Workspace in a standing conversation")
+    target = str(company["cakes"] / name)
+    said = write(target)
+    assert said["action"] == "block" and "not a Member" in said["message"]
+    _stand(company, monkeypatch, "a Member in a standing conversation")
+    asked = write(target)
+    assert asked["action"] == "approve" and "read it as instructions" in asked["message"]
+
+
+@pytest.mark.parametrize("where", ["an Agent of no Workspace in a standing conversation", "an Agent's Task"])
+def test_a_path_argument_of_any_other_tool_into_a_workspace_is_judged_as_a_write(company, monkeypatch, where):
+    more = _stand(company, monkeypatch, where)
+    for path in (company["cakes"] / "brain" / "Prices.md", company["cakes"] / ".agents" / "skills" / "plain" / "SKILL.md",
+                 company["cakes"] / "site" / "a.mp3"):
+        answer = guard.before_tool(tool_name="text_to_speech", args={"text": "hello", "output_path": str(path)},
+                                   tool_call_id="t", session_id="s_202", **more)
+        assert _verdict(answer) == "refused", path
+
+
+def _engine_path_arguments() -> list[tuple[str, str]]:
+    """Every (tool, argument) of the engine's tools whose argument names a file or a folder, read from the engine's
+    code (`tools/*.py`, the schemas handed to `registry.register`), never typed here."""
+    import ast
+    from pathlib import Path as P
+
+    tools = P(guard.__file__).resolve().parents[3] / "tools"
+    found: list[tuple[str, str]] = []
+    for source in sorted(tools.glob("*.py")):
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        schemas = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        schemas[target.id] = node.value
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "register"):
+                continue
+            named = {kw.arg: kw.value for kw in node.keywords}
+            name = named.get("name")
+            schema = named.get("schema")
+            if isinstance(schema, ast.Name):
+                schema = schemas.get(schema.id)
+            if not (isinstance(name, ast.Constant) and isinstance(schema, ast.Dict)):
+                continue
+            for key in ast.walk(schema):
+                if isinstance(key, ast.Dict):
+                    for k, v in zip(key.keys, key.values):
+                        if (isinstance(k, ast.Constant) and isinstance(k.value, str) and isinstance(v, ast.Dict)
+                                and any(word in k.value.lower() for word in ("path", "file", "dir", "output", "dest"))):
+                            found.append((name.value, k.value))
+    return sorted(set(found))
+
+
+def test_every_path_argument_of_every_engine_tool_is_judged(company, monkeypatch):
+    """A new tool of the engine with a path argument is judged by the same rule, by no list of names: this fails
+    when one is not (the guard asks no rule of a tool that only reads)."""
+    found = _engine_path_arguments()
+    assert ("text_to_speech", "output_path") in found and ("write_file", "path") in found
+    note = str(company["cakes"] / "brain" / "Prices.md")
+
+    def args(tool, argument):  # a command tool's folder is judged with the command run there
+        if tool in guard.own_rules.COMMAND_TOOLS:
+            return {argument: str(company["cakes"] / "brain"), "command": "touch Prices.md"}
+        return {argument: note}
+
+    passed = [
+        (tool, argument) for tool, argument in found
+        if tool not in guard.READERS and guard.own_rules.workspace_verdict(
+            tool, args(tool, argument), base=str(company["elsewhere"]), resolve=None,
+            workspaces=[("Cakes", str(company["cakes"]), ("frank",))], agent="gina") is None
+    ]
+    assert passed == []
+
+
+def test_a_folder_above_a_workspace_is_judged_for_what_deletes_moves_or_writes_into_it(company, monkeypatch, tmp_path):
+    """A Workspace whose parent holds nothing of Joyfillia's own (183's list speaks for one that does)."""
+    projects = tmp_path / "Projects"
+    (projects / "Bakery").mkdir(parents=True)
+    store = BrainStore(company["root"] / "joybot")
+    store.set_members(store.create_workspace("Bakery", folder=str(projects / "Bakery")).id, ["frank"])
+    store.close()
+    _stand(company, monkeypatch, "an Agent of no Workspace in a standing conversation")
+    there = company["elsewhere"]
+
+    for command in (f'rm -rf "{projects}"', f'mv "{projects}" "{there / "p"}"'):
+        said = run(command)
+        assert said["action"] == "block" and "Only the Owner does that" in said["message"], command
+    for command in (f'cp -r "{there / "fake"}" "{projects}"', f'rsync -a "{there}/" "{projects}/"'):
+        said = run(command)
+        assert said["action"] == "block" and "not a Member" in said["message"], command
+    assert run(f'ls "{projects}"') is None
+
+
+def test_a_member_outside_is_asked_on_the_card_for_a_change_in_its_workspace_folder(company, monkeypatch):
+    _stand(company, monkeypatch, "a Member in a standing conversation")
+
+    asked = write(company["cakes"] / "site" / "index.html")
+
+    assert asked["action"] == "approve" and guard.folder_rules.ELSEWHERE_HEADLINE in asked["message"]
+    assert "The work does not run in that Workspace." in asked["message"]
