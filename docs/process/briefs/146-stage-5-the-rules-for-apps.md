@@ -71,11 +71,54 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's owner module, files and check are kept. Where the plan is silent, or must be read one way:
+
+1. **The levels.** "Read only": reading calls only. "Read and write": reading and changing calls; a changing call that spends is refused. "Everything": spending too, always on the spending card. A reading call that spends (a declared price, or a pay word) asks on the spending card at every level. The plan names the three levels but not what parts the second from the third; this is the reading that keeps "paying always asks" and gives "Everything" a meaning.
+2. **Two calls into `apps.py`, one judgment.** `outside.classify` asks `apps.sends(tool, args)` for every `mcp__` and `connectors__` call: for an app Joyfillia added, the send card when the app's rules hold the call (switch on and "asks" kept, or nobody watching, or anything unreadable), else None; for any other connector, today's rule (every call not reading asks, the mail card as today). The guard's rule check `apps.check` refuses (`manage_connections`, `manage_catalog`, an Agent not allowed, a paused conversation, the level, an action off or not on the saved list, an address that now resolves privately, the store unreadable) and raises phase 3's spending card; it writes the record. Both read the same rules through one function. `apps.sends` reads the store and who watches through the guard's own `_books` and `_nobody_watching` (imported at call time), so it reads the same data folder and the same "nobody watching" as the guard, and the guard's fallback (`_tool_fallback`, which calls `classify` when `before_tool` failed) still holds a change in an app.
+3. **What a call is.** Its app: the engine's own record of which server registered the tool name (`tools.mcp_tool._mcp_tool_server_names`), else the prefix `mcp__joybot_<kind>_<n>__` (entry names never hold `__`). Its original name and read-only mark: the server's tools in the engine's registry (`_tool_read_only_hints`), the one original whose engine name (`mcp_prefixed_tool_name`) is the called name; none or two found: unknown, so it changes and is off. A declared price: the engine's cost policy for that tool.
+4. **The saved list.** The Owner's save (the door) carries each action's original name, the server's read-only mark as shown, on/off and "asks". A call whose original is not on the list, or whose mark differs from the saved one, is off ("starts off").
+5. **Entry names** are `joybot_<kind>_<id>`, the id from an `AUTOINCREMENT` column, so a removed app's name (and the engine's sign-in files kept under it) is never given to a new app.
+6. **The record** keeps app, tool, Agent, conversation, call id, time and the outcome the guard reached before the call (`allowed`, `asked`, `refused`); what the Owner answered is the request's, joined by call id. No argument value. The newest 10 000 rows per app are kept.
+7. **Doors** (`dashboard/apps_api.py`): list, add (the address checked here), save, remove, pause in a conversation, what was done. Behind the plugin router's `_from_the_app`.
+
+Not mine: the connector written into the engine's settings (10b), the result hook that calls `wrap` (phase 8), the known-issues line on redirects (the orchestrator). Also not closed: a name that resolves well at the guard's check and privately a moment later at the engine's connect (the same remainder as the redirect).
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Done.** Branch `room/146-the-rules-for-apps`, code at `2e5952bbec` (rules `d1015f2b24`, doors `9a6113f9ea`, merge of `origin/main` `73beae3b83`). Base `room/129-…` merged at its head `682dcb2645` (nothing new). Built as the plan says, with the Approach above. Owner module `apps.py`; guard one entry (`RULES`, after `actions.check`); `outside.py`'s connector branch asks `apps.sends`, and `_WRITING` is gone; store migration `apps` (after main's brief-131 step); `dashboard/apps_api.py` with one line in `plugin_api.py`; `VERSION` 90.
+**Today's problem:** solved for the add-on. Every connector call is judged by its app's rules. **The next change:** easier. Later phases use this interface and not the insides:
+- `apps.Apps(store)`: `add(kind, name, address=, agents=)` gives `App.entry` (`joybot_<kind>_<id>`, the name 10a/10b write into the engine), `save(entry, name/level/ask_changes/agents/actions)`, `remove`, `set_paused`/`paused_in` (11a), `calls` ("What was done").
+- `apps.checked_address(url)` for 10b and 11b. `apps.wrap(tool_name, result)` returns the framed text, or None for a non-connector tool (phase 8's one hook calls it). `apps.app_of`, `reads`, `spends`, `engine_tool`, `MAIL`, `LEVELS`.
+- Doors: `GET/POST /apps`, `PUT/DELETE /apps/{entry}`, `PUT /apps/{entry}/paused`, `GET /apps/{entry}/calls`. Each sits behind `_from_the_app`.
+**Check** (`pytest test_apps.py test_apps_guard.py test_apps_api.py test_guard.py test_outside.py`): `305 passed, 6 skipped in 4.80s`. Every line of the plan's check is a test. Each refusal was taken out of `apps.py` one at a time (28 changes: manage tools, store unread, removed app, Agent, pause, address at the call, off, re-marked, Read only, no spending, nobody watching, saved and current "reads", mark, verb, switch, spending card, spend words, price, private address, https, user part, app by registry, wrap escape, record, other connectors ask). Each one made a test fail; one change did nothing and is not counted. Two were missed at first (store unread; saved vs current "reads"), so tests were added for them.
+**Engine untouched:** `git diff --stat v0.23.1 -- agent gateway … ":(top,glob)*.py"` printed nothing. **Ruff:** `All checks passed!`
+**Whole add-on suite**, Linux: mine `15 failed, 6083 passed, 126 skipped`; base + `origin/main` without my work, same place: `18 failed, 5969 passed, 120 skipped`. All the failures are junction, long-path, link, git-push and team-merge tests. Four `test_team_api` names failed only in my run: `test_only_the_files_the_clash_named_are_kept_from_the_folder[…]` fails a different set of parameters each run (on base too), and `test_only_a_workers_own_copy_still_there_is_kept_into` failed 3 of 3 times on the base tree. None of these failures come from this work.
+**Not done:**
+- Windows only: `test_apps_api.py::test_a_caller_below_medium_gets_403_from_each_apps_door[list|add|save|remove|pause|calls]` (skipped here). The cross-platform test that every door has `_from_the_app` passes.
+- No TypeScript part in this phase.
+- The orchestrator still has to write the known-issues line on redirects.
+**Surprising / remainders:**
+- A name that resolves well at the guard's check can resolve privately a moment later, at the engine's connect. That is the same remainder as the redirect, and also for known issues.
+- `apps.sends` calls the guard's `_books`, `_agent` and `_nobody_watching` at call time. This keeps `classify` and the rule check on one data folder and one meaning of "nobody watching", and keeps the guard's fallback holding app changes.
+- The design's "posting in public always asks" cannot be told without trusting words. Here every change asks unless the Owner takes "asks" off that action.
+- "Read and write" vs "Everything": a reading of mine (Approach 1). Only "Everything" may spend.
+- A list saved before an app's tools change: a re-marked or new tool is off until the Owner saves again.
+- Skills `tdd`, `verification-before-completion` and `security-and-hardening` were not installed here. I followed them by hand: test first, and seen failing first.
+
+**Send back 1 (review 155), at `15941a8093`; merged base `682dcb2645` and `origin/main` `eae3d3c113`; VERSION 99.** Each of the eight has its own tests. Each was seen failing first (61 checks), and each fails again when its rule is taken out (18 changes, all caught).
+1. Reading is one-sided (`apps.reads_by_name`). A name reads only if it is plain ASCII, starts with a reading verb, and has no changing or spending word anywhere in it. Changing words are main's 14 `_WRITING` words plus 10 more, matched across any case and separator; short words count only as a whole part. For a connector Joyfillia did not add, its app must not mark it changing. A test runs the reviewer's 21 names (with and without a read-only mark, under `mcp__` and `connectors__`) and main's own cases: every name main stopped is still stopped.
+2. A pause holds for the call's conversation and for the engine's `conversation_id` (a helper reports its parent's). It also holds for every parent kept by `session_copies` at a helper's turns. A call with no conversation id, or whose parents cannot be read, is held while the app is paused anywhere.
+3. Spending: a word part that starts with pay, paid, buy, purchas, order, subscri, charg, donat, transfer, checkout, refund, tip, money or book. The longer stems also count anywhere inside the name. False alarms, which only cost a spending card: `get_payload`, `list_orders`, `get_bookmarks`, `list_subscribers`, `tips`, `chargers`. Since such a name does not read, it is refused at "Read only".
+4. When the engine cannot be asked who watches, nobody watches: changes are refused, reading runs.
+5. An address with a query, a user or a password is refused, and the refusal names the Vault. The address is kept as scheme, host, port and path only.
+6. Covered by 1. Any character outside `[A-Za-z0-9_.-]`, or a name that does not start with a letter, makes it changing.
+7. The Mail card names to, cc, bcc and attachments whatever the case of the keys. Every other key is named on the card ("Also given: …").
+8. NAT64, mapped, 6to4 and Teredo addresses are tested; taking out the inner check fails the NAT64 test.
+Check: `392 passed, 6 skipped in 5.18s`. Neighbouring suites: `628 passed`. Ruff: `All checks passed!` Engine check: empty. Whole suite: not run again; the change is confined to `apps.py`.
+**For known issues** (three lines to copy):
+- Redirects are not checked: the engine's connector transport follows them, so an app added by address can send a call, its body included, on to a plain service on this computer or the network. Review 155 did this with a 307.
+- An app's name can resolve privately after Joyfillia's check: the check before each call does not bind the connection the engine opens; only the certificate stands in the way.
+- Before "Add by address" ships in 10b: the transport's client is wrapped in memory (as brief 031 did for the engine's app), so that every hop's host and resolved address is checked with `apps._public`, redirects included.
 
 ## Verification
 

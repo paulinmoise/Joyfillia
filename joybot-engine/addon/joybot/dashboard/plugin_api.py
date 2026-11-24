@@ -2186,10 +2186,18 @@ router.include_router(_part("dashboard.inbox_api").make_router(
     names=lambda opened: {member.agent_id: member.name for member in _staff(opened).all()},
 ))
 
+# ── Stage 5, phase 6: the rules for Loops (dashboard/loops_api.py) ───────────
+
+router.include_router(_part("dashboard.loops_api").make_router(store=_store, refusals=_refusals))
+
 
 # ── Stage 5, phase 2, the Vault (dashboard/vault_api.py) ─────────────────────
 
 router.include_router(_part("dashboard.vault_api").make_router(store=_store, refusals=_refusals, from_the_app=_from_the_app))
+
+# ── Stage 5, phase 4, the rules for apps (dashboard/apps_api.py) ─────────────
+
+router.include_router(_part("dashboard.apps_api").make_router(store=_store, refusals=_refusals))
 
 
 # ── Stage 4, phase 9: saved prompts ──────────────────────────────────────────
