@@ -1063,6 +1063,7 @@ _NOT_SENTENCES = {
     "f\".{uuid.uuid4().hex}\"",  # a temporary folder's name
     "f\"{parts.hostname}{parts.path.rstrip('/').removesuffix('.git')}\"",  # a link's maker, kept as data
     "f\"store:{store_item}\"",  # a source key, checked by _STORE_ITEM
+    "f\"shared:{sender}\"",  # a source key; the sender has passed read_sender on the line above
     "f\"-copy-{n}\"",  # a copy's folder name
     "f\"{name} (copy)\"",  # a copy's name in its own plugin.json
     "f\"Workspace: {asked.workspace}\"",  # the Owner's Workspace name on the Owner's card

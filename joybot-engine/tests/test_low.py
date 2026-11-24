@@ -60,6 +60,10 @@ def plain_tmp() -> Path:
     base = Path(os.environ.get("TEMP") or tempfile.gettempdir()) / f"jf-low-test-{uuid.uuid4().hex[:8]}"
     base.mkdir()
     yield base
+    # A test may have stepped into the folder (`monkeypatch.chdir`), and whether that is undone before this
+    # runs depends on the order the fixtures were set up in: Windows will not remove a folder a program stands in.
+    if Path.cwd().is_relative_to(base):
+        os.chdir(base.parent)
     if WINDOWS:
         subprocess.run(["icacls", str(base), "/reset", "/T", "/C", "/Q"], check=False, capture_output=True)
     shutil.rmtree(base, onexc=lambda func, path, _exc: (os.chmod(path, 0o666), func(path)))

@@ -8,7 +8,7 @@
 // half read (`toPlugin` throws; `list` counts what it left out).
 import { call } from '../brain/api'
 
-import { type Look, parseLook } from './sheetApi'
+import { type Look, parseLook, wholeSender } from './sheetApi'
 
 export const CHOICES = ['allowed', 'asks_first', 'not_allowed'] as const
 export type Choice = (typeof CHOICES)[number]
@@ -68,7 +68,7 @@ export interface Plugin extends Manifest {
   actions: PluginAction[]
   /** "Joyfillia", "Made in <Workspace>", the host and owner of its link, or the maker the store names: kept by the shelf, never the plugin's claim. */
   maker: string
-  cameFrom: 'first_set' | 'link' | 'store' | 'workspace'
+  cameFrom: 'first_set' | 'link' | 'shared' | 'store' | 'sync' | 'workspace'
   /** The https address it came from; empty unless it came from a link. */
   link: string
   commit: string
@@ -142,13 +142,18 @@ export function toManifest(wire: unknown): Manifest {
   }
 }
 
-const CAME_FROM = ['first_set', 'link', 'store', 'workspace'] as const
+const CAME_FROM = ['first_set', 'link', 'store', 'workspace', 'sync', 'shared'] as const
 
 /** Reads one installed plugin of the add-on. Throws for anything that is not of its shape. */
 export function toPlugin(wire: unknown): Plugin {
   const manifest = toManifest(wire)
   const row = wire as Record<string, unknown>
   const cameFrom = (CAME_FROM as readonly unknown[]).includes(row.came_from) ? (row.came_from as Plugin['cameFrom']) : fail('came_from')
+
+  // A sharer's email is shown whole on the Plugins page and the tab, or the plugin is not read: never cut.
+  if (cameFrom === 'shared' && wholeSender(row.maker) === null) {
+    fail('maker')
+  }
 
   return {
     ...manifest,
@@ -214,6 +219,10 @@ function toLooked(wire: unknown): Looked {
   }
 
   const cameFrom = (CAME_FROM as readonly unknown[]).includes(wire.came_from) ? (wire.came_from as Plugin['cameFrom']) : fail('came_from')
+
+  if (cameFrom === 'shared' && wholeSender(wire.maker) === null) {
+    fail('maker')
+  }
 
   return {
     plugin: toManifest(wire.plugin),
