@@ -116,3 +116,17 @@ describe('WorkspaceDialog, names from the Vault', () => {
     expect(await screen.findByText('Nothing is in the Vault yet.')).toBeTruthy()
   })
 })
+
+describe('WorkspaceDialog, names from the Vault, while open', () => {
+  it('keeps the ticks made when the page draws the dialog again with the same Workspace', async () => {
+    const view = render(<WorkspaceDialog agents={[]} onClose={onClose} onSaved={onSaved} workspace={BAKERY} />)
+
+    await waitFor(() => tick('Till password'))
+    fireEvent.click(tick('Till password'))
+    view.rerender(<WorkspaceDialog agents={[]} onClose={onClose} onSaved={onSaved} workspace={{ ...BAKERY }} />)
+
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(tick('Till password').checked).toBe(true)
+    expect(vaultApi.list).toHaveBeenCalledTimes(1)
+  })
+})

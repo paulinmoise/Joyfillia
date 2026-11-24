@@ -49,6 +49,7 @@ export function WorkspaceDialog({
   // Stage 5, phase 9: the Vault's names an Agent working here may use. Left as they are unless read and changed.
   const [vaultNames, setVaultNames] = useState<'unreadable' | null | { name: string; was: boolean }[]>(null)
   const [ticked, setTicked] = useState<Set<string>>(new Set())
+  const workspaceId = workspace?.id
 
   useEffect(() => {
     let alive = true
@@ -60,7 +61,7 @@ export function WorkspaceDialog({
           return
         }
 
-        const names = entries.map(entry => ({ name: entry.name, was: workspace ? entry.workspaceIds.includes(workspace.id) : false }))
+        const names = entries.map(entry => ({ name: entry.name, was: workspaceId !== undefined && entry.workspaceIds.includes(workspaceId) }))
 
         setVaultNames(names)
         setTicked(new Set(names.filter(one => one.was).map(one => one.name)))
@@ -70,7 +71,7 @@ export function WorkspaceDialog({
     return () => {
       alive = false
     }
-  }, [workspace])
+  }, [workspaceId])
 
   const namesChanged = Array.isArray(vaultNames) && vaultNames.some(one => one.was !== ticked.has(one.name))
 
@@ -98,7 +99,7 @@ export function WorkspaceDialog({
         )
 
     const namesChosen = Array.isArray(vaultNames) ? vaultNames.filter(one => ticked.has(one.name)).map(one => one.name) : []
-    const work = namesChanged ? saved.then(done => vaultApi.choose(workspace?.id ?? done.id, namesChosen)) : saved
+    const work = namesChanged ? saved.then(done => vaultApi.choose(workspaceId ?? done.id, namesChosen)) : saved
 
     setError(null)
     setLimit(null)
