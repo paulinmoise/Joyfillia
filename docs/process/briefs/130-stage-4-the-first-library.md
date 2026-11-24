@@ -71,7 +71,35 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Found already built on `main` (commit 63d6089af0, brief 046): all 18 items, `library.py` (phase 6), `test_library.py`. I rewrote no item. I added one test, `test_library_py_reads_every_item_the_plain_reader_reads` in `test_library_shelf.py`: `library.read_shelf` reads all 18, leaves none out, and each item equals the plain reader's.
+
+- Commit: see `git log` (test commit, then this brief).
+- `pytest test_library_shelf.py test_library.py`: `104 passed, 1 skipped`; with `test_library_guided.py`: 112 passed before my test.
+- Whole add-on suite: mine 19 failed, 4592 passed; `origin/main` in the same place 16 failed, 4594 passed. The failures are git, junction and Windows-path tests, and the sets differ between runs (flaky). None name the library. None are mine.
+- `git diff --stat v0.23.1 -- agent gateway ...` prints nothing.
+- Interface for later phases: `library.read_shelf(path) -> Shelf(items, left_out)`; `Item.as_dict()`, `Item.instruction` (guided, byte for byte), `Item.source(path)`.
+- Not done: nothing on Windows. The 1 skip is not mine. No TypeScript part in this phase.
+
+Items (kind, id: line):
+- skill check-before-done: opens and checks its work before saying it is finished
+- skill decision-log: writes down what was decided and why
+- skill plain-words: writes for a busy reader who does not know the field
+- starter-kit a-one-page-business-plan: one-page plan and a sheet of numbers
+- starter-kit a-shop-page: one-page shop with products, prices, order button
+- design-pack calm-and-plain: quiet colours, clear type for serious documents
+- design-pack warm-and-bright: friendly colours, rounded shapes for shops and events
+- guided plan-a-launch-week: few questions, then a seven-day plan in the folder
+- guided tidy-this-folder: proposes where things go, moves nothing until yes
+- guided turn-a-spreadsheet-into-a-dashboard: numbers from a spreadsheet into one readable page
+- prompt break-it-into-steps: cuts a big job into small ordered steps
+- prompt check-my-work: lists what is unclear, wrong or missing, changes nothing
+- prompt explain-it-simply: explains the last step in plain words
+- prompt find-whats-missing: lists what is not done and what was forgotten
+- prompt make-it-shorter: halves a text and says what went
+- prompt summarise-this-folder: folder state in ten lines or fewer
+- prompt what-should-i-do-next: the one next step, and what can wait
+- prompt write-the-reply: short reply in two versions
+
 
 ## Verification
 

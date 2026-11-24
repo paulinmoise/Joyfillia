@@ -666,6 +666,29 @@ _SCHEMA = (
         """,
         "CREATE INDEX IF NOT EXISTS plugin_waiting_by_plugin ON plugin_waiting (plugin_id, put_at)",
     ),
+    # Stage 7, phase 14a (brief 131): a plugin may come from the store (`plugin_shelf.CAME_FROM`). SQLite
+    # cannot change a CHECK, so the table is made again with the wider list and every row copied as it is.
+    (
+        """
+        CREATE TABLE plugins_from_anywhere (
+            id TEXT PRIMARY KEY,
+            version TEXT NOT NULL,
+            maker TEXT NOT NULL,
+            came_from TEXT NOT NULL CHECK (came_from IN ('first_set', 'workspace', 'link', 'store')),
+            source TEXT NOT NULL,
+            workspace_id INTEGER,
+            commit_id TEXT NOT NULL DEFAULT '',
+            manifest TEXT NOT NULL,
+            installed_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        "INSERT INTO plugins_from_anywhere (id, version, maker, came_from, source, workspace_id, commit_id, manifest,"
+        " installed_at, updated_at) SELECT id, version, maker, came_from, source, workspace_id, commit_id, manifest,"
+        " installed_at, updated_at FROM plugins",
+        "DROP TABLE plugins",
+        "ALTER TABLE plugins_from_anywhere RENAME TO plugins",
+    ),
     # Stage 5, phase 4 (brief 146): the rules for apps (apps.py). Each app Joyfillia added, under the entry
     # name it gave it (`joybot_<kind>_<id>`; the id is never given again); the Owner's saved list of its
     # actions with the read-only mark he saw; the Agents who may use it; the conversations where it is
