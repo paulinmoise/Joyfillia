@@ -64,3 +64,14 @@ def root(tmp_path: Path) -> Path:
 def source() -> Path:
     """The add-on's own folder in the repository."""
     return ADDON_DIR
+
+
+@pytest.fixture(autouse=True)
+def a_16_gb_computer(monkeypatch):
+    """Every test runs on a computer of 16 GB, so light mode (stage 7, phase 6b) is off by the memory
+    whatever computer runs the tests. A test that needs another size sets `light.memory_gb` itself.
+    Light mode's per-program memory of the switch and of the places held starts empty."""
+    light = part("light")
+    monkeypatch.setattr(light, "memory_gb", lambda: 16.0)
+    monkeypatch.setattr(light, "_SWITCH", [])
+    monkeypatch.setattr(light, "_HELD", {})
