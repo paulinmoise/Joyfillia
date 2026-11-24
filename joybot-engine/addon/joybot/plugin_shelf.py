@@ -690,6 +690,7 @@ def _remove_tree(path: Path) -> bool:
 
 
 NOT_MOVED_IN = "Joyfillia could not put the copy into the Workspace's folder. Nothing was copied. Try again in a moment."
+NOT_FINISHED = "Joyfillia could not put the copy into the Workspace's folder. The copy was not finished. Try again in a moment."
 LEADS_OUTSIDE = "The Workspace's plugins folder leads outside it; the copy is not made there."
 
 
@@ -707,8 +708,11 @@ def _move_in(made: Path, target: Path, meant: Path, home: Path) -> None:
             raise Refused(NOT_MOVED_IN) from None
         try:
             shutil.copytree(made, target)
-        except OSError:
+        except FileExistsError:
             raise Refused(NOT_MOVED_IN) from None  # something is at `target` that is not the copy: left alone
+        except OSError:
+            _take_out_half_made(target, meant)
+            raise Refused(NOT_FINISHED) from None
         moved = None
     if not _landed(target, meant, moved):
         _take_out(target, made, moved, home)
@@ -730,6 +734,21 @@ def _landed(target: Path, meant: Path, made: os.stat_result | None) -> bool:
     final = _folder_final_path(target) if system.is_windows() else real
     want = os.path.normcase(str(meant))
     return final is not None and os.path.normcase(final) == want and os.path.normcase(real) == want
+
+
+def _take_out_half_made(target: Path, meant: Path) -> None:
+    """A copy to another drive that failed half way: what was made at `target` is removed by that path, never through a
+    link (`system.remove_tree`), and only while its folder and it are no link and it is at the real place `meant`.
+    Otherwise it is left (known issues)."""
+    try:
+        if system.is_link(target):
+            system.remove_tree(target)  # the link itself, never what it leads to
+            return
+        if _is_link(target.parent) or os.path.normcase(os.path.realpath(target)) != os.path.normcase(str(meant)):
+            return
+        system.remove_tree(target)
+    except OSError:
+        return
 
 
 def _take_out(target: Path, made: Path, moved: os.stat_result | None, home: Path) -> None:

@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import shutil
 import signal
 import stat
 import subprocess
@@ -155,21 +156,80 @@ def is_link(path: Any) -> bool:
     return bool(getattr(about, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
 
 
+def _by_handles() -> bool:
+    """Whether this system removes a tree by directory handles that never follow a link (POSIX's `dir_fd`)."""
+    return bool(getattr(shutil.rmtree, "avoids_symlink_attacks", False))
+
+
 def remove_tree(path: Any) -> None:
-    """Remove a folder and what is in it, never following a link: a link or a junction, at the top or anywhere
-    inside, is unlinked, never walked into. Raises OSError when something cannot be removed."""
+    """Remove a folder and what is in it, never following a link: a link or a junction, at the root or anywhere inside,
+    is unlinked, never walked into. A missing path is nothing to remove. Raises OSError when something cannot be removed
+    or a folder changed while it was being removed.
+
+    Where the system offers it (`shutil.rmtree.avoids_symlink_attacks`, POSIX) a root that is no link is removed by
+    `shutil.rmtree`, which opens each folder by a handle that does not follow (`O_NOFOLLOW`, `dir_fd`) and removes each
+    entry relative to it: a link planted at any moment is unlinked, never entered. It walks with a stack, not recursion.
+
+    Elsewhere (Windows) the walk goes by paths, with a stack, and checks again as it goes: each folder is looked at
+    before it is listed and after, and must be the same folder (`st_dev`, `st_ino`), not a link or junction, both times;
+    each entry is looked at the moment before it is removed or entered, and a link or junction is unlinked, never
+    entered; a read-only file is made writable and removed. The window left: a folder swapped for a junction after its
+    second look and before an entry inside it is removed sends that one removal through the junction, to an entry of
+    the same name in the folder it leads to."""
     path = Path(path)
     if is_link(path):
-        try:
-            os.unlink(path)
-        except (IsADirectoryError, PermissionError):
-            os.rmdir(path)  # a junction
+        _unlink_link(path)
     elif path.is_dir():
-        for child in path.iterdir():
-            remove_tree(child)
-        path.rmdir()
+        if _by_handles():
+            shutil.rmtree(path)
+        else:
+            _remove_by_paths(path)
     elif os.path.lexists(path):
         path.unlink()
+
+
+def _unlink_link(path: Path) -> None:
+    try:
+        os.unlink(path)
+    except (IsADirectoryError, PermissionError):
+        os.rmdir(path)  # a junction
+
+
+def _same_folder(path: Path, seen: os.stat_result) -> None:
+    now = os.lstat(path)
+    if is_link(path) or not stat.S_ISDIR(now.st_mode) or (now.st_dev, now.st_ino) != (seen.st_dev, seen.st_ino):
+        raise OSError(f"{path} changed while it was being removed")
+
+
+def _remove_by_paths(root: Path) -> None:
+    stack = [(root, os.lstat(root))]
+    while stack:
+        folder, seen = stack[-1]
+        _same_folder(folder, seen)
+        with os.scandir(folder) as listing:
+            names = [entry.name for entry in listing]
+        _same_folder(folder, seen)
+        entered = False
+        for name in names:
+            entry = folder / name
+            about = os.lstat(entry)
+            if is_link(entry):
+                _unlink_link(entry)
+            elif stat.S_ISDIR(about.st_mode):
+                stack.append((entry, about))
+                entered = True
+                break
+            else:
+                try:
+                    os.unlink(entry)
+                except PermissionError:
+                    if not is_windows():
+                        raise
+                    os.chmod(entry, stat.S_IWRITE | stat.S_IREAD)  # a read-only file
+                    os.unlink(entry)
+        if not entered:
+            stack.pop()
+            os.rmdir(folder)
 
 
 # ── where a path really is ──────────────────────────────────────────────────

@@ -687,6 +687,46 @@ def test_a_copy_to_another_drive_swapped_for_a_junction_deletes_nothing_it_leads
     assert not os.path.lexists(workspace / "plugins" / "jam-jar-copy")
 
 
+def test_a_copy_to_another_drive_cut_off_half_way_is_taken_out_and_said_so(shelf, workspace, monkeypatch):
+    # Review 203, round 2: a copy that fails half way is not "nothing copied": it says the copy was not finished, and
+    # what was half made is taken out by its own path.
+    shelf.install(build(workspace), came_from="workspace")
+    base, real_copytree = workspace / "plugins", shelf_part.shutil.copytree
+    as_on_another_drive(monkeypatch, workspace)
+
+    def half(source, destination, *args, **kwargs):
+        if Path(destination).parent != base:
+            return real_copytree(source, destination, *args, **kwargs)
+        real_copytree(source, destination, ignore=lambda here, names: [n for n in names if n != "plugin.json"])
+        raise shelf_part.shutil.Error([(str(source), str(destination), "the drive was taken out")])
+
+    monkeypatch.setattr(shelf_part.shutil, "copytree", half)
+
+    with pytest.raises(Refused, match="The copy was not finished"):
+        shelf.copy("jam-jar", workspace)
+
+    assert not os.path.lexists(base / "jam-jar-copy")
+
+
+def test_a_copy_to_another_drive_onto_a_folder_put_there_leaves_that_folder_alone(shelf, workspace, monkeypatch):
+    shelf.install(build(workspace), came_from="workspace")
+    base, real_copytree = workspace / "plugins", shelf_part.shutil.copytree
+    as_on_another_drive(monkeypatch, workspace)
+
+    def first_put_there(source, destination, *args, **kwargs):
+        if Path(destination).parent == base:
+            Path(destination).mkdir(parents=True)
+            (Path(destination) / "theirs.txt").write_text("theirs", encoding="utf-8")
+        return real_copytree(source, destination, *args, **kwargs)
+
+    monkeypatch.setattr(shelf_part.shutil, "copytree", first_put_there)
+
+    with pytest.raises(Refused, match="Nothing was copied"):
+        shelf.copy("jam-jar", workspace)
+
+    assert (base / "jam-jar-copy" / "theirs.txt").read_text(encoding="utf-8") == "theirs"
+
+
 def test_a_copy_that_cannot_be_moved_in_is_refused_in_words(shelf, home, workspace, monkeypatch):
     # Review 203, nit (b): a failed move that is not another drive (a scanner holding the folder) is said in words.
     shelf.install(build(workspace), came_from="workspace")
