@@ -484,8 +484,10 @@ def read_email(home: Path) -> bool:
 
 # ── the folders an Agent trusts for skills (stage 4, phase 6) ──────────────────
 # `library.py` says which Workspace folders each Agent may trust; this writes them into the engine's
-# `skills.trusted_project_dirs`. Only entries written here are ever taken out again: they are kept in
-# `joybot.library_trusted`, so a folder the Owner trusted by hand is never touched.
+# `skills.trusted_project_dirs`. Entries written here are kept in `joybot.library_trusted` and taken out when no
+# longer wanted. Of the others, a folder the Owner trusted by hand is never touched, except a Workspace's folder or
+# a folder in one (`held`): that is the Library's to trust, for its Members, so one put there by anything else (the
+# engine's `skills trust`, a program) is taken out (brief 196, review 191's finding 9).
 
 _TRUST_SECTION = "joybot"
 _TRUST_KEY = "library_trusted"
@@ -495,14 +497,20 @@ _TRUST_KEY = "library_trusted"
 class TrustReport:
     changed: list[str] = field(default_factory=list)
     failed: list[dict[str, str]] = field(default_factory=list)
+    taken: dict[str, list[str]] = field(default_factory=dict)
+    """For each Agent, the entries taken out that the Library had not written (`held`)."""
 
 
 def _same_place(path: object) -> str:
     return os.path.normcase(os.path.normpath(path)) if isinstance(path, str) else repr(path)
 
 
-def library_trust(settings: dict, folders: Iterable[str]) -> bool:
-    """Make the folders the Library trusts for this Agent exactly `folders`. True when anything changed."""
+def library_trust(settings: dict, folders: Iterable[str], *, held: Callable[[str], bool] | None = None,
+                  taken: list[str] | None = None) -> bool:
+    """Make the folders the Library trusts for this Agent exactly `folders`. True when anything changed.
+
+    `held`: whether an entry is the Library's to trust (a Workspace's folder, or a folder in one, however it is
+    spelled): one that is not in `folders` is taken out even when the Library did not write it, and put in `taken`."""
     before = copy.deepcopy(settings)
     skills = _section(settings, "skills")
     listed = skills.get("trusted_project_dirs")
@@ -513,7 +521,11 @@ def library_trust(settings: dict, folders: Iterable[str]) -> bool:
     for folder in folders:
         wanted.setdefault(_same_place(folder), folder)
     already = {_same_place(p) for p in listed}
-    kept = [p for p in listed if _same_place(p) not in ours or _same_place(p) in wanted]
+    foreign = [p for p in listed if _same_place(p) not in ours and _same_place(p) not in wanted
+               and (not isinstance(p, str) or (held is not None and held(p)))] if held is not None else []
+    if taken is not None:
+        taken.extend(str(p) for p in foreign)
+    kept = [p for p in listed if (_same_place(p) not in ours or _same_place(p) in wanted) and p not in foreign]
     kept_places = {_same_place(p) for p in kept}
     kept += [folder for place, folder in wanted.items() if place not in kept_places]
     # Ours: what was ours and is still wanted, and what is written now. A folder the Owner listed first stays his.
@@ -535,12 +547,25 @@ def library_trust(settings: dict, folders: Iterable[str]) -> bool:
 def write_library_trust(root: Path, folders_by_agent: dict[str, list[str]]) -> TrustReport:
     """Write every Agent's Library trust list: `folders_by_agent[agent]`, nothing for an Agent not in it.
     One Agent failing is reported and does not stop the others."""
+    return _write_trust(root, folders_by_agent, held=None)
+
+
+def take_off_held(root: Path, folders_by_agent: dict[str, list[str]], held: Callable[[str], bool]) -> TrustReport:
+    """`write_library_trust`, and every entry `held` that is not in an Agent's `folders_by_agent` taken off its list
+    whoever wrote it (`library_trust`); `taken` says which."""
+    return _write_trust(root, folders_by_agent, held=held)
+
+
+def _write_trust(root: Path, folders_by_agent: dict[str, list[str]], *, held: Callable[[str], bool] | None) -> TrustReport:
     report = TrustReport()
     for agent, home in agent_homes(root).items():
         folders = folders_by_agent.get(agent, [])
+        taken: list[str] = []
         try:
-            if _edit_settings(home, lambda settings: library_trust(settings, folders)):
+            if _edit_settings(home, lambda settings: library_trust(settings, folders, held=held, taken=taken)):
                 report.changed.append(agent)
+                if taken:
+                    report.taken[agent] = list(dict.fromkeys(taken))
         except Exception as error:  # reported, so one bad folder cannot hide the rest
             report.failed.append({"agent": agent, "reason": type(error).__name__})
             # Fails closed: a list that could not be made right loses the Library's entries, if that

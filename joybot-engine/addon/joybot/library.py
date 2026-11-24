@@ -444,6 +444,25 @@ def _plain_folder(base: Path, parts: list[str], *, make: bool) -> Path | None:
     return here
 
 
+def _held_by(entry: object, places: list[tuple[str, str]]) -> str | None:
+    """The name of the Workspace whose folder a trust entry is, or is in, read as the engine reads it (`~` and
+    variables filled, links followed); "" for an entry that cannot be read that way (not a whole path, a NUL),
+    which the engine resolves from wherever it runs. None for an entry outside every Workspace."""
+    if not isinstance(entry, str) or not entry.strip() or "\x00" in entry:
+        return ""
+    filled = os.path.expanduser(os.path.expandvars(entry.strip()))
+    if not os.path.isabs(filled):
+        return ""
+    try:
+        real = os.path.realpath(filled)
+    except (OSError, ValueError):
+        return ""
+    for name, folder in places:
+        if folder_rule.inside(real, folder):
+            return name
+    return None
+
+
 def _write_new(base: Path, path: str, data: bytes) -> bool:
     """Write a file that is not there yet. False, and nothing written, when it is there or the way
     to it is not a plain folder inside `base`. A file that exists is never replaced."""
@@ -587,7 +606,26 @@ class Library:
         Checking and writing are one step under `_trust_lock`: two Agents starting at once cannot write
         back what the first checked before a skill changed."""
         with _trust_lock(Path(root)):
-            return attach.write_library_trust(Path(root), self.trust_by_agent())
+            wanted = self.trust_by_agent()
+            report = attach.write_library_trust(Path(root), wanted)
+            # Brief 196: a Workspace's folder put on a list by anything but the Library comes off.
+            places = self._workspace_places()
+            taken = attach.take_off_held(Path(root), wanted, lambda entry: _held_by(entry, places) is not None)
+        report.failed += [one for one in taken.failed if one not in report.failed]
+        report.changed += [agent for agent in taken.changed if agent not in report.changed]
+        report.taken = taken.taken
+        for agent, entries in taken.taken.items():
+            for entry in entries:  # named by the Workspace, never by its path (review 191, note 11)
+                name = _held_by(entry, places)
+                log.warning("Library: %s was on %s's trusted skills folders, put there by something other than the "
+                            "Library; taken off", f'a folder of the Workspace "{name}"' if name else "an entry that "
+                            "is not a whole path", agent)
+        return report
+
+    def _workspace_places(self) -> list[tuple[str, str]]:
+        """(name, where its folder really is) of every Workspace with a folder."""
+        return [(workspace.name, os.path.realpath(workspace.folder)) for workspace in self._store.workspaces()
+                if workspace.folder]
 
     # ── adding ──
 

@@ -338,6 +338,49 @@ def test_a_folder_the_owner_trusted_by_hand_is_never_touched(lib, store, home, w
     assert trusted(home, "shema") == [own]
 
 
+def _trusts_by_hand(home: Path, agent: str, *folders: str) -> None:
+    """What the engine's `skills trust` writes, or a program that edits the settings: entries the Library did not."""
+    attach.edit_settings(home / "profiles" / agent,
+                         lambda s: s.update(skills={"trusted_project_dirs": list(folders)}) or True)
+
+
+@pytest.mark.parametrize("agent", ["frank", "teta"])  # a Member with no Library skill there; a Reader
+def test_a_workspace_folder_the_library_did_not_trust_is_taken_off_and_named(lib, home, workspace_folder, agent, caplog):
+    """Brief 196, review 191's finding 9: an Agent never widens what is trusted. A Workspace's folder is the
+    Library's to trust, for its Members, while its skills are the Library's (ruling 16)."""
+    _trusts_by_hand(home, agent, str(workspace_folder))
+    with caplog.at_level(logging.WARNING):
+        lib.trust(home)
+    assert trusted(home, agent) == []
+    assert 'the Workspace "Bakery"' in caplog.text and agent in caplog.text
+    assert str(workspace_folder) not in caplog.text  # named, never its path (review 191's note 11)
+
+
+def test_a_folder_inside_a_workspace_or_another_spelling_of_it_is_taken_off(lib, home, workspace_folder, tmp_path):
+    (workspace_folder / "site" / ".git").mkdir(parents=True)
+    link = tmp_path / "bakery-link"
+    os.symlink(workspace_folder, link)
+    _trusts_by_hand(home, "teta", str(workspace_folder / "site"), str(workspace_folder) + os.sep, str(link),
+                    str(workspace_folder / "site" / ".." / "site"))
+    lib.trust(home)
+    assert trusted(home, "teta") == []
+
+
+def test_a_workspace_folder_trusted_by_hand_is_taken_off_at_the_next_session_start(lib, home, workspace_folder):
+    _trusts_by_hand(home, "teta", str(workspace_folder))
+    start_session(home, "teta").shutdown()
+    assert trusted(home, "teta") == []
+
+
+def test_a_workspace_folder_the_library_trusts_stays_for_its_members_beside_the_owners_own(lib, home, workspace_folder, tmp_path):
+    own = str(tmp_path / "his-own-project")
+    _trusts_by_hand(home, "frank", own, str(workspace_folder))
+    lib.add(BAKERY, "plain")
+    lib.trust(home)
+    assert trusted(home, "frank") == [own, str(workspace_folder)]
+    assert trusted(home, "teta") == []
+
+
 def test_removing_a_skill_removes_its_folder_and_the_trust(lib, home, workspace_folder):
     lib.add(BAKERY, "plain")
     lib.trust(home)
