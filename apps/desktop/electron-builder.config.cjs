@@ -165,6 +165,9 @@ module.exports = {
     // Electron 44 no longer supports macOS 11 or 12.
     minimumSystemVersion: '13.0',
     // The packaged client reads this generated app-update.yml by default.
+    // JOYBOT: stage 8, phase 3. Joyfillia's Mac feed is the Mac folder of its own feed (`publicUrl` above:
+    // only a release has one, never the engine's bucket) and nothing else, as on Windows. The running Mac
+    // updater is handed that same address by main.ts and ignores the feed setting in a release (stage 7's rule).
     publish: channelRequest?.receiverCandidate
       ? [{ provider: 'generic', url: `${channelRequest.publicBase}/releases/darwin/stable/`, channel: 'stable' }]
       : channelRequest
@@ -219,6 +222,8 @@ module.exports = {
     icon: 'packaging/dmg-volume.icns',
     // JOYBOT: Joyfillia's own title.
     title: joyfilliaRelease ? joyfillia.identity.installerTitle : 'Hermes Agent Installer',
+    // JOYBOT: stage 8, phase 3. The volume icon above and the background below are still the engine's artwork
+    // (the files carry its name): Joyfillia's own are the Owner's to give (brief 168's report).
     // A prebuilt .tiff on purpose, not a PNG plus a @2x sibling: dmg-builder's
     // PNG path runs `tiffutil -cathidpicheck`, which on macOS 26 rewrites both
     // frames to 72 dpi and silently drops the 2x representation. A .tiff is
