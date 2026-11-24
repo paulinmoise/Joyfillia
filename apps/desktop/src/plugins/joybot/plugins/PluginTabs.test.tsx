@@ -11,7 +11,7 @@ vi.mock('../brain/api', async original => ({ ...(await original<Record<string, u
 vi.mock('./usePlugins', () => shelf)
 vi.mock('../hermes', () => hermes)
 
-import { closeAllPlugins, lookAtWaiting, openPlugin, OUT_OF_SIGHT, type Plugin, pluginsApi, pluginsOpen } from './api'
+import { closeAllPlugins, lookAtWaiting, openPlugin, OUT_OF_SIGHT, type Plugin, pluginsApi, pluginsOpen, stopOutOfSight } from './api'
 import { pluginHeading, PluginsTool, PluginTabs } from './PluginTabs'
 
 const plugin = (over: Partial<Plugin> = {}): Plugin => ({
@@ -304,6 +304,44 @@ describe('boxes out of sight', () => {
 
     expect(place.getAttribute('aria-hidden')).toBe('true')
     expect(place.hasAttribute('inert')).toBe(true)
+  })
+
+  it("tells the add-on at the Owner's Stop, and again when a call comes for the plugin his Stop holds (brief 166)", async () => {
+    vi.useFakeTimers()
+    waiting([{ plugin: 'notepad', workspace: 3, draft: false }])
+    render(<PluginsTool />)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * OUT_OF_SIGHT.lookEveryMs)
+    })
+    expect(webviews()).toHaveLength(1)
+
+    act(() => stopOutOfSight('notepad', 3))
+
+    const told = { method: 'POST', body: { stopped: [{ plugin: 'notepad', workspace: 3, draft: false }] } }
+
+    expect(brain.call).toHaveBeenCalledWith('/plugins/stopped', told)
+    brain.call.mockClear()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(OUT_OF_SIGHT.lookEveryMs)
+    })
+
+    expect(webviews()).toHaveLength(0)
+    expect(brain.call).toHaveBeenCalledWith('/plugins/stopped', told)
+  })
+
+  it('says nothing for a box closed at the 10-minute limit: that is not the Owner stopping it', async () => {
+    vi.useFakeTimers()
+    waiting([{ plugin: 'notepad', workspace: 3, draft: false }])
+    render(<PluginsTool />)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(OUT_OF_SIGHT.longestMs + 3 * OUT_OF_SIGHT.lookEveryMs)
+    })
+
+    expect(webviews()).toHaveLength(0)
+    expect(brain.call.mock.calls.filter(([path]) => path === '/plugins/stopped')).toEqual([])
   })
 
   it('closes a box out of sight 10 minutes after it opened, even while it is kept busy', async () => {

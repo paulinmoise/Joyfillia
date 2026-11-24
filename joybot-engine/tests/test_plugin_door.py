@@ -165,6 +165,136 @@ def test_a_draft_s_data_is_dropped_when_its_box_closes(door, workspaces):
     assert door.get(stamp("jam-jar", bakery), "a") == 2
 
 
+# ── a draft's box that closes while its check still waits (brief 166, fault 1) ──────────────────────
+# On the real app the draft's box was made twice in a row (the dev app draws each effect twice): the first guest closed
+# at once, the box said so, and the add-on dropped the check's calls while plugin_check still waited for them.
+
+
+def put_draft(door, store, home, workspace: int) -> int:
+    draft_manifest = shelf_part.Shelf(store, home).get("jam-jar").manifest
+    return door.put(stamp("jam-jar", workspace, draft=True), "add_jar", {"flavour": "plum"}, manifest=draft_manifest)
+
+
+def test_a_draft_box_that_closes_while_its_check_waits_gives_back_what_it_took(door, store, home, workspaces):
+    bakery, _ = workspaces
+    put = put_draft(door, store, home, bakery)
+    door.set(stamp("jam-jar", bakery, draft=True), "a", 1)
+    assert [call["call"] for call in door.take(stamp("jam-jar", bakery, draft=True))] == [put]  # the first box
+
+    assert door.draft_box_closed("jam-jar", bakery) is False  # the check is not over: its folder stays
+
+    assert [call["call"] for call in door.take(stamp("jam-jar", bakery, draft=True))] == [put]  # the next box
+    assert door.get(stamp("jam-jar", bakery, draft=True), "a") == 1  # the same check's data
+    door.answer(stamp("jam-jar", bakery, draft=True), put, output={"ok": True})
+    assert door.wait(put) == {"output": {"ok": True}}
+
+
+def test_a_box_made_again_that_took_the_call_before_the_old_one_closed_answers_it_once(door, store, home, workspaces):
+    """The other order: the new box takes the call, then the old box's "closed" arrives. The new box's answer still
+    counts, and the call is not taken a second time, so the action does not run twice."""
+    bakery, _ = workspaces
+    put = put_draft(door, store, home, bakery)
+    assert [call["call"] for call in door.take(stamp("jam-jar", bakery, draft=True))] == [put]  # the new box
+
+    assert door.draft_box_closed("jam-jar", bakery) is False  # the old box's word arrives late
+
+    door.answer(stamp("jam-jar", bakery, draft=True), put, output={"ok": True})
+    assert door.take(stamp("jam-jar", bakery, draft=True)) == []
+    assert door.wait(put) == {"output": {"ok": True}}
+
+
+def test_a_draft_box_closed_with_nothing_in_flight_drops_its_data(door, store, home, workspaces):
+    bakery, _ = workspaces
+    put = put_draft(door, store, home, bakery)
+    door.take(stamp("jam-jar", bakery, draft=True))
+    door.answer(stamp("jam-jar", bakery, draft=True), put, output={"ok": True})
+    door.set(stamp("jam-jar", bakery, draft=True), "a", 1)
+
+    assert door.draft_box_closed("jam-jar", bakery) is True
+    assert door.keys(stamp("jam-jar", bakery, draft=True)) == []
+    assert door.wait(put) == {"output": {"ok": True}}  # an answer already given still reaches the check
+
+
+def test_a_draft_stays_listed_while_its_box_holds_a_call_and_goes_once_answered(door, store, home, workspaces):
+    bakery, _ = workspaces
+    put = put_draft(door, store, home, bakery)
+    installed = door.put(stamp("jam-jar", bakery), "add_jar", {"flavour": "fig"})
+    door.take(stamp("jam-jar", bakery, draft=True))
+    door.take(stamp("jam-jar", bakery))
+
+    # The renderer closes a draft's box as soon as it is not listed, so a next check starts on a fresh page.
+    assert door.waiting() == [{"plugin": "jam-jar", "workspace": bakery, "draft": True}]
+    door.answer(stamp("jam-jar", bakery, draft=True), put, output={"ok": True})
+    assert door.waiting() == []
+    door.answer(stamp("jam-jar", bakery), installed, output={"ok": True})
+
+
+# ── a plugin the Owner stopped (brief 166, fault 4) ─────────────────────────────────────────────────
+
+
+def test_a_call_to_a_plugin_the_owner_stopped_is_told_so_at_once(door, workspaces, clock):
+    bakery, dairy = workspaces
+    waiting = door.put(stamp("jam-jar", bakery), "add_jar", {"flavour": "plum"})
+    held = door.put(stamp("jam-jar", bakery), "add_jar", {"flavour": "fig"})
+    door.take(stamp("jam-jar", bakery))  # one box held both when the Owner pressed Stop
+    other = door.put(stamp("jam-jar", dairy), "add_jar", {"flavour": "pear"})
+    door.take(stamp("jam-jar", dairy))
+    door.put(stamp("jam-jar", bakery), "add_jar", {"flavour": "late"})  # after the box took the first two
+
+    assert door.owner_stopped("jam-jar", bakery, False) == 3
+    start = clock.at
+    for call in (waiting, held):
+        with pytest.raises(door_part.NoAnswer, match="The Owner stopped the plugin jam-jar"):
+            door.wait(call)
+    assert clock.at == start  # no 20-second wait
+    door.answer(stamp("jam-jar", dairy), other, output={"ok": True})  # another Workspace's box runs on
+    assert door.wait(other) == {"output": {"ok": True}}
+
+
+def test_the_owner_s_stop_in_every_workspace_and_of_a_draft(door, store, home, workspaces):
+    bakery, dairy = workspaces
+    one = door.put(stamp("jam-jar", bakery), "add_jar", {"flavour": "plum"})
+    two = door.put(stamp("jam-jar", dairy), "add_jar", {"flavour": "fig"})
+    draft = put_draft(door, store, home, bakery)
+
+    assert door.owner_stopped("jam-jar", None, False) == 2  # a tab's Stop: every Workspace
+    assert door.owner_stopped("jam-jar", bakery, True) == 1
+    for call in (one, two, draft):
+        with pytest.raises(door_part.NoAnswer, match="The Owner stopped"):
+            door.wait(call)
+    assert door.waiting() == []
+
+
+def test_the_renderer_says_which_plugins_the_owner_stopped(client, workspaces, home):
+    bakery, _ = workspaces
+    store = BrainStore(home)
+    try:
+        door = door_part.Door(store, home)
+        door.set_paused(False)
+        put = door.put(stamp("jam-jar", bakery), "add_jar", {"flavour": "plum"})
+    finally:
+        store.close()
+
+    said = client.post("/plugins/stopped", json={"stopped": [{"plugin": "jam-jar", "workspace": bakery, "draft": False}]})
+
+    assert said.json() == {"ok": True}
+    store = BrainStore(home)
+    try:
+        with pytest.raises(door_part.NoAnswer, match="The Owner stopped"):
+            door_part.Door(store, home).wait(put)
+    finally:
+        store.close()
+    for wrong in (
+        {"stopped": [{"plugin": "../x", "workspace": bakery, "draft": False}]},
+        {"stopped": [{"plugin": "jam-jar", "workspace": "1; drop", "draft": False}]},
+        {"stopped": [{"plugin": "jam-jar", "workspace": bakery, "draft": "no"}]},
+        {"stopped": [{"plugin": "jam-jar", "workspace": bakery, "draft": False, "more": 1}]},
+        {"stopped": [{}] * 51},
+        {"other": []},
+    ):
+        assert client.post("/plugins/stopped", json=wrong).status_code == 422
+
+
 def test_a_plugin_that_is_not_installed_has_no_data(door, workspaces):
     bakery, _ = workspaces
     with pytest.raises(Refused, match="not installed"):

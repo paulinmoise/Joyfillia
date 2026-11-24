@@ -2737,14 +2737,37 @@ def plugins_paused(payload: Any = Body(...)) -> dict:
 
 @router.post("/plugins/door/closed")
 def a_draft_box_closed(payload: Any = Body(...)) -> dict:
-    """The box: a draft's box closed, so its throwaway data goes."""
+    """The box: a draft's box closed, so its throwaway data goes, and its folder with it (stage 6, phase 6). Not while
+    a check still waits for one of its calls: then the next box takes them (brief 166, fault 1)."""
     _from_the_box(payload)
     door_part = _part("plugin_door")
     if set(payload) != {"key", "plugin", "workspace", "draft"} or payload["draft"] is not True:
         raise HTTPException(status_code=422, detail="Only a draft box's data is dropped when it closes.")
     with _store() as store, _refusals():
-        door_part.Door(store, _folder()).drop_draft(payload["plugin"], payload["workspace"])
-        _shelf(store).remove_draft(payload["plugin"], payload["workspace"])  # stage 6, phase 6: its folder goes too
+        if door_part.Door(store, _folder()).draft_box_closed(payload["plugin"], payload["workspace"]):
+            _shelf(store).remove_draft(payload["plugin"], payload["workspace"])
+    return {"ok": True}
+
+
+@router.post("/plugins/stopped")
+def plugins_the_owner_stopped(payload: Any = Body(...)) -> dict:
+    """For the renderer, which owns the Stop: the plugins the Owner stopped, each in one Workspace or in every one
+    (`workspace` null), so their calls end at once with Joyfillia's sentence (brief 166, fault 4). It can only end
+    calls, never start one; anything not exactly this shape is refused."""
+    door_part = _part("plugin_door")
+    rows = payload.get("stopped") if isinstance(payload, dict) and set(payload) == {"stopped"} else None
+    if (
+        not isinstance(rows, list)
+        or len(rows) > 50
+        or not all(isinstance(row, dict) and set(row) == {"plugin", "workspace", "draft"} for row in rows)
+    ):
+        raise HTTPException(status_code=422, detail="Say which plugins were stopped: plugin, workspace and draft each.")
+    with _store() as store, _refusals():
+        door = door_part.Door(store, _folder())
+        for row in rows:
+            if row["workspace"] is not None and (isinstance(row["workspace"], bool) or not isinstance(row["workspace"], int)):
+                raise HTTPException(status_code=422, detail="A Workspace is its number.")
+            door.owner_stopped(row["plugin"], row["workspace"], row["draft"])
     return {"ok": True}
 
 

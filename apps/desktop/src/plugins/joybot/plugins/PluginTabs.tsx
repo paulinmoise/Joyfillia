@@ -11,6 +11,7 @@ import { cn } from '../ui/cn'
 
 import {
   closeOldOutOfSight,
+  heldByOwner,
   lookAtWaiting,
   openPlugin,
   OUT_OF_SIGHT,
@@ -153,7 +154,16 @@ export function PluginsTool({ onShow, shown = null }: { onShow?: (tool: 'plugin'
         if (pluginsOpen().paused !== false || looks % LIST_AGAIN_EVERY === 0) {
           await pluginsApi.list()
         } else {
-          lookAtWaiting(await pluginsApi.waiting(), Date.now())
+          const waiting = await pluginsApi.waiting()
+          const now = Date.now()
+
+          lookAtWaiting(waiting, now)
+          // A call for a plugin the Owner stopped ends at once with his stop, not a 20-second wait (brief 166).
+          const held = heldByOwner(waiting, now)
+
+          if (held.length > 0) {
+            void pluginsApi.stopped(held).catch(() => undefined)
+          }
         }
       } catch {
         // Nothing seen waiting: a box out of sight still closes when idle or too old.

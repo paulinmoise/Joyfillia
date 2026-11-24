@@ -71,6 +71,16 @@ MOST_ERROR = 500
 MOST_TAKEN = 10
 """Calls one `actions.take` hands a box."""
 KEPT_FOR_S = 120
+GIVEN_BACK = json.dumps({"why": "given_back"})
+OWNER_STOPPED = json.dumps({"why": "owner_stopped"})
+"""In `answer` of a call that is gone: the Owner pressed Stop on its plugin, so no box runs it (brief 166, fault 4)."""
+STOPPED_WORDS = (
+    "The Owner stopped the plugin {plugin} in Joyfillia's window, so it did not run this. Nothing was done on "
+    "Joyfillia's side. Do not try again unless the Owner asks you to."
+)
+"""In `answer` of a call that is not answered: a closed draft box had taken it, so it waits again for the next box,
+and the box that holds it may still answer it (brief 166, fault 1). The state list is a CHECK of the table, so a
+reason goes here rather than in a new state."""
 """A waiting call's row is kept this long after it was put, for the minute's count; then it goes."""
 MOST_INTEGER = 2**53
 """The largest whole number a plugin's page can hold exactly (JavaScript's safe integer). A whole number past it,
@@ -584,6 +594,33 @@ class Door:
 
         self._store.write(work)
 
+    def draft_box_closed(self, plugin_id: Any, workspace_id: Any) -> bool:
+        """A draft's box closed. While a check still waits for one of its calls, the check is not over: a call the
+        closed box took is given back for the next box, and the data stays (a box can be made twice in a row, and
+        the dev app draws each effect twice: brief 166, fault 1). Otherwise its data and its calls go. True when
+        nothing was in flight, so its folder may go too."""
+        plugin, workspace = checked_id(plugin_id), _workspace_id(workspace_id)
+        since = self._now() - WAIT_S
+
+        def work(db: sqlite3.Connection) -> bool:
+            mine = "plugin_id = ? AND workspace_id = ? AND draft = 1"
+            in_flight = db.execute(
+                f"SELECT COUNT(*) FROM plugin_waiting WHERE {mine} AND state IN ('waiting', 'taken') AND put_at > ?",
+                (plugin, workspace, since),
+            ).fetchone()[0]
+            if in_flight:
+                db.execute(
+                    f"UPDATE plugin_waiting SET state = 'waiting', answer = ? WHERE {mine} AND state = 'taken'",
+                    (GIVEN_BACK, plugin, workspace),
+                )
+                return False
+            db.execute("DELETE FROM plugin_draft_data WHERE plugin_id = ? AND workspace_id = ?", (plugin, workspace))
+            # An answer already given stays for the check that reads it; the minute's purge in `put` removes it.
+            db.execute(f"DELETE FROM plugin_waiting WHERE {mine} AND state <> 'answered'", (plugin, workspace))
+            return True
+
+        return self._store.write(work)
+
     # ── paused ───────────────────────────────────────────────────────────────
 
     def set_paused(self, paused: Any) -> None:
@@ -661,7 +698,9 @@ class Door:
                 " AND state = 'waiting' AND put_at > ? ORDER BY id LIMIT ?",
                 (me.plugin, me.workspace, int(me.draft), since, MOST_TAKEN),
             ).fetchall()
-            db.executemany("UPDATE plugin_waiting SET state = 'taken' WHERE id = ?", [(row[0],) for row in rows])
+            db.executemany(
+                "UPDATE plugin_waiting SET state = 'taken', answer = NULL WHERE id = ?", [(row[0],) for row in rows]
+            )
             return [{"call": row[0], "action": row[1], "input": json.loads(row[2])} for row in rows]
 
         return self._store.write(work)
@@ -679,14 +718,14 @@ class Door:
 
         def work(db: sqlite3.Connection) -> None:
             row = db.execute(
-                "SELECT plugin_id, workspace_id, draft, state, put_at, output_spec FROM plugin_waiting WHERE id = ?",
+                "SELECT plugin_id, workspace_id, draft, state, put_at, output_spec, answer FROM plugin_waiting WHERE id = ?",
                 (call,),
             ).fetchone()
             # One sentence for a call that is not there and one that is another's: nothing to learn by asking.
             if (
                 row is None
                 or (row[0], row[1], bool(row[2])) != (me.plugin, me.workspace, me.draft)
-                or row[3] != "taken"
+                or not (row[3] == "taken" or (row[3] == "waiting" and row[6] == GIVEN_BACK))
                 or row[4] <= since
             ):
                 raise Refused("No such call is waiting for this plugin's answer; it may have timed out.")
@@ -705,6 +744,8 @@ class Door:
         to be passed through `frame`. NoAnswer, in words for the Agent, when none came in time."""
         while True:
             rows = self._store.read("SELECT state, answer, put_at, plugin_id FROM plugin_waiting WHERE id = ?", (call,))
+            if rows and rows[0][0] == "gone" and rows[0][1] == OWNER_STOPPED:
+                raise NoAnswer(STOPPED_WORDS.format(plugin=rows[0][3]))
             if not rows or rows[0][0] in ("done", "gone"):
                 raise NoAnswer("That plugin call is no longer waiting. Nothing was done on Joyfillia's side.")
             state, answered, put_at, plugin = rows[0]
@@ -725,11 +766,32 @@ class Door:
                 continue  # it was answered this moment
             self._sleep(POLL_S)
 
+    def owner_stopped(self, plugin_id: Any, workspace_id: Any, draft: Any) -> int:
+        """The Owner pressed Stop on a plugin (in one Workspace, or in every one when `workspace_id` is None), or a
+        call came for one his Stop still holds: each of its calls not yet answered ends at once with Joyfillia's
+        sentence, not a wait of 20 seconds. Only the renderer, which owns the Stop, says so. How many it ended."""
+        plugin = checked_id(plugin_id)
+        if not isinstance(draft, bool):
+            raise Refused("Whether it is a draft is true or false.")
+        where, args = "plugin_id = ? AND draft = ?", [plugin, int(draft)]
+        if workspace_id is not None:
+            where, args = where + " AND workspace_id = ?", [*args, _workspace_id(workspace_id)]
+        return self._store.write(
+            lambda db: db.execute(
+                f"UPDATE plugin_waiting SET state = 'gone', answer = ? WHERE {where}"
+                " AND state IN ('waiting', 'taken') AND put_at > ?",
+                (OWNER_STOPPED, *args, self._now() - WAIT_S),
+            ).rowcount
+        )
+
     def waiting(self) -> list[dict]:
         """Which plugins have calls waiting, in which Workspace: all the renderer may read, to open their boxes.
-        Never the action or its input."""
+        Never the action or its input. A draft stays listed while its box holds a call it has not answered: the
+        renderer closes a draft's box as soon as it is not listed, so the next check starts on a fresh page with no
+        storage of the last (brief 166, fault 1)."""
         rows = self._store.read(
-            "SELECT DISTINCT plugin_id, workspace_id, draft FROM plugin_waiting WHERE state = 'waiting' AND put_at > ?"
+            "SELECT DISTINCT plugin_id, workspace_id, draft FROM plugin_waiting"
+            " WHERE (state = 'waiting' OR (draft = 1 AND state = 'taken')) AND put_at > ?"
             " ORDER BY plugin_id, workspace_id, draft",
             (self._now() - WAIT_S,),
         )

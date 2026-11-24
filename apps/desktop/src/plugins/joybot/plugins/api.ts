@@ -294,6 +294,11 @@ export const pluginsApi = {
     )
   },
 
+  /** The plugins the Owner stopped (brief 166, fault 4): each in one Workspace, or in every one (`workspace` null). */
+  async stopped(rows: { plugin: string; workspace: null | number; draft: boolean }[]): Promise<void> {
+    await call('/plugins/stopped', { method: 'POST', body: { stopped: rows } })
+  },
+
   /** The Owner's choice for one action. Returns the choices of that plugin as the add-on now keeps them. */
   async setChoice(pluginId: string, action: string, choice: Choice): Promise<Record<string, Choice>> {
     const wire = await call<{ choices?: unknown }>(`${here(pluginId)}/actions/${encodeURIComponent(action)}`, { method: 'PUT', body: { choice } })
@@ -404,8 +409,10 @@ let asked = false
 const inTabs = new Map<string, number>()
 // Stopped until: by plugin and Workspace (`boxKey`), or by plugin in every Workspace (`anyWorkspace`). Set by Stop
 // (a tab's or one out of sight's) and by the 10-minute close; ended by the Owner opening the plugin himself. While
-// it holds, no box opens out of sight for it, and its waiting actions time out with the door's own sentence.
-const stoppedUntil = new Map<string, number>()
+// it holds, no box opens out of sight for it. A stop that is the Owner's own press (`owner`) is told to the add-on, at
+// the press and again for each call that comes while it holds, so the Agent hears that the Owner stopped it at once,
+// not after 20 seconds (brief 166, fault 4); one at the 10-minute limit is not his, and is not said to be.
+const stoppedUntil = new Map<string, { until: number; owner: boolean }>()
 const anyWorkspace = (id: string) => `${id} *`
 const watchers = new Set<() => void>()
 
@@ -485,20 +492,41 @@ export function showPlugin(id: string): void {
   }
 }
 
-function stopFor(id: string, workspace: number | undefined, now: number): void {
-  stoppedUntil.set(workspace === undefined ? anyWorkspace(id) : boxKey(id, workspace), now + OUT_OF_SIGHT.stoppedMs)
+function stopFor(id: string, workspace: number | undefined, now: number, owner = false): void {
+  stoppedUntil.set(workspace === undefined ? anyWorkspace(id) : boxKey(id, workspace), { until: now + OUT_OF_SIGHT.stoppedMs, owner })
+}
+
+/** The stop holding under `key` at `now`, if any; one that has run out is forgotten. */
+function stopHeld(key: string, now: number): { until: number; owner: boolean } | undefined {
+  const held = stoppedUntil.get(key)
+
+  if (held !== undefined && now >= held.until) {
+    stoppedUntil.delete(key)
+
+    return undefined
+  }
+
+  return held
 }
 
 function isStopped(id: string, workspace: number, now: number): boolean {
-  return [boxKey(id, workspace), anyWorkspace(id)].some(key => {
-    const until = stoppedUntil.get(key)
+  return [boxKey(id, workspace), anyWorkspace(id)].some(key => stopHeld(key, now) !== undefined)
+}
 
-    if (until !== undefined && now >= until) {
-      stoppedUntil.delete(key)
-    }
+/** The Owner stopped these: the add-on ends their calls at once with its own sentence. A failure is left: the call then waits out its 20 seconds. */
+function tellOwnerStopped(rows: { plugin: string; workspace: null | number; draft: boolean }[]): void {
+  if (rows.length > 0) {
+    void pluginsApi.stopped(rows).catch(() => undefined)
+  }
+}
 
-    return until !== undefined && now < until
-  })
+/** Of the waiting list, the rows the Owner's own Stop holds (not the 10-minute limit's): told to the add-on on each look. */
+export function heldByOwner(waiting: readonly Waiting[], now: number): Waiting[] {
+  return waiting.filter(row =>
+    row.draft
+      ? stopHeld(draftKey(row.plugin, row.workspace), now)?.owner === true
+      : [boxKey(row.plugin, row.workspace), anyWorkspace(row.plugin)].some(key => stopHeld(key, now)?.owner === true)
+  )
 }
 
 /**
@@ -512,7 +540,8 @@ export function stopPlugin(id: string, workspace?: number, now = Date.now()): vo
     return
   }
 
-  stopFor(id, workspace, now)
+  stopFor(id, workspace, now, true)
+  tellOwnerStopped([{ plugin: id, workspace: workspace ?? null, draft: false }])
 
   const tabs = open.tabs.filter(found => found !== id)
 
@@ -611,14 +640,16 @@ function sameBox(a: OutOfSight, b: OutOfSight | undefined): boolean {
 
 /** Stop, from the Plugins sign: a box out of sight closes at once, and stays closed for 10 minutes unless the Owner opens it. */
 export function stopOutOfSight(id: string, workspace: number, now = Date.now(), draft = false): void {
+  tellOwnerStopped([{ plugin: id, workspace, draft }])
+
   if (draft) {
-    stoppedUntil.set(draftKey(id, workspace), now + OUT_OF_SIGHT.stoppedMs)
+    stoppedUntil.set(draftKey(id, workspace), { until: now + OUT_OF_SIGHT.stoppedMs, owner: true })
     change({ drafts: open.drafts.filter(box => box.id !== id || box.workspace !== workspace) })
 
     return
   }
 
-  stopFor(id, workspace, now)
+  stopFor(id, workspace, now, true)
   change({ outOfSight: open.outOfSight.filter(box => box.id !== id || box.workspace !== workspace) })
 }
 
@@ -641,7 +672,7 @@ const draftKey = (id: string, workspace: number) => `${id} ${workspace} draft`
 function closeDraftsByAge(boxes: readonly OutOfSight[], now: number): OutOfSight[] {
   return boxes.filter(box => {
     if (now - box.openedAt >= OUT_OF_SIGHT.longestMs) {
-      stoppedUntil.set(draftKey(box.id, box.workspace), now + OUT_OF_SIGHT.stoppedMs)
+      stoppedUntil.set(draftKey(box.id, box.workspace), { until: now + OUT_OF_SIGHT.stoppedMs, owner: false })
 
       return false
     }
@@ -651,14 +682,7 @@ function closeDraftsByAge(boxes: readonly OutOfSight[], now: number): OutOfSight
 }
 
 function draftStopped(id: string, workspace: number, now: number): boolean {
-  const key = draftKey(id, workspace)
-  const until = stoppedUntil.get(key)
-
-  if (until !== undefined && now >= until) {
-    stoppedUntil.delete(key)
-  }
-
-  return until !== undefined && now < until
+  return stopHeld(draftKey(id, workspace), now) !== undefined
 }
 
 function setDrafts(next: OutOfSight[]): void {
@@ -672,8 +696,11 @@ function setDrafts(next: OutOfSight[]): void {
 function lookAtDrafts(waiting: readonly Waiting[], now: number): void {
   const listed = new Set(waiting.filter(row => row.draft).map(row => boxKey(row.plugin, row.workspace)))
 
+  // A draft's box closes at the first look that no longer lists it: the add-on lists a draft while its box holds a
+  // call it has not answered, so its check is over, and the next check starts on a fresh page with none of this one's
+  // storage (brief 166, fault 1). A box closed too early costs nothing: the add-on gives its calls to the next box.
   const next = closeDraftsByAge(
-    open.drafts.map(box => (listed.has(boxKey(box.id, box.workspace)) ? { ...box, lastWaiting: now } : box)),
+    open.drafts.filter(box => listed.has(boxKey(box.id, box.workspace))).map(box => ({ ...box, lastWaiting: now })),
     now
   )
 

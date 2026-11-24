@@ -1598,7 +1598,7 @@ def ask_install(store: BrainStore, home: Path, args: Any, *, agent: str, unwatch
 def install_card(asked: InstallAsk, number: int | None = None) -> str:
     """The Owner's card for an install. Only the shelf's own words and the checked id, version and hosts: the plugin's
     name and description are on the sheet, drawn as text. Its last line names the request."""
-    from .outside import CARD_MARK, REQUEST_LINE
+    from .outside import INSTALL_MARK, REQUEST_LINE
     from .plugin_door import visible
 
     if asked.go != "ask" or not asked.staged:
@@ -1607,7 +1607,7 @@ def install_card(asked: InstallAsk, number: int | None = None) -> str:
     reach = plugin["reach"]
     hosts = list(reach["network"])
     lines = [
-        CARD_MARK,
+        INSTALL_MARK,
         visible(f"Install the plugin {plugin['id']} {plugin['version']}: look at it on the install sheet."),
         visible(f"Workspace: {asked.workspace}"),
         visible("It talks to " + ", ".join(hosts)) if hosts else "It reaches nothing outside this computer.",
