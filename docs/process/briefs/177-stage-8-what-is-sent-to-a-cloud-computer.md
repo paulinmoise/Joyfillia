@@ -92,7 +92,23 @@ The plan's phase as written: owner `cloud_pack.py`, files `cloud_pack.py`, `test
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Built** (commit `fb6d5f536d`; approach `ef3c9e9c39`): `cloud_pack.py`, `test_cloud_pack.py`, `VERSION` 108 (as "Done when" says; one above `origin/main` would be 93). Built as the Approach says, with one change: settings that are a link, too large, or not YAML **stay and are named**, not refused. Nothing in it opens a connection.
+**Interface for phase 6:** `make(into, *, store, data_folder, agent_id, workspace_id, token, token_kind, vault_match, sign_ins, company=False) -> Package(folder, files, left_out)`; `LeftOut(what, why)` (a place, never a value); `Refused` (words safe to show, nothing left behind); `plan_sign_ins(addon_folder, user_home)`; `WHY`. Layout: `agent/`, `workspace/`, `memories.json`, `token`, `manifest.json`. Phase 6 runs the net again on what arrived, through the same `_found` (worth making public then).
+**Today's problem:** solved for the add-on. **The next change:** easier: one owner and one call. But phase 6 cannot make a package until the Vault has its **match call** (`secretscan.VaultMatch`, owned by `vault.py`, stage 5). Without one, `make` refuses. Done on purpose, and the first job before phase 6.
+**Checks run here:**
+- `pytest test_cloud_pack.py`: `71 passed, 2 skipped in 1.71s` (the skips are the Windows junction tests).
+- `ruff check joybot-engine`: `All checks passed!`
+- Engine check `git diff --stat v0.23.1 -- agent … "*.py"`: prints nothing.
+- Whole add-on suite, branch: `91 failed, 5858 passed, 124 skipped, 39 errors in 616.57s`. `origin/main`, same place: `92 failed, 5786 passed, 122 skipped, 39 errors in 804.49s`.
+- Failures in only one of the two runs, all git-merge tests: `test_history_copies` (finding_5, copy_doors, clash_merge_rules, merged_copy), `test_session_copies` (2), `test_team_api` (3). Run alone, `finding_5` failed 1 time in 4 on each branch, and `team_api[prices.md]` failed 3 times in 3 on main. They flip with order and timing. **None is mine:** no other test or module imports `cloud_pack`.
+- `origin/main` has not moved since the base, so nothing to merge.
+**Each rule removed once (a mutation run over the source, 21 rules):** 20 make at least one test fail. One survives because it has a second wall: remove the "no match call" check, and `make` is still refused the first time it asks the Vault. Ten tests in the file also take a rule out with monkeypatch, so a reviewer can rerun this.
+**Threat note.** Who gains what from a package made wrong:
+- A break-in on the rented machine, or its host, gets everything in the package: the Workspace's files, its Memories, the Agent's settings and the token.
+- Made wrong, that would also hold the Owner's keys from the Vault or `.env` files, a plan's sign-in (his paid subscription, usable until it is revoked), other Workspaces' or Company Memories (his business and private life), or other Agents' homes.
+- What stops it: the allow-list first. Then the key check and the Vault on each file, setting and Memory. Then the net over every byte written: raw, UTF-16 and base64.
+- **Still open:** a secret written on purpose in another form (hex, reversed, split over lines, double base64) into a Workspace file. An Agent with a Vault key in a command's environment could do that. Also: paths in settings can carry the Owner's Windows user name, and `secretscan` writes one log line per file.
+**Not done (Windows):** `test_a_junction_leading_outside_is_not_followed_and_is_named`, `test_a_junction_to_another_agents_home_is_not_followed`. Skipped on Windows and so proved only here: the symlink tests (5) and the unreadable-sign-in tests (2). The skills `agent-skills:security-and-hardening` and `superpowers:verification-before-completion` are not installed here, so I could not load them. **Surprising:** `docs/engineering/stage-8-ground.md` does not exist; the plan points to stage 7's ground, which I used.
 
 ## Verification
 
