@@ -10,8 +10,9 @@
 //   open the checkout: only the Owner's own press does.
 // - The address is never in the list: only the Owner's yes gets it from the add-on, and it is opened only when it is
 //   https at exactly the host the dialog named.
-// - The title is Joyfillia's words alone. The name and the maker are shown in quotes only whole (`shownName`, the
-//   add-on's `shown_name` again); otherwise "this plugin" and "its maker" stand for them. All is drawn as text.
+// - The title is Joyfillia's words alone. The name and the maker each stand on a line of their own after Joyfillia's
+//   label, only whole (`shownName`, the add-on's `shown_name` again; whether a name looks like Joyfillia's is the
+//   add-on's one rule); otherwise "This plugin" and "its maker" stand for them. All is drawn as text.
 import { useEffect, useRef, useState } from 'react'
 
 import { call } from '../brain/api'
@@ -27,9 +28,10 @@ export const ARM_MS = 1000
 const MOST_SHOWN_NAME = 60
 
 // What the eye cannot see or trust: controls, formats, private and unassigned characters, separators, every space but
-// the plain one, the fillers and blanks that draw nothing, variation selectors, a mark standing on nothing, and quotes.
+// the plain one, the fillers and blanks that draw nothing, variation selectors, a mark standing on nothing, and every
+// mark that reads as a quote: Unicode's opening and closing quotes (Pi, Pf) and the add-on's `_QUOTE_LIKE`.
 const UNSEEN =
-  /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Zl}\p{Zp}\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000"\u201c-\u201f\u00ab\u00bb]|(?:^|\s)\p{M}/u
+  /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Zl}\p{Zp}\p{Pi}\p{Pf}\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000"'`\u00b4\u02b9-\u02bd\u02ee\u02dd\u2032-\u2037\u2057\u275b-\u275e\u2760\u301d-\u301f\uff02\uff07\u201a\u201e]|(?:^|\s)\p{M}/u
 
 // Characters of other kinds that draw or change nothing: the combining grapheme joiner, the Hangul fillers, the
 // Mongolian free variation selectors, the blank braille pattern and every variation selector (the add-on's list).
@@ -228,6 +230,8 @@ export function PayTheMaker({ shown, workspace }: { shown: null | string; worksp
   const close = () => {
     shownAsk.current = null
     setAsked(null)
+    // The next dialog's first render cannot be pressed either: its own effect only starts the wait after it is drawn.
+    setArmed(false)
     setBusy(false)
     setFailed(false)
   }
@@ -266,7 +270,13 @@ export function PayTheMaker({ shown, workspace }: { shown: null | string; worksp
 
   return (
     <Dialog onClose={failed ? close : notNow} title={words.title}>
-      <p className="-mt-2 text-small text-ink-soft">{words.names(asked.name, asked.maker)}</p>
+      {/* On lines of their own after Joyfillia's labels: no mark in a name can close anything. */}
+      <p className="-mt-2 text-small text-ink-soft" data-joy-pay-line="">
+        {words.plugin(asked.name)}
+      </p>
+      <p className="-mt-3 text-small text-ink-soft" data-joy-pay-line="">
+        {words.maker(asked.maker)}
+      </p>
       <p className="text-body-lg leading-[24px]">{words.line(asked.host)}</p>
       {failed && (
         <p className="text-small text-ink-soft" role="alert">

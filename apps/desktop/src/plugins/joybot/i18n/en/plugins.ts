@@ -113,11 +113,12 @@ export const pluginBuilds = {
 } as const
 
 // Stage 6, phase 8a (brief 162): "Pay the maker", when a paid plugin in sight asks to be paid. The title is Joyfillia's
-// words alone; the plugin's name and its maker (the one the shelf kept, never the plugin's claim) stand apart in quotes,
-// each whole or said as "this plugin" / "its maker". The host is its installed checkout's.
+// words alone; the plugin's name and its maker (the one the shelf kept, never the plugin's claim) stand on lines of
+// their own after Joyfillia's labels, each whole or said as "This plugin" / "its maker". The host is its checkout's.
 export const payTheMaker = {
   title: 'Pay the maker?',
-  names: (name: null | string, maker: null | string) => `${name === null ? 'This plugin' : `“${name}”`}, by ${maker === null ? 'its maker' : `“${maker}”`}`,
+  plugin: (name: null | string) => `Plugin: ${name ?? 'This plugin'}`,
+  maker: (maker: null | string) => `Made by: ${maker ?? 'its maker'}`,
   line: (host: string) => `This opens ${host} in your browser. Joyfillia does not see or take the payment.`,
   open: 'Open the checkout',
   notNow: 'Not now',

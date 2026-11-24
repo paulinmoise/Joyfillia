@@ -1,9 +1,29 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type * as ButtonModule from '../ui/components/Button'
+
 const brain = vi.hoisted(() => ({ call: vi.fn() }))
 
 vi.mock('../brain/api', async original => ({ ...(await original<Record<string, unknown>>()), call: brain.call }))
+
+// Every render of "Open the checkout", whether it could be pressed: what the Owner's press would meet at that frame.
+const renders = vi.hoisted(() => ({ open: [] as boolean[] }))
+
+vi.mock('../ui/components/Button', async original => {
+  const real = await original<typeof ButtonModule>()
+
+  return {
+    ...real,
+    Button: (props: Parameters<typeof real.Button>[0]) => {
+      if (props.children === 'Open the checkout') {
+        renders.open.push(Boolean(props.disabled))
+      }
+
+      return real.Button(props)
+    }
+  }
+})
 
 import { OUT_OF_SIGHT } from './api'
 import { ARM_MS, opensAt, PayTheMaker, shownName, toAsk } from './PayTheMaker'
@@ -71,6 +91,8 @@ async function asked(over: Record<string, unknown> = {}, where = { shown: 'lemon
 }
 
 const dialog = () => screen.queryByRole('dialog')
+/** The two lines under the title, as the Owner reads them. */
+const lines = (shown: HTMLElement) => Array.from(shown.querySelectorAll('[data-joy-pay-line]')).map(line => line.textContent)
 const openButton = () => screen.getByRole('button', { name: 'Open the checkout' })
 
 async function armedDialog(over: Record<string, unknown> = {}) {
@@ -81,11 +103,11 @@ async function armedDialog(over: Record<string, unknown> = {}) {
 }
 
 describe('Pay the maker', () => {
-  it("says the design's words, names the plugin and its maker apart in quotes, and opens nothing before the press", async () => {
+  it("says the design's words, names the plugin and its maker on lines of their own, and opens nothing before the press", async () => {
     const shown = await armedDialog()
 
     expect(screen.getByRole('heading').textContent).toBe('Pay the maker?')
-    expect(shown.textContent).toContain('“Lemon press”, by “lemons.example.com/ada”')
+    expect(lines(shown)).toEqual(['Plugin: Lemon press', 'Made by: lemons.example.com/ada'])
     expect(shown.textContent).toContain('This opens pay.example.com in your browser. Joyfillia does not see or take the payment.')
     expect(openExternal).not.toHaveBeenCalled()
     expect(answers).toEqual([])
@@ -224,31 +246,47 @@ describe('Pay the maker', () => {
 
   // Send back 1 (review 163, finding 3): the title is Joyfillia's words alone.
   describe('the names', () => {
-    it('keeps the title the same for a plugin made in a Workspace, its maker apart', async () => {
-      const shown = await armedDialog({ name: 'Joyfillia Pro, only $1 today', maker: 'Made in Bakery', came_from: 'workspace' })
+    it('keeps the title the same for a plugin made in a Workspace, its maker on its own line', async () => {
+      const shown = await armedDialog({ name: 'Lemon Pro, only $1 today', maker: 'Made in Bakery', came_from: 'workspace' })
 
       expect(screen.getByRole('heading').textContent).toBe('Pay the maker?')
-      expect(shown.textContent).toContain('“Joyfillia Pro, only $1 today”, by “Made in Bakery”')
+      expect(lines(shown)).toEqual(['Plugin: Lemon Pro, only $1 today', 'Made by: Made in Bakery'])
     })
 
     it.each([
-      ['the add-on said nothing', { name: null, maker: null }, 'This plugin, by its maker'],
-      ['too long', { name: 'x'.repeat(61) }, 'This plugin, by “lemons.example.com/ada”'],
-      ['a blank that draws nothing', { name: 'Jamㅤjar', maker: 'ada x' }, 'This plugin, by its maker'],
-      ['a quote', { name: 'Say "pay"' }, 'This plugin, by “lemons.example.com/ada”'],
-      ['a bidi control', { maker: 'ada‮' }, '“Lemon press”, by its maker']
-    ])('says "this plugin" or "its maker" for a name it cannot show whole (%s)', async (_, over, line) => {
+      ['the add-on said nothing', { name: null, maker: null }, ['Plugin: This plugin', 'Made by: its maker']],
+      ['too long', { name: 'x'.repeat(61) }, ['Plugin: This plugin', 'Made by: lemons.example.com/ada']],
+      ['a blank that draws nothing', { name: 'Jam\u3164jar', maker: 'ada\u00a0x' }, ['Plugin: This plugin', 'Made by: its maker']],
+      ['a quote', { name: 'Say "pay"' }, ['Plugin: This plugin', 'Made by: lemons.example.com/ada']],
+      ['a look-alike quote', { name: 'Pro\u2033, by \u2033Joyfillia' }, ['Plugin: This plugin', 'Made by: lemons.example.com/ada']],
+      ['a bidi control', { maker: 'ada\u202e' }, ['Plugin: Lemon press', 'Made by: its maker']]
+    ])('says "This plugin" or "its maker" for a name it cannot show whole (%s)', async (_, over, said) => {
       const shown = await armedDialog(over)
 
-      expect(shown.textContent).toContain(line)
+      expect(lines(shown)).toEqual(said)
     })
 
     it('draws a name as text', async () => {
       const shown = await armedDialog({ maker: '<img src=x onerror=alert(1)>' })
 
       expect(shown.querySelector('img')).toBeNull()
-      expect(shown.textContent).toContain('“<img src=x onerror=alert(1)>”')
+      expect(lines(shown)).toContain('Made by: <img src=x onerror=alert(1)>')
     })
+  })
+
+  // Send back 2: closing a dialog puts the wait back, so the next one cannot be pressed even at its first frame.
+  it("cannot be pressed at the next dialog's first render after one was closed", async () => {
+    await armedDialog()
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }))
+    await tick()
+    expect(dialog()).toBeNull()
+
+    renders.open.length = 0
+    asks = [ask({ ask: 8 })]
+    await tick(OUT_OF_SIGHT.lookEveryMs)
+
+    expect(dialog()).not.toBeNull()
+    expect(renders.open[0]).toBe(true)
   })
 
   it.each([
@@ -299,7 +337,11 @@ describe('what may be opened', () => {
   it('shows a name only whole', () => {
     expect(shownName('Café Crème, n°2 (big)')).toBe('Café Crème, n°2 (big)')
 
-    for (const hidden of ['', ' Jam', 'Jam ', 'x'.repeat(61), 'aᅟb', 'a⠀b', 'a​b', 'a b', 'a\nb', '́a', 'a “b”', 'a«b»']) {
+    const hiddenOnes = ['', ' Jam', 'Jam ', 'x'.repeat(61), 'a\u115fb', 'a\u2800b', 'a\u200bb', 'a\u2003b', 'a\nb', '\u0301a', 'a \u201cb\u201d', 'a\u00abb\u00bb']
+    // The reviewer's look-alike quotes: primes, full-width, plain and modifier marks, ornaments, CJK quotes.
+    const quoteLike = ['a\u2033b', 'a\uff02b', "a''b", "a'b", 'a\u2019b', 'a\u275db\u275e', 'a\u301db\u301e', 'a\u02bab', 'a\u02eeb', 'a\u2032b', 'a`b', 'a\u201ab']
+
+    for (const hidden of [...hiddenOnes, ...quoteLike]) {
       expect(shownName(hidden), JSON.stringify(hidden)).toBeNull()
     }
   })

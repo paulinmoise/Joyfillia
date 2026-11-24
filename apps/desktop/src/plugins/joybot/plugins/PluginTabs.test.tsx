@@ -220,7 +220,8 @@ describe('Pay the maker beside the tabs (phase 8a)', () => {
       await vi.advanceTimersByTimeAsync(OUT_OF_SIGHT.lookEveryMs)
     })
 
-    expect(screen.getByRole('dialog').textContent).toContain('“lemon-press”, by “lemons.example.com/ada”')
+    expect(screen.getByRole('dialog').textContent).toContain('Plugin: lemon-press')
+    expect(screen.getByRole('dialog').textContent).toContain('Made by: lemons.example.com/ada')
     expect(answered).toEqual(['/plugins/checkouts/1'])
   })
 })
