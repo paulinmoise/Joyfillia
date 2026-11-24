@@ -1,0 +1,16 @@
+{
+  "id": "qr-codes",
+  "name": "QR codes",
+  "description": "Make a QR code from a link or a text.",
+  "version": "1.0.0",
+  "kind": "simple",
+  "actions": [
+    {
+      "name": "make_qr",
+      "says": "Make a QR code from a link or a text",
+      "input": {"text": {"type": "text", "longest": 1000}},
+      "output": {"svg": {"type": "text", "longest": 4000}},
+      "changes": false
+    }
+  ]
+}

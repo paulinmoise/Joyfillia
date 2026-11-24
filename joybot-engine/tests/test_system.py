@@ -537,6 +537,7 @@ LATER = {
     "actions.py": "command words: the names of Windows' shells read from a command line (stage 5, brief 058), not calls",
     "own_places.py": "command words: Windows' programs that change permissions or links (icacls, fsutil), read from a "
                      "command line (brief 183), not calls",
+    "vault_keys.py": "the lock of Move and Put back (stage 5, brief 158), built beside the seam: it moves onto system.try_lock in a brief of its own",
 }
 
 
@@ -625,4 +626,5 @@ TODAY = {
     "vault.py": 35,
     "actions.py": 6,
     "own_places.py": 2,
+    "vault_keys.py": 15,
 }

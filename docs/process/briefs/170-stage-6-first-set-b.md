@@ -73,7 +73,11 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Built** (branch `room/170-first-set-b-builder-sonnet-medium-4idb`): Notepad (9.8), Timer (9.7), Colours (9.2), each under `joybot-engine/addon/joybot/first_set/<id>/`, each passed its tests before the next. `VERSION` 92. No Approach written: the plan was followed.
+- **Interface for later phases:** `joybot-engine/tests/test_first_set.py` has `FIRST_SET_PLUGINS` (one line per plugin, under a worker comment) and `ACTIONS` (id -> action names). Each plugin: `plugin.json`, `index.html`, `app.js`, `style.css`, one pure-rules file (`notes.js`, `clock.js`, `palette.js`) that works in the page and in node. Data keys: notepad `notes` + `note-<id>`; timer `countdown`, `stopwatch`; colours `base`. Actions: `list_notes/read_note/add_note`, `start_timer`, `make_palette` (all start Allowed).
+- **Checks seen:** `pytest test_first_set.py` 19 passed; `ruff check joybot-engine` all passed; engine `git diff --stat v0.23.1 ...` printed nothing; full add-on suite 16 failed, 5647 passed, 116 skipped. The 16 are junction, git and Windows-path tests (test_folder_history, test_history_copies, test_history_online, test_plan_board_path, test_plugin_shelf junction x2, test_team_api, test_team_hold). On `origin/main` I re-ran every file but test_team_api: 11 failed there, the same ones. test_team_api's 6 not re-run on main; none touches my files.
+- **Not done / what is missing:** the kit has no `look()` and serves no tokens file, so each `style.css` repeats a small block of the token values and the fonts fall back to system ones. Nothing was run in a real webview: the pages are only syntax-checked and their rules tested in node. Timer's sound rings only while its tab is open and may be blocked until the Owner has pressed something. No Windows-only tests.
+- **For the orchestrator on the real app, per plugin:** installs at first start and opens as a tab; typed data survives closing and reopening the app; one Agent call of each action answers once. Notepad: type, switch notes, delete. Timer: a preset counts down, the sound plays, a countdown started by an Agent shows when the tab opens. Colours: a code or the picker changes nine swatches, a press copies the code.
 
 ## Verification
 

@@ -1057,3 +1057,21 @@ def test_a_junction_at_the_tools_path_opens_nothing(plain_tmp):
     assert low._tools_store(data) is None
     assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(data / "tools"), str(data / "tools" / "key.txt")).stdout.split() == ["refused", "refused"]
     assert _low(PYTHON, "-I", "-c", _READ_AT_LOW, str(data / "keys"), str(data / "keys" / "key.txt")).stdout.split() == ["refused", "refused"]
+
+
+# -- brief 158, send back 1, point 6: a key the Vault keeps never reaches a command at Low ------------------
+
+vault_keys = part("vault_keys")
+
+
+def test_the_launcher_keeps_out_every_name_the_vault_keeps():
+    assert set(vault_keys.KEY_NAMES) <= set(low.KEPT_OUT_OF_COMMANDS)
+
+
+@windows_only
+def test_a_command_at_low_gets_no_key_the_vault_keeps():
+    made_up = {name: "made-up-" + name.lower() for name in vault_keys.KEY_NAMES}
+    asks = "import os, sys; print(sorted(set(sys.argv[1:]) & set(os.environ)))"
+    result = _low(PYTHON, "-c", asks, *made_up, env=dict(os.environ, **made_up))
+    assert result.returncode == 0, result.stderr[-300:]
+    assert result.stdout.strip() == "[]"

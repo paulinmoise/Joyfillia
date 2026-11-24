@@ -10,8 +10,10 @@ export const FOLDER_CARD_MARK = "JoyBot: outside the Workspace's folder"
 export const PLUGIN_CARD_MARK = "JoyBot: a plugin's action"
 /** An Agent's publish of a copy (`PUBLISH_MARK`). */
 export const PUBLISH_CARD_MARK = 'JoyBot: publishing a copy'
+/** An Agent's install of a plugin (`INSTALL_MARK`): an install sends nothing, so it never reads "sending outside". */
+export const INSTALL_CARD_MARK = 'JoyBot: installing a plugin'
 
-export const JOYBOT_CARD_MARKS: readonly string[] = [SEND_CARD_MARK, FOLDER_CARD_MARK, PLUGIN_CARD_MARK, PUBLISH_CARD_MARK]
+export const JOYBOT_CARD_MARKS: readonly string[] = [SEND_CARD_MARK, FOLDER_CARD_MARK, PLUGIN_CARD_MARK, PUBLISH_CARD_MARK, INSTALL_CARD_MARK]
 
 /** Whether a card's text starts with one of JoyBot's marks. */
 export function isJoybotCard(text: string): boolean {

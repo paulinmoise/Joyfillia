@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import sqlite3
 import time
@@ -422,20 +423,26 @@ def test_a_hook_that_runs_past_its_limit_holds(world, monkeypatch):
     monkeypatch.setitem(guard.CALLBACKS, "pre_llm_call", slow)
     monkeypatch.setitem(guard.CALLBACKS, "pre_tool_call", slow)
     monkeypatch.setattr(guard.in_time, "LIMIT_S", 0.2)
-    monkeypatch.setattr(guard, "_TOOL_LOOKS_S", 0.0)
+    monkeypatch.setattr(guard, "_looks", lambda hook: 0.0)
 
     assert turn()["message"] == guard.COULD_NOT_CHECK
     assert tool("read_file", {"path": "site/a.txt"})["message"].startswith(guard.COULD_NOT_CHECK)
 
 
-def test_each_hook_has_two_seconds_and_a_tool_call_also_the_clocks_of_its_folder_checks():
+def test_each_hook_has_two_seconds_and_also_the_clocks_of_the_checks_it_runs():
     """The folder checks before a tool call have their own clocks, each answering with its card when it runs out
     (`history_watch.LOOK_MOST`, `worker_wall.LOOK_MOST`, `history.UNSAVED_SECONDS`); the hook's limit leaves them
     their time and stays under the engine's 30 seconds, after which the engine decides instead of JoyBot."""
-    looks = 6.0 + 10.0 + 5  # the clocks as shipped (the tests hold the hidden save's: conftest)
-    assert guard._TOOL_LOOKS_S == looks
-    assert guard._limit("pre_tool_call") == in_time.LIMIT_S + looks < 30
-    for name in ("pre_llm_call", "post_tool_call", "post_api_request", "post_llm_call"):
+    history, history_watch, worker_wall = part("history"), part("history_watch"), part("worker_wall")
+    # Read when asked: the tests hold the hidden save's clock (conftest), and the limit follows it.
+    assert guard._limit("pre_tool_call") == (in_time.LIMIT_S + history_watch.LOOK_MOST + worker_wall.LOOK_MOST
+                                             + history.UNSAVED_SECONDS)
+    shipped_save = float(re.search(r"^UNSAVED_SECONDS = (\d+)", Path(history.__file__).read_text(encoding="utf-8"),
+                                   re.MULTILINE).group(1))
+    shipped = in_time.LIMIT_S + history_watch.LOOK_MOST + worker_wall.LOOK_MOST + shipped_save
+    assert shipped == 23.0  # as shipped, under the engine's 30
+    assert guard._limit("pre_llm_call") == in_time.LIMIT_S + part("vault_keys").HOOK_SECONDS == 4.0  # the keys' check
+    for name in ("post_tool_call", "post_api_request", "post_llm_call"):
         assert guard._limit(name) == in_time.LIMIT_S == 2.0
 
 

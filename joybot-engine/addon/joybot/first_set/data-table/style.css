@@ -1,0 +1,23 @@
+* { box-sizing: border-box; }
+body { margin: 0; font: var(--joy-text-body)/var(--joy-text-body-line) var(--joy-font-sans); color: var(--joy-ink); background: var(--joy-white); }
+main { padding: 16px; }
+.bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.inline { display: flex; gap: 6px; }
+.spacer { flex: 1; }
+.scroll { overflow: auto; border: 1px solid var(--joy-line); border-radius: var(--joy-radius-field); }
+table { border-collapse: collapse; width: 100%; }
+th, td { border-bottom: 1px solid var(--joy-line); padding: 0; text-align: left; vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+th { background: color-mix(in srgb, var(--joy-canvas) 40%, var(--joy-white)); font-weight: 600; }
+th .head { display: flex; align-items: center; }
+td input, th input { width: 100%; min-width: 110px; border: 1px solid transparent; background: transparent; color: var(--joy-ink); font: inherit; padding: 6px 8px; }
+th input { font-weight: 600; }
+td input:hover, td input:focus, th input:hover, th input:focus { border-color: var(--joy-line); background: var(--joy-white); }
+td.tools, th.tools { width: 32px; text-align: center; }
+input.field { border: 1px solid var(--joy-line); border-radius: 999px; padding: 4px 10px; background: var(--joy-white); min-width: 0; }
+button { font: inherit; border: 0; border-radius: 999px; padding: 4px 12px; background: var(--joy-ink); color: var(--joy-white); cursor: pointer; }
+button.quiet { background: transparent; color: var(--joy-ink); border: 1px solid var(--joy-line); }
+button.icon { padding: 0 8px; background: transparent; color: var(--joy-muted); font-size: var(--joy-text-strong); line-height: 20px; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--joy-ink); outline-offset: -2px; }
+.count { color: var(--joy-muted); font-size: var(--joy-text-caption); margin: 8px 0 0; }
+.problem { margin: 0 0 12px; padding: 6px 10px; border-radius: var(--joy-radius-chip); background: color-mix(in srgb, var(--joy-signal) 20%, var(--joy-white)); border: 1px solid var(--joy-signal); }

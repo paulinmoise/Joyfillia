@@ -179,8 +179,38 @@ def test_a_placeholder_version_is_never_shown_as_a_version(data, monkeypatch, pl
     text = health.make_report(data).text
 
     assert "Engine: not read" in text
-    assert "Joyfillia app: not read" in text
+    assert "Joyfillia app: run from source" in text  # brief 166: the app's package stand-in is a run from source
     assert "0.0.0" not in text
+
+
+# Brief 166, fault 7: on a run from source the report still said "not read" for both. The engine's own identity
+# (`hermes_cli.version_info`) knows the release a source checkout is at; the app hands its package's stand-in.
+
+
+class _Identity:
+    def __init__(self, source: str, base: str) -> None:
+        self.source, self.base_version = source, base
+
+
+def test_a_run_from_source_shows_the_engine_s_release_and_says_so(data, monkeypatch):
+    monkeypatch.setattr(health, "_engine_stamp", lambda: "0.0.0")
+    monkeypatch.setattr(health, "_engine_identity", lambda: _Identity("git", "0.23.1"))
+    monkeypatch.setenv("JOYFILLIA_APP_VERSION", "0.0.0")
+
+    text = health.make_report(data).text.splitlines()
+
+    assert "Engine: 0.23.1 (run from source)" in text
+    assert "Joyfillia app: run from source" in text
+
+
+def test_a_stamped_engine_shows_its_stamp_and_an_unknown_one_is_not_read(data, monkeypatch):
+    monkeypatch.setattr(health, "_engine_identity", lambda: _Identity("git", "0.23.1"))
+    monkeypatch.setattr(health, "_engine_stamp", lambda: "0.24.0")
+    assert "Engine: 0.24.0" in health.make_report(data).text.splitlines()
+
+    monkeypatch.setattr(health, "_engine_stamp", lambda: "0.0.0")
+    monkeypatch.setattr(health, "_engine_identity", lambda: _Identity("unknown", "unknown"))
+    assert "Engine: not read" in health.make_report(data).text.splitlines()
 
 
 def test_the_engine_s_version_is_its_stamp_s_and_the_app_s_the_one_it_handed(data, monkeypatch):

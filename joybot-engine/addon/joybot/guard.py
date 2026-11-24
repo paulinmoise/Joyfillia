@@ -35,6 +35,7 @@ from . import loops
 from . import low as low_rules
 from . import plan as plan_rules
 from . import vault as vault_rules
+from . import vault_keys as vault_key_rules
 from . import plugin_door, plugin_shelf
 from . import session_copies
 from . import teams
@@ -611,6 +612,15 @@ def _before_turn_rules(**kwargs: Any) -> dict | None:
     The first turn after a pause ends, or after a Decline, carries a note saying so: the Agent's own
     conversation still says it has stopped or must not retry, and it would go on refusing by itself.
     """
+    # Stage 5, phase 7: `vault_keys.py` owns the rule; a line in an old file never beats a key the Vault holds. A
+    # check that fails holds this turn in words, and never takes the rest of this check with it (brief 179).
+    try:
+        held_key = vault_key_rules.before_turn(_home())
+    except Exception as error:
+        _note("check the Agent's keys", error)
+        held_key = vault_key_rules.TURN_CANNOT_CHECK
+    if held_key:
+        return {"action": "block", "message": held_key}
     agent, task = _agent(), _task()
     was_stopped = agent in _REACHED
     on_plan = _thinks_on_plan()
@@ -1415,6 +1425,11 @@ def _before_tool(**kwargs: Any) -> dict | None:
                 return {"action": "block", "message": looped.message}
             # Stage 6, phase 4: `plugin_door.judge` owns the rule, read only included; the guard acts on it.
             return _plugin_use(agent, kwargs, books)
+        if tool_name == plugin_shelf.PREVIEW_TOOL and books is not None:
+            # Brief 166, fault 2: a plugin's page runs only in its box; the box is the wall, these are the words.
+            refused = plugin_shelf.preview_refusal(books.store, _folder(), kwargs.get("args"), agent=agent)
+            if refused:
+                return {"action": "block", "message": refused}
         if tool_name not in READERS and _reads_only(agent, books):
             return {"action": "block", "message": READS_ONLY}
         if tool_name == plugin_shelf.INSTALL_TOOL:
@@ -1654,6 +1669,10 @@ def after_tool(**kwargs: Any) -> None:
     """
     key = (str(kwargs.get("session_id") or ""), str(kwargs.get("tool_call_id") or "").strip())
     _PLUGIN_ASKED.pop(key, None)
+    try:
+        vault_key_rules.after_tool(_home())  # stage 5, phase 7: a line written into any Agent's old file is taken out
+    except Exception as error:  # the rest of this step still runs (brief 179)
+        _note("check the Agents' keys", error)
     _look_after(str(kwargs.get("tool_name") or ""))
     _wall_after(kwargs)
     if key in _HANDED:
@@ -1958,16 +1977,22 @@ def _tool_unread(why: BaseException | None) -> dict:
 _FALLBACKS: dict[str, Callable[..., Any]] = {"pre_llm_call": _turn_fallback, "pre_tool_call": _tool_fallback}
 
 
-_TOOL_LOOKS_S = history_watch.LOOK_MOST + worker_wall.LOOK_MOST + history.UNSAVED_SECONDS
-"""The clocks of the folder checks run before a tool call, each of which answers with its own card when it runs out:
-the history look, the worker's wall, the hidden save."""
+def _looks(hook: str) -> float:
+    """The clocks of the checks `hook` runs that answer in their own words when they run out, read when asked: before a
+    tool call the history look, the worker's wall and the hidden save; before a turn the check of the Agent's keys
+    (brief 179)."""
+    if hook == "pre_tool_call":
+        return history_watch.LOOK_MOST + worker_wall.LOOK_MOST + history.UNSAVED_SECONDS
+    if hook == "pre_llm_call":
+        return vault_key_rules.HOOK_SECONDS
+    return 0.0
 
 
 def _limit(hook: str) -> float:
-    """How long `hook` may take in all (brief 183): `in_time.LIMIT_S` for the guard's own work, and before a tool call
-    also the clocks of the folder checks it runs (`_TOOL_LOOKS_S`), so a check that runs out answers in its own words.
-    Under the engine's 30 seconds either way, so a late hook is held in Joyfillia's words, never let go."""
-    return in_time.LIMIT_S + (_TOOL_LOOKS_S if hook == "pre_tool_call" else 0.0)
+    """How long `hook` may take in all (brief 183): `in_time.LIMIT_S` for the guard's own work, and also the clocks of
+    the checks it runs that answer in their own words when they run out (`_looks`). Under the engine's 30 seconds as
+    shipped, so a late hook is held in Joyfillia's words, never let go."""
+    return in_time.LIMIT_S + _looks(hook)
 
 
 def _guarded(hook: str) -> Callable[..., Any]:
