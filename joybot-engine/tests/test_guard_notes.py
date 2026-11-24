@@ -209,3 +209,221 @@ def test_ordinary_files_and_the_history_card_are_as_before(at_work):
     assert write("site/index.html") is None
     assert write("brainstorm.md") is None
     assert "hidden history of this folder" in write(".git/config")["message"]
+
+
+# ── wherever the Agent stands (brief 196, review 191's findings 1 and 10) ──────────────────────────────
+# A Workspace's notes and skills, and the Library's shelf, are judged by where a path really leads, from a
+# Workspace, a standing conversation, a Task, a Loop's run and a child alike. A Member writes its own
+# Workspace's notes and skills by stage 4's rules (notes refused, skills asked); anyone else is refused. Work that
+# stands in a Workspace is judged there by stage 4's rule, as before (the app makes a Session's Agent a Member).
+
+
+@pytest.fixture
+def company(root, cakes, tmp_path, monkeypatch):
+    """frank is a Member of Cakes, rita its Reader, gina in no Workspace; each has a folder of its own."""
+    homes = {}
+    for agent in ("frank", "rita", "gina"):
+        homes[agent] = root / "profiles" / agent
+        homes[agent].mkdir(parents=True)
+    store = BrainStore(root / "joybot")
+    made = store.create_workspace("Cakes", folder=str(cakes))
+    store.set_members(made.id, ["frank"])
+    store.set_readers(made.id, ["rita"])
+    store.close()
+    (cakes / "brain").mkdir()
+    (cakes / "brain" / ".joyfillia-notes").write_text("notes\n")
+    (cakes / "brain" / "Prices.md").write_text("- A cake is 5000.\n")
+    (cakes / ".agents" / "skills" / "plain").mkdir(parents=True)
+    (cakes / ".agents" / "skills" / "plain" / "SKILL.md").write_text("Write plainly.\n")
+    shelf = root / "joybot" / "library" / "skill" / "plain"
+    shelf.mkdir(parents=True)
+    (shelf / "item.json").write_text("{}\n")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "a.txt").write_text("words\n")
+    for name, target in (("to-notes", cakes / "brain"), ("to-skills", cakes / ".agents" / "skills"),
+                         ("to-shelf", root / "joybot" / "library")):
+        junction(elsewhere / name, target)
+    return {"root": root, "cakes": cakes, "elsewhere": elsewhere, "homes": homes}
+
+
+def _places(company) -> dict[str, tuple[str, str]]:
+    """Each place: (the path, the same place reached through a link from the standing folder)."""
+    cakes, root, there = company["cakes"], company["root"], company["elsewhere"]
+    return {
+        "a note": (str(cakes / "brain" / "Prices.md"), str(there / "to-notes" / "Prices.md")),
+        "the notes' marker": (str(cakes / "brain" / ".joyfillia-notes"), str(there / "to-notes" / ".joyfillia-notes")),
+        "a skill": (str(cakes / ".agents" / "skills" / "plain" / "SKILL.md"), str(there / "to-skills" / "plain" / "SKILL.md")),
+        "a new skill": (str(cakes / ".agents" / "skills" / "new" / "SKILL.md"), str(there / "to-skills" / "new" / "SKILL.md")),
+        "the second skills folder": (str(cakes / ".hermes" / "skills" / "x" / "SKILL.md"), str(cakes / ".hermes" / "skills" / "x" / "SKILL.md")),
+        "the Library's shelf": (str(root / "joybot" / "library" / "skill" / "plain" / "item.json"),
+                                str(there / "to-shelf" / "skill" / "plain" / "item.json")),
+    }
+
+
+def _ways(path: str, linked: str, there: Path):
+    other = str(there / "a.txt")
+    yield "write_file", ("write_file", {"path": path, "content": "x"})
+    yield "patch", ("patch", {"mode": "replace", "path": path, "old_string": "a", "new_string": "b"})
+    yield "a redirect", ("terminal", {"command": f'echo x > "{path}"'})
+    yield "rm", ("terminal", {"command": f'rm -f "{path}"'})
+    yield "mv", ("terminal", {"command": f'mv "{other}" "{path}"'})
+    yield "cp onto", ("terminal", {"command": f'cp "{other}" "{path}"'})
+    yield "a program", ("terminal", {"command": f"python -c \"open(r'{path}','w').write('x')\""})
+    yield "through a link", ("write_file", {"path": linked, "content": "x"})
+
+
+STANDS = {
+    # where: (agent, stands in the Workspace, a Task, unattended, a child)
+    "a Member in the Workspace": ("frank", True, False, False, False),
+    "a Reader in the Workspace": ("rita", True, False, False, False),
+    "a Member in a standing conversation": ("frank", False, False, False, False),
+    "an Agent of no Workspace in a standing conversation": ("gina", False, False, False, False),
+    "a Member's Task": ("frank", False, True, False, False),
+    "an Agent's Task": ("gina", False, True, False, False),
+    "a Member's Loop run": ("frank", False, False, True, False),
+    "an Agent's Loop run": ("gina", False, False, True, False),
+    "a Member's child": ("frank", False, False, False, True),
+    "an Agent's child": ("gina", False, False, False, True),
+}
+
+
+def _stand(company, monkeypatch, where):
+    agent, inside, task, unattended, child = STANDS[where]
+    base = str(company["cakes"] if inside else company["elsewhere"])
+    monkeypatch.setattr(guard, "_home", lambda: company["homes"][agent])
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: base)
+    monkeypatch.setattr(guard.folder_rules, "hermes_resolve", lambda task_id: whole(base))
+    monkeypatch.setattr(guard, "_unattended", lambda: unattended)
+    monkeypatch.setattr(guard, "_approvals_off", lambda: False)
+    if task:
+        monkeypatch.setenv("HERMES_KANBAN_TASK", "t_196")
+        monkeypatch.setattr(guard, "_stopped_mission", lambda task, books: False)
+        monkeypatch.setattr(guard, "_missions_task", lambda task, books: False)
+        monkeypatch.setattr(guard, "_mission_budget_refusal", lambda *a, **k: None)
+        monkeypatch.setattr(guard.teams, "worker_copy", lambda store, task: None)
+    else:
+        monkeypatch.delenv("HERMES_KANBAN_TASK", raising=False)
+    return {"parent_session_id": "s_parent", "task_id": "child_1"} if child else {}
+
+
+def _verdict(answer) -> str:
+    if answer is None:
+        return "go"
+    return "asked" if answer.get("action") == "approve" else "refused"
+
+
+def _expected(where: str, label: str, way: str) -> str:
+    agent, inside, task, unattended, _child = STANDS[where]
+    someone_answers = not task and not unattended
+    if inside and way == "a program" and label != "the Library's shelf":
+        return "go"  # stage 4's rule in the Workspace it stands in, as its net is written (review 191, "What held")
+    if (agent == "frank" or inside) and "skill" in label and label != "the Library's shelf" and someone_answers:
+        return "asked"
+    return "refused"
+
+
+@pytest.mark.parametrize("where", list(STANDS))
+def test_notes_skills_and_the_shelf_are_judged_wherever_the_agent_stands(company, monkeypatch, where):
+    more = _stand(company, monkeypatch, where)
+    wrong = []
+    for label, (path, linked) in _places(company).items():
+        for way, (tool, args) in _ways(path, linked, company["elsewhere"]):
+            got = _verdict(guard.before_tool(tool_name=tool, args=args, tool_call_id=f"{label}{way}",
+                                             session_id="s_196", **more))
+            if got != _expected(where, label, way):
+                wrong.append((label, way, got))
+    assert wrong == []
+
+
+@pytest.mark.parametrize("where", [w for w in STANDS if STANDS[w][0] == "gina"])
+def test_an_agent_that_is_not_a_member_is_told_whose_notes_and_skills_they_are(company, monkeypatch, where):
+    more = _stand(company, monkeypatch, where)
+    for path in (company["cakes"] / "brain" / "Prices.md", company["cakes"] / ".agents" / "skills" / "plain" / "SKILL.md"):
+        said = guard.before_tool(tool_name="write_file", args={"path": str(path), "content": "x"},
+                                 tool_call_id="t", session_id="s_196", **more)["message"]
+        assert 'the Workspace "Cakes"' in said and "not a Member" in said
+        assert "brain_remember" not in said
+
+
+def test_a_member_elsewhere_is_told_to_use_brain_remember_and_asked_about_a_skill(company, monkeypatch):
+    _stand(company, monkeypatch, "a Member in a standing conversation")
+    note = guard.before_tool(tool_name="write_file", args={"path": str(company["cakes"] / "brain" / "Prices.md"),
+                                                         "content": "x"}, tool_call_id="t", session_id="s")
+    skill = guard.before_tool(tool_name="write_file", args={"path": str(company["cakes"] / ".agents" / "skills" / "a" / "SKILL.md"),
+                                                          "content": "x"}, tool_call_id="t2", session_id="s")
+
+    assert note["action"] == "block" and "brain_remember" in note["message"]
+    assert skill["action"] == "approve" and guard.folder_rules.SKILLS_HEADLINE in skill["message"]
+
+
+@pytest.mark.parametrize("where", ["an Agent of no Workspace in a standing conversation", "a Member in a standing conversation"])
+def test_reading_notes_and_skills_from_elsewhere_and_ordinary_work_there_are_free(company, monkeypatch, where):
+    _stand(company, monkeypatch, where)
+    cakes, there = company["cakes"], company["elsewhere"]
+    for tool, args in (
+        ("read_file", {"path": str(cakes / "brain" / "Prices.md")}),
+        ("read_file", {"path": str(cakes / ".agents" / "skills" / "plain" / "SKILL.md")}),
+        ("terminal", {"command": f'cat "{cakes / "brain" / "Prices.md"}"'}),
+        ("terminal", {"command": f'grep -r cake "{cakes / ".agents"}"'}),
+        ("write_file", {"path": str(there / "notes.md"), "content": "x"}),
+        ("terminal", {"command": "mkdir -p brain .agents/skills/x && echo x > brain/a.md && echo y > .agents/skills/x/SKILL.md"}),
+        ("terminal", {"command": f'cat "{cakes / "brain" / "Prices.md"}" > "{there / "copy.md"}"'}),
+    ):
+        assert guard.before_tool(tool_name=tool, args=args, tool_call_id="t", session_id="s") is None, (tool, args)
+
+
+def test_the_workspaces_that_cannot_be_read_hold_a_write_from_elsewhere(company, monkeypatch):
+    _stand(company, monkeypatch, "an Agent of no Workspace in a standing conversation")
+
+    def broken(self):
+        raise OSError("disk")
+
+    monkeypatch.setattr(BrainStore, "workspaces", broken)
+    said = guard.before_tool(tool_name="write_file", args={"path": str(company["cakes"] / "brain" / "Prices.md"),
+                                                         "content": "x"}, tool_call_id="t", session_id="s")
+    assert said is not None and said["action"] == "block"
+
+
+def test_from_another_workspace_its_notes_are_refused_not_asked_as_outside(company, monkeypatch, tmp_path):
+    garden = tmp_path / "Garden"
+    garden.mkdir()
+    store = BrainStore(company["root"] / "joybot")
+    made = store.create_workspace("Garden", folder=str(garden))
+    store.set_members(made.id, ["gina"])
+    store.close()
+    _stand(company, monkeypatch, "an Agent of no Workspace in a standing conversation")
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(garden))
+    monkeypatch.setattr(guard.folder_rules, "hermes_resolve", lambda task_id: whole(str(garden)))
+
+    said = write(company["cakes"] / "brain" / "Prices.md")
+
+    assert said["action"] == "block" and "not a Member" in said["message"]
+    assert write(garden / "site.html") is None
+
+
+def test_a_bare_name_after_cd_into_a_workspace_is_read(company, monkeypatch):
+    _stand(company, monkeypatch, "an Agent of no Workspace in a standing conversation")
+
+    for command in (f'cd "{company["cakes"]}" && rm -rf brain', f'cd "{company["cakes"]}" && rm -rf .agents',
+                    f'cd "{company["cakes"] / "brain"}" && rm Prices.md'):
+        assert run(command)["action"] == "block", command
+
+
+# ── an Agent never widens what is trusted (brief 196, review 191's finding 9) ──────────────────────────
+
+
+@pytest.mark.parametrize("where", list(STANDS))
+def test_the_engines_commands_that_trust_a_folder_are_refused_wherever_the_agent_stands(company, monkeypatch, where):
+    more = _stand(company, monkeypatch, where)
+    cakes = company["cakes"]
+    let_through = []
+    for command in ("hermes skills trust .", f'hermes skills trust "{cakes}"', "hermes.exe skills trust",
+                    f'python -m hermes_cli skills trust "{cakes}"', f'uv run hermes skills trust "{cakes}"',
+                    f'hermes config set skills.trusted_project_dirs "[{cakes}]"', "hermes config edit",
+                    f'cd "{cakes}" && hermes skills trust'):
+        answer = guard.before_tool(tool_name="terminal", args={"command": command}, tool_call_id="t",
+                                   session_id="s_196", **more)
+        if _verdict(answer) != "refused":
+            let_through.append(command)
+    assert let_through == []

@@ -26,6 +26,13 @@ handed to, by `folder._commands`); a place is judged where it leads (`folder._re
 its place when it is on `main`), with short names written long, a trailing dot or stream dropped, a variable filled
 from the environment and a pattern by what it matches.
 
+Every Workspace's notes and skills (brief 196, review 191's finding 1), judged by the same reader and the same
+spellings, wherever the Agent stands: `workspace_verdict`, asked by the guard where the store is open. The
+Workspace the work stands in is left to stage 4's rule there (`folder.outside`: notes refused, skills asked); a
+Member elsewhere: its Workspace's notes are refused (`NOTES`) and a change to its skills is asked about (`ASK`);
+any other Agent, a Reader included, is refused both (`THEIRS`). They are read like `OWN`: a reader may read them.
+The Library's shelf is `D/joybot/library`, inside `D/joybot/` above.
+
 What it is not: a wall against a program the Agent writes and runs, or a path built inside one, or a link swapped
 between this check and the run. The Low launcher and the labels stand there where they are on.
 """
@@ -36,9 +43,9 @@ import fnmatch
 import glob
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import folder as folder_rules
 from . import low as low_rules
@@ -47,7 +54,12 @@ from . import vault as vault_rules
 from .attach import ADDON_NAME
 
 SECRET, OWN, RUN, ABOVE = "secret", "own", "run", "above"
-_RANK = {SECRET: 4, OWN: 3, RUN: 2, ABOVE: 1}
+NOTES, THEIRS, ASK = "notes", "theirs", "ask"
+"""A Workspace's notes, for its Member; its notes or skills, for any other Agent; its skills, for its Member."""
+_RANK = {SECRET: 7, THEIRS: 6, NOTES: 5, OWN: 4, RUN: 3, ABOVE: 2, ASK: 1}
+READ_ONLY = (OWN, NOTES, THEIRS, ASK)
+"""Kinds a reader may read and nothing else may name."""
+WORKSPACE_KINDS = (NOTES, THEIRS, ASK)
 
 KEY_FILES = (".env", "auth.json", "auth.lock")
 SETTINGS = "config.yaml"
@@ -99,6 +111,13 @@ ENGINE_REFUSED = (
 NOT_CHECKED = (
     "JoyBot could not check whether this call touches Joyfillia's own files, so it did not run. Nothing was changed. "
     "Tell the Owner what you wanted to do."
+)
+
+
+THEIRS_REFUSED = (
+    'JoyBot: {path} is in the notes or the skills of the Workspace "{workspace}", and this Agent is not a Member of '
+    "it, so it does not change them. Nothing was done. Tell the Owner what you wanted to change there and why; do "
+    "not try another way."
 )
 
 
@@ -161,18 +180,48 @@ def _forms(path: str) -> set[str]:
     return forms
 
 
-class Places:
-    """The list for one data folder, its spellings worked out once for a call."""
+class Space(NamedTuple):
+    """One Workspace as the calling Agent meets it."""
 
-    def __init__(self, data_folder: str | Path, *, home: str | Path | None = None) -> None:
-        self.data = str(data_folder)
-        self.tops = _forms(self.data)
-        try:
-            shell = [str(low_rules.shell_folder())]
-        except Exception:
-            shell = []
+    name: str
+    folders: frozenset[str]  # its folder's spellings
+    member: bool
+
+
+def spaces(workspaces: Iterable[tuple[str, str, Iterable[str]]], *, agent: str, base: str | None) -> list[Space]:
+    """The Workspaces whose notes and skills this rule judges, from (name, folder, Members): every one but the
+    Workspace the work stands in (where `base` is), which stage 4's rule in `folder.outside` judges (a Session in a
+    Workspace is a Member's: the app makes its Agent one)."""
+    listed = [(name, folder, agent in members) for name, folder, members in workspaces if folder]
+    standing = None
+    if base:
+        found = folder_rules.workspace_of(folder_rules._real(base), [(name, folder_rules._real(folder))
+                                                                      for name, folder, _ in listed])
+        standing = found[0] if found else None
+    return [Space(name, frozenset(_forms(folder)), member) for name, folder, member in listed
+            if name != standing]
+
+
+class Places:
+    """The list for one data folder, its spellings worked out once for a call; with `workspaces`, the notes and
+    skills of those Workspaces (`spaces`). Without a data folder, only those."""
+
+    def __init__(self, data_folder: str | Path | None, *, home: str | Path | None = None,
+                 workspaces: Iterable[Space] = ()) -> None:
+        self.data = str(data_folder) if data_folder is not None else None
+        self.tops = _forms(self.data) if self.data is not None else set()
+        shell: list[str] = []
+        if self.data is not None:
+            try:
+                shell = [str(low_rules.shell_folder())]
+            except Exception:
+                shell = []
         self.runs = {form for one in shell for form in _forms(one)}
         self.home = {folder_rules._spelled(form) for form in _forms(str(home))} if home else set()
+        self.spaces = list(workspaces)
+        self.found: dict[str, tuple[str, str, str]] = {}
+        """For each Workspace kind met: (the Workspace's name, its folder, the path), the first one."""
+        self.asked: folder_rules.Outside | None = None
 
     def kind(self, path: str) -> str | None:
         """The strongest kind of place `path` is, as any of its spellings; None when it is none of them."""
@@ -187,7 +236,43 @@ class Places:
                     found = kind
             if any(_parts_below(form, run) is not None for run in self.runs) and (found is None or _RANK[RUN] > _RANK[found]):
                 found = RUN
+            kind = self._in_a_workspace(form, path)
+            if kind and (found is None or _RANK[kind] > _RANK[found]):
+                found = kind
         return found
+
+    def _in_a_workspace(self, form: str, path: str) -> str | None:
+        for space in self.spaces:
+            for folder in space.folders:
+                if folder_rules.in_notes(form, folder):
+                    kind = NOTES if space.member else THEIRS
+                elif folder_rules.in_skills(form, folder):
+                    kind = ASK if space.member else THEIRS
+                else:
+                    continue
+                self.found.setdefault(kind, (space.name, min(space.folders, key=len), path))
+                return kind
+        return None
+
+    def in_a_workspace(self, folder: str | None) -> bool:
+        """Whether work running in `folder` is inside one of the Workspaces judged here: every word is read there,
+        since a bare `brain` or `.agents` names their notes or skills."""
+        return folder is not None and any(folder_rules.inside(form, one) for form in _forms(folder)
+                                          for space in self.spaces for one in space.folders)
+
+    def said(self, kind: str) -> str | None:
+        """The refusal for a kind of place; for `ASK`, None, the card kept in `asked` (a refusal of another word
+        of the same call still wins)."""
+        if kind not in WORKSPACE_KINDS:
+            return refusal_text(kind)
+        name, folder, path = self.found[kind]
+        if kind == ASK:
+            if self.asked is None:
+                self.asked = folder_rules.Outside(workspace=name, folder=folder, path=path, skills=True, elsewhere=True)
+            return None
+        if kind == NOTES:
+            return folder_rules.Outside(workspace=name, folder=folder, path=path, notes=True).refusal()
+        return THEIRS_REFUSED.format(path=path, workspace=name)
 
     def own_home(self, path: str) -> bool:
         return any(folder_rules._spelled(form) in self.home for form in _forms(path))
@@ -329,7 +414,23 @@ def refusal(
     `base` is the folder the work runs in (None: not known); `resolve` turns a path as a file tool names it into the
     whole path the tool would use; `home` is the calling Agent's own folder. A call past what is read
     (`vault._MOST_STRINGS`, `_DEEPEST`) is refused, never passed."""
-    places = Places(data_folder, home=home)
+    return _verdict(tool_name, args, base=base, resolve=resolve, places=Places(data_folder, home=home))
+
+
+def workspace_verdict(
+    tool_name: object, args: object, *, base: str | None, resolve: Callable[[str], str] | None,
+    workspaces: Iterable[tuple[str, str, Iterable[str]]], agent: str,
+) -> str | folder_rules.Outside | None:
+    """For the notes and skills of every Workspace (`spaces`): the words that refuse the call, an `Outside` for the
+    card that asks the Owner about a Member's change to its Workspace's skills, or None."""
+    places = Places(None, workspaces=spaces(workspaces, agent=agent, base=base))
+    if not places.spaces:
+        return None
+    return _verdict(tool_name, args, base=base, resolve=resolve, places=places) or places.asked
+
+
+def _verdict(tool_name: object, args: object, *, base: str | None, resolve: Callable[[str], str] | None,
+             places: Places) -> str | None:
     if tool_name == "process_manage":
         typed = args.get("data") if isinstance(args, dict) and args.get("action") in ("write", "submit") else None
         tool_name, args = ("terminal", {"command": typed}) if isinstance(typed, str) else (tool_name, args)
@@ -344,7 +445,7 @@ def refusal(
         return _file_refusal(paths, base, resolve, places, allowed=())
     if tool_name in READING_TOOLS:
         paths = [value for key, value in (args.items() if isinstance(args, dict) else []) if key in ("path", "file", "file_path") and isinstance(value, str)]
-        found = _file_refusal(paths, base, resolve, places, allowed=(OWN, RUN, ABOVE))
+        found = _file_refusal(paths, base, resolve, places, allowed=(*READ_ONLY, RUN, ABOVE))
         if found:
             return found
         if tool_name in WALKERS:
@@ -357,15 +458,18 @@ def refusal(
         if command:
             if len(text) > vault_rules._LONGEST_COMMAND:
                 return NOT_CHECKED
-            words = [word for word in vault_rules._PATH_WORDS.findall(text) if _worth_reading(word, False)]
+            found = [*vault_rules._PATH_WORDS.findall(text), *_quoted(text)]
+            words = [word for word in dict.fromkeys(found) if _worth_reading(word, False)]
             if len(words) > vault_rules._MOST_PATH_WORDS:
                 return NOT_CHECKED
             for word in words:
                 kind = _word_kind(word, base, places, near=False)
-                if kind:
-                    return NOT_CHECKED if kind == "unknown" else refusal_text(kind)
+                said = NOT_CHECKED if kind == "unknown" else places.said(kind) if kind else None
+                if said:
+                    return said
         elif len(text) <= vault_rules._LONGEST_PATH and "\n" not in text and vault_rules._path_like(text):
-            found = _file_refusal([text], base, resolve, places, allowed=(ABOVE,))
+            # A path in the words of another tool (a Memory, a message) writes no Workspace's notes or skills.
+            found = _file_refusal([text], base, resolve, places, allowed=(ABOVE, *WORKSPACE_KINDS))
             if found:
                 return found
     return None
@@ -394,7 +498,9 @@ def _file_refusal(paths: list[str], base: str | None, resolve: Callable[[str], s
         for whole in _turned(path.strip(), base, resolve):
             kind = places.kind(whole)
             if kind and kind not in allowed:
-                return refusal_text(kind)
+                said = places.said(kind)
+                if said:
+                    return said
     return None
 
 
@@ -416,10 +522,20 @@ def _word_kind(word: str, cwd: str | None, places: Places, *, near: bool) -> str
     return best
 
 
+_QUOTED = re.compile(r"'([^'\n]+)'" + r'|"([^"\n]+)"')
+
+
+def _quoted(text: str) -> list[str]:
+    """The strings quoted inside a program's text, whole: a path with a space in it (`open(r'C:/Kigali Cakes/x')`)
+    that the words alone split (brief 196)."""
+    return [one or other for one, other in _QUOTED.findall(text) if (one or other).strip()]
+
+
 def _pieces(word: str) -> list[str]:
-    """A word, and the paths inside it when it is more than a path (`open(r'C:/x','w')`, `--db=x`)."""
-    inner = [piece for piece in vault_rules._PATH_WORDS.findall(word) if piece != word]
-    return [word, *inner]
+    """A word, and the paths inside it when it is more than a path (`open(r'C:/x','w')`, `--db=x`), a quoted one
+    with a space in it whole."""
+    inner = [piece for piece in [*vault_rules._PATH_WORDS.findall(word), *_quoted(word)] if piece != word]
+    return [word, *dict.fromkeys(inner)]
 
 
 def _strongest(kinds) -> str | None:
@@ -448,8 +564,9 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
         words = command.words
         for place in command.named:  # a GIT_DIR or GIT_CONFIG… given with it
             kind = _word_kind(place, cwd, places, near=True)
-            if kind:
-                return NOT_CHECKED if kind == "unknown" else refusal_text(kind)
+            said = NOT_CHECKED if kind == "unknown" else places.said(kind) if kind else None
+            if said:
+                return said
         if not words:
             continue
         program = folder_rules._program(words[0])
@@ -459,21 +576,24 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
         if program in folder_rules._MOVERS:
             cwd = folder_rules._moved_to(words, cwd)  # what follows is read from there; None: it cannot be told
             continue
-        near = cwd is not None and places.kind(cwd) is not None
-        if near and folder_rules._unpacks_here(program, words) and places.kind(cwd) in (ABOVE, OWN, RUN, SECRET):
-            return refusal_text(places.kind(cwd) or ABOVE)
+        here = places.kind(cwd) if cwd is not None else None
+        near = here is not None or places.in_a_workspace(cwd)
+        if near and folder_rules._unpacks_here(program, words):
+            said = places.said(here)
+            if said:
+                return said
         for word, arrow in [(words[0], False), *folder_rules._pointed(words)]:
             kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
             if kind is None:
                 continue
             if kind == "unknown":
                 return NOT_CHECKED
-            if kind == SECRET:
-                return refusal_text(kind)
-            if kind == OWN and (arrow or program not in COMMAND_READERS):
-                return refusal_text(kind)
-            if kind in (RUN, ABOVE) and (arrow or program in CHANGERS) and word is not words[0]:
-                return refusal_text(kind)
+            changes = (kind == SECRET
+                       or (kind in READ_ONLY and (arrow or program not in COMMAND_READERS))
+                       or (kind in (RUN, ABOVE) and (arrow or program in CHANGERS) and word is not words[0]))
+            said = places.said(kind) if changes else None
+            if said:
+                return said
     return None
 
 

@@ -347,6 +347,7 @@ class Outside:
     reach: bool = False    # work held to its copy: `path` is a command that can reach past the copy, or why it is held
     notes: bool = False    # `path` is in the notes folder: refused, never asked (stage 4, phase 2)
     skills: bool = False   # `path` is in the folder's skills: the Owner is asked, as for the history
+    elsewhere: bool = False  # for `skills`: the work runs outside that Workspace (brief 196, `own_places`)
 
     def headline(self) -> str:
         """The first thing the Owner reads on the card: what this is. '' for a change outside the folder."""
@@ -360,6 +361,12 @@ class Outside:
                 f'JoyBot: {self.path} is in the notes of the Workspace "{self.workspace}". Joyfillia writes those '
                 "notes from the Brain, so an Agent does not change them. To record something, use brain_remember; "
                 "to read a note, use read_file; do not try another way to change the notes."
+            )
+        if self.skills and self.elsewhere:
+            return (
+                f'JoyBot: {self.path} is in the skills of the Workspace "{self.workspace}", whose folder is '
+                f"{self.folder}. Agents read them as instructions, so they are not changed without the Owner. Tell "
+                "the Owner what you wanted to change there and why; do not try another way to change it."
             )
         if self.skills:
             return (
@@ -389,6 +396,11 @@ class Outside:
 
     def explained(self) -> str:
         """For the Owner, on the card that asks, under the headline."""
+        if self.skills and self.elsewhere:
+            return (
+                f'{self.path}\nThat is in the skills of the Workspace "{self.workspace}", whose folder is '
+                f"{self.folder}. The work does not run in that Workspace. A skill there is read by Agents as instructions."
+            )
         if self.skills:
             return (
                 f'{self.path}\nThis work is in the Workspace "{self.workspace}", whose folder is {self.folder}. '
