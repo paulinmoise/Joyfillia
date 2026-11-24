@@ -68,7 +68,11 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as written, with these choices where it is silent and one departure:
+
+- **Departure: no "×" on a frame.** The engine hands the plugin no way to close a preview tab (`host.toolPanel` in `src/sdk/index.ts` has `tabs`, `openFile`, `setOpen`, `setTerminal`; nothing closes), and the plan lets this phase touch no engine file. A frame shows its title only; closing a page stays where it is today (the engine's own pane). Adding `closeTab` to `host.toolPanel` is one marked line for a later phase if the Owner wants it. Owner module, files and check are unchanged, so I go on.
+- `PreviewBoard.tsx` owns the board: frame widths per size (Desktop 1280, Tablet 820, Phone 390, the last two as `Sidebar.tsx`), one shared scale `min(1, card height / page height)` measured with a `ResizeObserver`, horizontal scroll. Interface: `<PreviewBoard pages size onPick />` and `type PreviewView = 'one' | 'board'`.
+- `ToolPanel.tsx` keeps the view in its own state; the header gets the two-way choice beside the size choice. "Send a picture" shows only in One page (in Board it could not say which page it takes); phase 11's "Comment" should do the same.
 
 ## Report
 
