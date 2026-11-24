@@ -689,6 +689,38 @@ _SCHEMA = (
         "DROP TABLE plugins",
         "ALTER TABLE plugins_from_anywhere RENAME TO plugins",
     ),
+    # Stage 5, phase 2 (brief 153): the Vault (vault.py). Names, kinds and hosts only: a value is never in the
+    # store, it is in a file of its own in the Vault's folder. Which names each Workspace may use, and the
+    # first-use yeses (an Agent signs in with a saved login without asking, until the Owner takes it back).
+    (
+        """
+        CREATE TABLE IF NOT EXISTS vault_entries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            command_name TEXT NOT NULL UNIQUE,
+            kind TEXT NOT NULL CHECK (kind IN ('key', 'password', 'login')),
+            host TEXT,
+            file TEXT NOT NULL UNIQUE,
+            added_at TEXT NOT NULL,
+            changed_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS vault_chosen (
+            entry_id INTEGER NOT NULL,
+            workspace_id INTEGER NOT NULL,
+            PRIMARY KEY (entry_id, workspace_id)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS vault_yes (
+            entry_id INTEGER NOT NULL,
+            agent_id TEXT NOT NULL,
+            given_at TEXT NOT NULL,
+            PRIMARY KEY (entry_id, agent_id)
+        )
+        """,
+    ),
 )
 
 _COLUMNS = (

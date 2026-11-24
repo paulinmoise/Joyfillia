@@ -23,6 +23,7 @@ from . import handoff as handoff_rules
 from . import history_watch
 from . import low as low_rules
 from . import plan as plan_rules
+from . import vault as vault_rules
 from . import plugin_door, plugin_shelf
 from . import session_copies
 from . import teams
@@ -782,6 +783,14 @@ def _outside_workspace(kwargs: dict[str, Any], books: Books | None) -> folder_ru
         return None
 
 
+def _resolver(kwargs: dict[str, Any]) -> Callable[[str], str] | None:
+    """How the engine's file tools read a path for this work, or None where that cannot be had."""
+    try:
+        return folder_rules.hermes_resolve(str(kwargs.get("task_id") or ""))
+    except Exception:
+        return None
+
+
 def _keep_versions(kwargs: dict[str, Any], books: Books | None) -> None:
     """Before a file tool changes files in a Workspace's folder, keep what each of them holds, so
     the Owner can go back to it. Never stops the call: what cannot be kept is noted."""
@@ -1078,6 +1087,15 @@ def _before_tool(**kwargs: Any) -> dict | None:
         if blocked is not None:
             return blocked
         tool_name = kwargs.get("tool_name")
+        # Stage 5, phase 2: `vault.py` owns the rule; no tool of an Agent reaches the Vault's files. A rule that
+        # fails refuses the call: the engine runs a call whose hook raised.
+        try:
+            kept_out = vault_rules.tool_refusal(tool_name, kwargs.get("args"), data_folder=brain_root(_home()),
+                                                resolve=_resolver(kwargs))
+        except Exception:
+            kept_out = vault_rules.NOT_CHECKED
+        if kept_out:
+            return {"action": "block", "message": kept_out}
         if tool_name == plugin_door.USE_TOOL:
             # Stage 6, phase 4: `plugin_door.judge` owns the rule, read only included; the guard acts on it.
             return _plugin_use(agent, kwargs, books)
