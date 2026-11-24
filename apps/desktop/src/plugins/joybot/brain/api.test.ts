@@ -224,3 +224,81 @@ describe('refusal', () => {
     expect(refusal(null)).toBeNull()
   })
 })
+
+// ── Stage 4, phase 4: the notes, the changes waiting and the tidy-up ──
+
+describe('brainApi, the notes and the tidy-up', () => {
+  it('reads the pages of a Workspace', async () => {
+    rest.mockResolvedValue({ folder: 'brain', pages: [{ name: 'Front page', file: 'Front page.md', count: 3, first: '' }] })
+
+    expect(await brainApi.notes(2)).toEqual({ folder: 'brain', pages: [{ name: 'Front page', file: 'Front page.md', count: 3, first: '' }] })
+    expect(rest).toHaveBeenCalledWith('/notes?workspace_id=2&profile=default', undefined)
+  })
+
+  it('reads one page, with its Memories in screen shapes', async () => {
+    rest.mockResolvedValue({ name: 'How we work', file: 'How we work.md', count: 1, text: '# How we work\n', memories: [WIRE_MEMORY] })
+
+    expect(await brainApi.notePage(2, 'How we work')).toEqual({ name: 'How we work', file: 'How we work.md', count: 1, text: '# How we work\n', memories: [MEMORY] })
+    expect(rest).toHaveBeenCalledWith('/notes/page?workspace_id=2&page=How+we+work&profile=default', undefined)
+  })
+
+  const WIRE_CHANGE = {
+    file: 'Prices.md',
+    page: 'Prices',
+    digest: 'abc',
+    changed_at: '2026-11-23T09:15:00Z',
+    readable: true,
+    lines: [{ before: 'Cake 25,000 RWF', after: 'Cake 27,000 RWF', note: '' }]
+  }
+
+  const CHANGE = { file: 'Prices.md', page: 'Prices', digest: 'abc', changedAt: '2026-11-23T09:15:00Z', readable: true, lines: WIRE_CHANGE.lines }
+
+  it('reads the changes waiting, and answers them by the version shown', async () => {
+    rest.mockResolvedValue({ changes: [WIRE_CHANGE] })
+
+    expect(await brainApi.noteChanges(2)).toEqual([CHANGE])
+    expect(rest).toHaveBeenCalledWith('/notes/changes?workspace_id=2&profile=default', undefined)
+
+    expect(await brainApi.keepNoteChange(2, 'Prices.md', 'abc')).toEqual([CHANGE])
+    expect(rest).toHaveBeenLastCalledWith('/notes/changes/keep?profile=default', {
+      method: 'POST',
+      body: { workspace_id: 2, file: 'Prices.md', digest: 'abc' }
+    })
+
+    rest.mockResolvedValue({ changes: [] })
+    expect(await brainApi.putNoteBack(2, 'Prices.md')).toEqual([])
+    expect(rest).toHaveBeenLastCalledWith('/notes/changes/put-back?profile=default', { method: 'POST', body: { workspace_id: 2, file: 'Prices.md' } })
+  })
+
+  it('reads a change that is not whole as one that cannot be kept', async () => {
+    rest.mockResolvedValue({ changes: [{ ...WIRE_CHANGE, readable: 'yes', lines: undefined }] })
+
+    expect(await brainApi.noteChanges(2)).toEqual([{ ...CHANGE, readable: false, lines: [] }])
+  })
+
+  const WIRE_TIDY = {
+    night: { night: '2026-11-23', ran_at: '2026-11-23T01:00:00Z', merged: 3, proposed: 2, line: 'Merged 3', notes_failed: [] },
+    proposals: [{ id: 4, kind: 'same', memories: [WIRE_MEMORY], made_at: '2026-11-23T01:00:00Z' }]
+  }
+
+  const TIDY = {
+    night: { night: '2026-11-23', ranAt: '2026-11-23T01:00:00Z', merged: 3, proposed: 2, line: 'Merged 3' },
+    proposals: [{ id: 4, kind: 'same', memories: [MEMORY], madeAt: '2026-11-23T01:00:00Z' }]
+  }
+
+  it('reads the last night and its proposals, and sends an answer', async () => {
+    rest.mockResolvedValue(WIRE_TIDY)
+
+    expect(await brainApi.tidy()).toEqual(TIDY)
+    expect(rest).toHaveBeenCalledWith('/tidy?profile=default', undefined)
+
+    expect(await brainApi.answerTidy(4, 'keep-both')).toEqual(TIDY)
+    expect(rest).toHaveBeenLastCalledWith('/tidy/proposals/4?profile=default', { method: 'POST', body: { answer: 'keep-both' } })
+  })
+
+  it('reads no night as null', async () => {
+    rest.mockResolvedValue({ night: null, proposals: [] })
+
+    expect(await brainApi.tidy()).toEqual({ night: null, proposals: [] })
+  })
+})

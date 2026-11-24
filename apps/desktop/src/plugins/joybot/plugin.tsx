@@ -11,6 +11,7 @@ import { Account } from './account/Account'
 import { bindBrainApi, call } from './brain/api'
 import { AsksFirst } from './chat/AsksFirst'
 import { OnACopy } from './chat/OnACopy'
+import { Shelf } from './plugins/Shelf'
 import { AiAccounts } from './screens/AiAccounts'
 import { Brain } from './screens/Brain'
 import { Home } from './screens/Home'
@@ -43,6 +44,8 @@ const ROADMAP = '/roadmap'
 const LIBRARY = '/library'
 /** Your account (stage 7, phase 9): signing in to Joyfillia's online service, which is optional. */
 const ACCOUNT = '/account'
+/** The Plugins page (stage 6, phase 5b): what is installed, what each reaches, what Agents may do with it. */
+const PLUGINS = '/plugins'
 
 const plugin: HermesPlugin = {
   id: 'joybot',
@@ -117,6 +120,13 @@ const plugin: HermesPlugin = {
         area: ROUTES_AREA,
         data: { path: ACCOUNT } satisfies RouteContribution,
         render: () => <Account />
+      },
+      // Stage 6, phase 5b (brief 121): the Plugins page.
+      {
+        id: 'plugins',
+        area: ROUTES_AREA,
+        data: { path: PLUGINS } satisfies RouteContribution,
+        render: () => <Shelf />
       },
       // Under the message box: how much the Agent of this conversation asks.
       {

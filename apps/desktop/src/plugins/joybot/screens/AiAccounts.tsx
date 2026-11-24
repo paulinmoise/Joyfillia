@@ -11,7 +11,7 @@ import { Button } from '../ui/components/Button'
 import { Toggle } from '../ui/components/Controls'
 
 import { AgentsCard } from './AccountAgents'
-import { Card } from './AccountCard'
+import { Card, CreditsCard } from './AccountCard'
 import { KeysCard } from './AccountKeys'
 
 const text = t.accounts
@@ -97,6 +97,7 @@ export function AiAccounts() {
           </div>
           <div className="flex w-[392px] max-w-full shrink-0 flex-col gap-3.5">
             <KeysCard />
+            <CreditsCard />
             <StartsCard busy={busy} change={change} plans={plans} />
           </div>
         </div>

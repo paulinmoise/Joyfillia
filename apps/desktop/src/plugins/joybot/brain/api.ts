@@ -238,6 +238,110 @@ export function withQuery(path: string, params: Record<string, number | string |
   return text ? `${path}?${text}` : path
 }
 
+// ── Stage 4, phase 4: the notes, the changes waiting and the tidy-up ──
+
+/** A page of a Workspace's notes: its name, its file in the notes folder, its count and its first line. */
+export interface NotePage {
+  name: string
+  file: string
+  count: number
+  first: string
+}
+
+/** The pages of a Workspace. `folder`: the notes folder's name in its folder; null when there is none. */
+export interface Notes {
+  folder: null | string
+  pages: NotePage[]
+}
+
+/** One page: its words as written, and its Memories in order (the Front page: the newest). */
+export interface NotePageRead extends NotePage {
+  text: string
+  memories: Memory[]
+}
+
+/** A note changed outside Joyfillia, waiting for "Keep the change" or "Put it back". */
+export interface NoteChange {
+  file: string
+  /** The page ('' for Notes); null for the Front page or a file that is no page. */
+  page: null | string
+  /** The version shown: "Keep the change" sends it, so only what was shown is kept. */
+  digest: string
+  changedAt: string
+  /** False when any part cannot be read whole: then it can only be put back. */
+  readable: boolean
+  lines: { before: string; after: string; note: string }[]
+}
+
+export interface TidyNight {
+  night: string
+  ranAt: string
+  merged: number
+  proposed: number
+  line: string
+}
+
+/** 'same' (Maybe the same) or 'company' (Seen in 2 Workspaces). Any other kind is shown with no answer. */
+export interface TidyProposal {
+  id: number
+  kind: string
+  memories: Memory[]
+  madeAt: string
+}
+
+export interface Tidy {
+  night: null | TidyNight
+  proposals: TidyProposal[]
+}
+
+interface WireNoteChange {
+  file: string
+  page: null | string
+  digest: string
+  changed_at: string
+  readable: unknown
+  lines?: unknown
+}
+
+interface WireTidy {
+  night: null | { night: string; ran_at: string; merged: number; proposed: number; line: string }
+  proposals: { id: number; kind: string; memories: WireMemory[]; made_at: string }[]
+}
+
+const isLine = (line: unknown): line is NoteChange['lines'][number] => {
+  const { before, after, note } = (line ?? {}) as Record<string, unknown>
+
+  return typeof before === 'string' && typeof after === 'string' && typeof note === 'string'
+}
+
+/** A change whose lines are not all whole reads as one that cannot be kept, never as one that can. */
+function toChange(wire: WireNoteChange): NoteChange {
+  const lines = Array.isArray(wire.lines) ? wire.lines : []
+  const whole = Array.isArray(wire.lines) && lines.every(isLine)
+
+  return {
+    file: wire.file,
+    page: wire.page,
+    digest: wire.digest,
+    changedAt: wire.changed_at,
+    readable: wire.readable === true && whole,
+    lines: lines.filter(isLine).map(line => ({ before: line.before, after: line.after, note: line.note }))
+  }
+}
+
+function toTidy(wire: WireTidy): Tidy {
+  return {
+    night: wire.night && {
+      night: wire.night.night,
+      ranAt: wire.night.ran_at,
+      merged: wire.night.merged,
+      proposed: wire.night.proposed,
+      line: wire.night.line
+    },
+    proposals: wire.proposals.map(p => ({ id: p.id, kind: p.kind, memories: p.memories.map(toMemory), madeAt: p.made_at }))
+  }
+}
+
 export const brainApi = {
   /** `todayFrom` is local midnight as a UTC time, so "new today" follows the Owner's own day. */
   async summary(todayFrom: string): Promise<Summary> {
@@ -381,6 +485,45 @@ export const brainApi = {
   /** Gives every Agent the Brain add-on and the setting that selects it. Safe at any time. */
   attachAgents(): Promise<AttachReport> {
     return call<AttachReport>('/agents/attach', { method: 'POST' })
+  },
+
+  // ── Stage 4, phase 4: the notes, the changes waiting and the tidy-up ──
+
+  async notes(workspaceId: number): Promise<Notes> {
+    return call<Notes>(withQuery('/notes', { workspace_id: workspaceId }))
+  },
+
+  async notePage(workspaceId: number, page: string): Promise<NotePageRead> {
+    const wire = await call<NotePage & { text: string; memories: WireMemory[] }>(withQuery('/notes/page', { workspace_id: workspaceId, page }))
+
+    return { ...wire, memories: wire.memories.map(toMemory) }
+  },
+
+  async noteChanges(workspaceId: number): Promise<NoteChange[]> {
+    return (await call<{ changes: WireNoteChange[] }>(withQuery('/notes/changes', { workspace_id: workspaceId }))).changes.map(toChange)
+  },
+
+  /** "Keep the change", of the version shown. Refused (409) when the note changed again since. */
+  async keepNoteChange(workspaceId: number, file: string, digest: string): Promise<NoteChange[]> {
+    const body = { workspace_id: workspaceId, file, digest }
+
+    return (await call<{ changes: WireNoteChange[] }>('/notes/changes/keep', { method: 'POST', body })).changes.map(toChange)
+  },
+
+  /** "Put it back": the note is written again from the Brain. */
+  async putNoteBack(workspaceId: number, file: string): Promise<NoteChange[]> {
+    const body = { workspace_id: workspaceId, file }
+
+    return (await call<{ changes: WireNoteChange[] }>('/notes/changes/put-back', { method: 'POST', body })).changes.map(toChange)
+  },
+
+  async tidy(): Promise<Tidy> {
+    return toTidy(await call<WireTidy>('/tidy'))
+  },
+
+  /** The Owner's answer to a proposal: 'merge' or 'keep-both'; 'move' or 'leave'. */
+  async answerTidy(id: number, answer: 'keep-both' | 'leave' | 'merge' | 'move'): Promise<Tidy> {
+    return toTidy(await call<WireTidy>(`/tidy/proposals/${id}`, { method: 'POST', body: { answer } }))
   }
 }
 

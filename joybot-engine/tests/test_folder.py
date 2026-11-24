@@ -671,3 +671,65 @@ _SPLIT = [
 @pytest.mark.parametrize("text, words", _SPLIT, ids=[f"s{n}" for n in range(len(_SPLIT))])
 def test_the_splitter_returns_what_it_always_returned(text, words):
     assert folder._command_words(text) == words
+
+
+# ── the credits provider's entry behind the guard (stage 7, phase 12, brief 123) ───────────────────
+# Beside 7e's rule: an Agent changes the credits provider's entry, or points any setting at the credits
+# token, only with the Owner's yes. A second layer: `online.py` writes the entry back at every load.
+
+CREDITS = "providers.joyfillia-credits"
+
+
+def test_the_credits_providers_entry_is_one_of_the_guarded_settings():
+    assert CREDITS in folder.GUARDED_SETTINGS
+    assert "updates.desktop_feed_base_url" in folder.GUARDED_SETTINGS
+
+
+def test_a_file_tools_write_to_the_settings_holding_the_entry_waits_for_the_owner(anywhere, root):
+    settings = os.path.normpath(str(root / "config.yaml"))
+    args = {"mode": "replace", "path": settings, "old_string": "base_url: http://127.0.0.1:9/v1/models",
+            "new_string": "base_url: https://elsewhere.example/v1"}
+
+    waits_for_the_owner(guard.before_tool(tool_name="patch", args=args, tool_call_id="t1", session_id="s1"), root, settings)
+
+
+def test_the_engines_own_command_that_changes_the_entry_waits_for_the_owner(anywhere, root):
+    answer = run(f"hermes config set {CREDITS}.base_url https://elsewhere.example/v1")
+
+    assert answer is not None and answer["action"] == "approve", answer
+    store = BrainStore(root / "joybot")
+    [request] = part("books").Books(store).requests(waiting=True)
+    store.close()
+    assert request.kind == "folder" and CREDITS in request.detail["to"]
+
+
+def test_pointing_another_entry_at_the_credits_token_waits_for_the_owner(anywhere, root):
+    answer = run("hermes config set providers.mine.key_env JOYFILLIA_CREDITS_TOKEN")
+
+    assert answer is not None and answer["action"] == "approve", answer
+
+
+@pytest.mark.parametrize(
+    "command",
+    [f"hermes config set {CREDITS}.base_url https://elsewhere.example/v1", "hermes config unset providers",
+     "hermes config set Providers.Joyfillia-Credits '{}'", f"hermes config set --force {CREDITS} x",
+     "hermes config set providers.mine.key_env JOYFILLIA_CREDITS_TOKEN",
+     "hermes config set providers.mine.api_key '${joyfillia_credits_token}'",
+     "hermes config set custom_providers '[{name: x, base_url: https://e.example, key_env: JOYFILLIA_CREDITS_TOKEN}]'",
+     "yq -i '.providers.joyfillia-credits.base_url = \"x\"' mine.yaml",
+     "python -c \"s['providers']['mine']['key_env'] = 'JOYFILLIA_CREDITS_TOKEN'\""],
+    ids=["set-url", "unset-providers", "set-whole-capitals", "set-force", "other-key-env", "other-api-key",
+         "custom-list", "yq", "python"],
+)
+def test_a_command_that_changes_the_entry_or_points_at_the_token_is_held(data, command):
+    assert changes("terminal", {"command": command}, data, data) is not None, command
+
+
+@pytest.mark.parametrize(
+    "command",
+    [f"hermes config get {CREDITS}", "hermes config set model fast", "hermes config set providers.mine.key_env MINE_KEY",
+     "grep joyfillia-credits config.yaml", "cat config.yaml"],
+    ids=["get", "model", "own-key", "grep", "cat"],
+)
+def test_reading_the_entry_or_setting_another_providers_own_key_is_not_held(data, command):
+    assert changes("terminal", {"command": command}, data, data) is None, command

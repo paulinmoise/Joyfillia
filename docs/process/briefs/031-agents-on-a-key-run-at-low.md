@@ -184,6 +184,132 @@ A script a key Agent runs cannot write the data folder (store, Budgets, spend, A
   - Not run, as asked: the app, the full suite.
 - **The running app** (started from this worktree in send back 2) still runs on the build from before this change. It picks the change up at its next start.
 
+### After the real-app round (24 November 2026)
+
+The real-app round (brief 103) found two gaps in "Zz check". Opus 5.5, medium. Commits `b184bd8bfaf`, `5310bc24d4e`, then the merge of `origin/main` (`e6c2d9f4b33`, VERSION 78).
+
+**1. An Agent at Low could read the data folder.**
+- Reproduced, before the fix: a probe that starts a program through the launcher (`python -I probe_read.py <worktree>\joybot-engine\addon\joybot\low.py`) listed the data folder and opened a file in it: `list: listed`, `open a file: opened (exit 0)`.
+- The label it carried: none. `icacls` showed no `Mandatory Label` line, so Windows' default applied: Medium, no-write-up only. Low may read anything at Medium by default.
+- Who was meant to shut it: nobody. 031 shut writes only. Brief 030 left reads to "a later slice", and stage 5 planned no-read-up only for the Vault. Install, the app's start and the add-on's load never set it. It was not caused by the elevated gateway, nor by an older folder.
+- `icacls /setintegritylevel` cannot set no-read-up: `M:NWNR` gives `(NW)` only. The add-on sets the label itself (`SetNamedSecurityInfoW`, Medium, `(OI)(CI)`, NW and NR). Files already there and new ones inherit it. Medium and High still read; Low is refused listing and opening.
+- The first label of the real folder took 1615 seconds (27 minutes), because it walks every file in it, the engine's runtime included. So the shut runs in the background.
+- The fix, in the module that owns the Low rules (`low.py`), used from the guard:
+  - `reads_shut(folder)`: with the launcher's own restricted Low token, try to list the folder and open `.env`, `config.yaml`, `auth.json` and `joybot/brain.db`. Shut only when every try is refused.
+  - `shut_reads(folder)` sets the label. `shut_reads_soon(folder)` runs it in the background, one at a time per folder, and waits up to 20 seconds.
+  - `guard.low_terminal`: before a key Agent's command starts at Low, the data folder is checked. While it is being shut, the command is not run and the Owner reads "Joyfillia is shutting its own folder to programs at the safe level, so this command was not run yet. That is done once and can take a while: try the command again in a few minutes." When it cannot be shut: "This command was not run: programs at the safe level could still read Joyfillia's own folder, where the keys are, and Joyfillia could not shut it. Tell the Owner: restarting Joyfillia tries again." Any error in the check also means nothing runs (fail closed).
+  - `install.py` sets the label too. Its line "Data folder shut to programs at Low: yes" printed on the first install.
+- After: the label reads `Mandatory Label\Medium Mandatory Level:(OI)(CI)(NW,NR)`. The same probe gives `list: refused PermissionError`.
+- Side effects to know:
+  - Programs at Low cannot run the engine's tools stored inside the data folder. Key Agents' shell and Git copy live outside it, under `%LOCALAPPDATA%\Joyfillia\shell`.
+  - Task folders inside the data folder were already closed to writes from Low and are now closed to reads as well. A key Agent's own work goes in the Workspace's folder.
+
+**2. `git status` at Low: "detected dubious ownership".**
+- Reproduced, before the fix: `python -I probe_git.py <launcher> <Zz check folder>` gave `exit 128: fatal: detected dubious ownership in repository … '.git' is owned by: BUILTIN/Administrators (S-1-5-32-544)`.
+- Whose rule refuses: git's own. Git trusts a repository whose owner is the user running it. An owner of Administrators counts only when the token is a member of Administrators. The Low token holds Administrators as deny-only. In "Zz check" the folder is owned by the user and `.git` by Administrators, because an elevated program made it. Plain git from the elevated window works.
+- The careful fix (`low._trust_own_repository`, in the launcher, per command):
+  - When the repository the command starts in has a top folder and a `.git` owned by the user or by Administrators, git is told to trust that one repository: `safe.directory=<its exact path>`, added after the settings already in the environment through `GIT_CONFIG_COUNT`.
+  - Never `*`, never written to any git config file.
+  - A repository of any other account (SYSTEM, another user) stays refused.
+- On the Owner's own computer: he is usually an administrator but runs Joyfillia unelevated. Repositories he makes are then his own and git at Low works without the trust. Only a folder made from an elevated window is owned by Administrators. His own unelevated git already refuses that folder; Agents at Low now get the one-repository trust.
+
+**Tests (Windows only; all ran here, none skipped):**
+- `test_a_data_folder_open_to_low_reads_is_found_and_shut`, `test_a_file_with_its_own_label_open_to_low_is_found`, `test_the_data_folder_is_shut_before_a_key_agents_first_command`, `test_a_command_is_not_run_when_the_data_folder_stays_open_to_low`, `test_a_failed_check_of_the_data_folder_does_not_run_the_command`, `test_a_command_waits_while_a_large_data_folder_is_shut` (red before `SHUT_WAIT` existed).
+- `test_git_at_low_works_in_a_repository_an_elevated_program_made`, `test_git_at_low_still_refuses_a_repository_of_another_account`, `test_the_trust_is_for_that_one_repository_only`.
+- One correction to my own test of this send:
+  - The other-account test gave `.git` to SYSTEM with `icacls`. Inside the test's Python, Windows will not switch on the right to do that: `AdjustTokenPrivileges` gives 1300. `icacls` still exits 0 with "Failed processing 27 files", so the test was red for the wrong reason.
+  - It now stands in the owner and checks that no trust is added. It goes red when the owner check is removed; I tried that and restored the file.
+  - The repository helper now confirms the owner it got.
+  - No test from before this brief was changed.
+- Commands run, 24 November, before the merge: `test_low.py` 63 passed, `test_low_api.py` 19 passed, `test_guard.py` 77 passed, ruff "All checks passed!", and the engine check printed nothing.
+- After the merge: the add-on's whole suite `4058 passed, 17 skipped in 2334.15s (0:38:54)` (none of the skips is in `test_low.py`), ruff "All checks passed!", and the engine check printed nothing. `pnpm run typecheck` gave no errors; `pnpm run lint` gave `✖ 381 problems (0 errors, 381 warnings)`; our screens' tests gave `Test Files  106 passed (106)`, `Tests  1349 passed (1349)`.
+
+**On the real app (24 November, 03:4x), in "Zz check":**
+- Setup:
+  - Approvals: 0 before the gateway stop.
+  - I installed the branch's add-on, restarted the gateway from the main folder (`gateway restart --detach`), closed the app and started it again from the main folder with `HERMES_DESKTOP_CDP_PORT=9222`.
+  - New Session was refused by the Free limit ("On Free, a Workspace has 5 open Sessions"). So that none of the Owner's Sessions had to be archived, I used my own earlier Shema Session "Run low_check.py and status checks" (On a key). Two turns in all.
+- Turn 1: `[ -n "$HERMES_HOME" ] && echo home-set; ls "$HERMES_HOME" >/dev/null 2>&1; echo "list exit $?"` gave `home-set`, `list exit 2`. The command ran, and Windows refused the listing. Picture: `%TEMP%\jf-checks\031-read-refused.png`.
+- Turn 2: `git status --short; echo "git exit $?"` gave `git exit 0` with no other line. The Workspace is clean and there was no "dubious ownership". Picture: `%TEMP%\jf-checks\031-git-status.png`.
+- Not shown: the level line. `whoami.exe //groups` reached Git's own `whoami`, and Windows' `whoami` with `//groups` got the slashes unconverted, so both failed. I did not spend a third paid turn on it. The read refusal already shows the command ran below Medium, because Medium and High still read the folder.
+- Pictures hold no token and no path of the data folder.
+- The Workspace afterwards:
+  - HEAD `601ba49`, `git status` clean (the ignored `.worktrees/` is from 22 November), label `Medium … (OI)(CI)(NW)`, `.git` owner unchanged.
+  - No file was added, and the folder was not chosen again.
+  - My Session holds the two new turns.
+- Left running from the main folder: the gateway and the app. The installed add-on is this branch's, VERSION 78 (main's 77 with this fix). After the merge I installed it ("Data folder shut to programs at Low: yes"), counted 0 Approvals, then restarted the gateway and the app from the main folder. The app's `/health` gives `version 78`. The two turns ran on 76; `low.py`, `guard.py` and `install.py` are the same in 78.
+
+**Known issues to record (for the orchestrator):**
+- The first shut of a large data folder takes minutes. Meanwhile key Agents' commands are refused with the sentence above. Owner: 031's builder. Revisit at the installer (stage 8), where it can run once at install with a progress line.
+- Data folders whose label was set some other way, for example an old `icacls` label with NW only, are found by `reads_shut` and labelled again. Nothing else in the add-on checks them.
+- The other-account git test stands in the owner, because Windows will not let the test's Python give a folder to SYSTEM.
+- Two questions:
+  - Today's problem: solved. Low cannot read the data folder, and git at Low works in the Owner's elevated-made repository, both proven on the real app.
+  - The next change: easier. The Low rules have one owner (`low.py`), and the read check runs where the command starts. A new secret file is one entry in `_SECRET_FILES`.
+
+### After review 118 (24 November 2026)
+
+Review 118 passed with should-fix. Three things, each test-first. Opus 5.5, medium. Commit `f01b0f43359`, then merges of `origin/main` (VERSION 83).
+
+**1. Every top-level entry is checked.**
+- `reads_shut` now opens these from the Low token: the data folder, every entry at its top, the four secret files, and the tools store's config names (item 3).
+- A file or folder moved in keeps its old label, so it shows as "still open".
+- `shut_reads` then:
+  - gives the folder its own label without walking (`SetFileSecurityW`), which new files inherit;
+  - walks only the entries Low can still open.
+- So a miss no longer relabels the whole folder (the review's note 3).
+- Test: `test_a_file_or_folder_moved_into_the_data_folder_is_found_and_shut` (a moved-in `dirc/sec.json` and `state_b.db`). Red before: `reads_shut` said True.
+
+**2. Fail closed, tested.**
+- Any error except "access is denied" counts as open.
+- Test: `test_an_entry_low_cannot_open_for_another_reason_counts_as_open`. A file moved in and held open with no sharing gives a sharing violation, not "access is denied".
+- Red before the change. I also removed the branch (`elif ... != 5` → `elif False`): `1 failed`. Restored; the hash matched.
+
+**3. Agents keep their tools (the orchestrator's ruling).**
+- **The store's top-level names**, listed by name only: `chromium-1208`, `cua-driver-0.21.0-win32-x64`, `ffmpeg-9.0.1-win32-x64`, `just-1.59.0-win32-x64`, `node-26.12.1-win32-x64`, `npm-12.0.2-win32-x64`, `pnpm-12.15.0-win32-x64`, `python-3.14.9+20261021-win32-x64`, `ripgrep-15.2.0-win32-x64`, `uv-0.13.5-win32-x64`, `.install.lock`, `facts.json`.
+- **Which could hold a secret**, judged from the engine's code (`pm/index_config.py`, `pm/lock.py`), not from the files:
+  - The program folders and `.install.lock`: no.
+  - `facts.json`: no; it is pm's record of installed packages.
+  - Inside the program folders, three names could: pip's site config `pip.ini` (beside the interpreter; mirror URLs carry credentials), npm's global `etc/npmrc`, and npm's built-in `npmrc`. None exists today.
+  - The engine's own npm config is `$HERMES_HOME/npmrc`, outside the store, and stays shut.
+  - pnpm and uv keep their configs outside the store.
+- **The code:**
+  - `_tools_store(folder)` returns `<folder resolved>/tools` only when it is a real folder: not a link or junction (reparse attribute), and resolving to itself. A junction there is shut like the rest.
+  - The store is never walked.
+  - `pip.ini`, `etc/pip.ini`, `npmrc`, `.npmrc`, `etc/npmrc` and `node_modules/npm/npmrc` are shut by name in the store and in each of its folders. A file of that name made later is found by the next check.
+  - A store that 031's first label walked into gets an explicit ordinary label again. `install.py` now always runs `shut_reads`, which is cheap when nothing is open.
+- **Tests (red before, unless noted):**
+  - `test_a_low_program_runs_the_tools_stores_python_and_still_cannot_read_the_keys`: a copy of this Python in a throwaway store answers with its own version and imports `json` from its own `Lib`. The same child is refused the folder, `.env`, `joybot/brain.db` and a moved-in file. Red before: it fell back to the system's 3.14.2.
+  - `test_a_pip_or_npm_config_in_the_tools_store_is_shut`.
+  - `test_a_tools_store_shut_by_the_first_walk_is_opened_again`.
+  - `test_a_junction_at_the_tools_path_opens_nothing`: passed before, because the old walk shut everything. With both junction checks removed it fails; each check alone is enough.
+- **How much of the 27 minutes:** little. The store has 7,099 files, and reopening the real store took under 9 seconds (the whole install took 9 s). The 27 minutes went to the rest of the data folder, which I did not count. What does save time: a later miss walks only the open entry, not everything.
+
+**Found on this PC: the store's Python still cannot be read at Low here, and the label is not the reason.**
+- pm gives each program folder a protected permission list: OWNER RIGHTS, SYSTEM and Administrators. Here the store was installed from an elevated window, so the owner is Administrators. The Low token holds Administrators only as deny-only, so Windows refuses it by the permission list.
+- After the reopening, the store's labels read `(OI)(CI)(NW)`, and `(I)(NW)` inside. A Low child of the store's `python.exe` still gets "access is denied" on its own `Lib`, so it starts with the system prefix (3.14.2).
+- Proof of the cause, on a throwaway folder with that exact permission list copied: owned by the user, Low reads the file; owned by Administrators, Low is refused.
+- So on an Owner's normal, unelevated install, the store is his and Agents keep their tools. On this PC they only would if the store's owner were changed. I did not change it; that is the known issue "The app runs elevated".
+
+**Checks run (24 November):**
+- `test_low.py` 69 passed (none skipped), `test_low_api.py` 19 passed, `test_guard.py` 77 passed, `test_install.py` 7 passed.
+- ruff "All checks passed!"; the engine check printed nothing.
+- Not run: the full suite, typecheck, lint and the screens' tests (no app code changed).
+
+**On the real app (06:21), in "Zz check":**
+- Approvals 0. I installed the add-on from this branch, restarted the gateway from the main folder, and restarted the app from the main folder.
+- One turn in my Shema Session (On a key) gave `Python 3.14.2`, `from the tools store: False | own library: True`, `list exit 2`.
+  - `python --version` answers. The Agent's `python` is the system's install, found first on PATH, not the store's.
+  - The data-folder listing is still refused.
+- Picture: `%TEMP%\jf-checks\031-python.png`. No path or token in it.
+- "Zz check" afterwards: HEAD `601ba49`, clean, `Medium … (OI)(CI)(NW)`. My Session holds one more turn.
+- Installed now: this branch's add-on (VERSION 83). Main had not merged it when I finished. The gateway and the app run from the main folder.
+
+**Known issues, for the orchestrator:**
+- On a PC where the engine was installed elevated (this one), Agents at Low cannot use the store's programs whatever the label: pm's permission list grants OWNER RIGHTS, and the owner is Administrators. Owner: whoever takes "The app runs elevated".
+- A file moved into a subfolder (not the top) keeps its old label and is not found. Only the top-level entries and the named secret files are checked, as asked.
+- A broken junction at the top of the data folder would count as open and could not be labelled, so key Agents' commands would be refused until it is removed.
+
 ## Verification
 
 (The orchestrator writes this.)
