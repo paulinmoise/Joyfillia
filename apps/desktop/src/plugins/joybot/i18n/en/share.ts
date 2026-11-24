@@ -14,6 +14,7 @@ export const share = {
   livePassword: 'Password',
   liveShows: 'What it shows',
   liveShowsWhat: (address: string, program: string) => `${address}, run by ${program}`,
+  liveOpenedBy: (agent: string) => `Opened by ${agent}. The password was given to ${agent}.`,
   liveReading: 'Reading what runs on this computer…',
   liveStart: 'Start',
   liveStop: 'Stop now',

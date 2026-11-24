@@ -54,12 +54,12 @@ describe('the calls the dialog makes', () => {
 
 describe('reading the live doors', () => {
   it('reads what a port would show and a running link; anything else as nothing', () => {
-    expect(toLiveTarget({ address: 'localhost:5173', port: 5173, program: 'node', password: 'plum-river-42' })).toEqual({
-      address: 'localhost:5173', port: 5173, program: 'node', password: 'plum-river-42'
+    expect(toLiveTarget({ address: 'localhost:5173', port: 5173, program: 'node', path: '/usr/bin/node', password: 'plum-river-42' })).toEqual({
+      address: 'localhost:5173', port: 5173, program: 'node', path: '/usr/bin/node', password: 'plum-river-42'
     })
-    expect(toLiveTarget({ port: '5173', program: 5 })).toEqual({ address: '', port: 0, program: '', password: '' })
-    expect(toLiveLink({ id: 'l', url: 'http://127.0.0.1:1/l/', ends_at: 99, hours: 2, title: 'T', address: 'localhost:5173', port: 5173, program: 'node', password: 'p' }))
-      .toEqual({ id: 'l', url: 'http://127.0.0.1:1/l/', endsAt: 99, hours: 2, title: 'T', address: 'localhost:5173', port: 5173, program: 'node', password: 'p' })
+    expect(toLiveTarget({ port: '5173', program: 5 })).toEqual({ address: '', port: 0, program: '', path: '', password: '' })
+    expect(toLiveLink({ id: 'l', url: 'http://127.0.0.1:1/l/', ends_at: 99, hours: 2, title: 'T', address: 'localhost:5173', port: 5173, program: 'node', path: '/usr/bin/node', by: 'Frank', password: '' }))
+      .toEqual({ id: 'l', url: 'http://127.0.0.1:1/l/', endsAt: 99, hours: 2, title: 'T', address: 'localhost:5173', port: 5173, program: 'node', path: '/usr/bin/node', by: 'Frank', password: '' })
     expect(toLiveLink({ ticket: 'live_x' })).not.toHaveProperty('ticket')
   })
 })

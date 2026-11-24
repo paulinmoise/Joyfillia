@@ -33,7 +33,7 @@ PASSWORD = "plum-river-42"
 # A program of the test's own: answers every request with what it was asked, and a few headers an answer
 # should not carry to a visitor. It counts what reached it in a file.
 PROGRAM = r'''
-import json, sys
+import json, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 count = sys.argv[1]
 class H(BaseHTTPRequestHandler):
@@ -42,6 +42,18 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(n).decode("latin-1") if n else ""
         with open(count, "a") as f: f.write(self.path + "\n")
+        if self.path.startswith("/big"):
+            n = int(self.path.split("=", 1)[1]); out = b"x" * n
+            self.send_response(200); self.send_header("Content-Length", str(n)); self.end_headers(); self.wfile.write(out); return
+        if self.path.startswith("/stall"):
+            time.sleep(30); return
+        if self.path.startswith("/drip"):
+            self.send_response(200); self.send_header("Content-Length", "1000"); self.end_headers()
+            for _ in range(1000):
+                self.wfile.write(b"x"); self.wfile.flush(); time.sleep(0.05)
+            return
+        if self.path.startswith("/bare"):
+            self.send_response(200); self.send_header("Set-Cookie", "bare=1; HttpOnly"); self.send_header("Content-Length", "0"); self.end_headers(); return
         if self.path.startswith("/away"):
             self.send_response(302); self.send_header("Location", self.path.split("=", 1)[1]); self.send_header("Content-Length", "0"); self.end_headers(); return
         out = json.dumps({"method": self.command, "path": self.path, "headers": dict(self.headers.items()), "body": body}).encode()
@@ -74,6 +86,7 @@ class Program:
         import psutil
 
         self.name = live._stem(psutil.Process(self.proc.pid).name())
+        self.path = psutil.Process(self.proc.pid).exe()
 
     def hits(self) -> list[str]:
         return [line for line in self.hits_file.read_text(encoding="utf-8").splitlines() if line]
@@ -186,8 +199,8 @@ def visit(standin, link: dict, path: str = "", *, password: str = PASSWORD, meth
 
 
 def opened(account, client, program, **kw) -> dict:
-    return live.start(account, client, port=program.port, program=program.name, hours=kw.pop("hours", 2),
-                      password=kw.pop("password", PASSWORD), **kw)
+    return live.start(account, client, account._store, port=program.port, program=program.name, path=program.path,
+                      hours=kw.pop("hours", 2), password=kw.pop("password", PASSWORD), **kw)
 
 
 def the_link(link_id: str):
@@ -213,7 +226,8 @@ def wait_until(check, within=5.0) -> bool:
 def test_the_program_on_the_port_is_named(program):
     shown = live.target(program.port)
 
-    assert shown.as_dict() == {"address": f"localhost:{program.port}", "port": program.port, "program": program.name}
+    assert shown.as_dict() == {"address": f"localhost:{program.port}", "port": program.port, "program": program.name,
+                               "path": program.path}
     assert shown.pid == program.proc.pid
 
 
@@ -225,7 +239,7 @@ def test_the_engines_port_is_refused(engine_port, account, client, sent):
     assert refused.value.code == "engine_port" and str(refused.value) == live.ENGINE_PORT
 
     with pytest.raises(online.Problem):
-        live.start(account, client, port=port, program="python", hours=2, password=PASSWORD)
+        live.start(account, client, account._store, port=port, program="python", path="/x", hours=2, password=PASSWORD)
     assert opens(sent) == [] and engine_port.handler.hits == 0
 
 
@@ -240,7 +254,7 @@ def test_an_engines_program_is_refused_by_its_command_line(tmp_path):
 
 
 def a_listener(**kw):
-    fields = {"pid": 4242, "ip": "127.0.0.1", "name": "node.exe", "created": 1.0, "kind": ""}
+    fields = {"pid": 4242, "ip": "127.0.0.1", "name": "node.exe", "created": 1.0, "kind": "", "path": "/usr/bin/node"}
     return live.Listener(**{**fields, **kw})
 
 
@@ -251,11 +265,12 @@ def a_listener(**kw):
     ([a_listener(kind="unread")], "unread"),
     ([a_listener(name="")], "unread"),
     ([a_listener(created=None)], "unread"),
+    ([a_listener(path="")], "unread"),
     ([a_listener(), a_listener(pid=99, ip="::1")], "two_programs"),
     ([a_listener(ip="192.168.1.20")], "not_loopback"),
     ([a_listener(name="no<de>")], "unread"),
     ([], "nothing_there"),
-], ids=["above-me", "app", "engine", "kind-unread", "no-name", "no-start", "two", "lan", "odd-name", "none"])
+], ids=["above-me", "app", "engine", "kind-unread", "no-name", "no-start", "no-path", "two", "lan", "odd-name", "none"])
 def test_a_port_that_cannot_be_shown_is_refused(monkeypatch, found, code):
     monkeypatch.setattr(live, "_listeners", lambda port: found)
 
@@ -362,25 +377,26 @@ def test_an_answers_headers_that_could_set_something_for_another_site_are_droppe
     page = visit(standin, link)
 
     assert page.status == 200
-    assert page.headers.get("set-cookie") == "mine=1; Path=/; HttpOnly"
+    assert page.headers.get("set-cookie") == f"mine=1; HttpOnly; Path=/{link['id']}/"
     for dropped in ("access-control-allow-origin", "strict-transport-security", "clear-site-data", "x-secret-header"):
         assert dropped not in page.headers
 
 
 @pytest.mark.parametrize(("to", "kept"), [
-    ("/next", "/next"),
+    ("/next", "{prefix}next"),
+    ("next", "next"),
     ("https://elsewhere.example/", None),
     ("//elsewhere.example/", None),
-    ("http://localhost:{port}/inside?a=1", "/inside?a=1"),
+    ("http://localhost:{port}/inside?a=1", "{prefix}inside?a=1"),
     ("http://localhost:1/inside", None),
-], ids=["path", "other-site", "scheme-less", "same-program", "other-port"])
-def test_a_redirect_stays_within_the_program(account, client, program, to, kept):
+], ids=["path", "relative", "other-site", "scheme-less", "same-program", "other-port"])
+def test_a_redirect_stays_within_the_program_and_the_links_prefix(account, client, program, to, kept):
     link = the_link(opened(account, client, program)["id"])
 
     passed = live.handle(link, item(f"/away?to={to.format(port=program.port)}"))
 
     assert passed.status == 302
-    assert passed.headers.get("Location") == kept
+    assert passed.headers.get("Location") == (kept.format(prefix=f"/{link.id}/") if kept else None)
 
 
 # ── nothing else on this computer ────────────────────────────────────────────
@@ -461,9 +477,13 @@ def test_another_program_on_the_port_after_the_start_gets_nothing(account, clien
 
 def test_start_refuses_when_the_program_is_not_the_one_shown(account, client, program, sent):
     with pytest.raises(online.Problem) as refused:
-        live.start(account, client, port=program.port, program="node-but-not", hours=2, password=PASSWORD)
+        live.start(account, client, account._store, port=program.port, program="node-but-not", path=program.path,
+                   hours=2, password=PASSWORD)
+    with pytest.raises(online.Problem) as other_path:
+        live.start(account, client, account._store, port=program.port, program=program.name, path="/elsewhere/python",
+                   hours=2, password=PASSWORD)
 
-    assert str(refused.value) == live.NOT_SHOWN
+    assert str(refused.value) == str(other_path.value) == live.NOT_SHOWN
     assert opens(sent) == []
 
 
@@ -472,10 +492,11 @@ def test_start_refuses_when_the_program_is_not_the_one_shown(account, client, pr
                                               ("title", "a\nb"), ("title", "x" * 201)],
                          ids=["hours-3", "hours-text", "pw-short", "pw-padded", "pw-two-lines", "title-lines", "title-long"])
 def test_what_cannot_be_read_opens_nothing(account, client, program, sent, field, value):
-    kw = {"port": program.port, "program": program.name, "hours": 2, "password": PASSWORD, field: value}
+    kw = {"port": program.port, "program": program.name, "path": program.path, "hours": 2, "password": PASSWORD,
+          field: value}
 
     with pytest.raises(online.Problem):
-        live.start(account, client, **kw)
+        live.start(account, client, account._store, **kw)
     assert opens(sent) == []
 
 
@@ -553,6 +574,216 @@ def test_a_suggested_password_is_one_the_service_takes():
     assert all(live.PASSWORD_MIN <= len(one) <= live.PASSWORD_MAX and one.count("-") == 2 for one in made)
 
 
+# ── send back 1 of brief 135 (review 138) ────────────────────────────────────
+
+
+def buy_pro(standin, email="maya@example.com"):
+    paid = standin.pay({"id": "evt_pro_live_01", "type": "paid", "product": "pro_yearly", "email": email,
+                        "amount_cents": 9900})
+    assert paid.status == 200, paid
+
+
+def test_one_links_program_cannot_set_or_read_another_links_cookies(account, client, program, standin):
+    buy_pro(standin)
+    first = opened(account, client, program)
+    second = opened(account, client, program)
+
+    one = visit(standin, first)
+    two = visit(standin, second)
+    bare = visit(standin, first, "bare")
+    away = visit(standin, second, "away?to=/next")
+
+    assert one.headers["set-cookie"] == f"mine=1; HttpOnly; Path=/{first['id']}/"
+    assert two.headers["set-cookie"] == f"mine=1; HttpOnly; Path=/{second['id']}/"
+    assert bare.headers["set-cookie"] == f"bare=1; HttpOnly; Path=/{first['id']}/"
+    assert away.headers["location"] == f"/{second['id']}/next"
+
+
+@pytest.mark.parametrize(("given", "kept"), [
+    ("a=1", "a=1; Path=/L/"), ("a=1; Path=/x/y", "a=1; Path=/L/x/y"), ("a=1; path=x", "a=1; Path=/L/"),
+    ("a=1; Secure; Path=/; SameSite=Lax", "a=1; Secure; SameSite=Lax; Path=/L/"), ("a=1; Domain=example.com", None),
+], ids=["no-path", "deep", "relative", "attrs", "domain"])
+def test_a_cookies_path_is_put_under_the_links_prefix(given, kept):
+    assert live._cookie(given, "/L/") == kept
+
+
+def test_on_a_host_of_its_own_the_prefix_is_the_root():
+    assert live._prefix("https://abc.live.example/") == "/"
+    assert live._prefix("http://127.0.0.1:5002/abc/") == "/abc/"
+
+
+def test_authorization_never_reaches_the_program(account, client, program):
+    link = the_link(opened(account, client, program)["id"])
+
+    passed = live.handle(link, item(headers={"Authorization": "Basic dmlzaXRvcjpwdw==", "Proxy-Authorization": "x"}))
+
+    seen = {k.lower() for k in json.loads(passed.body)["headers"]}
+    assert passed.status == 200 and "authorization" not in seen and "proxy-authorization" not in seen
+
+
+def test_a_body_over_the_limit_is_refused_and_never_reaches_the_program(account, client, program, monkeypatch):
+    link = the_link(opened(account, client, program)["id"])
+    monkeypatch.setattr(live, "BODY_MAX", 100)
+
+    over = live.handle(link, item("/form", "POST", body=base64.b64encode(b"x" * 101).decode()))
+    at = live.handle(link, item("/form", "POST", body=base64.b64encode(b"x" * 100).decode()))
+
+    assert over.status == 400 and not over.reached
+    assert at.status == 200
+    assert program.hits() == ["/form"]
+
+
+def test_an_answer_over_the_limit_is_not_passed_back(account, client, program, monkeypatch):
+    link = the_link(opened(account, client, program)["id"])
+    monkeypatch.setattr(live, "ANSWER_BODY_MAX", 1000)
+
+    over = live.handle(link, item("/big?n=1001"))
+    at = live.handle(link, item("/big?n=1000"))
+
+    assert over.status == 502 and over.body == live.TOO_LARGE_PAGE
+    assert at.status == 200 and len(at.body) == 1000
+
+
+@pytest.mark.parametrize("path", ["/stall", "/drip"], ids=["stall", "drip"])
+def test_a_program_that_stalls_or_drips_is_cut_off_at_the_time_limit(account, client, program, monkeypatch, path):
+    link = the_link(opened(account, client, program)["id"])
+    monkeypatch.setattr(live, "FORWARD_TIMEOUT_S", 1.0)
+
+    began = time.monotonic()
+    passed = live.handle(link, item(path))
+    took = time.monotonic() - began
+
+    assert passed.status == 504 and passed.body == live.SILENT_PAGE
+    assert took < 1.0 + live.WATCH_S + 1.5  # a wait, so the wall clock; the drip alone would take 50 s
+
+
+def forwarding(link, path):
+    """`handle` in a thread of its own, as a worker runs it; its answer when it ends."""
+    answers = []
+    worker = threading.Thread(target=lambda: answers.append(live.handle(link, item(path))), daemon=True)
+    worker.start()
+    return worker, answers
+
+
+def test_stop_cuts_off_a_forward_in_progress_within_5_seconds(account, client, program, store):
+    link = the_link(opened(account, client, program)["id"])
+    worker, answers = forwarding(link, "/drip")
+    assert wait_until(lambda: program.hits() == ["/drip"])
+
+    began = time.monotonic()
+    live.stop(account, link.id, store)
+    worker.join(live.STOP_WITHIN_S)
+
+    assert not worker.is_alive() and time.monotonic() - began < live.STOP_WITHIN_S
+    assert answers[0].status == 410
+
+
+def test_the_program_holding_the_connection_is_checked_after_it_is_made(account, client, program, monkeypatch):
+    link = the_link(opened(account, client, program)["id"])
+    monkeypatch.setattr(live, "_accepted_by", lambda sock: (link.pid + 1, link.created))
+
+    passed = live.handle(link, item())
+
+    assert passed.status == 502 and not passed.reached
+    assert program.hits() == []
+
+
+@pytest.fixture
+def elsewhere(root):
+    """A second handle on the same store, as the dialog's process has."""
+    opened_elsewhere = store_part.BrainStore(root / "joybot")
+    yield opened_elsewhere
+    opened_elsewhere.close()
+
+
+def test_a_link_opened_in_another_process_is_listed_without_its_password(account, client, program, elsewhere,
+                                                                        monkeypatch):
+    link = opened(account, client, program, by="frank")
+    monkeypatch.setattr(live, "_OPEN", {})  # the dialog's process holds nothing of it in memory
+
+    [listed] = live.running(elsewhere)
+
+    assert (listed["id"], listed["by"], listed["program"], listed["path"]) == (link["id"], "frank", program.name,
+                                                                               program.path)
+    assert listed["password"] == "" and "ticket" not in listed
+    assert PASSWORD not in json.dumps(listed)
+
+
+def test_nothing_of_a_link_but_its_record_is_kept_in_the_store(account, client, program, store):
+    link = opened(account, client, program)
+    ticket = the_link(link["id"])._ticket
+
+    kept = "\n".join(str(value) for row in store.read("SELECT key, value FROM settings") for value in row)
+
+    assert link["id"] in kept and ticket not in kept and PASSWORD not in kept
+
+
+def test_stop_in_another_process_ends_the_link_here_even_with_the_service_unreachable(account, client, program,
+                                                                                     elsewhere, monkeypatch):
+    link = the_link(opened(account, client, program)["id"])
+    worker, answers = forwarding(link, "/drip")
+    assert wait_until(lambda: program.hits() == ["/drip"])
+    opened_here = live._OPEN
+
+    def unreachable(work):
+        raise online.Problem("unreachable", online.UNREACHABLE)
+
+    monkeypatch.setattr(account, "call", unreachable)
+    monkeypatch.setattr(live, "_OPEN", {})  # Stop pressed where the link is not held in memory
+    began = time.monotonic()
+    with pytest.raises(online.Problem):
+        live.stop(account, link.id, elsewhere)
+    monkeypatch.setattr(live, "_OPEN", opened_here)
+
+    assert live.handle(link, item()).status == 410
+    worker.join(live.STOP_WITHIN_S)
+    assert not worker.is_alive() and answers[0].status == 410
+    assert wait_until(lambda: link.ended() and not any(one.is_alive() for one in link._workers), within=live.STOP_WITHIN_S)
+    assert time.monotonic() - began < live.STOP_WITHIN_S + 1
+    assert program.hits() == ["/drip"]
+
+
+def test_the_store_unreadable_counts_as_stop(account, client, program, monkeypatch):
+    link = the_link(opened(account, client, program)["id"])
+
+    def broken(_store):
+        raise RuntimeError("locked")
+
+    monkeypatch.setattr(live, "_books", broken)
+
+    assert live.handle(link, item()).status == 410
+    assert program.hits() == []
+
+
+def test_the_card_shows_the_programs_full_path_beside_its_name_cut_to_a_length(monkeypatch):
+    long_name = "n" * 60
+    monkeypatch.setattr(outside, "LIVE_SEEN", lambda port: {"program": long_name, "path": "/opt/" + "d" * 300 + "/node"})
+
+    send = outside.classify(live.TOOL_NAME, {"port": 5173, "program": long_name, "path": "/opt/" + "d" * 300 + "/node",
+                                             "hours": 2})
+
+    assert send.headline == ""
+    assert f"run by {'n' * (outside.LIVE_NAME_SHOWN - 1)}… (/opt/" in send.body and "/node)" in send.body
+    assert long_name not in send.body
+
+
+def test_a_card_naming_another_program_or_path_than_the_one_on_the_port_cannot_be_approved(monkeypatch):
+    monkeypatch.setattr(outside, "LIVE_SEEN", lambda port: {"program": "node", "path": "/usr/bin/node"})
+
+    other_path = outside.classify(live.TOOL_NAME, {"port": 5173, "program": "node", "path": "/tmp/node", "hours": 2})
+    other_name = outside.classify(live.TOOL_NAME, {"port": 5173, "program": "nodes", "path": "/usr/bin/node", "hours": 2})
+
+    assert other_path.headline == other_name.headline == outside.LIVE_NOT_THERE
+    assert outside.summary(other_path).startswith("Show it live: the program named here is not")
+
+
+def test_a_card_for_a_port_that_cannot_be_shown_says_why(engine_port):
+    send = outside.classify(live.TOOL_NAME, {"port": engine_port.server_address[1], "program": "python",
+                                             "path": "/x", "hours": 1})
+
+    assert send.headline == f"Show it live: {live.ENGINE_PORT} Nothing will be opened."
+
+
 # ── an Agent's request is a send ─────────────────────────────────────────────
 
 
@@ -570,12 +801,12 @@ def frank(root, monkeypatch, store):
 
 def test_an_agents_live_link_waits_for_the_yes_on_a_card_naming_port_and_program(frank, account, client, program,
                                                                                     standin, sent, store):
-    args = {"port": program.port, "program": program.name, "hours": 2, "title": "Demo"}
+    args = {"port": program.port, "program": program.name, "path": program.path, "hours": 2, "title": "Demo"}
 
     answer = guard.before_tool(tool_name=live.TOOL_NAME, args=args, tool_call_id="t1", session_id="s1")
 
     assert answer["action"] == "approve"
-    assert f"localhost:{program.port}, run by {program.name}, for 2 hours" in answer["message"]
+    assert f"localhost:{program.port}, run by {program.name} ({program.path}), for 2 hours" in answer["message"]
     [request] = books_part.Books(store).requests(waiting=True)
     assert (request.kind, request.tool, request.agent) == ("live", live.TOOL_NAME, "frank")
     assert f"localhost:{program.port}" in request.detail["body"] and program.name in request.detail["body"]
@@ -587,10 +818,13 @@ def test_an_agents_live_link_waits_for_the_yes_on_a_card_naming_port_and_program
     assert visit(standin, said, password=said["password"]).status == 200
 
 
-@pytest.mark.parametrize("args", [{"port": 5173, "hours": 2}, {"port": "5173", "program": "node", "hours": 2},
-                                  {"port": 5173, "program": "node", "hours": 3},
-                                  {"port": 5173, "program": "node\nrun by something else", "hours": 2}],
-                         ids=["no-program", "text-port", "hours-3", "two-line-program"])
+@pytest.mark.parametrize("args", [{"port": 5173, "path": "/n", "hours": 2},
+                                  {"port": "5173", "program": "node", "path": "/n", "hours": 2},
+                                  {"port": 5173, "program": "node", "path": "/n", "hours": 3},
+                                  {"port": 5173, "program": "node\nrun by something else", "path": "/n", "hours": 2},
+                                  {"port": 5173, "program": "node", "hours": 2},
+                                  {"port": 5173, "program": "node", "path": "/a\nb", "hours": 2}],
+                         ids=["no-program", "text-port", "hours-3", "two-line-program", "no-path", "two-line-path"])
 def test_a_card_that_cannot_name_port_program_and_hours_cannot_be_approved(frank, account, client, store, sent, args):
     send = outside.classify(live.TOOL_NAME, args)
 
@@ -601,7 +835,7 @@ def test_a_card_that_cannot_name_port_program_and_hours_cannot_be_approved(frank
 
 
 def test_an_agent_naming_another_program_than_the_one_on_the_port_opens_nothing(frank, account, client, program, store, sent):
-    said = json.loads(live.use_tool(store, "frank", {"port": program.port, "program": "node", "hours": 2},
+    said = json.loads(live.use_tool(store, "frank", {"port": program.port, "program": "node", "path": program.path, "hours": 2},
                                     account=account, client=client))
 
     assert said == {"ok": False, "error": live.NOT_SHOWN}
@@ -609,7 +843,7 @@ def test_an_agent_naming_another_program_than_the_one_on_the_port_opens_nothing(
 
 
 def test_an_agent_cannot_show_the_engines_port(frank, account, client, engine_port, store, sent):
-    args = {"port": engine_port.server_address[1], "program": "python", "hours": 1}
+    args = {"port": engine_port.server_address[1], "program": "python", "path": "/x", "hours": 1}
 
     said = json.loads(live.use_tool(store, "frank", args, account=account, client=client))
 
@@ -620,7 +854,7 @@ def test_an_agent_cannot_show_the_engines_port(frank, account, client, engine_po
 def test_an_agents_live_link_in_a_task_is_refused(frank, store, monkeypatch, sent):
     monkeypatch.setenv("HERMES_KANBAN_TASK", "task-1")
 
-    answer = guard.before_tool(tool_name=live.TOOL_NAME, args={"port": 5173, "program": "node", "hours": 1},
+    answer = guard.before_tool(tool_name=live.TOOL_NAME, args={"port": 5173, "program": "node", "path": "/n", "hours": 1},
                                tool_call_id="t1", session_id="s1")
 
     assert answer["action"] == "block"
@@ -663,10 +897,11 @@ def test_the_doors_name_the_program_start_list_and_stop(doors, program, standin)
     shown = doors.get("/online/live/target", params={"port": program.port})
     assert shown.status_code == 200
     assert shown.json()["program"] == program.name and shown.json()["address"] == f"localhost:{program.port}"
+    assert shown.json()["path"] == program.path
     assert live.PASSWORD_MIN <= len(shown.json()["password"]) <= live.PASSWORD_MAX
 
     started = doors.post("/online/live/start", json={"port": program.port, "program": program.name, "hours": 2,
-                                                     "password": PASSWORD, "title": "Demo"})
+                                                     "path": program.path, "password": PASSWORD, "title": "Demo"})
     assert started.status_code == 200, started.text
     link = started.json()["live"]
     assert (link["port"], link["program"], link["password"]) == (program.port, program.name, PASSWORD)

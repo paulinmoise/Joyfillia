@@ -143,7 +143,7 @@ function LiveTab({ previewPort, title }: { previewPort: null | number; title: st
     setNotice(null)
     setBusy(true)
     shareApi
-      .liveStart({ port: target.port, program: target.program, hours: Number(hours), password, title })
+      .liveStart({ port: target.port, program: target.program, path: target.path, hours: Number(hours), password, title })
       .then(link => {
         setRunning(link)
         setNow(Date.now())
@@ -171,6 +171,7 @@ function LiveTab({ previewPort, title }: { previewPort: null | number; title: st
 
   const copy = () => running && void navigator.clipboard?.writeText(running.url).then(() => setCopied(true))
   const shows = running ? text.liveShowsWhat(running.address, running.program) : target ? text.liveShowsWhat(target.address, target.program) : null
+  const path = running ? running.path : target?.path
 
   return (
     <>
@@ -180,6 +181,11 @@ function LiveTab({ previewPort, title }: { previewPort: null | number; title: st
           <SectionLabel>{text.liveShows}</SectionLabel>
           <span className="font-mono text-small font-bold">{shows ?? (reading ? text.liveReading : null)}</span>
         </div>
+        {path && (
+          <p className="mt-1 truncate text-right font-mono text-small text-ink-soft" title={path}>
+            {path}
+          </p>
+        )}
       </div>
 
       {running ? (
@@ -195,7 +201,11 @@ function LiveTab({ previewPort, title }: { previewPort: null | number; title: st
           </div>
           <div className="flex items-center gap-3">
             <SectionLabel className="shrink-0">{text.livePassword}</SectionLabel>
-            <span className="min-w-0 flex-1 font-mono text-small">{running.password}</span>
+            {running.password ? (
+              <span className="min-w-0 flex-1 font-mono text-small">{running.password}</span>
+            ) : (
+              <span className="min-w-0 flex-1 text-small text-ink-soft">{running.by ? text.liveOpenedBy(running.by) : ''}</span>
+            )}
             <span className="text-small text-ink-soft">{endsIn(running.endsAt, now)}</span>
           </div>
         </div>

@@ -8,6 +8,7 @@ the Agent writes and runs itself, is not recognised here.
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -797,6 +798,10 @@ LIVE_NOT_WHOLE_REFUSED = ("The Approval card could not name the port, the progra
                           " opened. Name all three plainly, or ask the Owner to show it live from the Share dialog.")
 LIVE_TITLE_NOT_SHOWN = ("The Approval card could not show this title as it would be sent, so nothing was opened."
                         " Choose a plainer title.")
+LIVE_UNSEEN = ("Show it live: Joyfillia could not look at that port, so this cannot be approved here. Nothing will"
+               " be opened.")
+LIVE_NOT_THERE = ("Show it live: the program named here is not the one on that port now, so this cannot be approved"
+                  " here. Nothing will be opened.")
 LIVE_CHECKED = ("Only that program on that port is reached, never Joyfillia's own. At the yes Joyfillia checks it is"
                 " still the program on that port; if not, nothing is opened.")
 _LIVE_PROGRAM = re.compile(r"[A-Za-z0-9._ +()-]{1,64}")
@@ -812,36 +817,75 @@ def live_card_subject(title: object, redact: Callable[[str], str]) -> str:
     return _checked(live_title(title), redact)
 
 
-def _live_parts(args: Mapping) -> tuple[int, str, int] | None:
-    """The port, the program and the hours, when each can be read plainly; else None."""
-    port, program, hours = args.get("port"), args.get("program"), args.get("hours")
+LIVE_NAME_SHOWN = 40
+"""A program's name on the card is cut to this many characters."""
+LIVE_PATH_SHOWN = 160
+"""A program's full path on the card is cut in the middle to this many characters."""
+LIVE_PATH_MAX = 1024
+LIVE_SEEN: Callable[[int], dict] | None = None
+"""Set by `live.py`: what is on a port now (`program`, `path`), or a refusal with its sentence. The card reads
+it to say whether the program named is the one there; without it the card cannot say, and cannot be approved."""
+
+
+def _live_parts(args: Mapping) -> tuple[int, str, str, int] | None:
+    """The port, the program, its full path and the hours, when each can be read plainly; else None."""
+    port, program, path, hours = args.get("port"), args.get("program"), args.get("path"), args.get("hours")
     if type(port) is not int or not 1 <= port <= 65535 or type(hours) is not int or hours not in LIVE_HOURS:
         return None
     if not isinstance(program, str) or not _LIVE_PROGRAM.fullmatch(program.strip()):
         return None
-    return port, program.strip(), hours
+    if not isinstance(path, str) or not path.strip() or len(path) > LIVE_PATH_MAX or not path.isprintable():
+        return None
+    return port, program.strip(), path.strip(), hours
 
 
 def live_shown_whole(args: object) -> bool:
-    """Whether the card for this `show_live` call names the port, the program and the hours. When not,
-    the Owner's yes on it is not enough: `live.py` refuses."""
+    """Whether the card for this `show_live` call names the port, the program, its full path and the hours.
+    When not, the Owner's yes on it is not enough: `live.py` refuses."""
     try:
         return isinstance(args, Mapping) and _live_parts(args) is not None
     except Exception:
         return False
 
 
+def _cut_name(text: str, most: int) -> str:
+    return text if len(text) <= most else text[: most - 1] + "…"
+
+
+def _cut_middle(text: str, most: int) -> str:
+    if len(text) <= most:
+        return text
+    half = (most - 1) // 2
+    return text[:half] + "…" + text[-(most - 1 - half):]
+
+
+def _live_mismatch(port: int, program: str, path: str) -> str:
+    """'' when the program named, at its path, is the one on the port now; else the card's headline."""
+    if LIVE_SEEN is None:
+        return LIVE_UNSEEN
+    try:
+        seen = LIVE_SEEN(port)
+    except Exception as refused:
+        return f"Show it live: {refused} Nothing will be opened."
+    if (not isinstance(seen, dict) or str(seen.get("program", "")).casefold() != program.casefold()
+            or os.path.normcase(str(seen.get("path", ""))) != os.path.normcase(path)):
+        return LIVE_NOT_THERE
+    return ""
+
+
 def live_send(args: Mapping, command: str) -> Send:
-    """What an Agent's `show_live` call opens, in the Owner's words: the port and the program the visitor
-    reaches, and for how long. Whatever cannot be read makes the card say it cannot be approved."""
+    """What an Agent's `show_live` call opens, in the Owner's words: the port, the program the visitor reaches
+    and its full path, and for how long. Whatever cannot be read, or a program that is not the one on the port
+    now, makes the card say it cannot be approved."""
     parts = _live_parts(args)
     if parts is None:
         return Send(kind="live", to=LIVE_TO, subject=live_title(args.get("title")), body="",
                     command=command, headline=LIVE_NOT_WHOLE)
-    port, program, hours = parts
-    body = (f"Shows localhost:{port}, run by {program}, for {hours} {'hour' if hours == 1 else 'hours'}, while"
-            f" Joyfillia is open.\n{LIVE_CHECKED}")
-    return Send(kind="live", to=LIVE_TO, subject=live_title(args.get("title")), body=body, command=command)
+    port, program, path, hours = parts
+    body = (f"Shows localhost:{port}, run by {_cut_name(program, LIVE_NAME_SHOWN)} ({_cut_middle(path, LIVE_PATH_SHOWN)}),"
+            f" for {hours} {'hour' if hours == 1 else 'hours'}, while Joyfillia is open.\n{LIVE_CHECKED}")
+    return Send(kind="live", to=LIVE_TO, subject=live_title(args.get("title")), body=body, command=command,
+                headline=_live_mismatch(port, program, path))
 
 
 # ── what the Owner is shown ──────────────────────────────────────────────────

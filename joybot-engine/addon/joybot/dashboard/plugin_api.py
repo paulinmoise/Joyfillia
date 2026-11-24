@@ -2459,9 +2459,9 @@ def links_list() -> dict:
 
 # ── Stage 7, phase 11: live links (brief 135) ────────────────────────────────
 # `live.py` owns the rule: a visitor reaches only the one program on the one loopback port the Owner was
-# shown. The target door names that program (and suggests a password); start opens the link only when the
-# program on the port is still the one named; stop marks it stopped here first, then at the service. The
-# ticket is never answered. A refusal is a 422 with the add-on's own sentence.
+# shown. The target door names that program and its full path (and suggests a password); start opens the
+# link only when the program on the port is still the one named; stop sets the link's stop flag in the store
+# (read by whichever process opened it), then closes it at the service. The ticket is never answered. A refusal is a 422 with the add-on's own sentence.
 
 
 @contextmanager
@@ -2484,27 +2484,28 @@ def live_target(port: int) -> dict:
 
 @router.post("/online/live/start")
 def live_start(payload: Any = Body(...)) -> dict:
-    """Open a live link to the program named, on its port, for 1, 2, 4 or 8 hours, with the password."""
-    fields = _links_payload(payload, ("port", "program", "hours", "password"), ("title",))
+    """Open a live link to the program named (by name and full path), on its port, for 1, 2, 4 or 8 hours."""
+    fields = _links_payload(payload, ("port", "program", "path", "hours", "password"), ("title",))
     with _live_links() as (store, live):
-        return {"live": live.start(live.account_for(store), _part("online").Client(), port=fields["port"],
-                                   program=fields["program"], hours=fields["hours"], password=fields["password"],
-                                   title=fields.get("title"))}
+        return {"live": live.start(live.account_for(store), _part("online").Client(), store, port=fields["port"],
+                                   program=fields["program"], path=fields["path"], hours=fields["hours"],
+                                   password=fields["password"], title=fields.get("title"))}
 
 
 @router.post("/online/live/{link_id}/stop")
 def live_stop(link_id: str) -> dict:
     """Stop now: nothing more is passed on, then the link is closed at the service."""
     with _live_links() as (store, live):
-        live.stop(live.account_for(store), link_id)
+        live.stop(live.account_for(store), link_id, store)
         return {"done": True}
 
 
 @router.get("/online/live")
 def live_list() -> dict:
-    """The live links running from this computer's engine: link, password, port, program, end."""
-    with _live_links() as (_store_open, live):
-        return {"live": live.running()}
+    """The live links running on this computer, an Agent's too (each keeps its record in the store): link,
+    port, program, its path, end, who opened it; the password only for links opened from here."""
+    with _live_links() as (store, live):
+        return {"live": live.running(store)}
 
 
 # ── Stage 7, phase 12: credits, on the app's side (brief 123) ────────────────

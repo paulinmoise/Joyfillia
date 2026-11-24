@@ -60,7 +60,9 @@ import base64
 import http.client
 import ipaddress
 import json
+import os
 import re
+import socket
 import secrets
 import threading
 import time
@@ -81,6 +83,8 @@ APP_NAMES = frozenset({"joyfillia", "electron"})
 ENGINE_TOKENS = frozenset({"hermes", "hermes-agent", "hermes-acp", "hermes_cli.main", "hermes_cli/main.py",
                            "tui_gateway"})
 PASSWORD_MIN, PASSWORD_MAX = 8, 128
+PATH_SHOWN_MAX = 1024
+"""Longest full path of a program this module will name."""
 TITLE_MAX = 200
 
 METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
@@ -110,6 +114,15 @@ WAIT_S = 20.0
 WORKERS = 4
 """Requests passed on at once for one link."""
 STOP_WITHIN_S = 5.0
+WATCH_S = 1.0
+"""How often a link's watcher reads its stop flag and cuts off what is past its deadline."""
+ACCEPT_TRIES = 20
+"""How many times the process holding the program's end of a new connection is looked for (50 ms apart)."""
+LIVE_WAIT_EXTRA_S = online.LIVE_WAIT_EXTRA_S
+LINK_KEY = "live.link:"
+"""The store's settings: one record per running link (never its ticket or its password)."""
+STOP_KEY = "live.stop:"
+"""The store's settings: Stop pressed for a link, in any process."""
 
 NOT_A_PORT = f"Name a port from {LOWEST_PORT} to 65535."
 DEBUG_PORT = "That port is a debugger's, so it cannot be shown live."
@@ -131,6 +144,8 @@ ENDED_PAGE = b"This live link has ended."
 REFUSED_PAGE = b"Joyfillia does not pass this request on."
 GONE_PAGE = b"The program this live link shows is no longer on its port."
 SILENT_PAGE = b"The program this live link shows did not answer."
+TOO_LARGE_PAGE = b"The program's answer is too large to pass on."
+STORE_SENTENCE = "Joyfillia could not keep this live link in its store, so nothing was opened. Try again."
 
 _LINK_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -172,6 +187,8 @@ class Listener:
     kind: str = ""
     """'' for any program; 'this' for this process or one above it; 'app' for the app's own; 'engine'
     for an engine's program; 'unread' when what it is cannot be read."""
+    path: str = ""
+    """The program's full path as the system gives it; '' when it cannot be read."""
 
 
 @dataclass(frozen=True)
@@ -183,13 +200,15 @@ class Target:
     program: str
     pid: int
     created: float
+    path: str = ""
+    """The program's full path, shown beside its name."""
 
     @property
     def address(self) -> str:
         return f"localhost:{self.port}"
 
     def as_dict(self) -> dict:
-        return {"address": self.address, "port": self.port, "program": self.program}
+        return {"address": self.address, "port": self.port, "program": self.program, "path": self.path}
 
 
 class _Unread(Exception):
@@ -261,8 +280,13 @@ def _listeners(port: int) -> list[Listener]:
             name, created = process.name(), process.create_time()
         except Exception:
             name, created = "", None
+        try:
+            path = psutil.Process(one.pid).exe()
+        except Exception:
+            path = ""
         found.append(Listener(one.pid, str(one.laddr.ip), name if isinstance(name, str) else "",
-                              created if isinstance(created, float) else None, _kind(one.pid, name or "", above)))
+                              created if isinstance(created, float) else None, _kind(one.pid, name or "", above),
+                              path if isinstance(path, str) else ""))
     return found
 
 
@@ -301,7 +325,8 @@ def target(port: object) -> Target:
     if len({one.pid for one in found}) != 1:
         raise online.Problem("two_programs", TWO_PROGRAMS)
     first = found[0]
-    if any(one.kind == "unread" or not one.name or one.created is None for one in found):
+    if any(one.kind == "unread" or not one.name or one.created is None or not _readable_path(one.path)
+           for one in found):
         raise online.Problem("unread", UNREAD)
     reached = {_reached_on(one.ip) for one in found}
     if None in reached:
@@ -310,7 +335,24 @@ def target(port: object) -> Target:
     program = _stem(first.name)
     if not _PROGRAM.fullmatch(program):
         raise online.Problem("unread", UNREAD)
-    return Target(port, ip, program, first.pid, first.created)
+    return Target(port, ip, program, first.pid, first.created, first.path)
+
+
+def _readable_path(path: object) -> bool:
+    return isinstance(path, str) and 0 < len(path) <= PATH_SHOWN_MAX and path.isprintable()
+
+
+def same_path(shown: object, now: str) -> bool:
+    """The full path shown is the program's now (letter case aside on Windows)."""
+    return isinstance(shown, str) and bool(shown) and os.path.normcase(shown) == os.path.normcase(now)
+
+
+def _seen_for_card(port: int) -> dict:
+    """What is on `port` now, for the Approval card (`outside.LIVE_SEEN`): the program and its full path."""
+    return target(port).as_dict()
+
+
+outside.LIVE_SEEN = _seen_for_card
 
 
 def same_program(shown: object, now: str) -> bool:
@@ -378,17 +420,18 @@ def _request(item: dict, port: int) -> tuple[str, str, dict, bytes] | None:
     return method, path, passed, raw
 
 
-def _location(value: str, port: int) -> str | None:
-    """A redirect only within the program: a path, or the program's own address turned into its path."""
+def _location(value: str, port: int, prefix: str) -> str | None:
+    """A redirect only within the program, under the link's own prefix: a path, or the program's own
+    address turned into its path. A relative path stays relative."""
     if "\\" in value or value.startswith("//"):
         return None
     try:
         parts = urlsplit(value)
         if not parts.scheme and not parts.netloc:
-            return value
+            return prefix + value[1:] if value.startswith("/") else value
         if parts.scheme in ("http", "https") and parts.hostname in ("localhost", "127.0.0.1", "::1") \
                 and parts.port == port and not parts.username and not parts.password:
-            return (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+            return prefix + (parts.path or "/")[1:] + (f"?{parts.query}" if parts.query else "")
     except ValueError:
         return None
     return None
@@ -397,7 +440,25 @@ def _location(value: str, port: int) -> str | None:
 _COOKIE_DOMAIN = re.compile(r";\s*domain\s*=", re.IGNORECASE)
 
 
-def _answer_headers(given: list[tuple[str, str]], port: int) -> dict:
+def _cookie(value: str, prefix: str) -> str | None:
+    """A host-only cookie, its Path put under the link's own prefix (one is given when it had none), so one
+    link's program cannot set or read another link's cookies where links share a host."""
+    if _COOKIE_DOMAIN.search(value):
+        return None
+    head, *attributes = value.split(";")
+    path = "/"
+    kept = []
+    for attribute in attributes:
+        name, _eq, given = attribute.strip().partition("=")
+        if name.strip().lower() == "path":
+            path = given.strip() if given.strip().startswith("/") else "/"
+        elif attribute.strip():
+            kept.append(attribute.strip())
+    cookie = "; ".join([head.strip(), *kept, f"Path={prefix}{path[1:]}"])
+    return cookie if _one_line(cookie) else None
+
+
+def _answer_headers(given: list[tuple[str, str]], port: int, prefix: str = "/") -> dict:
     """The answer's headers that may go back to the visitor, in their usual spelling."""
     kept: dict[str, str] = {}
     for name, value in given:
@@ -406,10 +467,11 @@ def _answer_headers(given: list[tuple[str, str]], port: int) -> dict:
         if spelled is None or not _one_line(value):
             continue
         if lower == "set-cookie":
-            if spelled in kept or _COOKIE_DOMAIN.search(value):
+            value = None if spelled in kept else _cookie(value, prefix)
+            if value is None:
                 continue  # one host-only cookie: one value per name is all the contract carries
         elif lower == "location":
-            value = _location(value, port)
+            value = _location(value, port, prefix)
             if value is None or spelled in kept:
                 continue
         elif spelled in kept:
@@ -420,41 +482,109 @@ def _answer_headers(given: list[tuple[str, str]], port: int) -> dict:
     return kept
 
 
-def _connection(ip: str, port: int) -> http.client.HTTPConnection:
+def _prefix(url: str) -> str:
+    """The path the service serves the link under ("/<link id>/" where links share a host, "/" on a host of its own)."""
+    path = urlsplit(url).path or "/"
+    return path if path.endswith("/") else path + "/"
+
+
+class _Connection(http.client.HTTPConnection):
+    """A connection that keeps its socket until this module closes it, so the time limit and Stop can still
+    reach it once the program's answer has begun (`http.client` lets go of it then)."""
+
+    def close(self) -> None:
+        pass
+
+    def end(self) -> None:
+        super().close()
+
+
+def _connection(ip: str, port: int) -> _Connection:
     """The one connection a visitor request is passed on through: the link's loopback address and port."""
-    return http.client.HTTPConnection(ip, port, timeout=FORWARD_TIMEOUT_S)
+    return _Connection(ip, port, timeout=FORWARD_TIMEOUT_S)
+
+
+def _plain_ip(ip: str) -> str:
+    try:
+        address = ipaddress.ip_address(ip.split("%", 1)[0])
+    except ValueError:
+        return ip
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return str(address)
+
+
+def _accepted_by(sock: socket.socket) -> tuple[int, float] | None:
+    """The process, and its start time, that holds the other end of this connection on this computer; None
+    when it cannot be told. Asked a few times: a connection not yet taken by its program has no process."""
+    try:
+        import psutil
+
+        mine = (_plain_ip(sock.getsockname()[0]), sock.getsockname()[1])
+        theirs = (_plain_ip(sock.getpeername()[0]), sock.getpeername()[1])
+        for _ in range(ACCEPT_TRIES):
+            for one in psutil.net_connections(kind="tcp"):
+                if (one.laddr and one.raddr and (_plain_ip(one.laddr.ip), one.laddr.port) == theirs
+                        and (_plain_ip(one.raddr.ip), one.raddr.port) == mine and isinstance(one.pid, int)):
+                    return one.pid, psutil.Process(one.pid).create_time()
+            time.sleep(0.05)
+    except Exception:
+        return None
+    return None
 
 
 def _ask_program(link: Live, method: str, path: str, headers: dict, body: bytes) -> Passed:
-    """Asks the one program of the link, on its one address and port, within FORWARD_TIMEOUT_S."""
+    """Asks the one program of the link, on its one address and port. The whole exchange has one deadline,
+    FORWARD_TIMEOUT_S, checked before every read; the link's watcher also cuts it off at that deadline, and at
+    once on Stop. Nothing is sent before the connection is known to be taken by the link's own program."""
     deadline = _clock() + FORWARD_TIMEOUT_S
     conn = _connection(link.ip, link.port)
+    sock = None
     try:
+        conn.connect()
+        sock = conn.sock  # kept: the connection lets go of it once an answer that closes it has begun
+        link._begin(sock, deadline)
+        if link.ended():
+            return _refused(410, ENDED_PAGE)
+        if _accepted_by(sock) != (link.pid, link.created):
+            return _refused(502, GONE_PAGE)
+        if link.ended():
+            return _refused(410, ENDED_PAGE)
         conn.request(method, path, body=body if body or method in ("POST", "PUT", "PATCH") else None, headers=headers)
+        sock.settimeout(max(0.01, deadline - _clock()))
         answer = conn.getresponse()
         chunks, size = [], 0
         while method != "HEAD":
-            if _clock() > deadline:
+            left = deadline - _clock()
+            if left <= 0:
                 return _refused(504, SILENT_PAGE)
-            chunk = answer.read(64 * 1024)
+            sock.settimeout(left)
+            chunk = answer.read1(64 * 1024)
             if not chunk:
                 break
             size += len(chunk)
             if size > ANSWER_BODY_MAX:
-                return _refused(502, b"The program's answer is too large to pass on.")
+                return _refused(502, TOO_LARGE_PAGE)
             chunks.append(chunk)
+        if link.ended():
+            return _refused(410, ENDED_PAGE)
         status = answer.status if 200 <= answer.status <= 599 else 502
-        return Passed(status, _answer_headers(answer.getheaders(), link.port), b"".join(chunks), True)
+        return Passed(status, _answer_headers(answer.getheaders(), link.port, link.prefix), b"".join(chunks), True)
     except (OSError, http.client.HTTPException, ValueError):
-        return _refused(502, SILENT_PAGE)
+        if link.ended():
+            return _refused(410, ENDED_PAGE)
+        return _refused(504 if _clock() >= deadline else 502, SILENT_PAGE)
     finally:
-        conn.close()
+        if sock is not None:
+            link._done(sock)
+        conn.end()
 
 
 def handle(link: Live, item: object) -> Passed:
     """One visitor request, as the relay handed it: passed on only to the link's program, and only while
-    the link runs and that program is still the one on the port."""
-    if link.ended():
+    the link runs (not ended, not stopped from any process) and that program is still the one on the port."""
+    if link.ended() or _stop_asked(link):
+        link._stopped.set()
         return _refused(410, ENDED_PAGE)
     request = _request(item, link.port) if isinstance(item, dict) else None
     if request is None:
@@ -488,12 +618,42 @@ class Live:
     _ticket: str = field(repr=False, default="")
     _account: Any = field(repr=False, default=None)
     _client: Any = field(repr=False, default=None)
+    path: str = ""
+    by: str = ""
+    """'' when the Owner opened it; the Agent's name when an Agent did."""
+    _store: Any = field(repr=False, default=None)
+    """This link's own handle on the store, open for its life: its record and its stop flag are there."""
     _stopped: threading.Event = field(default_factory=threading.Event, repr=False)
     _closed: threading.Event = field(default_factory=threading.Event, repr=False)
     _workers: list = field(default_factory=list, repr=False)
+    _inflight: dict = field(default_factory=dict, repr=False)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    @property
+    def prefix(self) -> str:
+        return _prefix(self.url)
 
     def ended(self) -> bool:
         return self._stopped.is_set() or _clock() >= self.deadline
+
+    def _begin(self, sock: socket.socket, deadline: float) -> None:
+        with self._lock:
+            self._inflight[id(sock)] = (sock, deadline)
+
+    def _done(self, sock: socket.socket) -> None:
+        with self._lock:
+            self._inflight.pop(id(sock), None)
+
+    def _cut_off(self, *, all_of_them: bool) -> None:
+        """Ends the connections to the program that are past their deadline, or every one of them."""
+        now = _clock()
+        with self._lock:
+            ending = [sock for sock, deadline in self._inflight.values() if all_of_them or now >= deadline]
+        for sock in ending:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
 
     def __reduce__(self):
         raise TypeError("A live link is not copied.")
@@ -503,18 +663,72 @@ _OPEN: dict[str, Live] = {}
 _OPEN_LOCK = threading.Lock()
 
 
+def _books(store):
+    from .books import Books
+
+    return Books(store)
+
+
+def _stop_asked(link: Live) -> bool:
+    """Whether Stop was pressed for this link in any process (its flag in the store). A store that cannot be
+    read counts as Stop: nothing is passed on that cannot be checked."""
+    if link._store is None:
+        return False
+    try:
+        return _books(link._store).setting(STOP_KEY + link.id) is not None
+    except Exception:
+        return True
+
+
+def _record(link: Live) -> str:
+    return json.dumps({"id": link.id, "url": link.url, "ends_at": link.ends_at, "hours": link.hours,
+                       "title": link.title, "port": link.port, "program": link.program, "path": link.path,
+                       "by": link.by})
+
+
 def shown(link: Live) -> dict:
     """What the dialog shows of a running link. Never the ticket."""
     return {"id": link.id, "url": link.url, "ends_at": link.ends_at, "hours": link.hours, "title": link.title,
-            "address": f"localhost:{link.port}", "port": link.port, "program": link.program,
-            "password": link.password}
+            "address": f"localhost:{link.port}", "port": link.port, "program": link.program, "path": link.path,
+            "by": link.by, "password": link.password}
 
 
-def running() -> list[dict]:
-    """The live links running from this process, the newest last."""
+def _kept(raw: object) -> dict | None:
+    try:
+        kept = json.loads(raw) if isinstance(raw, str) else None
+    except ValueError:
+        return None
+    if not isinstance(kept, dict):
+        return None
+    texts = ("id", "url", "title", "program", "path", "by")
+    if not all(isinstance(kept.get(name), str) for name in texts) or not all(
+            type(kept.get(name)) is int for name in ("ends_at", "hours", "port")):
+        return None
+    if not _LINK_ID.fullmatch(kept["id"]) or not _URL.fullmatch(kept["url"]):
+        return None
+    return {name: kept[name] for name in (*texts, "ends_at", "hours", "port")}
+
+
+def running(store=None) -> list[dict]:
+    """The live links running, the newest last. With `store`, every link opened from any of this
+    computer's processes (an Agent's too), as each keeps its record there; the password only of those
+    opened in this process (it is never written down). Without it, this process's own."""
     with _OPEN_LOCK:
-        links = [one for one in _OPEN.values() if not one.ended()]
-    return [shown(one) for one in links]
+        here = {one.id: one for one in _OPEN.values() if not one.ended()}
+    if store is None:
+        return [shown(one) for one in here.values()]
+    books = _books(store)
+    links = []
+    now = time.time()
+    for key, raw in store.read("SELECT key, value FROM settings WHERE key LIKE ? ORDER BY rowid", (LINK_KEY + "%",)):
+        kept = _kept(raw)
+        if kept is None or kept["id"] != key[len(LINK_KEY):] or kept["ends_at"] <= now:
+            continue
+        if books.setting(STOP_KEY + kept["id"]) is not None:
+            continue
+        mine = here.get(kept["id"])
+        links.append({**kept, "address": f"localhost:{kept['port']}", "password": mine.password if mine else ""})
+    return links
 
 
 def suggest_password() -> str:
@@ -569,44 +783,68 @@ def _opened(answer: object) -> tuple[str, str, str, int]:
     return link_id, url, ticket, ends_at
 
 
-def start(account, client, *, port: object, program: object, hours: object, password: object,
-          title: object = None) -> dict:
-    """Opens a live link to the program on `port`, which must be `program`, the one the Owner was shown.
-    Returns `shown(link)`. Nothing is sent when anything here refuses."""
+def start(account, client, store, *, port: object, program: object, path: object, hours: object,
+          password: object, title: object = None, by: str = "") -> dict:
+    """Opens a live link to the program on `port`, which must be `program` at `path`, the one the Owner was
+    shown. Its record goes in `store` (a handle of its own is opened on `store.folder` for the link's life),
+    so the dialog in any process lists it and Stop there ends it here. Returns `shown(link)`. Nothing is
+    sent when anything here refuses."""
     hours, password, title = _hours(hours), _password(password), _title(title)
     now = target(port)
-    if not same_program(program, now.program):
+    if not same_program(program, now.program) or not same_path(path, now.path):
         raise online.Problem("not_shown", NOT_SHOWN)
-    answer = _calling(account, lambda c, token: c.live_open(token, hours, password, title=title))
     try:
+        own = type(store)(store.folder)
+    except Exception:
+        raise online.Problem("store", STORE_SENTENCE) from None
+    answer = None
+    try:
+        answer = _calling(account, lambda c, token: c.live_open(token, hours, password, title=title))
         link_id, url, ticket, ends_at = _opened(answer)
     except online.Problem:
+        own.close()
         if isinstance(answer, dict) and isinstance(answer.get("id"), str) and _LINK_ID.fullmatch(answer["id"]):
             _close_at_service(account, answer["id"])  # opened, but not readable here: never left open
         raise
     link = Live(link_id, url, ends_at, hours, title or "", now.port, now.ip, now.program, now.pid, now.created,
-                _clock() + hours * 3600, password, ticket, account, client)
+                _clock() + hours * 3600, password, ticket, account, client, now.path, by, own)
+    try:
+        books = _books(own)
+        books.set_setting(STOP_KEY + link_id, None)
+        books.set_setting(LINK_KEY + link_id, _record(link))
+    except Exception:
+        own.close()
+        _close_at_service(account, link_id)
+        raise online.Problem("store", STORE_SENTENCE) from None
     with _OPEN_LOCK:
         _OPEN[link_id] = link
     for _ in range(WORKERS):
         worker = threading.Thread(target=_relay, args=(link,), name=f"joybot-live-{link_id[:6]}", daemon=True)
         link._workers.append(worker)
         worker.start()
+    threading.Thread(target=_watch, args=(link,), name=f"joybot-live-watch-{link_id[:6]}", daemon=True).start()
     return shown(link)
 
 
-def stop(account, link_id: object) -> None:
-    """Stop now: nothing more is passed on from this moment, then the link is closed at the service."""
+def stop(account, link_id: object, store=None) -> None:
+    """Stop now: nothing more is passed on from this moment, wherever the link was opened (its stop flag in
+    `store` is read by the process that opened it within WATCH_S), then the link is closed at the service."""
     if not isinstance(link_id, str) or not _LINK_ID.fullmatch(link_id):
         raise online.Problem("not_open", NOT_OPEN)
+    if store is not None:
+        _books(store).set_setting(STOP_KEY + link_id, "1")
     with _OPEN_LOCK:
         link = _OPEN.pop(link_id, None)
         if link is not None:
             link._stopped.set()
             link._closed.set()
+    if link is not None:
+        link._cut_off(all_of_them=True)
     answer = _calling(account, lambda c, token: c.live_close(token, link_id))
     if not isinstance(answer, dict) or answer.get("done") is not True:
         raise online.Problem("unreadable", online.UNREADABLE)
+    if store is not None:
+        _books(store).set_setting(LINK_KEY + link_id, None)
 
 
 def _close_at_service(account, link_id: str) -> None:
@@ -617,8 +855,9 @@ def _close_at_service(account, link_id: str) -> None:
 
 
 def _end(link: Live) -> None:
-    """The link ends here; it is closed at the service once."""
+    """The link ends here: what is in flight is cut off, its record goes, it is closed at the service once."""
     link._stopped.set()
+    link._cut_off(all_of_them=True)
     with _OPEN_LOCK:
         if _OPEN.get(link.id) is link:
             del _OPEN[link.id]
@@ -626,6 +865,28 @@ def _end(link: Live) -> None:
         link._closed.set()
     if closing:
         _close_at_service(link._account, link.id)
+    try:
+        books = _books(link._store)
+        books.set_setting(LINK_KEY + link.id, None)
+        books.set_setting(STOP_KEY + link.id, None)
+    except Exception:
+        pass  # the record ends with its end time, and the list leaves it out then
+
+
+def _watch(link: Live) -> None:
+    """Once every WATCH_S: the end time, Stop from any process (the store's flag), and every connection to
+    the program past its deadline. At the end the link's own store handle is closed, after its workers."""
+    while not link._stopped.wait(WATCH_S):
+        link._cut_off(all_of_them=False)
+        if _clock() >= link.deadline or _stop_asked(link):
+            break
+    _end(link)
+    for worker in link._workers:
+        worker.join(FORWARD_TIMEOUT_S + WAIT_S + LIVE_WAIT_EXTRA_S)
+    try:
+        link._store.close()
+    except Exception:
+        pass
 
 
 def _relay(link: Live) -> None:
@@ -666,8 +927,9 @@ LIVE_TOOL = {
     "name": TOOL_NAME,
     "description": (
         "Show what a program on this computer serves (most often your development server) to people with a link "
-        "and a password, for a few hours, while Joyfillia is open. Name its port and the program listening on it "
-        "(for example 5173 and node). The Owner is asked first. Only that program on that port is reached; "
+        "and a password, for a few hours, while Joyfillia is open. Name its port, the program listening on it and "
+        "that program's full path (for example 5173, node and its path). The Owner is asked first, on a card that "
+        "names all three. Only that program on that port is reached; "
         "Joyfillia's own ports never are. You are told the link, the password and when it ends."
     ),
     "parameters": {
@@ -675,10 +937,11 @@ LIVE_TOOL = {
         "properties": {
             "port": {"type": "integer", "description": "The port the program listens on, on this computer."},
             "program": {"type": "string", "description": "The program listening on that port, e.g. node."},
+            "path": {"type": "string", "description": "That program's full path, as the system names it."},
             "hours": {"type": "integer", "enum": list(HOURS), "description": "How long it stays open."},
             "title": {"type": "string", "description": "A short title for the link."},
         },
-        "required": ["port", "program", "hours"],
+        "required": ["port", "program", "path", "hours"],
     },
 }
 
@@ -710,8 +973,9 @@ def use_tool(store, agent: str, args: object, *, account=None, client=None) -> s
     try:
         password = suggest_password()
         opened = start(account if account is not None else account_for(store),
-                       client if client is not None else online.Client(), port=args.get("port"),
-                       program=args.get("program"), hours=args.get("hours"), password=password, title=title)
+                       client if client is not None else online.Client(), store, port=args.get("port"),
+                       program=args.get("program"), path=args.get("path"), hours=args.get("hours"),
+                       password=password, title=title, by=agent)
     except online.Problem as refused:
         return _tool_answer(ok=False, error=str(refused))
     return _tool_answer(ok=True, id=opened["id"], url=opened["url"], password=password, ends_at=opened["ends_at"],

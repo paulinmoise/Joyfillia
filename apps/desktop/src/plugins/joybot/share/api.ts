@@ -102,6 +102,8 @@ export interface LiveTarget {
   port: number
   /** The program listening there, by name ("node"). */
   program: string
+  /** That program's full path, shown beside its name. */
+  path: string
   password: string
 }
 
@@ -116,13 +118,17 @@ export interface LiveLink {
   address: string
   port: number
   program: string
+  path: string
+  /** '' when the Owner opened it; the Agent's name when an Agent did. */
+  by: string
+  /** '' when it was not opened from this screen's engine: it is never written down. */
   password: string
 }
 
 export const LIVE_HOURS = [1, 2, 4, 8] as const
 
 export function toLiveTarget(wire: Record<string, unknown>): LiveTarget {
-  return { address: text(wire.address), port: count(wire.port), program: text(wire.program), password: text(wire.password) }
+  return { address: text(wire.address), port: count(wire.port), program: text(wire.program), path: text(wire.path), password: text(wire.password) }
 }
 
 export function toLiveLink(wire: Record<string, unknown>): LiveLink {
@@ -135,6 +141,8 @@ export function toLiveLink(wire: Record<string, unknown>): LiveLink {
     address: text(wire.address),
     port: count(wire.port),
     program: text(wire.program),
+    path: text(wire.path),
+    by: text(wire.by),
     password: text(wire.password)
   }
 }
@@ -192,7 +200,7 @@ export const shareApi = {
     return toLiveTarget(await call<Record<string, unknown>>(`/online/live/target?port=${encodeURIComponent(String(port))}`))
   },
 
-  async liveStart(fields: { port: number; program: string; hours: number; password: string; title?: string }): Promise<LiveLink> {
+  async liveStart(fields: { port: number; program: string; path: string; hours: number; password: string; title?: string }): Promise<LiveLink> {
     const answer = await call<{ live?: unknown }>('/online/live/start', { method: 'POST', body: fields, timeoutMs: 60_000 })
 
     return toLiveLink(isRecord(answer.live) ? answer.live : {})

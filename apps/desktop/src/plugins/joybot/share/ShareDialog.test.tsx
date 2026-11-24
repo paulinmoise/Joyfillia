@@ -238,7 +238,7 @@ describe('Share to the web: the key check found something (JF-28-b)', () => {
 })
 
 describe('Share to the web: Show it live (phase 11)', () => {
-  const TARGET = { address: 'localhost:5173', port: 5173, program: 'node', password: 'plum-river-42' }
+  const TARGET = { address: 'localhost:5173', port: 5173, program: 'node', path: 'C:\\Program Files\\nodejs\\node.exe', password: 'plum-river-42' }
   const inTwoHours = () => Math.floor(Date.now() / 1000) + 2 * 3600 - 90
 
   const RUNNING = {
@@ -250,6 +250,8 @@ describe('Share to the web: Show it live (phase 11)', () => {
     address: 'localhost:5173',
     port: 5173,
     program: 'node',
+    path: 'C:\\Program Files\\nodejs\\node.exe',
+    by: '',
     password: 'plum-river-42'
   }
 
@@ -271,6 +273,7 @@ describe('Share to the web: Show it live (phase 11)', () => {
     await showLive()
 
     expect(await screen.findByText('localhost:5173, run by node')).toBeTruthy()
+    expect(screen.getByText('C:\\Program Files\\nodejs\\node.exe')).toBeTruthy()
     expect(api.liveTarget).toHaveBeenCalledWith(5173)
     expect(screen.getByText(/People with the link and the password see what is running on this computer/)).toBeTruthy()
     expect((screen.getByRole('radio', { name: '2 hours' }) as HTMLInputElement).checked).toBe(true)
@@ -287,7 +290,14 @@ describe('Share to the web: Show it live (phase 11)', () => {
     fireEvent.click(button('Start'))
 
     await waitFor(() =>
-      expect(api.liveStart).toHaveBeenCalledWith({ port: 5173, program: 'node', hours: 4, password: 'my-own-password', title: 'Launch week' })
+      expect(api.liveStart).toHaveBeenCalledWith({
+        port: 5173,
+        program: 'node',
+        path: 'C:\\Program Files\\nodejs\\node.exe',
+        hours: 4,
+        password: 'my-own-password',
+        title: 'Launch week'
+      })
     )
     expect(await screen.findByText('http://127.0.0.1:5002/live1/')).toBeTruthy()
     expect(screen.getByText('plum-river-42')).toBeTruthy()
@@ -324,6 +334,16 @@ describe('Share to the web: Show it live (phase 11)', () => {
 
     expect((await screen.findByRole('alert')).textContent).toBe('On Free one live link is open at a time. Stop it, or get Pro.')
     expect(screen.queryByRole('button', { name: 'Stop now' })).toBeNull()
+  })
+
+  it("lists a link an Agent opened, without its password, and stops it here", async () => {
+    api.liveRunning.mockResolvedValue([{ ...RUNNING, endsAt: inTwoHours(), by: 'Frank', password: '' }])
+    await showLive()
+
+    expect(await screen.findByText('Opened by Frank. The password was given to Frank.')).toBeTruthy()
+    expect(screen.queryByText('plum-river-42')).toBeNull()
+    fireEvent.click(button('Stop now'))
+    await waitFor(() => expect(api.liveStop).toHaveBeenCalledWith('live1'))
   })
 
   it('cannot start with a password shorter than the service takes', async () => {
