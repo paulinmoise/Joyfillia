@@ -43,7 +43,15 @@ The Boss's strip and the clash card (a job of its own). Sync cards (needs a sign
 
 ## Approach
 
-(The worker writes its approach for fault 2 here.)
+**Fault 2, measured on the real app (25 November, 00:52–01:40 KST, main process and page over the debug ports, real OS clicks and keys):**
+
+- Not the box's main-process rules: with the box's `before-input-event` and `input-event` listeners taken off the live guest, keys still went to the main page; the guest's preferences equal the preview's but for `disableDialogs`, and switching that made no difference; no permission check is asked. Not the page: Data table's own files in the preview took keys. Not the box at all: a plain webview with an ordinary page, put anywhere in the app's page, lost keys the same way.
+- What it is: after a guest that held the keyboard is destroyed (here the preview's page, unmounted when the panel switches to a plugin), the browser no longer hands the keyboard to the guest a later click focuses. The click gives the plugin's field its caret and the main page's active element is the box's webview, but every key is delivered to the main page; there the engine's type-to-focus (`use-keybinds.ts:400` → `requestComposerFocus`) moves it into the message box. Recipe from a fresh start: type in a preview page, open a plugin, click its field, type. On a fresh start without that step, keys reach the plugin.
+- Measured fixes: `webContents.focus()` on the guest from the main process, a window blur and focus, and `focus()` on the webview alone do nothing. `blur()` then `focus()` on the box's webview element from the main page after the press hands the keyboard to the guest; the field keeps its caret, and later presses work by themselves.
+
+**Fix, where the rule lives (`plugins/Box.tsx`, Joyfillia's box on screen):** when the box's webview takes the focus (it does only on the Owner's press inside the box), the box hands the browser's keyboard to its guest once: on the next turn, if the webview is still the focused element, `blur()` then `focus()` it, guarded against its own focus event. When a box is taken down while it holds the focus it gives the focus back first, so a removed box never leaves the next guest without keys. No main-process or engine change. Test first in `Box.test.tsx` (a focus event on the webview leads to exactly one blur and focus; none without it; none while it is not the focused element; the blur before removal).
+
+**What it does not open:** nothing focuses a box but a focus it already has; a page cannot move the main page's focus into its box without a press (checked on the real app: `focus()` and `window.focus()` called in the page while the message box has the focus; keys stay there). Shortcuts: the main page's own key handlers do not see keys while a plugin (or the preview) has the focus; the menu's do. Which ones exactly is listed in the Report after the real-app run, with Enter, Space and held Enter on Data table.
 
 ## Report
 
