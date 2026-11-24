@@ -5,6 +5,10 @@ an empty database in its own temporary folder, and stops it after. To run the sa
 copy of the real service, name its address in `JOYFILLIA_CONTRACT_URL` and a harness file in
 `JOYFILLIA_CONTRACT_HARNESS`: a Python file with a class `Harness(url)` that gives what only a test
 may do (the methods of `StandInHarness` below). Nothing here prints the environment.
+
+Version 2 (`../v2.md`) adds one such method, `run_payouts()`: the payouts the service would make now.
+For the stand-in it runs the books' payout step on the stand-in's database file from this test process;
+it is not a call of the service, so no request to any address can make a payout happen.
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ from urllib.parse import urlsplit
 import pytest
 
 STANDIN = Path(__file__).resolve().parents[2] / "standin" / "server.py"
+STANDIN_BOOKS = STANDIN.parent / "books.py"
 CONTRACT = Path(__file__).resolve().parents[1] / "v1.md"
 APP_VERSION = "1.0.0-test.1"
 
@@ -129,6 +134,25 @@ class StandInHarness:
                         elif value is not None:
                             out.append(str(value))
             return "\n".join(out)
+        finally:
+            db.close()
+
+    # payouts (version 2): what only a test may do; never a call of the service
+    def run_payouts(self) -> list[dict]:
+        """The payouts the stand-in makes now, by its clock: the books' payout step, on its database file."""
+        spec = importlib.util.spec_from_file_location("standin_books_harness", STANDIN_BOOKS)
+        books = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(books)
+        db = sqlite3.connect(str(self.folder / "standin.sqlite3"), timeout=30, isolation_level=None)
+        try:
+            db.execute("BEGIN IMMEDIATE")  # the same lock the stand-in takes for each of its own steps
+            try:
+                made = books.run_payouts(db, self.now())
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+            db.execute("COMMIT")
+            return made
         finally:
             db.close()
 

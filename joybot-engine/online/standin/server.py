@@ -11,7 +11,8 @@ When ready it writes into that folder: `addresses.json` (the three addresses), `
 `JOYFILLIA_PUBLIC_KEYS`), `callback-secret` (what a test signs a payment callback with),
 `reviewer-token` (the store's queue), and keeps `outbox.jsonl` (every email it would have sent) and
 `standin.sqlite3`. A test may put into `test-input/`: `clock.json` (seconds to
-move the clock by), `models.json`, `notice.json`, `disposable-domains.json`. Nothing else is read.
+move the clock by), `models.json`, `notice.json`, `disposable-domains.json`, and for version 2
+`maker-share.json` (the terms for makers). Nothing else is read.
 
 The standard library does the work; signatures use the cryptography library already installed with
 the engine (ledger, 23 November 2026). Credits and payment events are in `books.py`.
@@ -120,6 +121,9 @@ FIELDS: dict[str, tuple[set[str], set[str]]] = {
     "POST /v1/broker/connect": ({"app"}, set()),
     "POST /v1/broker/call": ({"app", "action"}, {"input"}),
     "POST /v1/queue/{id}/refuse": ({"reason"}, set()),
+    # Version 2 (stage 8, phase 7; ../contract/v2.md)
+    "POST /v2/maker/payout-details": ({"account_ref"}, set()),
+    "POST /v2/maker/payout-details/confirm": ({"request_id", "code"}, set()),
 }
 
 SCHEMA = """
@@ -449,6 +453,7 @@ class Service:
             db.execute("DELETE FROM code_asks WHERE at <= ?", (now - HOUR,))
             db.execute("DELETE FROM report_asks WHERE at <= ?", (now - HOUR,))
             db.execute("DELETE FROM wrong_tries WHERE at <= ?", (now - DAY,))
+            books.prune_payout_codes(db, now)
 
     def is_pro(self, email: str, now: int) -> bool:
         return self.pro_code_of_email(email, now) is not None
@@ -849,7 +854,8 @@ def pro_replace_code(s: Service, req) -> dict:
 # ---- payments (the payment company's call, not the app's) ----
 
 
-def payments_callback(s: Service, req) -> dict:
+def _check_callback_signature(s: Service, req) -> int:
+    """The payment company's signature on a callback (v1.md, "The payment callback"). Gives the time."""
     header = req.headers.get("Joyfillia-Signature", "")
     parts = dict((k.strip(), v.strip()) for k, v in (p.split("=", 1) for p in header.split(",") if "=" in p))
     now = s.now()
@@ -860,6 +866,11 @@ def payments_callback(s: Service, req) -> dict:
     expected = hmac.new(s.callback_secret.encode(), f"{stamp}.".encode() + req.raw, hashlib.sha256).hexdigest()
     if stamp is None or abs(now - stamp) > CALLBACK_TOLERANCE or not hmac.compare_digest(expected, parts.get("v1", "")):
         raise Problem(401, "bad_signature", "This callback is not signed by the payment company.")
+    return now
+
+
+def payments_callback(s: Service, req) -> dict:
+    now = _check_callback_signature(s, req)
     event = req.body
     event_id, kind, product = event.get("id"), event.get("type"), event.get("product")
     if not isinstance(event_id, str) or not ID_RE.fullmatch(event_id) or kind not in ("paid", "refunded", "chargeback"):
@@ -1524,6 +1535,123 @@ def notices(s: Service, _req) -> dict:
 
 
 # ======================================================================================
+# Version 2: a maker's money (stage 8's plan, phase 7; ../contract/v2.md). The rules are books.py's;
+# these calls only say who asks and carry the answer.
+#
+# Who: every maker call takes the account token, and the maker is the one whose account that token
+# signs in. No call takes a maker id, so a maker reads and changes only its own. No answer carries the
+# payout details (`account_ref`), not even to their maker, and the code is only ever in the email.
+#
+# No call here runs payouts: the real service pays on its own schedule, and the stand-in only when a
+# test's harness runs the books' payout step on this folder's database file (tests/conftest.py), from
+# the test's own process. The tests check that no served path pays and that this file never calls it.
+# ======================================================================================
+
+MAKER_SHARE_INPUT = "maker-share.json"  # the terms for makers, which the Owner sets; a test, here
+_SALE_FIELDS = {"id", "type", "item_id", "amount_cents"}
+_SALE_REFUND_FIELDS = {"id", "type", "refunds"}
+_SALE_REFUND_TYPES = ("sale_refunded", "sale_chargeback")
+
+
+def _books_refused(refused: books.Refused) -> Exception:
+    problem = Problem(refused.status, refused.code, refused.message)
+    return _Commit(problem) if refused.keep else problem
+
+
+def _maker_of(s: Service, db, token) -> tuple[str, str]:
+    """The maker whose account this account token signs in, and that account's email."""
+    account_id, email = s.account_of(token)
+    row = db.execute("SELECT id FROM makers WHERE account_id = ?", (account_id,)).fetchone()
+    if row is None:
+        raise Problem(404, "not_a_maker", "This account has no maker page.")
+    return row[0], email
+
+
+def maker_earnings(s: Service, req) -> dict:
+    now = s.now()
+    with s.tx() as db:
+        maker_id, _email = _maker_of(s, db, req.token)
+        return books.earnings(db, maker_id, now)
+
+
+def maker_payouts(s: Service, req) -> dict:
+    with s.tx() as db:
+        maker_id, _email = _maker_of(s, db, req.token)
+        payouts = books.payouts_of(db, maker_id)
+    return {"payouts": [{k: p[k] for k in ("id", "cents", "at", "sales")} for p in payouts]}
+
+
+def maker_payout_details(s: Service, req) -> dict:
+    now = s.now()
+    try:
+        with s.tx() as db:
+            maker_id, email = _maker_of(s, db, req.token)
+            try:
+                request_id, code = books.ask_payout_details(db, maker_id, req.body.get("account_ref"), s.pepper,
+                                                            now)
+            except books.Refused as refused:
+                raise _books_refused(refused) from None
+    except _Commit as wrong:
+        raise wrong.problem from None
+    s.send_email(email, "Your code to change where Joyfillia pays you",
+                 f"Your code is {code}. It lasts 10 minutes. If you did not ask to change where you are paid,"
+                 " do not enter it anywhere: your payout details stay as they are.")
+    return {"request_id": request_id, "expires_in": books.DETAILS_CODE_LIFETIME}
+
+
+def maker_payout_details_confirm(s: Service, req) -> dict:
+    now = s.now()
+    try:
+        with s.tx() as db:
+            maker_id, email = _maker_of(s, db, req.token)
+            try:
+                books.confirm_payout_details(db, maker_id, req.body.get("request_id"), req.body.get("code"),
+                                             s.pepper, now)
+            except books.Refused as refused:
+                raise _books_refused(refused) from None
+    except _Commit as wrong:
+        raise wrong.problem from None
+    s.send_email(email, "Where Joyfillia pays you was changed",
+                 "Your payout details were changed just now. If this was not you, write to us at once.")
+    return {"done": True}
+
+
+def _maker_share(s: Service, amount: int) -> int:
+    terms = s._input(MAKER_SHARE_INPUT, None)
+    percent = terms.get("percent") if isinstance(terms, dict) and set(terms) == {"percent"} else None
+    if type(percent) is not int or not 0 <= percent <= 100:
+        raise Problem(503, "no_terms", "The terms for makers are not set, so no sale is counted.")
+    return amount * percent // 100
+
+
+def payments_callback_v2(s: Service, req) -> dict:
+    """A sale of a store item, or its refund or chargeback, in the stand-in's test format (v2.md)."""
+    now = _check_callback_signature(s, req)
+    event = req.body
+    kind = event.get("type")
+    expected = _SALE_FIELDS if kind == "sale" else _SALE_REFUND_FIELDS if kind in _SALE_REFUND_TYPES else None
+    if expected is None or set(event) != expected:
+        raise Problem(400, "bad_event", "A sale names its id, item and amount; a refund its id and the sale.")
+    try:
+        with s.tx() as db:
+            if kind == "sale":
+                item_id = event["item_id"]
+                row = isinstance(item_id, str) and db.execute(
+                    "SELECT maker_id FROM store_items WHERE id = ? AND status = 'in'", (item_id,)).fetchone()
+                if not row:
+                    raise Problem(404, "no_such_item", "The store has no such item.")
+                amount = event["amount_cents"]
+                share = _maker_share(s, amount) if type(amount) is int and amount > 0 else amount
+                counted = books.record_sale(db, event["id"], item_id, row[0], amount, share, now)
+            else:
+                counted = books.record_sale_refund(db, event["id"], event["refunds"], now)
+    except books.Refused as refused:
+        # Outside the transaction: a sale or refund refused keeps nothing, so `keep` has nothing to commit.
+        raise Problem(refused.status, refused.code, refused.message) from None
+    return {"counted": counted}
+
+
+# ======================================================================================
 # HTTP
 # ======================================================================================
 
@@ -1573,6 +1701,12 @@ ROUTES = [
     ("POST", "/v1/queue/{id}/refuse", queue_refuse, True),
     ("GET", "/queue", queue_page, True),
     ("GET", "/broker/sign-in/{id}", broker_sign_in_page, True),
+    # Version 2: a maker's money (stage 8, phase 7). No route runs payouts.
+    ("GET", "/v2/maker/earnings", maker_earnings, False),
+    ("GET", "/v2/maker/payouts", maker_payouts, False),
+    ("POST", "/v2/maker/payout-details", maker_payout_details, False),
+    ("POST", "/v2/maker/payout-details/confirm", maker_payout_details_confirm, False),
+    ("POST", "/v2/payments/callback", payments_callback_v2, True),
 ]
 BIG_BODIES = {links_publish, links_update, store_submit, sync_put, live_answer}
 
@@ -1650,7 +1784,7 @@ class ServiceHandler(_Base):
                     continue
                 if method != self.command:
                     continue
-                if not exempt and template.startswith("/v1/"):
+                if not exempt and template.startswith(("/v1/", "/v2/")):
                     version = self.headers.get("Joyfillia-Version", "")
                     if not VERSION_RE.fullmatch(version):
                         raise Problem(400, "version_missing", "Each call names the app's version.")

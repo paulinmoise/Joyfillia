@@ -1,10 +1,11 @@
 """Version 2 of the contract (`../v2.md`): sales, refunds, what each maker is owed, and payouts.
 
-Stage 8's plan, phase 7. The stand-in keeps these rules in its books (`../../standin/books.py`), on its own
-database; until the `/v2/` calls are answered over the wire, these tests call the books directly, each on
-an empty database of its own. The check of the phase is here: a sale refunded inside 30 days is never paid
-out; a payout is made only after the refund period; a change of payout details asks for a code. Version 1's
-tests (`test_contract.py`) are not touched by any of this.
+Stage 8's plan, phase 7. The stand-in keeps these rules in its books (`../../standin/books.py`). Two kinds of
+test: the books' own, each on an empty database of its own (the rules to the second and the cent), and the
+served calls, against any address like version 1's (the stand-in by default; `conftest.py`). The check of
+the phase is in both: a sale refunded inside 30 days is never paid out; a payout is made only after the
+refund period; a change of payout details asks for a code. Version 1's tests (`test_contract.py`) are not
+touched by any of this.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from .conftest import STANDIN, request
 
 HERE = Path(__file__).resolve().parent
 CONTRACT_V1 = HERE.parent / "v1.md"
@@ -384,3 +386,239 @@ def test_a_code_and_its_asks_are_kept_no_longer_than_their_limits_need(db):
     assert db.execute("SELECT COUNT(*) FROM payout_detail_asks").fetchone()[0] == 1
     books.prune_payout_codes(db, T0 + 3600)
     assert db.execute("SELECT COUNT(*) FROM payout_detail_asks").fetchone()[0] == 0
+
+
+
+# ===== The served calls, against any address =================================================
+
+SHARE = {"percent": 80}
+REF = "acct_served_maker_01"
+
+
+def _maker(service, email="maker@example.com"):
+    """A signed-in maker with one item the store let in: (account token, item id, maker id)."""
+    token = service.sign_in(email)
+    submitted = service.call("POST", "/v1/store/submit", {
+        "kind": "plugin", "name": "Timer", "line": "A timer for a Session.", "reaches": ["Keeps notes in its own box"],
+        "price": {"kind": "free"}, "package": "cGFja2FnZQ==", "maker_name": "A maker"}, token=token)
+    assert submitted.status == 200, submitted
+    item = submitted.json["id"]
+    assert service.call("POST", f"/v1/queue/{item}/admit", token=service.harness.reviewer_token()).status == 200
+    maker_id = service.call("GET", f"/v1/store/items/{item}").json["maker_id"]
+    return token, item, maker_id
+
+
+def _event(service, event: dict, *, signed: bool = True):
+    if not signed:
+        return request(service.url, "POST", "/v2/payments/callback", event, version=None)
+    raw, headers = service.harness.signed_callback(event)
+    return request(service.url, "POST", "/v2/payments/callback", raw=raw, headers=headers, version=None)
+
+
+def _sale(service, event_id, item, amount=1000):
+    return _event(service, {"id": event_id, "type": "sale", "item_id": item, "amount_cents": amount})
+
+
+def _refund(service, event_id, sale_id, kind="sale_refunded"):
+    return _event(service, {"id": event_id, "type": kind, "refunds": sale_id})
+
+
+def _ask(service, token, ref=REF):
+    return service.call("POST", "/v2/maker/payout-details", {"account_ref": ref}, token=token)
+
+
+def _confirm(service, token, request_id, code):
+    return service.call("POST", "/v2/maker/payout-details/confirm", {"request_id": request_id, "code": code},
+                        token=token)
+
+
+def _details(service, token, email="maker@example.com", ref=REF):
+    asked = _ask(service, token, ref)
+    assert asked.status == 200, asked
+    confirmed = _confirm(service, token, asked.json["request_id"], service.code_for(email))
+    assert confirmed.status == 200, confirmed
+
+
+def _earnings(service, token) -> dict:
+    answer = service.call("GET", "/v2/maker/earnings", token=token)
+    assert answer.status == 200, answer
+    return answer.json
+
+
+def test_every_v2_call_of_the_written_contract_is_answered_and_names_the_version(service):
+    calls = re.findall(r"^\| `(GET|POST|PUT|DELETE) (/v2/[^`]+)` \|", CONTRACT_V2.read_text(encoding="utf-8"),
+                       re.MULTILINE)
+    assert len(calls) == 5
+    for method, path in calls:
+        answer = service.call(method, path, {} if method == "POST" else None)
+        assert answer.error not in ("no_such_call", "bad_method"), (method, path, answer)
+        assert answer.status in (400, 401), (method, path, answer)
+        if path != "/v2/payments/callback":
+            assert service.call(method, path, version=None).error == "version_missing"
+
+
+def test_a_field_v2_does_not_list_is_refused(service):
+    token, _item, _maker_id = _maker(service)
+    answer = service.call("POST", "/v2/maker/payout-details", {"account_ref": REF, "maker_id": "someone-else"},
+                          token=token)
+    assert answer.status == 400 and answer.error == "unknown_field"
+    assert answer.json["error"]["fields"] == ["maker_id"]
+
+
+def test_served_a_sale_refunded_inside_30_days_is_never_paid_out(service):
+    service.harness.set_input("maker-share", SHARE)
+    token, item, _maker_id = _maker(service)
+    _details(service, token)
+    assert _sale(service, "sale-served-001", item).json == {"counted": True}
+    service.harness.advance(29 * DAY)
+    assert _refund(service, "refund-served-01", "sale-served-001").json == {"counted": True}
+    service.harness.advance(2 * DAY)
+    assert service.harness.run_payouts() == []
+    mine = _earnings(service, token)
+    assert mine["paid_cents"] == 0 and mine["owed_cents"] == 0
+    assert service.call("GET", "/v2/maker/payouts", token=token).json == {"payouts": []}
+
+
+def test_served_a_payout_is_made_only_after_the_refund_period(service):
+    service.harness.set_input("maker-share", SHARE)
+    token, item, maker_id = _maker(service)
+    _details(service, token)
+    assert _sale(service, "sale-served-001", item, amount=1000).status == 200
+    assert _earnings(service, token)["held_cents"] == 800
+    service.harness.advance(29 * DAY)
+    assert service.harness.run_payouts() == []
+    service.harness.advance(DAY)
+    made = service.harness.run_payouts()
+    assert [(p["maker_id"], p["cents"], p["sales"]) for p in made] == [(maker_id, 800, ["sale-served-001"])]
+    assert service.harness.run_payouts() == []  # each sale once
+    listed = service.call("GET", "/v2/maker/payouts", token=token).json["payouts"]
+    assert listed == [{"id": made[0]["id"], "cents": 800, "at": made[0]["at"], "sales": ["sale-served-001"]}]
+    assert _earnings(service, token)["paid_cents"] == 800
+
+
+def test_served_a_change_of_payout_details_asks_for_a_code_sent_to_the_maker(service):
+    token, _item, _maker_id = _maker(service, "maker@example.com")
+    asked = _ask(service, token)
+    assert asked.status == 200 and set(asked.json) == {"request_id", "expires_in"}
+    assert asked.json["expires_in"] == 600
+    mail = service.harness.outbox()[-1]
+    assert mail["to"] == "maker@example.com"
+    code = service.code_for("maker@example.com")
+    assert code not in asked.raw.decode()  # the code is only ever in the email
+    assert _earnings(service, token)["details_set"] is False  # asked, not changed
+    wrong = f"{(int(code) + 1) % 10**8:08d}"
+    for _ in range(5):
+        assert _confirm(service, token, asked.json["request_id"], wrong).error == "wrong_code"
+    # The wrong tries were kept although each was refused: the sixth fails even with the right code.
+    assert _confirm(service, token, asked.json["request_id"], code).error == "code_locked"
+    assert _earnings(service, token)["details_set"] is False
+    service.harness.advance(3600)
+    _details(service, token)
+    assert _earnings(service, token)["details_set"] is True
+    assert service.harness.outbox()[-1]["subject"] == "Where Joyfillia pays you was changed"
+
+
+def test_a_maker_sees_and_changes_only_its_own(service):
+    service.harness.set_input("maker-share", SHARE)
+    token_a, item_a, _ = _maker(service, "maker-a@example.com")
+    token_b, _item_b, _ = _maker(service, "maker-b@example.com")
+    _details(service, token_a, "maker-a@example.com", "acct_maker_a_000001")
+    _details(service, token_b, "maker-b@example.com", "acct_maker_b_000002")
+    _sale(service, "sale-served-001", item_a)
+    assert _earnings(service, token_a)["owed_cents"] == 800
+    assert _earnings(service, token_b)["owed_cents"] == 0
+    service.harness.advance(30 * DAY)
+    service.harness.run_payouts()
+    assert len(service.call("GET", "/v2/maker/payouts", token=token_a).json["payouts"]) == 1
+    assert service.call("GET", "/v2/maker/payouts", token=token_b).json == {"payouts": []}
+    # B, holding A's request and the code from A's email, still cannot change A's details.
+    asked = _ask(service, token_a, "acct_thief_00000009")
+    stolen = _confirm(service, token_b, asked.json["request_id"], service.code_for("maker-a@example.com"))
+    assert stolen.status == 404 and stolen.error == "no_such_request"
+    # Not signed in, signed in without a maker page, or with the store's reviewer token: nothing.
+    plain = service.sign_in("not-a-maker@example.com")
+    reviewer = service.harness.reviewer_token()
+    for method, path, body in (("GET", "/v2/maker/earnings", None), ("GET", "/v2/maker/payouts", None),
+                               ("POST", "/v2/maker/payout-details", {"account_ref": REF})):
+        assert service.call(method, path, body).error == "signed_out"
+        assert service.call(method, path, body, token=reviewer).error == "signed_out"
+        assert service.call(method, path, body, token=plain).error == "not_a_maker"
+
+
+def test_no_answer_ever_carries_the_payout_details(service):
+    service.harness.set_input("maker-share", SHARE)
+    token, item, maker_id = _maker(service)
+    answers = []
+    asked = _ask(service, token)
+    answers.append(asked)
+    answers.append(_confirm(service, token, asked.json["request_id"], service.code_for("maker@example.com")))
+    _sale(service, "sale-served-001", item)
+    service.harness.advance(30 * DAY)
+    assert [p["account_ref"] for p in service.harness.run_payouts()] == [REF]  # paid there
+    answers += [service.call("GET", "/v2/maker/earnings", token=token),
+                service.call("GET", "/v2/maker/payouts", token=token),
+                service.call("GET", "/v1/account", token=token),
+                service.call("GET", f"/v1/store/makers/{maker_id}"),
+                service.call("GET", f"/v1/store/items/{item}")]
+    for answer in answers:
+        assert answer.status == 200, answer
+        assert REF not in answer.raw.decode()
+    assert all(REF not in mail["body"] for mail in service.harness.outbox())
+
+
+def test_a_sale_callback_it_cannot_read_is_refused_and_counted_once(service):
+    token, item, _maker_id = _maker(service)
+    sale = {"id": "sale-served-001", "type": "sale", "item_id": item, "amount_cents": 1000}
+    assert _event(service, sale, signed=False).error == "bad_signature"
+    assert _event(service, sale).error == "no_terms"  # no terms for makers: no sale is counted
+    service.harness.set_input("maker-share", SHARE)
+    assert _event(service, {**sale, "maker_cents": 1000}).error == "bad_event"
+    assert _event(service, {**sale, "type": "paid"}).error == "bad_event"
+    assert _event(service, {**sale, "item_id": "no-such-item-1"}).error == "no_such_item"
+    queued = service.call("POST", "/v1/store/submit", {
+        "kind": "plugin", "name": "Later", "line": "Not checked yet.", "reaches": [], "price": {"kind": "free"},
+        "package": "cGFja2FnZQ=="}, token=token).json["id"]
+    assert _event(service, {**sale, "item_id": queued}).error == "no_such_item"  # not let in: not sold
+    assert _event(service, {**sale, "amount_cents": True}).error == "bad_field"
+    assert _event(service, {**sale, "amount_cents": "1000"}).error == "bad_field"
+    assert _event(service, sale).json == {"counted": True}
+    assert _event(service, sale).json == {"counted": False}
+    assert _refund(service, "refund-served-01", "sale-never-seen-1").error == "no_such_sale"
+    assert _earnings(service, token)["owed_cents"] == 800
+
+
+PAYOUT_PROBES = [
+    ("POST", "/v2/payouts"), ("POST", "/v2/payouts/run"), ("GET", "/v2/payouts/run"), ("POST", "/v2/maker/payouts"),
+    ("POST", "/v2/maker/payouts/run"), ("POST", "/v2/admin/payouts"), ("POST", "/v1/payouts"),
+    ("POST", "/v1/payouts/run"), ("POST", "/payouts"), ("GET", "/payouts/run"),
+]
+
+
+def test_no_served_path_makes_a_payout(service):
+    service.harness.set_input("maker-share", SHARE)
+    token, item, _maker_id = _maker(service)
+    _details(service, token)
+    _sale(service, "sale-served-001", item)
+    service.harness.advance(31 * DAY)
+    reviewer = service.harness.reviewer_token()
+    for method, path in PAYOUT_PROBES:
+        for who in (token, reviewer, None):
+            answer = service.call(method, path, {} if method == "POST" else None, token=who)
+            assert answer.status in (404, 405), (method, path, answer)
+    payout_event = {"id": "payout-event-001", "type": "payout", "refunds": "sale-served-001"}
+    assert _event(service, payout_event).error == "bad_event"
+    mine = _earnings(service, token)
+    assert mine["ready_cents"] == 800 and mine["paid_cents"] == 0  # ready, and still not paid
+    assert [p["cents"] for p in service.harness.run_payouts()] == [800]  # only the test's own step pays
+
+
+def test_the_stand_in_never_calls_the_payout_step_and_serves_only_the_written_v2_calls():
+    """How it is made sure the payout step is the harness's alone: the stand-in's source never names it,
+    and every `/v2/` route it serves is a call of v2.md, where no call that names payouts changes anything."""
+    source = STANDIN.read_text(encoding="utf-8")
+    assert not re.search(r"run_payouts|getattr\(\s*books", source)
+    served = set(re.findall(r'\("(GET|POST|PUT|DELETE)", "(/v2/[^"]+)"', source))
+    written = set(re.findall(r"^\| `(GET|POST|PUT|DELETE) (/v2/[^`]+)` \|", CONTRACT_V2.read_text(encoding="utf-8"),
+                             re.MULTILINE))
+    assert served == written
+    assert all(method == "GET" for method, path in written if "payout" in path and "details" not in path)
