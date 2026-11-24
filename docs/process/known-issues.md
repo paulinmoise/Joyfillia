@@ -478,3 +478,13 @@ What costs time when building, each with how to spot it early. This page is the 
 ## Answer from the phone: what stays open (24 November, briefs 178 and 182)
 
 - Only the add-on's half exists, proved against a stand-in. Before pairing anyone can write to the robot: ten strangers who write first use up a code's ten sender places, and the Owner makes a new code. The real adapter, the engine's side and the screen (which waits for its drawing) are later briefs; review 182 lists what must be true of them first.
+
+## Nothing behind `cmd //c` is read by the hold or the guard's rules (24 November, found by brief 173; on `main`; brief 184)
+
+- **Symptom:** from the engine's shell on Windows, `cmd //c "del ..."` runs unread: a delete, a recursive copy or a mirror outside the Workspace's folder goes through without a card.
+- **Cause:** the reader of a command knows `cmd /c` in one spelling only (`outside.py`).
+- **Fix:** being built, brief 184 (tier 3): one reader of every wrapper in every spelling; what cannot be read asks.
+
+## A timing test of the actions fails under load (24 November, brief 173)
+
+- `test_actions.py`, `test_recheck_7...`: 3.8 s against a 2 s limit while suites run; passes alone in 0.6 s. Not behind `JOYFILLIA_SLOW_TESTS`. To be held by the clock in the next job that touches `test_actions.py` (184).
