@@ -2372,6 +2372,49 @@ def online_notices_read(start: bool = False, again: bool = False) -> dict:
         return {"outcome": read.outcome, **_held_by_notice(_part("books").Books(store))}
 
 
+# ── stage 7, phase 14a: the store (brief 131) ────────────────────────────────
+# `shelf.py` owns reading what the store says and fetching a package; `online.py` makes the calls. Every
+# word comes back as plain text for the screen to show as text. A refusal is a 422 with the add-on's
+# own sentence, never the service's words. Installing waits for the orchestrator's yes (brief 131).
+
+
+@contextmanager
+def _store_refusals() -> Iterator[None]:
+    try:
+        yield
+    except (_part("online").Problem, _part("shelf").Refused) as refused:
+        raise HTTPException(status_code=422, detail=str(refused)) from None
+
+
+@router.get("/online/store/items")
+def store_items(q: str | None = Query(None, max_length=100), kind: str | None = Query(None, max_length=40)) -> dict:
+    """The store's items as cards, searched and of one kind; `left_out` counts cards that could not be read."""
+    with _store_refusals():
+        return _part("shelf").items(_part("online").Client(), q=q, kind=kind)
+
+
+@router.get("/online/store/items/{item_id}")
+def store_item(item_id: str) -> dict:
+    """One item's page: what it does, what it can reach, its versions, its maker."""
+    with _store_refusals():
+        return _part("shelf").item(_part("online").Client(), item_id)
+
+
+@router.get("/online/store/makers/{maker_id}")
+def store_maker(maker_id: str) -> dict:
+    """A maker's page: the name, a few lines about them, and their items."""
+    with _store_refusals():
+        return _part("shelf").maker(_part("online").Client(), maker_id)
+
+
+@router.post("/online/store/report")
+def store_report(payload: dict = Body(...)) -> dict:
+    """Report it: the item's id and the Owner's reason. Nothing else is taken or sent."""
+    payload = _only(payload, ("item_id", "reason"))
+    with _store_refusals():
+        return _part("shelf").report(_part("online").Client(), payload["item_id"], payload["reason"])
+
+
 # ── stage 6, phase 2: the shelf of plugins (brief 048) ──────────────────────
 
 _FIRST_SET = _ADDON_DIR / "first_set"
