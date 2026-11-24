@@ -439,3 +439,12 @@ def test_184_named_variables_are_resolved_from_this_computer(at_work):
     assert handed.resolved("$home/x", {}, "C:/w") is None  # bash keeps case: `$home` is not `$HOME`
     assert handed.resolved("$TMPDIR/x", {}, "C:/w") is None  # often unset in Git's bash: it would be `/x`
     assert handed.resolved("plain.txt", {}, None) == ("plain.txt",)
+
+
+def test_184_more_programs_in_front_than_the_reader_walks_asks(at_work):
+    command = "nohup " * 30 + "ls"
+
+    assert handed.untold(command) == handed.TOO_MANY
+    answer = run(command)
+    assert answer is not None and answer["action"] == "approve"
+    assert "Run a command Joyfillia cannot read" in answer["message"]
