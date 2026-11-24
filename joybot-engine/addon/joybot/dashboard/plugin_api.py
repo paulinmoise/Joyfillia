@@ -2903,6 +2903,29 @@ def plugins_agents_asked_to_install() -> dict:
         return {"asked": _shelf(store).asked()}
 
 
+# ── stage 6, phase 8a: a paid plugin asks to be paid (brief 162) ─────────────
+# `plugin_door.py` owns the rule. Only the box's door, with the door key, makes an ask (`checkout`); the screen reads
+# the open asks (never an address) and answers one. Only its yes gets the address, which the screen opens in the
+# browser on the Owner's press. There is no route that makes an ask, and none an Agent's tool calls.
+
+
+@router.get("/plugins/checkouts")
+def plugins_asking_to_be_paid() -> dict:
+    """For "Pay the maker": the open asks, each with its plugin, Workspace, name, maker and checkout host."""
+    with _store() as store:
+        return {"checkouts": _part("plugin_door").Door(store, _folder()).checkouts()}
+
+
+@router.post("/plugins/checkouts/{ask}")
+def answer_an_ask_to_be_paid(ask: int, payload: Any = Body(...)) -> dict:
+    """The Owner's answer, once: {"open": true} gives the address to open; {"open": false} is "Not now"."""
+    if not isinstance(payload, dict) or set(payload) != {"open"} or not isinstance(payload["open"], bool):
+        raise HTTPException(status_code=422, detail="Say whether to open the checkout, true or false.")
+    with _store() as store, _refusals():
+        address = _part("plugin_door").Door(store, _folder()).answer_checkout(ask, open_it=payload["open"])
+    return {"address": address} if address is not None else {}
+
+
 # ── Stage 4, phase 6: the Library's shelf and adding (brief 081) ─────────────
 # `library.py` owns what an item is, adding it and which folders may be trusted; `attach.py` writes the
 # trust lists. Every add, remove and change of Members writes them again.
