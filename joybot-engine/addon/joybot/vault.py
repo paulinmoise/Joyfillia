@@ -46,6 +46,7 @@ from urllib.parse import quote, quote_plus, urlsplit
 
 from . import folder as folder_rules
 from . import low
+from . import system
 from .attach import ADDON_NAME
 from .store import BrainStore, utc_now
 
@@ -1327,7 +1328,7 @@ class Vault:
         at Low cannot list or read it (the folder's label, checked on Windows) and the guard refuses every Agent's
         tool there (`tool_refusal`). The caller moves out what is whole and removes the rest."""
         try:
-            if os.name == "nt":
+            if system.is_windows():
                 self._ready()
             else:
                 self._folder.mkdir(parents=True, exist_ok=True)
@@ -1335,7 +1336,7 @@ class Vault:
             room.mkdir(parents=True)
         except Exception:
             raise VaultRefused(NO_WORKROOM) from None
-        if os.name == "nt" and not _shut(self._folder):
+        if system.is_windows() and not _shut(self._folder):
             shutil.rmtree(room, ignore_errors=True)
             raise VaultRefused(NO_WORKROOM)
         return room
