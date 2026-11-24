@@ -385,3 +385,43 @@ What costs time when building, each with how to spot it early. This page is the 
 
 - **Symptom:** 146 and 147 (stage 5, phases 4 and 6) passed their reviews and cannot merge: they stand on 129's branch, which is still being fixed.
 - **Fix:** none needed; a note for planning. Starting them early saved hours, and costs one more join when 129 lands. A job that stands on an unmerged branch says so on the board.
+
+## In a board Task with the store locked, the guard's before-turn hook takes 41 seconds and the turn runs anyway (24 November, found by review 160, on `main`)
+
+- **Symptom:** a Task's turn with the store locked by another connection: `guard.before_turn` takes about 41 s. The engine skips a hook that runs past 30 s, runs the turn, and skips every hook of the add-on for a minute: the Budget pause and the folder hold with it.
+- **Cause:** an existing rule writes a note (`_note_held_back`) on the store's default wait, 5 s eight times.
+- **Fix:** not built. Every write inside a hook gets a short wait of its own and the hook a limit in all, as `light.py` does (2 s). Owner: `guard.py`. A brief of its own once 129, 146 and 147 are on `main` (they change the same file).
+
+## In its standing conversation an Agent can write into Joyfillia's own folders in its home (24 November, briefs 158 and 165; so on `main` too)
+
+- **Symptom:** in a Workspace, a write to `plugins/joybot/`, `plugins/joybot_vault/` or another Agent's old key file waits on a card. In an Agent's standing conversation (no Workspace) `write_file` and `patch` there are not held. The engine loads what is in those folders at the Agent's next start, at the engine's level.
+- **Cause:** the guard's path rules start from a Workspace's folder.
+- **Fix:** not built. Tier 3, its own brief after 129 lands: Joyfillia's own folders in every Agent's home are shut to every tool of every Agent, wherever the conversation is. Until then the Vault's values are behind the folder's label for a program at Low, and not behind anything for code the engine itself loads.
+
+## The guard's rule for the Vault's folder reads text; the label is the wall (24 November, briefs 153 and 156)
+
+- With the Low launcher off, or in a plan run, a command that reaches the Vault by `cd` and a relative name, a wildcard or a path built from variables is not stopped by the rule. A Workspace junction swapped by a Low program between the check and the use is a race the rule cannot close; the worst case is a write or damage, since the engine's `read_file` gives no bytes of a Vault file.
+
+## After keys move into the Vault, a missing key still shows the engine's own chat words (24 November, brief 158)
+
+- "I couldn't connect to the AI model service… Use /login" comes from the engine before any add-on code runs; changing it needs the app's chat, outside the plugin. Joyfillia's words are in the source's warnings and hints. Revisit with the chat's error card.
+
+## Sync: two notes from review 157 (24 November)
+
+- A refusal that might pass later is remembered at that fingerprint and can only be answered "Not here".
+- The source `sync` is the same for every account: after signing in as someone else, their plugin can update the first account's and keep its data. To close before the real service is switched on (stage 7, phase 16).
+- Sharing a plugin has no press yet: its door answers 403 to everyone until a drawing gives it one.
+
+## A page in the tool panel keeps running when another tool is shown (24 November, round 3)
+
+- A page that counts once a second went from 4 to 67 in 63 seconds while hidden. Light mode's "the preview's page put to sleep" (stage 7, phase 6b) is therefore not built; it needs a marked change in the engine's app. A job of its own.
+
+## Comments on a page: three places differ from the drawing JF-25 (24 November, brief 152)
+
+- The pins are drawn inside the page by the engine, in its blue; the card's words are the engine's ("Add a comment..."); a saved pin has no card. Each would need an edit of the engine's app. And a page popped out into its own window hands its comments over without Joyfillia's frame. For the Owner.
+
+## What Windows showed that the cloud could not, twice more (24 November, wave 10)
+
+- A test that feeds git through `subprocess` in text mode gives every name a carriage return on Windows (`test_plugin_link.py`'s helper now speaks bytes).
+- Where the large-file tool is installed, a test's own `git add` under a `filter=lfs` attribute stores a pointer, not the file (the helper now switches this computer's filters off for its own commits).
+- Three cloud workers committed a docs file with the hook off because the hook could not find its linter there. The cloud paragraph of new briefs now says how to give the hook its tools.
