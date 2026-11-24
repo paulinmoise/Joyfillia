@@ -532,3 +532,10 @@ Nothing calls `cloud_pack.make` yet. Before the first caller, in the brief that 
 
 - On `main` until briefs 196 and 197 land: from a standing conversation an Agent that is no Member can write another Workspace's note or skill (the guard around notes exists only inside a Workspace); the card "A note was changed in the folder" shows 4 lines and keeps all; the Library records a skill's hash read from the disk after it lands. Seven more in the review's Report (`origin/room/191-security-review-of-stage-4-reviewer-zkvn`).
 - The nightly tidy-up is not on `main`: nothing calls `tidy.run`. A scheduled job, so it needs the Owner's yes; 197 gives it limits first.
+
+## What stage 6's closing security review left (25 November, brief 192)
+
+- Being closed by brief 198: a plugin with no file reach opens the system's Save, Open and folder windows after one press; `window.print()` with no press; `plugin_check` usable by a read-only Agent, a Task or a Loop with no card (with the WebRTC name-lookup leak, a way to send out what was read); "Copy to change it" can be made to write outside the Workspace.
+- **A folder input gives a plugin's page every file of the folder the Owner picks,** not one file. The entry above on the page's own file input said "a file". 198 tries a wall for the folder pick alone.
+- **The first set is never updated:** a fix to one of its plugins never reaches a computer that already has it. Needs a design (how the nine are updated, and what the Owner sees). For the Owner.
+- For Windows and the real app: the hostile fixture under the real sandbox (the cloud has none); the review's list of six, on `origin/room/192-security-review-of-stage-6-reviewer-mmfi`.
