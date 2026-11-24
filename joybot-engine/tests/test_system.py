@@ -535,6 +535,7 @@ LATER = {
     "vault.py": "the Vault's own seam, made in that file by stage 5's brief 153 (stage 8's plan, phase 3): its Windows calls stay there",
     "actions.py": "command words: the names of Windows' shells read from a command line (stage 5, brief 058), not calls",
     "handed.py": "command words: the names of Windows' shells and programs a command line hands on to (brief 184), not calls",
+    "vault_keys.py": "the lock of Move and Put back (stage 5, brief 158), built beside the seam: it moves onto system.try_lock in a brief of its own",
 }
 
 
@@ -622,4 +623,5 @@ TODAY = {
     "low.py": 206, "dashboard/plugin_api.py": 1, "health.py": 1,
     "vault.py": 35,
     "actions.py": 6, "handed.py": 11,  # 184: outside.py's 4 moved here with every spelling; outside.py says none
+    "vault_keys.py": 15,
 }

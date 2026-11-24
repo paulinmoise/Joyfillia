@@ -1,0 +1,4 @@
+name: joybot_vault
+version: "1"
+description: "Joyfillia's Vault at the engine's start: puts the Vault's secret source in place before a model key is read. It holds no key."
+kind: standalone

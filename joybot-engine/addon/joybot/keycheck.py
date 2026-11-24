@@ -49,6 +49,10 @@ PROVIDERS: dict[str, Provider] = {
     ),
 }
 
+KEY_NAMES: tuple[str, ...] = tuple(dict.fromkeys(name for provider in PROVIDERS.values() for name in provider.key_names))
+"""Every name a model key of these providers is kept under. `vault_keys.py` moves these into the Vault, and a
+kept key is read back through its secret source (`vault_keys.kept_key`) before the old file."""
+
 Status = Callable[[str, str, float], int]
 
 

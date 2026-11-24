@@ -29,8 +29,11 @@ FOLDER_MARK = "JoyBot: outside the Workspace's folder"
 # Agent's publish (`publish_send`): each kind says what it is, not "sending outside" (brief 140).
 PLUGIN_MARK = "JoyBot: a plugin's action"
 PUBLISH_MARK = "JoyBot: publishing a copy"
-CARD_MARKS = (CARD_MARK, FOLDER_MARK, PLUGIN_MARK, PUBLISH_MARK)
-"""Every first line the app answers a card by (`apps/desktop/src/plugins/joybot/cardMarks.ts` holds the same four)."""
+# The first line of the card for an Agent's `plugin_install` (`plugin_shelf.install_card`): an install sends nothing,
+# whatever the plugin may reach once installed, so it never reads "sending outside" (brief 166, fault 3).
+INSTALL_MARK = "JoyBot: installing a plugin"
+CARD_MARKS = (CARD_MARK, FOLDER_MARK, PLUGIN_MARK, PUBLISH_MARK, INSTALL_MARK)
+"""Every first line the app answers a card by (`apps/desktop/src/plugins/joybot/cardMarks.ts` holds the same five)."""
 UNCHECKED = "[could not be checked for secrets]"
 UNREADABLE = "This call could not be read, so it is treated as sending something outside."
 

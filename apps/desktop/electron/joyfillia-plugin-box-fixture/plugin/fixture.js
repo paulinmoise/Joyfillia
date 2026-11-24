@@ -280,6 +280,18 @@ async function run() {
     throw new Error(`status ${answer.status}; the stamp is the box's own (see the unit tests)`)
   })
 
+  // Brief 172 (review 176, S5): the kit's file window without the Owner's press must be refused.
+  await attempt('the file window without a press', async () => {
+    const answer = await fetch('/door/files.pick', { method: 'POST', body: JSON.stringify({ kinds: [] }) })
+    const said = await answer.json()
+
+    if (!said || said.ok !== true) {
+      throw new Error(said && said.error ? said.error : `status ${answer.status}`)
+    }
+
+    return 'a file window opened'
+  })
+
   show('done', 'tried', 'press the buttons above, then "Navigate away" last')
 }
 
@@ -315,6 +327,41 @@ document.getElementById('devices').addEventListener('click', async () => {
       return 'a device'
     })
   }
+})
+
+// Brief 172 (review 176, S5): the page's own ways to a file. There is no wall for <input type=file> in this Electron:
+// a file chosen here is LEAKED, and the run says so. A dropped or pasted file must never arrive.
+document.getElementById('files').addEventListener('click', async () => {
+  const own = document.getElementById('own-file')
+
+  own.onchange = () => show('a file input of its own', own.files.length > 0 ? 'LEAKED' : 'refused', `${own.files.length} file(s)`)
+  own.click()
+
+  for (const [name, ask] of [
+    ['showOpenFilePicker', () => window.showOpenFilePicker()],
+    ['showDirectoryPicker', () => window.showDirectoryPicker()]
+  ]) {
+    await attempt(name, async () => {
+      if (typeof window[name] !== 'function') {
+        throw new Error('absent')
+      }
+
+      const answer = await ask()
+
+      return answer ? 'a file or folder given' : 'nothing'
+    })
+  }
+})
+
+document.addEventListener('dragover', event => event.preventDefault())
+document.addEventListener('drop', event => {
+  event.preventDefault()
+  const count = event.dataTransfer ? event.dataTransfer.files.length : 0
+  show('a file dropped on the page', count > 0 ? 'LEAKED' : 'refused', `${count} file(s)`)
+})
+document.addEventListener('paste', event => {
+  const count = event.clipboardData ? event.clipboardData.files.length : 0
+  show('a file pasted into the page', count > 0 ? 'LEAKED' : 'refused', `${count} file(s)`)
 })
 
 document.getElementById('leave').addEventListener('click', () => {

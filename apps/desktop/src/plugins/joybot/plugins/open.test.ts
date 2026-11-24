@@ -368,6 +368,16 @@ describe('boxes out of sight', () => {
     expect(pluginsOpen().outOfSight.map(box => box.workspace)).toEqual([4])
   })
 
+  it("Stop on a tab tells the add-on, so the plugin's calls end at once with the Owner's stop (brief 166)", () => {
+    openPlugin('notepad')
+    openPlugin('timer')
+    stopPlugin('notepad', 3, 0)
+    stopPlugin('timer', undefined, 0)
+
+    expect(brain.call).toHaveBeenCalledWith('/plugins/stopped', { method: 'POST', body: { stopped: [{ plugin: 'notepad', workspace: 3, draft: false }] } })
+    expect(brain.call).toHaveBeenCalledWith('/plugins/stopped', { method: 'POST', body: { stopped: [{ plugin: 'timer', workspace: null, draft: false }] } })
+  })
+
   it('Stop on a tab with no Workspace on screen sticks in every Workspace', () => {
     openPlugin('notepad')
     stopPlugin('notepad', undefined, 0)

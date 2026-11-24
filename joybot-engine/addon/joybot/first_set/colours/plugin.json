@@ -1,0 +1,20 @@
+{
+  "id": "colours",
+  "name": "Colours",
+  "description": "A base colour and the palette made from it, with its codes and contrast.",
+  "version": "1.0.0",
+  "kind": "simple",
+  "actions": [
+    {
+      "name": "make_palette",
+      "says": "Make a palette from a base colour",
+      "input": {"base": {"type": "text", "longest": 20}},
+      "output": {
+        "codes": {"type": "list", "of": {"type": "text", "longest": 7}, "most": 9},
+        "on_white": {"type": "list", "of": {"type": "number"}, "most": 9},
+        "on_black": {"type": "list", "of": {"type": "number"}, "most": 9}
+      },
+      "changes": true
+    }
+  ]
+}

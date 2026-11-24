@@ -633,6 +633,33 @@ def test_a_store_item_not_in_the_librarys_format_is_refused(service, store, root
     assert staging_left(addon) == []
 
 
+def test_a_refused_store_kit_says_what_the_format_misses_without_its_own_words(service, store, root, addon, tmp_path):
+    """Brief 166, fault 6: round 3's kit wrote a skill under a hidden folder. The refusal names that rule,
+    in Joyfillia's own words; nothing of the package (its paths, its fields) is repeated."""
+    data = an_item(tmp_path, "starter-kit", "zz-calm-kit", {".agents/skills/calm/SKILL.md": "# Calm\n"})
+    item = _admitted(service, data, kind="starter-kit", name="Calm kit")
+
+    with pytest.raises(shelf.Refused) as caught:
+        shelf.look(store, online.Client(home=root), addon, item, home=root)
+    words = str(caught.value)
+    assert caught.value.reason == "format"
+    assert "a starter kit may not write hidden folders, the notes or the design pack" in words
+    assert "calm" not in words.lower() and ".agents" not in words
+    assert staging_left(addon) == []
+
+
+def test_a_refused_store_item_never_repeats_a_reason_that_carries_the_packages_words(service, store, root, addon,
+                                                                                    tmp_path):
+    data = an_item(tmp_path, "prompt", "zz-odd", prompts=[{"name": "A", "words": "B"}], zz_planted="x")
+    item = _admitted(service, data, kind="prompt")
+
+    with pytest.raises(shelf.Refused) as caught:
+        shelf.look(store, online.Client(home=root), addon, item, home=root)
+    words = str(caught.value)
+    assert caught.value.reason == "format" and "zz_planted" not in words and "missing" not in words
+    assert words == "This item is not in the Library's format, so it was not added."
+
+
 def test_a_store_item_changed_after_it_was_looked_at_is_not_added(service, store, root, addon, tmp_path, workspace):
     data = an_item(tmp_path, "starter-kit", "market-stall", {"prices.md": "# Prices\n"})
     seen = shelf.look(store, online.Client(home=root), addon, _admitted(service, data, kind="starter-kit"), home=root)

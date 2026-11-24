@@ -1068,6 +1068,7 @@ _NOT_SENTENCES = {
     "f\"{name} (copy)\"",  # a copy's name in its own plugin.json
     "f\"Workspace: {asked.workspace}\"",  # the Owner's Workspace name on the Owner's card
     "f\"{REQUEST_LINE}{number}\"",  # the request's number on the card
+    "f\"//{parts.netloc}{local}\"",  # a file: address's share, read back into a path to check (brief 166)
 }
 _THEIR_OWN = {("_workspace_of", "str(refused)")}
 """(function, words) a refusal hands on as it came: `access.target_for`'s answer to the Agent's own Workspace name."""
