@@ -82,6 +82,24 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 **For Windows:** the same list as round 1; also `_keep_finds` with the folder's label, and the Inbox note.
 
+## Report, round 3
+
+**Verdict: PASS WITH SHOULD-FIX.** Reviewed `5b4eda9d9a` (delta `8890ba78d8..5b4eda9d9a`); 240 passed, 3 skipped. Round 2's items 1 to 4 are closed; nothing blocks the merge. Items 1 and 2 are conditions for the first caller of `make`.
+
+**Findings, most serious first**
+1. **Should fix. A stopped caller stays stopped for good, and the sentence the Owner sees is not true. `vault.py` `STOPPED`, `NOT_WHOLE`, `FINDS_UNREADABLE`, `TOLD_NOTE`; `cloud_pack.py` `VAULT_STOPPED`, `VAULT_FOUND`.** They say "let it go on from the Vault's page". That page has no such button (searched `vault.ts` and the screens: none) and `finds()` has no door; `go_on` refuses every call. After 3 finds (an Owner who takes a key out of three files and retries each time) cloud packages are dead until a release. The same holds when the record is unreadable. Fix: build the press in this brief or the next before any caller; until then say so in the words ("only a later Joyfillia lets it go on") and do not count a find the Owner can see and fix at once. The page must show `finds()`.
+2. **Should fix. A hard kill leaves a package in the Vault's folder and nothing sweeps it. `cloud_pack.py` `_make`, `vault.py` `workroom`.** Reproduced with `os._exit` in the net: `packing/<id>/` stays with every file, the cloud token, and the hit file whole in plaintext (the value itself, outside Windows' protection, behind the label only); the find is not counted; the next `make` leaves it. A Python-level crash cleans up and counts the find (held). Fix: write a same-size file of zeros for a file that had a hit (the sizes and steps stay the same), and remove `packing/*` older than an hour at the start of `workroom()`.
+3. **Note. The press can be forged in the process.** `object.__new__(vault.OwnerPress)` is accepted by `go_on` and reset the stop (reproduced); the docstring says nothing in the add-on can make one. Wording, or a private key the door passes. The test `test_go_on_takes...` cannot see this.
+4. **Note. The count lives where an Agent's tool can read and, with the Low launcher off, write.** `brain.db` passes the guard (to be shut by brief 183), so the count and `vault_finds.entries` (names of the entries hit) show whether the last make hit, and which entry: the same bit as the refusal, plus a name. Writing: `UPDATE vault_callers SET finds_at_go_on = finds` resets the stop and is not seen; so does removing the rows, the table's sequence and the place files together. Detected: count set back, rows taken away, the sequence taken away with the place files kept, a database rolled back with place files kept, a missing row, a dropped table (all Stopped). Needs write access to the data folder: the same trust as the Vault's own files.
+5. **Note. Timing of the archive read.** Per file, hit against clean, same size: 0.2 MB 242 against 232 ms, 3 MB 3,657 against 3,593 ms, 12 MB 14,807 against 14,634 ms: the hit is about 2% slower, not faster (the spans cost more than the archive read saves), below this machine's noise. A caller needs per-file open times of its Workspace files and a baseline make each time: not measurable by total time. Making the read happen on a hit too costs nothing.
+6. **Note.** A new name in `CALLERS` has no row in `vault_callers`: its first ask is stopped as "not whole". Seed it in the same schema step.
+
+**Held:** nothing appears beside `into` on a refusal, and the Vault's folder shows the same 31 names for a hit in file 3 and in file 15; one sentence; every check runs after a hit (the early exit mutation fails 6 tests). The guard refuses `packing` by path, `ls`, and a link in the Workspace (not `cd ... && cat vault/packing/*/token`, which its docstring admits, nor `brain.db`). The count is in one transaction: finds are counted for Python crashes and `TooSlow` too. Schema step 33 to 34 upgrades, reopening keeps the counts. Another caller name is refused, a str subclass or a subclass of `OwnerPress` too.
+
+**Rules broken (scratch, restored):** sequence and place-file witness ignored: 2 tests (`test_a_record_of_finds_missing_or_gone_backwards...`); `go_on` takes any press: `test_go_on_takes_the_owners_press_alone...`; early exit on a hit: 6 tests; package built at `into`: 6 tests; Owner not told at the first find: `test_three_finds_since_go_on...`.
+
+**For Windows:** the moved package's label and ACL after `os.rename` from the Vault's folder (an inherited label is not recomputed by a rename; the copy path inherits the target's); `workroom` with `_shut`; Low listing `packing`; the `told` note.
+
 ## Verification
 
 (The orchestrator writes this.)
