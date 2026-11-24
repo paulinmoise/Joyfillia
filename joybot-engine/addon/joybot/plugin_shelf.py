@@ -21,6 +21,7 @@ import re
 import shutil
 import sqlite3
 import stat
+import sys
 import time
 import uuid
 from collections.abc import Iterable
@@ -1686,7 +1687,89 @@ def _copy_by_handles(folder_fd: int, prefix: str, copy: _Copy) -> None:
             copy.file(shown, handle, now)
 
 
-def _copy_by_paths(folder: Path, prefix: str, copy: _Copy, above: list[tuple[Path, os.stat_result]]) -> None:
+def _plain_final(found: str) -> str:
+    """A path as GetFinalPathNameByHandleW gives it, without its `\\\\?\\` prefix."""
+    if found.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + found[8:]
+    return found.removeprefix("\\\\?\\")
+
+
+def _final_of_handle(handle: int) -> str | None:
+    """Where an open Windows handle really is (GetFinalPathNameByHandleW), or None when it cannot be told."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        final = kernel.GetFinalPathNameByHandleW
+        final.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+        final.restype = wintypes.DWORD
+        room = 32768
+        written = ctypes.create_unicode_buffer(room)
+        length = final(handle, written, room, 0)
+    except (OSError, AttributeError, ValueError):
+        return None
+    return _plain_final(written.value) if 0 < length < room else None
+
+
+def _file_final_path(handle: Any, path: Path) -> str | None:
+    """Where the open file `handle` (opened from `path`) really is: on Windows, read from the handle; None elsewhere."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import msvcrt
+
+        return _final_of_handle(msvcrt.get_osfhandle(handle.fileno()))
+    except (OSError, ValueError):
+        return None
+
+
+def _folder_final_path(folder: Path) -> str | None:
+    """Where the folder `folder` really is: on Windows, opened (following a junction, never opening the junction
+    itself) and read from its handle; None elsewhere or when it cannot be opened."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        create = kernel.CreateFileW
+        create.argtypes = [
+            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD,
+            wintypes.HANDLE,
+        ]
+        create.restype = wintypes.HANDLE
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        read_attributes, share_read_write, open_existing, backup_semantics = 0x80, 0x1 | 0x2, 3, 0x02000000
+        handle = create(str(folder), read_attributes, share_read_write, None, open_existing, backup_semantics, None)
+    except (OSError, AttributeError, ValueError):
+        return None
+    if handle is None or handle == wintypes.HANDLE(-1).value:
+        return None
+    try:
+        return _final_of_handle(handle)
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def _inside(found: str | None, root: str, shown: str) -> None:
+    """Refused unless `found`, a handle's real path, is the checked plugin folder `root` or inside it. A path that
+    cannot be told is refused, never let through."""
+    if found is None:
+        raise Refused(f"Joyfillia could not tell where {shown or 'the folder'} really is, so it was not copied.")
+    where, base = os.path.normcase(os.path.normpath(found)), os.path.normcase(os.path.normpath(root))
+    if where != base and not where.startswith(base.rstrip("\\/") + os.sep):
+        raise Refused(f"{shown or 'The folder'} leads outside the plugin's folder; nothing was copied from it.")
+
+
+def _copy_by_paths(
+    folder: Path, prefix: str, copy: _Copy, above: list[tuple[Path, os.stat_result]], root: str = ""
+) -> None:
+    """Where a folder cannot be opened without following a link (Windows): each folder's identity compared before and
+    after it is read, every folder above a file compared again once the file is open, and the real path of every
+    folder and file read from its own handle and refused unless it is inside `root`, the checked plugin folder's."""
+
     def still(chain: list[tuple[Path, os.stat_result]]) -> None:
         for place, seen in chain:
             now = place.lstat()
@@ -1695,6 +1778,7 @@ def _copy_by_paths(folder: Path, prefix: str, copy: _Copy, above: list[tuple[Pat
 
     with os.scandir(folder) as listing:
         names = copy.names([entry.name for entry in listing], prefix)
+    _inside(_folder_final_path(folder), root, prefix.rstrip("/"))
     still(above)
     for name in names:
         shown, whole = prefix + name, folder / name
@@ -1703,13 +1787,14 @@ def _copy_by_paths(folder: Path, prefix: str, copy: _Copy, above: list[tuple[Pat
             raise Refused(f"{shown} is a link or junction; a plugin may hold none.")
         if stat.S_ISDIR(about.st_mode):
             copy.folder(shown)
-            _copy_by_paths(whole, shown + "/", copy, [*above, (whole, about)])
+            _copy_by_paths(whole, shown + "/", copy, [*above, (whole, about)], root)
             continue
         _file_ok(shown, about)
         with open(whole, "rb") as handle:
             now = os.fstat(handle.fileno())
             if not _same(now, about) or now.st_nlink > 1 or not stat.S_ISREG(now.st_mode):
                 raise _changed(shown)
+            _inside(_file_final_path(handle, whole), root, shown)
             still(above)
             copy.file(shown, handle, now)
 
@@ -1737,7 +1822,10 @@ def _copy_safely(folder: Path, into: Path) -> dict[str, tuple[int, os.stat_resul
             raise Refused("That plugin's folder does not exist.") from None
         if _is_link(folder) or not stat.S_ISDIR(about.st_mode):
             raise Refused("That plugin's folder does not exist, or it is a link.")
-        _copy_by_paths(folder, "", copy, [(folder, about)])
+        root = _folder_final_path(folder)
+        if root is None:
+            raise Refused("Joyfillia could not tell where the plugin's folder really is, so it was not copied.")
+        _copy_by_paths(folder, "", copy, [(folder, about)], root)
     return copy.copied
 
 

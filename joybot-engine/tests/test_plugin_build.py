@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
 import threading
 import time
 from datetime import datetime
@@ -737,3 +738,82 @@ def test_the_add_on_tidies_drafts_when_an_agent_starts(root, monkeypatch):
     provider(root, "frank")
 
     assert called == [True]
+
+
+# ── Windows: the real path of every handle the copy opens (send back 2) ─────
+
+
+def test_the_path_walk_refuses_a_file_whose_handle_says_it_is_outside(store, home, company, bakery_folder, tmp_path, monkeypatch):
+    # Where folders cannot be opened without following a link (Windows), the walk asks each open handle where it
+    # really is. Faked here: the handle of app.js says it is outside the plugin's folder.
+    start(store, home, id="cake-orders", kind="simple")
+    mine = (bakery_folder / "plugins" / "cake-orders").resolve()
+    elsewhere = str(tmp_path / "outside" / "app.js")
+    monkeypatch.setattr(shelf_part, "_FD_WALK", False)
+    monkeypatch.setattr(shelf_part, "_folder_final_path", lambda folder: str(Path(folder).resolve()))
+    monkeypatch.setattr(
+        shelf_part, "_file_final_path",
+        lambda handle, path: elsewhere if Path(path).name == "app.js" else str(Path(path).resolve()),
+    )
+
+    with pytest.raises(shelf_part.Refused, match="outside"):
+        shelf_part._copy_safely(mine, tmp_path / "into")
+
+
+def test_the_path_walk_refuses_a_folder_whose_handle_says_it_is_outside(store, home, company, bakery_folder, tmp_path, monkeypatch):
+    start(store, home, id="cake-orders", kind="simple")
+    mine = (bakery_folder / "plugins" / "cake-orders").resolve()
+    (mine / "lib").mkdir()
+    (mine / "lib" / "extra.js").write_text("// mine")
+    monkeypatch.setattr(shelf_part, "_FD_WALK", False)
+    monkeypatch.setattr(
+        shelf_part, "_folder_final_path",
+        lambda folder: str(tmp_path / "outside") if Path(folder).name == "lib" else str(Path(folder).resolve()),
+    )
+    monkeypatch.setattr(shelf_part, "_file_final_path", lambda handle, path: str(Path(path).resolve()))
+
+    with pytest.raises(shelf_part.Refused, match="outside"):
+        shelf_part._copy_safely(mine, tmp_path / "into")
+
+
+def test_the_path_walk_copies_when_every_handle_is_inside_and_refuses_when_one_cannot_say(
+    store, home, company, bakery_folder, tmp_path, monkeypatch
+):
+    start(store, home, id="cake-orders", kind="simple")
+    mine = (bakery_folder / "plugins" / "cake-orders").resolve()
+    monkeypatch.setattr(shelf_part, "_FD_WALK", False)
+    monkeypatch.setattr(shelf_part, "_folder_final_path", lambda folder: str(Path(folder).resolve()))
+    monkeypatch.setattr(shelf_part, "_file_final_path", lambda handle, path: str(Path(path).resolve()))
+
+    assert set(shelf_part._copy_safely(mine, tmp_path / "into")) == {"plugin.json", "index.html", "app.js", "style.css"}
+
+    monkeypatch.setattr(shelf_part, "_file_final_path", lambda handle, path: None)  # not known: refused, never let through
+    with pytest.raises(shelf_part.Refused):
+        shelf_part._copy_safely(mine, tmp_path / "again")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a junction and GetFinalPathNameByHandleW exist only on Windows")
+@pytest.mark.parametrize("tool", ["check", "install"])
+def test_on_windows_a_junction_swapped_in_while_it_is_read_reads_nothing_outside(
+    store, home, company, bakery_folder, outside, monkeypatch, tool
+):
+    import _winapi
+
+    start(store, home, id="cake-orders", kind="simple")
+    mine = bakery_folder / "plugins" / "cake-orders"
+    (mine / "lib").mkdir()
+    (mine / "lib" / "extra.js").write_text("// mine")
+
+    def swap():
+        (mine / "lib").rename(mine / "lib-was")
+        _winapi.CreateJunction(str(outside / "lib"), str(mine / "lib"))
+
+    swapped = swap_when_named(monkeypatch, "lib", swap)
+
+    if tool == "check":
+        assert '"passed":true' not in check(store, home, path="plugins/cake-orders", examples={})
+    else:
+        assert install_call()["action"] == "block"
+
+    assert swapped
+    nothing_outside_was_copied(home)
