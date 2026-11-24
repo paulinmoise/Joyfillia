@@ -20,7 +20,10 @@ command is also held when it can reach past the copy (`-C`, `--work-tree`, `--gi
 `GIT_WORK_TREE` naming another place, `git worktree`, `git update-ref`, a branch forced, moved or
 deleted, a push to a local path). What still gets past the reader is seen by the wall (`worker_wall`).
 Both sides of every comparison are resolved first: a folder reached through a junction, a link, a
-`subst` or mapped drive, or a short name is the same folder (review 018).
+`subst` or mapped drive, or a short name is the same folder (review 018). Each place a call changes, a plain
+relative one too, is judged by where it really leads, and a folder deleted or mirrored whole by the links below
+it; where that cannot be told, it asks (brief 173). A junction swapped between this reading and the command's
+run is not seen here: a program at Low can neither make one nor delete through one to an unlabelled folder.
 
 The rule itself is pure. Where a path leads, and which folder the work runs in, are asked of
 Hermes's own file tools, so that a path is read here exactly as the tool will read it.
@@ -812,6 +815,72 @@ def command_paths(args: Any, base: str) -> list[str]:
     return found
 
 
+@dataclass(frozen=True)
+class _Place:
+    """One place a command changes, as a whole path (brief 173)."""
+
+    path: str
+    tree: bool = False     # deleted or mirrored whole, with everything below it
+    pattern: bool = False  # written with a pattern (`*`, `?`, `[`)
+
+
+_SWITCH = re.compile(r"^/[A-Za-z0-9]+(:\S*)?$")  # `/s`, `/MIR`, `/XD:x`: a switch of Windows's own commands
+_ROBOCOPY_EMPTIES = {"/mir": 1, "/purge": 1, "/move": 0, "/mov": 0}  # which of its two folders each one deletes in
+
+
+def _tree_words(words: list[str]) -> list[str]:
+    """The words of one command that name a folder it deletes or mirrors whole. Measured on Windows 11 (brief
+    173): robocopy's `/MIR`, `/PURGE`, `/MOVE` and `/MOV` delete through a junction below, `/XJ` and `/XJD` or
+    not; `rm -r`, `rd /s`, `del /s` and `Remove-Item -Recurse` removed only the junction, and are judged the
+    same way all the same, since a junction named with a slash (`rm -r j/`) or by `del` is emptied."""
+    program = _program(words[0])
+    given = [word for word, arrow in _pointed(words) if not arrow]
+    lowered = [word.lower() for word in given]
+    if program == "robocopy":
+        loose = [word for word in given if not _SWITCH.match(word)]
+        switches = {word.split(":", 1)[0] for word in lowered if _SWITCH.match(word)}
+        return [loose[at] for switch, at in _ROBOCOPY_EMPTIES.items() if switch in switches and at < len(loose)]
+    if program not in ("rm", "rmdir", "rd", "del", "erase", "remove-item", "ri"):
+        return []
+    recursive = any(
+        word in ("/s", "--recursive")
+        or (re.fullmatch(r"-[a-z]*r[a-z]*", word) is not None and len(word) <= 5)  # `-r`, `-rf`, `-fR`; not `-force`
+        or (len(word.split(":", 1)[0]) >= 2 and "-recurse".startswith(word.split(":", 1)[0]))
+        for word in lowered
+    )
+    return [word for word in given if not word.startswith("-") and not _SWITCH.match(word)] if recursive else []
+
+
+def _changed_places(args: Any, base: str) -> list[_Place]:
+    """Every place a terminal command changes or runs from, as `command_paths`, and a plain relative one too
+    (`elsewhere/x`): a junction or a link makes that lead out (brief 173). A relative word is read from where
+    the command runs: its `workdir`, after a `cd` the folder it moved to, and from `base` as well."""
+    if not isinstance(args, dict):
+        return []
+    workdir = _workdir(args, base)
+    found = [_Place(workdir)] if workdir else []
+    here = workdir or base
+    for command in _commands(_command_text(args)):
+        if not command.words:
+            continue
+        trees = {_value_of(word) for word in _tree_words(command.words)}
+        for word in _changed_words(command.words):
+            if word.startswith("-") and ":" in word:
+                word = word.split(":", 1)[1]  # PowerShell's `-Path:elsewhere`
+            if not word or word.startswith("-") or _SWITCH.match(word):
+                continue
+            pattern = any(mark in word for mark in _PATTERN)
+            for start in dict.fromkeys((here, base)):
+                path = _as_path(word, start)
+                if path is None and not word.startswith(("/", "\\")) and "://" not in word and word.lower() not in ("nul", "$null"):
+                    path = os.path.normpath(os.path.join(start, word))  # plain and relative: read from where it runs
+                if path is not None:
+                    found.append(_Place(path, tree=word in trees, pattern=pattern))
+        if _program(command.words[0]) in _MOVERS:
+            here = _moved_to(command.words, here) or base
+    return list(dict.fromkeys(found))
+
+
 def _place_of(word: str, base: str) -> str | None:
     """A word as a whole path, a plain relative one too (`.git/config`), which `_as_path` leaves out
     because it cannot lead outside."""
@@ -1131,6 +1200,154 @@ def _one_look() -> Iterator[None]:
             _LOOKED.reset(token)
 
 
+# ── where a place a call changes really leads (brief 173) ─────────────────────
+# A path is judged by where it leads, not as it is written: a junction, a link, a `subst` drive or a short
+# name inside the folder can lead out of it. What cannot be told asks; nothing here lets a call through on
+# an error. Only what the call names is read: what a program does once started is not (the module's limit).
+
+MOST_LOOKED = 10_000
+"""The most entries looked at to tell where a pattern or a whole tree leads; past it, it cannot be told, and asks."""
+_MISSING = getattr(os.path, "ALLOW_MISSING", True)
+# Names that cannot be on a disk (`<`, `|`, a NUL on Windows): no link can be there, so the part above is asked instead.
+_NO_SUCH_NAME = frozenset({87, 123, 161, 267})
+_PATTERN = frozenset("*?[")
+
+
+def _final(path: str) -> str:
+    """Where `path` leads, links followed, a missing tail kept. On Windows the open handle's own path
+    (GetFinalPathNameByHandleW), short names written long. Raises when that cannot be told."""
+    return os.path.realpath(path, strict=_MISSING)
+
+
+def _listing(path: str):
+    return os.scandir(path)
+
+
+def _leads_to(path: str) -> str | None:
+    """Where a place a call names really leads; None when that cannot be told (a link that cannot be read, a
+    folder nobody may open, a loop, a NUL, any error). Asked once while one call is read (`_one_look`)."""
+    looked = _LOOKED.get()
+    key = "\x00" + path  # apart from `_real`'s answers: no path holds a NUL
+    if looked is not None and key in looked:
+        return looked[key] or None
+    try:
+        led = _final(path)
+    except (OSError, ValueError) as error:
+        led = None
+        head, tail = os.path.split(path)
+        cannot_be = isinstance(error, (FileNotFoundError, NotADirectoryError)) or getattr(error, "winerror", None) in _NO_SUCH_NAME
+        if cannot_be and "\x00" not in path and tail and head and head != path:
+            above = _leads_to(head)
+            led = os.path.join(above, tail) if above is not None else None
+    except Exception:
+        led = None
+    if looked is not None:
+        looked[key] = led or ""
+    return led
+
+
+def _is_link(entry: os.DirEntry) -> bool:
+    try:
+        return entry.is_symlink() or bool(getattr(entry, "is_junction", lambda: False)())
+    except OSError:
+        return True  # cannot be told: judged where it leads
+
+
+def _beyond(path: str, folder: str, *, tree: bool = False, pattern: bool = False) -> str | None:
+    """Where a place a call changes leads outside `folder`, as the Owner is shown it; None when it stays in.
+    `pattern`: the place was written with a pattern, so each entry it takes is judged. `tree`: the call deletes
+    or mirrors it whole, so a link anywhere below it is judged too. What cannot be told is outside."""
+    led = _leads_to(path)
+    if led is None:
+        return path
+    if not inside(led, folder):
+        return path if not inside(path, folder) else led  # as written when that is outside already, as before
+    budget = [MOST_LOOKED]
+    reached = [(led, False)]
+    if pattern and any(mark in part for part in _below(led, folder) for mark in _PATTERN):
+        found = _taken(folder, _below(led, folder), budget)
+        if found is None:
+            return path
+        reached = found or [(led, False)]
+    for place, linked in reached:
+        if linked:
+            place = _leads_to(place) or ""
+            if not place or not inside(place, folder):
+                return place or path
+        if tree:
+            below = _link_below(place, folder, budget)
+            if below is not None:
+                return below
+    return None
+
+
+def _taken(folder: str, parts: list[str], budget: list[int]) -> list[tuple[str, bool]] | None:
+    """Every entry a path written with a pattern takes, part by part from `folder`, each marked True when the
+    way to it passes a link. Bash leaves hidden names out of `*`; this takes them too. None past `MOST_LOOKED`
+    entries or when a folder cannot be listed."""
+    current = [(folder, False)]
+    patterned = False
+    for part in parts:
+        following: list[tuple[str, bool]] = []
+        if any(mark in part for mark in _PATTERN):
+            patterned = True
+            for here, linked in current:
+                try:
+                    with _listing(here) as entries:
+                        for entry in entries:
+                            budget[0] -= 1
+                            if budget[0] < 0:
+                                return None
+                            if fnmatch.fnmatch(entry.name, part):
+                                following.append((entry.path, linked or _is_link(entry)))
+                except (FileNotFoundError, NotADirectoryError):
+                    continue  # nothing there to take
+                except Exception:
+                    return None
+        else:
+            for here, linked in current:
+                place = os.path.join(here, part)
+                try:
+                    link = patterned and (os.path.islink(place) or os.path.isjunction(place))
+                except Exception:
+                    link = True
+                following.append((place, linked or link))
+        current = following
+    return current
+
+
+def _link_below(path: str, folder: str, budget: list[int]) -> str | None:
+    """The first link or junction anywhere below `path` that leads outside `folder`, as the Owner is shown it;
+    `path` itself when the tree cannot be told (a folder that cannot be listed, past `MOST_LOOKED` entries).
+    None when nothing below leads out, or `path` is no folder. Links are judged, never walked into."""
+    try:
+        if not os.path.isdir(path) or os.path.islink(path) or os.path.isjunction(path):
+            return None
+    except Exception:
+        return path
+    waiting = [path]
+    while waiting:
+        here = waiting.pop()
+        try:
+            with _listing(here) as entries:
+                for entry in entries:
+                    budget[0] -= 1
+                    if budget[0] < 0:
+                        return path
+                    if _is_link(entry):
+                        led = _leads_to(entry.path)
+                        if led is None or not inside(led, folder):
+                            return led or entry.path
+                    elif entry.is_dir(follow_symlinks=False):
+                        waiting.append(entry.path)
+        except FileNotFoundError:
+            continue  # gone since it was listed
+        except Exception:
+            return here
+    return None
+
+
+@_one_look()
 def outside(
     tool_name: Any,
     args: Any,
@@ -1176,9 +1393,11 @@ def outside(
         wholes = command_paths(args, base)
         histories = _history_places(args, base)
         gits = _git_writes(args, base)
+        places = _changed_places(args, base)
     else:
         wholes = [resolve(path) for path in named_paths(tool_name, args)]
         histories, gits = wholes, []
+        places = [_Place(whole) for whole in dict.fromkeys(wholes)]
     # A place named again is judged once: what a place is judged does not change within one call (time).
     wholes, histories = list(dict.fromkeys(wholes)), list(dict.fromkeys(histories))
     changed = list(dict.fromkeys(
@@ -1198,10 +1417,15 @@ def outside(
             if _reaches_out(command, base, folder):
                 said = " ".join(command.words) or " ".join(command.named)
                 return Outside(workspace=name, folder=folder, path=said[:300], reach=True)
-    if not wholes and not histories and not gits:
+    if not places and not histories and not gits:
         return None
-    for whole in wholes + [git.place for git in gits if git.kind == "settings"]:
-        if not inside(_real(whole), folder):
+    # Each place by where it really leads (brief 173): `places` holds every one `command_paths` names, and plain ones.
+    for place in places:
+        led = _beyond(place.path, folder, tree=place.tree, pattern=place.pattern)
+        if led is not None:
+            return Outside(workspace=name, folder=folder, path=led)
+    for whole in [git.place for git in gits if git.kind == "settings"]:
+        if _beyond(whole, folder) is not None:
             return Outside(workspace=name, folder=folder, path=whole)
     for whole in histories + [git.place for git in gits if git.kind == "judge"]:
         for spelled in (whole, _real(whole)):
