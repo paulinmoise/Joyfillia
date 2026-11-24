@@ -759,6 +759,23 @@ _SCHEMA = (
         )
         """,
     ),
+    # Stage 6, phase 8a (brief 162): a paid plugin's ask to be paid (plugin_door.py, `checkout`). Made by the box's
+    # door, read and answered by the screen's "Pay the maker". `address` is the installed manifest's checkout when it
+    # asked, never the plugin's words; times are seconds since 1970, for the minute an ask is kept and "not now".
+    (
+        """
+        CREATE TABLE IF NOT EXISTS plugin_checkouts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            plugin_id TEXT NOT NULL,
+            workspace_id INTEGER NOT NULL,
+            address TEXT NOT NULL,
+            state TEXT NOT NULL CHECK (state IN ('asked', 'opened', 'declined')),
+            asked_at REAL NOT NULL,
+            answered_at REAL
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS plugin_checkouts_by_plugin ON plugin_checkouts (plugin_id, workspace_id, asked_at)",
+    ),
     # Stage 8, phase 2 (brief 178): the one paired chat of a messaging app, the pairing code as a keyed digest
     # (never the code) with each sender's tries, and each card sent to the phone with its one-time button value (`phone.py`).
     (
