@@ -682,6 +682,38 @@ def test_a_first_set_plugin_the_owner_removed_never_comes_back(shelf, tmp_path):
     assert shelf.listed() == []
 
 
+def test_a_newer_first_set_plugin_updates_the_installed_one_and_keeps_its_data_and_choices(shelf, store, tmp_path):
+    # Brief 195: a first-set plugin shipped broken is mended by the add-on's next version, at the next start.
+    folder = first_set(tmp_path, "notepad")
+    shelf.install_first_set(folder)
+    put_data(store, "notepad")
+    shelf.set_choice("notepad", "add_jar", "allowed")
+    make_plugin(folder / "notepad", manifest(id="notepad", name="Notepad", version="1.0.1"))
+    assert shelf.install_first_set(folder) == ["notepad"]
+    assert shelf.get("notepad").manifest.version == "1.0.1"
+    assert store.read("SELECT plugin_id, key FROM plugin_data") == [("notepad", "jars")]
+    assert shelf.choices("notepad")["add_jar"] == "allowed"
+    assert shelf.install_first_set(folder) == []
+
+
+def test_a_first_set_plugin_the_owner_removed_stays_removed_when_a_newer_one_comes(shelf, tmp_path):
+    folder = first_set(tmp_path, "notepad")
+    shelf.install_first_set(folder)
+    shelf.remove("notepad")
+    make_plugin(folder / "notepad", manifest(id="notepad", name="Notepad", version="1.0.1"))
+    assert shelf.install_first_set(folder) == []
+    assert shelf.listed() == []
+
+
+def test_an_older_or_equal_first_set_plugin_leaves_the_installed_one(shelf, tmp_path):
+    folder = first_set(tmp_path, "notepad")
+    make_plugin(folder / "notepad", manifest(id="notepad", name="Notepad", version="1.2.0"))
+    shelf.install_first_set(folder)
+    make_plugin(folder / "notepad", manifest(id="notepad", name="Notepad", version="1.1.0"))
+    assert shelf.install_first_set(folder) == []
+    assert shelf.get("notepad").manifest.version == "1.2.0"
+
+
 def test_a_folder_of_the_first_set_that_is_not_one_of_its_ids_is_not_installed(shelf, tmp_path):
     folder = first_set(tmp_path, "jam-jar")
     assert shelf.install_first_set(folder) == [] and shelf.listed() == []

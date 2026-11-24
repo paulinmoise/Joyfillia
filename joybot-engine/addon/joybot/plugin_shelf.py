@@ -1145,6 +1145,22 @@ class Shelf:
         if last != (came_from, source):
             db.execute("DELETE FROM plugin_data WHERE plugin_id = ?", (plugin_id,))
 
+    def _first_set_newer(self, plugin_id: str, folder: Path) -> bool:
+        """Whether `folder` holds a higher version of a first-set plugin installed now. One the Owner removed
+        is not installed, so it never comes back this way. A manifest that cannot be read here says yes: the
+        install that follows checks it and notes what is wrong."""
+        try:
+            installed = self.get(plugin_id)
+        except LookupError:
+            return False
+        if installed.came_from != "first_set":
+            return False
+        try:
+            version = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))["version"]
+            return version_key(version) > version_key(installed.manifest.version)
+        except Exception:  # read again, and refused with its reason, by the install
+            return True
+
     def _first_set_installed(self, plugin_id: str) -> bool:
         return bool(
             self._store.read(
@@ -1154,8 +1170,9 @@ class Shelf:
 
     def install_first_set(self, first_set: Path) -> list[str]:
         """Install the first set from `first_set/<id>/`: each plugin once, never again after the Owner
-        removed it. A missing or empty folder installs nothing and says nothing; a plugin of it that
-        does not pass the shelf is skipped and noted as a problem."""
+        removed it, and updated when the add-on brings a higher version of one still installed (brief 195:
+        a plugin shipped broken is mended by the next add-on). A missing or empty folder installs nothing
+        and says nothing; a plugin of it that does not pass the shelf is skipped and noted as a problem."""
         first_set = Path(first_set)
         if not first_set.is_dir():
             return []
@@ -1163,7 +1180,7 @@ class Shelf:
         done = []
         for plugin_id in FIRST_SET:
             folder = first_set / plugin_id
-            if plugin_id in had or not (folder / MANIFEST).is_file():
+            if not (folder / MANIFEST).is_file() or (plugin_id in had and not self._first_set_newer(plugin_id, folder)):
                 continue
             try:
                 self.install(folder, came_from="first_set")
