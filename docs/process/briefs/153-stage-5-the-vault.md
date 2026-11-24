@@ -110,6 +110,18 @@ No departure from the plan's owner module (`vault.py`), files or check. Where th
 **Checks:** `pytest test_vault.py test_vault_api.py` → `132 passed`, no skip. Each new rule taken out once: 16 of 16 failed a test. The ASCII check I first added failed to fail, being a duplicate of the label pattern, so I removed it; taking out the pattern fails a test. Neighbours: the guard's 10 files `808 passed`, the store, plugin API, Low API and Inbox API `219 passed`. Ruff `All checks passed!`. Engine check printed nothing.
 **For 158 and 159:** no signature changed. New: an outlet can raise `NotSafe` (a `ValueError`), so phase 7's source must handle it as "no key". Phase 9's calls must send `Content-Type: application/json` or get 415. `holds`, `tool_refusal`, `folder_of`, `KEPT_OUT` and `LEFT_OPEN` are new.
 
+### Send back 2 (review 156, re-check), 24 November 2026
+
+1. **No call passes unread.** Past any limit, `tool_refusal` returns `NOT_CHECKED`, a sentence for the Owner: more than 1,000 strings (raised from 200), deeper than 20, a command longer than 200,000 signs, or one with more than 400 words that look like paths. Arguments 2,000 deep return `NOT_CHECKED` and raise nothing. The guard's one call is wrapped, so any error in the rule refuses the call. Tests: 199, 200, 1,000 and 5,000 pads; 500 path words; 200,000 signs; depths 19, 21 and 2,000; a rule that raises. Each failed before the fix.
+2. **Ordinary calls:** only a command, or a field named command, cmd, script or code, is split into words; any other field is read whole and searched for the folder's name. So a file's content of any size is never counted against a limit: 2 MB full of paths passes in under 2 s (test). An ordinary call is refused only past 1,000 strings, 20 levels, or a command with more than 400 path words.
+3. **On Windows:**
+   - `vault::$INDEX_ALLOCATION\x`, `vault:$I30:$INDEX_ALLOCATION\x`, `vault.\x` and `joybot.\vault\x`: Windows opens each as the Vault file, and each is held and refused (tests). `vault. .\x` is not a spelling Windows accepts.
+   - Gateway of my own, throwaway data folder, made-up value. Engine alone: the 200-pad `read_file` ran (binary, no content) and the 930-deep call ran (it read the notes file), so the engine ignores the extra field. With the add-on: the pad call got `KEPT_OUT`, the deep call `NOT_CHECKED`.
+   - A Workspace junction `shop\keys` pointing at the Vault: `read_file` and `write_file` through it are both refused (test).
+   - `reads_shut` patched to False: all three outlets raise `NotSafe` and ask once each (test `test_no_value_leaves_while_low_could_read_the_folder`).
+4. **For known issues:** the guard's Vault rule reads text. With the Low launcher off, or in a plan run, a command that reaches the Vault by `cd` and a relative name, a wildcard (`vaul?`) or a path joined from variables is not stopped by it. The folder's no-read-up label is the wall there (and the plan program's sandbox). A junction in a Workspace switched by a Low child between the check and the use is a race the rule cannot close (effect: a write or damage; `read_file` gives no bytes).
+**Checks:** `pytest test_vault.py test_vault_api.py` → `149 passed`, Low tests run, no skip; the guard's 10 files → `808 passed`; ruff `All checks passed!`; engine check printed nothing; no test folder left in `%TEMP%`.
+
 ## Verification
 
 (The orchestrator writes this.)
