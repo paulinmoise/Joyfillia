@@ -14,6 +14,7 @@ import {
   lookAtWaiting,
   openPlugin,
   OUT_OF_SIGHT,
+  type Plugin,
   pluginsApi,
   type PluginsOpen,
   pluginsOpen,
@@ -35,6 +36,26 @@ export function usePluginsOpen(): PluginsOpen {
   return useSyncExternalStore(watchPluginsOpen, pluginsOpen, pluginsOpen)
 }
 
+/** Who it is from, said by Joyfillia: a sender's email is framed in quotes, never part of the sentence. */
+function noteOf(plugin: Plugin): string {
+  switch (plugin.cameFrom) {
+    case 'workspace':
+      return plugin.maker
+
+    case 'store':
+      return words.tab.fromStore(plugin.maker)
+
+    case 'sync':
+      return words.tab.fromOtherComputer
+
+    case 'shared':
+      return words.tab.sharedBy(plugin.maker)
+
+    default:
+      return words.tab.by(plugin.maker)
+  }
+}
+
 /** The panel's heading for the plugin shown: its manifest's name, and the maker the shelf kept. */
 export function pluginHeading(open: PluginsOpen): { id: null | string; note: string; title: string } {
   const plugin = open.shown === null ? undefined : open.plugins.get(open.shown)
@@ -44,7 +65,7 @@ export function pluginHeading(open: PluginsOpen): { id: null | string; note: str
   }
 
   // From a Workspace's folder, "Made in <Workspace>" stands in place of the "by" line (design, choice 4).
-  return { id: plugin.id, note: plugin.cameFrom === 'workspace' ? plugin.maker : plugin.cameFrom === 'store' ? words.tab.fromStore(plugin.maker) : words.tab.by(plugin.maker), title: plugin.name }
+  return { id: plugin.id, note: noteOf(plugin), title: plugin.name }
 }
 
 /** The square of Stop. */

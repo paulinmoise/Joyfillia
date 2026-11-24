@@ -31,7 +31,7 @@ export interface Look {
   version: string
   /** Where it came from, never what the plugin says of itself. */
   maker: string
-  cameFrom: 'first_set' | 'link' | 'store' | 'workspace'
+  cameFrom: 'first_set' | 'link' | 'shared' | 'store' | 'sync' | 'workspace'
   commit: string
   /** The version the Owner has, when this is an update. */
   updateOf: string | null
@@ -44,7 +44,7 @@ export interface Look {
 const TOKEN = /^[0-9a-f]{32}$/
 const CHOICES: readonly Choice[] = ['allowed', 'asks_first', 'not_allowed']
 const FILE_KINDS: readonly FileKind[] = ['pick', 'save']
-const CAME_FROM: readonly Look['cameFrom'][] = ['first_set', 'link', 'store', 'workspace']
+const CAME_FROM: readonly Look['cameFrom'][] = ['first_set', 'link', 'store', 'workspace', 'sync', 'shared']
 const KINDS = ['network', 'account', 'files', 'checkout'] as const
 const LONGEST = { name: 60, maker: 120, says: 200, host: 120, version: 40, commit: 12 } as const
 

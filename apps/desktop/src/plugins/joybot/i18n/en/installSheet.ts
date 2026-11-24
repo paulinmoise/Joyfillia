@@ -4,6 +4,9 @@ export const installSheet = {
   from: (address: string) => `from ${address}`,
   /** A plugin from the store: where it comes from is said by Joyfillia, never by the package (review 133). */
   fromStore: (maker: string) => `From the store, by ${maker}`,
+  /** Stage 7, phase 14b: from the Owner's other computer, or shared with him. The sender's email is drawn apart, framed. */
+  fromOtherComputer: 'From your other computer',
+  sharedBy: 'Shared with you by',
   version: (version: string) => `Version ${version}`,
   commit: (id: string) => `commit ${id}`,
   reach: {
