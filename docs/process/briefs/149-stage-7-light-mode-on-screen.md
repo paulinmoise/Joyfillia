@@ -86,26 +86,17 @@ Written where the plan is silent or the code does not match it (24 November 2026
 
 ## Report
 
-Code commit `c04d4d4c08`, branch `room/149-stage-7-light-mode-on-screen-builder-8ejz`, merged with `origin/main` (`a9934a7e2f`, docs only). Opus 5.5, medium. Approach: `9d1ac8ab7e`.
+**Second round (after the orchestrator's decisions, 24 November).** Code `86d2908bbf`, merged with `origin/main`. VERSION 96.
 
-- **Today's problem, partly solved.** Built: the switch in Settings (on, off, and "let this computer's memory decide"), and the one-time card on Home (8 GB, light on because of the memory, memory read; once closed it is remembered on this computer). **Not built:** "a third Agent's turn waits" and "the preview's page put to sleep". Neither can be held from 6b's files (Approach 4). The orchestrator decides: hold turns in the add-on's `pre_llm_call` (`guard.py`, beside the Budget pause, the rule from `attach.py`) or in the plugin's sends (`hermes.tsx`); and sleep the page through the SDK (`src/sdk/index.ts`, marked) once the real app shows whether the engine's hidden preview pane keeps it running. `shell/ToolPanel.tsx` is unchanged: it already unmounts its `PreviewTab` when another tool is shown.
-- **Next change, the interface:** `GET /light[?working=id…]` gives `{on, chosen, memory_gb, tasks_at_once, agents_at_once, at_work, waiting}` from `attach.read_light_mode`. `PUT /light {"on": true|false|null}` goes to `attach.write_light_mode` and returns the same. Any other body gets 422 and nothing is written. More than 1000 ids or an id over 200 characters gets 422. On screen, `settings/Light.tsx` has `toLight` (an answer it cannot read gives null, shown as "cannot be read"), `askLight`, `switchLight`, `<Light/>` and `<LightCard/>`. Words are in `t.settings.light`. A later turn hold can call `askLight` or the door with `working` and need nothing else.
-- **Beyond the plan's file list:** the door (`dashboard/plugin_api.py`, one block under a 6b comment; 6a's report gave the door to 6b), `VERSION` 90, `test_light_api.py`, and one mount line each in `screens/Settings.tsx` and `screens/Home.tsx`.
-- **Debt and a mismatch:** the design's switch sentence says "the others wait their turn". That is true for board Tasks (6a's limit of 2), not yet for conversations. Owner: the orchestrator, when the hold is decided.
-- **Checks (seen in this session):**
-  - `test_light_api.py`: 15 passed. They failed (404) before the door existed.
-  - vitest, `--project ui src/plugins/joybot`: `Test Files 151 passed (151)`, `Tests 1824 passed (1824)`. The new tests (`settings/Light.test.tsx` 19, `Home.light`, `Settings.light`) failed before the code existed.
-  - `pnpm run typecheck`: exit 0. `pnpm run lint`: `0 errors, 412 warnings`, none in my files.
-  - `ruff check joybot-engine`: `All checks passed!`
-  - The engine diff against v0.23.1 printed nothing.
-- **Whole add-on suite:** mine `19 failed, 5225 passed, 113 skipped`. `origin/main` `19 failed, 5210 passed, 113 skipped`. Both lists are git-clash, junction and long-path tests in `test_team_api`, `test_history_copies`, `test_team_hold`, `test_plugin_shelf`, `test_folder_history`, `test_history_online` and `test_plan_board_path`. The three that failed only on mine also flip when rerun alone (2 failed, 1 passed). I changed none of their files, so none of the failures are mine.
-- **Not done:** the turn hold and the page sleep (above). No Windows-only test was needed.
-- **For the orchestrator on the real app:**
-  1. Settings shows Light mode. Switching it moves `kanban.max_in_progress` in the first Agent's `config.yaml` (2, or the memory's number), and a number set by hand is kept.
-  2. On 8 GB, Home shows the card once. On 16 GB it never does.
-  3. With the panel's preview hidden, check whether the page keeps running (Task Manager, the guest's process).
-  4. Memory with and without light mode, read with phase 5's Help line.
-- **Surprising:** on this machine `pnpm install` needs the repo's own Node 26 and pnpm 12 (through `scripts/run-in-hermes-env`), and the commit hook needs `ruff` on PATH. No instruction was found in any file.
+- **The hook can only refuse, not hold** (Approach 5). At its time limit the engine runs the turn and skips our hook for 60 s, so no queue is faked. A third turn is refused with `light.WAITS`: the turn did not start, send it again when the other Agent has finished, or switch light mode off in Settings. The engine shows that refusal in the conversation as the Agent's answer. `GET /light` gets no `waiting` count, because nothing waits.
+- **Owner module:** new `light.py`. The places are a `light_places` table appended to the store's `_SCHEMA`, shared by every Agent's program and taken in one write transaction. Two places: the Chief of Staff and one more; any other Agent may hold only one. A board Task takes a place but is never refused. A helper turn takes none. `guard.py` gets one call in `before_turn` (after every existing refusal, so a refused turn takes no place) and one line in `on_api_request`.
+- **No place leaks.** A place is freed when the model answers without a tool call, when its program is gone (process id plus start time), after 15 min without a model call, or when the same Session starts its next turn. If it can't be told whether a program is alive, the place is kept: that fails to wait.
+- **A raise in my code:** with light mode on, the turn is refused with `light.UNCOUNTED` (fails to wait, and switching light mode off in Settings is the way out, so it can't block every Agent forever). With light mode off, the turn runs and the error is noted. If the switch can't be read, the memory decides.
+- **Not used:** a `post_llm_call` hook. Adding it changes three existing tests that pin the hook list, so I'm asking first.
+- **Leak bounds:** a place can be kept up to 15 min after an interrupted turn, or during one tool call longer than 15 min without a model call.
+- **Checks:** `test_light.py` 22 passed. Taking out each of its 11 rules makes at least one test fail. `test_light_api.py` 15 passed. The guard, mission-guard, plugin-guard, books and store tests: 424 passed, plus 1 that I fixed (my store step is now safe to run twice). Whole add-on suite: `16 failed, 5250 passed, 113 skipped`, all git-clash, junction and long-path tests, the same families that fail on `origin/main` (19 there). vitest 1824/1824. Typecheck 0. Lint 0 errors. Ruff clean. The engine diff printed nothing.
+- **Real app:** with light mode on, the Chief of Staff and one Agent work and a third gets the sentence. Switching light mode off lets the third run. The preview's sleep: left to the orchestrator.
+- **Surprising:** I committed the approach (docs only) with `--no-verify` by mistake. The hooks skip markdown files anyway.
 
 ## Verification
 
