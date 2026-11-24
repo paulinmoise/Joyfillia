@@ -711,7 +711,9 @@ def test_no_value_stays_in_the_re_cache_or_the_modules_globals_after_an_ask(plan
     import re as re_module
 
     key, short = planted.plant("Delivery key", a_key()), planted.plant("Till password", "Tq7xk2")
-    assert names(planted.match("the till: Tq7xk2 and " + key[::-1])) == ["Delivery key", "Till password"]
+    tiny = planted.plant("Door code", "Qz7")
+    assert names(planted.match("the till: Tq7xk2, the door: Qz7, and " + key[::-1])) == [
+        "Delivery key", "Door code", "Till password"]
     with vault_part.Vault(planted.store).asking("cloud_pack") as asked:
         asked("nothing")
     caches = [value for name, value in vars(re_module).items() if "cache" in name.lower() and isinstance(value, dict)]
@@ -720,6 +722,7 @@ def test_no_value_stays_in_the_re_cache_or_the_modules_globals_after_an_ask(plan
     texts += [one.pattern for cache in caches for one in cache.values() if hasattr(one, "pattern")]
     texts += list(_reachable(vars(vault_part), set()))
     assert [name for text in texts for name in leaked(text, (key, short))] == []
+    assert not [text for text in texts if isinstance(text, str) and tiny in text]
     gc.collect()
     alive = [one for one in gc.get_objects() if isinstance(one, vault_part._Search)
              and (one.long.windows or one.middle.windows or one.alone.windows or one.tiny)]
