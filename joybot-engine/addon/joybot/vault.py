@@ -20,8 +20,8 @@ error or an answer.
 
 Whether a text holds a value is asked of `Vault.asking` or `Vault.match` (brief 187), which answer only an entry's
 name and a place in the caller's own text. It is the one search for Vault values in the add-on: no other module is
-handed a value to look for it. What it found is kept, as names and places, in the Vault's own folder
-(`FINDS_FILE`), for the Owner.
+handed a value to look for it. How often it found something is kept in the store (`vault_callers`, `vault_finds`);
+where, in the Vault's own folder (`PLACES`), for the Owner.
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import sqlite3
 import threading
 import time
@@ -430,9 +431,9 @@ MOST_ASK_SECONDS = 30 * 60
 MOST_ASKS = 30
 """Asks per caller per data folder per hour, kept in memory: one ask is one `make`."""
 MOST_FINDS = 3
-"""Asks that found something, per caller, in an hour, kept on disk in the Vault's folder (`FINDS_FILE`). The third
-stops that caller until the Owner says go on (`go_on`), and the Owner is told once. A real find is rare: it means
-a leak, or someone trying guesses."""
+"""Asks that found something, per caller, since the Owner last said go on (`go_on`), counted in the store in one
+transaction each. The third stops that caller until the Owner says go on again, however far apart they were. The
+Owner is told at the first find, once per go on. A real find is rare: it means a leak, or someone trying guesses."""
 MOST_SPANS = 1_000
 """Places one search keeps: past them it stops looking and answers what it found."""
 CALLERS = frozenset({"cloud_pack"})
@@ -440,10 +441,14 @@ CALLERS = frozenset({"cloud_pack"})
 it (`test_vault_match.py` reads every module for that). A new caller is a new name here, and a review. It is no
 wall against code already inside the process, which may give any name (and could call `for_command`)."""
 _CALLER_WORDS = {"cloud_pack": "making a package for a cloud computer"}
-FINDS_FILE = "finds.json"
-"""Names, places and times of what was found, per caller: never a value. Behind the folder's label, so a program
-at Low cannot read it, and refused to every Agent's tool by the guard (`tool_refusal`), as the values are."""
-_KEPT_FINDS = 200
+PLACES = "found"
+"""The folder, inside the Vault's, where the place of each find is kept for the Owner, one file per find named by
+its row in `vault_finds`: never a value. Not in the store, which an Agent's tool can still read until brief 183
+shuts it; behind the Vault folder's label (a program at Low cannot read it) and refused to every Agent's tool by
+the guard (`tool_refusal`), as the values are. The files are also the count's second witness: a file whose row is
+gone means rows were taken away (`_stopped`)."""
+WORKROOM = "packing"
+"""The folder, inside the Vault's, where a caller builds what may not be watched while it is built (`workroom`)."""
 _HOUR = 3600
 
 _RUNS = {"plain": PART, "utf16": 2 * PART, "hex": 2 * PART, "base64": PART * 4 // 3 - 4}
@@ -460,20 +465,23 @@ NOT_TEXT = "The Vault searches letters or bytes only, so this was not searched."
 TOO_LONG = "The text is longer than the Vault searches at once, so it was not searched."
 TOO_SLOW = "Searching the text for the Vault's values took too long, so it was not taken as holding none."
 TOO_OFTEN = "The Vault was asked too often in an hour, so this was not searched. Try again later."
-STOPPED = ("The Vault found its values too often for this in the last hour, so it stopped answering until you let "
-           "it go on from the Vault's page.")
-STOPPED_NOTE = ("The Vault stopped answering {what}: it found your saved secrets three times in an hour. Look at the "
-                "Vault's page, and let it go on when you are sure.")
+STOPPED = ("The Vault found its values in what this was about to send three times since you last let it go on, so "
+           "it stopped answering until you let it go on from the Vault's page.")
+TOLD_NOTE = ("The Vault found one of your saved secrets in what Joyfillia was about to send ({what}), so nothing was "
+             "sent. A third time, it stops answering until you let it go on. Look at the Vault's page.")
+NOT_WHOLE = ("The Vault's count of what it found is missing or does not add up, so it stopped answering until you let "
+             "it go on from the Vault's page.")
+NO_PRESS = "Only the Owner's own press on the Vault's page lets the Vault go on answering."
 LIST_UNREADABLE = "The Vault's list of entries could not be read, so the text was not taken as holding none."
 VALUE_UNREADABLE = "The value of “{name}” could not be read, so the text was not taken as holding none."
-FINDS_UNREADABLE = "The Vault's record of what it found could not be read or kept, so nothing was searched."
+FINDS_UNREADABLE = ("The Vault's record of what it found could not be read or kept, so it stopped answering until you "
+                    "let it go on from the Vault's page.")
+NO_WORKROOM = "Joyfillia could not make a place hidden from Agents to build this in, so nothing was made."
 ENDED = "This ask of the Vault has ended. Ask again."
 NOT_SEARCHED = "The Vault could not search this, so it was not taken as holding none."
 
 _clock: Callable[[], float] = time.monotonic
 """The clock of the deadlines and of the asks counted in memory. A test holds it."""
-_wall: Callable[[], float] = time.time
-"""The clock of the finds kept on disk, which outlast a restart. A test holds it."""
 _ASKED: dict[tuple[str, str], deque] = {}
 """Per (Vault folder, caller): when it opened an ask, within the last hour."""
 _ASKED_LOCK = threading.Lock()
@@ -489,7 +497,8 @@ class AskedTooOften(CannotMatch):
 
 
 class Stopped(CannotMatch):
-    """The caller's asks found something MOST_FINDS times in an hour: stopped until the Owner says go on."""
+    """The caller's asks found something MOST_FINDS times since the Owner last said go on, or the record of finds
+    is missing, unreadable or went backwards: stopped until the Owner says go on."""
 
 
 class TooSlow(CannotMatch):
@@ -758,12 +767,13 @@ def _count_ask(folder: Path, caller: str) -> None:
 class Asking:
     """One ask of the Vault by one caller (`Vault.asking`): call it with each text; `place` is where the next
     text comes from, kept with a find for the Owner (never shown to the caller). Closed, it holds nothing. Any
-    failure closes it, and `failed` says which kind of failure it was."""
+    failure closes it, and `failed` says which kind of failure it was. A find is kept (`Vault._found_one`) when
+    the ask closes, never when it is found: the store and the Inbox change at the same step whichever text hit."""
 
     def __init__(self, vault: Vault, caller: str, search: _Search) -> None:
         self._vault, self.caller, self._search = vault, caller, search
         self._until = _clock() + MOST_ASK_SECONDS
-        self._found = False
+        self._found: tuple[list[str], str] | None = None
         self.place = ""
         self.failed: type[CannotMatch] | None = None
 
@@ -777,9 +787,26 @@ class Asking:
         self.close()
 
     def close(self) -> None:
+        """Keep the find, if any (raises `Stopped` when it could not be kept), and drop every form."""
         search, self._search = self._search, None
-        if search is not None:
-            search.forget()
+        found, self._found = self._found, None
+        failure = None
+        try:
+            if found is not None:
+                entries, where = found
+                if where and search is not None and search.find(where, lambda: None):
+                    where = "a name that holds the secret itself"
+                self._vault._found_one(self.caller, entries, where)
+        except _Stop as stop:
+            failure = (stop.kind, stop.sentence)
+        except Exception:
+            failure = (Stopped, FINDS_UNREADABLE)
+        finally:
+            found = where = None
+            if search is not None:
+                search.forget()
+        if failure:
+            raise failure[0](failure[1])
 
     def __call__(self, text: str | bytes) -> list[Hit]:
         """Where a value stands in `text`, in any form `_value_forms` makes, whole or a run of PART letters: one
@@ -794,7 +821,10 @@ class Asking:
             failure = (CannotMatch, NOT_SEARCHED)
         text = None  # what the caller gave may hold a value: no frame that raises keeps it
         self.failed = failure[0]
-        self.close()
+        try:
+            self.close()
+        except CannotMatch:
+            pass  # the failure that ended the ask is the one told
         raise failure[0](failure[1])
 
     def _ask(self, text: str | bytes) -> list[Hit]:
@@ -819,29 +849,22 @@ class Asking:
         if self._search.empty:
             return []
         hits = self._search.find(text, on_time)
-        if hits and not self._found:
-            where = self.place if isinstance(self.place, str) else ""
-            if where and self._search.find(where, on_time):
-                where = "a name that holds the secret itself"
-            self._vault._found_one(self.caller, sorted({hit.name for hit in hits}), where)
-            self._found = True
+        if hits and self._found is None:  # kept at close: nothing else is done now that would not be done anyway
+            self._found = (sorted({hit.name for hit in hits}), self.place if isinstance(self.place, str) else "")
         return hits
 
 
-# ── the record of what was found, kept in the Vault's folder ────────────────────────────────
+# ── who may let the Vault go on ───────────────────────────────────────────────────────────
 
 
-def _checked_record(record: object) -> dict:
-    """The record as written by `_keep_finds`, or `_Stop`: a record not understood is never read as empty."""
-    if not isinstance(record, dict) or not isinstance(record.get("callers"), dict):
-        raise _Stop(CannotMatch, FINDS_UNREADABLE)
-    for caller, mine in record["callers"].items():
-        if (not isinstance(caller, str) or not isinstance(mine, dict) or not isinstance(mine.get("finds"), list)
-                or not isinstance(mine.get("stopped"), bool) or not isinstance(mine.get("told"), bool)
-                or not isinstance(mine.get("since"), (int, float))
-                or not all(isinstance(one, dict) and isinstance(one.get("at"), (int, float)) for one in mine["finds"])):
-            raise _Stop(CannotMatch, FINDS_UNREADABLE)
-    return record
+class OwnerPress:
+    """The Owner's press on "Let it go on" on the Vault's page: the only thing `Vault.go_on` takes. The press is
+    known by the door that serves the page (refusing any caller below Medium, `dashboard/plugin_api.py`), and that
+    door is not built: its brief adds it with its drawing. Until then nothing in the add-on can make one, so every
+    call of `go_on` is refused. Code inside the add-on's process could still forge one: no wall against it."""
+
+    def __init__(self, *_given: object) -> None:
+        raise VaultRefused(NO_PRESS)
 
 
 # ── the Vault ─────────────────────────────────────────────────────────────────────────────────
@@ -1157,8 +1180,7 @@ class Vault:
     def _open(self, caller: object) -> Asking:
         if not isinstance(caller, str) or caller not in CALLERS:
             raise _Stop(CannotMatch, NOT_A_CALLER)
-        mine = self._finds_record()["callers"].get(caller)
-        if mine is not None and mine["stopped"]:
+        if self._stopped(caller):
             raise _Stop(Stopped, STOPPED)
         _count_ask(self._folder, caller)
         return Asking(self, caller, self._read_search())
@@ -1194,81 +1216,126 @@ class Vault:
 
     # ── what was found, for the Owner ─────────────────────────────────────────
 
-    def _finds_record(self) -> dict:
-        path = self._folder / FINDS_FILE
-        if not path.exists():
-            return {"callers": {}}
+    def _stopped(self, caller: str) -> bool:
+        """Whether the caller is stopped: MOST_FINDS finds since the last go on, or a record that is not whole.
+        Never "clean" for a record not understood: missing, unreadable, not numbers, or gone backwards (a count
+        set back, rows taken away: fewer rows than ids ever given, or a place file whose row is gone)."""
         try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            raise _Stop(CannotMatch, FINDS_UNREADABLE) from None
-        return _checked_record(record)
+            row = self._store.read("SELECT finds, finds_at_go_on, told FROM vault_callers WHERE caller = ?", (caller,))
+            kept = self._store.read("SELECT count(*) FROM vault_finds WHERE caller = ?", (caller,))[0][0]
+            whole = self._whole()
+        except _Stop:
+            raise
+        except Exception:
+            raise _Stop(Stopped, FINDS_UNREADABLE) from None
+        if not whole or len(row) != 1 or not all(type(one) is int for one in row[0]):
+            raise _Stop(Stopped, NOT_WHOLE)
+        finds, at_go_on, told = row[0]
+        if not 0 <= at_go_on <= finds or kept != finds or told not in (0, 1):
+            raise _Stop(Stopped, NOT_WHOLE)
+        return finds - at_go_on >= MOST_FINDS
 
-    def _keep_finds(self, record: dict) -> None:
-        """The record, written inside the Vault's folder so it takes the folder's label; refused, and kept as it
-        was, when Low could read the folder afterwards."""
-        target = self._folder / FINDS_FILE
-        temporary = self._folder / f"{FINDS_FILE}.{secrets.token_hex(4)}.new"
-        try:
-            with open(temporary, "x", encoding="utf-8", newline="\n") as out:
-                json.dump(record, out)
-                out.flush()
-                os.fsync(out.fileno())
-            os.replace(temporary, target)
-        except OSError:
-            raise _Stop(CannotMatch, FINDS_UNREADABLE) from None
-        finally:
-            temporary.unlink(missing_ok=True)
-        if os.name == "nt" and not _shut(self._folder):
-            raise _Stop(CannotMatch, FINDS_UNREADABLE)
+    def _missing_finds(self) -> set[int]:
+        """The finds whose rows are gone: ids given (by the table's own sequence, which rows taken away leave as it
+        was) or named by a place file in PLACES, with no row."""
+        given = self._store.read("SELECT seq FROM sqlite_sequence WHERE name = 'vault_finds'")
+        rows = {one for (one,) in self._store.read("SELECT id FROM vault_finds")}
+        named = set()
+        places = self._folder / PLACES
+        if places.is_dir():
+            for one in places.iterdir():
+                if one.suffix != ".txt" or not one.stem.isdigit():
+                    raise _Stop(Stopped, NOT_WHOLE)
+                named.add(int(one.stem))
+        high = max([given[0][0] if given else 0, *named, *rows])
+        return set(range(1, high + 1)) - rows
+
+    def _whole(self) -> bool:
+        return not self._missing_finds()
 
     def _found_one(self, caller: str, entries: list[str], where: str) -> None:
-        """One more ask that found something, kept with its names and place; the MOST_FINDS-th in an hour stops
-        the caller, and the Owner is told once, in the Inbox, in words that name no file and no value."""
-        record = self._finds_record()
-        mine = record["callers"].setdefault(caller, {"finds": [], "stopped": False, "told": False, "since": 0})
-        now = _wall()
-        mine["finds"] = [*mine["finds"], {"at": now, "entries": entries, "where": _shown(where)}][-_KEPT_FINDS:]
-        recent = [one for one in mine["finds"] if one["at"] > max(now - _HOUR, mine["since"])]
-        if len(recent) >= MOST_FINDS:
-            mine["stopped"] = True
-        self._keep_finds(record)
-        if mine["stopped"] and not mine["told"]:
+        """One more ask that found something: counted, with its entries' names, in one transaction; its place kept
+        in PLACES; the Owner told at the first find since the last go on."""
+
+        def work(db: sqlite3.Connection) -> tuple[int, bool]:
+            row = db.execute("SELECT finds, told FROM vault_callers WHERE caller = ?", (caller,)).fetchone()
+            if row is None or type(row[0]) is not int:
+                raise _Stop(Stopped, NOT_WHOLE)  # counted nowhere: the next ask is refused for it
+            db.execute("UPDATE vault_callers SET finds = finds + 1, told = 1 WHERE caller = ?", (caller,))
+            found = db.execute("INSERT INTO vault_finds (caller, found_at, entries) VALUES (?, ?, ?)",
+                               (caller, self._now(), json.dumps(entries))).lastrowid
+            return found, not row[1]
+
+        try:
+            found, tell = self._store.write(work)
+        except _Stop:
+            raise
+        except Exception:
+            raise _Stop(Stopped, FINDS_UNREADABLE) from None
+        try:
+            places = self._folder / PLACES
+            places.mkdir(exist_ok=True)
+            with open(places / f"{found}.txt", "x", encoding="utf-8", newline="\n") as out:
+                out.write(_shown(where))
+        except OSError:
+            pass  # counted already: only the Owner's detail is lost
+        if tell:
             try:
                 from .inbox import Inbox
 
-                Inbox(self._store).add_note("refused", STOPPED_NOTE.format(what=_CALLER_WORDS.get(caller, caller)))
+                Inbox(self._store).add_note("refused", TOLD_NOTE.format(what=_CALLER_WORDS.get(caller, caller)))
             except Exception:
-                return  # told at the next find instead
-            mine["told"] = True
-            self._keep_finds(record)
+                self._store.write(lambda db: db.execute("UPDATE vault_callers SET told = 0 WHERE caller = ?",
+                                                        (caller,)))
 
     def finds(self) -> list[dict]:
-        """What the Vault found, newest first, for the Owner's Vault page: caller, time, entry names, place.
-        Never a value. No door shows it yet."""
-        failure = None
-        try:
-            record = self._finds_record()
-        except _Stop as stop:
-            failure = (stop.kind, stop.sentence)
-        if failure:
-            raise failure[0](failure[1])
-        listed = [{"caller": caller, **one, "stopped": mine["stopped"]} for caller, mine in record["callers"].items()
-                  for one in mine["finds"]]
-        return sorted(listed, key=lambda one: one["at"], reverse=True)
+        """What the Vault found, newest first, for the Owner's Vault page: caller, time, entry names, place. Never
+        a value. No door shows it yet."""
+        rows = self._store.read("SELECT id, caller, found_at, entries FROM vault_finds ORDER BY id DESC")
+        listed = []
+        for found, caller, at, entries in rows:
+            try:
+                where = (self._folder / PLACES / f"{found}.txt").read_text(encoding="utf-8")
+            except OSError:
+                where = ""
+            listed.append({"caller": caller, "at": at, "entries": json.loads(entries), "where": where})
+        return listed
 
-    def go_on(self, caller: str) -> None:
-        """The Owner says the caller may ask again: its stop and this hour's finds are set aside."""
-        failure = None
+    def go_on(self, caller: str, *, press: OwnerPress) -> None:
+        """The Owner's press: the caller may ask again, its count set aside and the record made whole again (a row
+        put back, with no names, for each find whose row was gone). Refused for anything but an `OwnerPress`, which
+        nothing makes yet."""
+        if type(press) is not OwnerPress:  # a kind of press made elsewhere is no press
+            raise VaultRefused(NO_PRESS)
+        if caller not in CALLERS:
+            raise VaultRefused(NOT_A_CALLER)
+
+        missing = self._missing_finds()
+
+        def work(db: sqlite3.Connection) -> None:
+            for found in sorted(missing):
+                db.execute("INSERT OR IGNORE INTO vault_finds (id, caller, found_at, entries) VALUES (?, ?, ?, '[]')",
+                           (found, caller, self._now()))
+            kept = db.execute("SELECT count(*) FROM vault_finds WHERE caller = ?", (caller,)).fetchone()[0]
+            db.execute("INSERT OR REPLACE INTO vault_callers (caller, finds, finds_at_go_on, told) VALUES (?, ?, ?, 0)",
+                       (caller, kept, kept))
+
+        self._store.write(work)
+
+    def workroom(self) -> Path:
+        """A new empty folder inside the Vault's folder, for what may not be watched while it is built: a program
+        at Low cannot list or read it (the folder's label, checked on Windows) and the guard refuses every Agent's
+        tool there (`tool_refusal`). The caller moves out what is whole and removes the rest."""
         try:
-            if caller not in CALLERS:
-                raise _Stop(CannotMatch, NOT_A_CALLER)
-            record = self._finds_record()
-            mine = record["callers"].get(caller)
-            if mine is not None:
-                mine.update(stopped=False, told=False, since=_wall())
-                self._keep_finds(record)
-        except _Stop as stop:
-            failure = (stop.kind, stop.sentence)
-        if failure:
-            raise failure[0](failure[1])
+            if os.name == "nt":
+                self._ready()
+            else:
+                self._folder.mkdir(parents=True, exist_ok=True)
+            room = self._folder / WORKROOM / secrets.token_hex(8)
+            room.mkdir(parents=True)
+        except Exception:
+            raise VaultRefused(NO_WORKROOM) from None
+        if os.name == "nt" and not _shut(self._folder):
+            shutil.rmtree(room, ignore_errors=True)
+            raise VaultRefused(NO_WORKROOM)
+        return room

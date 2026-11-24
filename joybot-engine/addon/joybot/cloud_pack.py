@@ -28,7 +28,10 @@ hands over. The Vault makes its values' other forms itself (reversed, hex, perce
 of 16 letters; see `vault.py`), so a Vault value is found in those forms too. A Vault value found anywhere refuses
 the whole package in one sentence (`VAULT_FOUND`) that names no file and counts nothing: which file is kept by the
 Vault for the Owner (`vault.Vault.finds`), never told to the caller, since a caller that named the file would let
-whoever planted guesses learn a value a letter at a time (review 188).
+whoever planted guesses learn a value a letter at a time (review 188). Nor is it told by what can be watched: a hit
+changes no step (every check runs to the end, the file found is treated as any other), the package is built in
+the Vault's own folder (`vault.Vault.workroom`: no Agent's program can list it, no Agent's tool can open it), and
+only a whole, clean package is moved to `into`; the refusal comes after the last check.
 
 What it is not: a wall against a secret other than a Vault value (a sign-in, a key file's string, a value taken
 out of the settings) written on purpose in another form (reversed, hex, split over lines, twice in base64) into a
@@ -195,8 +198,6 @@ class _VaultUnasked(Exception):
     """The Vault's ask failed."""
 
 
-class _VaultFound(Exception):
-    """A Vault value is in what was looked at: the whole package is refused (`VAULT_FOUND`)."""
 
 
 class _TooSlow(Exception):
@@ -234,6 +235,8 @@ class _Search:
     names: tuple[str, ...] = ()
     """The user's name and the computer's, without case: found as whole words."""
     until: float = float("inf")
+    vault_found: bool = False
+    """A Vault value was in something looked at. Nothing changes until every check has run: then `VAULT_FOUND`."""
 
     def at(self, where: str) -> None:
         """Where the next texts come from, for the Vault's record that only the Owner reads."""
@@ -380,9 +383,10 @@ def _decoded_runs(plain: str, wide: list[str]) -> Iterator[bytes]:
 
 
 def _found(data: bytes, search: _Search, where: str = "") -> bool:
-    """Whether the bytes hold a string that may not go, in any reading. The net's question. A Vault value raises
-    `_VaultFound`: the Vault is handed the bytes whole (it reads UTF-8, UTF-16 and base64 itself) and each run of
-    base64 decoded (so base64 of UTF-16 is read too), all in the one ask of this `make`."""
+    """Whether the bytes hold a string that may not go, in any reading. The net's question. A Vault value only sets
+    `search.vault_found`, and the bytes are treated as clean, so a hit changes no later step: the Vault is handed the
+    bytes whole (it reads UTF-8, UTF-16 and base64 itself) and each run of base64 decoded (so base64 of UTF-16 is
+    read too), all in the one ask of this `make`."""
     for text in _readings(data):
         search.tick()
         if any(one in text for one in search.secrets):
@@ -392,8 +396,8 @@ def _found(data: bytes, search: _Search, where: str = "") -> bool:
         for given in (data, *_decoded_runs(data.decode("latin-1"), _wide(data))):
             search.tick()
             if any(True for _ in search.vault_match(given)):
-                raise _VaultFound
-    except (_VaultFound, _TooSlow):
+                search.vault_found = True
+    except _TooSlow:
         raise
     except Exception:
         raise _VaultUnasked from None
@@ -486,7 +490,8 @@ def _read_plain(path: str, most: int) -> bytes:
 def _file_flagged(base: str, name: str, data: bytes, search: _Search, where: str) -> str | None:
     """Why a file read as `data` stays on this computer, or None: the key check, given the Vault's ask, packs and
     checks it alone (archives, PDFs and pictures opened); what it checked must be `data`; and no reading of it
-    holds what the search looks for. A Vault value anywhere in it raises `_VaultFound`."""
+    holds what the search looks for. A Vault value anywhere in it only sets `search.vault_found`: the file is then
+    judged as if it held none."""
     search.tick()
     search.at(where)
     try:
@@ -494,19 +499,21 @@ def _file_flagged(base: str, name: str, data: bytes, search: _Search, where: str
     except ValueError:
         return WHY["link"]
     kinds = {finding.kind for finding in packed.findings}
-    if "vault" in kinds:
-        raise _VaultFound
     if "vault-error" in kinds:
         raise _VaultUnasked
-    if packed.findings:
-        return packed.findings[0].sentence
+    if "vault" in kinds:
+        search.vault_found = True
+    findings = [finding for finding in packed.findings if finding.kind != "vault"]
+    if findings:
+        return findings[0].sentence
     if packed.left_out:
         # `folder` owns every spelling by which Windows reaches `.git` (`.GIT`, `.git.`, `GIT~1`).
         return WHY["hidden-store"] if any(folder_rules._history_name(part) for part in name.split("/")) else WHY["system"]
-    with zipfile.ZipFile(BytesIO(packed.data or b"")) as archive:
-        members = archive.namelist()
-        if members != [name] or archive.read(name) != data:
-            return WHY["changed"]
+    if packed.data is not None:  # None only for a Vault value, refused at the end
+        with zipfile.ZipFile(BytesIO(packed.data)) as archive:
+            members = archive.namelist()
+            if members != [name] or archive.read(name) != data:
+                return WHY["changed"]
     return WHY["found"] if _holds_secret(data, search, where) else None
 
 
@@ -685,7 +692,7 @@ def _settings_lines(file: str, data: bytes, left_out: list[LeftOut], taken: set[
         kept = _kept(file, loaded, (), [f"agent/{file}"], noted, taken, search, [0])
         kept = {} if kept is _DROP else kept
         written = hermes_yaml.safe_dump(kept, sort_keys=False, width=hermes_yaml.ROUNDTRIP_YAML_WIDTH)
-    except (_VaultUnasked, _VaultFound, _TooSlow):
+    except (_VaultUnasked, _TooSlow):
         raise
     except (_Unreadable, RecursionError):
         return WHY["settings-unreadable"]
@@ -980,7 +987,10 @@ def make(into: str | os.PathLike, *, store, data_folder: str | os.PathLike, agen
         return _make(into, store, data, agent_id, workspace_id, token, token_kind, sign_ins, user_home, company,
                      asking)
     finally:
-        asking.close()
+        try:
+            asking.close()  # keeps the find for the Owner, now, after the last check
+        except vault_part.CannotMatch:
+            pass  # only a find can fail to be kept, and a find already refused the package: `VAULT_FOUND` stands
 
 
 def _make(into, store, data: str, agent_id, workspace_id, token, token_kind, sign_ins, user_home, company,
@@ -1033,8 +1043,6 @@ def _make(into, store, data: str, agent_id, workspace_id, token, token_kind, sig
         if _holds_secret(token.encode("ascii"), search, "the token") or any(token in one for one in search.secrets):
             raise Refused("That key or token is a sign-in or one of the Agent's own keys. Make one for the cloud "
                           "computer alone.")
-    except _VaultFound:
-        raise Refused(VAULT_FOUND) from None
     except _VaultUnasked:
         raise Refused(_unasked(vault_match)) from None
     except _TooSlow:
@@ -1049,9 +1057,10 @@ def _make(into, store, data: str, agent_id, workspace_id, token, token_kind, sig
         raise Refused(refusal)
     places.append((real_target, WHY["package"]))
     try:
-        os.mkdir(target)
-    except OSError:
-        raise Refused("The package's folder could not be made.") from None
+        room = vault_part.Vault(store).workroom()
+    except Exception:
+        raise Refused(vault_part.NO_WORKROOM) from None
+    places.append((os.path.realpath(room), WHY["package"]))  # inside the data folder: a second wall
 
     files: list[str] = []
     size = [0]
@@ -1060,7 +1069,7 @@ def _make(into, store, data: str, agent_id, workspace_id, token, token_kind, sig
         size[0] += len(content)
         if size[0] > MOST_BYTES:
             raise Refused("The package would be larger than Joyfillia sends to a cloud computer.")
-        path = target.joinpath(*place.split("/"))
+        path = room.joinpath(*place.split("/"))
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "xb") as out:
             out.write(content)
@@ -1074,22 +1083,43 @@ def _make(into, store, data: str, agent_id, workspace_id, token, token_kind, sig
         write("token", token.encode("ascii"))
         manifest = {"format": FORMAT, "agent": agent_id, "token_kind": token_kind, "company_memory": bool(company),
                     "files": sorted(files)}
-        with open(target / "manifest.json", "xb") as out:
+        with open(room / "manifest.json", "xb") as out:
             out.write(json.dumps(manifest, ensure_ascii=False, indent=1).encode("utf-8"))
-        _net(target, left_out, search)
-    except _VaultFound:
-        shutil.rmtree(target, ignore_errors=True)
-        raise Refused(VAULT_FOUND) from None
+        _net(room, left_out, search)
+        if search.vault_found:  # after the last check, whatever and wherever it was
+            raise Refused(VAULT_FOUND)
+        _moved(room, target)
     except _VaultUnasked:
-        shutil.rmtree(target, ignore_errors=True)
+        shutil.rmtree(room, ignore_errors=True)
         raise Refused(_unasked(vault_match)) from None
     except _TooSlow:
-        shutil.rmtree(target, ignore_errors=True)
+        shutil.rmtree(room, ignore_errors=True)
         raise Refused(TOO_SLOW) from None
     except OSError:
-        shutil.rmtree(target, ignore_errors=True)
+        shutil.rmtree(room, ignore_errors=True)
         raise Refused("The package could not be written, so nothing was made.") from None
     except BaseException:
-        shutil.rmtree(target, ignore_errors=True)
+        shutil.rmtree(room, ignore_errors=True)
         raise
     return Package(target, tuple(sorted(files)), tuple(left_out))
+
+
+def _moved(room: Path, target: Path) -> None:
+    """The whole, clean package moved from the Vault's work folder to `target`, which must still not exist: renamed
+    on the same disk, else copied whole beside it under a hidden name first and renamed. Anything half-made at the
+    target is removed."""
+    if os.path.lexists(target):
+        raise Refused("Give a new folder for the package, in a folder that exists.")
+    try:
+        os.rename(room, target)
+        return
+    except OSError:
+        pass
+    beside = target.with_name(f".{target.name}.{os.getpid()}.making")
+    try:
+        shutil.copytree(room, beside, symlinks=True)
+        os.rename(beside, target)
+    except BaseException:
+        shutil.rmtree(beside, ignore_errors=True)
+        raise
+    shutil.rmtree(room, ignore_errors=True)

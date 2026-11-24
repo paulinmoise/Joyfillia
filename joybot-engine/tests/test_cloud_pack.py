@@ -8,6 +8,7 @@ import base64
 import json
 import os
 import secrets
+import shutil
 import string
 import sys
 from pathlib import Path
@@ -408,8 +409,102 @@ def test_a_vault_value_wherever_it_would_go_refuses_the_whole_package(company, w
     plant, place = PLANTED[where]
     plant(company, value)
     assert_refused_for_a_vault_value(company, place)
-    kept = Path(company.store.folder) / vault_part.FOLDER / vault_part.FINDS_FILE
-    assert all(form not in kept.read_bytes() for form in forms(value))
+    rows = company.store.read("SELECT caller, found_at, entries FROM vault_finds")
+    places = sorted((Path(company.store.folder) / vault_part.FOLDER / vault_part.PLACES).iterdir())
+    assert len(rows) == 1 and len(places) == 1
+    kept = repr(rows).encode("utf-8") + b"".join(one.read_bytes() for one in places)
+    assert all(form not in kept for form in forms(value))
+
+
+def _rooms(monkeypatch) -> list[Path]:
+    """Every work folder the Vault makes for a package, as it is made."""
+    rooms, workroom = [], vault_part.Vault.workroom
+
+    def made(self):
+        rooms.append(workroom(self))
+        return rooms[-1]
+
+    monkeypatch.setattr(vault_part.Vault, "workroom", made)
+    return rooms
+
+
+def test_a_refused_make_writes_nothing_where_an_agent_can_list_it(company, monkeypatch):
+    """The package is built in the Vault's work folder, which no Agent's tool may list or read, and moved to
+    `into` only whole and clean: the folder of `into`, watched at every file read of a refused make, stays empty."""
+    value = company.vault()
+    write(company.folder / "notes" / "todo.txt", f"remember {value} for the bank\n")
+    for number in range(6):
+        write(company.folder / "notes" / f"plain{number}.txt", f"plain words {number}\n")
+    into = company.base / "out" / "package"
+    into.parent.mkdir(parents=True, exist_ok=True)
+    seen, rooms, read_plain = [], _rooms(monkeypatch), pack._read_plain
+
+    def watched(path, most):  # the folder, and the store an Agent's tool can still read until brief 183
+        seen.append((sorted(os.listdir(into.parent)), company.store.read("SELECT count(*) FROM vault_finds")))
+        return read_plain(path, most)
+
+    monkeypatch.setattr(pack, "_read_plain", watched)
+    with pytest.raises(pack.Refused) as refused:
+        company.make(into)
+    assert str(refused.value) == pack.VAULT_FOUND
+    assert len(seen) > 6 and all(one == ([], [(0,)]) for one in seen)
+    assert os.listdir(into.parent) == [] and company.store.read("SELECT count(*) FROM vault_finds") == [(1,)]
+    [room] = rooms
+    assert room.parent == Path(company.store.folder) / vault_part.FOLDER / vault_part.WORKROOM
+    data_folder = Path(company.store.folder).parent
+    for tool, args in (("read_file", {"path": str(room / "manifest.json")}), ("search_files", {"path": str(room)}),
+                       ("terminal", {"command": f"ls {room}"})):
+        assert vault_part.tool_refusal(tool, args, data_folder=data_folder) is not None, tool
+    assert not room.exists() and list(room.parent.iterdir()) == []
+
+
+def test_a_clean_make_is_built_in_the_work_folder_and_moved_whole(company, monkeypatch):
+    rooms = _rooms(monkeypatch)
+    package = company.make()
+    [room] = rooms
+    assert not room.exists() and (package.folder / "manifest.json").is_file()
+    assert list(room.parent.iterdir()) == []
+
+
+def test_with_the_clock_held_the_steps_before_a_refusal_do_not_depend_on_which_file_hit(company, monkeypatch):
+    """A guess in the third file, in the fifteenth, or in none: the same files read, the same texts asked, in the
+    same order, up to the last step (refused, or made)."""
+    monkeypatch.setattr(pack, "_now", lambda: 0.0)
+    monkeypatch.setattr(vault_part, "_clock", lambda: 0.0)
+    value = company.vault()
+    filler = "plain" + "q" * (len(value) - 5)
+    rooms, steps = _rooms(monkeypatch), []
+    read_plain, asked = pack._read_plain, vault_part.Asking.__call__
+
+    def spoken(path) -> str:
+        path = os.fspath(path)
+        return path.replace(os.fspath(rooms[-1]), "<room>") if rooms else path
+
+    def reading(path, most):
+        steps.append(("read", spoken(path)))
+        return read_plain(path, most)
+
+    def asking(self, text):
+        steps.append(("ask", spoken(self.place)))
+        return asked(self, text)
+
+    monkeypatch.setattr(pack, "_read_plain", reading)
+    monkeypatch.setattr(vault_part.Asking, "__call__", asking)
+    runs = {}
+    for hit in (3, 15, None):
+        for number in range(20):
+            write(company.folder / "letters" / f"{number:02}.txt", f"line {value if number == hit else filler}\n")
+        steps.clear()
+        try:
+            company.make(company.base / "out" / "package")
+            outcome = "made"
+        except pack.Refused as refused:
+            outcome = str(refused)
+        runs[hit] = (list(steps), outcome)
+        shutil.rmtree(company.base / "out" / "package", ignore_errors=True)
+    assert [runs[hit][1] for hit in (3, 15, None)] == [pack.VAULT_FOUND, pack.VAULT_FOUND, "made"]
+    assert len(runs[None][0]) > 40
+    assert runs[3][0] == runs[15][0] == runs[None][0]
 
 
 def test_a_vault_value_only_in_what_stays_by_the_allow_list_is_nowhere_and_the_package_is_made(company):
@@ -862,11 +957,19 @@ def test_a_memory_with_a_key_on_its_page_stays_and_is_named(company):
 
 
 def test_the_package_inside_the_workspace_is_never_walked_into_itself(company, monkeypatch):
-    """The second wall: were the refusal of a package inside the Workspace taken out, the walk still leaves the
-    package's own folder out and names it."""
+    """The second wall: were the refusal of a package inside the Workspace taken out, the walk still cannot walk
+    into the package: it is not there while the walk runs (built in the Vault's work folder, moved at the end)."""
     monkeypatch.setattr(pack, "_place_refusal", lambda real_target, root, joyfillia: None)
-    package = company.make(company.folder / "out")
-    assert left(package, "workspace/out")[0].why == pack.WHY["package"]
+    target, seen = company.folder / "out", []
+    read_plain = pack._read_plain
+
+    def watched(path, most):
+        seen.append(os.path.lexists(target))
+        return read_plain(path, most)
+
+    monkeypatch.setattr(pack, "_read_plain", watched)
+    package = company.make(target)
+    assert seen and not any(seen)
     assert not (package.folder / "workspace" / "out").exists()
 
 
@@ -1172,7 +1275,9 @@ def test_without_the_data_folder_rule_another_agents_home_leaks(company, monkeyp
     wide = company.store.create_workspace("Everything", folder=str(company.base))
     company.store.set_members(wide.id, ["ada"])
     write(company.homes["bo"] / "SOUL.md", "I am bo, plainbo241.\n")
-    _without(monkeypatch, "_judged", lambda real, root, places: None)
+    judged = pack._judged
+    _without(monkeypatch, "_judged", lambda real, root, places: judged(
+        real, root, tuple(place for place in places if place[1] != pack.WHY["joyfillia"])))
     package = company.make(company.base.parent / f"{company.base.name}-out" / "package", workspace_id=wide.id)
     with pytest.raises(AssertionError):
         assert_nowhere(package.folder, "plainbo241")

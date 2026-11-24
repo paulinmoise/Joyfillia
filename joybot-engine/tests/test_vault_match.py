@@ -16,6 +16,7 @@ import os
 import re
 import secrets
 import string
+import threading
 from pathlib import Path
 from urllib.parse import quote, quote_plus
 
@@ -477,44 +478,73 @@ def _notes(store) -> list[tuple[str, str]]:
     return store.read("SELECT kind, line FROM inbox_notes ORDER BY id")
 
 
-def test_three_finds_in_an_hour_stop_the_caller_until_the_owner_says_go_on(planted, monkeypatch):
+def press():
+    """The Owner's press as the door on the Vault's page will hand it over. Nothing in the add-on can make one
+    (`OwnerPress()` refuses); a test makes it without its `__init__`."""
+    return object.__new__(vault_part.OwnerPress)
+
+
+def found(planted, key) -> bool:
+    return names(planted.match("x " + key[:20])) == ["Delivery key"]
+
+
+def test_three_finds_since_go_on_stop_the_caller_until_the_owner_says_go_on(planted, monkeypatch):
+    """Counted since the Owner last said go on, not over an hour; the Owner told at the first find, once per go on."""
     assert REAL_FINDS == 3
     key = planted.plant("Delivery key", a_key())
-    wall = [50_000.0]
-    monkeypatch.setattr(vault_part, "_wall", lambda: wall[0])
+    now = [1000.0]
+    monkeypatch.setattr(vault_part, "_clock", lambda: now[0])
     monkeypatch.setattr(vault_part, "MOST_FINDS", REAL_FINDS)
-    for _ in range(3):
-        assert names(planted.match("x " + key[:20])) == ["Delivery key"]
-        wall[0] += 60
-    with pytest.raises(vault_part.Stopped):
-        planted.match("nothing to find here")
-    vault_part._ASKED.clear()  # as after a restart: the stop is on disk
-    wall[0] += 7200
-    with pytest.raises(vault_part.Stopped):
-        vault_part.Vault(planted.store).match("nothing to find here", caller="cloud_pack")
+    assert found(planted, key)
     notes = _notes(planted.store)
     assert [kind for kind, _ in notes] == ["refused"]
     assert leaked(notes[0][1], (key,)) == [] and "Vault" in notes[0][1]
-    vault_part.Vault(planted.store).go_on("cloud_pack")
-    assert planted.match("nothing to find here") == []
     for _ in range(2):
-        assert names(planted.match("x " + key[:20])) == ["Delivery key"]
-    assert planted.match("still going") == []
+        now[0] += 3 * 86_400
+        assert found(planted, key)
     assert len(_notes(planted.store)) == 1
+    now[0] += 30 * 86_400
+    with pytest.raises(vault_part.Stopped):
+        planted.match("nothing to find here")
+    vault_part._ASKED.clear()  # as after a restart: the stop is in the store
+    with pytest.raises(vault_part.Stopped):
+        vault_part.Vault(planted.store).match("nothing to find here", caller="cloud_pack")
+    vault_part.Vault(planted.store).go_on("cloud_pack", press=press())
+    assert planted.match("nothing to find here") == []
+    assert found(planted, key)
+    assert len(_notes(planted.store)) == 2
+    assert found(planted, key) and found(planted, key)
+    assert len(_notes(planted.store)) == 2
+    with pytest.raises(vault_part.Stopped):
+        planted.match("nothing to find here")
 
 
-def test_finds_spread_over_more_than_an_hour_do_not_stop(planted, monkeypatch):
+def test_eight_finds_at_once_count_eight(planted, tmp_path):
+    """Eight asks, each with its own connection to the store, finding at the same moment: none is lost."""
     key = planted.plant("Delivery key", a_key())
-    wall = [50_000.0]
-    monkeypatch.setattr(vault_part, "_wall", lambda: wall[0])
-    monkeypatch.setattr(vault_part, "MOST_FINDS", REAL_FINDS)
-    for _ in range(6):
-        assert names(planted.match("x " + key[:20])) == ["Delivery key"]
-        wall[0] += 1801
-    assert _notes(planted.store) == []
+    start, results = threading.Barrier(8), []
+
+    def one() -> None:
+        store = store_part.BrainStore(Path(planted.store.folder))
+        try:
+            with vault_part.Vault(store).asking("cloud_pack") as asked:
+                start.wait()
+                results.append(names(asked("x " + key[:20])))
+        finally:
+            store.close()
+
+    threads = [threading.Thread(target=one) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert results == [["Delivery key"]] * 8
+    assert planted.store.read("SELECT finds FROM vault_callers WHERE caller = 'cloud_pack'") == [(8,)]
+    assert planted.store.read("SELECT count(*) FROM vault_finds") == [(8,)]
+    assert len(list((Path(planted.store.folder) / vault_part.FOLDER / vault_part.PLACES).iterdir())) == 8
 
 
-def test_finds_are_kept_in_the_vaults_folder_with_names_and_places_never_values(planted):
+def test_finds_are_kept_with_names_in_the_store_and_places_in_the_vaults_folder_never_values(planted):
     key = planted.plant("Delivery key", a_key())
     with vault_part.Vault(planted.store).asking("cloud_pack") as asked:
         asked.place = "workspace/notes/keys.txt"
@@ -528,24 +558,85 @@ def test_finds_are_kept_in_the_vaults_folder_with_names_and_places_never_values(
     assert [(one["caller"], one["entries"], one["where"]) for one in finds] == [
         ("cloud_pack", ["Delivery key"], "a name that holds the secret itself"),
         ("cloud_pack", ["Delivery key"], "workspace/notes/keys.txt")]
-    kept = Path(planted.store.folder) / vault_part.FOLDER / vault_part.FINDS_FILE
-    assert kept.is_file() and leaked(kept.read_bytes(), (key,)) == []
-    assert vault_part.tool_refusal("read_file", {"path": str(kept)}, data_folder=tmp_data(planted)) is not None
+    rows = planted.store.read("SELECT * FROM vault_finds")
+    assert len(rows) == 2 and leaked(repr(rows), (key,)) == []
+    places = sorted((Path(planted.store.folder) / vault_part.FOLDER / vault_part.PLACES).iterdir())
+    assert [one.name for one in places] == ["1.txt", "2.txt"]
+    for kept in places:
+        assert leaked(kept.read_bytes(), (key,)) == []
+        assert vault_part.tool_refusal("read_file", {"path": str(kept)}, data_folder=tmp_data(planted)) is not None
 
 
 def tmp_data(planted) -> Path:
     return Path(planted.store.folder).parent
 
 
-@pytest.mark.parametrize("written", ["{not json", "[]", '{"callers": {"cloud_pack": {"finds": "x"}}}'],
-                         ids=["broken", "list", "shape"])
-def test_a_record_of_finds_that_cannot_be_read_refuses_every_ask(planted, written):
+def _places(planted) -> Path:
+    return Path(planted.store.folder) / vault_part.FOLDER / vault_part.PLACES
+
+
+TAMPERED = {
+    "rows taken away": ["DELETE FROM vault_finds"],
+    "the reviewer's delete": ["DELETE FROM vault_finds", "DELETE FROM sqlite_sequence",
+                              "UPDATE vault_callers SET finds = 0, finds_at_go_on = 0, told = 0"],
+    "caller's count taken away": ["DELETE FROM vault_callers"],
+    "count set back": ["UPDATE vault_callers SET finds = finds - 1"],
+    "go on past the count": ["UPDATE vault_callers SET finds_at_go_on = finds + 1"],
+    "not a number": ["UPDATE vault_callers SET finds = 'none'"],
+    "a place file not of a find": [],
+}
+
+
+@pytest.mark.parametrize("tamper", sorted(TAMPERED))
+def test_a_record_of_finds_missing_or_gone_backwards_stops_every_ask_until_go_on(planted, tamper):
+    key = planted.plant("Delivery key", a_key())
+    assert found(planted, key) and found(planted, key)
+    for statement in TAMPERED[tamper]:
+        planted.store.write(lambda db, statement=statement: db.execute(statement))
+    if tamper == "a place file not of a find":
+        (_places(planted) / "notes.txt").write_text("", encoding="utf-8")
+    with pytest.raises(vault_part.Stopped, match="go on"):
+        planted.match("nothing to find here")
+    if tamper == "a place file not of a find":
+        (_places(planted) / "notes.txt").unlink()
+    vault_part.Vault(planted.store).go_on("cloud_pack", press=press())
+    assert planted.match("nothing to find here") == []
+    assert planted.store.read("SELECT finds, finds_at_go_on FROM vault_callers WHERE caller = 'cloud_pack'") == [
+        (2, 2)]
+
+
+def test_a_record_of_finds_that_cannot_be_read_stops_every_ask(planted):
     planted.plant("Delivery key", a_key())
-    kept = Path(planted.store.folder) / vault_part.FOLDER / vault_part.FINDS_FILE
-    with open(kept, "w", encoding="utf-8", newline="\n") as out:
-        out.write(written)
-    with pytest.raises(vault_part.CannotMatch, match="record"):
+    planted.store.write(lambda db: db.execute("DROP TABLE vault_finds"))
+    with pytest.raises(vault_part.Stopped, match="record"):
         planted.match("some text")
+
+
+def test_go_on_takes_the_owners_press_alone_and_no_door_tool_or_hook_reaches_it(planted):
+    """How the press is known: the door that serves the Vault's page, refusing any caller below Medium, makes the
+    `OwnerPress`. That door is not built (the brief of the Vault page's "Let it go on", with its drawing), so
+    nothing can make one: `OwnerPress()` refuses, and no module, page or setting of the add-on names `go_on`."""
+    with pytest.raises(vault_part.VaultRefused):
+        vault_part.OwnerPress()
+    vault = vault_part.Vault(planted.store)
+    for given in (None, object(), "owner", True, vault_part.OwnerPress, type("Press", (vault_part.OwnerPress,), {
+            "__init__": lambda self: None})()):
+        with pytest.raises(vault_part.VaultRefused):
+            vault.go_on("cloud_pack", press=given)
+    with pytest.raises(TypeError):
+        vault.go_on("cloud_pack")
+    reaching = []
+    joybot_screens = Path(__file__).resolve().parents[2] / "apps" / "desktop" / "src" / "plugins" / "joybot"
+    assert joybot_screens.is_dir()
+    for path in sorted([*ADDON.rglob("*"), *joybot_screens.rglob("*")]):
+        if not path.is_file() or path == ADDON / "vault.py":
+            continue
+        if path.suffix not in (".py", ".yaml", ".yml", ".json", ".js", ".ts", ".tsx", ".md"):
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if re.search(r"\b(go_on|OwnerPress|_found_one)\b", text):
+            reaching.append(path.name)
+    assert reaching == []
 
 
 def test_an_ask_once_closed_holds_nothing_and_answers_nothing(planted):
@@ -563,6 +654,8 @@ def test_the_limits_are_counted_for_each_data_folder_and_caller(planted, tmp_pat
     monkeypatch.setattr(vault_part, "_clock", lambda: now[0])
     monkeypatch.setattr(vault_part, "MOST_ASKS", 2)
     monkeypatch.setattr(vault_part, "CALLERS", frozenset({"cloud_pack", "phone"}))
+    planted.store.write(lambda db: db.execute(  # a new caller comes with its row (a schema step)
+        "INSERT INTO vault_callers (caller, finds, finds_at_go_on, told) VALUES ('phone', 0, 0, 0)"))
     planted.match("a")
     planted.match("b")
     assert planted.match("c", caller="phone") == []
