@@ -80,7 +80,27 @@ The plan's phase, with these choices where it is silent. Owner, files and check 
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Code commit `04971591a3` on `room/152-stage-6-comments-on-a-page-n7zy`. It sits on brief 148's branch, and `origin/main` is merged in (`ca1c90d2bc`; docs only, one add/add on this brief, kept mine).
+
+- **Today's problem: solved, within what the engine allows.** In One page only, the header has "Comment" beside "Send a picture". It presses the engine's hidden toggle and stays dark while the mode is on. When there are pins, a strip shows "N comments", "Send to <Agent>" and "Clear". Send presses the engine's own flush. That puts the pictures (`Comment_<n>.png`) and the prompt in the message box and never sends. Clear uses the same flush but lets nothing reach the box. No engine file was edited.
+- **Frame:** `shell/Comments.tsx` catches the engine's two composer events for that one press (a capture listener on `window`). It reads the prompt against the engine's grammar (`pack.ts`). Every line taken from the page (the address, `Target`, `Selector`, `HTML`, `Styles`, group labels) goes inside `<page-data>…</page-data>` as JSON. The JSON is ASCII only, with no `<`, `>` or `&` left (the same shape as `plugin_door.frame`), under a line saying it is data. The Owner's notes stay as his words (pins come only from his card, `preview-pane.tsx:527`). A prompt it cannot fully read is refused: nothing goes in the box and the pictures are dropped. A test plants an instruction and a `</page-data>` in a page and shows they arrive escaped, inside the frame.
+- **Next change: easier.** The interface is `useEngineComments(place)` → `{ready, on, count, handed, toggle, send, clear}`, plus `frameComments(prompt): string | null` and `IconComment`, all in `shell/Comments.tsx`. `ToolPanel` only places them. 5a takes in `ToolPanel.tsx`, `shell.css` and `i18n` as for 148.
+- **Departures (see Approach):** the pins are drawn inside the page by the engine, in its blue, not ink. The card's words are the engine's ("Add a comment...", an arrow, Escape), not "Your comment" and "Delete", and a saved pin has no card. Styles cannot reach any of these; each needs one engine edit, for the Owner to decide. The speech-bubble icon is in `Comments.tsx`, because `icons.tsx` is not in this phase's files.
+- **Debt and risk:** this hangs on the engine's English labels, its two event names and its prompt wording. An engine update fails closed (no Comment button, or "could not be read"); it never lets text through unframed. A pop-out Browser window's own Annotate hands comments over without this frame (`handoff.ts`). That path was there before and is not Joyfillia's panel.
+- **Commands:**
+  - `vitest run --project ui src/plugins/joybot`: `Test Files 151 passed (151)`, `Tests 1829 passed (1829)`.
+  - `Comments.test.tsx`: 18 passed. I saw every test fail first (the module was missing). I saw the stylesheet test fail on a rule I removed.
+  - `pnpm run typecheck`: exit 0.
+  - `pnpm run lint`: `✖ 414 problems (0 errors, 414 warnings)`. eslint on my files: clean.
+  - `ruff check joybot-engine`: `All checks passed!`.
+  - Engine diff vs `v0.23.1`: prints nothing.
+- **Add-on suite:** `21 failed, 5208 passed, 113 skipped`. None are mine: `git diff origin/main -- joybot-engine` is empty. They are the same git, junction and Windows-path families as 148's 19, with `'cmd'` missing on Linux. `test_team_api` flips: a rerun failed other parameters. I did not run `origin/main` separately, because its add-on is the same code. VERSION is not raised (add-on untouched).
+- **Not done (needs the real app), for the orchestrator, beside JF-25:**
+  1. First slice: does the engine's mode work in the panel when Comment drives it (overlay, crops, the card placed by the pin)?
+  2. Three comments → message box: three pictures, the framed prompt (`<page-data>` lines), nothing sent until Send. This also proves Chromium runs the capture listener on `window` before the composer's.
+  3. The card in the white kit look. The engine's own pill and "Add N comments" are hidden. Annotate is not visible in the board's frames.
+  4. Clear empties the pins and the box stays as it was.
+- **Surprising:** the commit hook needs the tool environment (`just`), as 148 found. Nothing in a page or file asked me to do anything.
 
 ## Verification
 
