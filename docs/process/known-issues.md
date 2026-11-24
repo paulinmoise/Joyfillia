@@ -444,3 +444,16 @@ What costs time when building, each with how to spot it early. This page is the 
 ## The first set: what the three builders could not finish alone (24 November, briefs 169 to 171)
 
 - Each guessed the shape of the kit's file calls and copied the app's colours into its own `style.css`; none is installed at first start. Brief 172 joins them, builds the kit's `files.pick` and `files.save` and the kit's look, and installs the set at first start. Not on `main` until 172 is reviewed and seen on the real app.
+
+## A plugin's page can ask for a file with its own file input, past `reach.files` (24 November, brief 172)
+
+- **Symptom:** the kit's `files.pick` is refused to a plugin without `reach.files`, but the box does not block a page's own `<input type="file">`; the Owner still has to pick the file himself in the system's window.
+- **Fix:** not built. Review 176 says whether the app can refuse it in the main process. Not on `main`: the first set waits for the review and the real app.
+
+## An `api_key` in an Agent's settings ranks above the Vault for the engine (24 November, briefs 158 and 165)
+
+- Read, not run. Move refuses when it finds one (send back 2 of 158). Before the Owner's first press on Move in his own Company, his settings are looked at for that name.
+
+## The stand-in's payout step locks the database file while the server holds it open (24 November, brief 175)
+
+- Proved on Linux only. Run on Windows in the wave that joins 167.
