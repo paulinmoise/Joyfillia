@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Data table</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="/kit/joyfillia.js"></script>
+    <script src="logic.js"></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <div class="bar">
+        <form id="new-column" class="inline">
+          <input id="new-column-name" maxlength="40" placeholder="New column" aria-label="New column" />
+          <button type="submit" class="quiet">Add column</button>
+        </form>
+        <button type="button" id="add-row" class="quiet">Add row</button>
+        <span class="spacer"></span>
+        <button type="button" id="open-file" class="quiet" hidden>Open a file</button>
+        <button type="button" id="save-file" class="quiet" hidden>Save as CSV</button>
+      </div>
+      <p id="problem" class="problem" role="status" hidden></p>
+      <div class="scroll"><table id="table"></table></div>
+      <p id="count" class="count"></p>
+    </main>
+  </body>
+</html>

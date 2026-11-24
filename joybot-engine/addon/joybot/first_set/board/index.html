@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Board</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="/kit/joyfillia.js"></script>
+    <script src="logic.js"></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <div id="columns" class="columns"></div>
+      <form id="new-column" class="new-column">
+        <input id="new-column-name" maxlength="40" placeholder="New column" aria-label="New column" />
+        <button type="submit" class="quiet">Add column</button>
+      </form>
+      <p id="problem" class="problem" role="status" hidden></p>
+    </main>
+  </body>
+</html>
