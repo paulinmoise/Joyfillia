@@ -81,7 +81,23 @@ The plan's phase as written: owner module `joybot-engine/online/contract/` and `
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Commits:** `ea628b67b5` approach; `0ef2f62239` the work; `710a9b8638` merge of `origin/main`. Files: `joybot-engine/online/contract/v2.md`, `contract/tests/test_contract_v2.py` (57 tests), `standin/books.py` (322 lines added at its foot, 1 changed: `Refused` gains `keep`). No add-on file, so `VERSION` stays. v1.md, server.py, conftest.py, test_contract.py untouched.
+
+**Today's problem:** solved for the books. A sale is counted once; a refund inside 30 days means it is never paid; a payout takes only sales 30 days old or more, each once, only to confirmed details, less what a later chargeback took back; payout details change only with an 8-digit code (10 min, one use, 5 tries then locked, 3 an hour, keyed hash, one maker's code never another's); every value of the wrong type or shape is `bad_field`.
+**Rule removed, test fails** (checked by removing each in turn): refund period, refunded sales excluded, code check, lock, expiry, details required, paid once, rate limit, other maker's request, debt netted, sale counted once, bool/float refused, new ask ends the old one.
+
+**Interface for the phases after (phase 8, and the route wiring):** `books.record_sale(db, sale_id, item_id, maker_id, amount_cents, maker_cents, now) -> bool`, `record_sale_refund(db, refund_id, sale_id, now) -> bool`, `earnings(db, maker_id, now) -> dict` (fields in v2.md), `run_payouts(db, now) -> [payout]`, `payouts_of`, `payout_details`, `ask_payout_details(db, maker_id, account_ref, pepper, now) -> (request_id, code)`, `confirm_payout_details(...)`, `prune_payout_codes`. Refusals are `books.Refused(code, message, status, keep)`; `keep=True` means commit before answering (a counted wrong try). Over the wire: the five `/v2/` calls of v2.md.
+
+**Next change:** easier for phase 8: the rules and their numbers live in one module, and v2.md's numbers block is read back against it. **Debt:** the `/v2/` calls aren't answered over HTTP yet, because the plan's files leave out `server.py` and `conftest.py`. One small brief should add the routes in one block, the v2 callback, and a harness `run_payouts()`, so the tests also run against a real service (orchestrator's call).
+
+**Done when:**
+- `pytest joybot-engine/online/contract/tests -q`: `151 passed in 19.21s` (v1's 94 unchanged and green).
+- `python -m ruff check joybot-engine`: `All checks passed!`
+- `git diff --stat v0.23.1 -- agent gateway … ":(top,glob)*.py"`: printed nothing.
+- Whole add-on suite plus contract tests, Linux: branch `18 failed, 5777 passed, 116 skipped`; `origin/main` the same day `18 failed, 5720 passed, 116 skipped`. None of the failures are mine: the same 14 fail on both (folder_history, history_online, plan_board_path, plugin_shelf, team_api, team_hold: git, junction and path tests). 4 differ between the runs: history_copies and team_api tests that flip, and `test_keeping_the_folders_version…` fails 3 times out of 3 alone on `origin/main` too.
+
+**Not done:** HTTP wiring (above). No Windows-only test: the books are pure SQLite.
+**Surprising:** the brief's `joyfillia-online/` is `joybot-engine/online/` here (the plan's own folder rule). The pre-commit hook wasn't installed in the cloud copy: the approach commit (docs only, which the hook does not lint) went in before I installed lefthook 2.2.1 in /tmp. The work commit ran the hook, with the test environment's ruff 0.15.22 on PATH. Not invented: the maker's share (the caller passes it in; the terms are the Owner's), what happens to a deleted maker's money (listed in v2.md for phase 8).
 
 ## Verification
 
