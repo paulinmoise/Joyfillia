@@ -108,6 +108,43 @@ New features, the screens, the engine's folders, the real app.
 
 **Debt:** (1) a killed engine leaves its unfinished pack until git's own clean-up; (2) the secrets count lag; (3) `folder.py` touched. Owner: the orchestrator. Next change: easier for the save, which keeps one owner module; `_keep_once` still remembers ten facts.
 
+### Report, send back 2 (tests only)
+
+**Built.** No code changed: only tests, and VERSION. The hold lives in one place, `tests/conftest.py`. An autouse fixture sets `history.UNSAVED_SECONDS` and `versions.MOST_CPU_SECONDS` to `HELD` (600) for every add-on test. A test of a limit sets its own value after that. `slow` and `within(took, most)` gate a speed behind `JOYFILLIA_SLOW_TESTS=1`. `LIMIT` is read at import, so the slow tests use the real 5 s.
+
+**Each rule and its everyday test.** Each one cannot fail by load. Each was seen failing with the rule taken out of the code, then the code was put back (`git diff -- joybot-engine/addon` empty):
+
+| Rule | Everyday test (how it is held) | Rule taken out: result |
+|---|---|---|
+| A save not whole within the limit asks | `send_back_2_a_hidden_save_that_runs_out_of_time_asks_on_the_delete_card`, `..._where_nobody_can_answer_a_step_unkept_is_refused` ×2, `108_a_save_that_goes_on_asks_once_…` (limit 0); `when_time_runs_out…`, `108_a_save_that_goes_on_after_the_limit…`, `108_one_save_at_a_time…` (0, or 0.5 s on a lock nobody frees) | `if not done.whole` → `if False`: 4 failed |
+| Nothing let through unasked | `send_back_2_a_hidden_save_that_fails_asks_and_is_noted`; refused where nobody answers (above) | `unkept.append` removed on a failure: 1 failed |
+| Small folders are held first | `a_big_new_folder_still_being_added…`: limit 0. The big pass is held on an Event until the test sees `mine.txt` held and `junk/d29/f99.txt` not yet | the `_FIRST` branch off: 1 failed |
+| The budget is a limit | `the_wall_stops_at_its_budget_of_cpu_time…` (0 s), `129_a_budget_of_no_time…` (the clock held still) | `spent()` ignores time: 2 failed |
+| Thinning | the thinning test at a tenth (newest 5, 4 days, past 10; 10 days plus 8 saves today), and a pin of 50, 14, 100 | `_thin` never runs: 1 failed. `UNSAVED_KEPT = 40`: the pin failed |
+| Packages do not starve the Owner's file | 6 000 package files with the list cut to 2 000 and the files looked at to 200 (the same 3 : 1); CPU budget held; adds `not done.ended_early` | `node_modules` taken out of `DEPENDENCIES`: 1 failed |
+| The engine ends at once | the child's limit is 0 and it waits for the nested save to begin. Bound 20 s against a 60 s sleep | nested threads not daemons: 1 failed |
+| Ordinary commands do not ask | the 66 and the net: the folder never changes (the commands are read, not run), so one real save answers every step (`one_save`) | every step not whole: 2 failed |
+| The limit is 5 s | pinned on `LIMIT` | `= 6`: 1 failed |
+
+**The speed tests: only with `JOYFILLIA_SLOW_TESTS=1`.** Each one is listed with its reason. The rule it measures keeps the everyday test above:
+- `test_the_oldest_of_three_thousand_files_is_kept…`: 3 000 files whole within the real 5 s (one of the four that failed in the set). Everyday: small folders first.
+- `test_a_hundred_thousand_new_files…`, `test_108_three_hundred_thousand…`: minutes to make and save. Everyday: small folders first, and `108_many_new_files…` (3 000 files, limit 0).
+- `test_108_at_most_twenty_nested…`: about 240 git calls. Everyday: `108_at_most_a_few_nested…` and the pin of 20.
+- `test_send_back_2_the_reviewers_three_inputs_at_8_kb…` ×3: the 0.5 s of CPU, measured for real (0.516 s in the set). Also `test_net_the_two_long_inputs…` ×2 and `test_net_the_whole_hook_answers…` ×3 (2 s of CPU).
+- In two tests only the timing waits for the flag (`within`); their outcome stays everyday: `test_net_a_command_over_32_kb_asks…` (2 s) and `test_send_back_1_a_megabyte…` ×4 (1 s).
+- The other two of the set's four, nested histories at an unchanged step and no opens, are rules, not speeds. Under the hold they run every day.
+
+Run them alone, from the root, on a quiet computer:
+`$env:JOYFILLIA_SLOW_TESTS = "1"; & $env:__HERMES_TEST_PYTHON -m pytest joybot-engine/tests/test_history_unsaved.py joybot-engine/tests/test_guard_actions.py -q -p no:cacheprovider -k "three_thousand_files or hundred_thousand or at_most_twenty_nested or three_inputs_at_8_kb or two_long_inputs or whole_hook_answers or over_32_kb_asks_without or megabyte_of_any_word"`
+
+Not moved: `test_folder.py`'s `one_long_word_is_split_in_under_two_seconds` (2 s of CPU). It is outside this brief's list.
+
+**Smaller sizes:** thinning 113 s → 23 s, 60 000 package files 55 s → 6 s, the 66 commands 51 s → 10 s, the net 36 s → 3 s. Each file alone, this session (computer median 59% busy, at times 91%): `test_guard_actions.py` `122 passed, 22 skipped in 337.79s (0:05:37)` (it was 15.2 min); `test_history_unsaved.py` `150 passed, 12 skipped in 454.73s (0:07:34)` (it was 13.4 min). **The 4-minute aim is not met.** What is left is spread across the files: about 2.5 s a test, mostly making a folder with a history under load. The costliest left is thinning at 23 s.
+
+**Done when:** the set at `1d648703a0a` (merged with origin/main, VERSION 93) gave `1424 passed, 36 skipped in 2241.46s (0:37:21)`, **0 failed**. The computer was median 71% busy (p90 100%) the whole time. No test failed by load, so nothing more was moved. The 10-minute bar is still not met on a busy computer: `test_history_online` and `test_history_copies`, which this brief did not touch, take 10 to 15 s a test. The slow command above collects 17 tests (checked with `--collect-only`). Ruff: `All checks passed!`. Engine check: prints nothing. The mutants were run on the code at `d78f38b2d13`, before the merge; the merge touched none of these files.
+
+**Next change:** easier. A new test of a limit sets its own value; a new speed goes behind `slow` or `within`. **Debt:** none new.
+
 ## Verification
 
 (The orchestrator writes this.)
