@@ -31,6 +31,7 @@ import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from itertools import pairwise
 from typing import Any
 
 from . import budget as budget_rules
@@ -412,6 +413,16 @@ class Loops:
         rows = self._store.read("SELECT count FROM loop_run_notes WHERE run_key = ? AND what = ?", (run_key, what))
         return int(rows[0][0]) if rows else 0
 
+    def run_notes(self, run_keys: list[str]) -> dict[str, set[str]]:
+        """What was noted for each of these runs, by its key; runs with nothing noted are left out."""
+        found: dict[str, set[str]] = {}
+        for start in range(0, len(run_keys), 500):
+            chunk = run_keys[start:start + 500]
+            marks = ", ".join("?" * len(chunk))
+            for key, what in self._store.read(f"SELECT run_key, what FROM loop_run_notes WHERE run_key IN ({marks})", tuple(chunk)):
+                found.setdefault(key, set()).add(what)
+        return found
+
     def note_once(self, run: Run, what: str) -> bool:
         """True the first time `what` is noted for `run`, False after."""
         at = self._now()
@@ -521,3 +532,191 @@ def after_run(books: Any, agent: str, hook: Mapping[str, Any]) -> None:
         return
     if loops.note_once(run, "result"):
         _add_note(books, agent, "loop_result", f"{_named(run)} is ready")
+
+
+# ── a Loop's week, as the Loops screen shows it (stage 5, 12b) ───────────────
+# The words below are the add-on's: it has no words file, and each module keeps its own sentences beside the
+# rule that says them (as this file's refusals do). English only, as every sentence of the add-on is.
+
+CANNOT_SAY = "Runs on a schedule Joyfillia cannot put in words"
+_DAYS = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+           "November", "December")
+_NUMBER = re.compile(r"\d{1,4}")
+
+
+def _every(n: int, one: str, many: str) -> str:
+    return f"Every {one}" if n == 1 else f"Every {n} {many}"
+
+
+def _interval_words(minutes: object) -> str:
+    if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 1:
+        return CANNOT_SAY
+    if minutes % 1440 == 0:
+        return _every(minutes // 1440, "day", "days")
+    if minutes % 60 == 0:
+        return _every(minutes // 60, "hour", "hours")
+    return _every(minutes, "minute", "minutes")
+
+
+def _and(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _cron_words(expr: object) -> str:
+    """The forms of a cron schedule said in words: a time on every day, every weekday or named days of the week,
+    and "*/N" minutes. Anything else, a day of the month or a month included, cannot be said."""
+    if not isinstance(expr, str):
+        return CANNOT_SAY
+    parts = expr.split()
+    if len(parts) != 5:
+        return CANNOT_SAY
+    minute, hour, day, month, weekday = parts
+    if day != "*" or month != "*":
+        return CANNOT_SAY
+    if minute.startswith("*/") and hour == "*" and weekday == "*" and _NUMBER.fullmatch(minute[2:]):
+        return _interval_words(int(minute[2:]))
+    if not (_NUMBER.fullmatch(minute) and _NUMBER.fullmatch(hour)) or int(minute) > 59 or int(hour) > 23:
+        return CANNOT_SAY
+    at = f"{int(hour):02d}:{int(minute):02d}"
+    if weekday == "*":
+        return f"Every day at {at}"
+    if weekday == "1-5":
+        return f"Every weekday at {at}"
+    days = weekday.split(",")
+    if not all(_NUMBER.fullmatch(one) and int(one) <= 7 for one in days):
+        return CANNOT_SAY
+    names = list(dict.fromkeys(_DAYS[int(one) % 7] for one in days))
+    order = {name: (index - 1) % 7 for index, name in enumerate(_DAYS)}  # Monday first
+    return f"Every {_and(sorted(names, key=order.__getitem__))} at {at}"
+
+
+def _once_words(run_at: object) -> str:
+    if not isinstance(run_at, str):
+        return CANNOT_SAY
+    try:
+        at = datetime.fromisoformat(run_at)
+    except ValueError:
+        return CANNOT_SAY
+    if at.tzinfo is None:
+        return CANNOT_SAY
+    return f"Once, on {at.day} {_MONTHS[at.month - 1]} at {at.hour:02d}:{at.minute:02d}"
+
+
+def schedule_words(schedule: object) -> str:
+    """A Loop's schedule (the engine's parsed form: `kind` and its fields) as one sentence: "Every weekday at
+    09:00". A form not known here is never guessed at: it is said to be one Joyfillia cannot put in words."""
+    if not isinstance(schedule, Mapping):
+        return CANNOT_SAY
+    kind = schedule.get("kind")
+    if kind == "interval":
+        return _interval_words(schedule.get("minutes"))
+    if kind == "cron":
+        return _cron_words(schedule.get("expr"))
+    if kind == "once":
+        return _once_words(schedule.get("run_at"))
+    return CANNOT_SAY
+
+
+def past_state(status: object, notes: set[str]) -> str | None:
+    """How a past run of a Loop ended, from the engine's record of it (its `status`) and what this file noted
+    for it: 'over_budget', 'nothing_new', 'done', 'failed' or 'stopped'. A run not ended, or a time that was
+    missed and never run, is no card (None). A status not known here is never shown as done."""
+    if not isinstance(status, str) or status in ("", "claimed", "running", "missed"):
+        return None
+    if "budget" in notes:
+        return "over_budget"
+    if status == "completed":
+        return "nothing_new" if "nothing-new" in notes else "done"
+    return "stopped" if status == "cancelled" else "failed"
+
+
+MOST_STEPS = 2016
+"""Planned runs worked out for one Loop's week at most: a Loop every five minutes, for seven days. Past it the
+door says the week was cut, and the screen shows what was worked out."""
+MOST_PER_DAY = 3
+"""Cards of one Loop on one day; the rest of that day is counted, not listed."""
+_DAY_HOURS = (timedelta(hours=22), timedelta(hours=26))
+
+
+def week_bounds(given: object) -> list[datetime]:
+    """The screen's week as eight rising times with their zone: the start of each of its seven days and the end
+    of the last. Each day is 22 to 26 hours, for a clock change. Anything else is refused."""
+    if not isinstance(given, list) or len(given) != 8:
+        raise ValueError("A week is given as the start of each of its seven days and the end of the last.")
+    bounds: list[datetime] = []
+    for value in given:
+        try:
+            at = datetime.fromisoformat(value) if isinstance(value, str) and len(value) <= 40 else None
+        except ValueError:
+            at = None
+        if at is None or at.tzinfo is None:
+            raise ValueError("Each day of the week is a time with its zone.")
+        bounds.append(at)
+    for start, end in pairwise(bounds):
+        if not _DAY_HOURS[0] <= end - start <= _DAY_HOURS[1]:
+            raise ValueError("Each day of the week is a day long.")
+    return bounds
+
+
+def planned_runs(first: datetime | None, step: Callable[[datetime], datetime | None], end: datetime) -> tuple[list[datetime], bool]:
+    """The planned runs from `first` (the job's next run) until `end`, each found by `step` (the engine's own
+    next-run function from the one before). At most `MOST_STEPS`; True when the list was cut short, by the cap
+    or by a step that failed. A step that does not move forward ends the list."""
+    planned: list[datetime] = []
+    at = first
+    while at is not None and at < end:
+        if len(planned) >= MOST_STEPS:
+            return planned, True
+        planned.append(at)
+        try:
+            following = step(at)
+        except Exception:
+            return planned, True
+        if following is None or following <= at:
+            break
+        at = following
+    return planned, False
+
+
+def week_cards(bounds: list[datetime], past: list[tuple[datetime, str]], planned: list[datetime]) -> tuple[list[list[tuple[datetime, str]]], list[int]]:
+    """One Loop's cards in each of the seven days, by time: its past runs with how they ended, then its planned
+    runs, the first of them 'next' and the rest 'planned'. At most `MOST_PER_DAY` a day; how many more, apart."""
+    cards = [*past, *((at, "next" if index == 0 else "planned") for index, at in enumerate(planned))]
+    days: list[list[tuple[datetime, str]]] = [[] for _ in range(7)]
+    for at, state in sorted(cards, key=lambda card: card[0]):
+        for day in range(7):
+            if bounds[day] <= at < bounds[day + 1]:
+                days[day].append((at, state))
+                break
+    return [day[:MOST_PER_DAY] for day in days], [max(0, len(day) - MOST_PER_DAY) for day in days]
+
+
+def _silent(text: str) -> bool:
+    """Whether a run's answer says it had nothing new: the engine's own reader of a scheduled run's silence."""
+    from gateway.response_filters import is_autonomous_silence_response
+
+    return bool(is_autonomous_silence_response(text))
+
+
+def after_answer(books: Any, agent: str, hook: Mapping[str, Any]) -> None:
+    """After a turn's answer (`post_llm_call`): a known Loop's run whose answer says nothing new is noted once,
+    for the week's "quiet · nothing new". Keeps nothing of what the run wrote. Never raises."""
+    try:
+        text = hook.get("assistant_response")
+        run = current_run(str(hook.get("session_id") or ""))
+        if books is None or run is None or not run.known or not isinstance(text, str) or not _silent(text):
+            return
+        Loops(books.store).note_once(run, "nothing-new")
+    except Exception:
+        pass
+
+
+def uses_apps(store: BrainStore, agent: str) -> bool:
+    """Whether the Agent is named on any connected app (`apps.py`). Apps that cannot be read count as yes."""
+    from .apps import Apps
+
+    try:
+        return any(agent in app.agents for app in Apps(store).all())
+    except Exception:
+        return True
