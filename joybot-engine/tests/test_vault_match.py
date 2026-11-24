@@ -61,9 +61,16 @@ class Planted:
         return vault_part.Vault(self.store).match(text, caller=caller)
 
 
+REAL_ASKS, REAL_FINDS = vault_part.MOST_ASKS, vault_part.MOST_FINDS
+
+
 @pytest.fixture
 def planted(tmp_path, monkeypatch):
+    """A store with the stand-in reader. The limits on asks and finds are lifted: they have their own tests, which
+    set them back to what `vault.py` says."""
     monkeypatch.setattr(vault_part, "_crypt", _scrambled)
+    monkeypatch.setattr(vault_part, "MOST_ASKS", 10_000)
+    monkeypatch.setattr(vault_part, "MOST_FINDS", 10_000)
     vault_part._ASKED.clear()
     made = Planted(tmp_path)
     yield made
@@ -416,6 +423,7 @@ def test_a_search_past_its_time_raises_never_answers_nothing(planted, monkeypatc
 
     monkeypatch.setattr(vault_part, "_clock", held)
     assert planted.match(text) == []  # the clock held still: the whole text is searched
+    asked = vault_part.Vault(planted.store).asking("cloud_pack")
     reads = []
 
     def late() -> float:
@@ -423,8 +431,9 @@ def test_a_search_past_its_time_raises_never_answers_nothing(planted, monkeypatc
         return start[0] + (0 if len(reads) == 1 else vault_part.MOST_SECONDS + 1)
 
     monkeypatch.setattr(vault_part, "_clock", late)
-    with pytest.raises(vault_part.CannotMatch, match="too long"):
-        planted.match(text)
+    with pytest.raises(vault_part.TooSlow, match="too long"):
+        asked(text)
+    assert asked.failed is vault_part.TooSlow
 
 
 def test_the_clock_is_read_while_the_text_is_searched(planted, monkeypatch):
@@ -447,29 +456,106 @@ def test_only_a_caller_the_vault_names_may_ask(planted):
         vault_part.Vault(planted.store).match("some text")
 
 
-def test_a_caller_is_limited_in_asks_per_minute(planted, monkeypatch):
+def test_a_caller_is_limited_in_asks_per_hour_and_one_ask_holds_many_texts(planted, monkeypatch):
+    assert REAL_ASKS == 30
     now = [1000.0]
     monkeypatch.setattr(vault_part, "_clock", lambda: now[0])
-    monkeypatch.setattr(vault_part, "MOST_ASKS", 5)
-    for _ in range(5):
+    monkeypatch.setattr(vault_part, "MOST_ASKS", REAL_ASKS)
+    planted.plant("Delivery key", a_key())
+    with vault_part.Vault(planted.store).asking("cloud_pack") as asked:
+        for number in range(5_000):
+            assert asked(f"a small file, number {number}") == []
+    for _ in range(REAL_ASKS - 1):
         assert planted.match("some text") == []
-    with pytest.raises(vault_part.CannotMatch, match="too often"):
+    with pytest.raises(vault_part.AskedTooOften, match="too often"):
         planted.match("some text")
-    now[0] += 61
+    now[0] += 3601
     assert planted.match("some text") == []
 
 
-def test_a_caller_is_limited_in_asks_that_find_something(planted, monkeypatch):
+def _notes(store) -> list[tuple[str, str]]:
+    return store.read("SELECT kind, line FROM inbox_notes ORDER BY id")
+
+
+def test_three_finds_in_an_hour_stop_the_caller_until_the_owner_says_go_on(planted, monkeypatch):
+    assert REAL_FINDS == 3
     key = planted.plant("Delivery key", a_key())
-    now = [1000.0]
-    monkeypatch.setattr(vault_part, "_clock", lambda: now[0])
-    monkeypatch.setattr(vault_part, "MOST_FINDS", 3)
+    wall = [50_000.0]
+    monkeypatch.setattr(vault_part, "_wall", lambda: wall[0])
+    monkeypatch.setattr(vault_part, "MOST_FINDS", REAL_FINDS)
     for _ in range(3):
-        assert names(planted.match(key[:20])) == ["Delivery key"]
-    with pytest.raises(vault_part.CannotMatch, match="too often"):
+        assert names(planted.match("x " + key[:20])) == ["Delivery key"]
+        wall[0] += 60
+    with pytest.raises(vault_part.Stopped):
         planted.match("nothing to find here")
-    now[0] += 61
+    vault_part._ASKED.clear()  # as after a restart: the stop is on disk
+    wall[0] += 7200
+    with pytest.raises(vault_part.Stopped):
+        vault_part.Vault(planted.store).match("nothing to find here", caller="cloud_pack")
+    notes = _notes(planted.store)
+    assert [kind for kind, _ in notes] == ["refused"]
+    assert leaked(notes[0][1], (key,)) == [] and "Vault" in notes[0][1]
+    vault_part.Vault(planted.store).go_on("cloud_pack")
     assert planted.match("nothing to find here") == []
+    for _ in range(2):
+        assert names(planted.match("x " + key[:20])) == ["Delivery key"]
+    assert planted.match("still going") == []
+    assert len(_notes(planted.store)) == 1
+
+
+def test_finds_spread_over_more_than_an_hour_do_not_stop(planted, monkeypatch):
+    key = planted.plant("Delivery key", a_key())
+    wall = [50_000.0]
+    monkeypatch.setattr(vault_part, "_wall", lambda: wall[0])
+    monkeypatch.setattr(vault_part, "MOST_FINDS", REAL_FINDS)
+    for _ in range(6):
+        assert names(planted.match("x " + key[:20])) == ["Delivery key"]
+        wall[0] += 1801
+    assert _notes(planted.store) == []
+
+
+def test_finds_are_kept_in_the_vaults_folder_with_names_and_places_never_values(planted):
+    key = planted.plant("Delivery key", a_key())
+    with vault_part.Vault(planted.store).asking("cloud_pack") as asked:
+        asked.place = "workspace/notes/keys.txt"
+        assert names(asked("the key: " + key)) == ["Delivery key"]
+        asked.place = "workspace/other.txt"
+        assert names(asked("again: " + key)) == ["Delivery key"]  # one find for one ask
+    with vault_part.Vault(planted.store).asking("cloud_pack") as asked:
+        asked.place = "workspace/" + key + ".txt"
+        assert names(asked(key)) == ["Delivery key"]
+    finds = vault_part.Vault(planted.store).finds()
+    assert [(one["caller"], one["entries"], one["where"]) for one in finds] == [
+        ("cloud_pack", ["Delivery key"], "a name that holds the secret itself"),
+        ("cloud_pack", ["Delivery key"], "workspace/notes/keys.txt")]
+    kept = Path(planted.store.folder) / vault_part.FOLDER / vault_part.FINDS_FILE
+    assert kept.is_file() and leaked(kept.read_bytes(), (key,)) == []
+    assert vault_part.tool_refusal("read_file", {"path": str(kept)}, data_folder=tmp_data(planted)) is not None
+
+
+def tmp_data(planted) -> Path:
+    return Path(planted.store.folder).parent
+
+
+@pytest.mark.parametrize("written", ["{not json", "[]", '{"callers": {"cloud_pack": {"finds": "x"}}}'],
+                         ids=["broken", "list", "shape"])
+def test_a_record_of_finds_that_cannot_be_read_refuses_every_ask(planted, written):
+    planted.plant("Delivery key", a_key())
+    kept = Path(planted.store.folder) / vault_part.FOLDER / vault_part.FINDS_FILE
+    with open(kept, "w", encoding="utf-8", newline="\n") as out:
+        out.write(written)
+    with pytest.raises(vault_part.CannotMatch, match="record"):
+        planted.match("some text")
+
+
+def test_an_ask_once_closed_holds_nothing_and_answers_nothing(planted):
+    planted.plant("Delivery key", a_key())
+    asked = vault_part.Vault(planted.store).asking("cloud_pack")
+    assert asked("some text") == []
+    asked.close()
+    assert asked._search is None
+    with pytest.raises(vault_part.CannotMatch, match="ended"):
+        asked("some text")
 
 
 def test_the_limits_are_counted_for_each_data_folder_and_caller(planted, tmp_path, monkeypatch):
@@ -502,11 +588,11 @@ def _imports(tree: ast.AST) -> set[str]:
 
 def _names_the_call(tree: ast.AST) -> bool:
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr in ("match", "MATCH_CALL", "_ASKED"):
+        if isinstance(node, ast.Attribute) and node.attr in ("match", "asking", "MATCH_CALL", "_ASKED"):
             text = ast.unparse(node.value)
-            if "vault" in text.lower() or node.attr != "match":
+            if "vault" in text.lower() or node.attr not in ("match", "asking"):
                 return True
-        if isinstance(node, ast.Constant) and node.value == "match":
+        if isinstance(node, ast.Constant) and node.value in ("match", "asking"):
             return True
     return False
 
@@ -547,3 +633,141 @@ def test_the_key_check_finds_a_vault_value_through_the_call(planted):
     for text in ("title " + key[::-1], "title " + key[:16]):
         assert "vault" not in [one.kind for one in secretscan.check_text("title", text)]
         assert "vault" in [one.kind for one in secretscan.check_text("title", text, ask)]
+
+
+# ── send back 1: nothing of a value outlives an ask, in an error or a cache ────────────────
+
+
+def _reachable(item, seen: set[int], depth: int = 0):
+    """Every string and bytes reachable from `item` through containers and the Vault module's own objects."""
+    if id(item) in seen or depth > 8:
+        return
+    seen.add(id(item))
+    if isinstance(item, (str, bytes)):
+        yield item
+    elif isinstance(item, dict):
+        for key, one in item.items():
+            yield from _reachable(key, seen, depth + 1)
+            yield from _reachable(one, seen, depth + 1)
+    elif isinstance(item, (list, tuple, set, frozenset)) or type(item).__name__ == "deque":
+        for one in item:
+            yield from _reachable(one, seen, depth + 1)
+    elif type(item).__module__ == vault_part.__name__ and hasattr(item, "__dict__"):
+        yield from _reachable(vars(item), seen, depth + 1)
+
+
+def held_in_error(error: BaseException, values) -> list[str]:
+    """What of any value the error carries: in its cause or context, or in the locals of any frame of `vault.py`
+    in its traceback. Names of traces only."""
+    held = []
+    if error.__cause__ is not None or error.__context__ is not None:
+        held.append("a cause or context")
+    tb = error.__traceback__
+    while tb is not None:
+        if tb.tb_frame.f_code.co_filename == vault_part.__file__:
+            for local, item in tb.tb_frame.f_locals.items():
+                for text in _reachable(item, set()):
+                    held += [f"{local}:{name}" for name in leaked(text, values)]
+        tb = tb.tb_next
+    return held
+
+
+def test_no_error_that_leaves_the_vault_holds_a_value(planted, monkeypatch):
+    first = planted.plant("Delivery key", a_key())
+    short = planted.plant("Till password", "Pq7" + made_up(5))
+    errors = []
+    asked = vault_part.Vault(planted.store).asking("cloud_pack")
+    reads = []
+    monkeypatch.setattr(vault_part, "_clock", lambda: reads.append(1) or (0.0 if len(reads) == 1 else 1e9))
+    with pytest.raises(vault_part.TooSlow) as raised:
+        asked("here: " + first + " and " + short)
+    errors.append(raised.value)
+    monkeypatch.setattr(vault_part, "_clock", lambda: 0.0)
+    monkeypatch.setattr(vault_part, "MOST_TEXT", 10)
+    with pytest.raises(vault_part.TooLong) as raised:
+        planted.match("here: " + first)
+    errors.append(raised.value)
+    planted.plant("Shop key", a_key())
+    real = _scrambled
+
+    def half(data: bytes, *, protect: bool) -> bytes:
+        opened = real(data, protect=protect)
+        if planted.values["Shop key"].encode() in opened:
+            raise OSError("cannot")
+        return opened
+
+    monkeypatch.setattr(vault_part, "_crypt", half)
+    for ask in (lambda: vault_part.Vault(planted.store).asking("cloud_pack"),
+                lambda: planted.match("here: " + first)):
+        with pytest.raises(vault_part.CannotMatch) as raised:
+            ask()
+        errors.append(raised.value)
+    assert len(errors) == 4
+    assert [held_in_error(error, (first, short)) for error in errors] == [[], [], [], []]
+
+
+def test_no_value_stays_in_the_re_cache_or_the_modules_globals_after_an_ask(planted):
+    import gc
+    import re as re_module
+
+    key, short = planted.plant("Delivery key", a_key()), planted.plant("Till password", "Tq7xk2")
+    assert names(planted.match("the till: Tq7xk2 and " + key[::-1])) == ["Delivery key", "Till password"]
+    with vault_part.Vault(planted.store).asking("cloud_pack") as asked:
+        asked("nothing")
+    caches = [value for name, value in vars(re_module).items() if "cache" in name.lower() and isinstance(value, dict)]
+    assert caches  # the module keeps its patterns somewhere: it is searched
+    texts = [text for cache in caches for text in _reachable(cache, set())]
+    texts += [one.pattern for cache in caches for one in cache.values() if hasattr(one, "pattern")]
+    texts += list(_reachable(vars(vault_part), set()))
+    assert [name for text in texts for name in leaked(text, (key, short))] == []
+    gc.collect()
+    alive = [one for one in gc.get_objects() if isinstance(one, vault_part._Search)
+             and (one.long.windows or one.middle.windows or one.alone.windows or one.tiny)]
+    assert alive == []
+
+
+def test_a_part_of_sixteen_letters_that_holds_a_space_is_a_hit(planted):
+    value = planted.plant("Passphrase", made_up(10) + " " + made_up(25))
+    piece = value[3:19]
+    assert " " in piece and len(piece) == 16
+    assert names(planted.match("note: [" + piece + "]")) == ["Passphrase"]
+    assert planted.match("note: [" + piece[1:] + "]") == []
+
+
+# ── send back 1: the worst case is bounded in memory, and the deadline holds inside the loops ─
+
+
+def _reads(planted, text, monkeypatch) -> int:
+    reads = []
+    monkeypatch.setattr(vault_part, "_clock", lambda: reads.append(1) or 0.0)
+    planted.match(text)
+    return len(reads)
+
+
+def test_the_deadline_holds_inside_the_search_of_one_piece(planted, monkeypatch):
+    planted.plant("Repeated", "a" * 40)
+    size = 40_000 * 15  # one piece of the search: every place in it is looked at between two chunk checks
+    quiet = _reads(planted, "z" * size, monkeypatch)
+    reads = []
+    monkeypatch.setattr(vault_part, "_clock", lambda: reads.append(1) or (0.0 if len(reads) <= quiet else 1e9))
+    with pytest.raises(vault_part.TooSlow):
+        planted.match("aaaaaaaaaaaaaab" * 40_000)
+
+
+def test_the_worst_text_found_so_far_is_bounded_in_memory(planted, monkeypatch):
+    import tracemalloc
+
+    assert vault_part.MOST_TEXT == 32 * 1024 * 1024
+    planted.plant("Repeated", "a" * 40)
+    planted.plant("Short", "aaaa")
+    monkeypatch.setattr(vault_part, "_clock", lambda: 0.0)
+    size = 512 * 1024  # the text is made before the count starts: what is counted is what the search adds
+    for text in (b"a" * size, b"aaaaaaaaaaaaaab" * (size // 15), b"a a " * (size // 4)):
+        tracemalloc.start()
+        try:
+            hits = planted.match(text)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        assert len(hits) <= vault_part.MOST_SPANS
+        assert peak < 2 * size + 16 * 1024 * 1024, f"peak {peak // 1024} KiB for {size // 1024} KiB"
