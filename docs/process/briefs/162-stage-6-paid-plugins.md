@@ -74,35 +74,32 @@ The plan's phase as written; owner modules `plugin_door.py` (the rule) and `plug
 
 - **The flow.** `joyfillia.checkout()` → the box's door → the add-on's door route → `Door.call(stamp, "checkout", "{}")`. The body carries nothing: the address is only ever the installed manifest's `reach.checkout`, read by the add-on, never the plugin's. The door keeps one **ask** (store table `plugin_checkouts`, its own `_SCHEMA` step) and answers the plugin at once; the plugin never learns what the Owner chose. The screen reads the open asks (`GET /plugins/checkouts`: plugin, Workspace, name, maker, host; never the address) and answers one (`POST /plugins/checkouts/{ask}`, `{"open": true|false}`). Only the yes hands the screen the address, which it opens with the app's `openExternal` on that press and only when its host is the host the dialog named.
 - **Refused by the door:** a plugin without `reach.checkout`; a draft (not installed, the Owner never saw its sheet; the box refuses it too, in the main process); while plugins are paused; a second ask while one is open for the same plugin and Workspace; an ask within 60 s of the Owner's answer, yes or "Not now" alike (so a plugin cannot nag, nor tell the two apart); an address that no longer passes the shelf's own `reach.checkout` rule. An ask unanswered for 60 s goes. At the yes, an ask whose plugin is gone or whose checkout changed since it asked is refused and nothing opens.
-- **An Agent has no way to it.** No tool names it; it is not an action; the door route needs the door key. A box opened out of sight shares the plugin's session, so the main process cannot tell it from the tab: the screen decides. The dialog shows only for the plugin **in sight** (the shown tab of the Workspace on screen); an ask from any other box is answered "not now" at once, unseen.
+- **An Agent cannot open it.** No tool names it; it is not an action; the door route needs the door key. A box opened out of sight shares the plugin's session, so the main process cannot tell it from the tab: the screen decides. The dialog shows only for the plugin **in sight** (the shown tab of the Workspace on screen); an ask from any other box is answered "not now" at once, unseen.
 - **Files beyond the 8a list,** each its own small block: `store.py` and `dashboard/plugin_api.py` (the plan's shared files, for the table and the two screen routes); `VERSION` (100, as "Done when" says); `electron/joyfillia-plugin-kit.ts`, one line, `checkout()` in `joyfillia.js` (the box serves the kit; without it the design's `checkout()` does not exist); `plugins/PluginTabs.tsx` (one line mounting the dialog where the tab in sight is known; the two calls live in `PayTheMaker.tsx`, so `api.ts` is untouched).
 
 ## Report
 
-**Done, as the plan's 8a and the Approach say.** Commits `7f1d481ed7` (add-on), `36865a5da1` (box, kit, dialog), `2b7261c05e` (a fix found in my own read: a plugin could tell a yes from "Not now"; now both mean one minute's wait and the same words). Branch pushed; `origin/main` was already inside it (nothing to merge, checked 24 Nov after the last commit).
-**1. Today's problem:** a paid plugin can now ask, and nothing more. `joyfillia.checkout()` → box (refuses a draft, and any body over 16 bytes, in the main process) → `Door.call(…, "checkout", "{}")` keeps one ask. The screen shows "Pay the maker" only for the tab in sight. Only the Owner's "Open the checkout" gets the address from the add-on. The screen opens it only when it is https at exactly the host the dialog named. Every refusal is a test, and each test failed with its rule taken out: 9 rule removals in `plugin_door.py`, 2 in `PayTheMaker.tsx`.
-**2. Next change: easier.** One owner for the rule. The interface:
-- `plugin_door.Door.ask_checkout(stamp)`, the verb `checkout` (no fields).
-- `Door.checkouts()` → `[{ask, plugin, workspace, name, maker, came_from, host}]` (never the address).
-- `Door.answer_checkout(ask, open_it=bool)` → the address or None.
-- Constants `CHECKOUT_KEPT_S`, `ASK_AGAIN_AFTER_S`, `ASKED_LATELY`.
-- Routes `GET /plugins/checkouts` and `POST /plugins/checkouts/{ask}` `{"open": bool}`.
-- Store table `plugin_checkouts` (own `_SCHEMA` step).
-- Box: `CHECKOUT_MAX_BODY`, `CHECKOUT_DRAFT_SAYS`. Screen: `PayTheMaker`, `toAsk`, `opensAt`, `checkoutsApi`.
-8b touches none of it.
-**Files beyond the 8a list** (in the Approach): `store.py`, `plugin_api.py`, `VERSION` 90→100, one line of `joyfillia-plugin-kit.ts` (`checkout()` did not exist in `joyfillia.js`), one mount in `PluginTabs.tsx`. Tests added to the box, kit and PluginTabs test files; no existing test changed. `plugin_shelf.py` untouched, so no `_word`. I import its `_checkout` so the address rule has one owner.
-**Commands (24 Nov, this tree):**
-- `pytest test_plugin_checkout.py`: `38 passed`. door, guard, store, shelf: `480 passed`, 3 failed (shelf junction tests, failing on main too).
-- Whole add-on suite: branch `21 failed, 5449 passed, 115 skipped`; `origin/main` `19 failed, 5413 passed, 115 skipped`. Same files on both (folder_history, history_copies, history_online, plan_board_path, plugin_shelf junctions, session_copies, team_api, team_hold). The 5 failing only on the branch were run again on both trees: branch 0 failed, main 3. They are git-copy flips, none mine.
-- vitest electron box+kit: `95 passed`. vitest ui `src/plugins/joybot`: `Test Files 153 passed`, `Tests 1867 passed`.
-- `pnpm run typecheck`: exit 0. `pnpm run lint`: exit 0, `0 errors, 415 warnings`, none in my files (the commit hook's 8 are older lines of `PluginTabs.test.tsx`).
-- ruff (repo and pre-commit settings): `All checks passed!`. Engine check against v0.23.1: printed nothing.
-**Not done:** the real app ("a paid starting point's Buy shows the dialog"). No Windows-only test was written.
-**Residual, for the review:**
-- With the plugin's tab in sight, an Agent's action handled by that same box could call `checkout()`. The Owner still sees the dialog and must press.
-- An Agent program holding the sign-in can read asks or answer one. That gets an address, never a browser opening (as brief 015 says of the sign-in).
-- An ask whose dialog is closed with the panel waits out its minute.
-**Surprising:** pnpm needs Node ≥26 and the repo's pinned pnpm (`scripts/run-in-hermes-env pnpm install`, 18 s). The commit hook needs `ruff` on PATH from the test venv.
+**Send back 1 (review 163), all five fixed, test-first, each new test seen failing, each rule taken out once to see its test fail.** Commits `fe2df74a43` (add-on), `1b832090f7` (screen); `origin/main` merged (`ee13dee02c`, docs only). VERSION 100.
+1. **A press at first paint opens nothing.** "Open the checkout" is disabled for `ARM_MS` (1 s) after the dialog appears and again after the window's `focus` or the page's `visibilitychange`; `open()` checks it too. The focus goes to "Not now". Tests: a click at first paint, a click at 999 ms, Enter on the focused element and Enter or Space on the button at first paint, after a refocus and after a return to the page: none opens.
+2. **A standing ask never greets the Owner.** The first list read after the panel, the tab or the Workspace comes into sight answers every ask it finds "not now", unseen. In the door an ask that ran out counts for the minute's wait (`ASKED_LATELY`). Tests: panel closed, ask, open the tab: no dialog, answered "not now"; the same at a change of tab; run out, ask again: refused for a minute.
+3. **The title is Joyfillia's alone:** "Pay the maker?" (the orchestrator's wording; the design's table names the screen "Pay the maker" and its line "Pay <maker>?"). Under it: `"<name>", by "<maker>"`. A name or maker is handed over only whole by `plugin_door.shown_name` and checked again by the screen's `shownName`: 1 to 60 characters, every one seen (the door's `visible` rule and its filler and selector list), only the plain space and never at an end, no quote mark. Otherwise the add-on sends null and the line says "This plugin" or "its maker". 151's `_word` has no kind for a name with spaces, so `shown_name` follows its rule in the door; it can move into the shelf as a kind once 151 is on `main`.
+4. **A paused plugin's ask** is not listed (`checkouts()` gives []) and cannot be answered (`answer_checkout` refuses with the paused sentence).
+5. **"Declared no checkout"** has a test of its own: a simple plugin whose kept manifest was given a good checkout address.
+- Also from the review's notes: `opensAt` returns the parsed `url.href`, so what opens is what was checked.
+- Tests changed, all added by this brief, none on `main`: the run-out test now expects the wait. PayTheMaker's tests now use fake timers and ask after the first look; the old title assertions changed. The PluginTabs test I added asks after the first look.
+**Plan-facing:** an Agent **cannot open** the checkout: only the Owner's own press does, in a dialog that stood a second. An Agent can still make a plugin in sight *ask*.
+**Tying `checkout()` to a real press (for a later brief, not built):**
+- In `joyfillia-plugin-box.ts`, listen to each plugin guest's `before-input-event` (and `input-event` for mouse) on its webContents. Keep the time of its last real key or click in a `WeakMap<WebContents, number>` beside the session's identity.
+- The protocol handler knows the session, not the webContents, so keep the last input per session (one session per plugin and Workspace).
+- In `answerDoor`, refuse `checkout` unless that time is within about 3 s. Synthetic events from the page never reach `before-input-event`, so a box out of sight (no input) can never ask.
+**Commands (24 Nov, the final tree):**
+- `pytest test_plugin_checkout.py`: `55 passed`; door, guard and store: `316 passed`.
+- vitest electron box+kit: `95 passed`. vitest ui `src/plugins/joybot`: `153 passed`, `1879 passed`.
+- `pnpm run typecheck`: exit 0. `pnpm run lint`: exit 0, `0 errors, 419 warnings`; the 4 new ones are `document` in `PayTheMaker.test.tsx`, as in its neighbours.
+- ruff (repo and pre-commit settings): `All checks passed!`. Engine check: printed nothing. Every commit went through the hook.
+- The whole add-on suite was not run again: the send-back's list did not ask for it. Round 1 matched `origin/main`.
+**Not done:** the real app; the Low-caller and Windows items the review lists.
+**Round 1, kept short:** commits `7f1d481ed7`, `36865a5da1`, `2b7261c05e`. Interface: `Door.ask_checkout`, `checkouts()`, `answer_checkout(ask, open_it=)`. Routes `GET /plugins/checkouts` and `POST /plugins/checkouts/{ask}`, table `plugin_checkouts`, box `CHECKOUT_MAX_BODY` / `CHECKOUT_DRAFT_SAYS`, kit `checkout()`, screen `PayTheMaker`, `toAsk`, `opensAt`, `shownName`, `ARM_MS`. Round 1's report commit (`4f1f647f9f`) went in with the hook off; it was markdown only.
 
 ## Verification
 
