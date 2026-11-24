@@ -79,8 +79,9 @@ def an_agent_follows(path: str) -> bool:
     what "What it adds" shows whole before the press (review 133)."""
     parts = path.split("/")
     folded = [part.casefold() for part in parts]
+    rules = any(folded[at:at + 2] == [".cursor", "rules"] for at in range(len(folded) - 2))  # where work runs, any folder
     return (tuple(folded[:2]) in (SKILLS, SECOND_SKILLS) or folded[-1] in INSTRUCTIONS
-            or (folded[:2] == [".cursor", "rules"] and folded[-1].endswith(".mdc")))
+            or (rules and folded[-1].endswith(".mdc")))
 
 
 def installed_shelf(root: Path) -> Path:

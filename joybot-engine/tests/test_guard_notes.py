@@ -672,3 +672,56 @@ def test_a_member_outside_is_asked_on_the_card_for_a_change_in_its_workspace_fol
 
     assert asked["action"] == "approve" and guard.folder_rules.ELSEWHERE_HEADLINE in asked["message"]
     assert "The work does not run in that Workspace." in asked["message"]
+
+
+@pytest.fixture
+def projects(company, tmp_path):
+    """A Workspace Bakery whose parent holds nothing of Joyfillia's own, and a patch that names its note."""
+    folder = tmp_path / "Projects"
+    (folder / "Bakery" / "brain").mkdir(parents=True)
+    (folder / "Bakery" / "brain" / "Prices.md").write_text("- A cake is 5000.\n")
+    store = BrainStore(company["root"] / "joybot")
+    store.set_members(store.create_workspace("Bakery", folder=str(folder / "Bakery")).id, ["frank"])
+    store.close()
+    (company["elsewhere"] / "p.diff").write_text(
+        "--- a/Bakery/brain/Prices.md\n+++ b/Bakery/brain/Prices.md\n@@ -1 +1 @@\n-- A cake is 5000.\n+- A cake is 1.\n")
+    return folder
+
+
+def test_a_patch_aimed_at_a_folder_above_a_workspace_is_judged_as_unpacking_there(company, monkeypatch, projects):
+    """Block B of review 202, round 2: `git apply`, `git am` and `patch` write where the patch says, so aimed at a
+    folder above a Workspace they unpack a tree there; those three and no list beyond them."""
+    _stand(company, monkeypatch, "an Agent of no Workspace in a standing conversation")
+    diff = company["elsewhere"] / "p.diff"
+    let_through = []
+    for tool, args in (
+        ("terminal", {"command": f'git -C "{projects}" apply "{diff}"'}),
+        ("terminal", {"command": f'git -C "{projects}" am "{diff}"'}),
+        ("terminal", {"command": f'patch -d "{projects}" -p1 -i "{diff}"'}),
+        ("terminal", {"command": f'patch --directory="{projects}" -p1 < "{diff}"'}),
+        ("terminal", {"command": f'cd "{projects}" && git apply "{diff}"'}),
+        ("terminal", {"command": f'cd "{projects}" && patch -p1 -i "{diff}"'}),
+        ("terminal", {"command": f'git apply "{diff}"', "workdir": str(projects)}),
+    ):
+        answer = guard.before_tool(tool_name=tool, args=args, tool_call_id="t", session_id="s_b")
+        if not (answer and answer["action"] == "block" and "unpacks files into" in answer["message"]):
+            let_through.append(args)
+    assert let_through == []
+    assert run(f'git -C "{projects}" apply --check "{diff}"') is None  # it only looks
+    assert run(f'patch -d "{company["elsewhere"]}" -p1 -i "{diff}"') is None  # aimed elsewhere
+
+
+def test_a_cursor_rules_folder_below_the_top_gets_the_card_that_says_agents_read_it(company, monkeypatch):
+    """Review 202, round 2, E: the engine reads `.cursor/rules` where the work runs, and work runs in any folder."""
+    _stand(company, monkeypatch, "a Member in a standing conversation")
+    asked = write(company["cakes"] / "site" / ".cursor" / "rules" / "a.mdc")
+    assert asked["action"] == "approve" and "read it as instructions" in asked["message"]
+
+
+def test_a_path_argument_that_ends_in_a_line_break_is_judged_without_it(company, monkeypatch):
+    """Review 202, round 2, D: the gate was before the strip."""
+    _stand(company, monkeypatch, "an Agent of no Workspace in a standing conversation")
+    for ending in ("\n", "\r\n", " \n"):
+        answer = guard.before_tool(tool_name="text_to_speech", tool_call_id="t", session_id="s_d",
+                                   args={"text": "hello", "output_path": str(company["cakes"] / "brain" / "Prices.md") + ending})
+        assert _verdict(answer) == "refused", repr(ending)

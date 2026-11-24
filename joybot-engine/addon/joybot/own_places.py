@@ -91,8 +91,11 @@ WALKERS = frozenset({"search_files"})
 FILE_WRITERS = frozenset(folder_rules.WRITERS)
 COMMAND_TOOLS = frozenset({"terminal", "process_manage"})
 COMMAND_READERS = folder_rules._SETTINGS_READERS
-CHANGERS = folder_rules._CHANGERS | folder_rules._FOLDER_WRITERS | frozenset({
-    "icacls", "cacls", "takeown", "attrib", "set-acl", "chattr", "setfacl", "fsutil", "link", "subst", "compact",
+_PERMITTERS = frozenset({"chmod", "chown", "chgrp", "chattr", "setfacl", "icacls", "cacls", "takeown", "attrib",
+                         "set-acl"})
+"""Programs that change the permissions of what they are given."""
+CHANGERS = folder_rules._CHANGERS | folder_rules._FOLDER_WRITERS | _PERMITTERS | frozenset({
+    "fsutil", "link", "subst", "compact",
     "cipher", "expand", "extrac32", "makecab", "unlink", "shred", "srm", "wipe", "trash", "gio", "find",
 })
 _MOST_GLOB = 500
@@ -518,10 +521,10 @@ def _verdict(tool_name: object, args: object, *, base: str | None, resolve: Call
                 said = NOT_CHECKED if kind == "unknown" else places.said(kind) if kind else None
                 if said:
                     return said
-        elif len(text) <= vault_rules._LONGEST_PATH and "\n" not in text and vault_rules._path_like(text):
+        elif len(text) <= vault_rules._LONGEST_PATH and "\n" not in text.strip() and vault_rules._path_like(text.strip()):
             # A whole argument that is a path is judged as a place written (`text_to_speech(output_path=…)`, any tool's,
             # a plugin's or a server's: review 202, finding 4); a path inside a longer text is no path here.
-            found = _file_refusal([text], base, resolve, places, allowed=(ABOVE, OVER, OVER_THEIRS))
+            found = _file_refusal([text.strip()], base, resolve, places, allowed=(ABOVE, OVER, OVER_THEIRS))
             if found:
                 return found
     return None
@@ -604,6 +607,268 @@ def _strongest(kinds) -> str | None:
     return best
 
 
+# ── what a command does to the places it names (send back 2 of review 202: reading is reading) ─────────────
+
+WRITES, TREE, UNPACK, GONE, PERMITS = "writes", "tree", "unpack", "gone", "permits"
+"""How one command touches a place it names: writes a file there; writes a tree into it (a folder copied, git's
+work-tree verbs, `find -exec`, and what code or a script names, since what it does there cannot be told); unpacks into it what a file holds (an archive; `git apply`, `git am` and `patch`, which
+write where the patch says); deletes, moves or renames it; changes its permissions. A place it names and is none of
+these to, it reads, whatever the program's name: the list is of what is known to write."""
+_UNPACKERS = frozenset({"tar", "unzip", "7z", "7za", "7zr", "expand-archive"})
+_FILE_MOVERS = frozenset({"mv", "move", "move-item", "mi"})
+_COMPRESSORS = frozenset({"gzip", "gunzip", "bzip2", "bunzip2", "xz", "unxz", "zstd", "unzstd", "lz4", "compress",
+                          "uncompress"})
+_CODE_OPTIONS = {
+    "python": ("-c",), "python3": ("-c",), "py": ("-c",), "pythonw": ("-c",), "node": ("-e", "--eval", "-p", "--print"),
+    "bun": ("-e", "--eval"), "deno": ("eval",), "ruby": ("-e",), "perl": ("-e", "-E"), "php": ("-r",), "lua": ("-e",),
+    "rscript": ("-e",),
+}
+"""Programs handed their code in the command: what the code names it may write, and that cannot be told from what it
+only reads (the ruling: a rule that cannot tell holds or asks)."""
+_OUTPUT_OPTIONS = frozenset({"--output", "--output-file", "--outfile", "--out", "--output-dir", "--output-directory",
+                             "--log-file", "-outfile"})
+_SHORT_OUTPUT = frozenset({"sort", "iconv", "pandoc", "gcc", "g++", "cc", "clang", "ld"})  # their `-o x` writes x
+_GIT_READS = frozenset({
+    "log", "show", "diff", "status", "blame", "annotate", "grep", "ls-files", "ls-tree", "ls-remote", "cat-file",
+    "rev-parse", "rev-list", "describe", "shortlog", "whatchanged", "help", "version", "range-diff", "name-rev",
+    "for-each-ref", "show-ref", "check-ignore", "check-attr", "count-objects", "var", "verify-commit", "verify-tag",
+    "show-branch", "merge-base", "diff-tree", "diff-files", "diff-index", "cherry",
+})
+"""git's verbs that only look: any other verb writes where git works (`-C`, `--work-tree`, `--git-dir`)."""
+_FIND_GONE = frozenset({"-delete"})
+_FIND_RUNS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+_FIND_WRITES = frozenset({"-fprint", "-fprint0", "-fprintf", "-fls"})
+_CODE_MARKS = re.compile(r"[()\[\]{}=,'$" + '"' + r"]|::")
+_KEYWORDS = frozenset({"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time"})
+"""A shell's words before a command: what follows is the command (`for f in W/*; do rm "$f"; done`)."""
+_FIND_LOOKS = frozenset({"-delete", "-depth", "-maxdepth", "-mindepth", "-xdev", "-mount", "-print"})
+
+
+def _loose(given: list[str]) -> list[str]:
+    return [folder_rules._value_of(word) for word in given if word and not word.startswith("-")]
+
+
+def _find_done(words: list[str]) -> list[tuple[str, str]]:
+    """`find` reads, but for `-delete` (its roots deleted in), `-exec` and its brothers (anything done in its roots)
+    and `-fprint` and its brothers (the file they name written)."""
+    roots: list[str] = []
+    index = 1
+    while index < len(words) and (words[index] in ("-H", "-L", "-P") or words[index].startswith("-O")):
+        index += 1
+    while index < len(words) and not words[index].startswith(("-", "(", "!", "\\(")):
+        roots.append(words[index])
+        index += 1
+    roots = roots or ["."]
+    rest = words[index:]
+    choosing = any(word.startswith("-") and word not in _FIND_LOOKS for word in rest)
+    found = [(root, TREE if choosing else GONE) for root in roots] if _FIND_GONE & set(rest) else []
+    found += [(root, TREE) for root in roots] if _FIND_RUNS & set(rest) else []
+    found += [(rest[at + 1], WRITES) for at, word in enumerate(rest[:-1]) if word in _FIND_WRITES]
+    return found
+
+
+def _git_done(words: list[str]) -> list[tuple[str, str]]:
+    where, verb, after = folder_rules._git_verb(words)
+    git_dir = folder_rules._value_after(words[1:], ("--git-dir",))
+    found = [(value, WRITES) for value in [folder_rules._value_after(after, tuple(folder_rules._GIT_PLACE_OPTIONS))]
+             if value]
+    if not verb or verb in _GIT_READS:
+        return found
+    found += [(git_dir, WRITES)] if git_dir else []
+    how = UNPACK if verb in ("apply", "am") else TREE  # `clean` deletes in the tree, not the folder
+    if verb in folder_rules._GIT_TREE_VERBS:  # `apply --check`, `stash list`, `reset --soft`: it only looks there
+        found += [(place, how) for place in folder_rules._git_tree(words)]
+    else:
+        found += [(where, WRITES)]
+    found += [(place, GONE) for place in folder_rules._git_moved(words)]
+    if verb in folder_rules._GIT_TARGETS:
+        found += [(word, WRITES) for word in _loose(after)]
+    return found
+
+
+def _patch_done(words: list[str]) -> list[tuple[str, str]]:
+    """`patch` writes where the patch says, below its folder (`-d`, `--directory`, else where it runs), and the file
+    it is given."""
+    given = words[1:]
+    into = folder_rules._value_after(given, ("-d",), joined=("-d",)) or folder_rules._long_value(given, "--directory")
+    found = [(into or ".", UNPACK)]
+    takes = ("-i", "--input", "-D", "-F", "-p", "-V", "-Y", "-z", "-B", "-d", "--directory")
+    skip = False
+    for word in given:
+        if skip:
+            skip = False
+            continue
+        if word in ("-o", "--output", "-r", "--reject-file"):
+            skip = True
+            found.append((given[given.index(word) + 1] if given.index(word) + 1 < len(given) else "", WRITES))
+            continue
+        if word in takes:
+            skip = True
+            continue
+        if not word.startswith("-"):
+            found.append((word, WRITES))
+            break
+    return found
+
+
+def _tar_done(words: list[str]) -> list[tuple[str, str]]:
+    given = words[1:]
+    found = [(place, UNPACK) for place in folder_rules._tree_words(words)]
+    first = given[0] if given else ""
+    looks = bool(re.fullmatch(r"-?[A-Za-z]*[xtd][A-Za-z]*", first)) or any(
+        folder_rules._long(word, "--extract", "--get", "--list", "--diff", "--compare") for word in given)
+    archive = folder_rules._value_after(given, ("-f", "--file"), joined=("--file=",))
+    if archive is None and re.fullmatch(r"-?[A-Za-z]*f[A-Za-z]*", first) and not first.startswith("--"):
+        archive = given[1] if len(given) > 1 else None
+    if archive and not looks:
+        found.append((archive, WRITES))
+    if any(folder_rules._long(word, "--remove-files") for word in given):
+        found += [(word, GONE) for word in _loose(given) if word != archive]
+    return found
+
+
+def _code_done(program: str, words: list[str]) -> list[tuple[str, str]]:
+    options = _CODE_OPTIONS.get(program, ())
+    code = [words[at + 1] for at, word in enumerate(words[:-1]) if word in options]
+    return [(piece, TREE) for text in code for piece in _pieces(text)[1:] or [text]]
+
+
+def _script_done(program: str, words: list[str]) -> list[tuple[str, str]]:
+    """`sed` and `awk`: every file they are given when they edit in place; else what their script writes (`w x`,
+    `print > "x"`)."""
+    given = words[1:]
+    if program == "sed" and any(re.match(r"^-[nrsuzEl]*i", word) or folder_rules._long(word, "--in-place")
+                                for word in given):
+        return [(word, WRITES) for word in _loose(given)]
+    if program != "sed" and folder_rules._writes_every_word(program, words):  # `awk -i inplace`
+        return [(word, WRITES) for word in _loose(given)]
+    scripts = [given[at + 1] for at, word in enumerate(given[:-1]) if word in ("-e", "--expression")]
+    if not scripts and not any(word in ("-f", "--file") for word in given):
+        scripts = _loose(given)[:1]
+    return [(piece, TREE) for text in scripts for piece in [text, *_pieces(text)[1:]]]  # `system()`, sed's `e`
+
+
+def _done_to(words: list[str], line: list[str]) -> list[tuple[str, str]]:
+    """Each place one command writes, deletes, moves, unpacks into or changes the permissions of, and how. `line` is
+    every other word of the command line: what a program is handed by `xargs` or `$(…)` comes from there."""
+    while len(words) > 1 and words[0] in _KEYWORDS:
+        words = words[1:]
+    program = folder_rules._program(words[0])
+    pointed = folder_rules._pointed(words)
+    given = [word for word, arrow in pointed if not arrow]
+    found = [(word, WRITES) for word, arrow in pointed if arrow]
+    found += [(word, WRITES) for word in folder_rules._option_values(program, words)]
+    outputs = _OUTPUT_OPTIONS | ({"-o"} if program in _SHORT_OUTPUT else set())
+    found += [(word.split("=", 1)[1] if "=" in word else (given[at + 1] if at + 1 < len(given) else ""), WRITES)
+              for at, word in enumerate(given) if word.split("=", 1)[0].lower() in outputs]
+    if _CODE_MARKS.search(words[0]) and words[0] not in ("[", "[["):  # not a program but code (`[IO.File]::WriteAllText`, `'W/x','y'`)
+        return found + [(piece, TREE) for word in words for piece in _pieces(word)]
+    if program in sends_shells():
+        start = next((at for at, word in enumerate(words[1:], 1) if not word.startswith(("-", "/"))), None)
+        if start is not None and " " not in words[start]:  # `cmd /c ren "W" x`: the quotes are lost when the line is split again
+            found += _done_to(words[start:], line)
+        return found
+    writer = True
+    if program == "find":
+        found += _find_done(words)
+    elif program == "git":
+        found += _git_done(words)
+    elif program == "patch":
+        found += _patch_done(words)
+    elif program == "tar":
+        found += _tar_done(words)
+    elif program in _UNPACKERS:
+        found += [(place, UNPACK) for place in folder_rules._tree_words(words)]
+        lowered = [word.lower() for word in _loose(given)]
+        if program.startswith("7z") and lowered[:1] and lowered[0] in ("a", "u", "d", "rn"):
+            found += [(word, WRITES) for word in _loose(given)[1:2]]
+    elif program in _PERMITTERS:
+        found += [(word, PERMITS) for word in _loose(given)]
+    elif program in _FILE_MOVERS:
+        target = folder_rules._copy_targets({"move": "copy", "mi": "copy-item", "move-item": "copy-item"}.get(
+            program, "cp"), given)
+        found += [(word, WRITES) for word in target]
+        found += [(word, GONE) for word in _loose(given)
+                  if word not in target and not (program == "move" and folder_rules._SWITCH.match(word))]
+    elif program in REMOVERS:
+        loose = _loose(given)
+        if program == "gio":
+            loose = loose[1:] if loose[:1] and loose[0] not in ("list", "info", "cat", "tree", "mime") else []
+        found += [(word, GONE) for word in loose]
+    elif program in folder_rules._COPIERS:
+        hard = folder_rules._hard_links(program, words)
+        found += [(word, WRITES) for word in (_loose(given) if hard else folder_rules._copy_targets(program, given))]
+        found += [(word, TREE) for word in folder_rules._tree_words(words)]
+        if program == "rsync" and any(folder_rules._long(word, "--recursive", "--archive")
+                                      or re.fullmatch(r"-[A-Za-z]*[ra][A-Za-z]*", word) for word in given):
+            found += [(word, TREE) for word in folder_rules._copy_targets(program, given)]
+        if program == "rsync" and any(folder_rules._long(word, "--remove-source-files") for word in given):
+            target = folder_rules._copy_targets(program, given)
+            found += [(word, GONE) for word in _loose(given) if word not in target]
+        if program == "install" and any(word in ("-d", "--directory") for word in given):
+            found += [(word, WRITES) for word in _loose(given)]
+    elif program == "ln":
+        loose = _loose(given)
+        symbolic = any(folder_rules._long(word, "--symbolic") or re.fullmatch(r"-[A-Za-z]*s[A-Za-z]*", word)
+                       for word in given)
+        named = folder_rules._value_after(given, ("-t", "--target-directory"))
+        found += [(word, WRITES) for word in ([named] if named else loose[-1:] if len(loose) > 1 else [])
+                  if symbolic] + [(word, WRITES) for word in (loose if not symbolic else [])]
+    elif program in folder_rules._LINK_MAKERS and any(word.lower() in folder_rules._MKLINK_SWITCHES for word in given):
+        # Windows's link maker: with `/H` a hard link, both names one file; with `/J` or `/D`, the name made
+        loose = [word for word in given if word.lower() not in folder_rules._MKLINK_SWITCHES]
+        hard = any(word.lower() == "/h" for word in given)
+        found += [(word, WRITES) for word in (loose if hard else loose[:1])]
+    elif program in ("sed", "awk", "gawk"):
+        found += _script_done(program, words)
+    elif program == "perl" and folder_rules._writes_every_word(program, words):
+        found += [(word, WRITES) for word in _loose(given)]
+    elif program in _CODE_OPTIONS:
+        found += _code_done(program, words)
+        writer = False
+    elif program in _COMPRESSORS:
+        loose = _loose(given)
+        if not any(word in ("-c", "--stdout", "-t", "--test", "-l", "--list") for word in given):
+            recursive = any(word in ("-r", "--recursive") for word in given)
+            found += [(word, TREE if recursive else WRITES) for word in loose]
+    elif program == "zip":
+        loose = _loose(given)
+        found += [(word, WRITES) for word in loose[:1]]
+        if any(word in ("-m", "--move") for word in given):
+            found += [(word, GONE) for word in loose[1:]]
+    elif program == "dd":
+        pass
+    elif program in CHANGERS or folder_rules._writes_every_word(program, words):
+        found += [(word, WRITES) for word in _loose(given)]
+    else:
+        writer = False
+    if writer and line and (any("$" in word for word in words[1:]) or not _loose(given)):
+        # handed its places by `xargs` or `$(…)`: the places the rest of the line names stand for them
+        how = GONE if program in REMOVERS else PERMITS if program in _PERMITTERS else WRITES
+        found += [(word, how) for word in line]
+    return found
+
+
+def sends_shells() -> frozenset[str]:
+    return frozenset(folder_rules.sends._SHELLS)
+
+
+def _judged(kind: str, how: str, places: Places, *, standing: bool) -> str | None:
+    """The answer for one place of a Workspace, by how it is touched (send back 2 of review 202). A folder above a
+    Workspace is refused only what deletes, moves or re-permissions it, or writes a tree or unpacks into it; an
+    archive or a patch unpacked in the very folder the work stands in goes (the Owner's list of ordinary work). A
+    Workspace's own folder is also refused a file put into it; inside it, anything that writes there."""
+    if kind in HOLDING:
+        if how == GONE:
+            return places.whole(kind)
+        if how == UNPACK:
+            return None if kind in (OVER, OVER_THEIRS) and standing else places.unpacked(kind)
+        if how == WRITES and kind in (OVER, OVER_THEIRS):
+            return None  # a single file put into a folder above
+        return places.said(kind)
+    return places.unpacked(kind) if how == UNPACK else places.said(kind)
+
+
 def _command_refusal(args: dict, base: str | None, places: Places) -> str | None:
     text = folder_rules._command_text(args)
     if not text:
@@ -616,14 +881,19 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
         cwd = _whole(workdir.strip(), base)
         if isinstance(cwd, _Unknown):
             cwd = None
+    commands = folder_rules._commands(text)
+    workspaces = places.data is None
     waiting: str | None = None
     """A refusal for a Workspace's place, kept while the rest is read: deleting or moving the whole Workspace said
     further on (inside `powershell -Command "…"`, after `cmd /c`) is told in its own words."""
-    for command in folder_rules._commands(text):
+    for number, command in enumerate(commands):
         words = command.words
         for place in command.named:  # a GIT_DIR or GIT_CONFIG… given with it
             kind = _word_kind(place, cwd, places, near=True)
-            said = NOT_CHECKED if kind == "unknown" else places.said(kind) if kind else None
+            if kind == "unknown":
+                return NOT_CHECKED
+            said = (_judged(kind, WRITES, places, standing=False) if kind in WORKSPACE_KINDS
+                    else places.said(kind) if kind else None)
             if said:
                 return said
         if not words:
@@ -635,30 +905,41 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
         if program in folder_rules._MOVERS:
             cwd = folder_rules._moved_to(words, cwd)  # what follows is read from there; None: it cannot be told
             continue
+        if workspaces:
+            near = places.in_a_workspace(cwd)
+            line = [word for other, one in enumerate(commands) if other != number and one.words
+                    and folder_rules._program(one.words[0]) not in folder_rules._MOVERS for word in one.words[1:]]
+            for word, how in _done_to(words, line):
+                if not word:
+                    continue
+                kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
+                if kind == "unknown":
+                    return NOT_CHECKED
+                if kind not in WORKSPACE_KINDS:
+                    continue
+                whole = _whole(word, cwd)
+                standing = (base is not None and isinstance(whole, str) and not isinstance(whole, _Unknown)
+                            and folder_rules._same_place(whole, base))
+                said = _judged(kind, how, places, standing=standing)
+                if said and how == GONE and kind in HOLDING:
+                    return said
+                waiting = waiting or said
+            continue
         here = places.kind(cwd) if cwd is not None else None
-        near = here is not None or places.in_a_workspace(cwd)
-        if here is not None and folder_rules._unpacks_here(program, words):
-            if here in WORKSPACE_KINDS:
-                waiting = waiting or places.unpacked(here)
-            elif places.said(here):
-                return places.said(here)
-        removes = any(folder_rules._program(one) in REMOVERS for one in words)  # `cmd /c ren "W"` split again
+        near = here is not None
+        if here is not None and folder_rules._unpacks_here(program, words) and places.said(here):
+            return places.said(here)
         for word, arrow in [(words[0], False), *folder_rules._pointed(words)]:
             kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
             if kind is None:
                 continue
             if kind == "unknown":
                 return NOT_CHECKED
-            if kind in HOLDING and removes and word is not words[0]:
-                return places.whole(kind)
             changes = (kind == SECRET
                        or (kind in READ_ONLY and (arrow or program not in COMMAND_READERS))
-                       or (kind in (RUN, ABOVE, OVER, OVER_THEIRS) and (arrow or program in CHANGERS)
-                           and word is not words[0]))
+                       or (kind in (RUN, ABOVE) and (arrow or program in CHANGERS) and word is not words[0]))
             said = places.said(kind) if changes else None
-            if said and kind in WORKSPACE_KINDS:
-                waiting = waiting or said
-            elif said:
+            if said:
                 return said
     return waiting
 

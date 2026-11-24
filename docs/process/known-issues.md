@@ -539,3 +539,12 @@ Nothing calls `cloud_pack.make` yet. Before the first caller, in the brief that 
 - **A folder input gives a plugin's page every file of the folder the Owner picks,** not one file. The entry above on the page's own file input said "a file". 198 tries a wall for the folder pick alone.
 - **The first set is never updated:** a fix to one of its plugins never reaches a computer that already has it. Needs a design (how the nine are updated, and what the Owner sees). For the Owner.
 - For Windows and the real app: the hostile fixture under the real sandbox (the cloud has none); the review's list of six, on `origin/room/192-security-review-of-stage-6-reviewer-mmfi`.
+
+## The guard outside a Workspace: what step 2 closes (25 November, brief 196, review 202)
+
+Each is closed by step 2: brief 196 again, once brief 184's reader (`handed.py`) is on `main`; `own_places.py` then reads paths through it and through nothing else. Until then a non-Member can still write another Workspace's note, skill or files these ways (proven by review 202 on Linux):
+
+- **Block A, a wrapper's own folder option:** `env -C W`, `sudo -D W` and `sudo --chdir=W`, `Start-Process -WorkingDirectory W`, `start /D W`, `wsl --cd W`, `time -o W/…`, and `find … -exec`, `-execdir`, `-ok`: `folder._looked_through` drops the wrapper and its options (for `find`, the whole `find` and its folders) before the reader sees them. Closed by step 2.
+- **`~name` and `~-`:** `own_places._filled` knows `~` and `~/` only; `text_to_speech(output_path="~name/…")` fills `~name` itself. Closed by step 2.
+- **Variables (round 1's block 3):** a variable not set, `Z=ain; …br$Z…`, `br\ain`, `$'…\x61…'`; the same spellings also pass 183's own places (`config$Z.yaml`, `plugins$Z/a.py`, `.env$Z`). Closed by step 2.
+- **Given up by the cut of send back 2, not step 2's:** an archive or a patch unpacked in the very folder the conversation stands in goes, when that folder holds a Workspace (a home folder): `tar xf a.tar`, `unzip a.zip`, `git apply p.diff`, `patch -p1 < p.diff` with nothing named. One whose content names `Documents/<Workspace>/brain/…` writes the note. The Owner's list of ordinary work asks for these to go; the ledger should hold the ruling. A program not known to write (`uniq in out`, `convert a b`, a script run from a file, a path handed through a loop variable read from a file) is let read, as the cut says.
