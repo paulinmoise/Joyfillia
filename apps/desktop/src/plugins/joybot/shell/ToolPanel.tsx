@@ -16,7 +16,9 @@ import { IconClose, IconFill, IconPicture } from '../ui/components/icons'
 import { type AgentCommand, handedTo } from '../work'
 
 import type { PreviewSize } from './Bar'
+import { IconComment, useEngineComments } from './Comments'
 import { FilesPanel } from './FilesPanel'
+import { PreviewBoard, type PreviewView } from './PreviewBoard'
 import { PanelPlaces } from './SaveAndShare'
 import { TeamFoot, TeamPanes } from './TeamPanes'
 
@@ -26,6 +28,7 @@ const text = t.shell.panel
 export type Tool = 'files' | 'plugin' | 'preview' | 'terminal'
 
 const SIZES: readonly PreviewSize[] = ['desktop', 'tablet', 'phone']
+const VIEWS: readonly PreviewView[] = ['one', 'board']
 
 /** The Agent of the conversation the panel is beside, as its heading and foot name it. */
 export interface PanelAgent {
@@ -79,6 +82,9 @@ export function ToolPanel({
   const pages = tabs.filter(tab => tab.web)
   const [pageId, setPageId] = useState<null | string>(null)
   const [pictured, setPictured] = useState<'failed' | 'sent' | null>(null)
+  // One page, or every page side by side (phase 10). The board's title press picks the one page.
+  const [view, setView] = useState<PreviewView>('one')
+  const boardShown = view === 'board'
   // Share to the web (D3, JF-28), opened from "Share" on the preview's bar (JF-09) for the Workspace's folder.
   const [sharing, setSharing] = useState(false)
   // The plugin shown, named by the shelf's list (phase 5a); never by its page.
@@ -86,6 +92,9 @@ export function ToolPanel({
   // The page that was opened last is the one shown, until the Owner picks another.
   const page = pages.find(found => found.id === pageId) ?? pages.at(-1)
   const newest = pages.at(-1)?.id
+  // The engine's own comment mode in the page shown alone (phase 11): read and driven from the header and the strip.
+  const [previewPlace, setPreviewPlace] = useState<HTMLElement | null>(null)
+  const comments = useEngineComments(previewPlace)
 
   // Whether the Files tool shows Save and share in place of the files: its heading then says so.
   const [savesShown, setSavesShown] = useState(false)
@@ -153,24 +162,38 @@ export function ToolPanel({
         <p className="min-w-0 flex-1 truncate pt-1 text-small text-ink-soft">{heading.note}</p>
         {tool === 'preview' && page && (
           <>
-            <div aria-label={t.shell.bar.tools.sizes} className="flex h-9 shrink-0 items-center rounded-field bg-ink/6 p-0.5" role="radiogroup">
-              {SIZES.map(option => (
-                <button
-                  aria-checked={size === option}
-                  className={cn('h-8 rounded-[11px] px-2.5 text-small font-bold', size === option ? 'bg-white shadow-sm' : 'text-ink-soft')}
-                  key={option}
-                  onClick={() => onSize(option)}
-                  role="radio"
-                  type="button"
-                >
-                  {t.shell.bar.tools.size[option]}
-                </button>
-              ))}
-            </div>
-            <Button className="gap-1.5" onClick={picture} variant="outline">
-              <IconPicture size={15} />
-              {text.preview.picture}
-            </Button>
+            <Choice
+              label={t.shell.bar.tools.sizes}
+              onPick={onSize}
+              options={SIZES.map(option => ({ value: option, words: t.shell.bar.tools.size[option] }))}
+              value={size}
+            />
+            <Choice
+              label={text.preview.views}
+              onPick={setView}
+              options={VIEWS.map(option => ({ value: option, words: text.preview.view[option] }))}
+              value={view}
+            />
+            {!boardShown && (
+              <Button className="gap-1.5" onClick={picture} variant="outline">
+                <IconPicture size={15} />
+                {text.preview.picture}
+              </Button>
+            )}
+            {!boardShown && comments.ready && (
+              <Button
+                aria-pressed={comments.on}
+                className="gap-1.5"
+                onClick={() => {
+                  setPictured(null)
+                  comments.toggle()
+                }}
+                variant={comments.on ? 'primary' : 'outline'}
+              >
+                <IconComment size={15} />
+                {text.preview.comment}
+              </Button>
+            )}
           </>
         )}
         {tool === 'preview' && workspace?.folder && (
@@ -194,7 +217,16 @@ export function ToolPanel({
 
       <div className="mx-3.5 flex min-h-0 flex-1 flex-col overflow-hidden rounded-group border-[1.5px] border-white bg-white/70" data-joy-tool-card="">
         {tool === 'preview' &&
-          (page ? (
+          (page && boardShown ? (
+            <PreviewBoard
+              onPick={pageId => {
+                setPageId(pageId)
+                setView('one')
+              }}
+              pages={pages}
+              size={size}
+            />
+          ) : page ? (
             <>
               {pages.length > 1 && (
                 <div aria-label={text.preview.pages} className="flex shrink-0 gap-1 overflow-x-auto border-b border-ink/8 p-1.5" role="tablist">
@@ -215,7 +247,27 @@ export function ToolPanel({
                   ))}
                 </div>
               )}
-              <div className="flex min-h-0 flex-1 flex-col" data-joy-preview="">
+              {comments.count > 0 && (
+                <section
+                  aria-label={text.preview.commentStrip}
+                  className="flex h-12 shrink-0 items-center gap-2 border-b border-ink/8 bg-ink/4 pr-2 pl-4"
+                  data-joy-comment-strip=""
+                >
+                  <p className="min-w-0 flex-1 truncate text-small font-bold">{text.preview.comments(comments.count)}</p>
+                  <Button
+                    onClick={() => {
+                      setPictured(null)
+                      comments.send()
+                    }}
+                  >
+                    {text.preview.sendTo(agent.name)}
+                  </Button>
+                  <Button onClick={comments.clear} variant="outline">
+                    {text.preview.clear}
+                  </Button>
+                </section>
+              )}
+              <div className="flex min-h-0 flex-1 flex-col" data-joy-preview="" ref={setPreviewPlace}>
                 <Suspense fallback={<Quiet>{text.loading}</Quiet>}>
                   <PreviewTab key={page.id} tabId={page.id} />
                 </Suspense>
@@ -280,7 +332,15 @@ export function ToolPanel({
             <>
               <span aria-hidden className={cn('size-2 shrink-0 rounded-full', agent.working ? agent.dot : 'bg-ink/25')} />
               <p className="min-w-0 flex-1 truncate" role="status">
-                {pictured ? (pictured === 'sent' ? text.preview.sent : text.preview.failed) : agent.working ? text.working(agent.name) : text.ready(agent.name)}
+                {pictured
+                  ? pictured === 'sent'
+                    ? text.preview.sent
+                    : text.preview.failed
+                  : comments.handed === 'sent'
+                    ? text.preview.commentsPut
+                    : comments.handed === 'refused'
+                      ? text.preview.commentsRefused
+                      : agent.working ? text.working(agent.name) : text.ready(agent.name)}
               </p>
               {work.changed.length > 0 && <span className="shrink-0 text-ink-soft">{text.changed(work.changed.length)}</span>}
             </>
@@ -297,6 +357,36 @@ export function ToolPanel({
         />
       )}
     </section>
+  )
+}
+
+/** A choice of a few in the header, as a row of radio buttons: the sizes, and One page or Board. */
+function Choice<Value extends string>({
+  label,
+  onPick,
+  options,
+  value
+}: {
+  label: string
+  onPick: (value: Value) => void
+  options: readonly { value: Value; words: string }[]
+  value: Value
+}) {
+  return (
+    <div aria-label={label} className="flex h-9 shrink-0 items-center rounded-field bg-ink/6 p-0.5" role="radiogroup">
+      {options.map(option => (
+        <button
+          aria-checked={value === option.value}
+          className={cn('h-8 rounded-[11px] px-2.5 text-small font-bold', value === option.value ? 'bg-white shadow-sm' : 'text-ink-soft')}
+          key={option.value}
+          onClick={() => onPick(option.value)}
+          role="radio"
+          type="button"
+        >
+          {option.words}
+        </button>
+      ))}
+    </div>
   )
 }
 
