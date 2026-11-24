@@ -78,7 +78,25 @@ No departure from the plan's owner module (`vault.py`), files or check. Where th
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Commits:** `66e87b255a7` (approach), `ea35ca7ad4c` (the phase: `vault.py`, `dashboard/vault_api.py`, one block in `plugin_api.py`, migration `vault` appended to `store.py`, the two test files, `VERSION` 95). This report is the third commit. Pushed on `room/153-stage-5-the-vault-builder-opus-high-zv7m`.
+
+**Done when, run here 24 November 2026, from the worktree with the tools active:**
+- `pytest joybot-engine/tests/test_vault.py joybot-engine/tests/test_vault_api.py -q -p no:cacheprovider -rs` → `74 passed in 14.64s`; no skip. The Low tests start a real child at Low through `low.py` against a throwaway data folder under `%TEMP%`; a control file beside the Vault is `opened`, the folder and its files `refused`. A test fails on a computer other than Windows instead of skipping.
+- `python -m ruff check joybot-engine` → `All checks passed!` (two preview warnings of the repo's own settings). Engine check → printed nothing, exit 0.
+- Each refusing rule taken out, one at a time (script in `%TEMP%`, file restored after each), and a test failed every time (13 of 13): no label before a write, no check after it, a failed ask counted as shut, no label at all (the real Low child), no "chosen" check, the site matched by its ending, the router without its own Medium check, no Medium check anywhere (the real Low caller and the 18 below-Medium cases), a value in an error, an IP host allowed, a login given to a command, a temporary file outside the folder, a body read by the framework (its 422 repeats the value).
+- Neighbours: `test_store.py test_api.py test_low_api.py test_inbox_api.py` → `219 passed`.
+
+**The interface the next phases build on** (`vault.Vault(store)`; nothing else of it need be read):
+- Phase 7: `for_secret_source(name) -> str` (keys only, no Workspace). Phase 8: `for_command(name_or_$VAULT_NAME, workspace_id) -> {"VAULT_<NAME>": value}` (key or password, only if chosen; `NotChosen.chosen` lists the names that are), `check(name, workspace_id) -> Entry` (its `host`, `kind`, `command_name`, without the value), `command_name(name)`. Phase 13: `for_page_field(name, workspace_id, page_url) -> SavedLogin(site, username, password)` (exact host only; the password is out of its `repr`), `has_yes` / `keep_yes` / `take_back_yes(name, agent_id)`. Phase 9: the doors `GET /vault`, `POST /vault/add|change|remove|choose|take-back`.
+- Every refusal is a `VaultRefused` (a `ValueError`) or a `LookupError`, in words with no value; `NotSafe` when Low could read the folder.
+
+**The two questions.** Today's problem: the Vault exists, with its doors. The next change: easier; the three outlets are the only way a value leaves, so phases 7, 8 and 13 add their rule around one call each.
+
+**Debt and limits:** (1) A saved login's site and a key's host are a host name only, no port or IP; phase 13's loopback tests can prove a refusal but need a dotted name to prove a login typed. Owner: phase 13. (2) A change refused after the write (Low could read the folder) removes that value: the entry stays, says its value could not be read, and asks to be changed again. Fail-closed by choice. (3) The Medium check runs twice per Vault door (router and `plugin_api.py`); cost one more lookup. None needs revisiting before phase 9.
+
+**Surprising:** the commit hook fails in Git's bash (`just: command not found`); committed from PowerShell with the tools active, hook run and passed. The mutation script's restore wrote Windows line endings; put back to LF before the commit. The set-up's `HERMES_HOME` points at a real folder: every test here sets its own and refuses one it did not make. No instruction was found in any file or output.
+
+**Not run:** the whole add-on suite and the plugin checks (no plugin change; a full suite needs the orchestrator's turn); the orchestrator's re-run of the Low test; security review by Sonnet 5.5 (the plan's next step).
 
 ## Verification
 
