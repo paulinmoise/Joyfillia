@@ -1,0 +1,34 @@
+{
+  "id": "notepad",
+  "name": "Notepad",
+  "description": "Plain notes in a list, one open at a time, saved as typed.",
+  "version": "1.0.0",
+  "kind": "simple",
+  "actions": [
+    {
+      "name": "list_notes",
+      "says": "List the titles of the notes",
+      "input": {},
+      "output": {"titles": {"type": "list", "of": {"type": "text", "longest": 80}, "most": 100}},
+      "changes": false
+    },
+    {
+      "name": "read_note",
+      "says": "Read one note by its title",
+      "input": {"title": {"type": "text", "longest": 80}},
+      "output": {
+        "found": {"type": "yes_no"},
+        "title": {"type": "text", "longest": 80},
+        "text": {"type": "text", "longest": 4000}
+      },
+      "changes": false
+    },
+    {
+      "name": "add_note",
+      "says": "Add a note",
+      "input": {"title": {"type": "text", "longest": 80}, "text": {"type": "text", "longest": 4000}},
+      "output": {"added": {"type": "yes_no"}, "count": {"type": "number"}},
+      "changes": true
+    }
+  ]
+}

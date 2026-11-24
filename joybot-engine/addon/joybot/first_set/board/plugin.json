@@ -1,0 +1,37 @@
+{
+  "id": "board",
+  "name": "Board",
+  "description": "Columns and cards you drag between them, kept in this Workspace.",
+  "version": "1.0.0",
+  "kind": "simple",
+  "actions": [
+    {
+      "name": "list_cards",
+      "says": "List the cards on the board",
+      "input": {"column": {"type": "text", "longest": 40, "optional": true}},
+      "output": {
+        "cards": {"type": "list", "of": {"type": "text", "longest": 1200}, "most": 100},
+        "count": {"type": "number"}
+      },
+      "changes": false
+    },
+    {
+      "name": "add_card",
+      "says": "Add a card to the board",
+      "input": {
+        "title": {"type": "text", "longest": 120},
+        "note": {"type": "text", "longest": 1000, "optional": true},
+        "column": {"type": "text", "longest": 40, "optional": true}
+      },
+      "output": {"column": {"type": "text", "longest": 40}, "count": {"type": "number"}},
+      "changes": true
+    },
+    {
+      "name": "move_card",
+      "says": "Move a card to another column",
+      "input": {"title": {"type": "text", "longest": 120}, "column": {"type": "text", "longest": 40}},
+      "output": {"column": {"type": "text", "longest": 40}},
+      "changes": true
+    }
+  ]
+}

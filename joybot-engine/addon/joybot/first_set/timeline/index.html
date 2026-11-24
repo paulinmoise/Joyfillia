@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Timeline</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="/kit/joyfillia.js"></script>
+    <script src="logic.js"></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <form id="add" class="bar">
+        <input id="add-date" type="date" required aria-label="Date" />
+        <input id="add-title" maxlength="120" required placeholder="What happens" aria-label="Title" />
+        <button type="submit">Add</button>
+      </form>
+      <p id="problem" class="problem" role="status" hidden></p>
+      <div class="scroll"><ol id="line" class="line"></ol></div>
+      <p id="empty" class="empty" hidden>Nothing on the line yet. Add the first dated item above.</p>
+      <form id="edit" class="edit" hidden>
+        <input id="edit-date" type="date" required aria-label="Date" />
+        <input id="edit-title" maxlength="120" required aria-label="Title" />
+        <textarea id="edit-note" maxlength="1000" rows="2" placeholder="Note" aria-label="Note"></textarea>
+        <div class="bar">
+          <button type="submit">Save</button>
+          <button type="button" id="edit-cancel" class="quiet">Close</button>
+          <button type="button" id="edit-remove" class="quiet">Remove</button>
+        </div>
+      </form>
+    </main>
+  </body>
+</html>

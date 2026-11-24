@@ -417,6 +417,21 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+WRONG_PYTHON = (
+    "This python is not the test python, and the engine will not run on it: it has none of the engine's packages "
+    "(the engine says \"no dependency environment is committed\"). Run it with the test python, in a shell with the "
+    "tools active: & $env:__HERMES_TEST_PYTHON joybot-engine/tests/measure_hundred.py <step> --folder <folder>. "
+    "An elevated shell is fine; the engine's line about access \"while elevated\" is only a warning."
+)
+
+
+def _refuse_a_python_without_the_engines_packages() -> None:
+    """Brief 166, fault 5: the tools' own python is not a venv and carries none of the engine's packages, so the engine
+    stops the moment it is imported. Said at once, with the way to run it, before anything is opened or made."""
+    if sys.prefix == sys.base_prefix:
+        raise Refused(WRONG_PYTHON)
+
+
 def main(argv: list[str] | None = None, doors: Callable[[Path], Doors] = EngineDoors) -> int:
     options = _parser().parse_args(argv)
     out = sys.stdout  # the engine points sys.stdout at stderr when it is imported (tui_gateway/server.py)
@@ -426,6 +441,7 @@ def main(argv: list[str] | None = None, doors: Callable[[Path], Doors] = EngineD
             claim(folder)
             print(after_claim(folder), file=out)
             return 0
+        _refuse_a_python_without_the_engines_packages()  # before the folder is opened or the engine imported
         open_folder(folder)  # before the engine is imported
         engine = doors(folder)
         if options.step == "clean":

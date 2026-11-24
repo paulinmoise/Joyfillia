@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Notepad</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="/kit/joyfillia.js"></script>
+    <script src="notes.js"></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="pad">
+      <aside>
+        <button id="new" type="button" class="primary">New note</button>
+        <ul id="list" aria-label="Notes"></ul>
+      </aside>
+      <main id="page" hidden>
+        <input id="title" maxlength="80" aria-label="Title" placeholder="Title" />
+        <textarea id="body" aria-label="Note" placeholder="Write here"></textarea>
+        <div class="foot"><span id="state">Saved</span><button id="delete" type="button" class="quiet">Delete</button></div>
+      </main>
+      <p id="empty" class="empty">No notes yet. Press “New note”.</p>
+    </div>
+  </body>
+</html>

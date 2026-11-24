@@ -1,6 +1,6 @@
 // Stage 6, phase 5a (brief 125): the box element. The main process's box is the wall; what the renderer may ask of
 // it is only this: the plugin family's partition, kept in memory, and the plugin's own start page, nothing else.
-import { cleanup, render } from '@testing-library/react'
+import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const brain = vi.hoisted(() => ({ call: vi.fn() }))
@@ -128,5 +128,40 @@ describe('the box element', () => {
     render(<Box id="notepad" inTab workspace={3} />)
 
     expect(pluginsOpen().outOfSight.map(box => box.workspace)).toEqual([4])
+  })
+})
+
+describe('files dragged over the window (review 176, S5)', () => {
+  const drag = (type: string, types: string[], target: EventTarget = window) => {
+    const event = new Event(type, { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'dataTransfer', { value: { types } })
+    Object.defineProperty(event, 'relatedTarget', { value: null })
+    act(() => {
+      target.dispatchEvent(event)
+    })
+
+    return event
+  }
+
+  const cover = () => document.querySelector('[data-joy-plugin-drop-cover]')
+
+  it('covers the box while a drag carrying files is over the window, and takes the drop itself', () => {
+    render(<Box id="notepad" workspace={3} />)
+    expect(cover()).toBeNull()
+
+    drag('dragenter', ['Files'])
+    expect(cover()).not.toBeNull()
+    const dropped = drag('drop', ['Files'], cover()!)
+    expect(dropped.defaultPrevented).toBe(true)
+    expect(cover()).toBeNull()
+  })
+
+  it('leaves a drag of text alone, and uncovers when the drag leaves the window', () => {
+    render(<Box id="notepad" workspace={3} />)
+    drag('dragenter', ['text/plain'])
+    expect(cover()).toBeNull()
+    drag('dragenter', ['Files'])
+    drag('dragleave', ['Files'])
+    expect(cover()).toBeNull()
   })
 })

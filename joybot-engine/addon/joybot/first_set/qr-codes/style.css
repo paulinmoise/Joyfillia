@@ -1,0 +1,11 @@
+* { box-sizing: border-box; }
+body { font: var(--joy-text-body)/var(--joy-text-body-line) var(--joy-font-sans); margin: 0; color: var(--joy-ink); background: var(--joy-white); }
+main { padding: 16px; }
+h1 { font-size: var(--joy-text-title); line-height: 26px; letter-spacing: -0.01em; margin: 0 0 12px; }
+.label { display: block; font-size: var(--joy-text-caption); line-height: 16px; color: var(--joy-muted); margin-bottom: 4px; }
+textarea { width: 100%; resize: vertical; padding: 8px 12px; border: 1px solid var(--joy-line); border-radius: var(--joy-radius-field); font: inherit; color: inherit; }
+textarea:focus-visible, button:focus-visible { outline: 2px solid var(--joy-info); outline-offset: 2px; }
+.note { color: var(--joy-muted); font-size: var(--joy-text-caption); line-height: 16px; min-height: 16px; margin: 8px 0; }
+.code { width: 240px; max-width: 100%; aspect-ratio: 1; margin: 8px 0 12px; border: 1px solid var(--joy-line); border-radius: var(--joy-radius-card); padding: 8px; background: var(--joy-white); display: grid; place-items: center; }
+.code svg { width: 100%; height: 100%; }
+button { padding: 8px 16px; border: 0; border-radius: 999px; background: var(--joy-ink); color: var(--joy-white); font: inherit; cursor: pointer; }

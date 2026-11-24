@@ -134,7 +134,85 @@ def attach_all(root: Path, source: Path, *, write_setting: Callable[[Path], bool
             report.failed.append({"agent": agent, "reason": type(error).__name__})
             continue
         (report.attached if changed else report.unchanged).append(agent)
+        if (home / "plugins" / VAULT_START).is_dir():
+            try:
+                # The Vault's piece, where an Agent's keys moved, is kept as new as the add-on (phase 7).
+                place_copy(Path(source) / _VAULT_START_SOURCE.name, home / "plugins" / VAULT_START)
+            except Exception as error:
+                report.failed.append({"agent": agent, "reason": type(error).__name__})
     return report
+
+
+# ── the Vault at the engine's start (stage 5, phase 7) ─────────────────────────
+# `vault_keys.py` decides when an Agent's keys are in the Vault; this puts the small piece that makes the engine
+# read them from the start (`vault_start/`) into that Agent's folder, and takes it away again. A plugin of the
+# engine's: its folder under `plugins/`, its name in `plugins.enabled`, and its secret source's section under
+# `secrets:`. Nothing else in the settings changes.
+
+VAULT_START = "joybot_vault"
+"""The piece's name in an Agent's `plugins/` and `plugins.enabled`, and its secret source's name under `secrets:`."""
+_VAULT_START_SOURCE = Path(__file__).resolve().parent / "vault_start"
+
+
+def _vault_start_settings(settings: dict, *, on: bool) -> bool:
+    plugins = dict(settings["plugins"]) if isinstance(settings.get("plugins"), dict) else {}
+    enabled = [one for one in plugins.get("enabled", []) if one != VAULT_START] if isinstance(
+        plugins.get("enabled"), list) else []
+    secrets = dict(settings["secrets"]) if isinstance(settings.get("secrets"), dict) else {}
+    secrets.pop(VAULT_START, None)
+    if on:
+        enabled.append(VAULT_START)
+        secrets[VAULT_START] = {"enabled": True}
+    if enabled or "enabled" in plugins:
+        plugins["enabled"] = enabled
+    wanted = dict(settings)
+    for name, section in (("plugins", plugins), ("secrets", secrets)):
+        if section:
+            wanted[name] = section
+        else:
+            wanted.pop(name, None)
+    if wanted == settings:
+        return False
+    settings.clear()
+    settings.update(wanted)
+    return True
+
+
+def place_vault_start(home: Path) -> bool:
+    """Put the piece into that Agent's folder and switch it on in its settings. True when anything changed."""
+    copied = place_copy(_VAULT_START_SOURCE, Path(home) / "plugins" / VAULT_START)
+    return _edit_settings(Path(home), lambda settings: _vault_start_settings(settings, on=True)) or copied
+
+
+def remove_vault_start(home: Path) -> bool:
+    """Switch the piece off in that Agent's settings and take its folder away. True when anything changed."""
+    changed = _edit_settings(Path(home), lambda settings: _vault_start_settings(settings, on=False))
+    target = Path(home) / "plugins" / VAULT_START
+    if target.exists() or _is_link(target):
+        _remove(target)
+        changed = True
+    return changed
+
+
+def vault_source_enabled(settings: object) -> bool:
+    """Whether those settings switch the Vault's source on, decided as the engine decides it for every source it
+    reads (`SecretSource.is_enabled`, which `VaultSource` does not change): the source's section under `secrets:` is
+    a mapping whose `enabled` is true. Other words in the section do not change the answer. Every reader of the switch
+    asks this (brief 179); `_vault_start_settings` is its one writer.
+
+    The engine's start of its own home also skips every source unless one section holds `enabled` as exactly true
+    (`env_loader._apply_external_secret_sources`); an Agent served by another home's gateway is read without that
+    step. Where the two differ (`enabled: 1` alone), this says on: the sweep then takes out only a copy of the
+    Vault's own key, never another one."""
+    secrets = settings.get("secrets") if isinstance(settings, dict) else None
+    section = secrets.get(VAULT_START) if isinstance(secrets, dict) else None
+    return bool(isinstance(section, dict) and section.get("enabled"))
+
+
+def vault_start_on(home: Path) -> bool:
+    """Whether that Agent's keys are read from the Vault: its settings switch the piece's source on. Raises when its
+    settings cannot be read: the caller cannot tell, and says so (`vault_keys`)."""
+    return vault_source_enabled(read_settings(Path(home), strict=True))
 
 
 def write_agent_settings(home: Path) -> bool:
@@ -474,8 +552,15 @@ def write_library_trust(root: Path, folders_by_agent: dict[str, list[str]]) -> T
     return report
 
 
-def read_settings(home: Path) -> dict:
-    """That folder's settings as they are written, through Hermes's own reader."""
+class SettingsNotAMapping(ValueError):
+    """A settings file that is read, but holds a list, one word or a number: the engine reads it as empty."""
+
+
+def read_settings(home: Path, *, strict: bool = False) -> dict:
+    """That folder's settings as they are written, through Hermes's own reader. Its reader hands back an empty
+    mapping for a file that holds no mapping; with `strict`, such a file raises `SettingsNotAMapping` instead, for a
+    reader that must tell it from an empty file (the Vault's switch, brief 179). The engine's writer already refuses
+    such a file (`require_readable_config_before_write`)."""
     found: list[dict] = []
 
     def look(settings: dict) -> bool:
@@ -483,7 +568,27 @@ def read_settings(home: Path) -> dict:
         return False  # nothing is written
 
     _edit_settings(home, look)
-    return found[0] if found else {}
+    settings = found[0] if found else {}
+    if strict and not settings:
+        _refuse_no_mapping(Path(home))
+    return settings
+
+
+def _refuse_no_mapping(home: Path) -> None:
+    from hermes_cli.config import get_config_path
+    from hermes_cli.config_backend import read_config_doc
+    from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+
+    token = set_hermes_home_override(str(home))
+    try:
+        try:
+            root = read_config_doc(get_config_path())  # the engine's own reader, the one under its raw read
+        except FileNotFoundError:
+            return
+    finally:
+        reset_hermes_home_override(token)
+    if root is not None and not isinstance(root, dict):
+        raise SettingsNotAMapping(type(root).__name__)
 
 
 def edit_settings(home: Path, edit: Callable[[dict], bool]) -> bool:

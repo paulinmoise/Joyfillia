@@ -1,0 +1,16 @@
+{
+  "id": "icons",
+  "name": "Icons",
+  "description": "Search the icons Joyfillia has and copy one as a drawing.",
+  "version": "1.0.0",
+  "kind": "simple",
+  "actions": [
+    {
+      "name": "find_icons",
+      "says": "Find icons that match some words",
+      "input": {"words": {"type": "text", "longest": 100}},
+      "output": {"names": {"type": "list", "of": {"type": "text", "longest": 80}, "most": 24}},
+      "changes": false
+    }
+  ]
+}
