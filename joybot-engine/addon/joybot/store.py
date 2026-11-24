@@ -760,7 +760,7 @@ _SCHEMA = (
         """,
     ),
     # Stage 8, phase 2 (brief 178): the one paired chat of a messaging app, the pairing code as a keyed digest
-    # (never the code), and each card sent to the phone with its one-time button value (`phone.py`).
+    # (never the code) with each sender's tries, and each card sent to the phone with its one-time button value (`phone.py`).
     (
         """
         CREATE TABLE IF NOT EXISTS phone_link (
@@ -778,8 +778,13 @@ _SCHEMA = (
             platform TEXT NOT NULL,
             salt TEXT NOT NULL,
             digest TEXT NOT NULL,
-            made_at TEXT NOT NULL,
-            tries INTEGER NOT NULL DEFAULT 0
+            made_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS phone_tries (
+            user_id TEXT PRIMARY KEY,
+            tries INTEGER NOT NULL
         )
         """,
         """

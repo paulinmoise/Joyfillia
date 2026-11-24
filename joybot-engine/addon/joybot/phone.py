@@ -14,16 +14,24 @@ What holds, and where:
   the one-time value kept for that card. Typed words are never an answer. A press is taken once.
 - **When.** Within `ANSWER_S` of the card being sent, by the add-on's clock. Later, it is refused and the
   card stays on the Approvals screen.
-- **Which cards may be answered.** `ANSWERABLE` only, a closed list: no card kind names a spend, a delete
-  or an install, and every kind outside the list can be one (the Owner decides, Needs the Owner 8). A
-  message that does not carry the whole card (cut, a line held back, words not checked) has no Approve.
+- **Which cards may be answered.** `ANSWERABLE` only, a closed list of a card's kind and its tool together:
+  no card kind names a spend, a delete or an install, and one kind holds tools that can be one (kind
+  `message` holds `discord_admin`). Checked when sending and again when answering. Every other card says
+  "Answer this one on the computer" (the Owner decides more, Needs the Owner 8). A message that does not
+  carry the whole card (cut, a line held back, words not checked) has no Approve.
+- **How many.** At most `PASS_MOST` messages a pass, oldest first, then one line for the rest (at most
+  once every `MORE_EVERY_S`), and at most `HOUR_MOST` an hour: an Agent cannot bury a card in a flood.
 - **What leaves.** A card's words pass the engine's redaction and stage 7's key check (`secretscan`),
-  lose every invisible or control sign, and are cut at `MESSAGE_MOST`. Words that cannot be checked are
+  lose every invisible or control sign, are made inert for the messaging app (`_inert`: a link, a name with
+  `@`, a domain and a robot command are broken with a sign the reader sees), and are cut at `MESSAGE_MOST`. Words that cannot be checked are
   not sent. The robot's buttons are made here, never from a card's words.
 - **The robot's list of who may write** holds the paired id only (nothing while unpaired). It is put back
   whenever it is found otherwise, and an answer that arrives while it was otherwise is refused.
 - **Pairing.** A six-digit code from `secrets`, kept only as a keyed digest, compared in constant time,
-  good for `CODE_S` and `CODE_TRIES` tries. It is never logged.
+  good for `CODE_S`. Before pairing anyone can write to the robot, so tries are counted per sender:
+  `CODE_TRIES` each, for at most `CODE_SENDERS` senders a code; one sender's wrong try never spends
+  another's. The limit that stays: `CODE_SENDERS` strangers who write first fill the code, and the Owner
+  makes a new one (the screen sees `senders_left`). It is never logged.
 - **The robot's token** is read from the Vault by name (`TOKEN_NAME`) and handed to the adapter; it is
   never kept, logged, or put into an error.
 
@@ -39,7 +47,7 @@ import json
 import re
 import secrets
 import unicodedata
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Protocol
@@ -56,11 +64,31 @@ TOKEN_NAME = "Messaging robot"
 """The name the robot's token is kept under in the Vault."""
 CODE_S = 600
 CODE_TRIES = 5
+"""Tries for each sender of one code."""
+CODE_SENDERS = 10
+"""Senders one code hears. At most CODE_TRIES * CODE_SENDERS guesses of a million, in CODE_S."""
 ANSWER_S = 600
 MESSAGE_MOST = 1000
 """The longest message a card becomes, in characters, notes included."""
-ANSWERABLE = ("email", "message")
-"""The kinds of card that carry buttons. Every other kind is answered on the computer."""
+ANSWERABLE: dict[tuple[str, str], str] = {
+    ("email", "mcp__agentmail__send_message"): "sends one new email, whose words and addresses are on the card",
+    ("email", "mcp__agentmail__reply_to_message"): "sends one reply to an email received, its words on the card",
+    ("email", "mcp__gmail__send_email"): "sends one email from the Owner's mail, its words and addresses on the card",
+    ("message", "meet_say"): "says the card's words aloud in the meeting the Agent has joined, and does nothing else",
+    ("message", "feishu_drive_add_comment"): "adds one comment, the card's words, to one document",
+    ("message", "feishu_drive_reply_comment"): "replies with the card's words to one comment on one document",
+}
+"""The cards that carry buttons, by (kind, tool), each with why: one send of words the card shows, and nothing
+else. Left off on purpose: `discord` (it makes threads), `discord_admin` (deletes channels and messages, bans),
+`a2a_call` and `a2a_orchestrate` (hand work to another agent, which then acts on its own), `cronjob_manage` (a
+standing job that goes on sending), `terminal` (a command line can do more than the send it shows), and any
+mail tool not named here. Each of those is answered on the computer."""
+PASS_MOST = 10
+"""Messages one pass sends at most; then one line says how many more wait."""
+HOUR_MOST = 30
+"""Cards and Needs you lines sent in any hour at most."""
+MORE_EVERY_S = 600
+"""The line for the rest is sent at most once in this time."""
 APPROVE, DECLINE = "Approve", "Decline"
 
 ON_THE_COMPUTER = "Answer this one on the computer."
@@ -69,7 +97,8 @@ HELD_LINE = "[a line held back: it may hold a key]"
 NOT_CHECKED = "[its words could not be checked for keys, so they are not sent]"
 
 _TIME = "%Y-%m-%dT%H:%M:%SZ"
-_ID = re.compile(r"-?[0-9]{1,20}", re.ASCII)
+_ID = re.compile(r"[1-9][0-9]{0,19}", re.ASCII)
+"""A user's id, and so a private chat's: a whole number from 1, as text. 0, a sign or a leading 0 is refused."""
 _CODE = re.compile(r"[0-9]{6}", re.ASCII)
 _DATA = re.compile(r"joy1:([0-9]{1,12}):([A-Za-z0-9_-]{16}):([ad])", re.ASCII)
 _CHOICES = {"a": ("once", APPROVE), "d": ("deny", DECLINE)}
@@ -77,6 +106,8 @@ _MOST_WAITING = 1000
 _KEPT_S = 2 * 24 * 3600
 """How long a sent card's record is kept after it can no longer be answered."""
 _PROBLEMS_AGENT = "phone"
+_MORE = "more"
+"""The item under which the line for the rest is kept."""
 
 
 class PhoneRefused(ValueError):
@@ -138,7 +169,7 @@ class Link:
 class Pairing:
     platform: str
     expires_at: str
-    tries_left: int
+    senders_left: int
 
 
 @dataclass(frozen=True)
@@ -175,6 +206,20 @@ def _an_id(value: object) -> str | None:
     return value if isinstance(value, str) and _ID.fullmatch(value) else None
 
 
+_LINK = "://"
+_DOMAIN_DOT = re.compile(r"(?<=[A-Za-z0-9-])\.(?=[A-Za-z]{2,})")
+_COMMAND = re.compile(r"(?<![^\s(\[{\"'])/(?=[A-Za-z0-9_])")
+
+
+def _inert(text: str) -> str:
+    """Words the messaging app will not turn into something to tap: `://` as `[:]//`, `@` as `[@]`, a dot of a
+    domain as `[.]`, and a robot command's first `/` as `[/]`. The stand-in's contract is plain text with no
+    markup; preformatted text would need the app's own markup, which the adapter owns, so the signs are
+    broken here where the reader sees it. Adds no line."""
+    text = text.replace(_LINK, "[:]//").replace("@", "[@]")
+    return _COMMAND.sub("[/]", _DOMAIN_DOT.sub("[.]", text))
+
+
 def _redactor() -> Callable[[str], str]:
     """The engine's own way of hiding secrets. If it cannot be had, nothing is shown."""
     try:
@@ -189,7 +234,8 @@ def _redactor() -> Callable[[str], str]:
 
 def _digest(request: Request) -> str:
     """What the card says, as one value: a card changed after it was sent is not answered from the phone."""
-    said = json.dumps([request.kind, request.summary, request.detail], sort_keys=True, ensure_ascii=True)
+    said = json.dumps([request.kind, request.tool, request.summary, request.detail], sort_keys=True,
+                      ensure_ascii=True)
     return hashlib.sha256(said.encode("ascii")).hexdigest()
 
 
@@ -199,11 +245,13 @@ def _code_digest(salt: str, code: str) -> str:
 
 class Phone:
     """The paired chat, over one store. `respond` is the engine's answer to a card; without it, no answer
-    from the phone is taken. `redact` is the engine's redaction unless a test gives another."""
+    from the phone is taken. `redact` is the engine's redaction unless a test gives another. `names` are the
+    names the Owner gave his Agents, by id (`staff.Staff.labels` or the names alone)."""
 
     def __init__(self, store: BrainStore, *, now: Callable[[], str] = utc_now, respond: Respond | None = None,
                  redact: Callable[[str], str] | None = None,
-                 vault_match: secretscan.VaultMatch | None = None) -> None:
+                 vault_match: secretscan.VaultMatch | None = None, names: Mapping[str, str] | None = None) -> None:
+        self._names = dict(names or {})
         self._store = store
         self._now = now
         self._respond = respond
@@ -218,17 +266,18 @@ class Phone:
 
     def pairing(self) -> Pairing | None:
         """The code that waits to be sent from the phone, if one is still good."""
-        rows = self._store.read("SELECT platform, made_at, tries FROM phone_code")
+        rows = self._store.read("SELECT platform, made_at FROM phone_code")
         if not rows:
             return None
-        platform, made_at, tries = rows[0]
-        if tries >= CODE_TRIES or not 0 <= _seconds(made_at, self._now()) <= CODE_S:
+        platform, made_at = rows[0]
+        if not 0 <= _seconds(made_at, self._now()) <= CODE_S:
             return None
-        return Pairing(platform=platform, expires_at=_plus(made_at, CODE_S), tries_left=CODE_TRIES - tries)
+        heard = self._store.read("SELECT count(*) FROM phone_tries")[0][0]
+        return Pairing(platform=platform, expires_at=_plus(made_at, CODE_S), senders_left=max(CODE_SENDERS - heard, 0))
 
     def start_pairing(self, platform: object) -> str:
-        """A new six-digit code for the phone to send, good for `CODE_S` and `CODE_TRIES` tries. It
-        replaces any code before it. Refused while a phone is paired."""
+        """A new six-digit code for the phone to send, good for `CODE_S`, `CODE_TRIES` tries for each of at
+        most `CODE_SENDERS` senders. It replaces any code before it and its tries. Refused while a phone is paired."""
         if platform not in PLATFORMS:
             raise PhoneRefused("Joyfillia cannot pair with that messaging app.")
         if self.link() is not None:
@@ -239,7 +288,8 @@ class Phone:
 
         def work(db) -> None:
             db.execute("DELETE FROM phone_code")
-            db.execute("INSERT INTO phone_code (only, platform, salt, digest, made_at, tries) VALUES (1, ?, ?, ?, ?, 0)",
+            db.execute("DELETE FROM phone_tries")
+            db.execute("INSERT INTO phone_code (only, platform, salt, digest, made_at) VALUES (1, ?, ?, ?, ?)",
                        (platform, salt, _code_digest(salt, code), now))
 
         self._store.write(work)
@@ -250,7 +300,7 @@ class Phone:
         robot's list is emptied at its next `keep_allow_list`."""
 
         def work(db) -> None:
-            for table in ("phone_link", "phone_code", "phone_sent"):
+            for table in ("phone_link", "phone_code", "phone_tries", "phone_sent"):
                 db.execute(f"DELETE FROM {table}")
 
         self._store.write(work)
@@ -270,7 +320,7 @@ class Phone:
             "chat_name": link.chat_name if link else None,
             "paired_at": link.paired_at if link else None,
             "pairing": None if pairing is None else {"platform": pairing.platform, "expires_at": pairing.expires_at,
-                                                     "tries_left": pairing.tries_left},
+                                                     "senders_left": pairing.senders_left},
             "token_kept": token_kept,
             "token_name": TOKEN_NAME,
         }
@@ -303,7 +353,7 @@ class Phone:
 
     def message_for(self, request: Request, *, hold: bool = False) -> Message:
         """What the phone is sent for one card: its words checked and cut, and its buttons."""
-        lines = [f"Approval asked by {_plain(request.agent)[:64]}", request.summary]
+        lines = [f"Approval asked by {self._name(request.agent)}", request.summary]
         detail = request.detail
         for label, key in (("To", "to"), ("Subject", "subject")):
             value = str(detail.get(key) or "").strip()
@@ -313,7 +363,7 @@ class Phone:
         if body:
             lines.append(body)
         words, whole = self._checked("\n".join(lines))
-        answerable = request.kind in ANSWERABLE and not hold
+        answerable = (request.kind, request.tool) in ANSWERABLE and not hold
         notes = [] if whole else [SEE_IN_APP]
         if not answerable:
             notes.append(ON_THE_COMPUTER)
@@ -341,8 +391,13 @@ class Phone:
         flagged = {finding.line for finding in found}
         if 0 in flagged or any(line < 1 or line > len(lines) for line in flagged):
             return NOT_CHECKED, False
-        kept = [HELD_LINE if number in flagged else line for number, line in enumerate(lines, start=1)]
+        kept = [HELD_LINE if number in flagged else _inert(line) for number, line in enumerate(lines, start=1)]
         return "\n".join(kept), not flagged
+
+    def _name(self, agent: object) -> str:
+        """An Agent as the Owner named it, or its id written the way the screens write it (`staff.member`)."""
+        agent = _plain(agent).strip()[:64]
+        return _plain(self._names.get(agent) or re.sub(r"\b\w", lambda m: m.group().upper(), agent)).strip()[:64]
 
     def send_new(self, adapter: Adapter, *, today_from: str | None = None) -> int:
         """Send each card that waits and has not been sent, and, given `today_from` (the Owner's local midnight,
@@ -359,27 +414,35 @@ class Phone:
         books = Books(self._store, now=self._now)
         holds = books.holds()
         sent_already = {row[0] for row in self._store.read("SELECT item FROM phone_sent")}
-        count = 0
-        for request in books.requests(waiting=True, limit=_MOST_WAITING):
+        waiting: list[tuple[str, Callable[[], Message], Request | None]] = []
+        for request in books.requests(waiting=True, limit=_MOST_WAITING):  # oldest first
             item = f"request:{request.id}"
             if item in sent_already or request.asked_at < link.paired_at or _seconds(request.asked_at, now) > ANSWER_S:
                 continue
-            message = self.message_for(request, hold=request.id in holds)
-            count += self._send(adapter, link, item, message, request)
+            waiting.append((item, lambda request=request: self.message_for(request, hold=request.id in holds), request))
         if today_from is not None:
-            for line_item, line in self._needs_you(today_from):
+            for line_item, agent, line in self._needs_you(today_from):
                 if line_item not in sent_already:
-                    words, _whole = self._checked("Needs you: " + line)
-                    count += self._send(adapter, link, line_item, Message(_cut(words, MESSAGE_MOST)[0], ()), None)
+                    said = f"Needs you, from {self._name(agent) if agent else 'Joyfillia'}: {line}"
+                    waiting.append((line_item, lambda said=said: Message(_cut(self._checked(said)[0], MESSAGE_MOST)[0], ()),
+                                    None))
+        hour = self._store.read("SELECT count(*) FROM phone_sent WHERE sent_at >= ? AND item != ?",
+                                (_plus(now, -3600), _MORE))[0][0]
+        room = max(min(PASS_MOST, HOUR_MOST - hour), 0)
+        count = sum(self._send(adapter, link, item, made(), request) for item, made, request in waiting[:room])
+        left = len(waiting) - min(room, len(waiting))
+        if left and not self._store.read("SELECT 1 FROM phone_sent WHERE item = ? AND sent_at >= ?",
+                                         (_MORE, _plus(now, -MORE_EVERY_S))):
+            count += self._send(adapter, link, _MORE, Message(f"{left} more are waiting. See them in the app.", ()), None)
         return count
 
-    def _needs_you(self, today_from: str) -> Iterable[tuple[str, str]]:
+    def _needs_you(self, today_from: str) -> Iterable[tuple[str, str, str]]:
         try:
-            view = Inbox(self._store, now=self._now).look(today_from=today_from)
+            view = Inbox(self._store, now=self._now, names=self._names).look(today_from=today_from)
         except Exception as error:
             self._problem("read Needs you", error)
             return []
-        return [(item.id, item.line) for item in getattr(view, NEEDS_YOU).items if item.kind != "request"]
+        return [(item.id, item.agent, item.line) for item in getattr(view, NEEDS_YOU).items if item.kind != "request"]
 
     def _send(self, adapter: Adapter, link: Link, item: str, message: Message, request: Request | None) -> int:
         try:
@@ -439,32 +502,36 @@ class Phone:
         text = incoming.text.strip() if isinstance(incoming.text, str) else ""
         if not _CODE.fullmatch(text):
             return Taken("ignored", "not a code")
-        rows = self._store.read("SELECT platform, salt, digest, made_at FROM phone_code")
-        if not rows:
-            return Taken("refused", "no code")
-        platform, salt, digest, made_at = rows[0]
-        # The tries are counted and checked in the same write as the comparison's outcome, below.
-        if platform != incoming.platform or not 0 <= _seconds(made_at, self._now()) <= CODE_S:
-            return Taken("refused", "no code")
-        if not hmac.compare_digest(_code_digest(salt, text), digest):
-            spent = self._store.write(lambda db: db.execute(
-                "UPDATE phone_code SET tries = tries + 1 WHERE digest = ? AND tries < ?", (digest, CODE_TRIES)).rowcount)
-            if spent:
-                self._reply_to(adapter, chat, "That code is not right.")
-            return Taken("wrong_code")
         name = _plain(incoming.chat_name).strip()[:64]
         now = self._now()
 
-        def work(db) -> bool:
-            if not db.execute("DELETE FROM phone_code WHERE digest = ? AND tries < ?", (digest, CODE_TRIES)).rowcount:
-                return False
-            db.execute("DELETE FROM phone_link")
+        def work(db) -> str:
+            # One write: the sender's tries are read, the code compared and the outcome kept together, so two
+            # guesses at once cannot both pass the count.
+            found = db.execute("SELECT platform, salt, digest, made_at FROM phone_code").fetchone()
+            if found is None or found[0] != incoming.platform or not 0 <= _seconds(found[3], now) <= CODE_S:
+                return "no code"
+            mine = db.execute("SELECT tries FROM phone_tries WHERE user_id = ?", (user,)).fetchone()
+            if mine is None and db.execute("SELECT count(*) FROM phone_tries").fetchone()[0] >= CODE_SENDERS:
+                return "too many senders"
+            if mine is not None and mine[0] >= CODE_TRIES:
+                return "tries spent"
+            if not hmac.compare_digest(_code_digest(found[1], text), found[2]):
+                db.execute("INSERT INTO phone_tries (user_id, tries) VALUES (?, 1)"
+                           " ON CONFLICT (user_id) DO UPDATE SET tries = tries + 1", (user,))
+                return "wrong"
+            for table in ("phone_code", "phone_tries", "phone_link"):
+                db.execute(f"DELETE FROM {table}")
             db.execute("INSERT INTO phone_link (only, platform, user_id, chat_id, chat_name, paired_at)"
                        " VALUES (1, ?, ?, ?, ?, ?)", (incoming.platform, user, chat, name, now))
-            return True
+            return "paired"
 
-        if not self._store.write(work):
-            return Taken("refused", "no code")
+        outcome = self._store.write(work)
+        if outcome == "wrong":
+            self._reply_to(adapter, chat, "That code is not right.")
+            return Taken("wrong_code")
+        if outcome != "paired":
+            return Taken("refused", outcome)
         self.keep_allow_list(adapter)
         self._reply_to(adapter, chat, "Paired with Joyfillia. Approvals and what needs you come here.")
         return Taken("paired")
@@ -493,7 +560,7 @@ class Phone:
         if request is None:
             self._reply(adapter, link, "That card was already answered, or is no longer waiting.")
             return Taken("refused", "not waiting")
-        if request.kind not in ANSWERABLE or request.id in books.holds() or _digest(request) != words:
+        if (request.kind, request.tool) not in ANSWERABLE or request.id in books.holds() or _digest(request) != words:
             self._reply(adapter, link, ON_THE_COMPUTER + " " + SEE_IN_APP)
             return Taken("refused", "not answerable from the phone")
         # Taken once: the one write that marks it answered is what refuses a replay, two presses at once included.
@@ -565,7 +632,8 @@ def connect(store: BrainStore, make_adapter: Callable[[str], Adapter]) -> Adapte
 
 
 __all__ = [
-    "ANSWERABLE", "ANSWER_S", "CODE_S", "CODE_TRIES", "MESSAGE_MOST", "PLATFORMS", "TOKEN_NAME",
+    "ANSWERABLE", "ANSWER_S", "CODE_S", "CODE_SENDERS", "CODE_TRIES", "HOUR_MOST", "MESSAGE_MOST", "MORE_EVERY_S",
+    "PASS_MOST", "PLATFORMS", "TOKEN_NAME",
     "Adapter", "Button", "Incoming", "Link", "Message", "Pairing", "Phone", "PhoneRefused", "Respond", "Taken",
     "connect", "token",
 ]

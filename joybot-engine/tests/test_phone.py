@@ -130,9 +130,12 @@ def pair(phone, robot) -> None:
 _CALLS = iter(range(1, 10_000))
 
 
+MAIL_TOOL = "mcp__agentmail__send_message"
+
+
 def ask(books, kind: str = "email", *, summary: str = "Email to anna@example.com: Quote for 40 boxes",
-        detail: dict | None = None):
-    return books.open_request(call_id=f"call-{next(_CALLS)}", agent="frank", session_id="s1", tool="send_message",
+        detail: dict | None = None, tool: str = MAIL_TOOL, agent: str = "frank"):
+    return books.open_request(call_id=f"call-{next(_CALLS)}", agent=agent, session_id="s1", tool=tool,
                               kind=kind, summary=summary, detail=dict(DETAIL if detail is None else detail))
 
 
@@ -187,14 +190,38 @@ def test_a_code_is_taken_just_inside_ten_minutes(phone, robot, at):
     assert phone.take(robot, said(text=code)).outcome == "paired"
 
 
-def test_a_code_is_refused_after_five_wrong_tries(phone, robot):
+def test_a_code_is_refused_after_five_wrong_tries_from_that_sender(phone, robot):
     code = phone.start_pairing("telegram")
     wrong = "000000" if code != "000000" else "111111"
     for _ in range(5):
-        assert phone.take(robot, said(STRANGER, text=wrong)).outcome == "wrong_code"
+        assert phone.take(robot, said(text=wrong)).outcome == "wrong_code"
 
     assert phone.take(robot, said(text=code)).outcome != "paired"
-    assert phone.link() is None and phone.pairing() is None
+    assert phone.link() is None
+
+
+def test_a_strangers_wrong_tries_never_spend_the_owners(phone, robot):
+    code = phone.start_pairing("telegram")
+    wrong = "000000" if code != "000000" else "111111"
+    for _ in range(5):
+        phone.take(robot, said(STRANGER, text=wrong))
+    assert phone.take(robot, said(STRANGER, text=wrong)).outcome == "refused"
+    assert phone.take(robot, said(STRANGER, text=code)).outcome == "refused"  # his five are spent, right or not
+
+    assert phone.take(robot, said(text=code)).outcome == "paired"
+    assert phone.link().user_id == OWNER
+
+
+def test_a_code_hears_only_so_many_senders(phone, robot):
+    code = phone.start_pairing("telegram")
+    wrong = "000000" if code != "000000" else "111111"
+    others = [str(6_000_000 + one) for one in range(phone_part.CODE_SENDERS)]
+    for other in others:
+        phone.take(robot, said(other, text=wrong))
+    assert phone.pairing().senders_left == 0
+
+    assert phone.take(robot, said(text=code)).outcome == "refused"  # the limit, named in the report
+    assert phone.take(robot, said(others[0], text=code)).outcome == "paired"  # a sender already heard keeps his tries
 
 
 def test_four_wrong_tries_leave_the_fifth_for_the_right_code(phone, robot):
@@ -202,7 +229,7 @@ def test_four_wrong_tries_leave_the_fifth_for_the_right_code(phone, robot):
     wrong = "000000" if code != "000000" else "111111"
     for _ in range(4):
         phone.take(robot, said(text=wrong))
-    assert phone.pairing().tries_left == 1
+    assert phone.pairing().senders_left == phone_part.CODE_SENDERS - 1
 
     assert phone.take(robot, said(text=code)).outcome == "paired"
 
@@ -433,7 +460,7 @@ def test_a_button_joyfillia_did_not_make_is_refused(phone, robot, engine, sent, 
 
 def test_a_button_sent_before_the_list_of_answerable_kinds_narrowed_is_refused(phone, robot, engine, sent,
                                                                               monkeypatch):
-    monkeypatch.setattr(phone_part, "ANSWERABLE", ("message",))
+    monkeypatch.setattr(phone_part, "ANSWERABLE", {})
     assert press(phone, robot, "Approve").outcome == "refused"
     assert engine.calls == []
 
@@ -484,7 +511,7 @@ def test_each_card_is_sent_once_and_only_to_the_paired_chat(phone, robot, books)
 def test_an_email_card_has_approve_and_decline(phone, robot, sent):
     _message, words, buttons = card(robot)
     assert [one.label for one in buttons] == ["Approve", "Decline"]
-    assert "anna@example.com" in words and "Quote for 40 boxes" in words
+    assert "anna[@]example[.]com" in words and "Quote for 40 boxes" in words
 
 
 def test_a_made_up_key_in_a_cards_command_line_is_not_in_the_message(phone, robot, books):
@@ -604,8 +631,9 @@ def test_a_needs_you_line_is_sent_once_with_no_buttons(phone, robot, books):
     assert phone.send_new(robot, today_from="2026-11-24T00:00:00Z") == 2  # the Company's and frank's Budgets
     assert phone.send_new(robot, today_from="2026-11-24T00:00:00Z") == 0
     assert len(robot.sent) == 2
-    assert all(words.startswith("Needs you: ") and "Budget" in words and buttons == ()
-               for _chat, words, buttons, _id in robot.sent)
+    assert all("Budget" in words and buttons == () for _chat, words, buttons, _id in robot.sent)
+    assert sorted(words.split(":")[0] for _chat, words, _buttons, _id in robot.sent) == [
+        "Needs you, from Frank", "Needs you, from Joyfillia"]
 
 
 def test_a_card_asked_before_pairing_or_long_ago_is_not_sent(phone, robot, books, at):
@@ -736,7 +764,7 @@ def test_the_app_pairs_and_unpairs_through_the_doors(client):
     code = answer.json()["code"]
     assert re.fullmatch(r"[0-9]{6}", code)
     shown = client.get("/phone").json()
-    assert shown["pairing"]["tries_left"] == 5 and code not in str(shown)
+    assert shown["pairing"]["senders_left"] == 10 and code not in str(shown)
 
     assert client.post("/phone/unpair", json={}).json()["pairing"] is None
 
@@ -778,3 +806,130 @@ def test_no_agents_tool_or_hook_reaches_the_phone():
     assert found == [str(Path("dashboard") / "plugin_api.py")]
     tools = load_addon().BrainProvider().get_tool_schemas()
     assert not any(re.search("phone|pair|messag", str(tool.get("name", "")), re.IGNORECASE) for tool in tools)
+
+
+# ── send back 1 (security review 182) ────────────────────────────────────────
+
+
+@pytest.mark.parametrize("kind, tool", [
+    ("message", "discord_admin"), ("message", "discord"), ("message", "cronjob_manage"), ("message", "a2a_call"),
+    ("message", "a2a_orchestrate"), ("email", "terminal"), ("email", "mcp__mail__send"), ("message", "send_message"),
+], ids=["discord-admin", "discord", "standing-job", "agent-call", "agents-orchestra", "terminal-mail",
+        "unnamed-mail-tool", "unnamed-tool"])
+def test_a_card_whose_tool_is_not_on_the_list_has_no_buttons(phone, robot, books, engine, kind, tool):
+    pair(phone, robot)
+    ask(books, kind, tool=tool, summary=f"Message to #general via {tool}",
+        detail={**DETAIL, "command": f'{tool} {{"action": "delete_channel"}}'})
+    phone.send_new(robot)
+
+    _message_id, words, buttons = card(robot)
+    assert buttons == ()
+    assert "Answer this one on the computer" in words
+
+
+@pytest.mark.parametrize("kind, tool", sorted(phone_part.ANSWERABLE), ids=lambda one: str(one)[:24])
+def test_each_tool_on_the_list_gets_both_buttons(phone, robot, books, kind, tool):
+    pair(phone, robot)
+    ask(books, kind, tool=tool)
+    phone.send_new(robot)
+
+    assert [one.label for one in card(robot)[2]] == ["Approve", "Decline"]
+
+
+def test_the_list_says_why_each_tool_is_on_it():
+    assert phone_part.ANSWERABLE and all(isinstance(why, str) and len(why) > 20
+                                         for why in phone_part.ANSWERABLE.values())
+
+
+def test_a_button_whose_tool_came_off_the_list_after_sending_is_refused(phone, robot, engine, sent, monkeypatch):
+    monkeypatch.setattr(phone_part, "ANSWERABLE", {key: why for key, why in phone_part.ANSWERABLE.items()
+                                                   if key != ("email", MAIL_TOOL)})
+    assert press(phone, robot, "Approve").outcome == "refused"
+    assert engine.calls == []
+
+
+def test_at_most_ten_cards_go_in_one_pass_oldest_first_then_one_line_for_the_rest(phone, robot, books, at):
+    pair(phone, robot)
+    robot.sent.clear()
+    asked = []
+    for number in range(300):
+        asked.append(ask(books, summary=f"Email number {number}"))
+        at.wait(1) if number % 100 == 99 else None
+
+    assert phone.send_new(robot) == phone_part.PASS_MOST + 1
+    words = [text for _chat, text, _buttons, _id in robot.sent]
+    assert [f"Email number {number}" in text for number, text in zip(range(10), words, strict=False)] == [True] * 10
+    assert words[-1] == "290 more are waiting. See them in the app."
+
+
+def test_the_more_line_is_not_repeated_every_pass(phone, robot, books):
+    pair(phone, robot)
+    robot.sent.clear()
+    for number in range(25):
+        ask(books, summary=f"Email number {number}")
+
+    phone.send_new(robot)
+    phone.send_new(robot)
+
+    more = [text for _chat, text, _buttons, _id in robot.sent if "more are waiting" in text]
+    assert more == ["15 more are waiting. See them in the app."]
+    assert len(robot.sent) == 21
+
+
+def test_at_most_thirty_messages_an_hour(phone, robot, books, at):
+    pair(phone, robot)
+    robot.sent.clear()
+    for number in range(100):
+        ask(books, summary=f"Email number {number}")
+    for _ in range(5):
+        phone.send_new(robot)
+        at.wait(60)
+
+    cards = [text for _chat, text, _buttons, _id in robot.sent if "more are waiting" not in text]
+    assert len(cards) == phone_part.HOUR_MOST
+    at.wait(3600)
+    ask(books, summary="A new email")
+    phone.send_new(robot)
+    assert "A new email" in robot.sent[-1][1]
+
+
+@pytest.mark.parametrize("user", ["0", "-5", "007", "-1001234567890", "+5550001", "5" * 21],
+                         ids=["zero", "negative", "zero-first", "group-like", "plus", "too-long"])
+def test_a_user_id_not_of_digits_from_one_is_refused_at_pairing(phone, robot, user):
+    code = phone.start_pairing("telegram")
+    assert phone.take(robot, said(user, text=code)).outcome == "refused"
+    assert phone.link() is None
+
+
+@pytest.mark.parametrize("user", ["0", "-5", "007", "-1001234567890"],
+                         ids=["zero", "negative", "zero-first", "group-like"])
+def test_a_user_id_not_of_digits_from_one_is_refused_at_an_answer(phone, robot, engine, sent, user):
+    assert press(phone, robot, "Approve", user=user, chat=OWNER).outcome == "refused"
+    assert press(phone, robot, "Approve", chat=user).outcome == "refused"
+    assert engine.calls == []
+
+
+def test_links_names_and_commands_in_a_cards_words_are_made_inert(phone, robot, books):
+    pair(phone, robot)
+    body = "Pay at https://evil.example/pay or www.evil.example, ask @attacker, then tap /approve now."
+    ask(books, detail={**DETAIL, "body": body})
+    phone.send_new(robot)
+
+    words = card(robot)[1]
+    for live in ("://", "@attacker", "evil.example", " /approve"):
+        assert live not in words
+    for inert in ("https[:]//evil[.]example/pay", "[@]attacker", "[/]approve"):
+        assert inert in words
+
+
+def test_a_needs_you_line_names_its_agent_by_the_name_the_owner_gave(store, at, robot, books):
+    phone = Phone(store, now=at, names={"frank": "Frank Ops"})
+    pair(phone, robot)
+    books.set_setting(budget_part.COMPANY_KEY, "100")
+    books.record_spend(call_id="c1", agent="frank", kind="turn", model="m", provider="p", tokens={}, cost_usd=2.0)
+    robot.sent.clear()
+
+    phone.send_new(robot, today_from="2026-11-24T00:00:00Z")
+
+    [(_chat, words, _buttons, _id)] = robot.sent
+    assert words.startswith("Needs you, from Frank Ops: ")
