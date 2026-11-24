@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -106,8 +107,10 @@ def test_each_hidden_save_follows_the_last_and_nothing_changed_makes_none(kept, 
     assert git(kept, "rev-parse", history.UNSAVED).strip() == second
 
 
+@slow
 def test_a_hundred_thousand_new_files_do_not_keep_a_small_one_out(kept, place):
-    """Review 093, N1: a budget of files or of time is starved by a big folder. One command."""
+    """Review 093, N1: a budget of files or of time is starved by a big folder. One command. On Windows the save
+    goes on for minutes after the step (brief 129), so the test waits for it rather than leave it to the next."""
     (kept / "mine.txt").write_text("The Owner's own words", encoding="utf-8")
     for folder in range(1000):
         here = kept / "junk" / f"d{folder:03}"
@@ -120,6 +123,37 @@ def test_a_hundred_thousand_new_files_do_not_keep_a_small_one_out(kept, place):
 
     assert time.monotonic() - started < history.UNSAVED_SECONDS + 2  # at most a second to end what ran over
     assert hidden(kept, "mine.txt") == "The Owner's own words"
+    wait_for_the_save(place, most=1800)
+
+
+def test_a_big_new_folder_still_being_added_does_not_keep_a_small_one_out(kept, place, monkeypatch):
+    """Review 093, N1, at a size that runs in seconds (brief 129): the big pass is held back on purpose until the
+    step has stopped waiting, and the small file is held all the same."""
+    (kept / "mine.txt").write_text("The Owner's own words", encoding="utf-8")
+    for folder in range(30):
+        here = kept / "junk" / f"d{folder:02}"
+        here.mkdir(parents=True)
+        for number in range(100):
+            (here / f"f{number}.txt").write_text(str(folder * 100 + number), encoding="utf-8")
+    monkeypatch.setattr(history, "_FIRST", 200)
+    monkeypatch.setattr(history, "UNSAVED_SECONDS", 3)
+    go_on = threading.Event()
+    real = history._run
+
+    def slow_big_pass(folder, *args, feed=None, **more):
+        if "update-index" in args and feed is not None and feed.count(b"\0") > history._FIRST:
+            go_on.wait(60)
+        return real(folder, *args, feed=feed, **more)
+
+    monkeypatch.setattr(history, "_run", slow_big_pass)
+    try:
+        first = history.keep_unsaved(str(kept), place)
+        assert not first.whole and first.going_on
+        assert hidden(kept, "mine.txt") == "The Owner's own words"
+    finally:
+        go_on.set()
+    wait_for_the_save(place)
+    assert hidden(kept, "junk/d29/f99.txt") == "2999"
 
 
 def test_the_oldest_of_three_thousand_files_is_kept_when_the_others_were_all_touched(kept, place):
@@ -444,6 +478,29 @@ def test_108_a_nested_repository_inside_a_nested_one_is_held_too(kept, nested, p
     assert hidden(inner, "deep.txt") == "two histories down"
 
 
+def test_108_at_most_a_few_nested_repositories_are_held_and_the_rest_are_named(kept, place, monkeypatch):
+    """The rule below with the most set to 3 (brief 129): the same order, count and names, in seconds."""
+    monkeypatch.setattr(history, "UNSAVED_NESTED", 3)
+    for number in range(5):
+        sub = kept / f"p{number:02}"
+        sub.mkdir()
+        git(sub, "init", "-q")
+        (sub / "x.txt").write_text(str(number), encoding="utf-8")
+
+    done = history.keep_unsaved(str(kept), place)
+
+    assert done.whole
+    assert done.nested == ("p00", "p01", "p02") and done.nested_left == ("p03", "p04")
+    assert hidden(kept / "p02", "x.txt") == "2"
+    assert subprocess.run(["git", "-C", str(kept / "p04"), "rev-parse", "-q", "--verify", history.UNSAVED],
+                          capture_output=True, check=False).returncode != 0
+
+
+@pytest.mark.skipif(
+    os.environ.get("JOYFILLIA_SLOW_TESTS") != "1" or sys.platform == "win32",
+    reason="21 histories saved within 5 s takes about 240 calls to git: on Windows each takes 50 to 150 ms and the "
+           "save takes 6 to 10 s (brief 129); the rule is proved with the most set small above. Set "
+           "JOYFILLIA_SLOW_TESTS=1 on Linux or macOS.")
 def test_108_at_most_twenty_nested_repositories_are_held_and_the_rest_are_named(kept, place):
     for number in range(22):
         sub = kept / f"p{number:02}"

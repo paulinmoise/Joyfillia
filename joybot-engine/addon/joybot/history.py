@@ -818,7 +818,8 @@ def _in_background(whole: str, place: str, now: datetime | None, box: dict) -> N
 def _keep_all(whole: str, place: str, now: datetime | None) -> Unsaved:
     """The folder's hidden save, then one for each nested history, breadth first, at most `UNSAVED_NESTED`.
     A nested history that cannot be kept is counted as a file not read: the folder's own save holds."""
-    found = _keep_one(whole, place, now)
+    shared = _Shared()
+    found = _keep_one(whole, place, now, shared)
     unread, too_big, secrets = list(found.unread), list(found.too_big), found.secrets
     waiting = [(name, os.path.join(whole, *name.split("/"))) for name in sorted(found.nested)]
     held: list[str] = []
@@ -829,7 +830,7 @@ def _keep_all(whole: str, place: str, now: datetime | None) -> Unsaved:
             if not _kept(inner, hidden=True):
                 raise ValueError(_TRY_AGAIN)
             return _keep_one(inner, os.path.join(place, "nested", hashlib.sha256(
-                name.encode("utf-8", "surrogateescape")).hexdigest()[:24]), now)
+                name.encode("utf-8", "surrogateescape")).hexdigest()[:24]), now, shared)
         except (ValueError, OSError) as error:
             return error
 
@@ -871,7 +872,22 @@ def _set_aside(index: str) -> None:
     os.replace(index, index + ".damaged")
 
 
-def _keep_one(whole: str, place: str, now: datetime | None) -> _Found:
+class _Shared:
+    """What every history of one hidden save asks alike, asked once (on Windows each call to git costs about
+    50 ms, brief 129): the ignore rules of the Owner's own settings for the whole computer."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._rules: str | None = None
+
+    def global_rules(self, git) -> str:
+        with self._lock:
+            if self._rules is None:
+                self._rules = _global_rules(git)
+            return self._rules
+
+
+def _keep_one(whole: str, place: str, now: datetime | None, shared: _Shared | None = None) -> _Found:
     """The hidden save of one history (`keep_unsaved`). A private index git cannot read is set aside and made
     again from the last hidden save, once."""
     os.makedirs(place, exist_ok=True)
@@ -880,15 +896,15 @@ def _keep_one(whole: str, place: str, now: datetime | None) -> _Found:
         os.remove(index + ".lock")  # this lock is held, so it was left by a git that was ended
     if os.path.exists(index) and not _sound(index):
         _set_aside(index)
-        return _keep_once(whole, place, index, now)
+        return _keep_once(whole, place, index, now, shared)
     try:
-        return _keep_once(whole, place, index, now)
+        return _keep_once(whole, place, index, now, shared)
     except ValueError:
         if not os.path.exists(index) or _run(whole, "ls-files", "-z", "--", ".", index=index, check=False,
                                              timeout=_QUICK).returncode == 0:
             raise
     _set_aside(index)
-    return _keep_once(whole, place, index, now)
+    return _keep_once(whole, place, index, now, shared)
 
 
 _REF_NAME = re.compile(r"refs/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+")
@@ -934,8 +950,11 @@ def _readable(whole: str, name: str) -> bool:
         return not os.path.lexists(path)
 
 
-def _keep_once(whole: str, place: str, index: str, now: datetime | None) -> _Found:
+def _keep_once(whole: str, place: str, index: str, now: datetime | None, shared: _Shared | None = None) -> _Found:
     found = _Found()
+    shared = shared if shared is not None else _Shared()
+    relinked = [False]  # the nested histories the index holds may have changed (`state["gitlinks"]`)
+    touched = [False]  # git was given names for the index, or made it again
 
     def git(*args: str, **more):
         return _run(whole, *_HIDDEN_SAVE_SETTINGS, *args, timeout=_LONGEST, **more)
@@ -967,9 +986,11 @@ def _keep_once(whole: str, place: str, index: str, now: datetime | None) -> _Fou
                     found.too_big.append(name)
                 continue
             given.append(name)
+        relinked[0] = relinked[0] or bool(folders)
         tries = len(folders) + 10
         looked = False
         packed = ["-c", "core.bigFileThreshold=1"] if len(given) > _PACKED else []
+        touched[0] = touched[0] or bool(given)
         while given:
             done = git(*packed, "update-index", "--add", "--remove", "-z", "--stdin", index=index, feed=_nul(given),
                        check=False)
@@ -1005,40 +1026,47 @@ def _keep_once(whole: str, place: str, index: str, now: datetime | None) -> _Fou
     last, head = ([line if _AN_ID.fullmatch(line) else None for line in asked.splitlines()] + [None, None])[:2]
     if not os.path.exists(index) and (last or head):
         git("read-tree", f"{last or head}^{{tree}}", index=index)
+        relinked[0] = touched[0] = True
     if head and state.get("head") != head:
+        relinked[0] = True
         # A file saved on purpose although git ignores it is followed, as the folder's own index follows it.
         missing = set(_names(git("ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD")))
         missing -= set(_names(git("ls-files", "-z", index=index)))
         add(sorted(name for name in missing if not holds_secrets(name) and os.path.lexists(os.path.join(whole, name))))
-    secrets = set(_names(git("ls-files", "-z", "-o", "-m", "--exclude-standard", "--", *_secret_patterns(""),
-                             index=index, patterns=True)))
     listed = git("ls-files", "-z", "-o", "-m", "--exclude-standard", "--", ".", *_secret_patterns("exclude,"),
                  index=index, patterns=True)
     found.unread += re.findall(r"^warning: could not open directory '(.*)': ", listed.stderr.decode(
         "utf-8", "surrogateescape"), re.MULTILINE)  # a folder nobody may read: what is in it cannot be listed
     changed = _names(listed)
     started = last
+    made = 0  # hidden saves this call makes
     known = (state.get("kept"), state.get("tree"))
     if len(changed) > _FIRST:
         first = _first_files(changed)
         add(first)
         known = _commit(git, index, last, now, known)  # held at once, while the rest goes on
+        made += known[0] != last
         last = found.kept = known[0]
         chosen = set(first)
         changed = [name for name in changed if name not in chosen]
     add(changed)
+    # Only counted, so after the first pass: listing a big folder takes seconds on Windows (brief 129). What it
+    # lists was never added: the listing above leaves the same names out.
+    secrets = set(_names(git("ls-files", "-z", "-o", "-m", "--exclude-standard", "--", *_secret_patterns(""),
+                             index=index, patterns=True)))
     baseline = head or last
     if baseline:
-        exclude = os.path.join(whole, _text(git("rev-parse", "--git-path", "info/exclude")).strip())
-        try:
-            with open(exclude, "rb") as opened:
-                excluded = opened.read(1 << 20).decode("utf-8", "replace")
-        except OSError:
-            excluded = ""
         if state.get("head") == head and isinstance(state.get("exclude"), str):
             excluded = state["exclude"]  # as it was when the folder was last saved, or first seen after
+        else:
+            exclude = os.path.join(whole, _text(git("rev-parse", "--git-path", "info/exclude")).strip())
+            try:
+                with open(exclude, "rb") as opened:
+                    excluded = opened.read(1 << 20).decode("utf-8", "replace")
+            except OSError:
+                excluded = ""
         state["exclude"] = excluded
-        trusted = _global_rules(git)
+        trusted = shared.global_rules(git)
         made_of = hashlib.sha256("\0".join((baseline, excluded, trusted)).encode("utf-8", "replace")).hexdigest()
         if state.get("rules") != made_of or not os.path.exists(os.path.join(place, "rules")):
             _write(place, "rules", "\n".join([trusted, excluded, *_saved_rules(git, baseline), ""]))
@@ -1049,11 +1077,23 @@ def _keep_once(whole: str, place: str, index: str, now: datetime | None) -> _Fou
         add(_names(git("ls-files", "-z", "-o", by_saved_rules, "--", ".", *_secret_patterns("exclude,"),
                        index=index, patterns=True)))
     found.secrets = len(secrets)
-    found.kept, tree = _commit(git, index, last, now, known)
-    if state.get("tree") != tree or not isinstance(state.get("gitlinks"), list):
+    # Nothing given to git and the index file just as the last save of this place left it: its tree is that one.
+    same_index = not touched[0] and _index_mark(index) is not None and state.get("index") == _index_mark(index)
+    found.kept, tree = _commit(git, index, last, now, known, same_index=same_index)
+    state["index"] = _index_mark(index)
+    made += found.kept != last
+    # Nested histories the index holds change only when it is made again, HEAD moves, or a nested one is given to it.
+    if relinked[0] or not isinstance(state.get("gitlinks"), list):
         state["gitlinks"] = [entry.partition("\t")[2] for entry in _text(git("ls-files", "-s", "-z", index=index))
                              .split("\0") if entry.startswith("160000 ")]
-        state["tree"] = tree
+    state["tree"] = tree
+    # How long the chain is, counted on from the last save of this place while nobody else moved it.
+    counted = state.get("count") if state.get("kept") == started and isinstance(state.get("count"), int) else None
+    if made and counted is None:
+        counted = int(_text(git("rev-list", "--count", "--first-parent", UNSAVED)).strip() or 0)
+    elif made:
+        counted += made
+    state["count"] = counted
     state["kept"] = found.kept
     common: list[str] = []
     kinds = {name: _nested_kind(whole, name, git, common) for name in dict.fromkeys(state["gitlinks"] + found.nested)}
@@ -1061,7 +1101,7 @@ def _keep_once(whole: str, place: str, index: str, now: datetime | None) -> _Fou
     found.unread += [f"{name}/" for name, kind in kinds.items() if kind == "elsewhere"]  # its history is not here
     state["head"] = head
     _write(place, "state.json", json.dumps(state))
-    if found.kept != started:  # the chain grew; an unchanged step costs no count of it
+    if made and counted > _THIN_AT:  # the chain grew past the mark; an unchanged step costs nothing here
         try:
             _thin(git, now or datetime.now(UTC))
         except ValueError:
@@ -1069,11 +1109,23 @@ def _keep_once(whole: str, place: str, index: str, now: datetime | None) -> _Fou
     return found
 
 
+def _index_mark(index: str) -> list[int] | None:
+    """The private index file's time and size, to tell whether anything wrote it since."""
+    try:
+        facts = os.stat(index)
+    except OSError:
+        return None
+    return [facts.st_mtime_ns, facts.st_size]
+
+
 def _commit(git, index: str, last: str | None, now: datetime | None,
-            known: tuple[object, object] = (None, None)) -> tuple[str, str]:
+            known: tuple[object, object] = (None, None), *, same_index: bool = False) -> tuple[str, str]:
     """A hidden save of what the private index holds now, after `last`; `last` itself when nothing changed. With
     its tree. `known`: a hidden save and its tree, as the last save of this place wrote them down, so the tree of
-    `last` is not asked of git again when it is that one (on Windows each call costs about 50 ms, brief 129)."""
+    `last` is not asked of git again when it is that one (on Windows each call costs about 50 ms, brief 129).
+    `same_index`: the index is the one that tree was written from, so it is not written again."""
+    if same_index and last and known[0] == last and isinstance(known[1], str):
+        return last, known[1]
     tree = _text(git("write-tree", index=index)).strip()
     if last:
         last_tree = known[1] if known[0] == last and isinstance(known[1], str) else \
