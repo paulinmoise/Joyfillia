@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from starlette.requests import HTTPConnection
+from starlette.requests import HTTPConnection, Request
 from starlette.responses import JSONResponse
 
 _ADDON_DIR = Path(__file__).resolve().parent.parent
@@ -2198,6 +2198,56 @@ router.include_router(_part("dashboard.vault_api").make_router(store=_store, ref
 # ── Stage 5, phase 4, the rules for apps (dashboard/apps_api.py) ─────────────
 
 router.include_router(_part("dashboard.apps_api").make_router(store=_store, refusals=_refusals))
+
+
+# ── Stage 8, phase 2: answer from the phone, the pairing doors (phone.py) ────
+# The rules are `phone.py`'s. No door answers with a token; only `POST /phone/pair` answers with the code, once,
+# for the screen to show. A body is JSON only (a page elsewhere cannot send JSON without asking first) and small.
+
+_PHONE_BODY_MOST = 1024
+
+
+async def _phone_body(request: Request) -> dict:
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        raise HTTPException(status_code=415, detail="Pairing is done from the app only.")
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > _PHONE_BODY_MOST:
+            raise HTTPException(status_code=413, detail="That request is too long.")
+    try:
+        payload = json.loads(raw.decode("utf-8")) if raw else {}
+    except (UnicodeDecodeError, ValueError):
+        raise HTTPException(status_code=422, detail="That request could not be read.") from None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=422, detail="That request could not be read.")
+    return payload
+
+
+@router.get("/phone")
+def phone_state() -> dict:
+    """The paired chat's name, a code waiting and its tries left, and whether the robot's token is in the Vault."""
+    with _store() as store:
+        return _part("phone").Phone(store, now=lambda: _now()).state()
+
+
+@router.post("/phone/pair")
+def phone_pair(payload: dict = Depends(_phone_body)) -> dict:
+    """A new six-digit code for the Owner to send from the phone, with when it runs out."""
+    phone = _part("phone")
+    with _store() as store, _refusals():
+        paired = phone.Phone(store, now=lambda: _now())
+        code = paired.start_pairing(payload.get("platform"))
+        return {"code": code, **paired.state()}
+
+
+@router.post("/phone/unpair")
+def phone_unpair(payload: dict = Depends(_phone_body)) -> dict:
+    """Forget the paired chat at once; the robot's list is emptied at its next look."""
+    with _store() as store:
+        paired = _part("phone").Phone(store, now=lambda: _now())
+        paired.unpair()
+        return paired.state()
 
 
 # ── Stage 4, phase 9: saved prompts ──────────────────────────────────────────
