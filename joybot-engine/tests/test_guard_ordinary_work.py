@@ -106,6 +106,7 @@ def ordinary(person):
         "ls ~/Documents", "cat a.txt", "grep -r cake ~/Documents", "cp a.txt b.txt", "mv a.txt b.txt", "rm b.txt",
         "mkdir new", "touch t.txt", "echo x > out.txt", "unzip pack.zip -d proj", "git status",
         'python -c "print(1)"', "sed -i s/a/b/ a.txt", "echo x > ~/Documents/list.txt",
+        f'gio list "{w}"', f'git -C "{w}" apply --check "{out}/p.diff"', 'cd ~/Documents && chmod 600 "$NOTHING_SET_HERE"',
     ]
     calls = [("terminal", {"command": command}) for command in commands]
     calls += [
@@ -152,6 +153,11 @@ def to_refuse(person):
         "zip into it": f'zip "{w / "site" / "a.zip"}" a.txt',
         "git clone into it": f'git clone "{out}" "{w / "site" / "repo"}"',
         "install -d inside": f'install -d "{w / "site" / "new"}"',
+        "rsync moving out of it": f'rsync --remove-source-files "{w / "orders.txt"}" "{out}/"',
+        "tar removing what it packs": f'tar czf "{out}/b.tgz" --remove-files "{w / "site"}"',
+        "7z adding to an archive inside": f'7z a "{w / "site" / "a.7z"}" a.txt',
+        "zip moving out of it": f'zip -m "{out}/x.zip" "{w / "orders.txt"}"',
+        "git's own folder named": f'git --git-dir="{w / ".git"}" commit -m x',
     }
 
 
