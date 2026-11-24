@@ -67,7 +67,18 @@ The Vault's storage, its screen, keys moved into it. Sending anything anywhere. 
 
 ## Report
 
-(The worker writes this.)
+- **Built:** `Vault.match(text, *, caller) -> list[Hit]` in `vault.py`; `Hit(name, start, length)` is the entry's name and a place in the caller's own text, unpacking as `(start, end)`. It returns `[]` only after every entry was read and searched (an empty Vault included). Otherwise it raises `CannotMatch` with a sentence that holds at most a name: list or value unreadable (off Windows, any entry), not text, too long, too slow, unknown caller, too often. `cloud_pack.make` asks it as `cloud_pack` and now makes a package; its tests plant real entries in a store, with `_crypt` replaced.
+- **Forms searched:** as written; UTF-8 and UTF-16 LE/BE bytes; base64 and URL-safe at offsets 0/1/2, followed by more or at the end, with or without `=`; hex in either case; percent (either case, `+`); JSON (ASCII or not, `\/`); reversed. Whitespace of any length, anywhere, is taken out of text and value. **Not searched** (in `vault.py` and known issues): a form of a form, other letter case, `\n` as two signs, HTML, quoted-printable, whitespace inside UTF-16, a short value split by whitespace or in an encoded form under 8 signs.
+- **Part:** 16 letters (32 in hex and UTF-16, 17 in base64). That is half the shortest common key (32 hex), and no ordinary prose hit (tested). A value under 16 letters is found whole: standing alone as written, anywhere when encoded in 8+ signs.
+- **Bounds:** `MOST_TEXT` 64 Mi letters; `MOST_SECONDS` 20 by `_clock`, which the tests hold; per caller per data folder per minute, 20,000 asks and 60 asks that find something. 25 MB of prose takes about 1.4 s; the worst repetitive case about 8 s.
+- **Who may call:** `CALLERS = {"cloud_pack"}`. An AST test reads every module: only `cloud_pack` names the call, no module imports `cloud_pack`, nothing calls `make`, and no yaml/json/js names it. The oracle that is left (a caller that shows which file held a hit) is in known issues.
+- **secretscan:** it takes the call as it is (`VaultMatch`; tested through `check_text`). Handing it in at publish, the report, live titles and the phone makes each door an asker: named for its own brief.
+- **Commands run:** `pytest test_vault_match.py test_cloud_pack.py`: 213 passed, 3 skipped (with the Windows test). 18 mutations, each rule removed once: each failed 1 to 61 tests. Ruff (both commands): "All checks passed!". Engine diff: empty. Whole suite, mine against `origin/main`: 92 failed / 39 errors against 93 / 39. Same ids, except 2 `test_history_copies` tests that fail in the full run and pass alone (twice), and 3 that fail only on main: git flakes, not mine. `test_vault.py`'s 87 failures are the same before and after.
+- **Files changed:** `vault.py`, `cloud_pack.py`, `tests/test_vault_match.py` (new), `tests/test_cloud_pack.py`, `VERSION` 122, `docs/process/known-issues.md`.
+- **Branch and commit:** `room/187-the-vault-match-call-44aa`; code `8ec4d23244` (on top of base 177, `origin/main` merged).
+- **Not done (Windows to run):** `test_on_windows_match_reads_through_windows_own_protection`. Off Windows the reader is a stand-in, so only Windows shows that `CryptUnprotectData` is read once per entry per Vault and that a locked profile raises.
+- **Surprising:** the fresh clone had no commit hook. My merge commit and the Approach commit went in before I installed lefthook 2.2.1 and `just` (outside the repository) and put the venv's ruff on PATH. Every later commit ran the hook.
+- **Two questions:** it solves today's problem: both modules can ask without holding a value, and `make` works. It makes the next change easier: one owner for the search, and a new caller is one name in `CALLERS` plus a review. Debt: the limits live in memory (a restart clears them), owner `vault.py`, revisit with the phone.
 
 ## Verification
 
