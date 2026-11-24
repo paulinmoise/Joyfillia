@@ -43,7 +43,8 @@ CURRENT = "current.json"
 PLUGINS = "plugins"
 """The installed plugins' folder, in the add-on's folder of the data folder."""
 DRAFTS = ".drafts"
-"""Where a draft box's files are (phase 6). Never an id: an id cannot start with a dot."""
+"""Where a draft box's files are (phase 6), per Workspace: `.drafts/<workspace>/<id>/`. Never an id: an id cannot
+start with a dot."""
 STAGED = ".staging"
 """Copies looked at on the install sheet and not yet installed. Never an id either."""
 STAGED_FOR_S = 3600
@@ -1080,12 +1081,19 @@ class Shelf:
 
     # ── stage 6, phase 6: drafts and the installs Agents asked for (brief 136) ──
 
-    def write_draft(self, folder: Path, plugin_id: str) -> Checked:
-        """The folder copied to `.drafts/<id>/`, checked there (the copy counts, never the source), with its
-        `files.json`: what a draft box serves. The draft before it goes; nothing is left half made."""
-        drafts = self._plugins / DRAFTS
+    def write_draft(self, folder: Path, plugin_id: str, workspace_id: Any) -> Checked:
+        """The folder copied to `.drafts/<workspace>/<id>/`, checked there (the copy counts, never the source), with
+        its `files.json`: what that Workspace's draft box serves, and no other Workspace's. The Workspace's number is
+        checked as the door checks it. The draft before it goes; nothing is left half made."""
+        from .plugin_door import _workspace_id
+
+        plugin_id = checked_id(plugin_id)
+        workspace = _workspace_id(workspace_id)
+        if isinstance(workspace_id, str) and str(workspace) != workspace_id:
+            raise Refused("The Workspace the plugin was opened for is not a Workspace's number.")
+        drafts = self._plugins / DRAFTS / str(workspace)
         drafts.mkdir(parents=True, exist_ok=True)
-        if _is_link(drafts) or _is_link(self._plugins):
+        if _is_link(drafts) or _is_link(drafts.parent) or _is_link(self._plugins):
             raise Refused("The shelf's drafts folder is a link; it is not used.")
         fresh = drafts / f".{uuid.uuid4().hex}"  # a dot: never an id, never served
         fresh.mkdir()
@@ -1166,8 +1174,8 @@ class Shelf:
 # - `ask_install(store, home, args, agent=…, unwatched=…)` -> `InstallAsk`, and `install_card`: what the guard calls
 #   for `plugin_install`; `Shelf.mark_asked(token, request)` and `Shelf.asked()`, the staged installs Agents asked for,
 #   which `GET /plugins/asked` gives the screen to open the install sheet from;
-# - `Shelf.write_draft(folder, plugin_id)`: the folder copied to `.drafts/<id>/` with its `files.json`, as the box
-#   serves a draft.
+# - `Shelf.write_draft(folder, plugin_id, workspace_id)`: the folder copied to `.drafts/<workspace>/<id>/` with its
+#   `files.json`, as the box serves a draft to that Workspace's draft box only.
 
 STARTS = Path(__file__).resolve().parent / "plugin_starts"
 """The four starting points, one folder per kind, each a plugin of the contract as it is."""
@@ -1389,7 +1397,7 @@ def check(
     try:
         if door.paused():
             raise Refused(plugin_door.PAUSED)
-        checked = Shelf(store, home).write_draft(folder, plugin_id)
+        checked = Shelf(store, home).write_draft(folder, plugin_id, workspace.id)
         manifest = checked.manifest
         door.drop_draft(plugin_id, workspace.id)  # what a crash left of an earlier draft box (brief 112's note)
         stamp = plugin_door.Stamp(plugin_id, workspace.id, True)

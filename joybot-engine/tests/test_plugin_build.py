@@ -201,7 +201,7 @@ def test_a_check_runs_each_action_once_in_a_draft_box_and_says_it_passed(store, 
     assert sorted(call["action"] for call in box.taken) == ["add_item", "list_items"]
     assert '"passed":true' in said
     assert said.startswith(door_part.FRAME_SAYS.format(id="cake-orders"))
-    files = json.loads((home / "plugins" / ".drafts" / "cake-orders" / "files.json").read_text())
+    files = json.loads((home / "plugins" / ".drafts" / str(company["bakery"]) / "cake-orders" / "files.json").read_text())
     assert {entry["path"] for entry in files["files"]} == {"plugin.json", "index.html", "app.js", "style.css"}
 
 
@@ -283,7 +283,7 @@ def test_a_refusal_naming_a_file_the_plugin_wrote_comes_back_inside_the_frame(st
     said = check(store, home, path="plugins/cake-orders", examples={})
 
     assert '"passed":false' in said and said.rstrip().endswith(door_part.FRAME_CLOSE)
-    assert not (home / "plugins" / ".drafts" / "cake-orders").exists()
+    assert not (home / "plugins" / ".drafts" / str(company["bakery"]) / "cake-orders").exists()
 
 
 def test_an_action_with_no_example_fails_the_check_and_one_that_does_not_answer_is_said(store, home, company):
@@ -446,3 +446,70 @@ def test_a_staged_copy_changed_after_the_agent_asked_is_not_offered(store, home,
     (home / "plugins" / ".staging" / asked["staged"] / "files" / "index.html").write_text("<p>swapped</p>")
 
     assert shelf_part.Shelf(store, home).asked() == []
+
+
+# ── a draft per Workspace, and its own limit (the orchestrator, brief 136) ───
+
+
+@pytest.fixture
+def two_workspaces(store, home, company, tmp_path):
+    """frank a Member of the Bakery and the Mill: the same id checked in each."""
+    store.set_members(company["mill"], ["frank"])
+    return company
+
+
+def page_of(home: Path, workspace: int) -> str:
+    return (home / "plugins" / ".drafts" / str(workspace) / "cake-orders" / "index.html").read_text()
+
+
+def test_two_workspaces_checking_the_same_id_keep_a_draft_each(store, home, two_workspaces, bakery_folder, tmp_path):
+    start(store, home, id="cake-orders", kind="simple")
+    start(store, home, id="cake-orders", kind="simple", workspace="Mill")
+    (bakery_folder / "plugins" / "cake-orders" / "index.html").write_text("<p>Bakery</p>")
+    (tmp_path / "mill" / "plugins" / "cake-orders" / "index.html").write_text("<p>Mill</p>")
+
+    check(store, home, path="plugins/cake-orders", examples={})
+    check(store, home, path="plugins/cake-orders", examples={}, workspace="Mill")
+
+    assert page_of(home, two_workspaces["bakery"]) == "<p>Bakery</p>"
+    assert page_of(home, two_workspaces["mill"]) == "<p>Mill</p>"
+    assert not (home / "plugins" / ".drafts" / "cake-orders").exists()
+
+
+def test_a_workspace_s_draft_box_reads_none_of_another_workspace_s_draft(store, home, two_workspaces):
+    door = door_part.Door(store, home)
+    bakery = door_part.Stamp("cake-orders", two_workspaces["bakery"], True)
+    mill = door_part.Stamp("cake-orders", two_workspaces["mill"], True)
+    door.set(bakery, "items", ["Bakery's"])
+
+    assert door.get(mill, "items") is None and door.keys(mill) == []
+
+
+@pytest.mark.parametrize("workspace", [0, -1, "../1", "01", True, 10**16, None], ids=["zero", "minus", "dots", "lead0", "bool", "huge", "none"])
+def test_a_draft_s_workspace_that_is_not_one_is_refused(store, home, company, bakery_folder, workspace):
+    start(store, home, id="cake-orders", kind="simple")
+
+    with pytest.raises(shelf_part.Refused):
+        shelf_part.Shelf(store, home).write_draft(bakery_folder / "plugins" / "cake-orders", "cake-orders", workspace)
+
+    assert not any((home / "plugins" / ".drafts").glob("*/cake-orders"))
+
+
+def test_a_draft_s_checks_count_against_a_limit_of_their_own(store, home, company, bakery_folder):
+    start(store, home, id="cake-orders", kind="simple")
+    shelf_part.Shelf(store, home).install(bakery_folder / "plugins" / "cake-orders", came_from="workspace")
+    manifest = shelf_part.check_folder(bakery_folder / "plugins" / "cake-orders").manifest
+    door = door_part.Door(store, home)
+    draft = draft_stamp(company)
+    installed = door_part.Stamp("cake-orders", company["bakery"], False)
+
+    for _ in range(door_part.DRAFT_ACTIONS_PER_MINUTE):
+        door.put(draft, "list_items", {}, manifest=manifest)
+    with pytest.raises(shelf_part.Refused):
+        door.put(draft, "list_items", {}, manifest=manifest)
+
+    for _ in range(door_part.ACTIONS_PER_MINUTE):  # the installed plugin's 60 are all still there
+        door.put(installed, "list_items", {})
+    with pytest.raises(shelf_part.Refused):
+        door.put(installed, "list_items", {})
+    door.put(door_part.Stamp("cake-orders", company["mill"], True), "list_items", {}, manifest=manifest)  # another Workspace's draft too

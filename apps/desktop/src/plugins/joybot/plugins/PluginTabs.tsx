@@ -2,7 +2,7 @@
 // and the boxes opened out of sight for an Agent's waiting action. Which plugins are open is kept in `api.ts`;
 // each box is `Box.tsx`. A plugin's name and maker come only from the shelf's list and are drawn as text: never
 // from its page.
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { lazy, type ReactNode, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 
 import { goTo } from '../hermes'
@@ -29,6 +29,9 @@ import { usePlugins } from './usePlugins'
 const PLUGINS_PAGE = '/plugins'
 /** While plugins are not paused, the shelf's list is read again this often (in looks), to learn of a pause. */
 const LIST_AGAIN_EVERY = 30
+
+// "New plugin…" (phase 6) is loaded when it is first opened: it reads the Workspaces, which the bar does not need.
+const NewPluginHere = lazy(() => import('./NewPlugin').then(found => ({ default: found.NewPluginHere })))
 
 /** Which plugins are open, as a React value. */
 export function usePluginsOpen(): PluginsOpen {
@@ -128,6 +131,7 @@ export function PluginTabs({ workspace }: { workspace?: number }) {
 export function PluginsTool({ onShow, shown = null }: { onShow?: (tool: 'plugin') => void; shown?: null | string }) {
   const open = usePluginsOpen()
   const [menu, setMenu] = useState(false)
+  const [making, setMaking] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -199,7 +203,12 @@ export function PluginsTool({ onShow, shown = null }: { onShow?: (tool: 'plugin'
         {on && words.menu.button}
         {running.length > 0 && <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-signal ring-2 ring-white" data-joy-plugins-dot="" />}
       </button>
-      {menu && <PluginsMenu anchor={button.current} onClose={() => setMenu(false)} open={open} />}
+      {menu && <PluginsMenu anchor={button.current} onClose={() => setMenu(false)} onNew={() => setMaking(true)} open={open} />}
+      {making && (
+        <Suspense fallback={null}>
+          <NewPluginHere onClose={() => setMaking(false)} />
+        </Suspense>
+      )}
       {(running.length > 0 || drafts.length > 0) &&
         // Off screen, at a size a page can lay itself out in, muted, and hidden from reading and from the keyboard.
         createPortal(
@@ -217,7 +226,7 @@ export function PluginsTool({ onShow, shown = null }: { onShow?: (tool: 'plugin'
   )
 }
 
-function PluginsMenu({ anchor, onClose, open }: { anchor: HTMLElement | null; onClose: () => void; open: PluginsOpen }) {
+function PluginsMenu({ anchor, onClose, onNew, open }: { anchor: HTMLElement | null; onClose: () => void; onNew: () => void; open: PluginsOpen }) {
   const { shelf, unreachable } = usePlugins()
   const paused = open.paused === true
   const box = anchor?.getBoundingClientRect()
@@ -297,6 +306,17 @@ function PluginsMenu({ anchor, onClose, open }: { anchor: HTMLElement | null; on
           type="button"
         >
           {words.menu.all}
+        </button>
+        <button
+          className="rounded-row px-2.5 py-2 text-left text-body hover:bg-ink/6"
+          onClick={() => {
+            onClose()
+            onNew()
+          }}
+          role="menuitem"
+          type="button"
+        >
+          {builds.menuItem}
         </button>
       </div>
     </>,

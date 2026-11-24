@@ -145,8 +145,9 @@ function install(id: string, files: Record<string, string>, manifest: Record<str
   return dir
 }
 
-function draft(id: string, files: Record<string, string>) {
-  const dir = path.join(dataFolder, 'joybot', 'plugins', '.drafts', id)
+function draft(id: string, files: Record<string, string>, workspace: string) {
+  // Brief 136: a draft is kept per Workspace, at .drafts/<workspace>/<id>.
+  const dir = path.join(dataFolder, 'joybot', 'plugins', '.drafts', workspace, id)
   writeSite(dir, id, files, { reach: { network: ['api.example.com'] } })
 
   return dir
@@ -749,8 +750,31 @@ describe('the network wall', () => {
     expect(await redirect('/v2')).toBe(true)
   })
 
+  it("serves a draft only to a draft box of its own Workspace (brief 136)", () => {
+    draft('cakes', { 'index.html': '<p>one</p>' }, '1')
+    draft('cakes', { 'index.html': '<p>two</p>' }, '2')
+
+    expect(readBoxSite(dataFolder, { id: 'cakes', workspace: '1', draft: true })?.dir).toBe(
+      path.join(dataFolder, 'joybot', 'plugins', '.drafts', '1', 'cakes')
+    )
+    expect(readBoxSite(dataFolder, { id: 'cakes', workspace: '2', draft: true })?.dir).toBe(
+      path.join(dataFolder, 'joybot', 'plugins', '.drafts', '2', 'cakes')
+    )
+    expect(readBoxSite(dataFolder, { id: 'cakes', workspace: '3', draft: true })).toBeNull()
+    expect(readBoxSite(dataFolder, { id: 'cakes', workspace: '../1', draft: true })).toBeNull()
+    expect(readBoxSite(dataFolder, { id: 'cakes', workspace: '0', draft: true })).toBeNull()
+  })
+
+  it('opens no draft box for a Workspace that has no draft of that id (brief 136)', () => {
+    draft('cakes', { 'index.html': '<p>one</p>' }, '1')
+    start()
+
+    expect(attach({ partition: 'joyfillia-draft-cakes-2', src: 'joyfillia-plugin://cakes/' }).cancelled).toBe(true)
+    expect(attach({ partition: 'joyfillia-draft-cakes-1', src: 'joyfillia-plugin://cakes/' }).cancelled).toBe(false)
+  })
+
   it('gives a draft no reach, even when its manifest names a host', async () => {
-    draft('weather', { 'index.html': '<p>hi</p>' })
+    draft('weather', { 'index.html': '<p>hi</p>' }, '1')
     start()
     expect(attach({ partition: 'joyfillia-draft-weather-1', src: 'joyfillia-plugin://weather/' }).cancelled).toBe(false)
     const ses = sessionOf('joyfillia-draft-weather-1')
@@ -901,7 +925,7 @@ describe('the door', () => {
 
   beforeEach(() => {
     install('notepad', { 'index.html': '<p>hi</p>' })
-    draft('notepad', { 'index.html': '<p>draft</p>' })
+    draft('notepad', { 'index.html': '<p>draft</p>' }, '4')
     start()
     attachPlugin('notepad', '4')
     ses = sessionOf('joyfillia-plugin-notepad-4')
@@ -1046,7 +1070,7 @@ describe('the door and the kit (phase 3)', () => {
   function setUp() {
     install('notepad', { 'index.html': '<p>hi</p>' })
     install('board', { 'index.html': '<p>board</p>' })
-    draft('notepad', { 'index.html': '<p>draft</p>' })
+    draft('notepad', { 'index.html': '<p>draft</p>' }, '4')
     start()
     attachPlugin('notepad', '4')
     attachPlugin('board', '4')

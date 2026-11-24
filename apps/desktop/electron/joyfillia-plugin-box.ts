@@ -276,7 +276,12 @@ export function readBoxSite(dataFolder: string, identity: BoxIdentity): BoxSite 
   let dir: string
 
   if (identity.draft) {
-    dir = path.join(plugins, '.drafts', identity.id)
+    // A draft is kept per Workspace (brief 136): one Workspace's draft box never serves another's files.
+    if (!/^[1-9][0-9]{0,15}$/.test(identity.workspace)) {
+      return null
+    }
+
+    dir = path.join(plugins, '.drafts', identity.workspace, identity.id)
   } else {
     const current = readJson(path.join(plugins, identity.id, 'current.json')) as { version?: unknown } | null
     const version = current?.version
