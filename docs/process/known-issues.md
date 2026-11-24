@@ -497,3 +497,11 @@ What costs time when building, each with how to spot it early. This page is the 
 ## The 17 slow tests of the hidden save have not been run since they were set apart (24 November, brief 129)
 
 - They run only with `JOYFILLIA_SLOW_TESTS=1`, alone, on a quiet computer; the numbers go in "what is built". Not run: builders and suites have been running all evening. Owner: the orchestrator, before stage 5 is called done.
+
+## A key check test of a PDF failed once in a whole run (24 November, wave 14)
+
+- `test_secretscan.py`, `test_a_pdf_dictionary_with_a_key_written_twice_is_searched_under_each_reading[hex-first]`: one extra finding, `pdf-words`, beside the key. Alone and in its whole file, twice, it passes. The test makes a new key each run, so some keys' hex may read as words: not looked into. Owner: `secretscan.py`'s tests. If it comes back, the key it made is the clue: make the test print the seed, not the key.
+
+## Words on the Loops page that are not on the drawing JF-21 (24 November, brief 185)
+
+- failed, stopped, over its Budget, "<Loop> · N more", No Loops yet., Reading the Loops…, the two lines for an engine that does not answer, That didn't work. Try again., What should be done each time, Agent, Making…, the labels of the two week buttons, a week's heading across two months. For the Owner. Not built because the drawing has no place for them: Run now, Remove, a Session to tell, "Apps work on a key only" (a Loop cannot choose the plan).
