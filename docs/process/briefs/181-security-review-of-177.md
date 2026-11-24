@@ -65,3 +65,17 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 ## Verification
 
 (The orchestrator writes this.)
+
+## Report, round 2
+
+**Verdict: PASS WITH SHOULD-FIX.** Both blocks are closed; I found nothing new that opens a hole. Reviewed `e5191f7923`: 102 passed, 2 skipped; I walked made packages and ran scratch attacks (removed after).
+1. **Block 1 closed.** A Workspace nested 1 or 2 levels down, one reached through a link inside the folder, and the parent's files (when this Workspace sits inside another) are not in the package; the nested ones are named "The folder of another Workspace". Judged by real path (`cloud_pack.py:830-837`).
+2. **Block 2 closed.** A package holds only `agent/SOUL.md`, `agent/config.yaml` and `profile.yaml` with the 9 listed keys, `memories.json`, `token`, `manifest.json` (no Workspace name now). Every other key, `args`, `url`, `command`, `env`, `user.*`, `terminal.*`, stays and is named. Secrets under an allowed name: a key-shaped one, a Vault value and an own-`.env` value are caught.
+3. **Should fix: unshaped text under an allowed name goes.** Under `model`, `provider`, a toolset, `reasoning_effort`: a 40-hex string, a 99-letter string, `hunter2-xyzcorp-abcd`; in `role`: `token=abcd1234efgh5678`, `…?key=…` (no `://`), "password is …". Only a value in the Vault, the `.env` or taken out is found. Fix: `_WORD` at most 40 letters, digits and `.-:` with no run of 24 same-class signs; `line` refuses `=`, `?` and a secret name's word.
+4. **Should fix: only the Agent's own home's keys are searched** (`:843`). For `ada` the Owner's `data/.env` and `profiles/bo/.env` are not: a value of either in a Workspace note travels, and as `token` it is accepted. Reproduced. Fix: loop `homes.values()`. Also a value with no digit and under 20 letters (`_secretish`) is never searched.
+5. **Should fix: `store` and `data_folder` are not tied** (`:793`, `:813`). `Vault(store)` opens the store's own Vault; a store of another data folder gives an empty one, which returns `[]` and makes a package (reproduced with a stand-in call). Fix: refuse unless `store.folder` is `data_folder/joybot`.
+6. **Vault: not openable by an argument or a subclass** (`make` has no Vault argument, uses `vault_part.Vault` itself, `getattr(..., "match")` at the call). Only in-process code that sets `Vault.match` (a plugin) opens it, and that code could do worse. Until `vault.py` has `match`, `make` refuses on every path: M6 below.
+7. **Deadlines:** held; `tick` runs per reading, per file, per setting. A taken-values set of thousands of pieces times a 25 MB file is slow (refuses at the deadline, nothing left): a note.
+8. **Notes.** The Owner's own full name in `SOUL.md` or a role is not known to `_personal` (only OS user, computer, home, email). Memory `page` is not tested (mutation S3 survives). Package-place rule (S2) survives: the outer refusal is its second wall.
+9. **Mutations, mine (16, 14 caught):** other-Workspace rule, own key files, personal in listed value, kind rule, taken values, no-match refusal, any key a word, net deadline, net personal check, token check, SOUL personal, other Workspaces whole, copies place, Workspace-inside-data-folder: each fails 1 to 5 tests. Survived: package place, memory page. Removed tests are replaced by allow-list ones; none skipped.
+10. **Windows to run:** the two junction tests; a nested Workspace through a junction and with a short name; case and trailing dot of a Workspace folder in the store (`_same`); `platform.node()` and `USERNAME` as personal words.
