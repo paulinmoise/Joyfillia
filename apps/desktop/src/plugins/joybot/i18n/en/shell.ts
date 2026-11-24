@@ -56,6 +56,11 @@ export const shell = {
       note: (agent: string) => `What ${agent} is building, live`,
       none: 'Nothing to preview yet. A page shows here when an Agent makes one.',
       pages: 'Pages to preview',
+      // Stage 6, phase 10: the preview board.
+      views: 'How to show the pages',
+      view: { one: 'One page', board: 'Board' },
+      board: 'Every open page, side by side',
+      alone: (page: string) => `Show ${page} as one page`,
       picture: 'Send a picture',
       sent: 'The picture is in the message box.',
       failed: 'The picture could not be taken.'
