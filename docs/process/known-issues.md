@@ -506,3 +506,7 @@ What costs time when building, each with how to spot it early. This page is the 
 ## Words on the Loops page that are not on the drawing JF-21 (24 November, brief 185)
 
 - failed, stopped, over its Budget, "<Loop> · N more", No Loops yet., Reading the Loops…, the two lines for an engine that does not answer, That didn't work. Try again., What should be done each time, Agent, Making…, the labels of the two week buttons, a week's heading across two months. For the Owner. Not built because the drawing has no place for them: Run now, Remove, a Session to tell, "Apps work on a key only" (a Loop cannot choose the plan).
+
+## On the night the clocks change, a Loop's sentence and its runs differ (25 November, brief 185)
+
+- When the clocks go back the engine runs a minute step (`*/N`) once in the hour that happens twice: one gap of 60+N minutes. An hour step is an hour short or long across either change night. The row still says "Every N minutes"; the week's cards come from the engine's times and show the true runs. The engine's own behaviour; the ruling is in the ledger (25 November 2026). The tests leave that night out by name (`CLOCK_CHANGE_NIGHTS` in `test_loop_week.py`). Revisit if the engine changes how it reads a schedule.
