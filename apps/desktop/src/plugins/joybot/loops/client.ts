@@ -1,7 +1,9 @@
 // The Loops in JoyBot's web API (joybot-engine/addon/joybot/dashboard/loops_api.py): every scheduled job
-// of every Agent, with Joyfillia's row (its Budget per run, where its result goes). What a Loop may hold,
-// and every refusal, is the add-on's (`loops.py`); the screen sends what the Owner chose and shows the
-// door's own words when it refuses. Each change goes through a door: pause, go on, run now, remove, make.
+// of every Agent, with Joyfillia's row, and the runs of a week. What a Loop may hold, every refusal, how a run
+// ended, the planned runs, the schedule in words and the Budget per run that applies are the add-on's
+// (`loops.py`); the screen sends what the Owner chose, shows what the doors answer, and shows a door's own
+// words when it refuses. Each change goes through a door: pause, go on, make (run now and remove wait for a
+// drawing the Owner approves).
 import { host, useQuery, useValue } from '@hermes/plugin-sdk'
 import { useEffect, useRef, useState } from 'react'
 
@@ -15,18 +17,22 @@ export interface Loop {
   jobId: string
   name: string
   prompt: string
-  /** The engine's own words for when it runs. */
+  /** The engine's stored form of when it runs. */
   schedule: string
+  /** The add-on's sentence for it: "Every weekday at 09:00". */
+  scheduleWords: string
   /** The engine's effort word ('low', 'high', …), '' when the job sets none. */
   effort: string
   paused: boolean
   /** UTC times as the engine gives them, or null. */
   nextRunAt: null | string
   lastRunAt: null | string
-  /** How the last run ended, in the engine's word ('ok', 'error', 'cancelled'), or null. */
+  /** How the last run ended, in the engine's word, or null. */
   lastStatus: null | string
-  /** Its own Budget per run; null when it runs at the default (no Budget set, or no Loop row at all). */
-  budget: null | number
+  /** The Budget per run that applies, as the door gives it. */
+  budgetPerRun: number
+  /** Whether its Agent may use a connected app (`apps.py`). */
+  usesApps: boolean
   /** Where its result goes: quietly, in For your info, or a Session. */
   result: 'quiet' | 'session'
   /** A job made on the engine's own page that holds more than a Loop may (`loops.job_problem`). */
@@ -38,6 +44,7 @@ interface WireLoop {
   name: null | string
   prompt: null | string
   schedule_display: null | string
+  schedule_words: null | string
   reasoning_effort: null | string
   enabled: boolean | null
   state: null | string
@@ -47,11 +54,9 @@ interface WireLoop {
   agent: string
   loop: null | { budget: null | number; result: string; session_id: string }
   holds_more: boolean
+  budget_per_run: number
+  uses_apps: boolean
 }
-
-/** The add-on's default Budget per run (`budget.DEFAULT_LOOP`). The door gives `budget: null` for a Loop that
- *  runs at it; this mirrors the one number, so the row can say "up to $0.50 a run". */
-export const DEFAULT_BUDGET = 0.5
 
 const str = (value: unknown): string => (typeof value === 'string' ? value : '')
 
@@ -64,20 +69,19 @@ export function toLoop(wire: WireLoop): Loop {
     name: str(wire.name).trim() || prompt,
     prompt,
     schedule: str(wire.schedule_display),
+    scheduleWords: str(wire.schedule_words),
     effort: str(wire.reasoning_effort),
     // Paused is either word of the engine's: a Loop never reads as running when one of them says it stopped.
     paused: wire.enabled === false || wire.state === 'paused',
     nextRunAt: wire.next_run_at || null,
     lastRunAt: wire.last_run_at || null,
     lastStatus: wire.last_status || null,
-    budget: typeof wire.loop?.budget === 'number' ? wire.loop.budget : null,
+    budgetPerRun: wire.budget_per_run,
+    // Unknown counts as yes, as the add-on counts apps it cannot read.
+    usesApps: wire.uses_apps !== false,
     result: wire.loop?.result === 'session' ? 'session' : 'quiet',
     holdsMore: wire.holds_more === true
   }
-}
-
-export function budgetOf(loop: Loop): number {
-  return loop.budget ?? DEFAULT_BUDGET
 }
 
 /** "Thinks quickly" for the lowest efforts, "Thinks carefully" for the rest, nothing when the job sets none. */
@@ -91,16 +95,32 @@ export function effortOf(effort: null | string): 'carefully' | 'quickly' | null 
 
 // ── the week ─────────────────────────────────────────────────────────────────
 
-export type RunState = 'done' | 'failed' | 'next' | 'stopped'
+/** How a run on the calendar ended, or that it is the next or a later planned one (`loops.past_state`, `week_cards`). */
+export type CardState = 'done' | 'failed' | 'next' | 'nothing_new' | 'over_budget' | 'planned' | 'stopped'
 
-/** One card in the week: a Loop's last run, or its next. */
-export interface WeekRun {
-  loop: Loop
+const STATES: readonly CardState[] = ['done', 'failed', 'next', 'nothing_new', 'over_budget', 'planned', 'stopped']
+
+export interface Card {
   at: Date
-  state: RunState
+  state: CardState
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000
+/** One Loop's week: at most three cards a day (`loops.MOST_PER_DAY`), how many more each day has, and whether the
+ *  doors could not give the whole week (a cap reached, or a record that could not be read). */
+export interface LoopWeek {
+  days: Card[][]
+  more: number[]
+  cut: boolean
+}
+
+/** Every Loop's week, by `weekKey`. */
+export type Week = Record<string, LoopWeek>
+
+interface WireWeek {
+  loops: { agent: string; id: string; days: { at: string; state: string }[][]; more: number[]; cut: boolean }[]
+}
+
+export const weekKey = (loop: Pick<Loop, 'agentId' | 'jobId'>) => `${loop.agentId}/${loop.jobId}`
 
 /** Monday at local midnight, of the week `now` is in. */
 export function weekStart(now: Date): Date {
@@ -111,66 +131,37 @@ export function weekStart(now: Date): Date {
   return start
 }
 
-function timeOf(at: null | string): Date | null {
-  const date = at ? new Date(at) : null
-
-  return date && Number.isFinite(date.getTime()) ? date : null
+/** The week as the doors take it: the start of each of its seven local days and the end of the last, in UTC. */
+export function weekDays(start: Date): string[] {
+  return Array.from({ length: 8 }, (_, day) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + day).toISOString())
 }
 
-function ended(status: null | string): RunState {
-  if (status === 'ok') {
-    return 'done'
-  }
+export function toWeek(wire: WireWeek): Week {
+  const week: Week = {}
 
-  // Anything the screen does not know is never shown as done.
-  return status === 'cancelled' ? 'stopped' : 'failed'
-}
+  for (const one of wire.loops) {
+    week[`${one.agent}/${one.id}`] = {
+      days: one.days.map(cards =>
+        cards.flatMap(card => {
+          const at = new Date(card.at)
 
-/** The day of the week (0 = Monday) `at` falls on, or -1 outside the week. Days are counted by the calendar,
- *  so a week with a clock change still has seven. */
-function dayIn(start: Date, at: Date): number {
-  for (let day = 0; day < 7; day++) {
-    const from = new Date(start.getFullYear(), start.getMonth(), start.getDate() + day)
-    const to = new Date(start.getFullYear(), start.getMonth(), start.getDate() + day + 1)
-
-    if (at >= from && at < to) {
-      return day
+          // A card the screen cannot read is left out, never shown as something it is not.
+          return Number.isFinite(at.getTime()) && STATES.includes(card.state as CardState) ? [{ at, state: card.state as CardState }] : []
+        })
+      ),
+      more: one.more,
+      cut: one.cut === true
     }
   }
 
-  return -1
+  return week
 }
 
-/** Seven days, Monday first, each with the runs the doors give that fall on it, by time. The doors give each
- *  Loop's last run and its next; a paused Loop has no next. */
-export function runsOfWeek(loops: readonly Loop[], start: Date): WeekRun[][] {
-  const days: WeekRun[][] = Array.from({ length: 7 }, () => [])
+/** How many Loops have a card today, each counted once. */
+export function runsToday(week: Week, now: Date): number {
+  const today = (now.getDay() + 6) % 7
 
-  for (const loop of loops) {
-    const last = timeOf(loop.lastRunAt)
-    const next = loop.paused ? null : timeOf(loop.nextRunAt)
-
-    for (const run of [last && { loop, at: last, state: ended(loop.lastStatus) }, next && { loop, at: next, state: 'next' as const }]) {
-      const day = run ? dayIn(start, run.at) : -1
-
-      if (run && day >= 0) {
-        days[day].push(run)
-      }
-    }
-  }
-
-  for (const day of days) {
-    day.sort((a, b) => a.at.getTime() - b.at.getTime())
-  }
-
-  return days
-}
-
-/** How many Loops run today, each counted once: those with a run on today's card. */
-export function runsToday(loops: readonly Loop[], now: Date): number {
-  const today = (now.getTime() - weekStart(now).getTime()) / DAY_MS
-
-  return loops.filter(loop => runsOfWeek([loop], weekStart(now))[Math.floor(today)]?.length).length
+  return Object.values(week).filter(one => (one.days[today]?.length ?? 0) > 0).length
 }
 
 // ── the doors ────────────────────────────────────────────────────────────────
@@ -188,8 +179,20 @@ const at = (loop: Loop, act = '') =>
   `/loops/${encodeURIComponent(loop.agentId)}/${encodeURIComponent(loop.jobId)}${act ? `/${act}` : ''}`
 
 export const loopsApi = {
-  async list(): Promise<Loop[]> {
-    return (await call<{ loops: WireLoop[] }>('/loops')).loops.map(toLoop)
+  /** Every Loop, and the Budget per run a new one starts at. */
+  async list(): Promise<{ loops: Loop[]; defaultBudget: number }> {
+    const wire = await call<{ loops: WireLoop[]; default_budget_per_run: number }>('/loops')
+
+    return { loops: wire.loops.map(toLoop), defaultBudget: wire.default_budget_per_run }
+  },
+
+  /** Each Loop's runs in the week that starts at `start` (local Monday midnight). */
+  async week(start: Date): Promise<Week> {
+    const query = weekDays(start)
+      .map(day => `day=${encodeURIComponent(day)}`)
+      .join('&')
+
+    return toWeek(await call<WireWeek>(`/loops/runs?${query}`))
   },
 
   /** A Loop is a sentence and its settings; the door keeps its result on this computer itself. */
@@ -218,10 +221,12 @@ export const loopsApi = {
     await call(at(loop, 'resume'), { method: 'POST' })
   },
 
+  /** Not on screen: waits for a drawing the Owner approves. */
   async run(loop: Loop): Promise<void> {
     await call(at(loop, 'run'), { method: 'POST' })
   },
 
+  /** Not on screen: waits for a drawing the Owner approves. */
   async remove(loop: Loop): Promise<void> {
     await call(at(loop), { method: 'DELETE' })
   }
@@ -247,25 +252,42 @@ export function saidWhy(error: unknown): null | string {
 
 const REFRESH_MS = 5_000
 
-/** Every Loop, kept fresh. `loops` is null until the engine has answered once: never show that as none. A call
- *  that fails never takes away what was shown. */
-export function useLoops(): { loops: Loop[] | null; unreachable: boolean; refresh: () => void } {
+/** The last answer the engine gave, null until there is one; a call that fails never takes it away. */
+function useKept<T>(name: readonly unknown[], ask: () => Promise<T>): { data: null | T; unreachable: boolean; refresh: () => void } {
   const socket = useValue(host.state.gateway)
   const connectionId = useValue(host.state.connectionId)
-  const lastGood = useRef<Loop[] | null>(null)
+  const lastGood = useRef<{ key: string; data: T } | null>(null)
+  const key = JSON.stringify(name)
 
   const query = useQuery({
-    queryKey: ['joybot', 'loops', connectionId],
-    queryFn: () => loopsApi.list(),
+    queryKey: ['joybot', ...name, connectionId],
+    queryFn: ask,
     enabled: socket === 'open',
     refetchInterval: REFRESH_MS
   })
 
   if (query.data !== undefined) {
-    lastGood.current = query.data
+    lastGood.current = { key, data: query.data }
   }
 
-  return { loops: lastGood.current, unreachable: socket !== 'open' || query.isError, refresh: () => void query.refetch() }
+  // What was kept for another week is not this week's.
+  const data = lastGood.current?.key === key ? lastGood.current.data : null
+
+  return { data, unreachable: socket !== 'open' || query.isError, refresh: () => void query.refetch() }
+}
+
+/** Every Loop, kept fresh. `loops` is null until the engine has answered once: never show that as none. */
+export function useLoops(): { loops: Loop[] | null; defaultBudget: null | number; unreachable: boolean; refresh: () => void } {
+  const { data, unreachable, refresh } = useKept(['loops'], () => loopsApi.list())
+
+  return { loops: data?.loops ?? null, defaultBudget: data?.defaultBudget ?? null, unreachable, refresh }
+}
+
+/** The runs of the week that starts at `start`, kept fresh; null until the engine has answered for that week. */
+export function useWeek(start: Date): { week: null | Week; unreachable: boolean } {
+  const { data, unreachable } = useKept(['loops', 'week', start.getTime()], () => loopsApi.week(start))
+
+  return { week: data, unreachable }
 }
 
 /** How many Loops run today, for the row in the list; 0 until known. Asked on its own timer, as the Roadmap's row
@@ -277,8 +299,8 @@ export function useLoopsToday(): number {
     let live = true
 
     const ask = () =>
-      loopsApi.list().then(
-        loops => live && setCount(runsToday(loops, new Date())),
+      loopsApi.week(weekStart(new Date())).then(
+        week => live && setCount(runsToday(week, new Date())),
         () => {}
       )
 

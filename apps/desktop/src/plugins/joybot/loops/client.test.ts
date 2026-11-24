@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { bindBrainApi, type Rest } from '../brain/api'
 
-import { budgetOf, DEFAULT_BUDGET, effortOf, type Loop, loopsApi, runsOfWeek, runsToday, saidWhy, toLoop, useLoopsToday, weekStart } from './client'
+import { effortOf, loopsApi, runsToday, saidWhy, toLoop, toWeek, useLoopsToday, weekDays, weekStart } from './client'
 
 const WIRE = {
   id: 'a1b2',
@@ -24,10 +24,11 @@ const WIRE = {
   last_status: 'ok',
   agent: 'mutoni',
   loop: { budget: 0.5, result: 'quiet', session_id: '' },
-  holds_more: false
+  holds_more: false,
+  schedule_words: 'Every weekday at 09:00',
+  budget_per_run: 0.5,
+  uses_apps: true
 }
-
-const loop = (over: Partial<Loop> = {}): Loop => ({ ...toLoop(WIRE), ...over })
 
 describe('a Loop as the door gives it', () => {
   it('keeps what the screen shows and nothing of the engine it does not', () => {
@@ -37,12 +38,14 @@ describe('a Loop as the door gives it', () => {
       name: 'Check the support inbox',
       prompt: 'Read the support inbox and tell me what is new.',
       schedule: '0 9 * * 1-5',
+      scheduleWords: 'Every weekday at 09:00',
       effort: 'low',
       paused: false,
       nextRunAt: '2026-11-25T09:00:00+00:00',
       lastRunAt: '2026-11-23T09:00:12+00:00',
       lastStatus: 'ok',
-      budget: 0.5,
+      budgetPerRun: 0.5,
+      usesApps: true,
       result: 'quiet',
       holdsMore: false
     })
@@ -51,10 +54,7 @@ describe('a Loop as the door gives it', () => {
   it('reads a job paused on the engine, or with no Loop row, as such', () => {
     expect(toLoop({ ...WIRE, enabled: false, state: 'paused' }).paused).toBe(true)
     expect(toLoop({ ...WIRE, state: 'paused' }).paused).toBe(true)
-    const bare = toLoop({ ...WIRE, loop: null })
-
-    expect(bare.budget).toBeNull()
-    expect(bare.result).toBe('quiet')
+    expect(toLoop({ ...WIRE, loop: null }).result).toBe('quiet')
   })
 
   it('takes a job with no name by its sentence', () => {
@@ -62,13 +62,7 @@ describe('a Loop as the door gives it', () => {
   })
 })
 
-describe('the Budget per run and the effort, as shown', () => {
-  it('a Loop with no Budget of its own runs at the default, $0.50', () => {
-    expect(DEFAULT_BUDGET).toBe(0.5)
-    expect(budgetOf(loop({ budget: null }))).toBe(0.5)
-    expect(budgetOf(loop({ budget: 0.3 }))).toBe(0.3)
-  })
-
+describe('the effort, as shown', () => {
   it('reads the lowest efforts as quickly, the higher as carefully, and none as nothing said', () => {
     expect(effortOf('low')).toBe('quickly')
     expect(effortOf('minimal')).toBe('quickly')
@@ -89,53 +83,42 @@ describe('the week', () => {
     expect(weekStart(new Date(2026, 10, 30, 0, 1))).toEqual(new Date(2026, 10, 30))
   })
 
-  it('puts each Loop’s last run and next run in their days, by local time', () => {
-    const last = new Date(2026, 10, 23, 8, 0).toISOString()
-    const next = new Date(2026, 10, 27, 17, 0).toISOString()
-    const days = runsOfWeek([loop({ lastRunAt: last, nextRunAt: next })], weekStart(NOW))
+  it('names the week to the doors as the start of each local day and the end of the last', () => {
+    const days = weekDays(new Date(2026, 10, 23))
 
-    expect(days).toHaveLength(7)
-    expect(days[0].map(run => run.state)).toEqual(['done'])
-    expect(days[4].map(run => run.state)).toEqual(['next'])
-    expect(days[4][0].at).toEqual(new Date(2026, 10, 27, 17, 0))
-    expect(days.flat()).toHaveLength(2)
+    expect(days).toHaveLength(8)
+    expect(days[0]).toBe(new Date(2026, 10, 23).toISOString())
+    expect(days[7]).toBe(new Date(2026, 10, 30).toISOString())
   })
 
-  it('says a run that failed or was stopped as it ended', () => {
-    const last = new Date(2026, 10, 23, 9, 0).toISOString()
-    const state = (lastStatus: string) => runsOfWeek([loop({ lastRunAt: last, lastStatus, nextRunAt: null })], weekStart(NOW))[0][0].state
+  it('reads each Loop’s cards, keyed by its Agent and job, and drops a card it cannot read', () => {
+    const week = toWeek({
+      loops: [
+        {
+          agent: 'mutoni',
+          id: 'j1',
+          cut: true,
+          more: [2, 0, 0, 0, 0, 0, 0],
+          days: [[{ at: '2026-11-23T09:00:00+00:00', state: 'done' }, { at: 'soon', state: 'done' }, { at: '2026-11-23T10:00:00+00:00', state: 'odd' }], [], [], [], [], [], []]
+        }
+      ]
+    })
 
-    expect(state('error')).toBe('failed')
-    expect(state('cancelled')).toBe('stopped')
-    // A status the screen does not know is never read as done.
-    expect(state('something new')).toBe('failed')
+    expect(Object.keys(week)).toEqual(['mutoni/j1'])
+    expect(week['mutoni/j1'].days[0]).toEqual([{ at: new Date('2026-11-23T09:00:00Z'), state: 'done' }])
+    expect(week['mutoni/j1'].more[0]).toBe(2)
+    expect(week['mutoni/j1'].cut).toBe(true)
   })
 
-  it('shows no next run for a paused Loop, and nothing outside the week', () => {
-    const next = new Date(2026, 10, 25, 9, 0).toISOString()
+  it('counts the Loops with a card today, each once', () => {
+    const week = toWeek({
+      loops: [
+        { agent: 'a', id: '1', cut: false, more: [0, 0, 0, 0, 0, 0, 0], days: [[], [{ at: '2026-11-24T09:00:00+00:00', state: 'done' }, { at: '2026-11-24T17:00:00+00:00', state: 'next' }], [], [], [], [], []] },
+        { agent: 'b', id: '2', cut: false, more: [0, 0, 0, 0, 0, 0, 0], days: [[], [], [{ at: '2026-11-25T09:00:00+00:00', state: 'planned' }], [], [], [], []] }
+      ]
+    })
 
-    expect(runsOfWeek([loop({ paused: true, nextRunAt: next, lastRunAt: null })], weekStart(NOW)).flat()).toEqual([])
-    expect(runsOfWeek([loop({ nextRunAt: new Date(2026, 11, 2, 9, 0).toISOString(), lastRunAt: null })], weekStart(NOW)).flat()).toEqual([])
-  })
-
-  it('reads a time it cannot read as no run', () => {
-    expect(runsOfWeek([loop({ nextRunAt: 'soon', lastRunAt: '' })], weekStart(NOW)).flat()).toEqual([])
-  })
-
-  it('counts the Loops that run today, each once', () => {
-    const today9 = new Date(2026, 10, 24, 9, 0).toISOString()
-    const today17 = new Date(2026, 10, 24, 17, 0).toISOString()
-
-    expect(
-      runsToday(
-        [
-          loop({ jobId: 'a', lastRunAt: today9, nextRunAt: today17 }),
-          loop({ jobId: 'b', lastRunAt: null, nextRunAt: new Date(2026, 10, 25, 9, 0).toISOString() }),
-          loop({ jobId: 'c', paused: true, lastRunAt: null, nextRunAt: today17 })
-        ],
-        NOW
-      )
-    ).toBe(1)
+    expect(runsToday(week, NOW)).toBe(1)
   })
 })
 
@@ -150,8 +133,21 @@ describe('the doors', () => {
   it('lists every Loop', async () => {
     rest.mockResolvedValue({ loops: [WIRE] })
 
-    expect(await loopsApi.list()).toEqual([toLoop(WIRE)])
+    rest.mockResolvedValue({ loops: [WIRE], default_budget_per_run: 0.5 })
+
+    expect(await loopsApi.list()).toEqual({ loops: [toLoop(WIRE)], defaultBudget: 0.5 })
     expect(rest).toHaveBeenCalledWith('/loops?profile=default', undefined)
+  })
+
+  it('asks the runs of the week shown, by its days', async () => {
+    rest.mockResolvedValue({ loops: [] })
+    const start = new Date(2026, 10, 23)
+
+    await loopsApi.week(start)
+
+    const query = weekDays(start).map(day => `day=${encodeURIComponent(day)}`).join('&')
+
+    expect(rest).toHaveBeenCalledWith(`/loops/runs?${query}&profile=default`, undefined)
   })
 
   it('makes a Loop with only a sentence and its settings; the door keeps the result here', async () => {
@@ -175,7 +171,7 @@ describe('the doors', () => {
 
   it('pauses, goes on, runs now and removes one Agent’s Loop by its address', async () => {
     rest.mockResolvedValue({ loop: WIRE })
-    const one = loop({ agentId: 'mutoni', jobId: 'a1b2' })
+    const one = toLoop(WIRE)
 
     await loopsApi.pause(one)
     await loopsApi.resume(one)
@@ -194,7 +190,7 @@ describe('the doors', () => {
   it('escapes an address part, so a name cannot reach another door', async () => {
     rest.mockResolvedValue({ loop: WIRE })
 
-    await loopsApi.pause(loop({ agentId: 'a/b', jobId: '../x' }))
+    await loopsApi.pause({ ...toLoop(WIRE), agentId: 'a/b', jobId: '../x' })
 
     expect(rest).toHaveBeenCalledWith('/loops/a%2Fb/..%2Fx/pause?profile=default', { method: 'POST' })
   })
@@ -220,9 +216,10 @@ describe('the count in the list', () => {
   it('is how many Loops run today, and 0 while the engine does not answer', async () => {
     const { renderHook, waitFor } = await import('@testing-library/react')
     const today = new Date()
+    const index = (today.getDay() + 6) % 7
+    const days = [0, 1, 2, 3, 4, 5, 6].map(day => (day === index ? [{ at: today.toISOString(), state: 'next' }] : []))
 
-    today.setHours(23, 59, 0, 0)
-    rest.mockResolvedValue({ loops: [{ ...WIRE, next_run_at: today.toISOString(), last_run_at: null }, { ...WIRE, id: 'x', next_run_at: null, last_run_at: null }] })
+    rest.mockResolvedValue({ loops: [{ agent: 'a', id: '1', cut: false, more: [0, 0, 0, 0, 0, 0, 0], days }, { agent: 'b', id: '2', cut: false, more: [0, 0, 0, 0, 0, 0, 0], days: [[], [], [], [], [], [], []] }] })
     const found = renderHook(() => useLoopsToday())
 
     await waitFor(() => expect(found.result.current).toBe(1))

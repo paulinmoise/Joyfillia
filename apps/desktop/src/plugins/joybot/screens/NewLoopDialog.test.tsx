@@ -3,11 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { JoyAgent } from '../agents'
 
-const mocks = vi.hoisted(() => ({ make: vi.fn(), useAgents: vi.fn(), usePlans: vi.fn() }))
+const mocks = vi.hoisted(() => ({ make: vi.fn(), useAgents: vi.fn(), usePlans: vi.fn(), useLoops: vi.fn() }))
 
 vi.mock('../loops/client', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  loopsApi: { make: mocks.make }
+  loopsApi: { make: mocks.make },
+  useLoops: mocks.useLoops
 }))
 vi.mock('../hermes', () => ({ useAgents: mocks.useAgents }))
 vi.mock('../plans/usePlans', () => ({ usePlans: mocks.usePlans }))
@@ -49,6 +50,7 @@ beforeEach(() => {
   mocks.useAgents.mockReturnValue({ agents: STAFF })
   mocks.usePlans.mockReturnValue({ plans: PLANS })
   mocks.make.mockResolvedValue({})
+  mocks.useLoops.mockReturnValue({ loops: [], defaultBudget: 0.5, unreachable: false, refresh: vi.fn() })
 })
 
 afterEach(cleanup)
@@ -66,6 +68,23 @@ describe('NewLoopDialog', () => {
     expect(choice('Thinks on', 'Thinks carefully on your plan').checked).toBe(false)
     expect((screen.getByRole('spinbutton', { name: 'Budget per run' }) as HTMLInputElement).value).toBe('0.50')
     expect(choice('Tell me', 'Quietly, in For your info').checked).toBe(true)
+    expect(makeButton().disabled).toBe(true)
+  })
+
+  it('starts the Budget per run at the default the door gives, and says no help line JF-21 does not have', () => {
+    mocks.useLoops.mockReturnValue({ loops: [], defaultBudget: 0.75, unreachable: false, refresh: vi.fn() })
+    show()
+
+    expect((screen.getByRole('spinbutton', { name: 'Budget per run' }) as HTMLInputElement).value).toBe('0.75')
+    expect(screen.queryByText(/As the engine takes it/)).toBeNull()
+  })
+
+  it('leaves the Budget per run empty until the door has said its default', () => {
+    mocks.useLoops.mockReturnValue({ loops: null, defaultBudget: null, unreachable: false, refresh: vi.fn() })
+    show()
+    fill()
+
+    expect((screen.getByRole('spinbutton', { name: 'Budget per run' }) as HTMLInputElement).value).toBe('')
     expect(makeButton().disabled).toBe(true)
   })
 

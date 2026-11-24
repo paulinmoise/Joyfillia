@@ -22,9 +22,14 @@ export const loops = {
   run: {
     done: 'done',
     next: 'next',
+    planned: 'planned',
+    nothing_new: 'quiet · nothing new',
     failed: 'failed',
-    stopped: 'stopped'
+    stopped: 'stopped',
+    over_budget: 'over its Budget'
   },
+  /** Under a day's cards, when a Loop runs more often than three cards show. */
+  moreRuns: (n: number) => `${n} more`,
   /** A Loop's row: "Every weekday at 09:00 · Mutoni · Thinks quickly on a key · up to $0.50 a run". */
   thinks: (effort: 'carefully' | 'quickly' | null, on: 'key' | 'plan' | null) =>
     ['Thinks', effort, on === 'plan' ? 'on your plan' : on === 'key' ? 'on a key' : ''].filter(Boolean).join(' '),
@@ -32,11 +37,6 @@ export const loops = {
   paused: 'Paused',
   pause: 'Pause',
   goOn: 'Go on',
-  more: (name: string) => `More for ${name}`,
-  runNow: 'Run now',
-  remove: 'Remove',
-  removeAsk: 'Remove this Loop? It stops running.',
-  cancel: 'Cancel',
   none: 'No Loops yet.',
   states: {
     loading: 'Reading the Loops…',
@@ -50,7 +50,6 @@ export const loops = {
     sentence: 'What should be done each time',
     agent: 'Agent',
     when: 'When',
-    whenHelp: 'As the engine takes it: every 30m, or 0 9 * * 1-5 for every weekday at 09:00.',
     thinksOn: 'Thinks on',
     budget: 'Budget per run',
     tellMe: 'Tell me',

@@ -1,9 +1,9 @@
-import { type FormEvent, useId, useState } from 'react'
+import { type FormEvent, useState } from 'react'
 
 import { CHIEF_OF_STAFF_ID } from '../agents'
 import { useAgents } from '../hermes'
 import { t } from '../i18n'
-import { DEFAULT_BUDGET, loopsApi, saidWhy } from '../loops/client'
+import { loopsApi, saidWhy, useLoops } from '../loops/client'
 import { usePlans } from '../plans/usePlans'
 import { Button } from '../ui/components/Button'
 import { ChoiceChips } from '../ui/components/Controls'
@@ -30,10 +30,12 @@ export function NewLoopDialog({ onClose, onMade }: { onClose: () => void; onMade
   const [agentId, setAgentId] = useState(CHIEF_OF_STAFF_ID)
   const [when, setWhen] = useState('')
   const [effort, setEffort] = useState<Effort>('quickly')
-  const [budget, setBudget] = useState(DEFAULT_BUDGET.toFixed(2))
+  const { defaultBudget } = useLoops()
+  // The Budget a new Loop starts at is the door's; until it has said, the field waits empty.
+  const [typed, setTyped] = useState<null | string>(null)
+  const budget = typed ?? (defaultBudget === null ? '' : defaultBudget.toFixed(2))
   const [error, setError] = useState<null | string>(null)
   const [making, setMaking] = useState(false)
-  const helpId = useId()
 
   const amount = budget.trim() === '' ? Number.NaN : Number(budget)
   const ready = sentence.trim() !== '' && when.trim() !== '' && Number.isFinite(amount) && !making
@@ -79,22 +81,16 @@ export function NewLoopDialog({ onClose, onMade }: { onClose: () => void; onMade
           value={agentId}
         />
 
-        <div className="flex flex-col gap-1.5">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-small font-bold">{text.when}</span>
-            <input
-              aria-describedby={helpId}
-              className="glass-field h-11 rounded-field px-3.5 text-body-lg outline-none focus-visible:border-ink"
-              disabled={making}
-              maxLength={MOST_TEXT}
-              onChange={event => setWhen(event.target.value)}
-              value={when}
-            />
-          </label>
-          <span className="text-small text-ink-soft" id={helpId}>
-            {text.whenHelp}
-          </span>
-        </div>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-small font-bold">{text.when}</span>
+          <input
+            className="glass-field h-11 rounded-field px-3.5 text-body-lg outline-none focus-visible:border-ink"
+            disabled={making}
+            maxLength={MOST_TEXT}
+            onChange={event => setWhen(event.target.value)}
+            value={when}
+          />
+        </label>
 
         <ChoiceChips
           disabled={making}
@@ -112,7 +108,7 @@ export function NewLoopDialog({ onClose, onMade }: { onClose: () => void; onMade
             disabled={making}
             inputMode="decimal"
             min="0"
-            onChange={event => setBudget(event.target.value)}
+            onChange={event => setTyped(event.target.value)}
             step="0.01"
             type="number"
             value={budget}

@@ -2,13 +2,14 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { JoyAgent } from '../agents'
-import type { Loop } from '../loops/client'
+import type { Card, Loop, LoopWeek, Week } from '../loops/client'
 
 // Monday 23 November 2026, 10:00 local time.
 const NOW = new Date(2026, 10, 23, 10, 0).getTime()
 
 const mocks = vi.hoisted(() => ({
   useLoops: vi.fn(),
+  useWeek: vi.fn(),
   usePlans: vi.fn(),
   useAgents: vi.fn(),
   pause: vi.fn(),
@@ -22,6 +23,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../loops/client', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useLoops: mocks.useLoops,
+  useWeek: mocks.useWeek,
   loopsApi: { pause: mocks.pause, resume: mocks.resume, run: mocks.run, remove: mocks.remove, make: vi.fn() }
 }))
 vi.mock('../plans/usePlans', () => ({ usePlans: mocks.usePlans }))
@@ -52,31 +54,45 @@ const loop = (over: Partial<Loop>): Loop => ({
   name: 'Check the support inbox',
   prompt: 'Check the support inbox',
   schedule: '0 9 * * 1-5',
+  scheduleWords: 'Every weekday at 09:00',
   effort: 'low',
   paused: false,
   nextRunAt: null,
   lastRunAt: null,
   lastStatus: null,
-  budget: null,
+  budgetPerRun: 0.5,
+  usesApps: true,
   result: 'quiet',
   holdsMore: false,
   ...over
 })
 
-const SUPPORT = loop({ nextRunAt: local(24, 9) })
-const SALES = loop({ agentId: 'ganza', jobId: 'j2', name: 'Monday sales summary', budget: 0.3, lastRunAt: local(23, 8), lastStatus: 'ok', nextRunAt: local(30, 8) })
-const PRICES = loop({ agentId: 'shema', jobId: 'j3', name: 'Prices at other shops', budget: 0.4, paused: true, nextRunAt: local(29, 20) })
+const SUPPORT = loop({})
+const SALES = loop({ agentId: 'ganza', jobId: 'j2', name: 'Monday sales summary', scheduleWords: 'Every Monday at 08:00', budgetPerRun: 0.3, usesApps: false })
+const PRICES = loop({ agentId: 'shema', jobId: 'j3', name: 'Prices at other shops', scheduleWords: 'Every Sunday at 20:00', budgetPerRun: 0.4, paused: true })
+
+const card = (day: number, hour: number, state: Card['state']): Card => ({ at: new Date(2026, 10, day, hour, 0), state })
+
+/** A Loop's week: cards by day index (0 = Monday). */
+function weekOf(cards: Record<number, Card[]>, more: number[] = [0, 0, 0, 0, 0, 0, 0]): LoopWeek {
+  return { days: [0, 1, 2, 3, 4, 5, 6].map(day => cards[day] ?? []), more, cut: false }
+}
+
+function weekIs(week: Week) {
+  mocks.useWeek.mockReturnValue({ week, unreachable: false })
+}
 
 const PLANS = { agents: { mutoni: { on: 'key', model: 'm', provider: 'p' }, ganza: { on: 'plan', model: '', provider: '' }, shema: { on: 'key', model: 'm', provider: 'p' } } }
 
 function shows(loops: Loop[] | null, unreachable = false) {
-  mocks.useLoops.mockReturnValue({ loops, unreachable, refresh: mocks.refresh })
+  mocks.useLoops.mockReturnValue({ loops, defaultBudget: 0.5, unreachable, refresh: mocks.refresh })
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.useAgents.mockReturnValue({ agents: STAFF })
   mocks.usePlans.mockReturnValue({ plans: PLANS })
+  weekIs({})
 
   for (const door of [mocks.pause, mocks.resume, mocks.run, mocks.remove]) {
     door.mockResolvedValue(undefined)
@@ -123,48 +139,83 @@ describe('Loops', () => {
     expect(today.className).toContain('font-bold')
   })
 
-  it('moves a week back and forward with ‹ and ›', () => {
+  it('moves a week back and forward with ‹ and ›, and asks the doors for the week shown', () => {
     shows([])
     render(<Loops />)
 
+    expect(mocks.useWeek).toHaveBeenLastCalledWith(new Date(2026, 10, 23))
     fireEvent.click(screen.getByRole('button', { name: 'The week after' }))
     expect(screen.getByRole('heading', { name: '30 November – 6 December' })).toBeTruthy()
     expect(screen.queryByText('· today', { exact: false })).toBeNull()
+    expect(mocks.useWeek).toHaveBeenLastCalledWith(new Date(2026, 10, 30))
     fireEvent.click(screen.getByRole('button', { name: 'The week before' }))
     fireEvent.click(screen.getByRole('button', { name: 'The week before' }))
     expect(screen.getByRole('heading', { name: '16 – 22 November' })).toBeTruthy()
   })
 
-  it('puts a run that was done and a next run on their days, with the time and a soft state', () => {
+  it('draws each run the doors give on its day, with the time and its soft state as JF-21 does', () => {
     shows([SUPPORT, SALES])
+    weekIs({
+      'ganza/j2': weekOf({ 0: [card(23, 8, 'done')] }),
+      'mutoni/j1': weekOf({ 0: [card(23, 9, 'nothing_new')], 1: [card(24, 9, 'next')], 2: [card(25, 9, 'planned')] })
+    })
     render(<Loops />)
 
     const monday = screen.getByRole('region', { name: 'Mon 23' })
-    const tuesday = screen.getByRole('region', { name: 'Tue 24' })
 
     expect(within(monday).getByText('Monday sales summary')).toBeTruthy()
     expect(monday.textContent).toContain('08:00 · done')
-    expect(within(tuesday).getByText('Check the support inbox')).toBeTruthy()
-    expect(tuesday.textContent).toContain('09:00 · next')
+    expect(monday.textContent).toContain('09:00 · quiet · nothing new')
+    expect(screen.getByRole('region', { name: 'Tue 24' }).textContent).toContain('09:00 · next')
+    expect(screen.getByRole('region', { name: 'Wed 25' }).textContent).toContain('09:00 · planned')
   })
 
-  it('says a run that failed', () => {
-    shows([loop({ lastRunAt: local(23, 9), lastStatus: 'error' })])
+  it('says a run that failed, one that was stopped and one over its Budget', () => {
+    shows([SUPPORT])
+    weekIs({ 'mutoni/j1': weekOf({ 0: [card(23, 9, 'failed')], 1: [card(24, 9, 'stopped')], 2: [card(25, 9, 'over_budget')] }) })
     render(<Loops />)
 
     expect(screen.getByRole('region', { name: 'Mon 23' }).textContent).toContain('09:00 · failed')
+    expect(screen.getByRole('region', { name: 'Tue 24' }).textContent).toContain('09:00 · stopped')
+    expect(screen.getByRole('region', { name: 'Wed 25' }).textContent).toContain('09:00 · over its Budget')
   })
 
-  it('one row per Loop: name, and when · who · how it thinks · its Budget per run', () => {
+  it('a Loop that runs more often than a day shows says how many more', () => {
+    shows([SUPPORT])
+    weekIs({ 'mutoni/j1': weekOf({ 0: [card(23, 9, 'done'), card(23, 10, 'done'), card(23, 11, 'next')] }, [285, 0, 0, 0, 0, 0, 0]) })
+    render(<Loops />)
+
+    expect(screen.getByRole('region', { name: 'Mon 23' }).textContent).toContain('285 more')
+    expect(screen.getByRole('region', { name: 'Tue 24' }).textContent).toBe('Tue 24')
+  })
+
+  it('shows no card of a Loop the week does not name', () => {
+    shows([SUPPORT])
+    weekIs({ 'someone/else': weekOf({ 0: [card(23, 9, 'done')] }) })
+    render(<Loops />)
+
+    expect(screen.getByRole('region', { name: 'Mon 23' }).textContent).toBe('Mon 23 · today')
+  })
+
+  it('one row per Loop: name, and the plain schedule · who · how it thinks · the Budget per run the door gives', () => {
     shows([SUPPORT, SALES])
     render(<Loops />)
 
     const support = screen.getByRole('group', { name: 'Check the support inbox' })
     const sales = screen.getByRole('group', { name: 'Monday sales summary' })
 
-    expect(support.textContent).toContain('0 9 * * 1-5 · Mutoni · Thinks quickly on a key · up to $0.50 a run')
-    expect(sales.textContent).toContain('Ganza · Thinks quickly on your plan · up to $0.30 a run')
+    expect(support.textContent).toContain('Every weekday at 09:00 · Mutoni · Thinks quickly on a key · up to $0.50 a run')
+    expect(sales.textContent).toContain('Every Monday at 08:00 · Ganza · Thinks quickly on your plan · up to $0.30 a run')
     expect(within(support).getByRole('button', { name: 'Pause' })).toBeTruthy()
+  })
+
+  it('has no "⋯" menu: Run now and Remove are not on the approved drawing', () => {
+    shows([SUPPORT])
+    render(<Loops />)
+
+    expect(screen.queryByRole('button', { name: /More for/ })).toBeNull()
+    expect(screen.queryByText('Run now')).toBeNull()
+    expect(screen.queryByText('Remove')).toBeNull()
   })
 
   it('a paused Loop reads "Paused", shows no next run, and offers "Go on" through the door', async () => {
@@ -175,7 +226,6 @@ describe('Loops', () => {
 
     expect(within(row).getByText('Paused')).toBeTruthy()
     expect(within(row).queryByRole('button', { name: 'Pause' })).toBeNull()
-    expect(screen.getByRole('region', { name: 'Sun 29' }).textContent).toBe('Sun 29')
     fireEvent.click(within(row).getByRole('button', { name: 'Go on' }))
 
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalled())
@@ -212,22 +262,6 @@ describe('Loops', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pause' }))
 
     expect((await screen.findByRole('alert')).textContent).toBe("That didn't work. Try again.")
-  })
-
-  it('"⋯" runs a Loop now, and removes one only after a second yes', async () => {
-    shows([SUPPORT])
-    render(<Loops />)
-
-    fireEvent.click(screen.getByRole('button', { name: 'More for Check the support inbox' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Run now' }))
-    await waitFor(() => expect(mocks.run).toHaveBeenCalledWith(SUPPORT))
-
-    fireEvent.click(screen.getByRole('button', { name: 'More for Check the support inbox' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
-    expect(mocks.remove).not.toHaveBeenCalled()
-    expect(screen.getByText('Remove this Loop? It stops running.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
-    await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith(SUPPORT))
   })
 
   it('keeps what it last read on screen, marked, when the engine stops answering', () => {

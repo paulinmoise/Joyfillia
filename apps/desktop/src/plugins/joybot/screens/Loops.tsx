@@ -4,14 +4,14 @@ import { faceOf, type JoyAgent } from '../agents'
 import { useNow } from '../clock'
 import { useAgents } from '../hermes'
 import { t } from '../i18n'
-import { budgetOf, effortOf, type Loop, loopsApi, runsOfWeek, saidWhy, useLoops, type WeekRun, weekStart } from '../loops/client'
+import { type Card, effortOf, type Loop, loopsApi, saidWhy, useLoops, useWeek, weekKey, weekStart } from '../loops/client'
 import type { Plans } from '../plans/api'
 import { usePlans } from '../plans/usePlans'
 import { cn } from '../ui/cn'
 import { Tag } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Glass } from '../ui/components/Glass'
-import { IconMore, IconPlus } from '../ui/components/icons'
+import { IconPlus } from '../ui/components/icons'
 import { Mascot } from '../ui/mascots/Mascot'
 import type { MascotName } from '../ui/mascots/names'
 
@@ -35,7 +35,7 @@ const hhmm = (at: Date) => `${String(at.getHours()).padStart(2, '0')}:${String(a
 export function rowLine(loop: Loop, agents: JoyAgent[], plans: null | Plans): string {
   const on = plans?.agents[loop.agentId]?.on ?? null
 
-  return [loop.schedule, whoOf(loop.agentId, agents).name, text.thinks(effortOf(loop.effort), on), text.upTo(dollars(budgetOf(loop)))]
+  return [loop.scheduleWords, whoOf(loop.agentId, agents).name, text.thinks(effortOf(loop.effort), on), text.upTo(dollars(loop.budgetPerRun))]
     .filter(Boolean)
     .join(' · ')
 }
@@ -51,11 +51,11 @@ export function Loops() {
   const [said, setSaid] = useState<null | string>(null)
   const [busy, setBusy] = useState('')
 
-  const start = weekStart(now)
-
-  start.setDate(start.getDate() + weeks * 7)
+  const thisMonday = weekStart(now)
+  const start = new Date(thisMonday.getFullYear(), thisMonday.getMonth(), thisMonday.getDate() + weeks * 7)
   const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6)
-  const thisWeek = weekStart(now).getTime() === start.getTime()
+  const { week } = useWeek(start)
+  const thisWeek = weeks === 0
   const today = thisWeek ? (now.getDay() + 6) % 7 : -1
 
   /** Every change goes through a door; what the door says when it refuses is shown as it is. */
@@ -68,7 +68,23 @@ export function Loops() {
       .finally(() => setBusy(''))
   }
 
-  const days = loops ? runsOfWeek(loops, start) : []
+  // Each day's cards: every Loop's, by time, with how many more each Loop has that day.
+  const days = Array.from({ length: 7 }, (_, day) => {
+    const cards: { loop: Loop; card: Card }[] = []
+    const more: { loop: Loop; count: number }[] = []
+
+    for (const loop of loops ?? []) {
+      const one = week?.[weekKey(loop)]
+
+      cards.push(...(one?.days[day] ?? []).map(card => ({ loop, card })))
+
+      if ((one?.more[day] ?? 0) > 0) {
+        more.push({ loop, count: one!.more[day] })
+      }
+    }
+
+    return { cards: cards.sort((a, b) => a.card.at.getTime() - b.card.at.getTime()), more }
+  })
 
   return (
     <Frame>
@@ -108,7 +124,7 @@ export function Loops() {
       ) : (
         <div className={cn('flex flex-col gap-3.5', unreachable && 'opacity-60')}>
           <div className="grid min-h-[320px] grid-cols-7 gap-2.5">
-            {days.map((runs, index) => {
+            {days.map(({ cards, more }, index) => {
               const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index)
 
               return (
@@ -123,8 +139,13 @@ export function Loops() {
                     {text.day(index, date.getDate())}
                     {index === today && ` ${text.todayMark}`}
                   </h3>
-                  {runs.map(run => (
-                    <RunCard key={`${run.loop.agentId}/${run.loop.jobId}/${run.state}`} run={run} who={whoOf(run.loop.agentId, agents)} />
+                  {cards.map(({ loop, card }) => (
+                    <RunCard card={card} key={`${weekKey(loop)}/${card.at.getTime()}`} loop={loop} who={whoOf(loop.agentId, agents)} />
+                  ))}
+                  {more.map(({ loop, count }) => (
+                    <p className="px-1 text-body text-ink-soft" key={weekKey(loop)}>
+                      {loop.name} · {text.moreRuns(count)}
+                    </p>
                   ))}
                 </Glass>
               )
@@ -144,9 +165,7 @@ export function Loops() {
                     line={rowLine(loop, agents, plans)}
                     loop={loop}
                     onPause={() => act(loop, loopsApi.pause)}
-                    onRemove={() => act(loop, loopsApi.remove)}
                     onResume={() => act(loop, loopsApi.resume)}
-                    onRun={() => act(loop, loopsApi.run)}
                     who={whoOf(loop.agentId, agents)}
                   />
                 </li>
@@ -189,13 +208,16 @@ function Notice({ children }: { children: ReactNode }) {
   )
 }
 
-function RunCard({ run, who }: { run: WeekRun; who: Who }) {
+function RunCard({ card, loop, who }: { card: Card; loop: Loop; who: Who }) {
   return (
     <div className="flex flex-col gap-1.5 rounded-card bg-white/60 px-3 py-3">
       <Mascot name={who.mascot} size={26} />
-      <span className="line-clamp-3 text-body-lg leading-[21px] font-bold break-words">{run.loop.name}</span>
+      <span className="line-clamp-3 text-body-lg leading-[21px] font-bold break-words">{loop.name}</span>
       <span className="text-body text-ink-soft">
-        {hhmm(run.at)} · <span className={cn(run.state === 'next' && 'font-bold text-ink', run.state === 'failed' && 'font-semibold text-stop-ink')}>{text.run[run.state]}</span>
+        {hhmm(card.at)} ·{' '}
+        <span className={cn(card.state === 'next' && 'font-bold text-ink', (card.state === 'failed' || card.state === 'over_budget') && 'font-semibold text-stop-ink')}>
+          {text.run[card.state]}
+        </span>
       </span>
     </div>
   )
@@ -206,23 +228,16 @@ function LoopRow({
   line,
   loop,
   onPause,
-  onRemove,
   onResume,
-  onRun,
   who
 }: {
   busy: boolean
   line: string
   loop: Loop
   onPause: () => void
-  onRemove: () => void
   onResume: () => void
-  onRun: () => void
   who: Who
 }) {
-  const [menu, setMenu] = useState(false)
-  const [asking, setAsking] = useState(false)
-
   return (
     <Glass aria-label={loop.name} className="flex items-center gap-4 px-5 py-3.5" role="group">
       <span className={cn(loop.paused && 'opacity-50')}>
@@ -235,79 +250,9 @@ function LoopRow({
         </div>
         <span className="truncate text-body text-ink-soft">{line}</span>
       </div>
-      {asking ? (
-        <div className="flex items-center gap-2">
-          <span className="text-body font-semibold">{text.removeAsk}</span>
-          <Button onClick={() => setAsking(false)} size="md" variant="outline">
-            {text.cancel}
-          </Button>
-          <Button
-            disabled={busy}
-            onClick={() => {
-              setAsking(false)
-              onRemove()
-            }}
-            size="md"
-          >
-            {text.remove}
-          </Button>
-        </div>
-      ) : (
-        <>
-          <Button disabled={busy} onClick={loop.paused ? onResume : onPause} size="md" variant="outline">
-            {loop.paused ? text.goOn : text.pause}
-          </Button>
-          <div className="relative">
-            <button
-              aria-expanded={menu}
-              aria-haspopup="menu"
-              aria-label={text.more(loop.name)}
-              className="flex size-10 items-center justify-center rounded-full hover:bg-ink/6"
-              onClick={() => setMenu(was => !was)}
-              onKeyDown={event => event.key === 'Escape' && setMenu(false)}
-              type="button"
-            >
-              <IconMore size={18} />
-            </button>
-            {menu && (
-              <div className="absolute top-11 right-0 z-10 flex min-w-[160px] flex-col rounded-group border border-white bg-white p-1 shadow-md" role="menu">
-                <MenuItem
-                  disabled={busy || loop.paused}
-                  onClick={() => {
-                    setMenu(false)
-                    onRun()
-                  }}
-                >
-                  {text.runNow}
-                </MenuItem>
-                <MenuItem
-                  disabled={busy}
-                  onClick={() => {
-                    setMenu(false)
-                    setAsking(true)
-                  }}
-                >
-                  {text.remove}
-                </MenuItem>
-              </div>
-            )}
-          </div>
-        </>
-      )}
+      <Button disabled={busy} onClick={loop.paused ? onResume : onPause} size="md" variant="outline">
+        {loop.paused ? text.goOn : text.pause}
+      </Button>
     </Glass>
-  )
-}
-
-function MenuItem({ children, disabled, onClick }: { children: ReactNode; disabled: boolean; onClick: () => void }) {
-  return (
-    <button
-      className="rounded-field px-3 py-2 text-left text-body font-semibold hover:bg-ink/6 disabled:opacity-40"
-      disabled={disabled}
-      onClick={onClick}
-      role="menuitem"
-      type="button"
-    >
-      {children}
-    </button>
   )
 }
