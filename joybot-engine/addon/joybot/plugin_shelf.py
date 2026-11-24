@@ -1781,7 +1781,7 @@ def _preview_targets(store: BrainStore, agent: Any, url: str) -> list[Path]:
             return []
         if "%2f" in parts.path.lower() or "%5c" in parts.path.lower():
             raise ValueError("an encoded slash")
-        local = url2pathname(parts.path) if os.name == "nt" else unquote(parts.path)
+        local = url2pathname(parts.path) if system.is_windows() else unquote(parts.path)
         if parts.netloc and parts.netloc.lower() != "localhost":
             local = f"//{parts.netloc}{local}"
         return [Path(local)]
