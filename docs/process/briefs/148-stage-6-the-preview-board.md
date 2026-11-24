@@ -76,7 +76,28 @@ The plan's phase as written, with these choices where it is silent and one depar
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Commit `a966307cfd` on `room/148-stage-6-the-preview-board-builder-op-gcav`, `origin/main` merged (already up to date).
+
+- **Today's problem:** solved. The preview header has "One page" and "Board" beside the size choice. Board shows every open page side by side in frames with their titles, all at the chosen size (Desktop 1280, Tablet 820, Phone 390), scaled together to the card's height, with a scroll across. Pressing a title shows that page alone and goes back to One page. "Send a picture" shows only in One page.
+- **Next change:** easier. `shell/PreviewBoard.tsx` owns the board. Its interface: `<PreviewBoard pages={{id,label}[]} size onPick={(pageId) => …} />`, `type PreviewView = 'one' | 'board'`, `boardScale(pageHeight, room)`. ToolPanel keeps `view` in its own state and has a shared `Choice` (a radio row) used for sizes and views.
+- **Phase 11 must take in:** its "Comment" button and strip go inside `tool === 'preview' && page && !boardShown`, as "Send a picture" does (comments are on one page). It should reuse `Choice`/`HeadButton`. In `ui/shell.css`, the Annotate rule (`:88-95`) also applies inside the board's frames. Unhiding Annotate there would put one button in every frame, so scope it to `[data-joy-preview]:not([data-joy-board-frame] *)`.
+- **Departure (see Approach):** no "×" on a frame. The engine gives the plugin no way to close a tab, and this phase may not edit `src/sdk/index.ts`.
+- **Debt:** none new. `ui/shell.css` needed no change: each frame sets `--joy-preview-width` to its own width, so the existing webview rule fits.
+- **Commands:**
+  - `vitest run --project ui src/plugins/joybot`: `Test Files 150 passed (150)`, `Tests 1811 passed (1811)`.
+  - `pnpm run typecheck`: exit 0.
+  - `pnpm run lint`: `✖ 411 problems (0 errors, 411 warnings)`. eslint on my five files: no output.
+  - `ruff check joybot-engine`: `All checks passed!`.
+  - Engine diff vs `v0.23.1`: prints nothing.
+- **Add-on suite:** `19 failed, 5210 passed, 113 skipped`. All 19 are git, junction or Windows-path tests: `test_folder_history` f11 ×2, `test_history_copies` ×3, `test_history_online` ×2, `test_plan_board_path` ×1, `test_plugin_shelf` junction ×2, `test_team_api` ×7, `test_team_hold` ×2. Linux errors include `FileNotFoundError: 'cmd'`. None are mine: `git diff origin/main -- joybot-engine` is empty. The suite was not run a second time on `origin/main`; that would be the same code, and 11 minutes of credits.
+- **TDD:** I saw `ToolPanel.board.test.tsx` fail (4 failed) before the change. I wrote `PreviewBoard.test.tsx` alongside the component, so I never saw it fail.
+- **VERSION:** not raised. The add-on is untouched.
+- **Not done:** pictures on the real app (no app here). For the orchestrator, beside JF-24:
+  1. Three pages open in a Session's preview. Board at Desktop, Tablet and Phone: three frames each, the same width, fitting the height.
+  2. Each frame's page is live and usable under `transform: scale` (clicks land in the right place). Three engine preview panes open at once do not fight (one reload, one server).
+  3. A loading frame shows "Opening…". A title press returns to that page alone.
+  4. The header still fits when the panel is not filled.
+- **Surprising:** the host's Node 24 and pnpm 10 refuse the repo. `scripts/run-in-hermes-env` provides Node 26 and pnpm 12. The commit hook needs that environment too.
 
 ## Verification
 
