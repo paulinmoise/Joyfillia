@@ -49,7 +49,6 @@ def test_a_schedule_new_loop_can_make_is_said_in_plain_words(schedule, words):
     {"kind": "cron", "expr": "0 9 * * 1-5 extra"},
     {"kind": "cron", "expr": "0 9 * * mon"},
     {"kind": "cron", "expr": "0 9,17 * * *"},
-    {"kind": "cron", "expr": "*/15 * * * *"},
     {"kind": "interval", "minutes": 0},
     {"kind": "interval", "minutes": True},
     {"kind": "interval"},
@@ -60,7 +59,6 @@ def test_a_schedule_new_loop_can_make_is_said_in_plain_words(schedule, words):
     None,
 ], ids=lambda value: str(value)[:40])
 def test_any_other_schedule_is_said_to_be_one_joyfillia_cannot_put_in_words(schedule):
-    # "*/15" too: proved below, the engine's fires keep no even gap across a clock change.
     assert loops.schedule_words(schedule) == CANNOT
 
 
@@ -427,14 +425,80 @@ def test_every_cron_form_worded_is_proved_against_the_engine_s_fires_over_a_week
     kind, said = sentence_fires(words, start)
     fires = engine_fires(schedule, start)
     if kind == "gap":
-        gaps = {int((later - earlier).total_seconds() // 60) for earlier, later in pairwise(fires)}
-        assert gaps == {said}, (expr, words, sorted(gaps)[:5])
+        assert_steps_hold(expr, said, fires, start)
     else:
         assert fires == said, (expr, words)
 
 
+# ── "Every N minutes" and "Every N hours" (send-back 2) ─────────────────────────────────────────────────────
+
+# The nights the clocks change in Paris, as local midnight to 06:00 of 29 March and 25 October 2026. In the hour
+# the clocks go back the engine runs a step only once and leaves one longer gap (65 minutes for "*/5"), and an
+# hour step on a wall clock is an hour short or long across the change: that night alone is left out of the
+# proof below, by name. The week view's cards come from the engine's own times, so that night shows true runs.
+CLOCK_CHANGE_NIGHTS = [
+    (datetime(2026, 3, 29, 0, 0, tzinfo=PARIS), datetime(2026, 3, 29, 6, 0, tzinfo=PARIS)),
+    (datetime(2026, 10, 25, 0, 0, tzinfo=PARIS), datetime(2026, 10, 25, 6, 0, tzinfo=PARIS)),
+]
+ORDINARY_WEEK = datetime(2026, 11, 23, tzinfo=PARIS)
+MINUTE_STEPS = [1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30]
+HOUR_STEPS = [1, 2, 3, 4, 6, 8, 12]
+
+
+def _in_night(at):
+    return any(start <= at < end for start, end in CLOCK_CHANGE_NIGHTS)
+
+
+def _over_night(earlier, later):
+    return any(earlier < end and later > start for start, end in CLOCK_CHANGE_NIGHTS)
+
+
+def assert_steps_hold(expr, every, fires, start, zone=PARIS):
+    """A step sentence against the engine's fires: outside a clock-change night, each fire is on the wall clock's
+    step (minute, or minute 0 and hour, a multiple of N) and each falls N minutes after the one before."""
+    minutes_step = expr.split()[1] == "*"
+    wall, at, end = [], start, start + timedelta(days=8)
+    while at < end:
+        local = at.astimezone(zone)
+        hit = local.minute % every == 0 if minutes_step else local.minute == 0 and local.hour % (every // 60) == 0
+        if hit:
+            wall.append(at.astimezone(UTC))
+        at += timedelta(minutes=1)
+    assert [f for f in fires if not _in_night(f)] == [w for w in wall if not _in_night(w)], (expr, start)
+    gaps = {(later - earlier).total_seconds() // 60 for earlier, later in pairwise(fires) if not _over_night(earlier, later)}
+    assert gaps == {every}, (expr, start, sorted(gaps)[:5])
+
+
+@pytest.mark.parametrize("n", MINUTE_STEPS)
+def test_minutes_that_divide_the_hour_and_are_thirty_or_less_are_worded(n):
+    words = "Every minute" if n == 1 else f"Every {n} minutes"
+    assert loops.schedule_words({"kind": "cron", "expr": f"*/{n} * * * *"}) == words
+
+
+@pytest.mark.parametrize("n", HOUR_STEPS)
+def test_hours_that_divide_the_day_are_worded(n):
+    words = "Every hour" if n == 1 else f"Every {n} hours"
+    assert loops.schedule_words({"kind": "cron", "expr": f"0 */{n} * * *"}) == words
+
+
+@pytest.mark.parametrize("start", [ORDINARY_WEEK, *PROOF_WEEKS], ids=["ordinary", "spring", "autumn"])
+@pytest.mark.parametrize("expr", [f"*/{n} * * * *" for n in MINUTE_STEPS] + [f"0 */{n} * * *" for n in HOUR_STEPS])
+def test_each_step_worded_is_proved_against_the_engine_but_the_clock_change_night(expr, start):
+    kind, every = sentence_fires(loops.schedule_words({"kind": "cron", "expr": expr}), start)
+    assert kind == "gap"
+    assert_steps_hold(expr, every, engine_fires({"kind": "cron", "expr": expr}, start), start)
+
+
+def test_the_night_left_out_is_where_the_engine_leaves_its_longer_gap():
+    fires = engine_fires({"kind": "cron", "expr": "*/5 * * * *"}, PROOF_WEEKS[1])
+    long = [(a, b) for a, b in pairwise(fires) if b - a != timedelta(minutes=5)]
+    assert [(b - a) for a, b in long] == [timedelta(minutes=65)]
+    assert all(_in_night(a) and _in_night(b) for a, b in long)
+
+
 @pytest.mark.parametrize("expr", ["*/90 * * * *", "*/120 * * * *", "*/45 * * * *", "*/7 * * * *", "*/25 * * * *",
-                                  "*/60 * * * *", "*/40 * * * *"])
+                                  "*/60 * * * *", "*/40 * * * *", "*/15 9 * * *", "*/15 * * * 1-5", "0 */5 * * *",
+                                  "0 */24 * * *", "5 */2 * * *", "0 */2 * * 1-5", "0 */2 1 * *", "*/0 * * * *"])
 def test_minutes_that_do_not_divide_the_hour_evenly_are_not_worded(expr):
     assert loops.schedule_words({"kind": "cron", "expr": expr}) == CANNOT
 

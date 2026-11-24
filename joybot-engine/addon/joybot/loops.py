@@ -543,6 +543,11 @@ _DAYS = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satu
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
            "November", "December")
 _NUMBER = re.compile(r"\d{1,4}")
+_STEP = re.compile(r"\*/(\d{1,4})")
+MINUTE_STEPS = frozenset({1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30})
+"""The "*/N" minutes worded: N divides the hour and is 30 or less, so every hour starts the same way."""
+HOUR_STEPS = frozenset({1, 2, 3, 4, 6, 8, 12})
+"""The "0 */N" hours worded: N divides the day, so every day starts the same way."""
 
 
 def _every(n: int, one: str, many: str) -> str:
@@ -564,8 +569,8 @@ def _and(names: list[str]) -> str:
 
 
 def _cron_words(expr: object) -> str:
-    """The forms of a cron schedule said in words: a time on every day, every weekday or named days of the week,
-    each proved against the engine's own fires over a week of each clock change. Anything else cannot be said."""
+    """The forms of a cron schedule said in words: every N minutes or hours, a time on every day, every weekday or
+    named days of the week, each proved against the engine's own fires over a week of each clock change. Anything else cannot be said."""
     if not isinstance(expr, str):
         return CANNOT_SAY
     parts = expr.split()
@@ -574,8 +579,18 @@ def _cron_words(expr: object) -> str:
     minute, hour, day, month, weekday = parts
     if day != "*" or month != "*":
         return CANNOT_SAY
-    # "*/N" minutes are not worded: the engine's own fires keep no even gap across a clock change (proved in
-    # `test_loop_week.py` over the spring and the autumn week), so "Every N minutes" would be wrong there.
+    # "Every N minutes" and "Every N hours" are proved against the engine's fires in `test_loop_week.py` on an
+    # ordinary week and the two clock-change weeks, the changed night left out: in the hour the clocks go back the
+    # engine runs a step once and leaves one longer gap (65 minutes for "*/5"). The week's cards show the true runs.
+    if weekday == "*":
+        step = _STEP.fullmatch(minute)
+        if step and hour == "*":
+            n = int(step.group(1))
+            return _every(n, "minute", "minutes") if n in MINUTE_STEPS else CANNOT_SAY
+        step = _STEP.fullmatch(hour)
+        if step and minute == "0":
+            n = int(step.group(1))
+            return _every(n, "hour", "hours") if n in HOUR_STEPS else CANNOT_SAY
     if not (_NUMBER.fullmatch(minute) and _NUMBER.fullmatch(hour)) or int(minute) > 59 or int(hour) > 23:
         return CANNOT_SAY
     at = f"{int(hour):02d}:{int(minute):02d}"
