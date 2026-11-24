@@ -71,7 +71,14 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as written: owner module `phone.py`, files `phone.py`, `test_phone.py`, the pairing doors, `VERSION`; plus one appended `_SCHEMA` step (the brief's rule for shared files). Where the plan is silent, `phone.py` takes the narrower choice:
+
+1. **Which cards get buttons.** No card kind names a spend, a delete or an install, and a web request, a tool, a plugin's action, a folder change, a hand-off, a publish, a live link or a history hold can each be one. So a closed list, `ANSWERABLE = ("email", "message")`, gets buttons; every other kind, and a kind nobody knows, says "Answer this one on the computer". The Owner widens it (Needs the Owner 8).
+2. **A message that does not carry the whole card gets no Approve.** Cut, or a line held back by the key check, or words that could not be checked: Decline only, with "See it in the app" (the engine's own rule for a card that cannot show the whole command, `tools/approval.py:188`).
+3. **An answer is a button press only**, bound to its card's message and a one-time random value kept for it; typed words never answer. A forwarded or edited message is never heard.
+4. **The same function as a press on the card.** On screen a press goes to the engine's `approval.respond` (`hermes.tsx:380`). `phone.py` checks that the store's request still waits, then calls one seam, `respond(request, choice) -> bool`; a history hold would go to `history_watch.answer`, as the screen does, but has no buttons (its Decline deletes). Wiring the real responder and the real adapter inside the engine's process is the real check's, later; with none wired every answer is refused.
+5. **Doors:** `GET /phone`, `POST /phone/pair`, `POST /phone/unpair`, JSON only, behind the add-on's below-Medium check. "Send a test" needs the running adapter and waits for it.
+6. The ground the brief names, `stage-8-ground.md`, does not exist; the plan stands on `stage-7-ground.md` §7, which was read instead.
 
 ## Report
 
