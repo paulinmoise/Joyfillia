@@ -776,6 +776,63 @@ _SCHEMA = (
         """,
         "CREATE INDEX IF NOT EXISTS plugin_checkouts_by_plugin ON plugin_checkouts (plugin_id, workspace_id, asked_at)",
     ),
+    # Stage 5, phase 4 (brief 146): the rules for apps (apps.py). Each app Joyfillia added, under the entry
+    # name it gave it (`joybot_<kind>_<id>`; the id is never given again); the Owner's saved list of its
+    # actions with the read-only mark he saw; the Agents who may use it; the conversations where it is
+    # paused; and the record of every call, with no argument's value.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS apps (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            entry TEXT NOT NULL UNIQUE,
+            kind TEXT NOT NULL,
+            name TEXT NOT NULL,
+            address TEXT,
+            level TEXT NOT NULL DEFAULT 'read' CHECK (level IN ('read', 'write', 'everything')),
+            ask_changes INTEGER NOT NULL DEFAULT 1,
+            added_at TEXT NOT NULL,
+            saved_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS app_actions (
+            entry TEXT NOT NULL,
+            tool TEXT NOT NULL,
+            read_only INTEGER NOT NULL,
+            reads INTEGER NOT NULL,
+            is_on INTEGER NOT NULL,
+            asks INTEGER NOT NULL,
+            PRIMARY KEY (entry, tool)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS app_agents (
+            entry TEXT NOT NULL,
+            agent TEXT NOT NULL,
+            PRIMARY KEY (entry, agent)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS app_paused (
+            entry TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            PRIMARY KEY (entry, session_id)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS app_calls (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            entry TEXT NOT NULL,
+            tool TEXT NOT NULL,
+            agent TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            call_id TEXT NOT NULL,
+            at TEXT NOT NULL,
+            outcome TEXT NOT NULL CHECK (outcome IN ('allowed', 'asked', 'refused'))
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS app_calls_by_entry ON app_calls (entry, id)",
+    ),
 )
 
 _COLUMNS = (
