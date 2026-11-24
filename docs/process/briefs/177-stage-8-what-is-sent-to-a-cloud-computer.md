@@ -92,34 +92,34 @@ The plan's phase as written: owner `cloud_pack.py`, files `cloud_pack.py`, `test
 
 ## Report
 
-**Send back 1** (review 181). Commit `92bb5d86bf`. The round-1 report (`987fa667b6`) still stands where not changed here. **Order:** the code came before the tests this round, not after. The tests are proved by taking rules out: 35 rules, each removed once from the source; 34 make a test fail. The node budget in `_kept` survives because `_taken_values` has its own budget.
-1. **Another Workspace's folder never goes.** Any Workspace's real folder inside this one is left out and named "The folder of another Workspace". Every Workspace's `.worktrees` is left out too, judged by real path as well as by name. A parent Workspace's folder is never walked.
-2. **Settings are an allow-list** (`ALLOWED`, each name with the one kind of value it may have):
-   - `model` or `model.default`, and `model.provider`: words. The machine asks that model, through the token.
-   - `toolsets`: a list of words. The machine gives the Agent no more tools than the Owner did.
-   - `agent.max_turns` (a count) and `agent.reasoning_effort` (a word): the Owner's limits on a turn.
-   - In `profile.yaml`: `ui_meta.joybot.name` and `role` (one line each) and `mascot` (a word). Who the Agent is, as the screens show it.
-   - Everything else stays and is named: no program's `args`, `url`, `command`, `env` or `headers`; no `base_url`; no comment. Every listed value is also checked for key shapes, Vault values and personal data.
-3. **The search also knows** the strings of the Agent's `.env`, `auth.json`, `.anthropic_oauth.json` and `.op.env`, and every secret-looking value taken out of the settings. A file holding one is left out and named; a token equal to one is refused. A key file that exists but cannot be read refuses the package.
-4. **Personal data:** `user.*` and `terminal.*` are not on the list. A listed value or `SOUL.md` holding the home folder, the user's or computer's name (as a whole word) or an email address stays. A setting name like that is shown as "…". The net searches the `agent/` files and the list of what was left out for the same. A Workspace's own files are the Owner's work and go as they are. The Workspace's name is no longer in the manifest.
-5. **`make` takes no Vault argument.** It asks `vault.Vault(store).match`, and while that does not exist it refuses with "The Vault cannot yet say…". A test proves no argument opens it.
-   - **The call expected, as the reviewer spelled it:** `Vault.match(text) -> list[(start, end)]`.
-   - The value never leaves `vault.py`.
-   - It **raises** when the Vault is shut, locked, unreadable or half-loaded; an empty Vault is the only empty answer.
-   - It matches every value exactly, a multi-line value also by each line of 8 or more characters, and a short value only as a whole word.
-   - It makes the value's other forms itself: percent-encoded, JSON-escaped, hex, base64 at three alignments, no padding.
-   - A part of a value (a prefix or suffix of 12 or more characters) counts as a hit.
-   - It is bounded in time and size, with a test of a locked Vault expecting `Refused`.
-6. **Deadlines:** `NET_SECONDS` (5 minutes) on the final search and `MOST_SECONDS` (30 minutes) on all of `make`. Past either, the package is removed and `make` refuses. The tests hold the clock.
-
-**Checks** (`origin/main` merged; `VERSION` 111):
-- `pytest test_cloud_pack.py`: 102 passed, 2 skipped (the Windows junction tests).
-- ruff: `All checks passed!`; the engine check prints nothing.
-- The whole add-on suite was not rerun this round: the change touches only `cloud_pack.py`, which nothing else imports. `test_vault.py` and `test_secretscan.py` were run beside it.
-
-**Debt:** `SIGN_IN_NAMES` is still a partial copy of the engine's list (review note 9). The list of what was left out names a Workspace's own files as they are, so the user's name can appear there.
-
-**Not done (Windows):** the two junction tests. The symlink and file-permission tests skip there.
+**Send back 2, the last** (review 181, round 2). The failing tests came first this time. In commit `90e8e26665`, 18 new tests fail and 104 pass: every rule below except the Memory page, which the code already checked. The code is in `66b45aaa4e`. Earlier rounds: `987fa667b6` (built) and `e5191f7923` (send back 1); their reports are in the history.
+1. **A listed name's value is checked against what that name can be** (`ALLOWED`, `_of_kind`):
+   - `model`: the engine keeps no list of model names, so a pattern: letters, digits, `.` `-` `:`, at most three `/`, at most 64 signs, no run of 16 letters and digits.
+   - `model.provider`: one of the engine's providers (`CANONICAL_PROVIDERS`), the plan's or the credits'.
+   - `toolsets`: names from the engine's `toolsets.TOOLSETS`.
+   - `agent.reasoning_effort`: `VALID_REASONING_EFFORTS` or `none`. `agent.max_turns`: empty, or 1 to 1000.
+   - The Agent's name, role and mascot (free text): at most 80 signs, no `=`, no address, no `@` or backslash, no word of a secret's name, no run of 16 letters and digits.
+   - An engine list that cannot be read is empty, so nothing of that kind goes.
+2. **The key files of every home are searched:** the data folder's and every Agent's `.env`, `auth.json` and every file on the engine's `PROFILE_CREDENTIAL_PATHS`. A value of one anywhere in the package leaves that file out, and the token is refused when it equals one. A short whole value is searched too when its name says it is a key (`SHOP_PASSWORD=plainpw`). A short value under another name (`…_PROVIDER=openrouter`) is not.
+3. **The store and the data folder are tied:** refused unless the store's folder is `<data folder>/joybot`.
+4. **Tests for the two survivors:** a Memory with a key on its page, and the package walked into itself (the package-place refusal is now `_place_refusal`, so a test can take it out).
+5. **Tests removed in earlier rounds, and what holds each rule now:**
+   - `…named_like_a_secret…` and `…shaped_like_a_key…`: `test_only_the_listed_settings_go_and_everything_else_is_named`, `test_a_listed_setting_shaped_like_a_key_stays`.
+   - `…own_record_goes_with_lines_taken_out`: `…own_record_goes_with_only_its_name_role_and_character`.
+   - `…nested_deeper…`: `…with_more_values_than_joyfillia_reads…` and `test_a_setting_that_holds_itself_stays_and_is_named`.
+   - `…without_the_vaults_match_call…`: `test_until_the_vault_has_its_match_call_nothing_is_made` and `test_no_argument_opens_make_for_a_vault_of_its_own`.
+   - `…without_the_name_rule_a_cookie…`: `test_without_the_allow_list_a_programs_arguments_leak`.
+   - `…names_rule_copies_for_sessions_leak`: `…stay_out_by_their_real_path` and `test_without_both_rules_copies_for_sessions_leak`.
+   - `…shape_rule_a_key_setting_leaks`: `test_without_the_shape_rule_a_key_in_a_memory_leaks`. In a listed field the kind rule now stops a key first.
+   - Four tests of this round changed their premises because the kinds are stricter. Each still holds its rule.
+**Checks:**
+- `pytest test_cloud_pack.py`: 124 passed, 2 skipped (the Windows junction tests).
+- Each rule taken out of the source once: 51 mutations. 50 make a test fail. The node budget survives because `_taken_values` has its own.
+- ruff: `All checks passed!`; the engine check prints nothing; `VERSION` 117; `origin/main` merged.
+**Not done:**
+- `system.py` is now on `main`. Its real-path calls answer only on Windows, so the walk still judges by `os.path.realpath`, which follows a junction on Windows too. Moving onto `system.py` is a follow-up.
+- The Owner's full name is not known to the personal-data check (only the system's user name, the computer's name, the home folder and an email address).
+- The junction tests run only on Windows.
 
 ## Verification
 
