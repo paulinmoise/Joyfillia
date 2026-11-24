@@ -883,7 +883,8 @@ def deep(junctioned):
 
 @pytest.mark.parametrize("command", [
     "rm -rf site", "rm -r site/", "rm -fr ./site", "rm -R site", "rm --recursive site", "rmdir /s /q site", "rd /S site",
-    "del /s /q site", "Remove-Item -Recurse -Force site", "ri site -r", "robocopy empty site /MIR",
+    "del /s /q site", "Remove-Item -Recurse -Force site", "Remove-Item -Recurse -Path:site", "ri site -r",
+    "robocopy empty site /MIR",
     "robocopy empty site /PURGE", "robocopy empty site /MIR /XJ", "robocopy empty site /MIR /XJD",
     "robocopy site moved /E /MOVE", "robocopy site moved /E /MOV", "cd site && rm -rf deep", "rm -rf s*",
 ], ids=lambda command: command)

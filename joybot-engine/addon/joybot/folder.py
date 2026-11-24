@@ -848,7 +848,10 @@ def _tree_words(words: list[str]) -> list[str]:
         or (len(word.split(":", 1)[0]) >= 2 and "-recurse".startswith(word.split(":", 1)[0]))
         for word in lowered
     )
-    return [word for word in given if not word.startswith("-") and not _SWITCH.match(word)] if recursive else []
+    if not recursive:
+        return []
+    named = [word.split(":", 1)[1] for word in given if word.lower().startswith(("-path:", "-literalpath:"))]  # `-Path:site`
+    return named + [word for word in given if not word.startswith("-") and not _SWITCH.match(word)]
 
 
 def _changed_places(args: Any, base: str) -> list[_Place]:
