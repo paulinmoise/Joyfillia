@@ -68,7 +68,16 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as written: owner `plugin_link.py`, files as listed, the check as listed. Where the plan is silent, these choices (no change of owner, file or check):
+
+1. **Redirects and the resolved name.** `plugin_link.checked_address` holds the address rules, pure, before anything reaches out. The real network step then resolves the name and refuses it when any address it gives is loopback, private, link-local or otherwise not public; asks the repository's smart-HTTP advertisement itself, over TLS to that one checked address (the certificate checked against the name); follows a redirect only to the same host, at most 3, each new address put through `checked_address` again; another host is refused. git then fetches the final address with `http.followRedirects=false` and `http.curloptResolve=<host>:443:<checked address>`, so git connects to the address that was checked and to no other (git 2.37 or later; an older git is refused, not trusted). Proxy settings are not used for this fetch (a proxy would resolve the name itself, past the check): behind a proxy that must be used, a link cannot be installed.
+2. **Nothing is checked out.** The commit's files are read with `ls-tree` and `cat-file blob`, sizes and count checked from the tree before a blob is read: no checkout, so no filter, attribute or hook has a moment to run. A link or submodule inside the folder is refused. Large files: `GIT_LFS_SKIP_SMUDGE=1` and the LFS filter switched off as well.
+3. **git's settings.** On the command line: `history._careful()` plus `protocol.allow=never`, `protocol.https.allow=always`, `credential.helper=` (empty), `core.askPass=`, `submodule.recurse=false`, `fetch.recurseSubmodules=false`, `fetch.fsckObjects=true`, `gc.auto=0`, `maintenance.auto=false`, `core.alternateRefsCommand=`, `http.proxy=`, the LFS filter's three keys empty, `init.templateDir` empty. The Owner's own global settings are not read for this one fetch (`GIT_CONFIG_GLOBAL` at the null file): an `include` or `url.*.insteadOf` there could send it elsewhere; the computer's system settings stay (on Windows they hold how git checks certificates). Every `GIT_*` variable of the process is dropped from git's surroundings.
+4. **Where a fetch is made.** `<data folder>/joybot/plugins/.fetching/<token>/`, made and cleared by the shelf (a name beside `.staging`, never an id). The shelf's new `stage_link` takes the fetched folder, stages it as any install, and removes the fetch's folder, installed or not.
+5. **A link's source** is the address, plus `#<folder>` when a folder inside it was named; `plugin_link` owns writing and reading it. The maker stays host and path.
+6. **The page.** `plugins/Shelf.tsx` (Install from a link, Look for an update) opens the existing `InstallSheet`; two functions in `plugins/api.ts`, one per new door; the words in the plugin's `i18n/en/plugins.ts` under a phase-7 comment (the plan's file list leaves out the words the page needs).
+
+Slices, each test first: the address rules; the resolved name and redirects (the real step, with its socket and resolver stood in for); the fetch on a local repository through the test's stand-in; hooks and filters run nothing; the shelf's `stage_link`; the doors; update; the page. Debt: a fetch is held only by its time limit (120 s), not by its size on disk, as git's fetch has no size cap; the folder is cleared after.
 
 ## Report
 
