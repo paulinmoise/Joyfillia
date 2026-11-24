@@ -742,6 +742,30 @@ def reach_difference(old: Manifest, new: Manifest) -> tuple[dict, dict]:
 _NOTHING = {"network": [], "account": [], "files": [], "checkout": []}
 
 _FIRST_SET_NOTED: set[tuple[str, str]] = set()
+FIRST_SET_DIR = Path(__file__).resolve().parent / "first_set"
+_STARTED: set[str] = set()  # the add-on folders whose first set this process has installed at its start
+
+
+def install_first_set_at_start(home: Path, first_set: Path = FIRST_SET_DIR) -> list[str]:
+    """The add-on's start (`register`, brief 172): the first set installed once in this process, each plugin never
+    again after the Owner removed it (`Shelf.install_first_set`). Never raises: a store that will not open, or any
+    other failure, is noted as a problem and the add-on starts."""
+    home = Path(home)
+    if str(home) in _STARTED:
+        return []
+    _STARTED.add(str(home))
+    try:
+        store = BrainStore(home)
+    except Exception as problem:  # the add-on starts whatever happens here
+        note_problem(home, agent="joyfillia", operation="plugin_first_set", error=problem)
+        return []
+    try:
+        return Shelf(store, home).install_first_set(first_set)
+    except Exception as problem:
+        note_problem(home, agent="joyfillia", operation="plugin_first_set", error=problem)
+        return []
+    finally:
+        store.close()
 """(the data folder, the id) of first-set plugins already noted as broken while this program runs."""
 
 
@@ -1121,6 +1145,13 @@ class Shelf:
         if last != (came_from, source):
             db.execute("DELETE FROM plugin_data WHERE plugin_id = ?", (plugin_id,))
 
+    def _first_set_installed(self, plugin_id: str) -> bool:
+        return bool(
+            self._store.read(
+                "SELECT 1 FROM plugin_installs WHERE came_from = 'first_set' AND plugin_id = ? LIMIT 1", (plugin_id,)
+            )
+        )
+
     def install_first_set(self, first_set: Path) -> list[str]:
         """Install the first set from `first_set/<id>/`: each plugin once, never again after the Owner
         removed it. A missing or empty folder installs nothing and says nothing; a plugin of it that
@@ -1137,7 +1168,9 @@ class Shelf:
             try:
                 self.install(folder, came_from="first_set")
                 done.append(plugin_id)
-            except (Refused, OSError, sqlite3.Error) as problem:
+            except Exception as problem:  # one plugin that fails never stops the others (brief 172)
+                if self._first_set_installed(plugin_id):
+                    continue  # another start installed it a moment before this one: nothing went wrong (review 176)
                 noted = (str(self._home), plugin_id)
                 if noted not in _FIRST_SET_NOTED:  # the list asks often; the problem is said once
                     _FIRST_SET_NOTED.add(noted)

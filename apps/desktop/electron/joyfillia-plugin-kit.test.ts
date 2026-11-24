@@ -1,8 +1,30 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import vm from 'node:vm'
 
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { answerKit, findIcons, iconSvg, KIT_MAX_BODY, KIT_SCRIPT, KIT_SCRIPT_PATH, kitFile, loadIconSet } from './joyfillia-plugin-kit'
+import {
+  answerFiles,
+  answerKit,
+  FILES_MOST_BYTES,
+  FILES_PRESS_MS,
+  FILES_SAVE_ENDINGS,
+  FILES_SAY,
+  type FilesAsk,
+  filesRefusal,
+  findIcons,
+  iconSvg,
+  KIT_MAX_BODY,
+  KIT_SCRIPT,
+  KIT_SCRIPT_PATH,
+  kitFile,
+  loadIconSet,
+  LOOK,
+  lookProperties,
+  saveName
+} from './joyfillia-plugin-kit'
 
 const bytes = (value: unknown) => new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value))
 
@@ -212,5 +234,309 @@ describe('kit.icons', () => {
 describe('the kit', () => {
   it('has no service but its own', async () => {
     expect(await answerKit('kit.files', bytes({}))).toEqual({ ok: false, error: 'The kit has no such service.' })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Brief 172: the files the Owner picks or saves, and the app's look
+// ---------------------------------------------------------------------------
+
+describe('files: who may open the app’s file window', () => {
+  const NOW = 1_000_000
+
+  const may = (over: Partial<FilesAsk> = {}): FilesAsk => ({
+    verb: 'files.pick',
+    reach: ['pick', 'save'],
+    draft: false,
+    releasedAt: NOW - 100,
+    now: NOW,
+    windowShown: true,
+    actionsOpen: false,
+    dialogOpen: false,
+    ...over
+  })
+
+  it('lets a plugin with reach.files open it on the Owner’s own press in a window in sight', () => {
+    expect(filesRefusal(may())).toBeNull()
+    expect(filesRefusal(may({ verb: 'files.save' }))).toBeNull()
+  })
+
+  it('refuses a plugin without reach.files, or without the one it asks for', () => {
+    expect(filesRefusal(may({ reach: [] }))).toBe(FILES_SAY.noReach)
+    expect(filesRefusal(may({ reach: ['save'] }))).toBe(FILES_SAY.noReach)
+    expect(filesRefusal(may({ verb: 'files.save', reach: ['pick'] }))).toBe(FILES_SAY.noReach)
+  })
+
+  it('refuses a draft', () => {
+    expect(filesRefusal(may({ draft: true }))).toBe(FILES_SAY.draft)
+  })
+
+  it('refuses without a released press of the Owner’s in the box, or with one released more than two seconds ago', () => {
+    expect(filesRefusal(may({ releasedAt: null }))).toBe(FILES_SAY.noPress)
+    expect(filesRefusal(may({ releasedAt: NOW - FILES_PRESS_MS - 1 }))).toBe(FILES_SAY.noPress)
+    expect(filesRefusal(may({ releasedAt: NOW + 5 }))).toBe(FILES_SAY.noPress)
+    expect(filesRefusal(may({ releasedAt: NOW - FILES_PRESS_MS }))).toBeNull()
+  })
+
+  it('refuses a box out of sight: its window not shown or not in front', () => {
+    expect(filesRefusal(may({ windowShown: false }))).toBe(FILES_SAY.noPress)
+  })
+
+  it('refuses while the box holds an Agent’s action it has not answered', () => {
+    expect(filesRefusal(may({ actionsOpen: true }))).toBe(FILES_SAY.agent)
+  })
+
+  it('refuses a second file window while one is open', () => {
+    expect(filesRefusal(may({ dialogOpen: true }))).toBe(FILES_SAY.busy)
+  })
+
+  it('names no word of the plugin’s in a refusal', () => {
+    for (const words of Object.values(FILES_SAY)) {
+      expect(words).not.toMatch(/\$\{|undefined/)
+    }
+  })
+})
+
+describe('files: the shapes and the bytes', () => {
+  let folder: string
+
+  beforeEach(() => {
+    folder = fs.mkdtempSync(path.join(os.tmpdir(), 'joyfillia-kit-files-'))
+  })
+
+  afterEach(() => {
+    fs.rmSync(folder, { recursive: true, force: true })
+  })
+
+  const dialogs = (picked: null | string, savedTo: null | string = null) => {
+    const asked: { pick: unknown[]; save: unknown[] } = { pick: [], save: [] }
+
+    return {
+      asked,
+      dialogs: {
+        pick: async (kinds: string[]) => {
+          asked.pick.push(kinds)
+
+          return picked
+        },
+        save: async (name: string, ending: string) => {
+          asked.save.push([name, ending])
+
+          return savedTo
+        }
+      }
+    }
+  }
+
+  it('gives the bytes of the one file picked, and nothing else: no name, no path, no size', async () => {
+    const file = path.join(folder, 'secret-name.csv')
+    fs.writeFileSync(file, 'a,b\n1,2\n')
+    const { asked, dialogs: d } = dialogs(file)
+    const answer = await answerFiles('files.pick', bytes({ kinds: ['csv'] }), d)
+    expect(asked.pick).toEqual([['csv']])
+    expect(answer).toEqual({ ok: true, value: { bytes: Buffer.from('a,b\n1,2\n').toString('base64') } })
+    expect(JSON.stringify(answer)).not.toContain('secret-name')
+    expect(JSON.stringify(answer)).not.toContain(folder)
+  })
+
+  it('gives null when the Owner closes the window', async () => {
+    expect(await answerFiles('files.pick', bytes({ kinds: [] }), dialogs(null).dialogs)).toEqual({ ok: true, value: { bytes: null } })
+  })
+
+  it('refuses a picked file over the size limit, and a picked thing that is not a plain file', async () => {
+    expect(FILES_MOST_BYTES).toBe(5 * 1024 * 1024)
+    const big = path.join(folder, 'big.bin')
+    fs.writeFileSync(big, Buffer.alloc(FILES_MOST_BYTES + 1))
+    expect(await answerFiles('files.pick', bytes({ kinds: [] }), dialogs(big).dialogs)).toEqual({ ok: false, error: FILES_SAY.tooBig })
+
+    const exactly = path.join(folder, 'exactly.bin')
+    fs.writeFileSync(exactly, Buffer.alloc(FILES_MOST_BYTES))
+    expect((await answerFiles('files.pick', bytes({ kinds: [] }), dialogs(exactly).dialogs)).ok).toBe(true)
+
+    expect(await answerFiles('files.pick', bytes({ kinds: [] }), dialogs(folder).dialogs)).toEqual({ ok: false, error: FILES_SAY.notAFile })
+    expect((await answerFiles('files.pick', bytes({ kinds: [] }), dialogs(path.join(folder, 'gone')).dialogs)).ok).toBe(false)
+  })
+
+  it('refuses a pick that is not its shape, before any window opens', async () => {
+    const { asked, dialogs: d } = dialogs(null)
+
+    for (const body of [{}, { kinds: 'csv' }, { kinds: ['../x'] }, { kinds: ['CSV'] }, { kinds: ['c'.repeat(11)] }, { kinds: Array(11).fill('a') }, { kinds: [], path: '/etc' }, 'nope']) {
+      expect((await answerFiles('files.pick', bytes(body), d)).ok, JSON.stringify(body)).toBe(false)
+    }
+
+    expect((await answerFiles('files.pick', new Uint8Array(KIT_MAX_BODY + 1).fill(0x20), d)).ok).toBe(false)
+    expect(asked.pick).toEqual([])
+  })
+
+  it('saves the bytes where the Owner chose, with the name cut to a plain one', async () => {
+    const target = path.join(folder, 'chosen.csv')
+    const { asked, dialogs: d } = dialogs(null, target)
+    const answer = await answerFiles('files.save', bytes({ name: '../../evil/table.csv', bytes: Buffer.from('x,y\n').toString('base64') }), d)
+    expect(answer).toEqual({ ok: true, value: { saved: true } })
+    expect(asked.save).toEqual([['table.csv', 'csv']])
+    expect(fs.readFileSync(target, 'utf8')).toBe('x,y\n')
+  })
+
+  it('saves nothing and says so when the Owner closes the window', async () => {
+    expect(await answerFiles('files.save', bytes({ name: 'a.png', bytes: '' }), dialogs(null, null).dialogs)).toEqual({ ok: true, value: { saved: false } })
+  })
+
+  it('refuses a save that is not its shape, bytes that are not base64, and more than the size limit, before any window opens', async () => {
+    const { asked, dialogs: d } = dialogs(null, path.join(folder, 'x'))
+    const over = Buffer.alloc(FILES_MOST_BYTES + 3).toString('base64')
+
+    for (const body of [{ name: 'a' }, { bytes: '' }, { name: 3, bytes: '' }, { name: 'a', bytes: 'not base64!' }, { name: 'a', bytes: 'ab!d' }, { name: 'a', bytes: 'abc' }, { name: 'a', bytes: '', path: '/x' }]) {
+      expect((await answerFiles('files.save', bytes(body), d)).ok, JSON.stringify(body)).toBe(false)
+    }
+
+    expect(await answerFiles('files.save', bytes({ name: 'a', bytes: over }), d)).toEqual({ ok: false, error: FILES_SAY.tooBig })
+    expect(asked.save).toEqual([])
+  })
+
+  it('cuts a name to a plain file name: no folder, no device name, no stream, at most 80 characters', () => {
+    const name = (given: string) => saveName(given).name
+    expect(name('C:\\Users\\x\\a.csv')).toBe('a.csv')
+    expect(name('../a.csv')).toBe('a.csv')
+    expect(name('con.txt')).toBe('file-con.txt')
+    expect(name('a.csv:stream')).toBe('a.csv-stream.txt')
+    expect(name('a.csv. ')).toBe('a.csv')
+    expect(name('.hidden')).toBe('hidden.txt')
+    expect(name('')).toBe('file.txt')
+    expect(name('\u0000\u001f')).toBe('file.txt')
+    expect(name('x'.repeat(200) + '.png').length).toBeLessThanOrEqual(80)
+    expect(name('x'.repeat(200) + '.png').endsWith('.png')).toBe(true)
+    expect(name('Ünïcode table.csv')).toBe('Ünïcode table.csv')
+  })
+
+  it('keeps only an ending the kit knows, and adds .txt to any other (review 176, B2)', () => {
+    expect(FILES_SAVE_ENDINGS).toEqual(['csv', 'txt', 'json', 'png', 'jpg', 'jpeg', 'webp'])
+    expect(saveName('drawing.svg')).toEqual({ name: 'drawing.svg.txt', ending: 'txt' })
+
+    for (const bad of ['x.bat', 'a.lnk', 'x.url', 'x.scr', 'x.appref-ms', 'report.pdf.exe', 'x.cmd', 'x.ps1', 'x.html', 'x']) {
+      const saved = saveName(bad)
+      expect(saved.ending, bad).toBe('txt')
+      expect(saved.name, bad).toBe(bad + '.txt')
+    }
+
+    expect(saveName('Photo.JPG')).toEqual({ name: 'Photo.JPG', ending: 'jpg' })
+    expect(saveName('table.csv')).toEqual({ name: 'table.csv', ending: 'csv' })
+  })
+
+  it('takes out every format and control character, a right-to-left mark included', () => {
+    const saved = saveName('invoice\u202efdp.exe')
+    expect(saved.name).toBe('invoicefdp.exe.txt')
+    expect(saveName('a\u200bb\u2066c\ufeff.csv').name).toBe('abc.csv')
+    expect(saveName('a\u0085b.csv').name).toBe('ab.csv')
+  })
+
+  it('refuses a device name with or without spaces, dots and endings', () => {
+    for (const device of ['con .txt', 'con', 'CON.', 'nul.csv', 'com1 .png', ' lpt9.csv', 'aux..txt', 'conin$.csv']) {
+      expect(saveName(device).name.startsWith('file-'), device).toBe(true)
+    }
+  })
+
+  it('cuts a name to 255 characters before anything else, so a long one costs nothing (review 176, S1)', () => {
+    const started = performance.now()
+    const saved = saveName('a'.repeat(24 * 1024 * 1024) + '.csv')
+    expect(performance.now() - started).toBeLessThan(100)
+    expect(saved.name.length).toBeLessThanOrEqual(80)
+    expect(saved.ending).toBe('txt')
+  })
+})
+
+describe('the kit’s script: files and look', () => {
+  function runPage(answers: (verb: string, body: any) => unknown) {
+    const calls: { verb: string; body: any }[] = []
+    const set: Record<string, string> = {}
+
+    const fetch = async (url: string, init: { body: string }) => {
+      const verb = url.replace('/door/', '')
+      const body = JSON.parse(init.body)
+      calls.push({ verb, body })
+
+      return { ok: true, status: 200, json: async () => ({ ok: true, value: answers(verb, body) }) }
+    }
+
+    const document = { documentElement: { style: { setProperty: (name: string, value: string) => (set[name] = value) } } }
+    const page: Record<string, unknown> = { fetch, setTimeout, Promise, JSON, Error, TypeError, String, Map, Uint8Array, ArrayBuffer, TextEncoder, btoa, atob, document }
+    page.window = page
+    vm.runInNewContext(KIT_SCRIPT, page)
+
+    return { joyfillia: page.joyfillia as any, calls, set }
+  }
+
+  it('picks: sends the kinds, and gives the bytes as a Uint8Array, or null', async () => {
+    const { joyfillia, calls } = runPage(() => ({ bytes: Buffer.from([0, 1, 254, 255]).toString('base64') }))
+    const got = await joyfillia.files.pick(['png', 'jpg'])
+    expect(Array.from(got)).toEqual([0, 1, 254, 255])
+    expect(calls).toEqual([{ verb: 'files.pick', body: { kinds: ['png', 'jpg'] } }])
+
+    const none = runPage(() => ({ bytes: null }))
+    expect(await none.joyfillia.files.pick()).toBeNull()
+    expect(none.calls[0].body).toEqual({ kinds: [] })
+  })
+
+  it('saves: sends the name and the bytes, from bytes or text, and says whether it was saved', async () => {
+    const { joyfillia, calls } = runPage(verb => (verb === 'files.save' ? { saved: true } : null))
+    expect(await joyfillia.files.save('a.bin', new Uint8Array([1, 2, 3]))).toBe(true)
+    expect(await joyfillia.files.save('a.csv', 'é,1\n')).toBe(true)
+    expect(calls[0]).toEqual({ verb: 'files.save', body: { name: 'a.bin', bytes: 'AQID' } })
+    expect(Buffer.from(calls[1].body.bytes, 'base64').toString('utf8')).toBe('é,1\n')
+    await expect(joyfillia.files.save('a', 3)).rejects.toThrow()
+  })
+
+  it('gives the app’s look, and sets it on the page as --joy- properties when it loads', () => {
+    const { joyfillia, set } = runPage(() => null)
+    expect(joyfillia.look()).toEqual(LOOK)
+    expect(joyfillia.look()).not.toBe(joyfillia.look())
+    expect(set['--joy-ink']).toBe(LOOK.colours.ink)
+    expect(set['--joy-ink-soft']).toBe(LOOK.colours.inkSoft)
+    expect(set['--joy-font-sans']).toBe(LOOK.fonts.sans)
+    expect(set['--joy-text-body']).toBe(LOOK.type.body.size)
+    expect(set['--joy-text-body-line']).toBe(LOOK.type.body.line)
+    expect(set['--joy-radius-field']).toBe(LOOK.radius.field)
+    expect(Object.keys(set)).toEqual(Object.keys(lookProperties()))
+  })
+
+  it('wears the app’s own tokens: every value of the look is the one in the design kit’s tokens.css', () => {
+    const tokens = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'design', 'kit', 'src', 'styles', 'tokens.css'), 'utf8')
+    const token = (name: string) => tokens.match(new RegExp(`^\\s*${name}:\\s*([^;]+);`, 'm'))?.[1].trim()
+    const kebab = (name: string) => name.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase())
+
+    for (const [name, value] of Object.entries(LOOK.colours)) {
+      expect(value, name).toBe(token(`--color-${kebab(name)}`))
+    }
+
+    for (const family of ['sans', 'display', 'mono'] as const) {
+      expect(LOOK.fonts[family], family).toBe(token(`--font-${family}`))
+    }
+
+    for (const [name, value] of Object.entries(LOOK.type)) {
+      expect(value.size, name).toBe(token(`--text-${kebab(name)}`))
+      expect(value.line, name).toBe(token(`--text-${kebab(name)}--line-height`))
+    }
+
+    for (const [name, value] of Object.entries(LOOK.radius)) {
+      expect(value, name).toBe(token(`--radius-${kebab(name)}`))
+    }
+  })
+})
+
+describe('the first set wears the look', () => {
+  it('reads only --joy- properties the kit sets (brief 172)', () => {
+    const firstSet = path.join(__dirname, '..', '..', '..', 'joybot-engine', 'addon', 'joybot', 'first_set')
+    const known = new Set(Object.keys(lookProperties()))
+    const plugins = fs.readdirSync(firstSet).filter(name => fs.statSync(path.join(firstSet, name)).isDirectory())
+    expect(plugins.length).toBe(9)
+
+    for (const plugin of plugins) {
+      const style = fs.readFileSync(path.join(firstSet, plugin, 'style.css'), 'utf8')
+      const read = [...style.matchAll(/var\((--joy-[a-z0-9-]+)\)/g)].map(match => match[1])
+      expect(read.length, plugin).toBeGreaterThan(0)
+
+      for (const name of read) {
+        expect(known.has(name), `${plugin} reads ${name}`).toBe(true)
+      }
+    }
   })
 })

@@ -562,21 +562,39 @@ def _names(workspaces: list[Workspace]) -> dict[int, str]:
     return {workspace.id: workspace.name for workspace in workspaces}
 
 
+def _addon_home() -> Path:
+    """The add-on's own folder in the data folder all Agents share."""
+    from hermes_constants import get_hermes_home
+
+    return brain_root(get_hermes_home()) / ADDON_NAME
+
+
 def _own_plan_folder() -> None:
     """Before any Agent runs: the plan's program is only ever opened in Joyfillia's own folder."""
     try:
-        from hermes_constants import get_hermes_home
-
-        plan.use_own_folder(brain_root(get_hermes_home()) / ADDON_NAME)
+        plan.use_own_folder(_addon_home())
     except Exception:
         # Where the data folder is could not be told. The program is pointed at a folder that holds
         # no sign-in, so it cannot fall back on the Owner's own setup.
         plan.use_own_folder(Path(__file__).resolve().parent / "nowhere")
 
 
+def _install_first_set() -> None:
+    """At the add-on's start, the first set of Joyfillia's own plugins (stage 6, plan phase 2; brief 172), so an Agent
+    finds it before the Owner ever opens Plugins. Never stops the add-on."""
+    try:
+        home = _addon_home()
+    except Exception:
+        return  # where the data folder is could not be told: nothing to install into
+    from . import plugin_shelf
+
+    plugin_shelf.install_first_set_at_start(home)
+
+
 def register(ctx) -> None:
     _own_plan_folder()
     plan.respell_board_path()
     plan.mark_board_task()
+    _install_first_set()
     ctx.register_memory_provider(BrainProvider())
     register_hooks(ctx)
