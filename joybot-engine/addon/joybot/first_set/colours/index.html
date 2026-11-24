@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Colours</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="/kit/joyfillia.js"></script>
+    <script src="palette.js"></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <form id="base">
+        <input id="picker" type="color" value="#3366cc" aria-label="Pick a base colour" />
+        <input id="code" maxlength="20" spellcheck="false" value="#3366cc" aria-label="Base colour code" />
+      </form>
+      <p id="problem" class="problem" role="alert" hidden></p>
+      <ul id="swatches" aria-label="Palette"></ul>
+      <p id="copied" class="copied" role="status"></p>
+    </main>
+  </body>
+</html>

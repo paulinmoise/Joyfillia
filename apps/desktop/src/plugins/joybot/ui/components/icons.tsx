@@ -223,6 +223,16 @@ export function IconClose(props: IconProps) {
   )
 }
 
+/** The Vault: a closed padlock. */
+export function IconLock(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect height="10" rx="2.5" width="15" x="4.5" y="10.5" />
+      <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" />
+    </Svg>
+  )
+}
+
 /** Settings: three sliders. */
 export function IconPencil(props: IconProps) {
   return (

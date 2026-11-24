@@ -73,7 +73,18 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Built** (commit 771e2eaa3b, merged with origin/main as 21455ac25e): `first_set/board`, `first_set/data-table`, `first_set/timeline`, each `plugin.json`, `index.html`, `style.css`, `logic.js` (its rules, no DOM, run by node in the tests) and `app.js` (the page). `joybot-engine/tests/test_first_set.py` (a list of ids, one per line, under "# 169"). VERSION 92.
+**Interface for later phases:** each plugin is a shelf-valid folder named by its id; actions as the plan: board `list_cards{column?}` `add_card{title,note?,column?}` `move_card{title,column}`; data-table `list_rows{from?}` `add_row{cells[]}`; timeline `list_events{from?,to?}` `add_event{date,title,note?}`. Data keys: `board`, `table`, `timeline` (one JSON value each, under 1 MB). Lists come back as text lines (the contract has no list of objects). Names in `move_card` match by title, case-blind; two cards of one title are refused, not guessed.
+**Checks:** `pytest test_first_set.py` 37 passed; ruff clean; full add-on suite 18 failed, 5663 passed, 116 skipped; the same 18 fail on origin/main (junction, git, Windows-path tests), none mine; `git diff --stat v0.23.1 -- agent gateway ...` prints nothing.
+**Not done:**
+- The kit has no `files.pick` or `files.save` (only data, actions, kit.qr, kit.icons). Data table's "Open a file" and "Save as CSV" are built (CSV read/write tested) but shown only if `window.joyfillia.files` exists; the shape of what `pick` returns is a guess (string, or object with text/bytes/data). Phase 3 must add `files` to the kit, or tell me its shape.
+- No `look()` in the kit: colours are the token values written into each style.css.
+- Nothing wires `install_first_set` to the add-on's start; not in my files.
+- Not run on the real app (no app here): see the list below.
+- No test needs Windows.
+**For the orchestrator on the real app, per plugin:** installs at first start; opens as a tab; typed data survives closing and reopening; each action answers once from an Agent. Board: drag a card to another column, rename a column, "Move to" select. Data table: edit a cell, add a column and row, CSV buttons once the kit has files. Timeline: add a dated item, press it to edit, remove. A picture of each.
+**Surprising:** none. **Debt:** logic.js helpers (serial queue, clip) are copied in three plugins; plugins cannot share files, so it stays.
+
 
 ## Verification
 

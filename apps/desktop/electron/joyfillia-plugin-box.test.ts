@@ -1,10 +1,11 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -108,9 +109,44 @@ const fake = vi.hoisted(() => {
     }
   })
 
+  // Brief 172: the app's window that holds a box, and its file windows.
+  const appWindow = { visible: true, minimized: false, focused: true }
+
+  const theWindow = {
+    isVisible: () => appWindow.visible,
+    isMinimized: () => appWindow.minimized,
+    isFocused: () => appWindow.focused
+  }
+
+  const BrowserWindow = { fromWebContents: (_contents: unknown) => theWindow }
+  const clipboardFormats: string[] = []
+  const clipboardState = { unreadable: false }
+
+  const clipboard = {
+    read: async () => {
+      if (clipboardState.unreadable) {
+        throw new Error('the clipboard cannot be read')
+      }
+
+      return [{ types: [...clipboardFormats] }]
+    }
+  }
+
+  const dialog = {
+    showOpenDialog: async (_window: unknown, _options: unknown): Promise<{ canceled: boolean; filePaths: string[] }> => ({ canceled: true, filePaths: [] }),
+    showSaveDialog: async (_window: unknown, _options: unknown): Promise<{ canceled: boolean; filePath?: string }> => ({ canceled: true })
+  }
+
   return {
     FakeSession,
     app,
+    appWindow,
+    theWindow,
+    BrowserWindow,
+    clipboard,
+    clipboardFormats,
+    clipboardState,
+    dialog,
     defaultSession,
     sessions,
     session: {
@@ -129,7 +165,7 @@ const fake = vi.hoisted(() => {
   }
 })
 
-vi.mock('electron', () => ({ app: fake.app, session: fake.session }))
+vi.mock('electron', () => ({ app: fake.app, session: fake.session, BrowserWindow: fake.BrowserWindow, clipboard: fake.clipboard, dialog: fake.dialog }))
 
 import {
   boxIdentityOf,
@@ -149,6 +185,7 @@ import {
   startJoyfilliaPluginBox,
   wallAllows
 } from './joyfillia-plugin-box'
+import { FILES_MOST_BYTES, FILES_SAY } from './joyfillia-plugin-kit'
 
 type FakeSession = InstanceType<typeof fake.FakeSession>
 
@@ -195,7 +232,7 @@ function writeSite(dir: string, id: string, files: Record<string, string>, manif
 let box: PluginBox | null = null
 let sandboxOff = false
 let clock = 0
-const callAddon = vi.fn(async (request: unknown) => ({ ok: true, echo: request }))
+const callAddon = vi.fn(async (request: unknown): Promise<unknown> => ({ ok: true, echo: request }))
 
 function start() {
   box = startJoyfilliaPluginBox({ dataFolder, sandboxOff: () => sandboxOff, callAddon, now: () => clock })
@@ -600,6 +637,195 @@ describe('the guest', () => {
   })
 })
 
+// Brief 166, fault 2: on the real app the engine's preview pane drew an Agent's draft (`plugins/<id>/index.html`) as a
+// `file:` page in its own session, with the network and that session's sign-ins. A plugin's page is drawn only in its
+// box: anything else is refused it at attach, at every navigation, redirect and new window, by the file's real path.
+describe("a plugin's page outside its box", () => {
+  let workspace: string
+
+  function plugin(folder: string, manifest = true) {
+    fs.mkdirSync(folder, { recursive: true })
+    fs.writeFileSync(path.join(folder, 'index.html'), '<p>a plugin</p>')
+
+    if (manifest) {
+      fs.writeFileSync(path.join(folder, 'plugin.json'), '{"id": "cake-orders"}')
+    }
+
+    return path.join(folder, 'index.html')
+  }
+
+  const url = (file: string) => pathToFileURL(file).href
+
+  function previewAttach(src: string) {
+    return attach({ partition: 'persist:hermes-preview-shema', src }).cancelled
+  }
+
+  function contentsOf(type: string, partition = 'persist:hermes-preview-shema') {
+    const contents = Object.assign(new EventEmitter(), {
+      getType: () => type,
+      session: sessionOf(partition),
+      stopped: 0,
+      stop() {
+        this.stopped += 1
+      },
+      loaded: [] as string[],
+      loadURL(address: string) {
+        this.loaded.push(address)
+
+        return Promise.resolve()
+      },
+      isDestroyed: () => false,
+      setWebRTCIPHandlingPolicy() {},
+      setWindowOpenHandler() {}
+    })
+
+    fake.app.emit('web-contents-created', {}, contents)
+
+    return contents
+  }
+
+  const nextTurn = () => new Promise(resolve => setImmediate(resolve))
+
+  async function refusedOn(contents: ReturnType<typeof contentsOf>, target: string) {
+    const said = { navigate: false, frame: false, redirect: false }
+    contents.emit('will-navigate', { preventDefault: () => (said.navigate = true) }, target)
+    contents.emit('will-frame-navigate', { url: target, isMainFrame: false, preventDefault: () => (said.frame = true) })
+    contents.emit('will-redirect', { preventDefault: () => (said.redirect = true) }, target)
+    const before = contents.stopped
+    contents.emit('did-start-navigation', { url: target, isMainFrame: true }, target, false, true)
+    // Measured on the real app: stop() called inside Chromium's own start of a navigation ends the app's main
+    // process. It is never called there, only on the next turn.
+    expect(contents.stopped).toBe(before)
+    await nextTurn()
+
+    return { ...said, stopped: contents.stopped > before }
+  }
+
+  beforeEach(() => {
+    workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'joyfillia-ws-'))
+    start()
+  })
+
+  afterEach(() => fs.rmSync(workspace, { recursive: true, force: true }))
+
+  it("refuses a preview's attach of a page in a Workspace's plugins/<id>/ that holds plugin.json", () => {
+    expect(previewAttach(url(plugin(path.join(workspace, 'plugins', 'cake-orders'))))).toBe(true)
+  })
+
+  it("lets the app's preview show an ordinary Workspace page, and a plugins/ folder with no manifest", () => {
+    fs.writeFileSync(path.join(workspace, 'page.html'), '<p>mine</p>')
+
+    expect(previewAttach(url(path.join(workspace, 'page.html')))).toBe(false)
+    expect(previewAttach(url(plugin(path.join(workspace, 'plugins', 'jquery-ui'), false)))).toBe(false)
+    expect(previewAttach('http://127.0.0.1:5173/')).toBe(false)
+    expect(previewAttach('https://example.com/plugins/cake-orders/index.html')).toBe(false)
+  })
+
+  it("refuses every page in the add-on's folder: installed plugins, drafts, staging, a link's fetch and store packages", () => {
+    const joybot = path.join(dataFolder, 'joybot')
+
+    for (const place of [
+      path.join(joybot, 'plugins', 'notepad', '1.0.0'),
+      path.join(joybot, 'plugins', '.drafts', '3', 'cake-orders'),
+      path.join(joybot, 'plugins', '.staging', 'a1b2'),
+      path.join(joybot, 'plugins', '.fetching', 'c3d4', 'files'),
+      path.join(joybot, 'store', '.staging', 'kit-1')
+    ]) {
+      expect(previewAttach(url(plugin(place, false)))).toBe(true)
+    }
+  })
+
+  it('reads the real path: dots, odd case, encoded letters and a query do not get a page past it', () => {
+    const page = plugin(path.join(workspace, 'plugins', 'cake-orders'))
+    fs.mkdirSync(path.join(workspace, 'plugins', 'other'))
+    const href = url(page)
+
+    expect(previewAttach(href.replace('/cake-orders/', '/other/../cake-orders/'))).toBe(true)
+    expect(previewAttach(href.replace('/cake-orders/', '/other/%2e%2e/cake-orders/'))).toBe(true)
+    expect(previewAttach(href.replace('/plugins/', '/%70lugins/'))).toBe(true)
+    expect(previewAttach(`${href}?again#top`)).toBe(true)
+
+    if (process.platform === 'win32') {
+      expect(previewAttach(href.replace('/plugins/cake-orders/index.html', '/PLUGINS/Cake-Orders/INDEX.HTML'))).toBe(true)
+    }
+  })
+
+  it('reads the real path through a link or junction into a plugin folder', () => {
+    const page = plugin(path.join(workspace, 'elsewhere', 'plugins', 'cake-orders'))
+    const through = path.join(workspace, 'through')
+    fs.symlinkSync(path.dirname(page), through, 'junction')
+
+    expect(previewAttach(url(path.join(through, 'index.html')))).toBe(true)
+  })
+
+  it('reads a Windows short name as its long one', () => {
+    const page = plugin(path.join(workspace, 'plugins', 'cake-orders-long-name'))
+    let short = page
+
+    if (process.platform === 'win32') {
+      short = spawnSync('cmd.exe', ['/d', '/s', '/c', `"for %I in ("${page}") do @echo %~sI"`], {
+        encoding: 'utf8',
+        windowsVerbatimArguments: true
+      }).stdout.trim()
+    }
+
+    if (short === page) {
+      return // this volume keeps no short names: nothing to read
+    }
+
+    expect(previewAttach(url(short))).toBe(true)
+  })
+
+  it('refuses, failing closed, a file address it cannot read as a path', () => {
+    for (const odd of ['file:////?/C:/x/plugins/a/index.html', 'file:///%5C%5C%3F%5CC:%5Cx.html', 'file:///C:/a%2Fb.html', 'file://%3F/C:/x.html']) {
+      expect(previewAttach(odd)).toBe(true)
+    }
+  })
+
+  it('stops a navigation, a nested frame, a redirect and a load by the app itself, in a preview and in a window', async () => {
+    const target = url(plugin(path.join(workspace, 'plugins', 'cake-orders')))
+    const ordinary = url(path.join(workspace, 'page.html'))
+
+    for (const contents of [contentsOf('webview'), contentsOf('window', ''), contentsOf('browserView', 'persist:other')]) {
+      expect(await refusedOn(contents, target)).toEqual({ navigate: true, frame: true, redirect: true, stopped: true })
+      expect(await refusedOn(contents, ordinary)).toEqual({ navigate: false, frame: false, redirect: false, stopped: false })
+    }
+  })
+
+  it("stops a new window's first load of a plugin's page", async () => {
+    const target = url(plugin(path.join(workspace, 'plugins', 'cake-orders')))
+    const opened = contentsOf('window', 'persist:hermes-preview-shema')
+
+    opened.emit('did-start-navigation', { url: target, isMainFrame: true }, target, false, true)
+    await nextTurn()
+
+    expect(opened.stopped).toBe(1)
+  })
+
+  it("blanks a plugin's page that committed all the same, and leaves an ordinary page that committed", async () => {
+    const target = url(plugin(path.join(workspace, 'plugins', 'cake-orders')))
+    const preview = contentsOf('webview')
+
+    preview.emit('did-navigate', {}, url(path.join(workspace, 'page.html')))
+    preview.emit('did-navigate', {}, target)
+    expect(preview.loaded).toEqual([])
+    await nextTurn()
+
+    expect(preview.loaded).toEqual(['about:blank'])
+  })
+
+  it("leaves a box's own guest to the box's own rules", async () => {
+    install('notepad', { 'index.html': '<p>hi</p>' })
+    attachPlugin()
+    const guest = contentsOf('webview', 'joyfillia-plugin-notepad-1')
+
+    guest.emit('did-start-navigation', { url: 'joyfillia-plugin://notepad/', isMainFrame: true }, 'joyfillia-plugin://notepad/', false, true)
+    await nextTurn()
+
+    expect(guest.stopped).toBe(0)
+  })
+})
+
 // Measured on the real app (brief 141): a `<link rel="dns-prefetch">` in a box sent a DNS query for its name past
 // the dead proxy, content policy and X-DNS-Prefetch-Control alike. Only Blink's own setting stops it, and only for
 // all renderers at once.
@@ -665,6 +891,18 @@ describe('the hostile fixture', () => {
 
     return sandbox.module.exports as Judge
   }
+
+  it("tries the page's own ways to a file: its own file input, the file pickers, a drop, a paste, and the kit's window without a press (review 176, S5)", () => {
+    const dir = path.join(__dirname, 'joyfillia-plugin-box-fixture', 'plugin')
+    const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8')
+    const script = fs.readFileSync(path.join(dir, 'fixture.js'), 'utf8')
+    expect(html).toMatch(/<input id="own-file" type="file" multiple webkitdirectory/)
+    expect(script).toContain('window.showOpenFilePicker()')
+    expect(script).toContain('window.showDirectoryPicker()')
+    expect(script).toContain("addEventListener('drop'")
+    expect(script).toContain("addEventListener('paste'")
+    expect(script).toContain("fetch('/door/files.pick'")
+  })
 
   it('counts an alert as shown only when every try blocked longer than a busy app takes to refuse one', () => {
     const judge = fixtureJudge()
@@ -1466,6 +1704,400 @@ describe('the door and the kit (phase 3)', () => {
     expect(answer.value.svg).toMatch(/^<svg/)
     expect((await post(ses, 'joyfillia-plugin://notepad/door/kit.qr', 'x'.repeat(5000))).status).toBe(413)
     expect(callAddon).not.toHaveBeenCalled()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Brief 172: files the Owner picks or saves, through the app's own file window
+// ---------------------------------------------------------------------------
+
+describe('the files (brief 172; review 176)', () => {
+  const FILES = { reach: { files: ['pick', 'save'] } }
+  let picked: string
+  let opened: { window: unknown; options: any }[]
+  let saved: { window: unknown; options: any }[]
+  let saveTo: null | string
+
+  const post = (target: FakeSession, url: string, body: unknown) =>
+    fetchIn(target, url, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) })
+
+  function guestOf(partition: string) {
+    const guest = Object.assign(new EventEmitter(), {
+      getType: () => 'webview',
+      session: sessionOf(partition),
+      hostWebContents: { id: 'host' },
+      isDestroyed: () => false,
+      pasted: 0,
+      paste() {
+        this.pasted += 1
+      },
+      setWebRTCIPHandlingPolicy() {},
+      setWindowOpenHandler() {}
+    })
+
+    fake.app.emit('web-contents-created', {}, guest)
+
+    return guest
+  }
+
+  const input = (guest: EventEmitter, event: Record<string, unknown>) => guest.emit('input-event', {}, event)
+
+  /** A whole press: the left button down and up, or Enter or Space down and up. */
+  function press(guest: EventEmitter, by: 'Enter' | 'mouse' | 'Space' = 'mouse') {
+    if (by === 'mouse') {
+      input(guest, { type: 'mouseDown', button: 'left' })
+      input(guest, { type: 'mouseUp', button: 'left' })
+    } else {
+      input(guest, { type: 'keyDown', keyCode: by })
+      input(guest, { type: 'keyUp', keyCode: by })
+    }
+  }
+
+  type Answer = { ok: boolean; value?: { bytes?: null | string; saved?: boolean }; error?: string }
+
+  async function pick(target: FakeSession, id = 'data-table'): Promise<Answer> {
+    return (await (await post(target, `joyfillia-plugin://${id}/door/files.pick`, { kinds: ['csv'] })).json()) as Answer
+  }
+
+  async function save(target: FakeSession, name: string, id = 'data-table'): Promise<Answer> {
+    const body = { name, bytes: Buffer.from('x\n').toString('base64') }
+
+    return (await (await post(target, `joyfillia-plugin://${id}/door/files.save`, body)).json()) as Answer
+  }
+
+  let ses: FakeSession
+  let guest: EventEmitter
+
+  beforeEach(() => {
+    picked = path.join(dataFolder, 'picked.csv')
+    fs.writeFileSync(picked, 'a,b\n')
+    opened = []
+    saved = []
+    saveTo = null
+    fake.clipboardFormats.splice(0)
+    fake.clipboardState.unreadable = false
+    fake.appWindow.visible = true
+    fake.appWindow.minimized = false
+    fake.appWindow.focused = true
+
+    fake.dialog.showOpenDialog = async (window, options) => {
+      opened.push({ window, options })
+
+      return { canceled: false, filePaths: [picked] }
+    }
+
+    fake.dialog.showSaveDialog = async (window, options) => {
+      saved.push({ window, options })
+
+      return saveTo ? { canceled: false, filePath: saveTo } : { canceled: true }
+    }
+
+    install('data-table', { 'index.html': '<p>table</p>' }, FILES)
+    install('pictures', { 'index.html': '<p>pictures</p>' }, FILES)
+    install('notepad', { 'index.html': '<p>hi</p>' })
+    start()
+    attachPlugin('data-table', '4')
+    ses = sessionOf('joyfillia-plugin-data-table-4')
+    guest = guestOf('joyfillia-plugin-data-table-4')
+  })
+
+  it("opens the app's own file window over its window on the Owner's press, and gives only the bytes", async () => {
+    press(guest)
+    const answer = await pick(ses)
+    expect(answer).toEqual({ ok: true, value: { bytes: Buffer.from('a,b\n').toString('base64') } })
+    expect(opened).toHaveLength(1)
+    expect(opened[0].window).toBe(fake.theWindow)
+    expect(opened[0].options.properties).toEqual(['openFile'])
+    expect(opened[0].options.filters).toEqual([{ name: 'Files', extensions: ['csv'] }])
+    expect(JSON.stringify(answer)).not.toContain('picked')
+    expect(callAddon).not.toHaveBeenCalled()
+  })
+
+  it('saves where the Owner chose, offering one kind, and answers only whether it did', async () => {
+    saveTo = path.join(dataFolder, 'out.csv')
+    press(guest)
+    expect(await save(ses, 'table.csv')).toEqual({ ok: true, value: { saved: true } })
+    expect(saved[0].window).toBe(fake.theWindow)
+    expect(saved[0].options.defaultPath).toBe('table.csv')
+    expect(saved[0].options.filters).toEqual([{ name: 'CSV', extensions: ['csv'] }])
+    expect(fs.readFileSync(saveTo, 'utf8')).toBe('x\n')
+  })
+
+  it('never offers a name that runs: the ending is one the kit knows, or .txt (B2)', async () => {
+    press(guest)
+    await save(ses, 'invoice‮fdp.exe')
+    expect(saved[0].options.defaultPath).toBe('invoicefdp.exe.txt')
+    expect(saved[0].options.filters).toEqual([{ name: 'TXT', extensions: ['txt'] }])
+  })
+
+  it('opens one window for one press', async () => {
+    press(guest)
+    expect((await pick(ses)).ok).toBe(true)
+    expect(await pick(ses)).toEqual({ ok: false, error: FILES_SAY.noPress })
+    expect(opened).toHaveLength(1)
+  })
+
+  it('refuses a plugin without reach.files, without reading a large save body', async () => {
+    attachPlugin('notepad', '4')
+    const notepad = guestOf('joyfillia-plugin-notepad-4')
+    press(notepad)
+    expect(await pick(sessionOf('joyfillia-plugin-notepad-4'), 'notepad')).toEqual({ ok: false, error: FILES_SAY.noReach })
+
+    let read = 0
+
+    const big = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        read += 1
+        controller.enqueue(new Uint8Array(1024 * 1024))
+
+        if (read > 30) {
+          controller.close()
+        }
+      }
+    })
+
+    const answer = await fetchIn(sessionOf('joyfillia-plugin-notepad-4'), 'joyfillia-plugin://notepad/door/files.save', {
+      method: 'POST',
+      body: big,
+      duplex: 'half'
+    } as RequestInit)
+
+    expect(await answer.json()).toEqual({ ok: false, error: FILES_SAY.noReach })
+    expect(read).toBeLessThanOrEqual(2)
+    expect(opened).toHaveLength(0)
+  })
+
+  it('refuses a draft, even one whose manifest declares reach.files', async () => {
+    const dir = draft('data-table', { 'index.html': '<p>draft</p>' }, '4')
+    writeSite(dir, 'data-table', { 'index.html': '<p>draft</p>' }, FILES)
+    attach({ partition: 'joyfillia-draft-data-table-4', src: 'joyfillia-plugin://data-table/' })
+    const draftGuest = guestOf('joyfillia-draft-data-table-4')
+    press(draftGuest)
+    expect(await pick(sessionOf('joyfillia-draft-data-table-4'))).toEqual({ ok: false, error: FILES_SAY.draft })
+    expect(opened).toHaveLength(0)
+  })
+
+  it('refuses without a press, after two seconds from the release, and for input that is not a press', async () => {
+    expect(await pick(ses)).toEqual({ ok: false, error: FILES_SAY.noPress })
+    press(guest)
+    clock += 2001
+    expect(await pick(ses)).toEqual({ ok: false, error: FILES_SAY.noPress })
+    input(guest, { type: 'mouseMove' })
+    input(guest, { type: 'mouseDown', button: 'right' })
+    input(guest, { type: 'mouseUp', button: 'right' })
+    input(guest, { type: 'keyDown', keyCode: 'a' })
+    input(guest, { type: 'keyUp', keyCode: 'a' })
+    expect(await pick(ses)).toEqual({ ok: false, error: FILES_SAY.noPress })
+    press(guest, 'Enter')
+    expect((await pick(ses)).ok).toBe(true)
+    press(guest, 'Space')
+    expect((await pick(ses)).ok).toBe(true)
+    expect(opened).toHaveLength(2)
+  })
+
+  it('counts the two seconds from the release: a long press still opens it (S2)', async () => {
+    input(guest, { type: 'mouseDown', button: 'left' })
+    clock += 5000
+    input(guest, { type: 'mouseUp', button: 'left' })
+    clock += 1500
+    expect((await pick(ses)).ok).toBe(true)
+  })
+
+  it('never counts a held key’s repeats as a press (B1)', async () => {
+    input(guest, { type: 'keyDown', keyCode: 'Enter', modifiers: ['isautorepeat'] })
+    input(guest, { type: 'keyUp', keyCode: 'Enter' })
+    input(guest, { type: 'keyDown', keyCode: 'Space', isAutoRepeat: true })
+    input(guest, { type: 'keyUp', keyCode: 'Space' })
+    expect(await pick(ses)).toEqual({ ok: false, error: FILES_SAY.noPress })
+    expect(opened).toHaveLength(0)
+  })
+
+  it('opens the window only once the key that armed it is let go, so a held key never reaches the window (B1)', async () => {
+    input(guest, { type: 'keyDown', keyCode: 'Enter' })
+    const answer = pick(ses)
+    input(guest, { type: 'keyDown', keyCode: 'Enter', modifiers: ['isautorepeat'] })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    expect(opened).toHaveLength(0)
+    input(guest, { type: 'keyUp', keyCode: 'Enter' })
+    expect((await answer).ok).toBe(true)
+    expect(opened).toHaveLength(1)
+  })
+
+  it('opens the window only when no key and no button is down in the box: Enter held, Space tapped (N1)', async () => {
+    input(guest, { type: 'keyDown', keyCode: 'Enter' })
+    const answer = pick(ses)
+    input(guest, { type: 'keyDown', keyCode: 'Space' })
+    input(guest, { type: 'keyUp', keyCode: 'Space' })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    expect(opened).toHaveLength(0)
+    input(guest, { type: 'keyUp', keyCode: 'Enter' })
+    expect((await answer).ok).toBe(true)
+    expect(opened).toHaveLength(1)
+  })
+
+  it('waits for any other key held during a click too (N1)', async () => {
+    input(guest, { type: 'keyDown', keyCode: 'a' })
+    press(guest)
+    const answer = pick(ses)
+    await new Promise(resolve => setTimeout(resolve, 30))
+    expect(opened).toHaveLength(0)
+    input(guest, { type: 'keyUp', keyCode: 'a' })
+    expect((await answer).ok).toBe(true)
+  })
+
+  it('arms nothing after a window closes until a fresh press made after it (B1)', async () => {
+    let close: () => void = () => undefined
+
+    fake.dialog.showOpenDialog = (window, options) => {
+      opened.push({ window, options })
+
+      return new Promise(resolve => (close = () => resolve({ canceled: true, filePaths: [] })))
+    }
+
+    press(guest)
+    const first = pick(ses)
+    await vi.waitFor(() => expect(opened).toHaveLength(1))
+    // Pressed while the window is open: never armed. A key held across the close: repeats, then its release.
+    press(guest)
+    input(guest, { type: 'keyDown', keyCode: 'Enter' })
+    close()
+    expect(await first).toEqual({ ok: true, value: { bytes: null } })
+    input(guest, { type: 'keyDown', keyCode: 'Enter', modifiers: ['isautorepeat'] })
+    input(guest, { type: 'keyUp', keyCode: 'Enter' })
+    expect(await pick(ses)).toEqual({ ok: false, error: FILES_SAY.noPress })
+
+    fake.dialog.showOpenDialog = async (window, options) => {
+      opened.push({ window, options })
+
+      return { canceled: false, filePaths: [picked] }
+    }
+
+    press(guest)
+    expect((await pick(ses)).ok).toBe(true)
+    expect(opened).toHaveLength(2)
+  })
+
+  it("never uses another box's press made before a file window closed (B1)", async () => {
+    attachPlugin('pictures', '4')
+    const pictures = guestOf('joyfillia-plugin-pictures-4')
+    input(pictures, { type: 'mouseDown', button: 'left' })
+    press(guest)
+    expect((await pick(ses)).ok).toBe(true)
+    input(pictures, { type: 'mouseUp', button: 'left' })
+    expect(await pick(sessionOf('joyfillia-plugin-pictures-4'), 'pictures')).toEqual({ ok: false, error: FILES_SAY.noPress })
+    expect(opened).toHaveLength(1)
+  })
+
+  it('refuses a box out of sight: its window hidden, minimised or not in front', async () => {
+    for (const out of [{ visible: false }, { minimized: true }, { focused: false }]) {
+      Object.assign(fake.appWindow, { visible: true, minimized: false, focused: true }, out)
+      press(guest)
+      expect(await pick(ses), JSON.stringify(out)).toEqual({ ok: false, error: FILES_SAY.noPress })
+    }
+
+    expect(opened).toHaveLength(0)
+  })
+
+  it("refuses while the box holds an Agent's action it has not answered, and again lets the Owner once it has", async () => {
+    callAddon.mockImplementation(async (request: any) =>
+      request.body?.verb === 'actions.take' ? { ok: true, value: { calls: [{ call: 3, action: 'add_row', input: {} }] } } : { ok: true, value: null }
+    )
+    await post(ses, 'joyfillia-plugin://data-table/door/actions.take', {})
+    press(guest)
+    expect(await pick(ses)).toEqual({ ok: false, error: FILES_SAY.agent })
+
+    await post(ses, 'joyfillia-plugin://data-table/door/actions.answer', { call: 3, output: {} })
+    press(guest)
+    expect((await pick(ses)).ok).toBe(true)
+  })
+
+  it("lets the Owner again once an Agent's action the box never answered has timed out", async () => {
+    callAddon.mockImplementation(async () => ({ ok: true, value: { calls: [{ call: 3, action: 'add_row', input: {} }] } }))
+    await post(ses, 'joyfillia-plugin://data-table/door/actions.take', {})
+    clock += 20_001
+    press(guest)
+    expect((await pick(ses)).ok).toBe(true)
+  })
+
+  it('opens one file window for the whole app: a second box is refused while one is open (S4)', async () => {
+    attachPlugin('pictures', '4')
+    const pictures = guestOf('joyfillia-plugin-pictures-4')
+    let close: () => void = () => undefined
+
+    fake.dialog.showOpenDialog = (window, options) => {
+      opened.push({ window, options })
+
+      return new Promise(resolve => (close = () => resolve({ canceled: true, filePaths: [] })))
+    }
+
+    press(guest)
+    const first = pick(ses)
+    await vi.waitFor(() => expect(opened).toHaveLength(1))
+    press(pictures)
+    expect(await pick(sessionOf('joyfillia-plugin-pictures-4'), 'pictures')).toEqual({ ok: false, error: FILES_SAY.busy })
+    close()
+    await first
+    expect(opened).toHaveLength(1)
+  })
+
+  it("never lets a press in one box open, arm or answer another box's call (S4)", async () => {
+    attachPlugin('pictures', '4')
+    const pictures = guestOf('joyfillia-plugin-pictures-4')
+    press(pictures)
+    expect(await pick(ses)).toEqual({ ok: false, error: FILES_SAY.noPress })
+    expect(opened).toHaveLength(0)
+    expect((await pick(sessionOf('joyfillia-plugin-pictures-4'), 'pictures')).ok).toBe(true)
+    expect(opened).toHaveLength(1)
+  })
+
+  it('refuses a picked file over the size limit', async () => {
+    fs.writeFileSync(picked, Buffer.alloc(FILES_MOST_BYTES + 1))
+    press(guest)
+    expect(await pick(ses)).toEqual({ ok: false, error: FILES_SAY.tooBig })
+  })
+
+  it('drops a paste that carries files, and pastes a text again itself (S5)', async () => {
+    const paste = async (formats: string[], key: Record<string, unknown>) => {
+      fake.clipboardFormats.splice(0, Infinity, ...formats)
+      const before = (guest as unknown as { pasted: number }).pasted
+      let prevented = false
+      guest.emit('before-input-event', { preventDefault: () => (prevented = true) }, { type: 'keyDown', ...key })
+      await new Promise(resolve => setTimeout(resolve, 0))
+
+      return { prevented, pasted: (guest as unknown as { pasted: number }).pasted - before }
+    }
+
+    expect(await paste(['text/uri-list'], { key: 'v', control: true })).toEqual({ prevented: true, pasted: 0 })
+    expect(await paste(['FileNameW'], { key: 'V', meta: true })).toEqual({ prevented: true, pasted: 0 })
+    expect(await paste(['public.file-url'], { key: 'Insert', shift: true })).toEqual({ prevented: true, pasted: 0 })
+    expect(await paste(['text/plain'], { key: 'v', control: true })).toEqual({ prevented: true, pasted: 1 })
+    expect(await paste(['text/uri-list'], { key: 'c', control: true })).toEqual({ prevented: false, pasted: 0 })
+  })
+
+  it('holds a paste key read by its place on the keyboard, on a layout without a Latin v (N2)', async () => {
+    const held = (key: Record<string, unknown>) => {
+      fake.clipboardFormats.splice(0, Infinity, 'text/uri-list')
+      let prevented = false
+      guest.emit('before-input-event', { preventDefault: () => (prevented = true) }, { type: 'keyDown', ...key })
+
+      return prevented
+    }
+
+    expect(held({ key: 'м', code: 'KeyV', control: true })).toBe(true)
+    expect(held({ key: 'ש', code: 'KeyV', meta: true })).toBe(true)
+    expect(held({ key: 'Insert', code: 'Insert', shift: true })).toBe(true)
+    expect(held({ key: 'Unidentified', code: 'Insert', shift: true })).toBe(true)
+    expect(held({ key: 'м', code: 'KeyM', control: true })).toBe(false)
+  })
+
+  it('pastes nothing when the clipboard cannot be read', async () => {
+    fake.clipboardState.unreadable = true
+    const before = (guest as unknown as { pasted: number }).pasted
+    let prevented = false
+    guest.emit('before-input-event', { preventDefault: () => (prevented = true) }, { type: 'keyDown', key: 'v', control: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(prevented).toBe(true)
+    expect((guest as unknown as { pasted: number }).pasted).toBe(before)
   })
 })
 

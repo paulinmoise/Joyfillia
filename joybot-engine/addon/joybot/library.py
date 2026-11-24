@@ -120,6 +120,21 @@ class _LeftOut(Exception):
     pass
 
 
+OWN_REASONS = frozenset({
+    # Why an item is left out, only where the sentence is Joyfillia's own from end to end: one that names a
+    # path, a field or a file of the item repeats the package's words, so it is not in this list (brief 166).
+    "a path in adds is not a path", "item.json names a field twice", "item.json is not JSON in UTF-8",
+    "files is not a plain folder", "a skill adds its SKILL.md, plain files only, and no other skill or prompt",
+    "a starter kit may not write hidden folders, the notes or the design pack",
+    "a design pack adds exactly one skill, with its SKILL.md", "a prompt item holds a prompt", "not a plain folder",
+    "no plain item.json of at most 64 KB", "item.json is not an object",
+    "its id is not its folder's name in small letters, digits and dashes", "its kind is not its kind folder",
+    "adds, skills and prompts are lists", "a path is listed twice", "skills is not a list of skill ids",
+    "a prompt is a name and words, nothing else", "more prompts than a Workspace keeps",
+    "a guided Session has three to five steps", "its id is used twice",
+})
+
+
 class AskFirst(Exception):
     """Adding this would replace something the Owner has: asked again with `replace`, it does."""
 

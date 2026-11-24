@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { bindKeysApi, type EngineApi, keysApi } from './keys'
+import { bindKeysApi, bindKeysVault, type EngineApi, keysApi, type VaultKeys } from './keys'
 
 let api: ReturnType<typeof vi.fn>
 
@@ -133,5 +133,96 @@ describe('the starter model', () => {
   it('asks the engine nothing for an empty key', async () => {
     await expect(keysApi.connectStarterModel('   ')).rejects.toThrow()
     expect(api).not.toHaveBeenCalled()
+  })
+})
+
+// Stage 5, phase 7: once an Agent's keys are in the Vault, a typed key goes there and not into the old file.
+describe('keys moved into the Vault', () => {
+  let vault: { save: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn>; held: ReturnType<typeof vi.fn> }
+
+  beforeEach(() => {
+    vault = { save: vi.fn(), remove: vi.fn(), held: vi.fn() }
+    bindKeysVault(vault as unknown as VaultKeys)
+    api.mockResolvedValue({ ok: true })
+  })
+
+  afterEach(() => {
+    bindKeysVault(null)
+  })
+
+  it('keeps a typed key in the Vault and writes nothing to the old file when the Vault says it kept it', async () => {
+    vault.save.mockResolvedValue('vault')
+
+    await keysApi.setAgentMail('frank', '  am_live_abc  ')
+    await keysApi.saveModelKey('OPENAI_API_KEY', 'sk-proj-abc')
+
+    expect(vault.save.mock.calls).toEqual([
+      ['frank', 'AGENTMAIL_API_KEY', 'am_live_abc'],
+      ['default', 'OPENAI_API_KEY', 'sk-proj-abc']
+    ])
+    expect(api).not.toHaveBeenCalled()
+  })
+
+  it("the starter model's key goes into the Vault, then the Company starts on the low-cost model", async () => {
+    vault.save.mockResolvedValue('vault')
+
+    await keysApi.connectStarterModel('sk-or-v1-abc')
+
+    expect(vault.save).toHaveBeenCalledWith('default', 'OPENROUTER_API_KEY', 'sk-or-v1-abc')
+    expect(api.mock.calls.map(call => call[0].path)).toEqual(['/api/model/set'])
+  })
+
+  it("writes the old file as before when that Agent's keys were never moved", async () => {
+    vault.save.mockResolvedValue('file')
+    vault.remove.mockResolvedValue('file')
+
+    await keysApi.setAgentMail('frank', 'am_live_abc')
+    await keysApi.removeAgentMail('frank')
+
+    expect(api.mock.calls.map(call => [call[0].method, call[0].path, call[0].profile])).toEqual([
+      ['PUT', '/api/env', 'frank'],
+      ['DELETE', '/api/env', 'frank']
+    ])
+  })
+
+  it('removes a moved key from the Vault and not from the old file', async () => {
+    vault.remove.mockResolvedValue('vault')
+
+    await keysApi.removeModelKey('OPENROUTER_API_KEY')
+
+    expect(vault.remove).toHaveBeenCalledWith('default', 'OPENROUTER_API_KEY')
+    expect(api).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['refuses', () => Promise.reject(new Error('403: refused am_live_abc'))],
+    ['answers something else', () => Promise.resolve('elsewhere')]
+  ])('when the Vault %s, fails without writing the old file and without the key', async (_name, answer) => {
+    vault.save.mockImplementation(answer)
+    vault.remove.mockImplementation(answer)
+
+    const saved = await keysApi.setAgentMail('frank', 'am_live_abc').catch((error: Error) => error.message)
+    const removed = await keysApi.removeAgentMail('frank').catch((error: Error) => error.message)
+
+    expect(saved).toContain('the Vault did not')
+    expect(saved).not.toContain('am_live_abc')
+    expect(removed).toContain('the Vault did not')
+    expect(api).not.toHaveBeenCalled()
+  })
+
+  it('says an Agent has an email key when the Vault holds it, and only its name is asked for', async () => {
+    api.mockResolvedValue({})
+    vault.held.mockResolvedValue(['OPENROUTER_API_KEY', 'AGENTMAIL_API_KEY'])
+
+    expect(await keysApi.agentMail('frank')).toBe(true)
+    expect(vault.held).toHaveBeenCalledWith('frank')
+  })
+
+  it('says there is no email key when neither the old file nor the Vault has one, or the Vault cannot be asked', async () => {
+    api.mockResolvedValue({})
+    vault.held.mockResolvedValueOnce(['OPENROUTER_API_KEY']).mockRejectedValueOnce(new Error('down'))
+
+    expect(await keysApi.agentMail('frank')).toBe(false)
+    expect(await keysApi.agentMail('frank')).toBe(false)
   })
 })
