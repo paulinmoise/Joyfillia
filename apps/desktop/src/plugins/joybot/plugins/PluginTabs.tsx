@@ -6,7 +6,7 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import { createPortal } from 'react-dom'
 
 import { goTo } from '../hermes'
-import { plugins as words } from '../i18n/en/plugins'
+import { pluginBuilds as builds, plugins as words } from '../i18n/en/plugins'
 import { cn } from '../ui/cn'
 
 import {
@@ -172,9 +172,11 @@ export function PluginsTool({ onShow, shown = null }: { onShow?: (tool: 'plugin'
   }, [open, shown, onShow])
 
   const running = open.paused === false ? open.outOfSight : []
+  // Stage 6, phase 6: draft boxes an Agent's plugin_check opened, off screen like the others.
+  const drafts = open.paused === false ? open.drafts : []
   const on = menu || shown === 'plugin'
 
-  if (!onShow && running.length === 0) {
+  if (!onShow && running.length === 0 && drafts.length === 0) {
     return null
   }
 
@@ -198,12 +200,15 @@ export function PluginsTool({ onShow, shown = null }: { onShow?: (tool: 'plugin'
         {running.length > 0 && <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-signal ring-2 ring-white" data-joy-plugins-dot="" />}
       </button>
       {menu && <PluginsMenu anchor={button.current} onClose={() => setMenu(false)} open={open} />}
-      {running.length > 0 &&
+      {(running.length > 0 || drafts.length > 0) &&
         // Off screen, at a size a page can lay itself out in, muted, and hidden from reading and from the keyboard.
         createPortal(
           <div aria-hidden="true" className="pointer-events-none fixed top-0 -left-[10000px] flex h-[600px] w-[800px]" data-joy-plugins-out-of-sight="" inert>
             {running.map(box => (
               <Box id={box.id} key={`${box.id} ${box.workspace}`} muted workspace={box.workspace} />
+            ))}
+            {drafts.map(box => (
+              <Box draft id={box.id} key={`${box.id} ${box.workspace} draft`} muted workspace={box.workspace} />
             ))}
           </div>,
           document.body
@@ -261,6 +266,20 @@ function PluginsMenu({ anchor, onClose, open }: { anchor: HTMLElement | null; on
               aria-label={words.menu.stop(nameOf(running.id))}
               className="flex size-7 shrink-0 items-center justify-center rounded-field bg-ink/6 hover:bg-ink/10"
               onClick={() => stopOutOfSight(running.id, running.workspace)}
+              type="button"
+            >
+              <IconStop size={13} />
+            </button>
+          </div>
+        ))}
+        {open.drafts.map(running => (
+          <div className="flex items-center gap-2 rounded-row bg-signal/26 px-2.5 py-1.5" key={`${running.id} ${running.workspace} draft`}>
+            <span aria-hidden className="size-2 shrink-0 rounded-full bg-signal" />
+            <span className="min-w-0 flex-1 truncate text-small">{builds.draftRunning(running.id)}</span>
+            <button
+              aria-label={builds.draftStop(running.id)}
+              className="flex size-7 shrink-0 items-center justify-center rounded-field bg-ink/6 hover:bg-ink/10"
+              onClick={() => stopOutOfSight(running.id, running.workspace, Date.now(), true)}
               type="button"
             >
               <IconStop size={13} />
