@@ -31,6 +31,7 @@ from collections.abc import Callable, Iterable
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from agent.secret_sources.base import ErrorKind, FetchResult, SecretSource
 
@@ -39,6 +40,7 @@ from .attach import (
     vault_start_on,
 )
 from .keycheck import KEY_NAMES as MODEL_KEY_NAMES
+from .keycheck import PROVIDERS as KEYCHECK_PROVIDERS
 from .store import BrainStore
 from .vault import FOLDER, NotSafe, Vault, VaultRefused
 
@@ -76,6 +78,17 @@ ALREADY_MOVING = "Joyfillia is already moving the keys. Wait until it has finish
 IN_SETTINGS = ("This Agent's settings hold their own {name}, which the engine would use before the Vault's, so this "
                "key stayed in its old file. Take the api_key line for it out of that Agent's settings, then press "
                "again.")
+# Brief 179: an api_key in the settings Move cannot match to a provider may be any of them, and settings that cannot
+# be read tell nothing: that Agent's keys stay where they are, and its turns wait.
+SETTINGS_UNKNOWN = ("This Agent's settings hold an api_key for a provider Joyfillia cannot tell, which the engine may "
+                    "use before the Vault's, so this Agent's model keys stayed in their old file. Name the provider "
+                    "of that api_key in its settings, or take the line out, then press again.")
+SETTINGS_UNREAD = ("This Agent's settings (its config.yaml) could not be read, so Joyfillia cannot tell where its keys "
+                   "are read from.")
+MOVE_SETTINGS_UNREAD = SETTINGS_UNREAD + " Its keys stayed in their old file: correct that file, then press again."
+TURN_SETTINGS_UNREAD = SETTINGS_UNREAD + " This message was not sent: correct that file, then send it again."
+TURN_CANNOT_CHECK = ("Joyfillia could not check this Agent's keys, so this message was not sent. Send it again in a "
+                     "moment; if this keeps happening, restart Joyfillia.")
 # Send backs 1 and 2 (review 165): the engine reads an Agent's old file before anything else, so a line there beside
 # a key the Vault holds would win. Where that Agent's keys moved, a copy of the Vault's own key is taken out; a line
 # with another key is never deleted: that Agent's turns wait and the Owner decides.
@@ -102,10 +115,13 @@ _TYPED_WAIT_SECONDS = 10.0
 _PROVIDERS = {
     "OPENROUTER_API_KEY": {"openrouter"},
     "ANTHROPIC_API_KEY": {"anthropic"},
-    "OPENAI_API_KEY": {"openai"},
+    "OPENAI_API_KEY": {"openai", "openai-api"},
     "GOOGLE_API_KEY": {"gemini", "google"},
     "GEMINI_API_KEY": {"gemini", "google"},
 }
+"""The engine's names for each key's provider, written in small letters."""
+_UNNAMED = {"", "auto", "custom", "main"}
+"""What a section may say for its provider without naming one: its api_key is then told by its address alone."""
 
 
 def entry_name(agent_id: str, key_name: str) -> str:
@@ -114,31 +130,73 @@ def entry_name(agent_id: str, key_name: str) -> str:
     return label if agent_id == COMPANY else f"{label} ({agent_id})"
 
 
-def in_settings(home: Path, key: str) -> bool:
-    """Whether that Agent's settings hold an api_key for this key's provider, which the engine ranks above the Vault:
-    under `model`, `auxiliary.*`, `custom_providers` or `providers.<id>`, the places the engine's own clean-up reads.
-    Read only; no value is kept."""
-    providers = _PROVIDERS.get(key)
-    if not providers:
-        return False
+def _host(address: object) -> str:
+    if not isinstance(address, str) or not address.strip():
+        return ""
+    address = address.strip()
     try:
-        settings = read_settings(Path(home))
-    except Exception:
-        return False
+        return (urlsplit(address if "://" in address else f"//{address}").hostname or "").lower()
+    except ValueError:
+        return ""  # an address that cannot be read tells nothing
 
-    def holds(section: object, provider: object = None, fields: tuple[str, ...] = ("api_key", "api")) -> bool:
-        if not isinstance(section, dict):
-            return False
-        named = provider in providers or section.get("provider") in providers or section.get("key_env") == key
-        return named and any(isinstance(section.get(field), str) and section[field].strip() for field in fields)
 
-    def entries(value: object) -> list:
-        return list(value.values()) if isinstance(value, dict) else list(value) if isinstance(value, list) else []
+def _by_address(address: object) -> set[str] | None:
+    """The keys of the provider at that address; an empty set for an address of another provider; None for none."""
+    host = _host(address)
+    if not host:
+        return None
+    return {key for provider in KEYCHECK_PROVIDERS.values() for key in provider.key_names
+            if _host(provider.url) == host}
 
-    sections = [settings.get("model"), *entries(settings.get("auxiliary")), *entries(settings.get("custom_providers"))]
-    named = settings.get("providers")
-    return any(holds(one) for one in sections) or (
-        isinstance(named, dict) and any(holds(entry, one, ("api_key",)) for one, entry in named.items()))
+
+def _keys_of(section: dict, name: object, address: object) -> set[str] | None:
+    """Which keys an api_key in that section stands for: by its key_env, then the provider it names (its own, or
+    its name under `providers` or `custom_providers`), compared without case, then its address. None when that
+    cannot be told: no provider named, or a custom one, and no address."""
+    key_env = section.get("key_env")
+    if isinstance(key_env, str) and key_env.strip():
+        return {key_env.strip()} & set(_PROVIDERS)
+    names = {one.strip().lower() for one in (name, section.get("provider")) if isinstance(one, str)}
+    named = {key for key, providers in _PROVIDERS.items() if names & providers}
+    if named:
+        return named
+    by_address = _by_address(address)
+    if by_address is not None:
+        return by_address
+    provider = section.get("provider")
+    provider = provider.strip().lower() if isinstance(provider, str) else ""
+    if name is None and provider not in _UNNAMED and not provider.startswith("custom"):
+        return set()  # a provider the engine knows by that name, with a key of its own
+    return None
+
+
+def settings_keys(home: Path) -> set[str] | None:
+    """The model keys an api_key in that Agent's settings stands for, which the engine ranks above the Vault: under
+    `model`, `auxiliary.*`, `custom_providers` or `providers.<id>`, the places the engine's own clean-up reads. None
+    when an api_key's provider cannot be told: it may stand for any of them. Raises when the settings cannot be read.
+    Read only; no value is kept."""
+    settings = read_settings(Path(home))
+
+    def entries(value: object) -> list[tuple[object, object]]:
+        return list(value.items()) if isinstance(value, dict) else [
+            (one.get("name") if isinstance(one, dict) else None, one) for one in value] if isinstance(value, list) else []
+
+    # (name, section, the fields that hold a key, the field that holds its address). In the keyed `providers`,
+    # `api` is the address, not a key (the engine's clean-up); elsewhere it is an older name for api_key.
+    places = [(None, settings.get("model"), ("api_key", "api"), "base_url"),
+              *((None, one, ("api_key", "api"), "base_url") for _name, one in entries(settings.get("auxiliary"))),
+              *((name, one, ("api_key", "api"), "base_url") for name, one in entries(settings.get("custom_providers"))),
+              *((name, one, ("api_key",), "api") for name, one in entries(settings.get("providers")))]
+    found: set[str] = set()
+    for name, section, fields, address in places:
+        if not isinstance(section, dict) or not any(
+                isinstance(section.get(field), str) and section[field].strip() for field in fields):
+            continue
+        keys = _keys_of(section, name, section.get(address) or section.get("base_url"))
+        if keys is None:
+            return None
+        found |= keys
+    return found
 
 
 def _same(one: str, other: str) -> bool:
@@ -348,8 +406,15 @@ class Keys:
             vault, steps, touched = Vault(self._store), [], []
             for agent, home in self._homes().items():
                 found = self._in_file(home)
-                for key in [key for key in found if in_settings(home, key)]:  # the engine would read that one first
-                    steps.append(Step(agent, key, False, IN_SETTINGS.format(name=_LABELS[key])))
+                try:
+                    in_settings = settings_keys(home)  # the engine would read a settings key first
+                except Exception:
+                    steps.extend(Step(agent, key, False, MOVE_SETTINGS_UNREAD) for key in found)
+                    found.clear()
+                    continue
+                for key in [key for key in found if key in _PROVIDERS and (in_settings is None or key in in_settings)]:
+                    why = SETTINGS_UNKNOWN if in_settings is None else IN_SETTINGS.format(name=_LABELS[key])
+                    steps.append(Step(agent, key, False, why))
                     found.pop(key)
                 if not found:
                     continue
@@ -629,15 +694,36 @@ def _sweep_in_time(root: Path, homes: list[Path]) -> tuple[list[Leftover] | None
     return box["found"], None
 
 
+def _moved_or_none(home: Path) -> bool | None:
+    """Whether that Agent's keys are read from the Vault; None when its settings cannot be read: cannot tell."""
+    try:
+        return moved(home)
+    except Exception:
+        return None
+
+
 def before_turn(home: Path) -> str | None:
     """Before an Agent's turn (the guard's `pre_llm_call`): None when it may go. Where that Agent's keys moved, a
     copy of the Vault's own key in its old file is taken out; every turn is held while a line holds another key
-    (the engine would read it first) or a line cannot be taken out: never the file's key, silently."""
-    home = Path(home)
+    (the engine would read it first) or a line cannot be taken out: never the file's key, silently. When it cannot
+    tell (settings that cannot be read, a store that cannot be opened, anything else that fails) the turn is held
+    with a sentence the Owner can act on: never "go", and never an exception out of the hook (brief 179)."""
+    try:
+        return _before_turn(Path(home))
+    except Exception:
+        return TURN_CANNOT_CHECK
+
+
+def _before_turn(home: Path) -> str | None:
     if not _engine_lines(home):
         return None
     root = brain_root(home)
-    if not _vault_kept(root) or not moved(home):
+    if not _vault_kept(root):
+        return None
+    switched = _moved_or_none(home)
+    if switched is None:
+        return TURN_SETTINGS_UNREAD
+    if not switched:
         return None
     found, hold = _sweep_in_time(root, [home])
     if found is None:
@@ -652,13 +738,17 @@ def before_turn(home: Path) -> str | None:
 def after_tool(home: Path) -> None:
     """After any tool call of any Agent (the guard's `post_tool_call`): a copy of the Vault's own key that one Agent
     wrote into a moved Agent's old file is taken out at once, and another key is found for the Owner. In at most
-    HOOK_SECONDS; never raises; never holds anything (the next turn's check does)."""
-    root = brain_root(Path(home))
-    if not _vault_kept(root):
+    HOOK_SECONDS; never raises; never holds anything (the next turn's check does, an Agent whose settings cannot be
+    read included)."""
+    try:
+        root = brain_root(Path(home))
+        if not _vault_kept(root):
+            return
+        homes = [folder for folder in agent_homes(root).values() if _engine_lines(folder) and _moved_or_none(folder)]
+        if homes:
+            _sweep_in_time(root, homes)
+    except Exception:
         return
-    homes = [folder for folder in agent_homes(root).values() if _engine_lines(folder) and moved(folder)]
-    if homes:
-        _sweep_in_time(root, homes)
 
 
 # ── what the engine and the AI accounts page read ────────────────────────────────────────
@@ -694,9 +784,13 @@ def kept_key(root: Path, names: Iterable[str]) -> str | None:
     """The Company's key under the first of those names the Vault holds, read as the engine's source reads it;
     None when the Company's keys did not move or the Vault holds none of them (the old file is then the caller's to
     read, as the engine does). A copy left in the old file is taken out first, as before a turn; while a line holds
-    another key or cannot be taken out, "" (its turns are held: that Agent has no key)."""
+    another key or cannot be taken out, "" (its turns are held: that Agent has no key). Refused with SETTINGS_UNREAD
+    when the Company's settings cannot be read: its turns are held, and the page shows the key unchecked."""
     root = Path(root)
-    if not moved(root):
+    switched = _moved_or_none(root)
+    if switched is None:
+        raise VaultRefused(SETTINGS_UNREAD)  # cannot tell: no key is handed, from the Vault or the old file
+    if not switched:
         return None
     if _engine_lines(root) and _vault_kept(root):
         store = BrainStore(root / ADDON_NAME)

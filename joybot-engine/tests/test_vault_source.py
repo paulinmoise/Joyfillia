@@ -372,3 +372,46 @@ def test_what_it_tells_to_do_names_no_file_and_no_command():
         assert said and "hermes" not in said.lower() and ".env" not in said and "`" not in said
     assert source.label and "hermes" not in source.label.lower()
     assert source.override_existing({}) is True
+
+
+# ── brief 179: the switch read as the engine reads it; the guard when the keys' check fails ─────
+
+
+@pytest.mark.parametrize("section", [{"enabled": True, "timeout_seconds": 5}, {"enabled": 1}, {"enabled": "yes"},
+                                     {"enabled": True}, {"enabled": False}, {"enabled": 0}, {}, "enabled", None])
+def test_joyfillia_says_moved_exactly_when_the_engine_reads_the_vaults_source(data, registered, section):
+    keep(data, "OpenRouter key", KEY)
+    environ: dict = {}
+    registry.apply_all({vault_keys.SOURCE_NAME: section}, data, environ=environ)
+    engine_reads_it = environ.get("OPENROUTER_API_KEY") == KEY
+    assert api._part("attach").vault_source_enabled({"secrets": {vault_keys.SOURCE_NAME: section}}) is engine_reads_it
+
+
+def test_the_guard_holds_a_turn_whose_agents_settings_cannot_be_read(at_work, data, monkeypatch):
+    monkeypatch.setattr(vault_keys, "engine_refresh", lambda homes: True)
+    (at_work / ".env").write_text(f"OPENROUTER_API_KEY={KEY}\n", encoding="utf-8")
+    store = store_part.BrainStore(data / "joybot")
+    try:
+        assert all(step.moved for step in vault_keys.Keys(store, data).move())
+    finally:
+        store.close()
+    (at_work / ".env").write_text(f"OPENROUTER_API_KEY={OTHER}\n", encoding="utf-8")
+    (at_work / "config.yaml").write_text("model: [not closed\n  provider: {\n", encoding="utf-8")
+    answer = guard.before_turn(session_id="s1", user_message="hello")
+    assert answer == {"action": "block", "message": vault_keys.TURN_SETTINGS_UNREAD}
+    guard.after_tool(tool_name="write_file", session_id="s1", tool_call_id="t9")  # never raises
+    assert f"OPENROUTER_API_KEY={OTHER}" in (at_work / ".env").read_text(encoding="utf-8")
+
+
+def test_a_keys_check_that_raises_holds_the_turn_and_takes_nothing_else_of_the_guard_with_it(at_work, monkeypatch):
+    def broken(_home):
+        raise RuntimeError("made-up failure")
+
+    monkeypatch.setattr(vault_keys, "before_turn", broken)
+    monkeypatch.setattr(vault_keys, "after_tool", broken)
+    assert guard.before_turn(session_id="s1", user_message="hello") == {
+        "action": "block", "message": vault_keys.TURN_CANNOT_CHECK}
+    looked: list[str] = []
+    monkeypatch.setattr(guard, "_look_after", looked.append)
+    guard.after_tool(tool_name="write_file", session_id="s1", tool_call_id="t9")
+    assert looked == ["write_file"]  # the rest of the step after a tool call still ran

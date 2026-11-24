@@ -1204,3 +1204,223 @@ def test_a_press_waits_a_moment_for_a_sweep_before_saying_already_moving(data, s
     finally:
         store.close()
         sweep.join(5)
+
+
+# ── brief 179: the last two fail-opens of review 165 ─────────────────────────────────────
+
+BROKEN_SETTINGS = "model: [not closed\n  provider: {\n"  # text the engine's reader cannot read
+
+
+def test_settings_that_cannot_be_read_hold_the_turn_and_no_hook_raises(data, second, refreshed):
+    moved_both(data)
+    add_line(data, "ANTHROPIC_API_KEY", COMPANY["ANTHROPIC_API_KEY"])
+    (data / "config.yaml").write_text(BROKEN_SETTINGS, encoding="utf-8")
+    with pytest.raises(Exception):
+        api._part("attach").read_settings(data)  # the fault: these settings cannot be read
+    assert vault_keys.before_turn(data) == vault_keys.TURN_SETTINGS_UNREAD  # cannot tell: held, never "go"
+    assert f"ANTHROPIC_API_KEY={COMPANY['ANTHROPIC_API_KEY']}" in env_of(data)  # nothing touched
+    assert vault_keys.after_tool(data) is None  # never raises
+    add_line(second, "OPENROUTER_API_KEY", SECOND["OPENROUTER_API_KEY"])  # the other Agent is still swept
+    vault_keys.after_tool(second)
+    assert "OPENROUTER_API_KEY" not in env_of(second)
+    assert all(value not in vault_keys.TURN_SETTINGS_UNREAD for value in every_value())
+
+
+def test_with_settings_that_cannot_be_read_the_ai_accounts_page_is_refused_in_words(data, second, refreshed):
+    moved_both(data)
+    (data / "config.yaml").write_text(BROKEN_SETTINGS, encoding="utf-8")
+    with pytest.raises(vault_part.VaultRefused) as refused:
+        vault_keys.kept_key(data, ("OPENROUTER_API_KEY",))  # no key handed: the page shows it unchecked
+    assert str(refused.value) == vault_keys.SETTINGS_UNREAD
+
+
+def test_a_turn_check_that_fails_in_any_other_way_holds_the_turn(data, second, refreshed, monkeypatch):
+    moved_both(data)
+    add_line(data, "ANTHROPIC_API_KEY", COMPANY["ANTHROPIC_API_KEY"])
+
+    def no_thread(*_args, **_kw):
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(vault_keys.threading, "Thread", no_thread)
+    assert vault_keys.before_turn(data) == vault_keys.TURN_CANNOT_CHECK
+    assert vault_keys.after_tool(data) is None
+
+
+@pytest.mark.parametrize("section", [
+    {"enabled": True, "timeout_seconds": 5},  # the reviewer's case: one more word in the section
+    {"enabled": True, "override_existing": True},
+    {"enabled": 1}, {"enabled": "yes"}, {"enabled": "true"},
+    {"enabled": True},
+    {"enabled": False}, {"enabled": 0}, {"enabled": ""}, {"enabled": None}, {}, {"timeout_seconds": 5},
+    "enabled", None, ["enabled"],
+])
+def test_the_switch_is_read_as_the_engine_reads_it(section):
+    engine_says = vault_keys.VaultSource().is_enabled(section)  # what the engine's registry asks this source
+    assert api._part("attach").vault_source_enabled({"secrets": {vault_keys.SOURCE_NAME: section}}) is engine_says
+
+
+@pytest.mark.parametrize("settings", [None, "on", [], {"secrets": None}, {"secrets": ["joybot_vault"]},
+                                      {"secrets": {"other": {"enabled": True}}}])
+def test_settings_with_no_switch_are_off(settings):
+    assert api._part("attach").vault_source_enabled(settings) is False
+
+
+def test_with_one_more_word_in_the_switch_the_keys_are_still_moved_and_a_copy_is_taken_out(data, second, refreshed):
+    moved_both(data)
+    text = (data / "config.yaml").read_text(encoding="utf-8")
+    assert "joybot_vault:\n    enabled: true\n" in text
+    (data / "config.yaml").write_text(text.replace("joybot_vault:\n    enabled: true\n",
+                                                   "joybot_vault:\n    enabled: true\n    timeout_seconds: 5\n"),
+                                      encoding="utf-8")
+    assert vault_keys.moved(data) is True
+    store, keys = keys_of(data)
+    try:
+        assert keys.where("default")["moved"] is True
+        assert keys.save("default", "GEMINI_API_KEY", "made-up-gemini-typed") == "vault"  # where the engine reads
+    finally:
+        store.close()
+    add_line(data, "ANTHROPIC_API_KEY", COMPANY["ANTHROPIC_API_KEY"])
+    assert vault_keys.before_turn(data) is None
+    assert "ANTHROPIC_API_KEY" not in env_of(data)  # the sweep is on: the file's line never sits beside the Vault's
+
+
+def test_a_store_that_cannot_be_opened_holds_the_turn(data, second, refreshed, monkeypatch):
+    moved_both(data)
+    add_line(data, "ANTHROPIC_API_KEY", COMPANY["ANTHROPIC_API_KEY"])
+
+    def will_not_open(*_args, **_kw):
+        raise store_part.sqlite3.OperationalError("unable to open database file")
+
+    monkeypatch.setattr(vault_keys, "BrainStore", will_not_open)
+    assert vault_keys.before_turn(data) == vault_keys.TURN_WAIT  # never "go"
+    assert vault_keys.after_tool(data) is None
+    assert f"ANTHROPIC_API_KEY={COMPANY['ANTHROPIC_API_KEY']}" in env_of(data)
+
+
+@pytest.mark.parametrize("press", ["move", "put_back"])
+def test_put_back_waits_for_the_lock_as_move_does(data, second, refreshed, monkeypatch, press):
+    import time
+    import types
+
+    if press == "put_back":
+        moved_both(data)
+    (data / "joybot").mkdir(exist_ok=True)
+    held = open(data / "joybot" / vault_keys._LOCK, "a+b")  # another run holds the lock
+    assert vault_keys._try_lock(held)
+    waited: list[float] = []
+
+    def sleep(seconds: float) -> None:  # the clock held: the other run ends at the press's first wait
+        waited.append(seconds)
+        vault_keys._unlock(held)
+
+    monkeypatch.setattr(vault_keys, "time", types.SimpleNamespace(monotonic=time.monotonic, sleep=sleep))
+    store, keys = keys_of(data)
+    try:
+        steps = getattr(keys, press)()  # waited, then ran: not "already moving"
+    finally:
+        store.close()
+        held.close()
+    assert waited and steps and all(step.moved for step in steps)
+
+
+def test_the_hooks_open_the_store_for_short_waits_only(data, second, refreshed, monkeypatch):
+    moved_both(data)
+    opened: list[dict] = []
+    waits: list[float] = []
+    real_store, real_leftovers = vault_keys.BrainStore, vault_keys.Keys.leftovers
+
+    def store(folder, **kw):
+        opened.append(kw)
+        return real_store(folder, **kw)
+
+    def leftovers(self, homes, **kw):
+        waits.append(kw.get("wait", vault_keys._PRESS_WAIT_SECONDS))
+        return real_leftovers(self, homes, **kw)
+
+    monkeypatch.setattr(vault_keys, "BrainStore", store)
+    monkeypatch.setattr(vault_keys.Keys, "leftovers", leftovers)
+    add_line(data, "ANTHROPIC_API_KEY", COMPANY["ANTHROPIC_API_KEY"])
+    assert vault_keys.before_turn(data) is None
+    add_line(second, "OPENROUTER_API_KEY", SECOND["OPENROUTER_API_KEY"])
+    vault_keys.after_tool(data)
+    assert len(opened) == 2 and len(waits) == 2
+    for kw, wait in zip(opened, waits):
+        busy = kw.get("busy_ms", 5000) / 1000 * kw.get("attempts", 5)  # the store's own defaults when not given
+        assert busy + wait < vault_keys.HOOK_SECONDS  # the store and the lock are each given up within the hook's time
+
+
+# ── brief 179, point 4: an api_key in the settings whose provider Move cannot tell ──────────
+
+MODEL_KEYS = [key for key in COMPANY if key != "AGENTMAIL_API_KEY"]
+
+
+@pytest.mark.parametrize(("settings", "stays"), [
+    ("model:\n  provider: OpenRouter\n  api_key: made-up-in-settings\n", {"OPENROUTER_API_KEY"}),
+    ("providers:\n  OpenRouter:\n    api_key: made-up-in-settings\n", {"OPENROUTER_API_KEY"}),
+    ("auxiliary:\n  vision:\n    provider: ANTHROPIC\n    api_key: made-up-in-settings\n", {"ANTHROPIC_API_KEY"}),
+    ("custom_providers:\n- name: mine\n  base_url: https://OpenRouter.ai/api/v1\n  api_key: made-up-in-settings\n",
+     {"OPENROUTER_API_KEY"}),
+    ("custom_providers:\n- name: local\n  base_url: http://localhost:8080/v1\n  api_key: made-up-in-settings\n",
+     set()),  # another provider's key: every key moves
+    ("model:\n  provider: deepseek\n  api_key: made-up-in-settings\n", set()),
+])
+def test_a_settings_key_is_matched_to_its_provider_without_case_and_by_its_address(data, second, refreshed,
+                                                                                 settings, stays):
+    (data / "config.yaml").write_text(settings, encoding="utf-8")
+    store, keys = keys_of(data)
+    try:
+        steps = {step.key: step for step in keys.move() if step.agent == "default"}
+    finally:
+        store.close()
+    assert {key for key, step in steps.items() if not step.moved} == stays
+    for key in stays:
+        assert steps[key].why == vault_keys.IN_SETTINGS.format(name=vault_keys._LABELS[key])
+
+
+@pytest.mark.parametrize("settings", [
+    "model:\n  default: made-up/model\n  api_key: made-up-in-settings\n",  # no provider named
+    "model:\n  provider: auto\n  api_key: made-up-in-settings\n",
+    "custom_providers:\n- name: mine\n  api_key: made-up-in-settings\n",  # another name, no address
+    "auxiliary:\n  vision:\n    provider: custom\n    api_key: made-up-in-settings\n",
+])
+def test_a_settings_key_whose_provider_cannot_be_told_keeps_that_agents_model_keys_and_says_why(data, second,
+                                                                                               refreshed, settings):
+    (data / "config.yaml").write_text(settings, encoding="utf-8")
+    store, keys = keys_of(data)
+    try:
+        steps = {(step.agent, step.key): step for step in keys.move()}
+    finally:
+        store.close()
+    for key in MODEL_KEYS:
+        assert steps[("default", key)].moved is False
+        assert steps[("default", key)].why == vault_keys.SETTINGS_UNKNOWN
+        assert f"{key}={COMPANY[key]}" in env_of(data)
+    assert steps[("default", "AGENTMAIL_API_KEY")].moved is True  # no model section holds the AgentMail key
+    assert all(step.moved for (who, _key), step in steps.items() if who == "agent2")  # its settings are its own
+    assert "made-up-in-settings" not in vault_keys.SETTINGS_UNKNOWN
+    assert "made-up-in-settings" in (data / "config.yaml").read_text(encoding="utf-8")  # read only
+
+
+def test_settings_that_cannot_be_read_keep_that_agents_keys_in_its_old_file(data, second, refreshed):
+    (data / "config.yaml").write_text(BROKEN_SETTINGS, encoding="utf-8")
+    store, keys = keys_of(data)
+    try:
+        steps = {(step.agent, step.key): step for step in keys.move()}
+    finally:
+        store.close()
+    for key in COMPANY:
+        assert steps[("default", key)].moved is False and steps[("default", key)].why == vault_keys.MOVE_SETTINGS_UNREAD
+    assert env_of(data).count("_API_KEY=") == len(COMPANY)
+    assert all(step.moved for (who, _key), step in steps.items() if who == "agent2")
+
+
+def test_the_engines_id_for_openai_is_matched_too(data, second, refreshed):
+    (second / "config.yaml").write_text("model:\n  provider: openai-api\n  api_key: made-up-in-settings\n",
+                                        encoding="utf-8")
+    store, keys = keys_of(data)
+    try:
+        steps = {(step.agent, step.key): step for step in keys.move()}
+    finally:
+        store.close()
+    assert steps[("agent2", "OPENAI_API_KEY")].why == vault_keys.IN_SETTINGS.format(name="OpenAI key")
+    assert steps[("agent2", "OPENROUTER_API_KEY")].moved is True

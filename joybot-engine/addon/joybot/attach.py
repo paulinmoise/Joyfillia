@@ -194,10 +194,25 @@ def remove_vault_start(home: Path) -> bool:
     return changed
 
 
+def vault_source_enabled(settings: object) -> bool:
+    """Whether those settings switch the Vault's source on, decided as the engine decides it for every source it
+    reads (`SecretSource.is_enabled`, which `VaultSource` does not change): the source's section under `secrets:` is
+    a mapping whose `enabled` is true. Other words in the section do not change the answer. Every reader of the switch
+    asks this (brief 179); `_vault_start_settings` is its one writer.
+
+    The engine's start of its own home also skips every source unless one section holds `enabled` as exactly true
+    (`env_loader._apply_external_secret_sources`); an Agent served by another home's gateway is read without that
+    step. Where the two differ (`enabled: 1` alone), this says on: the sweep then takes out only a copy of the
+    Vault's own key, never another one."""
+    secrets = settings.get("secrets") if isinstance(settings, dict) else None
+    section = secrets.get(VAULT_START) if isinstance(secrets, dict) else None
+    return bool(isinstance(section, dict) and section.get("enabled"))
+
+
 def vault_start_on(home: Path) -> bool:
-    """Whether that Agent's keys are read from the Vault: its settings switch the piece's source on."""
-    secrets = read_settings(Path(home)).get("secrets")
-    return isinstance(secrets, dict) and secrets.get(VAULT_START) == {"enabled": True}
+    """Whether that Agent's keys are read from the Vault: its settings switch the piece's source on. Raises when its
+    settings cannot be read: the caller cannot tell, and says so (`vault_keys`)."""
+    return vault_source_enabled(read_settings(Path(home)))
 
 
 def write_agent_settings(home: Path) -> bool:

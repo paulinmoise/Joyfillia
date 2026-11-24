@@ -464,8 +464,14 @@ def before_turn(**kwargs: Any) -> dict | None:
     The first turn after a pause ends, or after a Decline, carries a note saying so: the Agent's own
     conversation still says it has stopped or must not retry, and it would go on refusing by itself.
     """
-    # Stage 5, phase 7: `vault_keys.py` owns the rule; a line in an old file never beats a key the Vault holds.
-    if held_key := vault_key_rules.before_turn(_home()):
+    # Stage 5, phase 7: `vault_keys.py` owns the rule; a line in an old file never beats a key the Vault holds. A
+    # check that fails holds this turn in words, and never takes the rest of this check with it (brief 179).
+    try:
+        held_key = vault_key_rules.before_turn(_home())
+    except Exception as error:
+        _note("check the Agent's keys", error)
+        held_key = vault_key_rules.TURN_CANNOT_CHECK
+    if held_key:
         return {"action": "block", "message": held_key}
     agent, task = _agent(), _task()
     was_stopped = agent in _REACHED
@@ -1319,7 +1325,10 @@ def after_tool(**kwargs: Any) -> None:
     """
     key = (str(kwargs.get("session_id") or ""), str(kwargs.get("tool_call_id") or "").strip())
     _PLUGIN_ASKED.pop(key, None)
-    vault_key_rules.after_tool(_home())  # stage 5, phase 7: a line written into any Agent's old file is taken out
+    try:
+        vault_key_rules.after_tool(_home())  # stage 5, phase 7: a line written into any Agent's old file is taken out
+    except Exception as error:  # the rest of this step still runs (brief 179)
+        _note("check the Agents' keys", error)
     _look_after(str(kwargs.get("tool_name") or ""))
     _wall_after(kwargs)
     if key in _HANDED:
