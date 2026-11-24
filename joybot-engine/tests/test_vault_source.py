@@ -346,6 +346,25 @@ def test_an_agent_reading_the_vaults_files_is_refused_by_the_vaults_own_rule(at_
     assert answer["action"] == "block"
 
 
+def test_the_guard_holds_a_turn_whose_agents_old_file_got_a_line_beside_the_vaults_key(at_work, data, monkeypatch):
+    monkeypatch.setattr(vault_keys, "engine_refresh", lambda homes: True)
+    (at_work / ".env").write_text(f"OPENROUTER_API_KEY={KEY}\n", encoding="utf-8")
+    store = store_part.BrainStore(data / "joybot")
+    try:
+        assert all(step.moved for step in vault_keys.Keys(store, data).move())
+    finally:
+        store.close()
+    (at_work / ".env").write_text(f"OPENROUTER_API_KEY={OTHER}\n", encoding="utf-8")
+    answer = guard.before_turn(session_id="s1", user_message="hello")
+    assert answer == {"action": "block", "message": vault_keys.TURN_HELD}
+    assert "OPENROUTER_API_KEY" not in (at_work / ".env").read_text(encoding="utf-8")
+    (data / ".env").write_text(f"OPENROUTER_API_KEY={OTHER}\n", encoding="utf-8")  # nothing of the Company's is held
+    (at_work / ".env").write_text(f"OPENROUTER_API_KEY={OTHER}\n", encoding="utf-8")
+    guard.after_tool(tool_name="write_file", session_id="s1", tool_call_id="t9")
+    assert "OPENROUTER_API_KEY" not in (at_work / ".env").read_text(encoding="utf-8")
+    assert f"OPENROUTER_API_KEY={OTHER}" in (data / ".env").read_text(encoding="utf-8")
+
+
 def test_what_it_tells_to_do_names_no_file_and_no_command():
     source = vault_keys.VaultSource()
     for kind in registry.ErrorKind:

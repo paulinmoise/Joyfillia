@@ -24,6 +24,7 @@ from . import history_watch
 from . import low as low_rules
 from . import plan as plan_rules
 from . import vault as vault_rules
+from . import vault_keys as vault_key_rules
 from . import plugin_door, plugin_shelf
 from . import session_copies
 from . import teams
@@ -463,6 +464,9 @@ def before_turn(**kwargs: Any) -> dict | None:
     The first turn after a pause ends, or after a Decline, carries a note saying so: the Agent's own
     conversation still says it has stopped or must not retry, and it would go on refusing by itself.
     """
+    # Stage 5, phase 7: `vault_keys.py` owns the rule; a line in an old file never beats a key the Vault holds.
+    if held_key := vault_key_rules.before_turn(_home()):
+        return {"action": "block", "message": held_key}
     agent, task = _agent(), _task()
     was_stopped = agent in _REACHED
     on_plan = _thinks_on_plan()
@@ -1315,6 +1319,7 @@ def after_tool(**kwargs: Any) -> None:
     """
     key = (str(kwargs.get("session_id") or ""), str(kwargs.get("tool_call_id") or "").strip())
     _PLUGIN_ASKED.pop(key, None)
+    vault_key_rules.after_tool(_home())  # stage 5, phase 7: a line written into any Agent's old file is taken out
     _look_after(str(kwargs.get("tool_name") or ""))
     _wall_after(kwargs)
     if key in _HANDED:

@@ -1085,8 +1085,8 @@ def _kept_key(names: tuple[str, ...]) -> str | None:
     Vault through the same source the engine reads (stage 5, phase 7), then from the old file.
     It leaves this file only towards its own provider."""
     in_vault = _part("vault_keys").kept_key(_root(), names)
-    if in_vault:
-        return in_vault
+    if in_vault is not None:
+        return in_vault or None  # "": a line the Vault's key must beat could not be taken out, so no key
     from hermes_cli.config import get_env_value_prefer_dotenv
     from hermes_constants import reset_hermes_home_override, set_hermes_home_override
 

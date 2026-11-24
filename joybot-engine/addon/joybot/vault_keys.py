@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import os
+import time
 from collections.abc import Callable, Iterable
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
@@ -67,6 +69,22 @@ NOT_WRITTEN = "This key could not be written back to its old file, so it stays i
 UNREADABLE = "“{name}” in the Vault could not be read, so this Agent thinks without it. Use “Change” in the Vault."
 NOT_OPENED = "Joyfillia's Vault could not be opened, so no key came from it."
 REMEDY = "Open the Vault in Joyfillia and use “Change”, or press “Put them back”."
+NOT_SWITCHED = "This Agent's folder could not be changed, so its keys stayed in its old file."
+ALREADY_MOVING = "Joyfillia is already moving the keys. Wait until it has finished, then press again."
+# Send back 1 (review 165): the engine reads an Agent's old file before anything else, so a line there beside a key
+# the Vault holds would win. Joyfillia takes such a line out before the Agent's turn, and says so.
+TURN_HELD = ("A key was found in this Agent's old file beside the one in Joyfillia's Vault, so this message was not "
+             "sent with it. Joyfillia took that line out: send the message again.")
+TURN_NO_KEY = ("A key in this Agent's old file could not be taken out, so this Agent has no key for now and this "
+               "message was not sent. The Owner has been told.")
+TURN_WAIT = "Joyfillia is moving this Agent's keys. Send the message again in a moment."
+LEFTOVER_TAKEN_OUT = ("A key was found in the old file of {agent} beside the one in the Vault. Joyfillia took the line "
+                      "out: the Vault's key is the one used.")
+LEFTOVER_STUCK = ("A key in the old file of {agent} could not be taken out, so that Agent has no key until it is. "
+                  "Joyfillia tries again before each of its turns.")
+_LOCK = "vault-keys.lock"
+_TURN_WAIT_SECONDS = 2.0
+_TYPED_WAIT_SECONDS = 10.0
 
 
 def entry_name(agent_id: str, key_name: str) -> str:
@@ -88,6 +106,63 @@ def _agent_of(root: Path, home: Path) -> str | None:
 
 def _vault_kept(root: Path) -> bool:
     return (Path(root) / ADDON_NAME / FOLDER).is_dir()
+
+
+def _try_lock(handle) -> bool:
+    handle.seek(0)
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+def _unlock(handle) -> None:
+    handle.seek(0)
+    if os.name == "nt":
+        import msvcrt
+
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+@contextmanager
+def holding(root: Path, *, wait: float):
+    """One move of keys at a time, in every process of this data folder: a lock file in the add-on's own folder,
+    held for the whole run. Refused with ALREADY_MOVING when another run holds it longer than `wait` seconds."""
+    folder = Path(root) / ADDON_NAME
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / _LOCK, "a+b") as handle:
+        deadline = time.monotonic() + wait
+        while not _try_lock(handle):
+            if time.monotonic() >= deadline:
+                raise VaultRefused(ALREADY_MOVING)
+            time.sleep(0.05)
+        try:
+            yield
+        finally:
+            _unlock(handle)
+
+
+@dataclass(frozen=True)
+class Leftover:
+    """A line found in an Agent's old file for a key the Vault holds: whether it held the Vault's own value, and
+    whether it is gone now."""
+
+    agent: str
+    key: str
+    same: bool
+    removed: bool
 
 
 @dataclass(frozen=True)
@@ -219,20 +294,37 @@ class Keys:
         return {"in_old_files": in_files, "in_vault": in_vault}
 
     def move(self) -> list[Step]:
-        """Every Agent's keys from its old file into the Vault."""
-        vault, steps, touched = Vault(self._store), [], []
-        for agent, home in self._homes().items():
-            found = self._in_file(home)
-            if not found:
-                continue
-            _switch_source(home, True)  # before any line leaves the file
-            touched.append(home)
-            try:
-                steps.extend(self._move_one(vault, agent, home, key, value) for key, value in found.items())
-            finally:
-                found.clear()
-        self._done(touched)
-        return steps
+        """Every Agent's keys from its old file into the Vault. One run at a time (`holding`)."""
+        with holding(self._root, wait=0):
+            vault, steps, touched = Vault(self._store), [], []
+            for agent, home in self._homes().items():
+                found = self._in_file(home)
+                if not found:
+                    continue
+                try:
+                    place_vault_start(home)  # before any line leaves the file
+                except Exception:
+                    steps.extend(Step(agent, key, False, NOT_SWITCHED) for key in found)
+                    found.clear()
+                    continue
+                touched.append(home)
+                try:
+                    steps.extend(self._move_one(vault, agent, home, key, value) for key, value in found.items())
+                finally:
+                    found.clear()
+                if not self._holds(vault, agent):
+                    _switch_source(home, False)  # nothing of it went in (a Vault that cannot be shut): as it was
+            self._done(touched)
+            return steps
+
+    def _holds(self, vault: Vault, agent: str) -> bool:
+        """Whether the Vault holds any of that Agent's engine keys."""
+        kept = {entry.name for entry in vault.entries() if entry.kind == "key"}
+        return any(entry_name(agent, key) in kept for key in KEY_NAMES)
+
+    def _in_vault(self, agent: str, home: Path) -> bool:
+        """Where a key typed for that Agent belongs: the Vault, when its keys were moved or it holds one of them."""
+        return moved(home) or self._holds(Vault(self._store), agent)
 
     def _move_one(self, vault: Vault, agent: str, home: Path, key: str, value: str) -> Step:
         name = entry_name(agent, key)
@@ -262,19 +354,20 @@ class Keys:
         return Step(agent, key, True, MOVED)
 
     def put_back(self) -> list[Step]:
-        """Every Agent's key in the Vault back into its old file, and forgotten in the Vault."""
-        vault, steps, touched = Vault(self._store), [], []
-        kept = {entry.name for entry in vault.entries() if entry.kind == "key"}
-        for agent, home in self._homes().items():
-            mine = [key for key in KEY_NAMES if entry_name(agent, key) in kept]
-            if not mine:
-                continue
-            touched.append(home)
-            steps.extend(self._put_back_one(vault, agent, home, key) for key in mine)
-            if not any(entry_name(agent, key) in {entry.name for entry in vault.entries()} for key in KEY_NAMES):
-                _switch_source(home, False)
-        self._done(touched)
-        return steps
+        """Every Agent's key in the Vault back into its old file, and forgotten in the Vault. One run at a time."""
+        with holding(self._root, wait=0):
+            vault, steps, touched = Vault(self._store), [], []
+            kept = {entry.name for entry in vault.entries() if entry.kind == "key"}
+            for agent, home in self._homes().items():
+                mine = [key for key in KEY_NAMES if entry_name(agent, key) in kept]
+                if not mine:
+                    continue
+                touched.append(home)
+                steps.extend(self._put_back_one(vault, agent, home, key) for key in mine)
+                if not self._holds(vault, agent):
+                    _switch_source(home, False)
+            self._done(touched)
+            return steps
 
     def _put_back_one(self, vault: Vault, agent: str, home: Path, key: str) -> Step:
         name = entry_name(agent, key)
@@ -309,58 +402,183 @@ class Keys:
         if home is None:
             raise LookupError("There is no such Agent.")
         kept = {entry.name for entry in Vault(self._store).entries() if entry.kind == "key"}
-        return {"moved": moved(home), "in_vault": [key for key in KEY_NAMES if entry_name(agent, key) in kept]}
+        return {"moved": self._in_vault(agent, home),
+                "in_vault": [key for key in KEY_NAMES if entry_name(agent, key) in kept]}
 
     def save(self, agent: str, key: str, value: str) -> str:
-        """Keep a key the Owner typed: in the Vault when that Agent's keys are moved ("vault"), else nothing is
-        written here and the caller saves it in the old file as before ("file"). A line left in the old file
-        under that name is taken out, so it can never be read instead."""
+        """Keep a key the Owner typed: in the Vault when that Agent's keys are moved or the Vault holds one of them
+        ("vault"), else nothing is written here and the caller saves it in the old file as before ("file"). A line
+        left in the old file under that name is taken out, so it can never be read instead."""
         agent, home, key = self._agent(agent, key)
-        if not moved(home):
-            return "file"
-        vault, name = Vault(self._store), entry_name(agent, key)
-        try:
-            kept = vault.entry(name)
-        except LookupError:
-            kept = None
-        if kept is not None and kept.kind != "key":
-            raise VaultRefused(NOT_A_KEY.format(name=name))
-        if kept is None:
-            vault.add(name, "key", value)
-        else:
-            vault.change(name, value)
-        if not _same(vault.for_secret_source(name), value):
-            raise VaultRefused(NOT_THE_SAME)
-        if key in self._in_file(home):
-            self._env.remove(home, key)
-        self._done([home])
-        return "vault"
+        with holding(self._root, wait=_TYPED_WAIT_SECONDS):
+            if not self._in_vault(agent, home):
+                return "file"
+            vault, name = Vault(self._store), entry_name(agent, key)
+            try:
+                kept = vault.entry(name)
+            except LookupError:
+                kept = None
+            if kept is not None and kept.kind != "key":
+                raise VaultRefused(NOT_A_KEY.format(name=name))
+            if kept is None:
+                vault.add(name, "key", value)
+            else:
+                vault.change(name, value)
+            if not _same(vault.for_secret_source(name), value):
+                raise VaultRefused(NOT_THE_SAME)
+            if key in self._in_file(home):
+                self._env.remove(home, key)
+            self._done([home])
+            return "vault"
 
     def forget(self, agent: str, key: str) -> str:
-        """Remove a key the Owner asked to remove: from the Vault when that Agent's keys are moved ("vault"),
+        """Remove a key the Owner asked to remove: from the Vault when it is that Agent's keys' place ("vault"),
         with any line left in the old file; else "file", and the caller removes it from the old file as before."""
         agent, home, key = self._agent(agent, key)
-        if not moved(home):
-            return "file"
-        vault, name = Vault(self._store), entry_name(agent, key)
-        try:
-            if vault.entry(name).kind == "key":
-                vault.remove(name)
-        except LookupError:
-            pass
-        if key in self._in_file(home):
-            self._env.remove(home, key)
-        self._done([home])
-        return "vault"
+        with holding(self._root, wait=_TYPED_WAIT_SECONDS):
+            if not self._in_vault(agent, home):
+                return "file"
+            vault, name = Vault(self._store), entry_name(agent, key)
+            try:
+                if vault.entry(name).kind == "key":
+                    vault.remove(name)
+            except LookupError:
+                pass
+            if key in self._in_file(home):
+                self._env.remove(home, key)
+            self._done([home])
+            return "vault"
 
     def refresh_for(self, name: str) -> bool | None:
-        """After an engine key's entry was changed in the Vault: make the engine read it again for its Agent.
-        None when the entry is not one of the Agents' keys."""
+        """After an engine key's entry was changed in the Vault: take a line left for it in the old file out, and
+        make the engine read it again for its Agent. None when the entry is not one of the Agents' keys."""
         for agent, home in self._homes().items():
             if any(entry_name(agent, key) == name for key in KEY_NAMES):
+                self.leftovers([home])
                 self._done([home])
                 return self.refreshed
         return None
+
+    # ── a line in an old file beside a key the Vault holds (send back 1, review 165) ─────────
+
+    def leftovers(self, homes: Iterable[Path], *, wait: float = _TURN_WAIT_SECONDS) -> list[Leftover]:
+        """Take out every line in those Agents' old files for a key the Vault holds, with the writer the move uses,
+        read each file again, and note each in For your info. The engine reads the old file before anything else,
+        so such a line would beat the Vault."""
+        found: list[Leftover] = []
+        with holding(self._root, wait=wait):
+            vault = Vault(self._store)
+            kept = {entry.name for entry in vault.entries() if entry.kind == "key"}
+            by_home = {Path(home).resolve(): agent for agent, home in self._homes().items()}
+            for home in homes:
+                agent = by_home.get(Path(home).resolve())
+                if agent is None:
+                    continue
+                lines = self._in_file(home)
+                for key, value in lines.items():
+                    name = entry_name(agent, key)
+                    if name not in kept:
+                        continue
+                    try:
+                        same = _same(vault.for_secret_source(name), value)
+                    except (VaultRefused, LookupError):
+                        same = False
+                    try:
+                        self._env.remove(home, key)
+                    except Exception:
+                        pass
+                    found.append(Leftover(agent, key, same, key not in self._in_file(home)))
+                lines.clear()
+        if found:
+            # The engine's writer also takes the name out of the process environment for the home the process
+            # started on: the source is read again, so that Agent has the Vault's key, not none.
+            homes_by_agent = self._homes()
+            self._done(sorted({homes_by_agent[one.agent] for one in found}, key=str))
+        self._tell(found)
+        return found
+
+    def _tell(self, found: list[Leftover]) -> None:
+        from .inbox import Inbox
+
+        for agent in sorted({one.agent for one in found}):
+            stuck = any(not one.removed for one in found if one.agent == agent)
+            if stuck and (str(self._root), agent) in _TOLD_STUCK:
+                continue
+            words = (LEFTOVER_STUCK if stuck else LEFTOVER_TAKEN_OUT).format(agent=_shown(agent))
+            try:
+                Inbox(self._store).add_note("key", words, agent=agent)
+            except Exception:
+                continue
+            if stuck:
+                _TOLD_STUCK.add((str(self._root), agent))
+            else:
+                _TOLD_STUCK.discard((str(self._root), agent))
+
+
+_TOLD_STUCK: set[tuple[str, str]] = set()
+"""The Agents whose stuck line the Owner was told of in this process: once, not at every turn."""
+
+
+def _shown(agent: str) -> str:
+    return "the first Agent" if agent == COMPANY else agent
+
+
+def _engine_lines(home: Path) -> bool:
+    """Whether that Agent's old file holds any line for an engine key (read without opening the store)."""
+    try:
+        return any(name in KEY_NAMES and value.strip() for name, value in EngineEnv().read(home).items())
+    except Exception:
+        return False
+
+
+def before_turn(home: Path) -> str | None:
+    """Before an Agent's turn (the guard's `pre_llm_call`): None when it may go. When its old file held a line for
+    a key the Vault holds, the line is taken out; the turn is held if that line held another key (the engine read
+    it for this turn), and every turn is held while a line cannot be taken out: never the file's key, silently."""
+    home = Path(home)
+    if not _engine_lines(home):
+        return None
+    root = brain_root(home)
+    if not _vault_kept(root):
+        return None
+    try:
+        store = BrainStore(root / ADDON_NAME)
+    except Exception:
+        return TURN_NO_KEY
+    try:
+        found = Keys(store, root).leftovers([home])
+    except VaultRefused:
+        return TURN_WAIT  # a move or a put back is running: its lines are leaving or coming back
+    except Exception:
+        return TURN_NO_KEY
+    finally:
+        store.close()
+    if any(not one.removed for one in found):
+        return TURN_NO_KEY
+    if any(not one.same for one in found):
+        return TURN_HELD
+    return None
+
+
+def after_tool(home: Path) -> None:
+    """After any tool call of any Agent (the guard's `post_tool_call`): a line one Agent wrote into its own or another
+    Agent's old file, for a key the Vault holds, is taken out at once. Never raises; never holds anything."""
+    root = brain_root(Path(home))
+    if not _vault_kept(root):
+        return
+    homes = [folder for folder in agent_homes(root).values() if _engine_lines(folder)]
+    if not homes:
+        return
+    try:
+        store = BrainStore(root / ADDON_NAME)
+    except Exception:
+        return
+    try:
+        Keys(store, root).leftovers(homes)
+    except Exception:
+        pass
+    finally:
+        store.close()
 
 
 # ── what the engine and the AI accounts page read ────────────────────────────────────────
@@ -394,8 +612,20 @@ def _for_home(root: Path, home: Path) -> tuple[dict[str, str], list[str]]:
 
 def kept_key(root: Path, names: Iterable[str]) -> str | None:
     """The Company's key under the first of those names the Vault holds, read as the engine's source reads it;
-    None when the Vault holds none of them (the old file is then the caller's to read)."""
-    values, _said = _for_home(Path(root), Path(root))
+    None when the Vault holds none of them (the old file is then the caller's to read). A line left in the old file
+    for one of them is taken out first, as before a turn; while it cannot be, "" (that Agent has no key)."""
+    root = Path(root)
+    if _engine_lines(root) and _vault_kept(root):
+        store = BrainStore(root / ADDON_NAME)
+        try:
+            stuck = [one for one in Keys(store, root).leftovers([root]) if not one.removed]
+        except Exception:
+            stuck = [None]
+        finally:
+            store.close()
+        if stuck:
+            return ""
+    values, _said = _for_home(root, root)
     for name in names:
         value = values.get(name)
         if value and value.strip():

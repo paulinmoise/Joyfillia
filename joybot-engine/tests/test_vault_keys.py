@@ -623,3 +623,313 @@ def test_changing_an_agents_engine_key_on_the_vault_page_makes_the_engine_read_i
         other = client.post("/api/plugins/joybot/vault/change", json={"name": "Delivery key", "value": NEWER + "y"})
     assert changed.json()["refreshed"] is True and refreshed[-1] == [str(second)]
     assert "refreshed" not in other.json()
+
+
+# ── send back 1 (review 165): a line left in the old file never beats the Vault ──────────
+
+
+LEFTOVER = "sk-or-v1-" + "badd" * 16  # made up: what an Agent, or a line that stayed, puts in the old file
+
+
+def engine_reads(home: Path, name: str) -> tuple:
+    """The key as the engine's own two readers take it for that Agent: its old file first, then the environment."""
+    from agent.credential_pool import get_env_prefer_dotenv
+    from hermes_cli.config import get_env_value_prefer_dotenv
+    from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+
+    token = set_hermes_home_override(str(home))
+    try:
+        return get_env_value_prefer_dotenv(name), get_env_prefer_dotenv(name)
+    finally:
+        reset_hermes_home_override(token)
+
+
+def notes_of(root: Path) -> list[tuple[str, str, str]]:
+    store = store_part.BrainStore(root / "joybot")
+    try:
+        return [tuple(row) for row in store.read("SELECT kind, line, agent FROM inbox_notes ORDER BY id")]
+    finally:
+        store.close()
+
+
+def add_line(home: Path, name: str, value: str) -> None:
+    with (home / ".env").open("a", encoding="utf-8") as file:
+        file.write(f"{name}={value}\n")
+
+
+def moved_both(data: Path) -> None:
+    store, keys = keys_of(data)
+    try:
+        assert all(step.moved for step in keys.move())
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("who", ["default", "agent2"])
+def test_a_line_written_after_the_move_is_taken_out_before_the_turn_and_that_turn_is_held(data, second, refreshed,
+                                                                                       monkeypatch, who):
+    moved_both(data)
+    home = data if who == "default" else second
+    in_vault = (COMPANY if who == "default" else SECOND)["OPENROUTER_API_KEY"]
+    monkeypatch.setenv("OPENROUTER_API_KEY", in_vault)  # as the Vault's source handed it
+    add_line(home, "OPENROUTER_API_KEY", LEFTOVER)
+    assert engine_reads(home, "OPENROUTER_API_KEY") == (LEFTOVER, LEFTOVER)  # the fault: the file comes first
+    assert vault_keys.before_turn(home) == vault_keys.TURN_HELD
+    assert LEFTOVER not in engine_reads(home, "OPENROUTER_API_KEY")  # the Vault's or, until it is read again, none
+    assert refreshed[-1] == [str(home)]  # and it is read again (the gateway proof: the Vault's key comes back)
+    assert "OPENROUTER_API_KEY" not in env_of(home)
+    assert vault_keys.before_turn(home) is None  # the next turn goes, on the Vault's key
+    [note] = [one for one in notes_of(data) if one[2] == who]
+    assert note[0] == "key" and LEFTOVER not in note[1] and in_vault not in note[1]
+
+
+def test_a_line_with_the_vaults_own_value_is_taken_out_and_the_turn_goes(data, second, refreshed):
+    moved_both(data)
+    add_line(data, "ANTHROPIC_API_KEY", COMPANY["ANTHROPIC_API_KEY"])
+    assert vault_keys.before_turn(data) is None
+    assert "ANTHROPIC_API_KEY" not in env_of(data)
+
+
+def test_a_line_that_cannot_be_taken_out_leaves_that_agent_no_key_and_the_owner_is_told(data, second, refreshed,
+                                                                                     monkeypatch):
+    moved_both(data)
+    add_line(second, "OPENROUTER_API_KEY", LEFTOVER)
+    monkeypatch.setattr(vault_keys.EngineEnv, "remove", lambda self, home, name: None)  # a writer that cannot write
+    assert vault_keys.before_turn(second) == vault_keys.TURN_NO_KEY
+    assert vault_keys.before_turn(second) == vault_keys.TURN_NO_KEY  # every turn, until it is taken out
+    assert any(note[2] == "agent2" and "could not" in note[1] for note in notes_of(data))
+    assert all(LEFTOVER not in note[1] for note in notes_of(data))
+
+
+def test_after_any_tool_call_a_line_in_another_agents_old_file_is_taken_out(data, second, refreshed):
+    moved_both(data)
+    add_line(second, "OPENROUTER_API_KEY", LEFTOVER)  # the first Agent's tool wrote the second Agent's file
+    vault_keys.after_tool(data)
+    assert "OPENROUTER_API_KEY" not in env_of(second)
+    assert any(note[2] == "agent2" for note in notes_of(data))
+
+
+def test_a_line_for_a_key_the_vault_does_not_hold_is_left_alone(data, second, refreshed):
+    moved_both(data)
+    add_line(data, "GEMINI_API_KEY", "made-up-gemini-line")  # never moved: the old file is still its place
+    assert vault_keys.before_turn(data) is None
+    vault_keys.after_tool(data)
+    assert "GEMINI_API_KEY=made-up-gemini-line" in env_of(data)
+
+
+def test_before_any_vault_the_turn_check_opens_nothing(data, second, refreshed, monkeypatch):
+    def opened(*_args, **_kw):
+        raise AssertionError("the store was opened")
+
+    monkeypatch.setattr(vault_keys, "BrainStore", opened)
+    assert vault_keys.before_turn(data) is None
+    vault_keys.after_tool(data)
+
+
+def test_the_ai_accounts_check_asks_about_the_key_the_engine_really_uses(data, second, refreshed, monkeypatch):
+    moved_both(data)
+    add_line(data, "OPENROUTER_API_KEY", LEFTOVER)
+    assert api._kept_key(("OPENROUTER_API_KEY",)) == COMPANY["OPENROUTER_API_KEY"]
+    assert "OPENROUTER_API_KEY" not in env_of(data)  # taken out first: the engine now uses the Vault's
+    add_line(data, "OPENROUTER_API_KEY", LEFTOVER)
+    monkeypatch.setattr(vault_keys.EngineEnv, "remove", lambda self, home, name: None)
+    assert api._kept_key(("OPENROUTER_API_KEY",)) is None  # stuck: that Agent has no key, never the file's
+
+
+def test_changing_a_key_on_the_vault_page_takes_a_leftover_line_out(data, second, refreshed):
+    moved_both(data)
+    add_line(second, "OPENROUTER_API_KEY", LEFTOVER)
+    with TestClient(_app()) as client:
+        client.post("/api/plugins/joybot/vault/change", json={"name": "OpenRouter key (agent2)", "value": NEWER})
+    assert "OPENROUTER_API_KEY" not in env_of(second)
+
+
+# ── send back 1: Move and Put them back never run at the same moment ─────────────────────
+
+
+def where_each_key_is(data: Path, second: Path) -> dict:
+    store = store_part.BrainStore(data / "joybot")
+    try:
+        names = {entry.name for entry in vault_part.Vault(store).entries()}
+    finally:
+        store.close()
+    found = {}
+    for agent, home, keys in (("default", data, COMPANY), ("agent2", second, SECOND)):
+        for key in keys:
+            found[(agent, key)] = (f"{key}=" in env_of(home), vault_keys.entry_name(agent, key) in names)
+    return found
+
+
+def test_two_moves_and_two_put_backs_at_once_never_leave_a_key_in_neither_place(data, second, refreshed,
+                                                                               monkeypatch):
+    import threading
+    import time
+
+    def slowly(real):  # widens the moment between reading one place and forgetting the other, as review 165 did
+        def run(*args, **kwargs):
+            time.sleep(0.005)
+            return real(*args, **kwargs)
+
+        return run
+
+    monkeypatch.setattr(vault_keys.EngineEnv, "remove", slowly(vault_keys.EngineEnv.remove))
+    monkeypatch.setattr(vault_part.Vault, "remove", slowly(vault_part.Vault.remove))
+    refused: list[str] = []
+    for _round in range(15):
+        start = threading.Barrier(4)
+
+        def press(what: str) -> None:
+            store = store_part.BrainStore(data / "joybot")
+            try:
+                keys = vault_keys.Keys(store, data)
+                start.wait()
+                try:
+                    keys.move() if what == "move" else keys.put_back()
+                except vault_part.VaultRefused as refusal:
+                    refused.append(str(refusal))
+            finally:
+                store.close()
+
+        presses = [threading.Thread(target=press, args=(what,)) for what in ("move", "put-back", "move", "put-back")]
+        for one in presses:
+            one.start()
+        for one in presses:
+            one.join(60)
+        for place, (in_file, in_vault) in where_each_key_is(data, second).items():
+            assert in_file or in_vault, f"{place} is in neither place"
+    assert refused and set(refused) == {vault_keys.ALREADY_MOVING}
+
+
+@pytest.mark.parametrize("first", ["move", "put-back"])
+def test_a_press_that_lands_inside_another_never_loses_the_key_it_is_moving(data, second, refreshed, monkeypatch,
+                                                                            first):
+    import threading
+
+    if first == "put-back":
+        moved_both(data)
+    real_remove, real_forget, other, said = vault_keys.EngineEnv.remove, vault_part.Vault.remove, [], []
+
+    def press_the_other() -> None:  # the Owner's second press, run to its end inside the first one's step
+        if other:
+            return
+        other.append(1)
+
+        def run() -> None:
+            store = store_part.BrainStore(data / "joybot")
+            try:
+                keys = vault_keys.Keys(store, data)
+                keys.put_back() if first == "move" else keys.move()
+            except vault_part.VaultRefused as refusal:
+                said.append(str(refusal))
+            finally:
+                store.close()
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        thread.join(60)
+
+    def remove_line(self, home, name):  # the move: read back the same, about to take the line out
+        press_the_other()
+        return real_remove(self, home, name)
+
+    def forget(self, name):  # the put back: line read back the same, about to forget the Vault's copy
+        press_the_other()
+        return real_forget(self, name)
+
+    monkeypatch.setattr(vault_keys.EngineEnv, "remove", remove_line)
+    monkeypatch.setattr(vault_part.Vault, "remove", forget)
+    store, keys = keys_of(data)
+    try:
+        keys.move() if first == "move" else keys.put_back()
+    finally:
+        store.close()
+    for place, (in_file, in_vault) in where_each_key_is(data, second).items():
+        assert in_file or in_vault, f"{place} is in neither place"
+    assert said == [vault_keys.ALREADY_MOVING]
+
+
+def test_a_second_press_while_the_keys_are_moving_is_told_so_and_changes_nothing(data, second, refreshed):
+    with vault_keys.holding(data, wait=0):
+        with TestClient(_app()) as client:
+            moved = client.post("/api/plugins/joybot/vault/move", json={})
+            back = client.post("/api/plugins/joybot/vault/put-back", json={})
+    for answer in (moved, back):
+        assert answer.status_code == 422 and answer.json()["detail"] == vault_keys.ALREADY_MOVING
+    assert all(f"{name}=" in env_of(data) for name in COMPANY)
+
+
+# ── send back 1: points 3, 4 and 5 ───────────────────────────────────────────────────────
+
+
+def test_a_typed_key_goes_into_the_vault_whenever_it_holds_that_agents_key_whatever_the_switch_says(data, second,
+                                                                                                 refreshed):
+    moved_both(data)
+    api._part("attach").edit_settings(second, lambda settings: settings.pop("secrets", None) is not None)
+    assert not vault_keys.moved(second)
+    store, keys = keys_of(data)
+    try:
+        assert keys.save("agent2", "OPENROUTER_API_KEY", NEWER) == "vault"
+        assert keys.forget("agent2", "OPENAI_API_KEY") == "vault"
+        assert keys.where("agent2")["moved"] is True
+    finally:
+        store.close()
+    assert "OPENROUTER_API_KEY" not in env_of(second)
+
+
+def test_put_back_forgets_nothing_in_the_vault_when_its_line_was_not_written(data, refreshed):
+    write_env(data, {"OPENROUTER_API_KEY": COMPANY["OPENROUTER_API_KEY"]})
+    moved_both(data)
+
+    class WritesNothing(vault_keys.EngineEnv):
+        def write(self, home, name, value):  # the engine's writer returns quietly when it may not write
+            return None
+
+    store = store_part.BrainStore(data / "joybot")
+    try:
+        [step] = vault_keys.Keys(store, data, env=WritesNothing()).put_back()
+        assert step.moved is False and step.why == vault_keys.NOT_WRITTEN
+        assert vault_part.Vault(store).for_secret_source("OpenRouter key") == COMPANY["OPENROUTER_API_KEY"]
+    finally:
+        store.close()
+
+
+def test_a_move_when_the_vault_cannot_be_shut_leaves_everything_as_it_was_the_switch_included(data, second,
+                                                                                            refreshed, monkeypatch):
+    before = {home: env_of(home) for home in (data, second)}
+
+    def not_safe(self, *_args, **_kw):
+        raise vault_part.NotSafe(vault_part.LEFT_OPEN)
+
+    monkeypatch.setattr(vault_part.Vault, "add", not_safe)
+    store, keys = keys_of(data)
+    try:
+        steps = keys.move()
+    finally:
+        store.close()
+    assert steps and all(not step.moved and step.why == vault_part.LEFT_OPEN for step in steps)
+    for home in (data, second):
+        assert env_of(home) == before[home]
+        assert not vault_keys.moved(home) and not (home / "plugins" / "joybot_vault").exists()
+    with TestClient(_app()) as client:
+        assert client.post("/api/plugins/joybot/vault/move", json={}).json()["ok"] is False
+
+
+def test_an_agent_whose_folder_cannot_be_changed_keeps_its_keys_and_the_others_move(data, second, refreshed,
+                                                                                  monkeypatch):
+    real = vault_keys.place_vault_start
+
+    def refuses_agent2(home):
+        if Path(home) == second:
+            raise PermissionError("made-up: this folder cannot be written")
+        return real(home)
+
+    monkeypatch.setattr(vault_keys, "place_vault_start", refuses_agent2)
+    store, keys = keys_of(data)
+    try:
+        steps = keys.move()
+    finally:
+        store.close()
+    assert all(step.moved for step in steps if step.agent == "default")
+    assert {step.why for step in steps if step.agent == "agent2"} == {vault_keys.NOT_SWITCHED}
+    assert env_of(second).count("_API_KEY=") == len(SECOND)
+    assert refreshed and str(data) in refreshed[-1]
