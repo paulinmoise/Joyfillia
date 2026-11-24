@@ -677,3 +677,21 @@ def test_a_first_set_that_cannot_be_installed_at_all_does_not_stop_the_add_on(st
     addon.register(ctx)
     assert "register_memory_provider" in ctx.registered
     assert "plugin_first_set" in (home / part("store").PROBLEMS_FILE).read_text(encoding="utf-8")
+
+
+def test_two_starts_at_once_write_no_false_problem(starting, monkeypatch):
+    """Review 176: the second start finds the first one's install in the middle of its own and says nothing."""
+    addon, home = starting
+    real = shelf_part.Shelf.install
+
+    def install(self, folder, **kwargs):
+        if Path(folder).name == "board":
+            real(self, folder, **kwargs)  # the other start, a moment before this one
+            raise shelf_part.Refused("board is installed already.")
+        return real(self, folder, **kwargs)
+
+    monkeypatch.setattr(shelf_part.Shelf, "install", install)
+    addon.register(_Ctx())
+    assert installed_ids(home) == set(shelf_part.FIRST_SET)
+    problems = home / part("store").PROBLEMS_FILE
+    assert not problems.exists() or "plugin_first_set" not in problems.read_text(encoding="utf-8")
