@@ -246,7 +246,10 @@ def test_an_answer_that_is_not_a_public_repository_is_refused(answer):
 
 def git(folder: Path, *args: str) -> str:
     done = subprocess.run(
-        ["git", "-C", str(folder), "-c", "user.name=Ana", "-c", "user.email=ana@example.org", *args],
+        # The test's own commits hold the bytes it names, whatever this computer's git is set up to do:
+        # where the large-file tool is installed, its filter would store a pointer in place of a file.
+        ["git", "-C", str(folder), "-c", "user.name=Ana", "-c", "user.email=ana@example.org", "-c", "core.autocrlf=false",
+         "-c", "filter.lfs.clean=", "-c", "filter.lfs.smudge=", "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false", *args],
         capture_output=True, text=True, check=True,
     )
     return done.stdout.strip()
@@ -675,7 +678,10 @@ FLAT = 64 * 1024 * 1024
 
 
 def raw_git(folder: Path, *args: str, stdin: str = "") -> str:
-    return subprocess.run(["git", "-C", str(folder), *args], input=stdin, capture_output=True, text=True, check=True).stdout.strip()
+    # Bytes in and out: in text mode Windows turns each line end into two characters, and a name given
+    # to mktree then ends in a carriage return, so the name under test is never the one in the tree.
+    done = subprocess.run(["git", "-C", str(folder), *args], input=stdin.encode("utf-8"), capture_output=True, check=True)
+    return done.stdout.decode("utf-8").strip()
 
 
 def made_of_trees(folder: Path, top: str) -> Path:
