@@ -748,7 +748,7 @@ READERS = frozenset({
     "react_to_message", "setup_beat", "feishu_doc_read", "feishu_drive_list_comments",
     "feishu_drive_list_comment_replies", "brain_search", "brain_remember", "mission_plan",
     plugin_door.LIST_TOOL,  # what it returns of a plugin's words is framed as the plugin's data
-    plugin_shelf.CHECK_TOOL,  # stage 6, phase 6: copies to the shelf's drafts and runs a draft box; writes no Agent's file
+    # Not plugin_check (review 192, finding 3): it runs the Agent's own page in a draft box, a tool that acts.
 })
 
 
@@ -1309,6 +1309,12 @@ def _before_tool(**kwargs: Any) -> dict | None:
         if tool_name == plugin_shelf.INSTALL_TOOL:
             # Stage 6, phase 6: the shelf stages the folder; the Owner's Install on the sheet is the only yes.
             return _plugin_install(agent, kwargs, books)
+        if tool_name == plugin_shelf.CHECK_TOOL:
+            # Review 192, finding 3: the shelf says where a check may not run; no card where nobody would answer it.
+            unwatched = "in_task" if _task() else "unattended" if _unattended() else "approvals_off" if _approvals_off() else None
+            unseen = plugin_shelf.check_refusal(unwatched)
+            if unseen:
+                return {"action": "block", "message": unseen}
         if tool_name in low_rules.SHUT_TOOLS and _shut_at_low():
             # They run an Agent's code or clicks outside the terminal, where the data folder is not shut.
             return {"action": "block", "message": low_rules.tool_off(str(tool_name))}

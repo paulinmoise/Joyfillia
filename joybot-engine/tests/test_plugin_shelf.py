@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -246,6 +247,7 @@ def test_a_file_link_refuses_and_is_named(tmp_path):
     assert "linked.js" in refused_reason(folder)
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="a junction is made with Windows' mklink: only Windows has one")
 def test_a_junction_refuses_and_is_named(tmp_path):
     folder = make_plugin(tmp_path / "p")
     outside = tmp_path / "outside"
@@ -529,6 +531,7 @@ def test_a_second_copy_takes_the_next_name(shelf, workspace):
     assert shelf.copy("jam-jar", workspace).name == "jam-jar-copy-2"
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="a junction is made with Windows' mklink: only Windows has one")
 def test_copy_refuses_a_plugins_folder_that_is_a_junction(shelf, home, tmp_path):
     source = tmp_path / "source"
     add_workspace(home, source, "Source")
@@ -542,6 +545,83 @@ def test_copy_refuses_a_plugins_folder_that_is_a_junction(shelf, home, tmp_path)
     with pytest.raises(Refused):
         shelf.copy("jam-jar", other)
     assert list(target.iterdir()) == []
+
+
+def swap_plugins_at_the_write(monkeypatch, workspace: Path, elsewhere: Path, *, back: bool = False) -> list[str]:
+    """Review 192, finding 4, as the reviewer forced it: the Workspace's `plugins` folder is swapped for a link to
+    `elsewhere` at the moment the add-on writes into it (a copy into it or a move into it, whichever it uses), and with
+    `back` swapped back once the write is done, with an empty folder of the same name left at the path. Returns what was swapped, for the test to see it happened."""
+    base, kept = workspace / "plugins", workspace / "plugins-kept"
+    swapped: list[str] = []
+    real_copytree, real_replace = shelf_part.shutil.copytree, shelf_part.os.replace
+
+    def swap(destination) -> None:
+        if not swapped and Path(destination).parent == base:
+            base.rename(kept)
+            base.symlink_to(elsewhere, target_is_directory=True)
+            swapped.append(str(destination))
+
+    def swap_back() -> None:
+        if back and swapped and base.is_symlink():
+            base.unlink()
+            kept.rename(base)
+            Path(swapped[0]).mkdir()  # a folder of the same name, put there by the swapper: not the one made
+
+    def copytree(source, destination, *args, **kwargs):
+        swap(destination)
+        try:
+            return real_copytree(source, destination, *args, **kwargs)
+        finally:
+            swap_back()
+
+    def replace(source, destination, *args, **kwargs):
+        swap(destination)
+        try:
+            return real_replace(source, destination, *args, **kwargs)
+        finally:
+            swap_back()
+
+    monkeypatch.setattr(shelf_part.shutil, "copytree", copytree)
+    monkeypatch.setattr(shelf_part.os, "replace", replace)
+    return swapped
+
+
+def test_copy_into_a_plugins_folder_swapped_for_a_link_at_the_write_is_taken_out_and_refused(shelf, workspace, tmp_path, monkeypatch):
+    shelf.install(build(workspace), came_from="workspace")
+    (workspace / "plugins").mkdir(exist_ok=True)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    swapped = swap_plugins_at_the_write(monkeypatch, workspace, elsewhere)
+
+    with pytest.raises(Refused):
+        shelf.copy("jam-jar", workspace)
+
+    assert swapped
+    assert list(elsewhere.iterdir()) == []  # nothing of the copy is left where the Agent cannot write
+
+
+def test_copy_never_says_done_when_its_folder_is_not_where_it_was_meant(shelf, workspace, tmp_path, monkeypatch):
+    # The swap undone before the add-on looks, a folder of the copy's name put back at the path: it is not the folder the
+    # add-on made, so the copy is refused, and that folder, the swapper's own, is left alone.
+    shelf.install(build(workspace), came_from="workspace")
+    (workspace / "plugins").mkdir(exist_ok=True)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    swapped = swap_plugins_at_the_write(monkeypatch, workspace, elsewhere, back=True)
+
+    with pytest.raises(Refused):
+        shelf.copy("jam-jar", workspace)
+
+    assert swapped
+    assert list((workspace / "plugins" / "jam-jar-copy").iterdir()) == []
+
+
+def test_copy_leaves_nothing_of_its_own_on_the_shelf(shelf, home, workspace):
+    shelf.install(build(workspace), came_from="workspace")
+    before = sorted(p.name for p in (home / "plugins").iterdir())
+    shelf.copy("jam-jar", workspace)
+    assert sorted(p.name for p in (home / "plugins").iterdir()) == before
+    assert not (workspace / "plugins" / "jam-jar-copy" / "files.json").exists()
 
 
 # ── the review of the design (brief 050) ─────────────────────────────────────

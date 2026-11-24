@@ -73,6 +73,18 @@ def test_an_address_off_the_rules_is_refused(address):
         link.checked_address(address)
 
 
+@pytest.mark.parametrize("address", [
+    "https://user@git.example.org/ana/timer.git",
+    "https://ana:secret@git.example.org/ana/timer.git",
+    "https://:secret@git.example.org/ana/timer.git",
+    "https://@git.example.org/ana/timer.git",
+], ids=["user", "user-pass", "pass", "empty"])
+def test_an_address_with_a_user_name_or_password_is_refused_by_its_own_rule(address):
+    # Review 192, finding 6: the rule had no test of its own; with it gone a later rule still refused, in other words.
+    with pytest.raises(Refused, match="must not hold a user name or password"):
+        link.checked_address(address)
+
+
 def test_an_address_that_is_not_text_is_refused():
     with pytest.raises(Refused):
         link.checked_address(None)
