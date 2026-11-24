@@ -425,3 +425,22 @@ What costs time when building, each with how to spot it early. This page is the 
 - A test that feeds git through `subprocess` in text mode gives every name a carriage return on Windows (`test_plugin_link.py`'s helper now speaks bytes).
 - Where the large-file tool is installed, a test's own `git add` under a `filter=lfs` attribute stores a pointer, not the file (the helper now switches this computer's filters off for its own commits).
 - Three cloud workers committed a docs file with the hook off because the hook could not find its linter there. The cloud paragraph of new briefs now says how to give the hook its tools.
+
+## A junction inside a Workspace's folder leads an Agent out of it unasked (24 November, found by brief 129; brief 173)
+
+- **Symptom:** `rm elsewhere/theirs.txt`, where `elsewhere` is a junction inside the Workspace's folder that leads outside every Workspace, runs without a card and the file cannot be brought back. The same file named by its own path asks. The hidden save also stores what lies beyond a junction.
+- **Cause:** `folder.py` reads a command's path as written, not where it really leads.
+- **Fix:** being built, brief 173 (tier 3), on 129's branch; a review by another model follows. Whether `main` has it: 173 answers. Until it lands this is an open hole in the hold.
+
+## The hidden save: two limits accepted (24 November, brief 129)
+
+- An engine killed in the middle of a save leaves one unfinished pack in the hidden store; it is not read and not removed. Owner: `history.py`. Revisit with the measuring job for large folders.
+- A folder of 100,000 files and more cannot be saved whole within the limit, so every held step asks. Safe, and tiresome. Revisit with the measuring job (git's file watcher, nested folders saved only when changed).
+
+## On a system whose file names ignore case, the hold's spelling check is not proved (24 November, brief 168)
+
+- `folder._spelled` was written for Windows. Before a Mac build exists nobody has run the hold there. Review 174 says what it means; no Mac build ships before a job proves it.
+
+## The first set: what the three builders could not finish alone (24 November, briefs 169 to 171)
+
+- Each guessed the shape of the kit's file calls and copied the app's colours into its own `style.css`; none is installed at first start. Brief 172 joins them, builds the kit's `files.pick` and `files.save` and the kit's look, and installs the set at first start. Not on `main` until 172 is reviewed and seen on the real app.
