@@ -117,7 +117,11 @@ export function Shelf() {
       return
     }
 
-    void change(async () => (showSheet(await pluginsApi.lookAtLink(address.trim(), folder.trim())), null))
+    void change(async () => {
+      showSheet(await pluginsApi.lookAtLink(address.trim(), folder.trim()))
+
+      return null
+    })
   }
 
   const lookForUpdate = (plugin: Plugin) =>
