@@ -61,6 +61,14 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 **For Windows (orchestrator):** run both test files, no skip; `icacls` on the folder and a file after `add` and `change`; a Low child opens the control file and is refused folder and files; with the label stripped (`icacls /reset`), a Vault call must refuse (after fix 3); `read_file` on a Vault file (finding 4); a gateway restart then a read; antivirus holding a file during `os.replace`; the three mutations of the label, the after-write check and the Medium check, each failing a test.
 
+## Re-check
+
+**Pass with should-fix** (delta `8b6008c1ec`, head `b28cb264fc`; read only that delta). Blocks 1 and 2 are fixed: I re-ran my probes (scratch copy, Linux): `http://` and `:8443` give no site, `:443` and none do; `127.1`, `0x7f.0.0.1`, `0177.0.0.1`, `10.1` are refused; a 5,000-sign name is written back at 64 without control signs. Fix 3 is in (`_still_shut` first in all three outlets, fails closed; its Windows test is in). Notes 5, 6, 7 and 8 are done as read; the doors now want JSON and count the body as it streams.
+1. **New guard rule fails open on two limits** (`vault.py` `_strings` and `tool_refusal`, certain; ran both). (a) `{"pad": ["x"]*200, "path": "<data>/joybot/x/../vault/a.vault"}` is not refused: only the first 200 strings are read (199 pads is refused); likewise a command with 400 words or 200,000 signs before the path. (b) Arguments nested about 930 deep parse as JSON, then `_strings` raises `RecursionError` at a hook's depth, and the engine isolates a failing hook (`plugins_dispatch.py:318`) so the call runs. Fix: over a limit, or on any exception, return `KEPT_OUT` (refuse); cap depth at 20; wrap the one call in `guard.py:1090` the same way. Tests for each. Whether the engine's tools ignore an extra `pad` field: likely, settle on Windows.
+2. Limits, not faults: the rule reads text; in Low-off or plan runs a command can say `cd joybot; type vault\a.vault` (relative to `workdir`, which the resolver ignores), or `vaul?`/`$env` joins, and pass. The wall there is the label and the sandbox; the docstring says so. A junction in a Workspace flipped by a Low child between check and use is a race the rule cannot close; effect is write or damage (`read_file` gives no bytes), unsure.
+3. Held in my simulation (NT spellings on Linux): case, `/`, `..`, `\\?\` and `\\.\` prefixes, `:stream`, `::$DATA`, `\\localhost\C$`, `%VAR%`, `~`, `file:///`, a short-named parent, a relative path through `..`, `search_files` on any folder above. Not held by the text alone: `vault::$INDEX_ALLOCATION` and `vault.\a.vault` (the real path form should catch them; unverified).
+**Added for Windows:** both spellings in 3; the 200-pad and deep-nest calls through a real gateway; a junction in a Workspace to the Vault, `read_file` and `write_file` through it; `reads_shut` patched False then each outlet.
+
 ## Verification
 
 (The orchestrator writes this.)
