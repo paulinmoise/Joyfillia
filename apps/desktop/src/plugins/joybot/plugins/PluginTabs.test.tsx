@@ -190,18 +190,20 @@ describe('the tabs', () => {
 })
 
 describe('Pay the maker beside the tabs (phase 8a)', () => {
-  it('shows a paid plugin\'s ask for the tab in sight, and answers another\'s "not now"', async () => {
+  it('shows a paid plugin\'s ask made while its tab is in sight, and answers another\'s "not now"', async () => {
     const PAID = plugin({ id: 'lemon-press', name: 'Lemon press', kind: 'paid', maker: 'lemons.example.com/ada', cameFrom: 'link' })
     await listed([NOTEPAD, PAID])
     act(() => {
       openPlugin('notepad')
       openPlugin('lemon-press')
     })
+    vi.useFakeTimers()
     const answered: string[] = []
+    let standing: unknown[] = []
     const ask = (n: number, id: string) => ({ ask: n, plugin: id, workspace: 3, name: id, maker: 'lemons.example.com/ada', came_from: 'link', host: 'pay.example.com' })
     brain.call.mockImplementation(async (path: string) => {
       if (path === '/plugins/checkouts') {
-        return { checkouts: [ask(1, 'notepad'), ask(2, 'lemon-press')] }
+        return { checkouts: standing }
       }
 
       answered.push(path)
@@ -209,8 +211,16 @@ describe('Pay the maker beside the tabs (phase 8a)', () => {
       return {}
     })
     render(<PluginTabs workspace={3} />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    // Asked after the Owner looked: the one in sight becomes the dialog, the other is answered unseen.
+    standing = [ask(1, 'notepad'), ask(2, 'lemon-press')]
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(OUT_OF_SIGHT.lookEveryMs)
+    })
 
-    expect((await screen.findByRole('dialog')).textContent).toContain('Pay lemons.example.com/ada?')
+    expect(screen.getByRole('dialog').textContent).toContain('“lemon-press”, by “lemons.example.com/ada”')
     expect(answered).toEqual(['/plugins/checkouts/1'])
   })
 })
