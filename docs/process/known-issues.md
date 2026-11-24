@@ -351,7 +351,7 @@ What costs time when building, each with how to spot it early. This page is the 
 
 - **Symptom:** in the network log of the box's measuring, this computer asks a DNS server for a name a plugin's page chose (the name of a TURN server in an `RTCPeerConnection`). Nothing else leaves the box. The other DNS road (`dns-prefetch` links) is closed by brief 141.
 - **Cause:** WebRTC resolves its servers' names outside the box's dead-end proxy.
-- **Fix:** brief 143. **No plugin from another person ships before this is closed.** Owner: the box (`apps/desktop/electron/joyfillia-plugin-box.ts`).
+- **Fix:** none yet. Brief 143 tried four ways on 24 November and none is a wall in this version of the engine under the app (its Report has the table; the ledger has the ruling). A later version may know the content policy's `webrtc` word: a dependency change, the Owner's yes, measured first with the harness of brief 143. **No plugin from another person ships before this is closed.** Owner: the box (`apps/desktop/electron/joyfillia-plugin-box.ts`).
 - **Spot it early:** the measuring in `joyfillia-plugin-box-fixture/measure/README.md`, read with the network log, not with the fixture's own list alone: three of its "LEAKED" lines were false alarms until 141 corrected them.
 
 ## A hand-started app can take the gateway down when it closes
@@ -360,3 +360,16 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** not confirmed; likely that app started a gateway of its own and stopped it at its end.
 - **Fix:** start the gateway again the ordinary way; count Approvals before any such run. Owner: the orchestrator. Revisit: when the installer and updates are proved (stage 7, phase 7).
 - **Spot it early:** `/health` after closing any app that was started by hand.
+
+## A test that starts a program through the test environment's Python does not own its port on Windows (24 November)
+
+- **Symptom:** 55 of the live links' tests failed on Windows and passed in the cloud: the port's owner was another program file, with another process number, than the one the test started.
+- **Cause:** on Windows the environment's `python.exe` is a launcher that starts the real interpreter as a child. `sys.executable` names the launcher.
+- **Fix:** a test that needs to own a process starts it with `getattr(sys, "_base_executable", None) or sys.executable` (`joybot-engine/tests/test_live.py`).
+- **Spot it early:** the same family as the next entry: a builder in the cloud runs Linux. Anything about processes, paths, line ends, links or read-only files is run on Windows before it is believed.
+
+## A text file written by a test has two-character line ends on Windows (24 November)
+
+- **Symptom:** three of the store's tests failed on Windows only: the text shown was not the text the test wrote.
+- **Cause:** `Path.write_text` turns each line end into two characters on Windows.
+- **Fix:** `write_text(..., newline="\n")` where the bytes matter (`joybot-engine/tests/test_shelf.py`).
