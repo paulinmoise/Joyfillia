@@ -61,6 +61,16 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 **For Windows**: item 2's swap with a real junction from a Low process. `test_plugin_start_refuses_a_plugins_folder_that_is_a_link` (skips without link rights: add a junction case). The `test_plugin_shelf` junction tests. `joyfillia-plugin-box.test.ts`. Item 4 on the real app: set `localStorage` in a draft, let the box close, check again. The phase's real-app walk.
 
+## Re-check
+
+**Pass with should-fix.** Head `b6683fac9f`, delta from `07618ed69c`.
+1. Block 1 is fixed. `_answer` frames every answer once a plugin's folder or the shelf's record of it has been read. The guard's refusal frames it too (`_refused_words`), and `install_asked` no longer reads the folder. Mutation: unframing `ask_install` makes 3 cases of `test_every_answer_of_plugin_install…` fail.
+2. Block 2 is fixed by the ruling: `plugin_start` only reads (lstat, and a scandir of an empty folder) and returns the files as text. It writes nothing into the Workspace's folder.
+3. The copy: on POSIX the fd walk (`O_NOFOLLOW`, `dir_fd`) holds. Mutation: following links makes 2 cases of `test_a_link_swapped_in…` fail. **Should fix, on the Windows path (`_copy_by_paths`), confirmed on Linux with `_FD_WALK=False`:** a double swap closes the gap only partly. Swap a subfolder for a junction just before the file's `lstat`, then swap it back after `open` and before `still(above)`. The outside file was copied into `.drafts`, with no refusal and no test failing. What a Low Agent gains: the draft page reads that file and gives it back in an action's answer. Those are files of the plugin kinds (`.js`, `.html`, `.png`…) that Low can mostly read already, since Windows forbids Low only to write up. Writes go only into the shelf's own new folder, which no Agent can reach. So: not a block. Smallest fix: after `open`, read the handle's real path (`GetFinalPathNameByHandleW` on `msvcrt.get_osfhandle(fd)`) and refuse unless it is under the folder's real path. That closes the gap on Windows.
+4. Should-fixes 3 to 5 from my first review: drafts are tidied (10 drafts and 50 MB at most, 10 minutes, at start, when the box closes). Mutation: no tidy makes 2 tests fail. The draft session's storage is cleared on `destroyed`. The Workspace cases are now real. All three nobody-watching refusals are tested.
+5. Ran (Linux): `test_plugin_build.py` 69 passed. `test_plugin*`, `test_guard*`, `test_mission_tool` 607 passed, 2 failed: the same 2 junction tests that fail on `origin/main` here. The Windows path, forced on, passes all 69. Engine diff is empty. The only tests removed are this phase's own `plugin_start` tests, rewritten for the ruling. Not run by me: vitest, typecheck, lint.
+6. For Windows, besides the earlier list: the double swap with a real junction from a Low process (test item 3's fix with it), and `clearStorageData` on the real app (set `localStorage` in a draft, let the box close, check again).
+
 ## Verification
 
 (The orchestrator writes this.)
