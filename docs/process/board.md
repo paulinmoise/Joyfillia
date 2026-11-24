@@ -197,12 +197,14 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 182 | [Security review of 178](briefs/182-security-review-of-178.md) | Sonnet 5.5, high | cloud | thr_h7kgu2ngbp | verified | its verdict read against the diff | 24 November 2026: verdict read: pass with should-fix, sent to 178 | |
 | 183 | [The guard cannot be switched off by the Agent it limits](briefs/183-the-guard-cannot-be-switched-off-by-the-agent-it-limits.md) | Opus 5.5, high | local | thr_ipi4qsb76d | approach approved (`0bf522052e5`); building | its reproductions run by me on Windows; a security review by another model | | |
 | 184 | [A command handed to another shell is read like any other](briefs/184-a-command-inside-cmd-is-read.md) | Opus 5.5, high | local, on 173's branch | thr_mm9txmgvqu | approach approved (`fc1268225b2`); building | its Windows cases run by me; a security review by another model | | |
-| 185 | [Loops on screen (stage 5, phase 12b)](briefs/185-stage-5-loops-on-screen.md) | Opus 5.5, medium | cloud | thr_6ur94sn5n5 | sent back 2 (five of six taken at `94f2b54cda`; "Every N minutes" worded again for N dividing 60: the ledger, 25 November) | its tests; the real app beside JF-21, a picture; a review by Sonnet high | | |
+| 185 | [Loops on screen (stage 5, phase 12b)](briefs/185-stage-5-loops-on-screen.md) | Opus 5.5, medium | cloud | thr_6ur94sn5n5 | reported after send-back 2 at `a596e9d456` (VERSION 127); review 189 reads the delta | its tests; the real app beside JF-21, a picture; a review by Sonnet high | | |
 | 186 | [Mail, a small server of Joyfillia's own (stage 5, phase 10a)](briefs/186-stage-5-mail.md) | Opus 5.5, high | cloud | thr_ruy5xcpg2n | running | its tests on Windows; a security review by Sonnet high | | |
 | 187 | [The Vault answers "is a value here"](briefs/187-the-vault-answers-is-a-value-here.md) | Opus 5.5, high | cloud | thr_44aa7ws6j4 | sent back 2 (review 188 round 2: pass with should-fix; the place of the hit, the rolling hour, the loose record, a door to go_on) | its tests on Windows; a security review by Sonnet high | | |
 | 188 | [Security review of 187](briefs/188-security-review-of-187.md) | Sonnet 5.5, high | cloud | thr_t2msh5ztdq | reported: pass with should-fix; reads the delta next | its verdict read against the diff | | |
 | 189 | [Review of 185](briefs/189-review-of-185.md) | Sonnet 5.5, high | cloud | thr_utykjy9mej | reported: block; reads the delta next | its verdict read against the diff | | |
 | 190 | [The fourth real-app round](briefs/190-the-fourth-real-app-round.md) | Opus 5.5, medium | local, the one real-app user | thr_7baqxi6bv9 | running | its pictures looked at by me; what is not met becomes briefs | | |
+| 191 | [Security review of stage 4](briefs/191-security-review-of-stage-4.md) | Fable 5.2, high | cloud | (starting) | running | its verdict read against the code; findings become briefs | | |
+| 192 | [Security review of stage 6](briefs/192-security-review-of-stage-6.md) | Fable 5.2, high | cloud | (starting) | running | its verdict read against the code; findings become briefs | | |
 
 ## Scheduled jobs
 
