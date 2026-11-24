@@ -47,6 +47,16 @@ describe('toLight', () => {
   })
 })
 
+describe('the words', () => {
+  it('say a third turn does not start, never that it waits', () => {
+    for (const words of [text.note, text.card]) {
+      expect(words).toMatch(/third Agent's turn does not start/)
+      expect(words).toContain('send it again when another has finished')
+      expect(words).not.toMatch(/wait/i)
+    }
+  })
+})
+
 describe('the switch in Settings', () => {
   it('shows the design sentence and that light mode is on', async () => {
     brain.call.mockResolvedValue(wire(true, null))

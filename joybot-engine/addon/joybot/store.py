@@ -697,10 +697,10 @@ _SCHEMA = (
             session_id TEXT PRIMARY KEY,
             agent TEXT NOT NULL,
             chief INTEGER NOT NULL,
-            task INTEGER NOT NULL,
             pid INTEGER NOT NULL,
             born REAL NOT NULL,
-            seen REAL NOT NULL
+            seen REAL NOT NULL,
+            taken REAL NOT NULL
         )
         """,
     ),

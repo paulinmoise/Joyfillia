@@ -1,13 +1,15 @@
-"""Light mode's places: at most two Agents at work at once (stage 7, phase 6b, brief 149).
+"""Light mode's places: the Chief of Staff and one more Agent at work at once (stage 7, phase 6b, brief 149).
 
-`light.py` owns the places; `guard.before_turn` asks it once per turn. The engine's before-turn hook can
-only refuse a turn, never hold it, so a turn without a place is refused with Joyfillia's own sentence.
-Places are kept in the store every Agent's program shares, and a place is never kept by a turn that is
-no longer at work. No real data folder is read.
+`light.py` owns the places; `guard.before_turn` asks it before and after its other rules. The engine's
+before-turn hook can only refuse a turn, never hold it, so a turn without a place is refused with
+Joyfillia's own sentence, within light mode's own limit of 2 s. With light mode off nothing is opened.
+No real data folder is read; the conftest gives every test a 16 GB computer unless it asks for another.
 """
 
 from __future__ import annotations
 
+import sqlite3
+import time
 from pathlib import Path
 
 import pytest
@@ -16,15 +18,16 @@ from conftest import part
 light = part("light")
 store_part = part("store")
 guard = part("guard")
+attach = part("attach")
 
 CHIEF = "default"
 
 
 @pytest.fixture
-def store(root: Path):
-    opened = store_part.BrainStore(root / "joybot")
-    yield opened
-    opened.close()
+def folder(root: Path) -> Path:
+    """The store of a data folder, made with every table."""
+    store_part.BrainStore(root / "joybot").close()
+    return root / "joybot"
 
 
 class Programs:
@@ -42,134 +45,138 @@ def programs() -> Programs:
     return Programs()
 
 
-def take(store, programs, agent, session, *, task="", now=1000.0, on=True, pid=None):
-    return light.take_place(
-        store, agent=agent, session=session, task=task, pid=pid if pid is not None else hash(agent) % 10_000 + 1,
-        born=1.0, now=now, light_on=on, alive=programs.alive,
-    )
+PIDS = {CHIEF: 11, "frank": 12, "teta": 13, "shema": 14}
 
 
-def test_the_chief_of_staff_and_one_more_work_and_a_third_is_refused(store, programs):
-    assert take(store, programs, CHIEF, "s-chief") is None
-    assert take(store, programs, "frank", "s-frank") is None
-
-    assert take(store, programs, "teta", "s-teta") == light.WAITS
+def take(folder, programs, agent, session, *, now=1000.0, pid=None):
+    return light.take(folder, agent=agent, session=session, pid=pid or PIDS[agent], born=1.0, now=now,
+                      alive=programs.alive)
 
 
-def test_a_second_agent_besides_the_chief_waits_even_while_the_chief_rests(store, programs):
-    """One of the two places is kept for the Chief of Staff: the Owner's own line is never shut."""
-    assert take(store, programs, "frank", "s-frank") is None
+def test_the_chief_of_staff_and_one_more_work_and_a_third_is_refused(folder, programs):
+    assert take(folder, programs, CHIEF, "s-chief") is None
+    assert take(folder, programs, "frank", "s-frank") is None
 
-    assert take(store, programs, "teta", "s-teta") == light.WAITS
-    assert take(store, programs, CHIEF, "s-chief") is None
-
-
-def test_the_chief_waits_too_once_both_places_are_taken(store, programs):
-    assert take(store, programs, CHIEF, "s-chief-1") is None
-    assert take(store, programs, "frank", "s-frank") is None
-
-    assert take(store, programs, CHIEF, "s-chief-2") == light.WAITS
+    assert take(folder, programs, "teta", "s-teta") == light.WAITS
 
 
-def test_with_light_mode_off_nobody_is_refused(store, programs):
-    for agent in (CHIEF, "frank", "teta", "shema"):
-        assert take(store, programs, agent, f"s-{agent}", on=False) is None
+def test_the_chiefs_place_is_the_chiefs_alone(folder, programs):
+    """Another Agent never takes the Chief's place, even while the Chief rests."""
+    assert take(folder, programs, "frank", "s-frank") is None
+
+    assert take(folder, programs, "teta", "s-teta") == light.WAITS
+    assert take(folder, programs, CHIEF, "s-chief") is None
 
 
-def test_places_taken_with_light_mode_off_still_count_once_it_is_on(store, programs):
-    take(store, programs, CHIEF, "s-chief", on=False)
-    take(store, programs, "frank", "s-frank", on=False)
+def test_a_second_turn_of_the_chief_waits_while_the_first_holds_the_chiefs_place(folder, programs):
+    assert take(folder, programs, CHIEF, "s-chief-1") is None
 
-    assert take(store, programs, "teta", "s-teta") == light.WAITS
-
-
-def test_a_board_task_takes_a_place_but_is_never_refused(store, programs):
-    assert take(store, programs, CHIEF, "s-chief") is None
-    assert take(store, programs, "frank", "s-task-1", task="t1") is None
-    assert take(store, programs, "teta", "s-task-2", task="t2") is None
-
-    assert take(store, programs, "shema", "s-shema") == light.WAITS
+    assert take(folder, programs, CHIEF, "s-chief-2") == light.WAITS
+    assert take(folder, programs, "frank", "s-frank") is None
 
 
-def test_the_end_of_a_turn_frees_its_place(store, programs):
-    take(store, programs, CHIEF, "s-chief")
-    take(store, programs, "frank", "s-frank")
+def test_looking_gives_the_same_answer_and_writes_nothing(folder, programs):
+    take(folder, programs, "frank", "s-frank")
 
-    light.free_place(store, session="s-frank", pid=hash("frank") % 10_000 + 1)
-
-    assert take(store, programs, "teta", "s-teta") is None
-
-
-def test_a_turn_whose_program_is_gone_frees_its_place(store, programs):
-    take(store, programs, "frank", "s-frank", pid=4242)
-    programs.gone.add(4242)
-
-    assert take(store, programs, "teta", "s-teta") is None
+    assert light.look(folder, agent="teta", session="s-teta", now=1000.0, alive=programs.alive) == light.WAITS
+    assert light.look(folder, agent=CHIEF, session="s-chief", now=1000.0, alive=programs.alive) is None
+    assert light.places(folder) == [("frank", "s-frank")]
 
 
-def test_a_place_not_renewed_for_too_long_is_freed(store, programs):
-    take(store, programs, "frank", "s-frank", now=1000.0)
+def test_a_turn_whose_program_is_gone_frees_its_place(folder, programs):
+    take(folder, programs, "frank", "s-frank")
+    programs.gone.add(PIDS["frank"])
 
-    assert take(store, programs, "teta", "s-teta", now=1000.0 + light.STALE_S - 1) == light.WAITS
-    assert take(store, programs, "teta", "s-teta", now=1000.0 + light.STALE_S + 1) is None
-
-
-def test_a_renewed_place_is_kept(store, programs):
-    take(store, programs, "frank", "s-frank", now=1000.0)
-    light.renew_place(store, session="s-frank", pid=hash("frank") % 10_000 + 1, now=1000.0 + light.STALE_S - 1)
-
-    assert take(store, programs, "teta", "s-teta", now=1000.0 + light.STALE_S + 1) == light.WAITS
+    assert take(folder, programs, "teta", "s-teta") is None
 
 
-def test_the_next_turn_of_the_same_session_takes_its_own_place_again(store, programs):
-    assert take(store, programs, "frank", "s-frank") is None
-    assert take(store, programs, "frank", "s-frank") is None
-    assert take(store, programs, CHIEF, "s-chief") is None
+def test_a_place_not_renewed_for_too_long_is_freed(folder, programs):
+    take(folder, programs, "frank", "s-frank", now=1000.0)
+
+    assert take(folder, programs, "teta", "s-teta", now=1000.0 + light.STALE_S - 1) == light.WAITS
+    assert take(folder, programs, "teta", "s-teta", now=1000.0 + light.STALE_S + 1) is None
 
 
-def test_a_refused_turn_takes_no_place(store, programs):
-    take(store, programs, CHIEF, "s-chief")
-    take(store, programs, "frank", "s-frank")
-    take(store, programs, "teta", "s-teta")
-    light.free_place(store, session="s-frank", pid=hash("frank") % 10_000 + 1)
+def test_a_place_renewed_for_ever_is_freed_at_the_longest_life_of_a_turn(folder, programs):
+    take(folder, programs, "frank", "s-frank", now=1000.0)
+    db = sqlite3.connect(folder / "brain.db")
+    db.execute("UPDATE light_places SET seen = ?", (1000.0 + light.LONGEST_S + 5,))
+    db.commit()
+    db.close()
 
-    assert take(store, programs, "shema", "s-shema") is None
+    assert take(folder, programs, "teta", "s-teta", now=1000.0 + light.LONGEST_S - 1) == light.WAITS
+    assert take(folder, programs, "teta", "s-teta", now=1000.0 + light.LONGEST_S + 1) is None
 
 
-def test_a_program_that_cannot_be_looked_at_keeps_its_place(store, programs):
+def test_the_next_turn_of_the_same_session_takes_its_own_place_again(folder, programs):
+    assert take(folder, programs, "frank", "s-frank") is None
+    assert take(folder, programs, "frank", "s-frank") is None
+    assert light.places(folder) == [("frank", "s-frank")]
+
+
+def test_a_refused_turn_takes_no_place(folder, programs):
+    take(folder, programs, "frank", "s-frank")
+    take(folder, programs, "teta", "s-teta")
+
+    assert light.places(folder) == [("frank", "s-frank")]
+
+
+def test_a_program_that_cannot_be_looked_at_keeps_its_place(folder):
     """Not knowing whether a program is gone fails to "wait", never to "run"."""
     def unknown(pid, born):
         raise OSError("cannot look")
 
-    take(store, programs, "frank", "s-frank")
+    light.take(folder, agent="frank", session="s-frank", pid=12, born=1.0, now=1000.0, alive=unknown)
 
-    assert light.take_place(store, agent="teta", session="s-teta", task="", pid=7, born=1.0, now=1000.0,
-                            light_on=True, alive=unknown) == light.WAITS
+    assert light.take(folder, agent="teta", session="s-teta", pid=13, born=1.0, now=1000.0, alive=unknown) == light.WAITS
 
 
 def test_the_sentence_says_the_turn_did_not_start_and_what_to_do():
     assert "did not start" in light.WAITS and "Settings" in light.WAITS and "light mode off" in light.WAITS
 
 
+def test_a_locked_store_is_waited_for_at_most_the_limit_and_the_turn_is_refused(folder, root):
+    """The engine runs a turn whose hook passes its own limit (30 s) and skips every hook of the add-on.
+    Light mode gives up long before, and refuses."""
+    holder = sqlite3.connect(folder / "brain.db", isolation_level=None)
+    holder.execute("BEGIN EXCLUSIVE")
+    noted = []
+    try:
+        start = time.monotonic()
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(light, "memory_gb", lambda: 7.8)
+            patch.setattr(light, "_me", lambda: (12, 1.0))
+            kwargs = {"session_id": "s-frank"}
+            first = light.before_rules(folder, root, agent="frank", task="", kwargs=kwargs, note=lambda *a: noted.append(a))
+            second = light.after_rules(folder, root, agent="frank", task="", kwargs=kwargs, note=lambda *a: noted.append(a))
+        took = time.monotonic() - start
+    finally:
+        holder.execute("ROLLBACK")
+        holder.close()
+
+    assert light.UNCOUNTED in (first, second)
+    assert took < 3.0, took
+    assert noted
+
+
 # ── in the before-turn hook ────────────────────────────────────────────────
 
 
 @pytest.fixture
-def company(root: Path, monkeypatch):
+def company(root: Path, folder: Path, monkeypatch):
     """A data folder on an 8 GB computer, each Agent's program a live process of its own."""
     monkeypatch.setattr(guard, "_REACHED", {})
     monkeypatch.setattr(guard, "_OPEN_FAILURE_NOTED", False)
     monkeypatch.setattr(guard, "_DECLINES_TOLD", set())
-    monkeypatch.setattr(part("attach"), "installed_memory_gb", lambda: 7.8)
+    monkeypatch.setattr(light, "memory_gb", lambda: 7.8)
     monkeypatch.delenv("HERMES_KANBAN_TASK", raising=False)
     monkeypatch.setattr(light, "_alive", lambda pid, born: True)
-    pids = {"default": 11, "frank": 12, "teta": 13}
 
     def be(agent: str) -> None:
-        home = root if agent == "default" else root / "profiles" / agent
+        home = root if agent == CHIEF else root / "profiles" / agent
         home.mkdir(parents=True, exist_ok=True)
         monkeypatch.setattr(guard, "_home", lambda: home)
-        monkeypatch.setattr(light, "_me", lambda: (pids[agent], 1.0))
+        monkeypatch.setattr(light, "_me", lambda: (PIDS[agent], 1.0))
 
     return be
 
@@ -178,14 +185,14 @@ def turn(session: str, **more):
     return guard.before_turn(session_id=session, user_message="hello", **more)
 
 
-def last_call(session: str, tools: int):
-    guard.on_api_request(api_request_id=f"{session}-{tools}", session_id=session, turn_id="t", api_call_count=1,
-                         model="free", provider="openrouter", base_url="https://openrouter.ai/api/v1",
+def model_call(session: str, tools: int):
+    guard.on_api_request(api_request_id=f"{session}-{tools}-{time.monotonic_ns()}", session_id=session, turn_id="t",
+                         api_call_count=1, model="free", provider="openrouter", base_url="https://openrouter.ai/api/v1",
                          usage={"input_tokens": 1, "output_tokens": 1}, assistant_tool_call_count=tools)
 
 
 def test_the_hook_refuses_a_third_agents_turn(company):
-    company("default")
+    company(CHIEF)
     assert turn("s-chief") is None
     company("frank")
     assert turn("s-frank") is None
@@ -196,57 +203,108 @@ def test_the_hook_refuses_a_third_agents_turn(company):
 
 
 def test_the_hook_frees_the_place_when_the_model_answers_without_a_tool(company):
-    company("default")
-    turn("s-chief")
     company("frank")
     turn("s-frank")
-    last_call("s-frank", tools=1)
+    model_call("s-frank", tools=1)
     company("teta")
     assert turn("s-teta") == {"action": "block", "message": light.WAITS}
 
     company("frank")
-    last_call("s-frank", tools=0)
+    model_call("s-frank", tools=0)
     company("teta")
 
     assert turn("s-teta") is None
 
 
-def test_a_helper_turn_inside_another_turn_takes_no_place(company):
-    company("default")
-    turn("s-chief")
+def test_a_board_task_takes_no_place_and_is_never_refused(company, folder, monkeypatch):
+    company("frank")
+    turn("s-frank")
+    company("teta")
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_1")
+    monkeypatch.setattr(guard, "_before_turn_rules", lambda **kwargs: None)
+
+    assert turn("s-task") is None
+    assert light.places(folder) == [("frank", "s-frank")]
+
+
+def test_a_board_task_never_takes_the_chiefs_place(company, monkeypatch):
+    company("frank")
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_1")
+    monkeypatch.setattr(guard, "_before_turn_rules", lambda **kwargs: None)
+    turn("s-task-1")
+    turn("s-task-2")
+    monkeypatch.delenv("HERMES_KANBAN_TASK")
+    company(CHIEF)
+
+    assert turn("s-chief") is None
+
+
+def test_a_helper_turn_counts_with_its_parents_place(company, folder):
     company("frank")
     turn("s-frank")
 
     assert turn("s-frank-helper", parent_session_id="s-frank") is None
+    assert light.places(folder) == [("frank", "s-frank")]
 
 
-def test_with_light_mode_switched_off_the_hook_refuses_nobody(company, root):
-    part("attach").write_light_mode(root, False, memory_gb=7.8)
-    for agent in ("default", "frank", "teta"):
+def test_with_light_mode_off_nothing_is_opened_and_nothing_is_written(company, folder, monkeypatch, root):
+    attach.write_light_mode(root, False, memory_gb=7.8)
+
+    opened = []
+    monkeypatch.setattr(light, "_connect", lambda *args, **kwargs: opened.append(args) or (_ for _ in ()).throw(AssertionError()))
+    for agent in (CHIEF, "frank", "teta"):
         company(agent)
         assert turn(f"s-{agent}") is None
+        model_call(f"s-{agent}", tools=1)
+        model_call(f"s-{agent}", tools=0)
+    monkeypatch.undo()
+
+    assert opened == []
+
+    db = sqlite3.connect(folder / "brain.db")
+    try:
+        assert db.execute("SELECT COUNT(*) FROM light_places").fetchone()[0] == 0
+    finally:
+        db.close()
+
+
+def test_a_16_gb_computer_has_light_mode_off_by_itself(root, folder, monkeypatch):
+    def no_store(*_args, **_kwargs):
+        raise AssertionError("opened")
+
+    monkeypatch.setattr(light, "_connect", no_store)
+
+    assert light.after_rules(folder, root, agent="frank", task="", kwargs={"session_id": "s"}, note=lambda *a: None) is None
+
+
+def test_the_switch_is_read_once_until_it_changes(root, monkeypatch):
+    attach.write_light_mode(root, True, memory_gb=16)
+    reads = []
+    real = attach.read_settings
+    monkeypatch.setattr(attach, "read_settings", lambda home: reads.append(home) or real(home))
+
+    assert light.light_on(root) is True
+    assert light.light_on(root) is True
+    assert len(reads) == 1
+
+    monkeypatch.setattr(attach, "read_settings", real)
+    attach.write_light_mode(root, False, memory_gb=16)
+
+    assert light.light_on(root) is False
 
 
 def test_places_that_cannot_be_counted_refuse_with_light_mode_on(company, monkeypatch):
     """A raise in the rule fails to "wait", with a sentence that names the way out."""
     company("frank")
-    monkeypatch.setattr(light, "take_place", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("broken")))
+    monkeypatch.setattr(light, "take", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("broken")))
 
     assert turn("s-frank") == {"action": "block", "message": light.UNCOUNTED}
     assert "light mode off" in light.UNCOUNTED
 
 
-def test_places_that_cannot_be_counted_let_the_turn_run_with_light_mode_off(company, monkeypatch, root):
-    part("attach").write_light_mode(root, False, memory_gb=7.8)
-    company("frank")
-    monkeypatch.setattr(light, "take_place", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("broken")))
-
-    assert turn("s-frank") is None
-
-
 def test_a_switch_that_cannot_be_read_leaves_it_to_the_memory(company, monkeypatch):
-    monkeypatch.setattr(part("attach"), "read_settings", lambda home: (_ for _ in ()).throw(OSError("unreadable")))
-    company("default")
+    monkeypatch.setattr(attach, "read_settings", lambda home: (_ for _ in ()).throw(OSError("unreadable")))
+    company(CHIEF)
     turn("s-chief")
     company("frank")
     turn("s-frank")
@@ -255,14 +313,22 @@ def test_a_switch_that_cannot_be_read_leaves_it_to_the_memory(company, monkeypat
     assert turn("s-teta") == {"action": "block", "message": light.WAITS}
 
 
-def test_a_turn_refused_by_a_budget_takes_no_place(company, monkeypatch, root):
+def test_a_turn_refused_by_a_budget_takes_no_place(company, folder, monkeypatch):
     company("frank")
     monkeypatch.setattr(guard, "_reached_now", lambda agent, books, now: object())
     monkeypatch.setattr(guard, "pause_message", lambda found: "stopped by a Budget")
 
     assert turn("s-frank") == {"action": "block", "message": "stopped by a Budget"}
-    opened = store_part.BrainStore(root / "joybot")
-    try:
-        assert light.places(opened) == []
-    finally:
-        opened.close()
+    assert light.places(folder) == []
+
+
+def test_a_turn_light_mode_refuses_runs_none_of_the_other_rules(company, monkeypatch):
+    """So a one-time note of another rule (go on after a pause, ask again) is not used up by a refused turn."""
+    company("frank")
+    turn("s-frank")
+    company("teta")
+    ran = []
+    monkeypatch.setattr(guard, "_before_turn_rules", lambda **kwargs: ran.append(kwargs) or {"context": "a one-time note"})
+
+    assert turn("s-teta") == {"action": "block", "message": light.WAITS}
+    assert ran == []

@@ -123,7 +123,7 @@ export const settings = {
   light: {
     title: 'Light mode',
     switch: 'Light mode',
-    note: 'For a computer with 8 GB of memory: two Agents at work at once, the others wait their turn.',
+    note: "For a computer with 8 GB of memory: the Chief of Staff and one more Agent work at once. A third Agent's turn does not start; send it again when another has finished.",
     byMemoryOn: 'On by itself: this computer has 8 GB of memory or less.',
     byMemoryOff: 'Off by itself: this computer has more than 8 GB of memory.',
     giveBack: "Let this computer's memory decide",
@@ -131,7 +131,7 @@ export const settings = {
     unknown: 'Light mode cannot be read right now.',
     failed: "Light mode didn't switch. Try again.",
     /** The one-time card on Home. */
-    card: 'This computer has 8 GB of memory. Light mode is on, so it stays quick.',
+    card: "This computer has 8 GB of memory. Light mode is on, so it stays quick: a third Agent's turn does not start; send it again when another has finished.",
     cardClose: 'OK'
   }
 } as const

@@ -228,10 +228,9 @@ def on_api_request(**kwargs: Any) -> None:
     """After every model call of a turn (`post_api_request`)."""
     _record("turn", kwargs)
     # Stage 7, phase 6b (brief 149): the turn's last call frees its light mode place, any other renews it.
+    # Light mode off, or a Session this program holds no place for: nothing is opened.
     try:
-        with _books() as books:
-            if books is not None:
-                light_rules.after_call(books.store, kwargs=kwargs, now=_now().timestamp())
+        light_rules.after_call(_folder(), brain_root(_home()), kwargs=kwargs)
     except Exception as error:
         _note("free or renew a light mode place", error)
 
@@ -464,20 +463,20 @@ def _mission_budget_refusal(task: str, books: Books | None, *, in_turn: bool, to
 
 
 def before_turn(**kwargs: Any) -> dict | None:
-    """Before a turn's first model call (`pre_llm_call`): every rule below, then light mode's place.
-    A turn another rule refuses takes no place."""
+    """Before a turn's first model call (`pre_llm_call`): light mode looks first, then every rule below,
+    then light mode takes the turn's place. A turn another rule refuses takes no place; a turn light mode
+    refuses before the rules uses up none of their one-time notes."""
+    # Stage 7, phase 6b (brief 149): the Chief of Staff and one more at work at once; `light.py` decides,
+    # within its own limit of 2 s. The engine's hook can only refuse a turn, never hold it.
+    light = {"folder": _folder(), "data_root": brain_root(_home()), "agent": _agent(), "task": _task(),
+             "kwargs": kwargs, "note": _note}
+    waits = light_rules.before_rules(**light)
+    if waits:
+        return {"action": "block", "message": waits}
     answer = _before_turn_rules(**kwargs)
     if isinstance(answer, dict) and answer.get("action") == "block":
         return answer
-    # Stage 7, phase 6b (brief 149): the Chief of Staff and one more at work at once; `light.py` decides.
-    # The engine's hook can only refuse a turn, never hold it, so a turn without a place is refused.
-    with _books() as books:
-        waits = (
-            light_rules.before_turn(books.store, data_root=brain_root(_home()), agent=_agent(), task=_task(),
-                                    kwargs=kwargs, now=_now().timestamp(), note=_note)
-            if books is not None
-            else (light_rules.UNCOUNTED if light_rules.light_on_for(brain_root(_home())) else None)
-        )
+    waits = light_rules.after_rules(**light)
     return {"action": "block", "message": waits} if waits else answer
 
 
