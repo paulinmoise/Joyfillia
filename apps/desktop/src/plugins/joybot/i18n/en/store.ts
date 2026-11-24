@@ -1,0 +1,63 @@
+// The store's words on the Library page (stage 7, phase 14a; drawing JF-29). Every word the store
+// itself sends is shown as text beside these, never as HTML.
+export const store = {
+  own: "Joyfillia's own",
+  others: 'From other people',
+  shelves: 'Which shelf',
+  heading: (kind: null | string) => `From other people · ${kind ?? 'All kinds'}`,
+  checkedNote: 'Every item is checked by Joyfillia before it is shown',
+  all: 'All',
+  kinds: {
+    plugin: 'Plugins',
+    'starter-kit': 'Starter kits',
+    'design-pack': 'Design packs',
+    'guided-session': 'Guided Sessions',
+    prompt: 'Prompts'
+  },
+  kindOf: {
+    plugin: 'Plugin',
+    'starter-kit': 'Starter kit',
+    'design-pack': 'Design pack',
+    'guided-session': 'Guided Session',
+    prompt: 'Prompt'
+  },
+  by: (maker: string) => `by ${maker}`,
+  free: 'Free',
+  makerSite: "Sold on the maker's site",
+  checked: 'Checked by Joyfillia',
+  reachesNothing: 'Reaches nothing',
+  loading: 'Asking the store…',
+  empty: 'Nothing in the store matches yet.',
+  leftOut: (n: number) =>
+    n === 1 ? 'One item could not be read and is not shown.' : `${n} items could not be read and are not shown.`,
+  choose: 'Choose an item to see what it does and what it can reach.',
+  canReach: 'What it can reach',
+  versions: 'Versions',
+  version: (n: number) => `Version ${n}`,
+  makersPage: "The maker's page",
+  backToItem: 'Back to the item',
+  itemsBy: (maker: string) => `Items by ${maker}`,
+  install: 'Install',
+  opening: 'Checking…',
+  addTo: (workspace: string) => `Add to ${workspace}`,
+  pickWorkspace: 'Choose a Workspace above to add this to.',
+  needsFolder: 'This Workspace has no folder to add to.',
+  willAdd: (workspace: string) => `This adds to ${workspace}:`,
+  addsFiles: 'Files',
+  addsPrompts: 'Saved prompts',
+  addsSteps: 'Steps',
+  notNow: 'Not now',
+  installed: (name: string) => `${name} is installed. It is on the Plugins page.`,
+  added: (name: string, workspace: string) => `${name} was added to ${workspace}.`,
+  report: 'Report it',
+  reportTitle: (name: string) => `Report ${name}`,
+  reportWhy: 'What is wrong with it?',
+  reportNote: 'Only the item and what you write here are sent. Not your name, not your email.',
+  reportSend: 'Send the report',
+  reportCancel: 'Cancel',
+  reported: 'Thank you. The report was sent.',
+  failed: 'The store could not be reached. Try again in a moment.',
+  findings: 'Where:',
+  finding: (path: string, line: number, sentence: string) =>
+    line > 0 ? `${path}, line ${line}: ${sentence}` : `${path}: ${sentence}`
+} as const
