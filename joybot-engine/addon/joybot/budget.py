@@ -1,5 +1,5 @@
-"""The two daily Budgets, the whole Company's and each Agent's, and a team Mission's own Budget (brief
-027). Rules only; nothing here opens the store."""
+"""The two daily Budgets, the whole Company's and each Agent's, a team Mission's own Budget (brief
+027), and a Loop's Budget per run (stage 5, phase 6). Rules only; nothing here opens the store."""
 
 from __future__ import annotations
 
@@ -19,6 +19,9 @@ DEFAULT_MISSION = 2.00
 RUN_COUNTS_AS = 0.05
 """What one run on the plan counts against a Mission's Budget: a run has no price, but a Mission's
 workers on the plan must stop somewhere too. $2.00 is 40 runs (ledger, 22 November 2026)."""
+DEFAULT_LOOP = 0.50
+"""A Loop's Budget per run when the Owner does not change it, and the Budget of a run of a scheduled job
+that has no Loop's row (design, choice 18 and 27). A run on the plan counts `RUN_COUNTS_AS` here too."""
 
 _LOWEST = 0.01
 _HIGHEST = 10000.0
@@ -33,7 +36,7 @@ class Budgets:
 
 @dataclass(frozen=True)
 class Reached:
-    which: str                          # 'company' | 'agent' | 'mission'
+    which: str                          # 'company' | 'agent' | 'mission' | 'loop'
     budget: float
     spent: float
 
@@ -111,6 +114,15 @@ def mission_reached(budget: float | None, dollars: float, runs: int) -> Reached 
     return Reached("mission", budget, spent) if spent >= budget else None
 
 
+def loop_reached(budget: float | None, dollars: float, runs: int) -> Reached | None:
+    """Whether one run of a Loop has used up its Budget per run: what it spent on a key, and each run on
+    the plan at `RUN_COUNTS_AS`. Unlike a Mission's, a Loop never runs with no limit: no Budget is the
+    default (`DEFAULT_LOOP`)."""
+    limit = DEFAULT_LOOP if budget is None else budget
+    spent = round(dollars + runs * RUN_COUNTS_AS, 6)
+    return Reached("loop", limit, spent) if spent >= limit else None
+
+
 def _dollars(amount: float) -> str:
     return f"${amount:,.2f}"
 
@@ -121,6 +133,11 @@ def pause_message(reached: Reached) -> str:
         return (
             f"I have stopped. This Mission's Budget of {_dollars(reached.budget)} is used up "
             f"({_dollars(reached.spent)} spent). The Owner can raise it, or stop the Mission."
+        )
+    if reached.which == "loop":
+        return (
+            f"I have stopped. This Loop's Budget per run of {_dollars(reached.budget)} is used up "
+            f"({_dollars(reached.spent)} spent). The Owner can raise it on the Loops page; the next run starts again."
         )
     if reached.which == "company":
         stopped = f"Today's Company Budget of {_dollars(reached.budget)} is used up"

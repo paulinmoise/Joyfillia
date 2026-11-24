@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -11,6 +12,20 @@ import pytest
 
 ADDON_DIR = Path(__file__).resolve().parents[1] / "addon" / "joybot"
 PACKAGE = "joybot_addon"
+
+# A rule is tested with the clock held; a speed is measured, alone, on a quiet computer (ledger, brief 129): a test
+# that fails because another program was busy tests the computer, not Joyfillia.
+HELD = 600
+"""Seconds of the clock a hidden save may take, and of CPU time the versions' wall may spend, in every test. A test of
+the limit itself sets its own after this."""
+SLOW = os.environ.get("JOYFILLIA_SLOW_TESTS") == "1"
+slow = pytest.mark.skipif(not SLOW, reason="a speed or a size that takes minutes, measured alone on a quiet computer "
+                                           "(brief 129): set JOYFILLIA_SLOW_TESTS=1")
+
+
+def within(took: float, most: float) -> bool:
+    """A time measured in an everyday test is held to its bound only with JOYFILLIA_SLOW_TESTS=1."""
+    return took < most or not SLOW
 
 
 def load_addon():
@@ -29,6 +44,12 @@ def part(name: str):
     """One file of the add-on, e.g. part('store')."""
     load_addon()
     return importlib.import_module(f"{PACKAGE}.{name}")
+
+
+@pytest.fixture(autouse=True)
+def no_limit_by_load(monkeypatch):
+    monkeypatch.setattr(part("history"), "UNSAVED_SECONDS", HELD)
+    monkeypatch.setattr(part("versions"), "MOST_CPU_SECONDS", HELD)
 
 
 @pytest.fixture
