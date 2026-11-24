@@ -31,12 +31,14 @@ from pathlib import Path
 
 from agent.secret_sources.base import ErrorKind, FetchResult, SecretSource
 
-from .attach import ADDON_NAME, agent_homes, brain_root, edit_settings
+from .attach import (
+    ADDON_NAME, VAULT_START, agent_homes, brain_root, place_vault_start, remove_vault_start, vault_start_on,
+)
 from .keycheck import KEY_NAMES as MODEL_KEY_NAMES
 from .store import BrainStore
 from .vault import FOLDER, Vault, VaultRefused
 
-SOURCE_NAME = "joybot_vault"
+SOURCE_NAME = VAULT_START
 """The source's name in the engine, and its section under `secrets:` in each Agent's settings."""
 MAIL_KEY = "AGENTMAIL_API_KEY"
 KEY_NAMES: tuple[str, ...] = (*MODEL_KEY_NAMES, MAIL_KEY)
@@ -142,25 +144,14 @@ class EngineEnv:
 
 
 def _switch_source(home: Path, on: bool) -> bool:
-    """Switch the Vault's source on or off in that Agent's settings; other sources are left as they are."""
+    """The piece that puts the source in place at the engine's start, in that Agent's folder and switched on in
+    its settings, or taken away (`attach.py` does the placing)."""
+    return place_vault_start(home) if on else remove_vault_start(home)
 
-    def edit(settings: dict) -> bool:
-        section = dict(settings["secrets"]) if isinstance(settings.get("secrets"), dict) else {}
-        if on:
-            if section.get(SOURCE_NAME) == {"enabled": True}:
-                return False
-            section[SOURCE_NAME] = {"enabled": True}
-        else:
-            if SOURCE_NAME not in section:
-                return False
-            section.pop(SOURCE_NAME)
-        if section:
-            settings["secrets"] = section
-        else:
-            settings.pop("secrets", None)
-        return True
 
-    return edit_settings(home, edit)
+def moved(home: Path) -> bool:
+    """Whether that Agent's keys are read from the Vault."""
+    return vault_start_on(home)
 
 
 def engine_refresh(homes: Iterable[Path]) -> bool:
@@ -301,6 +292,75 @@ class Keys:
             return Step(agent, key, False, NOT_WRITTEN)
         vault.remove(name)
         return Step(agent, key, True, PUT_BACK)
+
+    # ── a key typed on the AI accounts page or in Settings, once keys are moved ──────────────
+
+    def _agent(self, agent: object, key: object) -> tuple[str, Path, str]:
+        if not isinstance(key, str) or key not in KEY_NAMES:
+            raise VaultRefused("That is not one of the keys Joyfillia keeps for the engine.")
+        home = self._homes().get(agent) if isinstance(agent, str) else None
+        if home is None:
+            raise LookupError("There is no such Agent.")
+        return agent, home, key
+
+    def where(self, agent: str) -> dict:
+        """Whether that Agent's keys are read from the Vault, and which of its keys the Vault holds (names only)."""
+        home = self._homes().get(agent) if isinstance(agent, str) else None
+        if home is None:
+            raise LookupError("There is no such Agent.")
+        kept = {entry.name for entry in Vault(self._store).entries() if entry.kind == "key"}
+        return {"moved": moved(home), "in_vault": [key for key in KEY_NAMES if entry_name(agent, key) in kept]}
+
+    def save(self, agent: str, key: str, value: str) -> str:
+        """Keep a key the Owner typed: in the Vault when that Agent's keys are moved ("vault"), else nothing is
+        written here and the caller saves it in the old file as before ("file"). A line left in the old file
+        under that name is taken out, so it can never be read instead."""
+        agent, home, key = self._agent(agent, key)
+        if not moved(home):
+            return "file"
+        vault, name = Vault(self._store), entry_name(agent, key)
+        try:
+            kept = vault.entry(name)
+        except LookupError:
+            kept = None
+        if kept is not None and kept.kind != "key":
+            raise VaultRefused(NOT_A_KEY.format(name=name))
+        if kept is None:
+            vault.add(name, "key", value)
+        else:
+            vault.change(name, value)
+        if not _same(vault.for_secret_source(name), value):
+            raise VaultRefused(NOT_THE_SAME)
+        if key in self._in_file(home):
+            self._env.remove(home, key)
+        self._done([home])
+        return "vault"
+
+    def forget(self, agent: str, key: str) -> str:
+        """Remove a key the Owner asked to remove: from the Vault when that Agent's keys are moved ("vault"),
+        with any line left in the old file; else "file", and the caller removes it from the old file as before."""
+        agent, home, key = self._agent(agent, key)
+        if not moved(home):
+            return "file"
+        vault, name = Vault(self._store), entry_name(agent, key)
+        try:
+            if vault.entry(name).kind == "key":
+                vault.remove(name)
+        except LookupError:
+            pass
+        if key in self._in_file(home):
+            self._env.remove(home, key)
+        self._done([home])
+        return "vault"
+
+    def refresh_for(self, name: str) -> bool | None:
+        """After an engine key's entry was changed in the Vault: make the engine read it again for its Agent.
+        None when the entry is not one of the Agents' keys."""
+        for agent, home in self._homes().items():
+            if any(entry_name(agent, key) == name for key in KEY_NAMES):
+                self._done([home])
+                return self.refreshed
+        return None
 
 
 # ── what the engine and the AI accounts page read ────────────────────────────────────────

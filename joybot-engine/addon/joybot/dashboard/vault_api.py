@@ -31,6 +31,8 @@ _FIELDS = {
     "take-back": ({"name", "agent_id"}, set()),
     "move": (set(), set()),
     "put-back": (set(), set()),
+    "keys/save": ({"agent", "key", "value"}, set()),
+    "keys/remove": ({"agent", "key"}, set()),
 }
 
 
@@ -85,7 +87,13 @@ def make_router(
         with store() as opened, refusals():
             entry = Vault(opened).change(given["name"], given["value"], host=given.get("host"),
                                          username=given.get("username"))
-            return {"entry": entry.as_dict()}
+            answer = {"entry": entry.as_dict()}
+            # Phase 7: an Agent's engine key, changed here, is read again by the engine (whether at once is
+            # measured in brief 158's report and said by `refreshed`).
+            refreshed = _keys(opened).refresh_for(entry.name)
+            if refreshed is not None:
+                answer["refreshed"] = refreshed
+            return answer
 
     @router.post("/vault/remove")
     def remove(payload: dict = Depends(_body)) -> dict:
@@ -138,5 +146,29 @@ def make_router(
             keys = _keys(opened)
             steps = keys.put_back()
             return {"steps": [step.as_dict() for step in steps], "refreshed": keys.refreshed}
+
+    @router.get("/vault/keys/{agent_id}")
+    def keys_of(agent_id: str) -> dict:
+        """Whether that Agent's keys are read from the Vault, and which it holds: names only."""
+        with store() as opened, refusals():
+            return _keys(opened).where(agent_id)
+
+    @router.post("/vault/keys/save")
+    def save_key(payload: dict = Depends(_body)) -> dict:
+        """A key the Owner typed for an Agent: "vault" when it was kept there; "file" when that Agent's keys are
+        not moved, and the page saves it in the old file as before."""
+        given = _fields("keys/save", payload)
+        with store() as opened, refusals():
+            keys = _keys(opened)
+            kept = keys.save(given["agent"], given["key"], given["value"])
+            return {"kept": kept, "refreshed": keys.refreshed}
+
+    @router.post("/vault/keys/remove")
+    def remove_key(payload: dict = Depends(_body)) -> dict:
+        given = _fields("keys/remove", payload)
+        with store() as opened, refusals():
+            keys = _keys(opened)
+            kept = keys.forget(given["agent"], given["key"])
+            return {"kept": kept, "refreshed": keys.refreshed}
 
     return router
