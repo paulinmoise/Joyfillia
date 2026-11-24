@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>My plugin</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="/kit/joyfillia.js"></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <h1>My plugin</h1>
+      <section id="locked">
+        <p>Buy it from the maker, then type the licence code you were given.</p>
+        <button id="buy" type="button">Buy</button>
+        <form id="unlock"><input id="code" maxlength="64" placeholder="Licence code" /><button type="submit">Unlock</button></form>
+        <p id="said"></p>
+      </section>
+      <ul id="items" hidden></ul>
+    </main>
+  </body>
+</html>

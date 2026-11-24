@@ -361,6 +361,8 @@ export interface PluginsOpen {
   paused: boolean | null
   /** What the shelf last said of each installed plugin, by id: the tab's name and maker come only from here. */
   plugins: ReadonlyMap<string, Plugin>
+  /** Draft boxes opened out of sight for an Agent's `plugin_check` (phase 6): the draft family, never a tab. */
+  drafts: readonly OutOfSight[]
 }
 
 /**
@@ -384,9 +386,12 @@ function isWorkspaceId(workspace: unknown): workspace is number {
   return typeof workspace === 'number' && Number.isSafeInteger(workspace) && WORKSPACE_RE.test(String(workspace))
 }
 
-/** The partition of an installed plugin's box in a Workspace (in memory: no `persist:`), or null for anything the box would refuse. */
-export function pluginPartition(id: string, workspace: number): null | string {
-  return isPluginId(id) && isWorkspaceId(workspace) ? `joyfillia-plugin-${id}-${workspace}` : null
+/**
+ * The partition of a plugin's box in a Workspace (in memory: no `persist:`), or null for anything the box would refuse.
+ * A draft's box is of the draft family (phase 6), so it never shares a session, a stamp or data with the installed plugin.
+ */
+export function pluginPartition(id: string, workspace: number, draft = false): null | string {
+  return isPluginId(id) && isWorkspaceId(workspace) ? `joyfillia-${draft ? 'draft' : 'plugin'}-${id}-${workspace}` : null
 }
 
 /** The only page a box is opened on. */
@@ -394,7 +399,7 @@ export function pluginStartUrl(id: string): string {
   return `${PLUGIN_SCHEME}://${id}/`
 }
 
-let open: PluginsOpen = { tabs: [], shown: null, outOfSight: [], paused: null, plugins: new Map() }
+let open: PluginsOpen = { tabs: [], shown: null, outOfSight: [], paused: null, plugins: new Map(), drafts: [] }
 let asked = false
 const inTabs = new Map<string, number>()
 // Stopped until: by plugin and Workspace (`boxKey`), or by plugin in every Workspace (`anyWorkspace`). Set by Stop
@@ -428,7 +433,7 @@ export function closeAllPlugins(): void {
   asked = false
   inTabs.clear()
   stoppedUntil.clear()
-  change({ tabs: [], shown: null, outOfSight: [], paused: null, plugins: new Map() })
+  change({ tabs: [], shown: null, outOfSight: [], paused: null, plugins: new Map(), drafts: [] })
 }
 
 function listedNow(plugins: Plugin[], paused: unknown): void {
@@ -442,7 +447,8 @@ function listedNow(plugins: Plugin[], paused: unknown): void {
     paused: nowPaused,
     tabs,
     shown: open.shown !== null && tabs.includes(open.shown) ? open.shown : (tabs.at(-1) ?? null),
-    outOfSight: nowPaused !== false ? [] : open.outOfSight.filter(box => known.has(box.id))
+    outOfSight: nowPaused !== false ? [] : open.outOfSight.filter(box => known.has(box.id)),
+    drafts: nowPaused !== false ? [] : open.drafts
   })
 }
 
@@ -558,6 +564,7 @@ function setOutOfSight(next: OutOfSight[]): void {
 /** The close by age alone, run on every tick whatever the waiting list's request is doing. */
 export function closeOldOutOfSight(now: number): void {
   setOutOfSight(closeByAge(open.outOfSight, now))
+  setDrafts(closeDraftsByAge(open.drafts, now))
 }
 
 /**
@@ -595,6 +602,7 @@ export function lookAtWaiting(waiting: readonly Waiting[], now: number): void {
   }
 
   setOutOfSight(next)
+  lookAtDrafts(waiting, now)
 }
 
 function sameBox(a: OutOfSight, b: OutOfSight | undefined): boolean {
@@ -602,7 +610,14 @@ function sameBox(a: OutOfSight, b: OutOfSight | undefined): boolean {
 }
 
 /** Stop, from the Plugins sign: a box out of sight closes at once, and stays closed for 10 minutes unless the Owner opens it. */
-export function stopOutOfSight(id: string, workspace: number, now = Date.now()): void {
+export function stopOutOfSight(id: string, workspace: number, now = Date.now(), draft = false): void {
+  if (draft) {
+    stoppedUntil.set(draftKey(id, workspace), now + OUT_OF_SIGHT.stoppedMs)
+    change({ drafts: open.drafts.filter(box => box.id !== id || box.workspace !== workspace) })
+
+    return
+  }
+
   stopFor(id, workspace, now)
   change({ outOfSight: open.outOfSight.filter(box => box.id !== id || box.workspace !== workspace) })
 }
@@ -613,4 +628,68 @@ export function stopOutOfSight(id: string, workspace: number, now = Date.now()):
  */
 export function pluginsPaused(): boolean {
   return open.paused === true
+}
+
+// ── Stage 6, phase 6 (brief 136): draft boxes ─────────────────────────────
+// An Agent's `plugin_check` puts each action of its draft on the door's list with the draft stamp. A draft box opens
+// out of sight on the draft family's partition, by the same rules as one for an installed plugin (the list every 2
+// seconds, idle a minute, 10 minutes at most, at most 3, none while paused), but in a list of its own: it is never a
+// tab, needs no installed plugin of its id, and a stop of it is not a stop of the installed plugin.
+
+const draftKey = (id: string, workspace: number) => `${id} ${workspace} draft`
+
+function closeDraftsByAge(boxes: readonly OutOfSight[], now: number): OutOfSight[] {
+  return boxes.filter(box => {
+    if (now - box.openedAt >= OUT_OF_SIGHT.longestMs) {
+      stoppedUntil.set(draftKey(box.id, box.workspace), now + OUT_OF_SIGHT.stoppedMs)
+
+      return false
+    }
+
+    return now - box.lastWaiting < OUT_OF_SIGHT.idleMs
+  })
+}
+
+function draftStopped(id: string, workspace: number, now: number): boolean {
+  const key = draftKey(id, workspace)
+  const until = stoppedUntil.get(key)
+
+  if (until !== undefined && now >= until) {
+    stoppedUntil.delete(key)
+  }
+
+  return until !== undefined && now < until
+}
+
+function setDrafts(next: OutOfSight[]): void {
+  const same = next.length === open.drafts.length && next.every((box, at) => sameBox(box, open.drafts[at]))
+
+  if (!same) {
+    change({ drafts: next })
+  }
+}
+
+function lookAtDrafts(waiting: readonly Waiting[], now: number): void {
+  const listed = new Set(waiting.filter(row => row.draft).map(row => boxKey(row.plugin, row.workspace)))
+
+  const next = closeDraftsByAge(
+    open.drafts.map(box => (listed.has(boxKey(box.id, box.workspace)) ? { ...box, lastWaiting: now } : box)),
+    now
+  )
+
+  if (open.paused === false) {
+    for (const row of waiting) {
+      if (
+        row.draft &&
+        next.length < OUT_OF_SIGHT.most &&
+        pluginPartition(row.plugin, row.workspace, true) !== null &&
+        !draftStopped(row.plugin, row.workspace, now) &&
+        !next.some(box => box.id === row.plugin && box.workspace === row.workspace)
+      ) {
+        next.push({ id: row.plugin, workspace: row.workspace, openedAt: now, lastWaiting: now })
+      }
+    }
+  }
+
+  setDrafts(next)
 }

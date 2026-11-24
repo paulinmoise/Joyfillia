@@ -93,6 +93,7 @@ export function Account() {
       </div>
       {signingIn && (
         <SignIn
+          off={status && !status.on ? (status.sentence ?? words.signIn.off) : null}
           onClose={() => setSigningIn(false)}
           onSignedIn={() => {
             setSaid(null)
@@ -165,7 +166,8 @@ function AccountCard({
             </button>
           </div>
         ) : (
-          <Button disabled={busy || !status.on} onClick={onSignIn} size="md">
+          // Pressable when the service is off too: the dialog then says why and sends nothing (brief 140).
+          <Button disabled={busy} onClick={onSignIn} size="md">
             {text.signIn}
           </Button>
         )}
