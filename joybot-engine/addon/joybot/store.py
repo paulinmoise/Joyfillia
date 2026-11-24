@@ -1322,10 +1322,13 @@ class BrainStore:
             ).fetchall()
         return [_memory(row) for row in rows]
 
-    def every_memory(self) -> list[Memory]:
-        """Every Memory in the store, oldest first. For the nightly tidy-up, which reads them all."""
+    def every_memory(self, *, limit: int | None = None) -> list[Memory]:
+        """Every Memory in the store, oldest first, or the oldest `limit` of them. For the nightly
+        tidy-up, which reads at most its own limit."""
         with self._lock:
-            rows = self._db.execute(f"SELECT {_COLUMNS} FROM memories ORDER BY recorded_at, id").fetchall()
+            rows = self._db.execute(
+                f"SELECT {_COLUMNS} FROM memories ORDER BY recorded_at, id LIMIT ?", (-1 if limit is None else limit,)
+            ).fetchall()
         return [_memory(row) for row in rows]
 
     def same(self, text: str, *, layer: str, workspace_id: int | None) -> Memory | None:

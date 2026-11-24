@@ -259,10 +259,10 @@ describe('brainApi, the notes and the tidy-up', () => {
     expect(await brainApi.noteChanges(2)).toEqual([CHANGE])
     expect(rest).toHaveBeenCalledWith('/notes/changes?workspace_id=2&profile=default', undefined)
 
-    expect(await brainApi.keepNoteChange(2, 'Prices.md', 'abc')).toEqual([CHANGE])
+    expect(await brainApi.keepNoteChange(2, 'Prices.md', 'abc', 1)).toEqual([CHANGE])
     expect(rest).toHaveBeenLastCalledWith('/notes/changes/keep?profile=default', {
       method: 'POST',
-      body: { workspace_id: 2, file: 'Prices.md', digest: 'abc' }
+      body: { workspace_id: 2, file: 'Prices.md', digest: 'abc', seen: 1 }
     })
 
     rest.mockResolvedValue({ changes: [] })
@@ -278,12 +278,12 @@ describe('brainApi, the notes and the tidy-up', () => {
 
   const WIRE_TIDY = {
     night: { night: '2026-11-23', ran_at: '2026-11-23T01:00:00Z', merged: 3, proposed: 2, line: 'Merged 3', notes_failed: [] },
-    proposals: [{ id: 4, kind: 'same', memories: [WIRE_MEMORY], made_at: '2026-11-23T01:00:00Z' }]
+    proposals: [{ id: 4, kind: 'same', memories: [WIRE_MEMORY], made_at: '2026-11-23T01:00:00Z', shown: 'd4' }]
   }
 
   const TIDY = {
     night: { night: '2026-11-23', ranAt: '2026-11-23T01:00:00Z', merged: 3, proposed: 2, line: 'Merged 3' },
-    proposals: [{ id: 4, kind: 'same', memories: [MEMORY], madeAt: '2026-11-23T01:00:00Z' }]
+    proposals: [{ id: 4, kind: 'same', memories: [MEMORY], madeAt: '2026-11-23T01:00:00Z', shown: 'd4' }]
   }
 
   it('reads the last night and its proposals, and sends an answer', async () => {
@@ -292,8 +292,8 @@ describe('brainApi, the notes and the tidy-up', () => {
     expect(await brainApi.tidy()).toEqual(TIDY)
     expect(rest).toHaveBeenCalledWith('/tidy?profile=default', undefined)
 
-    expect(await brainApi.answerTidy(4, 'keep-both')).toEqual(TIDY)
-    expect(rest).toHaveBeenLastCalledWith('/tidy/proposals/4?profile=default', { method: 'POST', body: { answer: 'keep-both' } })
+    expect(await brainApi.answerTidy(4, 'keep-both', 'd4')).toEqual(TIDY)
+    expect(rest).toHaveBeenLastCalledWith('/tidy/proposals/4?profile=default', { method: 'POST', body: { answer: 'keep-both', shown: 'd4' } })
   })
 
   it('reads no night as null', async () => {

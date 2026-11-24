@@ -34,12 +34,12 @@ import re
 import stat
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 from . import folder as hold
-from . import history
+from . import history, shown
 from .access import CHIEF_OF_STAFF
 from .store import FROM_FOLDER, MAX_PAGE, MAX_TEXT, OWNER, BrainStore, Memory, Workspace, note_problem, utc_now
 
@@ -401,8 +401,8 @@ _WHO_AND_WHEN = re.compile(r" · [^·]+ · \d{1,2} [A-Za-z]{3}\Z")
 """What `line` puts after a Memory's words. Taken off a line before its words are read."""
 
 
-class NoteChanged(Exception):
-    """The note is no longer the change the Owner was shown: it changed again since."""
+class NoteChanged(shown.NotAsShown):
+    """The note is no longer the change the Owner was shown, or was not shown whole."""
 
 
 @dataclass(frozen=True)
@@ -524,7 +524,9 @@ class Change:
     page: str | None
     """The page it is ('' for Notes); None for the Front page or a file that is no page."""
     digest: str
-    """The fingerprint of the note as it is now: "Keep the change" names it, so only what was shown is kept."""
+    """The fingerprint of the whole change as the card shows it: the note's bytes as they are now, every
+    line read from it and what keeping it would do, by each Memory's identity (`shown`). "Keep the change"
+    names it, so only what was shown is kept."""
     changed_at: str
     readable: bool
     """False when any part of it cannot be read whole: then nothing of it can be kept."""
@@ -542,6 +544,13 @@ class Change:
 
 
 def _read(store: BrainStore, notes: Notes, name: str, record: _Record | None, data: bytes | None) -> Change:
+    """Read one changed note against what was written, with the digest of the whole change as shown."""
+    change = _read_lines(store, notes, name, record, data)
+    steps = [[step[0], *(part.id if isinstance(part, Memory) else part for part in step[1:])] for step in change.steps]
+    return replace(change, digest=shown.digest([change.digest, change.page, change.readable, change.lines, steps]))
+
+
+def _read_lines(store: BrainStore, notes: Notes, name: str, record: _Record | None, data: bytes | None) -> Change:
     """Read one changed note against what was written. Readable only when every changed line is."""
     try:
         moment = datetime.fromtimestamp(os.lstat(notes.folder / name).st_mtime, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -731,15 +740,19 @@ def _take_in(store: BrainStore, workspace_id: int, change: Change, *, by_the_own
             )
 
 
-def keep(store: BrainStore, workspace_id: int, name: object, digest: object) -> list[str] | None:
+def keep(store: BrainStore, workspace_id: int, name: object, digest: object, seen: object) -> list[str] | None:
     """"Keep the change": take in a note changed outside Joyfillia, as recorded from the folder and never
-    as the Owner's hand, then write the notes again. Only the change he was shown (`digest`): NoteChanged
-    when the note changed again since. ValueError when it cannot be read whole: nothing is taken in."""
+    as the Owner's hand, then write the notes again. ValueError when it cannot be read whole: nothing is
+    taken in. Only the change he was shown, whole: `digest` is the change's as the card got it, `seen` how
+    many of its lines the card drew. NoteChanged, and nothing taken in, when the change differs in any way
+    since, or when not every line of it was on the screen."""
     change = _waiting_one(store, workspace_id, name)
-    if not isinstance(digest, str) or change.digest != digest:
-        raise NoteChanged("The note changed again since it was shown. Look at it again.")
     if not change.readable:
         raise ValueError(_NOT_READ)
+    if not isinstance(digest, str) or digest != change.digest:
+        raise NoteChanged("The note changed again since it was shown. Look at it again.")
+    if type(seen) is not int or seen != len(change.lines):
+        raise NoteChanged("Not every line of this change was shown. Look at all of it first.")
     _take_in(store, workspace_id, change, by_the_owner=False)
     return refresh(store, workspace_id, put_back=change.file)
 
