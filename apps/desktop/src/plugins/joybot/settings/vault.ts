@@ -32,8 +32,26 @@ export interface Typed {
   username?: string
 }
 
-/** The older file of keys (phase 7): how many are still there, all moved, or it cannot tell. */
-export type KeysFromBefore = { state: 'left'; count: number } | { state: 'moved' } | { state: 'unknown' }
+/** The older file of keys (phase 7): how many are still there, all moved, none found in either place, or it cannot tell. */
+export type KeysFromBefore = { state: 'left'; count: number } | { state: 'moved' } | { state: 'none' } | { state: 'unknown' }
+
+/** What happened to one Agent's key in a move or a put-back: its names, never its value. */
+export interface KeyStep {
+  /** The Agent, as the engine names it. */
+  agent: string
+  /** The engine's name for the key, such as `OPENROUTER_API_KEY`. */
+  key: string
+  moved: boolean
+  /** The add-on's words when it did not move. */
+  why: string
+}
+
+/** A move or a put-back: `ok` only when every step moved; `refreshed` when the running engine took the change. */
+export interface KeysOutcome {
+  ok: boolean
+  steps: KeyStep[]
+  refreshed: boolean
+}
 
 /** A refused or failed call. `refusal` is the add-on's own sentence, or null when it gave none. */
 export class VaultError extends Error {
@@ -47,6 +65,20 @@ export class VaultError extends Error {
 }
 
 const isText = (value: unknown): value is string => typeof value === 'string'
+
+/** Characters a screen must not draw from the add-on: controls, signs that cannot be seen or that turn the
+ *  text around (format characters), private and unassigned ones, and line and paragraph breaks of their own. */
+const UNSHOWABLE = /[\p{C}\p{Zl}\p{Zp}]/u
+
+/** Drawn in the place of text that holds such a character. */
+export const UNSHOWN = '[not shown: it holds signs that cannot be shown safely]'
+
+/** The one way the screens draw a name, a host, an Agent's id or a refusal from the add-on: as it is, or, when
+ *  it holds a character the Owner cannot see or one that turns the text around, a plain placeholder saying so. */
+export function shown(text: string): string {
+  return UNSHOWABLE.test(text) ? UNSHOWN : text
+}
+const isCount = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0
 const isKind = (value: unknown): value is VaultKind => VAULT_KINDS.includes(value as VaultKind)
 
 /** One entry of an answer, field by field: anything else on it, a value above all, is dropped. */
@@ -95,7 +127,7 @@ function refusalOf(error: unknown, sent: null | string): null | string {
     const detail: unknown = (JSON.parse(body) as { detail?: unknown }).detail
 
     // `vault.py` never writes a value into a refusal; the screen still does not repeat one that would hold it.
-    return isText(detail) && detail && !(sent && detail.includes(sent)) ? detail : null
+    return isText(detail) && detail && !UNSHOWABLE.test(detail) && !(sent && detail.includes(sent)) ? detail : null
   } catch {
     return null
   }
@@ -108,6 +140,32 @@ async function door<T>(path: string, body?: Record<string, unknown>, sent: null 
   } catch (error) {
     throw new VaultError(refusalOf(error, sent))
   }
+}
+
+/** A move or put-back answer, field by field. `ok` that disagrees with its steps is not believed. */
+function toOutcome(wire: unknown): KeysOutcome {
+  const answer = (wire ?? {}) as Record<string, unknown>
+  const unreadable = () => new VaultError(null, "the Vault's answer could not be read")
+
+  if (typeof answer.ok !== 'boolean' || typeof answer.refreshed !== 'boolean' || !Array.isArray(answer.steps)) {
+    throw unreadable()
+  }
+
+  const steps = answer.steps.map((item: unknown): KeyStep => {
+    const one = (item ?? {}) as Record<string, unknown>
+
+    if (!isText(one.agent) || !one.agent || !isText(one.key) || !one.key || typeof one.moved !== 'boolean') {
+      throw unreadable()
+    }
+
+    return { agent: one.agent, key: one.key, moved: one.moved, why: isText(one.why) ? one.why : '' }
+  })
+
+  if (answer.ok !== steps.every(step => step.moved)) {
+    throw unreadable()
+  }
+
+  return { ok: answer.ok, steps, refreshed: answer.refreshed }
 }
 
 async function done(path: string, body: Record<string, unknown>): Promise<void> {
@@ -188,23 +246,32 @@ export const vaultApi = {
   /** Phase 7's older file of keys. Anything it cannot read is "cannot tell", never "all moved". */
   async keysFromBefore(): Promise<KeysFromBefore> {
     try {
-      const left = (await call<null | { left?: unknown }>('/vault/keys-from-before'))?.left
+      const answer = await call<null | { left?: unknown; in_vault?: unknown }>('/vault/keys-from-before')
+      const left = answer?.left
+      const inVault = answer?.in_vault
 
-      if (!Number.isInteger(left) || (left as number) < 0) {
+      if (!isCount(left) || !isCount(inVault)) {
         return { state: 'unknown' }
       }
 
-      return left === 0 ? { state: 'moved' } : { state: 'left', count: left as number }
+      if (left > 0) {
+        return { state: 'left', count: left }
+      }
+
+      // "All keys are in the Vault" only when some are: with nothing in either place there is nothing to claim.
+      return inVault > 0 ? { state: 'moved' } : { state: 'none' }
     } catch {
       return { state: 'unknown' }
     }
   },
 
-  async moveKeys(): Promise<void> {
-    await done('/vault/move', {})
+  /** Every Agent's keys from the older file into the Vault. Each step comes back, by name. */
+  async moveKeys(): Promise<KeysOutcome> {
+    return toOutcome(await door<unknown>('/vault/move', {}))
   },
 
-  async putKeysBack(): Promise<void> {
-    await done('/vault/put-back', {})
+  /** Every Agent's key in the Vault back into the older file. */
+  async putKeysBack(): Promise<KeysOutcome> {
+    return toOutcome(await door<unknown>('/vault/put-back', {}))
   }
 }

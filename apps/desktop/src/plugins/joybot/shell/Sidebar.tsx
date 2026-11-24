@@ -43,7 +43,6 @@ import { vault as vaultText } from '../i18n/en/vault'
 import { useInProgress } from '../roadmap/useRoadmap'
 import { AgentLookDialog } from '../screens/AgentLookDialog'
 import { NewWorkspaceDialog } from '../screens/NewWorkspaceDialog'
-import { LockIcon } from '../screens/Vault'
 import { sessionsIn, waitingPlaces, workspaceOfFolder } from '../sessions'
 import { useSetupDone } from '../setup/useSetup'
 import { useCompany } from '../staff/useCompany'
@@ -62,6 +61,7 @@ import {
   IconGrid,
   IconHome,
   IconInbox,
+  IconLock,
   IconPencil,
   IconPlus,
   IconSettings,
@@ -462,7 +462,7 @@ export default function JoySidebar() {
       run: () => goTo(AI_ACCOUNTS)
     },
     // Stage 5, phase 9 (brief 159): the Vault.
-    { id: 'vault', kind: 'goto', icon: <LockIcon size={17} />, label: vaultText.quick.label, hint: vaultText.quick.hint, run: () => goTo(VAULT) }
+    { id: 'vault', kind: 'goto', icon: <IconLock size={17} />, label: vaultText.quick.label, hint: vaultText.quick.hint, run: () => goTo(VAULT) }
   ]
 
   // A file is shown in the Files tool, beside a conversation in its Workspace: the one on screen,

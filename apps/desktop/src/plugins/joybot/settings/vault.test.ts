@@ -4,7 +4,7 @@ const call = vi.hoisted(() => vi.fn())
 
 vi.mock('../brain/api', () => ({ call }))
 
-import { vaultApi, VaultError } from './vault'
+import { shown, UNSHOWN, vaultApi, VaultError } from './vault'
 
 /** A made-up value: it must reach the add-on's door and nowhere else. */
 const PLANTED = 'zz-planted-9f3c1e-not-a-real-key'
@@ -168,6 +168,39 @@ describe('vaultApi', () => {
     expect(failure.refusal).toBeNull()
   })
 
+  it("does not repeat a change door's refusal that would hold the value", async () => {
+    call.mockRejectedValue(refused(422, `Refused: ${PLANTED}`))
+
+    const failure = (await vaultApi.change('K', 'key', { value: PLANTED }).catch((error: unknown) => error)) as VaultError
+
+    expect(failure.message).not.toContain(PLANTED)
+    expect(failure.refusal).toBeNull()
+  })
+
+  it.each([
+    ['a sign that turns the text around', 'Shop\u202Egnp.exe'],
+    ['a sign that cannot be seen', 'Open\u200BRouter key'],
+    ['a control character', 'Key\u0007'],
+    ['a line break of its own', 'Key\u2028two']
+  ])('draws a placeholder in place of text with %s', (_name, text) => {
+    expect(shown(text)).toBe(UNSHOWN)
+  })
+
+  it.each([['plain words', 'Delivery service key'], ['other alphabets', 'Café Kigali 東京'], ['markup, which is only text', '<img src=x onerror=alert(1)>']])(
+    'draws %s as they are',
+    (_name, text) => {
+      expect(shown(text)).toBe(text)
+    }
+  )
+
+  it("does not take a refusal with a sign that turns the text around as the add-on's words", async () => {
+    call.mockRejectedValue(refused(422, 'Refused \u202Eereh'))
+
+    const failure = (await vaultApi.remove('K').catch((error: unknown) => error)) as VaultError
+
+    expect(failure.refusal).toBeNull()
+  })
+
   it('removes, chooses names for a Workspace and takes back a yes, on their doors', async () => {
     call.mockResolvedValueOnce({ ok: true })
     await vaultApi.remove('Delivery service key')
@@ -188,24 +221,32 @@ describe('vaultApi', () => {
     await expect(vaultApi.remove('K')).rejects.toBeInstanceOf(VaultError)
   })
 
+  // Brief 158's doors: keys-from-before answers {left, in_vault}; move and put-back answer {ok, steps, refreshed}.
   describe('keys from before (phase 7)', () => {
     it('counts the keys still in the older file', async () => {
-      call.mockResolvedValue({ left: 3 })
+      call.mockResolvedValue({ left: 3, in_vault: 0 })
 
       expect(await vaultApi.keysFromBefore()).toEqual({ state: 'left', count: 3 })
       expect(call).toHaveBeenCalledWith('/vault/keys-from-before')
     })
 
-    it('says all are in the Vault when none is left', async () => {
-      call.mockResolvedValue({ left: 0 })
+    it('says all are in the Vault only when none is left and some are in the Vault', async () => {
+      call.mockResolvedValue({ left: 0, in_vault: 4 })
 
       expect(await vaultApi.keysFromBefore()).toEqual({ state: 'moved' })
     })
 
+    it('says nothing was found when neither place holds a key', async () => {
+      call.mockResolvedValue({ left: 0, in_vault: 0 })
+
+      expect(await vaultApi.keysFromBefore()).toEqual({ state: 'none' })
+    })
+
     it.each([
-      ['the door is not there yet', () => call.mockRejectedValue(refused(404, 'Not Found'))],
-      ['an answer it cannot read', () => call.mockResolvedValue({ left: 'none' })],
-      ['a count below nothing', () => call.mockResolvedValue({ left: -1 })],
+      ['the door is not there', () => call.mockRejectedValue(refused(404, 'Not Found'))],
+      ['an answer it cannot read', () => call.mockResolvedValue({ left: 'none', in_vault: 0 })],
+      ['no count of the Vault', () => call.mockResolvedValue({ left: 0 })],
+      ['a count below nothing', () => call.mockResolvedValue({ left: -1, in_vault: 2 })],
       ['no answer', () => call.mockResolvedValue(null)]
     ])('cannot tell, and never says "moved", when %s', async (_name, arrange) => {
       arrange()
@@ -213,14 +254,43 @@ describe('vaultApi', () => {
       expect(await vaultApi.keysFromBefore()).toEqual({ state: 'unknown' })
     })
 
-    it('moves them, and puts them back, on their doors', async () => {
-      call.mockResolvedValue({ ok: true })
+    it('moves them and gives every step, by name, on its door', async () => {
+      call.mockResolvedValue({
+        ok: false,
+        steps: [
+          { agent: 'default', key: 'OPENROUTER_API_KEY', moved: true, why: '' },
+          { agent: 'frank', key: 'AGENTMAIL_API_KEY', moved: false, why: 'The Vault did not give the same key back.' }
+        ],
+        refreshed: true
+      })
 
-      await vaultApi.moveKeys()
+      expect(await vaultApi.moveKeys()).toEqual({
+        ok: false,
+        refreshed: true,
+        steps: [
+          { agent: 'default', key: 'OPENROUTER_API_KEY', moved: true, why: '' },
+          { agent: 'frank', key: 'AGENTMAIL_API_KEY', moved: false, why: 'The Vault did not give the same key back.' }
+        ]
+      })
       expect(call).toHaveBeenLastCalledWith('/vault/move', { method: 'POST', body: {} })
+    })
 
-      await vaultApi.putKeysBack()
+    it('puts them back on its door', async () => {
+      call.mockResolvedValue({ ok: true, steps: [], refreshed: false })
+
+      expect(await vaultApi.putKeysBack()).toEqual({ ok: true, steps: [], refreshed: false })
       expect(call).toHaveBeenLastCalledWith('/vault/put-back', { method: 'POST', body: {} })
+    })
+
+    it.each([
+      ['no list of steps', { ok: true, refreshed: true }],
+      ['a step without a name', { ok: true, steps: [{ agent: 'default', moved: true, why: '' }], refreshed: true }],
+      ['ok said without every step done', { ok: true, steps: [{ agent: 'a', key: 'K', moved: false, why: 'no' }], refreshed: true }],
+      ['no word on the refresh', { ok: true, steps: [] }]
+    ])('refuses a move answer with %s', async (_name, answer) => {
+      call.mockResolvedValue(answer)
+
+      await expect(vaultApi.moveKeys()).rejects.toBeInstanceOf(VaultError)
     })
   })
 })

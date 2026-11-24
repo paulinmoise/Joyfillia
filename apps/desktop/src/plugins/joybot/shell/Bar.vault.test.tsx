@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../hermes', () => ({ goTo: vi.fn() }))
 vi.mock('../face', () => ({ AgentFace: ({ id }: { id: string }) => <span data-testid="face">{id}</span> }))
+// The shell draws the Vault's icon without pulling the whole Vault screen in.
+vi.mock('../screens/Vault', () => {
+  throw new Error('the bar imported the Vault screen')
+})
 
 import { Bar } from './Bar'
 

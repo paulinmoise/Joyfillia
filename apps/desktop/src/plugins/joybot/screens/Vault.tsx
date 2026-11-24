@@ -5,6 +5,7 @@ import { vault } from '../i18n/en/vault'
 import { type KeysFromBefore, vaultApi, type VaultEntry } from '../settings/vault'
 import { useAllWorkspaces } from '../shell/workspaces'
 import { Button } from '../ui/components/Button'
+import { IconLock } from '../ui/components/icons'
 
 import { Card } from './AccountCard'
 import { VaultAddDialog } from './VaultAddDialog'
@@ -30,16 +31,6 @@ export function entryLine(entry: VaultEntry, agentNames: Record<string, string>,
   parts.push(places.length ? said.usedIn(places) : said.notChosen)
 
   return parts.join(' · ')
-}
-
-/** A closed padlock, on the 24 x 24 grid of the plugin's icons. Quick actions show it too. */
-export function LockIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg aria-hidden fill="none" height={size} stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} viewBox="0 0 24 24" width={size}>
-      <rect height="10" rx="2.5" width="15" x="4.5" y="10.5" />
-      <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" />
-    </svg>
-  )
 }
 
 type Opened = { entry: VaultEntry; kind: 'change' } | { kind: 'add' } | null
@@ -98,7 +89,7 @@ export function Vault() {
                 {entries.map(entry => (
                   <li className="flex items-center gap-3.5 border-t border-line py-3.5 first:border-t-0 first:pt-0" key={entry.name}>
                     <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-field bg-ink text-on-ink">
-                      <LockIcon />
+                      <IconLock />
                     </span>
                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <h3 className="truncate text-strong font-bold">{entry.name}</h3>
