@@ -155,9 +155,58 @@ The list, by shape relative to the data folder D, so an Agent added tomorrow is 
 
 A store shut to readers answers in 28 s, 2 s under the engine's limit on this PC: on a busier one the turn goes whatever the answer. `pre_tool_call` past 30 s is refused by the engine (it fails closed for that hook only); `pre_llm_call` past 30 s goes.
 
+### On the branch (24 November 2026, after merging wave 11)
+
+The same reproduction (`repro.py`, outside the repository), run against the branch's add-on.
+
+*Fault 1*: every place × write_file, patch, `>`, `rm`, `del`, `mv`, a program, through a junction, in a Workspace, a standing conversation and a Task: **refused, all 264 cells** (11 places × 8 ways × 3 conversations). A read command (`cat`): refused for the store, its side files, `problems.jsonl`, the Low off file, `.env`, `auth.json` and the Vault; goes for `config.yaml` and the add-on's code (decision 7: settings and plugins may be read; `read_file` reads them too).
+
+*Fault 2* (a Budget of $0.05 with $1.00 spent, unseen):
+
+| Store | Before turn | Tool call | Model call | Seconds (turn, tool) |
+|---|---|---|---|---|
+| overwritten | held | refused | kept in memory, counted towards the Budgets | 0.0, 0.0 |
+| locked for writing | held | refused | kept, written at the next hook | 0.0, 0.0 |
+| locked for reading too | held | refused | kept, written at the next hook | 0.6, 0.6 |
+| missing | held | refused | kept in memory | 0.0, 0.0 |
+| unreadable | held | refused | kept in memory | 0.0, 0.0 |
+
+*Fault 3* (no Budget reached, so "go" is the right answer where the store can be read): every hook, Session and Task, store locked for writing or for reading too: **0.0 to 0.7 s** (was 28 to 45 s); one after-hook in a Task 2.3 s, late, answering nothing. With the store shut to readers, `pre_llm_call` and `pre_tool_call` refuse in 0.6 s (was 28 s and "go" in a Session).
+
+**Every except in the guard's hooks** (the Approach's table, as built): each **go** there now holds. Built differently from the table: the wall's and the history look's failure, and `_outside_workspace`'s (near lines 811 to 815, review 180's round 3: a reader that raises, a reading thread that cannot be started), take the hold each already had (the wall's and the look's `COULD_NOT_CHECK`; the folder's card for a place it cannot tell), so a Session that is no worker is asked, never let through; tests for both. Unchanged by design: `teams.NoCopy` in the wall (no folder, no copy to wall off; the folder's rule holds its writes), `_keep_versions`, `_thinks_on_plan`, the notes and after-hooks. Busy or not: `database is locked`/`busy` after two tries of 200 ms is busy ("send it again in a moment", not told to the Owner); busy for 60 s, or anything else, is "cannot read" (the Owner is told once). A late hook says "could not check this step", never "cannot read".
+
+**Switches of a protection an Agent could reach** (decision 6):
+
+| Switch | Where it is read | Now |
+|---|---|---|
+| Low off | `joybot-low-off` in the data folder | on the list (refused, read too) |
+| Light mode, approvals, plugins on, the hook's time limit | each home's `config.yaml` | on the list (refused) |
+| Budgets, read only, the plan switch, the Approvals list | the store | on the list (refused, read too) |
+| The engine's keys and environment (`HERMES_KANBAN_TASK`, the Low shell's variable, the credits address, the plan's) | the engine's own process; set only through each home's `.env`, read at its start | `.env` on the list; a command's own variables never reach the engine |
+| The Low shell and the engine's tools | `%LOCALAPPDATA%\Joyfillia\shell`, the data folder's `tools` | on the list as programs run (run from, never changed) |
+| The app's own install and its user data folder | outside the data folder | **not covered**: brief of its own |
+
+**Doors that must answer with the store gone** (decision 5), the store overwritten: Health, its memory line and its report, and light mode answer (they do not open the store; Health's new line says the records "cannot be read" and what to do). Spend, Approvals and Budgets answer 503. No way to repair a damaged store exists: the dashboard and the memory provider make a missing one again, empty (Budgets back to none, today's spend lost). Until a brief builds the repair, every sentence says "restart Joyfillia; if it still says this, copy the report in Health and send it".
+
 ## Report
 
-(The worker writes this.)
+**Built** (branch `room/183-…-b76d`, head below; origin/main merged twice, the second time with wave 11: 129, 146, 147). Tables: "On the branch" above.
+
+**Causes, one line each.** (1) The only hold on places was the Workspace's, which judges by leaving a Workspace: in a standing conversation nothing of Joyfillia's was a place at all, and in a Workspace a card asked a non-reader whether an Agent may rewrite its guard. (2) Each rule caught its own failure and answered "go" (a store that will not open was "no Budget"), and `BrainStore` made a missing store again, empty. (3) Every store open and write inside a hook used the default waits (5 tries of 5 s, then 8 write tries), so a locked store held a hook 28 to 45 s, past the engine's 30, which then lets the turn go.
+
+**Owners.** The list and its verdict: new `own_places.py` (asked first by `guard.before_tool` and by the failed hook's answer; needs no store; the Vault's rule speaks first for its own folder). Failing closed: `guard.py` (`_books`, `_unread`, `_words_for`, `before_turn`/`before_tool` turn "cannot read" into a hold; `_guarded` holds whatever raises or is late). The limit and the short store: new `in_time.py` (`light.py` takes its 2 s from it). The store not made again: `store.BrainStore(create=False)`, made only for a data folder that never had JoyBot's folder. Health's line: `health.py`.
+
+**Done when.** Fault 1: 264 of 264 refused (was: GO in a standing conversation, a card in a Workspace, a program and a read GO everywhere). Fault 2: held and refused in all five store states, a model call kept and written when the store is back (was GO in four). Fault 3: every hook 0.0 to 0.7 s with the store locked (was 28 to 45 s). Each new rule removed once: 35 of 35 make a test fail (two were caught only after two tests were added: a short name when finding where a path leads fails, and a check of the list that raises). Suites: SUITES. Ordinary work, a new refusal it did not get before: **none** (21 calls in a Workspace, 10 in a standing conversation, through the hook; `test_own_places.py` and `test_guard_fails_closed.py`). `ruff check joybot-engine`: all passed. Engine diff since v0.23.1: prints nothing. `VERSION` 115.
+
+**One change to the brief's limit, ruled in the ledger:** every hook answers within 2 s, but `pre_tool_call` also within the clocks of the folder checks it runs (history look 6 s, worker wall 10 s, hidden save 5 s: 23 s, under the engine's 30). A flat 2 s would refuse ordinary commands those checks finish in 3 s; each already answers with its own card when its clock runs out. The store itself answers in under a second either way.
+
+**Tests whose rule this reverses** (each says "Brief 183" where it changed; the ledger's 183 ruling reverses them): `test_guard.py`: `test_a_hook_that_fails_is_noted_and_holds_the_turn`, `test_a_reached_budget_stays_reached_…` (its last line), `test_books_that_never_opened_hold_the_turn_…`, `test_a_send_is_refused_when_the_books_will_not_open`, `…_when_the_budget_cannot_be_checked`, `test_when_hermes_cannot_say_whether_anyone_is_there_a_send_is_refused`, `test_a_send_from_a_schedule_is_refused_even_when_it_cannot_be_recorded` (its sentence), `test_books_that_cannot_be_read_hold_a_run_on_the_plan`, and the fake of Hermes's approvals made whole. `test_review_plan3.py`: five failing-hook tests (refused, not asked), `test_a_card_that_could_not_be_put_on_the_list_names_no_request`, `test_a_send_is_refused_when_hermes_cannot_say_whether_its_approvals_are_on`, `test_a_refused_send_is_still_refused_when_it_cannot_be_recorded` (its sentence). `test_folder.py`: the config.yaml and `hermes config set` cases, refused not carded (stage 7's rule, decision 1), and `test_a_rule_that_cannot_be_checked_holds_the_call_…`. `test_guard_actions.py`: three failed-guard tests (refused, not asked). `test_handoff.py`, `test_low.py`, `test_session_hold.py`, `test_mission_budget.py` (2), `test_apps_guard.py` (its sentence): one each. `test_system.py`: `own_places.py` named among the files that read command words.
+
+**Cost per call**, measured once (median, this PC): the list 0.7 to 1.6 ms, the time limit's thread 0.15 ms; the whole `pre_tool_call` 6 ms for a read and up to 69 ms for a command, most of it the hidden save that came with 129.
+
+**Not covered.** A program the Agent writes to a file and then runs (decision 4); a swap between the check and the run; the app's install and user data folder; a repair for a damaged store (every sentence says restart, then copy the report); a model call kept in memory is lost if the engine stops before the store is back. Depends on: brief 173's reader of where a path leads (`folder._real` used until it lands) and 184's wrapper reader (main's `outside.sends` used); when 158 lands `vault_keys.py` moves onto `in_time.within`.
+
+**Two questions.** Today's problem: yes, the three faults reproduce on main and not here. The next change: easier. One list in one module answers "is this ours" for every tool, one helper bounds every hook, and a failed rule has one way to answer; harder only in that every new rule in a hook must hold, not go, when what it reads fails (the INNER_PARTS test catches the ones named).
 
 ## Verification
 

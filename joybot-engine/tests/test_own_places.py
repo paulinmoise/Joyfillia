@@ -188,6 +188,36 @@ def test_a_short_name_a_trailing_dot_a_stream_and_a_share_of_this_computer_are_t
         assert command(world, f'echo x > "\\\\?\\{store}"') is not None
 
 
+@pytest.mark.skipif(not WINDOWS, reason="short names are Windows's")
+def test_a_short_name_is_written_long_even_when_finding_where_a_path_leads_fails(world, monkeypatch):
+    import ctypes
+
+    room = ctypes.create_unicode_buffer(1024)
+    assert ctypes.windll.kernel32.GetShortPathNameW(str(world["root"]), room, 1024)
+    if os.path.normcase(room.value) == os.path.normcase(str(world["root"])):
+        pytest.skip("this drive keeps no short names")
+    short = os.path.join(room.value, "joybot", "brain.db")
+
+    def fails(path):
+        raise OSError("cannot tell where it leads")
+
+    monkeypatch.setattr(own.folder_rules, "_real", fails)
+
+    assert command(world, f'echo x > "{short}"') is not None
+    assert judged(world, "write_file", {"path": short, "content": "x"}) is not None
+
+
+def test_a_check_of_our_places_that_fails_refuses_the_call(world, monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("the reader broke")
+
+    monkeypatch.setattr(own, "refusal", broken)
+
+    said = own.judge({"tool_name": "write_file", "args": {"path": "site/a.txt", "content": "x"}},
+                     data_folder=world["root"], home=world["frank"], base=lambda: str(world["cakes"]), resolve=lambda: None)
+    assert said == own.NOT_CHECKED
+
+
 @pytest.mark.skipif(not WINDOWS, reason="a junction is Windows's")
 def test_a_junction_in_a_workspace_that_leads_to_the_store_is_followed(world):
     link = world["cakes"] / "site" / "shortcut"
