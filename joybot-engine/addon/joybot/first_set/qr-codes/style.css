@@ -1,0 +1,16 @@
+:root {
+  --ink: #17141f;
+  --muted: #5e587a;
+  --line: #e6e1d8;
+}
+* { box-sizing: border-box; }
+body { font: 14px/20px 'Figtree Variable', 'Figtree', system-ui, sans-serif; margin: 0; color: var(--ink); background: #fff; }
+main { padding: 16px; }
+h1 { font-size: 20px; line-height: 26px; letter-spacing: -0.01em; margin: 0 0 12px; }
+.label { display: block; font-size: 12px; line-height: 16px; color: var(--muted); margin-bottom: 4px; }
+textarea { width: 100%; resize: vertical; padding: 8px 12px; border: 1px solid var(--line); border-radius: 14px; font: inherit; color: inherit; }
+textarea:focus-visible, button:focus-visible { outline: 2px solid #3d8bff; outline-offset: 2px; }
+.note { color: var(--muted); font-size: 12px; line-height: 16px; min-height: 16px; margin: 8px 0; }
+.code { width: 240px; max-width: 100%; aspect-ratio: 1; margin: 8px 0 12px; border: 1px solid var(--line); border-radius: 20px; padding: 8px; background: #fff; display: grid; place-items: center; }
+.code svg { width: 100%; height: 100%; }
+button { padding: 8px 16px; border: 0; border-radius: 999px; background: var(--ink); color: #fff; font: inherit; cursor: pointer; }

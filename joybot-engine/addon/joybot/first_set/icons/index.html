@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Icons</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="/kit/joyfillia.js"></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <h1>Icons</h1>
+      <input id="words" type="search" maxlength="100" placeholder="Search icons, like home or arrow" aria-label="Search icons" autocomplete="off" />
+      <p id="note" class="note" role="status"></p>
+      <ul id="grid" class="grid"></ul>
+      <section id="big" class="big" hidden>
+        <div id="drawing" class="drawing"></div>
+        <div class="side">
+          <p id="name" class="name"></p>
+          <button id="copy" type="button">Copy as drawing</button>
+          <p id="copied" class="note" role="status"></p>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
