@@ -92,23 +92,34 @@ The plan's phase as written: owner `cloud_pack.py`, files `cloud_pack.py`, `test
 
 ## Report
 
-**Built** (commit `fb6d5f536d`; approach `ef3c9e9c39`): `cloud_pack.py`, `test_cloud_pack.py`, `VERSION` 108 (as "Done when" says; one above `origin/main` would be 93). Built as the Approach says, with one change: settings that are a link, too large, or not YAML **stay and are named**, not refused. Nothing in it opens a connection.
-**Interface for phase 6:** `make(into, *, store, data_folder, agent_id, workspace_id, token, token_kind, vault_match, sign_ins, company=False) -> Package(folder, files, left_out)`; `LeftOut(what, why)` (a place, never a value); `Refused` (words safe to show, nothing left behind); `plan_sign_ins(addon_folder, user_home)`; `WHY`. Layout: `agent/`, `workspace/`, `memories.json`, `token`, `manifest.json`. Phase 6 runs the net again on what arrived, through the same `_found` (worth making public then).
-**Today's problem:** solved for the add-on. **The next change:** easier: one owner and one call. But phase 6 cannot make a package until the Vault has its **match call** (`secretscan.VaultMatch`, owned by `vault.py`, stage 5). Without one, `make` refuses. Done on purpose, and the first job before phase 6.
-**Checks run here:**
-- `pytest test_cloud_pack.py`: `71 passed, 2 skipped in 1.71s` (the skips are the Windows junction tests).
-- `ruff check joybot-engine`: `All checks passed!`
-- Engine check `git diff --stat v0.23.1 -- agent … "*.py"`: prints nothing.
-- Whole add-on suite, branch: `91 failed, 5858 passed, 124 skipped, 39 errors in 616.57s`. `origin/main`, same place: `92 failed, 5786 passed, 122 skipped, 39 errors in 804.49s`.
-- Failures in only one of the two runs, all git-merge tests: `test_history_copies` (finding_5, copy_doors, clash_merge_rules, merged_copy), `test_session_copies` (2), `test_team_api` (3). Run alone, `finding_5` failed 1 time in 4 on each branch, and `team_api[prices.md]` failed 3 times in 3 on main. They flip with order and timing. **None is mine:** no other test or module imports `cloud_pack`.
-- `origin/main` has not moved since the base, so nothing to merge.
-**Each rule removed once (a mutation run over the source, 21 rules):** 20 make at least one test fail. One survives because it has a second wall: remove the "no match call" check, and `make` is still refused the first time it asks the Vault. Ten tests in the file also take a rule out with monkeypatch, so a reviewer can rerun this.
-**Threat note.** Who gains what from a package made wrong:
-- A break-in on the rented machine, or its host, gets everything in the package: the Workspace's files, its Memories, the Agent's settings and the token.
-- Made wrong, that would also hold the Owner's keys from the Vault or `.env` files, a plan's sign-in (his paid subscription, usable until it is revoked), other Workspaces' or Company Memories (his business and private life), or other Agents' homes.
-- What stops it: the allow-list first. Then the key check and the Vault on each file, setting and Memory. Then the net over every byte written: raw, UTF-16 and base64.
-- **Still open:** a secret written on purpose in another form (hex, reversed, split over lines, double base64) into a Workspace file. An Agent with a Vault key in a command's environment could do that. Also: paths in settings can carry the Owner's Windows user name, and `secretscan` writes one log line per file.
-**Not done (Windows):** `test_a_junction_leading_outside_is_not_followed_and_is_named`, `test_a_junction_to_another_agents_home_is_not_followed`. Skipped on Windows and so proved only here: the symlink tests (5) and the unreadable-sign-in tests (2). The skills `agent-skills:security-and-hardening` and `superpowers:verification-before-completion` are not installed here, so I could not load them. **Surprising:** `docs/engineering/stage-8-ground.md` does not exist; the plan points to stage 7's ground, which I used.
+**Send back 1** (review 181). Commit `92bb5d86bf`. The round-1 report (`987fa667b6`) still stands where not changed here. **Order:** the code came before the tests this round, not after. The tests are proved by taking rules out: 35 rules, each removed once from the source; 34 make a test fail. The node budget in `_kept` survives because `_taken_values` has its own budget.
+1. **Another Workspace's folder never goes.** Any Workspace's real folder inside this one is left out and named "The folder of another Workspace". Every Workspace's `.worktrees` is left out too, judged by real path as well as by name. A parent Workspace's folder is never walked.
+2. **Settings are an allow-list** (`ALLOWED`, each name with the one kind of value it may have):
+   - `model` or `model.default`, and `model.provider`: words. The machine asks that model, through the token.
+   - `toolsets`: a list of words. The machine gives the Agent no more tools than the Owner did.
+   - `agent.max_turns` (a count) and `agent.reasoning_effort` (a word): the Owner's limits on a turn.
+   - In `profile.yaml`: `ui_meta.joybot.name` and `role` (one line each) and `mascot` (a word). Who the Agent is, as the screens show it.
+   - Everything else stays and is named: no program's `args`, `url`, `command`, `env` or `headers`; no `base_url`; no comment. Every listed value is also checked for key shapes, Vault values and personal data.
+3. **The search also knows** the strings of the Agent's `.env`, `auth.json`, `.anthropic_oauth.json` and `.op.env`, and every secret-looking value taken out of the settings. A file holding one is left out and named; a token equal to one is refused. A key file that exists but cannot be read refuses the package.
+4. **Personal data:** `user.*` and `terminal.*` are not on the list. A listed value or `SOUL.md` holding the home folder, the user's or computer's name (as a whole word) or an email address stays. A setting name like that is shown as "…". The net searches the `agent/` files and the list of what was left out for the same. A Workspace's own files are the Owner's work and go as they are. The Workspace's name is no longer in the manifest.
+5. **`make` takes no Vault argument.** It asks `vault.Vault(store).match`, and while that does not exist it refuses with "The Vault cannot yet say…". A test proves no argument opens it.
+   - **The call expected, as the reviewer spelled it:** `Vault.match(text) -> list[(start, end)]`.
+   - The value never leaves `vault.py`.
+   - It **raises** when the Vault is shut, locked, unreadable or half-loaded; an empty Vault is the only empty answer.
+   - It matches every value exactly, a multi-line value also by each line of 8 or more characters, and a short value only as a whole word.
+   - It makes the value's other forms itself: percent-encoded, JSON-escaped, hex, base64 at three alignments, no padding.
+   - A part of a value (a prefix or suffix of 12 or more characters) counts as a hit.
+   - It is bounded in time and size, with a test of a locked Vault expecting `Refused`.
+6. **Deadlines:** `NET_SECONDS` (5 minutes) on the final search and `MOST_SECONDS` (30 minutes) on all of `make`. Past either, the package is removed and `make` refuses. The tests hold the clock.
+
+**Checks** (`origin/main` merged; `VERSION` 111):
+- `pytest test_cloud_pack.py`: 102 passed, 2 skipped (the Windows junction tests).
+- ruff: `All checks passed!`; the engine check prints nothing.
+- The whole add-on suite was not rerun this round: the change touches only `cloud_pack.py`, which nothing else imports. `test_vault.py` and `test_secretscan.py` were run beside it.
+
+**Debt:** `SIGN_IN_NAMES` is still a partial copy of the engine's list (review note 9). The list of what was left out names a Workspace's own files as they are, so the user's name can appear there.
+
+**Not done (Windows):** the two junction tests. The symlink and file-permission tests skip there.
 
 ## Verification
 
