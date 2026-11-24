@@ -1268,7 +1268,7 @@ class _Walk:
     `MOST_PATTERN_SECONDS`, and a pattern met again is not walked again (review 093, finding 4)."""
 
     folders: int = 0
-    started: float = field(default_factory=time.monotonic)
+    started: float = field(default_factory=lambda: time.monotonic())  # read when made: a test can hold the clock
     seen: dict[str, list[str] | None] = field(default_factory=dict)
 
 
