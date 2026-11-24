@@ -43,6 +43,8 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urljoin, urlsplit
 
+import psutil
+
 from . import plugin_shelf as _shelf
 from .plugin_shelf import Refused
 
@@ -219,13 +221,20 @@ def _ask(pinned: str, host: str, target: str, deadline: float) -> tuple[int, str
         raw = socket.create_connection((pinned, _PORT), timeout=left)
     except OSError:
         raise Refused(_UNREACHABLE) from None
-    held = [raw]  # the socket in use: TLS takes the connection over from the raw socket
-    timer = threading.Timer(max(0.0, deadline - time.monotonic()), lambda: _shut(held[0]))
+    try:
+        # TLS takes the connection over from the raw socket at once, before its handshake, so the timer
+        # holds the socket every step uses, the handshake included.
+        tls = context.wrap_socket(raw, server_hostname=host, do_handshake_on_connect=False)
+    except (OSError, ValueError):
+        raw.close()
+        raise Refused(_UNREACHABLE) from None
+    timer = threading.Timer(max(0.0, deadline - time.monotonic()), _shut, (tls,))
     timer.daemon = True
     timer.start()
     try:
-        with raw, context.wrap_socket(raw, server_hostname=host) as tls:
-            held[0] = tls
+        with tls:
+            tls.settimeout(max(0.01, deadline - time.monotonic()))
+            tls.do_handshake()
             tls.sendall(
                 (
                     f"GET {target} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: git/joyfillia\r\n"
@@ -350,6 +359,8 @@ MOST_DEPTH = 16
 """The most folders deep a file in the commit may be."""
 MOST_PATH = 200
 """The most characters of a path in the commit."""
+MOST_MEMORY = 1024 * 1024 * 1024
+"""The most memory git and every program it started may hold together; past it they are ended."""
 FETCH_FACTOR = 4
 """What a fetch may write: the shelf's size limit for a plugin times this, its history included."""
 MOST_LISTED = 4 * 1024 * 1024
@@ -373,6 +384,7 @@ _NO_GIT = "The program that fetches a plugin from a link (git) is not on this co
 _TOO_SLOW = "The repository took too long to answer. Nothing was installed; try again."
 _TOO_LARGE = "The repository is too large to be a plugin. Nothing was installed."
 _TOO_MANY = "The repository holds too many files to be a plugin. Nothing was installed."
+_TOO_GREEDY = "Fetching this repository took too much memory. Nothing was installed."
 _TOO_CHATTY = "The repository said too much while it was fetched. Nothing was installed."
 _UNREADABLE_FILES = "The repository's files could not be read. Nothing was installed."
 _no_hooks: str | None = None
@@ -518,6 +530,24 @@ def _size(folder: Path) -> int:
     return total
 
 
+def _memory(pid: int) -> int:
+    """The memory held by a program and every program it started, in bytes: on Windows what each has
+    committed (`private`), elsewhere what each has resident. One that ended meanwhile counts nothing."""
+    try:
+        top = psutil.Process(pid)
+        family = [top, *top.children(recursive=True)]
+    except psutil.Error:
+        return 0
+    total = 0
+    for one in family:
+        try:
+            held = one.memory_info()
+        except psutil.Error:
+            continue
+        total += getattr(held, "private", 0) or held.rss
+    return total
+
+
 def _run(
     where: Path | None,
     environment: dict[str, str],
@@ -593,6 +623,8 @@ def _run(
                 say(_TOO_SLOW)
             elif watch is not None and _size(watch) > most_written:
                 say(_TOO_LARGE)
+            elif _memory(started.pid) > MOST_MEMORY:
+                say(_TOO_GREEDY)
             else:
                 try:
                     started.wait(_WATCH_S)  # returns the moment git ends
@@ -660,6 +692,15 @@ def _entries(listed: bytes) -> list[tuple[str, str, str, str, str]]:
     return found
 
 
+def _about_a_file(path: str, words: str) -> Refused:
+    """The one way a refusal speaks of a file of the repository. The file is named only when every part
+    of its path passed the plain-name rule (`plugin_shelf.is_plain_name`) and it is no longer than
+    MOST_PATH; otherwise "A file in the repository" stands for it, so a name written as a sentence can
+    never speak on the page as Joyfillia."""
+    plain = bool(path) and len(path) <= MOST_PATH and all(_shelf.is_plain_name(part) for part in path.split("/"))
+    return Refused(f"{path if plain else 'A file in the repository'} {words}")
+
+
 def _special(part: str) -> bool:
     """A name Windows treats specially: a device name with or without an ending, a stream, a trailing
     dot or space, a short `~1` name."""
@@ -680,15 +721,15 @@ def _kept_files(entries: list) -> list[tuple[str, str, int]]:
     for mode, kind, obj, size, path in entries:
         parts = path.split("/")
         if any(_special(part) for part in parts):
-            raise Refused(f"{path} has a name Windows treats specially; a plugin may hold none.")
+            raise _about_a_file(path, "has a name Windows treats specially; a plugin may hold none.")
         if not all(_shelf.is_plain_name(part) for part in parts):
             continue
         if mode == "120000":
-            raise Refused(f"{path} is a link; a plugin may hold none.")
+            raise _about_a_file(path, "is a link; a plugin may hold none.")
         if mode == "160000" or kind == "commit":
-            raise Refused(f"{path} is another repository inside this one; a plugin may hold none.")
+            raise _about_a_file(path, "is another repository inside this one; a plugin may hold none.")
         if kind != "blob" or mode not in _PLAIN_FILE or not _AN_OBJECT.fullmatch(obj) or not size.isdigit():
-            raise Refused(f"{path} is not a plain file.")
+            raise _about_a_file(path, "is not a plain file.")
         if path != _shelf.MANIFEST and Path(parts[-1]).suffix.lower() not in _shelf.FILE_KINDS:
             continue
         kept.append((path, obj, int(size)))
@@ -794,7 +835,7 @@ def look_for_update(shelf: _shelf.Shelf, plugin_id: Any, *, network: Network | N
     what the install sheet shows, staged as `look` does (new reach and changed actions marked)."""
     installed = shelf.get(plugin_id)
     if installed.came_from != "link":
-        raise Refused(f"{installed.manifest.name} was not installed from a link, so there is nothing to look at for an update.")
+        raise Refused("This plugin was not installed from a link, so there is nothing to look at for an update.")
     address, folder = read_source(installed.source)
     with _one_fetch():
         return _fetch_and_stage(shelf, address, folder, network, installed.commit)
