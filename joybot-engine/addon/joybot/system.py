@@ -9,10 +9,12 @@ The names below are fixed (stage 8's plan): the phases that follow build on them
     current()                       "windows", "mac", "linux" or "other"
     is_windows(), is_mac()
     own_group_kwargs()              Popen arguments: the program leads a group of its own, so it can be ended whole
-    end_tree(process, timeout_s)    end a program started that way, and everything it started
+    end_tree(process, timeout_s, own_group=False)
+                                    end a program started that way, and everything it started; `own_group=True`
+                                    from a caller that started it with `own_group_kwargs()`
     hidden_window_kwargs()          run/Popen arguments: no console window flashes up
     try_lock(fd), unlock(fd)        a lock on an open file, across every process; False when it is held
-    short_path(path)                a folder's short 8.3 form (Windows); the path itself elsewhere
+    short_path(path)                a folder's short 8.3 form (Windows); None elsewhere or when it cannot be told
     final_path_of_file(handle)      where an open file really is, read from the handle; None when it cannot be told
     final_path_of_folder(folder)    where a folder really is, junction followed; None when it cannot be told
 
@@ -80,11 +82,14 @@ def hidden_window_kwargs() -> dict[str, Any]:
     return {}
 
 
-def end_tree(process: subprocess.Popen, timeout_s: float = 10.0) -> None:
+def end_tree(process: subprocess.Popen, timeout_s: float = 10.0, *, own_group: bool = False) -> None:
     """End `process` and everything it started, then `process` itself. On Windows a program is often a
     launcher whose children outlive it, so the tree is ended by name of the launcher (`taskkill /T`). Elsewhere
-    the group the program leads (see `own_group_kwargs`) is ended, and only when the program does lead its own:
-    never this program's own group. Nothing is raised: what cannot be ended is left to the caller to wait on."""
+    the group the program leads is ended. A caller that started the program with `own_group_kwargs()` says so
+    (`own_group=True`) and its group is ended even after the program itself has gone and been waited for, when
+    only what it started still runs. Without that, the group is ended only while the program can be looked up
+    and does lead its own. Never this program's own group. Nothing is raised: what cannot be ended is left to
+    the caller to wait on."""
     try:
         if is_windows():
             killer = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
@@ -92,7 +97,7 @@ def end_tree(process: subprocess.Popen, timeout_s: float = 10.0) -> None:
                 [killer, "/T", "/F", "/PID", str(process.pid)],
                 stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout_s, check=False,
             )
-        elif hasattr(os, "killpg") and os.getpgid(process.pid) == process.pid:
+        elif hasattr(os, "killpg") and process.pid != os.getpgrp() and (own_group or os.getpgid(process.pid) == process.pid):
             os.killpg(process.pid, signal.SIGKILL)
     except (OSError, subprocess.TimeoutExpired):
         pass
@@ -137,19 +142,19 @@ def unlock(fd: int) -> None:
 # ── where a path really is ──────────────────────────────────────────────────
 
 
-def short_path(path: str) -> str:
-    """The short 8.3 form of a folder (`C:\\Users\\ALICES~1`) on Windows; the path itself where there is no
-    such thing, or when it cannot be told."""
+def short_path(path: str) -> str | None:
+    """The short 8.3 form of a folder (`C:\\Users\\ALICES~1`) on Windows. None where there is no such thing,
+    and when it cannot be told: a caller shows nothing then, never a guess."""
     if not is_windows():
-        return path
+        return None
     try:
         import ctypes
 
         buffer = ctypes.create_unicode_buffer(1024)
         length = ctypes.windll.kernel32.GetShortPathNameW(path, buffer, len(buffer))
-    except (OSError, AttributeError, ValueError):
-        return path
-    return buffer.value if 0 < length < len(buffer) else path
+    except (OSError, AttributeError, ValueError, ImportError):
+        return None
+    return buffer.value if 0 < length < len(buffer) else None
 
 
 def plain_final(found: str) -> str:

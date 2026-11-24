@@ -497,7 +497,7 @@ def _surroundings(into: Path) -> dict[str, str]:
 def _end_tree(started: subprocess.Popen) -> None:
     """End git and every program it started (on Windows `git` is often a launcher whose children
     outlive it), then the launcher itself."""
-    system.end_tree(started, _ENDING_S)
+    system.end_tree(started, _ENDING_S, own_group=True)  # started with `system.own_group_kwargs()`
 
 
 def _size(folder: Path) -> int:

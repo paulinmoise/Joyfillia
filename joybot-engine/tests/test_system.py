@@ -5,11 +5,16 @@ elsewhere, with its reason: the orchestrator runs those on Windows."""
 
 from __future__ import annotations
 
+import ast
+import contextlib
+import io
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
+import tokenize
 from pathlib import Path
 
 import pytest
@@ -168,6 +173,52 @@ def test_a_program_started_in_its_own_group_is_ended_with_everything_it_started(
         parent.wait()
 
 
+LEAVES_A_CHILD = (
+    "import subprocess, sys\n"
+    "child = subprocess.Popen([sys.argv[1], '-c', 'import time; time.sleep(60)'])\n"
+    "print(child.pid, flush=True)\n"
+)
+
+
+@posix_only
+def test_a_group_is_ended_after_its_leader_has_already_gone_when_the_caller_says_it_started_it():
+    # git has exited and been waited for, but a program it started still runs in its group (git-remote-https).
+    parent = subprocess.Popen(
+        [PYTHON, "-c", LEAVES_A_CHILD, PYTHON], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL,
+        **system.own_group_kwargs(),
+    )
+    child = int(parent.stdout.readline())
+    parent.stdout.close()
+    parent.wait(timeout=10)
+    try:
+        assert _alive(child)
+
+        system.end_tree(parent, 10.0)  # not told it leads its own group: nothing can be looked up, the child stays
+        assert _alive(child)
+
+        system.end_tree(parent, 10.0, own_group=True)
+
+        deadline = time.monotonic() + 10
+        while _alive(child) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not _alive(child)
+    finally:
+        with contextlib.suppress(OSError):
+            os.killpg(parent.pid, signal.SIGKILL)
+
+
+@posix_only
+def test_a_caller_cannot_make_this_programs_own_group_the_one_that_is_ended():
+    class Us(_Program):
+        pid = os.getpgrp()
+
+    us = Us()
+
+    system.end_tree(us, 1.0, own_group=True)  # refused: this test is still here to say so
+
+    assert us.killed == 1
+
+
 @posix_only
 def test_a_program_that_does_not_lead_its_own_group_is_ended_alone_and_this_ones_group_stays():
     # Started without `own_group_kwargs`: it shares this program's group. Ending its group would end this
@@ -250,10 +301,25 @@ def test_a_computer_with_no_way_to_lock_a_file_gives_no_lock(tmp_path, monkeypat
 # ── where a path really is ──────────────────────────────────────────────────
 
 
-def test_a_short_form_exists_only_on_windows_and_elsewhere_the_path_is_the_path(monkeypatch):
+def test_a_short_form_exists_only_on_windows_and_elsewhere_it_is_none_never_the_path(monkeypatch):
     for name in ("mac", "linux", "other"):
         as_system(monkeypatch, name)
-        assert system.short_path("/Users/alice/Joyfillia Projects") == "/Users/alice/Joyfillia Projects"
+        assert system.short_path("/Users/alice/Joyfillia Projects") is None
+
+
+def test_a_short_form_that_cannot_be_told_is_none_not_the_path(monkeypatch):
+    as_system(monkeypatch, "windows")  # off Windows `ctypes.windll` is missing: the call cannot be made
+
+    assert system.short_path("C:\\Users\\Alice Smith") is None
+
+
+def test_a_health_report_adds_no_short_form_when_there_is_none(monkeypatch):
+    health = part("health")
+    monkeypatch.setattr(health, "_short_form", lambda path: None)
+
+    forms = health._path_forms("C:\\Users\\Alice Smith")
+
+    assert forms == {"C:\\Users\\Alice Smith", "C:/Users/Alice Smith", "C:\\\\Users\\\\Alice Smith"}
 
 
 def test_what_cannot_be_told_about_where_a_file_really_is_is_none_never_a_guess(tmp_path, monkeypatch):
@@ -311,7 +377,7 @@ def test_on_windows_a_short_form_names_the_same_folder(tmp_path):
 
     short = system.short_path(str(folder_here))
 
-    assert os.path.samefile(short, folder_here)  # the same place, whether or not this disk keeps short names
+    assert short is None or os.path.samefile(short, folder_here)  # the same place, or none: never another
 
 
 # ── Joyfillia's own path rules, on the paths of a Mac ───────────────────────
@@ -365,64 +431,189 @@ def test_a_mac_path_is_not_rewritten_as_a_windows_board_path(monkeypatch):
 
 
 # ── the seam holds ──────────────────────────────────────────────────────────
+#
+# A file is read as Python tokens, so a comment or a docstring that talks about `taskkill` is not a call, and a
+# line that merely starts with a quote is not skipped. What this proves, and no more: that no file reaches a system
+# by a name written in it, by the usual ways (an import, a constant, a call, a comparison, a program's name as a
+# string, two strings joined with `+` or side by side). A name built at run time (`getattr(os, "kill" + "pg")`,
+# a name read from a variable, `chr()` or `join`) cannot be found by reading text; the reviews are what catch that.
+
+# Names that belong to one system. A NAME token (code, never a string or a comment) that is one of these is a hit.
+SYSTEM_NAMES = frozenset({
+    "ctypes", "msvcrt", "winreg", "_winapi", "fcntl", "windll", "WinDLL", "wintypes", "WinError",
+    "CREATE_NO_WINDOW", "CREATE_NEW_PROCESS_GROUP", "CREATE_NEW_CONSOLE", "DETACHED_PROCESS", "CTRL_BREAK_EVENT",
+    "STARTUPINFO", "STARTF_USESHOWWINDOW", "killpg", "getpgid", "setpgid", "setsid", "start_new_session",
+    "preexec_fn",
+})
+
+# Two names with a dot between them that read which system this is: `os.name`, `sys.platform`, and
+# `platform.system()` and its kin.
+SYSTEM_DOTTED = frozenset({
+    ("os", "name"), ("sys", "platform"), ("platform", "system"), ("platform", "uname"), ("platform", "win32_ver"),
+    ("platform", "mac_ver"), ("platform", "platform"), ("platform", "win32_edition"),
+})
+
+# A whole string that names a system's module or program (so `import_module("ms" + "vcrt")` and `__import__("fcntl")`
+# are found by what they import, while a plain `import_module(f"{package}.guard")` is not a hit) (with or without `.exe`, whatever folder it is in).
+SYSTEM_STRINGS = frozenset({
+    "ctypes", "msvcrt", "winreg", "_winapi", "fcntl",
+    "cmd", "powershell", "pwsh", "taskkill", "tasklist", "icacls", "wmic", "reg", "sc", "fsutil", "mklink", "bcdedit",
+    "osascript", "launchctl", "security", "xattr", "codesign",
+})
+
+
+def system_calls_in(text: str) -> list[str]:
+    """Every place `text`, a Python file, names a system by itself, as a short word for each."""
+    found: list[str] = []
+    previous: list[tokenize.TokenInfo] = []  # the last code tokens, comments and line ends not counted
+    strings: list[str] = []  # strings that follow each other (or are joined by `+`): one value
+    joined = False
+
+    def end_strings() -> None:
+        nonlocal joined
+        if strings:
+            whole = "".join(strings)
+            name = re.split(r"[\\/]", whole.strip().lower())[-1]
+            if name.removesuffix(".exe") in SYSTEM_STRINGS:
+                found.append(f"the string {whole!r}")
+            strings.clear()
+        joined = False
+
+    for token in tokenize.generate_tokens(io.StringIO(text).readline):
+        if token.type in (tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT):
+            if token.type == tokenize.NEWLINE:
+                end_strings()
+            continue
+        if token.type == tokenize.STRING:
+            if strings and not joined and (previous and previous[-1].type != tokenize.STRING):
+                end_strings()
+            try:
+                value = ast.literal_eval(token.string)  # a plain literal only: nothing is run
+            except (ValueError, SyntaxError):  # an f-string or bytes with a prefix that does not read as one value
+                value = token.string
+            strings.append(value if isinstance(value, str) else "")
+            joined = False
+            previous.append(token)
+            continue
+        if token.type == tokenize.OP and token.string == "+" and strings and previous and previous[-1].type == tokenize.STRING:
+            joined = True  # `"ms" + "vcrt"`: the next string is part of this one
+            previous.append(token)
+            continue
+        end_strings()
+        if token.type == tokenize.NAME:
+            if token.string in SYSTEM_NAMES:
+                found.append(f"the name {token.string}")
+            if len(previous) >= 2 and previous[-1].string == "." and previous[-2].type == tokenize.NAME \
+                    and (previous[-2].string, token.string) in SYSTEM_DOTTED:
+                found.append(f"{previous[-2].string}.{token.string}")
+        previous.append(token)
+        previous[:] = previous[-3:]
+    end_strings()
+    return found
+
 
 # What a file may not say by itself once its Windows-only part is behind the seam.
-CALLS_OF_A_SYSTEM = re.compile(
-    r"\bctypes\b|\bmsvcrt\b|\bwinreg\b|\bwindll\b|\bWinDLL\b|taskkill|\bicacls\b|os\.name\b|sys\.platform\b"
-    r"|CREATE_NO_WINDOW|CREATE_NEW_PROCESS_GROUP|\bkillpg\b|start_new_session"
-)
-
-# Moved behind `system.py` by brief 168: these never reach a system by themselves again.
+# Moved behind `system.py` by brief 168: these never reach a system by themselves again, with one reading.
 MOVED = ["plugin_link.py", "library.py", "health.py", "plan.py", "plugin_shelf.py"]
 
-# Still reach a system by themselves. Each is named for a later brief; a file not here that starts to
-# reach one fails the test below, so the new call goes behind the seam instead of spreading.
+# Still reach a system by themselves. Each file is named for a later brief and may not say more than it does
+# today: the number is the count of hits now (a file that says less may lower it). A new call anywhere else,
+# or one more in these, fails the test below, so it goes behind the seam instead of spreading.
 #   history.py and folder.py (and guard.py, which holds no call of its own yet): briefs 129, 146 and 147 change
 #   them now; their callers move after.
 #   low.py and dashboard/plugin_api.py: the Low integrity level, moved with phase 4's "less permission".
+#   health.py: the report names the computer (`platform.system`), read for its words, never for a decision.
+#   outside.py, folder.py: the names of Windows' own programs as words in a command line (PowerShell, `mklink`):
+#   what a command says, read on any system, not a call.
 LATER = {
-    "folder.py": "brief 147: GetLongPathNameW (long_form), the drive of a bash path",
+    "folder.py": "brief 147: GetLongPathNameW (long_form), the drive of a bash path, command words",
     "history.py": "brief 146: taskkill and the process group of a git command (the same two as plugin_link's)",
     "low.py": "phase 4: Windows' integrity levels, icacls, the restricted token",
     "dashboard/plugin_api.py": "phase 4: the integrity level of a caller (_below_medium)",
+    "health.py": "the report's line naming the computer: words, not a decision",
+    "outside.py": "command words: PowerShell's names read from a command line",
 }
 
 
 def _addon_files() -> dict[str, str]:
-    found = {}
-    for path in sorted(ADDON_DIR.rglob("*.py")):
-        if "plugin_starts" in path.parts:
-            continue
-        found[path.relative_to(ADDON_DIR).as_posix()] = path.read_text(encoding="utf-8")
-    return found
+    """Every Python file under the add-on, `plugin_starts/` included (it holds none today: one put there is scanned)."""
+    return {
+        path.relative_to(ADDON_DIR).as_posix(): path.read_text(encoding="utf-8")
+        for path in sorted(ADDON_DIR.rglob("*.py"))
+    }
 
 
-def _code_only(text: str) -> str:
-    """The lines of a file without comments and blank lines: what a reader of the code sees."""
-    return "\n".join(line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#"))
+@pytest.fixture(scope="module")
+def counted() -> dict[str, list[str]]:
+    return {name: system_calls_in(text) for name, text in _addon_files().items() if name != "system.py"}
+
+
+# The five a reviewer put into `library.py` that the first guard let through, and others like them.
+HIDDEN = {
+    "an import of fcntl": "def x():\n    import fcntl\n",
+    "a line that starts with a quote": 'def x():\n    ""; import ctypes\n',
+    "a program's name on a continuation line": 'def x():\n    run(["a",\n  "taskkill", "/T", "/F"])\n',
+    "an import by name": 'import importlib\ndef x():\n    return importlib.import_module("ms" + "vcrt")\n',
+    "a comparison with the system's name": "import platform\ndef x():\n    return platform.system() == 'Windows'\n",
+    "a name read from sys": "import sys\ndef x():\n    return sys.platform.startswith('win')\n",
+    "os.name": "import os\ndef x():\n    return os.name == 'nt'\n",
+    "__import__": "def x():\n    return __import__('fcntl')\n",
+    "a name that Unix keeps": "import os\ndef x():\n    return os.getpgid(0)\n",
+    "two strings side by side": 'def x():\n    return ["task" "kill"]\n',
+    "a program with its folder and .exe": 'def x():\n    return "C:\\\\Windows\\\\System32\\\\taskkill.exe"\n',
+    "a constant of Windows": "import subprocess\nx = subprocess.CREATE_NO_WINDOW\n",
+}
+
+
+@pytest.mark.parametrize("trick", HIDDEN)
+def test_the_guard_finds_each_way_a_call_can_be_hidden(trick):
+    assert system_calls_in(HIDDEN[trick]) != []
+
+
+@pytest.mark.parametrize("trick", HIDDEN)
+def test_a_hidden_call_added_to_a_moved_caller_is_found_in_it(trick):
+    text = _addon_files()["library.py"] + "\n\n" + HIDDEN[trick]
+
+    assert len(system_calls_in(text)) > len(system_calls_in(_addon_files()["library.py"]))
+
+
+def test_a_comment_a_docstring_and_a_word_in_a_sentence_are_not_calls():
+    text = (
+        '"""Ends it with taskkill /T, or killpg; sys.platform and ctypes are named here, and so is cmd."""\n'
+        "# import fcntl\n"
+        "def x():\n"
+        '    """On Windows os.name is nt."""\n'
+        '    return "the command is cmd.exe /c dir, then cmd"\n'
+    )
+
+    assert system_calls_in(text) == []
 
 
 @pytest.mark.parametrize("name", MOVED)
-def test_a_moved_caller_reaches_no_system_by_itself(name):
-    text = _addon_files()[name]
+def test_a_moved_caller_reaches_no_system_by_itself(name, counted):
+    allowed = TODAY.get(name, 0)  # health: `platform.system`, for the report's words
 
-    hits = [line.strip() for line in _code_only(text).splitlines() if CALLS_OF_A_SYSTEM.search(line) and not line.lstrip().startswith(('"', "'"))]
-
-    assert hits == [], f"{name} still reaches a system by itself; it goes through system.py: {hits}"
-    assert "system." in text or "from . import" in text
+    assert len(counted[name]) <= allowed, f"{name} reaches a system by itself; it goes through system.py: {counted[name]}"
+    assert "system." in _addon_files()[name]
 
 
-def test_no_new_call_to_a_system_grows_outside_the_seam():
-    files = _addon_files()
-    holding = {
-        name for name, text in files.items()
-        if name != "system.py" and any(
-            CALLS_OF_A_SYSTEM.search(line) and not line.lstrip().startswith(('"', "'"))
-            for line in _code_only(text).splitlines()
-        )
-    }
+def test_no_new_call_to_a_system_grows_outside_the_seam(counted):
+    outside = {name: hits for name, hits in counted.items() if hits and name not in LATER}
 
-    assert holding <= set(LATER), (
-        f"{sorted(holding - set(LATER))} reach a system by themselves: put the call in system.py (brief 168), "
-        "or, if it is for a later brief, name it in LATER with the brief that moves it"
+    assert outside == {}, (
+        "these reach a system by themselves: put the call in system.py (brief 168), or, if it is for a later brief, "
+        "name the file in LATER with the brief that moves it and the number of calls it holds"
     )
+
+
+def test_a_file_for_later_does_not_gain_a_call(counted):
+    for name in LATER:
+        assert len(counted[name]) <= TODAY[name], (
+            f"{name} says {len(counted[name])} system names by itself, up from {TODAY[name]}: {counted[name]}"
+        )
+
+
+# How many each file for later says today (brief 168, after review 174). It may fall; it may not rise.
+TODAY = {
+    "folder.py": 9, "history.py": 5, "low.py": 206, "dashboard/plugin_api.py": 1, "health.py": 1, "outside.py": 4,
+}

@@ -497,8 +497,8 @@ def _user_names() -> tuple[str, ...]:
     return tuple(name for name in names if name and name.strip())
 
 
-def _short_form(path: str) -> str:
-    """Windows' short 8.3 form of a folder (`C:\\Users\\ALICES~1`); the path itself elsewhere."""
+def _short_form(path: str) -> str | None:
+    """Windows' short 8.3 form of a folder (`C:\\Users\\ALICES~1`); None elsewhere, and when it cannot be told."""
     return system.short_path(path)
 
 
@@ -506,7 +506,7 @@ def _path_forms(path: str) -> set[str]:
     """A folder as a log may write it: either slash, doubled backslashes, and its short form."""
     forms = set()
     for one in {path, _short_form(path)}:
-        one = one.rstrip("/\\")
+        one = (one or "").rstrip("/\\")
         if not one:
             continue
         forward, back = one.replace("\\", "/"), one.replace("/", "\\")
