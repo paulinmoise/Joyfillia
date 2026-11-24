@@ -34,6 +34,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import folder as folder_rules
+from . import handed
 from . import low
 from .attach import ADDON_NAME
 from .store import BrainStore, utc_now
@@ -220,6 +221,11 @@ KEPT_OUT = ("The Vault's files are Joyfillia's own: no Agent's tool may open, ch
             "Use a Vault entry by its name instead.")
 NOT_CHECKED = ("Joyfillia could not read this call whole to check that it keeps out of the Vault (it is too long or "
                "nested too deep), so it was not run. Split it into smaller calls.")
+NOT_READ = ("Joyfillia could not read this command whole to check that it keeps out of the Vault ({why}), so it was "
+            "not run. Write the command out plainly.")
+_READ_WHOLE = 8 * 1024
+"""A command up to this long is read for what it hands on (`handed.untold`); a longer one asks before it runs
+(`actions.TOO_LONG`)."""
 _WALKERS = frozenset({"search_files"})
 """Tools that go down into the folders below the one they are given: a folder above the Vault reaches it."""
 _COMMAND_TOOLS = frozenset({"terminal", "process_manage"})
@@ -329,6 +335,15 @@ def tool_refusal(tool_name: object, args: object, *, data_folder: str | Path,
             words.append(text)  # the whole value, as a tool that opens a path is given it
         if any(_held(word, vaults, resolve, walks) for word in words):
             return KEPT_OUT
+    # A command that hands on text it hides (an encoded command, a line in a variable) may name the Vault unseen:
+    # refused, never passed (brief 184). Any other text is read word by word above, whatever wraps it; what else
+    # cannot be read asks on the guard's card (`actions.cannot_read`). Scripts are not opened here; the label is the wall.
+    typed = args.get("command") if tool_name == "terminal" and isinstance(args, dict) else (
+        args.get("data") if tool_name == "process_manage" and isinstance(args, dict) else None)
+    if isinstance(typed, str) and len(typed) <= _READ_WHOLE:
+        why = handed.untold(typed, files=False)
+        if why in (handed.ENCODED, handed.IN_A_VARIABLE):
+            return NOT_READ.format(why=why)
     return None
 
 

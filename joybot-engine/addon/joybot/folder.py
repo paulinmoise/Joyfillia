@@ -42,6 +42,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Any
 
+from . import handed
 from . import outside as sends
 from .online import CREDITS_PROVIDER, CREDITS_TOKEN_ENV
 
@@ -496,24 +497,15 @@ def _command_words(text: str) -> list[list[str]]:
     return commands
 
 
-@functools.lru_cache(maxsize=4096)
-def _program(word: str) -> str:
-    """The program a word names, without its folder or ending, in small letters. Remembered: a long command asks
-    it of the same few words thousands of times (brief 129)."""
-    name = re.split(r"[\\/]", word.strip())[-1].lower()
-    for ending in (".exe", ".cmd", ".bat", ".ps1"):
-        if name.endswith(ending):
-            return name[: -len(ending)]
-    return name
+# The program a word names, and what a command hands to another shell or program: one reader (`handed.py`, brief 184).
+_program = handed.program
 
 
 # ── what a command runs, past what stands in front of it ─────────────────────
 
 _GIT_PLACE = re.compile(r"^(?:\$env:)?(GIT_DIR|GIT_WORK_TREE|GIT_CONFIG\w*)=(.*)$", re.IGNORECASE)
 _GIT_PLACE_NAME = re.compile(r"^\$env:(GIT_DIR|GIT_WORK_TREE|GIT_CONFIG\w*)$", re.IGNORECASE)
-_WSL_VALUES = frozenset({"-d", "--distribution", "-u", "--user", "--cd"})
-_START_SWITCHES = frozenset({"-wait", "-nonewwindow", "-passthru", "-usenewenvironment", "-loaduserprofile"})
-_MAX_DEPTH = 3
+_MAX_DEPTH = handed.MAX_DEPTH
 
 
 @dataclass(frozen=True)
@@ -523,110 +515,52 @@ class _Command:
     named: tuple[str, ...] = ()  # places a GIT_DIR or GIT_CONFIG… given with it names
 
 
-def _started(given: list[str]) -> list[str]:
-    """What `Start-Process prog -ArgumentList '…'` runs, as words; its redirected output as arrows."""
-    program, arguments, arrows, loose = "", [], [], []
-    index = 0
-    while index < len(given):
-        word = given[index]
-        if word.startswith("-") and len(word) > 1:
-            name, colon, value = word.partition(":")
-            name = name.lower()
-            if name in _START_SWITCHES:
-                index += 1
-                continue
-            if not colon:
-                index += 1
-                value = given[index] if index < len(given) else ""
-            if len(name) >= 2 and "-filepath".startswith(name):
-                program = value
-            elif name == "-args" or (len(name) >= 2 and "-argumentlist".startswith(name)):
-                arguments.append(value)
-            elif name.startswith("-redirectstandard"):
-                arrows.append(">" + value)
-        else:
-            loose.append(word)
-        index += 1
-    if not program and loose:
-        program = loose.pop(0)
-    arguments += loose
-    words = [word for argument in arguments for line in _command_words(argument.replace(",", " ")) for word in line]
-    return ([program] if program else []) + words + arrows
-
-
-def _looked_through(words: list[str]) -> _Command:
-    """The command from the program on: past `NAME=value`, `sudo`, `env`, `xargs`, `wsl`,
-    `Start-Process` and the like."""
+def _named(words: list[str]) -> tuple[str, ...]:
     named = [found.group(2) for word in words if (found := _GIT_PLACE.match(word))]
     if len(words) >= 3 and _GIT_PLACE_NAME.match(words[0]) and words[1] == "=":
         named.append(words[2])  # PowerShell's `$env:GIT_DIR = '.git'`
-    fed = False
-    rest: list[str] = []
-    for _ in range(_MAX_DEPTH * 4):
-        if words and _started_by_powershell(words):
-            words = _started(words[1:])  # PowerShell's `start` is Start-Process, not cmd's
-            continue
-        rest, _proxied = sends._unwrapped(words)
-        fed = fed or any(_program(word) == "xargs" for word in words[: len(words) - len(rest)])
-        if not rest:
-            break
-        if _started_by_powershell(rest):
-            words = rest
-            continue
-        if _program(rest[0]) != "wsl":
-            break
-        rest = rest[1:]
-        while rest and rest[0].startswith("-"):
-            rest = rest[2:] if rest[0].lower() in _WSL_VALUES else rest[1:]
-        words = rest
-    else:
-        rest = []
-    return _Command(words=rest, fed=fed, named=tuple(named))
+    return tuple(named)
 
 
-def _started_by_powershell(words: list[str]) -> bool:
-    program = _program(words[0])
-    if program in ("start-process", "saps"):
-        return True
-    lowered = [word.lower().split(":", 1)[0] for word in words[1:]]
-    return program == "start" and any(word in ("-argumentlist", "-args", "-filepath") for word in lowered)
+def _looked_through(words: list[str], here: str | None = None) -> _Command:
+    """The command from the program on: past `NAME=value`, `sudo`, `env`, `xargs`, `wsl`,
+    `Start-Process` and the like (`handed.read`)."""
+    read = handed.read(words, here)
+    return _Command(words=read.words, fed=read.fed, named=_named(words))
 
 
-_RECENT: dict[tuple[str, int], tuple[_Command, ...]] = {}
+_RECENT: dict[tuple[str, int, str | None], tuple[_Command, ...]] = {}
 """The commands of the last few lines read: the rules of one step read its line several times (send back 2
 of brief 085, time)."""
 _MOST_RECENT = 8
 
 
-def _commands(text: str, depth: int = 0) -> list[_Command]:
-    """Every command a command line runs, the ones it hands to another shell (`cmd /c`, `bash -c`,
-    `powershell -Command`) included."""
-    known = _RECENT.get((text, depth))
+def _commands(text: str, depth: int = 0, here: str | None = None) -> list[_Command]:
+    """Every command a command line runs, the ones it hands to another shell or program (`cmd /c`, `bash -c`,
+    `powershell -Command`, a script, an `npm run`: `handed.read`) included. `here`: the folder it runs in."""
+    known = _RECENT.get((text, depth, here))
     if known is not None:
         return list(known)
-    found = _read_commands(text, depth)
+    found = _read_commands(text, depth, here)
     while len(_RECENT) >= _MOST_RECENT:
         try:
             del _RECENT[next(iter(_RECENT))]
         except (KeyError, StopIteration, RuntimeError):
             break
-    _RECENT[(text, depth)] = tuple(found)
+    _RECENT[(text, depth, here)] = tuple(found)
     return found
 
 
-def _read_commands(text: str, depth: int) -> list[_Command]:
+def _read_commands(text: str, depth: int, here: str | None) -> list[_Command]:
     found: list[_Command] = []
     for words in _command_words(text):
-        command = _looked_through(words)
+        read = handed.read(words, here)
+        command = _Command(words=read.words, fed=read.fed, named=_named(words))
         if command.words or command.named:
             found.append(command)
-        if not command.words:
-            continue
-        program = sends._program(command.words[0])
-        if program in sends._SHELLS and depth < _MAX_DEPTH:
-            inner = sends._shell_command(program, command.words)
-            if inner:
-                found += _commands(inner, depth + 1)
+        if depth < _MAX_DEPTH:
+            for line in read.lines:
+                found += _commands(line, depth + 1, here)
     return found
 
 
@@ -810,7 +744,7 @@ def command_paths(args: Any, base: str) -> list[str]:
     if not isinstance(args, dict):
         return []
     found = [_workdir(args, base)] if _workdir(args, base) else []
-    for command in _commands(_command_text(args)):
+    for command in _commands(_command_text(args), here=handed.working_folder(args, base)):
         if command.words:
             found += [path for path in (_as_path(word, base) for word in _changed_words(command.words)) if path]
     return found
@@ -976,7 +910,7 @@ def _changed_places(args: Any, base: str) -> list[_Place]:
             path = _place_for(chunk.replace("`", "").strip("'\""), here or base, "")
             if path is not None:
                 found.append(_Place(path, in_place=True))
-    for command in _commands(_command_text(args)):
+    for command in _commands(_command_text(args), here=handed.working_folder(args, base)):
         if not command.words:
             continue
         program = _program(command.words[0])
@@ -1039,7 +973,7 @@ def _history_places(args: Any, base: str) -> list[str]:
     if not isinstance(args, dict):
         return []
     found = [_workdir(args, base)] if _workdir(args, base) else []
-    for command in _commands(_command_text(args)):
+    for command in _commands(_command_text(args), here=handed.working_folder(args, base)):
         words = (_history_words(command.words) if command.words else []) + list(command.named)
         found += [path for path in (_place_of(word, base) for word in words) if path]
     return found
@@ -1221,7 +1155,7 @@ def _config_writes(rest: list[str], where: str, git_dir: str | None, fed: bool) 
 
 
 def _git_writes(args: Any, base: str) -> list[_GitWrite]:
-    return [written for command in _commands(_command_text(args)) for written in _git(command, base)]
+    return [written for command in _commands(_command_text(args), here=handed.working_folder(args, base)) for written in _git(command, base)]
 
 
 _BRANCH_MOVES = frozenset({"-f", "--force", "-d", "-D", "--delete", "-m", "-M", "--move", "-c", "-C", "--copy"})
@@ -1649,7 +1583,7 @@ def outside(
     if written is not None:
         return written
     if in_a_copy and tool_name == "terminal":
-        for command in _commands(_command_text(args)):
+        for command in _commands(_command_text(args), here=handed.working_folder(args, base)):
             if _reaches_out(command, base, folder):
                 said = " ".join(command.words) or " ".join(command.named)
                 return Outside(workspace=name, folder=folder, path=said[:300], reach=True)
@@ -2063,7 +1997,7 @@ def settings_change(
     workdir = args.get("workdir")
     told = isinstance(workdir, str) and bool(workdir.strip()) and (bool(base) or os.path.isabs(workdir.strip()))
     here = _workdir(args, base or "") if told else base
-    for command in _commands(_command_text(args)):
+    for command in _commands(_command_text(args), here=handed.working_folder(args, base)):
         if not command.words:
             continue
         if _program(command.words[0]) in _MOVERS:
