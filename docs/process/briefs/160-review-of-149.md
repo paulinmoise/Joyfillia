@@ -71,6 +71,17 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 **For Windows (orchestrator):** the `/light` below-Medium refusal with real tokens (`test_low_api` style); `psutil` create_time within 1 s as the "program is gone" test, with a reused process id; two real Agent programs taking the last place at once on NTFS; the hook's time on a slow disk with an antivirus scan; the real-app check: Chief plus one Agent work, a third is refused with the sentence, switching off lets it run.
 
 
+### Re-check (delta `ee9273292a`, head `9951fc06a4`): **pass with should-fix**
+
+My four blocks, tried again on the delta:
+1. **Hook time:** store locked from another connection, `before_rules` plus `after_rules` together took **1.04 s** (was 41.5 s). `light.py` has its own connection, 1 s wait each step. Held.
+2. **Light off:** 16 GB host, store files deleted first, then a turn and a last call: no store file was created. Held.
+3. **Chief:** the Chief takes its place with Frank at work; a Task takes none, is never refused, is not counted; the Chief's place is the Chief's alone. Held.
+4. **Six tests:** they pass on this 7.8 GB host (guard, mission-budget, store, attach: 263 passed); `test_light*.py` 39 passed. The autouse 16 GB fixture in `conftest.py` pins only `light.memory_gb`, nothing else. With 7.8 forced on every test, 8 guard tests fail (turns of several Agents in one test); that is the fixture's job, not a fault. Rules broken again: one place per kind, light-off return, the 1-hour life, Tasks counted: each fails 1 to 9 tests.
+**Main has the 41 s too:** on `origin/main`, a Task turn with the store locked took 41.6 s in `guard.before_turn` (a plain turn 0.0 s). The builder is right: it is an existing rule's write, not light mode.
+
+**Should fix (not blocking):** (a) the `light_places` step was edited in place in `store.py`; a computer that already ran the first version keeps the old table, and every turn with light on is then refused ("no such column: taken", reproduced). Add a new step that drops and recreates it. (b) Tasks now take no place, so with light on up to four can work (Chief, one other, two Tasks): the Settings words no longer promise two, but the design's "two at once" is not true; for the Owner to accept. (c) A switch read that fails once is cached as "on by memory" until `config.yaml` changes (fails to wait, not to run). Windows list unchanged, plus: an old store from the first version.
+
 ## Verification
 
 (The orchestrator writes this.)
