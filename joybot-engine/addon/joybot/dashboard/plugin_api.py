@@ -2679,6 +2679,30 @@ def set_a_plugin_action_s_choice(plugin_id: str, action: str, payload: dict = Bo
         return {"choices": _shelf(store).set_choice(plugin_id, action, payload.get("choice"))}
 
 
+# ── stage 6, phase 7: a plugin from a link (brief 137) ──────────────────────
+# `plugin_link.py` owns the address and the fetch; each door checks the address before anything reaches
+# out, fetches one commit into the shelf's own place and stages it. The yes is `/plugins/install`, which
+# installs that staged copy and fetches nothing. A refusal is a 422 with the add-on's own sentence.
+
+
+@router.post("/plugins/link/look")
+def look_at_a_plugin_from_a_link(payload: Any = Body(...)) -> dict:
+    """Install from a link, up to the sheet: `address` (https, a public git repository) and an optional
+    `folder` inside it. What the install sheet shows, with `staged` and the fetched `commit`."""
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=422, detail="Paste the https address of the plugin's repository.")
+    with _store() as store, _refusals():
+        return _part("plugin_link").look(_shelf(store), payload.get("address"), payload.get("folder"))
+
+
+@router.post("/plugins/{plugin_id}/update/look")
+def look_for_a_plugin_s_update(plugin_id: str) -> dict:
+    """Look for an update of a plugin installed from a link: `{"up_to_date": true, "commit"}`, or what
+    the install sheet shows for the newest commit, staged."""
+    with _store() as store, _refusals():
+        return _part("plugin_link").look_for_update(_shelf(store), plugin_id)
+
+
 # ── stage 6, phase 3: the door and the data of a plugin (brief 112) ─────────
 # `plugin_door.py` owns every rule. The door routes take who is asking only from the main process's stamp
 # and refuse any call without the door key, which only the main process's box holds: the app's sign-in is

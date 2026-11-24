@@ -57,6 +57,20 @@ export const plugins = {
     stop: (name: string) => `Stop ${name}`,
     all: 'All plugins…',
     close: 'Close the menu'
+  },
+  // Stage 6, phase 7 (brief 137): install from a link, and look for an update of one installed from a link.
+  link: {
+    open: 'Install from a link',
+    address: 'The https address of its git repository',
+    addressHint: 'https://git.example.org/ana/timer.git',
+    folder: 'Folder inside it, if any',
+    folderHint: 'plugins/timer',
+    look: 'Look at it',
+    looking: 'Fetching…',
+    cancel: 'Cancel',
+    update: 'Look for an update',
+    upToDate: (name: string, commit: string) => `${name} is up to date (commit ${commit}).`,
+    installed: (name: string) => `Installed ${name}.`
   }
 } as const
 

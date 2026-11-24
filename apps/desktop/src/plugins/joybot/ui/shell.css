@@ -97,6 +97,39 @@
   display: none;
 }
 
+/* Stage 6, phase 11: comments on a page. The engine's own comment mode is driven from the panel's header and its
+   strip (shell/Comments.tsx), so its own toggle (both labels), its "Commenting" pill and its "Add N comments" are
+   not shown; Annotate stays hidden above, in the board's frames too. Its card for a new comment is drawn as the
+   kit's card, white with ink, 260 px wide (styles only: its words and its pins inside the page are the engine's). */
+:root[data-hermes-theme='joybot'] [data-joy-tool-panel] [data-preview-browser] button[aria-label='Stop annotating'],
+:root[data-hermes-theme='joybot'] [data-joy-tool-panel] [data-preview-browser] [data-annotate-status],
+:root[data-hermes-theme='joybot'] [data-joy-tool-panel] [data-preview-browser] [data-joy-engine-flush] {
+  display: none;
+}
+
+:root[data-hermes-theme='joybot'] [data-joy-tool-panel] [data-annotate-card] {
+  width: 260px !important;
+  border-radius: var(--radius-row) !important;
+  background: #fff !important;
+  color: var(--color-ink) !important;
+  box-shadow: var(--shadow-float), 0 0 0 1.5px rgb(23 20 31 / 0.08) !important;
+}
+
+:root[data-hermes-theme='joybot'] [data-joy-tool-panel] [data-annotate-card] input {
+  color: var(--color-ink) !important;
+  caret-color: var(--color-ink) !important;
+  color-scheme: light !important;
+}
+
+:root[data-hermes-theme='joybot'] [data-joy-tool-panel] [data-annotate-card] input::placeholder {
+  color: var(--color-ink-soft);
+}
+
+:root[data-hermes-theme='joybot'] [data-joy-tool-panel] [data-annotate-card] button[type='submit'] {
+  background: var(--color-ink) !important;
+  color: #fff !important;
+}
+
 /* The work then has all the room that side would have had. */
 :root[data-hermes-theme='joybot'] [data-tree-split='spl-root'] > div:has(> [data-tree-group='grp-main']) {
   flex-grow: 1 !important;
