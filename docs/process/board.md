@@ -197,7 +197,9 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 182 | [Security review of 178](briefs/182-security-review-of-178.md) | Sonnet 5.5, high | cloud | thr_h7kgu2ngbp | verified | its verdict read against the diff | 24 November 2026: verdict read: pass with should-fix, sent to 178 | |
 | 183 | [The guard cannot be switched off by the Agent it limits](briefs/183-the-guard-cannot-be-switched-off-by-the-agent-it-limits.md) | Opus 5.5, high | local | thr_ipi4qsb76d | approach approved (`0bf522052e5`); building | its reproductions run by me on Windows; a security review by another model | | |
 | 184 | [A command handed to another shell is read like any other](briefs/184-a-command-inside-cmd-is-read.md) | Opus 5.5, high | local, on 173's branch | thr_mm9txmgvqu | approach approved (`fc1268225b2`); building | its Windows cases run by me; a security review by another model | | |
-
+| 185 | [Loops on screen (stage 5, phase 12b)](briefs/185-stage-5-loops-on-screen.md) | Opus 5.5, medium | cloud | (starting) | running | its tests; the real app beside JF-21, a picture; a review by Sonnet high | | |
+| 186 | [Mail, a small server of Joyfillia's own (stage 5, phase 10a)](briefs/186-stage-5-mail.md) | Opus 5.5, high | cloud | (starting) | running | its tests on Windows; a security review by Sonnet high | | |
+| 187 | [The Vault answers "is a value here"](briefs/187-the-vault-answers-is-a-value-here.md) | Opus 5.5, high | cloud | (starting) | running | its tests on Windows; a security review by Sonnet high | | |
 ## Scheduled jobs
 
 Every scheduled or triggered job that exists, with its prompt, schedule, model, and the day the Owner approved it. None exists.
