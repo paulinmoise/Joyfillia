@@ -535,6 +535,7 @@ class _Command:
     words: list[str]     # from the program on
     fed: bool = False    # `xargs` hands it more words, which cannot be read here
     named: tuple[str, ...] = ()  # places a GIT_DIR or GIT_CONFIG… given with it names
+    known: tuple[tuple[tuple[str, str], tuple[str, ...]], ...] = ()  # set before it in its own line (`handed.sets`)
 
 
 def _named(words: list[str]) -> tuple[str, ...]:
@@ -551,38 +552,43 @@ def _looked_through(words: list[str], here: str | None = None) -> _Command:
     return _Command(words=read.words, fed=read.fed, named=_named(words))
 
 
-_RECENT: dict[tuple[str, int, str | None], tuple[_Command, ...]] = {}
+_RECENT: dict[tuple[str, int, str | None, tuple], tuple[_Command, ...]] = {}
 """The commands of the last few lines read: the rules of one step read its line several times (send back 2
 of brief 085, time)."""
 _MOST_RECENT = 8
 
 
-def _commands(text: str, depth: int = 0, here: str | None = None) -> list[_Command]:
+def _commands(text: str, depth: int = 0, here: str | None = None, known: tuple = ()) -> list[_Command]:
     """Every command a command line runs, the ones it hands to another shell or program (`cmd /c`, `bash -c`,
     `powershell -Command`, a script, an `npm run`: `handed.read`) included. `here`: the folder it runs in."""
-    known = _RECENT.get((text, depth, here))
-    if known is not None:
-        return list(known)
-    found = _read_commands(text, depth, here)
+    remembered = _RECENT.get((text, depth, here, known))
+    if remembered is not None:
+        return list(remembered)
+    found = _read_commands(text, depth, here, dict(known))
     while len(_RECENT) >= _MOST_RECENT:
         try:
             del _RECENT[next(iter(_RECENT))]
         except (KeyError, StopIteration, RuntimeError):
             break
-    _RECENT[(text, depth, here)] = tuple(found)
+    _RECENT[(text, depth, here, known)] = tuple(found)
     return found
 
 
-def _read_commands(text: str, depth: int, here: str | None) -> list[_Command]:
+def _read_commands(text: str, depth: int, here: str | None, known: handed.Known) -> list[_Command]:
+    """Each command carries the variables set before it in the same line. A line handed to another shell starts
+    with none: `X=a; bash -c 'rm -rf $X/'` runs `rm -rf /` (`X` is not handed on unless exported); a loop's body,
+    a branch, a block, `eval` or a script `source`d run in the same shell and keep them (`handed.SAME_SHELL`)."""
     found: list[_Command] = []
     for words in _command_words(text):
         read = handed.read(words, here)
-        command = _Command(words=read.words, fed=read.fed, named=_named(words))
+        command = _Command(words=read.words, fed=read.fed, named=_named(words), known=tuple(known.items()))
         if command.words or command.named:
             found.append(command)
+        inherited = tuple(known.items()) if words and _program(words[0]) in handed.SAME_SHELL else ()
+        known = {**known, **handed.sets(words, known, here)}
         if depth < _MAX_DEPTH:
             for line in read.lines:
-                found += _commands(line, depth + 1, here)
+                found += _commands(line, depth + 1, here, inherited)
     return found
 
 
@@ -978,6 +984,7 @@ def _changed_places(args: Any, base: str) -> list[_Place]:
         words += [(word, False) for word in given if program in _LINK_MAKERS]  # `junction x C:\` too
         words += [(word, False) for word in moved]
         words += [(word, True) for word in _tree_words(command.words)]
+        known = dict(command.known)
         for word, tree in words:
             if word.startswith("-") and ":" in word:
                 word = word.split(":", 1)[1]  # PowerShell's `-Path:elsewhere`
@@ -985,10 +992,18 @@ def _changed_places(args: Any, base: str) -> list[_Place]:
                 continue
             in_place = word in arrows or (program not in _NOT_IN_PLACE and word not in moved
                                           and (copied_onto is None or word in copied_onto))
-            spellings = [word]
-            # bash takes `else\where` as `elsewhere`; a drive, a share or `//?/C:\…` is Windows's own spelling.
-            if "\\" in word and not _DRIVE.match(word) and not word.startswith("\\\\") and not _LONG_PATH.match(word):
-                spellings.append(word.replace("\\", ""))
+            # A variable is put in place when it can be (set before it in the line, or HOME, TEMP and the like);
+            # one that cannot be told, where a program changes, cannot be told either (review 180, round 3).
+            values = handed.resolved(word, known, here)
+            if values is None:
+                found.append(_Place(os.path.normpath(os.path.join(here or base, word)), tree=tree, unknown=True))
+                continue
+            spellings = []
+            for value in values:
+                spellings.append(value)
+                # bash takes `else\where` as `elsewhere`; a drive, a share or `//?/C:\…` is Windows's own spelling.
+                if "\\" in value and not _DRIVE.match(value) and not value.startswith("\\\\") and not _LONG_PATH.match(value):
+                    spellings.append(value.replace("\\", ""))
             for spelled in spellings:
                 place = _Place("", tree=tree, pattern=any(mark in spelled for mark in _PATTERN), in_place=in_place,
                                git=tree and program == "git")

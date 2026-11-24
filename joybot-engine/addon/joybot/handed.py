@@ -20,6 +20,7 @@ import functools
 import json
 import os
 import re
+import tempfile
 from dataclasses import dataclass
 
 MAX_DEPTH = 3
@@ -147,7 +148,6 @@ def program(word: str) -> str:
 
 RUNNERS: dict[str, tuple[frozenset[str], int]] = {
     "sudo": (frozenset({"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "--user", "--group", "--chdir"}), 0),
-    "doas": (frozenset({"-u", "-C"}), 0),
     "env": (frozenset({"-u", "-C", "--unset", "--chdir"}), 0),
     "time": (frozenset({"-f", "-o", "--format", "--output"}), 0),
     "timeout": (frozenset({"-k", "-s", "--kill-after", "--signal"}), 1),
@@ -1028,6 +1028,133 @@ def _handed(words: list[str], here: str | None, files: bool) -> Read | None:
     if _named_script(first):
         return _script(first, here, files, by_shell=False)
     return None
+
+
+# ── what the shell puts in place of a variable ───────────────────────────────
+
+Known = dict[tuple[str, str], tuple[str, ...]]
+"""What the commands before one in the same line set: ("$", NAME) by bash's `NAME=v` (its case kept), ("ps", name)
+by PowerShell's `$name = v`, ("env", name) by `$env:name = v`. An empty value: set to what cannot be told."""
+
+_USE = re.compile(r"\$\{([A-Za-z_]\w*)\}|\$env:([A-Za-z_]\w*)|\$([A-Za-z_]\w*)|%([A-Za-z_]\w*)%"
+                  r"|\$(?=[({\d@*#?!$-])|%(?=[\d~*])", re.IGNORECASE)
+_LITERAL = frozenset({"null", "true", "false"})  # PowerShell's `$null`, `$true`: values, not places
+_MOST_SPELLINGS = 16
+_SET = re.compile(r"^([A-Za-z_]\w*)(\+?)=(.*)$", re.DOTALL)
+_PS_SET = re.compile(r"^\$(env:)?([A-Za-z_]\w*)(?:(\+?)=(.*))?$", re.IGNORECASE | re.DOTALL)
+_DECLARERS = frozenset({"export", "declare", "local", "readonly", "typeset"})
+_READERS = frozenset({"read", "mapfile", "readarray", "getopts", "let", "unset"})
+SAME_SHELL = frozenset({"do", "then", "else", "elif", "{", "(", "time", "eval", "builtin", "command", "exec", ".",
+                        "source", "while", "until", "if", "!"})
+"""What runs the line it is handed in the shell that read it, so the variables set before it still hold."""
+_PS_VARIABLES = frozenset({"set-variable", "sv", "new-variable", "nv", "clear-variable", "clv", "remove-variable", "rv"})
+
+
+def _named_value(name: str, form: str, here: str | None) -> str | None:
+    """A variable of this computer from the short named list, or None. bash keeps case (`$temp` is unset, and
+    `rm -rf $temp/` is `rm -rf /`), so `$NAME` is taken only in capitals; `%NAME%` and `$env:NAME` in any case.
+    TMPDIR is left out: Git's bash often has none."""
+    upper = name.upper()
+    if form == "$" and name != upper:
+        return None
+    if upper in ("HOME", "USERPROFILE"):
+        return os.path.expanduser("~")
+    if upper == "PWD":
+        return here
+    if upper in ("TEMP", "TMP"):
+        return tempfile.gettempdir()
+    if upper in ("APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PUBLIC", "SYSTEMROOT", "WINDIR"):
+        return os.environ.get(upper) or None
+    return None
+
+
+def resolved(word: str, known: Known, here: str | None) -> tuple[str, ...] | None:
+    """A word with each variable put in place, as the shell would: one set before it in the same line (`known`),
+    or one of this computer's named few (`_named_value`). More than one spelling for a loop's variable. None when
+    a variable cannot be told: unset here, read from what runs (`read`, `$(…)`), `$_`, `$1`, `${X:-a}`. cmd puts
+    `%X%` in place when it reads the line, before a `set` in it runs: `%X%` is only ever the named few."""
+    spellings = [""]
+    at = 0
+    for found in _USE.finditer(word):
+        bash, env, plain, cmd = found.groups()
+        name = bash or env or plain or cmd
+        if plain and plain.lower() in _LITERAL:
+            continue
+        if name is None:
+            return None
+        if env:
+            values = known.get(("env", env.lower())) or (
+                (value,) if (value := _named_value(env, "env", here)) else None)
+        elif cmd:
+            values = (value,) if (value := _named_value(cmd, "%", here)) else None
+        else:
+            values = known.get(("$", name)) or known.get(("ps", name.lower())) or (
+                (value,) if (value := _named_value(name, "$", here)) else None)
+        if not values:
+            return None
+        spellings = [done + word[at:found.start()] + value for done in spellings for value in values]
+        if len(spellings) > _MOST_SPELLINGS:
+            return None
+        at = found.end()
+    return tuple(done + word[at:] for done in spellings)
+
+
+def sets(words: list[str], known: Known, here: str | None) -> Known:
+    """What one command sets for the commands after it in the same line: bash's `X=v` alone or after `export`,
+    PowerShell's `$x = v` and `$env:x = v`, a `for X in …` loop. A value that cannot be told is kept empty, so a
+    later use asks; so is a name `read`, `unset`, `printf -v`, `X+=` or `Set-Variable` changes."""
+    found: Known = {}
+    if not words:
+        return found
+
+    def value(text: str) -> tuple[str, ...]:
+        return resolved(text, known, here) or ()
+
+    plain = [_SET.match(word) for word in words]
+    if all(plain):
+        for match in plain:
+            if match:
+                found[("$", match.group(1))] = () if match.group(2) else value(match.group(3))
+        return found
+    ps = _PS_SET.match(words[0])
+    if ps and (ps.group(4) is not None or (len(words) >= 2 and words[1] in ("=", "+="))):
+        key = ("env" if ps.group(1) else "ps", ps.group(2).lower())
+        given = ps.group(4) if ps.group(4) is not None else (words[2] if len(words) == 3 else None)
+        appended = bool(ps.group(3)) or words[1:2] == ["+="]
+        found[key] = () if appended or given is None or (ps.group(4) is not None and len(words) > 1) else value(given)
+        return found
+    name = program(words[0])
+    given = words[1:]
+    if name in ("while", "until", "if", "!", "time", "do", "then", "else"):
+        return sets(given, known, here)  # `while read f`: what follows the keyword is the command
+    if name in _DECLARERS:
+        flagged = any(word.startswith(("-", "+")) for word in given)
+        for word in given:
+            match = _SET.match(word)
+            if match:
+                found[("$", match.group(1))] = () if flagged or match.group(2) else value(match.group(3))
+    elif name in _READERS or name in _PS_VARIABLES:
+        for word in given:
+            bare = word.lstrip("$").split("=", 1)[0]
+            if re.fullmatch(r"[A-Za-z_]\w*", bare):
+                found[("$", bare)] = ()
+                found[("ps", bare.lower())] = ()
+    elif name == "printf" and "-v" in given[:-1]:
+        found[("$", given[given.index("-v") + 1])] = ()
+    elif name == "for" and len(given) >= 2 and given[1] == "in" and re.fullmatch(r"[A-Za-z_]\w*", given[0]):
+        values: list[str] = []
+        for word in given[2:]:
+            one = resolved(word, known, here)
+            if one is None:
+                values = []
+                break
+            values += one
+        found[("$", given[0])] = tuple(values) if len(values) <= _MOST_SPELLINGS else ()
+    for word in given:
+        match = _SET.match(word)
+        if match and ("$", match.group(1)) not in found and name not in _DECLARERS:
+            found[("$", match.group(1))] = ()  # `let X=1`, `declare -n X=…` in a form not read above: cannot be told
+    return found
 
 
 def working_folder(args: object, base: str | None) -> str | None:

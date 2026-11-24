@@ -1138,13 +1138,15 @@ def test_173_sb1_a_command_that_writes_no_tree_is_not_walked(deep, command):
     "rm $X/theirs.txt", "rm {elsewhere,y}/theirs.txt", "rm [^x]lsewhere/theirs.txt", "rm [[:alpha:]]lsewhere/theirs.txt",
     "rm $(echo elsewhere)/theirs.txt", "rm else\\where/theirs.txt", 'cmd /c "del else^where\\theirs.txt"',
     "Remove-Item else`where/theirs.txt", "cd $X && rm theirs.txt", "rm ${X}/theirs.txt", "rm %X%/theirs.txt",
+    "rm site/$X",
 ], ids=["variable", "brace", "class with ^", "a named class", "sub-command", "backslash (bash)", "cmd's caret",
-        "PowerShell's backtick", "cd to a variable", "variable in braces", "cmd's variable"])
+        "PowerShell's backtick", "cd to a variable", "variable in braces", "cmd's variable",
+        "a variable where no link is: it cannot be told (brief 184, after review 180 round 3)"])
 def test_173_sb1_a_spelling_the_shell_rewrites_asks(junctioned, command):
     assert hold(junctioned, "terminal", {"command": command}) is not None
 
 
-@pytest.mark.parametrize("command", ["sed -i 's/x$//' site/a.txt", "rm site/$X", "rm site/*.log", "rm *.log",
+@pytest.mark.parametrize("command", ["sed -i 's/x$//' site/a.txt", "rm site/*.log", "rm *.log",
                                      "echo $HOME > site/x.txt", "rm site/[ab].txt"], ids=lambda command: command)
 def test_173_sb1_a_spelling_where_no_link_could_lead_out_is_not_held(junctioned, command):
     assert hold(junctioned, "terminal", {"command": command}) is None

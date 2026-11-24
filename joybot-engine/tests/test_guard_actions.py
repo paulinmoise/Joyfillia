@@ -759,7 +759,12 @@ def test_send_back_1_a_command_not_read_whole_walls_every_workspace(from_elsewhe
     second = store.create_workspace("Kigali", folder=str(other)).id
     store.close()
 
-    run('eval "$TIDY"')
+    # Brief 184: `eval "$TIDY"` hands on a line held in a variable, which may name the Vault: the Vault's rule now
+    # refuses it before it runs, so nothing is walled. A shell fed what it runs is not read whole either: walled.
+    refused = run('eval "$TIDY"')
+    assert refused["action"] == "block" and "keeps out of the Vault" in refused["message"]
+
+    run('echo "$TIDY" | bash')
 
     assert shelf("draft.txt") == "never saved"
     found = versions.listed(guard._folder(), second, "menu.txt")

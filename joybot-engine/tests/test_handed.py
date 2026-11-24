@@ -391,3 +391,51 @@ def test_184_an_encoded_command_really_runs_and_cannot_be_read(tmp_path):
 
     assert (tmp_path / "made.txt").exists()
     assert handed.untold(command) == handed.ENCODED
+
+
+# ── A variable in the place a changing program writes (the orchestrator, after review 180 round 3) ─────────────
+
+
+@pytest.mark.parametrize("command", [
+    "X={o}/theirs.txt; touch $X", "X={o}; rm $X/theirs.txt", "export X={o}; rm ${X}/theirs.txt",
+    "$X = '{o}'; Remove-Item $X/theirs.txt", "$env:X = '{o}'; Remove-Item $env:X/theirs.txt",
+    "X={o}; echo x > $X/theirs.txt", "for f in {o}/theirs.txt; do rm \"$f\"; done", "X={o}; Y=$X; rm $Y/theirs.txt",
+])
+def test_184_a_variable_set_in_the_line_is_resolved_and_its_place_judged(at_work, owner, command):
+    answer = run(command.replace("{o}", str(owner)))
+
+    assert answer is not None and answer["action"] == "approve", command
+    assert "Owner" in answer["message"], (command, answer["message"])
+
+
+@pytest.mark.parametrize("command", [
+    "rm site/$X/x", "rm site/$X", "touch $X", "cp saved.txt $DEST", "echo x > $OUT", "rm $_", "rm %X%/x",
+    "rm $1", "rm site/${X:-a}", "rm site/$(cat list)", "while read f; do rm \"$f\"; done < list.txt",
+    "X=a rm $X", "set X=site& del %X%/x", "X=site; bash -c 'rm -rf $X/'", "X=site; X=$(pwd); rm $X/x",
+    "X=site; read X; rm $X/x", "X=site; unset X; rm $X/x", "rm $temp/x", "X=site; X+=/x; rm $X",
+    "X=site; bash -c 'touch $X/a.txt'", "X=site; read X; touch $X/a.txt", "touch $temp/a.txt",
+])
+def test_184_a_variable_that_cannot_be_resolved_where_a_program_changes_asks(at_work, command):
+    answer = run(command)
+
+    assert answer is not None and answer["action"] == "approve", command
+
+
+@pytest.mark.parametrize("command", [
+    "X=site; touch $X/a.txt", "for f in site/a.txt site/b.txt; do cp saved.txt \"$f\"; done",
+    "echo $X", "cat $X", "X=site/a.txt; cp saved.txt $X", "$out = 'site/a.txt'; Set-Content $out x",
+    "cd site && touch $PWD/a.txt",
+])
+def test_184_a_variable_that_resolves_inside_or_is_only_read_is_left_alone(at_work, command):
+    # A delete through a variable asks by the delete rule whatever it resolves to (`actions.deleted`: unknown).
+    assert run(command) is None, command
+
+
+def test_184_named_variables_are_resolved_from_this_computer(at_work):
+    assert handed.resolved("$HOME/x", {}, "C:/w") == (os.path.expanduser("~") + "/x",)
+    assert handed.resolved("%TEMP%/x", {}, "C:/w")[0].lower().startswith(os.path.dirname(os.path.join(
+        __import__("tempfile").gettempdir(), "x")).lower())
+    assert handed.resolved("$PWD/x", {}, "C:/w") == ("C:/w/x",)
+    assert handed.resolved("$home/x", {}, "C:/w") is None  # bash keeps case: `$home` is not `$HOME`
+    assert handed.resolved("$TMPDIR/x", {}, "C:/w") is None  # often unset in Git's bash: it would be `/x`
+    assert handed.resolved("plain.txt", {}, None) == ("plain.txt",)
