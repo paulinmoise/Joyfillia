@@ -78,7 +78,25 @@ The plan's phase as written; departures and silences only:
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Status: built, with gaps the doors leave (listed).** Commits: approach `7ef9e85220`, the screen `817c9cf42b`. Branch pushed; `origin/main` merged (already up to date).
+
+**Built.** `/loops` (`plugin.tsx`): the week (`‹` `›`, "23 – 29 November", "New Loop"), seven columns Mon–Sun with today's heading bold and "· today", a run card (face, bold name, "08:00 · done" / "· next"), one glass row per Loop (face, name, "<schedule> · <Agent> · Thinks quickly on a key · up to $0.50 a run", "Pause" outline, "⋯"); a paused Loop reads "Paused" and "Go on". New Loop: sentence, Agent, When, Thinks on, Budget per run, Tell me. List row "Loops · N today" (`shell/Sidebar.tsx`). Every press goes through a `loops_api.py` door; a refusal shows the door's own words.
+
+**JF-21 part → file → test.** Bar title and "Work that repeats" → `Loops.tsx` `Frame` (as the Inbox: page header; the bar's own line is not built, see below). Week heading, ‹ › → `Loops.tsx` → "draws the week…", "moves a week back…". Columns, today bold → "draws the week…". Run cards done/next → `loops/client.ts` `runsOfWeek` → client "puts each Loop's last run…", page "puts a run that was done…". Row line → `Loops.tsx` `rowLine` → "one row per Loop…". Paused/Go on → "a paused Loop reads…". Pause → "Pause goes through the door". New Loop → `NewLoopDialog.tsx` → its 6 tests. List row → `Sidebar.tsx` `LoopsItem` → `Sidebar.loops.test.tsx`. Brief's states: no Loops yet, paused, failed, door refusing: each has a test; over its Budget: none (no door).
+
+**Words.** From JF-21/design: Loops, Work that repeats, New Loop, the week, Mon 23 · today, done, next, Thinks quickly/carefully on a key/your plan, up to $X a run, Pause, Go on, Paused, N today, When, Thinks on, Budget per run, Tell me, "Quietly, in For your info". **Not on the drawing (mine, for the Owner to rule):** failed, stopped, "No Loops yet.", "Reading the Loops…", the two "engine is not answering" lines (copied from Missions), "That didn't work. Try again.", the "⋯" menu (Run now, Remove, "Remove this Loop? It stops running.", Cancel), "What should be done each time", the When help line, Agent, Making…, the arrows' labels "The week before/after".
+
+**Cannot be built from the doors (rule 1, not invented).** (1) Repeated "planned" cards and "quiet · nothing new": `loops_api.py` gives only `last_run_at`/`last_status`/`next_run_at`; needs a door listing a job's runs and planned times. (2) "Every weekday at 09:00": the row shows the engine's `schedule_display` (e.g. `0 9 * * 1-5`). (3) "Apps work on a key only": no door says an Agent uses an app, and `loops.py` refuses `provider`, so a Loop cannot choose the plan; it thinks as its Agent (from `/plans`). (4) A run over its Budget: only an Inbox note says so. (5) A job with `holds_more` is shown as any Loop; the drawing is silent. (6) Tell me "a Session": no picker drawn; only quiet is offered. (7) The bar's line for `/loops` needs `shell/Bar.tsx` (one `case`), outside 12b's list: not touched, needs a yes; the drawing's repeat icon is drawn inline in `Sidebar.tsx` (not added to `icons.tsx`).
+
+**Outside the list:** `i18n/index.ts` (2 lines). **Debt:** `DEFAULT_BUDGET = 0.5` in `loops/client.ts` mirrors `budget.DEFAULT_LOOP`; better: the door returns the effective Budget. Owner: phase 6's module; revisit with the runs door.
+
+**Interface for later phases.** `loops/client.ts`: `Loop` (agentId, jobId, name, prompt, schedule, effort, paused, nextRunAt, lastRunAt, lastStatus, budget, result, holdsMore), `loopsApi` {list, make, pause, resume, run, remove}, `useLoops()`, `useLoopsToday()`, `runsOfWeek`, `weekStart`, `saidWhy`. Words in `t.loops`.
+
+**Checks (24 Nov 2026, from `apps/desktop`, tools active):** joybot vitest `Test Files 170 passed (170)`, `Tests 2010 passed (2010)`; typecheck exit 0 (needed `NODE_OPTIONS=--max-old-space-size=5120`: the default heap ran out on this sandbox); lint `0 errors` (419 warnings, none in my files); engine diff printed nothing; no app file outside the plugin changed; `ruff check joybot-engine` "All checks passed!". Add-on suite (no add-on file differs from `origin/main`, so every result is main's on Linux, none mine): `92 failed, 7082 passed, 150 skipped, 39 errors in 764.99s`; failures in test_vault (48), test_vault_api (24), test_team_api (7), test_plugin_shelf (3), and 2 or 1 each in team_hold, session_copies, history_copies, folder_history, plan_board_path, history_online (Windows, junction and git cases). Client and dialog tests seen red first; page tests were not: a mutation check (Pause for Go on, failed read as done) turned 2 red, then restored.
+
+**Not done (orchestrator, real app):** the week's layout at the smallest window width; a Loop every five minutes appearing, running, pausing, going on, then removed; the picture beside JF-21. No Windows-only test was written.
+
+**Two questions.** Today's problem: Loops exist on screen, every change through the doors. Next change: easier: the screen holds no rule but the one mirrored number; a runs door fills the week without touching the page's layout.
 
 ## Verification
 
