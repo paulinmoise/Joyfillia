@@ -33,7 +33,7 @@ choice 25).
 
 **Serials**: the highest serial that passed is kept in the store for each purpose. A lower one is
 refused, so an old notice cannot be played again to undo a newer one; the same one again passes, so a
-Pro token can be read at every start. Only a thing that passed every check, the caller's included,
+Pro token can be read at every start, except for a purpose in `ONCE` (store packages), where it is refused. Only a thing that passed every check, the caller's included,
 raises it. A store package is checked in the order it was served: one served earlier and checked after
 a later one is refused.
 
@@ -97,6 +97,10 @@ from . import online
 
 PRO, NOTICE, STORE = "pro", "notice", "store"
 PURPOSES = (PRO, NOTICE, STORE)
+ONCE = frozenset({STORE})
+"""Purposes whose serial passes once: a store package is signed as it is served, with the next serial, so
+the same serial again is a replay of the last answer (brief 131, review 133). A Pro token and a notice
+are read again by design (at every start, once a day), so an equal serial passes for them."""
 KEYS_ENV = online.KEYS_ENV
 
 MAX_SIGNED = 256 * 1024
@@ -300,6 +304,8 @@ def _against_memory(rows: list[tuple], found: Signed, at: datetime) -> None:
     highest = next((row[1] for row in rows if row[0] == found.purpose), None)
     if highest is not None and found.serial < highest:
         raise Refused("serial", f"A newer {what} has already been seen, so this older one is not trusted.")
+    if highest is not None and found.serial == highest and found.purpose in ONCE:
+        raise Refused("serial", f"This {what} has already been taken once, so it is not taken again.")
 
 
 def _time(text) -> datetime:

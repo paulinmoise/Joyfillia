@@ -44,7 +44,7 @@ export function pluginHeading(open: PluginsOpen): { id: null | string; note: str
   }
 
   // From a Workspace's folder, "Made in <Workspace>" stands in place of the "by" line (design, choice 4).
-  return { id: plugin.id, note: plugin.cameFrom === 'workspace' ? plugin.maker : words.tab.by(plugin.maker), title: plugin.name }
+  return { id: plugin.id, note: plugin.cameFrom === 'workspace' ? plugin.maker : plugin.cameFrom === 'store' ? words.tab.fromStore(plugin.maker) : words.tab.by(plugin.maker), title: plugin.name }
 }
 
 /** The square of Stop. */

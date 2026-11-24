@@ -66,9 +66,9 @@ export interface Manifest {
 /** An installed plugin, as the page shows it. */
 export interface Plugin extends Manifest {
   actions: PluginAction[]
-  /** "Joyfillia", "Made in <Workspace>", or the host and owner of its link: kept by the shelf, never the plugin's claim. */
+  /** "Joyfillia", "Made in <Workspace>", the host and owner of its link, or the maker the store names: kept by the shelf, never the plugin's claim. */
   maker: string
-  cameFrom: 'first_set' | 'link' | 'workspace'
+  cameFrom: 'first_set' | 'link' | 'store' | 'workspace'
   /** The https address it came from; empty unless it came from a link. */
   link: string
   commit: string
@@ -142,7 +142,7 @@ export function toManifest(wire: unknown): Manifest {
   }
 }
 
-const CAME_FROM = ['first_set', 'link', 'workspace'] as const
+const CAME_FROM = ['first_set', 'link', 'store', 'workspace'] as const
 
 /** Reads one installed plugin of the add-on. Throws for anything that is not of its shape. */
 export function toPlugin(wire: unknown): Plugin {
