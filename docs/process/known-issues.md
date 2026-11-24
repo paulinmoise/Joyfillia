@@ -347,3 +347,16 @@ What costs time when building, each with how to spot it early. This page is the 
 - **Cause:** brief 097 made `licence/GetPro.tsx` and `licence/getPro.ts`. Git on Windows keeps only one of them on disk.
 - **Fix:** renamed to `licence/proDialog.ts` on 24 November. Briefs for cloud builders now say: no two files in a folder may differ only by case.
 - **Spot it early:** `git ls-files | sort -f | uniq -di` prints nothing.
+## A plugin in its box can still send data out inside a DNS lookup made by WebRTC (found by brief 141 on 24 November)
+
+- **Symptom:** in the network log of the box's measuring, this computer asks a DNS server for a name a plugin's page chose (the name of a TURN server in an `RTCPeerConnection`). Nothing else leaves the box. The other DNS road (`dns-prefetch` links) is closed by brief 141.
+- **Cause:** WebRTC resolves its servers' names outside the box's dead-end proxy.
+- **Fix:** brief 143. **No plugin from another person ships before this is closed.** Owner: the box (`apps/desktop/electron/joyfillia-plugin-box.ts`).
+- **Spot it early:** the measuring in `joyfillia-plugin-box-fixture/measure/README.md`, read with the network log, not with the fixture's own list alone: three of its "LEAKED" lines were false alarms until 141 corrected them.
+
+## A hand-started app can take the gateway down when it closes
+
+- **Symptom:** after a worker closed an app it had started by hand with measuring flags, the gateway another worker had left running was gone.
+- **Cause:** not confirmed; likely that app started a gateway of its own and stopped it at its end.
+- **Fix:** start the gateway again the ordinary way; count Approvals before any such run. Owner: the orchestrator. Revisit: when the installer and updates are proved (stage 7, phase 7).
+- **Spot it early:** `/health` after closing any app that was started by hand.
