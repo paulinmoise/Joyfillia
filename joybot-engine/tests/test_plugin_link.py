@@ -178,6 +178,11 @@ def test_an_ipv6_pin_is_written_in_brackets():
     assert "http.curloptResolve=git.example.org:443:[2606:2800:220:1:248:1893:25c8:1946]" in reached.settings
 
 
+def test_an_ipv4_address_is_pinned_before_an_ipv6_one():
+    reached = Wire(addresses=["2606:2800:220:1:248:1893:25c8:1946", PUBLIC]).internet().reach(link.checked_address(TIMER))
+    assert f"http.curloptResolve=git.example.org:443:{PUBLIC}" in reached.settings
+
+
 def test_a_redirect_to_another_host_is_refused():
     wire = Wire(answers=[(301, "https://evil.example.net/ana/timer.git/info/refs?service=git-upload-pack", "")])
     with pytest.raises(Refused) as refused:

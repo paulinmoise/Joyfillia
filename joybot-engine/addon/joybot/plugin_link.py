@@ -160,7 +160,6 @@ _ASK_S = 15
 _ADVERTISED = "/info/refs?service=git-upload-pack"
 _ADVERTISEMENT = "application/x-git-upload-pack-advertisement"
 _REDIRECTS = (301, 302, 303, 307, 308)
-_MOST_HEAD = 64 * 1024
 _NOT_FOUND = "Nothing was found at that address, or it is not a public repository."
 _UNREACHABLE = "The repository could not be reached. Nothing was changed; try again."
 
@@ -233,8 +232,9 @@ class Internet:
 
     def _pin(self, host: str) -> str:
         """The one address git will connect to: refused when the name resolves to none, or to any
-        address that is not public (a name that points at this computer or its network)."""
-        addresses = list(dict.fromkeys(self._resolve(host)))
+        address that is not public (a name that points at this computer or its network). An IPv4
+        address is taken before an IPv6 one, as a computer without IPv6 still has IPv4."""
+        addresses = sorted(dict.fromkeys(self._resolve(host)), key=lambda found: ":" in str(found))
         if not addresses:
             raise Refused("That host could not be found. Check the address and try again.")
         if not all(is_public(address) for address in addresses):
@@ -391,9 +391,9 @@ def _git_version() -> tuple[int, int, int]:
     return tuple(int(n) for n in found.groups()) if found else (0, 0, 0)
 
 
-def _entries(listed: bytes) -> list[tuple[str, str, str, str]]:
-    """`ls-tree -r -z -l` read into (mode, kind, object, size, path) without the size; refused when a
-    line cannot be read whole."""
+def _entries(listed: bytes) -> list[tuple[str, str, str, str, str]]:
+    """`ls-tree -r -z -l` read into (mode, kind, object, size, path); refused when a line cannot be
+    read whole."""
     found = []
     for entry in listed.split(b"\0"):
         if not entry:
@@ -406,8 +406,8 @@ def _entries(listed: bytes) -> list[tuple[str, str, str, str]]:
             path = ""
         if not tab or len(fields) != 4 or not path:
             raise Refused("The repository's files could not be read. Nothing was installed.")
-        mode, kind, name, size = (field.decode("ascii", errors="replace") for field in fields)
-        found.append((mode, kind, name, size, path))
+        mode, kind, obj, size = (field.decode("ascii", errors="replace") for field in fields)
+        found.append((mode, kind, obj, size, path))
         if len(found) > MOST_ENTRIES:
             raise Refused("The repository holds too many files to be a plugin.")
     return found
@@ -419,7 +419,7 @@ def _kept_files(entries: list) -> list[tuple[str, str, int]]:
     a file of another kind among a plugin's names is refused, by name; the shelf's caps on count and
     size hold before a single file is read."""
     kept, total = [], 0
-    for mode, kind, name, size, path in entries:
+    for mode, kind, obj, size, path in entries:
         parts = path.split("/")
         if not all(_shelf.is_plain_name(part) for part in parts):
             continue
@@ -427,11 +427,11 @@ def _kept_files(entries: list) -> list[tuple[str, str, int]]:
             raise Refused(f"{path} is a link; a plugin may hold none.")
         if mode == "160000" or kind == "commit":
             raise Refused(f"{path} is another repository inside this one; a plugin may hold none.")
-        if kind != "blob" or mode not in _PLAIN_FILE or not _AN_OBJECT.fullmatch(name) or not size.isdigit():
+        if kind != "blob" or mode not in _PLAIN_FILE or not _AN_OBJECT.fullmatch(obj) or not size.isdigit():
             raise Refused(f"{path} is not a plain file.")
         if path != _shelf.MANIFEST and Path(parts[-1]).suffix.lower() not in _shelf.FILE_KINDS:
             continue
-        kept.append((path, name, int(size)))
+        kept.append((path, obj, int(size)))
         total += int(size)
         if len(kept) > _shelf.MOST_FILES:
             raise Refused(f"The plugin has more than {_shelf.MOST_FILES} files.")
@@ -469,8 +469,8 @@ def fetch(address_text: Any, folder_text: Any, *, into: Path, network: Network |
     listed = _git(history, environment, "ls-tree", "-r", "-z", "-l", "--full-tree", f"{commit}:{folder}" if folder else commit)
     if listed.returncode != 0:
         raise Refused(f"The repository has no folder {folder}." if folder else "The repository's files could not be read.")
-    for path, name, size in _kept_files(_entries(listed.stdout)):
-        blob = _git(history, environment, "cat-file", "blob", name)
+    for path, obj, size in _kept_files(_entries(listed.stdout)):
+        blob = _git(history, environment, "cat-file", "blob", obj)
         if blob.returncode != 0 or len(blob.stdout) != size:
             raise Refused("The repository's files could not be read. Nothing was installed.")
         target = files.joinpath(*path.split("/"))
