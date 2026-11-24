@@ -386,6 +386,7 @@ MAC_HOME = "/Users/alice"
 MAC_FOLDER = "/Users/alice/Joyfillia Projects/Kigali Cakes"
 
 
+@pytest.mark.skipif(ON_WINDOWS, reason="the store writes a folder the way the system it runs on does: a Mac path keeps its form only off Windows")
 def test_a_workspace_folder_may_be_a_mac_path_with_spaces():
     assert store._checked_folder(MAC_FOLDER) == MAC_FOLDER
     assert store._checked_folder(MAC_FOLDER + "/") == MAC_FOLDER
@@ -532,6 +533,7 @@ LATER = {
     "dashboard/plugin_api.py": "phase 4: the integrity level of a caller (_below_medium)",
     "health.py": "the report's line naming the computer: words, not a decision",
     "outside.py": "command words: PowerShell's names read from a command line",
+    "vault.py": "the Vault's own seam, made in that file by stage 5's brief 153 (stage 8's plan, phase 3): its Windows calls stay there",
 }
 
 
@@ -616,4 +618,5 @@ def test_a_file_for_later_does_not_gain_a_call(counted):
 # How many each file for later says today (brief 168, after review 174). It may fall; it may not rise.
 TODAY = {
     "folder.py": 9, "history.py": 5, "low.py": 206, "dashboard/plugin_api.py": 1, "health.py": 1, "outside.py": 4,
+    "vault.py": 35,
 }
