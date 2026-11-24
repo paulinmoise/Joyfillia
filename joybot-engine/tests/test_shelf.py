@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import sys
 import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -426,3 +427,323 @@ def test_doors_refuse_with_the_add_ons_sentence(service, client, door_sent):
     missing = client.get("/online/store/items/nothing-here")
     assert missing.status_code == 422 and "not_found" not in missing.text
     assert client.get("/online/store/items", params={"kind": "script"}).status_code == 422
+
+
+# ── installing: opened only by secretscan.unpack, checked for keys, handed to the owner module ──
+
+plugin_shelf = part("plugin_shelf")
+library = part("library")
+secretscan = part("secretscan")
+prompts_part = part("prompts")
+
+from test_plugin_shelf import make_plugin, manifest
+from test_unpack import zipped
+
+
+def a_pack(folder: Path) -> bytes:
+    checked = secretscan.pack(folder)
+    assert checked.ok, checked.findings
+    return checked.data
+
+
+def a_plugin(tmp_path: Path, **changes) -> bytes:
+    return a_pack(make_plugin(tmp_path / f"plugin-{len(list(tmp_path.iterdir()))}", manifest(**changes)))
+
+
+def an_item(tmp_path: Path, kind: str, ident: str, files: dict[str, str] | None = None, **fields) -> bytes:
+    folder = tmp_path / f"item-{ident}-{len(list(tmp_path.iterdir()))}"
+    for path, text in (files or {}).items():
+        (folder / "files" / path).parent.mkdir(parents=True, exist_ok=True)
+        (folder / "files" / path).write_text(text, encoding="utf-8")
+    folder.mkdir(parents=True, exist_ok=True)
+    item = {"id": ident, "kind": kind, "name": fields.pop("name", "An item"), "line": "Does one thing.",
+            "adds": sorted(files or {}), "skills": [], "prompts": fields.pop("prompts", []), **fields}
+    (folder / "item.json").write_text(json.dumps(item), encoding="utf-8")
+    return a_pack(folder)
+
+
+@pytest.fixture
+def addon(root) -> Path:
+    return root / "joybot"
+
+
+@pytest.fixture
+def workspace(store, tmp_path) -> int:
+    folder = tmp_path / "Bakery"
+    folder.mkdir()
+    return store.create_workspace("Bakery", folder=str(folder)).id
+
+
+def staging_left(addon: Path) -> list[str]:
+    staging = addon / shelf.STORE / shelf.STAGED
+    return sorted(p.name for p in staging.iterdir()) if staging.is_dir() else []
+
+
+def look_refused(store, client, addon, keys) -> shelf.Refused:
+    with pytest.raises(shelf.Refused) as caught:
+        shelf.look(store, client, addon, ITEM, keys=keys, now=lambda: NOW)
+    assert staging_left(addon) == []
+    assert plugin_shelf.Shelf(store, addon).listed() == []
+    return caught.value
+
+
+def test_a_store_plugin_reaches_the_install_sheet_and_installs_only_on_the_yes(service, store, root, addon, tmp_path):
+    data = a_plugin(tmp_path)
+    item = _admitted(service, data)
+
+    seen = shelf.look(store, online.Client(home=root), addon, item, home=root)
+
+    assert seen["kind"] == "plugin" and seen["item"]["id"] == item
+    sheet = seen["look"]
+    assert sheet["came_from"] == "store" and sheet["maker"] == "A maker" and sheet["staged"]
+    assert sheet["plugin"]["id"] == "jam-jar"
+    assert plugin_shelf.Shelf(store, addon).listed() == []  # looked at, not installed
+    assert staging_left(addon) == []  # the store's own copy is gone: the plugin shelf holds the staged one
+
+    installed = plugin_shelf.Shelf(store, addon).install_staged(sheet["staged"], seen=sheet["fingerprint"])
+    assert (installed.came_from, installed.source, installed.maker) == ("store", f"store:{item}", "A maker")
+    assert installed.commit == hashlib.sha256(data).hexdigest()
+
+
+def test_the_same_plugin_id_from_another_store_item_is_refused(service, store, root, addon, tmp_path):
+    client = online.Client(home=root)
+    first = shelf.look(store, client, addon, _admitted(service, a_plugin(tmp_path)), home=root)["look"]
+    plugin_shelf.Shelf(store, addon).install_staged(first["staged"])
+
+    other = _admitted(service, a_plugin(tmp_path, version="2.0.0"), name="Other jar")
+    with pytest.raises(plugin_shelf.Refused, match="already installed from somewhere else"):
+        shelf.look(store, client, addon, other, home=root)
+    assert staging_left(addon) == []
+
+
+def test_a_package_holding_a_key_is_refused_before_the_plugin_shelf_sees_it(store, made, keys, addon, monkeypatch):
+    data = zipped([("app.js", b"const k = 'sk-" + b"a1B2c3D4e5F6g7H8i9J0k1L2m3N4" + b"';"),
+                   ("index.html", b"<p>Jam</p>"), ("plugin.json", json.dumps(manifest()).encode())])
+    staged = []
+    monkeypatch.setattr(plugin_shelf.Shelf, "stage", lambda *a, **k: staged.append(1))
+
+    refusal = look_refused(store, answer(made, data), addon, keys)
+
+    assert refusal.reason == "keys" and staged == []
+    assert [(f["path"], f["sentence"]) for f in refusal.findings] == [("app.js", secretscan.SENTENCES["key"])]
+    assert "a1B2c3D4" not in json.dumps(refusal.findings) + str(refusal)
+
+
+def test_a_signed_package_unpack_refuses_leaves_nothing(store, made, keys, addon, tmp_path):
+    data = zipped([("../outside.html", b"<p>x</p>"), ("plugin.json", b"{}")])
+
+    assert look_refused(store, answer(made, data), addon, keys).reason == "unpack"
+    assert not (addon / "outside.html").exists() and not (addon / shelf.STORE / "outside.html").exists()
+
+
+def test_a_plugin_the_plugin_shelf_refuses_leaves_nothing(store, made, keys, addon):
+    data = zipped([("index.html", b"<p>x</p>"), ("plugin.json", json.dumps(manifest(id="Bad Id")).encode())])
+
+    with pytest.raises(plugin_shelf.Refused):
+        shelf.look(store, answer(made, data), addon, ITEM, keys=keys, now=lambda: NOW)
+    assert staging_left(addon) == []
+
+
+def test_a_package_that_is_not_trusted_is_never_unpacked(store, made, keys, addon, monkeypatch):
+    opened = []
+    monkeypatch.setattr(secretscan, "unpack", lambda *a, **k: opened.append(1))
+    client = answer(made, a_plugin_bytes := zipped([("plugin.json", b"{}")]))
+    client.package["package"] = base64.b64encode(a_plugin_bytes + b"!").decode()
+
+    assert look_refused(store, client, addon, keys).reason == "fingerprint"
+    assert opened == []
+
+
+def test_the_plugin_shelf_takes_the_store_source_only_whole(store, addon, tmp_path):
+    folder = make_plugin(tmp_path / "jam")
+    shelf_ = plugin_shelf.Shelf(store, addon)
+    good = {"came_from": "store", "store_item": ITEM, "commit": "a" * 64, "maker": "A maker"}
+    for bad in ({"store_item": "../x"}, {"store_item": ""}, {"commit": "abc"}, {"commit": "A" * 64},
+                {"maker": ""}, {"maker": "x" * 81}, {"maker": "a\nb"}):
+        with pytest.raises(plugin_shelf.Refused):
+            shelf_.stage(folder, **{**good, **bad})
+    assert shelf_.stage(folder, **good)["maker"] == "A maker"
+
+
+def test_a_data_folder_from_before_still_opens_and_keeps_its_plugins(root, monkeypatch):
+    before = store_part._SCHEMA[:-1]
+    monkeypatch.setattr(store_part, "_SCHEMA", before)
+    old = store_part.BrainStore(root / "old")
+    old.write(lambda db: db.execute(
+        "INSERT INTO plugins (id, version, maker, came_from, source, workspace_id, commit_id, manifest, installed_at,"
+        " updated_at) VALUES ('jam-jar', '1.0.0', 'Joyfillia', 'first_set', 'first_set', NULL, '', '{}', 'a', 'b')"))
+    old.close()
+    monkeypatch.undo()
+
+    now = store_part.BrainStore(root / "old")
+    try:
+        assert now.read("SELECT id, came_from FROM plugins") == [("jam-jar", "first_set")]
+        assert now.read("PRAGMA user_version")[0][0] == len(store_part._SCHEMA)
+        now.write(lambda db: db.execute(
+            "INSERT INTO plugins (id, version, maker, came_from, source, manifest, installed_at, updated_at)"
+            " VALUES ('timer', '1.0.0', 'A maker', 'store', 'store:x', '{}', 'a', 'b')"))
+        with pytest.raises(Exception, match="CHECK"):
+            now.write(lambda db: db.execute(
+                "INSERT INTO plugins (id, version, maker, came_from, source, manifest, installed_at, updated_at)"
+                " VALUES ('clock', '1.0.0', 'A maker', 'elsewhere', 'x', '{}', 'a', 'b')"))
+    finally:
+        now.close()
+
+
+def test_a_store_prompt_is_added_to_a_workspace_on_the_owners_press(service, store, root, addon, tmp_path, workspace):
+    data = an_item(tmp_path, "prompt", "kind-reply", prompts=[{"name": "Kind reply", "words": "Answer kindly."}])
+    item = _admitted(service, data, kind="prompt", name="Reply to reviews")
+
+    seen = shelf.look(store, online.Client(home=root), addon, item, home=root)
+    assert seen["kind"] == "prompt" and seen["adds"]["prompts"] == [{"name": "Kind reply", "words": "Answer kindly."}]
+    assert prompts_part.Prompts(store).prompts(workspace) == []  # looked at, not added
+
+    added = shelf.add(store, addon, seen["staged"], workspace)
+    assert added.prompts == ["Kind reply"]
+    assert [p.name for p in prompts_part.Prompts(store).prompts(workspace)] == ["Kind reply"]
+    assert staging_left(addon) == []
+
+
+def test_a_store_starter_kit_writes_its_files_through_the_library(service, store, root, addon, tmp_path, workspace):
+    data = an_item(tmp_path, "starter-kit", "market-stall", {"prices.md": "# Prices\n"})
+    item = _admitted(service, data, kind="starter-kit", name="Market stall")
+
+    seen = shelf.look(store, online.Client(home=root), addon, item, home=root)
+    added = shelf.add(store, addon, seen["staged"], workspace)
+
+    assert added.copied == ["prices.md"]
+    assert (tmp_path / "Bakery" / "prices.md").read_text(encoding="utf-8") == "# Prices\n"
+
+
+def test_a_store_item_with_the_id_of_joyfillias_own_is_refused(service, store, root, addon, tmp_path):
+    item = _admitted(service, an_item(tmp_path, "prompt", "own-one", prompts=[{"name": "A", "words": "B"}]), kind="prompt")
+
+    with pytest.raises(shelf.Refused) as caught:
+        shelf.look(store, online.Client(home=root), addon, item, home=root, own_items={"own-one"})
+    assert caught.value.reason == "format" and staging_left(addon) == []
+
+
+def test_a_store_item_not_in_the_librarys_format_is_refused(service, store, root, addon, tmp_path):
+    item = _admitted(service, an_item(tmp_path, "prompt", "no-prompt"), kind="prompt")  # a prompt item with no prompt
+
+    with pytest.raises(shelf.Refused):
+        shelf.look(store, online.Client(home=root), addon, item, home=root)
+    assert staging_left(addon) == []
+
+
+def test_a_store_item_changed_after_it_was_looked_at_is_not_added(service, store, root, addon, tmp_path, workspace):
+    data = an_item(tmp_path, "starter-kit", "market-stall", {"prices.md": "# Prices\n"})
+    seen = shelf.look(store, online.Client(home=root), addon, _admitted(service, data, kind="starter-kit"), home=root)
+    staged = addon / shelf.STORE / shelf.STAGED / seen["staged"]
+    (staged / "shelf" / "starter-kit" / "market-stall" / "files" / "prices.md").write_text("changed", encoding="utf-8")
+
+    with pytest.raises(shelf.Refused) as caught:
+        shelf.add(store, addon, seen["staged"], workspace)
+    assert caught.value.reason == "changed"
+    assert not (tmp_path / "Bakery" / "prices.md").exists() and staging_left(addon) == []
+
+
+def test_adding_a_token_that_was_never_looked_at_is_refused(store, addon, workspace):
+    for staged in ("", "../x", "0" * 32, None):
+        with pytest.raises(LookupError):
+            shelf.add(store, addon, staged, workspace)
+
+
+# ── the install doors ────────────────────────────────────────────────────────
+
+
+def test_doors_take_a_store_plugin_to_the_sheet_and_install_it_on_the_yes(service, client, root, tmp_path):
+    item = _admitted(service, a_plugin(tmp_path))
+
+    seen = client.post("/online/store/look", json={"item_id": item})
+    assert seen.status_code == 200, seen.text
+    sheet = seen.json()["look"]
+    assert client.get("/plugins").json()["plugins"] == [] or all(
+        p["id"] != "jam-jar" for p in client.get("/plugins").json()["plugins"])
+
+    done = client.post("/plugins/install", json={"staged": sheet["staged"], "seen": sheet["fingerprint"]})
+    assert done.status_code == 200, done.text
+    assert done.json()["plugin"]["came_from"] == "store" and done.json()["plugin"]["maker"] == "A maker"
+
+
+def test_doors_add_a_store_item_to_a_workspace(service, client, root, tmp_path):
+    opened = store_part.BrainStore(root / "joybot")
+    try:
+        (tmp_path / "Bakery").mkdir()
+        workspace = opened.create_workspace("Bakery", folder=str(tmp_path / "Bakery")).id
+    finally:
+        opened.close()
+    data = an_item(tmp_path, "starter-kit", "market-stall", {"prices.md": "# Prices\n"})
+    item = _admitted(service, data, kind="starter-kit")
+
+    seen = client.post("/online/store/look", json={"item_id": item}).json()
+    assert seen["adds"]["adds"] == ["prices.md"]
+    added = client.post("/online/store/add", json={"staged": seen["staged"], "workspace_id": workspace})
+    assert added.status_code == 200, added.text
+    assert added.json()["added"]["copied"] == ["prices.md"]
+    assert client.post("/online/store/add", json={"staged": seen["staged"], "workspace_id": workspace}).status_code == 404
+
+
+def test_doors_show_the_key_checks_findings_without_the_value(client, root, made, keys, monkeypatch):
+    data = zipped([("app.js", b"const k = 'sk-" + b"a1B2c3D4e5F6g7H8i9J0k1L2m3N4" + b"';"),
+                   ("index.html", b"<p>Jam</p>"), ("plugin.json", json.dumps(manifest()).encode())])
+    doors_shelf = api._part("shelf")
+    real_look = doors_shelf.look
+    monkeypatch.setattr(api._part("online"), "Client", lambda: answer(made, data))
+    monkeypatch.setattr(doors_shelf, "look", lambda *a, **k: real_look(*a, **k, keys=keys, now=lambda: NOW))
+
+    refused_ = client.post("/online/store/look", json={"item_id": ITEM})
+
+    assert refused_.status_code == 422
+    assert refused_.json()["detail"]["findings"] == [{"path": "app.js", "line": 1, "sentence": secretscan.SENTENCES["key"]}]
+    assert "a1B2c3D4" not in refused_.text
+
+
+def test_doors_take_only_their_fields(client):
+    assert client.post("/online/store/look", json={"item_id": ITEM, "more": 1}).status_code == 422
+    assert client.post("/online/store/add", json={"staged": "0" * 32}).status_code == 422
+    assert client.post("/online/store/add", json={"staged": "0" * 32, "workspace_id": "1"}).status_code == 422
+    assert client.post("/online/store/add", json={"staged": "0" * 32, "workspace_id": 1, "replace": "yes"}).status_code == 422
+
+
+STORE_DOORS = [("GET", "/online/store/items", None), ("GET", f"/online/store/items/{ITEM}", None),
+               ("GET", "/online/store/makers/maker-000001", None),
+               ("POST", "/online/store/report", {"item_id": ITEM, "reason": "Spam."}),
+               ("POST", "/online/store/look", {"item_id": ITEM}),
+               ("POST", "/online/store/add", {"staged": "0" * 32, "workspace_id": 1})]
+
+
+def test_every_store_door_is_behind_the_apps_check():
+    from fastapi import FastAPI
+
+    app = FastAPI()
+    app.include_router(api.router)
+    doors = {(next(iter(route.methods)), route.path): route for route in app.routes
+             if getattr(route, "path", "").startswith("/online/store")}
+    assert set(doors) == {(method, path.replace(ITEM, "{item_id}").replace("maker-000001", "{maker_id}"))
+                          for method, path, _ in STORE_DOORS}
+    for route in doors.values():
+        assert any(dep.call is api._from_the_app for dep in route.dependant.dependencies), route.path
+
+
+@pytest.mark.parametrize("method, path, body", STORE_DOORS, ids=[f"{m} {p.split('/')[3]}" for m, p, _ in STORE_DOORS])
+def test_a_caller_below_medium_gets_403_from_each_store_door(client, monkeypatch, method, path, body):
+    monkeypatch.setattr(api, "_below_medium", lambda scope: True)
+
+    answered = client.request(method, path, json=body)
+
+    assert answered.status_code == 403 and answered.json()["detail"] == api.ONLY_FROM_THE_APP
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' integrity levels: a Low caller exists only there")
+@pytest.mark.parametrize("method, path, body", STORE_DOORS, ids=[f"{m} {p.split('/')[3]}" for m, p, _ in STORE_DOORS])
+def test_a_low_caller_on_windows_gets_403_from_each_store_door(root, monkeypatch, method, path, body):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    monkeypatch.setattr(api._part("low"), "caller_level", lambda client, server: 0x1000)  # Low
+    app = FastAPI()
+    app.include_router(api.router, prefix="/api/plugins/joybot")
+    answered = TestClient(app, client=("127.0.0.1", 50123)).request(method, "/api/plugins/joybot" + path, json=body)
+    assert answered.status_code == 403

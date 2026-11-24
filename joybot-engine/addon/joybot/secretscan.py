@@ -76,6 +76,7 @@ import math
 import os
 import re
 import secrets
+import shutil
 import stat
 import struct
 import time
@@ -1460,6 +1461,150 @@ def unpacked(data: bytes) -> dict[str, bytes]:
     """The files of a pack, by their paths: what was checked, and what is sent."""
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         return {member.filename: archive.read(member) for member in archive.infolist()}
+
+
+# --- The way back: unpacking a pack (stage 7, phase 14a, brief 131; the orchestrator's ruling) -----
+
+MOST_UNPACKED_ENTRIES = 2000
+"""The most files `unpack` takes from one pack: the contract's most files in one pack."""
+MOST_RATIO = 1
+"""The most bytes an entry may unpack to for each byte stored. `pack` stores and never compresses, so 1."""
+_UNPACK_TIME = (1980, 1, 1, 0, 0, 0)
+_UNPACK_MODE = 0o644 << 16
+_NOT_IN_A_NAME = frozenset('\\:*?"<>|\x7f') | {chr(n) for n in range(32)}
+_WINDOWS_NAMES = frozenset({"con", "prn", "aux", "nul", "conin$", "conout$"}
+                           | {f"{kind}{n}" for kind in ("com", "lpt") for n in range(10)})
+_SHORT = re.compile(r"~\d")
+_LOCAL_HEADER = 30
+_END_RECORD = 22
+
+
+def _refuse_unpack(why: str) -> ValueError:
+    return ValueError(f"This package cannot be opened safely: {why}. Nothing was taken from it.")
+
+
+def _unpack_parts(name: object) -> list[str]:
+    """The parts of an entry's name, when `pack` could have written it and Windows and Linux both write
+    it plainly inside the folder; refused otherwise."""
+    if not isinstance(name, str) or not 0 < len(name) <= 400 or set(name) & _NOT_IN_A_NAME:
+        raise _refuse_unpack("a file in it has a name that is not plain")
+    parts = name.split("/")
+    for part_ in parts:
+        if part_ in ("", ".", "..") or len(part_) > 120 or part_ != part_.strip() or part_.endswith("."):
+            raise _refuse_unpack("a file in it has a name that leads outside or cannot be written plainly")
+        if part_.split(".")[0].rstrip(" ").lower() in _WINDOWS_NAMES or _SHORT.search(part_):
+            raise _refuse_unpack("a file in it has a name Windows keeps for itself")
+    return parts
+
+
+def _pack_shape(data: bytes, archive: zipfile.ZipFile, most_entries: int, most_entry: int, most_bytes: int) -> list:
+    """The entries of `archive`, when it is exactly what `pack` writes: stored files only, in order, each
+    once, no folder, link or special entry, nothing before, between or after them; refused otherwise."""
+    members = archive.infolist()
+    if not members or len(members) > most_entries:
+        raise _refuse_unpack(f"it holds no files, or more than {most_entries}")
+    if archive.comment or data[-_END_RECORD:-_END_RECORD + 4] != b"PK\x05\x06":
+        raise _refuse_unpack("it has something after its files")
+    expected, claimed, names, folders = 0, 0, [], set()
+    for member in members:
+        if (member.compress_type != zipfile.ZIP_STORED or member.flag_bits not in (0, 0x800) or member.extra
+                or member.comment or member.date_time != _UNPACK_TIME or member.external_attr != _UNPACK_MODE
+                or member.internal_attr or member.volume or member.orig_filename != member.filename
+                or member.file_size != member.compress_size or member.header_offset != expected):
+            raise _refuse_unpack("it is not in the shape Joyfillia packs (a link, a folder, compression or an extra)")
+        parts = _unpack_parts(member.filename)
+        expected += _LOCAL_HEADER + len(member.filename.encode("utf-8")) + member.compress_size
+        claimed += member.file_size
+        if member.file_size > most_entry or claimed > most_bytes:
+            raise _refuse_unpack("it is larger than Joyfillia opens")
+        if names and member.filename <= names[-1]:
+            raise _refuse_unpack("its files are out of order or named twice")
+        names.append(member.filename)
+        folders.update("/".join(parts[:depth]) for depth in range(1, len(parts)))
+    if expected != archive.start_dir:
+        raise _refuse_unpack("it has something between its files")
+    seen: dict[str, str] = {}
+    if set(names) & folders or any(seen.setdefault(one.casefold(), one) != one for one in (*names, *sorted(folders))):
+        raise _refuse_unpack("two of its names differ only by case, or a file and a folder share a name")
+    return members
+
+
+def unpack(
+    data: bytes,
+    into: str | os.PathLike,
+    *,
+    most_entries: int = MOST_UNPACKED_ENTRIES,
+    most_entry: int = MOST_BYTES,
+    most_bytes: int = MOST_BYTES,
+) -> list[str]:
+    """The files of a pack written into `into`, a new folder this makes itself, and their paths. Takes only
+    the exact shape `pack` writes, checks every name before anything is written, and counts the bytes as
+    they are read, not as the zip claims. Refused with ValueError, leaving nothing behind, otherwise: a
+    folder that exists, a parent that is not a plain folder, any entry `pack` would not write."""
+    into = os.path.abspath(os.fspath(into))
+    parent = os.path.dirname(into)
+    if os.path.lexists(into):
+        raise _refuse_unpack("the folder to open it into is already there")
+    try:
+        about = os.lstat(parent)
+    except OSError:
+        raise _refuse_unpack("the folder to open it into has no parent") from None
+    if _linked(parent, about) or not stat.S_ISDIR(about.st_mode):
+        raise _refuse_unpack("the folder to open it into is not in a plain folder")
+    if not isinstance(data, bytes) or not data.startswith(b"PK\x03\x04"):
+        raise _refuse_unpack("it is not a pack")
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data))
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, ValueError, EOFError, OSError):
+        raise _refuse_unpack("it is not a pack") from None
+    with archive:
+        members = _pack_shape(data, archive, most_entries, most_entry, most_bytes)
+        os.mkdir(into, 0o700)
+        try:
+            total = 0
+            for member in members:
+                *folders, name = member.filename.split("/")
+                here = into
+                for folder in folders:
+                    here = os.path.join(here, folder)
+                    if not os.path.lexists(here):
+                        os.mkdir(here, 0o700)
+                    elif _linked(here, os.lstat(here)) or not os.path.isdir(here):
+                        raise _refuse_unpack("a folder in it changed while it was opened")
+                target = os.path.join(here, name)
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+                read = 0
+                with archive.open(member) as source, os.fdopen(os.open(target, flags, 0o600), "wb") as out:
+                    while True:
+                        piece = source.read(_PIECE_READ)
+                        if not piece:
+                            break
+                        read += len(piece)
+                        total += len(piece)
+                        if (read > member.file_size or read > most_entry or total > most_bytes
+                                or read > member.compress_size * MOST_RATIO):
+                            raise _refuse_unpack("it is larger than it says, or than Joyfillia opens")
+                        out.write(piece)
+                if read != member.file_size:
+                    raise _refuse_unpack("a file in it is shorter than it says")
+        except ValueError:
+            _remove_unpacked(into)
+            raise
+        except (zipfile.BadZipFile, OSError, EOFError, RuntimeError, NotImplementedError):
+            _remove_unpacked(into)
+            raise _refuse_unpack("a file in it is damaged") from None
+        except BaseException:
+            _remove_unpacked(into)
+            raise
+    return [member.filename for member in members]
+
+
+_PIECE_READ = 64 * 1024
+
+
+def _remove_unpacked(into: str) -> None:
+    """Takes away a folder `unpack` made; links in it are removed, never followed."""
+    shutil.rmtree(into, ignore_errors=True)
 
 
 def check_text(name: str, text: str, vault_match: VaultMatch | None = None) -> tuple[Finding, ...]:

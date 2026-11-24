@@ -75,7 +75,10 @@ KINDS = ("simple", "service", "account", "paid")
 FILES_REACH = ("pick", "save")
 CHOICES = ("allowed", "asks_first", "not_allowed")
 """The Owner's choice per action: "Allowed", "Asks first", "Not allowed"."""
-CAME_FROM = ("first_set", "workspace", "link")
+CAME_FROM = ("first_set", "workspace", "link", "store")
+"""Where a plugin comes from. `store` (stage 7, phase 14a, brief 131): a package from the store, whose
+signature and fingerprint `shelf.py` checked and which `secretscan.unpack` opened; its source is
+`store:<item id>` and its commit the fingerprint the service signed."""
 MAKER_JOYFILLIA = "Joyfillia"
 MADE_IN = "Made in {workspace}"
 MADE_IN_GONE = "Made in a Workspace since removed"
@@ -93,6 +96,9 @@ _PATH_PART = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _DEVICES = frozenset({"CON", "PRN", "AUX", "NUL"} | {f"{kind}{n}" for kind in ("COM", "LPT") for n in range(10)})
 _TOKEN = re.compile(r"[0-9a-f]{32}")
+_STORE_ITEM = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_FINGERPRINT = re.compile(r"[0-9a-f]{64}")
+MOST_STORE_MAKER = 80
 _NUMERIC_HOST = re.compile(r"[0-9]+|0x[0-9a-f]*")
 """An id Chromium reads as an address in a standard scheme's host (`1234` is `0.0.4.210`): the box can never
 open it, so the shelf refuses it too (the box's `isPluginId`, brief 047's review)."""
@@ -682,13 +688,25 @@ class Shelf:
     def _workspace_names(self) -> dict[int, str]:
         return {workspace.id: workspace.name for workspace in self._store.workspaces()}
 
-    def _source(self, came_from: str, folder: Path, link: str) -> tuple[str, str, int | None]:
+    def _source(
+        self, came_from: str, folder: Path, link: str, store_item: str = "", maker: str = "", commit: str = ""
+    ) -> tuple[str, str, int | None]:
         """(the maker as kept, the source, the Workspace) of a plugin from `folder`. A Workspace's
-        plugin is the Workspace's whose folder holds it; one in no Workspace's folder is refused."""
+        plugin is the Workspace's whose folder holds it; one in no Workspace's folder is refused. A store
+        plugin's maker is the name the store's checked page gives, never the plugin's own claim."""
         if came_from == "first_set":
             return MAKER_JOYFILLIA, "first_set", None
         if came_from == "link":
             return _link_maker(link), link.strip(), None
+        if came_from == "store":
+            if not isinstance(store_item, str) or not _STORE_ITEM.fullmatch(store_item):
+                raise Refused("A plugin from the store needs the store's id for it.")
+            if not isinstance(commit, str) or not _FINGERPRINT.fullmatch(commit):
+                raise Refused("A plugin from the store needs the fingerprint the store signed.")
+            if (not isinstance(maker, str) or not maker.strip() or len(maker) > MOST_STORE_MAKER
+                    or _CONTROL.search(maker)):
+                raise Refused("A plugin from the store needs its maker's name, as the store gives it.")
+            return maker.strip(), f"store:{store_item}", None
         if came_from != "workspace":
             raise Refused("Say where the plugin comes from: " + ", ".join(CAME_FROM) + ".")
         whole = Path(folder).resolve()
@@ -836,12 +854,14 @@ class Shelf:
         for _, old in sorted(waiting)[: max(0, len(waiting) - (MOST_STAGED - 1))]:
             _remove_tree(old)
 
-    def stage(self, folder: Path, *, came_from: str, link: str = "", commit: str = "") -> dict:
+    def stage(
+        self, folder: Path, *, came_from: str, link: str = "", commit: str = "", store_item: str = "", maker: str = ""
+    ) -> dict:
         """Copy the plugin in `folder` to the shelf, where no Agent can write, check the copy, and give
         what the install sheet shows of it, with `staged`, the copy's token. The Owner's yes installs
         exactly that copy (`install_staged`), whatever happens to `folder` after (brief 050, F5)."""
         folder = Path(folder)
-        maker, source, workspace_id = self._source(came_from, folder, link)
+        maker, source, workspace_id = self._source(came_from, folder, link, store_item, maker, commit)
         shown = self._shown_maker(maker, came_from, workspace_id, self._workspace_names())
         if not isinstance(commit, str) or len(commit) > 64 or _CONTROL.search(commit):
             raise Refused("The commit must be its id.")

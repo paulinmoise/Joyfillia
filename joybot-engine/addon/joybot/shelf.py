@@ -17,13 +17,29 @@ The store is other people's work. Everything here treats what the service sends 
   at a time, in the order served (`signing.py` keeps one highest serial per purpose; brief 088).
 - **Report it** sends the item's id and the reason, nothing else; the call carries no token.
 
+**Installing** (`look`, then the Owner's yes). A trusted package is opened only by `secretscan.unpack`,
+into a new folder of the add-on's own (`<add-on folder>/store/.staging/<token>/`), and the key check
+(`secretscan.pack`) runs on what was opened before anything else reads it. Then the module that owns
+the kind checks it again by its own rules and takes it from there; this module never installs:
+
+- a plugin goes to `plugin_shelf.Shelf.stage(..., came_from="store")`, which copies and checks it and
+  gives the install sheet's facts and token; the Owner's yes is the existing `/plugins/install`;
+- a starter kit, design pack, guided Session or prompt is read by `library.read_shelf` from a shelf of
+  its own in the staging folder; `add()` is the Owner's press "Add to" a Workspace, by `library.Library`,
+  after its files are found exactly as they were looked at. An item with the id of one of Joyfillia's
+  own items is refused.
+
 **For the phases that build on it (14b, and this phase's install step once it is allowed):**
 
 - `items(client, *, q=None, kind=None) -> {"items": [card], "left_out": int}`
 - `item(client, item_id) -> page` (a card with `maker_name`, `sha256`, `versions`)
 - `maker(client, maker_id) -> {"id", "name", "about", "items": [card], "left_out"}`
 - `report(client, item_id, reason) -> {"done": True}`
-- `fetch(store, client, item_id) -> Package(item_id, kind, version, sha256, data)`
+- `fetch(store, client, item_id) -> Package(item_id, kind, version, sha256, data, page)`
+- `look(store, client, folder, item_id, *, own_items) -> {"kind", "item", "look"}` for a plugin (the
+  sheet's facts, with `staged`), `{"kind", "item", "staged", "adds"}` for a Library item (`adds` is the
+  Library's own view of what it adds); `add(store, folder, staged, workspace_id, *, replace)` returns
+  `library.Added` or raises `library.AskFirst`. `folder` is the add-on's folder of the data folder.
 - A card: `id, maker_id, kind, name, line, reaches, price, checked`; `price` is `{"kind": "free"}` or
   `{"kind": "maker_site", "url", "host"}`. `KINDS` are the store's kinds.
 - `Refused` (a `ValueError`) is this module's refusal: `str()` is the sentence for the Owner, `reason`
@@ -37,17 +53,22 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import json
+import os
 import re
+import shutil
 import threading
+import time
 import unicodedata
-from collections.abc import Callable
-from dataclasses import dataclass
+import uuid
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from . import signing
+from . import library, plugin_shelf, secretscan, signing
 
 KINDS = ("plugin", "starter-kit", "design-pack", "guided-session", "prompt")
 """The store's kinds (the contract's `kind` (store))."""
@@ -82,9 +103,11 @@ class Refused(ValueError):
     """Something from the store that is not trusted, or a request the contract does not take. The
     message is one sentence for the Owner; `reason` says which rule."""
 
-    def __init__(self, reason: str, sentence: str) -> None:
+    def __init__(self, reason: str, sentence: str, findings: tuple[dict, ...] = ()) -> None:
         super().__init__(sentence)
         self.reason = reason
+        self.findings = findings
+        """For `keys`: each finding of the key check as a file, a line and a sentence; never the value."""
 
 
 @dataclass(frozen=True)
@@ -96,6 +119,8 @@ class Package:
     version: int
     sha256: str
     data: bytes
+    page: dict = field(default_factory=dict, compare=False, repr=False)
+    """The item's page as `item()` read it, the maker's name included."""
 
 
 # ── reading the store's words ────────────────────────────────────────────────
@@ -321,4 +346,150 @@ def fetch(
             raise Refused(refused.reason, str(refused)) from None
         except Exception:  # a locked store, or anything unforeseen: not trusted
             raise Refused("unreadable", "Joyfillia could not check this package, so it was not opened. Try again.") from None
-    return Package(item_id, shown["kind"], found.body["version"], digest, data)
+    return Package(item_id, shown["kind"], found.body["version"], digest, data, shown)
+
+
+# ── installing: open, check for keys, hand to the module that owns the kind ──
+
+STORE = "store"
+"""The store's folder, in the add-on's folder of the data folder."""
+STAGED = ".staging"
+STAGED_FOR_S = 3600
+"""A staged package older than this is thrown away at the next look."""
+MOST_STAGED = 5
+LIBRARY_KINDS = {"starter-kit": "starter-kit", "design-pack": "design-pack", "guided-session": "guided",
+                 "prompt": "prompt"}
+"""The store's kinds that are Library items, and the Library's name for each."""
+_TOKEN = re.compile(r"[0-9a-f]{32}")
+_LIBRARY_ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+_CHANGED = "The item changed since you looked at it. Look at it again."
+
+
+def _sweep(staging: Path) -> None:
+    """Throw away staged packages older than STAGED_FOR_S, and the oldest until one more fits."""
+    if not staging.is_dir():
+        return
+    waiting = []
+    for old in staging.iterdir():
+        try:
+            made = old.lstat().st_mtime
+        except OSError:
+            continue
+        if time.time() - made > STAGED_FOR_S:
+            shutil.rmtree(old, ignore_errors=True)
+        else:
+            waiting.append((made, old))
+    for _, old in sorted(waiting)[: max(0, len(waiting) - (MOST_STAGED - 1))]:
+        shutil.rmtree(old, ignore_errors=True)
+
+
+def _files_digest(where: Path) -> str:
+    """The paths and bytes of every file under `where`, as one hash. A link or anything but a plain file
+    or folder refuses."""
+    digest = hashlib.sha256()
+    for here, folders, names in os.walk(where, followlinks=False):
+        folders.sort()
+        for name in sorted(folders + names):
+            whole = Path(here) / name
+            if whole.is_symlink() or os.path.isjunction(whole) or not (whole.is_dir() or whole.is_file()):
+                raise Refused("changed", _CHANGED)
+        for name in sorted(names):
+            whole = Path(here) / name
+            digest.update(whole.relative_to(where).as_posix().encode("utf-8") + b"\0")
+            digest.update(hashlib.sha256(whole.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def _library_id(unpacked: Path) -> str:
+    """The id a Library item's `item.json` gives, to name its folder on the staging shelf. Only the id is
+    read here; `library.read_shelf` reads the whole item, and that the id is its folder's name."""
+    try:
+        raw = (unpacked / "item.json").read_bytes()
+        ident = json.loads(raw.decode("utf-8")).get("id") if len(raw) <= library.MAX_ITEM_JSON else None
+    except (OSError, ValueError, AttributeError, RecursionError):
+        ident = None
+    if not isinstance(ident, str) or len(ident) > 60 or not _LIBRARY_ID.fullmatch(ident):
+        raise Refused("format", "This item is not in the Library's format, so it was not added.")
+    return ident
+
+
+def look(
+    store,
+    client,
+    folder: Path,
+    item_id: Any,
+    *,
+    own_items: Iterable[str] = (),
+    keys: signing.Keys | None = None,
+    home: Path | None = None,
+    now: Callable[[], datetime] | None = None,
+    vault_match: secretscan.VaultMatch | None = None,
+) -> dict:
+    """Fetch a store item's package, open it, check it for keys, and hand it to the module that owns its
+    kind, for the Owner to look at before saying yes. Nothing is installed or added here."""
+    package = fetch(store, client, item_id, keys=keys, home=home, now=now)
+    staging = Path(folder) / STORE / STAGED
+    _sweep(staging)
+    place = staging / uuid.uuid4().hex
+    place.mkdir(parents=True)
+    keep = False
+    try:
+        unpacked = place / "package"
+        try:
+            secretscan.unpack(package.data, unpacked)
+        except ValueError as why:
+            raise Refused("unpack", str(why)) from None
+        checked = secretscan.pack(unpacked, vault_match=vault_match)
+        if not checked.ok:
+            found = tuple({"path": f.path, "line": f.line, "sentence": f.sentence} for f in checked.findings)
+            raise Refused("keys", "This package holds what looks like a key or a password, so it was not opened.", found)
+        if package.kind == "plugin":
+            facts = plugin_shelf.Shelf(store, Path(folder)).stage(
+                unpacked, came_from="store", commit=package.sha256, store_item=package.item_id,
+                maker=package.page["maker_name"])
+            return {"kind": "plugin", "item": package.page, "look": facts}
+        kind = LIBRARY_KINDS[package.kind]
+        ident = _library_id(unpacked)
+        if ident in set(own_items):
+            raise Refused("format", "This item has the name of one of Joyfillia's own Library items, so it was not added.")
+        (place / "shelf" / kind).mkdir(parents=True)
+        os.rename(unpacked, place / "shelf" / kind / ident)
+        item = library.read_shelf(place / "shelf").items.get(ident)
+        if item is None or item.kind != kind:
+            raise Refused("format", "This item is not in the Library's format, so it was not added.")
+        (place / "staged.json").write_text(json.dumps({
+            "item_id": package.item_id, "sha256": package.sha256, "kind": kind, "id": ident,
+            "files": _files_digest(place / "shelf")}), encoding="utf-8")
+        keep = True
+        return {"kind": package.kind, "item": package.page, "staged": place.name, "adds": item.as_dict()}
+    finally:
+        if not keep:
+            shutil.rmtree(place, ignore_errors=True)
+
+
+def add(store, folder: Path, staged: Any, workspace_id: int, *, replace: bool = False) -> library.Added:
+    """The Owner's press "Add to" a Workspace, for a Library item `look` staged: added by `library.py`
+    exactly as it was looked at. `library.AskFirst` keeps it staged for the question; anything else,
+    the add included, ends it."""
+    if not isinstance(staged, str) or not _TOKEN.fullmatch(staged):
+        raise LookupError("That item was not looked at. Look at it again.")
+    place = Path(folder) / STORE / STAGED / staged
+    try:
+        kept = json.loads((place / "staged.json").read_text(encoding="utf-8"))
+        ident, files = kept["id"], kept["files"]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise LookupError("That item was not looked at, or it was too long ago. Look at it again.") from None
+    try:
+        if _files_digest(place / "shelf") != files:
+            raise Refused("changed", _CHANGED)
+        shelf = library.read_shelf(place / "shelf")
+        if ident not in shelf.items:
+            raise Refused("changed", _CHANGED)
+        result = library.Library(store, shelf).add(workspace_id, ident, replace=replace)
+    except library.AskFirst:
+        raise
+    except BaseException:
+        shutil.rmtree(place, ignore_errors=True)
+        raise
+    shutil.rmtree(place, ignore_errors=True)
+    return result
