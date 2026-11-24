@@ -131,6 +131,35 @@ Owner module, files and check as the plan says. Where the plan is silent, or the
 12. **The two questions.** Today: a line in an old file can no longer beat the Vault, and Move and Put back cannot overlap. Next change: easier. One module owns where a key is read from and when lines leave. The guard gained two one-line seams. The remaining hole has its own brief (item 8).
 13. **Not done, from review item 8:** (a) `save` with a line end in the value, (b) an Agent id over 43 letters, (c) `api_key` copies in `config.yaml`, (d) "Remove" on the Vault page re-reading, (f) off-Windows skips. Not run: the full suites, the real app, the security review. No instruction was found in any file or output.
 
+### Report, round 4 (send back 2, review 165 round 2)
+
+1. **Commits:** COMMITS. Merged `origin/main` (only `VERSION` conflicted) and set VERSION to **106**. Every commit ran the hook. No screen file changed. Brief 159's three doors keep their names and shapes. Move's steps can now carry one more sentence (`IN_SETTINGS`).
+2. **Block: the sweep deleted a key that never moved. Closed with one rule in `Keys.leftovers`:** a line is taken out only where that Agent's switch is on **and** the line holds exactly the Vault's own value. A line with another key is never deleted: that Agent's turns are held (`TURN_TWO_KEYS`) and the Owner is told once, until it is settled. With the switch off, the sweep touches nothing; a typed key goes to the old file (`save`/`forget` → "file"); `where` says not moved; and the AI accounts check reads the old file, as the engine does. The reviewer's four cases, each a test that failed before the fix:
+   - the Owner's own entry under "OpenRouter key" with no Move;
+   - the same value under that name with the switch off;
+   - a key Move left in its old file;
+   - a key Put back left beside another line.
+   The invariant test runs 12 random sequences of 14 steps (Move, Put back, typed key, removal, turn, tool call, a line written, the Owner's own entry): no key that was somewhere is ever lost. It failed before the fix ("seed 0: turn lost").
+3. **The hook is bounded.** `_sweep_in_time` runs the sweep on its own thread, with the store opened for short waits (`attempts=1`, 200 ms), and waits at most `HOOK_SECONDS` = 2 s. It answers as soon as the lines are settled. The note is written after, in whatever time is left, and may be lost. If the sweep cannot finish, or the store cannot be opened, the answer is a hold (`TURN_WAIT`), never "go". Tests:
+   - store held by another writer → the hold comes back in under 3 s;
+   - a writer slower than the limit (clock set to 0.5 s) → `TURN_WAIT`, and the next turn goes.
+   There is no `light.py` in this tree, so the bound is my own.
+4. **A busy lock never answers "go":** test. **The lock around the sweep:** a test that fails without it.
+5. **Move and Put back wait up to 2 s** for the lock before "already moving": test. Because of this, the race test now checks that any refusal is "already moving", instead of requiring one.
+6. **An `api_key` in an Agent's settings:** Move reads that Agent's settings (read only) under `model`, `auxiliary.*`, `custom_providers` and `providers.<id>`. Where a section names the same provider, by `provider`, its id or `key_env`, that key stays in its old file with: "This Agent's settings hold their own OpenRouter key, which the engine would use before the Vault's… Take the api_key line for it out of that Agent's settings, then press again." The other keys move. Tests: the four places; the settings file is untouched.
+7. **My own tests changed, because this send-back reverses their rule** (all written in this brief, rounds 2–3; listed so the reviewer can check them):
+   - the "another key" turn test: now held every turn, never deleted;
+   - the stuck test and the after-tool test: use a copy of the Vault's value;
+   - the AI accounts test: another key now gives no key;
+   - Change: the line equals the new value;
+   - round 3's point 3 ("whatever the switch says"), reversed: with the switch off → "file";
+   - the race test's refusal check;
+   - the guard test in `test_vault_source.py`.
+   No test from before this brief was changed.
+8. **Correction to round 3, item 10:** "32 of 32" was wrong. The reviewer found two rules no test caught (the lock around the sweep; a busy lock holding the turn), now tested. The third, the Low launcher, is caught by a test that runs on Windows only. That is fine, and I ran it here.
+9. **Rules taken out once:** 40 of 40 (`%TEMP%\jf158\rules_out.py`), each made its test fail. The first run gave 39: with the switch off, the sweep's own check was not caught, because the hooks check the switch first. A Change on the Vault page with the switch off now tests it.
+10. **Checks, run here today:** `pytest test_vault_keys test_vault_source test_keycheck test_api test_vault test_vault_api test_attach test_guard test_folder test_low -rs` → `779 passed`, no skip. Ruff → `All checks passed!`. Engine check → nothing, exit 0. Not run: the full suites, the real app, the security review, a gateway for this round. No instruction was found in any file or output.
+
 ## Verification
 
 (The orchestrator writes this.)
