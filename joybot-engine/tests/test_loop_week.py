@@ -579,3 +579,75 @@ def test_when_the_engine_cannot_say_whether_this_is_a_child_nothing_is_noted(ans
     monkeypatch.setattr(loops, "_in_child", unknown)
     loops.after_answer(answers, SILENT)
     assert loops.Loops(store).run_notes(["exec-1"]) == {}
+
+
+# ── brief 193: a sentence is never an error ─────────────────────────────────
+
+LAST_DAY = {"+00:00": "9999-12-31T23:59:59+00:00", "+14:00": "9999-12-31T23:59:59+14:00", "-12:00": "9999-12-31T23:59:59-12:00"}
+FIRST_DAY = {"+00:00": "0001-01-01T00:00:00+00:00", "+14:00": "0001-01-01T00:00:00+14:00", "-12:00": "0001-01-01T00:00:00-12:00"}
+ONE_TIME_RUNS = [pytest.param(run_at, id=f"{year}{offset}") for year, days in (("0001", FIRST_DAY), ("9999", LAST_DAY)) for offset, run_at in days.items()]
+COMPUTERS = [ZoneInfo(name) for name in ("Asia/Tokyo", "Pacific/Kiritimati", "Pacific/Pago_Pago", "UTC", "Europe/Paris")]
+
+
+@pytest.mark.parametrize("run_at", ONE_TIME_RUNS)
+@pytest.mark.parametrize("here", COMPUTERS, ids=lambda zone: zone.key)
+def test_a_one_time_run_at_the_end_of_time_is_said_or_cannot_be_said_but_never_an_error(run_at, here):
+    words = loops.schedule_words({"kind": "once", "run_at": run_at}, here=here)
+    assert words == CANNOT or words.startswith("Once, on ")
+
+
+@pytest.mark.parametrize("run_at", ONE_TIME_RUNS)
+@pytest.mark.parametrize("zone", ["Asia/Tokyo", "Pacific/Pago_Pago", "UTC"])
+def test_a_one_time_run_at_the_end_of_time_on_the_system_clock_is_never_an_error(run_at, zone, monkeypatch):
+    import time
+
+    monkeypatch.setenv("TZ", zone)
+    time.tzset()
+    try:
+        words = loops.schedule_words({"kind": "once", "run_at": run_at})
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert words == CANNOT or words.startswith("Once, on ")
+
+
+def test_the_reviewer_s_case_is_cannot_put_in_words():
+    """Year 9999, offset +00:00, on a computer ahead of it: the engine accepts it, the sentence cannot be made."""
+    assert loops.schedule_words({"kind": "once", "run_at": LAST_DAY["+00:00"]}, here=TOKYO) == CANNOT
+    assert loops.schedule_words({"kind": "once", "run_at": FIRST_DAY["+14:00"]}, here=ZoneInfo("Pacific/Pago_Pago")) == CANNOT
+
+
+def test_a_one_time_run_far_off_but_in_range_is_still_said():
+    assert loops.schedule_words({"kind": "once", "run_at": "9999-06-01T09:00:00+00:00"}, here=TOKYO) == "Once, on 1 June at 18:00"
+
+
+@pytest.mark.parametrize("schedule", [
+    {"kind": "once", "run_at": "2026-12-01T09:00:00+01:00"},
+    {"kind": "cron", "expr": "0 9 * * *"},
+    {"kind": "interval", "minutes": 5},
+])
+def test_whatever_goes_wrong_in_making_a_sentence_is_cannot_put_in_words(schedule, monkeypatch):
+    def explode(*args, **kwargs):
+        raise RuntimeError("anything at all")
+
+    for name in ("_once_words", "_cron_words", "_interval_words", "same_clock"):
+        monkeypatch.setattr(loops, name, explode)
+    assert loops.schedule_words(schedule, zone=TOKYO, here=PARIS) == CANNOT
+
+
+def test_a_zone_that_cannot_tell_its_offset_is_cannot_put_in_words():
+    from datetime import tzinfo
+
+    class Odd(tzinfo):
+        key = "Odd/Zone"
+
+        def utcoffset(self, when):
+            raise OverflowError("no offset")
+
+        def dst(self, when):
+            return None
+
+        def tzname(self, when):
+            return "Odd"
+
+    assert loops.schedule_words({"kind": "cron", "expr": "0 9 * * *"}, zone=Odd(), here=PARIS) == CANNOT

@@ -12,6 +12,7 @@ is the engine's profile it lives in.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import asdict
@@ -144,9 +145,14 @@ ENGINE: Any = EngineJobs()
 KEPT_S = 600.0
 """How long a Loop's planned runs for a week are kept: they change only when the Loop does (its schedule, zone,
 next run or state, all in the key), and this bounds the rest (a change of the profile's zone)."""
-MOST_KEPT = 1000
-"""Weeks of Loops kept at most; past it the oldest half is let go."""
+MOST_KEPT = 50
+"""Loop-weeks kept at most (each is up to `loops.MOST_STEPS` times, about 115 KB). Past it the one asked for least
+recently is let go, so a caller asking for a thousand different weeks holds fifty."""
 _PLANNED: dict[tuple, tuple[float, list[datetime], bool]] = {}
+"""What is kept, oldest-asked first (a dict keeps its order; an entry asked for again moves to the end)."""
+_PLANNED_LOCK = threading.Lock()
+"""One lock around `_PLANNED`: the doors are served from several threads. Held for the table only, never while
+the engine works a week out."""
 
 
 def _clock() -> float:
@@ -156,22 +162,28 @@ def _clock() -> float:
 
 
 def _planned(agent: str, job: Mapping[str, Any], end: datetime) -> tuple[list[datetime], bool]:
-    """The engine's planned runs of the job until `end`, kept until the Loop changes (or `KEPT_S` passes)."""
+    """The engine's planned runs of the job until `end`, kept until the Loop changes (or `KEPT_S` passes). The
+    week's end is part of what an answer is kept under: another week of the same Loop is another answer."""
     import json
 
     key = (agent, str(job.get("id") or ""), json.dumps(job.get("schedule"), sort_keys=True, default=str),
            str(job.get("timezone")), str(job.get("next_run_at")), str(job.get("state")), str(job.get("enabled")),
            end.isoformat())
     now = _clock()
-    found = _PLANNED.get(key)
-    if found is not None and now - found[0] <= KEPT_S:
-        return list(found[1]), found[2]
+    with _PLANNED_LOCK:
+        found = _PLANNED.pop(key, None)
+        if found is not None and now - found[0] <= KEPT_S:
+            _PLANNED[key] = found
+            return list(found[1]), found[2]
     planned, cut = ENGINE.planned(agent, job, end)
-    if len(_PLANNED) >= MOST_KEPT:
-        for old in sorted(_PLANNED, key=lambda kept: _PLANNED[kept][0])[: MOST_KEPT // 2]:
-            del _PLANNED[old]
-    _PLANNED[key] = (now, list(planned), cut)
+    with _PLANNED_LOCK:
+        _PLANNED.pop(key, None)
+        while len(_PLANNED) >= MOST_KEPT:
+            del _PLANNED[next(iter(_PLANNED))]
+        _PLANNED[key] = (now, list(planned), cut)
     return planned, cut
+
+
 """The engine the doors use, looked up on every call."""
 
 

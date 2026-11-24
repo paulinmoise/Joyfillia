@@ -205,6 +205,36 @@ describe('Loops', () => {
     expect(screen.queryByText('Not every run of this week could be shown.')).toBeNull()
   })
 
+  it('says the week is not whole when only the runs door fails: no week, or a week as it last was', () => {
+    shows([SUPPORT])
+    mocks.useWeek.mockReturnValue({ week: null, unreachable: true })
+    render(<Loops />)
+
+    expect(screen.getAllByText('Not every run of this week could be shown.')).toHaveLength(1)
+    cleanup()
+
+    mocks.useWeek.mockReturnValue({ week: { 'mutoni/j1': weekOf({ 0: [card(23, 9, 'done')] }) }, unreachable: true })
+    render(<Loops />)
+
+    expect(screen.getAllByText('Not every run of this week could be shown.')).toHaveLength(1)
+  })
+
+  it('says the week is not whole once, when the week is cut and its door fails too', () => {
+    shows([SUPPORT])
+    mocks.useWeek.mockReturnValue({ week: { 'mutoni/j1': { ...weekOf({}), cut: true } }, unreachable: true })
+    render(<Loops />)
+
+    expect(screen.getAllByText('Not every run of this week could be shown.')).toHaveLength(1)
+  })
+
+  it('says nothing of it while the first answer for the week is still to come', () => {
+    shows([SUPPORT])
+    mocks.useWeek.mockReturnValue({ week: null, unreachable: false })
+    render(<Loops />)
+
+    expect(screen.queryByText('Not every run of this week could be shown.')).toBeNull()
+  })
+
   it('shows no card of a Loop the week does not name', () => {
     shows([SUPPORT])
     weekIs({ 'someone/else': weekOf({ 0: [card(23, 9, 'done')] }) })

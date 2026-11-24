@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import threading
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -342,3 +343,222 @@ def test_what_is_kept_has_a_bound(client, engine):
         engine.jobs[f"j{n}"] = job(f"j{n}", next_run_at=at(2, 9))
     runs(client)
     assert len(doors._PLANNED) <= doors.MOST_KEPT
+
+
+# ── brief 193: one Loop never fails the list of every Loop ───────────────────
+
+LAST_MOMENT = {"kind": "once", "run_at": "9999-12-31T23:59:59+00:00"}
+FIRST_MOMENT = {"kind": "once", "run_at": "0001-01-01T00:00:00+14:00"}
+
+
+@pytest.fixture
+def tokyo_computer(monkeypatch):
+    """A computer ahead of the run's offset, as the reviewer's case: the system clock and `zone` of this engine."""
+    import time
+
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_a_one_time_run_at_the_end_of_time_does_not_fail_the_list(client, engine, tokyo_computer):
+    engine.jobs["j1"] = job("j1", schedule=LAST_MOMENT, next_run_at="9999-12-31T23:59:59+00:00")
+    engine.jobs["j2"] = job("j2", schedule=FIRST_MOMENT, next_run_at="0001-01-01T00:00:00+14:00")
+    engine.jobs["j3"] = job("j3")
+    answer = client.get("/loops")
+    assert answer.status_code == 200, answer.text
+    listed = {loop["id"]: loop["schedule_words"] for loop in answer.json()["loops"]}
+    assert listed["j1"] == listed["j2"] == "Runs on a schedule Joyfillia cannot put in words"
+    assert listed["j3"] == "Every weekday at 09:00"
+
+
+def test_the_answers_of_make_change_pause_and_go_on_do_not_fail_either(client, engine, tokyo_computer):
+    engine.jobs["j1"] = job("j1", schedule=LAST_MOMENT, next_run_at="9999-12-31T23:59:59+00:00")
+    engine.get = lambda agent, job_id: engine.jobs[job_id]
+    engine.update = lambda agent, job_id, fields: dict(engine.jobs[job_id], **fields)
+    engine.pause = lambda agent, job_id: dict(engine.jobs[job_id], state="paused", enabled=False)
+    engine.resume = lambda agent, job_id: dict(engine.jobs[job_id], state="scheduled")
+    engine.create = lambda agent, fields: dict(engine.jobs["j1"], **fields)
+    answers = [
+        client.put("/loops/mutoni/j1", json={"name": "Renamed"}),
+        client.post("/loops/mutoni/j1/pause"),
+        client.post("/loops/mutoni/j1/resume"),
+        client.post("/loops", json={"agent": "mutoni", "prompt": "p", "schedule": "2999-12-31T23:59:59Z"}),
+    ]
+    assert [answer.status_code for answer in answers] == [200] * 4, [answer.text for answer in answers]
+    assert all(answer.json()["loop"]["schedule_words"].startswith("Runs on a schedule") for answer in answers)
+
+
+@pytest.mark.parametrize("stamp", ["9999-12-31T23:59:59+00:00", "9999-12-31T23:59:59-12:00", "9999-12-31T23:59:59+14:00",
+                                   "0001-01-01T00:00:00+00:00", "0001-01-01T00:00:00+14:00", "0001-01-01T00:00:00-12:00"])
+def test_a_time_at_the_end_of_the_calendar_never_fails_the_week(client, engine, tokyo_computer, stamp):
+    """Every time of a Loop the week works on: its next run and a record of a run, at the ends of the calendar."""
+    engine.jobs["j1"] = job("j1", schedule={"kind": "once", "run_at": stamp}, next_run_at=stamp)
+    engine.jobs["j2"] = job("j2", next_run_at=at(2, 9))
+    engine.records["j1"] = [{"id": "e1", "status": "completed", "claimed_at": stamp, "started_at": stamp}]
+    answer = runs(client)
+    assert answer.status_code == 200, answer.text
+    assert {loop["id"] for loop in answer.json()["loops"]} == {"j1", "j2"}
+    assert cards(answer, "j2")[0][2][0][1] == "next"
+
+
+@pytest.mark.parametrize("edge", ["9999-12-31T23:59:59+00:00", "9999-12-31T23:59:59-12:00", "0001-01-01T00:00:00+14:00", "0001-01-01T00:00:00-12:00"])
+def test_the_real_engine_step_at_the_end_of_the_calendar_never_fails_the_week(edge):
+    """The engine's own next-run function, from a time at either end of the calendar: it answers, or the list is cut."""
+    planned, cut = doors.EngineJobs().planned("default", {"schedule": {"kind": "interval", "minutes": 60}, "next_run_at": edge},
+                                              MONDAY + timedelta(days=7))
+    assert isinstance(planned, list) and isinstance(cut, bool)
+
+
+# ── brief 193: what is kept has a real bound, a lock, and the week's end in its key ──
+
+
+class Counting:
+    """An engine that plans nothing and counts what it was asked, for the table's own rules."""
+
+    def __init__(self) -> None:
+        self.asked = 0
+
+    def planned(self, agent, job, end):
+        self.asked += 1
+        return [end - timedelta(hours=1)], False
+
+
+def week_ending(n):
+    return MONDAY + timedelta(days=7 * n)
+
+
+def test_a_week_is_kept_under_its_end_so_another_week_of_the_same_loop_is_another_answer(client, engine):
+    engine.jobs["j1"] = job("j1", schedule={"kind": "interval", "minutes": 24 * 60}, next_run_at=at(2, 9))
+    following = [(MONDAY + timedelta(days=7 + day)).isoformat().replace("+00:00", "Z") for day in range(8)]
+    first, _, _ = cards(runs(client), "j1")
+    second, _, _ = cards(runs(client, following), "j1")
+    assert [bool(day) for day in first] == [False, False, True, True, True, True, True]
+    assert all(second) and all(stamp >= following[0].replace("Z", "+00:00") for day in second for stamp, _ in day)
+    assert planned_asked(engine) == 2
+
+
+def test_a_thousand_different_weeks_hold_fifty(monkeypatch):
+    monkeypatch.setattr(doors, "_PLANNED", {})
+    counting = Counting()
+    monkeypatch.setattr(doors, "ENGINE", counting)
+    sent = job("j1")
+    for n in range(1000):
+        doors._planned("mutoni", sent, week_ending(n))
+    assert doors.MOST_KEPT <= 50 and len(doors._PLANNED) == doors.MOST_KEPT
+    assert counting.asked == 1000
+
+
+def test_the_week_asked_for_least_recently_is_let_go_first(monkeypatch):
+    monkeypatch.setattr(doors, "_PLANNED", {})
+    counting = Counting()
+    monkeypatch.setattr(doors, "ENGINE", counting)
+    sent = job("j1")
+    for n in range(doors.MOST_KEPT):
+        doors._planned("mutoni", sent, week_ending(n))
+    doors._planned("mutoni", sent, week_ending(0))  # asked again: now the newest
+    assert counting.asked == doors.MOST_KEPT
+    doors._planned("mutoni", sent, week_ending(doors.MOST_KEPT))  # one over: week 1 goes, not week 0
+    assert counting.asked == doors.MOST_KEPT + 1
+    doors._planned("mutoni", sent, week_ending(0))
+    assert counting.asked == doors.MOST_KEPT + 1
+    doors._planned("mutoni", sent, week_ending(1))
+    assert counting.asked == doors.MOST_KEPT + 2
+
+
+def test_a_kept_week_asked_for_again_is_the_same_answer_and_a_copy(monkeypatch):
+    monkeypatch.setattr(doors, "_PLANNED", {})
+    monkeypatch.setattr(doors, "ENGINE", Counting())
+    first, _ = doors._planned("mutoni", job("j1"), week_ending(1))
+    first.clear()
+    again, _ = doors._planned("mutoni", job("j1"), week_ending(1))
+    assert len(again) == 1
+
+
+def test_the_kept_table_is_only_touched_under_its_lock(monkeypatch):
+    held = []
+
+    class Watching:
+        def __init__(self) -> None:
+            self.inside = False
+
+        def __enter__(self):
+            self.inside = True
+            held.append("in")
+
+        def __exit__(self, *failure):
+            self.inside = False
+            held.append("out")
+
+    lock = Watching()
+
+    class Table(dict):
+        def _watch(self):
+            assert lock.inside, "the kept table was touched outside its lock"
+
+        def pop(self, *args):
+            self._watch()
+            return super().pop(*args)
+
+        def __setitem__(self, key, value):
+            self._watch()
+            super().__setitem__(key, value)
+
+        def __delitem__(self, key):
+            self._watch()
+            super().__delitem__(key)
+
+        def __iter__(self):
+            self._watch()
+            return super().__iter__()
+
+        def __len__(self):
+            self._watch()
+            return super().__len__()
+
+    monkeypatch.setattr(doors, "_PLANNED", Table())
+    monkeypatch.setattr(doors, "_PLANNED_LOCK", lock)
+    monkeypatch.setattr(doors, "ENGINE", Counting())
+    for n in range(doors.MOST_KEPT + 3):
+        doors._planned("mutoni", job("j1"), week_ending(n))
+    doors._planned("mutoni", job("j1"), week_ending(doors.MOST_KEPT + 2))
+    assert held.count("in") == held.count("out") == 2 * (doors.MOST_KEPT + 3) + 1
+    assert not lock.inside
+
+
+def test_the_engine_is_not_asked_while_the_table_is_locked(monkeypatch):
+    """A slow week for one caller does not hold up every other caller's kept weeks."""
+    monkeypatch.setattr(doors, "_PLANNED", {})
+    taken = threading.Lock()
+    monkeypatch.setattr(doors, "_PLANNED_LOCK", taken)
+
+    class Slow:
+        def planned(self, agent, job, end):
+            assert not taken.locked(), "the engine was asked with the table locked"
+            return [], False
+
+    monkeypatch.setattr(doors, "ENGINE", Slow())
+    doors._planned("mutoni", job("j1"), week_ending(1))
+
+
+def test_many_threads_asking_for_many_weeks_keep_the_bound_and_never_fail(monkeypatch):
+    monkeypatch.setattr(doors, "_PLANNED", {})
+    monkeypatch.setattr(doors, "ENGINE", Counting())
+    monkeypatch.setattr(doors, "MOST_KEPT", 5)
+    failures = []
+
+    def ask(offset):
+        try:
+            for n in range(300):
+                doors._planned("mutoni", job("j1"), week_ending((n + offset) % 40))
+        except Exception as failure:
+            failures.append(failure)
+
+    threads = [threading.Thread(target=ask, args=(offset,)) for offset in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert failures == [] and len(doors._PLANNED) <= 5

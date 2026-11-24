@@ -635,10 +635,20 @@ def same_clock(zone: tzinfo, here: tzinfo | None = None) -> bool:
 def schedule_words(schedule: object, zone: tzinfo | None = None, *, here: tzinfo | None = None) -> str:
     """A Loop's schedule (the engine's parsed form: `kind` and its fields) as one sentence: "Every weekday at
     09:00". A form not known here is never guessed at: it is said to be one Joyfillia cannot put in words.
+    Nor is a sentence ever an error: whatever cannot be worded, for any reason (a time at the end of the
+    calendar that this computer's clock cannot show, a zone that cannot tell its offset), is the same answer,
+    so one Loop never fails the list of every Loop.
 
     One clock: the week's cards are on this computer's clock (`here`, else the system's). A time of day is said on
     the schedule's own clock (`zone`, None for this computer's), so when that is another clock its zone is named:
     "Every day at 09:00, Asia/Tokyo time". A one-time run is said on this computer's clock."""
+    try:
+        return _schedule_words(schedule, zone, here)
+    except Exception:
+        return CANNOT_SAY
+
+
+def _schedule_words(schedule: object, zone: tzinfo | None, here: tzinfo | None) -> str:
     if not isinstance(schedule, Mapping):
         return CANNOT_SAY
     kind = schedule.get("kind")

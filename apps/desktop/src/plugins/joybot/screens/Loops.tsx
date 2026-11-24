@@ -54,7 +54,7 @@ export function Loops() {
   const thisMonday = weekStart(now)
   const start = new Date(thisMonday.getFullYear(), thisMonday.getMonth(), thisMonday.getDate() + weeks * 7)
   const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6)
-  const { week } = useWeek(start)
+  const { week, unreachable: weekUnreachable } = useWeek(start)
   const thisWeek = weeks === 0
   const today = thisWeek ? (now.getDay() + 6) % 7 : -1
 
@@ -152,7 +152,9 @@ export function Loops() {
             })}
           </div>
 
-          {loops.some(loop => week?.[weekKey(loop)]?.cut) && <p className="px-2 text-body font-semibold text-ink-soft">{text.notWhole}</p>}
+          {(weekUnreachable || loops.some(loop => week?.[weekKey(loop)]?.cut)) && (
+            <p className="px-2 text-body font-semibold text-ink-soft">{text.notWhole}</p>
+          )}
 
           {loops.length === 0 ? (
             <Glass className="self-start px-6 py-5">
