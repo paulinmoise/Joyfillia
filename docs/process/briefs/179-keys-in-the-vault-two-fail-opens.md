@@ -52,6 +52,12 @@ The screen (brief 159). Joyfillia's own folders in an Agent's standing conversat
 9. **Only Windows can show:** the ten files whole with no stand-in; the lock (`msvcrt`) in the Put back test; the hooks' 2 s with the real protection; a broken `config.yaml` on a gateway (the turn held, the sentence shown).
 10. **Does it solve today's problem?** Yes. Both fail-opens close with tests, and so do the three untested rules and point 4. **Next change easier or harder?** Easier: one function owns the switch, and the hooks' contract ("never go, never raise") now lives in `vault_keys`. Harder: Move says no more often to an Agent with an unnamed settings key. No instruction was found in the brief, the review or any file.
 
+**Send back 1** (review 165, round 4). Commits: `5ee591fca5` (fix and tests), `828542b9e9` (merge of `origin/main`, VERSION **116**), then this one.
+11. **Settings that are no mapping:** a list, one word or a number. `attach.read_settings(strict=True)` refuses them (`SettingsNotAMapping`, read with the engine's own `read_config_doc`). An empty file is still read as empty. The switch and Move's look read this way, so before a turn it is "cannot tell": `TURN_SETTINGS_UNREAD`. Move keeps that Agent's keys, and the page is refused. The other readers of the settings are unchanged: making all of them strict is a wider decision. (The engine's writer already refuses such a file.)
+12. **Four holds, now tested:** a sweep that fails another way (`TURN_NO_KEY`); the older word `api` read as a key, except under `providers`, where it is the address; the address compared without case; no Vault folder, so the turn goes and nothing is opened, even with broken settings. The case of the address is not my code's rule: `urlsplit` always gives the host in small letters. I removed my redundant `.lower()`, and a test with an address in capitals fails when the host is compared as written (`netloc`).
+13. **Delegation, `fallback_model`, `fallback_providers`:** looked at by the same function (`settings_keys`), 5 lines. An empty provider with no address is "cannot tell". The engine's empty default holds no key.
+14. **Checks:** 25 rules removed one at a time, 25 caught. Ten files with the stand-in: `64 failed, 777 passed, 24 skipped, 5 errors`, the same Windows-only failures as above. `ruff`: `All checks passed!`. The engine check printed nothing. No test of 158 changed. Not run: Windows, the real app.
+
 ## Verification
 
 (The orchestrator writes this.)
