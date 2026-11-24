@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
@@ -713,10 +713,10 @@ describe("a plugin's page outside its box", () => {
     let short = page
 
     if (process.platform === 'win32') {
-      short = execFileSync('cmd.exe', ['/d', '/s', '/c', `"for %I in ("${page}") do @echo %~sI"`], {
+      short = spawnSync('cmd.exe', ['/d', '/s', '/c', `"for %I in ("${page}") do @echo %~sI"`], {
         encoding: 'utf8',
         windowsVerbatimArguments: true
-      }).trim()
+      }).stdout.trim()
     }
 
     if (short === page) {
