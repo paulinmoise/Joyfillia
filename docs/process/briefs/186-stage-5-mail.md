@@ -83,7 +83,33 @@ Order of slices: the tool list and the wire; the account and the host rule; TLS 
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Built** (code `3546a0ae65`, `33299ae4c1`; merge of `origin/main` `bef0a378e0`): `mail_server.py` with five tools, `search_mail`, `read_message`, `list_folders` (marked read-only) and `draft_message`, `send_message` (to, cc, bcc, subject and body; anything else refused). `test_mail_server.py` has 124 tests against IMAP and SMTP stand-ins run on loopback with test certificates (made by the engine's own `cryptography`, in the tests only). `VERSION` 121. Nothing in any other file changed.
+**Checks run:** `pytest test_mail_server.py test_apps.py test_apps_guard.py test_apps_api.py test_guard.py test_outside.py`: `516 passed, 6 skipped`. `ruff check joybot-engine`: `All checks passed!`. The engine check prints nothing. Rules removed one at a time (35 mutations of the module): each one makes a test fail. The last survivor, the sign-in line-break check, is now caught: Python 3.14's `imaplib` refuses CR/LF itself, so the test takes that net away, since Python 3.11 has no such net.
+**Whole add-on suite, Linux:** 207 failed, 39 errors, in 5 pieces. Every one is in the Vault (`test_vault*`: Windows only), git/copies, `plugin_shelf`, `team_*` or `plan_board_path`. Run on the same files at `origin/main` `f479e21f4e`: 212 failed, 39 errors. The 4 that failed only here: 3 pass when run alone, and the fourth (`test_finding_5…`) also fails alone on `main`. None is mine: nothing but `test_mail_server.py` imports `mail_server.py`.
+**The interface for 10b and phase 8:** `python -P <data folder>/plugins/joybot/mail_server.py --entry joybot_mail_<n> --login <Vault name> --imap host[:993] --smtp host[:465] [--starttls → :587]`. Nothing secret. The sign-in name (also the From) and the password come from a saved login in the Vault, whose site bounds the hosts. Tools are in `mail_server.TOOLS`, and a refusal is `isError` with words.
+**Where text meets IMAP or SMTP, each with a test:**
+- folder: only a name the server listed, sent quoted by Mail itself; a line break is refused before connecting.
+- search words, from and subject: sent quoted; a line break is refused; at most one field beyond ASCII, sent as a UTF-8 literal.
+- since: a checked date. uid: one number. most and unread: their type is checked.
+- sign-in: quoted, no control signs.
+- to, cc, bcc: one plain ASCII address each. There are no display names, so the card shows exactly what is sent.
+- subject: no line break or separator. body: MIME-encoded and dot-stuffed (an SMTP command in a body arrives as text).
+- Reading uses EXAMINE and PEEK.
+- Caps: 50 found, 1 MB a message, 16 KB a head, 8 MB and 90 s a connection; a watchdog shuts a dripping socket.
+**Threat note:**
+- A message that carries instructions arrives inside `apps.wrap` (`</app-text>` in a body cannot close it); a send is a change that the guard holds (test: at Read only, a send and a draft are refused; at Read and write, the card names to, cc and bcc).
+- A message that carries a key: going out, the key check refuses it (by its kind, never the value); coming in, it is data in the wrap, and a Vault value in it is phase 8's scrub.
+- A server that lies: certificate and host name checked, no TLS refused before the password, a referral or 551 not followed, a huge literal refused before reading, other UIDs dropped, its words never repeated (fixed sign-in words, and the password scrubbed as a second net).
+- An Agent sending the mail elsewhere: it cannot set From, Reply-To or headers, cannot attach a file, and every address is on the card. An Agent that edits its own settings to point `--imap` at its own host is stopped by the Vault login's site.
+- An address that looks like another: non-ASCII and invisible signs are refused; a sender's display name is shown apart from its real address. Not caught: an ASCII look-alike (`paypa1`) and an `xn--` name, which are shown as they are.
+**Not done:**
+- (1) `vault.py` has no call that hands a password to Mail (Approach 1). Mail asks for `Vault.for_mail(name, host)` → `SavedLogin` and refuses every connection while it is missing, so **Mail signs in nowhere in the real app until that call is built** (its own brief; owner `vault.py`).
+- (2) Phase 8's hook will wrap Mail's already wrapped answer a second time.
+- (3) No Windows-only tests; not run on Windows.
+- (4) The security review by another model.
+**Debt:** Mail calls `apps._public` (private). Owner `apps.py`: name it as its interface when next touched.
+**Two questions:** (1) Today's problem is solved in code and tests, but not end to end until (1) above lands. (2) It makes the next change easier: 10b writes one command line, and the rules stay in `apps.py` and `vault.py`.
+**Surprising:** pushing the merge needed the repository's own `pnpm install --frozen-lockfile --ignore-scripts --config.engine-strict=false` (Node 24 here, 26 wanted), so the hook's eslint could run on `main`'s JS. Nothing was installed into the repository's tracked files.
 
 ## Verification
 
