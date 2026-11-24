@@ -45,6 +45,10 @@ SKILLS = (".agents", "skills")
 """Where a Workspace's skills go: `<folder>/.agents/skills/<skill>/`."""
 SECOND_SKILLS = (".hermes", "skills")
 """The engine's second skills folder beside it, which a trusted folder also loads."""
+INSTRUCTIONS = frozenset({"agents.md", "agents.override.md", "claude.md", "hermes.md", ".hermes.md", "soul.md",
+                          ".cursorrules"})
+"""File names the engine reads as an Agent's instructions, in any folder and any case (`agent/prompt_builder.py`:
+the AGENTS.md chain, CLAUDE.md, HERMES.md, SOUL.md, .cursorrules); `.cursor/rules/*.mdc` is matched by place."""
 DESIGN_PACK = "design-pack"
 SHELF = "library"
 """The shelf's folder, inside the add-on's data folder (`installed_shelf`)."""
@@ -59,6 +63,16 @@ MAX_STEP = 300
 MAX_INSTRUCTION = 2000
 _ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 _NOT_FOR_A_KIT = {"brain", "brain notes", DESIGN_PACK}
+
+
+def an_agent_follows(path: str) -> bool:
+    """Whether a file an item adds at `path` (inside the Workspace's folder) is one an Agent reads as
+    instructions: a skill's file, an instruction file by name, or a rule of `.cursor/rules`. The one rule for
+    what "What it adds" shows whole before the press (review 133)."""
+    parts = path.split("/")
+    folded = [part.casefold() for part in parts]
+    return (tuple(folded[:2]) in (SKILLS, SECOND_SKILLS) or folded[-1] in INSTRUCTIONS
+            or (folded[:2] == [".cursor", "rules"] and folded[-1].endswith(".mdc")))
 
 
 def installed_shelf(root: Path) -> Path:

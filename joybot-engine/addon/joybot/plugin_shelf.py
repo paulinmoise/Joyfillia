@@ -22,7 +22,6 @@ import shutil
 import sqlite3
 import stat
 import time
-import unicodedata
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -101,31 +100,34 @@ _STORE_ITEM = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 MOST_STORE_MAKER = 80
 _OWN_NAMES = ("joyfla", "joybot")
-"""Joyfillia's own names as `_skeleton` reads them: no maker from the store may hold either."""
-_LOOK_ALIKE = str.maketrans({
-    # Cyrillic, Greek and other letters drawn like the Latin letters of Joyfillia and JoyBot, after NFKC.
-    "\u0430": "a", "\u03b1": "a", "\u0251": "a", "\u0435": "e", "\u03b5": "e", "\u043e": "o", "\u03bf": "o",
-    "\u03c3": "o", "\u0443": "y", "\u04af": "y", "\u03b3": "y", "\u0458": "j", "\u03f3": "j", "\u029d": "j",
-    "\u0456": "i", "\u0131": "i", "\u03b9": "i", "\u026a": "i", "\u0269": "i", "\u04cf": "l", "\u029f": "l",
-    "\u0444": "f", "\u0192": "f", "\u0432": "b", "\u03b2": "b", "\u0442": "t", "\u03c4": "t",
-    "1": "l", "!": "l", "|": "l", "0": "o",
-})
-
-
-def _skeleton(name: str) -> str:
-    """`name` as it looks: NFKC, any case, accents taken off, look-alike letters made Latin, `i` read as `l`,
-    only letters kept, and a letter written twice read once."""
-    text = unicodedata.normalize("NFKC", name).casefold()
-    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).translate(_LOOK_ALIKE)
-    letters = "".join(c for c in text if "a" <= c <= "z").replace("i", "l")
-    return re.sub(r"(.)\1+", r"\1", letters)
+"""Joyfillia's own names as `looks_like_joyfillia` reads them: no maker from the store may hold either."""
+_MAKER_NAME = re.compile(r"[A-Za-z0-9 .,&'-]+")
+_MAKER_MARKS = re.compile(r"[ .,&'-]+")
+_LOOK_ALIKE = str.maketrans({"1": "l", "0": "o", "i": "l"})
+MAKER_LETTERS = "A maker's name may hold only the letters A to Z, digits, spaces and . , & ' -"
+MAKER_FORGED = "A maker in the store may not use Joyfillia's name"
 
 
 def looks_like_joyfillia(name: str) -> bool:
-    """Whether a maker's name is, or looks like, Joyfillia's own (or JoyBot's), in any case, with spaces,
-    look-alike letters or words around it ("Joyfillia team"). Who made it cannot be forged (review 133)."""
-    found = _skeleton(name)
-    return any(own in found for own in _OWN_NAMES)
+    """Whether a maker's name is, or looks like, Joyfillia's own (or JoyBot's), from the start of one of its
+    words, in any case, with marks or spaces inside, `1` for `l`, `0` for `o` and a letter written twice:
+    "Joy Bot", "The J0yfi11ia team". Inside a word it is not: "Enjoy Bots Ltd" passes (review 133)."""
+    words = [w for w in _MAKER_MARKS.split(name.casefold().translate(_LOOK_ALIKE)) if w]
+    for start in range(len(words)):
+        letters = re.sub(r"[^a-z]", "", "".join(words[start:]))
+        if any(re.sub(r"(.)\1+", r"\1", letters).startswith(own) for own in _OWN_NAMES):
+            return True
+    return False
+
+
+def maker_problem(name: str) -> str | None:
+    """Why a maker's name from the store is refused, or None: the one rule, for `plugin_shelf` and `shelf`.
+    Only ASCII letters, digits, spaces and . , & ' - are taken; then the name may not look like Joyfillia's."""
+    if not _MAKER_NAME.fullmatch(name):
+        return MAKER_LETTERS + "."
+    if looks_like_joyfillia(name):
+        return MAKER_FORGED + "."
+    return None
 _NUMERIC_HOST = re.compile(r"[0-9]+|0x[0-9a-f]*")
 """An id Chromium reads as an address in a standard scheme's host (`1234` is `0.0.4.210`): the box can never
 open it, so the shelf refuses it too (the box's `isPluginId`, brief 047's review)."""
@@ -733,8 +735,9 @@ class Shelf:
             if (not isinstance(maker, str) or not maker.strip() or len(maker) > MOST_STORE_MAKER
                     or _CONTROL.search(maker)):
                 raise Refused("A plugin from the store needs its maker's name, as the store gives it.")
-            if looks_like_joyfillia(maker):
-                raise Refused("A maker in the store may not use Joyfillia's name, so this plugin is not installed.")
+            problem = maker_problem(maker)
+            if problem:
+                raise Refused(problem[:-1] + ", so this plugin is not installed.")
             return maker.strip(), f"store:{store_item}", None
         if came_from != "workspace":
             raise Refused("Say where the plugin comes from: " + ", ".join(CAME_FROM) + ".")

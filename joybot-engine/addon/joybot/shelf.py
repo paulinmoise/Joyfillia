@@ -227,15 +227,15 @@ def _asked_id(value: Any, what: str) -> str:
 
 
 _WORDS = "The store sent something Joyfillia cannot read, so it is not shown."
-_FORGED = "This names Joyfillia as its maker, which only Joyfillia's own things may, so it is not shown."
 
 
 def _maker_name(value: Any) -> str:
-    """A maker's name from the store, as text, refused when it is or looks like Joyfillia's own
-    (`plugin_shelf.looks_like_joyfillia`, the one rule)."""
+    """A maker's name from the store, as it came, refused unless `plugin_shelf.maker_problem` (the one rule)
+    takes it: plain letters, digits, spaces and five marks, and nothing like Joyfillia's own name."""
     name = _plain(value, MOST_NAME)
-    if plugin_shelf.looks_like_joyfillia(name):
-        raise Refused("maker", _FORGED)
+    problem = plugin_shelf.maker_problem(value)
+    if problem:
+        raise Refused("maker", problem[:-1] + ", so it is not shown.")
     return name
 
 
@@ -427,17 +427,18 @@ def _library_id(unpacked: Path) -> str:
 
 
 def _what_agents_follow(item: library.Item) -> list[dict]:
-    """Every file of the item an Agent reads as instructions, whole, as text: each skill's files. A
-    guided Session's instruction and steps are in `item.as_dict()`. A skill file that is not UTF-8 text
+    """Every file of the item an Agent reads as instructions, whole, as text: a skill item's files, and
+    whatever `library.an_agent_follows` names (skills' files, AGENTS.md, CLAUDE.md and the other instruction
+    files). A guided Session's instruction and steps are in `item.as_dict()`. A file that is not UTF-8 text
     cannot be shown, so the item is refused (review 133: the press shows everything an Agent will follow)."""
     follows = []
     for path in item.adds:
-        if item.kind == "skill" or tuple(path.split("/")[:2]) == library.SKILLS:
+        if item.kind == "skill" or library.an_agent_follows(path):
             try:
                 follows.append({"path": path, "text": item.source(path).read_bytes().decode("utf-8")})
             except UnicodeDecodeError:
-                raise Refused("format", "A skill in this item is not plain text, so it cannot be shown, and it was"
-                                        " not added.") from None
+                raise Refused("format", "A file an Agent would follow in this item is not plain text, so it cannot"
+                                        " be shown, and it was not added.") from None
     return follows
 
 
