@@ -68,7 +68,14 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as written: owner `live.py`, its check unchanged. Where the plan is silent:
+
+- **Files beyond the phase's list**, each where the plan's owner table or this brief already puts the rule: `outside.py` (owner of "a live link is a send": the card for the Agent's tool `show_live`), `dashboard/plugin_api.py` (one block of doors under `/online/live`, kept apart from phase 10's `/online/links`), `__init__.py` (the tool's schema and dispatch, two lines beside `publish_copy`), `VERSION` (89), plugin `share/api.ts` and `i18n` words if the dialog needs them. No store step: nothing of a live link is kept on disk (the ticket and the password live only in the process that opened the link).
+- **Which port may be shown** (`live.target(port)`): 1024 to 65535; exactly one program listens on it, on a loopback or any-address socket, read with the engine's psutil; that program is not this process, an ancestor of it (the app, its debug port), the app's own (`joyfillia`, `electron`) or an engine process (`hermes`, `hermes_cli.main`, `tui_gateway` on its command line, read only to match); not 9222 or 9229 (debuggers). Anything that cannot be read refuses. Start takes the program the Owner was shown and refuses when the port's program is another now; every visitor request checks again that the same process (pid and start time) is still the only listener.
+- **What goes through** (allow-lists): methods GET HEAD POST PUT PATCH DELETE OPTIONS; a path that starts with one `/`, printable ASCII, no `#`, 8 KB at most; a request that names a host (`Host`, `X-Forwarded-Host`, `Forwarded`, an absolute path) is refused; request headers from a fixed list (no `Authorization`, `Cookie` only to the program, no `Origin`/`Upgrade`); `Host` is always `localhost:<port>`. Answer headers from a fixed list; `Set-Cookie` only host-only (no `Domain`), `Location` only a path on the same program; no `Access-Control-*`, `Strict-Transport-Security`, `Clear-Site-Data`, `Link`, `Alt-Svc`.
+- **Ending**: a local deadline from the hours chosen, checked before every forward and bounding each wait; Stop now sets a flag first (nothing more is forwarded, even if the service cannot be reached), then `DELETE` at the service; `410` from the service ends the relay.
+- **An Agent's request** (`show_live`: port, program, hours, title): the card names port, program and hours, or says it cannot be approved and `live.py` refuses; at the yes `live.py` refuses unless the program on the port is the one the card named. Its relay runs in the Agent's own program (alive while the app is open); the Share dialog stops it at the service.
+- **Order**: port rule, relay and allow-lists with the stand-in (tests first) → start/stop/end/Free → card and tool → doors → dialog's live tab.
 
 ## Report
 
