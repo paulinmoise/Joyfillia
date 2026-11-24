@@ -32,6 +32,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from itertools import pairwise
+from pathlib import Path
 from typing import Any
 
 from . import budget as budget_rules
@@ -40,7 +41,7 @@ from .actions import Ask, Call, Refuse, Verdict
 from .inbox import Inbox
 from .plan import PROVIDER as PLAN_PROVIDER
 from .plugin_door import shows_as_is, visible
-from .store import BrainStore, utc_now
+from .store import STORE_FILE, BrainStore, utc_now
 
 # ── what a job may hold ──────────────────────────────────────────────────────
 
@@ -323,6 +324,7 @@ class Loop:
 
 
 _COLUMNS = "agent, job_id, budget, result, session_id, made_at"
+_NOTE_ONCE = "INSERT OR IGNORE INTO loop_run_notes (run_key, what, noted_at) VALUES (?, ?, ?)"
 
 
 class Loops:
@@ -426,9 +428,7 @@ class Loops:
     def note_once(self, run: Run, what: str) -> bool:
         """True the first time `what` is noted for `run`, False after."""
         at = self._now()
-        return bool(self._store.write(lambda db: db.execute(
-            "INSERT OR IGNORE INTO loop_run_notes (run_key, what, noted_at) VALUES (?, ?, ?)", (run.key, what, at)
-        ).rowcount))
+        return bool(self._store.write(lambda db: db.execute(_NOTE_ONCE, (run.key, what, at)).rowcount))
 
 
 # ── the guard's rule check ───────────────────────────────────────────────────
@@ -699,15 +699,29 @@ def _silent(text: str) -> bool:
     return bool(is_autonomous_silence_response(text))
 
 
-def after_answer(books: Any, agent: str, hook: Mapping[str, Any]) -> None:
-    """After a turn's answer (`post_llm_call`): a known Loop's run whose answer says nothing new is noted once,
-    for the week's "quiet · nothing new". Keeps nothing of what the run wrote. Never raises."""
+NOTE_WAIT_S = 2.0
+"""The longest the note of a run with nothing new may wait for the store, in all: one statement on its own
+connection, whose busy wait is this. The store's own writer waits longer and tries again, so it is not used."""
+
+
+def after_answer(folder: Path, hook: Mapping[str, Any], *, wait_s: float = NOTE_WAIT_S) -> None:
+    """After a turn's answer (`post_llm_call`): a known Loop's run whose answer the engine calls silent is noted
+    once, for the week's "quiet · nothing new". Outside a known run nothing is opened. The note is one statement
+    on a connection of its own that waits `wait_s` at most; a store that is busy, missing or not yet made is
+    given up on quietly. Keeps nothing of what the run wrote. Never raises."""
     try:
-        text = hook.get("assistant_response")
         run = current_run(str(hook.get("session_id") or ""))
-        if books is None or run is None or not run.known or not isinstance(text, str) or not _silent(text):
+        text = hook.get("assistant_response")
+        if run is None or not run.known or not run.key or not isinstance(text, str) or not _silent(text):
             return
-        Loops(books.store).note_once(run, "nothing-new")
+        path = Path(folder) / STORE_FILE
+        if not path.is_file():
+            return
+        db = sqlite3.connect(path, timeout=wait_s, isolation_level=None)
+        try:
+            db.execute(_NOTE_ONCE, (run.key, "nothing-new", utc_now()))
+        finally:
+            db.close()
     except Exception:
         pass
 

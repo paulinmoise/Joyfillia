@@ -196,16 +196,19 @@ def silence(text):
 
 
 @pytest.fixture
-def answers(store, monkeypatch):
-    books = types.SimpleNamespace(store=store)
+def answers(store, root, monkeypatch):
+    """The data folder of an opened store, and the engine's reader of silence stood in for."""
     monkeypatch.setattr(loops, "_silent", silence)
-    return books
+    return root / "joybot"
+
+
+SILENT = {"session_id": "s1", "assistant_response": "[SILENT]"}
 
 
 def test_a_run_that_answers_with_nothing_new_is_noted_once(answers, monkeypatch, store):
     monkeypatch.setattr(loops, "current_run", lambda session_id: RUN)
-    loops.after_answer(answers, "mutoni", {"session_id": "s1", "assistant_response": "[SILENT]"})
-    loops.after_answer(answers, "mutoni", {"session_id": "s1", "assistant_response": "[SILENT]"})
+    loops.after_answer(answers, SILENT)
+    loops.after_answer(answers, SILENT)
     assert loops.Loops(store).run_notes(["exec-1"]) == {"exec-1": {"nothing-new"}}
 
 
@@ -216,26 +219,106 @@ def test_a_run_that_answers_with_nothing_new_is_noted_once(answers, monkeypatch,
 ], ids=["words", "none", "missing"])
 def test_a_run_that_says_something_is_not_nothing_new(answers, monkeypatch, store, hook):
     monkeypatch.setattr(loops, "current_run", lambda session_id: RUN)
-    loops.after_answer(answers, "mutoni", hook)
+    loops.after_answer(answers, hook)
     assert loops.Loops(store).run_notes(["exec-1"]) == {}
 
 
-def test_outside_a_known_run_nothing_is_noted(answers, monkeypatch, store):
+def test_outside_a_known_run_nothing_is_noted_and_nothing_is_opened(answers, monkeypatch, store):
+    import sqlite3
+
+    def opened(*args, **kwargs):
+        raise AssertionError("the store was opened")
+
     monkeypatch.setattr(loops, "current_run", lambda session_id: None)
-    loops.after_answer(answers, "mutoni", {"session_id": "s1", "assistant_response": "[SILENT]"})
+    with monkeypatch.context() as patched:
+        patched.setattr(sqlite3, "connect", opened)
+        loops.after_answer(answers, SILENT)
+    # A run of a job that is not known (a delegated child) is not a Loop's run of the week.
     monkeypatch.setattr(loops, "current_run", lambda session_id: loops.Run(key="session:s1", job_id="", job_name="", known=False))
-    loops.after_answer(answers, "mutoni", {"session_id": "s1", "assistant_response": "[SILENT]"})
+    loops.after_answer(answers, SILENT)
     assert loops.Loops(store).run_notes(["exec-1", "session:s1"]) == {}
 
 
-def test_when_the_engine_s_reader_of_silence_is_gone_nothing_is_noted(store, monkeypatch):
+def test_when_the_engine_s_reader_of_silence_is_gone_nothing_is_noted(answers, store, monkeypatch):
     def gone(text):
         raise ImportError("moved")
 
-    monkeypatch.setattr(loops, "_silent", gone)
     monkeypatch.setattr(loops, "current_run", lambda session_id: RUN)
-    loops.after_answer(types.SimpleNamespace(store=store), "mutoni", {"session_id": "s1", "assistant_response": "[SILENT]"})
+    monkeypatch.setattr(loops, "_silent", gone)
+    loops.after_answer(answers, SILENT)
     assert loops.Loops(store).run_notes(["exec-1"]) == {}
+
+
+def test_the_note_is_written_on_its_own_connection_with_a_two_second_wait_at_most(answers, monkeypatch):
+    import sqlite3
+
+    real, waits = sqlite3.connect, []
+
+    def connect(*args, **kwargs):
+        waits.append(kwargs.get("timeout"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(loops, "current_run", lambda session_id: RUN)
+    monkeypatch.setattr(sqlite3, "connect", connect)
+    loops.after_answer(answers, SILENT)
+    assert waits == [loops.NOTE_WAIT_S] and loops.NOTE_WAIT_S == 2.0
+
+
+def test_a_store_held_by_another_writer_gives_up_quietly(answers, monkeypatch, store):
+    import sqlite3
+
+    monkeypatch.setattr(loops, "current_run", lambda session_id: RUN)
+    holder = sqlite3.connect(answers / "brain.db", isolation_level=None)
+    try:
+        holder.execute("BEGIN IMMEDIATE")
+        loops.after_answer(answers, SILENT, wait_s=0.05)
+    finally:
+        holder.execute("ROLLBACK")
+        holder.close()
+    assert loops.Loops(store).run_notes(["exec-1"]) == {}
+
+
+def test_a_folder_with_no_store_gives_up_quietly(tmp_path, monkeypatch):
+    monkeypatch.setattr(loops, "_silent", silence)
+    monkeypatch.setattr(loops, "current_run", lambda session_id: RUN)
+    loops.after_answer(tmp_path / "nothing here", SILENT)
+    loops.after_answer(tmp_path, SILENT)
+    assert not (tmp_path / "nothing here").exists() and not (tmp_path / "brain.db").exists()
+
+
+def test_the_guard_hands_each_answer_of_a_loop_s_run_to_loops_and_nothing_else(monkeypatch, tmp_path):
+    guard = part("guard")
+    seen = []
+    monkeypatch.setattr(guard.loops, "current_run", lambda session_id: RUN)
+    monkeypatch.setattr(guard, "_folder", lambda: tmp_path)
+    monkeypatch.setattr(guard.loops, "after_answer", lambda folder, hook: seen.append((folder, hook["assistant_response"])))
+    assert guard.CALLBACKS["post_llm_call"] is guard.after_loop_answer
+    assert guard.after_loop_answer(session_id="s1", assistant_response="[SILENT]") is None
+    assert seen == [(tmp_path, "[SILENT]")]
+
+
+def test_outside_a_run_the_guard_opens_nothing_after_an_answer(monkeypatch):
+    guard = part("guard")
+    monkeypatch.setattr(guard.loops, "current_run", lambda session_id: None)
+    called = []
+    monkeypatch.setattr(guard, "_folder", lambda: called.append("folder asked"))
+    monkeypatch.setattr(guard.loops, "after_answer", lambda folder, hook: called.append(folder))
+    monkeypatch.setattr(guard, "_note", lambda operation, error: called.append(error))
+    assert guard.after_loop_answer(session_id="s1", assistant_response="[SILENT]") is None
+    assert called == []
+
+
+def test_a_failure_in_the_hook_never_leaves_it(monkeypatch):
+    guard = part("guard")
+
+    def broken(session_id):
+        raise RuntimeError("engine moved")
+
+    monkeypatch.setattr(guard.loops, "current_run", broken)
+    assert guard.after_loop_answer(session_id="s1", assistant_response="[SILENT]") is None
+    monkeypatch.setattr(guard.loops, "current_run", lambda session_id: RUN)
+    monkeypatch.setattr(guard, "_folder", lambda: (_ for _ in ()).throw(OSError("no home")))
+    assert guard.after_loop_answer(session_id="s1", assistant_response="[SILENT]") is None
 
 
 def test_silence_is_read_by_the_engine_s_own_function():
