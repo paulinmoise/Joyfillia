@@ -46,6 +46,8 @@ DRAFTS = ".drafts"
 """Where a draft box's files are (phase 6). Never an id: an id cannot start with a dot."""
 STAGED = ".staging"
 """Copies looked at on the install sheet and not yet installed. Never an id either."""
+FETCHING = ".fetching"
+"""Where a link's commit is fetched before it is staged (phase 7, `plugin_link.py`). Never an id either."""
 STAGED_FOR_S = 3600
 """A staged copy older than this is thrown away at the next look."""
 MOST_STAGED = 5
@@ -1077,3 +1079,51 @@ class Shelf:
         data["name"] = name if len(name) + 7 > MOST_NAME else f"{name} (copy)"
         (target / MANIFEST).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         return target
+
+    # ── stage 6, phase 7: a plugin from a link (brief 137) ───────────────────
+    # `plugin_link.py` owns the address and the fetch; the shelf gives it a place no Agent can write,
+    # takes the fetched folder from there only, stages it as any install, and clears the place.
+
+    def fetch_place(self) -> Path:
+        """A new, empty folder of the shelf's for one fetch. Places left from a fetch older than
+        STAGED_FOR_S are thrown away first."""
+        base = self._plugins / FETCHING
+        if base.is_dir() and not _is_link(base):
+            for old in base.iterdir():
+                try:
+                    if time.time() - old.lstat().st_mtime > STAGED_FOR_S:
+                        _remove_tree(old)
+                except OSError:
+                    continue
+        place = base / uuid.uuid4().hex
+        place.mkdir(parents=True)
+        if _is_link(base) or place.resolve().parent != base.resolve():
+            _remove_tree(place)
+            raise Refused("The shelf's place for fetching is a link; nothing is fetched there.")
+        return place
+
+    def drop_fetch_place(self, place: Path) -> None:
+        """Clear a place `fetch_place` made. Anything else is left alone."""
+        place = Path(place)
+        if place.parent == self._plugins / FETCHING and _TOKEN.fullmatch(place.name):
+            _remove_tree(place)
+
+    def stage_link(self, files: Path, *, link: str, commit: str) -> dict:
+        """Take a link's fetched folder (`<fetch place>/files`) and stage it as any install: what the
+        install sheet shows, with `staged`. The yes installs that copy; nothing is fetched again. The
+        fetch place is cleared, staged or refused. `link` is the source `plugin_link.link_source` wrote,
+        `commit` the fetched commit's id."""
+        files = Path(files)
+        place = files.parent
+        try:
+            if files.name != "files" or place.parent != self._plugins / FETCHING or not _TOKEN.fullmatch(place.name):
+                raise Refused("The shelf takes a fetched plugin only from its own place for fetching.")
+            if not isinstance(commit, str) or not _COMMIT.fullmatch(commit):
+                raise Refused("A plugin from a link needs the id of the commit it was fetched at.")
+            return self.stage(files, came_from="link", link=link, commit=commit)
+        finally:
+            self.drop_fetch_place(place)
+
+
+_COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+"""A commit's id, as git writes it (SHA-1 or SHA-256)."""

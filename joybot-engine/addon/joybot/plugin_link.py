@@ -477,3 +477,37 @@ def fetch(address_text: Any, folder_text: Any, *, into: Path, network: Network |
             out.write(blob.stdout)
     files.mkdir(exist_ok=True)
     return Fetched(files, commit, link_source(address, folder))
+
+
+# ── to the shelf ─────────────────────────────────────────────────────────────
+
+
+def look(shelf: _shelf.Shelf, address_text: Any, folder_text: Any = "", *, network: Network | None = None) -> dict:
+    """Install from a link, up to the sheet: fetch the commit into the shelf's place for fetching and
+    stage it. Returns what the install sheet shows, with `staged` and `commit`; the Owner's yes
+    installs that copy (`Shelf.install_staged`), never fetched again."""
+    address, folder = checked_address(address_text), checked_folder(folder_text)
+    place = shelf.fetch_place()
+    try:
+        fetched = fetch(address.url, folder, into=place, network=network)
+        return shelf.stage_link(fetched.files, link=fetched.source, commit=fetched.commit)
+    finally:
+        shelf.drop_fetch_place(place)
+
+
+def look_for_update(shelf: _shelf.Shelf, plugin_id: Any, *, network: Network | None = None) -> dict:
+    """"Look for an update" of a plugin installed from a link: fetch the newest commit of the same
+    address and folder. `{"up_to_date": True, "commit": …}` when it is the commit installed; otherwise
+    what the install sheet shows, staged as `look` does (new reach and changed actions marked)."""
+    installed = shelf.get(plugin_id)
+    if installed.came_from != "link":
+        raise Refused(f"{installed.manifest.name} was not installed from a link, so there is nothing to look at for an update.")
+    address, folder = read_source(installed.source)
+    place = shelf.fetch_place()
+    try:
+        fetched = fetch(address.url, folder, into=place, network=network)
+        if fetched.commit == installed.commit:
+            return {"up_to_date": True, "commit": fetched.commit}
+        return shelf.stage_link(fetched.files, link=fetched.source, commit=fetched.commit)
+    finally:
+        shelf.drop_fetch_place(place)

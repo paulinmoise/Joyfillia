@@ -240,7 +240,7 @@ def git(folder: Path, *args: str) -> str:
 
 
 def plugin_json(version: str = "1.0.0", hosts: tuple[str, ...] = ()) -> str:
-    data = {"id": "timer", "name": "Timer", "description": "Counts down.", "version": version, "actions": []}
+    data = {"id": "egg-timer", "name": "Egg timer", "description": "Counts down.", "version": version, "actions": []}
     data["kind"] = "service" if hosts else "simple"
     if hosts:
         data["reach"] = {"network": list(hosts)}
@@ -459,4 +459,122 @@ def test_a_git_older_than_the_pin_needs_is_refused(tmp_path, monkeypatch, networ
     monkeypatch.setattr(link, "_git_version", lambda: (2, 36, 0))
     with pytest.raises(Refused):
         link.fetch(TIMER, "", into=tmp_path / "work", network=network)
+    assert network.asked == []
+
+
+# ── to the shelf: look, install the copy looked at, look for an update ──────
+
+shelf_part = part("plugin_shelf")
+BrainStore = part("store").BrainStore
+
+
+@pytest.fixture
+def home(root):
+    return root / "joybot"
+
+
+@pytest.fixture
+def shelf(home):
+    store = BrainStore(home)
+    yield shelf_part.Shelf(store, home)
+    store.close()
+
+
+def test_a_look_stages_the_fetched_commit_for_the_sheet_and_leaves_no_fetch_behind(shelf, home, remote, network):
+    facts = link.look(shelf, TIMER, "", network=network)
+    assert facts["commit"] == git(remote, "rev-parse", "HEAD")
+    assert (facts["came_from"], facts["maker"], facts["plugin"]["id"]) == ("link", "git.example.org/ana/timer", "egg-timer")
+    assert (home / "plugins" / ".staging" / facts["staged"] / "files" / "index.html").is_file()
+    assert list((home / "plugins" / ".fetching").iterdir()) == []
+
+
+def test_the_yes_installs_the_copy_looked_at_without_fetching_again(shelf, home, remote, network):
+    facts = link.look(shelf, TIMER, "", network=network)
+    commit(remote, {"app.js": "changed after the look;", "plugin.json": plugin_json("1.0.1")})
+    installed = shelf.install_staged(facts["staged"], seen=facts["fingerprint"])
+    assert network.asked == [TIMER]
+    assert installed.commit == facts["commit"] and installed.came_from == "link" and installed.source == TIMER
+    assert (shelf.files_of("egg-timer") / "app.js").read_text(encoding="utf-8") == "1;"
+    assert installed.as_dict({})["commit"] == facts["commit"]
+
+
+def test_a_refused_look_leaves_no_fetch_behind(shelf, home, tmp_path):
+    remote = repository(tmp_path / "bad", {"plugin.json": "{not json", "index.html": "x"})
+    with pytest.raises(Refused):
+        link.look(shelf, TIMER, "", network=StandIn({TIMER: remote}))
+    assert list((home / "plugins" / ".fetching").iterdir()) == []
+    assert not (home / "plugins" / ".staging").exists() or list((home / "plugins" / ".staging").iterdir()) == []
+
+
+def test_a_refused_address_makes_no_fetch_place(shelf, home):
+    network = StandIn({})
+    with pytest.raises(Refused):
+        link.look(shelf, "ssh://git@git.example.org/ana/timer.git", "", network=network)
+    assert network.asked == [] and not (home / "plugins" / ".fetching").exists()
+
+
+def test_the_shelf_takes_a_fetched_folder_only_from_its_own_fetch_place(shelf, tmp_path):
+    elsewhere = tmp_path / "elsewhere" / "files"
+    elsewhere.mkdir(parents=True)
+    (elsewhere / "plugin.json").write_text(plugin_json(), encoding="utf-8")
+    (elsewhere / "index.html").write_text("x", encoding="utf-8")
+    with pytest.raises(Refused):
+        shelf.stage_link(elsewhere, link=TIMER, commit="a" * 40)
+
+
+@pytest.mark.parametrize("bad", ["", "main", "a" * 39, "A" * 40, "a" * 40 + "\n"], ids=["empty", "name", "short", "caps", "newline"])
+def test_the_shelf_takes_a_fetched_folder_only_with_a_commit_id(shelf, bad):
+    place = shelf.fetch_place()
+    (place / "files").mkdir()
+    with pytest.raises(Refused):
+        shelf.stage_link(place / "files", link=TIMER, commit=bad)
+    assert not place.exists()
+
+
+def test_an_old_fetch_place_is_swept(shelf, home):
+    old = shelf.fetch_place()
+    os.utime(old, (1, 1))
+    shelf.fetch_place()
+    assert not old.exists()
+
+
+def test_look_for_an_update_says_so_when_the_commit_is_the_same(shelf, network):
+    facts = link.look(shelf, TIMER, "", network=network)
+    shelf.install_staged(facts["staged"])
+    assert link.look_for_update(shelf, "egg-timer", network=network) == {"up_to_date": True, "commit": facts["commit"]}
+
+
+def test_an_update_with_a_new_host_reports_it(shelf, remote, network):
+    shelf.install_staged(link.look(shelf, TIMER, "", network=network)["staged"])
+    newer = commit(remote, {"plugin.json": plugin_json("1.1.0", hosts=("api.example.com",))})
+    facts = link.look_for_update(shelf, "egg-timer", network=network)
+    assert facts["commit"] == newer and facts["update_of"] == "1.0.0"
+    assert facts["new"]["network"] == ["api.example.com"]
+    installed = shelf.install_staged(facts["staged"], seen=facts["fingerprint"])
+    assert installed.commit == newer and installed.new["network"] == ["api.example.com"]
+
+
+def test_an_update_fetches_the_same_folder_of_the_same_address(shelf, tmp_path):
+    remote = repository(tmp_path / "set", {"plugins/timer/plugin.json": plugin_json(), "plugins/timer/index.html": "<p>T</p>"})
+    network = StandIn({TIMER: remote})
+    shelf.install_staged(link.look(shelf, TIMER, "plugins/timer", network=network)["staged"])
+    commit(remote, {"plugins/timer/plugin.json": plugin_json("1.0.1")})
+    facts = link.look_for_update(shelf, "egg-timer", network=network)
+    assert facts["update_of"] == "1.0.0" and facts["plugin"]["version"] == "1.0.1"
+    assert network.asked == [TIMER, TIMER]
+
+
+def test_only_a_plugin_from_a_link_looks_for_an_update(shelf, tmp_path):
+    workspace = tmp_path / "bakery"
+    store = BrainStore(shelf._home)
+    store.create_workspace("Bakery", folder=str(workspace))
+    store.close()
+    made = workspace / "plugins" / "timer"
+    made.mkdir(parents=True)
+    (made / "plugin.json").write_text(plugin_json(), encoding="utf-8")
+    (made / "index.html").write_text("x", encoding="utf-8")
+    shelf.install(made, came_from="workspace")
+    network = StandIn({})
+    with pytest.raises(Refused):
+        link.look_for_update(shelf, "egg-timer", network=network)
     assert network.asked == []
