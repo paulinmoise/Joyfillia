@@ -917,6 +917,98 @@ def test_108c_bringing_back_through_a_junction_that_leads_outside_is_refused(kep
     assert not (outside / "notes.txt").exists()
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="git walks into a junction, a Windows link; a symbolic link it keeps as one")
+@pytest.mark.parametrize("older", [False, True], ids=["this Python", "without os.path.isjunction, as on 3.11"])
+def test_173_the_hidden_save_does_not_follow_a_junction_out_of_the_folder(kept, place, tmp_path, monkeypatch, older):
+    import _winapi
+
+    if older:  # send back 2: the same answer on every Python the project allows
+        monkeypatch.delattr(os.path, "isjunction", raising=False)
+
+    outside = tmp_path / "Owner files"
+    outside.mkdir()
+    (outside / "theirs.txt").write_text("the Owner's words", encoding="utf-8")
+    (kept / "site" / "deep").mkdir()
+    links = [kept / "elsewhere", kept / "site" / "deep" / "j"]
+    for link in links:
+        _winapi.CreateJunction(str(outside), str(link))
+    _winapi.CreateJunction(str(kept / "site"), str(kept / "inlink"))  # leads inside: kept as before
+    (kept / "draft.txt").write_text("words", encoding="utf-8")
+    try:
+        done = history.keep_unsaved(str(kept), place)
+        held = hidden_names(kept)
+        assert "draft.txt" in held and not any(name.startswith(("elsewhere/", "site/deep/j/")) for name in held)
+        # Named as left out, in the same list as files git could not read; the save is whole all the same.
+        assert done.whole and {"elsewhere/", "site/deep/j/"} <= set(done.unread_names)
+        assert "inlink/" not in done.unread_names
+        with pytest.raises((LookupError, ValueError)):
+            history.bring_back_unsaved(str(kept), "elsewhere/theirs.txt")
+        assert (outside / "theirs.txt").read_text(encoding="utf-8") == "the Owner's words"
+    finally:
+        for link in [*links, kept / "inlink"]:
+            os.rmdir(link)
+
+
+def test_173_sb1_nothing_beyond_a_symbolic_link_out_of_the_folder_is_given_to_git(kept, place, tmp_path):
+    """The link form, which runs on every system (review 180, finding 8): a folder put back as a link to the
+    Owner's files keeps what was saved, and the link is named as left out."""
+    (kept / "sub").mkdir()
+    (kept / "sub" / "notes.txt").write_text("kept in sub", encoding="utf-8")
+    history.keep_unsaved(str(kept), place)
+    (kept / "sub" / "notes.txt").unlink()
+    (kept / "sub").rmdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "notes.txt").write_text("the Owner's other words", encoding="utf-8")
+    try:
+        os.symlink(outside, kept / "sub", target_is_directory=True)
+    except OSError:
+        pytest.skip("this account may not make a symbolic link; the junction tests cover Windows")
+    try:
+        done = history.keep_unsaved(str(kept), place)
+        assert hidden(kept, "sub/notes.txt") == "kept in sub"
+        assert "sub/" in done.unread_names and "sub/notes.txt" not in done.unread_names
+        assert (outside / "notes.txt").read_text(encoding="utf-8") == "the Owner's other words"
+    finally:
+        os.unlink(kept / "sub")
+
+
+def test_173_a_folder_whose_kind_cannot_be_told_is_left_out_of_the_hidden_save(kept, monkeypatch):
+    def fails(path):
+        raise PermissionError(13, "denied")
+
+    root = os.path.normcase(os.path.realpath(kept))
+    assert history._through_link_out(str(kept), "site/index.html", root, {}) is None
+    monkeypatch.setattr(history.os.path, "islink", fails)
+    assert history._through_link_out(str(kept), "site/index.html", root, {}) == "site/"
+    assert history._through_link_out(str(kept), "notes.md", root, {}) is None  # no folder above it to tell
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="git walks into a junction, a Windows link")
+def test_173_a_junction_put_in_place_of_a_saved_folder_keeps_what_was_saved_and_stores_nothing_beyond(kept, place, tmp_path):
+    import _winapi
+
+    (kept / "sub").mkdir()
+    (kept / "sub" / "notes.txt").write_text("kept in sub", encoding="utf-8")
+    history.keep_unsaved(str(kept), place)
+    (kept / "sub" / "notes.txt").unlink()
+    (kept / "sub").rmdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "notes.txt").write_text("the Owner's other words", encoding="utf-8")
+    (outside / "more.txt").write_text("more of the Owner's", encoding="utf-8")
+    _winapi.CreateJunction(str(outside), str(kept / "sub"))
+    try:
+        done = history.keep_unsaved(str(kept), place)
+        assert hidden(kept, "sub/notes.txt") == "kept in sub" and "sub/more.txt" not in hidden_names(kept)
+        assert "sub/" in done.unread_names
+        with pytest.raises(ValueError):
+            history.bring_back_unsaved(str(kept), "sub/notes.txt")  # never written through the junction
+        assert (outside / "notes.txt").read_text(encoding="utf-8") == "the Owner's other words"
+    finally:
+        os.rmdir(kept / "sub")
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="the hook is a shell script")
 @pytest.mark.parametrize("setting", ["hooks", "fsmonitor", "credential", "ssh"])
 def test_108c_settings_a_hidden_save_switches_off_for_itself_keep_the_wall_and_run_nothing(kept, place, tmp_path, setting):
