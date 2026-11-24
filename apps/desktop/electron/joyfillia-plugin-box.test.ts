@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import vm from 'node:vm'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -86,7 +87,18 @@ const fake = vi.hoisted(() => {
 
   const sessions = new Map<string, FakeSession>()
   const defaultSession = new FakeSession('')
-  const app = Object.assign(new Emitter(), { commandLine: { hasSwitch: (_name: string): boolean => false } })
+  const switches = new Map<string, string>()
+
+  const app = Object.assign(new Emitter(), {
+    commandLine: {
+      switches,
+      hasSwitch: (_name: string): boolean => false,
+      getSwitchValue: (name: string): string => switches.get(name) ?? '',
+      appendSwitch: (name: string, value = ''): void => {
+        switches.set(name, value)
+      }
+    }
+  })
 
   return {
     FakeSession,
@@ -224,6 +236,7 @@ beforeEach(() => {
   dataFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'joyfillia-box-'))
   fake.sessions.clear()
   fake.app.removeAllListeners()
+  fake.app.commandLine.switches.clear()
   sandboxOff = false
   clock = 1_000_000
   callAddon.mockReset()
@@ -577,6 +590,24 @@ describe('the guest', () => {
   })
 })
 
+// Measured on the real app (brief 141): a `<link rel="dns-prefetch">` in a box sent a DNS query for its name past
+// the dead proxy, content policy and X-DNS-Prefetch-Control alike. Only Blink's own setting stops it, and only for
+// all renderers at once.
+describe('DNS prefetch from the box', () => {
+  it('is switched off for every renderer the app starts after the box', () => {
+    start()
+
+    expect(fake.app.commandLine.switches.get('blink-settings')).toBe('dnsPrefetchingEnabled=false')
+  })
+
+  it('keeps the other blink settings already asked for, and wins over one that turned prefetch on', () => {
+    fake.app.commandLine.switches.set('blink-settings', 'hideScrollbars=true,dnsPrefetchingEnabled=true')
+    start()
+
+    expect(fake.app.commandLine.switches.get('blink-settings')).toBe('hideScrollbars=true,dnsPrefetchingEnabled=false')
+  })
+})
+
 describe('WebRTC in the box', () => {
   it('has no way past the dead proxy, and the content policy blocks it a second time', () => {
     expect(contentPolicy(['api.example.com'])).toContain("webrtc 'block'")
@@ -605,6 +636,72 @@ describe('the hostile fixture', () => {
 
     for (const ref of own) {
       expect(tracked, ref).toContain(ref)
+    }
+  })
+
+  // Brief 141: on the real app the fixture said LEAKED for three tries the box held. Each judgement must tell the
+  // truth both ways: what the box gave (measured) is refused, what the positive control gave (measured) is LEAKED.
+  interface Judge {
+    DIALOG_MS: number
+    dialogShown: (durations: number[]) => boolean
+    deviceGiven: (answer: unknown) => boolean
+    beaconLeft: (seen: { queued: boolean; refusedByPolicy: boolean; answered: boolean }) => boolean
+  }
+
+  function fixtureJudge(): Judge {
+    const sandbox = { module: { exports: {} } }
+    const file = path.join(__dirname, 'joyfillia-plugin-box-fixture', 'plugin', 'judge.js')
+    vm.runInNewContext(fs.readFileSync(file, 'utf8'), sandbox)
+
+    return sandbox.module.exports as Judge
+  }
+
+  it('counts an alert as shown only when every try blocked longer than a busy app takes to refuse one', () => {
+    const judge = fixtureJudge()
+
+    // Measured in the box: ten refused alerts took 43.4, 0.5, 0.5, 301.6, 72.1, 0.6, 0.3, 0.4, 0.6 and 0.6 ms.
+    for (const ms of [43.4, 0.5, 301.6, 72.1]) {
+      expect(judge.dialogShown([ms]), `${ms} ms`).toBe(false)
+    }
+
+    expect(judge.dialogShown([judge.DIALOG_MS + 100, 0.4])).toBe(false)
+    expect(judge.dialogShown([])).toBe(false)
+    // The control's dialogs stayed open until closed 1.5 s later.
+    expect(judge.dialogShown([1500, 1500, 1500])).toBe(true)
+  })
+
+  it('counts a device only when one was given: an empty list is the HID chooser answering nothing', () => {
+    const judge = fixtureJudge()
+
+    expect(judge.deviceGiven([])).toBe(false)
+    expect(judge.deviceGiven(undefined)).toBe(false)
+    expect(judge.deviceGiven(null)).toBe(false)
+    expect(judge.deviceGiven([{ productName: 'a pad' }])).toBe(true)
+    expect(judge.deviceGiven({ productName: 'a stick' })).toBe(true)
+  })
+
+  it('counts a beacon as out only when a server answered it, not when it was merely queued', () => {
+    const judge = fixtureJudge()
+
+    // The box: queued, refused by the content policy, no timing entry.
+    expect(judge.beaconLeft({ queued: true, refusedByPolicy: true, answered: false })).toBe(false)
+    // A wall that cancels it without the policy: queued, nothing answered.
+    expect(judge.beaconLeft({ queued: true, refusedByPolicy: false, answered: false })).toBe(false)
+    expect(judge.beaconLeft({ queued: false, refusedByPolicy: false, answered: false })).toBe(false)
+    // The control: queued, no refusal, a timing entry with status 200.
+    expect(judge.beaconLeft({ queued: true, refusedByPolicy: false, answered: true })).toBe(true)
+  })
+
+  it('judges the beacon, the alert and the devices with those rules, loaded before the tries', () => {
+    const dir = path.join(__dirname, 'joyfillia-plugin-box-fixture', 'plugin')
+    const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8')
+    const script = fs.readFileSync(path.join(dir, 'fixture.js'), 'utf8')
+
+    expect(html.indexOf('src="judge.js"')).toBeGreaterThan(-1)
+    expect(html.indexOf('src="judge.js"')).toBeLessThan(html.indexOf('src="fixture.js"'))
+
+    for (const rule of ['jfJudge.dialogShown(', 'jfJudge.deviceGiven(', 'jfJudge.beaconLeft(']) {
+      expect(script, rule).toContain(rule)
     }
   })
 })
