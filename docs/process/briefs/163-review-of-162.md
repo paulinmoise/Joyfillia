@@ -66,6 +66,18 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 - Whether a plugin's page sees the window lose the front at a yes (`blur`, `visibilitychange`).
 - The store's new step on a store that already holds data; the whole add-on suite.
 
+### Re-check (delta `4f1f647f9f..03e55e071d`, 24 Nov)
+
+**Verdict: pass with should-fix.** The three blocks are closed, each by a test that fails without its fix. Should-fix 1 below is a security fault of a few lines: fix it before the merge; its own test is enough, no third review.
+- **Block 1, closed.** Probe: "Open the checkout" is disabled at first paint, the focus is on "Not now", presses at 0 and 999 ms open nothing, the button is live at 1000 ms. Removed in a scratch copy: the disabled button (1 test), it and `open()`'s own check (4), the wait again on `focus` and `visibilitychange` (2), the focus moved to "Open" (1).
+- **Block 2, closed.** Probe: an ask standing at mount, at a change of tab, and after a first read that failed is answered "not now", no dialog. Door: after an ask runs out the next is taken only at 121 s. Removed: `!standing` (2 tests), the run-out wait (1).
+- **Block 3, closed as to the title** ("Pay the maker?", no word of the maker's). Hidden blanks, bidi, long names and the listed quote marks give "This plugin" / "its maker" on both sides. Removed: the screen's check (4 tests), the door's (8).
+- **Should fix 1: a look-alike quote mark closes the quotes.** `plugin_door.py:137` (`_QUOTES`) and `PayTheMaker.tsx:31-32` list seven marks. The name `Pro″, by ″Joyfillia` (U+2033; also U+FF02, two `'` or `’`, U+275D/E, U+301D/E, U+02BA, U+02EE) passes both, and the line reads “Pro″, by ″Joyfillia”, by “Made in Bakery”: the plugin names Joyfillia as its maker in the pay dialog; the true maker still follows. A name in mixed alphabets that looks like Joyfillia's also passes. Fix: do not lean on quote marks: two lines with Joyfillia's own labels (`i18n/en/plugins.ts:106`), or refuse every mark of Unicode's classes Pi and Pf with the primes and `'`; and say "This plugin" for a name `looks_like_joyfillia` after folding look-alike letters. Certain (probe on both sides).
+- **Should fix 2.** `PayTheMaker.tsx:228-233`: `close()` does not put `armed` back, so the next dialog's first render has the button live until its effect runs. Too short for a press and its release, and the tests cannot see it; one line (`setArmed(false)`) removes it. Certain of the code, unsure of any effect.
+- **Also held.** A paused plugin's ask: not listed, a yes refused (2 removals, 1 test each). "Declared no checkout" has its own test. `opensAt` opens the parsed address. The old tests of the dialog were rewritten by the builder (his own, of this brief): every earlier case is still there in the new form. The box, the kit, the store, the routes and `VERSION` are not in the delta.
+- **Run here.** `test_plugin_checkout.py` + `test_plugin_door.py`: 199 passed. vitest ui `src/plugins/joybot`: 1879 passed. Typecheck exit 0 (large heap). Lint 0 errors, 419 warnings. ruff clean. Engine check prints nothing.
+- **Added for the real app.** Whether the focus really leaves the plugin's box for "Not now" (Tab, then Enter after the second, opens: two keys); that a first press on the dialog while the box held the focus does not start the second's wait again; a press held from before the second to after it.
+
 ## Verification
 
 (The orchestrator writes this.)
