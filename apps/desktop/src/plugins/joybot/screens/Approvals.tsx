@@ -15,6 +15,8 @@ import { Glass } from '../ui/components/Glass'
 import { IconCheck, IconClose } from '../ui/components/icons'
 import { Mascot } from '../ui/mascots/Mascot'
 
+import { SyncOffers } from './SyncOffers'
+
 const text = t.approvals
 
 /** Who the request is from, as the Owner knows them. An Agent that has left is shown by its id. */
@@ -83,6 +85,8 @@ export function Approvals() {
               ))}
             </ul>
           )}
+
+          <SyncOffers />
 
           <SectionLabel className="px-1 pt-3 text-ink-soft">{text.earlier.title}</SectionLabel>
           <Glass className="shrink-0 px-4 py-1.5">

@@ -8,6 +8,8 @@
 // half read (`toPlugin` throws; `list` counts what it left out).
 import { call } from '../brain/api'
 
+import { type Look, parseLook, wholeSender } from './sheetApi'
+
 export const CHOICES = ['allowed', 'asks_first', 'not_allowed'] as const
 export type Choice = (typeof CHOICES)[number]
 
@@ -66,7 +68,7 @@ export interface Plugin extends Manifest {
   actions: PluginAction[]
   /** "Joyfillia", "Made in <Workspace>", the host and owner of its link, or the maker the store names: kept by the shelf, never the plugin's claim. */
   maker: string
-  cameFrom: 'first_set' | 'link' | 'store' | 'workspace'
+  cameFrom: 'first_set' | 'link' | 'shared' | 'store' | 'sync' | 'workspace'
   /** The https address it came from; empty unless it came from a link. */
   link: string
   commit: string
@@ -140,13 +142,18 @@ export function toManifest(wire: unknown): Manifest {
   }
 }
 
-const CAME_FROM = ['first_set', 'link', 'store', 'workspace'] as const
+const CAME_FROM = ['first_set', 'link', 'store', 'workspace', 'sync', 'shared'] as const
 
 /** Reads one installed plugin of the add-on. Throws for anything that is not of its shape. */
 export function toPlugin(wire: unknown): Plugin {
   const manifest = toManifest(wire)
   const row = wire as Record<string, unknown>
   const cameFrom = (CAME_FROM as readonly unknown[]).includes(row.came_from) ? (row.came_from as Plugin['cameFrom']) : fail('came_from')
+
+  // A sharer's email is shown whole on the Plugins page and the tab, or the plugin is not read: never cut.
+  if (cameFrom === 'shared' && wholeSender(row.maker) === null) {
+    fail('maker')
+  }
 
   return {
     ...manifest,
@@ -212,6 +219,10 @@ function toLooked(wire: unknown): Looked {
   }
 
   const cameFrom = (CAME_FROM as readonly unknown[]).includes(wire.came_from) ? (wire.came_from as Plugin['cameFrom']) : fail('came_from')
+
+  if (cameFrom === 'shared' && wholeSender(wire.maker) === null) {
+    fail('maker')
+  }
 
   return {
     plugin: toManifest(wire.plugin),
@@ -327,6 +338,25 @@ export const pluginsApi = {
     const wire = await call<{ plugin?: unknown; new?: unknown; removed?: unknown }>('/plugins/install', { method: 'POST', body: { staged, seen } })
 
     return { plugin: toPlugin(wire.plugin), new: toReachChange(wire.new), removed: toReachChange(wire.removed) }
+  },
+
+  // Stage 6, phase 7 (brief 137): a plugin from a link. The add-on checks the address before anything reaches
+  // out, fetches one commit into the shelf's own place and stages it; the yes is `install`, which fetches nothing.
+
+  /** Install from a link, up to the sheet: one commit of `address` (and of `folder` inside it), staged. Null: the answer cannot be read whole. */
+  async lookAtLink(address: string, folder: string): Promise<Look | null> {
+    return parseLook(await call<unknown>('/plugins/link/look', { method: 'POST', body: { address, folder } }))
+  },
+
+  /** Look for an update of a plugin installed from a link: up to date (with the commit), or the sheet of the newest commit, staged. */
+  async lookForUpdate(pluginId: string): Promise<{ upToDate: true; commit: string } | { upToDate: false; look: Look | null }> {
+    const wire = await call<unknown>(`${here(pluginId)}/update/look`, { method: 'POST' })
+
+    if (isRecord(wire) && wire.up_to_date === true) {
+      return { upToDate: true, commit: typeof wire.commit === 'string' ? cut(wire.commit, 64) : '' }
+    }
+
+    return { upToDate: false, look: parseLook(wire) }
   }
 }
 

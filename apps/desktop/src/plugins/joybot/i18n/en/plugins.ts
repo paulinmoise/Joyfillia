@@ -13,6 +13,9 @@ export const plugins = {
     failed: 'That did not work. Try again.',
     by: (maker: string, version: string) => `${maker} · version ${version}`,
     fromStore: (maker: string, version: string) => `From the store, by ${maker} · version ${version}`,
+    fromOtherComputer: (version: string) => `From your other computer · version ${version}`,
+    sharedBy: 'Shared with you by',
+    version: (version: string) => `version ${version}`,
     reachNothing: 'Reaches nothing outside its box',
     talksTo: (hosts: string) => `Talks to ${hosts}`,
     andMore: (n: number) => `and ${n} more`,
@@ -41,6 +44,8 @@ export const plugins = {
     title: 'Plugins',
     by: (maker: string) => `Plugin by ${maker}`,
     fromStore: (maker: string) => `Plugin from the store, by ${maker}`,
+    fromOtherComputer: 'Plugin from your other computer',
+    sharedBy: (email: string) => `Plugin shared with you by “${email}”`,
     tabs: 'Open plugins',
     stop: (name: string) => `Stop ${name}`,
     box: (name: string) => `${name}, a plugin`,
@@ -57,6 +62,20 @@ export const plugins = {
     stop: (name: string) => `Stop ${name}`,
     all: 'All plugins…',
     close: 'Close the menu'
+  },
+  // Stage 6, phase 7 (brief 137): install from a link, and look for an update of one installed from a link.
+  link: {
+    open: 'Install from a link',
+    address: 'The https address of its git repository',
+    addressHint: 'https://git.example.org/ana/timer.git',
+    folder: 'Folder inside it, if any',
+    folderHint: 'plugins/timer',
+    look: 'Look at it',
+    looking: 'Fetching…',
+    cancel: 'Cancel',
+    update: 'Look for an update',
+    upToDate: (name: string, commit: string) => `${name} is up to date (commit ${commit}).`,
+    installed: (name: string) => `Installed ${name}.`
   }
 } as const
 

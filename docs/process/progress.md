@@ -4,15 +4,15 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
-The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026. [The board](board.md) has every job; this is the short form, as of the afternoon of 24 November.
+The orchestrator is thr_ibmsgk9igz (in the main folder), since 23 November 2026. [The board](board.md) has every job; this is the short form, as of 16:30 on 24 November.
 
-- **On `main` today (`4d7d908b86b` and docs after it, `VERSION` 89):** six waves of 24 November. The last two: the Brain screen (120), the Plugins page (121), a plugin in a tab (125), published links (111), credits on the app's side (123), Agents and the guard for plugins (126), the data folder shut to reads from Low (031); then the store (131), the first Library's test (130), the script that measures 100 Agents (132).
-- **Joined in `jf-verify` on `verify/wave-9`, the full check running since 12:49 (VERSION 90):** the plugin box's measuring (141), the faults of real-app round 2 (140), live links (135), an Agent builds a plugin (136). Two test faults that only Windows shows were fixed in the join (known issues).
-- **Not joined:** 137 a plugin from a link (send back 2 after review 139's re-check); 129, which carries 108 (the guard's command reader and the hidden save, made to hold on Windows): reported, review 144 running, then the whole suite on Windows by the orchestrator.
-- **Open and known:** a plugin in its box can make a DNS lookup through WebRTC (brief 143 found no wall; the ledger has the ruling; known issues has the entry). No plugin from another person is offered before it is closed.
-- **How a wave is checked:** `%TEMP%\jf-msgs\run-all.ps1` in `jf-verify` (types, lint, our screens, platform tests, the whole add-on suite, about an hour), then the diff read for the engine, packages, deleted tests, skips and keys, then `git merge --no-ff` in the main folder. A commit there needs the tools active (`activate.ps1`), or the hook cannot find its linter.
-- **The real app:** runs from the main folder with the add-on of `main` at 88, debug port 9222. Round 2 (brief 134) is done; round 3 is owed after wave 9.
-
+- **On `main` today (`717850d8288` and docs after it, `VERSION` 91):** eight waves of 24 November. Since the morning: the store (131), live links (135), an Agent builds a plugin (136), a plugin from a link (137), the faults of real-app round 2 (140), the plugin box measured (141), the preview board (148), a refusal never carries a plugin's words (151), comments on a page (152).
+- **Joined in `jf-verify` on `verify/wave-11`, the full check running since 16:15 (VERSION 92):** the Vault (153), sync (150), light mode on screen (149).
+- **Reviewed, waiting:** the rules for apps (146) and for Loops (147) stand on 129's branch; 129 (the hidden save on Windows, with 108) is fixing review 144's five points. Keys moved into the Vault (158) is fixing review 165's two blocks; the Vault's screen (159) waits for it. Paid plugins (162) has two last small fixes.
+- **Running:** the faults of real-app round 3 (166, the one real-app user); sales and earnings (167); ready for a second system (168); the first set A and B (169, 170); C (171) waits for a free place.
+- **Open and known:** WebRTC's name lookup from the plugin box; Joyfillia's own folders writable from an Agent's standing conversation; the guard's hook can outrun the engine's limit in a Task. All in known issues, each waiting for 129 to land or for the Owner.
+- **How a wave is checked:** `%TEMP%\jf-msgs\run-all.ps1` in `jf-verify` (types, lint, our screens, platform tests, the whole add-on suite: about an hour, 80 minutes when local workers run), then the platform tests alone if their count differs from 41 in 25, the diff read for the engine, packages, deleted tests, skips and keys, then `git merge --no-ff` in the main folder. A commit there needs the tools active (`activate.ps1`).
+- **The real app:** runs from the main folder with the add-on of `main` at 90, debug port 9222. Round 3 (brief 161) is done: 5 met, 2 not met, 2 not run.
 ## Next
 
 - Read wave 9's check; merge; install the add-on from `main` (Approvals 0 first); real-app round 3: 140's five fixes, 135 through the stand-in's relay, the store (131) beside JF-29, 136's draft storage, the Boss strip and clash card, "Stop stays stopped", the Windows-only tests the reviews 133, 138, 139 and 142 list, and `measure_hundred.py` on its own data folder.

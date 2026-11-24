@@ -393,6 +393,35 @@ def health_report(logs: bool = Query(False, description="The Owner pressed to ad
     return _part("health").make_report(_root(), with_logs=logs).as_dict()
 
 
+# ── Stage 7, phase 6b: light mode on screen (brief 149) ──────────────────────
+# `attach.py` owns light mode (6a): whether it is on, the limit of Tasks, the count of Agents at work.
+# These doors only read it and pass the Owner's switch on. A body that is not exactly `{"on": yes, no
+# or null}` is refused before anything is written.
+
+_MOST_AT_WORK = 1000
+"""Names of Agents at work a screen may hand in: far more than a Company has."""
+
+
+@router.get("/light")
+def light_mode(
+    working: list[str] = Query([], max_length=_MOST_AT_WORK, description="The ids of the Agents the screen sees at work."),
+) -> dict:
+    """Light mode as the screens need it, with the count at work and how many wait when `working` is given."""
+    if any(not isinstance(name, str) or len(name) > 200 for name in working):
+        raise HTTPException(status_code=422, detail="An Agent's id is too long.")
+    return _part("attach").read_light_mode(_root(), working=working)
+
+
+@router.put("/light")
+def switch_light_mode(body: Any = Body(...)) -> dict:
+    """Switch light mode on or off, or give it back to the computer's memory (`null`)."""
+    if not isinstance(body, dict) or set(body) != {"on"} or not (body["on"] is None or isinstance(body["on"], bool)):
+        raise HTTPException(status_code=422, detail='Light mode is switched with {"on": true, false or null}.')
+    attach = _part("attach")
+    attach.write_light_mode(_root(), body["on"])
+    return attach.read_light_mode(_root())
+
+
 # ── Free's limits (stage 7, phase 3a) ─────────────────────────────────────────
 # `licence.py` owns every number and every sentence. A door that makes more asks it first and refuses
 # with 402 and the sentence as `detail`, which is how a screen tells "get Pro" from a mistake (422).
@@ -2158,6 +2187,11 @@ router.include_router(_part("dashboard.inbox_api").make_router(
 ))
 
 
+# ── Stage 5, phase 2, the Vault (dashboard/vault_api.py) ─────────────────────
+
+router.include_router(_part("dashboard.vault_api").make_router(store=_store, refusals=_refusals, from_the_app=_from_the_app))
+
+
 # ── Stage 4, phase 9: saved prompts ──────────────────────────────────────────
 # The Owner's alone: a Workspace's prompts, a name and the words. No tool of an Agent reaches them.
 
@@ -2604,6 +2638,79 @@ def store_add(payload: dict = Body(...)) -> dict:
         return {"added": added.as_dict(), "trust": trust}
 
 
+# ── stage 7, phase 14b: sync, and sharing a plugin (brief 150) ──────────────
+# `sync.py` owns the rule: only the Owner's own plugins leave, as `secretscan.py` packed and checked them,
+# and on the other computer each waits as a card until his yes. `online.py` makes the calls with the
+# account token from the Vault. A refusal is a 422 with the add-on's own sentence, and findings of the key
+# check as file, line and sentence, never the value. `/online/sync` itself asks nothing of the service.
+
+
+@contextmanager
+def _sync_refusals() -> Iterator[None]:
+    try:
+        yield
+    except (_part("online").Problem, _part("plugin_shelf").Refused) as refused:
+        raise HTTPException(status_code=422, detail=str(refused)) from None
+    except _part("sync").Refused as refused:
+        if refused.findings:
+            raise HTTPException(status_code=422, detail={"message": str(refused),
+                                                         "findings": list(refused.findings)}) from None
+        raise HTTPException(status_code=422, detail=str(refused)) from None
+
+
+@router.get("/online/sync")
+def sync_state() -> dict:
+    """The switch, and the plugins from the other computer or shared with the Owner that wait for his yes."""
+    with _store() as store:
+        return _part("sync").state(store, _folder())
+
+
+@router.post("/online/sync/switch")
+def sync_switch(payload: Any = Body(None)) -> dict:
+    """The switch on Your account: `{"on": true}` or `{"on": false}`."""
+    fields = _only(payload, ("on",))
+    with _store() as store, _sync_refusals():
+        return _part("sync").switch(store, fields["on"], folder=_folder())
+
+
+@router.post("/online/sync/run")
+def sync_run() -> dict:
+    """Send the Owner's own plugins that changed, then read what waits for him here."""
+    online = _part("online")
+    with _store() as store, _sync_refusals():
+        account = online.Account(online.Client(), online.account_vault(), store)
+        return _part("sync").run(store, account, _folder())
+
+
+SHARING_CLOSED = "Sharing a plugin with people has no screen yet, so Joyfillia does not share from here."
+
+
+@router.post("/online/sync/share")
+def sync_share(payload: Any = Body(None)) -> dict:
+    """Closed to every caller (review 157): sharing sends the Owner's plugin to an address of the caller's choosing,
+    so it waits for a screen with the Owner's own press. `sync.share` is ready for that screen."""
+    raise HTTPException(status_code=403, detail=SHARING_CLOSED)
+
+
+@router.post("/online/sync/not-here")
+def sync_not_here(payload: Any = Body(None)) -> dict:
+    """"Not here" on a card: this version is not offered again on this computer."""
+    fields = _only(payload, ("offer",))
+    online = _part("online")
+    with _store() as store, _sync_refusals():
+        account = online.Account(online.Client(), online.account_vault(), store)
+        return _part("sync").not_here(store, account, _folder(), fields["offer"])
+
+
+@router.post("/online/sync/look")
+def sync_look(payload: Any = Body(None)) -> dict:
+    """"Install" on a card: the install sheet's facts for the copy read, with `staged`. Nothing installed;
+    the Owner's yes is `/plugins/install`."""
+    fields = _only(payload, ("offer",))
+    with _store() as store, _sync_refusals():
+        return _part("sync").look(store, _folder(), fields["offer"])
+
+
 # ── stage 6, phase 2: the shelf of plugins (brief 048) ──────────────────────
 
 _FIRST_SET = _ADDON_DIR / "first_set"
@@ -2677,6 +2784,30 @@ def set_a_plugin_action_s_choice(plugin_id: str, action: str, payload: dict = Bo
     """The Owner's choice for one action, for all Agents: allowed, asks_first or not_allowed."""
     with _store() as store, _refusals():
         return {"choices": _shelf(store).set_choice(plugin_id, action, payload.get("choice"))}
+
+
+# ── stage 6, phase 7: a plugin from a link (brief 137) ──────────────────────
+# `plugin_link.py` owns the address and the fetch; each door checks the address before anything reaches
+# out, fetches one commit into the shelf's own place and stages it. The yes is `/plugins/install`, which
+# installs that staged copy and fetches nothing. A refusal is a 422 with the add-on's own sentence.
+
+
+@router.post("/plugins/link/look")
+def look_at_a_plugin_from_a_link(payload: Any = Body(...)) -> dict:
+    """Install from a link, up to the sheet: `address` (https, a public git repository) and an optional
+    `folder` inside it. What the install sheet shows, with `staged` and the fetched `commit`."""
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=422, detail="Paste the https address of the plugin's repository.")
+    with _store() as store, _refusals():
+        return _part("plugin_link").look(_shelf(store), payload.get("address"), payload.get("folder"))
+
+
+@router.post("/plugins/{plugin_id}/update/look")
+def look_for_a_plugin_s_update(plugin_id: str) -> dict:
+    """Look for an update of a plugin installed from a link: `{"up_to_date": true, "commit"}`, or what
+    the install sheet shows for the newest commit, staged."""
+    with _store() as store, _refusals():
+        return _part("plugin_link").look_for_update(_shelf(store), plugin_id)
 
 
 # ── stage 6, phase 3: the door and the data of a plugin (brief 112) ─────────

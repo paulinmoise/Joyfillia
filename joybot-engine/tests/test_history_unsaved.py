@@ -16,14 +16,11 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from conftest import part
+from conftest import HELD, part, slow
 
 history = part("history")
-
-slow = pytest.mark.skipif(
-    os.environ.get("JOYFILLIA_SLOW_TESTS") != "1",
-    reason="hundreds of thousands of files take minutes to make and save on Windows; set JOYFILLIA_SLOW_TESTS=1 "
-           "(brief 129). The same rule is proved at a small size in the everyday suite.")
+LIMIT = history.UNSAVED_SECONDS
+"""The real limit, read at import, before any test holds it (`conftest.HELD`): pinned below, used by the slow tests."""
 
 
 def git(folder, *args, check=True) -> str:
@@ -108,9 +105,11 @@ def test_each_hidden_save_follows_the_last_and_nothing_changed_makes_none(kept, 
 
 
 @slow
-def test_a_hundred_thousand_new_files_do_not_keep_a_small_one_out(kept, place):
+def test_a_hundred_thousand_new_files_do_not_keep_a_small_one_out(kept, place, monkeypatch):
     """Review 093, N1: a budget of files or of time is starved by a big folder. One command. On Windows the save
-    goes on for minutes after the step (brief 129), so the test waits for it rather than leave it to the next."""
+    goes on for minutes after the step (brief 129), so the test waits for it rather than leave it to the next. A speed,
+    with the real limit; the rule is the everyday test below."""
+    monkeypatch.setattr(history, "UNSAVED_SECONDS", LIMIT)
     (kept / "mine.txt").write_text("The Owner's own words", encoding="utf-8")
     for folder in range(1000):
         here = kept / "junk" / f"d{folder:03}"
@@ -128,7 +127,9 @@ def test_a_hundred_thousand_new_files_do_not_keep_a_small_one_out(kept, place):
 
 def test_a_big_new_folder_still_being_added_does_not_keep_a_small_one_out(kept, place, monkeypatch):
     """Review 093, N1, at a size that runs in seconds (brief 129): the big pass is held back on purpose until the
-    step has stopped waiting, and the small file is held all the same."""
+    step has stopped waiting, and the small file is held all the same. The step does not wait at all (a limit of
+    none), and the test waits for the big pass to begin: nothing here depends on how fast this computer is
+    (brief 129, send back 2)."""
     (kept / "mine.txt").write_text("The Owner's own words", encoding="utf-8")
     for folder in range(30):
         here = kept / "junk" / f"d{folder:02}"
@@ -136,27 +137,34 @@ def test_a_big_new_folder_still_being_added_does_not_keep_a_small_one_out(kept, 
         for number in range(100):
             (here / f"f{number}.txt").write_text(str(folder * 100 + number), encoding="utf-8")
     monkeypatch.setattr(history, "_FIRST", 200)
-    go_on = threading.Event()
+    monkeypatch.setattr(history, "UNSAVED_SECONDS", 0)
+    began, go_on = threading.Event(), threading.Event()
     real = history._run
 
     def slow_big_pass(folder, *args, feed=None, **more):
         if "update-index" in args and feed is not None and feed.count(b"\0") > history._FIRST:
-            go_on.wait(60)
+            began.set()
+            go_on.wait(HELD)
         return real(folder, *args, feed=feed, **more)
 
     monkeypatch.setattr(history, "_run", slow_big_pass)
     try:
         first = history.keep_unsaved(str(kept), place)
         assert not first.whole and first.going_on
+        assert began.wait(HELD)
         assert hidden(kept, "mine.txt") == "The Owner's own words"
+        assert hidden(kept, "junk/d29/f99.txt") is None  # the big pass is still held back
     finally:
         go_on.set()
     wait_for_the_save(place)
     assert hidden(kept, "junk/d29/f99.txt") == "2999"
 
 
-def test_the_oldest_of_three_thousand_files_is_kept_when_the_others_were_all_touched(kept, place):
-    """Review 093, N2: the newest change first starves the oldest."""
+@slow
+def test_the_oldest_of_three_thousand_files_is_kept_when_the_others_were_all_touched(kept, place, monkeypatch):
+    """Review 093, N2: the newest change first starves the oldest. A speed, with the real limit: 3 000 files whole
+    within 5 s. The rule (the small folder first, the rest after) is the everyday test above."""
+    monkeypatch.setattr(history, "UNSAVED_SECONDS", LIMIT)
     (kept / "many").mkdir()
     for number in range(2999):
         (kept / "many" / f"page{number}.md").write_text(f"page {number}", encoding="utf-8")
@@ -299,13 +307,13 @@ def test_when_time_runs_out_it_says_so_and_never_raises_and_the_next_one_works(k
     monkeypatch.setattr(history, "UNSAVED_SECONDS", 0.0)
     done = history.keep_unsaved(str(kept), place)
     assert not done.whole
-    monkeypatch.setattr(history, "UNSAVED_SECONDS", 5.0)
+    monkeypatch.setattr(history, "UNSAVED_SECONDS", HELD)
     assert history.keep_unsaved(str(kept), place).whole
     assert hidden(kept, "draft.txt") == "My first chapter"
 
 
 def test_the_time_limit_is_five_seconds():
-    assert history.UNSAVED_SECONDS == 5
+    assert LIMIT == 5
 
 
 def test_a_folder_with_no_history_of_its_own_is_left_to_the_versions(tmp_path, place):
@@ -316,24 +324,34 @@ def test_a_folder_with_no_history_of_its_own_is_left_to_the_versions(tmp_path, p
     assert not (folder / ".git").exists()
 
 
-def test_old_hidden_saves_are_thinned_to_the_last_fifty_and_one_a_day_for_two_weeks(kept, place):
+def test_old_hidden_saves_are_thinned_to_the_last_fifty_and_one_a_day_for_two_weeks(kept, place, monkeypatch):
+    """At a tenth of the size (brief 129, send back 2: 105 saves took 113 s): the newest 5 and one a day for 4 days,
+    thinned past 10, from 10 days and 8 saves today, as 50, 14 and 100 from 30 days and 75 today. The real numbers
+    are pinned below."""
+    monkeypatch.setattr(history, "UNSAVED_KEPT", 5)
+    monkeypatch.setattr(history, "UNSAVED_DAYS", 4)
+    monkeypatch.setattr(history, "_THIN_AT", 10)
     start = datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
-    for day in range(30):
+    for day in range(10):
         (kept / "draft.txt").write_text(f"day {day}", encoding="utf-8")
         history.keep_unsaved(str(kept), place, now=start + timedelta(days=day))
-    today = start + timedelta(days=30)
-    for number in range(75):
+    today = start + timedelta(days=10)
+    for number in range(8):
         (kept / "draft.txt").write_text(f"today {number}", encoding="utf-8")
         history.keep_unsaved(str(kept), place, now=today + timedelta(minutes=number))
 
     chain = git(kept, "log", "--first-parent", "--format=%ct %s", history.UNSAVED).splitlines()
-    assert len(chain) <= history.UNSAVED_KEPT + history.UNSAVED_DAYS + 40
+    assert len(chain) <= history._THIN_AT
     times = [datetime.fromtimestamp(int(line.split()[0]), UTC) for line in chain]
     assert times[:history.UNSAVED_KEPT] == sorted(times[:history.UNSAVED_KEPT], reverse=True)
     older = {moment.date() for moment in times if moment < today}
     assert {(today - timedelta(days=back)).date() for back in range(1, history.UNSAVED_DAYS)} <= older
     assert start.date() not in older
-    assert hidden(kept, "draft.txt") == "today 74"
+    assert hidden(kept, "draft.txt") == "today 7"
+
+
+def test_the_thinning_keeps_fifty_and_fourteen_days_past_a_hundred():
+    assert (history.UNSAVED_KEPT, history.UNSAVED_DAYS, history._THIN_AT) == (50, 14, 100)
 
 
 def test_the_readers_tell_what_the_hidden_save_holds_and_bring_a_file_back(kept, place):
@@ -507,7 +525,6 @@ def test_108_at_most_twenty_nested_repositories_are_held_and_the_rest_are_named(
         sub.mkdir()
         git(sub, "init", "-q")
         (sub / "x.txt").write_text(str(number), encoding="utf-8")
-    monkeypatch.setattr(history, "UNSAVED_SECONDS", 300)  # the count is the rule here; Windows takes longer than 5 s
 
     done = history.keep_unsaved(str(kept), place)
 
@@ -581,7 +598,7 @@ def test_108_many_new_files_ask_once_then_a_later_step_finds_them_all_held(kept,
 @slow
 def test_108_three_hundred_thousand_new_files_ask_once_then_a_later_step_finds_them_all_held(kept, place):
     """Review 093, re-check 2, block 3: the save went on being ended at the limit, so every step asked."""
-    many_new_files_ask_once_then_a_later_step_finds_them_all_held(kept, place, 3000)
+    many_new_files_ask_once_then_a_later_step_finds_them_all_held(kept, place, 3000, limit=LIMIT)
 
 
 def test_108_a_save_that_goes_on_after_the_limit_finishes_and_the_next_step_does_not_ask(kept, place, monkeypatch):
@@ -593,7 +610,7 @@ def test_108_a_save_that_goes_on_after_the_limit_finishes_and_the_next_step_does
     assert not first.whole and first.going_on
     wait_for_the_save(place)
     assert hidden(kept, "draft.txt") == "My first chapter"  # finished afterwards, nobody waiting
-    monkeypatch.setattr(history, "UNSAVED_SECONDS", 5)
+    monkeypatch.setattr(history, "UNSAVED_SECONDS", HELD)  # the next step waits for it
     assert history.keep_unsaved(str(kept), place).whole
 
 
@@ -610,7 +627,7 @@ def test_108_one_save_at_a_time_per_folder_and_a_lock_left_by_a_program_that_end
     assert hidden(kept, "draft.txt") is None and busy.read_text(encoding="utf-8") == "another step"
     old = time.time() - 120
     os.utime(busy, (old, old))
-    monkeypatch.setattr(history, "UNSAVED_SECONDS", 5)
+    monkeypatch.setattr(history, "UNSAVED_SECONDS", HELD)  # the lock is taken over at once
     assert history.keep_unsaved(str(kept), place).whole
     assert hidden(kept, "draft.txt") == "My first chapter"
     assert not busy.exists()
@@ -1312,17 +1329,21 @@ def test_129_the_engine_ends_at_once_while_nested_saves_still_run(kept, place, t
         "import os, sys, time\n"
         f"sys.path[:0] = {sys.path!r}\n"
         "from conftest import part\n"
+        "import threading\n"
         "history = part('history')\n"
-        "history.UNSAVED_SECONDS = 8\n"
+        "history.UNSAVED_SECONDS = 0\n"  # the step does not wait; the child waits for the nested save to begin
+        "reached = threading.Event()\n"
         "real = history._run\n"
         f"inner = os.path.normcase({str(inner.resolve())!r})\n"
         "def slow(folder, *args, **more):\n"
         "    if os.path.normcase(folder) == inner:\n"
         "        print('NESTED', flush=True)\n"
-        "        time.sleep(20)\n"
+        "        reached.set()\n"
+        "        time.sleep(60)\n"
         "    return real(folder, *args, **more)\n"
         "history._run = slow\n"
         f"done = history.keep_unsaved({str(kept)!r}, {str(place)!r})\n"
+        f"reached.wait({HELD})\n"
         "print('ANSWER', done.whole, flush=True)\n", encoding="utf-8")
 
     started = subprocess.Popen([sys.executable, str(child)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
@@ -1333,14 +1354,14 @@ def test_129_the_engine_ends_at_once_while_nested_saves_still_run(kept, place, t
         lines.append(line.strip())
     answered = time.monotonic()
     try:
-        started.wait(timeout=30)
+        started.wait(timeout=40)
     except subprocess.TimeoutExpired:
         started.kill()
         started.wait()
     ended = time.monotonic()
 
     assert lines[0] == "NESTED" and lines[-1] == "ANSWER False"
-    assert ended - answered < 2
+    assert ended - answered < 20  # a thread that held the end would hold it for the 60 s of its sleep
     assert history.unsaved_holds(str(inner), [("x.txt", str(inner / "x.txt"))]) == set()
     long_ago = time.time() - 3600
     os.utime(place / "busy", (long_ago, long_ago))  # the child's lock, left as by an engine that ended

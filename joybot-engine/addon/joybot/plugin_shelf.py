@@ -24,7 +24,7 @@ import stat
 import sys
 import time
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -48,6 +48,8 @@ DRAFTS = ".drafts"
 start with a dot."""
 STAGED = ".staging"
 """Copies looked at on the install sheet and not yet installed. Never an id either."""
+FETCHING = ".fetching"
+"""Where a link's commit is fetched before it is staged (phase 7, `plugin_link.py`). Never an id either."""
 STAGED_FOR_S = 3600
 """A staged copy older than this is thrown away at the next look."""
 MOST_STAGED = 5
@@ -77,10 +79,16 @@ KINDS = ("simple", "service", "account", "paid")
 FILES_REACH = ("pick", "save")
 CHOICES = ("allowed", "asks_first", "not_allowed")
 """The Owner's choice per action: "Allowed", "Asks first", "Not allowed"."""
-CAME_FROM = ("first_set", "workspace", "link", "store")
+CAME_FROM = ("first_set", "workspace", "link", "store", "sync", "shared")
 """Where a plugin comes from. `store` (stage 7, phase 14a, brief 131): a package from the store, whose
 signature and fingerprint `shelf.py` checked and which `secretscan.unpack` opened; its source is
-`store:<item id>` and its commit the fingerprint the service signed."""
+`store:<item id>` and its commit the fingerprint the service signed. `sync` and `shared` (stage 7, phase
+14b, brief 150): a package from the Owner's other computer, or shared with him by someone, whose
+fingerprint `sync.py` checked and which `secretscan.unpack` opened; the source is `sync`, or
+`shared:<the sender's email>`, the maker kept is MAKER_SYNC or that email, and the commit the package's
+fingerprint. The email is someone else's words: a screen shows it framed, never inside a sentence."""
+MAKER_SYNC = "Your other computer"
+"""The maker kept for a plugin from the Owner's other computer; the screens show their own words for it."""
 MAKER_JOYFILLIA = "Joyfillia"
 MADE_IN = "Made in {workspace}"
 MADE_IN_GONE = "Made in a Workspace since removed"
@@ -100,6 +108,19 @@ _DEVICES = frozenset({"CON", "PRN", "AUX", "NUL"} | {f"{kind}{n}" for kind in ("
 _TOKEN = re.compile(r"[0-9a-f]{32}")
 _STORE_ITEM = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _FINGERPRINT = re.compile(r"[0-9a-f]{64}")
+SENDER = re.compile(r"[!-?A-~]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+")
+"""One email address, plain ASCII, in the shape `online.py` reads one; SENDER_MOST characters at most."""
+SENDER_MOST = 80
+"""The one limit on a sender's email (review 157): what every screen shows whole. Longer is refused, never cut."""
+
+
+def read_sender(value: Any) -> str:
+    """The email of the person who shared a plugin, whole and in lower case: one plain-ASCII address of at most
+    SENDER_MOST characters, or refused. The one reader, for this shelf and for `sync.py`."""
+    if not isinstance(value, str) or len(value) > SENDER_MOST or not SENDER.fullmatch(value):
+        raise Refused("A shared plugin needs the one email address, of at most 80 plain characters, of the person who"
+                      " shared it.")
+    return value.lower()
 MOST_STORE_MAKER = 80
 _OWN_NAMES = ("joyfla", "joybot")
 """Joyfillia's own names as `looks_like_joyfillia` reads them: no maker from the store may hold either."""
@@ -196,10 +217,51 @@ class Checked:
     fingerprint: str
 
 
+MOST_NAMED = 64
+"""The longest word of a plugin a refusal names; a longer one is spoken of by its kind."""
+_PATH_WORD = re.compile(r"[A-Za-z0-9._~-]{1,100}")
+
+
+def _plain_host(value: str) -> bool:
+    return bool(value) and all(_LABEL.fullmatch(label) for label in value.lower().split("."))
+
+
+def _plain_path(value: str) -> bool:
+    return all(_PATH_WORD.fullmatch(part) for part in value.split("/"))
+
+
+_WORDS: dict[str, tuple[Callable[[str], bool], str, str]] = {
+    # kind: (the plain rule a word must pass to be named, how a named word is shown, what stands for it otherwise)
+    "host": (_plain_host, "{!r}", "A host"),
+    "id": (lambda value: bool(_ID.fullmatch(value)), "{}", "this plugin"),
+    "version": (lambda value: bool(_VERSION.fullmatch(value)), "{}", "a version"),
+    "action": (lambda value: bool(_ACTION.fullmatch(value)), "{}", "an action"),
+    "key": (lambda value: bool(_FIELD.fullmatch(value)), "{}", "a key"),
+    "start": (_plain_path, "The plugin's start {!r}", "The plugin's start"),
+    "file": (_plain_path, "{}", "A file of the plugin"),
+    "hosts": (_plain_host, "{}", "its hosts"),
+    "staged": (lambda value: bool(_TOKEN.fullmatch(value)), "{}", "the staged copy"),
+    "the file": (_plain_path, "The file {}", "A file of the plugin"),
+    "the folder": (_plain_path, "The folder {}", "A folder of the plugin"),
+}
+
+
+def _word(kind: str, value: Any) -> str:
+    """The one way a refusal of the shelf speaks a word the plugin wrote (a host, an id, a version, an
+    action's or a key's name, a path). The word is named only when it passes the plain rule of its kind
+    and is at most MOST_NAMED characters (a list: every word of it); otherwise the kind stands for it,
+    so a word written as a sentence can never speak on the page, or to an Agent, as Joyfillia."""
+    plain, shown, instead = _WORDS[kind]
+    words = value if isinstance(value, (list, tuple)) else [value]
+    if words and all(isinstance(word, str) and len(word) <= MOST_NAMED and plain(word) for word in words):
+        return ", ".join(shown.format(word) for word in words)
+    return instead
+
+
 def version_key(version: str) -> tuple[int, int, int]:
     found = _VERSION.fullmatch(version)
     if not found:
-        raise Refused(f"The version {version!r} is not three numbers, like 1.0.0.")
+        raise Refused("The plugin's version must be three numbers, like 1.0.0.")
     return int(found[1]), int(found[2]), int(found[3])
 
 
@@ -210,9 +272,9 @@ def checked_id(value: Any) -> str:
             "The plugin's id must be 3 to 40 lowercase letters, digits and dashes, starting with a letter or a digit."
         )
     if value.upper() in _DEVICES:
-        raise Refused(f"The plugin's id {value!r} is a name Windows keeps for a device. Give it another id.")
+        raise Refused(f"The plugin's id {_word('id', value)} is a name Windows keeps for a device. Give it another id.")
     if _NUMERIC_HOST.fullmatch(value):
-        raise Refused(f"The plugin's id {value!r} reads as a number. Give it an id with a letter or a dash.")
+        raise Refused(f"The plugin's id {_word('id', value)} reads as a number. Give it an id with a letter or a dash.")
     return value
 
 
@@ -238,7 +300,7 @@ def _host(value: Any) -> str:
     if "://" in text:
         scheme, _, rest = text.partition("://")
         if scheme.lower() != "https":
-            raise Refused(f"{text!r} in reach.network: a plugin talks only over https.")
+            raise Refused(f"{_word('host', text)} in reach.network: a plugin talks only over https.")
         text = rest.removesuffix("/")
     host = text.lower()
     bare = host.strip("[]")
@@ -247,7 +309,7 @@ def _host(value: Any) -> str:
     except ValueError:
         pass
     else:
-        raise Refused(f"{value!r} in reach.network: an address by number is not allowed; give a host name.")
+        raise Refused(f"{_word('host', value)} in reach.network: an address by number is not allowed; give a host name.")
     labels = host.split(".")
     if (
         len(host) > 253
@@ -257,7 +319,7 @@ def _host(value: Any) -> str:
         or host.endswith((".local", ".localhost", ".internal", ".lan", ".home"))
     ):
         raise Refused(
-            f"{value!r} in reach.network is not a whole host name, like api.example.com "
+            f"{_word('host', value)} in reach.network is not a whole host name, like api.example.com "
             "(no port, path, star or name of this computer)."
         )
     return host
@@ -288,7 +350,7 @@ def _field_spec(spec: Any, where: str, *, in_list: bool = False) -> dict:
     allowed = {"type", "optional"} | {"text": {"longest"}, "one_of": {"of"}, "list": {"of", "most"}}.get(kind, set())
     unknown = sorted(set(spec) - allowed)
     if unknown:
-        raise Refused(f"{where} has what the contract does not know: " + ", ".join(unknown) + ".")
+        raise Refused(f"{where} has what the contract does not know: {_word('key', unknown)}.")
     optional = spec.get("optional", False)
     if not isinstance(optional, bool):
         raise Refused(f"{where}: optional must be true or false.")
@@ -333,8 +395,8 @@ def _fields(value: Any, where: str) -> dict:
     kept = {}
     for name, spec in value.items():
         if not isinstance(name, str) or not _FIELD.fullmatch(name):
-            raise Refused(f"{where}: the field {name!r} must be named in lowercase letters, digits and _.")
-        kept[name] = _field_spec(spec, f"{where}.{name}")
+            raise Refused(f"{where}: a field's name must be lowercase letters, digits and _.")
+        kept[name] = _field_spec(spec, f"{where}.{_word('key', name)}")
     return kept
 
 
@@ -351,21 +413,21 @@ def _actions(value: Any) -> tuple[Action, ...]:
             raise Refused("Each action must be an object with its name, says, input, output and changes.")
         name = item.get("name")
         if not isinstance(name, str) or not _ACTION.fullmatch(name):
-            raise Refused(f"The action name {name!r} must be lowercase letters, digits and _.")
+            raise Refused("An action's name must be lowercase letters, digits and _.")
         if any(action.name == name for action in found):
-            raise Refused(f"Two actions are named {name}.")
+            raise Refused(f"Two actions are named {_word('action', name)}.")
         says = item.get("says")
         if not isinstance(says, str) or not says.strip() or len(says.strip()) > MOST_SAYS or _CONTROL.search(says):
-            raise Refused(f"The action {name}: says must be one plain sentence of at most {MOST_SAYS} characters.")
+            raise Refused(f"The action {_word('action', name)}: says must be one plain sentence of at most {MOST_SAYS} characters.")
         changes = item.get("changes", False)
         if not isinstance(changes, bool):
-            raise Refused(f"The action {name}: changes must be true or false.")
+            raise Refused(f"The action {_word('action', name)}: changes must be true or false.")
         found.append(
             Action(
                 name=name,
                 says=says.strip(),
-                input=_fields(item.get("input"), f"The action {name}'s input"),
-                output=_fields(item.get("output"), f"The action {name}'s output"),
+                input=_fields(item.get("input"), f"The action {_word('action', name)}'s input"),
+                output=_fields(item.get("output"), f"The action {_word('action', name)}'s output"),
                 changes=changes,
             )
         )
@@ -386,11 +448,11 @@ def _start(value: Any, files: Iterable[str]) -> str:
     named = value.strip()
     parts = named.split("/")
     if "\\" in named or ":" in named or named.startswith("/") or not all(is_plain_name(p) for p in parts):
-        raise Refused(f"The plugin's start {named!r} must be a page inside its folder, like index.html.")
+        raise Refused(f"{_word('start', named)} must be a page inside its folder, like index.html.")
     if not named.endswith(".html"):
-        raise Refused(f"The plugin's start {named!r} must be an .html page.")
+        raise Refused(f"{_word('start', named)} must be an .html page.")
     if named not in set(files):
-        raise Refused(f"The plugin's start {named!r} is not in its folder.")
+        raise Refused(f"{_word('start', named)} is not in its folder.")
     return named
 
 
@@ -413,7 +475,7 @@ def parse_manifest(data: Any, files: Iterable[str]) -> Manifest:
         raise Refused("The plugin's reach must be an object.")
     unknown = sorted(set(reach) - set(_REACH_KEYS))
     if unknown:
-        raise Refused("The plugin asks for a reach the contract does not know: " + ", ".join(unknown) + ".")
+        raise Refused(f"The plugin asks for a reach the contract does not know: {_word('key', unknown)}.")
 
     network_given = reach.get("network") or []
     if not isinstance(network_given, list):
@@ -483,9 +545,9 @@ def _walk(folder: Path) -> list[tuple[str, Path, os.stat_result]]:
             whole = base / name
             shown = whole.relative_to(folder).as_posix()
             if _is_link(whole):
-                raise Refused(f"{shown} is a link or junction; a plugin may hold none.")
+                raise Refused(f"{_word('file', shown)} is a link or junction; a plugin may hold none.")
             if not is_plain_name(name):
-                raise Refused(f"The folder {shown} has a name a plugin may not use.")
+                raise Refused(f"{_word('the folder', shown)} has a name a plugin may not use.")
             if base == folder and name.lower() == KIT:
                 raise Refused("kit/ is Joyfillia's own path; a plugin may hold nothing there.")
         folders.sort()
@@ -494,16 +556,16 @@ def _walk(folder: Path) -> list[tuple[str, Path, os.stat_result]]:
             shown = whole.relative_to(folder).as_posix()
             about = whole.lstat()
             if stat.S_ISLNK(about.st_mode) or _is_link(whole):
-                raise Refused(f"{shown} is a link; a plugin may hold none.")
+                raise Refused(f"{_word('file', shown)} is a link; a plugin may hold none.")
             if not stat.S_ISREG(about.st_mode):
-                raise Refused(f"{shown} is not a plain file.")
+                raise Refused(f"{_word('file', shown)} is not a plain file.")
             if about.st_nlink > 1:
-                raise Refused(f"{shown} is a hard link to a file elsewhere; a plugin may hold none.")
+                raise Refused(f"{_word('file', shown)} is a hard link to a file elsewhere; a plugin may hold none.")
             if not is_plain_name(name):
-                raise Refused(f"The file {shown} has a name a plugin may not use.")
+                raise Refused(f"{_word('the file', shown)} has a name a plugin may not use.")
             if shown != MANIFEST and Path(name).suffix.lower() not in FILE_KINDS:
                 raise Refused(
-                    f"{shown} is not a kind of file a plugin may hold "
+                    f"{_word('file', shown)} is not a kind of file a plugin may hold "
                     "(only plugin.json, .html, .js, .css, .png, .svg, .webp and .woff2)."
                 )
             found.append((shown, whole, about))
@@ -526,7 +588,7 @@ def refuse_case_twins(paths: Iterable[str]) -> None:
             named = "/".join(parts[:depth])
             other = seen.setdefault(named.lower(), named)
             if other != named:
-                raise Refused(f"{other} and {named} differ only by case; a plugin may not hold both.")
+                raise Refused(f"{_word('file', [other, named])} differ only by case; a plugin may not hold both.")
 
 
 def folder_in(workspace_folder: str | Path, path: Any) -> Path:
@@ -721,7 +783,8 @@ class Shelf:
         return {workspace.id: workspace.name for workspace in self._store.workspaces()}
 
     def _source(
-        self, came_from: str, folder: Path, link: str, store_item: str = "", maker: str = "", commit: str = ""
+        self, came_from: str, folder: Path, link: str, store_item: str = "", maker: str = "", commit: str = "",
+        sender: str = "",
     ) -> tuple[str, str, int | None]:
         """(the maker as kept, the source, the Workspace) of a plugin from `folder`. A Workspace's
         plugin is the Workspace's whose folder holds it; one in no Workspace's folder is refused. A store
@@ -740,8 +803,15 @@ class Shelf:
                 raise Refused("A plugin from the store needs its maker's name, as the store gives it.")
             problem = maker_problem(maker)
             if problem:
-                raise Refused(problem[:-1] + ", so this plugin is not installed.")
+                raise Refused(f"{MAKER_LETTERS if problem.startswith(MAKER_LETTERS) else MAKER_FORGED}, so this plugin is not installed.")
             return maker.strip(), f"store:{store_item}", None
+        if came_from in ("sync", "shared"):
+            if not isinstance(commit, str) or not _FINGERPRINT.fullmatch(commit):
+                raise Refused("A plugin from your other computer, or shared with you, needs its package's fingerprint.")
+            if came_from == "sync":
+                return MAKER_SYNC, "sync", None
+            sender = read_sender(sender)
+            return sender, f"shared:{sender}", None
         if came_from != "workspace":
             raise Refused("Say where the plugin comes from: " + ", ".join(CAME_FROM) + ".")
         whole = Path(folder).resolve()
@@ -810,21 +880,21 @@ class Shelf:
         """The plugin it updates, or None for a new one. Refused when the id is not its to take."""
         if came_from == "first_set":
             if manifest.id not in FIRST_SET or manifest.id != folder_name:
-                raise Refused(f"{manifest.id} is not a plugin of Joyfillia's first set.")
+                raise Refused(f"{_word('id', manifest.id)} is not a plugin of Joyfillia's first set.")
         elif manifest.id in FIRST_SET:
-            raise Refused(f"The name {manifest.id} is kept for Joyfillia's own plugin. Give the plugin another id.")
+            raise Refused(f"The name {_word('id', manifest.id)} is kept for Joyfillia's own plugin. Give the plugin another id.")
         try:
             before = self.get(manifest.id)
         except LookupError:
             return None
         if (before.came_from, before.source) != (came_from, source):
             raise Refused(
-                f"A plugin named {manifest.id} is already installed from somewhere else. Give this one another id."
+                f"A plugin named {_word('id', manifest.id)} is already installed from somewhere else. Give this one another id."
             )
         if version_key(manifest.version) <= version_key(before.manifest.version):
             raise Refused(
-                f"{manifest.name} {before.manifest.version} is installed; an update needs a higher version "
-                f"than {before.manifest.version}."
+                f"{_word('id', manifest.id)} {_word('version', before.manifest.version)} is installed; an update needs a "
+                f"higher version than {_word('version', before.manifest.version)}."
             )
         return before
 
@@ -890,13 +960,14 @@ class Shelf:
             _remove_tree(old)
 
     def stage(
-        self, folder: Path, *, came_from: str, link: str = "", commit: str = "", store_item: str = "", maker: str = ""
+        self, folder: Path, *, came_from: str, link: str = "", commit: str = "", store_item: str = "", maker: str = "",
+        sender: str = "",
     ) -> dict:
         """Copy the plugin in `folder` to the shelf, where no Agent can write, check the copy, and give
         what the install sheet shows of it, with `staged`, the copy's token. The Owner's yes installs
         exactly that copy (`install_staged`), whatever happens to `folder` after (brief 050, F5)."""
         folder = Path(folder)
-        maker, source, workspace_id = self._source(came_from, folder, link, store_item, maker, commit)
+        maker, source, workspace_id = self._source(came_from, folder, link, store_item, maker, commit, sender)
         shown = self._shown_maker(maker, came_from, workspace_id, self._workspace_names())
         if not isinstance(commit, str) or len(commit) > 64 or _CONTROL.search(commit):
             raise Refused("The commit must be its id.")
@@ -1059,7 +1130,7 @@ class Shelf:
             raise Refused("The choice must be one of " + ", ".join(CHOICES) + ".")
         installed = self.get(plugin_id)
         if not any(a.name == action for a in installed.manifest.actions):
-            raise LookupError(f"{installed.manifest.name} has no action {action!r}.")
+            raise LookupError(f"{_word('id', installed.manifest.id)} has no action {_word('action', action)}.")
         self._store.write(
             lambda db: db.execute(
                 "INSERT INTO plugin_choices (plugin_id, action, choice) VALUES (?, ?, ?)"
@@ -1091,7 +1162,7 @@ class Shelf:
             try:
                 (place / CURRENT).unlink(missing_ok=True)
             except OSError:
-                raise Refused(f"{installed.manifest.name} could not be removed. Stop it and try again.") from None
+                raise Refused(f"{_word('id', plugin)} could not be removed. Stop it and try again.") from None
 
         self._store.write(work)
         _remove_tree(place)
@@ -1133,6 +1204,52 @@ class Shelf:
         (target / MANIFEST).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         return target
 
+    # ── stage 6, phase 7: a plugin from a link (brief 137) ───────────────────
+    # `plugin_link.py` owns the address and the fetch; the shelf gives it a place no Agent can write,
+    # takes the fetched folder from there only, stages it as any install, and clears the place.
+
+    def fetch_place(self) -> Path:
+        """A new, empty folder of the shelf's for one fetch. Places left from a fetch older than
+        STAGED_FOR_S are thrown away first."""
+        base = self._plugins / FETCHING
+        if base.is_dir() and not _is_link(base):
+            for old in base.iterdir():
+                try:
+                    if time.time() - old.lstat().st_mtime > STAGED_FOR_S:
+                        _remove_fetched(old)
+                except OSError:
+                    continue
+        place = base / uuid.uuid4().hex
+        place.mkdir(parents=True)
+        if _is_link(base) or place.resolve().parent != base.resolve():
+            _remove_tree(place)
+            raise Refused("The shelf's place for fetching is a link; nothing is fetched there.")
+        return place
+
+    def drop_fetch_place(self, place: Path) -> None:
+        """Clear a place `fetch_place` made, git's read-only object files included. Anything else is
+        left alone."""
+        place = Path(place)
+        if place.parent == self._plugins / FETCHING and _TOKEN.fullmatch(place.name):
+            _remove_fetched(place)
+
+    def stage_link(self, files: Path, *, link: str, commit: str) -> dict:
+        """Take a link's fetched folder (`<fetch place>/files`) and stage it as any install: what the
+        install sheet shows, with `staged`. The yes installs that copy; nothing is fetched again. The
+        fetch place is cleared, staged or refused. `link` is the source `plugin_link.link_source` wrote,
+        `commit` the fetched commit's id."""
+        files = Path(files)
+        place = files.parent
+        try:
+            if files.name != "files" or place.parent != self._plugins / FETCHING or not _TOKEN.fullmatch(place.name):
+                raise Refused("The shelf takes a fetched plugin only from its own place for fetching.")
+            if not isinstance(commit, str) or not _COMMIT.fullmatch(commit):
+                raise Refused("A plugin from a link needs the id of the commit it was fetched at.")
+            return self.stage(files, came_from="link", link=link, commit=commit)
+        finally:
+            self.drop_fetch_place(place)
+
+
     # ── stage 6, phase 6: drafts and the installs Agents asked for (brief 136) ──
 
     def write_draft(self, folder: Path, plugin_id: str, workspace_id: Any) -> Checked:
@@ -1154,7 +1271,7 @@ class Shelf:
         try:
             checked = _copy_and_check(Path(folder), fresh)
             if checked.manifest.id != plugin_id:
-                raise Refused(f"plugin.json's id is not {plugin_id}, the folder's name. " + FOLDER_IS_ITS_ID)
+                raise Refused(f"plugin.json's id is not {_word('id', plugin_id)}, the folder's name. " + FOLDER_IS_ITS_ID)
             _write_json(fresh / FILES_LIST, _files_listing(fresh, checked))
             target = drafts / plugin_id
             if (target.exists() or _is_link(target)) and not _remove_tree(target):
@@ -1256,6 +1373,27 @@ class Shelf:
     def drop_staged(self, token: Any) -> None:
         if isinstance(token, str) and _TOKEN.fullmatch(token):
             _remove_tree(self._plugins / STAGED / token)
+
+
+def _remove_fetched(place: Path) -> None:
+    """Remove a fetch place of the shelf's, never following a link. git marks its object files read-only,
+    which Windows will not remove: the mark is taken off a file that refuses, and it is tried again."""
+
+    def writable_and_again(remove, path, _problem) -> None:
+        try:
+            os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+            remove(path)
+        except OSError:
+            pass
+
+    if _is_link(place):
+        _remove_tree(place)
+    elif place.is_dir():
+        shutil.rmtree(place, onexc=writable_and_again)
+
+
+_COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+"""A commit's id, as git writes it (SHA-1 or SHA-256)."""
 
 
 # ── stage 6, phase 6: an Agent builds a plugin (brief 136) ──────────────────
@@ -1407,7 +1545,7 @@ def _refused_words(plugin_id: str | None, words: str) -> str:
 
 def _args(args: Any, fields: frozenset[str], needed: Iterable[str]) -> dict:
     if not isinstance(args, dict) or not set(needed) <= set(args) or not set(args) <= fields:
-        raise Refused("Give exactly " + ", ".join(sorted(needed)) + (" and may name the workspace." if "workspace" in fields else "."))
+        raise Refused(f"Give exactly {_word('key', sorted(needed))}" + (" and may name the workspace." if "workspace" in fields else "."))
     return args
 
 
@@ -1478,7 +1616,7 @@ def start(store: BrainStore, home: Path, args: Any, *, agent: str) -> str:
         args = _args(args, _START_FIELDS, ("id", "kind"))
         plugin_id = checked_id(args["id"])
         if plugin_id in FIRST_SET:
-            raise Refused(f"The name {plugin_id} is kept for Joyfillia's own plugin. Give the plugin another id.")
+            raise Refused(f"The name {_word('id', plugin_id)} is kept for Joyfillia's own plugin. Give the plugin another id.")
         kind = args["kind"]
         if kind not in KINDS:
             raise Refused("The kind must be one of " + ", ".join(KINDS) + ".")
@@ -1492,12 +1630,13 @@ def start(store: BrainStore, home: Path, args: Any, *, agent: str) -> str:
             except FileNotFoundError:
                 break
             if stat.S_ISLNK(about.st_mode) or _is_link(place) or not stat.S_ISDIR(about.st_mode):
-                raise Refused(f"{place.relative_to(workspace).as_posix()} is a link or a file. Give the plugin another id.")
+                raise Refused(f"{_word('file', place.relative_to(workspace).as_posix())} is a link or a file. Give the plugin another id.")
         else:
             with os.scandir(workspace / COPIES / plugin_id) as inside:
                 if next(inside, None) is not None:
                     raise Refused(
-                        f"plugins/{plugin_id} already holds something. Change that plugin, or give this one another id."
+                        f"{_word('file', STARTED_PATH.format(id=plugin_id))} already holds something. Change that plugin, "
+                        "or give this one another id."
                     )
         files = _starting_files(kind, plugin_id, name)
     except Refused as refused:
@@ -1506,7 +1645,7 @@ def start(store: BrainStore, home: Path, args: Any, *, agent: str) -> str:
         return _answer(None, ok=False, error="Joyfillia could not read the Workspace's folder. Nothing was given.")
     return _answer(
         None, ok=True, path=STARTED_PATH.format(id=plugin_id), kind=kind, contract=CONTRACT, files=files,
-        says=f"Write each file at {STARTED_PATH.format(id=plugin_id)}/<path> with your file tools, as it is.",
+        says=f"Write each file at {_word('file', STARTED_PATH.format(id=plugin_id))}/<path> with your file tools, as it is.",
     )
 
 
@@ -1537,7 +1676,9 @@ def check(
         door.drop_draft(plugin_id, workspace.id)  # what a crash left of an earlier draft box (brief 112's note)
         stamp = plugin_door.Stamp(plugin_id, workspace.id, True)
         names = {action.name for action in manifest.actions}
-        report["refusals"] += [f"There is no action {name!r} to give an example for." for name in examples if name not in names]
+        report["refusals"] += [
+            f"An example names {_word('action', name)}, which the plugin does not have." for name in examples if name not in names
+        ]
         calls = []
         for action in manifest.actions:
             if action.name not in examples:
@@ -1608,10 +1749,10 @@ def install_card(asked: InstallAsk, number: int | None = None) -> str:
     hosts = list(reach["network"])
     lines = [
         CARD_MARK,
-        visible(f"Install the plugin {plugin['id']} {plugin['version']}: look at it on the install sheet."),
+        visible(f"Install the plugin {_word('id', plugin['id'])} {_word('version', plugin['version'])}: look at it on the install sheet."),
         visible(f"Workspace: {asked.workspace}"),
-        visible("It talks to " + ", ".join(hosts)) if hosts else "It reaches nothing outside this computer.",
-        f"Install sheet: {asked.staged['staged']}",
+        visible(f"It talks to {_word('hosts', hosts)}") if hosts else "It reaches nothing outside this computer.",
+        f"Install sheet: {_word('staged', asked.staged['staged'])}",
     ]
     if number is not None:
         lines.append(f"{REQUEST_LINE}{number}")
@@ -1635,12 +1776,12 @@ def install_asked(store: BrainStore, home: Path, args: Any, *, agent: str) -> st
     if not done:
         return _answer(
             plugin_id, ok=True, installed=False, id=plugin_id,
-            says=f"{plugin_id} is not installed: only the Owner's Install on the install sheet installs it. Do not try another way.",
+            says=f"{_word('id', plugin_id)} is not installed: only the Owner's Install on the install sheet installs it. Do not try another way.",
         )
     return _answer(
         plugin_id, ok=True, installed=True, id=plugin_id, version=installed.manifest.version,
         updated_at=installed.updated_at,
-        says=f"The Owner installed {plugin_id}, version {installed.manifest.version}. It opens from the Plugins button.",
+        says=f"The Owner installed {_word('id', plugin_id)}, version {_word('version', installed.manifest.version)}. It opens from the Plugins button.",
     )
 
 
@@ -1654,7 +1795,7 @@ def install_asked(store: BrainStore, home: Path, args: Any, *, agent: str) -> st
 
 
 def _changed(shown: str) -> Refused:
-    return Refused(f"{shown or 'The folder'} changed while it was being copied. Try again.")
+    return Refused(f"{_word('file', shown) if shown else 'The folder'} changed while it was being copied. Try again.")
 
 
 def _same(a: os.stat_result, b: os.stat_result) -> bool:
@@ -1663,14 +1804,14 @@ def _same(a: os.stat_result, b: os.stat_result) -> bool:
 
 def _file_ok(shown: str, about: os.stat_result) -> None:
     if stat.S_ISLNK(about.st_mode):
-        raise Refused(f"{shown} is a link; a plugin may hold none.")
+        raise Refused(f"{_word('file', shown)} is a link; a plugin may hold none.")
     if not stat.S_ISREG(about.st_mode):
-        raise Refused(f"{shown} is not a plain file.")
+        raise Refused(f"{_word('file', shown)} is not a plain file.")
     if about.st_nlink > 1:
-        raise Refused(f"{shown} is a hard link to a file elsewhere; a plugin may hold none.")
+        raise Refused(f"{_word('file', shown)} is a hard link to a file elsewhere; a plugin may hold none.")
     if shown != MANIFEST and Path(shown).suffix.lower() not in FILE_KINDS:
         raise Refused(
-            f"{shown} is not a kind of file a plugin may hold "
+            f"{_word('file', shown)} is not a kind of file a plugin may hold "
             "(only plugin.json, .html, .js, .css, .png, .svg, .webp and .woff2)."
         )
 
@@ -1686,7 +1827,7 @@ class _Copy:
         refuse_case_twins(names)
         for name in names:
             if not is_plain_name(name):
-                raise Refused(f"{prefix}{name} has a name a plugin may not use.")
+                raise Refused(f"{_word('the file', prefix + name)} has a name a plugin may not use.")
         return names
 
     def folder(self, shown: str) -> None:
@@ -1713,7 +1854,7 @@ def _copy_by_handles(folder_fd: int, prefix: str, copy: _Copy) -> None:
         shown = prefix + name
         about = os.stat(name, dir_fd=folder_fd, follow_symlinks=False)
         if stat.S_ISLNK(about.st_mode):
-            raise Refused(f"{shown} is a link or junction; a plugin may hold none.")
+            raise Refused(f"{_word('file', shown)} is a link or junction; a plugin may hold none.")
         if stat.S_ISDIR(about.st_mode):
             copy.folder(shown)
             try:
@@ -1809,10 +1950,10 @@ def _inside(found: str | None, root: str, shown: str) -> None:
     """Refused unless `found`, a handle's real path, is the checked plugin folder `root` or inside it. A path that
     cannot be told is refused, never let through."""
     if found is None:
-        raise Refused(f"Joyfillia could not tell where {shown or 'the folder'} really is, so it was not copied.")
+        raise Refused(f"Joyfillia could not tell where {_word('file', shown) if shown else 'the folder'} really is, so it was not copied.")
     where, base = os.path.normcase(os.path.normpath(found)), os.path.normcase(os.path.normpath(root))
     if where != base and not where.startswith(base.rstrip("\\/") + os.sep):
-        raise Refused(f"{shown or 'The folder'} leads outside the plugin's folder; nothing was copied from it.")
+        raise Refused(f"{_word('file', shown) if shown else 'The folder'} leads outside the plugin's folder; nothing was copied from it.")
 
 
 def _copy_by_paths(
@@ -1836,7 +1977,7 @@ def _copy_by_paths(
         shown, whole = prefix + name, folder / name
         about = whole.lstat()
         if stat.S_ISLNK(about.st_mode) or _is_link(whole):
-            raise Refused(f"{shown} is a link or junction; a plugin may hold none.")
+            raise Refused(f"{_word('file', shown)} is a link or junction; a plugin may hold none.")
         if stat.S_ISDIR(about.st_mode):
             copy.folder(shown)
             _copy_by_paths(whole, shown + "/", copy, [*above, (whole, about)], root)
