@@ -472,8 +472,14 @@ What costs time when building, each with how to spot it early. This page is the 
 
 ## What is sent to a cloud computer: what stays open (24 November, briefs 177 and 181)
 
-- `cloud_pack.make` refuses every call until `vault.py` has a match call (never exposes a value; raises when the Vault is shut; makes a value's other forms itself; counts a part of a value; bounded). Its own brief, before stage 8 phase 6.
-- A secret written into a Workspace file on purpose in another form (hex, reversed, split over lines) would go. The list of what was left out names a Workspace's own files as they are.
+- `cloud_pack.make` asks `Vault.match` (brief 187) and makes a package. A Vault value is found in the forms `vault.py` names; a secret that is not a Vault value (a sign-in, a key file's string) written into a Workspace file on purpose in another form (hex, reversed, split over lines) would go. The list of what was left out names a Workspace's own files as they are.
+
+## The Vault's match call: what it does not find, and who may drive it (24 November, brief 187)
+
+- **Not searched:** a form of a form (base64 of UTF-16, hex of a reversed value, base64 twice: the callers decode UTF-16 and base64 themselves); a value in other letter case; `\n` written as two signs, HTML entities, quoted-printable, `\x` escapes; whitespace inside UTF-16 bytes; a value shorter than 16 letters split by whitespace or in an encoded form shorter than 8 signs; a run shorter than 16 letters of a longer value. A value shorter than 16 is found only standing alone, so a short password inside a longer word is not found.
+- **An oracle through a caller:** a caller that shows which file or line held a hit (cloud_pack's list of what was left out, the key check's findings) tells whoever planted the text which guess was right. Starting from a known run of 15 letters (a key's public prefix is 13), a value can be learned a letter per find. Held by: no door, tool or page reaches the call; a closed list of callers; 60 finds and 20,000 asks per caller per data folder per minute (in memory: a restart clears them). Owner: `vault.py`. Revisit: before any caller shows its findings to an Agent, and with the phone (brief 178), which must be added to `vault.CALLERS` by a reviewed change.
+- **Not wired yet:** the key check takes the call as it is (`secretscan.VaultMatch`), but publish, the report, live titles and the phone do not hand it in, so they still check without the Vault. Each turns a door into an asker of the Vault: its own brief. Owner: `publish.py`, `health.py`, `live.py`, `phone.py`.
+- **Proved off Windows only:** the reader (`_crypt`) is a stand-in in the tests; on Windows `match` reads through `CryptUnprotectData` once per entry per Vault object.
 
 ## Answer from the phone: what stays open (24 November, briefs 178 and 182)
 
