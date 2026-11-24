@@ -98,7 +98,7 @@ def job_problem(fields: Mapping[str, Any], *, controls: frozenset[str] = frozens
         if field == "deliver":
             if not isinstance(value, str):
                 return UNREADABLE_JOB.format(field=field, most=MOST_TEXT)
-            if value.strip().lower() != LOCAL:
+            if value != LOCAL:  # exactly: another spelling is the engine's to read, and may not mean here
                 return KEPT_HERE
         elif field == "catch_up":
             if not isinstance(value, bool):
@@ -171,12 +171,14 @@ def _loop_card(action: str, args: Mapping[str, Any]) -> Ask | Refuse:
                command=f"{TOOL} {action}")
 
 
-def _nobody_can_answer(call: Call) -> bool:
-    """Whether a card raised now would have nobody to answer it: a Task, a run nobody watches, approvals off.
-    The guard owns how that is known; this asks it at call time."""
+def _nobody_can_answer(call: Call) -> tuple[bool, bool]:
+    """Whether a card raised now would have nobody to answer it (a Task, a run nobody watches, approvals off),
+    and whether that is because it is a run nobody watches. The guard owns how that is known; this asks it at
+    call time."""
     from . import guard
 
-    return bool(call.task) or guard._nobody_watching()
+    unwatched = not call.task and guard._unattended()
+    return bool(call.task) or unwatched or guard._approvals_off(), unwatched
 
 
 def _agent_job(call: Call) -> Verdict:
@@ -206,8 +208,10 @@ def _agent_job(call: Call) -> Verdict:
         extra = _refused_fields({key: value for key, value in args.items() if key not in _CONTROLS})
         if extra:
             return Refuse(job_problem({name: args[name] for name in extra}) or UNKNOWN_ACTION)
-    if _nobody_can_answer(call):
-        note_refused(call.books, call.agent, f"{_JUDGED.get(action) or _ASKED[action]} ({TOOL})")
+    nobody, unwatched = _nobody_can_answer(call)
+    if nobody:
+        if unwatched:
+            note_refused(call.books, call.agent, f"{_JUDGED.get(action) or _ASKED[action]} ({TOOL})")
         return Refuse(NOBODY_TO_ASK)
     return _loop_card(action, args)
 

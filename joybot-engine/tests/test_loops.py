@@ -86,7 +86,7 @@ def test_any_other_field_of_the_engine_s_job_is_refused(field, value):
     assert words is not None and field in words
 
 
-@pytest.mark.parametrize("where", ["telegram:-100123", "all", "origin", "bot-chat", "room:abc", "", "local,all"])
+@pytest.mark.parametrize("where", ["telegram:-100123", "all", "origin", "bot-chat", "room:abc", "", "local,all", "Local", " local"])
 def test_a_delivery_elsewhere_is_refused(where):
     assert loops.job_problem(dict(SENTENCE, deliver=where)) == loops.KEPT_HERE
 
@@ -190,6 +190,7 @@ def test_where_nobody_can_answer_an_agent_s_loop_is_refused_in_loop_words(root, 
     answer = manage(action="create", **SENTENCE)
     assert answer["action"] == "block" and answer["message"] == loops.NOBODY_TO_ASK
     assert waiting(root) == []
+    assert (len(notes(root)) == 1) is (nobody == "_unattended")  # only a run nobody watches leaves a note
 
 
 # ── which run a call belongs to: the engine's own names ─────────────────────

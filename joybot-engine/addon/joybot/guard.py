@@ -1661,7 +1661,10 @@ def on_task_moved(**kwargs: Any) -> None:
 
 
 def after_loop_turn(**kwargs: Any) -> None:
-    """After a turn's last model call (`post_llm_call`): a quiet Loop's run leaves its note (`loops.after_run`)."""
+    """After a turn's last model call (`post_llm_call`): a quiet Loop's run leaves its note (`loops.after_run`).
+    Outside a Loop's run nothing is opened."""
+    if loops.current_run(str(kwargs.get("session_id") or "")) is None:
+        return
     with _books() as books:
         if books is not None:
             loops.after_run(books, _agent(), kwargs)
