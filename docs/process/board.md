@@ -159,13 +159,14 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 144 | [Review of 129](briefs/144-review-of-129.md) | Fable 5.2, high | cloud | thr_tsavz38kyh | verified | its verdict read against the diff | 24 November 2026: pass with five should-fixes, sent to 129; eleven things for Windows listed | |
 | 145 | [Measuring first (stage 5, phase 1)](briefs/145-stage-5-measuring-first.md) | Opus 5.5, high | local, own worktree | thr_prfqusbude | reported | its file read against its commands | Report read: four answers with their commands; no code. Branch `room/145-stage-5-measuring-first-builder-opus-bude` | |
 | 146 | [The rules for apps (stage 5, phase 4)](briefs/146-stage-5-the-rules-for-apps.md) | Opus 5.5, high | cloud, on 129's branch | thr_544rkvv5n8 | running | the checks in the brief, on Windows; a review by another model | | |
-| 147 | [The rules for Loops (stage 5, phase 6)](briefs/147-stage-5-the-rules-for-loops.md) | Opus 5.5, high | cloud, on 129's branch | thr_jeaemw8p54 | running | the checks in the brief, on Windows; a review by another model | | |
+| 147 | [The rules for Loops (stage 5, phase 6)](briefs/147-stage-5-the-rules-for-loops.md) | Opus 5.5, high | cloud, on 129's branch | thr_jeaemw8p54 | reported; review 154 | the checks in the brief, on Windows; a review by another model | | |
 | 148 | [The preview board (stage 6, phase 10)](briefs/148-stage-6-the-preview-board.md) | Opus 5.5, medium | cloud | thr_mb693agcav | reported; to join in wave 10 | its tests on Windows; the real app beside the drawing | | |
-| 149 | [Light mode on screen (stage 7, phase 6b)](briefs/149-stage-7-light-mode-on-screen.md) | Opus 5.5, medium | cloud | thr_fjkawe8ejz | running | its tests on Windows; the real app | | |
+| 149 | [Light mode on screen (stage 7, phase 6b)](briefs/149-stage-7-light-mode-on-screen.md) | Opus 5.5, medium | cloud | thr_fjkawe8ejz | half built; going on with the third Agent's wait (ruling given) | its tests on Windows; the real app | | |
 | 150 | [Sync, on the app's side (stage 7, phase 14b)](briefs/150-stage-7-sync.md) | Opus 5.5, high | cloud | thr_kfin2fa7jq | running (ruling given: two new plugin sources) | the checks in the brief, on Windows; a review by another model | | |
 | 151 | [A refusal never carries a plugin's own words](briefs/151-no-word-of-a-plugin-in-a-refusal.md) | Opus 5.5, medium | cloud, on 137's branch | (starting) | running | its tests on Windows; the diff read | | |
 | 152 | [Comments on a page (stage 6, phase 11)](briefs/152-stage-6-comments-on-a-page.md) | Opus 5.5, medium | cloud, on 148's branch | (starting) | running | its tests on Windows; the real app beside the drawing | | |
 | 153 | [The Vault at the bottom (stage 5, phase 2)](briefs/153-stage-5-the-vault.md) | Opus 5.5, high | local, own worktree | (starting) | running | its tests with the Low tests run, by me; a review by Sonnet high | | |
+| 154 | [Review of 147](briefs/154-review-of-147.md) | Sonnet 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
 
 ## Scheduled jobs
 
