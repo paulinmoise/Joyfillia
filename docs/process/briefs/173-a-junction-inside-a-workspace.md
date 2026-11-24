@@ -85,6 +85,34 @@ Speed of the hidden save in very large folders. The guard's rules for Joyfillia'
 
 **Two questions.** Today: yes, every kind tested asks, through a junction, link or short name. Next change: easier. One `_leads_to` owns "where does this lead"; the save reuses the left-out list. **Debt:** the hold's walk asks on a big recursive delete (over 10 000 entries), more cards in big folders; owner `folder.py`, revisit with the large-folder job.
 
+### Send back 1 (review 180), 24 November
+
+Merged 129 at `86ffa4c2051`. Hold: `4bf05d17848`, `379b3cc0967`; save: `60da9579af9` (apart, as before). All in `folder.py` but the save's test.
+
+| Finding | Cause | Fix | Tests (`test_173_sb1_*`) |
+|---|---|---|---|
+| 1 rooted `/tmp` | the loop read `places` only; the 173 tests ran on the base, where the as-written hold catches it | one list: every `command_paths` place joins the plain ones | 7 commands × worker, Session copy, base via a link |
+| 2 `..` after a junction | `..` folded as text | `_resolved` takes `..` from where the part before leads; the folded reading still judged (Windows's programs) | after, between, before; folded in a copy |
+| 3 a whole tree | only the named folder judged | `_tree_words` (robocopy, xcopy /E, Copy-Item -Recurse, cp -r, tar, unzip, 7z, Expand-Archive, git's tree verbs) walked like deletes; `.git` not walked | 33 forms ask / not held |
+| 4 rewritten spellings | missing = inside | a missing part the shell rewrites asks when an outward link is where it stops; an unknown `cd` asks; `\` and backtick read both ways | 11 ask, 6 ordinary not held |
+| 5 link made and used | rooted words of `ln`/`mklink` dropped | every word of a link maker is a place | 8 ask, inward not held |
+| 6 old Python | `ALLOW_MISSING` | one `_resolved`, no `ALLOW_MISSING`; a dangling link followed by hand | an older `realpath` simulated |
+| 7 hard link | — | a write in place to a file with two names asks; rm/mv do not | fixture with `os.link` |
+| 8 untested rules | — | tests for `_is_link`, `_taken`, the save's link form (runs on Linux); Linux-safe separators and teardown | |
+| new, found on Windows | `//?/C:\…` got a bash-escape twin (f11 failed); `elsewhere:s` read as a missing name | no twin for `//?/`; a stream judged by its name: it lands on the Owner's folder (`dir /r`) | 2 + 6 |
+
+**Hard links, for you to decide:** pnpm's root `node_modules` 19 761 of 20 000 files have two names (its store, outside); `.git/objects` 4 of 7 487; source 0. Only an in-place write there asks (`echo >`, `sed -i`, `write_file`); rm, mv and package installs that replace files are not read as in place.
+
+**Reviewer's Windows cases** (run in Git's bash, where the Agent runs; file = the Owner's file changed): asks and changed (the hold stopped it): `..` after a junction, also in `wsl`; `else\where`; `[^x]lsewhere`; Copy-Item -Recurse; `tar -xf` (both tars); `git add -A && git stash -u`; `git rm -rf`; `git checkout HEAD --`; `echo x > hard.txt`; `robocopy empty site -MIR`; `ELSEWHERE/`; `/q/elsewhere` after `subst Q:`. Asks, nothing changed: cmd caret, `cp -r` (bash does not follow), Expand-Archive, `::$INDEX_ALLOCATION`, `mklink /H`, `//?/`, `elsewhere.`, `Q:elsewhere`. **Not asked and changed: only behind `cmd //c`** (robocopy /E, xcopy /E, del, caret, a stream): the reader takes `/c` only (`outside.py:185`), so nothing inside `cmd //c` is read, with or without a junction, on `main` too. Review 180's finding 9; needs its own brief, I would put it first. `git add -A` alone: not asked, nothing written. A symbolic link to a share: asks, 20 ms; to an address no one answers 21 s, then asks (no time limit on a lookup). A junction cannot point at a share. The save without its `continue`: 3 of 4 tests fail. Case 11: a Workspace without history keeps nothing beyond a junction or link (`versions.py` takes both as entries, reading fails).
+
+**Checks.** 21 rules each removed once: all caught (the `.git` skip and the folded `..` only after two tests were added). Done-when set: `1 failed, 1121 passed, 35 skipped in 667.24s`: `test_actions.py::test_recheck_7_a_pattern_that_walks_the_disk…` took 3.8 s against 2 s under load; alone it passes twice in 0.6 s; it uses nothing I changed and is a clock test 129's switch does not cover. 13 other hold suites `1257 passed`. Ruff `All checks passed!`. The engine check prints nothing.
+
+**Cost** (median of 30, round 1 → now): one file 1.56 → 1.90 ms; 50 files 53.0 → 69.0; `rm site/*.txt` (200) 3.84 → 2.85; `rm -rf site` 1.96 → 2.07; `cp -r` 1.71 → 2.39; `git checkout -- .` (walks 400) 0.31 → 1.17; `ls` 0.34 → 0.42.
+
+**Not covered:** `cmd //c`, `del/q`, `find -delete`, `xargs`, `eval` (finding 9); a program the Agent writes; a junction swapped mid-command; an inward link moved (`mv a/up up`); an archive holding a link; hard links in walks; a slow share holds the step.
+
+**Two questions.** Today: yes for every case above but `cmd //c`. Next change: easier on the whole: one list of places, one `_resolved`, one walk; `_tree_words` is one table to extend. Harder: `_changed_places` is now long; it should move with the reader when finding 9 gets its brief.
+
 ## Verification
 
 (The orchestrator writes this.)
