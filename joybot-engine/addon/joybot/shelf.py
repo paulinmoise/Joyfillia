@@ -43,8 +43,10 @@ the kind checks it again by its own rules and takes it from there; this module n
 - A card: `id, maker_id, kind, name, line, reaches, price, checked`; `price` is `{"kind": "free"}` or
   `{"kind": "maker_site", "url", "host"}`. `KINDS` are the store's kinds.
 - `Refused` (a `ValueError`) is this module's refusal: `str()` is the sentence for the Owner, `reason`
-  one of `id`, `words`, `unsigned`, `unreadable`, `too-large`, `fingerprint`, or `signing.Refused`'s
-  own reason. `online.Problem` from the client passes through unchanged, with its own sentence.
+  one of `id`, `words`, `unsigned`, `unreadable`, `too-large`, `fingerprint`, `unpack` (not in the shape
+  `secretscan.pack` writes), `left-out` (holds what the key check does not read), `keys` (with
+  `findings`), `format` (not in the Library's format, or the id of one of Joyfillia's own), `changed`,
+  or `signing.Refused`'s own reason. A plugin the plugin shelf refuses raises `plugin_shelf.Refused`. `online.Problem` from the client passes through unchanged, with its own sentence.
 - `client` is an `online.Client`; `store` the add-on's `BrainStore`. Never pass `keys`: tests only.
 """
 
@@ -440,6 +442,9 @@ def look(
         except ValueError as why:
             raise Refused("unpack", str(why)) from None
         checked = secretscan.pack(unpacked, vault_match=vault_match)
+        if checked.left_out:  # what the key check leaves out of a pack, it has not read: not taken
+            raise Refused("left-out", "This package holds files Joyfillia does not check ("
+                          + ", ".join(checked.left_out[:5]) + "), so it was not opened.")
         if not checked.ok:
             found = tuple({"path": f.path, "line": f.line, "sentence": f.sentence} for f in checked.findings)
             raise Refused("keys", "This package holds what looks like a key or a password, so it was not opened.", found)

@@ -747,3 +747,12 @@ def test_a_low_caller_on_windows_gets_403_from_each_store_door(root, monkeypatch
     app.include_router(api.router, prefix="/api/plugins/joybot")
     answered = TestClient(app, client=("127.0.0.1", 50123)).request(method, "/api/plugins/joybot" + path, json=body)
     assert answered.status_code == 403
+
+
+def test_a_package_with_files_the_key_check_leaves_out_is_refused(store, made, keys, addon):
+    data = zipped([(".git/config", b"[remote]\n url = https://user:secret@example.com/x\n"),
+                   ("index.html", b"<p>Jam</p>"), ("plugin.json", json.dumps(manifest()).encode())])
+
+    refusal = look_refused(store, answer(made, data), addon, keys)
+
+    assert refusal.reason == "left-out" and ".git" in str(refusal)
