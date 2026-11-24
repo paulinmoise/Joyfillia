@@ -375,8 +375,8 @@ def test_a_tag_character_payload_is_refused_in_every_field(field):
 
 
 @pytest.mark.parametrize("char", [
-    "\U000E0041", "\U000E0001", "\U000E007F", "️", "\U000E0100", "᠋", "ㅤ", "ﾠ", "⠀",
-    "͏", "ᅟ", "ᅠ", "؜", "­", " ", " ", "​", "⁠", "", "͸",
+    "\U000E0041", "\U000E0001", "\U000E007F", "\ufe0f", "\U000E0100", "\u180b", "\u3164", "\uffa0", "\u2800",
+    "\u034f", "\u115f", "\u1160", "\u061c", "\u00ad", "\u2028", "\u2029", "\u200b", "\u2060", "\ue000", "\u0378",
     "\ud800", "\x7f", "\r", "\t",
 ], ids=lambda char: f"U+{ord(char):04X}")
 def test_no_character_the_owner_cannot_see_passes(char):
@@ -384,8 +384,8 @@ def test_no_character_the_owner_cannot_see_passes(char):
 
 
 def test_a_combining_mark_standing_on_nothing_is_refused():
-    assert loops.job_problem(dict(SENTENCE, prompt="Read ́the inbox.")) is not None
-    assert loops.job_problem(dict(SENTENCE, prompt="Résumé the inbox.")) is None
+    assert loops.job_problem(dict(SENTENCE, prompt="Read \u0301the inbox.")) is not None
+    assert loops.job_problem(dict(SENTENCE, prompt="Re\u0301sume\u0301 the inbox.")) is None
 
 
 @pytest.mark.parametrize("field", [field for field in TEXT_FIELDS if field != "prompt"])
