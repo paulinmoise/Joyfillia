@@ -21,6 +21,7 @@ from agent.memory_provider import MemoryProvider
 from . import (
     attach, handoff, library, missions, notes, online, plan, plugin_door, publish, recall, roadmap, teams,
 )
+from . import live  # stage 7, phase 11
 from .access import CHIEF_OF_STAFF, home_for, scope_for, target_for, writable_for
 from .attach import ADDON_NAME, brain_root
 from .books import Books
@@ -310,6 +311,7 @@ class BrainProvider(MemoryProvider):
         return [
             recall.REMEMBER_TOOL, recall.SEARCH_TOOL, missions.PLAN_TOOL, roadmap.ROADMAP_TOOL,
             publish.PUBLISH_TOOL,
+            live.LIVE_TOOL,  # stage 7, phase 11
             plugin_door.LIST_TOOL_SCHEMA, plugin_door.USE_TOOL_SCHEMA,  # stage 6, phase 4
         ]
 
@@ -326,6 +328,8 @@ class BrainProvider(MemoryProvider):
                 return self._roadmap(args)
             if tool_name == publish.TOOL_NAME:
                 return self._publish(args)
+            if tool_name == live.TOOL_NAME:
+                return self._live(args)
             if tool_name in (plugin_door.LIST_TOOL, plugin_door.USE_TOOL):
                 return self._plugins(tool_name, args)
             return _refusal(f"The Brain has no tool called {tool_name}.")
@@ -457,6 +461,14 @@ class BrainProvider(MemoryProvider):
         if store is None:
             return _refusal(_UNREACHABLE)
         return publish.use_tool(store, self._agent, args)
+
+    def _live(self, args: dict[str, Any]) -> str:
+        """Stage 7, phase 11: show it live. Runs only after the Owner's yes (`outside.py` makes it a send);
+        opened only for the port and program the card named (`live.py`)."""
+        store = self._opened()
+        if store is None:
+            return _refusal(_UNREACHABLE)
+        return live.use_tool(store, self._agent, args)
 
     # ── the Agent's own notes, mirrored by Hermes ────────────────────────────
 

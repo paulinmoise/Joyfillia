@@ -9,7 +9,11 @@ const api = vi.hoisted(() => ({
   publish: vi.fn(),
   update: vi.fn(),
   takeDown: vi.fn(),
-  links: vi.fn()
+  links: vi.fn(),
+  liveTarget: vi.fn(),
+  liveStart: vi.fn(),
+  liveStop: vi.fn(),
+  liveRunning: vi.fn()
 }))
 
 vi.mock('./api', async original => ({ ...(await original<typeof ShareApi>()), shareApi: api }))
@@ -242,5 +246,132 @@ describe('Share to the web: the key check found something (JF-28-b)', () => {
 
     expect(await screen.findByText('Publish is off: 1 thing stands in the way')).toBeTruthy()
     expect(screen.getByRole('listitem').querySelector('p')?.textContent).toBe('Joyfillia cannot check this kind of file, in movie.bin')
+  })
+})
+
+describe('Share to the web: Show it live (phase 11)', () => {
+  const TARGET = { address: 'localhost:5173', port: 5173, program: 'node', path: 'C:\\Program Files\\nodejs\\node.exe', password: 'plum-river-42' }
+  const inTwoHours = () => Math.floor(Date.now() / 1000) + 2 * 3600 - 90
+
+  const RUNNING = {
+    id: 'live1',
+    url: 'http://127.0.0.1:5002/live1/',
+    endsAt: 0,
+    hours: 2,
+    title: 'Launch week',
+    address: 'localhost:5173',
+    port: 5173,
+    program: 'node',
+    path: 'C:\\Program Files\\nodejs\\node.exe',
+    by: '',
+    password: 'plum-river-42'
+  }
+
+  const showLive = async (previewPort: null | number = 5173) => {
+    render(
+      <ShareDialog chosen={null} onClose={onClose} previewPort={previewPort} subtitle="Launch week · the pricing page" title="Launch week" workspaceId={7} />
+    )
+    fireEvent.click(screen.getByRole('tab', { name: 'Show it live' }))
+  }
+
+  beforeEach(() => {
+    api.liveTarget.mockResolvedValue(TARGET)
+    api.liveRunning.mockResolvedValue([])
+    api.liveStart.mockResolvedValue({ ...RUNNING, endsAt: inTwoHours() })
+    api.liveStop.mockResolvedValue(undefined)
+  })
+
+  it('names the port and the program listening on it before Start, read from this computer', async () => {
+    await showLive()
+
+    expect(await screen.findByText('localhost:5173, run by node')).toBeTruthy()
+    expect(screen.getByText('C:\\Program Files\\nodejs\\node.exe')).toBeTruthy()
+    expect(api.liveTarget).toHaveBeenCalledWith(5173)
+    expect(screen.getByText(/People with the link and the password see what is running on this computer/)).toBeTruthy()
+    expect((screen.getByRole('radio', { name: '2 hours' }) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByLabelText('Password') as HTMLInputElement).value).toBe('plum-river-42')
+    expect(button('Start').disabled).toBe(false)
+  })
+
+  it('starts with the program it showed, the hours and the password chosen, then shows the link, the password and the end', async () => {
+    await showLive()
+    await screen.findByText('localhost:5173, run by node')
+
+    fireEvent.click(screen.getByRole('radio', { name: '4 hours' }))
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'my-own-password' } })
+    fireEvent.click(button('Start'))
+
+    await waitFor(() =>
+      expect(api.liveStart).toHaveBeenCalledWith({
+        port: 5173,
+        program: 'node',
+        path: 'C:\\Program Files\\nodejs\\node.exe',
+        hours: 4,
+        password: 'my-own-password',
+        title: 'Launch week'
+      })
+    )
+    expect(await screen.findByText('http://127.0.0.1:5002/live1/')).toBeTruthy()
+    expect(screen.getByText('plum-river-42')).toBeTruthy()
+    expect(screen.getByText('Ends in 1 h 59 min')).toBeTruthy()
+    expect(button('Stop now')).toBeTruthy()
+  })
+
+  it('stops now', async () => {
+    api.liveRunning.mockResolvedValue([{ ...RUNNING, endsAt: inTwoHours() }])
+    await showLive()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop now' }))
+
+    await waitFor(() => expect(api.liveStop).toHaveBeenCalledWith('live1'))
+    expect(await screen.findByText('The live link is stopped. Nobody can open it now.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Stop now' })).toBeNull()
+  })
+
+  it("shows the add-on's refusal of a port as it comes, and cannot start", async () => {
+    api.liveTarget.mockRejectedValue(new Error(`GET /online/live/target 422: ${JSON.stringify({ detail: "That port is Joyfillia's own, so it cannot be shown live." })}`))
+    await showLive(9119)
+
+    expect((await screen.findByRole('alert')).textContent).toBe("That port is Joyfillia's own, so it cannot be shown live.")
+    expect(button('Start').disabled).toBe(true)
+    expect(api.liveStart).not.toHaveBeenCalled()
+  })
+
+  it("shows Free's limit in the add-on's words when the service refuses a second link", async () => {
+    api.liveStart.mockRejectedValue(new Error(`POST /online/live/start 422: ${JSON.stringify({ detail: 'On Free one live link is open at a time. Stop it, or get Pro.' })}`))
+    await showLive()
+    await screen.findByText('localhost:5173, run by node')
+
+    fireEvent.click(button('Start'))
+
+    expect((await screen.findByRole('alert')).textContent).toBe('On Free one live link is open at a time. Stop it, or get Pro.')
+    expect(screen.queryByRole('button', { name: 'Stop now' })).toBeNull()
+  })
+
+  it("lists a link an Agent opened, without its password, and stops it here", async () => {
+    api.liveRunning.mockResolvedValue([{ ...RUNNING, endsAt: inTwoHours(), by: 'Frank', password: '' }])
+    await showLive()
+
+    expect(await screen.findByText('Opened by Frank. The password was given to Frank.')).toBeTruthy()
+    expect(screen.queryByText('plum-river-42')).toBeNull()
+    fireEvent.click(button('Stop now'))
+    await waitFor(() => expect(api.liveStop).toHaveBeenCalledWith('live1'))
+  })
+
+  it('cannot start with a password shorter than the service takes', async () => {
+    await showLive()
+    await screen.findByText('localhost:5173, run by node')
+
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'short' } })
+
+    expect(button('Start').disabled).toBe(true)
+  })
+
+  it('without a preview has nothing to show live yet, and asks nothing of this computer', async () => {
+    await showLive(null)
+
+    expect(screen.getByText('Not available yet.')).toBeTruthy()
+    expect(screen.getByText(/Start the preview of this Session first/)).toBeTruthy()
+    expect(api.liveTarget).not.toHaveBeenCalled()
   })
 })

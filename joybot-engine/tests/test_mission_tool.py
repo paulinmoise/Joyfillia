@@ -63,7 +63,8 @@ def plan(who, **args) -> dict:
 
 def test_every_agent_is_offered_the_tool_beside_the_brains_two(root, bakery):
     assert [tool["name"] for tool in provider(root, "frank").get_tool_schemas()] == [
-        "brain_remember", "brain_search", "mission_plan", "roadmap", "publish_copy", "plugins_list", "plugin_use",
+        "brain_remember", "brain_search", "mission_plan", "roadmap", "publish_copy", "show_live", "plugins_list",
+        "plugin_use",
     ]
 
 
