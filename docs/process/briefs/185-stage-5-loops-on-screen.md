@@ -70,7 +70,11 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as written; departures and silences only:
+
+- **Two shared lines outside 12b's list.** `i18n/index.ts` registers `loops.ts` (as 12a did for `inbox.ts`). The bar's title "Loops · Work that repeats" is drawn in the bar, which is `shell/Bar.tsx`; 12b's list omits it. Not touched: without it `/loops` shows the bar of a conversation. Needs the orchestrator's yes (three lines, one `case`).
+- **What the doors cannot give, so not built** (rule 1): `loops_api.py` returns each job's last run (`last_run_at`, `last_status`) and next run (`next_run_at`), no list of runs. The week shows those two runs per Loop; the drawing's repeated "planned" cards and "quiet · nothing new" need a door that lists a job's runs and planned times. No door says a run hit its Budget (that is a For your info note), and none says an Agent uses an app; a Loop cannot choose the plan either, since `loops.py` refuses `provider`: it thinks the way its Agent does. So "Apps work on a key only" has no door to come from.
+- **Where the drawing is silent and something must be on screen**: the "⋯" menu, the dialog's words beyond its four row names, and the state of a failed run. Kept to the fewest words, each listed in the Report.
 
 ## Report
 
