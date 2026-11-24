@@ -1414,6 +1414,7 @@ def in_a_copy(junctioned, tool_name, args):
                           workspaces=[("Cakes", str(junctioned))], held=str(copy))
 
 
+@pytest.mark.skipif(os.name != "nt", reason="a link to a network place is read by Windows' own reader (review 180)")
 def test_173_sb2_a_link_whose_target_is_on_the_network_asks_at_once(junctioned, monkeypatch):
     try:
         os.symlink("\\\\192.0.2.1\\share\\x", junctioned / "far", target_is_directory=True)
