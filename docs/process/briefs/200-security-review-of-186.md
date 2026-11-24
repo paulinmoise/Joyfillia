@@ -61,3 +61,13 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 ## Verification
 
 (The orchestrator writes this.)
+
+## Report, round 2
+
+**Verdict: pass with should-fix** (1 new should-fix, from the fix itself; round 1's two are closed). Head `86a6c30c19`, Linux, Python 3.14.9: `test_mail_server.py` and the apps, guard and outside tests 528 passed, 6 skipped; `ruff` clean; the engine-untouched diff prints nothing. The only removed test lines in the delta came from `main` (brief 173), not 186.
+
+1. **Should fix. `mail_server.py:_raw`/`_people`: a header cut at 4096 characters is parsed as if it were whole, and the cut can show another sender.** Tried: `From: "<4000 x>" <ceo@company.com.evil.example>` cut right after `ceo@company.com`. The mail really comes from `ceo@company.com.evil.example`; `read_message` and `search_mail` both show `ceo@company.com`. The same with an unquoted name. A provider that rejects forged `company.com` mail delivers it, and the Agent then reads a trusted sender. A cut inside a quote, an angle bracket or a group also gives an empty address (silent loss). Fix: when the raw header is longer than `MOST_RAW_HEADER`, return `[{"name": "(header too long to read)", "address": ""}]` and do not parse the cut; add a test with the address cut at the boundary. The 101st address is also dropped with no "more" mark (note).
+2. **Key check, closed.** `_leaving` reads to, cc, bcc, subject and body from the one list the message is built from. Broken five ways (Bcc left out, Cc left out, back to subject and body, an extra envelope address, extra text in the body): 4, 5, 8, 3 and 4 tests failed. The "every word that leaves" test catches an unchecked field. Not caught, same as before: a key split across several addresses or fields (note).
+3. **CPU, closed.** `compat32` and the cut: a 600 KB quote, dot, folded, `;`-parameter, encoded-word, many-part or HTML-nested mail costs under 0.3 s CPU (was 170 s). Cut removed: 1 test fails. The deadline is checked between headers and parts, not inside one parse; each parse is now small, so it holds. Deadline check removed: 1 test fails.
+4. **Deep JSON line, closed.** Depths up to 60000 are echoed in an id and dumped fine; 80000+ is refused and the server answers the next line. Catch removed: 1 test fails.
+5. **`apps.public`:** no other caller anywhere (all remote branches and `main` searched); only brief 146's text still says `apps._public` (docs: the orchestrator's). The search too-many case now answers in words.
