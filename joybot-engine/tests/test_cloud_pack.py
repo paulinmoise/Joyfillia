@@ -19,6 +19,7 @@ from conftest import part
 
 pack = part("cloud_pack")
 store_part = part("store")
+vault_part = part("vault")
 secretscan = part("secretscan")
 
 WINDOWS = sys.platform == "win32"
@@ -111,7 +112,7 @@ class Company:
         self.garden = self.store.create_workspace("Garden", folder=str(self.other_folder)).id
         self.store.set_members(self.shop, ["ada"])
         self.store.set_members(self.garden, ["bo"])
-        self.user_home = base / "user"
+        self.user_home = base / "Users" / "marigold"
         self.token = "jf-cloud-" + made_up(40)
         self.secrets: list[str] = []
         self.sign_ins: list[Path] = []
@@ -133,15 +134,17 @@ class Company:
         into = into or self.base / "out" / "package"
         into.parent.mkdir(parents=True, exist_ok=True)
         arguments = dict(store=self.store, data_folder=self.data, agent_id="ada", workspace_id=self.shop,
-                         token=self.token, token_kind="credits", vault_match=matcher(*self.secrets),
-                         sign_ins=self.sign_ins)
+                         token=self.token, token_kind="credits", sign_ins=self.sign_ins, user_home=self.user_home)
         arguments.update(given)
         return pack.make(into, **arguments)
 
 
 @pytest.fixture
-def company(tmp_path):
+def company(tmp_path, monkeypatch):
+    """A Company, and a stand-in for the Vault's match call put where `vault.py` will have it (`Vault.match`): the
+    only way `make` reaches a Vault. No argument of `make` can give it one."""
     made = Company(tmp_path)
+    monkeypatch.setattr(vault_part.Vault, "match", lambda _vault, text: matcher(*made.secrets)(text), raising=False)
     yield made
     made.store.close()
 
@@ -211,18 +214,33 @@ def test_a_token_taken_from_a_plan_sign_in_is_refused(company):
         company.make(token=tokens["refresh_token"][3:30])  # a piece of one
 
 
-def test_without_the_vaults_match_call_nothing_is_made(company):
-    with pytest.raises(pack.Refused):
-        company.make(vault_match=None)
+def test_until_the_vault_has_its_match_call_nothing_is_made(company, monkeypatch):
+    monkeypatch.delattr(vault_part.Vault, "match")
+    with pytest.raises(pack.Refused) as refused:
+        company.make()
+    assert str(refused.value) == pack.NO_MATCH_CALL
     assert not (company.base / "out" / "package").exists()
 
 
-def test_a_vault_that_cannot_be_asked_makes_nothing(company):
-    def broken(_text):
+@pytest.mark.parametrize("name", ["vault_match", "match", "vault"])
+def test_no_argument_opens_make_for_a_vault_of_its_own(company, monkeypatch, name):
+    import inspect
+
+    monkeypatch.delattr(vault_part.Vault, "match")
+    assert not [one for one in inspect.signature(pack.make).parameters if "vault" in one or "match" in one]
+    with pytest.raises(TypeError):
+        company.make(**{name: lambda _text: []})
+    assert not (company.base / "out" / "package").exists()
+
+
+def test_a_vault_that_cannot_be_asked_makes_nothing(company, monkeypatch):
+    def locked(_vault, _text):
         raise OSError("the Vault is locked")
 
-    with pytest.raises(pack.Refused):
-        company.make(vault_match=broken)
+    monkeypatch.setattr(vault_part.Vault, "match", locked, raising=False)
+    with pytest.raises(pack.Refused) as refused:
+        company.make()
+    assert str(refused.value) == pack.NO_VAULT
     assert not (company.base / "out" / "package").exists()
 
 
@@ -261,9 +279,9 @@ def test_a_vault_value_in_the_settings_a_file_a_memory_and_an_environment_line_i
     package = company.make()
     assert_nowhere(package.folder, value)
     settings = (package.folder / "agent" / "config.yaml").read_text(encoding="utf-8")
-    assert "model-of-ada" in settings and "run-files" in settings
-    assert left(package, "agent/config.yaml › display › motto")
-    assert left(package, "agent/config.yaml › mcp_servers › files › env")
+    assert "model-of-ada" in settings and "run-files" not in settings
+    assert left(package, "agent/config.yaml › display")
+    assert left(package, "agent/config.yaml › mcp_servers")
     assert left(package, "agent/.env")
     assert left(package, "workspace/notes/todo.txt") and left(package, "workspace/coded.txt")
     texts = [m["text"] for m in json.loads((package.folder / "memories.json").read_text(encoding="utf-8"))["memories"]]
@@ -274,7 +292,7 @@ def test_a_vault_value_in_the_settings_a_file_a_memory_and_an_environment_line_i
 
 def test_a_vault_value_in_utf16_text_is_nowhere(company):
     value = company.vault()
-    (company.folder / "wide.txt").write_bytes("﻿saved by a spreadsheet: ".encode("utf-16-le") + value.encode("utf-16-le"))
+    (company.folder / "wide.txt").write_bytes("\ufeffsaved by a spreadsheet: ".encode("utf-16-le") + value.encode("utf-16-le"))
     package = company.make()
     assert_nowhere(package.folder, value)
     assert left(package, "workspace/wide.txt")
@@ -296,44 +314,57 @@ def test_a_vault_value_in_a_file_name_is_nowhere(company):
     assert_nowhere(package.folder, value)
 
 
-# ── the Agent's settings: keys, tokens and sign-ins taken out by name and by shape ──────────
+# ── the Agent's settings: only the names on the module's list, each with its kind of value ──
 
 
-def test_settings_named_like_a_secret_are_taken_out_and_named(company):
+def test_only_the_listed_settings_go_and_everything_else_is_named(company):
+    hook = "https://hooks.example.com/services/" + made_up(24)
     write(company.homes["ada"] / "config.yaml",
-          "model:\n  default: model-of-ada\n  api_key: plainpassword123\n  max_tokens: 4000\n"
-          "providers:\n  mine:\n    base_url: https://models.example.com/v1\n    password: hunter2hunter2\n"
-          "    headers:\n      X-Extra: plainheader55\n"
-          "# a comment with plaincomment77 in it\n")
+          "model:\n  default: anthropic/model-of-ada\n  provider: openrouter\n  base_url: https://models.example.com/v1\n"
+          "toolsets:\n  - files\n  - web\nagent:\n  max_turns: 40\n  reasoning_effort: high\n  gateway_timeout: 99\n"
+          "mcp_servers:\n  files:\n    command: run-files\n    args: ['--api-key', 'plainargkey301']\n"
+          "  site:\n    url: https://tools.example.com/mcp?api_key=plainquery302\n"
+          "  shell:\n    command: 'curl -H \"Authorization: Bearer plainbearer303\" https://example.com'\n"
+          f"hooks:\n  chat: {hook}\nnotes: the password is plainnote304\n"
+          "# a comment with plaincomment305 in it\n")
     package = company.make()
     settings = (package.folder / "agent" / "config.yaml").read_text(encoding="utf-8")
-    for planted in ("plainpassword123", "hunter2hunter2", "plainheader55", "plaincomment77"):
-        assert planted not in settings
-    assert "models.example.com" in settings and "4000" in settings
-    assert left(package, "agent/config.yaml › model › api_key")
-    assert left(package, "agent/config.yaml › providers › mine › password")
-    assert left(package, "agent/config.yaml › providers › mine › headers")
+    for planted in ("plainargkey301", "plainquery302", "plainbearer303", hook, "plainnote304", "plaincomment305",
+                    "run-files", "models.example.com", "gateway_timeout"):
+        assert_nowhere(package.folder, planted)
+    import hermes_yaml
+
+    assert hermes_yaml.safe_load(settings) == {
+        "model": {"default": "anthropic/model-of-ada", "provider": "openrouter"},
+        "toolsets": ["files", "web"], "agent": {"max_turns": 40, "reasoning_effort": "high"}}
+    for place in ("model › base_url", "agent › gateway_timeout", "mcp_servers", "hooks", "notes"):
+        assert left(package, f"agent/config.yaml › {place}")[0].why == pack.WHY["not-listed"], place
 
 
-def test_settings_shaped_like_a_key_or_sign_in_are_taken_out_whatever_their_name(company):
-    key, jwt = a_key(), a_jwt()
-    write(company.homes["ada"] / "config.yaml",
-          f"model:\n  default: model-of-ada\n  note: {key}\nlinks:\n  - https://user:pa55word99@example.com/feed\n"
-          f"  - plain\nextra:\n  bearer_of_news: fine\n  later: {jwt}\n")
+@pytest.mark.parametrize("value", ["two words", "https://example.com/x", ["a", "b c"], 5], ids=["space", "url", "list", "number"])
+def test_a_listed_setting_with_a_value_of_another_kind_stays(company, value):
+    import hermes_yaml
+
+    write(company.homes["ada"] / "config.yaml", hermes_yaml.safe_dump({"model": {"default": value}}))
     package = company.make()
-    settings = (package.folder / "agent" / "config.yaml").read_text(encoding="utf-8")
-    assert key not in settings and jwt not in settings and "pa55word99" not in settings
-    assert "plain" in settings
-    assert left(package, "agent/config.yaml › model › note")
-    assert left(package, "agent/config.yaml › extra › later")
+    assert left(package, "agent/config.yaml › model › default")[0].why == pack.WHY["wrong-kind"]
 
 
-def test_the_agents_own_record_goes_with_lines_taken_out(company):
+def test_a_listed_setting_shaped_like_a_key_stays(company):
+    key = "sk-" + made_up(40)
+    write(company.homes["ada"] / "config.yaml", f"model:\n  default: {key}\n")
+    package = company.make()
+    assert_nowhere(package.folder, key)
+    assert left(package, "agent/config.yaml › model › default")[0].why == pack.WHY["secret-value"]
+
+
+def test_the_agents_own_record_goes_with_only_its_name_role_and_character(company):
     write(company.homes["ada"] / "profile.yaml",
-          "ui_meta:\n  joybot:\n    name: Ada\n    role: Bookkeeper\n    token: plaintoken4242\n")
+          "ui_meta:\n  joybot:\n    name: Ada\n    role: Bookkeeper\n    mascot: owl\n    token: plaintoken4242\n"
+          "  desktop:\n    theme: dark\n")
     package = company.make()
     record = (package.folder / "agent" / "profile.yaml").read_text(encoding="utf-8")
-    assert "Bookkeeper" in record and "plaintoken4242" not in record
+    assert "Bookkeeper" in record and "owl" in record and "plaintoken4242" not in record and "dark" not in record
 
 
 def test_settings_that_cannot_be_read_as_yaml_stay_and_are_named(company):
@@ -343,11 +374,18 @@ def test_settings_that_cannot_be_read_as_yaml_stay_and_are_named(company):
     assert left(package, "agent/config.yaml")
 
 
-def test_settings_nested_deeper_than_joyfillia_reads_stay_and_are_named(company):
-    write(company.homes["ada"] / "config.yaml", "model: " + "{a: " * 80 + "plaindeep301" + "}" * 80 + "\n")
+def test_settings_with_more_values_than_joyfillia_reads_stay_and_are_named(company, monkeypatch):
+    monkeypatch.setattr(pack, "_MOST_NODES", 50)
+    write(company.homes["ada"] / "config.yaml", "extra:\n" + "".join(f"  k{one}: v{one}\n" for one in range(60)))
     package = company.make()
     assert not (package.folder / "agent" / "config.yaml").exists()
     assert left(package, "agent/config.yaml")[0].why == pack.WHY["settings-unreadable"]
+
+
+def test_a_setting_that_holds_itself_stays_and_is_named(company):
+    write(company.homes["ada"] / "config.yaml", "extra: &loop\n  again: *loop\n")
+    package = company.make()
+    assert not (package.folder / "agent" / "config.yaml").exists()
 
 
 @pytest.mark.skipif(WINDOWS, reason="a link needs the right to make one on Windows; the junction test covers it there")
@@ -367,8 +405,9 @@ def test_everything_else_in_the_agents_home_stays_and_is_named(company):
     write(home / "memories" / "USER.md", "The Owner lives at plainvalue333.\n")
     write(home / "skills" / "mine" / "SKILL.md", "plainvalue444\n")
     write(home / "sessions" / "one.json", "plainvalue555\n")
+    write(home / "USER.md", "The Owner's notes: plainvalue556.\n")
     package = company.make()
-    for planted in ("plainvalue111", "plainvalue222", "plainvalue333", "plainvalue444", "plainvalue555"):
+    for planted in ("plainvalue111", "plainvalue222", "plainvalue333", "plainvalue444", "plainvalue555", "plainvalue556"):
         assert_nowhere(package.folder, planted)
     for name in (".env", "auth.json", "memories", "skills", "sessions"):
         assert left(package, f"agent/{name}"), name
@@ -389,7 +428,7 @@ def test_a_plan_sign_in_file_and_every_token_in_it_is_nowhere(company):
         assert_nowhere(package.folder, token)
     assert left(package, "workspace/auth.json")
     assert left(package, "workspace/copied/tokens.txt") and left(package, "workspace/coded.txt")
-    assert left(package, "agent/config.yaml › misc › thing")
+    assert left(package, "agent/config.yaml › misc")
 
 
 @pytest.mark.skipif(WINDOWS, reason="a file's mode does not stop its owner reading it on Windows")
@@ -606,6 +645,179 @@ def test_too_many_files_are_refused_not_cut(company, monkeypatch):
     assert not (company.base / "out" / "package").exists()
 
 
+# ── other Workspaces' folders never go (review 181, finding 1) ─────────────────────────────
+
+
+def test_another_workspaces_folder_inside_this_one_is_left_out_and_named(company):
+    inner = company.folder / "inner"
+    write(inner / "plan.md", "plaininner401\n")
+    write(inner / ".worktrees" / "session-0a1b2c3d" / "copy.md", "plaininnercopy402\n")
+    other = company.store.create_workspace("Inner", folder=str(inner))
+    company.store.set_members(other.id, ["bo"])
+    package = company.make()
+    assert_nowhere(package.folder, "plaininner401")
+    assert_nowhere(package.folder, "plaininnercopy402")
+    assert left(package, "workspace/inner")[0].why == pack.WHY["other-workspace"]
+    assert (package.folder / "workspace" / "readme.md").exists()
+
+
+def test_this_workspace_inside_another_sends_nothing_of_the_other(company):
+    write(company.base / "work" / "outer-notes.md", "plainouter403\n")
+    outer = company.store.create_workspace("Outer", folder=str(company.base / "work"))
+    company.store.set_members(outer.id, ["bo"])
+    package = company.make()
+    assert_nowhere(package.folder, "plainouter403")
+    assert_nowhere(package.folder, "# The garden")
+    assert (package.folder / "workspace" / "readme.md").read_text(encoding="utf-8") == "# The shop\n"
+
+
+# ── the Agent's own keys and what was taken out of its settings are searched for (finding 3) ──
+
+
+def test_a_value_of_the_agents_own_env_or_sign_in_file_is_nowhere(company):
+    own_env, own_auth = "plainenvkey" + made_up(12), "pool-" + made_up(30)
+    write(company.homes["ada"] / ".env", f"SOME_PROVIDER_KEY={own_env}\nPLAIN_FLAG=true\n")
+    write(company.homes["ada"] / "auth.json", json.dumps({"credential_pool": {"x": [{"access_token": own_auth}]}}))
+    write(company.folder / "pasted.txt", f"my key is {own_env}\n")
+    write(company.folder / "pasted2.txt", f"{own_auth}\n")
+    package = company.make()
+    assert_nowhere(package.folder, own_env)
+    assert_nowhere(package.folder, own_auth)
+    assert left(package, "workspace/pasted.txt")[0].why == pack.WHY["found"]
+    assert left(package, "workspace/pasted2.txt")[0].why == pack.WHY["found"]
+
+
+def test_a_value_taken_out_of_the_settings_is_nowhere(company):
+    secret = "plainarg" + made_up(12)
+    write(company.homes["ada"] / "config.yaml",
+          f"model:\n  default: model-of-ada\nmcp_servers:\n  files:\n    args: ['--api-key', '{secret}']\n")
+    write(company.folder / "notes.md", f"the files tool uses {secret}\n")
+    package = company.make()
+    assert_nowhere(package.folder, secret)
+    assert left(package, "workspace/notes.md")[0].why == pack.WHY["found"]
+
+
+def test_a_short_value_of_a_secret_setting_is_nowhere(company):
+    write(company.homes["ada"] / "config.yaml", "providers:\n  mine:\n    password: pw4u9x7q\n")
+    write(company.folder / "notes.md", "the password is pw4u9x7q\n")
+    package = company.make()
+    assert_nowhere(package.folder, "pw4u9x7q")
+    assert left(package, "workspace/notes.md")[0].why == pack.WHY["found"]
+
+
+def test_the_agents_character_with_a_value_taken_out_of_its_settings_stays(company):
+    secret = "plainarg" + made_up(12)
+    write(company.homes["ada"] / "config.yaml", f"mcp_servers:\n  files:\n    args: ['--api-key', '{secret}']\n")
+    write(company.homes["ada"] / "SOUL.md", f"I use {secret} for files.\n")
+    package = company.make()
+    assert_nowhere(package.folder, secret)
+    assert left(package, "agent/SOUL.md")[0].why == pack.WHY["found"]
+
+
+@pytest.mark.parametrize("where", ["env", "auth", "settings"])
+def test_a_token_equal_to_one_of_the_agents_keys_is_refused(company, where):
+    value = "jf-own-" + made_up(30)
+    if where == "env":
+        write(company.homes["ada"] / ".env", f"SOME_PROVIDER_KEY={value}\n")
+    elif where == "auth":
+        write(company.homes["ada"] / "auth.json", json.dumps({"key": value}))
+    else:
+        write(company.homes["ada"] / "config.yaml", f"providers:\n  mine:\n    api_key: {value}\n")
+    with pytest.raises(pack.Refused, match="alone"):
+        company.make(token=value)
+    assert not (company.base / "out" / "package").exists()
+
+
+def test_an_agents_key_file_that_cannot_be_read_makes_nothing(company):
+    (company.homes["ada"] / ".env").mkdir()
+    with pytest.raises(pack.Refused, match="key files"):
+        company.make()
+
+
+# ── personal data does not go in the settings (finding 4) ──────────────────────────────────
+
+
+def test_the_users_name_email_home_and_computer_do_not_go(company, monkeypatch):
+    monkeypatch.setattr(pack, "_computer_name", lambda: "DESKTOP-JF01")
+    home = str(company.user_home)
+    write(company.homes["ada"] / "config.yaml",
+          "model:\n  default: model-of-ada\nagent:\n  reasoning_effort: desktop-jf01\n"
+          f"user:\n  name: Marigold\n  email: marigold@example.com\nterminal:\n  cwd: {home}/projects\n")
+    write(company.homes["ada"] / "profile.yaml", "ui_meta:\n  joybot:\n    name: Ada\n    role: Works for Marigold\n")
+    package = company.make()
+    for planted in ("marigold@example.com", home, "Works for Marigold", "desktop-jf01"):
+        assert_nowhere(package.folder, planted)
+    assert left(package, "agent/config.yaml › user")[0].why == pack.WHY["not-listed"]
+    assert left(package, "agent/config.yaml › terminal")[0].why == pack.WHY["not-listed"]
+    assert left(package, "agent/profile.yaml › ui_meta › joybot › role")[0].why == pack.WHY["personal"]
+    assert left(package, "agent/config.yaml › agent › reasoning_effort")[0].why == pack.WHY["personal"]
+    assert "Ada" in (package.folder / "agent" / "profile.yaml").read_text(encoding="utf-8")
+
+
+def test_the_agents_character_with_the_users_home_stays(company):
+    write(company.homes["ada"] / "SOUL.md", f"I keep my notes in {company.user_home}.\n")
+    package = company.make()
+    assert left(package, "agent/SOUL.md")[0].why == pack.WHY["personal"]
+
+
+def test_a_setting_named_after_the_user_is_not_named_in_the_list(company):
+    write(company.homes["ada"] / "config.yaml", "model:\n  default: model-of-ada\nmarigold_projects: 3\n")
+    package = company.make()
+    assert left(package, "agent/config.yaml › …")
+    assert not [one for one in package.left_out if "marigold" in one.what.casefold()]
+
+
+def test_the_workspaces_own_files_go_as_they_are(company):
+    write(company.folder / "marigold-cv.md", "Marigold, marigold@example.com\n")
+    package = company.make()
+    assert (package.folder / "workspace" / "marigold-cv.md").read_text(encoding="utf-8") == "Marigold, marigold@example.com\n"
+
+
+def test_the_net_catches_personal_data_that_slipped_past_the_settings_rule(company, monkeypatch):
+    write(company.homes["ada"] / "config.yaml", f"terminal:\n  cwd: {company.user_home}\n")
+    monkeypatch.setattr(pack, "_kept", lambda file, value, *args, **kwargs: value)
+    with pytest.raises(pack.Refused, match="personal"):
+        company.make()
+    assert not (company.base / "out" / "package").exists()
+
+
+# ── the search has a deadline (finding 6) ──────────────────────────────────────────────────
+
+
+def _clock(monkeypatch) -> None:
+    import itertools
+
+    ticks = itertools.count()
+    monkeypatch.setattr(pack, "_now", lambda: float(next(ticks)))
+
+
+def test_a_final_search_past_its_deadline_makes_nothing(company, monkeypatch):
+    for one in range(5):
+        write(company.folder / f"f{one}.txt", "x\n" * 50)
+    _clock(monkeypatch)
+    monkeypatch.setattr(pack, "NET_SECONDS", 3)
+    with pytest.raises(pack.Refused) as refused:
+        company.make()
+    assert str(refused.value) == pack.TOO_SLOW
+    assert not (company.base / "out" / "package").exists()
+
+
+def test_the_same_package_is_made_within_the_deadline(company, monkeypatch):
+    for one in range(5):
+        write(company.folder / f"f{one}.txt", "x\n" * 50)
+    _clock(monkeypatch)
+    assert company.make().files
+
+
+def test_making_a_package_past_its_whole_deadline_makes_nothing(company, monkeypatch):
+    _clock(monkeypatch)
+    monkeypatch.setattr(pack, "MOST_SECONDS", 3)
+    with pytest.raises(pack.Refused) as refused:
+        company.make()
+    assert str(refused.value) == pack.TOO_SLOW
+    assert not (company.base / "out" / "package").exists()
+
+
 # ── the net: what slips past a rule is caught at the end, and nothing is made ───────────────
 
 
@@ -647,23 +859,29 @@ def _without(monkeypatch, name: str, replacement) -> None:
     monkeypatch.setattr(pack, name, replacement)
 
 
-def test_without_the_name_rule_a_cookie_setting_leaks(company, monkeypatch):
-    write(company.homes["ada"] / "config.yaml", "model:\n  cookie: plaincookie201\n")
-    _without(monkeypatch, "_secret_name", lambda name, value: False)
-    assert "plaincookie201" in (company.make().folder / "agent" / "config.yaml").read_text(encoding="utf-8")
+def test_without_the_allow_list_a_programs_arguments_leak(company, monkeypatch):
+    write(company.homes["ada"] / "config.yaml", "mcp_servers:\n  files:\n    args: ['--api-key', 'plainargkey201']\n")
+    _without(monkeypatch, "_kept", lambda file, value, *args, **kwargs: value)
+    assert "plainargkey201" in (company.make().folder / "agent" / "config.yaml").read_text(encoding="utf-8")
+
+
+def test_without_the_kind_rule_a_hook_address_leaks(company, monkeypatch):
+    write(company.homes["ada"] / "profile.yaml", "ui_meta:\n  joybot:\n    role: https://hooks.example.com/plainhook202\n")
+    _without(monkeypatch, "_of_kind", lambda kind, value: True)
+    assert "plainhook202" in (company.make().folder / "agent" / "profile.yaml").read_text(encoding="utf-8")
 
 
 def test_without_the_shape_rule_a_key_setting_leaks(company, monkeypatch):
-    key = a_key()
-    write(company.homes["ada"] / "config.yaml", f"model:\n  note: {key}\n")
+    key = "sk-" + made_up(40)
+    write(company.homes["ada"] / "config.yaml", f"model:\n  default: {key}\n")
     _without(monkeypatch, "_shaped", lambda text: False)
     assert key in (company.make().folder / "agent" / "config.yaml").read_text(encoding="utf-8")
 
 
 def test_without_the_vault_rule_the_net_refuses(company, monkeypatch):
     value = company.vault()
-    write(company.homes["ada"] / "config.yaml", f"model:\n  motto: {value}\n")
-    _without(monkeypatch, "_holds_secret", lambda data, vault_match, sign_ins: False)
+    write(company.homes["ada"] / "config.yaml", f"model:\n  default: {value}\n")
+    _without(monkeypatch, "_holds_secret", lambda data, search: False)
     with pytest.raises(pack.Refused):
         company.make()
 
@@ -683,11 +901,21 @@ def test_without_the_settings_allow_list_the_agents_own_notes_leak(company, monk
     assert "plainvalue211" in (package.folder / "agent" / "USER.md").read_text(encoding="utf-8")
 
 
-def test_without_the_names_rule_copies_for_sessions_leak(company, monkeypatch):
+def test_without_the_names_rule_copies_for_sessions_stay_out_by_their_real_path(company, monkeypatch):
+    """Copies for Sessions are left out twice: by name, and by their real path among the places that never go."""
     write(company.folder / ".worktrees" / "session-0a1b2c3d" / "readme.md", "plaincopy221\n")
     _without(monkeypatch, "_left_out_by_name", lambda parts, sign_in_names: None)
+    package = company.make()
+    assert_nowhere(package.folder, "plaincopy221")
+    assert left(package, "workspace/.worktrees")[0].why == pack.WHY["copies"]
+
+
+def test_without_both_rules_copies_for_sessions_leak(company, monkeypatch):
+    write(company.folder / ".worktrees" / "session-0a1b2c3d" / "readme.md", "plaincopy222\n")
+    _without(monkeypatch, "_left_out_by_name", lambda parts, sign_in_names: None)
+    _without(monkeypatch, "_judged", lambda real, root, places: None)
     with pytest.raises(AssertionError):
-        assert_nowhere(company.make().folder, "plaincopy221")
+        assert_nowhere(company.make().folder, "plaincopy222")
 
 
 def test_without_the_names_rule_the_key_check_still_keeps_the_hidden_store_out(company, monkeypatch):
@@ -728,3 +956,27 @@ def test_without_the_memory_rule_another_workspaces_memory_leaks(company, monkey
     _without(monkeypatch, "_memory_goes", lambda memory, workspace_id, company_memory: True)
     with pytest.raises(AssertionError):
         assert_nowhere(company.make().folder, "Garden secret plan.")
+
+
+def test_without_the_personal_rule_the_users_name_goes(company, monkeypatch):
+    write(company.homes["ada"] / "profile.yaml", "ui_meta:\n  joybot:\n    role: Works for Marigold\n")
+    _without(monkeypatch, "_personal", lambda text, search: False)
+    assert "Marigold" in (company.make().folder / "agent" / "profile.yaml").read_text(encoding="utf-8")
+
+
+def test_without_the_taken_values_rule_a_settings_secret_in_a_note_goes(company, monkeypatch):
+    secret = "plainarg" + made_up(12)
+    write(company.homes["ada"] / "config.yaml", f"mcp_servers:\n  files:\n    args: ['--api-key', '{secret}']\n")
+    write(company.folder / "notes.md", f"{secret}\n")
+    _without(monkeypatch, "_taken_values", lambda value, secret_place, found, count: None)
+    with pytest.raises(AssertionError):
+        assert_nowhere(company.make().folder, secret)
+
+
+def test_without_the_own_key_files_an_env_value_in_a_note_goes(company, monkeypatch):
+    own = "plainenvkey" + made_up(12)
+    write(company.homes["ada"] / ".env", f"SOME_PROVIDER_KEY={own}\n")
+    write(company.folder / "pasted.txt", f"{own}\n")
+    _without(monkeypatch, "OWN_SECRET_FILES", ())
+    with pytest.raises(AssertionError):
+        assert_nowhere(company.make().folder, own)

@@ -4,24 +4,29 @@ Nothing is sent from here and no connection is opened: `make` writes the package
 names, and the caller (stage 8, phase 6) carries exactly that folder. The rule is an allow-list. The package
 holds only:
 
-- the Agent's settings (`SETTINGS`): `config.yaml` and `profile.yaml` with every setting named like a key, a
-  token, a password or a sign-in taken out, and every value shaped like one or holding a Vault value; `SOUL.md`
-  whole, or not at all. Nothing else of the Agent's home goes: not `.env`, not `auth.json`, not its own notes,
-  skills, sessions or other Agents' homes;
+- the Agent's settings: of `config.yaml` and `profile.yaml`, only the settings named in `ALLOWED`, each only with
+  a value of its kind, and never one that looks like a key, holds a Vault value or holds personal data (the
+  user's name, home folder, computer name or an email address). Everything else stays and is named: no program's
+  `args`, `url`, `command`, `env` or `headers`; a rented machine gets its tools from phase 6, not from the
+  Owner's settings. `SOUL.md` whole, or not at all. Nothing else of the Agent's home goes;
 - its one Workspace's files, walked from the folder's real path, following no link or junction, leaving out the
-  hidden store (`.git`), copies for Sessions, `.env` files, sign-in and credential stores by name, Joyfillia's
-  data folder, and every file the key check (`secretscan`) or the Vault flags;
+  hidden store (`.git`), copies for Sessions, every other Workspace's folder, `.env` files, sign-in and credential
+  stores by name, Joyfillia's data folder, and every file the key check (`secretscan`) or the search flags. A
+  Workspace's own files are the Owner's work and go as they are: personal data in them is not looked for;
 - the Memories of that Workspace, and Company memory only when the caller says so;
 - the one key or credits token made for that machine, given by the caller.
 
-Everything left out is named in `Package.left_out` (a place and a sentence, never a value) for the caller to
-show. Behind the allow-list stands the net (`_net`): every file written is read again, raw, as UTF-16 and with
-every base64 run decoded, and put to the Vault's match call and searched for every string of every plan sign-in
-file. A hit removes the whole package. What cannot be read or judged is left out or refused, never let through:
-without the Vault's match call nothing is made.
+Everything left out is named in `Package.left_out` (a place and a sentence, never a value). Behind the allow-list
+stands the net (`_net`): every name and file written is read again (raw, UTF-16, every base64 run decoded) and
+searched for every Vault value (by the Vault's own match call), every string of the plans' sign-in files and of
+the Agent's own `.env` and sign-in files, and every value taken out of its settings; the settings are searched for
+personal data too. A hit, or a search past its time, removes the whole package.
 
-What it is not: a wall against a secret written on purpose in another form (reversed, hex, split over lines)
-into a Workspace file. The key check's written debt holds here too (see `secretscan`).
+`make` asks the Vault itself (`vault.Vault(store).match`, see `MATCH_CALL`) and takes no stand-in: until
+`vault.py` has that call, nothing can be made.
+
+What it is not: a wall against a secret written on purpose in another form (reversed, hex, split over lines,
+twice in base64) into a Workspace file. The key check's written debt holds here too (see `secretscan`).
 """
 
 from __future__ import annotations
@@ -30,17 +35,20 @@ import base64
 import binascii
 import json
 import os
+import platform
 import re
 import shutil
 import stat
+import time
 import zipfile
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
 
 from . import folder as folder_rules
 from . import plan, secretscan
+from . import vault as vault_part
 from .attach import agent_homes
 
 FORMAT = 1
@@ -50,18 +58,53 @@ MOST_FILES = 20_000
 """The most entries a Workspace's folder may hold. More: refused, never cut."""
 MOST_BYTES = 500 * 1024 * 1024
 """The most bytes a package may hold. More: refused, never cut."""
+MOST_SECONDS = 30 * 60
+"""The longest `make` may take, rules and net together. Past it: refused, nothing left behind."""
+NET_SECONDS = 5 * 60
+"""The longest the final search may take. Past it: refused, nothing left behind."""
 MOST_SETTINGS = 1024 * 1024
 MOST_SIGN_IN = 1024 * 1024
 _LONGEST_TOKEN = 4096
 _SHORTEST_SIGN_IN = 16
 """A string of a plan's sign-in file this long or longer is searched for in the package."""
+_SHORTEST_OWN = 8
+"""A value of the Agent's own `.env`, sign-in files or secret settings this long or longer is searched for."""
+_SHORTEST_PIECE = 12
+"""A piece of a value taken out of the settings this long (with a letter and a digit, or 20 long) is searched for."""
 _MOST_NODES, _DEEPEST = 100_000, 64
 """Settings with more values or deeper than this are not read (an alias bomb, a value that holds itself)."""
 
-SETTINGS = {"config.yaml": "lines", "profile.yaml": "lines", "SOUL.md": "whole"}
-"""The Agent's settings: the only files of its home that go. `lines`: read as YAML and written back with
-settings taken out. `whole`: the file as it is, or not at all."""
+MATCH_CALL = "match"
+"""The Vault's match call, `vault.Vault(store).match(text) -> list[(start, end)]` (stage 5's to build): never a
+value; raises when the Vault is shut, locked or unreadable; makes a value's other forms itself; counts a part of
+a value; bounded in time and size. `make` refuses while `vault.Vault` has no such call."""
 
+SETTINGS = {"config.yaml": "lines", "profile.yaml": "lines", "SOUL.md": "whole"}
+"""The Agent's settings files: the only files of its home that go. `lines`: read as YAML and written back with
+only the settings in `ALLOWED`. `whole`: the file as it is, or not at all."""
+
+ALLOWED = {
+    # which model the Agent thinks with, and whose: the machine asks that model with the token made for it
+    ("config.yaml", ("model",)): "word",
+    ("config.yaml", ("model", "default")): "word",
+    ("config.yaml", ("model", "provider")): "word",
+    # the kinds of tools the Owner gave it: the machine gives it no more
+    ("config.yaml", ("toolsets",)): "words",
+    # the limits the Owner set on a turn: how many steps, how hard it thinks
+    ("config.yaml", ("agent", "max_turns")): "count",
+    ("config.yaml", ("agent", "reasoning_effort")): "word",
+    # who the Agent is to the Owner: its name, role and character, as the screens show them
+    ("profile.yaml", ("ui_meta", "joybot", "name")): "line",
+    ("profile.yaml", ("ui_meta", "joybot", "role")): "line",
+    ("profile.yaml", ("ui_meta", "joybot", "mascot")): "word",
+}
+"""The only settings that go, each with the one kind of value it may have. Anything else stays and is named."""
+
+_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:+\-]{0,99}(?:/[A-Za-z0-9][A-Za-z0-9._:+\-]{0,99}){0,3}")
+_LONGEST_LINE, _MOST_WORDS, _MOST_COUNT = 200, 64, 1_000_000
+
+OWN_SECRET_FILES = (".env", "auth.json", ".anthropic_oauth.json", ".op.env")
+"""Files of the Agent's home whose values are searched for in the package (none of them goes)."""
 SIGN_IN_NAMES = frozenset({
     "auth.json", ".credentials.json", "credentials.json", "oauth_creds.json", ".anthropic_oauth.json",
     "google_token.json", "google_client_secret.json",
@@ -82,27 +125,34 @@ WHY = {
     "changed": "It changed while it was being checked.",
     "hidden-store": "The folder's hidden history. It stays on this computer.",
     "copies": "Copies of the folder for Sessions. They stay on this computer.",
+    "other-workspace": "The folder of another Workspace. It stays on this computer.",
     "env": "A file of keys and passwords (.env). It stays on this computer.",
     "sign-in": "Named like a sign-in file. It stays on this computer.",
     "credentials": "A place where programs keep keys and sign-ins. It stays on this computer.",
     "system": "Left in the folder by the computer itself.",
     "joyfillia": "Joyfillia's data folder: the Agents' homes, the Vault and the Brain. It stays on this computer.",
-    "found": "It holds a value kept in the Vault or a plan's sign-in. It stays on this computer.",
+    "package": "The package itself.",
+    "found": "It holds a value kept in the Vault, a sign-in or one of the Agent's keys. It stays on this computer.",
     "name": "Its name looks like a key, or holds a value kept in the Vault. It stays on this computer.",
-    "secret-name": "A setting named like a key, a token, a password or a sign-in. It was taken out.",
-    "secret-value": "A setting that looks like a key or a sign-in, or holds a value kept in the Vault. It was taken out.",
-    "not-text": "A setting that is neither text nor a number. It was taken out.",
+    "not-listed": "Not among the settings that go to a cloud computer. It stays on this computer.",
+    "wrong-kind": "Not the kind of value this setting may have. It stays on this computer.",
+    "secret-value": "It looks like a key or a sign-in, or holds a value kept in the Vault. It stays on this computer.",
+    "personal": "It holds the user's name, home folder, computer name or an email address. It stays on this computer.",
     "settings-unreadable": "Settings Joyfillia could not read whole (not a plain file, too large, or not YAML). "
                            "They stay on this computer.",
-    "settings-flagged": "Settings that still looked like they held a key once the keys were taken out. They stay on "
-                        "this computer.",
     "not-settings": "Not part of the Agent's settings. It stays on this computer.",
     "memory": "This Memory looks like it holds a key, or holds a value kept in the Vault. It stays on this computer.",
 }
 
+NO_MATCH_CALL = ("The Vault cannot yet say whether a text holds one of its values, so nothing can be made for a "
+                 "cloud computer.")
 NO_VAULT = "The Vault could not be asked, so nothing was made for the cloud computer."
-CAUGHT = ("A value kept in the Vault or a plan's sign-in was found in what was about to go to the cloud computer, "
-          "so nothing was made.")
+CAUGHT = ("A value kept in the Vault, a sign-in, one of the Agent's keys or personal data was found in what was about "
+          "to go to the cloud computer, so nothing was made.")
+TOO_SLOW = "Checking what would go to the cloud computer took too long, so nothing was made."
+
+_now: Callable[[], float] = time.monotonic
+"""The clock of the deadlines. A test holds it."""
 
 
 class Refused(ValueError):
@@ -111,6 +161,10 @@ class Refused(ValueError):
 
 class _VaultUnasked(Exception):
     """The Vault's match call failed."""
+
+
+class _TooSlow(Exception):
+    """A deadline passed."""
 
 
 @dataclass(frozen=True)
@@ -133,7 +187,24 @@ class Package:
                 "left_out": [{"what": one.what, "why": one.why} for one in self.left_out]}
 
 
-# ── what a plan's sign-in holds ───────────────────────────────────────────────────────────────
+@dataclass
+class _Search:
+    """What is looked for: the Vault (by its match call), strings that may not go, personal data, and the clock."""
+
+    vault_match: Callable[[str], Iterable[tuple[int, int]]]
+    secrets: set[str] = field(default_factory=set)
+    homes: tuple[str, ...] = ()
+    """The user's home folder, spelled with either slash, without case."""
+    names: tuple[str, ...] = ()
+    """The user's name and the computer's, without case: found as whole words."""
+    until: float = float("inf")
+
+    def tick(self) -> None:
+        if _now() > self.until:
+            raise _TooSlow
+
+
+# ── what a plan's sign-in and the Agent's own key files hold ─────────────────────────────────
 
 
 def plan_sign_ins(addon_folder: str | os.PathLike, user_home: str | os.PathLike) -> list[Path]:
@@ -144,26 +215,36 @@ def plan_sign_ins(addon_folder: str | os.PathLike, user_home: str | os.PathLike)
             home / ".claude" / ".credentials.json", home / ".gemini" / "oauth_creds.json"]
 
 
-def _strings_of(value: object, found: set[str]) -> None:
+def _secretish(text: str, shortest: int) -> bool:
+    """Whether a string could be a key, a token or a password: long enough, one word, not an address, and with a
+    letter and a digit, or 20 signs long. A plain word (a provider's or a variable's name) is not one."""
+    if len(text) < shortest or any(sign.isspace() for sign in text) or "://" in text:
+        return False
+    return len(text) >= 20 or (bool(re.search(r"[A-Za-z]", text)) and bool(re.search(r"[0-9]", text)))
+
+
+def _strings_of(value: object, found: set[str], shortest: int) -> None:
     if isinstance(value, str):
-        if len(value) >= _SHORTEST_SIGN_IN and not any(sign.isspace() for sign in value) and "://" not in value:
+        if _secretish(value, shortest):
             found.add(value)
     elif isinstance(value, dict):
         for one in value.values():
-            _strings_of(one, found)
+            _strings_of(one, found, shortest)
     elif isinstance(value, list):
         for one in value:
-            _strings_of(one, found)
+            _strings_of(one, found, shortest)
 
 
-_TOKEN_RUN = re.compile(r"[A-Za-z0-9._~+/=\-]{" + str(_SHORTEST_SIGN_IN) + ",}")
+_ENV_LINE = re.compile(r"^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_.\-]*\s*=\s*(.*?)\s*$")
 
 
-def _sign_in_strings(paths: Iterable[str | os.PathLike]) -> tuple[str, ...]:
-    """Every string of every plan sign-in file that could be a token. A file that exists and cannot be read
-    refuses the package: what is not known cannot be searched for."""
+def _file_strings(paths: Iterable[str | os.PathLike], shortest: int, what: str) -> set[str]:
+    """Every string of these files that could be a key or a token (`_secretish`): JSON's strings, else `.env`
+    lines' values, else runs of token letters. A file that exists and cannot be read refuses the package: what is
+    not known cannot be searched for."""
     found: set[str] = set()
-    unreadable = Refused("A plan's sign-in file could not be read, so Joyfillia cannot check that it is not sent.")
+    unreadable = Refused(f"{what} could not be read, so Joyfillia cannot check that it is not sent.")
+    run = re.compile(r"[A-Za-z0-9._~+/=\-]{" + str(shortest) + ",}")
     for given in paths:
         path = Path(given)
         try:
@@ -183,13 +264,19 @@ def _sign_in_strings(paths: Iterable[str | os.PathLike]) -> tuple[str, ...]:
             raise unreadable
         text = data.decode("utf-8", "replace")
         try:
-            _strings_of(json.loads(text), found)
+            _strings_of(json.loads(text), found, shortest)
+            continue
         except ValueError:
-            found.update(_TOKEN_RUN.findall(text))
-    return tuple(sorted(found))
+            pass
+        values = [match.group(1).strip("\"'") for match in map(_ENV_LINE.match, text.splitlines()) if match]
+        if values:
+            found.update(value for value in values if _secretish(value, shortest))
+        else:
+            found.update(value for value in run.findall(text) if _secretish(value, shortest))
+    return found
 
 
-# ── the search: a Vault value or a sign-in, raw, as UTF-16, or in base64 ──────────────────────
+# ── the search: raw, as UTF-16, or in base64 ──────────────────────────────────────────────────
 
 _BASE64_RUN = re.compile(r"[A-Za-z0-9+/_\-]{16,}")
 
@@ -225,23 +312,49 @@ def _readings(data: bytes) -> Iterator[str]:
                 yield decoded.decode("utf-8", "replace")
 
 
-def _found(data: bytes, vault_match: secretscan.VaultMatch, sign_ins: tuple[str, ...]) -> bool:
-    """Whether the bytes hold a Vault value or a string of a plan's sign-in, in any reading."""
+def _found(data: bytes, search: _Search) -> bool:
+    """Whether the bytes hold a Vault value or a string that may not go, in any reading. The net's question."""
     for text in _readings(data):
-        if any(one in text for one in sign_ins):
+        search.tick()
+        if any(one in text for one in search.secrets):
             return True
         try:
-            if any(True for _ in vault_match(text)):
+            if any(True for _ in search.vault_match(text)):
                 return True
         except Exception:
             raise _VaultUnasked from None
     return False
 
 
-def _holds_secret(data: bytes, vault_match: secretscan.VaultMatch, sign_ins: tuple[str, ...]) -> bool:
+def _holds_secret(data: bytes, search: _Search) -> bool:
     """The rules' question (settings, names, files, Memories, the token): `_found`. The net asks `_found` itself,
     so a rule taken out is still caught at the end."""
-    return _found(data, vault_match, sign_ins)
+    return _found(data, search)
+
+
+_EMAIL = re.compile(r"[^@\s<>\"']+@[^@\s<>\"']+\.[A-Za-z]{2,}")
+
+
+def _personal(text: str, search: _Search) -> bool:
+    """Whether a text holds the user's home folder, the user's or the computer's name (as a whole word), or an
+    email address."""
+    folded = text.casefold().replace("\\", "/")
+    if any(home in folded for home in search.homes):
+        return True
+    if any(re.search(r"(?<![a-z0-9])" + re.escape(name) + r"(?![a-z0-9])", folded) for name in search.names):
+        return True
+    return bool(_EMAIL.search(text))
+
+
+def _computer_name() -> str:
+    return platform.node()
+
+
+def _personal_words(user_home: Path) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The user's home folder and the names that say who and where the user is."""
+    home = os.path.normpath(os.fspath(user_home)).casefold().replace("\\", "/").rstrip("/")
+    names = {user_home.name, os.environ.get("USERNAME", ""), os.environ.get("USER", ""), _computer_name()}
+    return (home,), tuple(sorted({name.casefold() for name in names if len(name.strip()) >= 2}))
 
 
 def _shaped(text: str) -> bool:
@@ -296,95 +409,150 @@ def _read_plain(path: str, most: int) -> bytes:
     return data
 
 
-def _file_flagged(base: str, name: str, data: bytes, vault_match: secretscan.VaultMatch,
-                  sign_ins: tuple[str, ...]) -> str | None:
+def _file_flagged(base: str, name: str, data: bytes, search: _Search) -> str | None:
     """Why a file read as `data` stays on this computer, or None: the key check, given the Vault's match call,
     packs and checks it alone (archives, PDFs and pictures opened); what it checked must be `data`; and no
-    reading of it holds a Vault value or a sign-in."""
+    reading of it holds what the search looks for."""
+    search.tick()
     try:
-        packed = secretscan.pack(base, [name], vault_match=vault_match)
+        packed = secretscan.pack(base, [name], vault_match=search.vault_match)
     except ValueError:
         return WHY["link"]
     if packed.findings:
         return packed.findings[0].sentence
     if packed.left_out:
+        # `folder` owns every spelling by which Windows reaches `.git` (`.GIT`, `.git.`, `GIT~1`).
         return WHY["hidden-store"] if any(folder_rules._history_name(part) for part in name.split("/")) else WHY["system"]
     with zipfile.ZipFile(BytesIO(packed.data or b"")) as archive:
         members = archive.namelist()
         if members != [name] or archive.read(name) != data:
             return WHY["changed"]
-    return WHY["found"] if _holds_secret(data, vault_match, sign_ins) else None
+    return WHY["found"] if _holds_secret(data, search) else None
 
 
-# ── the Agent's settings ──────────────────────────────────────────────────────────────────────
-
-_SECRET_NAME = re.compile(
-    r"api[_\-]?key|apikey|access[_\-]?key|private[_\-]?key|(?:^|[_\-.])key$|secret|token|passw|passphrase|pwd"
-    r"|credential|cookie|auth|bearer|sign[_\-]?in|signin|session[_\-]?(?:id|key)",
-    re.IGNORECASE)
-_SECRET_BLOCKS = frozenset({"env", "environment", "headers"})
-_A_COUNT = re.compile(r"tokens$", re.IGNORECASE)
-
-
-def _secret_name(name: str, value: object) -> bool:
-    """Whether a setting's name says it holds a key, a token, a password or a sign-in (or is a block of a
-    program's environment or of request headers). A count of tokens (`max_tokens: 4000`) is not one."""
-    if _A_COUNT.search(name) and isinstance(value, (int, float)) and not isinstance(value, bool):
-        return False
-    return name.casefold() in _SECRET_BLOCKS or bool(_SECRET_NAME.search(name))
+# ── the Agent's settings: only what ALLOWED names ────────────────────────────────────────────
 
 
 class _Unreadable(Exception):
     pass
 
 
-def _cleaned(value: object, where: list[str], left_out: list[LeftOut], vault_match, sign_ins, count: list[int]):
-    """The settings with what may not go taken out, each named. `_DROP` when the value itself may not go."""
+def _of_kind(kind: str, value: object) -> bool:
+    if kind == "word":
+        return isinstance(value, str) and "//" not in value and bool(_WORD.fullmatch(value))
+    if kind == "words":
+        return (isinstance(value, list) and len(value) <= _MOST_WORDS
+                and all(_of_kind("word", one) for one in value))
+    if kind == "count":
+        return value is None or (isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= _MOST_COUNT)
+    if kind == "line":
+        return (isinstance(value, str) and 0 < len(value) <= _LONGEST_LINE and "://" not in value
+                and not any(sign in value for sign in "@\\") and value.isprintable())
+    return False
+
+
+def _strings_in(value: object) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, one in value.items():
+            yield str(key)
+            yield from _strings_in(one)
+    elif isinstance(value, list):
+        for one in value:
+            yield from _strings_in(one)
+
+
+_SECRET_NAME = re.compile(
+    r"api[_\-]?key|apikey|access[_\-]?key|private[_\-]?key|(?:^|[_\-.])key$|secret|token|passw|passphrase|pwd"
+    r"|credential|cookie|auth|bearer|sign[_\-]?in|signin|session[_\-]?(?:id|key)", re.IGNORECASE)
+_PIECES = re.compile(r"[\s/?&=,;\"'<>()\[\]{}|]+")
+
+
+def _secret_name(name: str) -> bool:
+    """Whether a setting's name says it holds a key, a token, a password or a sign-in."""
+    return bool(_SECRET_NAME.search(name))
+
+
+def _taken_values(value: object, secret_place: bool, found: set[str], count: list[int]) -> None:
+    """What a setting taken out holds that may be a secret, to be searched for everywhere: every value of a
+    setting named like a secret, and every piece of any value (split at spaces and an address's signs) that is
+    long and has a letter and a digit, or is longer still. Past `_MOST_NODES` values: `_Unreadable`."""
     count[0] += 1
-    if count[0] > _MOST_NODES or len(where) > _DEEPEST:
+    if count[0] > _MOST_NODES:
         raise _Unreadable
     if isinstance(value, dict):
+        for key, one in value.items():
+            _taken_values(one, secret_place or _secret_name(str(key)), found, count)
+        return
+    if isinstance(value, list):
+        for one in value:
+            _taken_values(one, secret_place, found, count)
+        return
+    if not isinstance(value, str):
+        return
+    text = value.strip()
+    if secret_place and len(text) >= _SHORTEST_OWN:
+        found.add(text)
+    found.update(piece for piece in _PIECES.split(text) if _secretish(piece, _SHORTEST_PIECE))
+
+
+def _shown(name: str, search: _Search) -> str:
+    """A setting's name as it may be written in the list of what was left out: `…` when the name itself looks
+    like a key, holds a Vault value or holds personal data."""
+    if _shaped(name) or _personal(name, search) or _holds_secret(name.encode("utf-8", "surrogatepass"), search):
+        return "…"
+    return name
+
+
+def _allowed_below(file: str, path: tuple[str, ...]) -> bool:
+    return any(one == file and wanted[:len(path)] == path for (one, wanted) in ALLOWED)
+
+
+def _kept(file: str, value: object, path: tuple[str, ...], place: list[str], left_out: list[LeftOut],
+          taken: set[str], search: _Search, count: list[int]):
+    """The settings as they go: only the values `ALLOWED` names, of their kind, and clean. `_DROP` otherwise.
+    What stays is named, and its values are kept in `taken` for the search."""
+    count[0] += 1
+    if count[0] > _MOST_NODES or len(path) > _DEEPEST:
+        raise _Unreadable
+    search.tick()
+    kind = ALLOWED.get((file, path))
+    if kind is not None and not (kind == "word" and isinstance(value, dict)):
+        why = None
+        if not _of_kind(kind, value):
+            why = WHY["wrong-kind"]
+        else:
+            for text in _strings_in(value):
+                if (_shaped(f"{path[-1]}: {text}") or _holds_secret(text.encode("utf-8", "surrogatepass"), search)):
+                    why = WHY["secret-value"]
+                    break
+                if _personal(text, search):
+                    why = WHY["personal"]
+                    break
+        if why is None:
+            return value
+        left_out.append(LeftOut(" › ".join(place), why))
+        _taken_values(value, True, taken, count)
+        return _DROP
+    if isinstance(value, dict) and _allowed_below(file, path):
         kept = {}
         for key, one in value.items():
             name = str(key)
-            place = [*where, name]
-            if _shaped(name) or _holds_secret(name.encode("utf-8", "surrogatepass"), vault_match, sign_ins):
-                left_out.append(LeftOut(" › ".join(where) + " › …", WHY["name"]))
-                continue
-            if _secret_name(name, one):
-                left_out.append(LeftOut(" › ".join(place), WHY["secret-name"]))
-                continue
-            if isinstance(one, str) and _shaped(f"{name}: {one}"):
-                left_out.append(LeftOut(" › ".join(place), WHY["secret-value"]))
-                continue
-            cleaned = _cleaned(one, place, left_out, vault_match, sign_ins, count)
-            if cleaned is not _DROP:
-                kept[key] = cleaned
+            got = _kept(file, one, (*path, name), [*place, _shown(name, search)], left_out, taken, search, count)
+            if got is not _DROP:
+                kept[key] = got
         return kept
-    if isinstance(value, list):
-        kept_list = []
-        for index, one in enumerate(value):
-            cleaned = _cleaned(one, [*where, str(index)], left_out, vault_match, sign_ins, count)
-            if cleaned is not _DROP:
-                kept_list.append(cleaned)
-        return kept_list
-    if isinstance(value, str):
-        if _shaped(value) or _holds_secret(value.encode("utf-8", "surrogatepass"), vault_match, sign_ins):
-            left_out.append(LeftOut(" › ".join(where), WHY["secret-value"]))
-            return _DROP
-        return value
-    if value is None or isinstance(value, (bool, int, float)) or type(value).__name__ in ("date", "datetime"):
-        return value
-    left_out.append(LeftOut(" › ".join(where), WHY["not-text"]))
+    left_out.append(LeftOut(" › ".join(place), WHY["not-listed"]))
+    _taken_values(value, any(_secret_name(one) for one in path), taken, count)
     return _DROP
 
 
 _DROP = object()
 
 
-def _settings_lines(data: bytes, place: str, left_out: list[LeftOut], vault_match, sign_ins) -> bytes | str:
-    """A YAML settings file written back with every setting that may not go taken out, or why it stays whole:
-    it cannot be read whole, or what would be written is still flagged."""
+def _settings_lines(file: str, data: bytes, left_out: list[LeftOut], taken: set[str], search: _Search) -> bytes | str:
+    """A YAML settings file written back with only the settings `ALLOWED` names, or why it stays whole."""
     import hermes_yaml
 
     try:
@@ -394,32 +562,33 @@ def _settings_lines(data: bytes, place: str, left_out: list[LeftOut], vault_matc
     loaded = {} if loaded is None else loaded
     if not isinstance(loaded, dict):
         return WHY["settings-unreadable"]
-    taken: list[LeftOut] = []
+    noted: list[LeftOut] = []
     try:
-        kept = _cleaned(loaded, [place], taken, vault_match, sign_ins, [0])
+        kept = _kept(file, loaded, (), [f"agent/{file}"], noted, taken, search, [0])
+        kept = {} if kept is _DROP else kept
         written = hermes_yaml.safe_dump(kept, sort_keys=False, width=hermes_yaml.ROUNDTRIP_YAML_WIDTH)
+    except (_VaultUnasked, _TooSlow):
+        raise
     except (_Unreadable, RecursionError):
         return WHY["settings-unreadable"]
-    except _VaultUnasked:
-        raise
     except Exception:
         return WHY["settings-unreadable"]
-    if _shaped(written) or _holds_secret(written.encode("utf-8"), vault_match, sign_ins):
-        return WHY["settings-flagged"]
-    left_out.extend(taken)
+    left_out.extend(noted)
     return written.encode("utf-8")
 
 
-def _settings(home: Path, write: Callable[[str, bytes], None], left_out: list[LeftOut], vault_match, sign_ins) -> None:
+def _settings(home: Path, left_out: list[LeftOut], taken: set[str], search: _Search) -> list[tuple[str, bytes]]:
+    """What goes of the Agent's home, as (place, bytes); everything else named. Values taken out go to `taken`."""
     by_name = {name.casefold(): (name, how) for name, how in SETTINGS.items()}
     try:
         entries = sorted(os.listdir(home))
     except OSError:
         raise Refused("The Agent's settings could not be read.") from None
+    writes = []
     for entry in entries:
         known = by_name.get(entry.casefold())
         if known is None:
-            left_out.append(LeftOut(f"agent/{entry}", WHY["not-settings"]))
+            left_out.append(LeftOut(f"agent/{_shown(entry, search)}", WHY["not-settings"]))
             continue
         name, how = known
         place = f"agent/{name}"
@@ -429,17 +598,23 @@ def _settings(home: Path, write: Callable[[str, bytes], None], left_out: list[Le
             left_out.append(LeftOut(place, WHY["settings-unreadable"]))
             continue
         if how == "lines":
-            written = _settings_lines(data, place, left_out, vault_match, sign_ins)
+            written = _settings_lines(name, data, left_out, taken, search)
             if isinstance(written, str):
+                # it stays whole: whatever in it could be a key is searched for, as for any setting taken out
+                text = data.decode("utf-8", "replace")
+                taken.update(one for one in _PIECES.split(text) if _secretish(one.strip(":"), _SHORTEST_PIECE))
                 left_out.append(LeftOut(place, written))
                 continue
-            write(place, written)
+            writes.append((place, written))
         else:
-            why = _file_flagged(str(home), entry, data, vault_match, sign_ins)
+            why = _file_flagged(str(home), entry, data, search)
+            if why is None and _personal(data.decode("utf-8", "replace"), search):
+                why = WHY["personal"]
             if why:
                 left_out.append(LeftOut(place, why))
                 continue
-            write(place, data)
+            writes.append((place, data))
+    return writes
 
 
 # ── the Workspace's files ─────────────────────────────────────────────────────────────────────
@@ -477,18 +652,21 @@ def _same(one: str, other: str) -> bool:
     return folder_rules.inside(one, other) and folder_rules.inside(other, one)
 
 
-def _judged(real: str, root: str, places: tuple[str, ...]) -> str | None:
-    """Why a path whose real path is `real` stays out: outside the Workspace's real folder, or in Joyfillia's
-    data folder (the Agents' homes, the Vault, the Brain) or another place that never goes. None otherwise."""
+def _judged(real: str, root: str, places: tuple[tuple[str, str], ...]) -> str | None:
+    """Why a path whose real path is `real` stays out: outside the Workspace's real folder, or inside a place
+    that never goes (another Workspace's folder, copies for Sessions, Joyfillia's data folder, the package), with
+    that place's sentence. None otherwise."""
     if not folder_rules.inside(real, root):
         return WHY["outside"]
-    if any(folder_rules.inside(real, place) for place in places):
-        return WHY["joyfillia"]
+    for place, why in places:
+        if folder_rules.inside(real, place):
+            return why
     return None
 
 
-def _workspace(root: str, places: tuple[str, ...], sign_in_paths: tuple[str, ...], sign_in_names: frozenset[str],
-               write: Callable[[str, bytes], None], left_out: list[LeftOut], vault_match, sign_ins) -> None:
+def _workspace(root: str, places: tuple[tuple[str, str], ...], sign_in_paths: tuple[str, ...],
+               sign_in_names: frozenset[str], write: Callable[[str, bytes], None], left_out: list[LeftOut],
+               search: _Search) -> None:
     seen = 0
     folders: list[list[str]] = [[]]
     while folders:
@@ -504,9 +682,10 @@ def _workspace(root: str, places: tuple[str, ...], sign_in_paths: tuple[str, ...
             if seen > MOST_FILES:
                 raise Refused(f"The Workspace's folder holds more than {MOST_FILES} files and folders, more than "
                               "Joyfillia sends to a cloud computer.")
+            search.tick()
             named = [*parts, entry]
             place = "/".join(["workspace", *named])
-            if _shaped(entry) or _holds_secret(entry.encode("utf-8", "surrogatepass"), vault_match, sign_ins):
+            if _shaped(entry) or _holds_secret(entry.encode("utf-8", "surrogatepass"), search):
                 left_out.append(LeftOut("/".join(["workspace", *parts, "…"]), WHY["name"]))
                 continue
             why = _left_out_by_name(named, sign_in_names)
@@ -538,7 +717,7 @@ def _workspace(root: str, places: tuple[str, ...], sign_in_paths: tuple[str, ...
             except _Skip as skipped:
                 left_out.append(LeftOut(place, skipped.why))
                 continue
-            why = _file_flagged(root, "/".join(named), data, vault_match, sign_ins)
+            why = _file_flagged(root, "/".join(named), data, search)
             if why:
                 left_out.append(LeftOut(place, why))
                 continue
@@ -555,39 +734,48 @@ def _memory_goes(memory, workspace_id: int, company_memory: bool) -> bool:
     return company_memory and memory.layer == "company" and memory.workspace_id is None
 
 
-def _memories(store, workspace, company_memory: bool, left_out: list[LeftOut], vault_match, sign_ins) -> bytes:
+def _memories(store, workspace, company_memory: bool, left_out: list[LeftOut], search: _Search) -> bytes:
     kept = []
     for memory in store.every_memory():
         if not _memory_goes(memory, workspace.id, company_memory):
             continue
-        if _shaped(memory.text) or _holds_secret(memory.text.encode("utf-8", "surrogatepass"), vault_match, sign_ins):
+        search.tick()
+        if any(_shaped(text) or _holds_secret(text.encode("utf-8", "surrogatepass"), search)
+               for text in (memory.text, memory.page)):
             left_out.append(LeftOut(f"memory {memory.id}", WHY["memory"]))
             continue
-        kept.append({"id": memory.id, "text": memory.text, "layer": memory.layer,
-                     "workspace": workspace.name if memory.layer == "workspace" else None,
-                     "recorded_at": memory.recorded_at, "page": memory.page,
-                     "stated_by_owner": memory.stated_by_owner})
+        kept.append({"id": memory.id, "text": memory.text, "layer": memory.layer, "recorded_at": memory.recorded_at,
+                     "page": memory.page, "stated_by_owner": memory.stated_by_owner})
     return json.dumps({"memories": kept}, ensure_ascii=False, indent=1).encode("utf-8")
 
 
 # ── the net ───────────────────────────────────────────────────────────────────────────────────
 
 
-def _net(into: Path, vault_match, sign_ins: tuple[str, ...]) -> None:
-    """Every name and every file written, read again: a Vault value or a sign-in anywhere refuses the whole
-    package."""
+def _net(into: Path, left_out: list[LeftOut], search: _Search) -> None:
+    """Every name and every file written, read again, within NET_SECONDS: a Vault value or a string that may not
+    go anywhere, or personal data in the settings or in the places of the list of what was left out (but the
+    Workspace's own, which are the Owner's work), refuses the whole package."""
+    search.until = min(search.until, _now() + NET_SECONDS)
     for here, folders, files in os.walk(into, followlinks=False):
         for name in [*folders, *files]:
             path = os.path.join(here, name)
-            if _found(name.encode("utf-8", "surrogatepass"), vault_match, sign_ins):
+            if _found(name.encode("utf-8", "surrogatepass"), search):
                 raise Refused(CAUGHT)
             if name in files:
                 try:
                     data = _read_plain(path, MOST_BYTES)
                 except _Skip:
-                    raise Refused("What was written for the cloud computer could not be read back, so nothing was made.") from None
-                if _found(data, vault_match, sign_ins):
+                    raise Refused("What was written for the cloud computer could not be read back, so nothing was "
+                                  "made.") from None
+                if _found(data, search):
                     raise Refused(CAUGHT)
+                if Path(path).parent == into / "agent" and _personal(data.decode("utf-8", "replace"), search):
+                    raise Refused(CAUGHT)
+    for one in left_out:
+        search.tick()
+        if not one.what.startswith("workspace/") and _personal(one.what, search):
+            raise Refused(CAUGHT)
 
 
 # ── the one call ──────────────────────────────────────────────────────────────────────────────
@@ -602,23 +790,33 @@ def _checked_token(token: object, kind: object) -> str:
     return token
 
 
+def _vault_match(store) -> Callable[[str], Iterable[tuple[int, int]]]:
+    """The Vault's own match call, asked of `vault.py`: never a stand-in. Refused while it has none."""
+    if not callable(getattr(vault_part.Vault, MATCH_CALL, None)):
+        raise Refused(NO_MATCH_CALL)
+    try:
+        return getattr(vault_part.Vault(store), MATCH_CALL)
+    except Exception:
+        raise Refused(NO_VAULT) from None
+
+
 def make(into: str | os.PathLike, *, store, data_folder: str | os.PathLike, agent_id: str, workspace_id: int,
-         token: str, token_kind: str, vault_match: secretscan.VaultMatch | None,
-         sign_ins: Iterable[str | os.PathLike], company: bool = False) -> Package:
+         token: str, token_kind: str, sign_ins: Iterable[str | os.PathLike], user_home: str | os.PathLike,
+         company: bool = False) -> Package:
     """Make the package for `agent_id`'s cloud computer, for its work in `workspace_id`, in the folder `into`
     (which must not exist yet). `token` is the one key or credits token made for that machine (`token_kind`).
-    `vault_match` is the Vault's match call (`secretscan.VaultMatch`); `sign_ins` are the plans' sign-in files
-    (`plan_sign_ins`). Company memory goes only with `company=True`. Refused, with nothing left behind, when
-    anything cannot be read or judged."""
-    if not callable(vault_match):
-        raise Refused(NO_VAULT)
+    `sign_ins` are the plans' sign-in files (`plan_sign_ins`); `user_home` is the user's own folder (its path and
+    name are personal data). Company memory goes only with `company=True`. The Vault is asked by its own match
+    call. Refused, with nothing left behind, when anything cannot be read or judged."""
+    vault_match = _vault_match(store)
     token = _checked_token(token, token_kind)
     data = os.path.realpath(os.fspath(data_folder))
     homes = agent_homes(Path(data))
     if not isinstance(agent_id, str) or agent_id not in homes:
         raise Refused("That Agent is not in this Company.")
-    home = homes[agent_id]
-    workspace = next((one for one in store.workspaces() if one.id == workspace_id), None)
+    home = Path(homes[agent_id])
+    workspaces = store.workspaces()
+    workspace = next((one for one in workspaces if one.id == workspace_id), None)
     if workspace is None or not workspace.folder:
         raise Refused("That Workspace has no folder.")
     if agent_id not in workspace.member_ids and agent_id not in workspace.reader_ids:
@@ -626,28 +824,52 @@ def make(into: str | os.PathLike, *, store, data_folder: str | os.PathLike, agen
     root = os.path.realpath(workspace.folder)
     if not os.path.isdir(root):
         raise Refused("The Workspace's folder is not there.")
-    real_homes = tuple(os.path.realpath(one) for one in homes.values())
-    places = (data, *real_homes)
-    if any(folder_rules.inside(root, place) for place in places):
+    joyfillia = (data, *(os.path.realpath(one) for one in homes.values()))
+    if any(folder_rules.inside(root, place) for place in joyfillia):
         raise Refused("The Workspace's folder is inside Joyfillia's data folder, so nothing of it goes.")
+    places: list[tuple[str, str]] = [(place, WHY["joyfillia"]) for place in joyfillia]
+    for other in workspaces:
+        if other.folder:
+            places.append((os.path.realpath(os.path.join(other.folder, folder_rules.COPIES)), WHY["copies"]))
+        if other.id != workspace.id and other.folder:
+            real = os.path.realpath(other.folder)
+            if folder_rules.inside(real, root) and not _same(real, root):
+                places.append((real, WHY["other-workspace"]))
 
+    homes_seen, names = _personal_words(Path(os.fspath(user_home)))
+    search = _Search(vault_match, homes=homes_seen, names=names, until=_now() + MOST_SECONDS)
     sign_in_list = [Path(one) for one in sign_ins]
-    secrets = _sign_in_strings(sign_in_list)
+    search.secrets |= _file_strings(sign_in_list, _SHORTEST_SIGN_IN, "A plan's sign-in file")
+    search.secrets |= _file_strings([home / one for one in OWN_SECRET_FILES], _SHORTEST_OWN,
+                                    "One of the Agent's key files")
     sign_in_paths = tuple(os.path.realpath(one) for one in sign_in_list)
     sign_in_names = SIGN_IN_NAMES | {_plain(one.name) for one in sign_in_list}
+
+    left_out: list[LeftOut] = []
+    taken: set[str] = set()
     try:
-        if _holds_secret(token.encode("ascii"), vault_match, secrets) or any(token in one for one in secrets):
-            raise Refused("That key or token is a value kept in the Vault or a plan's sign-in. Make one for the "
-                          "cloud computer alone.")
+        writes = _settings(home, left_out, taken, search)
+        kept_text = b"\n".join(content for place, content in writes if not place.endswith("SOUL.md")).decode("utf-8")
+        search.secrets |= {one for one in taken if one not in kept_text}
+        for place, content in list(writes):
+            if place.endswith("SOUL.md") and _holds_secret(content, search):
+                writes.remove((place, content))
+                left_out.append(LeftOut(place, WHY["found"]))
+        if _holds_secret(token.encode("ascii"), search) or any(token in one for one in search.secrets):
+            raise Refused("That key or token is a value kept in the Vault, a sign-in or one of the Agent's own keys. "
+                          "Make one for the cloud computer alone.")
     except _VaultUnasked:
         raise Refused(NO_VAULT) from None
+    except _TooSlow:
+        raise Refused(TOO_SLOW) from None
 
     target = Path(os.path.abspath(os.fspath(into)))
     if os.path.lexists(target) or not target.parent.is_dir():
         raise Refused("Give a new folder for the package, in a folder that exists.")
     real_target = os.path.join(os.path.realpath(target.parent), target.name)
-    if any(folder_rules.inside(real_target, place) for place in (root, *places)):
+    if any(folder_rules.inside(real_target, place) for place in (root, *joyfillia)):
         raise Refused("The package cannot be made inside the Workspace or Joyfillia's data folder.")
+    places.append((real_target, WHY["package"]))
     try:
         os.mkdir(target)
     except OSError:
@@ -666,20 +888,23 @@ def make(into: str | os.PathLike, *, store, data_folder: str | os.PathLike, agen
             out.write(content)
         files.append(place)
 
-    left_out: list[LeftOut] = []
     try:
-        _settings(Path(home), write, left_out, vault_match, secrets)
-        _workspace(root, (*places, real_target), sign_in_paths, sign_in_names, write, left_out, vault_match, secrets)
-        write("memories.json", _memories(store, workspace, bool(company), left_out, vault_match, secrets))
+        for place, content in writes:
+            write(place, content)
+        _workspace(root, tuple(places), sign_in_paths, sign_in_names, write, left_out, search)
+        write("memories.json", _memories(store, workspace, bool(company), left_out, search))
         write("token", token.encode("ascii"))
-        manifest = {"format": FORMAT, "agent": agent_id, "workspace": workspace.name, "token_kind": token_kind,
-                    "company_memory": bool(company), "files": sorted(files)}
+        manifest = {"format": FORMAT, "agent": agent_id, "token_kind": token_kind, "company_memory": bool(company),
+                    "files": sorted(files)}
         with open(target / "manifest.json", "xb") as out:
             out.write(json.dumps(manifest, ensure_ascii=False, indent=1).encode("utf-8"))
-        _net(target, vault_match, secrets)
+        _net(target, left_out, search)
     except _VaultUnasked:
         shutil.rmtree(target, ignore_errors=True)
         raise Refused(NO_VAULT) from None
+    except _TooSlow:
+        shutil.rmtree(target, ignore_errors=True)
+        raise Refused(TOO_SLOW) from None
     except OSError:
         shutil.rmtree(target, ignore_errors=True)
         raise Refused("The package could not be written, so nothing was made.") from None
