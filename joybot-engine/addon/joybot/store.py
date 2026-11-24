@@ -689,6 +689,23 @@ _SCHEMA = (
         "DROP TABLE plugins",
         "ALTER TABLE plugins_from_anywhere RENAME TO plugins",
     ),
+    # Stage 6, phase 8a (brief 162): a paid plugin's ask to be paid (plugin_door.py, `checkout`). Made by the box's
+    # door, read and answered by the screen's "Pay the maker". `address` is the installed manifest's checkout when it
+    # asked, never the plugin's words; times are seconds since 1970, for the minute an ask is kept and "not now".
+    (
+        """
+        CREATE TABLE IF NOT EXISTS plugin_checkouts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            plugin_id TEXT NOT NULL,
+            workspace_id INTEGER NOT NULL,
+            address TEXT NOT NULL,
+            state TEXT NOT NULL CHECK (state IN ('asked', 'opened', 'declined')),
+            asked_at REAL NOT NULL,
+            answered_at REAL
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS plugin_checkouts_by_plugin ON plugin_checkouts (plugin_id, workspace_id, asked_at)",
+    ),
 )
 
 _COLUMNS = (

@@ -1,0 +1,357 @@
+"""A paid plugin asks to be paid (stage 6, phase 8a; stage-6-design.md, "The one door", choice 12).
+
+The door's `checkout` verb is the only way a plugin asks, and only with `reach.checkout`. It opens nothing: it keeps
+one ask, which the screen shows as "Pay the maker" and answers. Only the Owner's yes hands the screen the address, and
+the address is always the installed manifest's, never the plugin's. No Agent has a way to it."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from conftest import part
+
+door_part = part("plugin_door")
+shelf_part = part("plugin_shelf")
+BrainStore = part("store").BrainStore
+Refused = shelf_part.Refused
+
+CHECKOUT = "https://pay.example.com/jam-jar"
+
+
+def manifest(plugin_id: str, **changes) -> dict:
+    good = {
+        "id": plugin_id,
+        "name": "Jam jar",
+        "description": "Keeps the jars of jam.",
+        "version": "1.0.0",
+        "kind": "simple",
+        "actions": [
+            {"name": "count_jars", "says": "Count the jars", "input": {}, "output": {"n": {"type": "number"}}, "changes": False}
+        ],
+    }
+    good.update(changes)
+    return good
+
+
+def paid(plugin_id: str = "jam-jar", checkout: str = CHECKOUT, version: str = "1.0.0") -> dict:
+    return manifest(plugin_id, kind="paid", version=version, reach={"checkout": checkout})
+
+
+@pytest.fixture
+def home(root: Path) -> Path:
+    return root / "joybot"
+
+
+@pytest.fixture
+def store(home: Path):
+    opened = BrainStore(home)
+    yield opened
+    opened.close()
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.at = 1_000_000.0
+
+    def __call__(self) -> float:
+        return self.at
+
+    def sleep(self, seconds: float) -> None:
+        self.at += seconds
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def door(store, home, clock):
+    opened = door_part.Door(store, home, now=clock, sleep=clock.sleep)
+    opened.set_paused(False)
+    return opened
+
+
+def install(store, home: Path, folder: Path, data: dict) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "plugin.json").write_text(json.dumps(data), encoding="utf-8")
+    (folder / "index.html").write_text("<p>Jam</p>", encoding="utf-8")
+    shelf_part.Shelf(store, home).install(folder, came_from="workspace")
+
+
+@pytest.fixture
+def bakery(store, home, tmp_path) -> int:
+    (tmp_path / "bakery").mkdir()
+    (tmp_path / "dairy").mkdir()
+    found = store.create_workspace("Bakery", folder=str(tmp_path / "bakery")).id
+    store.create_workspace("Dairy", folder=str(tmp_path / "dairy"))
+    install(store, home, tmp_path / "bakery" / "plugins" / "jam-jar", paid())
+    install(store, home, tmp_path / "bakery" / "plugins" / "pickles", manifest("pickles", name="Pickles"))
+    return found
+
+
+@pytest.fixture
+def dairy(store, bakery) -> int:
+    return store.read("SELECT id FROM workspaces WHERE name = 'Dairy'")[0][0]
+
+
+def stamp(plugin: str, workspace: int, draft: bool = False):
+    return door_part.Stamp(plugin, workspace, draft)
+
+
+def ask(door, plugin: str, workspace: int, body: str = "{}", draft: bool = False):
+    return door.call(stamp(plugin, workspace, draft), "checkout", body)
+
+
+# ── who may ask ─────────────────────────────────────────────────────────────
+
+
+def test_a_paid_plugin_s_checkout_keeps_one_ask_and_opens_nothing(door, bakery):
+    assert ask(door, "jam-jar", bakery) is None  # the plugin learns nothing of what the Owner chooses
+
+    asks = door.checkouts()
+    assert len(asks) == 1
+    shown = asks[0]
+    assert set(shown) == {"ask", "plugin", "workspace", "name", "maker", "came_from", "host"}
+    assert (shown["plugin"], shown["workspace"], shown["host"], shown["name"]) == ("jam-jar", bakery, "pay.example.com", "Jam jar")
+    assert shown["maker"] == "Made in Bakery"  # the shelf's maker, never the plugin's claim
+    assert CHECKOUT not in json.dumps(asks)  # the address is handed only to the Owner's yes
+
+
+def test_checkout_without_reach_checkout_is_refused(door, bakery):
+    with pytest.raises(Refused, match="checkout"):
+        ask(door, "pickles", bakery)
+    assert door.checkouts() == []
+
+
+def test_a_draft_cannot_ask_to_be_paid(door, bakery):
+    with pytest.raises(Refused, match="draft"):
+        ask(door, "jam-jar", bakery, draft=True)
+    assert door.checkouts() == []
+
+
+def test_a_plugin_that_is_not_installed_cannot_ask(door, bakery):
+    with pytest.raises(Refused):
+        ask(door, "plum-tree", bakery)
+    assert door.checkouts() == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    ['{"address": "https://evil.example.com/"}', '{"host": "evil.example.com"}', "[]", "not json", '{"a": 1}'],
+    ids=["address", "host", "list", "text", "field"],
+)
+def test_the_plugin_cannot_send_an_address_or_anything_else(door, bakery, body):
+    with pytest.raises(Refused):
+        ask(door, "jam-jar", bakery, body)
+    assert door.checkouts() == []
+
+
+def test_while_plugins_are_paused_no_plugin_asks(door, bakery):
+    door.set_paused(True)
+    with pytest.raises(Refused, match="paused"):
+        ask(door, "jam-jar", bakery)
+    assert door.checkouts() == []
+
+
+def test_one_ask_at_a_time_for_a_plugin_in_a_workspace(door, bakery, dairy):
+    ask(door, "jam-jar", bakery)
+    with pytest.raises(Refused, match="already"):
+        ask(door, "jam-jar", bakery)
+    ask(door, "jam-jar", dairy)  # another Workspace is another box
+    assert sorted(row["workspace"] for row in door.checkouts()) == sorted([bakery, dairy])
+
+
+def test_an_ask_nobody_answers_goes_after_a_minute(door, bakery, clock):
+    ask(door, "jam-jar", bakery)
+    clock.at += door_part.CHECKOUT_KEPT_S
+    assert door.checkouts() == []
+    ask(door, "jam-jar", bakery)  # and the plugin may ask again
+    assert len(door.checkouts()) == 1
+
+
+def test_after_not_now_the_plugin_cannot_ask_again_for_a_minute(door, bakery, clock):
+    ask(door, "jam-jar", bakery)
+    one = door.checkouts()[0]["ask"]
+    assert door.answer_checkout(one, open_it=False) is None
+    assert door.checkouts() == []
+    clock.at += door_part.NOT_NOW_S - 1
+    with pytest.raises(Refused, match="not now"):
+        ask(door, "jam-jar", bakery)
+    clock.at += 1
+    ask(door, "jam-jar", bakery)
+    assert len(door.checkouts()) == 1
+
+
+# ── the Owner's answer ──────────────────────────────────────────────────────
+
+
+def test_only_the_yes_hands_over_the_address_and_only_once(door, bakery):
+    ask(door, "jam-jar", bakery)
+    one = door.checkouts()[0]["ask"]
+    assert door.answer_checkout(one, open_it=True) == CHECKOUT
+    assert door.checkouts() == []
+    with pytest.raises(Refused):
+        door.answer_checkout(one, open_it=True)
+
+
+@pytest.mark.parametrize("given", [None, "1", 1.5, True, -1, 2**60], ids=["none", "text", "float", "bool", "minus", "huge"])
+def test_an_ask_that_is_not_an_ask_s_number_is_refused(door, bakery, given):
+    ask(door, "jam-jar", bakery)
+    with pytest.raises(Refused):
+        door.answer_checkout(given, open_it=True)
+    assert len(door.checkouts()) == 1
+
+
+def test_an_answer_that_is_not_yes_or_no_is_refused(door, bakery):
+    ask(door, "jam-jar", bakery)
+    one = door.checkouts()[0]["ask"]
+    with pytest.raises(Refused):
+        door.answer_checkout(one, open_it="yes")
+    assert len(door.checkouts()) == 1
+
+
+def test_an_ask_too_old_cannot_be_opened(door, bakery, clock):
+    ask(door, "jam-jar", bakery)
+    one = door.checkouts()[0]["ask"]
+    clock.at += door_part.CHECKOUT_KEPT_S
+    with pytest.raises(Refused):
+        door.answer_checkout(one, open_it=True)
+
+
+def test_a_plugin_removed_after_it_asked_opens_nothing(door, store, home, bakery):
+    ask(door, "jam-jar", bakery)
+    one = door.checkouts()[0]["ask"]
+    shelf_part.Shelf(store, home).remove("jam-jar", keep_data=True)
+    assert door.checkouts() == []
+    with pytest.raises(Refused):
+        door.answer_checkout(one, open_it=True)
+
+
+def test_a_checkout_changed_by_an_update_after_it_asked_opens_nothing(door, store, home, bakery, tmp_path):
+    ask(door, "jam-jar", bakery)
+    one = door.checkouts()[0]["ask"]
+    install(store, home, tmp_path / "bakery" / "plugins" / "jam-jar", paid(checkout="https://other.example.com/", version="1.0.1"))
+    assert door.checkouts() == []  # the dialog would name a host that is no longer the plugin's
+    with pytest.raises(Refused, match="changed"):
+        door.answer_checkout(one, open_it=True)
+
+
+def test_a_kept_checkout_that_breaks_the_shelf_s_rule_is_refused(door, store, bakery):
+    """The manifest is kept as JSON in the store. A row someone changed there is read with the shelf's own rule
+    again, and one it cannot read as an https address of a named host is refused, never shown or opened."""
+    for broken in ("http://pay.example.com/", "https://127.0.0.1/", "https://user@pay.example.com/", "javascript:alert(1)"):
+        row = json.loads(store.read("SELECT manifest FROM plugins WHERE id = 'jam-jar'")[0][0])
+        row["reach"]["checkout"] = broken
+        store.write(lambda db, kept=json.dumps(row): db.execute("UPDATE plugins SET manifest = ? WHERE id = 'jam-jar'", (kept,)))
+        with pytest.raises(Refused):
+            ask(door, "jam-jar", bakery)
+        assert door.checkouts() == []
+
+
+# ── no Agent has a way to it ────────────────────────────────────────────────
+
+
+def test_no_tool_of_an_agent_names_paying():
+    addon = sys.modules["joybot_addon"]
+    names = [tool["name"] for tool in addon.BrainProvider.get_tool_schemas(None)]
+    assert names and not [name for name in names if "checkout" in name or "pay" in name]
+    assert "checkout" not in json.dumps(door_part.USE_TOOL_SCHEMA).lower()
+
+
+def test_an_agent_s_action_cannot_be_the_checkout(door, store, home, bakery):
+    """`plugin_use` reaches only a plugin's declared actions, through the waiting list; the door's verbs are never
+    an action, so an Agent asking for `checkout` is refused before anything is put on the list."""
+    with pytest.raises(Refused):
+        door.put(stamp("jam-jar", bakery), "checkout", {})
+    assert door.checkouts() == []
+    assert store.read("SELECT COUNT(*) FROM plugin_waiting")[0][0] == 0
+
+
+# ── the routes ──────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def api():
+    import importlib.util
+
+    from conftest import ADDON_DIR
+
+    spec = importlib.util.spec_from_file_location("checkout_api_under_test", ADDON_DIR / "dashboard" / "plugin_api.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def client(root, monkeypatch, api, tmp_path, bakery):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    monkeypatch.setattr(api, "_FIRST_SET", tmp_path / "no_first_set")
+    app = FastAPI()
+    app.include_router(api.router, prefix="/api/plugins/joybot")
+    with TestClient(app) as started:
+        started.base_url = str(started.base_url) + "/api/plugins/joybot"
+        yield started
+
+
+@pytest.fixture
+def key(client, home) -> str:
+    client.post("/plugins/door", json={})
+    made = door_part.read_key_file(home)
+    client.post("/plugins/door/paused", json={"key": made, "paused": False})
+    return made
+
+
+def door_call(key, workspace, plugin="jam-jar", body="{}", draft=False) -> dict:
+    return {"key": key, "plugin": plugin, "workspace": str(workspace), "draft": draft, "verb": "checkout", "inputJson": body}
+
+
+def test_the_door_route_takes_the_checkout_only_with_the_door_key(client, key, bakery):
+    refused = client.post("/plugins/door", json=door_call("0" * 64, bakery))
+    assert refused.status_code == 403
+    assert client.get("/plugins/checkouts").json() == {"checkouts": []}
+
+    assert client.post("/plugins/door", json=door_call(key, bakery)).json() == {"ok": True, "value": None}
+    asks = client.get("/plugins/checkouts").json()["checkouts"]
+    assert [(row["plugin"], row["host"]) for row in asks] == [("jam-jar", "pay.example.com")]
+
+
+def test_the_door_route_refuses_a_plugin_without_a_checkout_in_words(client, key, bakery):
+    answer = client.post("/plugins/door", json=door_call(key, bakery, plugin="pickles")).json()
+    assert answer["ok"] is False and "checkout" in answer["error"]
+    assert client.get("/plugins/checkouts").json() == {"checkouts": []}
+
+
+def test_the_screen_s_yes_gets_the_address_once(client, key, bakery):
+    client.post("/plugins/door", json=door_call(key, bakery))
+    one = client.get("/plugins/checkouts").json()["checkouts"][0]["ask"]
+    assert client.post(f"/plugins/checkouts/{one}", json={"open": True}).json() == {"address": CHECKOUT}
+    assert client.post(f"/plugins/checkouts/{one}", json={"open": True}).status_code == 422
+
+
+def test_the_screen_s_not_now_hands_over_nothing(client, key, bakery):
+    client.post("/plugins/door", json=door_call(key, bakery))
+    one = client.get("/plugins/checkouts").json()["checkouts"][0]["ask"]
+    assert client.post(f"/plugins/checkouts/{one}", json={"open": False}).json() == {}
+    assert client.get("/plugins/checkouts").json() == {"checkouts": []}
+
+
+@pytest.mark.parametrize("body", [{}, {"open": "yes"}, {"open": True, "address": "https://evil.example.com/"}, []], ids=["empty", "text", "extra", "list"])
+def test_the_screen_s_answer_of_another_shape_is_refused(client, key, bakery, body):
+    client.post("/plugins/door", json=door_call(key, bakery))
+    one = client.get("/plugins/checkouts").json()["checkouts"][0]["ask"]
+    assert client.post(f"/plugins/checkouts/{one}", json=body).status_code == 422
+    assert len(client.get("/plugins/checkouts").json()["checkouts"]) == 1
+
+
+def test_the_screen_cannot_make_an_ask(client, key, bakery):
+    """The renderer reads and answers asks; only the box's door, with the key, makes one."""
+    assert client.post("/plugins/checkouts", json={"plugin": "jam-jar", "workspace": bakery}).status_code in (404, 405)
+    assert client.get("/plugins/checkouts").json() == {"checkouts": []}
