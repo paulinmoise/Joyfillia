@@ -156,6 +156,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 141 | [The plugin box measured on the real app](briefs/141-the-plugin-box-measured.md) | Opus 5.5, high | local | (starting) | running | its table read against the logs | | |
 | 142 | [Review of 136](briefs/142-review-of-136.md) | Opus 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
 | 143 | [No WebRTC in the plugin box](briefs/143-no-webrtc-in-the-plugin-box.md) | Opus 5.5, high | local | (starting) | running | the network log read; the box's tests on Windows | | |
+| 144 | [Review of 129](briefs/144-review-of-129.md) | Fable 5.2, high | cloud | (starting) | running | its verdict read against the diff | | |
 
 ## Scheduled jobs
 
