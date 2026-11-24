@@ -159,7 +159,7 @@ Answer: two entries under two names keep two sign-in file sets (`mcp-tokens/<nam
 
 ## Report
 
-**Commits:** `<findings commit>` (this file). No code; nothing for `main` but the findings. Engine check: `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` printed nothing (exit 0).
+**Commits:** `21072d8cd48` (the findings, this file); this ID line is a second commit. No code; nothing for `main` but the findings. Engine check: `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` printed nothing (exit 0).
 
 **Answers.** Q1: Low cannot open a file labelled no-read-up; Low can unprotect a copied blob and can read a Credential Manager entry. Q2: yes, in the gateway (which also hosts the dashboard's routes) and for a routed Agent's profile; a missing value leaves the key unset and the request unsent. Q3: yes. Q4: two names keep two sign-ins; each Agent needs its own sign-in. Evidence under "Findings".
 
