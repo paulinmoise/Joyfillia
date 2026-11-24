@@ -344,6 +344,31 @@ def leads_outside(folder: str, path: str) -> str | None:
     return None
 
 
+def _through_link_out(whole: str, name: str, root: str, seen: dict[str, bool]) -> str | None:
+    """The folder above `name` (a name git listed, from `whole`; `x/` a folder) that is a link or junction leading
+    out of `whole` (`root`: where it really is), as `x/`; None when there is none. Git on Windows walks into a
+    junction as into a folder (brief 173). Each folder is looked at once per save (`seen`): one look at what kind
+    of entry it is, and where it leads only for a link. What cannot be told is taken as leading out."""
+    parts = name.rstrip("/").split("/")
+    if not name.endswith("/"):
+        parts = parts[:-1]
+    for depth in range(1, len(parts) + 1):
+        folder = "/".join(parts[:depth])
+        if folder not in seen:
+            path = os.path.join(whole, *parts[:depth])
+            try:
+                if os.path.islink(path) or os.path.isjunction(path):
+                    real = os.path.normcase(os.path.realpath(path, strict=getattr(os.path, "ALLOW_MISSING", False)))
+                    seen[folder] = not real.startswith(root + os.sep) and real != root
+                else:
+                    seen[folder] = False
+            except Exception:
+                seen[folder] = True
+        if seen[folder]:
+            return folder + "/"
+    return None
+
+
 def _refuse_links_outside(folder: str) -> None:
     """Refused in words, naming it, when a change in the folder lies through a link or junction that
     leads outside: git would read the files out there into the history."""
@@ -1033,6 +1058,8 @@ def _keep_once(whole: str, place: str, index: str, now: datetime | None, shared:
     relinked = [False]  # the nested histories the index holds may have changed (`state["gitlinks"]`)
     touched = [False]  # git was given names for the index, or made it again
     packs_found: list[str] = []
+    linked: dict[str, bool] = {}  # folders already looked at in this save: a link or junction leading out or not
+    root = os.path.normcase(os.path.realpath(whole))
 
     def git(*args: str, **more):
         return _run(whole, *_HIDDEN_SAVE_SETTINGS, *args, timeout=_LONGEST, **more)
@@ -1052,6 +1079,13 @@ def _keep_once(whole: str, place: str, index: str, now: datetime | None, shared:
         given: list[str] = []
         folders: set[str] = set()
         for name in names:
+            out = _through_link_out(whole, name, root, linked)
+            if out is not None:
+                # Beyond a junction or link that leads out of the folder: not this folder's, never stored (brief 173).
+                # It is named as left out; what the index already held from before stays as it was saved.
+                if out not in found.unread:
+                    found.unread.append(out)
+                continue
             path = os.path.join(whole, *name.rstrip("/").split("/"))
             if name.endswith("/"):
                 found.nested.append(name.rstrip("/"))
