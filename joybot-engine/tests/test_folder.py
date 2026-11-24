@@ -762,7 +762,7 @@ def test_129_a_link_changed_between_two_calls_is_seen_by_the_second(data, tmp_pa
 
 def unlink_folder(link):
     """Remove a link made by `link_folder`, never what it leads to."""
-    os.rmdir(link) if os.name == "nt" and not os.path.islink(link) else os.unlink(link)
+    os.unlink(link) if os.path.islink(link) else os.rmdir(link)  # a junction, or the folder a test put in its place
 
 
 @pytest.fixture
@@ -790,8 +790,8 @@ def hold(work, tool_name, args):
 
 THROUGH = {
     "rm": "rm {j}/theirs.txt",
-    "del": "del {j}\\theirs.txt",
-    "Remove-Item": "Remove-Item -Force {j}\\theirs.txt",
+    "del": "del {j}" + ("\\" if os.name == "nt" else "/") + "theirs.txt",  # a backslash is a name's on Linux
+    "Remove-Item": "Remove-Item -Force {j}" + ("\\" if os.name == "nt" else "/") + "theirs.txt",
     "mv out": "mv {j}/theirs.txt site/x.txt",
     "cp onto": "cp site/a.txt {j}/theirs.txt",
     "an arrow": "echo x > {j}/theirs.txt",
@@ -989,3 +989,270 @@ def test_173_a_junction_whose_target_is_gone_asks(junctioned, tmp_path):
 
 def test_173_a_nul_in_a_place_asks(junctioned):
     assert hold(junctioned, "terminal", {"command": "rm 'site/a\x00.txt'"}) is not None
+
+
+# ── brief 173, send back 1 (security review 180) ──────────────────────────────
+
+# 1. A rooted place of one part (`/tmp`) asked on the base and passed on the first build. Only work held by
+# `_outside_as_written` was tested with one; that check does not run for these three, so nothing caught it.
+
+ROOTED = ["touch /tmp", "chmod 777 /etc", "cp site/a.txt /opt", "ln -s /etc x", "curl -o /tmp https://example.com/x",
+          "tar -xf a.tar -C /srv", "echo x > /data"]
+
+
+@pytest.mark.parametrize("command", ROOTED, ids=ROOTED)
+@pytest.mark.parametrize("copy", ["mission-1-1", "session-0123abcd"], ids=["a team's worker", "a Session on its copy"])
+def test_173_sb1_a_rooted_place_of_one_part_asks_work_held_to_a_copy(junctioned, command, copy):
+    held = junctioned / ".worktrees" / copy
+    (held / "site").mkdir(parents=True)
+    found = folder.outside("terminal", {"command": command}, base=str(held), resolve=whole(str(held)),
+                           workspaces=[("Cakes", str(junctioned))], held=str(held))
+    assert found is not None, command
+
+
+@pytest.mark.parametrize("command", ROOTED, ids=ROOTED)
+def test_173_sb1_a_rooted_place_of_one_part_asks_work_whose_folder_is_reached_through_a_link(junctioned, tmp_path, command):
+    through = tmp_path / "through"
+    link_folder(through, junctioned)
+    try:
+        found = folder.outside("terminal", {"command": command}, base=str(through), resolve=whole(str(through)),
+                               workspaces=[("Cakes", str(junctioned))])
+        assert found is not None, command
+    finally:
+        unlink_folder(through)
+
+
+# 2. `..` is taken from where the link before it leads, as the system takes it, never folded as text first.
+
+
+@pytest.mark.parametrize("command", [
+    'rm "elsewhere/../Owner files/theirs.txt"', 'echo x > "elsewhere/../Owner files/new.txt"',
+    'cp site/a.txt "elsewhere/../Owner files/x"', 'rm "inlink/../elsewhere/../Owner files/theirs.txt"',
+    'cd elsewhere/.. && rm "Owner files/theirs.txt"', 'rm "site/../elsewhere/../Owner files/theirs.txt"',
+], ids=["after", "an arrow after", "cp onto after", "between two junctions", "cd to after", "before and after"])
+def test_173_sb1_dotdot_after_a_junction_is_taken_from_where_it_leads(junctioned, command):
+    assert hold(junctioned, "terminal", {"command": command}) is not None
+
+
+def test_173_sb1_dotdot_that_comes_back_inside_is_not_held(junctioned):
+    assert hold(junctioned, "terminal", {"command": 'rm "elsewhere/../Kigali Cakes/site/a.txt"'}) is None
+    assert hold(junctioned, "terminal", {"command": "rm inlink/../site/a.txt"}) is None
+
+
+@pytest.mark.parametrize("command", [
+    'del "inner{0}..{0}..{0}Owner files{0}theirs.txt"'.format("\\" if os.name == "nt" else "/"),  # `\` is a name's on Linux
+    'rm "inner/../../Owner files/theirs.txt"',
+    'echo x > "inner/../../Owner files/new.txt"',
+])
+@pytest.mark.parametrize("copy", [None, "mission-1-1"], ids=["the folder", "a team's worker"])
+def test_173_sb1_dotdot_folded_as_text_is_judged_too(junctioned, command, copy):
+    # `inner` leads to `site/deep`: the system's way keeps `inner/../..` in the folder, Windows's own programs
+    # fold it as text first and reach the folder's parent. `command_paths`'s folded reading catches it; in a
+    # copy, where the hold as written is not asked, nothing else does.
+    work = junctioned / ".worktrees" / copy if copy else junctioned
+    (work / "site" / "deep").mkdir(parents=True)
+    link_folder(work / "inner", work / "site" / "deep")
+    try:
+        found = folder.outside("terminal", {"command": command}, base=str(work), resolve=whole(str(work)),
+                               workspaces=[("Cakes", str(junctioned))], held=str(work) if copy else None)
+        assert found is not None
+    finally:
+        unlink_folder(work / "inner")
+
+
+# 3. A command that writes or deletes a whole tree asks when a link leading out lies below where it writes.
+
+
+@pytest.fixture
+def plain(tmp_path):
+    """A Workspace's folder with no link that leads out: an inward junction only."""
+    made = tmp_path / "Plain"
+    (made / "site" / "deep").mkdir(parents=True)
+    (made / "src" / "deep").mkdir(parents=True)
+    link_folder(made / "inlink", made / "site")
+    yield made
+    unlink_folder(made / "inlink")
+
+
+TREES = [
+    "robocopy src site /E", "robocopy src site -E", "xcopy src site /E /Y", "xcopy src site /s",
+    "Copy-Item -Recurse -Force src/* site", "cpi src site -r", "cp -r src/. site/", "cp -a src site", "cp -R src site",
+    "tar -xf a.tar", "tar xf a.tar -C site", "tar --extract --file a.tar --directory=site", "unzip -o a.zip",
+    "unzip a.zip -d site", "7z x a.7z", "7z x a.7z -osite", "Expand-Archive -Force a.zip .",
+    "Expand-Archive a.zip -DestinationPath site", "git checkout HEAD -- site", "git checkout main", "git switch main",
+    "git restore .", "git reset --hard", "git stash -u", "git stash pop", "git stash", "git rm -rf site",
+    "git clean -fdx", "git merge other", "git pull", "git -C site checkout .", "rm --recurs site", "rm -fvdRI site",
+]
+
+
+@pytest.mark.parametrize("command", TREES, ids=TREES)
+def test_173_sb1_a_tree_written_where_a_junction_below_leads_out_asks(deep, command):
+    (deep / "src" / "deep").mkdir(parents=True)
+    assert hold(deep, "terminal", {"command": command}) is not None
+
+
+@pytest.mark.parametrize("command", TREES, ids=TREES)
+def test_173_sb1_a_tree_written_where_no_link_leads_out_is_not_held(plain, command):
+    assert hold(plain, "terminal", {"command": command}) is None
+
+
+def test_173_sb1_git_s_own_history_is_not_walked_for_a_git_command(plain, monkeypatch):
+    # A history holds thousands of objects: walked, every checkout of a big project would pass the cap and ask.
+    for at in range(20):
+        (plain / ".git" / "objects" / f"{at:02}").mkdir(parents=True)
+    monkeypatch.setattr(folder, "MOST_LOOKED", 12)
+    assert hold(plain, "terminal", {"command": "git checkout -- ."}) is None
+    assert hold(plain, "terminal", {"command": "rm -rf ."}) is not None  # any other whole tree: walked, past the cap
+
+
+@pytest.mark.parametrize("command", ["git status", "git log", "git diff", "git add .", "git commit -m x", "git stash list",
+                                     "git stash show", "tar -tf a.tar", "tar -cf site/a.tar src", "unzip -l a.zip",
+                                     "cp src/a.txt site/b.txt", "xcopy src\\a.txt site"],
+                         ids=lambda command: command)
+def test_173_sb1_a_command_that_writes_no_tree_is_not_walked(deep, command):
+    assert hold(deep, "terminal", {"command": command}) is None
+
+
+# 4. A place the hold cannot turn into real paths cannot be told, and asks.
+
+
+@pytest.mark.parametrize("command", [
+    "rm $X/theirs.txt", "rm {elsewhere,y}/theirs.txt", "rm [^x]lsewhere/theirs.txt", "rm [[:alpha:]]lsewhere/theirs.txt",
+    "rm $(echo elsewhere)/theirs.txt", "rm else\\where/theirs.txt", 'cmd /c "del else^where\\theirs.txt"',
+    "Remove-Item else`where/theirs.txt", "cd $X && rm theirs.txt", "rm ${X}/theirs.txt", "rm %X%/theirs.txt",
+], ids=["variable", "brace", "class with ^", "a named class", "sub-command", "backslash (bash)", "cmd's caret",
+        "PowerShell's backtick", "cd to a variable", "variable in braces", "cmd's variable"])
+def test_173_sb1_a_spelling_the_shell_rewrites_asks(junctioned, command):
+    assert hold(junctioned, "terminal", {"command": command}) is not None
+
+
+@pytest.mark.parametrize("command", ["sed -i 's/x$//' site/a.txt", "rm site/$X", "rm site/*.log", "rm *.log",
+                                     "echo $HOME > site/x.txt", "rm site/[ab].txt"], ids=lambda command: command)
+def test_173_sb1_a_spelling_where_no_link_could_lead_out_is_not_held(junctioned, command):
+    assert hold(junctioned, "terminal", {"command": command}) is None
+
+
+def test_173_sb1_a_cd_that_cannot_be_told_makes_the_places_after_it_ask(plain):
+    assert hold(plain, "terminal", {"command": "rm site/a.txt"}) is None
+    assert hold(plain, "terminal", {"command": "cd $X && rm a.txt"}) is not None
+    assert hold(plain, "terminal", {"command": "cd - && rm a.txt"}) is not None
+
+
+# 5. A link made and used in one line: its making asks when its target leads out, in any spelling.
+
+
+@pytest.mark.parametrize("command", [
+    "ln -s / r && touch r/etc/x", "ln -s /Users u", "mklink /J x \\Users\\Public", "mklink /D x \\Windows",
+    "New-Item -ItemType SymbolicLink -Path x -Target \\Users", "New-Item -ItemType Junction -Path x -Value /",
+    "junction x \\Windows", "cmd /c mklink /J x \\Users",
+], ids=lambda command: command)
+def test_173_sb1_making_a_link_whose_target_leads_out_asks(plain, command):
+    assert hold(plain, "terminal", {"command": command}) is not None
+
+
+@pytest.mark.parametrize("command", ["ln -s site/a.txt b.txt", "mklink /J x site", "ln -s site lnk",
+                                     "New-Item -ItemType Junction -Path x -Target site"], ids=lambda command: command)
+def test_173_sb1_making_a_link_that_stays_inside_is_not_held(plain, command):
+    assert hold(plain, "terminal", {"command": command}) is None
+
+
+# 6. The same answers on a Python without `os.path.ALLOW_MISSING` (3.11 and 3.12).
+
+
+def an_older_realpath(monkeypatch):
+    """`os.path.realpath` as Python 3.11 and 3.12 have it: `strict` is True or False, never ALLOW_MISSING."""
+    newer = os.path.realpath
+
+    def older(path, *, strict=False):
+        if strict is not True and strict is not False:
+            raise TypeError("this Python has no ALLOW_MISSING")
+        return newer(path, strict=strict)
+
+    monkeypatch.setattr(os.path, "realpath", older)
+
+
+@pytest.mark.parametrize("newer", [True, False], ids=["this Python", "an older realpath"])
+def test_173_sb1_a_dangling_link_is_judged_alike_on_every_python(junctioned, tmp_path, monkeypatch, newer):
+    if not newer:
+        an_older_realpath(monkeypatch)
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    link_folder(junctioned / "dangledir", gone)
+    gone.rmdir()
+    try:
+        for command in ("mkdir dangledir", "echo x > dangledir/x.txt", "rm dangledir"):
+            assert hold(junctioned, "terminal", {"command": command}) is not None, command
+        assert hold(junctioned, "terminal", {"command": "echo x > site/new/x.txt"}) is None
+        assert hold(junctioned, "terminal", {"command": "rm site/a.txt"}) is None
+    finally:
+        unlink_folder(junctioned / "dangledir")
+
+
+def test_173_sb1_a_dangling_file_link_is_judged_alike_on_every_python(junctioned, tmp_path, monkeypatch):
+    try:
+        os.symlink(tmp_path / "missing.txt", junctioned / "dangle.txt")
+        os.symlink(junctioned / "site" / "missing.txt", junctioned / "inward.txt")
+    except OSError:
+        pytest.skip("this account may not make a symbolic link")
+    for newer in (True, False):
+        if not newer:
+            an_older_realpath(monkeypatch)
+        assert hold(junctioned, "terminal", {"command": "echo x > dangle.txt"}) is not None, newer
+        assert hold(junctioned, "terminal", {"command": "echo x > inward.txt"}) is None, newer
+
+
+# 7. A file with a second name outside the folder (a hard link) is changed by a write in place.
+
+
+@pytest.fixture
+def hard(junctioned):
+    os.link(junctioned.parent / "Owner files" / "theirs.txt", junctioned / "hard.txt")
+    return junctioned
+
+
+@pytest.mark.parametrize("command", ["echo x > hard.txt", "echo x >> hard.txt", "echo x | tee -a hard.txt",
+                                     "truncate -s 0 hard.txt", "sed -i s/a/b/ hard.txt", "cp site/a.txt hard.txt",
+                                     "Set-Content hard.txt x"], ids=lambda command: command)
+def test_173_sb1_a_write_in_place_to_a_file_with_more_than_one_name_asks(hard, command):
+    assert hold(hard, "terminal", {"command": command}) is not None
+
+
+def test_173_sb1_a_file_tool_write_to_a_file_with_more_than_one_name_asks(hard):
+    assert hold(hard, "write_file", {"path": "hard.txt", "content": "y"}) is not None
+
+
+@pytest.mark.parametrize("command", ["rm hard.txt", "mv hard.txt site/h.txt", "Remove-Item hard.txt",
+                                     "echo x > site/a.txt"], ids=lambda command: command)
+def test_173_sb1_removing_or_moving_a_second_name_is_not_held(hard, command):
+    assert hold(hard, "terminal", {"command": command}) is None
+
+
+# 8. Two fail-closed branches no test caught.
+
+
+def test_173_sb1_an_entry_whose_kind_cannot_be_told_is_judged_as_a_link():
+    class Unreadable:
+        def is_symlink(self):
+            raise OSError(5, "denied")
+
+    assert folder._is_link(Unreadable()) is True
+
+
+def test_173_sb1_a_part_after_a_pattern_whose_kind_cannot_be_told_is_judged_as_a_link(junctioned, monkeypatch):
+    def fails(path):
+        raise OSError(5, "denied")
+
+    monkeypatch.setattr(folder.os.path, "islink", fails)
+    taken = folder._taken(str(junctioned), ["s*", "a.txt"], [100])
+    monkeypatch.undo()  # before the fixture removes its links
+    assert taken and all(linked for _place, linked in taken)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a long path prefix is Windows's")
+@pytest.mark.parametrize("prefix", ["\\\\?\\", "//?/"])
+def test_173_sb1_a_long_path_prefix_is_judged_where_it_leads_and_its_question_mark_is_no_pattern(junctioned, prefix):
+    through = prefix + str(junctioned / "elsewhere" / "theirs.txt")
+    mine = prefix + str(junctioned / "site" / "a.txt")
+
+    assert hold(junctioned, "terminal", {"command": f'echo x > "{through}"'}) is not None
+    assert hold(junctioned, "terminal", {"command": f'echo x > "{mine}"'}) is None

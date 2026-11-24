@@ -36,9 +36,10 @@ import fnmatch
 import functools
 import os
 import re
+import stat
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from . import outside as sends
@@ -820,33 +821,92 @@ class _Place:
     """One place a command changes, as a whole path (brief 173)."""
 
     path: str
-    tree: bool = False     # deleted or mirrored whole, with everything below it
-    pattern: bool = False  # written with a pattern (`*`, `?`, `[`)
+    tree: bool = False      # written or deleted whole, with everything below it
+    pattern: bool = False   # written with a pattern (`*`, `?`, `[`)
+    unknown: bool = False   # read from a folder a `cd` moved to that cannot be told: cannot be told either
+    in_place: bool = False  # written in place: a second name of the file (a hard link) changes too
+    git: bool = False       # the tree is git's work tree: its own `.git` is not walked
 
 
 _SWITCH = re.compile(r"^/[A-Za-z0-9]+(:\S*)?$")  # `/s`, `/MIR`, `/XD:x`: a switch of Windows's own commands
-_ROBOCOPY_EMPTIES = {"/mir": 1, "/purge": 1, "/move": 0, "/mov": 0}  # which of its two folders each one deletes in
+_DASHED = re.compile(r"^-[A-Za-z0-9]+(:\S*)?$")  # robocopy and xcopy take `-E` for `/E` (measured, brief 173)
+_LINK_MAKERS = frozenset({"ln", "mklink", "new-item", "ni", "junction", "junction64", "link", "fsutil"})
+_MKLINK_SWITCHES = frozenset({"/d", "/h", "/j"})
+# Programs that remove or rename a name, or make one: a second name of the file (a hard link) is left as it is.
+_NOT_IN_PLACE = frozenset({"rm", "del", "erase", "rmdir", "rd", "remove-item", "ri", "mv", "move", "move-item", "mi",
+                           "ren", "rename", "rename-item", "rni", "mkdir", "md"}) | _LINK_MAKERS | _MOVERS
+# git's verbs that write or delete files of the work tree; `reset` only with these, `stash` but its looks.
+_GIT_TREE_VERBS = frozenset({"checkout", "switch", "restore", "reset", "stash", "rm", "clean", "merge", "pull", "rebase",
+                             "cherry-pick", "revert", "am", "apply", "read-tree", "checkout-index"})
+_GIT_RESETS = frozenset({"--hard", "--merge", "--keep"})
+_STASH_LOOKS = frozenset({"list", "show", "create", "store"})
+
+
+def _value_after(given: list[str], names: tuple[str, ...], *, joined: tuple[str, ...] = ()) -> str | None:
+    """The value of the first option in `given` named one of `names` (`-C dir`, `--directory=dir`), or glued to
+    one of `joined` (`-Cdir`, `-osite`)."""
+    for at, word in enumerate(given):
+        name, eq, value = word.partition("=")
+        if name in names:
+            return value if eq else (given[at + 1] if at + 1 < len(given) else "")
+        for glued in joined:
+            if word.startswith(glued) and len(word) > len(glued):
+                return word[len(glued):]
+    return None
+
+
+def _prefix_of(word: str, option: str, least: int = 2) -> bool:
+    """PowerShell's way: `-r`, `-rec` and `-Recurse:$true` all name `-Recurse`."""
+    name = word.split(":", 1)[0].lower()
+    return len(name) >= least and option.startswith(name)
 
 
 def _tree_words(words: list[str]) -> list[str]:
-    """The words of one command that name a folder it deletes or mirrors whole. Measured on Windows 11 (brief
-    173): robocopy's `/MIR`, `/PURGE`, `/MOVE` and `/MOV` delete through a junction below, `/XJ` and `/XJD` or
-    not; `rm -r`, `rd /s`, `del /s` and `Remove-Item -Recurse` removed only the junction, and are judged the
-    same way all the same, since a junction named with a slash (`rm -r j/`) or by `del` is emptied."""
+    """The folders one command writes or deletes whole, with everything below them; `.` is where it runs.
+    Measured on Windows 11 with a junction below the target (brief 173): robocopy (any copy; `/MIR`, `/PURGE`,
+    `/MOVE`, `/MOV` with `/XJ` or not), `xcopy /E`, `Copy-Item -Recurse`, Windows's `tar.exe`, `Expand-Archive`,
+    `unzip -o` and git's `checkout`, `restore`, `reset --hard`, `stash -u`, `rm -r` wrote or deleted beyond it.
+    Git's own shell's `cp -r` and `tar`, `rm -r`, `rd /s`, `del /s`, `Remove-Item -Recurse` and `git clean` did
+    not; they are judged the same way all the same (on Linux `cp -r` and `tar` do; `rm -r j/` empties `j`)."""
     program = _program(words[0])
     given = [word for word, arrow in _pointed(words) if not arrow]
     lowered = [word.lower() for word in given]
-    if program == "robocopy":
-        loose = [word for word in given if not _SWITCH.match(word)]
-        switches = {word.split(":", 1)[0] for word in lowered if _SWITCH.match(word)}
-        return [loose[at] for switch, at in _ROBOCOPY_EMPTIES.items() if switch in switches and at < len(loose)]
+    if program in ("robocopy", "xcopy"):
+        loose = [word for word in given if not (_SWITCH.match(word) or _DASHED.match(word))]
+        switches = {"/" + word[1:].split(":", 1)[0] for word in lowered if _SWITCH.match(word) or _DASHED.match(word)}
+        if program == "xcopy":
+            return (loose[1:2] or ["."]) if switches & {"/e", "/s"} else []
+        return loose[1:2] + (loose[:1] if switches & {"/move", "/mov"} else [])
+    if program in ("copy-item", "cpi"):
+        recursive = any(word.startswith("-") and _prefix_of(word, "-recurse") for word in given)
+        return _copy_targets(program, given) if recursive else []
+    if program == "cp":
+        recursive = any(word in ("--recursive", "--archive") or re.fullmatch(r"-[A-Za-z]*[rRa][A-Za-z]*", word) for word in given)
+        return _copy_targets(program, given) if recursive else []
+    if program == "tar":
+        first = given[0] if given else ""
+        extracting = bool(re.fullmatch(r"-?[A-Za-z]*x[A-Za-z]*", first)) or any(
+            word in ("--extract", "--get") or re.fullmatch(r"-[A-Za-z]*x[A-Za-z]*", word) for word in given)
+        return [_value_after(given, ("-C", "--directory"), joined=("-C",)) or "."] if extracting else []
+    if program == "unzip":
+        if any(word in ("-l", "-v", "-t", "-z", "-Z") for word in given):
+            return []
+        return [_value_after(given, ("-d",)) or "."]
+    if program in ("7z", "7za", "7zr"):
+        verb = next((word for word in lowered if not word.startswith("-")), "")
+        return [_value_after(given, (), joined=("-o",)) or "."] if verb in ("x", "e") else []
+    if program == "expand-archive":
+        return _expanded_into(given)
+    if program == "git":
+        return _git_tree(words)
     if program not in ("rm", "rmdir", "rd", "del", "erase", "remove-item", "ri"):
         return []
     recursive = any(
-        word in ("/s", "--recursive")
-        or (re.fullmatch(r"-[a-z]*r[a-z]*", word) is not None and len(word) <= 5)  # `-r`, `-rf`, `-fR`; not `-force`
-        or (len(word.split(":", 1)[0]) >= 2 and "-recurse".startswith(word.split(":", 1)[0]))
-        for word in lowered
+        lowered[at] == "/s"
+        or (len(lowered[at]) >= 3 and lowered[at].startswith("--r") and "--recursive".startswith(lowered[at]))  # `--recurs`
+        or (re.fullmatch(r"-[fivdrRI]+", word) is not None and ("r" in word or "R" in word))  # `-rf`, `-fvdRI`
+        or (word.startswith("-") and _prefix_of(word, "-recurse"))
+        for at, word in enumerate(given)
     )
     if not recursive:
         return []
@@ -854,34 +914,114 @@ def _tree_words(words: list[str]) -> list[str]:
     return named + [word for word in given if not word.startswith("-") and not _SWITCH.match(word)]
 
 
+def _expanded_into(given: list[str]) -> list[str]:
+    """Where `Expand-Archive` writes: its `-DestinationPath`, its second loose word, else where it runs."""
+    loose: list[str] = []
+    skip = False
+    for at, word in enumerate(given):
+        if skip:
+            skip = False
+            continue
+        if word.startswith("-"):
+            if _prefix_of(word, "-destinationpath"):
+                return [word.split(":", 1)[1] if ":" in word else (given[at + 1] if at + 1 < len(given) else ".")]
+            skip = ":" not in word and (_prefix_of(word, "-path", 3) or _prefix_of(word, "-literalpath"))
+            continue
+        loose.append(word)
+    return loose[1:2] or ["."]
+
+
+def _git_tree(words: list[str]) -> list[str]:
+    """The work tree a git command writes or deletes in, when its verb does (`checkout`, `stash`…); [] else."""
+    where, index = ".", 1
+    while index < len(words) and words[index].startswith("-"):
+        flag, eq, value = words[index].partition("=")
+        if not eq and flag in _GIT_TAKES and index + 1 < len(words):
+            index += 1
+            value = words[index]
+        if flag in ("-C", "--work-tree"):
+            where = os.path.join(where, value)
+        index += 1
+    if index >= len(words):
+        return []
+    verb, rest = words[index].lower(), [word.lower() for word in words[index + 1:]]
+    if verb not in _GIT_TREE_VERBS:
+        return []
+    if (verb == "reset" and not _GIT_RESETS & set(rest)) or (verb == "stash" and rest[:1] and rest[0] in _STASH_LOOKS):
+        return []
+    if verb in ("rm", "apply") and {"--cached", "--check", "--stat"} & set(rest):
+        return []
+    return [where]
+
+
+def _rooted(word: str) -> bool:
+    return word.startswith(("/", "\\"))
+
+
 def _changed_places(args: Any, base: str) -> list[_Place]:
-    """Every place a terminal command changes or runs from, as `command_paths`, and a plain relative one too
-    (`elsewhere/x`): a junction or a link makes that lead out (brief 173). A relative word is read from where
-    the command runs: its `workdir`, after a `cd` the folder it moved to, and from `base` as well."""
+    """Every place a terminal command changes or runs from, a plain relative one too (`elsewhere/x`): a junction
+    or a link makes that lead out (brief 173). A relative word is read from where the command runs: its
+    `workdir`, after a `cd` the folder it moved to, and from `base` as well; after a `cd` that cannot be told, it
+    cannot be told. A word with `..` keeps it, to be taken from where the part before it really leads. A
+    program that makes a link has every rooted word read as a place (`ln -s / r`). `outside` judges these
+    together with `command_paths`, so a word one of them leaves out is still judged (review 180, finding 1)."""
     if not isinstance(args, dict):
         return []
     workdir = _workdir(args, base)
     found = [_Place(workdir)] if workdir else []
-    here = workdir or base
+    here: str | None = workdir or base
+    for chunk in _command_text(args).split():
+        if re.search(r"[^\s`'\"]`[^\s`'\"]", chunk):
+            # PowerShell drops a backtick inside a word (`else`where`); the reader splits there, so read it whole too.
+            path = _place_for(chunk.replace("`", "").strip("'\""), here or base, "")
+            if path is not None:
+                found.append(_Place(path, in_place=True))
     for command in _commands(_command_text(args)):
         if not command.words:
             continue
-        trees = {_value_of(word) for word in _tree_words(command.words)}
-        for word in _changed_words(command.words):
+        program = _program(command.words[0])
+        given = [word for word, arrow in _pointed(command.words) if not arrow]
+        arrows = {_value_of(word) for word, arrow in _pointed(command.words) if arrow}
+        copied_onto = set(_copy_targets(program, given)) if program in _COPIERS else None
+        words = [(word, False) for word in _changed_words(command.words)]
+        words += [(word, False) for word in given if program in _LINK_MAKERS]  # `junction x C:\` too
+        words += [(word, True) for word in _tree_words(command.words)]
+        for word, tree in words:
             if word.startswith("-") and ":" in word:
                 word = word.split(":", 1)[1]  # PowerShell's `-Path:elsewhere`
-            if not word or word.startswith("-") or _SWITCH.match(word):
+            if not word or word.startswith("-"):
                 continue
-            pattern = any(mark in word for mark in _PATTERN)
-            for start in dict.fromkeys((here, base)):
-                path = _as_path(word, start)
-                if path is None and not word.startswith(("/", "\\")) and "://" not in word and word.lower() not in ("nul", "$null"):
-                    path = os.path.normpath(os.path.join(start, word))  # plain and relative: read from where it runs
-                if path is not None:
-                    found.append(_Place(path, tree=word in trees, pattern=pattern))
-        if _program(command.words[0]) in _MOVERS:
-            here = _moved_to(command.words, here) or base
+            in_place = word in arrows or (program not in _NOT_IN_PLACE and (copied_onto is None or word in copied_onto))
+            spellings = [word]
+            long_path = _LONG_PATH.match(word)  # `//?/C:\…`: its `?` is no pattern, its `\` no escape
+            if "\\" in word and not _DRIVE.match(word) and not word.startswith("\\\\") and not long_path:
+                spellings.append(word.replace("\\", ""))  # bash takes `else\where` as `elsewhere`
+            for spelled in spellings:
+                bare = spelled[long_path.end():] if long_path else spelled
+                place = _Place("", tree=tree, pattern=any(mark in bare for mark in _PATTERN), in_place=in_place,
+                               git=tree and program == "git")
+                for start in dict.fromkeys(start for start in (here, base) if start):
+                    path = _place_for(spelled, start, program)
+                    if path is not None:
+                        relative = not (_DRIVE.match(spelled) or _rooted(spelled) or os.path.isabs(spelled))
+                        found.append(replace(place, path=path, unknown=here is None and relative))
+        if program in _MOVERS:
+            here = _moved_to(command.words, here) if here is not None else None
     return list(dict.fromkeys(found))
+
+
+def _place_for(word: str, start: str, program: str) -> str | None:
+    """One word of a command as a whole path, read from `start`; None for a switch, a device or an address."""
+    path = _as_path(word, start)
+    if _DOTDOT.search(word) and not word.startswith(_HOME_NAMES):
+        return word if (_DRIVE.match(word) or _rooted(word)) else os.path.join(start, word)  # `..` kept for the look
+    if path is not None:
+        return path
+    if program in _LINK_MAKERS and _rooted(word) and word.lower() not in _MKLINK_SWITCHES:
+        return os.path.abspath(word)  # `ln -s / r`, `mklink /J x \Users`: a place, not a switch
+    if _rooted(word) or "://" in word or word.lower() in ("nul", "$null"):
+        return None
+    return os.path.normpath(os.path.join(start, word))  # plain and relative
 
 
 def _place_of(word: str, base: str) -> str | None:
@@ -1210,38 +1350,71 @@ def _one_look() -> Iterator[None]:
 
 MOST_LOOKED = 10_000
 """The most entries looked at to tell where a pattern or a whole tree leads; past it, it cannot be told, and asks."""
-_MISSING = getattr(os.path, "ALLOW_MISSING", True)
-# Names that cannot be on a disk (`<`, `|`, a NUL on Windows): no link can be there, so the part above is asked instead.
+# Names that cannot be on a disk (`<`, `|` on Windows): no link can be there, so the part above is asked instead.
 _NO_SUCH_NAME = frozenset({87, 123, 161, 267})
 _PATTERN = frozenset("*?[")
+_DOTDOT = re.compile(r"(?:^|[\\/])\.\.(?=[\\/]|$)")
+# A part the shell rewrites before the program sees it: a variable, braces, a sub-command, cmd's `^`, PowerShell's
+# backtick, bash's backslash, a class `fnmatch` does not read (`[^x]`, `[[:alpha:]]`).
+_REWRITTEN = re.compile(r"[$%`{}()\\^]|\[:")
+_MOST_HOPS = 40  # links followed one after another before it is taken as a loop
 
 
 def _final(path: str) -> str:
-    """Where `path` leads, links followed, a missing tail kept. On Windows the open handle's own path
-    (GetFinalPathNameByHandleW), short names written long. Raises when that cannot be told."""
-    return os.path.realpath(path, strict=_MISSING)
+    """Where `path` leads, every link on the way followed; raises when any part of it is missing or cannot be
+    opened. On Windows the open handle's own path (GetFinalPathNameByHandleW), short names written long."""
+    return os.path.realpath(path, strict=True)
 
 
 def _listing(path: str):
     return os.scandir(path)
 
 
+def _missing(error: BaseException) -> bool:
+    return isinstance(error, (FileNotFoundError, NotADirectoryError)) or getattr(error, "winerror", None) in _NO_SUCH_NAME
+
+
+def _resolved(path: str, hops: int = 0) -> str:
+    """Where `path` leads, as the system takes it: each link followed, a `..` taken from where the part before
+    it really leads (never folded as text first), a missing tail kept as written. The same answer on every
+    Python: `os.path.ALLOW_MISSING` (3.13 on) is not used. Raises when it cannot be told."""
+    dotdot = _DOTDOT.search(path)
+    if dotdot:
+        head = path[:dotdot.start()] or os.sep
+        if re.fullmatch(r"[A-Za-z]:", head):
+            head += os.sep
+        above = os.path.dirname(_resolved(head, hops))
+        rest = path[dotdot.end():].lstrip("\\/")
+        return _resolved(os.path.join(above, rest) if rest else above, hops)
+    try:
+        return _final(path)
+    except (OSError, ValueError) as error:
+        if not _missing(error) or "\x00" in path:
+            raise
+    if os.path.lexists(path):
+        # There, but not to be followed to its end: a link whose target is missing. Followed by hand.
+        if hops >= _MOST_HOPS:
+            raise OSError(f"too many links: {path}")
+        target = os.readlink(path)
+        long_path = _LONG_PATH.match(target)
+        if long_path:
+            target = ("\\\\" if long_path.group(1) else "") + target[long_path.end():]
+        return _resolved(os.path.join(os.path.dirname(path), target), hops + 1)
+    head, tail = os.path.split(path)
+    if not tail or not head or head == path:
+        raise FileNotFoundError(path)
+    return os.path.join(_resolved(head, hops), tail)
+
+
 def _leads_to(path: str) -> str | None:
-    """Where a place a call names really leads; None when that cannot be told (a link that cannot be read, a
-    folder nobody may open, a loop, a NUL, any error). Asked once while one call is read (`_one_look`)."""
+    """Where a place a call names really leads (`_resolved`); None when that cannot be told: a link that cannot
+    be read, a folder nobody may open, a loop, a NUL, any error. Asked once while one call is read (`_one_look`)."""
     looked = _LOOKED.get()
     key = "\x00" + path  # apart from `_real`'s answers: no path holds a NUL
     if looked is not None and key in looked:
         return looked[key] or None
     try:
-        led = _final(path)
-    except (OSError, ValueError) as error:
-        led = None
-        head, tail = os.path.split(path)
-        cannot_be = isinstance(error, (FileNotFoundError, NotADirectoryError)) or getattr(error, "winerror", None) in _NO_SUCH_NAME
-        if cannot_be and "\x00" not in path and tail and head and head != path:
-            above = _leads_to(head)
-            led = os.path.join(above, tail) if above is not None else None
+        led: str | None = _resolved(path)
     except Exception:
         led = None
     if looked is not None:
@@ -1256,16 +1429,67 @@ def _is_link(entry: os.DirEntry) -> bool:
         return True  # cannot be told: judged where it leads
 
 
-def _beyond(path: str, folder: str, *, tree: bool = False, pattern: bool = False) -> str | None:
+def _out_link_in(here: str, folder: str, budget: list[int]) -> str | None:
+    """The first link or junction directly in `here` that leads outside `folder`; `here` itself when it cannot
+    be listed within the budget."""
+    try:
+        with _listing(here) as entries:
+            for entry in entries:
+                budget[0] -= 1
+                if budget[0] < 0:
+                    return here
+                if _is_link(entry):
+                    led = _leads_to(entry.path)
+                    if led is None or not inside(led, folder):
+                        return led or entry.path
+    except FileNotFoundError:
+        return None
+    except Exception:
+        return here
+    return None
+
+
+def _rewritten_out(led: str, folder: str, budget: list[int]) -> str | None:
+    """When the first part of `led` that is missing is one the shell rewrites (`$X`, `{a,b}`, `[^x]`), the hold
+    cannot tell which name it becomes: if a link leading out is in the folder where it stops, it cannot be told
+    (review 180, finding 4). The link, as the Owner is shown it; None else."""
+    here = folder
+    for part in _below(led, folder):
+        following = os.path.join(here, part)
+        if os.path.lexists(following):
+            here = following
+            continue
+        return _out_link_in(here, folder, budget) if _REWRITTEN.search(part) else None
+    return None
+
+
+def _more_names(path: str) -> bool:
+    """Whether `path` is a file with another name too (a hard link), which a write in place changes as well.
+    One lookup. A file that is there but cannot be looked at is taken as one."""
+    try:
+        found = os.stat(path)
+    except FileNotFoundError:
+        return False
+    except Exception:
+        return os.path.lexists(path)
+    return stat.S_ISREG(found.st_mode) and found.st_nlink > 1
+
+
+def _beyond(path: str, folder: str, *, tree: bool = False, pattern: bool = False, in_place: bool = False,
+            git: bool = False) -> str | None:
     """Where a place a call changes leads outside `folder`, as the Owner is shown it; None when it stays in.
-    `pattern`: the place was written with a pattern, so each entry it takes is judged. `tree`: the call deletes
-    or mirrors it whole, so a link anywhere below it is judged too. What cannot be told is outside."""
+    `pattern`: written with a pattern, so each entry it takes is judged. `tree`: written or deleted whole, so a
+    link anywhere below it is judged too (`git`: its own `.git` is not walked). `in_place`: written in place,
+    so a file with a second name asks. What cannot be told is outside."""
     led = _leads_to(path)
     if led is None:
         return path
     if not inside(led, folder):
         return path if not inside(path, folder) else led  # as written when that is outside already, as before
     budget = [MOST_LOOKED]
+    rewritten = _rewritten_out(led, folder, budget)
+    if rewritten is not None:
+        return rewritten
     reached = [(led, False)]
     if pattern and any(mark in part for part in _below(led, folder) for mark in _PATTERN):
         found = _taken(folder, _below(led, folder), budget)
@@ -1277,8 +1501,10 @@ def _beyond(path: str, folder: str, *, tree: bool = False, pattern: bool = False
             place = _leads_to(place) or ""
             if not place or not inside(place, folder):
                 return place or path
+        if in_place and _more_names(place):
+            return place
         if tree:
-            below = _link_below(place, folder, budget)
+            below = _link_below(place, folder, budget, skip=(".git",) if git else ())
             if below is not None:
                 return below
     return None
@@ -1319,10 +1545,11 @@ def _taken(folder: str, parts: list[str], budget: list[int]) -> list[tuple[str, 
     return current
 
 
-def _link_below(path: str, folder: str, budget: list[int]) -> str | None:
+def _link_below(path: str, folder: str, budget: list[int], *, skip: tuple[str, ...] = ()) -> str | None:
     """The first link or junction anywhere below `path` that leads outside `folder`, as the Owner is shown it;
     `path` itself when the tree cannot be told (a folder that cannot be listed, past `MOST_LOOKED` entries).
-    None when nothing below leads out, or `path` is no folder. Links are judged, never walked into."""
+    None when nothing below leads out, or `path` is no folder. Links are judged, never walked into; folders
+    named in `skip` (git's own `.git`) are not walked."""
     try:
         if not os.path.isdir(path) or os.path.islink(path) or os.path.isjunction(path):
             return None
@@ -1341,7 +1568,7 @@ def _link_below(path: str, folder: str, budget: list[int]) -> str | None:
                         led = _leads_to(entry.path)
                         if led is None or not inside(led, folder):
                             return led or entry.path
-                    elif entry.is_dir(follow_symlinks=False):
+                    elif entry.name not in skip and entry.is_dir(follow_symlinks=False):
                         waiting.append(entry.path)
         except FileNotFoundError:
             continue  # gone since it was listed
@@ -1396,11 +1623,13 @@ def outside(
         wholes = command_paths(args, base)
         histories = _history_places(args, base)
         gits = _git_writes(args, base)
-        places = _changed_places(args, base)
+        # Every place `command_paths` names is judged as well, whatever `_changed_places` reads (review 180, finding 1).
+        # Its `..` is folded as text, as Windows's own programs take it; `_changed_places` keeps it for the system's way.
+        places = list(dict.fromkeys([_Place(whole) for whole in wholes] + _changed_places(args, base)))
     else:
         wholes = [resolve(path) for path in named_paths(tool_name, args)]
         histories, gits = wholes, []
-        places = [_Place(whole) for whole in dict.fromkeys(wholes)]
+        places = [_Place(whole, in_place=True) for whole in dict.fromkeys(wholes)]
     # A place named again is judged once: what a place is judged does not change within one call (time).
     wholes, histories = list(dict.fromkeys(wholes)), list(dict.fromkeys(histories))
     changed = list(dict.fromkeys(
@@ -1424,7 +1653,8 @@ def outside(
         return None
     # Each place by where it really leads (brief 173): `places` holds every one `command_paths` names, and plain ones.
     for place in places:
-        led = _beyond(place.path, folder, tree=place.tree, pattern=place.pattern)
+        led = place.path if place.unknown else _beyond(place.path, folder, tree=place.tree, pattern=place.pattern,
+                                                       in_place=place.in_place, git=place.git)
         if led is not None:
             return Outside(workspace=name, folder=folder, path=led)
     for whole in [git.place for git in gits if git.kind == "settings"]:
