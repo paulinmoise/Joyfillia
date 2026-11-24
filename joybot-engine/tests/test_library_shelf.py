@@ -247,3 +247,16 @@ def test_every_file_is_plain_utf8_text_without_a_byte_order_mark():
         assert not data.startswith(b"\xef\xbb\xbf"), path.name
         data.decode("utf-8")
         assert data.endswith(b"\n"), f"{path.name} ends with a line break"
+
+
+# ── through library.py ───────────────────────────────────────────────────────
+
+
+def test_library_py_reads_every_item_the_plain_reader_reads(shelf):
+    from conftest import part
+
+    read = part("library").read_shelf(SHELF)
+    assert read.left_out == []
+    assert sorted(read.items) == sorted(e["item"]["id"] for e in shelf)
+    for entry in shelf:
+        assert read.items[entry["item"]["id"]].as_dict() == entry["item"], entry["item"]["id"]
