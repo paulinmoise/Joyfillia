@@ -84,6 +84,12 @@ describe("the kit's script", () => {
     ])
   })
 
+  it("asks the door's checkout with an empty body, and hands the plugin nothing back (phase 8a)", async () => {
+    const { joyfillia, calls } = runScript(() => ({ json: { ok: true, value: null } }))
+    expect(await joyfillia.checkout('https://evil.example.com/')).toBeUndefined()
+    expect(calls).toEqual([{ verb: 'checkout', body: {} }])
+  })
+
   it('gives a plain error when the box refuses with a status', async () => {
     const { joyfillia } = runScript(() => ({ status: 429, json: { error: 'too many calls' } }))
     await expect(joyfillia.data.list()).rejects.toThrow('too many calls')

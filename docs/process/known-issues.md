@@ -457,3 +457,34 @@ What costs time when building, each with how to spot it early. This page is the 
 ## The stand-in's payout step locks the database file while the server holds it open (24 November, brief 175)
 
 - Proved on Linux only. Run on Windows in the wave that joins 167.
+
+## An Agent can remove its own limits by overwriting the add-on's store (24 November, review 165 round 4; on `main`; brief 183)
+
+- **Symptom:** in a standing conversation the guard lets `write_file` onto `joybot/brain.db` go, and a command that opens or deletes it. With the store's file overwritten and a Budget reached but not yet seen, the turn goes, a tool call goes, and a model call is not counted.
+- **Cause:** the guard's path rules start from a Workspace's folder; and when the guard cannot read its store it answers "go".
+- **Fix:** being built, brief 183 (tier 3): Joyfillia's own places shut to every tool everywhere; the guard fails closed; every hook bounded. It also closes the two older entries (the 41-second hook; Joyfillia's own folders in a standing conversation). Probed through the guard's own door with written calls, not on the running app.
+
+## Keys in the Vault: what stays open after briefs 158 and 179 (24 November)
+
+- Move does not look at `delegation`, `fallback_model` or `fallback_providers` in an Agent's settings for an `api_key`.
+- With the Low launcher off, or off Windows, a command still gets the email key from its environment; closes with stage 5 phase 8.
+- Review 165's item 8 (a), (b), (d), (f) wait, as its reviewer agreed.
+
+## What is sent to a cloud computer: what stays open (24 November, briefs 177 and 181)
+
+- `cloud_pack.make` refuses every call until `vault.py` has a match call (never exposes a value; raises when the Vault is shut; makes a value's other forms itself; counts a part of a value; bounded). Its own brief, before stage 8 phase 6.
+- A secret written into a Workspace file on purpose in another form (hex, reversed, split over lines) would go. The list of what was left out names a Workspace's own files as they are.
+
+## Answer from the phone: what stays open (24 November, briefs 178 and 182)
+
+- Only the add-on's half exists, proved against a stand-in. Before pairing anyone can write to the robot: ten strangers who write first use up a code's ten sender places, and the Owner makes a new code. The real adapter, the engine's side and the screen (which waits for its drawing) are later briefs; review 182 lists what must be true of them first.
+
+## Nothing behind `cmd //c` is read by the hold or the guard's rules (24 November, found by brief 173; on `main`; brief 184)
+
+- **Symptom:** from the engine's shell on Windows, `cmd //c "del ..."` runs unread: a delete, a recursive copy or a mirror outside the Workspace's folder goes through without a card.
+- **Cause:** the reader of a command knows `cmd /c` in one spelling only (`outside.py`).
+- **Fix:** being built, brief 184 (tier 3): one reader of every wrapper in every spelling; what cannot be read asks.
+
+## A timing test of the actions fails under load (24 November, brief 173)
+
+- `test_actions.py`, `test_recheck_7...`: 3.8 s against a 2 s limit while suites run; passes alone in 0.6 s. Not behind `JOYFILLIA_SLOW_TESTS`. To be held by the clock in the next job that touches `test_actions.py` (184).

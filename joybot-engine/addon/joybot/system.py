@@ -1,0 +1,224 @@
+"""The one seam for what differs between operating systems (stage 8, phase 3).
+
+Every Windows-only part of the add-on is called through here, so a counterpart for another system is added
+beside it in this file and no caller changes. The callers say what they want ("end this program and all it
+started", "take this lock"); this file knows how each system does it.
+
+The names below are fixed (stage 8's plan): the phases that follow build on them without reading the insides.
+
+    current()                       "windows", "mac", "linux" or "other"
+    is_windows(), is_mac()
+    own_group_kwargs()              Popen arguments: the program leads a group of its own, so it can be ended whole
+    end_tree(process, timeout_s, own_group=False)
+                                    end a program started that way, and everything it started; `own_group=True`
+                                    from a caller that started it with `own_group_kwargs()`
+    hidden_window_kwargs()          run/Popen arguments: no console window flashes up
+    try_lock(fd), unlock(fd)        a lock on an open file, across every process; False when it is held
+    short_path(path)                a folder's short 8.3 form (Windows); None elsewhere or when it cannot be told
+    final_path_of_file(handle)      where an open file really is, read from the handle; None when it cannot be told
+    final_path_of_folder(folder)    where a folder really is, junction followed; None when it cannot be told
+
+Every answer that says "I could not tell" is None or False, never a guess: a caller refuses or asks on it.
+
+Named here for later briefs, not built (stage 8's phase 4, on a Mac): the starter script (`plan.py`'s `.cmd`),
+commands with less permission (`low.py`), and the Vault's keychain (stage 5's `vault.py`, which is not made here).
+The callers that still reach a system by themselves are listed in `tests/test_system.py` and in brief 168.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import signal
+import subprocess
+import sys
+from typing import Any
+
+# Windows' own numbers, so that they are the same on every computer a test runs on.
+_CREATE_NEW_PROCESS_GROUP = 0x00000200
+_CREATE_NO_WINDOW = 0x08000000
+
+
+def _names() -> tuple[str, str]:
+    """What Python reports: `os.name` and `sys.platform`. The one place that reads them."""
+    return os.name, sys.platform
+
+
+def current() -> str:
+    """"windows", "mac", "linux", or "other" for anything this add-on has not been made for."""
+    name, platform = _names()
+    if name == "nt":
+        return "windows"
+    if platform == "darwin":
+        return "mac"
+    if platform.startswith("linux"):
+        return "linux"
+    return "other"
+
+
+def is_windows() -> bool:
+    return current() == "windows"
+
+
+def is_mac() -> bool:
+    return current() == "mac"
+
+
+# ── programs started and ended ──────────────────────────────────────────────
+
+
+def own_group_kwargs() -> dict[str, Any]:
+    """Arguments for `subprocess.Popen` so that the program leads a process group (a session) of its own.
+    `end_tree` ends only a program started with them."""
+    if is_windows():
+        return {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", _CREATE_NEW_PROCESS_GROUP)}
+    return {"start_new_session": True}
+
+
+def hidden_window_kwargs() -> dict[str, Any]:
+    """Arguments for `subprocess.run` or `Popen` so that no console window flashes up. Nothing elsewhere."""
+    if is_windows():
+        return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", _CREATE_NO_WINDOW)}
+    return {}
+
+
+def end_tree(process: subprocess.Popen, timeout_s: float = 10.0, *, own_group: bool = False) -> None:
+    """End `process` and everything it started, then `process` itself. On Windows a program is often a
+    launcher whose children outlive it, so the tree is ended by name of the launcher (`taskkill /T`). Elsewhere
+    the group the program leads is ended. A caller that started the program with `own_group_kwargs()` says so
+    (`own_group=True`) and its group is ended even after the program itself has gone and been waited for, when
+    only what it started still runs. Without that, the group is ended only while the program can be looked up
+    and does lead its own. Never this program's own group. Nothing is raised: what cannot be ended is left to
+    the caller to wait on."""
+    try:
+        if is_windows():
+            killer = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+            subprocess.run(
+                [killer, "/T", "/F", "/PID", str(process.pid)],
+                stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout_s, check=False,
+            )
+        elif hasattr(os, "killpg") and process.pid != os.getpgrp() and (own_group or os.getpgid(process.pid) == process.pid):
+            os.killpg(process.pid, signal.SIGKILL)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    with contextlib.suppress(OSError):
+        process.kill()
+
+
+# ── a lock on an open file ──────────────────────────────────────────────────
+
+
+def try_lock(fd: int) -> bool:
+    """Take an exclusive lock on the open file `fd`, across every process, without waiting. False when it
+    is held, when this computer cannot lock a file, or for any other reason it was not taken."""
+    try:
+        if is_windows():
+            import msvcrt
+
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (OSError, ImportError):
+        return False
+    return True
+
+
+def unlock(fd: int) -> None:
+    """Let go of the lock `try_lock` took on `fd`."""
+    if is_windows():
+        import msvcrt
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+# ── where a path really is ──────────────────────────────────────────────────
+
+
+def short_path(path: str) -> str | None:
+    """The short 8.3 form of a folder (`C:\\Users\\ALICES~1`) on Windows. None where there is no such thing,
+    and when it cannot be told: a caller shows nothing then, never a guess."""
+    if not is_windows():
+        return None
+    try:
+        import ctypes
+
+        buffer = ctypes.create_unicode_buffer(1024)
+        length = ctypes.windll.kernel32.GetShortPathNameW(path, buffer, len(buffer))
+    except (OSError, AttributeError, ValueError, ImportError):
+        return None
+    return buffer.value if 0 < length < len(buffer) else None
+
+
+def plain_final(found: str) -> str:
+    """A path as Windows' GetFinalPathNameByHandleW gives it, without its `\\\\?\\` prefix."""
+    if found.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + found[8:]
+    return found.removeprefix("\\\\?\\")
+
+
+def _final_of_handle(handle: int) -> str | None:
+    """Where an open Windows handle really is (GetFinalPathNameByHandleW), or None when it cannot be told."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        final = kernel.GetFinalPathNameByHandleW
+        final.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+        final.restype = wintypes.DWORD
+        room = 32768
+        written = ctypes.create_unicode_buffer(room)
+        length = final(handle, written, room, 0)
+    except (OSError, AttributeError, ValueError):
+        return None
+    return plain_final(written.value) if 0 < length < room else None
+
+
+def final_path_of_file(handle: Any) -> str | None:
+    """Where the open file `handle` (a file object) really is: on Windows, read from the handle itself.
+    None elsewhere and whenever it cannot be told, which a caller treats as a refusal, never as "fine"."""
+    if not is_windows():
+        return None
+    try:
+        import msvcrt
+
+        return _final_of_handle(msvcrt.get_osfhandle(handle.fileno()))
+    except (OSError, ValueError, AttributeError, ImportError):
+        return None
+
+
+def final_path_of_folder(folder: Any) -> str | None:
+    """Where the folder `folder` really is: on Windows, opened (a junction followed, the junction itself never
+    opened) and read from its handle. None elsewhere, and when it cannot be opened or told."""
+    if not is_windows():
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        create = kernel.CreateFileW
+        create.argtypes = [
+            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD,
+            wintypes.HANDLE,
+        ]
+        create.restype = wintypes.HANDLE
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        read_attributes, share_read_write, open_existing, backup_semantics = 0x80, 0x1 | 0x2, 3, 0x02000000
+        handle = create(str(folder), read_attributes, share_read_write, None, open_existing, backup_semantics, None)
+    except (OSError, AttributeError, ValueError, ImportError):
+        return None
+    if handle is None or handle == wintypes.HANDLE(-1).value:
+        return None
+    try:
+        return _final_of_handle(handle)
+    finally:
+        kernel.CloseHandle(handle)
