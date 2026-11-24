@@ -143,6 +143,8 @@ Not moved: `test_folder.py`'s `one_long_word_is_split_in_under_two_seconds` (2 s
 
 **Done when:** the set at `1d648703a0a` (merged with origin/main, VERSION 93) gave `1424 passed, 36 skipped in 2241.46s (0:37:21)`, **0 failed**. The computer was median 71% busy (p90 100%) the whole time. No test failed by load, so nothing more was moved. The 10-minute bar is still not met on a busy computer: `test_history_online` and `test_history_copies`, which this brief did not touch, take 10 to 15 s a test. The slow command above collects 17 tests (checked with `--collect-only`). Ruff: `All checks passed!`. Engine check: prints nothing. The mutants were run on the code at `d78f38b2d13`, before the merge; the merge touched none of these files.
 
+**Main moved again (the ninth wave, VERSION 92); merged at `ba2e9ccdeb9`, VERSION 93.** Only `guard.py`'s imports conflicted (both kept). The set again: `4 failed, 1420 passed, 36 skipped in 2268.77s (0:37:48)`, with the computer median 83% busy. The four are one test, `test_send_back_1_a_megabyte_of_any_word_answers_in_under_a_second_and_asks` ×4. They do not fail by load: `IndexError`, because the answer has one line. The Vault rule (brief 153, now on main) refuses a command longer than `vault._LONGEST_COMMAND` (200 000) with `NOT_CHECKED` before brief 085's ask (`actions.TOO_LONG`) is reached. So a megabyte is now refused where 085 asked. It fails closed. Neither the code nor the test was changed: which answer is right is a decision between 153 and 085, the orchestrator's. Everything else passed.
+
 **Next change:** easier. A new test of a limit sets its own value; a new speed goes behind `slow` or `within`. **Debt:** none new.
 
 ## Verification
