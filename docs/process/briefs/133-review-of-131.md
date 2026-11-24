@@ -42,7 +42,26 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 ## Report
 
-(The worker writes this.)
+**Verdict: BLOCK, on one small fix (finding 1). Findings 2 and 3 are should-fix. Everything else held.** Reviewed head `b1a9e7278d`.
+
+Findings, most serious first:
+1. **Blocks.** `plugin_shelf.py:701-708` (the `store` source) and `shelf.py:260` (`maker_name`). A maker called "Joyfillia" is accepted. I proved it: `shelf.look` of such an item gives `maker == "Joyfillia"`, `came_from == "store"`. The install sheet (`InstallSheet.tsx:236-237`, `words.by`) then prints "by Joyfillia", the same line as the first set's. The attacker is a maker, or a wrong service. They gain Joyfillia's name on stage 6's question, the one gate before code runs. Brief 133 lists this class as a block. Smallest fix: refuse a maker whose name, casefolded and with spaces taken out, contains "joyfillia" (in `_source`, and in `shelf.item` so the page refuses too). On the sheet, add "From the store" to the by-line for `cameFrom === 'store'`. Add a test for each.
+2. **Should fix.** `StoreShelf.tsx:447-500` (`WhatItAdds`). The panel shows file paths, prompts and steps. It does not show a guided Session's `instruction` (parsed at `storeApi.ts:202`, never drawn). It does not show a skill's text either. An Agent follows both, and the design (threat row "A skill or guided Session from the store") says the press "shows exactly what it adds". Attacker: a maker whose steps look harmless and whose `instruction` tells Agents to send or delete. Fix: draw the `instruction`, and a link or section for each skill's `SKILL.md` text, as plain text, with "the maker's words" above them.
+3. **Should fix, Windows.** `secretscan.py:1475` (`_WINDOWS_NAMES`). The names `COM¹ COM² COM³ LPT¹ LPT² LPT³` pass `unpack` (I ran them: accepted and written). Windows keeps them as devices. The same gap is in `library._path`, from before this change. `unpack` writes before any owner sees the name. Fix: refuse any name part outside printable ASCII. `plugin_shelf` already takes only ASCII, and Library names are ASCII in practice.
+4. **Note.** `secretscan.py:1474`. C1 controls, bidi marks (`U+202E`) and zero-width characters are accepted in names. A name is echoed in the "holds files Joyfillia does not check" sentence and in key-finding paths. This spoofs text only; it is not HTML. The ASCII rule in 3 fixes it too.
+5. **Note, tests.** No store-specific test for (a) a store plugin using a first-set id, or (b) data kept by another source not being inherited. I checked (b) in a scratch copy: it holds (item B after item A's removal starts empty). (a) is the shared rule at `plugin_shelf.py:779`. Add both.
+6. **Note, design (not fixable on the app's side).** The page (`sha256`, `kind`, "checked", reaches) is unsigned. `signing` takes an equal serial again. The signed `version` is not tied to the page's versions, so a service that signs wrongly can serve an older version with a new serial; only `_may_take` stops a downgrade of an installed plugin. Brief 131 also touched stage 6's `InstallSheet.tsx` and `sheetApi.ts`; ruling 2 only names `plugin_shelf` and `store`. Small and harmless; say so in the ledger.
+
+Three rules broken in a scratch copy, then put back:
+- `accept` made always true in `fetch`: 5 tests failed (changed, fingerprint, other item or kind, serial not raised, never unpacked).
+- Name check removed in `unpack`: `test_signed_package_unpack_refuses_leaves_nothing` and 8 name cases of `test_a_name_pack_never_writes_...` failed.
+- `_files_digest` check removed in `add`: `test_a_store_item_changed_after_it_was_looked_at_is_not_added` failed.
+
+Held (tried, refused or not reachable): every package refusal comes before any write (checked order in `fetch`/`look`; `keys=` and `home=` are not reachable from the doors, which take only their fields). The Pro key, another item or kind, and an older serial are refused. `unpack` refused: `..`, `.`, trailing dot, space, `~1`, `con`, `aux.tar.gz`, `conin$`, long parts, case twins (ASCII and not), out-of-order and repeated names, a file and a folder sharing a name, and a refusal left nothing behind. Compression, extra fields, a comment, a gap and links are refused by shape. A store plugin cannot take a first-set id or another source's id. Data is not inherited. The new store step is appended, in one transaction, with no foreign keys, and an old database keeps its rows (builder's test, plus a read of the step). Report it sends the id and reason only; the only header is the version. All store doors sit behind `_from_the_app`; a test checks the dependency and 403 from Low-like callers. Words render as React text: no `dangerouslySetInnerHTML`, no `href`, and a maker-site price shows only its host. No existing test changed or skipped, no dependency, no secret, no TODO. The engine diff prints nothing.
+
+Ran: `test_shelf.py` + `test_unpack.py`: 99 passed, 6 skipped. Library, online, plugin door and shelf, secretscan, signing and store suites: 1037 passed, 2 failed (the two junction tests, which the builder says also fail on main on Linux; I did not rerun main). I did not run the whole suite or vitest.
+
+For Windows: `test_a_low_caller_on_windows_gets_403_from_each_store_door` (6 ids). Also try writing `COM¹` and a 400-character nested name in `unpack` (path-length failure must leave nothing behind), and the junction tests.
 
 ## Verification
 
