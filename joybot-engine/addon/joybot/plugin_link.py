@@ -29,10 +29,13 @@ import http.client
 import ipaddress
 import os
 import re
+import signal
 import socket
 import ssl
 import subprocess
+import tempfile
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -40,7 +43,6 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urljoin, urlsplit
 
-from . import history as _history
 from . import plugin_shelf as _shelf
 from .plugin_shelf import Refused
 
@@ -155,8 +157,9 @@ def read_source(source: Any) -> tuple[Address, str]:
 # ── the network step ─────────────────────────────────────────────────────────
 
 MOST_REDIRECTS = 3
-_ASK_S = 15
-"""Seconds the repository's advertisement may take to answer, at each step."""
+_ASK_S = 15.0
+"""Seconds the whole look-ahead may take, every redirect and every read in it together."""
+_PORT = 443
 _ADVERTISED = "/info/refs?service=git-upload-pack"
 _ADVERTISEMENT = "application/x-git-upload-pack-advertisement"
 _REDIRECTS = (301, 302, 303, 307, 308)
@@ -170,6 +173,8 @@ class Reached:
 
     url: str
     settings: tuple[str, ...]
+    address: Address | None = None
+    """The address fetched in the end, after the redirects followed; the one asked for when None."""
 
 
 def is_public(text: Any) -> bool:
@@ -188,7 +193,8 @@ def is_public(text: Any) -> bool:
             carried = ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
         if carried is not None:
             address = carried
-    return address.is_global and not (address.is_multicast or address.is_reserved or address.is_unspecified)
+    site_local = address.version == 6 and address.is_site_local
+    return address.is_global and not (address.is_multicast or address.is_reserved or address.is_unspecified or site_local)
 
 
 def _resolve(host: str) -> list[str]:
@@ -200,12 +206,26 @@ def _resolve(host: str) -> list[str]:
     return [entry[4][0] for entry in found]
 
 
-def _ask(pinned: str, host: str, target: str) -> tuple[int, str | None, str]:
-    """Ask `target` of `host` over TLS at the address `pinned`, the certificate checked against `host`.
-    Returns (the status, the Location header, the Content-Type header); the body is never read."""
-    context = ssl.create_default_context()
+def _ask(pinned: str, host: str, target: str, deadline: float) -> tuple[int, str | None, str]:
+    """Ask `target` of `host` over TLS at the address `pinned`, the certificate checked against `host`,
+    by `deadline` (`time.monotonic()`). Returns (the status, the Location header, the Content-Type
+    header); the body is never read. At the deadline the connection is shut, whatever step it is in:
+    a server that answers one byte at a time cannot hold it longer."""
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise Refused(_UNREACHABLE)
+    context = _tls_context()
     try:
-        with socket.create_connection((pinned, 443), timeout=_ASK_S) as raw, context.wrap_socket(raw, server_hostname=host) as tls:
+        raw = socket.create_connection((pinned, _PORT), timeout=left)
+    except OSError:
+        raise Refused(_UNREACHABLE) from None
+    held = [raw]  # the socket in use: TLS takes the connection over from the raw socket
+    timer = threading.Timer(max(0.0, deadline - time.monotonic()), lambda: _shut(held[0]))
+    timer.daemon = True
+    timer.start()
+    try:
+        with raw, context.wrap_socket(raw, server_hostname=host) as tls:
+            held[0] = tls
             tls.sendall(
                 (
                     f"GET {target} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: git/joyfillia\r\n"
@@ -217,6 +237,25 @@ def _ask(pinned: str, host: str, target: str) -> tuple[int, str | None, str]:
             return answer.status, answer.getheader("Location"), answer.getheader("Content-Type") or ""
     except (OSError, http.client.HTTPException, ValueError):
         raise Refused(_UNREACHABLE) from None
+    finally:
+        timer.cancel()
+
+
+def _tls_context() -> ssl.SSLContext:
+    """The computer's own trusted certificates, the name checked."""
+    return ssl.create_default_context()
+
+
+def _shut(connection: socket.socket) -> None:
+    """End a connection from another thread: every read or write waiting on it returns at once."""
+    try:
+        connection.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    try:
+        connection.close()
+    except OSError:
+        pass
 
 
 class Internet:
@@ -228,7 +267,8 @@ class Internet:
         ask: Callable[[str, str, str], tuple[int, str | None, str]] | None = None,
     ) -> None:
         self._resolve = resolve or _resolve
-        self._ask = ask or _ask
+        self._ask = ask or (lambda pinned, host, target: _ask(pinned, host, target, self._deadline))
+        self._deadline = 0.0
 
     def _pin(self, host: str) -> str:
         """The one address git will connect to: refused when the name resolves to none, or to any
@@ -244,6 +284,7 @@ class Internet:
     def reach(self, address: Address) -> Reached:
         """Resolve, check, and ask the repository's advertisement; follow a redirect only on the same
         host, each new address checked again. Refused in words otherwise."""
+        self._deadline = time.monotonic() + _ASK_S
         pinned = self._pin(address.host)
         path = address.path
         for _ in range(MOST_REDIRECTS + 1):
@@ -259,9 +300,10 @@ class Internet:
                         "-c", "http.followRedirects=false",
                         "-c", f"http.curloptResolve={address.host}:443:{pin}",
                     ),
+                    Address(address.host, path),
                 )
             if status in _REDIRECTS:
-                path = self._redirected(address.host, path, location)
+                path = self._redirected(address.host, address.path, path, location)
                 continue
             if status in (401, 403, 404, 410):
                 raise Refused(_NOT_FOUND)
@@ -269,9 +311,10 @@ class Internet:
         raise Refused("That address sends Joyfillia round in circles. Nothing was fetched.")
 
     @staticmethod
-    def _redirected(host: str, path: str, location: str | None) -> str:
+    def _redirected(host: str, first: str, path: str, location: str | None) -> str:
         """The repository's path a redirect leads to, checked by the address rules: refused when it
-        leads to another host, or anywhere that is not the same repository's advertisement."""
+        leads to another host, to another owner on the same host (the first part of the path, as it
+        was typed: `first`), or anywhere that is not a repository's advertisement."""
         if not isinstance(location, str) or not location.strip():
             raise Refused(_UNREACHABLE)
         whole = urljoin(f"https://{host}{path}{_ADVERTISED}", location.strip())
@@ -283,6 +326,11 @@ class Internet:
             raise Refused(f"That address sends Joyfillia on to an address it does not use. {refused}") from None
         if moved.host != host:
             raise Refused(f"That address sends Joyfillia on to another host ({moved.host}). It does not follow it.")
+        if moved.path.split("/")[1].lower() != first.split("/")[1].lower():
+            raise Refused(
+                f"That address has moved to {moved.host}{moved.path}, which belongs to someone else. "
+                "Joyfillia does not follow it; paste the new address yourself if you trust it."
+            )
         return moved.path
 
 
@@ -297,32 +345,74 @@ class Network(Protocol):
 PIN_SINCE = (2, 37, 0)
 """The first git that knows `http.curloptResolve`; an older one would quietly not pin, so it is refused."""
 MOST_ENTRIES = 20_000
-"""The most entries of the commit's tree that are read; a plugin holds at most `MOST_FILES`."""
+"""The most entries of the commit's tree that are listed; past it git is ended and the link refused."""
+MOST_DEPTH = 16
+"""The most folders deep a file in the commit may be."""
+MOST_PATH = 200
+"""The most characters of a path in the commit."""
+FETCH_FACTOR = 4
+"""What a fetch may write: the shelf's size limit for a plugin times this, its history included."""
+MOST_LISTED = 4 * 1024 * 1024
+"""The most bytes of a listing git may print."""
+MOST_SAID = 1024 * 1024
+MOST_SAID_LINES = 10_000
+"""The most bytes and lines git (and the server, through it) may print as messages; never kept."""
+_SLOW = 120.0
+"""Seconds one git call may take, the fetch included."""
+_WATCH_S = 0.1
+_ENDING_S = 10.0
+_PROGRAM = "git"
 _FETCHED = "refs/joyfillia/fetched"
 _PROXIES = frozenset({"http_proxy", "https_proxy", "all_proxy", "no_proxy"})
+_SIGN_INS = frozenset({"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "CURL_HOME", "NETRC", "SSH_AUTH_SOCK", "SSH_ASKPASS"})
+"""Where git and its network library find the Owner's settings and stored sign-ins; replaced or dropped."""
 _PLAIN_FILE = frozenset({"100644", "100755"})
 _AN_OBJECT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+_SHORT_NAME = re.compile(r"~\d")
 _NO_GIT = "The program that fetches a plugin from a link (git) is not on this computer. Install it, then try again."
+_TOO_SLOW = "The repository took too long to answer. Nothing was installed; try again."
+_TOO_LARGE = "The repository is too large to be a plugin. Nothing was installed."
+_TOO_MANY = "The repository holds too many files to be a plugin. Nothing was installed."
+_TOO_CHATTY = "The repository said too much while it was fetched. Nothing was installed."
+_UNREADABLE_FILES = "The repository's files could not be read. Nothing was installed."
+_no_hooks: str | None = None
 
 
 @dataclass(frozen=True)
 class Fetched:
     """A fetched commit's plugin: its files (someone else's, for the shelf to stage), the commit's id,
-    and the source the shelf keeps (`link_source`)."""
+    and the source the shelf keeps (`link_source`, of the address fetched in the end)."""
 
     files: Path
     commit: str
     source: str
 
 
+def _empty_hooks_folder() -> str:
+    """An empty folder of this file's own, given to git as the place of its hooks, so none runs."""
+    global _no_hooks
+    if _no_hooks is None or not os.path.isdir(_no_hooks) or os.listdir(_no_hooks):
+        _no_hooks = tempfile.mkdtemp(prefix="joyfillia-no-hooks-")
+    return _no_hooks
+
+
 def _settings() -> list[str]:
-    """Every call's settings: `history`'s careful ones, and each other setting that could start a
-    program, follow a submodule, ask for a sign-in, go through a proxy or fetch large files, switched
-    off. Given on the command line, they come before anything a settings file says."""
+    """Every call's settings: each setting that could start a program, follow a submodule, ask for or
+    send a sign-in, go through a proxy, follow an address the server names or fetch large files,
+    switched off. Given on the command line, they come before anything a settings file says."""
+    windows = ["-c", "http.sslBackend=schannel"] if os.name == "nt" else []
     return [
-        *_history._careful(),
+        "-c", "core.quotepath=off",
+        "-c", "core.fsmonitor=false",
+        "-c", f"core.hooksPath={_empty_hooks_folder()}",
+        "-c", "core.sshCommand=false",
+        "-c", "core.editor=true",
+        "-c", "core.pager=cat",
+        "-c", "diff.external=",
         "-c", "protocol.allow=never",
         "-c", "credential.helper=",
+        "-c", "credential.interactive=never",
+        "-c", "http.emptyAuth=false",
         "-c", "core.askPass=",
         "-c", "core.gitProxy=",
         "-c", "core.alternateRefsCommand=",
@@ -330,6 +420,8 @@ def _settings() -> list[str]:
         "-c", "fetch.recurseSubmodules=false",
         "-c", "fetch.fsckObjects=true",
         "-c", "transfer.fsckObjects=true",
+        "-c", "transfer.bundleURI=false",
+        "-c", "fetch.bundleURI=",
         "-c", "gc.auto=0",
         "-c", "maintenance.auto=false",
         "-c", "http.proxy=",
@@ -339,21 +431,40 @@ def _settings() -> list[str]:
         "-c", "filter.lfs.process=",
         "-c", "filter.lfs.required=false",
         "-c", "init.templateDir=",
+        *windows,
     ]
 
 
+def _bare_surroundings() -> dict[str, str]:
+    """The computer's environment without any git variable, proxy, sign-in or place of settings."""
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if not key.upper().startswith(("GIT_", "GCM_")) and key.lower() not in _PROXIES and key.upper() not in _SIGN_INS
+    }
+
+
 def _surroundings(into: Path) -> dict[str, str]:
-    """git's environment for a fetch: the computer's, without any git variable or proxy, nothing that
-    asks for a sign-in, large files not fetched, and the Owner's own global settings replaced by an
-    empty file of this fetch's (an include or a rewritten address there could send it elsewhere). The
-    computer's system settings stay: on Windows they hold how git checks certificates."""
-    none = Path(into) / "no-settings"
-    none.parent.mkdir(parents=True, exist_ok=True)
+    """git's environment for a fetch: the computer's, without any git variable or proxy; the home
+    folder, the user's profile and the place of settings all an empty folder of this fetch's, so no
+    stored sign-in (`.netrc`, `_netrc`, a credential store) and no setting of the Owner's is found;
+    the global and system settings an empty file; nothing that asks for a sign-in; large files not
+    fetched. On Windows that leaves the credential manager unnamed, so it is never reached."""
+    into = Path(into)
+    home = into / "home"
+    home.mkdir(parents=True, exist_ok=True)
+    none = into / "no-settings"
     none.write_bytes(b"")
-    kept = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_") and key.lower() not in _PROXIES}
+    kept = _bare_surroundings()
     kept.update(
         {
+            "HOME": str(home),
+            "USERPROFILE": str(home),
+            "XDG_CONFIG_HOME": str(home),
+            "CURL_HOME": str(home),
             "GIT_CONFIG_GLOBAL": str(none),
+            "GIT_CONFIG_SYSTEM": str(none),
+            "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_TERMINAL_PROMPT": "0",
             "GIT_ASKPASS": "",
             "SSH_ASKPASS": "",
@@ -367,33 +478,165 @@ def _surroundings(into: Path) -> dict[str, str]:
     return kept
 
 
-def _git(where: Path, environment: dict[str, str], *args: str) -> subprocess.CompletedProcess:
-    """git on `where`, through `history`'s runner: a list of arguments and no shell, stdin empty, a time
-    limit that ends every program it started. What git prints is read, never shown, logged or kept."""
-    command = [_history._PROGRAM, "--literal-pathspecs", "-C", str(where), *_settings(), *args]
+def _end_tree(started: subprocess.Popen) -> None:
+    """End git and every program it started (on Windows `git` is often a launcher whose children
+    outlive it), then the launcher itself."""
     try:
-        return _history._start_and_wait(command, environment, _history._SLOW)
+        if os.name == "nt":
+            killer = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+            subprocess.run(
+                [killer, "/T", "/F", "/PID", str(started.pid)],
+                stdin=subprocess.DEVNULL, capture_output=True, timeout=_ENDING_S, check=False,
+            )
+        else:
+            os.killpg(started.pid, signal.SIGKILL)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        started.kill()
+    except OSError:
+        pass
+
+
+def _size(folder: Path) -> int:
+    """The bytes of every file under `folder`, never following a link; what cannot be read counts nothing."""
+    total = 0
+    waiting = [str(folder)]
+    while waiting:
+        try:
+            with os.scandir(waiting.pop()) as found:
+                for entry in found:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            waiting.append(entry.path)
+                        else:
+                            total += entry.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return total
+
+
+def _run(
+    where: Path | None,
+    environment: dict[str, str],
+    *args: str,
+    most_out: int = MOST_LISTED,
+    most_lines: int | None = None,
+    too_much: str = _TOO_MANY,
+    watch: Path | None = None,
+    most_written: int = 0,
+) -> tuple[int, bytes]:
+    """git, a list of arguments and no shell, stdin empty, and everything it prints bounded: its
+    output is kept up to `most_out` bytes and `most_lines` entries (`\0` or a new line), its messages
+    are counted and never kept, up to MOST_SAID bytes and MOST_SAID_LINES lines. Past any of them, past
+    _SLOW seconds, or once `watch` holds more than `most_written` bytes, git and every program it
+    started are ended and the call is refused in words (`too_much` for the output). Nothing is
+    gathered whole first. Returns (git's exit code, its output)."""
+    command = [_PROGRAM, "--literal-pathspecs", *(["-C", str(where)] if where is not None else []), *_settings(), *args]
+    try:
+        started = subprocess.Popen(
+            command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment,
+            **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}),
+        )
     except FileNotFoundError:
         raise Refused(_NO_GIT) from None
-    except subprocess.TimeoutExpired:
-        raise Refused("The repository took too long to answer. Nothing was installed; try again.") from None
+    except OSError:
+        raise Refused("git could not be started. Try again.") from None
+    out = bytearray()
+    why: list[str] = []
+    stop = threading.Event()
+
+    def say(words: str) -> None:
+        if not why:
+            why.append(words)
+        stop.set()
+
+    def read_output() -> None:
+        entries = 0
+        while not stop.is_set():
+            try:
+                chunk = os.read(started.stdout.fileno(), 65536)
+            except OSError:
+                return
+            if not chunk:
+                return
+            entries += chunk.count(b"\0") + chunk.count(b"\n")
+            if len(out) + len(chunk) > most_out or (most_lines is not None and entries > most_lines):
+                say(too_much)
+                return
+            out.extend(chunk)
+
+    def read_messages() -> None:
+        said = lines = 0
+        while not stop.is_set():
+            try:
+                chunk = os.read(started.stderr.fileno(), 65536)
+            except OSError:
+                return
+            if not chunk:
+                return
+            said += len(chunk)
+            lines += chunk.count(b"\n") + chunk.count(b"\r")
+            if said > MOST_SAID or lines > MOST_SAID_LINES:
+                say(_TOO_CHATTY)
+                return
+
+    readers = [threading.Thread(target=read_output, daemon=True), threading.Thread(target=read_messages, daemon=True)]
+    for reader in readers:
+        reader.start()
+    deadline = time.monotonic() + _SLOW
+    try:
+        while started.poll() is None and not stop.is_set():
+            if time.monotonic() > deadline:
+                say(_TOO_SLOW)
+            elif watch is not None and _size(watch) > most_written:
+                say(_TOO_LARGE)
+            else:
+                try:
+                    started.wait(_WATCH_S)  # returns the moment git ends
+                except subprocess.TimeoutExpired:
+                    pass
+        if why:
+            _end_tree(started)
+        for reader in readers:
+            reader.join(_ENDING_S)
+        if not why and watch is not None and _size(watch) > most_written:
+            say(_TOO_LARGE)
+    finally:
+        if started.poll() is None:
+            _end_tree(started)
+        for pipe in (started.stdout, started.stderr):
+            try:
+                pipe.close()
+            except OSError:
+                pass
+        try:
+            started.wait(_ENDING_S)
+        except subprocess.TimeoutExpired:
+            pass  # a program that outlived the end is not waited for
+    if why:
+        raise Refused(why[0])
+    return started.returncode, bytes(out)
 
 
 def _git_version() -> tuple[int, int, int]:
     """git's version, as three numbers; (0, 0, 0) when it cannot be read."""
     try:
-        done = _history._start_and_wait([_history._PROGRAM, "version"], {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}, _history._QUICK)
-    except FileNotFoundError:
-        raise Refused(_NO_GIT) from None
-    except subprocess.TimeoutExpired:
+        code, said = _run(None, {**_bare_surroundings(), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}, "version", most_out=4096)
+    except Refused as refused:
+        if str(refused) == _NO_GIT:
+            raise
         return (0, 0, 0)
-    found = re.match(rb"git version (\d+)\.(\d+)\.(\d+)", done.stdout)
+    found = re.match(rb"git version (\d+)\.(\d+)\.(\d+)", said) if code == 0 else None
     return tuple(int(n) for n in found.groups()) if found else (0, 0, 0)
 
 
 def _entries(listed: bytes) -> list[tuple[str, str, str, str, str]]:
-    """`ls-tree -r -z -l` read into (mode, kind, object, size, path); refused when a line cannot be
-    read whole."""
+    """`ls-tree -r -z -l` read into (mode, kind, object, size, path). Refused when a line cannot be read
+    whole, when there are more than MOST_ENTRIES, or a path is deeper than MOST_DEPTH or longer than
+    MOST_PATH."""
     found = []
     for entry in listed.split(b"\0"):
         if not entry:
@@ -405,22 +648,39 @@ def _entries(listed: bytes) -> list[tuple[str, str, str, str, str]]:
         except UnicodeDecodeError:
             path = ""
         if not tab or len(fields) != 4 or not path:
-            raise Refused("The repository's files could not be read. Nothing was installed.")
+            raise Refused(_UNREADABLE_FILES)
+        if path.count("/") + 1 > MOST_DEPTH:
+            raise Refused(f"The repository's folders go too deep to be a plugin's (more than {MOST_DEPTH}). Nothing was installed.")
+        if len(path) > MOST_PATH:
+            raise Refused(f"The repository holds a path longer than {MOST_PATH} characters. Nothing was installed.")
         mode, kind, obj, size = (field.decode("ascii", errors="replace") for field in fields)
         found.append((mode, kind, obj, size, path))
         if len(found) > MOST_ENTRIES:
-            raise Refused("The repository holds too many files to be a plugin.")
+            raise Refused(_TOO_MANY)
     return found
 
 
+def _special(part: str) -> bool:
+    """A name Windows treats specially: a device name with or without an ending, a stream, a trailing
+    dot or space, a short `~1` name."""
+    return (
+        part.split(".")[0].upper() in _shelf._DEVICES
+        or ":" in part
+        or part.endswith((".", " "))
+        or bool(_SHORT_NAME.search(part))
+    )
+
+
 def _kept_files(entries: list) -> list[tuple[str, str, int]]:
-    """What of the commit's folder is a plugin's: (path, object, size). Files with a name or kind a
-    plugin may not hold (a README, a licence, a hidden folder) are left behind; a link, a submodule or
-    a file of another kind among a plugin's names is refused, by name; the shelf's caps on count and
-    size hold before a single file is read."""
+    """What of the commit's folder is a plugin's: (path, object, size). A name Windows treats specially
+    is refused, by name. Files with a name or kind a plugin may not hold (a README, a licence, a hidden
+    folder) are left behind; a link, a submodule or a file of another kind among a plugin's names is
+    refused, by name; the shelf's caps on count and size hold before a single file is read."""
     kept, total = [], 0
     for mode, kind, obj, size, path in entries:
         parts = path.split("/")
+        if any(_special(part) for part in parts):
+            raise Refused(f"{path} has a name Windows treats specially; a plugin may hold none.")
         if not all(_shelf.is_plain_name(part) for part in parts):
             continue
         if mode == "120000":
@@ -444,7 +704,8 @@ def _kept_files(entries: list) -> list[tuple[str, str, int]]:
 def fetch(address_text: Any, folder_text: Any, *, into: Path, network: Network | None = None) -> Fetched:
     """Fetch one commit of a link into `into`, a new folder of the shelf's (`Shelf.fetch_place`), and
     write the plugin's files out of it into `into/files`. The address and folder are checked before
-    anything reaches out; nothing in the commit is run. Refused in words."""
+    anything reaches out; nothing in the commit is run; everything git prints is bounded, and so is
+    what the fetch may write. Refused in words."""
     address = checked_address(address_text)
     folder = checked_folder(folder_text)
     if _git_version() < PIN_SINCE:
@@ -453,32 +714,39 @@ def fetch(address_text: Any, folder_text: Any, *, into: Path, network: Network |
     into = Path(into)
     environment = _surroundings(into)
     history, files = into / "git", into / "files"
-    if _git(into, environment, "init", "--bare", "--quiet", "--template=", history.name).returncode != 0:
+    if _run(into, environment, "init", "--bare", "--quiet", "--template=", history.name)[0] != 0:
         raise Refused("A place to fetch the plugin into could not be made. Try again.")
-    done = _git(
+    code, _ = _run(
         history, environment, *reached.settings,
         "fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
         "--", reached.url, f"+HEAD:{_FETCHED}",
+        watch=into, most_written=_shelf.MOST_BYTES * FETCH_FACTOR,
     )
-    if done.returncode != 0:
+    if code != 0:
         raise Refused(_UNREACHABLE)
-    named = _git(history, environment, "rev-parse", "--verify", "--quiet", f"{_FETCHED}^{{commit}}")
-    commit = named.stdout.decode("ascii", errors="replace").strip()
-    if named.returncode != 0 or not _AN_OBJECT.fullmatch(commit):
+    code, named = _run(history, environment, "rev-parse", "--verify", "--quiet", f"{_FETCHED}^{{commit}}", most_out=200)
+    commit = named.decode("ascii", errors="replace").strip()
+    if code != 0 or not _AN_OBJECT.fullmatch(commit):
         raise Refused("The repository has no commit to install.")
-    listed = _git(history, environment, "ls-tree", "-r", "-z", "-l", "--full-tree", f"{commit}:{folder}" if folder else commit)
-    if listed.returncode != 0:
-        raise Refused(f"The repository has no folder {folder}." if folder else "The repository's files could not be read.")
-    for path, obj, size in _kept_files(_entries(listed.stdout)):
-        blob = _git(history, environment, "cat-file", "blob", obj)
-        if blob.returncode != 0 or len(blob.stdout) != size:
-            raise Refused("The repository's files could not be read. Nothing was installed.")
-        target = files.joinpath(*path.split("/"))
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with open(target, "xb") as out:
-            out.write(blob.stdout)
-    files.mkdir(exist_ok=True)
-    return Fetched(files, commit, link_source(address, folder))
+    code, listed = _run(
+        history, environment, "ls-tree", "-r", "-z", "-l", "--full-tree", f"{commit}:{folder}" if folder else commit,
+        most_out=MOST_LISTED, most_lines=MOST_ENTRIES,
+    )
+    if code != 0:
+        raise Refused(f"The repository has no folder {folder}." if folder else _UNREADABLE_FILES)
+    try:
+        for path, obj, size in _kept_files(_entries(listed)):
+            code, blob = _run(history, environment, "cat-file", "blob", obj, most_out=size + 1, too_much=_UNREADABLE_FILES)
+            if code != 0 or len(blob) != size:
+                raise Refused(_UNREADABLE_FILES)
+            target = files.joinpath(*path.split("/"))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with open(target, "xb") as out:
+                out.write(blob)
+        files.mkdir(exist_ok=True)
+    except OSError:
+        raise Refused("The plugin's files could not be written. Nothing was installed.") from None
+    return Fetched(files, commit, link_source(reached.address or address, folder))
 
 
 # ── to the shelf ─────────────────────────────────────────────────────────────

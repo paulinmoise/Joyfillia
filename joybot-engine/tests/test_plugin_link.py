@@ -8,10 +8,17 @@ https address (the address check is not skipped) and maps it to that folder.
 
 from __future__ import annotations
 
+import http.server
 import json
 import os
+import socket
+import ssl
+import stat
 import subprocess
 import sys
+import threading
+import time
+import tracemalloc
 from pathlib import Path
 
 import pytest
@@ -356,8 +363,8 @@ def test_large_files_are_not_fetched(tmp_path, monkeypatch):
     monkeypatch.setattr(part("plugin_shelf"), "MOST_BYTES", 64 * 1024)
     remote = repository(tmp_path / "r", {**TIMER_FILES, "big.png": os.urandom(80 * 1024)})
     read = []
-    real = link._git
-    monkeypatch.setattr(link, "_git", lambda *args, **kw: (read.append(args), real(*args, **kw))[1])
+    real = link._run
+    monkeypatch.setattr(link, "_run", lambda *args, **kw: (read.append(args), real(*args, **kw))[1])
     with pytest.raises(Refused):
         link.fetch(TIMER, "", into=tmp_path / "work", network=StandIn({TIMER: remote}))
     assert not any("cat-file" in args for args in read)
@@ -657,3 +664,394 @@ def test_the_update_door_says_up_to_date_then_shows_a_new_commit(client, remote)
 def test_the_update_door_does_not_know_a_plugin_that_is_not_installed(client):
     assert client.post("/plugins/nothing-here/update/look").status_code == 404
     assert client.stand_in.asked == []
+
+
+# ── send-back 1 (review 139) ────────────────────────────────────────────────
+
+
+FLAT = 64 * 1024 * 1024
+"""The most memory a refused fetch may take in Python while git prints without end."""
+
+
+def raw_git(folder: Path, *args: str, stdin: str = "") -> str:
+    return subprocess.run(["git", "-C", str(folder), *args], input=stdin, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def made_of_trees(folder: Path, top: str) -> Path:
+    """A repository whose one commit is the tree `top`, made with git's own plumbing (no files on disk)."""
+    commit_id = raw_git(folder, "-c", "user.name=Ana", "-c", "user.email=ana@example.org", "commit-tree", top, "-m", "made of trees")
+    raw_git(folder, "update-ref", "refs/heads/main", commit_id)
+    return folder
+
+
+def bare(folder: Path) -> Path:
+    folder.mkdir(parents=True)
+    raw_git(folder, "init", "-q", "-b", "main")
+    return folder
+
+
+def a_blob(folder: Path, text: str) -> str:
+    return raw_git(folder, "hash-object", "-w", "--stdin", stdin=text)
+
+
+def a_tree(folder: Path, entries: list[tuple[str, str, str]]) -> str:
+    return raw_git(folder, "mktree", stdin="".join(f"{mode} {kind} {obj}\t{name}\n" for mode, kind, obj, name in entries))
+
+
+def peak_while(work) -> int:
+    tracemalloc.start()
+    try:
+        work()
+    finally:
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+    return peak
+
+
+def test_a_repository_whose_folders_hold_one_another_is_refused_and_memory_stays_flat(tmp_path):
+    """The reviewer's repository: a tree of 100 folders that are each the tree below, five deep, ten
+    billion lines when listed. The listing is ended at the cap; memory stays flat."""
+    remote = bare(tmp_path / "bomb")
+    tree = a_tree(remote, [("100644", "blob", a_blob(remote, "1;"), "f.js")])
+    for _ in range(5):
+        tree = a_tree(remote, [("040000", "tree", tree, f"d{n}") for n in range(100)])
+    made_of_trees(remote, a_tree(remote, [("100644", "blob", a_blob(remote, plugin_json()), "plugin.json"), ("040000", "tree", tree, "more")]))
+    started = time.monotonic()
+
+    def look():
+        with pytest.raises(Refused):
+            link.fetch(TIMER, "", into=tmp_path / "work", network=StandIn({TIMER: remote}))
+
+    assert peak_while(look) < FLAT
+    assert time.monotonic() - started < 60
+
+
+def test_a_tree_deeper_than_the_cap_is_refused(tmp_path):
+    remote = bare(tmp_path / "deep")
+    tree = a_tree(remote, [("100644", "blob", a_blob(remote, "1;"), "f.js")])
+    for n in range(link.MOST_DEPTH + 2):
+        tree = a_tree(remote, [("040000", "tree", tree, f"d{n}")])
+    made_of_trees(remote, a_tree(remote, [("100644", "blob", a_blob(remote, plugin_json()), "plugin.json"), ("040000", "tree", tree, "more")]))
+    with pytest.raises(Refused) as refused:
+        link.fetch(TIMER, "", into=tmp_path / "work", network=StandIn({TIMER: remote}))
+    assert "deep" in str(refused.value)
+
+
+def test_more_entries_than_the_cap_are_refused_before_any_is_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(link, "MOST_ENTRIES", 10)
+    remote = repository(tmp_path / "many", {**TIMER_FILES, **{f".hidden/f{n}.js": "1;" for n in range(20)}})
+    with pytest.raises(Refused) as refused:
+        link.fetch(TIMER, "", into=tmp_path / "work", network=StandIn({TIMER: remote}))
+    assert "too many files" in str(refused.value)
+
+
+class Flood:
+    """A stand-in "server" that prints to git's stderr without end, and never answers."""
+
+    def __init__(self, tmp_path: Path):
+        self.script = tmp_path / "flood.py"
+        self.script.write_text("import sys\nwhile True:\n    sys.stderr.write('remote noise ' * 40 + '\\n')\n", encoding="utf-8")
+
+    def reach(self, address):
+        command = " ".join(part.replace("%", "%%").replace(" ", "% ") for part in (sys.executable, str(self.script)))
+        return link.Reached(f"ext::{command}", ("-c", "protocol.ext.allow=always"))
+
+
+def test_a_server_that_prints_without_end_is_ended_and_refused(tmp_path):
+    started = time.monotonic()
+
+    def look():
+        with pytest.raises(Refused) as refused:
+            link.fetch(TIMER, "", into=tmp_path / "work", network=Flood(tmp_path))
+        assert "said too much" in str(refused.value)
+
+    assert peak_while(look) < FLAT
+    assert time.monotonic() - started < 60
+
+
+class Asks401(http.server.BaseHTTPRequestHandler):
+    """A server that answers every request 401 and keeps every Authorization header it was sent."""
+
+    seen: list[str] = []
+
+    def _answer(self):
+        type(self).seen.append(self.headers.get("Authorization") or "")
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="plugins"')
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    do_GET = do_POST = _answer
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture
+def asks_401():
+    Asks401.seen = []
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Asks401)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server.server_address[1]
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture
+def owners_sign_ins(tmp_path, monkeypatch):
+    """The Owner's stored sign-ins, everywhere git and its network library look for one."""
+    home = tmp_path / "owner"
+    home.mkdir()
+    for name in (".netrc", "_netrc"):
+        (home / name).write_text("machine 127.0.0.1 login ana password hunter2\n", encoding="utf-8")
+    (home / ".git-credentials").write_text("http://ana:hunter2@127.0.0.1\n", encoding="utf-8")
+    (home / ".gitconfig").write_text(f"[credential]\n\thelper = store --file {(home / '.git-credentials').as_posix()}\n", encoding="utf-8")
+    for name in ("HOME", "USERPROFILE", "XDG_CONFIG_HOME"):
+        monkeypatch.setenv(name, str(home))
+    monkeypatch.setenv("NETRC", str(home / ".netrc"))
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(home / ".gitconfig"))
+    return home
+
+
+class Plain:
+    def __init__(self, url):
+        self.url = url
+
+    def reach(self, address):
+        return link.Reached(self.url, ("-c", "protocol.http.allow=always"))
+
+
+def test_a_server_that_answers_401_gets_no_user_name_and_no_password(tmp_path, asks_401, owners_sign_ins):
+    with pytest.raises(Refused):
+        link.fetch(TIMER, "", into=tmp_path / "work", network=Plain(f"http://127.0.0.1:{asks_401}/ana/timer.git"))
+    assert Asks401.seen and all(header == "" for header in Asks401.seen)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the control's plain git reads the Owner's sign-in from HOME, as on Linux")
+def test_the_401_test_s_server_is_sent_the_sign_in_by_a_git_not_held_back(tmp_path, asks_401, owners_sign_ins):
+    """The positive control: a plain git does send the stored sign-in, so the test above would see it."""
+    target = bare(tmp_path / "plain")
+    subprocess.run(
+        ["git", "-C", str(target), "fetch", "-q", f"http://127.0.0.1:{asks_401}/ana/timer.git", "+HEAD:refs/heads/x"],
+        capture_output=True, check=False, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+    )
+    assert any(header.startswith("Basic ") for header in Asks401.seen)
+
+
+def test_git_s_surroundings_point_every_sign_in_at_the_empty_fetch_place(tmp_path, owners_sign_ins):
+    kept = link._surroundings(tmp_path / "place")
+    empty = Path(kept["HOME"])
+    assert empty == Path(kept["USERPROFILE"]) == Path(kept["XDG_CONFIG_HOME"])
+    assert empty.is_dir() and list(empty.iterdir()) == [] and (tmp_path / "place") in empty.parents
+    for name in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"):
+        assert Path(kept[name]).read_bytes() == b""
+    assert kept["GIT_CONFIG_NOSYSTEM"] == "1" and "NETRC" not in kept
+    assert (kept["GIT_ASKPASS"], kept["SSH_ASKPASS"], kept["GIT_TERMINAL_PROMPT"]) == ("", "", "0")
+    named = link._settings()
+    for setting in ("credential.helper=", "http.emptyAuth=false", "transfer.bundleURI=false", "fetch.bundleURI="):
+        assert setting in named, setting
+
+
+def certificate_for(host: str, folder: Path) -> tuple[Path, Path]:
+    """A certificate of the test's own for `host`, and its key."""
+    import datetime
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, host)])
+    now = datetime.datetime.now(datetime.UTC)
+    made = (
+        x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+        .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=1))
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName(host)]), critical=False)
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .sign(key, hashes.SHA256())
+    )
+    (folder / "c.pem").write_bytes(made.public_bytes(serialization.Encoding.PEM))
+    (folder / "k.pem").write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    return folder / "c.pem", folder / "k.pem"
+
+
+class Trickle:
+    """An https server for git.example.org that answers the request with a status line, then one byte
+    of a header every 0.1 s, for ever: each read answers in time, the answer never ends."""
+
+    def __init__(self, folder: Path):
+        self.certificate, key = certificate_for("git.example.org", folder)
+        self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.context.load_cert_chain(self.certificate, key)
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.port = self.listener.getsockname()[1]
+        self.stopped = threading.Event()
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        self.listener.settimeout(0.2)
+        while not self.stopped.is_set():
+            try:
+                connection, _ = self.listener.accept()
+            except OSError:
+                continue
+            threading.Thread(target=self._drip, args=(connection,), daemon=True).start()
+
+    def _drip(self, connection):
+        try:
+            with self.context.wrap_socket(connection, server_side=True) as tls:
+                tls.recv(65536)
+                tls.sendall(b"HTTP/1.1 200 OK\r\nX-Slow: ")
+                while not self.stopped.is_set():
+                    tls.sendall(b"a")
+                    time.sleep(0.1)
+        except OSError:
+            pass
+
+    def trusted(self):
+        context = ssl.create_default_context(cafile=str(self.certificate))
+        return context
+
+    def stop(self):
+        self.stopped.set()
+        self.listener.close()
+
+
+class Here(link.Internet):
+    """The real network step, pinned at this computer for the test (the real one refuses it)."""
+
+    def _pin(self, host):
+        return "127.0.0.1"
+
+
+@pytest.fixture
+def trickle(monkeypatch, tmp_path):
+    server = Trickle(tmp_path)
+    monkeypatch.setattr(link, "_PORT", server.port)
+    monkeypatch.setattr(link, "_tls_context", server.trusted)
+    monkeypatch.setattr(link, "_ASK_S", 1.0)
+    yield server
+    server.stop()
+
+
+def test_the_look_ahead_has_one_deadline_in_all(trickle):
+    """A wall-clock test on purpose: it measures a wait, which takes no processor time. The look runs
+    in a thread, so a look that never ends fails the test instead of holding it."""
+    said = []
+
+    def look():
+        try:
+            Here().reach(link.checked_address(TIMER))
+        except Refused as refused:
+            said.append(str(refused))
+
+    looking = threading.Thread(target=look, daemon=True)
+    looking.start()
+    looking.join(8)
+    assert not looking.is_alive() and said
+
+
+def test_after_a_slow_server_the_next_look_works(shelf, trickle, network):
+    with pytest.raises(Refused):
+        link.look(shelf, TIMER, "", network=Here())
+    assert link.look(shelf, TIMER, "", network=network)["commit"]
+
+
+def test_a_fetch_that_writes_past_the_cap_is_ended(tmp_path, monkeypatch, shelf, home):
+    monkeypatch.setattr(part("plugin_shelf"), "MOST_BYTES", 64 * 1024)
+    remote = repository(tmp_path / "heavy", {**TIMER_FILES, ".big/noise.bin": os.urandom(3 * 1024 * 1024)})
+    with pytest.raises(Refused) as refused:
+        link.look(shelf, TIMER, "", network=StandIn({TIMER: remote}))
+    assert "too large" in str(refused.value)
+    assert list((home / "plugins" / ".fetching").iterdir()) == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses to remove a read-only file, as git's object files are")
+def test_the_fetch_place_is_cleared_though_git_marks_its_files_read_only(shelf):
+    place = shelf.fetch_place()
+    (place / "git" / "objects" / "pack").mkdir(parents=True)
+    kept = place / "git" / "objects" / "pack" / "pack-1.pack"
+    kept.write_bytes(b"x")
+    os.chmod(kept, stat.S_IREAD)
+    shelf.drop_fetch_place(place)
+    assert not place.exists()
+
+
+def test_a_redirect_to_another_owner_on_the_same_host_is_refused():
+    wire = Wire(answers=[(301, "/mallory/evil/info/refs?service=git-upload-pack", "")])
+    with pytest.raises(Refused) as refused:
+        wire.internet().reach(link.checked_address(TIMER))
+    assert "git.example.org/mallory/evil" in str(refused.value)
+
+
+def test_the_network_step_says_which_address_was_fetched_in_the_end():
+    wire = Wire(answers=[(301, "/ana/clock.git/info/refs?service=git-upload-pack", ""), (200, None, ADVERTISEMENT)])
+    reached = wire.internet().reach(link.checked_address(TIMER))
+    assert reached.address == link.checked_address("https://git.example.org/ana/clock.git")
+
+
+class Moved(StandIn):
+    """A stand-in for a network step that followed a redirect to `moved`."""
+
+    def __init__(self, places, moved):
+        super().__init__(places)
+        self.moved = moved
+
+    def reach(self, address):
+        self.asked.append(address.url)
+        return link.Reached(self.places[address.url].as_uri(), ("-c", "protocol.file.allow=always"), link.checked_address(self.moved))
+
+
+def test_the_sheet_shows_the_address_fetched_in_the_end(shelf, remote):
+    facts = link.look(shelf, TIMER, "", network=Moved({TIMER: remote}, "https://git.example.org/ana/clock.git"))
+    assert facts["maker"] == "git.example.org/ana/clock"
+
+
+@pytest.mark.parametrize("parts", [["p" * 99] * 61, ["q" * 2000] * 3], ids=["deep", "long-names"])
+def test_a_path_of_six_thousand_characters_is_refused_with_a_sentence(tmp_path, parts):
+    remote = bare(tmp_path / "long")
+    tree = a_tree(remote, [("100644", "blob", a_blob(remote, "1;"), "f.js")])
+    for name in reversed(parts):
+        tree = a_tree(remote, [("040000", "tree", tree, name)])
+    made_of_trees(remote, a_tree(remote, [("100644", "blob", a_blob(remote, plugin_json()), "plugin.json"), ("040000", "tree", tree, "more")]))
+    with pytest.raises(Refused) as refused:
+        link.fetch(TIMER, "", into=tmp_path / "work", network=StandIn({TIMER: remote}))
+    assert str(refused.value).endswith(".")
+
+
+def test_a_refused_fetch_clears_the_fetch_place(shelf, home, network):
+    with pytest.raises(Refused):
+        link.look(shelf, TIMER, "plugins/none", network=network)
+    assert list((home / "plugins" / ".fetching").iterdir()) == []
+
+
+def test_up_to_date_clears_the_fetch_place(shelf, home, network):
+    shelf.install_staged(link.look(shelf, TIMER, "", network=network)["staged"])
+    assert link.look_for_update(shelf, "egg-timer", network=network)["up_to_date"] is True
+    assert list((home / "plugins" / ".fetching").iterdir()) == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="two names differing only by case cannot both be committed from a Windows folder")
+def test_names_differing_only_by_case_in_a_link_s_commit_are_refused(tmp_path):
+    remote = repository(tmp_path / "twins", {**TIMER_FILES, "App.js": "2;"})
+    with pytest.raises(Refused) as refused:
+        link.fetch(TIMER, "", into=tmp_path / "work", network=StandIn({TIMER: remote}))
+    assert "App.js" in str(refused.value) and "app.js" in str(refused.value)
+
+
+@pytest.mark.parametrize("name", ["con.js", "nul", "aux.html", "a:b.js", "page.js.", "PROGRA~1.js"], ids=["con", "nul", "aux", "stream", "dot", "short"])
+def test_a_name_windows_treats_specially_in_a_link_s_commit_is_refused(tmp_path, name):
+    remote = bare(tmp_path / "special")
+    made_of_trees(remote, a_tree(remote, [
+        ("100644", "blob", a_blob(remote, plugin_json()), "plugin.json"),
+        ("100644", "blob", a_blob(remote, "1;"), name),
+    ]))
+    with pytest.raises(Refused) as refused:
+        link.fetch(TIMER, "", into=tmp_path / "work", network=StandIn({TIMER: remote}))
+    assert name in str(refused.value)
+
+
+def test_an_old_site_local_address_is_not_public():
+    assert not link.is_public("fec0::1")

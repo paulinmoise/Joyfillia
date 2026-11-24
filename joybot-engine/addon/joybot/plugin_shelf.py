@@ -1092,7 +1092,7 @@ class Shelf:
             for old in base.iterdir():
                 try:
                     if time.time() - old.lstat().st_mtime > STAGED_FOR_S:
-                        _remove_tree(old)
+                        _remove_fetched(old)
                 except OSError:
                     continue
         place = base / uuid.uuid4().hex
@@ -1103,10 +1103,11 @@ class Shelf:
         return place
 
     def drop_fetch_place(self, place: Path) -> None:
-        """Clear a place `fetch_place` made. Anything else is left alone."""
+        """Clear a place `fetch_place` made, git's read-only object files included. Anything else is
+        left alone."""
         place = Path(place)
         if place.parent == self._plugins / FETCHING and _TOKEN.fullmatch(place.name):
-            _remove_tree(place)
+            _remove_fetched(place)
 
     def stage_link(self, files: Path, *, link: str, commit: str) -> dict:
         """Take a link's fetched folder (`<fetch place>/files`) and stage it as any install: what the
@@ -1123,6 +1124,23 @@ class Shelf:
             return self.stage(files, came_from="link", link=link, commit=commit)
         finally:
             self.drop_fetch_place(place)
+
+
+def _remove_fetched(place: Path) -> None:
+    """Remove a fetch place of the shelf's, never following a link. git marks its object files read-only,
+    which Windows will not remove: the mark is taken off a file that refuses, and it is tried again."""
+
+    def writable_and_again(remove, path, _problem) -> None:
+        try:
+            os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+            remove(path)
+        except OSError:
+            pass
+
+    if _is_link(place):
+        _remove_tree(place)
+    elif place.is_dir():
+        shutil.rmtree(place, onexc=writable_and_again)
 
 
 _COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
