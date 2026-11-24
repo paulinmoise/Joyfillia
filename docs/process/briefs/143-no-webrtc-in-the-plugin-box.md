@@ -71,6 +71,20 @@ The filtering proxy; anything but the box, its fixture and their tests.
 - **What is still open (for the orchestrator; a decision):** the TURN-name lookup (2 queries per connection, A and AAAA). Ways that could close it, each outside this brief: (a) an Electron version that honours `webrtc 'block'` or has a per-session WebRTC switch (not checked here: a dependency change, the Owner's yes); (b) an app-wide switch that takes WebRTC or its name lookup away, which costs voice, so ruled out by the brief; (c) the filtering proxy plus an answer that the remaining hole is accepted, written in the ledger as a known leak of one DNS name per connection. The README's "Known open" line stays true as written. The 141 debt entry (owner: the box; revisit before any plugin ships) stands.
 - **Checks:** none run. No code changed. The engine diff, the tests, typecheck and lint have nothing new to judge.
 - **Surprising:** `RTCPeerConnectionIceEvent` and `RTCPeerConnectionIceErrorEvent` are still on `window` after the delete; they cannot make a connection. No instruction found in any page, file or tool output.
+- **R5, the orchestrator's extra round on option 4 (one of two used; stopped, no progress possible):** the preload in `webPreferences` with `nodeIntegrationInSubFrames: true`, sandbox and isolation kept. It deletes every `^(webkit)?RTC` global (24, `RTCDataChannel` and `RTCIceTransport` among them) from the page world with `contextBridge.executeInMainWorld`. A second run added the main-process `frame-created` event, which deletes them again through `frame.executeJavaScript`. The baseline (no preload) leaked in every case listed below. Harness `attack2.js`, `preload2.js`; DNS lookups counted per case:
+
+| Case | Preload in every frame | + `frame-created` |
+|---|---|---|
+| blank iframe read in the same tick, through `contentWindow`, `Function`, `eval`, `frames[0]` and `window[0]` | **leaks** (2 per case) | **leaks** |
+| frame inside a frame; frame taken out and put back; `document.open()` | **leaks** | **leaks** |
+| `javascript:` address; `object` element | **leaks** | 0 (read 400 ms later) |
+| `about:blank` set as `src`, read at once | **leaks** | **leaks** |
+| `srcdoc`; main frame; `about:blank` then navigated (the policy makes it an error page) | 0 | 0 |
+| `embed` (no window); `window.open` (`null`, refused) | 0 | 0 |
+| dedicated / shared worker | constructor absent (`RTCDataChannel` exists in a dedicated worker but cannot connect) | same |
+| service worker | registration refused on the box's scheme | same |
+
+- **Why no setting reaches it:** the preload's own log line comes from the main frame, `about:srcdoc` and error pages, and **never from a frame's first `about:blank` document**. That window is **fresh**, not made from the parent's changed globals: it has the 24 constructors while the parent has none. `frame-created` is a message from the renderer to the main process. The page's script goes on in the same tick and reads the frame before the event comes back, as measured. Electron 44.9.3's documents list no other preload or per-frame setting. So it stays a net. No code. Node is not reachable from any frame's page world: `require`, `process` and `Buffer` are `undefined` in every case. With `nodeIntegrationInSubFrames`, the preload (and its `ipcRenderer`) also runs in the isolated world of subframes, which the page cannot touch. The app's own window still printed "RTCPeerConnection made" in every run.
 - **Next change:** easier. The harness (`main.js`, `attack.js`, `count.mjs`) answers "does rule X stop the lookup, in every frame" in 10 s per run, for any later Electron.
 
 ## Verification
