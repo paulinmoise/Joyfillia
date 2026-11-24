@@ -12,6 +12,7 @@ import { t } from '../i18n'
 import type { MissionLine } from '../missions/api'
 import { type Ask, asksOf, isFinished, lineLabel, needsOwner, planningStopped } from '../missions/model'
 import { useMissions } from '../missions/useMissions'
+import { LightCard } from '../settings/Light'
 import { setPlace } from '../shell/place'
 import { noteSavedWorkspace, useAllWorkspaces } from '../shell/workspaces'
 import { useCompany } from '../staff/useCompany'
@@ -75,6 +76,8 @@ export function Home() {
           <h1 className="font-display text-display font-semibold tracking-display">{greeting(now.getHours(), company?.owner ?? '')}</h1>
           {reach === 'ready' && <p className="text-lead text-ink-soft">{summaryLine(agents, needing)}</p>}
         </div>
+        {/* Light mode's one-time card (stage 7, phase 6b): it decides itself whether to show. */}
+        <LightCard />
 
         {reach !== 'ready' ? (
           <Glass className="px-6 py-5" role="status">
