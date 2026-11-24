@@ -321,7 +321,7 @@ def test_only_the_listed_settings_go_and_everything_else_is_named(company):
     hook = "https://hooks.example.com/services/" + made_up(24)
     write(company.homes["ada"] / "config.yaml",
           "model:\n  default: anthropic/model-of-ada\n  provider: openrouter\n  base_url: https://models.example.com/v1\n"
-          "toolsets:\n  - files\n  - web\nagent:\n  max_turns: 40\n  reasoning_effort: high\n  gateway_timeout: 99\n"
+          "toolsets:\n  - file\n  - browser\nagent:\n  max_turns: 40\n  reasoning_effort: high\n  gateway_timeout: 99\n"
           "mcp_servers:\n  files:\n    command: run-files\n    args: ['--api-key', 'plainargkey301']\n"
           "  site:\n    url: https://tools.example.com/mcp?api_key=plainquery302\n"
           "  shell:\n    command: 'curl -H \"Authorization: Bearer plainbearer303\" https://example.com'\n"
@@ -336,7 +336,7 @@ def test_only_the_listed_settings_go_and_everything_else_is_named(company):
 
     assert hermes_yaml.safe_load(settings) == {
         "model": {"default": "anthropic/model-of-ada", "provider": "openrouter"},
-        "toolsets": ["files", "web"], "agent": {"max_turns": 40, "reasoning_effort": "high"}}
+        "toolsets": ["file", "browser"], "agent": {"max_turns": 40, "reasoning_effort": "high"}}
     for place in ("model › base_url", "agent › gateway_timeout", "mcp_servers", "hooks", "notes"):
         assert left(package, f"agent/config.yaml › {place}")[0].why == pack.WHY["not-listed"], place
 
@@ -643,6 +643,114 @@ def test_too_many_files_are_refused_not_cut(company, monkeypatch):
     with pytest.raises(pack.Refused):
         company.make()
     assert not (company.base / "out" / "package").exists()
+
+
+# ── a listed name's value is checked against what that name can be (review 181, round 2) ────
+
+HEX40 = "0123456789abcdef0123456789abcdef01234567"
+
+
+@pytest.mark.parametrize("file, text, place", [
+    ("config.yaml", f"model:\n  default: {HEX40}\n", "model › default"),
+    ("config.yaml", f"model: {HEX40}\n", "model"),
+    ("config.yaml", "model:\n  provider: hunter2-xyzcorp-abcd\n", "model › provider"),
+    ("config.yaml", "toolsets:\n  - file\n  - hunter2-xyzcorp-abcd\n", "toolsets"),
+    ("config.yaml", "agent:\n  reasoning_effort: hunter2\n", "agent › reasoning_effort"),
+    ("config.yaml", "agent:\n  max_turns: 999999\n", "agent › max_turns"),
+    ("profile.yaml", "ui_meta:\n  joybot:\n    role: token=abcd1234efgh5678\n", "ui_meta › joybot › role"),
+    ("profile.yaml", "ui_meta:\n  joybot:\n    role: see hooks.example.com/x?key=abcd\n", "ui_meta › joybot › role"),
+    ("profile.yaml", "ui_meta:\n  joybot:\n    role: the password is hunter\n", "ui_meta › joybot › role"),
+    ("profile.yaml", "ui_meta:\n  joybot:\n    name: " + "Ada " * 21 + "\n", "ui_meta › joybot › name"),
+    ("profile.yaml", "ui_meta:\n  joybot:\n    mascot: abcdefghijklmnop1234\n", "ui_meta › joybot › mascot"),
+], ids=["model-hex", "model-plain-hex", "provider", "toolset", "effort", "turns", "role-equals", "role-url",
+        "role-password", "name-long", "mascot-run"])
+def test_a_listed_value_that_is_not_what_its_name_can_be_stays(company, file, text, place):
+    write(company.homes["ada"] / file, text)
+    package = company.make()
+    found = left(package, f"agent/{file} › {place}")
+    assert found and found[0].why in (pack.WHY["wrong-kind"], pack.WHY["secret-value"]), place
+    for planted in (HEX40, "hunter2-xyzcorp-abcd", "abcd1234efgh5678", "hooks.example.com", "password is",
+                    "abcdefghijklmnop1234", "999999"):
+        assert_nowhere(package.folder, planted)
+
+
+def test_listed_values_that_are_what_their_names_can_be_go(company):
+    import hermes_yaml
+
+    write(company.homes["ada"] / "config.yaml",
+          "model:\n  default: anthropic/claude-sonnet-4.5\n  provider: openrouter\n"
+          "toolsets:\n  - file\n  - browser\nagent:\n  max_turns: 40\n  reasoning_effort: high\n")
+    write(company.homes["ada"] / "profile.yaml",
+          "ui_meta:\n  joybot:\n    name: Ada\n    role: Bookkeeper for the shop\n    mascot: owl\n")
+    package = company.make()
+    assert hermes_yaml.safe_load((package.folder / "agent" / "config.yaml").read_text(encoding="utf-8")) == {
+        "model": {"default": "anthropic/claude-sonnet-4.5", "provider": "openrouter"},
+        "toolsets": ["file", "browser"], "agent": {"max_turns": 40, "reasoning_effort": "high"}}
+    assert hermes_yaml.safe_load((package.folder / "agent" / "profile.yaml").read_text(encoding="utf-8")) == {
+        "ui_meta": {"joybot": {"name": "Ada", "role": "Bookkeeper for the shop", "mascot": "owl"}}}
+
+
+# ── the key files of every home are searched (round 2) ─────────────────────────────────────
+
+
+@pytest.mark.parametrize("home, file", [("default", ".env"), ("bo", ".env"), ("bo", "auth.json"),
+                                        ("bo", "google_token.json")], ids=["data-env", "bo-env", "bo-auth", "bo-google"])
+def test_a_key_of_any_home_is_nowhere_and_is_refused_as_the_token(company, home, file):
+    value = "otherkey" + made_up(16)
+    text = f"SOME_PROVIDER_KEY={value}\n" if file == ".env" else json.dumps({"token": value})
+    write(company.homes[home] / file, text)
+    write(company.folder / "pasted.txt", f"{value}\n")
+    package = company.make()
+    assert_nowhere(package.folder, value)
+    assert left(package, "workspace/pasted.txt")[0].why == pack.WHY["found"]
+    with pytest.raises(pack.Refused, match="alone"):
+        company.make(company.base / "out2" / "package", token=value)
+
+
+def test_a_short_plain_whole_value_of_a_key_file_is_nowhere(company):
+    write(company.homes["bo"] / ".env", "SHOP_PASSWORD=plainpw\nHERMES_INFERENCE_PROVIDER=openrouter\n")
+    write(company.folder / "pasted.txt", "it is plainpw\n")
+    write(company.homes["ada"] / "config.yaml", "model:\n  provider: openrouter\n")
+    package = company.make()
+    assert_nowhere(package.folder, "plainpw")
+    assert left(package, "workspace/pasted.txt")[0].why == pack.WHY["found"]
+    assert "openrouter" in (package.folder / "agent" / "config.yaml").read_text(encoding="utf-8")
+
+
+# ── the store and the data folder are one Company's (round 2) ──────────────────────────────
+
+
+def test_a_store_of_another_data_folder_is_refused(company, tmp_path):
+    elsewhere = store_part.BrainStore(tmp_path / "elsewhere" / "joybot")
+    try:
+        shop = elsewhere.create_workspace("Shop", folder=str(company.folder))
+        elsewhere.set_members(shop.id, ["ada"])
+        with pytest.raises(pack.Refused, match="data folder"):
+            company.make(store=elsewhere, workspace_id=shop.id)
+    finally:
+        elsewhere.close()
+    assert not (company.base / "out" / "package").exists()
+
+
+# ── the two rules no test held (round 2) ───────────────────────────────────────────────────
+
+
+def test_a_memory_with_a_key_on_its_page_stays_and_is_named(company):
+    key = "sk-" + made_up(40)
+    memory = company.store.record(text="Plain words.", layer="workspace", workspace_id=company.shop,
+                                  recorded_by="ada", stated_by_owner=False, source_kind="conversation", page=key[:60])
+    package = company.make()
+    assert_nowhere(package.folder, key[:60])
+    assert left(package, f"memory {memory.id}")[0].why == pack.WHY["memory"]
+
+
+def test_the_package_inside_the_workspace_is_never_walked_into_itself(company, monkeypatch):
+    """The second wall: were the refusal of a package inside the Workspace taken out, the walk still leaves the
+    package's own folder out and names it."""
+    monkeypatch.setattr(pack, "_place_refusal", lambda real_target, root, joyfillia: None)
+    package = company.make(company.folder / "out")
+    assert left(package, "workspace/out")[0].why == pack.WHY["package"]
+    assert not (package.folder / "workspace" / "out").exists()
 
 
 # ── other Workspaces' folders never go (review 181, finding 1) ─────────────────────────────
