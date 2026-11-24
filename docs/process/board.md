@@ -181,9 +181,13 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 166 | [The faults of the third real-app round](briefs/166-faults-of-the-third-real-app-round.md) | Opus 5.5, high | local, own worktree | thr_n7aztr6cpp | running (approach for fault 2 approved) | its tests on Windows; each fault looked at on the real app | | |
 | 167 | [Sales, and makers' earnings (stage 8, phase 7)](briefs/167-stage-8-sales-and-earnings.md) | Opus 5.5, high | cloud | thr_r97p6sswxp | running | its tests on Windows; a review by Sonnet high | | |
 | 168 | [Ready for a second system (stage 8, phase 3)](briefs/168-stage-8-ready-for-a-second-system.md) | Sonnet 5.5, high | cloud | thr_3vp2v4qav8 | running | the whole suite on Windows; a review by Opus medium | | |
-| 169 | [The first set, A: Board, Data table, Timeline](briefs/169-stage-6-first-set-a.md) | Sonnet 5.5, medium | cloud | thr_c7bas622iu | running | its tests; the real app, a picture each | | |
-| 170 | [The first set, B: Notepad, Timer, Colours](briefs/170-stage-6-first-set-b.md) | Sonnet 5.5, medium | cloud | thr_qjjq3g4idb | running | its tests; the real app, a picture each | | |
-| 171 | [The first set, C: Pictures, QR codes, Icons](briefs/171-stage-6-first-set-c.md) | Sonnet 5.5, medium | cloud | (waits for a free place) | briefed | its tests; the real app, a picture each | | |
+| 169 | [The first set, A: Board, Data table, Timeline](briefs/169-stage-6-first-set-a.md) | Sonnet 5.5, medium | cloud | thr_c7bas622iu | reported; joined by 172 | its tests; the real app, a picture each | | |
+| 170 | [The first set, B: Notepad, Timer, Colours](briefs/170-stage-6-first-set-b.md) | Sonnet 5.5, medium | cloud | thr_qjjq3g4idb | reported; joined by 172 | its tests; the real app, a picture each | | |
+| 171 | [The first set, C: Pictures, QR codes, Icons](briefs/171-stage-6-first-set-c.md) | Sonnet 5.5, medium | cloud | thr_8fiw76x3mb | reported; joined by 172 | its tests; the real app, a picture each | | |
+| 172 | [The first set joined](briefs/172-the-first-set-joined.md) | Opus 5.5, medium | cloud | (starting) | running | its tests on Windows; a review of the kit's new calls; the real app, a picture each | | |
+| 173 | [A junction inside a Workspace is not a way out](briefs/173-a-junction-inside-a-workspace.md) | Opus 5.5, high | local, on 129's branch | (starting) | running | its tests run again by me; a review by another model | | |
+| 174 | [Review of 168](briefs/174-review-of-168.md) | Opus 5.5, medium | cloud | (starting) | running | its verdict read against the diff | | |
+
 ## Scheduled jobs
 
 Every scheduled or triggered job that exists, with its prompt, schedule, model, and the day the Owner approved it. None exists.
