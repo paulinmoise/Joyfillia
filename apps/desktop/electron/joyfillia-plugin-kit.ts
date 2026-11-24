@@ -447,9 +447,10 @@ const MOST_NAME = 80
 const MOST_NAME_READ = 255
 /**
  * The endings a saved file may have (review 176, B2). The design's `reach.files` names no kinds, so every plugin with
- * `save` has this one short list; any other ending gets `.txt` added, so a plugin never saves a file that runs.
+ * `save` has this one short list; any other ending gets `.txt` added, so a plugin never saves a file that runs. No `svg`:
+ * a saved drawing runs script when a browser opens it, and no plugin of the first set saves one (review 176, round 2).
  */
-export const FILES_SAVE_ENDINGS = ['csv', 'txt', 'json', 'png', 'jpg', 'jpeg', 'webp', 'svg'] as const
+export const FILES_SAVE_ENDINGS = ['csv', 'txt', 'json', 'png', 'jpg', 'jpeg', 'webp'] as const
 
 /** Every refusal of the files, in words that name nothing the plugin wrote. */
 export const FILES_SAY = {

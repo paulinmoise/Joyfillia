@@ -403,7 +403,8 @@ describe('files: the shapes and the bytes', () => {
   })
 
   it('keeps only an ending the kit knows, and adds .txt to any other (review 176, B2)', () => {
-    expect(FILES_SAVE_ENDINGS).toEqual(['csv', 'txt', 'json', 'png', 'jpg', 'jpeg', 'webp', 'svg'])
+    expect(FILES_SAVE_ENDINGS).toEqual(['csv', 'txt', 'json', 'png', 'jpg', 'jpeg', 'webp'])
+    expect(saveName('drawing.svg')).toEqual({ name: 'drawing.svg.txt', ending: 'txt' })
 
     for (const bad of ['x.bat', 'a.lnk', 'x.url', 'x.scr', 'x.appref-ms', 'report.pdf.exe', 'x.cmd', 'x.ps1', 'x.html', 'x']) {
       const saved = saveName(bad)

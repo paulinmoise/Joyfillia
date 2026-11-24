@@ -61,9 +61,9 @@ export function Box({
   return (
     <div className="relative flex min-h-0 flex-1">
       <div className="flex min-h-0 flex-1" data-joy-plugin-box={id} ref={place} />
-      {/* While files are dragged over the window the box is covered, so a dropped file lands here and never reaches
-          the plugin's page (review 176, S5). Not a wall: a drag that enters the window over the box itself is the
-          guest's before this page sees it. */}
+      {/* A net, not a wall (review 176, S5): while files are dragged over the window the box is covered, so a file
+          dropped after the drag crossed this page lands here, not in the plugin's page. A drag that enters the window
+          over the box itself goes to the guest before this page sees it. */}
       {filesOver && (
         <div
           className="absolute inset-0"

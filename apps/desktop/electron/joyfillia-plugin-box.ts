@@ -984,11 +984,32 @@ export function pressStep(input: Input): null | { by: 'key' | 'mouse' | 'tap'; s
   return null
 }
 
-/** A paste key: Ctrl or Cmd with V, or Shift with Insert. */
-function isPasteKey(input: { type?: unknown; key?: unknown; control?: unknown; meta?: unknown; shift?: unknown }): boolean {
-  const key = typeof input.key === 'string' ? input.key.toLowerCase() : ''
+/** Which key or button an input is, for the set of what is down; null for any other input. */
+function heldName(input: Input & { code?: unknown }): null | string {
+  if (input.type === 'mouseDown' || input.type === 'mouseUp') {
+    return 'button:' + String(input.button ?? 'left')
+  }
 
-  return input.type === 'keyDown' && (((input.control === true || input.meta === true) && key === 'v') || (input.shift === true && key === 'insert'))
+  if (input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'keyUp') {
+    const which = [input.code, input.keyCode, input.key].find(value => typeof value === 'string' && value !== '')
+
+    return which ? 'key:' + String(which).toLowerCase() : null
+  }
+
+  return null
+}
+
+/**
+ * A paste key: Ctrl or Cmd with the V key, read by its place on the keyboard (`code` KeyV) as well as by its letter, so
+ * a layout without a Latin v is held too; or Shift with Insert.
+ */
+export function isPasteKey(input: { type?: unknown; key?: unknown; code?: unknown; control?: unknown; meta?: unknown; shift?: unknown }): boolean {
+  const key = typeof input.key === 'string' ? input.key.toLowerCase() : ''
+  const code = typeof input.code === 'string' ? input.code : ''
+  const v = code === 'KeyV' || key === 'v'
+  const insert = code === 'Insert' || key === 'insert'
+
+  return input.type === 'keyDown' && (((input.control === true || input.meta === true) && v) || (input.shift === true && insert))
 }
 
 const FILE_FORMATS = ['text/uri-list', 'public.file-url', 'filenamew', 'filename', 'cf_hdrop', 'files']
@@ -1244,33 +1265,39 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
     return answerFiles(verb, body, dialogs)
   }
 
+  // Every key and button down in each guest now. A window opens only once none is down (review 176, round 2, N1).
+  const heldIn = new WeakMap<WebContents, Set<string>>()
+
   function onInput(contents: WebContents, input: Input): void {
     const state = states.get(contents.session)
+
+    if (!state || isAutoRepeat(input)) {
+      return
+    }
+
+    const held = heldIn.get(contents) ?? new Set<string>()
+    heldIn.set(contents, held)
+    const name = heldName(input)
+
+    if (name && (input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'mouseDown')) {
+      held.add(name)
+    } else if (name && (input.type === 'keyUp' || input.type === 'mouseUp')) {
+      held.delete(name)
+    }
+
     const step = pressStep(input)
 
-    if (!state || !step) {
-      return
-    }
-
-    if (step.step === 'down') {
-      // A press made while a file window is open is of the epoch that window's close ends, so it is never used. A tap
-      // is a press and its release at once.
+    if (step?.step === 'down') {
+      // A press made while a file window is open is of the epoch that window's close ends, so it is never used.
       let release = () => undefined as void
       const released = new Promise<void>(resolve => (release = resolve))
-      const press: Press = { by: step.by === 'key' ? 'key' : 'mouse', in: contents, epoch, releasedAt: null, released, release, claimed: false }
-      state.press = press
-
-      if (step.by === 'tap') {
-        press.releasedAt = now()
-        press.release()
-      }
-
-      return
+      state.press = { by: step.by === 'key' ? 'key' : 'mouse', in: contents, epoch, releasedAt: null, released, release, claimed: false }
     }
 
+    // The press is released when nothing at all is down in its guest any more: not when one key of its kind comes up.
     const press = state.press
 
-    if (press && press.in === contents && press.by === step.by && press.releasedAt === null) {
+    if (press && press.in === contents && press.releasedAt === null && held.size === 0) {
       press.releasedAt = now()
       press.release()
     }
@@ -1469,10 +1496,11 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
     contents.setWindowOpenHandler(() => ({ action: 'deny' }))
     // The Owner's own press, seen as the input reaches the guest: the only thing that opens a file window (brief 172).
     contents.on('input-event', (_event, input) => onInput(contents, input as Input))
-    // A paste that carries files never reaches the page (review 176, S5). Electron's clipboard answers only later, so
-    // every paste key is held here, the clipboard is looked at, and a paste with no file in it is made again by the box.
-    // If the clipboard cannot be read, nothing is pasted. Not a wall: the Edit menu's Paste is the engine's and goes past
-    // this; the box does not change the engine's menu.
+    // A net, not a wall (review 176, S5): a paste key that would carry files is kept from the page. Electron's
+    // clipboard answers only later, so every paste key is held here, the clipboard is looked at, and a paste with no file
+    // in it is made again by the box; if the clipboard cannot be read, nothing is pasted. The Edit menu's Paste is the
+    // engine's and goes past it; the box does not change the engine's menu. What a copied file is called on each
+    // system is a guess until tried there.
     contents.on('before-input-event', (event, input) => {
       if (!isPasteKey(input)) {
         return

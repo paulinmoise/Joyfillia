@@ -119,7 +119,17 @@ const fake = vi.hoisted(() => {
 
   const BrowserWindow = { fromWebContents: (_contents: unknown) => theWindow }
   const clipboardFormats: string[] = []
-  const clipboard = { read: async () => [{ types: [...clipboardFormats] }] }
+  const clipboardState = { unreadable: false }
+
+  const clipboard = {
+    read: async () => {
+      if (clipboardState.unreadable) {
+        throw new Error('the clipboard cannot be read')
+      }
+
+      return [{ types: [...clipboardFormats] }]
+    }
+  }
 
   const dialog = {
     showOpenDialog: async (_window: unknown, _options: unknown): Promise<{ canceled: boolean; filePaths: string[] }> => ({ canceled: true, filePaths: [] }),
@@ -134,6 +144,7 @@ const fake = vi.hoisted(() => {
     BrowserWindow,
     clipboard,
     clipboardFormats,
+    clipboardState,
     dialog,
     defaultSession,
     sessions,
@@ -1573,6 +1584,7 @@ describe('the files (brief 172; review 176)', () => {
     saved = []
     saveTo = null
     fake.clipboardFormats.splice(0)
+    fake.clipboardState.unreadable = false
     fake.appWindow.visible = true
     fake.appWindow.minimized = false
     fake.appWindow.focused = true
@@ -1720,6 +1732,28 @@ describe('the files (brief 172; review 176)', () => {
     expect(opened).toHaveLength(1)
   })
 
+  it('opens the window only when no key and no button is down in the box: Enter held, Space tapped (N1)', async () => {
+    input(guest, { type: 'keyDown', keyCode: 'Enter' })
+    const answer = pick(ses)
+    input(guest, { type: 'keyDown', keyCode: 'Space' })
+    input(guest, { type: 'keyUp', keyCode: 'Space' })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    expect(opened).toHaveLength(0)
+    input(guest, { type: 'keyUp', keyCode: 'Enter' })
+    expect((await answer).ok).toBe(true)
+    expect(opened).toHaveLength(1)
+  })
+
+  it('waits for any other key held during a click too (N1)', async () => {
+    input(guest, { type: 'keyDown', keyCode: 'a' })
+    press(guest)
+    const answer = pick(ses)
+    await new Promise(resolve => setTimeout(resolve, 30))
+    expect(opened).toHaveLength(0)
+    input(guest, { type: 'keyUp', keyCode: 'a' })
+    expect((await answer).ok).toBe(true)
+  })
+
   it('arms nothing after a window closes until a fresh press made after it (B1)', async () => {
     let close: () => void = () => undefined
 
@@ -1847,5 +1881,31 @@ describe('the files (brief 172; review 176)', () => {
     expect(await paste(['public.file-url'], { key: 'Insert', shift: true })).toEqual({ prevented: true, pasted: 0 })
     expect(await paste(['text/plain'], { key: 'v', control: true })).toEqual({ prevented: true, pasted: 1 })
     expect(await paste(['text/uri-list'], { key: 'c', control: true })).toEqual({ prevented: false, pasted: 0 })
+  })
+
+  it('holds a paste key read by its place on the keyboard, on a layout without a Latin v (N2)', async () => {
+    const held = (key: Record<string, unknown>) => {
+      fake.clipboardFormats.splice(0, Infinity, 'text/uri-list')
+      let prevented = false
+      guest.emit('before-input-event', { preventDefault: () => (prevented = true) }, { type: 'keyDown', ...key })
+
+      return prevented
+    }
+
+    expect(held({ key: 'м', code: 'KeyV', control: true })).toBe(true)
+    expect(held({ key: 'ש', code: 'KeyV', meta: true })).toBe(true)
+    expect(held({ key: 'Insert', code: 'Insert', shift: true })).toBe(true)
+    expect(held({ key: 'Unidentified', code: 'Insert', shift: true })).toBe(true)
+    expect(held({ key: 'м', code: 'KeyM', control: true })).toBe(false)
+  })
+
+  it('pastes nothing when the clipboard cannot be read', async () => {
+    fake.clipboardState.unreadable = true
+    const before = (guest as unknown as { pasted: number }).pasted
+    let prevented = false
+    guest.emit('before-input-event', { preventDefault: () => (prevented = true) }, { type: 'keyDown', key: 'v', control: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(prevented).toBe(true)
+    expect((guest as unknown as { pasted: number }).pasted).toBe(before)
   })
 })
