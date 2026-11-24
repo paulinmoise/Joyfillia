@@ -79,7 +79,10 @@ class Program:
     def __init__(self, tmp_path, name="program", argv=()):
         self.hits_file = tmp_path / f"{name}-hits.txt"
         self.hits_file.write_text("", encoding="utf-8")
-        self.proc = subprocess.Popen([sys.executable, "-c", PROGRAM, str(self.hits_file), *argv],
+        # The interpreter's own file, not the environment's launcher: on Windows the launcher starts the
+        # interpreter as a child, and then the port's owner is not the program this test started.
+        python = getattr(sys, "_base_executable", None) or sys.executable
+        self.proc = subprocess.Popen([python, "-c", PROGRAM, str(self.hits_file), *argv],
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                      text=True, env={"PATH": "", "SYSTEMROOT": os.environ.get("SYSTEMROOT", "")})
         self.port = int(self.proc.stdout.readline())
