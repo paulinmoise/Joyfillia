@@ -177,6 +177,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 162 | [Paid plugins, on the app's side (stage 6, phase 8a)](briefs/162-stage-6-paid-plugins.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, on Windows; a review by another model | | |
 | 163 | [Review of 162](briefs/163-review-of-162.md) | Fable 5.2, high | cloud | (starting) | running | its verdict read against the diff | | |
 | 164 | [Review of 159](briefs/164-review-of-159.md) | Sonnet 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
+| 165 | [Review of 158](briefs/165-review-of-158.md) | Fable 5.2, high | cloud | (starting) | running | its verdict read against the diff | | |
 
 ## Scheduled jobs
 
