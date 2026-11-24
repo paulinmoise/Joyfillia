@@ -671,13 +671,14 @@ describe("a plugin's page outside its box", () => {
     expect(previewAttach('https://example.com/plugins/cake-orders/index.html')).toBe(false)
   })
 
-  it("refuses every page in the add-on's folder: installed plugins, drafts, staging and store packages", () => {
+  it("refuses every page in the add-on's folder: installed plugins, drafts, staging, a link's fetch and store packages", () => {
     const joybot = path.join(dataFolder, 'joybot')
 
     for (const place of [
       path.join(joybot, 'plugins', 'notepad', '1.0.0'),
       path.join(joybot, 'plugins', '.drafts', '3', 'cake-orders'),
       path.join(joybot, 'plugins', '.staging', 'a1b2'),
+      path.join(joybot, 'plugins', '.fetching', 'c3d4', 'files'),
       path.join(joybot, 'store', '.staging', 'kit-1')
     ]) {
       expect(previewAttach(url(plugin(place, false)))).toBe(true)

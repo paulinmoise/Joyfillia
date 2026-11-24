@@ -8,6 +8,8 @@
 // half read (`toPlugin` throws; `list` counts what it left out).
 import { call } from '../brain/api'
 
+import { type Look, parseLook } from './sheetApi'
+
 export const CHOICES = ['allowed', 'asks_first', 'not_allowed'] as const
 export type Choice = (typeof CHOICES)[number]
 
@@ -332,6 +334,25 @@ export const pluginsApi = {
     const wire = await call<{ plugin?: unknown; new?: unknown; removed?: unknown }>('/plugins/install', { method: 'POST', body: { staged, seen } })
 
     return { plugin: toPlugin(wire.plugin), new: toReachChange(wire.new), removed: toReachChange(wire.removed) }
+  },
+
+  // Stage 6, phase 7 (brief 137): a plugin from a link. The add-on checks the address before anything reaches
+  // out, fetches one commit into the shelf's own place and stages it; the yes is `install`, which fetches nothing.
+
+  /** Install from a link, up to the sheet: one commit of `address` (and of `folder` inside it), staged. Null: the answer cannot be read whole. */
+  async lookAtLink(address: string, folder: string): Promise<Look | null> {
+    return parseLook(await call<unknown>('/plugins/link/look', { method: 'POST', body: { address, folder } }))
+  },
+
+  /** Look for an update of a plugin installed from a link: up to date (with the commit), or the sheet of the newest commit, staged. */
+  async lookForUpdate(pluginId: string): Promise<{ upToDate: true; commit: string } | { upToDate: false; look: Look | null }> {
+    const wire = await call<unknown>(`${here(pluginId)}/update/look`, { method: 'POST' })
+
+    if (isRecord(wire) && wire.up_to_date === true) {
+      return { upToDate: true, commit: typeof wire.commit === 'string' ? cut(wire.commit, 64) : '' }
+    }
+
+    return { upToDate: false, look: parseLook(wire) }
   }
 }
 
