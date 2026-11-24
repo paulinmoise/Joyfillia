@@ -75,10 +75,16 @@ KINDS = ("simple", "service", "account", "paid")
 FILES_REACH = ("pick", "save")
 CHOICES = ("allowed", "asks_first", "not_allowed")
 """The Owner's choice per action: "Allowed", "Asks first", "Not allowed"."""
-CAME_FROM = ("first_set", "workspace", "link", "store")
+CAME_FROM = ("first_set", "workspace", "link", "store", "sync", "shared")
 """Where a plugin comes from. `store` (stage 7, phase 14a, brief 131): a package from the store, whose
 signature and fingerprint `shelf.py` checked and which `secretscan.unpack` opened; its source is
-`store:<item id>` and its commit the fingerprint the service signed."""
+`store:<item id>` and its commit the fingerprint the service signed. `sync` and `shared` (stage 7, phase
+14b, brief 150): a package from the Owner's other computer, or shared with him by someone, whose
+fingerprint `sync.py` checked and which `secretscan.unpack` opened; the source is `sync`, or
+`shared:<the sender's email>`, the maker kept is MAKER_SYNC or that email, and the commit the package's
+fingerprint. The email is someone else's words: a screen shows it framed, never inside a sentence."""
+MAKER_SYNC = "Your other computer"
+"""The maker kept for a plugin from the Owner's other computer; the screens show their own words for it."""
 MAKER_JOYFILLIA = "Joyfillia"
 MADE_IN = "Made in {workspace}"
 MADE_IN_GONE = "Made in a Workspace since removed"
@@ -98,6 +104,9 @@ _DEVICES = frozenset({"CON", "PRN", "AUX", "NUL"} | {f"{kind}{n}" for kind in ("
 _TOKEN = re.compile(r"[0-9a-f]{32}")
 _STORE_ITEM = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _FINGERPRINT = re.compile(r"[0-9a-f]{64}")
+_SENDER = re.compile(r"[!-?A-~]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+")
+"""One email address, plain ASCII, in the shape `online.py` reads one; SENDER_MOST characters at most."""
+SENDER_MOST = 254
 MOST_STORE_MAKER = 80
 _OWN_NAMES = ("joyfla", "joybot")
 """Joyfillia's own names as `looks_like_joyfillia` reads them: no maker from the store may hold either."""
@@ -718,7 +727,8 @@ class Shelf:
         return {workspace.id: workspace.name for workspace in self._store.workspaces()}
 
     def _source(
-        self, came_from: str, folder: Path, link: str, store_item: str = "", maker: str = "", commit: str = ""
+        self, came_from: str, folder: Path, link: str, store_item: str = "", maker: str = "", commit: str = "",
+        sender: str = "",
     ) -> tuple[str, str, int | None]:
         """(the maker as kept, the source, the Workspace) of a plugin from `folder`. A Workspace's
         plugin is the Workspace's whose folder holds it; one in no Workspace's folder is refused. A store
@@ -739,6 +749,14 @@ class Shelf:
             if problem:
                 raise Refused(problem[:-1] + ", so this plugin is not installed.")
             return maker.strip(), f"store:{store_item}", None
+        if came_from in ("sync", "shared"):
+            if not isinstance(commit, str) or not _FINGERPRINT.fullmatch(commit):
+                raise Refused("A plugin from your other computer, or shared with you, needs its package's fingerprint.")
+            if came_from == "sync":
+                return MAKER_SYNC, "sync", None
+            if not isinstance(sender, str) or len(sender) > SENDER_MOST or not _SENDER.fullmatch(sender):
+                raise Refused("A shared plugin needs the one email address of the person who shared it.")
+            return sender.lower(), f"shared:{sender.lower()}", None
         if came_from != "workspace":
             raise Refused("Say where the plugin comes from: " + ", ".join(CAME_FROM) + ".")
         whole = Path(folder).resolve()
@@ -887,13 +905,14 @@ class Shelf:
             _remove_tree(old)
 
     def stage(
-        self, folder: Path, *, came_from: str, link: str = "", commit: str = "", store_item: str = "", maker: str = ""
+        self, folder: Path, *, came_from: str, link: str = "", commit: str = "", store_item: str = "", maker: str = "",
+        sender: str = "",
     ) -> dict:
         """Copy the plugin in `folder` to the shelf, where no Agent can write, check the copy, and give
         what the install sheet shows of it, with `staged`, the copy's token. The Owner's yes installs
         exactly that copy (`install_staged`), whatever happens to `folder` after (brief 050, F5)."""
         folder = Path(folder)
-        maker, source, workspace_id = self._source(came_from, folder, link, store_item, maker, commit)
+        maker, source, workspace_id = self._source(came_from, folder, link, store_item, maker, commit, sender)
         shown = self._shown_maker(maker, came_from, workspace_id, self._workspace_names())
         if not isinstance(commit, str) or len(commit) > 64 or _CONTROL.search(commit):
             raise Refused("The commit must be its id.")

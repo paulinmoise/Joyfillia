@@ -561,6 +561,194 @@ def test_switching_off_throws_away_the_cards_read_so_far(two):
     assert sync.state(b.store, b.folder)["offers"] == []
 
 
+
+# ── the Owner's yes: stage 6's install sheet, with the true source ───────────
+
+
+def _offered(a, b) -> dict:
+    sync.switch(a.store, True)
+    sync.switch(b.store, True)
+    a.run()
+    [card] = offers_of(b.run())
+    return card
+
+
+def test_a_synced_plugin_installs_only_on_the_sheets_yes_and_shows_where_it_came_from(two):
+    a, b = two
+    a.own_plugin()
+    card = _offered(a, b)
+    sheet = sync.look(b.store, b.folder, card["offer"])
+    assert (sheet["came_from"], sheet["maker"]) == ("sync", plugin_shelf.MAKER_SYNC)
+    assert sheet["commit"] == card["fingerprint"]
+    assert b.installed() == []  # looking installs nothing
+    installed = b.shelf.install_staged(sheet["staged"], seen=sheet["fingerprint"])
+    assert (installed.came_from, installed.source, installed.commit) == ("sync", "sync", card["fingerprint"])
+    assert b.installed() == ["jam-jar"]
+    assert sync.state(b.store, b.folder)["offers"] == []
+    assert offers_of(b.run()) == []
+
+
+def test_the_sheets_yes_is_held_to_what_the_sheet_showed(two):
+    a, b = two
+    a.own_plugin()
+    card = _offered(a, b)
+    sheet = sync.look(b.store, b.folder, card["offer"])
+    with pytest.raises(plugin_shelf.Refused):
+        b.shelf.install_staged(sheet["staged"], seen="0" * 64)
+    assert b.installed() == []
+
+
+def test_a_new_version_from_the_other_computer_is_an_update_from_the_same_source(two):
+    a, b = two
+    a.own_plugin()
+    card = _offered(a, b)
+    sheet = sync.look(b.store, b.folder, card["offer"])
+    b.shelf.install_staged(sheet["staged"], seen=sheet["fingerprint"])
+    a.own_plugin(version="1.1.0", files={"index.html": "<p>More jam</p>"})
+    a.run()
+    [again] = offers_of(b.run())
+    update = sync.look(b.store, b.folder, again["offer"])
+    assert update["update_of"] == "1.0.0"
+    b.shelf.install_staged(update["staged"], seen=update["fingerprint"])
+    assert b.shelf.get("jam-jar").manifest.version == "1.1.0"
+
+
+def test_a_shared_plugin_shows_who_shared_it_and_keeps_that_source(clean_env, standin, tmp_path):
+    hand(clean_env, release="0", url=standin.url)
+    a = Computer(tmp_path / "a", standin, EMAIL)
+    f = Computer(tmp_path / "f", standin, FRIEND)
+    try:
+        a.own_plugin()
+        sync.switch(a.store, True)
+        sync.switch(f.store, True)
+        a.run()
+        sync.share(a.store, a.account, a.folder, "jam-jar", [FRIEND])
+        [card] = offers_of(f.run())
+        sheet = sync.look(f.store, f.folder, card["offer"])
+        assert (sheet["came_from"], sheet["maker"]) == ("shared", EMAIL)
+        assert f.installed() == []
+        installed = f.shelf.install_staged(sheet["staged"], seen=sheet["fingerprint"])
+        assert (installed.came_from, installed.source) == ("shared", f"shared:{EMAIL}")
+    finally:
+        a.close()
+        f.close()
+
+
+def test_a_source_never_changes_on_update(clean_env, standin, tmp_path):
+    hand(clean_env, release="0", url=standin.url)
+    a = Computer(tmp_path / "a", standin, EMAIL)
+    b = Computer(tmp_path / "b", standin, EMAIL)
+    g = Computer(tmp_path / "g", standin, "giver@example.test")
+    try:
+        a.own_plugin()
+        card = _offered(a, b)
+        sheet = sync.look(b.store, b.folder, card["offer"])
+        b.shelf.install_staged(sheet["staged"], seen=sheet["fingerprint"])
+        g.own_plugin(version="2.0.0")
+        sync.switch(g.store, True)
+        g.run()
+        sync.share(g.store, g.account, g.folder, "jam-jar", [EMAIL])
+        [shared] = [c for c in offers_of(b.run()) if c["kind"] == "shared"]
+        with pytest.raises(plugin_shelf.Refused, match="somewhere else"):
+            sync.look(b.store, b.folder, shared["offer"])
+        assert b.shelf.get("jam-jar").came_from == "sync"
+    finally:
+        for one in (a, b, g):
+            one.close()
+
+
+def _forge(standin, folder: Path) -> None:
+    """Put a package packed from `folder` on the service in place of the synced one, under its id."""
+    data = _pack(folder)
+    with stand_in_db(standin) as db:
+        db.execute("UPDATE sync_plugins SET name = ?, package = ?, sha256 = ?",
+                   (folder.name, data, hashlib.sha256(data).hexdigest()))
+
+
+def _pack(folder: Path) -> bytes:
+    packed = part("secretscan").pack(folder)
+    assert packed.ok
+    return packed.data
+
+
+def test_a_synced_plugin_with_a_first_set_id_is_refused(two, standin):
+    a, b = two
+    a.own_plugin()
+    sync.switch(a.store, True)
+    sync.switch(b.store, True)
+    a.run()
+    _forge(standin, make_plugin(a.root / "forged" / "timer", manifest(id="timer")))
+    [card] = offers_of(b.run())
+    with pytest.raises(plugin_shelf.Refused, match="kept for Joyfillia"):
+        sync.look(b.store, b.folder, card["offer"])
+    assert b.installed() == []
+
+
+def test_no_data_is_carried_over_from_a_plugin_of_another_source(two):
+    a, b = two
+    made = make_plugin(b.root / "elsewhere" / "jam-jar", manifest())
+    b.shelf.install(made, came_from="link", link="https://git.example.org/ana/jam-jar")
+    b.store.write(lambda db: db.execute(
+        "INSERT INTO plugin_data (plugin_id, workspace_id, key, value, updated_at) VALUES ('jam-jar', 0, 'k', 'v', 'a')"))
+    b.shelf.remove("jam-jar", keep_data=True)
+    a.own_plugin()
+    card = _offered(a, b)
+    sheet = sync.look(b.store, b.folder, card["offer"])
+    b.shelf.install_staged(sheet["staged"], seen=sheet["fingerprint"])
+    assert b.store.read("SELECT * FROM plugin_data WHERE plugin_id = 'jam-jar'") == []
+
+
+@pytest.mark.parametrize("bad", [{"commit": "abc"}, {"commit": "A" * 64}, {"commit": ""}],
+                         ids=["short", "upper", "empty"])
+def test_the_shelf_takes_a_synced_plugin_only_with_its_fingerprint(two, tmp_path, bad):
+    _, b = two
+    folder = make_plugin(tmp_path / "jam-jar", manifest())
+    with pytest.raises(plugin_shelf.Refused):
+        b.shelf.stage(folder, **{"came_from": "sync", "commit": "a" * 64, **bad})
+    with pytest.raises(plugin_shelf.Refused):
+        b.shelf.stage(folder, **{"came_from": "shared", "commit": "a" * 64, "sender": EMAIL, **bad})
+
+
+@pytest.mark.parametrize("sender", ["", "no-at-sign", "a@b.test, c@d.test", "a@b.test\n", "ä@b.test",
+                                    "a@b.test c", "x" * 250 + "@b.test", None],
+                         ids=["empty", "no-at", "two", "newline", "accent", "space", "long", "none"])
+def test_the_shelf_takes_a_shared_plugin_only_with_one_plain_email(two, tmp_path, sender):
+    _, b = two
+    folder = make_plugin(tmp_path / "jam-jar", manifest())
+    with pytest.raises(plugin_shelf.Refused):
+        b.shelf.stage(folder, came_from="shared", commit="a" * 64, sender=sender)
+    assert b.shelf.stage(folder, came_from="shared", commit="a" * 64, sender="Ana@Example.test")["maker"] == "ana@example.test"
+
+
+def test_a_data_folder_from_before_the_sync_step_keeps_its_plugins(root, monkeypatch):
+    [step] = [i for i, one in enumerate(store_part._SCHEMA) if "plugins_synced_too" in " ".join(map(str, one))]
+    monkeypatch.setattr(store_part, "_SCHEMA", store_part._SCHEMA[:step])
+    old = store_part.BrainStore(root / "old")
+    old.write(lambda db: db.execute(
+        "INSERT INTO plugins (id, version, maker, came_from, source, manifest, installed_at, updated_at)"
+        " VALUES ('timer', '1.0.0', 'A maker', 'store', 'store:x', '{}', 'a', 'b')"))
+    with pytest.raises(Exception, match="CHECK"):
+        old.write(lambda db: db.execute(
+            "INSERT INTO plugins (id, version, maker, came_from, source, manifest, installed_at, updated_at)"
+            " VALUES ('jar', '1.0.0', 'x', 'sync', 'sync', '{}', 'a', 'b')"))
+    old.close()
+    monkeypatch.undo()
+
+    now = store_part.BrainStore(root / "old")
+    try:
+        assert now.read("SELECT id, came_from FROM plugins") == [("timer", "store")]
+        for came_from, ident in (("sync", "jar"), ("shared", "pot")):
+            now.write(lambda db, c=came_from, i=ident: db.execute(
+                "INSERT INTO plugins (id, version, maker, came_from, source, manifest, installed_at, updated_at)"
+                " VALUES (?, '1.0.0', 'x', ?, ?, '{}', 'a', 'b')", (i, c, c)))
+        with pytest.raises(Exception, match="CHECK"):
+            now.write(lambda db: db.execute(
+                "INSERT INTO plugins (id, version, maker, came_from, source, manifest, installed_at, updated_at)"
+                " VALUES ('clock', '1.0.0', 'x', 'elsewhere', 'x', '{}', 'a', 'b')"))
+    finally:
+        now.close()
+
+
 # ── the doors ────────────────────────────────────────────────────────────────
 
 from test_api import api, client  # the add-on's doors, as test_shelf.py reaches them

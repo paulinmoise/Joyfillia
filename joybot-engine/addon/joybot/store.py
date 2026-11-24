@@ -689,6 +689,29 @@ _SCHEMA = (
         "DROP TABLE plugins",
         "ALTER TABLE plugins_from_anywhere RENAME TO plugins",
     ),
+    # Stage 7, phase 14b (brief 150): a plugin may come from the Owner's other computer or be shared with him
+    # (`plugin_shelf.CAME_FROM`). The table is made again with the wider list and every row copied as it is.
+    (
+        """
+        CREATE TABLE plugins_synced_too (
+            id TEXT PRIMARY KEY,
+            version TEXT NOT NULL,
+            maker TEXT NOT NULL,
+            came_from TEXT NOT NULL CHECK (came_from IN ('first_set', 'workspace', 'link', 'store', 'sync', 'shared')),
+            source TEXT NOT NULL,
+            workspace_id INTEGER,
+            commit_id TEXT NOT NULL DEFAULT '',
+            manifest TEXT NOT NULL,
+            installed_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        "INSERT INTO plugins_synced_too (id, version, maker, came_from, source, workspace_id, commit_id, manifest,"
+        " installed_at, updated_at) SELECT id, version, maker, came_from, source, workspace_id, commit_id, manifest,"
+        " installed_at, updated_at FROM plugins",
+        "DROP TABLE plugins",
+        "ALTER TABLE plugins_synced_too RENAME TO plugins",
+    ),
 )
 
 _COLUMNS = (

@@ -45,8 +45,8 @@ is still exactly what was read, then hands it to stage 6's shelf, whose install 
   sheet's facts, with "staged"`.
 - `Refused` (a `ValueError`): `str()` is the sentence for the Owner, `reason` one of `off`, `switch`,
   `offer`, `own`, `emails`, `unreadable`, `too-large`, `fingerprint`, `name`, `unpack`, `left-out`, `keys`
-  (with `findings`), `plugin`, `changed`, `waiting`. `online.Problem` from the client passes through
-  unchanged, with its own sentence.
+  (with `findings`), `plugin`, `changed`. `plugin_shelf.Refused` from the shelf and `online.Problem` from
+  the client pass through unchanged, with their own sentences.
 - `account` is an `online.Account`; `store` the add-on's `BrainStore`; `folder` the add-on's folder of
   the data folder. Never pass `vault_match` except from stage 5's Vault, or in tests.
 
@@ -491,7 +491,13 @@ def state(store, folder: Path) -> dict:
     """The switch and the cards waiting, from this computer alone."""
     on = is_on(store)
     with _ONE_AT_A_TIME:
-        cards = [_card(offer) for offer in _kept_offers(folder)] if on else []
+        installed = _installed_at(plugin_shelf.Shelf(store, Path(folder)))
+        cards = []
+        for offer in _kept_offers(folder) if on else []:
+            if (offer["name"], offer["sha256"]) in installed:  # installed since: the card has done its work
+                shutil.rmtree(_offers_folder(folder) / offer["token"], ignore_errors=True)
+            else:
+                cards.append(_card(offer))
     return {"on": on, "offers": cards}
 
 
@@ -527,7 +533,7 @@ def look(store, folder: Path, token: Any) -> dict:
             raise Refused("changed", _CHANGED) from None
         if read.fingerprint != offer["fingerprint"]:
             raise Refused("changed", _CHANGED)
-        # Stage 6's shelf takes no synced plugin yet: the source it needs waits on the orchestrator's yes
-        # (brief 150, "Approach", 4). Until then nothing goes further.
-        raise Refused("waiting", "Installing a plugin from your other computer is not ready yet, so nothing was"
-                                 " installed.")
+        # Stage 6's shelf copies the folder, checks the copy again and holds the install to it; its sheet shows
+        # the true source (`sync`, or `shared` by the sender's email) and its yes is `/plugins/install`.
+        return plugin_shelf.Shelf(store, Path(folder)).stage(
+            package, came_from=offer["kind"], commit=offer["sha256"], sender=offer["from"] or "")
