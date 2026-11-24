@@ -196,7 +196,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 181 | [Security review of 177](briefs/181-security-review-of-177.md) | Sonnet 5.5, high | cloud | thr_8jt59i7j3d | verified | its verdict read against the diff | 24 November 2026: two verdicts read | |
 | 182 | [Security review of 178](briefs/182-security-review-of-178.md) | Sonnet 5.5, high | cloud | thr_h7kgu2ngbp | verified | its verdict read against the diff | 24 November 2026: verdict read: pass with should-fix, sent to 178 | |
 | 183 | [The guard cannot be switched off by the Agent it limits](briefs/183-the-guard-cannot-be-switched-off-by-the-agent-it-limits.md) | Opus 5.5, high | local | thr_ipi4qsb76d | approach approved (`0bf522052e5`); building | its reproductions run by me on Windows; a security review by another model | | |
-| 184 | [A command handed to another shell is read like any other](briefs/184-a-command-inside-cmd-is-read.md) | Opus 5.5, high | local, on 173's branch | thr_mm9txmgvqu | running (approach first) | its Windows cases run by me; a security review by another model | | |
+| 184 | [A command handed to another shell is read like any other](briefs/184-a-command-inside-cmd-is-read.md) | Opus 5.5, high | local, on 173's branch | thr_mm9txmgvqu | approach approved (`fc1268225b2`); building | its Windows cases run by me; a security review by another model | | |
 
 ## Scheduled jobs
 
