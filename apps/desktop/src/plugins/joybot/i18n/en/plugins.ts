@@ -12,6 +12,7 @@ export const plugins = {
     empty: 'No plugins are installed.',
     failed: 'That did not work. Try again.',
     by: (maker: string, version: string) => `${maker} · version ${version}`,
+    fromStore: (maker: string, version: string) => `From the store, by ${maker} · version ${version}`,
     reachNothing: 'Reaches nothing outside its box',
     talksTo: (hosts: string) => `Talks to ${hosts}`,
     andMore: (n: number) => `and ${n} more`,
@@ -39,6 +40,7 @@ export const plugins = {
   tab: {
     title: 'Plugins',
     by: (maker: string) => `Plugin by ${maker}`,
+    fromStore: (maker: string) => `Plugin from the store, by ${maker}`,
     tabs: 'Open plugins',
     stop: (name: string) => `Stop ${name}`,
     box: (name: string) => `${name}, a plugin`,
