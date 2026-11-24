@@ -665,3 +665,101 @@ def test_the_engines_read_file_gives_no_byte_of_a_vault_file(vault, entry, data,
     assert answer.get("is_binary") is True
     assert answer.get("content", "") == ""
     assert blob.decode("latin-1") not in json_module.dumps(answer) and PLANTED not in json_module.dumps(answer)
+
+
+# ── send back 2 (review 156, re-check): the rule never passes a call it could not read whole ──────────
+
+
+def _blocked(answer) -> bool:
+    return isinstance(answer, dict) and answer.get("action") == "block"
+
+
+@pytest.mark.parametrize("pads", [199, 200, 1000, 5000])
+def test_a_path_after_many_other_strings_is_still_refused(vault, entry, data, as_owner_agent, pads):
+    hidden = str(data / "joybot" / "x" / ".." / "vault" / entry.name)
+    assert _blocked(_ask("read_file", {"pad": ["x"] * pads, "path": hidden}))
+
+
+@pytest.fixture
+def alias(entry, data) -> str:
+    """The entry through a junction to the add-on's folder: the folder's name and the Vault's are not side by side
+    in its text, so only reading it as a path finds it."""
+    junction = data.parent / "jx"
+    made = subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(data / "joybot")], check=False,
+                          capture_output=True, text=True)
+    assert made.returncode == 0, made.stderr
+    spelled = str(junction / "vault" / entry.name)
+    assert not vault_part._NAMED.search(spelled)
+    yield spelled
+    os.rmdir(junction)
+
+
+def test_a_path_after_400_words_of_a_command_is_still_refused(vault, entry, data, as_owner_agent, alias):
+    words = " ".join(f"C:/work/{number}.txt" for number in range(500))
+    assert _blocked(_ask("terminal", {"command": f"type {words} {alias}"}))
+
+
+def test_a_path_after_200000_signs_of_a_command_is_still_refused(vault, entry, data, as_owner_agent, alias):
+    assert _blocked(_ask("terminal", {"command": "echo " + "a" * 200_000 + " " + alias}))
+
+
+def _nested(depth: int, inner: object) -> object:
+    for _ in range(depth):
+        inner = {"more": inner}
+    return inner
+
+
+@pytest.mark.parametrize("depth", [19, 21, 2000])
+def test_a_path_nested_deep_is_refused_and_nothing_raises(vault, entry, data, as_owner_agent, alias, depth):
+    args = {"path": "notes.txt", "deep": _nested(depth, {"where": alias})}
+    assert vault_part.tool_refusal("read_file", args, data_folder=data) is not None
+    assert _blocked(_ask("read_file", args))
+
+
+def test_arguments_too_deep_to_read_are_refused_with_a_sentence(vault, data):
+    refused = vault_part.tool_refusal("read_file", {"deep": _nested(25, "nothing here")}, data_folder=data)
+    assert refused == vault_part.NOT_CHECKED
+
+
+def test_any_failure_of_the_vault_rule_refuses_the_call(vault, data, as_owner_agent, monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise RecursionError("too deep")
+
+    monkeypatch.setattr(vault_part, "tool_refusal", broken)
+    assert _ask("read_file", {"path": "notes.txt"}) == {"action": "block", "message": vault_part.NOT_CHECKED}
+
+
+def test_a_long_file_content_alone_is_not_refused(vault, entry, data):
+    """The limits are on what is read for paths: a file's content is not split into words. 2 MB of text full of
+    slashes and drive letters is written as it is."""
+    import time
+
+    content = "see C:/work/a.txt and ../b/c.md\n" * 64_000
+    start = time.perf_counter()
+    assert vault_part.tool_refusal("write_file", {"path": "C:/work/big.md", "content": content}, data_folder=data) is None
+    assert time.perf_counter() - start < 2
+
+
+@pytest.mark.parametrize("spelling", ["{folder}::$INDEX_ALLOCATION\\{name}", "{folder}.\\{name}",
+                                      "{folder}:$I30:$INDEX_ALLOCATION\\{name}", "{data}\\joybot.\\vault\\{name}"])
+def test_windows_own_spellings_of_the_folder_are_held(vault, entry, data, as_owner_agent, spelling):
+    path = spelling.format(folder=entry.parent, name=entry.name, data=data)
+    with open(path, "rb") as opened:  # Windows itself reads it as the Vault's file
+        assert opened.read() == entry.read_bytes()
+    assert vault_part.holds(path, data_folder=data)
+    assert _ask("read_file", {"path": path}) == {"action": "block", "message": vault_part.KEPT_OUT}
+
+
+def test_read_and_write_through_a_workspace_junction_into_the_vault_are_refused(vault, entry, data, as_owner_agent):
+    workspace_folder = data.parent / "shop"
+    workspace_folder.mkdir()
+    made = subprocess.run(["cmd", "/c", "mklink", "/J", str(workspace_folder / "keys"), str(entry.parent)],
+                          check=False, capture_output=True, text=True)
+    assert made.returncode == 0, made.stderr
+    try:
+        assert _ask("read_file", {"path": str(workspace_folder / "keys" / entry.name)}) == {
+            "action": "block", "message": vault_part.KEPT_OUT}
+        assert _ask("write_file", {"path": str(workspace_folder / "keys" / "new.txt"), "content": "x"}) == {
+            "action": "block", "message": vault_part.KEPT_OUT}
+    finally:
+        os.rmdir(workspace_folder / "keys")

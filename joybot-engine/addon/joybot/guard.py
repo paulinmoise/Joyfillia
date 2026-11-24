@@ -20,6 +20,7 @@ from .attach import ADDON_NAME, brain_root
 from .books import Books, credits_middleware
 from . import folder as folder_rules
 from . import handoff as handoff_rules
+from . import light as light_rules
 from . import history_watch
 from . import low as low_rules
 from . import plan as plan_rules
@@ -228,6 +229,12 @@ def _record(kind: str, kwargs: dict[str, Any]) -> None:
 def on_api_request(**kwargs: Any) -> None:
     """After every model call of a turn (`post_api_request`)."""
     _record("turn", kwargs)
+    # Stage 7, phase 6b (brief 149): the turn's last call frees its light mode place, any other renews it.
+    # Light mode off, or a Session this program holds no place for: nothing is opened.
+    try:
+        light_rules.after_call(_folder(), brain_root(_home()), kwargs=kwargs)
+    except Exception as error:
+        _note("free or renew a light mode place", error)
 
 
 def on_auxiliary_call(**kwargs: Any) -> None:
@@ -458,6 +465,24 @@ def _mission_budget_refusal(task: str, books: Books | None, *, in_turn: bool, to
 
 
 def before_turn(**kwargs: Any) -> dict | None:
+    """Before a turn's first model call (`pre_llm_call`): light mode looks first, then every rule below,
+    then light mode takes the turn's place. A turn another rule refuses takes no place; a turn light mode
+    refuses before the rules uses up none of their one-time notes."""
+    # Stage 7, phase 6b (brief 149): the Chief of Staff and one more at work at once; `light.py` decides,
+    # within its own limit of 2 s. The engine's hook can only refuse a turn, never hold it.
+    light = {"folder": _folder(), "data_root": brain_root(_home()), "agent": _agent(), "task": _task(),
+             "kwargs": kwargs, "note": _note}
+    waits = light_rules.before_rules(**light)
+    if waits:
+        return {"action": "block", "message": waits}
+    answer = _before_turn_rules(**kwargs)
+    if isinstance(answer, dict) and answer.get("action") == "block":
+        return answer
+    waits = light_rules.after_rules(**light)
+    return {"action": "block", "message": waits} if waits else answer
+
+
+def _before_turn_rules(**kwargs: Any) -> dict | None:
     """Before a turn's first model call (`pre_llm_call`). Refuses the turn when a Budget is reached,
     and, inside a Task, when the Owner stopped its Mission.
 
@@ -1097,8 +1122,14 @@ def _before_tool(**kwargs: Any) -> dict | None:
         if blocked is not None:
             return blocked
         tool_name = kwargs.get("tool_name")
-        # Stage 5, phase 2: `vault.py` owns the rule; no tool of an Agent reaches the Vault's files.
-        if kept_out := vault_rules.tool_refusal(tool_name, kwargs.get("args"), data_folder=brain_root(_home()), resolve=_resolver(kwargs)):
+        # Stage 5, phase 2: `vault.py` owns the rule; no tool of an Agent reaches the Vault's files. A rule that
+        # fails refuses the call: the engine runs a call whose hook raised.
+        try:
+            kept_out = vault_rules.tool_refusal(tool_name, kwargs.get("args"), data_folder=brain_root(_home()),
+                                                resolve=_resolver(kwargs))
+        except Exception:
+            kept_out = vault_rules.NOT_CHECKED
+        if kept_out:
             return {"action": "block", "message": kept_out}
         if tool_name == plugin_door.USE_TOOL:
             # Stage 6, phase 4: `plugin_door.judge` owns the rule, read only included; the guard acts on it.

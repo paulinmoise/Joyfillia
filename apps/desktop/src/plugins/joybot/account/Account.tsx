@@ -7,6 +7,7 @@ import { Glass } from '../ui/components/Glass'
 
 import { accountApi, type AccountStatus, type CodeSent, saidWhy } from './api'
 import { codeDigits, SignIn } from './SignIn'
+import { SyncCard } from './SyncCard'
 
 const text = words.card
 
@@ -76,6 +77,7 @@ export function Account() {
               said={said}
               status={status}
             />
+            <SyncCard signedIn={status.signedIn} />
             {status.signedIn && (
               <button
                 className="self-start px-[26px] text-body font-semibold text-stop-ink underline decoration-1 underline-offset-2"

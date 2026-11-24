@@ -448,7 +448,7 @@ What costs time when building, each with how to spot it early. This page is the 
 ## A plugin's page can ask for a file with its own file input, past `reach.files` (24 November, brief 172)
 
 - **Symptom:** the kit's `files.pick` is refused to a plugin without `reach.files`, but the box does not block a page's own `<input type="file">`; the Owner still has to pick the file himself in the system's window.
-- **Fix:** not built. Review 176 says whether the app can refuse it in the main process. Not on `main`: the first set waits for the review and the real app.
+- **Fix:** none possible as a wall in this version of the engine under the app (review 176, two reads): there is no place in the main process to refuse a page's own file input, a file dropped on the page, or a pasted file. Brief 172 adds two nets (a cover while files are dragged over the window; a paste that carries a file is dropped), neither a wall. What gets past is always a file the Owner himself picked, dropped or pasted into that plugin; it goes around `reach.files` and the size limit, it does not take a file he did not hand over. For the Owner: whether the install sheet should say "A plugin can read a file you give it yourself" (a change of words on an approved drawing).
 
 ## An `api_key` in an Agent's settings ranks above the Vault for the engine (24 November, briefs 158 and 165)
 

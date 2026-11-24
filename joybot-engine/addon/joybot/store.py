@@ -721,6 +721,44 @@ _SCHEMA = (
         )
         """,
     ),
+    # Stage 7, phase 14b (brief 150): a plugin may come from the Owner's other computer or be shared with him
+    # (`plugin_shelf.CAME_FROM`). The table is made again with the wider list and every row copied as it is.
+    (
+        """
+        CREATE TABLE plugins_synced_too (
+            id TEXT PRIMARY KEY,
+            version TEXT NOT NULL,
+            maker TEXT NOT NULL,
+            came_from TEXT NOT NULL CHECK (came_from IN ('first_set', 'workspace', 'link', 'store', 'sync', 'shared')),
+            source TEXT NOT NULL,
+            workspace_id INTEGER,
+            commit_id TEXT NOT NULL DEFAULT '',
+            manifest TEXT NOT NULL,
+            installed_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        "INSERT INTO plugins_synced_too (id, version, maker, came_from, source, workspace_id, commit_id, manifest,"
+        " installed_at, updated_at) SELECT id, version, maker, came_from, source, workspace_id, commit_id, manifest,"
+        " installed_at, updated_at FROM plugins",
+        "DROP TABLE plugins",
+        "ALTER TABLE plugins_synced_too RENAME TO plugins",
+    ),
+    # Stage 7, phase 6b (brief 149): light mode's places, one per turn at work, shared by every Agent's
+    # program (`light.py`). The process id and its start time tell a turn whose program is gone.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS light_places (
+            session_id TEXT PRIMARY KEY,
+            agent TEXT NOT NULL,
+            chief INTEGER NOT NULL,
+            pid INTEGER NOT NULL,
+            born REAL NOT NULL,
+            seen REAL NOT NULL,
+            taken REAL NOT NULL
+        )
+        """,
+    ),
 )
 
 _COLUMNS = (

@@ -240,7 +240,16 @@ export function InstallSheet({
         ? look.maker
         : look.cameFrom === 'store'
           ? words.fromStore(look.maker)
-          : words.by(look.maker)
+          : look.cameFrom === 'sync'
+            ? words.fromOtherComputer
+            : look.cameFrom === 'shared'
+              ? (
+                  // The sender's email is someone else's words: drawn apart from the sentence, framed.
+                  <>
+                    {words.sharedBy} <q className="font-mono break-all">{look.maker}</q>
+                  </>
+                )
+              : words.by(look.maker)
 
   return (
     <Dialog className="w-[560px] gap-5" onClose={onCancel} title={look.name}>
@@ -250,8 +259,8 @@ export function InstallSheet({
           <p className="text-body-lg break-words">{byLine}</p>
           <p className="text-small text-ink-quiet">
             {words.version(look.version)}
-            {/* A store plugin's commit is the store's fingerprint, not a commit: not shown as one. */}
-            {look.commit && look.cameFrom !== 'store' && <span className="font-mono"> · {words.commit(look.commit)}</span>}
+            {/* A store, synced or shared plugin's commit is its package's fingerprint, not a commit: not shown as one. */}
+            {look.commit && !['store', 'sync', 'shared'].includes(look.cameFrom) && <span className="font-mono"> · {words.commit(look.commit)}</span>}
           </p>
         </div>
       </div>

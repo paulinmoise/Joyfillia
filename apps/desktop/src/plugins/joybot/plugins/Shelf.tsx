@@ -329,7 +329,17 @@ function Row({
                 <Tag tone={nothing ? 'ok' : 'quiet'}>{reachWords(plugin.reach)}</Tag>
               </span>
             </div>
-            <p className="text-body text-ink-soft">{plugin.cameFrom === 'store' ? words.fromStore(plugin.maker, plugin.version) : words.by(plugin.maker, plugin.version)}</p>
+            <p className="text-body text-ink-soft">{plugin.cameFrom === 'store' ? (
+                words.fromStore(plugin.maker, plugin.version)
+              ) : plugin.cameFrom === 'sync' ? (
+                words.fromOtherComputer(plugin.version)
+              ) : plugin.cameFrom === 'shared' ? (
+                <>
+                  {words.sharedBy} <q className="font-mono break-all">{plugin.maker}</q> · {words.version(plugin.version)}
+                </>
+              ) : (
+                words.by(plugin.maker, plugin.version)
+              )}</p>
             {plugin.description && <p className="text-body">{plugin.description}</p>}
           </div>
           <div className="relative flex items-center gap-2">

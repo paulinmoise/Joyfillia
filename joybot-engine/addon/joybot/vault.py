@@ -218,11 +218,22 @@ def checked_host(address: object) -> str:
 
 KEPT_OUT = ("The Vault's files are Joyfillia's own: no Agent's tool may open, change, list, search or copy them. "
             "Use a Vault entry by its name instead.")
+NOT_CHECKED = ("Joyfillia could not read this call whole to check that it keeps out of the Vault (it is too long or "
+               "nested too deep), so it was not run. Split it into smaller calls.")
 _WALKERS = frozenset({"search_files"})
 """Tools that go down into the folders below the one they are given: a folder above the Vault reaches it."""
+_COMMAND_TOOLS = frozenset({"terminal", "process_manage"})
+_COMMAND_FIELDS = frozenset({"command", "cmd", "script", "code"})
+"""Text a shell or an interpreter runs: read word by word, since any word of it may be a path."""
 _PATH_WORDS = re.compile(r"[^\s\"'`<>|;&()=,]+")
-_MOST_STRINGS, _MOST_WORDS, _LONGEST_STRING = 200, 400, 200_000
+_MOST_STRINGS, _DEEPEST, _MOST_PATH_WORDS, _LONGEST_COMMAND, _LONGEST_PATH = 1_000, 20, 400, 200_000, 32_767
+"""Past any of these the call is refused (`NOT_CHECKED`), never passed unread. A file's content is not split into
+words, so a long file is written as it is: the limits are on what is read for paths."""
 _NAMED = re.compile(r"(?:^|[\\/])" + ADDON_NAME + r"[\\/]+" + FOLDER + r"(?:[\\/]|$)", re.IGNORECASE)
+
+
+class _TooMuch(Exception):
+    """The call is past a limit of what the rule reads."""
 
 
 def folder_of(data_folder: str | Path) -> Path:
@@ -231,9 +242,10 @@ def folder_of(data_folder: str | Path) -> Path:
 
 
 def _forms(path: str, resolve: Callable[[str], str] | None) -> set[str]:
-    """The ways one path may be read: as written, with links and junctions followed, with short names written
-    long, and as the engine's file tools read it for this work (`resolve`). Case, either slash, `..` and the
-    long-path prefix are made one by `folder.inside`."""
+    """The ways one path may be read: as written, with links and junctions followed (Windows' own spellings with
+    them: a trailing dot, `::$INDEX_ALLOCATION`), with short names written long, and as the engine's file tools
+    read it for this work (`resolve`). Case, either slash, `..` and the long-path prefix are made one by
+    `folder.inside`."""
     forms = {path}
     for turn in (os.path.realpath, folder_rules.long_form, resolve):
         if turn is None:
@@ -248,50 +260,75 @@ def _forms(path: str, resolve: Callable[[str], str] | None) -> set[str]:
     return forms
 
 
+def _held(path: str, vaults: set[str], resolve: Callable[[str], str] | None, walks: bool) -> bool:
+    if not path.strip() or "\x00" in path:
+        return False
+    return any(folder_rules.inside(form, one) or (walks and folder_rules.inside(one, form))
+               for form in _forms(path.strip(), resolve) for one in vaults)
+
+
 def holds(path: str, *, data_folder: str | Path, resolve: Callable[[str], str] | None = None, walks: bool = False) -> bool:
     """Whether `path` is the Vault's folder or anything in it, however it is spelled; with `walks`, a folder
     above it as well (a tool that goes down into what is below reaches the Vault from there)."""
-    if not isinstance(path, str) or not path.strip() or "\x00" in path:
+    if not isinstance(path, str):
         return False
-    vault = str(folder_of(data_folder))
-    vaults = _forms(vault, None)
-    for form in _forms(path.strip(), resolve):
-        for one in vaults:
-            if folder_rules.inside(form, one) or (walks and folder_rules.inside(one, form)):
-                return True
-    return False
+    return _held(path, _forms(str(folder_of(data_folder)), None), resolve, walks)
 
 
-def _strings(value: object, found: list[str]) -> None:
-    if len(found) >= _MOST_STRINGS:
-        return
+def _strings(value: object, found: list[tuple[str, bool]], depth: int, command: bool) -> None:
+    """Every string of a call's arguments, with whether it is a command. Raises `_TooMuch` past a limit."""
+    if depth > _DEEPEST:
+        raise _TooMuch
     if isinstance(value, str):
-        found.append(value[:_LONGEST_STRING])
+        if len(found) >= _MOST_STRINGS:
+            raise _TooMuch
+        found.append((value, command))
     elif isinstance(value, dict):
-        for one in value.values():
-            _strings(one, found)
+        for key, one in value.items():
+            _strings(one, found, depth + 1, command or key in _COMMAND_FIELDS)
     elif isinstance(value, (list, tuple)):
         for one in value:
-            _strings(one, found)
+            _strings(one, found, depth + 1, command)
+
+
+def _path_like(word: str) -> bool:
+    return "\\" in word or "/" in word or ":" in word or "~" in word
 
 
 def tool_refusal(tool_name: object, args: object, *, data_folder: str | Path,
                  resolve: Callable[[str], str] | None = None) -> str | None:
-    """`KEPT_OUT` when any text of a tool call names a path into the Vault: every field of every tool, read whole,
-    as the files a patch names, and word by word (a command). None otherwise. Not the wall against a program at
-    Low (the folder's label is); this keeps the engine's own tools, which run above Low, out."""
+    """`KEPT_OUT` when any text of a tool call names a path into the Vault: every field of every tool read whole,
+    the files a patch names, and a command word by word. `NOT_CHECKED` when the call is past a limit of what is
+    read (`_MOST_STRINGS` strings, `_DEEPEST` levels, a command longer than `_LONGEST_COMMAND` or with more than
+    `_MOST_PATH_WORDS` words that look like paths): a call not read whole is refused, never passed. None
+    otherwise.
+
+    What it is not: the wall against a program at Low (the folder's label is). It reads text: with the Low launcher
+    off, or in a plan run, a command that reaches the Vault by `cd` and a relative name, a wildcard such as `vaul?`,
+    or a path joined from variables is not stopped by it; the label is the wall there."""
     walks = tool_name in _WALKERS
-    found: list[str] = []
-    _strings(args, found)
-    found += folder_rules.named_paths("patch", args) if tool_name == "patch" else []
-    for text in found:
+    found: list[tuple[str, bool]] = []
+    try:
+        _strings(args, found, 0, tool_name in _COMMAND_TOOLS)
+    except _TooMuch:
+        return NOT_CHECKED
+    if tool_name == "patch":
+        found += [(path, False) for path in folder_rules.named_paths("patch", args)]
+    vaults = _forms(str(folder_of(data_folder)), None)
+    for text, command in found:
         if _NAMED.search(text.replace("\"", "")):
             return KEPT_OUT
-        words = [text, *(_PATH_WORDS.findall(text)[:_MOST_WORDS] if len(text.split()) > 1 or "\n" in text else [])]
-        for word in words:
-            if ("\\" in word or "/" in word or ":" in word or "~" in word) and holds(
-                    word, data_folder=data_folder, resolve=resolve, walks=walks):
-                return KEPT_OUT
+        words = []
+        if command:
+            if len(text) > _LONGEST_COMMAND:
+                return NOT_CHECKED
+            words = [word for word in _PATH_WORDS.findall(text) if _path_like(word)]
+            if len(words) > _MOST_PATH_WORDS:
+                return NOT_CHECKED
+        if len(text) <= _LONGEST_PATH and "\n" not in text and _path_like(text):
+            words.append(text)  # the whole value, as a tool that opens a path is given it
+        if any(_held(word, vaults, resolve, walks) for word in words):
+            return KEPT_OUT
     return None
 
 
