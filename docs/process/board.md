@@ -179,7 +179,11 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 164 | [Review of 159](briefs/164-review-of-159.md) | Sonnet 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
 | 165 | [Review of 158](briefs/165-review-of-158.md) | Fable 5.2, high | cloud | (starting) | running | its verdict read against the diff | | |
 | 166 | [The faults of the third real-app round](briefs/166-faults-of-the-third-real-app-round.md) | Opus 5.5, high | local, own worktree | (starting) | running | its tests on Windows; each fault looked at on the real app | | |
-
+| 167 | [Sales, and makers' earnings (stage 8, phase 7)](briefs/167-stage-8-sales-and-earnings.md) | Opus 5.5, high | cloud | (starting) | running | its tests on Windows; a review by Sonnet high | | |
+| 168 | [Ready for a second system (stage 8, phase 3)](briefs/168-stage-8-ready-for-a-second-system.md) | Sonnet 5.5, high | cloud | (starting) | running | the whole suite on Windows; a review by Opus medium | | |
+| 169 | [The first set, A: Board, Data table, Timeline](briefs/169-stage-6-first-set-a.md) | Sonnet 5.5, medium | cloud | (starting) | running | its tests; the real app, a picture each | | |
+| 170 | [The first set, B: Notepad, Timer, Colours](briefs/170-stage-6-first-set-b.md) | Sonnet 5.5, medium | cloud | (starting) | running | its tests; the real app, a picture each | | |
+| 171 | [The first set, C: Pictures, QR codes, Icons](briefs/171-stage-6-first-set-c.md) | Sonnet 5.5, medium | cloud | (waits for a free place) | briefed | its tests; the real app, a picture each | | |
 ## Scheduled jobs
 
 Every scheduled or triggered job that exists, with its prompt, schedule, model, and the day the Owner approved it. None exists.
