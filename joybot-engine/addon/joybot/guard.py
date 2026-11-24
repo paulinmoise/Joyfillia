@@ -1087,8 +1087,14 @@ def _before_tool(**kwargs: Any) -> dict | None:
         if blocked is not None:
             return blocked
         tool_name = kwargs.get("tool_name")
-        # Stage 5, phase 2: `vault.py` owns the rule; no tool of an Agent reaches the Vault's files.
-        if kept_out := vault_rules.tool_refusal(tool_name, kwargs.get("args"), data_folder=brain_root(_home()), resolve=_resolver(kwargs)):
+        # Stage 5, phase 2: `vault.py` owns the rule; no tool of an Agent reaches the Vault's files. A rule that
+        # fails refuses the call: the engine runs a call whose hook raised.
+        try:
+            kept_out = vault_rules.tool_refusal(tool_name, kwargs.get("args"), data_folder=brain_root(_home()),
+                                                resolve=_resolver(kwargs))
+        except Exception:
+            kept_out = vault_rules.NOT_CHECKED
+        if kept_out:
             return {"action": "block", "message": kept_out}
         if tool_name == plugin_door.USE_TOOL:
             # Stage 6, phase 4: `plugin_door.judge` owns the rule, read only included; the guard acts on it.
