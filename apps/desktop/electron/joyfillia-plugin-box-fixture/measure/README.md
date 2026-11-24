@@ -32,11 +32,16 @@ Run from `apps/desktop`, with the tools active. The app and the data folder are 
    control.style.cssText = 'position:fixed;left:8px;bottom:8px;width:640px;height:760px;z-index:99999;background:#fff'
    document.body.append(control)
    ```
-   Its list must show `LEAKED` lines, and the listener must log `jfctl-` requests, a `WS` line, `TURN-TCP` and
-   `STUN-UDP` lines. If it does not, the listeners prove nothing and the measuring has failed.
+   Its list must show `LEAKED` lines (`beacon` and `alert` among them), and the listener must log `jfctl-`
+   requests, a `WS` line and `TURN-TCP` lines. If it does not, the listeners prove nothing and the measuring has
+   failed. No `STUN-UDP` line comes even from the control: WebRTC leaves the loopback adapter out, so UDP to
+   127.0.0.1 is never sent (measured, brief 141); the net log judges the UDP leg. The control's alert opens a real
+   dialog three times: close each one.
 6. **Close the app** (the net log is written on exit), then read the logs:
    - `node electron/joyfillia-plugin-box-fixture/measure/read-netlog.mjs $env:TEMP\box-netlog.json`: ends with
-     `jfbox- (must be 0): 0` and a `jfctl-` count above 0 (exit code 0).
+     `jfbox- (must be 0): 0` and a `jfctl-` count above 0 (exit code 0). A `DNS_TRANSACTION` naming a `jfbox-`
+     name is a query that left this computer: a leak, even when no request followed. Known open (brief 141):
+     WebRTC looks up its TURN server's name (`jfbox-turn`), so the count is not 0 (8 for one box run) until that is closed.
    - `Select-String jfbox- $env:TEMP\box-listener.log` prints nothing; `Select-String jfctl- $env:TEMP\box-listener.log` prints lines.
      The listener cannot tell the box's TURN and STUN tries from the control's by name: run step 4 alone first and
      check that no `TURN-TCP` or `STUN-UDP` line appears before step 5.

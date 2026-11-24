@@ -14,6 +14,7 @@ import { asChiefOfStaff, assignFaces, CHIEF_OF_STAFF_ID, type JoyAgent, lookFrom
 import { brainApi, type WorkspaceFile } from './brain/api'
 import { startOfToday } from './brain/model'
 import { noteAttach } from './brain/useBrain'
+import { isJoybotCard } from './cardMarks'
 import { type MessagesSource, setMessagesSource } from './chat/thread'
 import { useNow } from './clock'
 import { setSpeakers } from './conversations'
@@ -345,12 +346,6 @@ export function useMissionId(): null | number {
   return /^[1-9]\d*$/.test(typed) ? Number(typed) : null
 }
 
-/** The first line the engine puts on an approval card for a send outside the Company
- *  (`CARD_MARK` in joybot-engine/addon/joybot/outside.py). */
-export const SEND_CARD_MARK = 'JoyBot: sending outside'
-/** The same for a change outside the folder of the Workspace the work is in (`FOLDER_MARK` there). */
-export const FOLDER_CARD_MARK = "JoyBot: outside the Workspace's folder"
-
 /** How long an answer may take to reach the engine: Hermes's own wait for the same call. */
 const ANSWER_TIMEOUT_MS = 300_000
 
@@ -373,7 +368,7 @@ function promptFor(request: { id: string }, pending: PendingPrompt[]): PendingPr
     const card = prompt.description ?? ''
 
     return (
-      (card.startsWith(SEND_CARD_MARK) || card.startsWith(FOLDER_CARD_MARK)) &&
+      isJoybotCard(card) &&
       card.trimEnd().split('\n').at(-1) === REQUEST_LINE + request.id
     )
   })
