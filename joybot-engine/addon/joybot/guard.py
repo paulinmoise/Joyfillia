@@ -1289,6 +1289,11 @@ def _before_tool(**kwargs: Any) -> dict | None:
                 return {"action": "block", "message": looped.message}
             # Stage 6, phase 4: `plugin_door.judge` owns the rule, read only included; the guard acts on it.
             return _plugin_use(agent, kwargs, books)
+        if tool_name == plugin_shelf.PREVIEW_TOOL and books is not None:
+            # Brief 166, fault 2: a plugin's page runs only in its box; the box is the wall, these are the words.
+            refused = plugin_shelf.preview_refusal(books.store, _folder(), kwargs.get("args"), agent=agent)
+            if refused:
+                return {"action": "block", "message": refused}
         if tool_name not in READERS and _reads_only(agent, books):
             return {"action": "block", "message": READS_ONLY}
         if tool_name == plugin_shelf.INSTALL_TOOL:

@@ -1756,6 +1756,71 @@ def check(
     return _answer(plugin_id, **report)
 
 
+# ── the Agent's preview of a plugin's page (brief 166, fault 2) ─────────────────────────────────────
+# The wall is the box's (`apps/desktop/electron/joyfillia-plugin-box.ts`, `isPluginPage`): nothing but a box ever shows a
+# page from a plugin's folder or a draft. These are the words for the Agent that asks the preview for one, by the
+# same rule, so it learns the way that works.
+
+PREVIEW_TOOL = "desktop_preview"
+PREVIEW_REFUSED = (
+    "That is a plugin's page, and a plugin's page runs only in its box, never in the preview. To see your plugin "
+    "work, use plugin_check; the Owner opens an installed plugin from the Plugins button. Nothing was opened."
+)
+
+
+def _preview_targets(store: BrainStore, agent: Any, url: str) -> list[Path]:
+    """The files a preview of `url` could show: a `file:` address or a path; a relative one in each Workspace's folder
+    the Agent works in. Empty for a web address."""
+    from urllib.parse import unquote, urlsplit
+    from urllib.request import url2pathname
+
+    target = url.strip().strip("`").strip()
+    if "://" in target or target.lower().startswith("file:"):
+        parts = urlsplit(target)
+        if parts.scheme.lower() != "file":
+            return []
+        if "%2f" in parts.path.lower() or "%5c" in parts.path.lower():
+            raise ValueError("an encoded slash")
+        local = url2pathname(parts.path) if os.name == "nt" else unquote(parts.path)
+        if parts.netloc and parts.netloc.lower() != "localhost":
+            local = f"//{parts.netloc}{local}"
+        return [Path(local)]
+    given = Path(target).expanduser()
+    if given.is_absolute():
+        return [given]
+    workspaces = [w for w in store.workspaces() if agent in (*w.member_ids, *w.reader_ids) and w.folder]
+    return [Path(w.folder) / given for w in workspaces]
+
+
+def _in_a_plugin_folder(real: Path) -> bool:
+    for folder in real.parents:
+        if folder.parent.name.lower() == COPIES and _ID.fullmatch(folder.name.lower()):
+            try:
+                if (folder / MANIFEST).is_file():
+                    return True
+            except OSError:
+                return True
+    return False
+
+
+def preview_refusal(store: BrainStore, home: Path, args: Any, *, agent: Any) -> str | None:
+    """For the guard: PREVIEW_REFUSED when the Agent's `desktop_preview` would open a page whose real path is in the
+    add-on's folder (installed plugins, drafts, staging, the store's packages) or in a `plugins/<id>/` folder holding
+    `plugin.json`; a `file:` address it cannot read is refused too. None otherwise."""
+    if not isinstance(args, dict) or args.get("action") != "open" or not isinstance(args.get("url"), str):
+        return None
+    try:
+        targets = _preview_targets(store, agent, args["url"])
+        add_on = Path(os.path.realpath(home))
+        for target in targets:
+            real = Path(os.path.realpath(target))
+            if real == add_on or add_on in real.parents or _in_a_plugin_folder(real):
+                return PREVIEW_REFUSED
+    except (OSError, ValueError):
+        return PREVIEW_REFUSED
+    return None
+
+
 @dataclass(frozen=True)
 class InstallAsk:
     """What the shelf said of an Agent's `plugin_install`: ask (the Owner's card, `staged` the copy the sheet shows)
@@ -1793,7 +1858,7 @@ def ask_install(store: BrainStore, home: Path, args: Any, *, agent: str, unwatch
 def install_card(asked: InstallAsk, number: int | None = None) -> str:
     """The Owner's card for an install. Only the shelf's own words and the checked id, version and hosts: the plugin's
     name and description are on the sheet, drawn as text. Its last line names the request."""
-    from .outside import CARD_MARK, REQUEST_LINE
+    from .outside import INSTALL_MARK, REQUEST_LINE
     from .plugin_door import visible
 
     if asked.go != "ask" or not asked.staged:
@@ -1802,7 +1867,7 @@ def install_card(asked: InstallAsk, number: int | None = None) -> str:
     reach = plugin["reach"]
     hosts = list(reach["network"])
     lines = [
-        CARD_MARK,
+        INSTALL_MARK,
         visible(f"Install the plugin {_word('id', plugin['id'])} {_word('version', plugin['version'])}: look at it on the install sheet."),
         visible(f"Workspace: {asked.workspace}"),
         visible(f"It talks to {_word('hosts', hosts)}") if hosts else "It reaches nothing outside this computer.",
