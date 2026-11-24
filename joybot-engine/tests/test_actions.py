@@ -717,11 +717,28 @@ def test_recheck_6_a_fetch_handed_to_a_reader_is_not_an_install(command):
 def test_recheck_7_a_pattern_that_walks_the_disk_answers_quickly_and_asks(folder):
     import time
 
+    from conftest import within
+
     started = time.monotonic()
     found = deleted("rm /*/*/*/*/*/*/*/zzz", folder)
 
-    assert time.monotonic() - started < 2
+    assert within(time.monotonic() - started, 2)  # the speed: held only with JOYFILLIA_SLOW_TESTS=1 (ledger, 129)
     assert found.unknown
+
+
+def test_recheck_7_a_pattern_past_its_time_asks_with_the_clock_held(folder, monkeypatch):
+    # The rule, every day: each look at the clock is a second later, so the first folder already passes the limit.
+    import itertools
+    import types
+
+    ticks = itertools.count()
+    monkeypatch.setattr(actions, "time", types.SimpleNamespace(monotonic=lambda: float(next(ticks))))
+    (folder / "a").mkdir()
+    (folder / "a" / "zzz").write_text("x", encoding="utf-8")
+
+    assert deleted("rm */zzz", folder).unknown
+    monkeypatch.setattr(actions, "MOST_PATTERN_SECONDS", 10_000)
+    assert not deleted("rm */zzz", folder).unknown
 
 
 def test_recheck_7_the_budget_counts_folders_walked_whether_or_not_anything_matches(folder, monkeypatch):
