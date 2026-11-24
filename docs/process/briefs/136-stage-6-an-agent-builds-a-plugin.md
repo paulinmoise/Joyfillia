@@ -68,7 +68,14 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as written: owner `plugin_shelf.py` (start, check, install), `plugin_starts/` for the four starting points, `plugins/NewPlugin.tsx` and `plugins/DrawingCard.tsx` on screen. Where the plan is silent:
+
+- **The tools.** `plugin_start {id, kind, name?, workspace?}`, `plugin_check {path, examples: {action: input}, workspace?}`, `plugin_install {path, workspace?}`. The Workspace is chosen as `plugin_use` chooses it (`access.target_for`); the folder must be inside that Workspace's folder (`folder_in`). Bodies live in `plugin_shelf.py`; `__init__.py` only dispatches; the shelf imports `plugin_door` inside the functions (the door already imports the shelf).
+- **plugin_check** copies the checked folder to `.drafts/<id>/` with its `files.json`, drops any draft data and waiting calls left for (id, Workspace) (112's note: a crash left them; the check is what opens a draft box), puts every declared action on the door's list with the draft stamp and the draft's own manifest, waits for each (the waits overlap: 20 s in all, not per action), and returns one report through `plugin_door.frame`: the shelf's refusals, each action's answer or error, an action with no example. An action with no example is a failed check, not skipped.
+- **Page errors.** No channel carries a page's own errors (outside an action) from the box to the add-on, and the box and kit are phase 1 and 3 files. What comes back is every refusal the shelf makes and every error a plugin's handler answers (the kit's `actions.answer` with `error`), plus "did not answer". Errors at page load: under "Not done", owner the box.
+- **plugin_install** asks: the guard calls `plugin_shelf.ask_install`, which stages the folder (`Shelf.stage`, as `/plugins/look` does) and keeps the request; the guard raises the card (kind `plugin`) naming the plugin and its reach, and puts it on the Approvals list. The tool itself never installs: after the card it only reports whether the Owner installed that staged copy. Installing stays the sheet's route (`/plugins/install` with the token and fingerprint). New route `GET /plugins/asked`: the staged installs Agents asked for, for the screen to open the sheet. In a Task, a run nobody watches or with approvals off: refused, as a send. `plugin_check` is a reader (`READERS`); `plugin_start` writes and is not.
+- **"own account"** is written in `plugin_starts/account/` and refused by `plugin_start` until the Vault exists (one constant in the shelf).
+- **Screen.** `pluginPartition(id, workspace, draft)` and `lookAtWaiting` open draft boxes out of sight; `Box` takes `draft`. `NewPlugin.tsx` (JF-23) writes the request into the Session as the Owner's message; `DrawingCard.tsx` as the design describes. Wiring the sheet into the Approvals card and the drawing card's picture source need files of other phases: under "Not done" if so.
 
 ## Report
 
