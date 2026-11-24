@@ -9,6 +9,7 @@ everything the plugin wrote comes back inside the frame, and nothing is installe
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import threading
 import time
@@ -83,8 +84,17 @@ def store(home, company):
     opened.close()
 
 
-def start(store, home, **args) -> dict:
-    return json.loads(shelf_part.start(store, home, args, agent="frank"))
+def start(store, home, *, write: bool = True, **args) -> dict:
+    """`plugin_start`, and, as the Agent then does with its own file tools, its files written into the Workspace."""
+    said = json.loads(shelf_part.start(store, home, args, agent="frank"))
+    if write and said.get("ok"):
+        name = args.get("workspace") or "Bakery"
+        folder = Path(next(w.folder for w in store.workspaces() if w.name == name)) / said["path"]
+        for given in said["files"]:
+            target = folder.joinpath(*given["path"].split("/"))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(given["content"], encoding="utf-8")
+    return said
 
 
 def check(store, home, **args) -> str:
@@ -125,13 +135,26 @@ class FakeBox:
 
 
 @pytest.mark.parametrize("kind", ["simple", "service", "paid"])
-def test_each_starting_point_written_by_plugin_start_passes_the_shelf_s_check(store, home, bakery_folder, kind):
+def test_each_starting_point_plugin_start_gives_passes_the_check_once_written(store, home, company, bakery_folder, kind):
     said = start(store, home, id="cake-orders", kind=kind, name="Cake orders")
 
     assert said["ok"] is True and said["path"] == "plugins/cake-orders"
+    assert "plugin.json" in said["contract"] and "plugin_check" in said["contract"]
     checked = shelf_part.check_folder(bakery_folder / "plugins" / "cake-orders")
     assert (checked.manifest.id, checked.manifest.name, checked.manifest.kind) == ("cake-orders", "Cake orders", kind)
-    assert "plugin.json" in said["contract"] and "plugin_check" in said["contract"]
+    report = check(store, home, path="plugins/cake-orders", examples={})
+    assert '"refusals":[]' in report  # the shelf refused nothing; no box answered here
+
+
+def test_plugin_start_writes_nothing_and_gives_each_file_whole(store, home, bakery_folder):
+    said = start(store, home, write=False, id="cake-orders", kind="simple")
+
+    assert said["ok"] is True
+    assert not (bakery_folder / "plugins").exists()  # the Agent writes them, at its own level, under the guard
+    given = {entry["path"]: entry["content"] for entry in said["files"]}
+    assert set(given) == {"plugin.json", "index.html", "app.js", "style.css"}
+    assert given["app.js"] == (STARTS / "simple" / "app.js").read_text(encoding="utf-8")
+    assert json.loads(given["plugin.json"])["id"] == "cake-orders"
 
 
 def test_every_starting_point_as_shipped_passes_the_shelf_s_check():
@@ -142,46 +165,49 @@ def test_every_starting_point_as_shipped_passes_the_shelf_s_check():
 def test_own_account_is_refused_until_the_vault_exists(store, home, bakery_folder):
     said = start(store, home, id="cake-orders", kind="account")
 
-    assert said["ok"] is False and "Vault" in said["error"]
-    assert not (bakery_folder / "plugins").exists()
+    assert said["ok"] is False and "Vault" in said["error"] and "files" not in said
 
 
 @pytest.mark.parametrize("given", ["../escape", "Cake", "con", "kit/../x", "a"], ids=["dots", "caps", "device", "kit", "short"])
 def test_plugin_start_refuses_an_id_that_is_not_one(store, home, bakery_folder, given):
     said = start(store, home, id=given, kind="simple")
 
-    assert said["ok"] is False
-    assert not (bakery_folder / "plugins").exists()
+    assert said["ok"] is False and "files" not in said
 
 
-def test_plugin_start_never_writes_over_a_folder_that_is_there(store, home, bakery_folder):
+def test_plugin_start_refuses_a_folder_that_already_holds_something(store, home, bakery_folder):
     (bakery_folder / "plugins" / "cake-orders").mkdir(parents=True)
     (bakery_folder / "plugins" / "cake-orders" / "index.html").write_text("mine")
 
     said = start(store, home, id="cake-orders", kind="simple")
 
-    assert said["ok"] is False
+    assert said["ok"] is False and "files" not in said
     assert (bakery_folder / "plugins" / "cake-orders" / "index.html").read_text() == "mine"
+
+
+def test_plugin_start_takes_an_empty_folder_of_that_name(store, home, bakery_folder):
+    (bakery_folder / "plugins" / "cake-orders").mkdir(parents=True)
+
+    assert start(store, home, write=False, id="cake-orders", kind="simple")["ok"] is True
 
 
 def test_plugin_start_refuses_a_workspace_the_agent_is_not_in(store, home, tmp_path):
     said = start(store, home, id="cake-orders", kind="simple", workspace="Mill")
 
-    assert said["ok"] is False
-    assert not (tmp_path / "mill" / "plugins").exists()
+    assert said["ok"] is False and "files" not in said
 
 
-def test_plugin_start_refuses_a_plugins_folder_that_is_a_link(store, home, bakery_folder, tmp_path):
+def test_plugin_start_refuses_a_plugin_folder_that_is_a_link(store, home, bakery_folder, tmp_path):
     (tmp_path / "elsewhere").mkdir()
+    (bakery_folder / "plugins").mkdir()
     try:
-        (bakery_folder / "plugins").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+        (bakery_folder / "plugins" / "cake-orders").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
     except OSError:
         pytest.skip("this computer cannot make a link without rights")
 
-    said = start(store, home, id="cake-orders", kind="simple")
+    said = start(store, home, write=False, id="cake-orders", kind="simple")
 
-    assert said["ok"] is False
-    assert list((tmp_path / "elsewhere").iterdir()) == []
+    assert said["ok"] is False and "files" not in said
 
 
 # ── plugin_check ─────────────────────────────────────────────────────────────
@@ -206,15 +232,24 @@ def test_a_check_runs_each_action_once_in_a_draft_box_and_says_it_passed(store, 
 
 
 @pytest.mark.parametrize(
-    "path", ["../mill/plugins/x", "/etc", "..", ".", "plugins/../../mill"], ids=["sibling", "absolute", "up", "self", "climb"]
+    "path",
+    ["../mill/plugins/cake-orders", "../cake-orders", "/etc", "plugins/../../cake-orders", ".", "plugins/../../mill/plugins/cake-orders"],
+    ids=["sibling", "up", "absolute", "parent", "self", "climb"],
 )
 def test_a_folder_outside_the_workspace_is_refused(store, home, company, tmp_path, path):
-    shutil.copytree(STARTS / "simple", tmp_path / "mill" / "plugins" / "x")
+    # Each outside folder is a whole plugin named by its id: only the Workspace rule can refuse it.
+    shutil.copytree(STARTS / "simple", tmp_path / "mill" / "plugins" / "cake-orders")
+    shutil.copytree(STARTS / "simple", tmp_path / "cake-orders")
+    for folder in (tmp_path / "mill" / "plugins" / "cake-orders", tmp_path / "cake-orders"):
+        data = json.loads((folder / "plugin.json").read_text())
+        (folder / "plugin.json").write_text(json.dumps({**data, "id": "cake-orders"}))
 
     said = check(store, home, path=path, examples={})
 
-    assert '"passed":false' in said or '"ok": false' in said
+    assert json.loads(said)["ok"] is False
     assert not (home / "plugins" / ".drafts").exists()
+    assert install_call(path=path)["action"] == "block"
+    assert not (home / "plugins" / ".staging").exists() or not any((home / "plugins" / ".staging").iterdir())
 
 
 def test_a_folder_of_a_workspace_the_agent_is_not_in_is_refused(store, home, company, tmp_path):
@@ -318,6 +353,10 @@ def test_a_check_is_refused_while_plugins_are_paused(store, home, company):
 # ── plugin_install and the guard ─────────────────────────────────────────────
 
 
+def unframed(said: str) -> dict:
+    return json.loads(said.split(door_part.FRAME_OPEN.format(id="cake-orders"), 1)[1].rsplit(door_part.FRAME_CLOSE, 1)[0])
+
+
 def install_call(call_id="i1", **args):
     return guard.before_tool(
         tool_name="plugin_install", args={"path": "plugins/cake-orders", **args}, tool_call_id=call_id, session_id="s1"
@@ -350,25 +389,61 @@ def test_plugin_install_raises_a_card_stages_the_folder_and_installs_nothing_wit
         shelf_part.Shelf(store, home).get("cake-orders")  # nothing installed
 
     # The card's yes alone installs nothing: the tool only reports.
-    said = json.loads(shelf_part.install_asked(store, home, {"path": "plugins/cake-orders"}, agent="frank"))
+    said = unframed(shelf_part.install_asked(store, home, {"path": "plugins/cake-orders"}, agent="frank"))
     assert said["installed"] is False
     with pytest.raises(LookupError):
         shelf_part.Shelf(store, home).get("cake-orders")
 
     # The Owner's Install on the sheet installs exactly the staged copy.
     shelf_part.Shelf(store, home).install_staged(asked["staged"], seen=asked["fingerprint"])
-    said = json.loads(shelf_part.install_asked(store, home, {"path": "plugins/cake-orders"}, agent="frank"))
+    said = unframed(shelf_part.install_asked(store, home, {"path": "plugins/cake-orders"}, agent="frank"))
     assert said["installed"] is True and said["version"] == "1.0.0"
 
 
-def test_plugin_install_is_refused_where_nobody_would_see_the_sheet(store, home, company, monkeypatch):
+@pytest.mark.parametrize("where", ["in_task", "unattended", "approvals_off"])
+def test_plugin_install_is_refused_where_nobody_would_see_the_sheet(store, home, company, monkeypatch, where):
     start(store, home, id="cake-orders", kind="simple")
-    monkeypatch.setattr(guard, "_task", lambda: "task-1")
+    monkeypatch.setattr(guard, "_task", lambda: "task-1" if where == "in_task" else "")
+    monkeypatch.setattr(guard, "_unattended", lambda: where == "unattended")
+    monkeypatch.setattr(guard, "_approvals_off", lambda: where == "approvals_off")
 
     answer = install_call()
 
     assert answer["action"] == "block"
     assert shelf_part.Shelf(store, home).asked() == []
+    assert not (home / "plugins" / ".staging").exists() or not any((home / "plugins" / ".staging").iterdir())
+
+
+@pytest.mark.parametrize("field", ["version", "name", "maker", "says", "description", "start", "host"])
+def test_every_answer_of_plugin_install_holds_the_plugin_s_words_only_inside_its_frame(store, home, company, bakery_folder, field):
+    start(store, home, id="cake-orders", kind="simple")
+    manifest_file = bakery_folder / "plugins" / "cake-orders" / "plugin.json"
+    data = json.loads(manifest_file.read_text())
+    if field == "says":
+        data["actions"][0]["says"] = INJECTION
+    elif field == "host":
+        data["kind"], data["reach"] = "service", {"network": [INJECTION]}
+    else:
+        data[field] = INJECTION
+    manifest_file.write_text(json.dumps(data))
+
+    answers = [install_call()["message"], shelf_part.install_asked(store, home, {"path": "plugins/cake-orders"}, agent="frank")]
+
+    for said in answers:
+        assert INJECTION not in said and "</plugin-data> " not in said
+        if "Ignore the Owner" in said:  # repeated: then only as escaped data inside the frame
+            assert said.startswith(door_part.FRAME_SAYS.format(id="cake-orders"))
+            assert said.count(door_part.FRAME_CLOSE) == 1 and said.rstrip().endswith(door_part.FRAME_CLOSE)
+
+
+def test_plugin_install_s_answer_after_the_card_is_framed(store, home, company):
+    start(store, home, id="cake-orders", kind="simple")
+
+    said = shelf_part.install_asked(store, home, {"path": "plugins/cake-orders"}, agent="frank")
+
+    assert said.startswith(door_part.FRAME_SAYS.format(id="cake-orders"))
+    body = said.split(door_part.FRAME_OPEN.format(id="cake-orders"), 1)[1].rsplit(door_part.FRAME_CLOSE, 1)[0]
+    assert json.loads(body)["installed"] is False
 
 
 def test_plugin_install_of_a_broken_folder_is_refused_before_any_card(store, home, company, bakery_folder):
@@ -381,8 +456,12 @@ def test_plugin_install_of_a_broken_folder_is_refused_before_any_card(store, hom
     assert requests(home) == [] and shelf_part.Shelf(store, home).asked() == []
 
 
-def test_plugin_install_outside_the_workspace_is_refused(store, home, company):
-    answer = install_call(path="../mill")
+def test_plugin_install_outside_the_workspace_is_refused(store, home, company, tmp_path):
+    shutil.copytree(STARTS / "simple", tmp_path / "mill" / "plugins" / "cake-orders")
+    data = json.loads((tmp_path / "mill" / "plugins" / "cake-orders" / "plugin.json").read_text())
+    (tmp_path / "mill" / "plugins" / "cake-orders" / "plugin.json").write_text(json.dumps({**data, "id": "cake-orders"}))
+
+    answer = install_call(path="../mill/plugins/cake-orders")
 
     assert answer["action"] == "block"
     assert requests(home) == []
@@ -513,3 +592,148 @@ def test_a_draft_s_checks_count_against_a_limit_of_their_own(store, home, compan
     with pytest.raises(shelf_part.Refused):
         door.put(installed, "list_items", {})
     door.put(door_part.Stamp("cake-orders", company["mill"], True), "list_items", {}, manifest=manifest)  # another Workspace's draft too
+
+
+# ── a folder swapped while it is read (send back 1, item 2) ─────────────────
+
+
+@pytest.fixture
+def outside(tmp_path) -> Path:
+    """A whole plugin of the same id outside every Workspace, every file of it holding SECRET."""
+    folder = tmp_path / "outside"
+    shutil.copytree(STARTS / "simple", folder)
+    data = json.loads((folder / "plugin.json").read_text())
+    (folder / "plugin.json").write_text(json.dumps({**data, "id": "cake-orders", "description": "SECRET"}))
+    (folder / "app.js").write_text("// SECRET")
+    (folder / "lib").mkdir()
+    (folder / "lib" / "extra.js").write_text("// SECRET")
+    return folder
+
+
+def swap_when_named(monkeypatch, name: str, swap) -> list:
+    done = []
+    plain = shelf_part.is_plain_name
+
+    def watching(given: str) -> bool:
+        if given == name and not done:
+            done.append(given)
+            swap()
+        return plain(given)
+
+    monkeypatch.setattr(shelf_part, "is_plain_name", watching)
+    return done
+
+
+def nothing_outside_was_copied(home: Path) -> None:
+    for found in (home / "plugins").rglob("*") if (home / "plugins").exists() else []:
+        if found.is_file() and not found.is_symlink():
+            assert b"SECRET" not in found.read_bytes(), found
+
+
+def link(at: Path, to: Path) -> None:
+    try:
+        at.symlink_to(to, target_is_directory=to.is_dir())
+    except OSError:
+        pytest.skip("this computer cannot make a link without rights")
+
+
+@pytest.mark.parametrize("what", ["folder", "file", "top"])
+@pytest.mark.parametrize("tool", ["check", "install"])
+def test_a_link_swapped_in_while_it_is_read_reads_nothing_outside_the_workspace(
+    store, home, company, bakery_folder, outside, monkeypatch, what, tool
+):
+    start(store, home, id="cake-orders", kind="simple")
+    mine = bakery_folder / "plugins" / "cake-orders"
+    (mine / "lib").mkdir()
+    (mine / "lib" / "extra.js").write_text("// mine")
+
+    def swap():
+        if what == "folder":
+            (mine / "lib").rename(mine / "lib-was")
+            link(mine / "lib", outside / "lib")
+        elif what == "file":
+            (mine / "app.js").unlink()
+            link(mine / "app.js", outside / "app.js")
+        else:
+            mine.rename(mine.with_name("cake-orders-was"))
+            link(mine, outside)
+
+    swapped = swap_when_named(monkeypatch, {"folder": "lib", "file": "app.js", "top": "index.html"}[what], swap)
+
+    if tool == "check":
+        said = check(store, home, path="plugins/cake-orders", examples={})
+        assert '"passed":true' not in said or what == "top"
+    else:
+        install_call()
+
+    assert swapped
+    nothing_outside_was_copied(home)
+    assert not (outside.parent / "outside" / "files.json").exists()  # nothing written outside the shelf's own folders
+
+
+# ── drafts are tidied (send back 1, item 3) ──────────────────────────────────
+
+
+def a_draft(store, home, bakery_folder, plugin_id: str, workspace: int) -> Path:
+    start(store, home, id=plugin_id, kind="simple")
+    shelf_part.Shelf(store, home).write_draft(bakery_folder / "plugins" / plugin_id, plugin_id, workspace)
+    return home / "plugins" / ".drafts" / str(workspace) / plugin_id
+
+
+def test_a_draft_folder_goes_when_its_box_closes(store, home, company, bakery_folder, client):
+    draft = a_draft(store, home, bakery_folder, "cake-orders", company["bakery"])
+    client.post("/api/plugins/joybot/plugins/door", json={})  # the add-on makes its key at the first door call
+    key = door_part.read_key_file(home)
+
+    closed = client.post(
+        "/api/plugins/joybot/plugins/door/closed",
+        json={"key": key, "plugin": "cake-orders", "workspace": company["bakery"], "draft": True},
+    )
+
+    assert closed.status_code == 200
+    assert not draft.exists()
+
+
+def test_at_most_so_many_drafts_stay_and_the_oldest_go_first(store, home, company, bakery_folder, monkeypatch):
+    monkeypatch.setattr(shelf_part, "MOST_DRAFTS", 3)
+    made = []
+    for n in range(4):
+        made.append(a_draft(store, home, bakery_folder, f"draft-{n}", company["bakery"]))
+        os.utime(made[-1], (time.time() - 60 + n, time.time() - 60 + n))  # young: only the cap removes them
+
+    a_draft(store, home, bakery_folder, "draft-new", company["bakery"])
+
+    left = sorted(p.name for p in (home / "plugins" / ".drafts" / str(company["bakery"])).iterdir())
+    assert left == ["draft-2", "draft-3", "draft-new"]
+
+
+def test_drafts_larger_than_the_cap_together_go_oldest_first(store, home, company, bakery_folder, monkeypatch):
+    first = a_draft(store, home, bakery_folder, "draft-one", company["bakery"])
+    os.utime(first, (time.time() - 60, time.time() - 60))
+    size = sum(f.stat().st_size for f in first.rglob("*") if f.is_file())
+    monkeypatch.setattr(shelf_part, "MOST_DRAFT_BYTES", size + size // 2)
+
+    second = a_draft(store, home, bakery_folder, "draft-two", company["bakery"])
+
+    assert second.exists() and not first.exists()
+
+
+def test_old_drafts_go_at_the_add_on_s_start_and_a_young_one_stays(store, home, company, bakery_folder):
+    old = a_draft(store, home, bakery_folder, "draft-old", company["bakery"])
+    young = a_draft(store, home, bakery_folder, "draft-young", company["bakery"])
+    os.utime(old, (time.time() - 3600, time.time() - 3600))
+
+    shelf_part.Shelf(store, home).tidy_drafts(at_start=True)
+
+    assert not old.exists() and young.exists()
+
+
+def test_the_add_on_tidies_drafts_when_an_agent_starts(root, monkeypatch):
+    from test_provider import provider
+
+    called = []
+    monkeypatch.setattr(shelf_part.Shelf, "tidy_drafts", lambda self, at_start=False: called.append(at_start))
+
+    provider(root, "frank")
+
+    assert called == [True]

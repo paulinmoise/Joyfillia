@@ -46,6 +46,14 @@ const fake = vi.hoisted(() => {
       this.partition = partition
     }
 
+    storageCleared = 0
+
+    clearStorageData() {
+      this.storageCleared += 1
+
+      return Promise.resolve()
+    }
+
     setPermissionRequestHandler(handler: FakeSession['permissionRequest']) {
       this.permissionRequest = handler
     }
@@ -1288,6 +1296,30 @@ describe('the door and the kit (phase 3)', () => {
       path: '/api/plugins/joybot/plugins/door/closed',
       body: { key: KEY, plugin: 'notepad', workspace: '4', draft: true }
     })
+  })
+
+  it("clears a draft box's storage when it closes, so nothing carries over to the next check, and not an installed plugin's (brief 136)", () => {
+    writeKey()
+    setUp()
+    attach({ partition: 'joyfillia-draft-notepad-4', src: 'joyfillia-plugin://notepad/' })
+
+    const guestOf = (partition: string) => {
+      const guest = Object.assign(new EventEmitter(), {
+        getType: () => 'webview',
+        session: sessionOf(partition),
+        setWebRTCIPHandlingPolicy: () => undefined,
+        setWindowOpenHandler: () => undefined
+      })
+
+      fake.app.emit('web-contents-created', {}, guest)
+
+      return guest
+    }
+
+    guestOf('joyfillia-plugin-notepad-4').emit('destroyed')
+    expect(sessionOf('joyfillia-plugin-notepad-4').storageCleared).toBe(0)
+    guestOf('joyfillia-draft-notepad-4').emit('destroyed')
+    expect(sessionOf('joyfillia-draft-notepad-4').storageCleared).toBe(1)
   })
 
   it('serves /kit/joyfillia.js, the same for every plugin, with the box headers, and nothing else under /kit/', async () => {

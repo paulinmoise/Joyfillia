@@ -120,6 +120,12 @@ class BrainProvider(MemoryProvider):
         # Stage 4, phase 6: a folder's skills are trusted only while they are what the Library wrote,
         # checked when they are used. Fails closed: this Agent loses the Library's entries.
         library.trust_at_start(store, brain_root(home), self._agent, Path(home) if home else None)
+        # Stage 6, phase 6: drafts left by a check that ended or a box that crashed go. Never raises into the session.
+        if store is not None:
+            try:
+                plugin_shelf.Shelf(store, self._folder).tidy_drafts(at_start=True)
+            except Exception as error:
+                self._problem("plugin_drafts", error)
         # Stage 7, phase 13: the online service's notice, read at the start of a session (the store
         # keeps when it was last asked, so many Agents starting at once ask once an hour).
         if store is not None:

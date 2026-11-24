@@ -2613,6 +2613,7 @@ def a_draft_box_closed(payload: Any = Body(...)) -> dict:
         raise HTTPException(status_code=422, detail="Only a draft box's data is dropped when it closes.")
     with _store() as store, _refusals():
         door_part.Door(store, _folder()).drop_draft(payload["plugin"], payload["workspace"])
+        _shelf(store).remove_draft(payload["plugin"], payload["workspace"])  # stage 6, phase 6: its folder goes too
     return {"ok": True}
 
 

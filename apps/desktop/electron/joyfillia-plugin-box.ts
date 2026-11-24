@@ -1144,9 +1144,19 @@ export function startJoyfilliaPluginBox(options: PluginBoxOptions): PluginBox {
       callback('')
     })
 
-    // A draft's data is throwaway: it goes when its box closes.
+    // A draft's data is throwaway: it goes when its box closes. Its partition's own storage (localStorage, IndexedDB,
+    // caches) is cleared too, so nothing a draft kept carries over to the next check of the same id in the same
+    // Workspace (brief 136, send back 1): the session is taken now, while the guest still has one.
     if (identity.draft) {
+      const draftSession = contents.session
+
       contents.once('destroyed', () => {
+        try {
+          void draftSession.clearStorageData().catch(() => undefined)
+        } catch {
+          // A session already gone holds nothing to carry over.
+        }
+
         keys
           .send(key =>
             options.callAddon({

@@ -540,22 +540,23 @@ def check_folder(folder: Path) -> Checked:
 
 
 def _copy_checked(walked: list[tuple[str, Path, os.stat_result]], into: Path) -> None:
-    """Copy the walked files into `into`, a new folder. A file swapped for a link, or through a
-    junction, since it was walked is a different file once opened, and is refused."""
-    total = 0
-    for shown, whole, about in walked:
-        target = into.joinpath(*shown.split("/"))
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with open(whole, "rb") as source:
-            now = os.fstat(source.fileno())
-            if (now.st_ino, now.st_dev) != (about.st_ino, about.st_dev) or now.st_nlink > 1 or not stat.S_ISREG(now.st_mode):
-                raise Refused(f"{shown} changed while it was being copied. Try again.")
-            data = source.read(MOST_BYTES - total + 1)
-        total += len(data)
-        if total > MOST_BYTES:
-            raise Refused(f"The plugin is larger than {MOST_BYTES // (1024 * 1024)} MB.")
-        with open(target, "xb") as out:
-            out.write(data)
+    """Copy the walked files into `into`, a new folder. The copy is made again from the folder by `_copy_safely`,
+    which opens nothing through a link (brief 136, send back 1), and every file copied must be the very file that was
+    walked, at the same path: a file or folder swapped for a link, or through a junction, since it was walked is
+    refused, and so is a file added or gone."""
+    if not walked:
+        return
+    shown, whole, _ = walked[0]
+    root = whole
+    for _ in shown.split("/"):
+        root = root.parent
+    copied = _copy_safely(root, into)
+    seen = {found: about for found, _, about in walked}
+    if set(copied) != set(seen):
+        raise Refused("The plugin changed while it was being copied. Try again.")
+    for found, about in seen.items():
+        if not _same(copied[found][1], about):
+            raise _changed(found)
 
 
 def _remove_tree(path: Path) -> bool:
@@ -1098,8 +1099,7 @@ class Shelf:
         fresh = drafts / f".{uuid.uuid4().hex}"  # a dot: never an id, never served
         fresh.mkdir()
         try:
-            _copy_checked(_walk(Path(folder)), fresh)
-            checked = check_folder(fresh)
+            checked = _copy_and_check(Path(folder), fresh)
             if checked.manifest.id != plugin_id:
                 raise Refused(f"plugin.json's id is not {plugin_id}, the folder's name. " + FOLDER_IS_ITS_ID)
             _write_json(fresh / FILES_LIST, _files_listing(fresh, checked))
@@ -1110,7 +1110,52 @@ class Shelf:
         except BaseException:
             _remove_tree(fresh)
             raise
+        self.tidy_drafts(keep=target)
         return checked
+
+    def remove_draft(self, plugin_id: Any, workspace_id: Any) -> None:
+        """A draft's box closed: its folder goes (send back 1 of brief 136)."""
+        from .plugin_door import _workspace_id
+
+        plugin, workspace = checked_id(plugin_id), _workspace_id(workspace_id)
+        _remove_tree(self._plugins / DRAFTS / str(workspace) / plugin)
+
+    def tidy_drafts(self, *, at_start: bool = False, keep: Path | None = None) -> None:
+        """Drafts do not pile up: one older than DRAFT_FOR_S goes (its box lasts 10 minutes at most), at the add-on's
+        start every one older than DRAFT_GRACE_S, a half-made copy older than that, and then the oldest until at most
+        MOST_DRAFTS and MOST_DRAFT_BYTES stay. `keep`, the draft just made, stays. Never follows a link."""
+        drafts = self._plugins / DRAFTS
+        if not drafts.is_dir() or _is_link(drafts):
+            return
+        now = time.time()
+        found = []
+        for per_workspace in drafts.iterdir():
+            if _is_link(per_workspace) or not per_workspace.is_dir():
+                _remove_tree(per_workspace)
+                continue
+            for draft in per_workspace.iterdir():
+                try:
+                    age = now - draft.lstat().st_mtime
+                except OSError:
+                    continue
+                young = age < DRAFT_GRACE_S
+                if draft == keep:
+                    continue
+                if _is_link(draft) or (draft.name.startswith(".") and not young) or age > DRAFT_FOR_S or (at_start and not young):
+                    _remove_tree(draft)
+                elif not draft.name.startswith("."):
+                    found.append((now - age, draft))
+            if not any(per_workspace.iterdir()):
+                _remove_tree(per_workspace)
+        sizes = {draft: _tree_size(draft) for _, draft in found}
+        total = sum(sizes.values()) + (_tree_size(keep) if keep is not None else 0)
+        count = len(found) + (1 if keep is not None else 0)
+        for _, draft in sorted(found):  # the oldest first
+            if count <= MOST_DRAFTS and total <= MOST_DRAFT_BYTES:
+                break
+            if _remove_tree(draft):
+                count -= 1
+                total -= sizes[draft]
 
 
     def mark_asked(self, token: Any, request: int | None) -> None:
@@ -1185,6 +1230,17 @@ START_TOOL, CHECK_TOOL, INSTALL_TOOL = "plugin_start", "plugin_check", "plugin_i
 ASKED = "asked.json"
 """Beside a staged copy an Agent asked to install: the facts the sheet shows and the Approval request's number."""
 STARTED_PATH = COPIES + "/{id}"
+MOST_DRAFTS = 10
+"""At most this many drafts stay on the shelf at once, every Workspace together; the oldest go first."""
+MOST_DRAFT_BYTES = 50 * 1024 * 1024
+"""At most this many bytes of drafts stay at once; each draft is also at most MOST_BYTES."""
+DRAFT_FOR_S = 600
+"""A draft older than this goes: its box lasts 10 minutes at most."""
+DRAFT_GRACE_S = 120
+"""At the add-on's start every draft older than this goes; a younger one may be another process's check."""
+_FD_WALK = hasattr(os, "O_NOFOLLOW") and os.open in os.supports_dir_fd and os.stat in os.supports_dir_fd and os.scandir in os.supports_fd
+_DIR_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+_FILE_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
 
 NO_VAULT = (
     "The own account starting point comes with the Vault, which is not built yet. Use service for a plugin that "
@@ -1206,7 +1262,7 @@ _WHERE_NOBODY = {
     "approvals_off": "approvals are switched off, so the Owner would not be asked",
 }
 
-CONTRACT = """A plugin is a folder of plain web files, with no build step. Change it with your file tools; keep it inside this Workspace's folder.
+CONTRACT = """A plugin is a folder of plain web files, with no build step. plugin_start gives you a starting point's files as text: write each with your file tools at plugins/<id>/<path>, then change them there; keep the plugin inside this Workspace's folder.
 - plugin.json is the manifest. id: 3 to 40 lowercase letters, digits and dashes, the same as the folder's name. name: at most 40 characters. description: one sentence, at most 200. version: three numbers, raised on every update. start: the first page, index.html if absent. kind: simple, service, account or paid.
 - reach says what it may touch, and the box allows nothing more: network, at most 3 whole host names over https (none for simple); account, one host of network and the Vault's name of the key (account only); files, pick and save, each the Owner's own press; checkout, the maker's https checkout (paid only).
 - actions are what an Agent may ask of it: name (lowercase letters, digits, _), says (the sentence the Owner reads), input and output (at most 12 named fields, each text with a longest length up to 4000, number, yes_no, one_of a list, or a list of these up to 100), changes (true when it changes its own data).
@@ -1279,8 +1335,21 @@ TOOL_SCHEMAS = [
 ]
 
 
-def _said(**answer: Any) -> str:
-    return json.dumps(answer, ensure_ascii=False)
+def _answer(plugin_id: str | None, **answer: Any) -> str:
+    """The one way the three tools answer the Agent. Before any plugin's folder is read, `plugin_id` is None and the
+    answer holds only Joyfillia's and the Agent's own words, as JSON. Once the folder (or the shelf's record of it) is
+    read, everything, a refusal too, goes through `plugin_door.frame`: a word from `plugin.json` or a file's name is
+    never loose."""
+    if plugin_id is None:
+        return json.dumps(answer, ensure_ascii=False)
+    from .plugin_door import frame
+
+    return frame(plugin_id, answer)
+
+
+def _refused_words(plugin_id: str | None, words: str) -> str:
+    """A refusal for the guard's answer: framed once the plugin's folder may have been read."""
+    return words if plugin_id is None else _answer(plugin_id, ok=False, error=words)
 
 
 def _args(args: Any, fields: frozenset[str], needed: Iterable[str]) -> dict:
@@ -1331,9 +1400,27 @@ def _files_listing(files: Path, checked: Checked) -> dict:
     return {"files": listing}
 
 
+def _starting_files(kind: str, plugin_id: str, name: str) -> list[dict]:
+    """The starting point's files as text, `plugin.json` with the id and name given; checked against the shelf's
+    rules before they are handed out. Joyfillia's own files, read from the add-on's folder."""
+    walked = _walk(STARTS / kind)
+    files = []
+    for shown, whole, _ in walked:
+        text = whole.read_text(encoding="utf-8")
+        if shown == MANIFEST:
+            data = json.loads(text)
+            data["id"], data["name"] = plugin_id, name
+            text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+            parse_manifest(data, [found for found, _, _ in walked])
+        files.append({"path": shown, "content": text})
+    return files
+
+
 def start(store: BrainStore, home: Path, args: Any, *, agent: str) -> str:
-    """`plugin_start`: one of the starting points written into the Workspace's folder at `plugins/<id>/`, with the id
-    and name given, never over anything there; the contract in plain words."""
+    """`plugin_start`: the contract in plain words and one starting point's files as text (each its path and whole
+    content), for the Agent to write at `plugins/<id>/` with its own file tools, at its own level and under the guard.
+    The add-on writes nothing into a Workspace's folder on an Agent's word (the orchestrator's ruling on brief 142). It
+    only reads: refused when the Agent is in no such Workspace, or `plugins/<id>` is a link, a file or holds anything."""
     try:
         args = _args(args, _START_FIELDS, ("id", "kind"))
         plugin_id = checked_id(args["id"])
@@ -1345,34 +1432,29 @@ def start(store: BrainStore, home: Path, args: Any, *, agent: str) -> str:
         if kind == "account" and not VAULT_BUILT:
             raise Refused(NO_VAULT)
         name = _text(args, "name", MOST_NAME, needed=False) or plugin_id.replace("-", " ").capitalize()[:MOST_NAME]
-        workspace = Path(_workspace_of(store, agent, args.get("workspace")).folder).resolve()
-        base = workspace / COPIES
-        if base.exists() or _is_link(base):
-            if _is_link(base) or not base.is_dir():
-                raise Refused("The Workspace's plugins folder is a link or a file; nothing is written there.")
+        workspace = Path(_workspace_of(store, agent, args.get("workspace")).folder)
+        for place in (workspace / COPIES, workspace / COPIES / plugin_id):
+            try:
+                about = os.lstat(place)
+            except FileNotFoundError:
+                break
+            if stat.S_ISLNK(about.st_mode) or _is_link(place) or not stat.S_ISDIR(about.st_mode):
+                raise Refused(f"{place.relative_to(workspace).as_posix()} is a link or a file. Give the plugin another id.")
         else:
-            base.mkdir()
-        if _is_link(base) or base.resolve().parent != workspace:
-            raise Refused("The Workspace's plugins folder leads outside it; nothing is written there.")
-        target = base / plugin_id
-        try:
-            target.mkdir()
-        except FileExistsError:
-            raise Refused(f"plugins/{plugin_id} is already there. Change that plugin, or give this one another id.") from None
-        try:
-            _copy_checked(_walk(STARTS / kind), target)
-            data = json.loads((target / MANIFEST).read_text(encoding="utf-8"))
-            data["id"], data["name"] = plugin_id, name
-            (target / MANIFEST).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-            check_folder(target)
-        except BaseException:
-            _remove_tree(target)
-            raise
+            with os.scandir(workspace / COPIES / plugin_id) as inside:
+                if next(inside, None) is not None:
+                    raise Refused(
+                        f"plugins/{plugin_id} already holds something. Change that plugin, or give this one another id."
+                    )
+        files = _starting_files(kind, plugin_id, name)
     except Refused as refused:
-        return _said(ok=False, error=str(refused))
+        return _answer(None, ok=False, error=str(refused))
     except OSError:
-        return _said(ok=False, error="Joyfillia could not write the starting point. Nothing was kept.")
-    return _said(ok=True, path=STARTED_PATH.format(id=plugin_id), kind=kind, contract=CONTRACT)
+        return _answer(None, ok=False, error="Joyfillia could not read the Workspace's folder. Nothing was given.")
+    return _answer(
+        None, ok=True, path=STARTED_PATH.format(id=plugin_id), kind=kind, contract=CONTRACT, files=files,
+        says=f"Write each file at {STARTED_PATH.format(id=plugin_id)}/<path> with your file tools, as it is.",
+    )
 
 
 def check(
@@ -1391,7 +1473,7 @@ def check(
         if not isinstance(examples, dict):
             raise Refused("examples holds an example input for every action, by the action's name.")
     except Refused as refused:
-        return _said(ok=False, error=str(refused))
+        return _answer(None, ok=False, error=str(refused))
     door = door or plugin_door.Door(store, home)
     report: dict[str, Any] = {"passed": False, "refusals": [], "actions": []}
     try:
@@ -1423,7 +1505,7 @@ def check(
         report["refusals"].append(str(refused))
     except (OSError, sqlite3.Error):
         report["refusals"].append("Joyfillia could not copy the plugin into its draft box. Try again.")
-    return plugin_door.frame(plugin_id, report)
+    return _answer(plugin_id, **report)
 
 
 @dataclass(frozen=True)
@@ -1440,7 +1522,9 @@ class InstallAsk:
 
 def ask_install(store: BrainStore, home: Path, args: Any, *, agent: str, unwatched: str | None = None) -> InstallAsk:
     """For the guard: the folder staged where no Agent can write, for the Owner's install sheet; refused before any
-    card when it cannot be staged or nobody would see the sheet. Anything not understood is refused."""
+    card when it cannot be staged or nobody would see the sheet. Anything not understood is refused. A refusal that
+    may repeat the plugin's words comes framed (`_refused_words`)."""
+    plugin_id = None
     try:
         args = _args(args, _INSTALL_FIELDS, ("path",))
         workspace, folder, plugin_id = _plugin_folder(store, agent, args)
@@ -1451,12 +1535,10 @@ def ask_install(store: BrainStore, home: Path, args: Any, *, agent: str, unwatch
         if staged["plugin"]["id"] != plugin_id:
             Shelf(store, home).drop_staged(staged["staged"])
             raise Refused(FOLDER_IS_ITS_ID)
-    except Refused as refused:
-        return InstallAsk("refuse", str(refused))
-    except LookupError as refused:
-        return InstallAsk("refuse", str(refused))
+    except (Refused, LookupError) as refused:
+        return InstallAsk("refuse", _refused_words(plugin_id, str(refused)))
     except (OSError, sqlite3.Error):
-        return InstallAsk("refuse", "Joyfillia could not copy the plugin to look at it. Nothing was asked.")
+        return InstallAsk("refuse", _refused_words(plugin_id, "Joyfillia could not copy the plugin to look at it. Nothing was asked."))
     return InstallAsk("ask", staged=staged, workspace=workspace.name)
 
 
@@ -1484,27 +1566,201 @@ def install_card(asked: InstallAsk, number: int | None = None) -> str:
 
 
 def install_asked(store: BrainStore, home: Path, args: Any, *, agent: str) -> str:
-    """`plugin_install`, after the card: it installs nothing. It says whether the plugin in the folder is installed,
-    which only the Owner's Install on the sheet does."""
+    """`plugin_install`, after the card: it installs nothing and reads nothing of the Agent's folder. It says, from the
+    shelf's own record, whether the plugin made from that folder is installed and which version, which only the
+    Owner's Install on the sheet does. Framed: the version is the plugin's word."""
     try:
         args = _args(args, _INSTALL_FIELDS, ("path",))
         _, folder, plugin_id = _plugin_folder(store, agent, args)
-        version = check_folder(folder).manifest.version
     except Refused as refused:
-        return _said(ok=False, installed=False, error=str(refused))
+        return _answer(None, ok=False, installed=False, error=str(refused))
     try:
         installed = Shelf(store, home).get(plugin_id)
     except LookupError:
         installed = None
-    done = (
-        installed is not None
-        and installed.came_from == "workspace"
-        and installed.source == str(folder.resolve())
-        and installed.manifest.version == version
+    done = installed is not None and installed.came_from == "workspace" and installed.source == str(folder.resolve())
+    if not done:
+        return _answer(
+            plugin_id, ok=True, installed=False, id=plugin_id,
+            says=f"{plugin_id} is not installed: only the Owner's Install on the install sheet installs it. Do not try another way.",
+        )
+    return _answer(
+        plugin_id, ok=True, installed=True, id=plugin_id, version=installed.manifest.version,
+        updated_at=installed.updated_at,
+        says=f"The Owner installed {plugin_id}, version {installed.manifest.version}. It opens from the Plugins button.",
     )
-    says = (
-        f"The Owner installed {plugin_id} {version}. It opens from the Plugins button."
-        if done
-        else f"{plugin_id} is not installed: only the Owner's Install on the install sheet installs it. Do not try another way."
-    )
-    return _said(ok=True, installed=done, id=plugin_id, version=version, says=says)
+
+
+# ── reading an Agent's folder (send back 1 of brief 136, item 2) ─────────────
+# `plugin_check` and `plugin_install` read a folder an Agent controls and write into the shelf's own `.drafts` and
+# `.staging`. The Agent may swap a link or junction in at any moment. So the folder is copied in one walk that opens
+# every folder and file without following a link (on POSIX: `O_NOFOLLOW` and each folder's own handle; elsewhere:
+# each folder's identity compared before and after it is read, and every folder above a file compared again once the
+# file is open), refuses a link at every level, writes only names it checked under the shelf's own new folder, and the
+# copy is then checked and compared with what was read. What is checked is the copy, never the source.
+
+
+def _changed(shown: str) -> Refused:
+    return Refused(f"{shown or 'The folder'} changed while it was being copied. Try again.")
+
+
+def _same(a: os.stat_result, b: os.stat_result) -> bool:
+    return (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino)
+
+
+def _file_ok(shown: str, about: os.stat_result) -> None:
+    if stat.S_ISLNK(about.st_mode):
+        raise Refused(f"{shown} is a link; a plugin may hold none.")
+    if not stat.S_ISREG(about.st_mode):
+        raise Refused(f"{shown} is not a plain file.")
+    if about.st_nlink > 1:
+        raise Refused(f"{shown} is a hard link to a file elsewhere; a plugin may hold none.")
+    if shown != MANIFEST and Path(shown).suffix.lower() not in FILE_KINDS:
+        raise Refused(
+            f"{shown} is not a kind of file a plugin may hold "
+            "(only plugin.json, .html, .js, .css, .png, .svg, .webp and .woff2)."
+        )
+
+
+class _Copy:
+    def __init__(self, into: Path) -> None:
+        self.into = into
+        self.copied: dict[str, tuple[int, os.stat_result]] = {}
+        self.total = 0
+
+    def names(self, names: list[str], prefix: str) -> list[str]:
+        names = sorted(names)
+        refuse_case_twins(names)
+        for name in names:
+            if not is_plain_name(name):
+                raise Refused(f"{prefix}{name} has a name a plugin may not use.")
+        return names
+
+    def folder(self, shown: str) -> None:
+        if shown.lower() == KIT:
+            raise Refused("kit/ is Joyfillia's own path; a plugin may hold nothing there.")
+        self.into.joinpath(*shown.split("/")).mkdir()
+
+    def file(self, shown: str, handle: Any, about: os.stat_result) -> None:
+        data = handle.read(MOST_BYTES - self.total + 1)
+        self.total += len(data)
+        if self.total > MOST_BYTES:
+            raise Refused(f"The plugin is larger than {MOST_BYTES // (1024 * 1024)} MB.")
+        if len(self.copied) >= MOST_FILES:
+            raise Refused(f"The plugin has more than {MOST_FILES} files.")
+        with open(self.into.joinpath(*shown.split("/")), "xb") as out:
+            out.write(data)
+        self.copied[shown] = (len(data), about)
+
+
+def _copy_by_handles(folder_fd: int, prefix: str, copy: _Copy) -> None:
+    with os.scandir(folder_fd) as listing:
+        names = copy.names([entry.name for entry in listing], prefix)
+    for name in names:
+        shown = prefix + name
+        about = os.stat(name, dir_fd=folder_fd, follow_symlinks=False)
+        if stat.S_ISLNK(about.st_mode):
+            raise Refused(f"{shown} is a link or junction; a plugin may hold none.")
+        if stat.S_ISDIR(about.st_mode):
+            copy.folder(shown)
+            try:
+                inner = os.open(name, _DIR_FLAGS, dir_fd=folder_fd)
+            except OSError:
+                raise _changed(shown) from None
+            try:
+                if not _same(os.fstat(inner), about):
+                    raise _changed(shown)
+                _copy_by_handles(inner, shown + "/", copy)
+            finally:
+                os.close(inner)
+            continue
+        _file_ok(shown, about)
+        try:
+            handle = os.fdopen(os.open(name, _FILE_FLAGS, dir_fd=folder_fd), "rb")
+        except OSError:
+            raise _changed(shown) from None
+        with handle:
+            now = os.fstat(handle.fileno())
+            if not _same(now, about) or now.st_nlink > 1 or not stat.S_ISREG(now.st_mode):
+                raise _changed(shown)
+            copy.file(shown, handle, now)
+
+
+def _copy_by_paths(folder: Path, prefix: str, copy: _Copy, above: list[tuple[Path, os.stat_result]]) -> None:
+    def still(chain: list[tuple[Path, os.stat_result]]) -> None:
+        for place, seen in chain:
+            now = place.lstat()
+            if _is_link(place) or not stat.S_ISDIR(now.st_mode) or not _same(now, seen):
+                raise _changed(prefix.rstrip("/"))
+
+    with os.scandir(folder) as listing:
+        names = copy.names([entry.name for entry in listing], prefix)
+    still(above)
+    for name in names:
+        shown, whole = prefix + name, folder / name
+        about = whole.lstat()
+        if stat.S_ISLNK(about.st_mode) or _is_link(whole):
+            raise Refused(f"{shown} is a link or junction; a plugin may hold none.")
+        if stat.S_ISDIR(about.st_mode):
+            copy.folder(shown)
+            _copy_by_paths(whole, shown + "/", copy, [*above, (whole, about)])
+            continue
+        _file_ok(shown, about)
+        with open(whole, "rb") as handle:
+            now = os.fstat(handle.fileno())
+            if not _same(now, about) or now.st_nlink > 1 or not stat.S_ISREG(now.st_mode):
+                raise _changed(shown)
+            still(above)
+            copy.file(shown, handle, now)
+
+
+def _copy_safely(folder: Path, into: Path) -> dict[str, tuple[int, os.stat_result]]:
+    """Copy the plugin in `folder` into `into`, an empty folder of the shelf's own: {path: (size, its file's stat as it
+    was opened)} of what was copied.
+    Refused in words at the first link, junction or swap, at any level."""
+    folder = Path(folder)
+    Path(into).mkdir(parents=True, exist_ok=True)
+    copy = _Copy(Path(into))
+    if _FD_WALK:
+        try:
+            top = os.open(folder, _DIR_FLAGS)
+        except OSError:
+            raise Refused("That plugin's folder does not exist, or it is a link.") from None
+        try:
+            _copy_by_handles(top, "", copy)
+        finally:
+            os.close(top)
+    else:
+        try:
+            about = folder.lstat()
+        except OSError:
+            raise Refused("That plugin's folder does not exist.") from None
+        if _is_link(folder) or not stat.S_ISDIR(about.st_mode):
+            raise Refused("That plugin's folder does not exist, or it is a link.")
+        _copy_by_paths(folder, "", copy, [(folder, about)])
+    return copy.copied
+
+
+def _copy_and_check(folder: Path, into: Path) -> Checked:
+    """The folder copied by `_copy_safely`, the copy checked with every rule, and what was checked compared with
+    what was copied: the same paths and the same sizes, or refused."""
+    copied = _copy_safely(folder, into)
+    checked = check_folder(into)
+    sizes = {shown: (into.joinpath(*shown.split("/"))).lstat().st_size for shown in checked.files}
+    if sizes != {shown: size for shown, (size, _) in copied.items()}:
+        raise Refused("The plugin changed while it was being copied. Try again.")
+    return checked
+
+
+def _tree_size(place: Path | None) -> int:
+    if place is None:
+        return 0
+    total = 0
+    for here, _, names in os.walk(place, followlinks=False):
+        for name in names:
+            try:
+                total += os.lstat(os.path.join(here, name)).st_size
+            except OSError:
+                continue
+    return total
+
