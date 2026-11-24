@@ -154,6 +154,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 139 | [Review of 137](briefs/139-review-of-137.md) | Fable 5.2, high | cloud | (starting) | running | its verdict read against the diff | | |
 | 140 | [The faults of the second real-app round](briefs/140-faults-of-the-second-real-app-round.md) | Opus 5.5, medium | cloud | (starting) | running | its tests on Windows; each fault looked at on the real app | | |
 | 141 | [The plugin box measured on the real app](briefs/141-the-plugin-box-measured.md) | Opus 5.5, high | local | (starting) | running | its table read against the logs | | |
+| 142 | [Review of 136](briefs/142-review-of-136.md) | Opus 5.5, high | cloud | (starting) | running | its verdict read against the diff | | |
 
 ## Scheduled jobs
 
