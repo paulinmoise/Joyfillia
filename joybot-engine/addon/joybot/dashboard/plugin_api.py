@@ -2477,6 +2477,86 @@ def online_credits(conn: HTTPConnection) -> dict:
         return _part("online").credits_state(account, account._client)
 
 
+# ── stage 7, phase 14a: the store (brief 131) ────────────────────────────────
+# `shelf.py` owns reading what the store says and fetching a package; `online.py` makes the calls. Every
+# word comes back as plain text for the screen to show as text. A refusal is a 422 with the add-on's
+# own sentence, never the service's words. Installing: `/online/store/look` fetches, opens (only by
+# `secretscan.unpack`), checks for keys and hands the item to its owner module; a plugin then goes through
+# the install sheet and `/plugins/install` like any other, a Library item through `/online/store/add`.
+
+
+@contextmanager
+def _store_refusals() -> Iterator[None]:
+    try:
+        yield
+    except (_part("online").Problem, _part("shelf").Refused) as refused:
+        raise HTTPException(status_code=422, detail=str(refused)) from None
+
+
+@router.get("/online/store/items")
+def store_items(q: str | None = Query(None, max_length=100), kind: str | None = Query(None, max_length=40)) -> dict:
+    """The store's items as cards, searched and of one kind; `left_out` counts cards that could not be read."""
+    with _store_refusals():
+        return _part("shelf").items(_part("online").Client(), q=q, kind=kind)
+
+
+@router.get("/online/store/items/{item_id}")
+def store_item(item_id: str) -> dict:
+    """One item's page: what it does, what it can reach, its versions, its maker."""
+    with _store_refusals():
+        return _part("shelf").item(_part("online").Client(), item_id)
+
+
+@router.get("/online/store/makers/{maker_id}")
+def store_maker(maker_id: str) -> dict:
+    """A maker's page: the name, a few lines about them, and their items."""
+    with _store_refusals():
+        return _part("shelf").maker(_part("online").Client(), maker_id)
+
+
+@router.post("/online/store/report")
+def store_report(payload: dict = Body(...)) -> dict:
+    """Report it: the item's id and the Owner's reason. Nothing else is taken or sent."""
+    payload = _only(payload, ("item_id", "reason"))
+    with _store_refusals():
+        return _part("shelf").report(_part("online").Client(), payload["item_id"], payload["reason"])
+
+
+@router.post("/online/store/look")
+def store_look(payload: dict = Body(...)) -> dict:
+    """Fetch an item, check its signature, fingerprint and keys, and give what the Owner looks at before
+    saying yes: the install sheet's facts for a plugin, what it adds for a Library item. Nothing installed."""
+    payload = _only(payload, ("item_id",))
+    with _store() as store, _store_refusals(), _refusals():
+        try:
+            return _part("shelf").look(store, _part("online").Client(), _folder(), payload["item_id"],
+                                       own_items=_library(store).shelf.items.keys())
+        except _part("shelf").Refused as refused:
+            if refused.findings:
+                raise HTTPException(status_code=422, detail={"message": str(refused),
+                                                             "findings": list(refused.findings)}) from None
+            raise
+
+
+@router.post("/online/store/add")
+def store_add(payload: dict = Body(...)) -> dict:
+    """The Owner's press "Add to" a Workspace for a Library item from the store he looked at. 409 with the
+    question when it would replace a design pack; asked again with `replace`, it does."""
+    payload = _only(payload, ("staged", "workspace_id"), ("replace",))
+    workspace_id = payload["workspace_id"]
+    if type(workspace_id) is not int or not isinstance(payload.get("replace", False), bool):
+        raise HTTPException(status_code=422, detail="Say which Workspace to add it to.")
+    with _store() as store, _store_refusals(), _refusals():
+        try:
+            added = _part("shelf").add(store, _folder(), payload["staged"], workspace_id,
+                                       replace=payload.get("replace") is True)
+        except _part("library").AskFirst as question:
+            raise HTTPException(status_code=409, detail=str(question)) from None
+        finally:
+            trust = _library_trust(store)
+        return {"added": added.as_dict(), "trust": trust}
+
+
 # ── stage 6, phase 2: the shelf of plugins (brief 048) ──────────────────────
 
 _FIRST_SET = _ADDON_DIR / "first_set"

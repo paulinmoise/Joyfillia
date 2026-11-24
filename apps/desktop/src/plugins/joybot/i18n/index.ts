@@ -14,6 +14,7 @@ import { prompts } from './en/prompts'
 import { settings } from './en/settings'
 import { setup } from './en/setup'
 import { shell } from './en/shell'
+import { store } from './en/store'
 import { team } from './en/team'
 
 export const t = {
@@ -31,5 +32,6 @@ export const t = {
   settings,
   setup,
   shell,
+  store,
   team
 } as const
