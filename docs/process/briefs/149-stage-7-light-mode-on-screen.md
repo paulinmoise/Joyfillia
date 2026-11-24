@@ -79,7 +79,26 @@ Written where the plan is silent or the code does not match it (24 November 2026
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+Code commit `c04d4d4c08`, branch `room/149-stage-7-light-mode-on-screen-builder-8ejz`, merged with `origin/main` (`a9934a7e2f`, docs only). Opus 5.5, medium. Approach: `9d1ac8ab7e`.
+
+- **Today's problem, partly solved.** Built: the switch in Settings (on, off, and "let this computer's memory decide"), and the one-time card on Home (8 GB, light on because of the memory, memory read; once closed it is remembered on this computer). **Not built:** "a third Agent's turn waits" and "the preview's page put to sleep". Neither can be held from 6b's files (Approach 4). The orchestrator decides: hold turns in the add-on's `pre_llm_call` (`guard.py`, beside the Budget pause, the rule from `attach.py`) or in the plugin's sends (`hermes.tsx`); and sleep the page through the SDK (`src/sdk/index.ts`, marked) once the real app shows whether the engine's hidden preview pane keeps it running. `shell/ToolPanel.tsx` is unchanged: it already unmounts its `PreviewTab` when another tool is shown.
+- **Next change, the interface:** `GET /light[?working=id…]` gives `{on, chosen, memory_gb, tasks_at_once, agents_at_once, at_work, waiting}` from `attach.read_light_mode`. `PUT /light {"on": true|false|null}` goes to `attach.write_light_mode` and returns the same. Any other body gets 422 and nothing is written. More than 1000 ids or an id over 200 characters gets 422. On screen, `settings/Light.tsx` has `toLight` (an answer it cannot read gives null, shown as "cannot be read"), `askLight`, `switchLight`, `<Light/>` and `<LightCard/>`. Words are in `t.settings.light`. A later turn hold can call `askLight` or the door with `working` and need nothing else.
+- **Beyond the plan's file list:** the door (`dashboard/plugin_api.py`, one block under a 6b comment; 6a's report gave the door to 6b), `VERSION` 90, `test_light_api.py`, and one mount line each in `screens/Settings.tsx` and `screens/Home.tsx`.
+- **Debt and a mismatch:** the design's switch sentence says "the others wait their turn". That is true for board Tasks (6a's limit of 2), not yet for conversations. Owner: the orchestrator, when the hold is decided.
+- **Checks (seen in this session):**
+  - `test_light_api.py`: 15 passed. They failed (404) before the door existed.
+  - vitest, `--project ui src/plugins/joybot`: `Test Files 151 passed (151)`, `Tests 1824 passed (1824)`. The new tests (`settings/Light.test.tsx` 19, `Home.light`, `Settings.light`) failed before the code existed.
+  - `pnpm run typecheck`: exit 0. `pnpm run lint`: `0 errors, 412 warnings`, none in my files.
+  - `ruff check joybot-engine`: `All checks passed!`
+  - The engine diff against v0.23.1 printed nothing.
+- **Whole add-on suite:** mine `19 failed, 5225 passed, 113 skipped`. `origin/main` `19 failed, 5210 passed, 113 skipped`. Both lists are git-clash, junction and long-path tests in `test_team_api`, `test_history_copies`, `test_team_hold`, `test_plugin_shelf`, `test_folder_history`, `test_history_online` and `test_plan_board_path`. The three that failed only on mine also flip when rerun alone (2 failed, 1 passed). I changed none of their files, so none of the failures are mine.
+- **Not done:** the turn hold and the page sleep (above). No Windows-only test was needed.
+- **For the orchestrator on the real app:**
+  1. Settings shows Light mode. Switching it moves `kanban.max_in_progress` in the first Agent's `config.yaml` (2, or the memory's number), and a number set by hand is kept.
+  2. On 8 GB, Home shows the card once. On 16 GB it never does.
+  3. With the panel's preview hidden, check whether the page keeps running (Task Manager, the guest's process).
+  4. Memory with and without light mode, read with phase 5's Help line.
+- **Surprising:** on this machine `pnpm install` needs the repo's own Node 26 and pnpm 12 (through `scripts/run-in-hermes-env`), and the commit hook needs `ruff` on PATH. No instruction was found in any file.
 
 ## Verification
 
