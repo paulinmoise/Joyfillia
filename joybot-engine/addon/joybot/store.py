@@ -909,6 +909,8 @@ _SCHEMA = (
         )
         """,
     ),
+    # Review 201 (brief 197, send-back 1): how many Memories, the oldest, a night of the tidy-up left unread.
+    (_NewColumn("tidy_nights", "left_unread", "INTEGER NOT NULL DEFAULT 0"),),
 )
 
 _COLUMNS = (
@@ -1322,14 +1324,20 @@ class BrainStore:
             ).fetchall()
         return [_memory(row) for row in rows]
 
-    def every_memory(self, *, limit: int | None = None) -> list[Memory]:
-        """Every Memory in the store, oldest first, or the oldest `limit` of them. For the nightly
-        tidy-up, which reads at most its own limit."""
+    def every_memory(self, *, limit: int | None = None, newest_first: bool = False) -> list[Memory]:
+        """Every Memory in the store, oldest first, or the first `limit` of them; the newest first with
+        `newest_first`. For the nightly tidy-up, which reads at most its own limit, the newest first."""
+        order = "recorded_at DESC, id DESC" if newest_first else "recorded_at, id"
         with self._lock:
             rows = self._db.execute(
-                f"SELECT {_COLUMNS} FROM memories ORDER BY recorded_at, id LIMIT ?", (-1 if limit is None else limit,)
+                f"SELECT {_COLUMNS} FROM memories ORDER BY {order} LIMIT ?", (-1 if limit is None else limit,)
             ).fetchall()
         return [_memory(row) for row in rows]
+
+    def memory_count(self) -> int:
+        """How many Memories the store holds, in every layer."""
+        with self._lock:
+            return self._db.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
 
     def same(self, text: str, *, layer: str, workspace_id: int | None) -> Memory | None:
         """The Memory in that place that already says exactly this (letter case and outer spaces aside), if any."""

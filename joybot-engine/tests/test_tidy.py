@@ -76,7 +76,7 @@ def test_a_memory_in_two_workspaces_is_proposed_for_company_memory_and_not_moved
     only_here = memory(3, "Flour comes on Mondays")
     already_known = memory(4, "The Owner signs every contract", workspace=BAKERY)
     also_known = memory(5, "The Owner signs every contract", workspace=CAFE)
-    in_company = memory(6, "The owner signs every contract.", workspace=None)
+    in_company = memory(6, "The Owner signs every contract.", workspace=None)
 
     found = tidy.plan([bakery, lending, only_here, already_known, also_known, in_company])
 
@@ -107,33 +107,89 @@ def test_two_memories_differing_inside_an_address_a_number_a_file_or_an_amount_a
 
 
 def test_only_case_spaces_and_the_signs_at_a_words_ends_are_set_aside():
-    assert tidy.words("  Orders before NOON, are ready (the same day).  ") == tidy.words("orders before noon are ready the same day")
-    assert tidy.words("Pay at pay.kivu-supplies.example.") == tidy.words("pay at  pay.kivu-supplies.example")
-    assert tidy.words("Price: 25,000 RWF!") == ("price", "25,000", "rwf")
+    assert tidy.same_words("  Orders before noon, are ready (the same day).  ", "orders before noon are ready the same day")
+    assert tidy.same_words("Pay at pay.kivu-supplies.example.", "pay at  pay.kivu-supplies.example")
+    assert tidy.words("Price: 25,000 RWF!") == ("price", "25,000", "RWF")
+
+
+# ── review 201, finding 2: a sign kept unless the other has it too or none; case only at a sentence's start ──
+
+
+@pytest.mark.parametrize(
+    "one, other",
+    [
+        ("Ship Friday?", "Ship Friday."),  # the reviewer's pairs
+        ("Tell US now", "tell us now"),
+        ("Is it paid? Yes", "Is it paid. Yes"),
+        ("Call Moses at noon", "Call moses at noon"),
+        ("[x] pay the baker", "x pay the baker"),
+        ("Pay now!", "Pay now?"),
+    ],
+)
+def test_a_different_sign_or_a_capital_inside_a_sentence_is_no_exact_copy(one, other):
+    found = tidy.plan([memory(1, one), memory(2, other, by="shema")])
+
+    assert found.merges == () and not tidy.same_words(one, other)
+
+
+def test_a_sign_is_set_aside_when_the_other_has_the_same_or_none_and_case_at_a_sentences_start():
+    assert tidy.same_words("Flour comes on Mondays!", "flour comes on Mondays")
+    assert tidy.same_words("Ship Friday?", "ship Friday?")
+    assert tidy.same_words("Orders are ready. Call me first", "orders are ready call me first")
+    assert not tidy.same_words("Orders are ready. Call me first", "orders are ready. CALL me first")
+
+
+def test_of_three_copies_only_those_alike_with_the_one_kept_are_merged():
+    asks = memory(1, "Ship Friday?", at="2026-10-01T09:00:00Z")
+    says = memory(2, "Ship Friday.", at="2026-10-02T09:00:00Z")
+    plain = memory(3, "ship Friday", at="2026-10-03T09:00:00Z")
+
+    found = tidy.plan([asks, says, plain])
+
+    assert [(merge.keep.id, [m.id for m in merge.drop]) for merge in found.merges] == [(1, [3])]
+    assert [[m.id for m in pair] for pair in found.maybe_same] == [[1, 2]]
 
 
 # ── review 191, finding 7: the night's limits ────────────────────────────────
 # Each written with its number, never the constant: raising a limit fails its test.
 
 
-def test_a_night_reads_at_most_5000_memories_the_oldest_first():
-    # Each in a place of its own, so nothing is near another; 4999 and 5000 are copies, and so is 5001 of 1.
-    many = [memory(i, f"Note number {i}", workspace=i) for i in range(1, 4999)]
-    many += [memory(4999, "The last one read", workspace=7000), memory(5000, "The last one read", workspace=7000)]
-    many += [memory(5001, "Note number 1", workspace=1)]
+def test_a_night_reads_at_most_5000_memories_the_newest_first():
+    # 1 and 2 are copies, the oldest; 5000 and 5001 are copies, the newest; each other one in a place of its own.
+    many = [memory(1, "The first one written", workspace=7000), memory(2, "The first one written", workspace=7000)]
+    many += [memory(i, f"Note number {i}", workspace=i) for i in range(3, 5000)]
+    many += [memory(5000, "The last one written", workspace=7001), memory(5001, "The last one written", workspace=7001)]
 
-    found = tidy.plan(many)
+    for given in (many, list(reversed(many))):  # in whatever order they come
+        found = tidy.plan(given)
+        assert [(merge.keep.id, [m.id for m in merge.drop]) for merge in found.merges] == [(5000, [5001])]
 
-    assert [(merge.keep.id, [m.id for m in merge.drop]) for merge in found.merges] == [(4999, [5000])]
 
-
-def test_the_night_asks_the_store_for_at_most_5000_memories(store, monkeypatch):
+def test_the_night_reads_the_newest_5000_and_its_record_says_how_many_it_left(store, monkeypatch):
+    # Review 201, finding 4: 5,000 Memories an Agent wrote first would otherwise hide every later one.
     asked = []
-    monkeypatch.setattr(store, "every_memory", lambda limit=None: asked.append(limit) or [])
+    newest = [memory(i, f"Note number {i}", workspace=i) for i in range(4, 5004)]
+    monkeypatch.setattr(store, "every_memory", lambda limit=None, newest_first=False: asked.append((limit, newest_first)) or newest)
+    monkeypatch.setattr(store, "memory_count", lambda: 5003)
 
-    tidy.run(store, night=NIGHT, write_notes=None)
+    night = tidy.run(store, night=NIGHT, write_notes=None)
 
-    assert asked == [5000]
+    assert asked == [(5000, True)]
+    assert night.left_unread == 3 and tidy.last_night(store).left_unread == 3
+
+
+def test_a_night_that_read_every_memory_left_none(store):
+    agent_says(store, "Flour comes on Mondays")
+
+    assert tidy.run(store, night=NIGHT, write_notes=None).left_unread == 0
+
+
+def test_the_store_gives_the_newest_memories_first_when_asked(store):
+    made = [agent_says(store, f"Thing number {n}") for n in range(3)]
+
+    assert [m.id for m in store.every_memory(limit=2, newest_first=True)] == [made[2].id, made[1].id]
+    assert [m.id for m in store.every_memory(limit=2)] == [made[0].id, made[1].id]
+    assert store.memory_count() == 3
 
 
 def test_1500_alike_memories_make_30_questions_a_night_and_answered_ones_make_room():
@@ -274,7 +330,7 @@ def test_near_copies_and_a_memory_in_two_workspaces_are_kept_as_proposals_and_no
 def test_a_second_run_the_same_night_changes_nothing(store, monkeypatch):
     monkeypatch.setattr(tidy, "utc_now", Clock())
     agent_says(store, "Flour comes on Mondays")
-    agent_says(store, "flour comes on mondays.", agent="shema")
+    agent_says(store, "flour comes on Mondays.", agent="shema")
     agent_says(store, "Orders before noon")
     agent_says(store, "Orders not before noon")
     first = tidy.run(store, night=NIGHT)
@@ -595,3 +651,27 @@ def test_the_door_answers_409_and_does_nothing_when_a_memory_changed_since_it_wa
     assert brain.get(in_bakery.id).layer == "workspace"
     brain.close()
     assert client.get("/tidy").json()["proposals"][0]["shown"] != asked["shown"]
+
+
+# ── review 201, finding 3: the 30 count the questions still waiting ──────────
+
+
+def test_over_three_nights_never_more_than_30_questions_wait(store):
+    held = lambda: 0.0  # the clock never moves: no night runs out of time
+    first = agent_says(store, "Orders before noon are ready on day 1")
+    for day in range(2, 41):
+        agent_says(store, f"Orders before noon are ready on day {day}")
+
+    tidy.run(store, night="2026-11-24", write_notes=None, clock=held)
+    assert len(tidy.waiting(store)) == 30  # each one pairs the first Memory with another
+
+    # The first is reworded: its 30 questions still wait, and the night finds 30 others.
+    agent_rewords(store, first, "The bakery closes on Sundays")
+    second = tidy.run(store, night="2026-11-25", write_notes=None, clock=held)
+    assert len(tidy.waiting(store)) == 30 and second.proposed == 0
+
+    # Ten answered make room for ten.
+    for asked in tidy.waiting(store)[:10]:
+        tidy.answer(store, asked.id, "keep-both", asked.shown)
+    third = tidy.run(store, night="2026-11-26", write_notes=None, clock=held)
+    assert len(tidy.waiting(store)) == 30 and third.proposed == 10

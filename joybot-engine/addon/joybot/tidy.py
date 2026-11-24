@@ -2,9 +2,10 @@
 
 No model reads the Brain, so a copy is found by its words alone:
 
-- Exact copies (the same words once case, spaces and the signs of a sentence at a word's ends are set
-  aside, never a character inside a word: `words`) inside one layer and one Workspace are merged: the
-  Owner's own version is kept, otherwise the oldest; the others are deleted for real.
+- Exact copies (the same words once spaces, a sentence's first capital and the signs of a sentence at a
+  word's ends are set aside, never a character inside a word: `same_words`) inside one layer and one
+  Workspace are merged: the Owner's own version is kept, otherwise the oldest; the others are deleted
+  for real.
 - Two Memories of one place that share most of their words are proposed ("Maybe the same"), never
   merged: "Orders before noon" and "Orders not before noon" differ by one word and mean the opposite.
 - The same words in two or more Workspaces are proposed for Company memory, never moved: only the
@@ -32,25 +33,50 @@ from datetime import date
 from . import notes, shown
 from .store import BrainStore, Memory, Workspace, note_problem, utc_now
 
-_OPENING = "\"'“‘«([{¡¿"
-_CLOSING = ".,;:!?…\"'”’»)]}"
+_OPENING = "\"'“‘«(¡¿"
+_CLOSING = ".,;:!?…\"'”’»)"
 """The signs of a sentence that may stand at a word's start or end. Nothing else is ever set aside: not a
-dash, a currency sign, a percent or a slash, and nothing inside a word."""
+dash, a currency sign, a percent, a slash or a bracket (`[x]` is a box ticked), and nothing inside a word."""
+_ENDS_A_SENTENCE = ".!?…"
+
+
+def _parts(text: str) -> tuple[tuple[str, str, str], ...]:
+    """Each word as (the signs before it, the word, the signs after it). A word is what stands between
+    spaces. The first letter of a sentence's first word is set in small letters; no other letter is."""
+    found = []
+    starts = True
+    for raw in text.split():
+        core = raw.lstrip(_OPENING)
+        word = core.rstrip(_CLOSING)
+        before, after = raw[: len(raw) - len(core)], core[len(word):]
+        if not word:
+            before, word, after = "", raw, ""  # signs alone are a word of their own, never set aside
+        elif starts:
+            word = word[0].lower() + word[1:]
+        found.append((before, word, after))
+        starts = any(sign in _ENDS_A_SENTENCE for sign in (after or word))
+    return tuple(found)
 
 
 def words(text: str) -> tuple[str, ...]:
-    """A Memory's words, with only case, spaces and the signs of a sentence at a word's ends set aside.
+    """A Memory's words, with only spaces, the signs of a sentence at a word's ends and the capital at a
+    sentence's start set aside: what tells two Memories apart, and what most-shared words are counted in.
 
-    A word is what stands between spaces. Inside it nothing is removed or moved, so an address, a number,
-    a file's name or an amount stays as written: `pay.kivu-supplies` is not `pay-kivu.supplies`, and
-    `1,000` is not `1.000`. Case is set aside only in a word of letters alone; in any other word (an
-    address, a link, a code) a capital may be what tells two apart."""
-    found = []
-    for word in text.split():
-        word = word.lstrip(_OPENING).rstrip(_CLOSING)
-        if word:
-            found.append(word.casefold() if word.isalpha() else word)
-    return tuple(found)
+    Inside a word nothing is removed or moved, so an address, a number, a file's name or an amount stays as
+    written: `pay.kivu-supplies` is not `pay-kivu.supplies`, `1,000` is not `1.000`, and "US" is not "us".
+    Two Memories with the same words are exact copies only when `same_words` also says so."""
+    return tuple(word for _, word, _ in _parts(text))
+
+
+def same_words(one: str, other: str) -> bool:
+    """Whether two Memories are exact copies: the same `words`, and at each word's start and end the same
+    signs, or none on one of them. "Flour comes on Mondays!" is "flour comes on Mondays"; "Ship Friday?"
+    is not "Ship Friday.", since the one asks and the other says."""
+    a, b = _parts(one), _parts(other)
+    alike = lambda x, y: x == y or not x or not y
+    return len(a) == len(b) and all(
+        wa == wb and alike(ba, bb) and alike(aa, ab) for (ba, wa, aa), (bb, wb, ab) in zip(a, b)
+    )
 
 
 def _place(memory: Memory) -> tuple[str, int | None]:
@@ -89,7 +115,8 @@ def _most_shared(one: frozenset[str], other: frozenset[str]) -> bool:
 
 
 MAX_MEMORIES = 5000
-"""How many Memories one night reads, the oldest first. The rest wait for a Brain that is smaller."""
+"""How many Memories one night reads, the newest first: 5,000 written by an Agent cannot hide every later
+one. How many it left is kept on the night's record (`Night.left_unread`)."""
 MAX_PROPOSALS = 30
 """How many questions one night leaves for the Owner at most, those still waiting counted. One he has
 answered makes room; 1,500 alike Memories would otherwise ask over a million."""
@@ -105,23 +132,25 @@ def plan(
     clock: Callable[[], float] = time.monotonic,
     until: float | None = None,
 ) -> Plan:
-    """What the night would do with these Memories: the first MAX_MEMORIES of them, at most MAX_PROPOSALS
+    """What the night would do with these Memories: the newest MAX_MEMORIES of them, at most MAX_PROPOSALS
     questions, and no more looking after `until` (MAX_SECONDS from now by `clock` when None).
 
     `settled` names the questions the Owner already answered, as (kind, `_about`): they are not asked
     again, so they take no room."""
     until = clock() + MAX_SECONDS if until is None else until
     by_copy: dict[tuple, list[Memory]] = defaultdict(list)
-    for memory in memories[:MAX_MEMORIES]:
+    newest = sorted(memories, key=lambda m: (m.recorded_at, m.id))[-MAX_MEMORIES:]
+    for memory in newest:
         said = words(memory.text)
         if said:
             by_copy[(_place(memory), said)].append(memory)
     merges, staying = [], []
     for copies in by_copy.values():
         keep = kept(copies)
-        staying.append(keep)
-        if len(copies) > 1:
-            merges.append(Merge(keep, tuple(sorted((m for m in copies if m is not keep), key=_kept_first))))
+        alike = [m for m in copies if m is not keep and same_words(m.text, keep.text)]
+        staying.extend([keep] + [m for m in copies if m is not keep and m not in alike])
+        if alike:
+            merges.append(Merge(keep, tuple(sorted(alike, key=_kept_first))))
     seen = tuple(c for c in _seen_in_workspaces(staying) if (COMPANY, _about(COMPANY, c)) not in settled)
     seen = seen[:MAX_PROPOSALS]
     return Plan(
@@ -137,7 +166,11 @@ def _seen_in_workspaces(memories: Iterable[Memory]) -> tuple[tuple[Memory, ...],
         by_words[words(memory.text)].append(memory)
     seen = []
     for same in by_words.values():
-        if any(m.layer == "company" for m in same) or len({m.workspace_id for m in same}) < 2:
+        if any(m.layer == "company" for m in same):
+            continue
+        first = kept(same)
+        same = [m for m in same if same_words(m.text, first.text)]
+        if len({m.workspace_id for m in same}) < 2:
             continue
         seen.append(tuple(sorted(same, key=_kept_first)))
     return tuple(sorted(seen, key=lambda copies: copies[0].id))
@@ -195,6 +228,9 @@ class Night:
     merged: int
     proposed: int
     line: str
+    left_unread: int = 0
+    """How many Memories, the oldest, this night did not read (past MAX_MEMORIES). Kept on the night's record:
+    a Brain that floods the night is seen there, and no Memory is ever judged unread."""
     notes_failed: tuple[int, ...] = ()
     """Workspaces whose notes could not be written again by this run."""
 
@@ -238,7 +274,9 @@ def run(
     writer = (lambda workspace: notes.refresh(store, workspace.id)) if write_notes is _THROUGH_NOTES else write_notes
     night = date.fromisoformat(night).isoformat() if night else date.today().isoformat()
     until = clock() + MAX_SECONDS
-    found = plan(store.every_memory(limit=MAX_MEMORIES), settled=_settled(store), clock=clock, until=until)
+    read = store.every_memory(limit=MAX_MEMORIES, newest_first=True)
+    left_unread = max(0, store.memory_count() - len(read))
+    found = plan(read, settled=_settled(store), clock=clock, until=until)
     merged = 0
     for merge in found.merges:
         if clock() >= until:
@@ -253,7 +291,7 @@ def run(
             except Exception as error:  # one Workspace's folder must not stop the others or undo the night
                 failed.append(workspace.id)
                 note_problem(store.folder, agent="", operation="notes", error=error)
-    return replace(_write_night(store, night, merged, proposed), notes_failed=tuple(failed))
+    return replace(_write_night(store, night, merged, proposed, left_unread), notes_failed=tuple(failed))
 
 
 def _settled(store: BrainStore) -> frozenset[tuple[str, str]]:
@@ -262,7 +300,8 @@ def _settled(store: BrainStore) -> frozenset[tuple[str, str]]:
 
 
 def _keep_proposals(store: BrainStore, found: Plan) -> int:
-    """Forget what waits on a Memory that is gone, then keep what this night found. How many are new."""
+    """Forget what waits on a Memory that is gone, then keep what this night found, new ones only while
+    fewer than MAX_PROPOSALS wait. How many are new."""
     asked = [(SAME, pair) for pair in found.maybe_same] + [(COMPANY, copies) for copies in found.seen_in_workspaces]
     now = utc_now()
 
@@ -272,6 +311,8 @@ def _keep_proposals(store: BrainStore, found: Plan) -> int:
             if not set(json.loads(ids)) <= there:
                 db.execute("DELETE FROM tidy_proposals WHERE id = ?", (ident,))
         new = 0
+        # The questions still waiting count against MAX_PROPOSALS, the ones this night did not find again too.
+        waiting = db.execute("SELECT COUNT(*) FROM tidy_proposals WHERE answer IS NULL").fetchone()[0]
         for kind, copies in asked:
             ids, about = json.dumps([m.id for m in copies]), _about(kind, copies)
             if db.execute("SELECT 1 FROM tidy_proposals WHERE kind = ? AND about = ?", (kind, about)).fetchone():
@@ -279,7 +320,8 @@ def _keep_proposals(store: BrainStore, found: Plan) -> int:
                     "UPDATE tidy_proposals SET memory_ids = ? WHERE kind = ? AND about = ? AND answer IS NULL",
                     (ids, kind, about),
                 )
-            else:
+            elif waiting < MAX_PROPOSALS:
+                waiting += 1
                 db.execute(
                     "INSERT INTO tidy_proposals (kind, about, memory_ids, made_at) VALUES (?, ?, ?, ?)",
                     (kind, about, ids, now),
@@ -290,20 +332,22 @@ def _keep_proposals(store: BrainStore, found: Plan) -> int:
     return store.write(work)
 
 
-_NIGHT = "night, ran_at, merged, proposed, line"
+_NIGHT = "night, ran_at, merged, proposed, line, left_unread"
 
 
-def _write_night(store: BrainStore, night: str, merged: int, proposed: int) -> Night:
+def _write_night(store: BrainStore, night: str, merged: int, proposed: int, left_unread: int = 0) -> Night:
     def work(db: sqlite3.Connection) -> None:
         row = db.execute("SELECT merged, proposed FROM tidy_nights WHERE night = ?", (night,)).fetchone()
         if row is not None and not merged and not proposed:
-            return  # nothing more was done: the night's line stays as it was
+            # Nothing more was done: the night's line stays as it was; what it left unread is the latest run's.
+            db.execute("UPDATE tidy_nights SET left_unread = ? WHERE night = ?", (left_unread, night))
+            return
         merged_in_all, proposed_in_all = (row or (0, 0))[0] + merged, (row or (0, 0))[1] + proposed
         db.execute(
-            "INSERT INTO tidy_nights (night, ran_at, merged, proposed, line) VALUES (?, ?, ?, ?, ?)"
+            "INSERT INTO tidy_nights (night, ran_at, merged, proposed, line, left_unread) VALUES (?, ?, ?, ?, ?, ?)"
             " ON CONFLICT (night) DO UPDATE SET ran_at = excluded.ran_at, merged = excluded.merged,"
-            " proposed = excluded.proposed, line = excluded.line",
-            (night, utc_now(), merged_in_all, proposed_in_all, line(merged_in_all, proposed_in_all)),
+            " proposed = excluded.proposed, line = excluded.line, left_unread = excluded.left_unread",
+            (night, utc_now(), merged_in_all, proposed_in_all, line(merged_in_all, proposed_in_all), left_unread),
         )
 
     store.write(work)
@@ -364,7 +408,7 @@ def answer(store: BrainStore, proposal_id: int, given: str, as_shown: object) ->
     elif given == "move":
         store.move(keep.id, layer="company", workspace_id=None)
         # The copies in the other Workspaces go: every Agent reads Company memory. Only those still worded the same.
-        store.delete_copies(store.get(keep.id), [m for m in others if words(m.text) == words(keep.text)])
+        store.delete_copies(store.get(keep.id), [m for m in others if same_words(m.text, keep.text)])
     store.write(
         lambda db: db.execute(
             "UPDATE tidy_proposals SET answer = ?, answered_at = ? WHERE id = ?", (given, utc_now(), proposal_id)

@@ -2,7 +2,7 @@ import { host, useQuery, useQueryClient, useValue } from '@hermes/plugin-sdk'
 import { type ReactNode, useState } from 'react'
 
 import { brainApi, type NoteChange, refusal, type Tidy, type TidyProposal } from '../brain/api'
-import { changeLine, seenIn, tidyLine, timeLabel } from '../brain/notes'
+import { changeLine, seenIn, tidyLine, timeLabel, visible } from '../brain/notes'
 import { t } from '../i18n'
 import { cn } from '../ui/cn'
 import { Button } from '../ui/components/Button'
@@ -130,7 +130,7 @@ function TidyCard({ onChanged }: { onChanged: () => void }) {
               <ul className="flex flex-col gap-1 border-l-2 border-ink/15 pl-3">
                 {words.map(memory => (
                   <li className="text-body break-words" key={memory.id}>
-                    {memory.text}
+                    {visible(memory.text)}
                   </li>
                 ))}
               </ul>

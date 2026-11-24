@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Workspace } from './api'
-import { changeLine, linksOf, newest, notePath, notesOffered, sections, seenIn, tidyLine, updatedLabel } from './notes'
+import { changeLine, linksOf, newest, notePath, notesOffered, sections, seenIn, tidyLine, updatedLabel, visible } from './notes'
 
 const ws = (id: number, folder: null | string = `C:\\Work\\${id}`): Workspace => ({ id, name: `W${id}`, memberIds: [], readerIds: [], memoryCount: 0, folder })
 
@@ -114,5 +114,25 @@ describe('tidyLine', () => {
 describe('seenIn', () => {
   it('counts the Workspaces a Memory was found in', () => {
     expect(seenIn([{ workspaceId: 1 }, { workspaceId: 2 }, { workspaceId: 2 }])).toBe(2)
+  })
+})
+
+// Review 201, finding 1: what the Owner cannot see is written as its code, as the add-on does (`shown.visible`).
+describe('visible', () => {
+  it('writes every character the eye cannot see or trust as its code in brackets', () => {
+    expect(visible('Pay\u202e at once')).toBe('Pay[U+202E] at once')
+    expect(visible('a\u2066b\u2069c\u200bd\u00ade\u2028f')).toBe('a[U+2066]b[U+2069]c[U+200B]d[U+00AD]e[U+2028]f')
+    expect(visible('\u0301start and \uFE0Fafter a space')).toBe('[U+0301]start and [U+FE0F]after a space')
+    expect(visible('tag \u{E0041} and private \uE000')).toBe('tag [U+E0041] and private [U+E000]')
+    expect(visible('a\u3164b and c\uFE0Fd')).toBe('a[U+3164]b and c[U+FE0F]d')
+  })
+
+  it('leaves what is seen as it is, letters beyond Latin and accents on a letter too', () => {
+    expect(visible('Café 25,000 RWF — 一次一个问题 · مرحبا')).toBe('Café 25,000 RWF — 一次一个问题 · مرحبا')
+    expect(visible('Cafe\u0301')).toBe('Cafe\u0301')
+  })
+
+  it('is used for both sides of a changed line', () => {
+    expect(changeLine({ before: 'Pay with my yes', after: 'Pay\u202e with my yes', note: '' })).toBe('“Pay with my yes” became “Pay[U+202E] with my yes”')
   })
 })

@@ -700,3 +700,27 @@ def test_keep_refuses_when_the_same_file_now_reads_as_another_change(client, sto
     assert store.get(agents.id).page == ""
     [now] = waiting(client, menya)
     assert now["lines"][0]["note"] == "moved here from the page Notes" and now["digest"] != change["digest"]
+
+
+# ── review 201, finding 1: a character the Owner cannot see is never kept ────
+
+
+@pytest.mark.parametrize("hidden", ["‮", "⁦", "\u200b", "⁠", "­"])
+def test_a_changed_line_holding_a_character_the_owner_cannot_see_can_only_be_put_back(client, store, menya, folder, cake, hidden):
+    by_another_program(folder, "25,000 RWF", f"25,000{hidden} RWF")
+    [change] = waiting(client, menya)
+
+    assert change["readable"] is False
+    assert keep_as_shown(client, menya, change).status_code == 422
+    assert store.get(cake.id).text == "Birthday cake 25,000 RWF"
+
+
+def test_one_list_of_what_the_owner_cannot_see_for_every_card():
+    shown = part("shown")
+    actions = part("actions")
+    plugin_door = part("plugin_door")
+
+    assert plugin_door.visible is shown.visible and plugin_door.shows_as_is is shown.shows_as_is
+    assert shown.visible("a‮b\u200bc") == "a[U+202E]b[U+200B]c"
+    assert actions._shown_name("rtl‮txt\u200b.exe") == "rtl?txt?.exe"
+    assert not shown.shows_as_is("Pay⁦ at once") and shown.shows_as_is("Pay at once")

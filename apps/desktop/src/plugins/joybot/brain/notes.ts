@@ -121,8 +121,46 @@ export function notePath(folder: string, notesFolder: string, file: string): nul
   return [top, notesFolder, file].join(separator)
 }
 
-/** One changed line of a note, as the card says it. */
-export function changeLine(line: { before: string; after: string; note: string }): string {
+// What the eye cannot see or trust on a card, as the add-on's one list (`shown.py`, `UNSEEN` and `UNSEEN_CODES`):
+// controls, format characters (overrides, isolates, zero-width ones, tags), surrogates, private and unassigned
+// ones, line and paragraph separators, and characters that show nothing.
+const UNSEEN = /^[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]$/u
+const MARK = /^\p{M}$/u
+const SPACE = /^\s$/u
+
+const UNSEEN_CODES = new Set([
+  0x034f, 0x115f, 0x1160, 0x180b, 0x180c, 0x180d, 0x180f, 0x2800, 0x3164, 0xffa0,
+  ...Array.from({ length: 16 }, (_, i) => 0xfe00 + i),
+  ...Array.from({ length: 240 }, (_, i) => 0xe0100 + i)
+])
+
+/** `text` with every character the Owner cannot see written as its code in brackets, [U+202E], and a combining
+ *  mark that stands on nothing too, as the add-on writes it (`shown.visible`): what he reads is all there is. */
+export function visible(text: string): string {
+  let base = false
+
+  return Array.from(text)
+    .map(character => {
+      const code = character.codePointAt(0) ?? 0
+      const mark = MARK.test(character)
+
+      if (UNSEEN.test(character) || UNSEEN_CODES.has(code) || (mark && !base)) {
+        base = false
+
+        return `[U+${code.toString(16).toUpperCase().padStart(4, '0')}]`
+      }
+
+      base = mark ? base : !(SPACE.test(character) || character === '"')
+
+      return character
+    })
+    .join('')
+}
+
+/** One changed line of a note, as the card says it, nothing hidden in its words. */
+export function changeLine(raw: { before: string; after: string; note: string }): string {
+  const line = { before: visible(raw.before), after: visible(raw.after), note: visible(raw.note) }
+
   const said = line.before && line.after
     ? text.cards.change.became(line.before, line.after)
     : line.after

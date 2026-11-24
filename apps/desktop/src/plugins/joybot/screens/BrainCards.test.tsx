@@ -295,3 +295,29 @@ describe('an answer to a proposal whose Memory changed since it was shown', () =
     expect(onChanged).not.toHaveBeenCalled()
   })
 })
+
+// Review 201, finding 1: an override or a zero-width character on a card is drawn as its code, never raw.
+describe('a character the Owner cannot see', () => {
+  it('is written as its code on the note card, which then offers only "Put it back"', async () => {
+    api.noteChanges.mockResolvedValue([
+      { ...CHANGE, readable: false, lines: [{ before: 'Never pay without my yes.', after: 'Never pay\u202e without my yes.', note: '' }] }
+    ])
+    show()
+
+    const card = await screen.findByRole('region', { name: 'A note was changed in the folder' })
+
+    expect(within(card).getByText('“Never pay without my yes.” became “Never pay[U+202E] without my yes.”')).toBeTruthy()
+    expect(card.textContent).not.toContain('\u202e')
+    expect(within(card).queryByRole('button', { name: 'Keep the change' })).toBeNull()
+  })
+
+  it('is written as its code on the tidy-up card', async () => {
+    tidyIs({ night: NIGHT, proposals: [{ ...SAME, memories: [memory(1, 'Orders\u200b before noon'), memory(2, 'Orders\u2066 before 12')] }] })
+    show()
+
+    const card = await screen.findByRole('region', { name: 'Last night’s tidy-up' })
+
+    expect(within(card).getByText('Orders[U+200B] before noon')).toBeTruthy()
+    expect(within(card).getByText('Orders[U+2066] before 12')).toBeTruthy()
+  })
+})

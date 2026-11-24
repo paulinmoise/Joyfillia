@@ -546,6 +546,9 @@ class Change:
 def _read(store: BrainStore, notes: Notes, name: str, record: _Record | None, data: bytes | None) -> Change:
     """Read one changed note against what was written, with the digest of the whole change as shown."""
     change = _read_lines(store, notes, name, record, data)
+    if not all(shown.shows_as_is(part) for line in change.lines for part in line):
+        # A character the Owner cannot see on the card (review 201): such a change is only put back.
+        change = replace(change, readable=False, steps=())
     steps = [[step[0], *(part.id if isinstance(part, Memory) else part for part in step[1:])] for step in change.steps]
     return replace(change, digest=shown.digest([change.digest, change.page, change.readable, change.lines, steps]))
 
