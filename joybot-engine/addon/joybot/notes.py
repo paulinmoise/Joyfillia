@@ -31,6 +31,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import stat
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -39,7 +40,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import folder as hold
-from . import history
+from . import history, system
 from .library import INSTRUCTIONS
 from .access import CHIEF_OF_STAFF
 from .store import FROM_FOLDER, MAX_PAGE, MAX_TEXT, OWNER, BrainStore, Memory, Workspace, note_problem, utc_now
@@ -337,13 +338,13 @@ def _write(where: Path, files: Mapping[str, str]) -> list[str]:
                 continue
         except OSError:
             pass
-        beside = where / f".{path.name}.{os.getpid()}.tmp"
+        beside, handle = _beside(where, path.name)
         try:
-            with open(beside, "wb") as out:
+            with os.fdopen(handle, "wb") as out:
                 out.write(data)
                 out.flush()
                 os.fsync(out.fileno())
-            os.replace(beside, path)
+            os.replace(beside, path)  # a link at the note's own name is replaced itself, never followed
         except BaseException:
             try:
                 os.unlink(beside)
@@ -352,6 +353,22 @@ def _write(where: Path, files: Mapping[str, str]) -> list[str]:
             raise
         written.append(path.name)
     return written
+
+
+_TRIES = 8
+
+
+def _beside(where: Path, name: str) -> tuple[Path, int]:
+    """A new file beside the note, in the note's own folder, opened for writing: a name nobody can guess, made so that
+    a file or a link already there is never followed or replaced (`system.open_new`; brief 196, review 191's
+    finding 8). Another name is tried when one is taken."""
+    for _ in range(_TRIES):
+        beside = where / f".{name}.{secrets.token_hex(8)}.tmp"
+        try:
+            return beside, system.open_new(beside)
+        except FileExistsError:
+            continue
+    raise FileExistsError(f"no free name beside {name}")
 
 
 def _take_away_old(

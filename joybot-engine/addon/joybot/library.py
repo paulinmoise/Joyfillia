@@ -470,10 +470,9 @@ def _write_new(base: Path, path: str, data: bytes) -> bool:
     where = _plain_folder(base, parents, make=True)
     if where is None:
         return False
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        handle = os.open(where / name, flags, 0o644)
-    except (FileExistsError, IsADirectoryError):
+        handle = system.open_new(where / name)
+    except FileExistsError:
         return False
     with os.fdopen(handle, "wb") as file:
         file.write(data)

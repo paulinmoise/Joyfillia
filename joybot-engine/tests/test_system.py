@@ -628,3 +628,29 @@ TODAY = {
     "own_places.py": 2,
     "vault_keys.py": 15,
 }
+
+
+# ── a new file, never through what is there (brief 196, review 191's finding 8) ───────────────────────────
+
+
+def test_a_new_file_is_made_and_one_already_there_is_never_opened_or_replaced(tmp_path):
+    new = tmp_path / "new.tmp"
+    handle = system.open_new(new)
+    os.write(handle, b"x")
+    os.close(handle)
+    assert new.read_bytes() == b"x"
+    with pytest.raises(FileExistsError):
+        system.open_new(new)
+    assert new.read_bytes() == b"x"
+
+
+@posix_only
+@pytest.mark.parametrize("dangling", [False, True])
+def test_a_link_where_a_new_file_is_made_is_never_followed(tmp_path, dangling):
+    target = tmp_path / "target.txt"
+    if not dangling:
+        target.write_bytes(b"mine")
+    os.symlink(target, tmp_path / "link.tmp")
+    with pytest.raises(FileExistsError):
+        system.open_new(tmp_path / "link.tmp")
+    assert (target.read_bytes() == b"mine") if not dangling else not target.exists()
