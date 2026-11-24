@@ -202,7 +202,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 187 | [The Vault answers "is a value here"](briefs/187-the-vault-answers-is-a-value-here.md) | Opus 5.5, high | cloud | thr_44aa7ws6j4 | sent back 1 (review 188: an oracle through the list of what was left out; four more) | its tests on Windows; a security review by Sonnet high | | |
 | 188 | [Security review of 187](briefs/188-security-review-of-187.md) | Sonnet 5.5, high | cloud | thr_t2msh5ztdq | reported: pass with should-fix; reads the delta next | its verdict read against the diff | | |
 | 189 | [Review of 185](briefs/189-review-of-185.md) | Sonnet 5.5, high | cloud | thr_utykjy9mej | running | its verdict read against the diff | | |
-| 190 | [The fourth real-app round](briefs/190-the-fourth-real-app-round.md) | Opus 5.5, medium | local, the one real-app user | (starting) | running | its pictures looked at by me; what is not met becomes briefs | | |
+| 190 | [The fourth real-app round](briefs/190-the-fourth-real-app-round.md) | Opus 5.5, medium | local, the one real-app user | thr_7baqxi6bv9 | running | its pictures looked at by me; what is not met becomes briefs | | |
 
 ## Scheduled jobs
 

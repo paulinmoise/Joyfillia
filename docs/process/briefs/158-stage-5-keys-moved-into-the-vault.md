@@ -162,4 +162,4 @@ Owner module, files and check as the plan says. Where the plan is silent, or the
 
 ## Verification
 
-(The orchestrator writes this.)
+24 November 2026, by the orchestrator, on Windows, joined with the other six jobs of the twelfth wave in one checkout (`verify/wave-14`): types 0 errors; lint 0 errors; our screens' tests 2,081 passed; the add-on's whole suite 8,011 passed, 1 failed, 2 errors. The two errors were the keys' tests removing their folder while a sweep's thread still held the store (Windows keeps an open file): the test's clean-up now waits for that thread, and the file run again gave 139 passed. The one failure, a key check test of a PDF, passed alone and in its whole file twice (346 passed): written in known issues as a flake to watch. Before the long run the seam test showed one direct check of the system in the shelf (moved onto the seam) and the keys' lock (named as debt). Platform tests: 42 failed in 26 files, as `main`. The diff read: the engine untouched, no package changed, no test deleted or skipped, 15 key-shaped strings are made-up words in two test files. Merged as `502d6272f4e`, `VERSION` 118. Not run: the real app (brief 190).
