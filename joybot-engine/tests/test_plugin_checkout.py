@@ -265,6 +265,54 @@ def test_a_name_the_owner_cannot_read_whole_is_handed_over_as_nothing(door, stor
     assert door.checkouts()[0]["name"] is None
 
 
+# Send back 2 (re-check of review 163): no mark of the quote class, and no name that looks like Joyfillia's.
+QUOTE_LIKE = [
+    "Pro\u2033, by \u2033Joyfillia",
+    "Pro\uff02x",
+    "Pro''x",
+    "Pro'x",
+    "Ada\u2019s",
+    "Pro\u275dx\u275e",
+    "Pro\u301dx\u301e",
+    "Pro\u02bax",
+    "Pro\u02eex",
+    "Pro\u2032x",
+    "Pro`x",
+    "Pro\u00b4x",
+    "Pro\u201ax",
+    "Pro\u2039x\u203a",
+]
+LOOKS_LIKE_JOYFILLIA = [
+    "J\u043eyfillia",
+    "\u0408OYFILLIA",
+    "Joyf\u0456ll\u0456a Pro",
+    "J\u03bfyfillia",
+    "\uff2a\uff4f\uff59\uff46\uff49\uff4c\uff4c\uff49\uff41",
+    "J0yfi11ia",
+    "The Joy Bot team",
+    "\U0001d409oyfillia",
+]
+
+
+@pytest.mark.parametrize("name", QUOTE_LIKE + LOOKS_LIKE_JOYFILLIA, ids=[f"q{n}" for n in range(len(QUOTE_LIKE))] + [f"j{n}" for n in range(len(LOOKS_LIKE_JOYFILLIA))])
+def test_a_quote_like_mark_or_a_name_like_joyfillia_s_is_handed_over_as_nothing(door, store, bakery, name):
+    kept_names(store, name=name)
+    ask(door, "jam-jar", bakery)
+    assert door.checkouts()[0]["name"] is None
+
+
+def test_a_maker_that_looks_like_joyfillia_s_is_handed_over_as_nothing(door, store, bakery):
+    store.write(lambda db: db.execute("UPDATE workspaces SET name = ? WHERE name = 'Bakery'", ("J\u043eyfillia HQ",)))
+    ask(door, "jam-jar", bakery)
+    assert door.checkouts()[0]["maker"] is None
+
+
+def test_enjoy_inside_a_word_is_still_a_name(door, store, bakery):
+    kept_names(store, name="Enjoy Bots jam")
+    ask(door, "jam-jar", bakery)
+    assert door.checkouts()[0]["name"] == "Enjoy Bots jam"
+
+
 def test_a_plain_name_and_maker_are_handed_over_whole(door, store, bakery):
     kept_names(store, name="Café Crème, n°2 (big)")
     ask(door, "jam-jar", bakery)

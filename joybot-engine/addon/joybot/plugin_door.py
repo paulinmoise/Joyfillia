@@ -44,7 +44,7 @@ from urllib.parse import urlsplit
 
 from .access import target_for, writable_for
 from .outside import CARD_MARK, PLUGIN_MARK, REQUEST_LINE, UNCHECKED, Send, _checked
-from .plugin_shelf import PLUGINS, Action, Manifest, Refused, Shelf, checked_id, reaches_nothing
+from .plugin_shelf import PLUGINS, Action, Manifest, Refused, Shelf, _word, checked_id, looks_like_joyfillia, reaches_nothing
 from .plugin_shelf import _checkout as _shelf_checkout  # the one rule of a checkout's address: the shelf's
 from .store import BrainStore, utc_now
 
@@ -134,20 +134,31 @@ ASKED_LATELY = "Joyfillia asked the Owner a moment ago. Ask again in a minute, o
 _CHECKOUT_ROWS_KEPT_S = 600.0
 MOST_SHOWN_NAME = 60
 """The longest name of a plugin or of its maker the dialog shows. A longer one is "this plugin" (or "its maker")."""
-_QUOTES = frozenset('"\u201c\u201d\u201e\u201f\u00ab\u00bb')
+_QUOTE_LIKE = frozenset(
+    "\"'`\u00b4\u02b9\u02ba\u02bb\u02bc\u02bd\u02ee\u02dd\u2032\u2033\u2034\u2035\u2036\u2037\u2057\u275b\u275c\u275d\u275e"
+    "\u2760\u301d\u301e\u301f\uff02\uff07\u201a\u201e"
+)
+"""Marks that read as a quote and are not of Unicode's opening or closing quote classes (Pi, Pf): the plain quotes, the
+primes, the modifier letters, the ornaments, the CJK and full-width quotes, the low quotes."""
 
 
 def shown_name(value: Any) -> str | None:
-    """A plugin's name, or its maker, as "Pay the maker" may show it in quote marks: whole, or not at all (None, which
-    the screen says as "this plugin" or "its maker"). Shown only when it is 1 to MOST_SHOWN_NAME characters, every one
-    of them seen (`visible` changes nothing: no control, format, filler, blank or stray mark), its only space the
-    plain one, never at an end, and no quote mark to close the quotes. The rule of brief 151's `_word` (a word is named
-    only when it is plain and short; otherwise its kind stands for it), for a name, which may hold spaces."""
+    """A plugin's name, or its maker, as "Pay the maker" may show it on its own line after Joyfillia's label: whole, or
+    not at all (None, which the screen says as "This plugin" or "its maker"). Shown only when it is 1 to
+    MOST_SHOWN_NAME characters, every one of them seen (`visible` changes nothing: no control, format, filler, blank or
+    stray mark), its only space the plain one, never at an end, no mark that reads as a quote (Pi, Pf, `_QUOTE_LIKE`),
+    and it does not look like Joyfillia's own name (`plugin_shelf.looks_like_joyfillia`, the store's one rule). The
+    rule of brief 151's `_word` (a word is named only when it is plain and short; otherwise its kind stands for it), for
+    a name, which may hold spaces."""
     if not isinstance(value, str) or not 1 <= len(value) <= MOST_SHOWN_NAME or value != value.strip(" "):
         return None
     if visible(value) != value:
         return None
-    if any(c != " " and (c.isspace() or unicodedata.category(c) == "Zs") or c in _QUOTES for c in value):
+    if any(c != " " and (c.isspace() or unicodedata.category(c) == "Zs") for c in value):
+        return None
+    if any(unicodedata.category(c) in ("Pi", "Pf") or c in _QUOTE_LIKE for c in value):
+        return None
+    if looks_like_joyfillia(value):
         return None
     return value
 
@@ -781,16 +792,16 @@ class Door:
         try:
             installed = Shelf(self._store, self._home).get(plugin)
         except LookupError:
-            raise Refused(f"The plugin {plugin} is not installed.") from None
+            raise Refused(f"The plugin {_word('id', plugin)} is not installed.") from None
         manifest = installed.manifest
         if manifest.kind != "paid" or not manifest.checkout:
-            raise Refused(f"The plugin {plugin} declared no checkout, so it cannot ask to be paid.")
+            raise Refused(f"The plugin {_word('id', plugin)} declared no checkout, so it cannot ask to be paid.")
         try:
             address = _shelf_checkout(manifest.checkout)
         except (Refused, TypeError, ValueError):
-            raise Refused(f"The checkout of the plugin {plugin} cannot be read, so it cannot ask to be paid.") from None
+            raise Refused(f"The checkout of the plugin {_word('id', plugin)} cannot be read, so it cannot ask to be paid.") from None
         if address != manifest.checkout:
-            raise Refused(f"The checkout of the plugin {plugin} cannot be read, so it cannot ask to be paid.")
+            raise Refused(f"The checkout of the plugin {_word('id', plugin)} cannot be read, so it cannot ask to be paid.")
         return installed, address
 
     def ask_checkout(self, stamp: Stamp) -> None:
