@@ -15,6 +15,7 @@ import { IconClose, IconFill, IconPicture } from '../ui/components/icons'
 import { type AgentCommand, handedTo } from '../work'
 
 import type { PreviewSize } from './Bar'
+import { IconComment, useEngineComments } from './Comments'
 import { FilesPanel } from './FilesPanel'
 import { PreviewBoard, type PreviewView } from './PreviewBoard'
 import { PanelPlaces } from './SaveAndShare'
@@ -88,6 +89,9 @@ export function ToolPanel({
   // The page that was opened last is the one shown, until the Owner picks another.
   const page = pages.find(found => found.id === pageId) ?? pages.at(-1)
   const newest = pages.at(-1)?.id
+  // The engine's own comment mode in the page shown alone (phase 11): read and driven from the header and the strip.
+  const [previewPlace, setPreviewPlace] = useState<HTMLElement | null>(null)
+  const comments = useEngineComments(previewPlace)
 
   // Whether the Files tool shows Save and share in place of the files: its heading then says so.
   const [savesShown, setSavesShown] = useState(false)
@@ -173,6 +177,20 @@ export function ToolPanel({
                 {text.preview.picture}
               </Button>
             )}
+            {!boardShown && comments.ready && (
+              <Button
+                aria-pressed={comments.on}
+                className="gap-1.5"
+                onClick={() => {
+                  setPictured(null)
+                  comments.toggle()
+                }}
+                variant={comments.on ? 'primary' : 'outline'}
+              >
+                <IconComment size={15} />
+                {text.preview.comment}
+              </Button>
+            )}
           </>
         )}
         <div className="contents" ref={setHeadingPlace} />
@@ -221,7 +239,27 @@ export function ToolPanel({
                   ))}
                 </div>
               )}
-              <div className="flex min-h-0 flex-1 flex-col" data-joy-preview="">
+              {comments.count > 0 && (
+                <section
+                  aria-label={text.preview.commentStrip}
+                  className="flex h-12 shrink-0 items-center gap-2 border-b border-ink/8 bg-ink/4 pr-2 pl-4"
+                  data-joy-comment-strip=""
+                >
+                  <p className="min-w-0 flex-1 truncate text-small font-bold">{text.preview.comments(comments.count)}</p>
+                  <Button
+                    onClick={() => {
+                      setPictured(null)
+                      comments.send()
+                    }}
+                  >
+                    {text.preview.sendTo(agent.name)}
+                  </Button>
+                  <Button onClick={comments.clear} variant="outline">
+                    {text.preview.clear}
+                  </Button>
+                </section>
+              )}
+              <div className="flex min-h-0 flex-1 flex-col" data-joy-preview="" ref={setPreviewPlace}>
                 <Suspense fallback={<Quiet>{text.loading}</Quiet>}>
                   <PreviewTab key={page.id} tabId={page.id} />
                 </Suspense>
@@ -286,7 +324,15 @@ export function ToolPanel({
             <>
               <span aria-hidden className={cn('size-2 shrink-0 rounded-full', agent.working ? agent.dot : 'bg-ink/25')} />
               <p className="min-w-0 flex-1 truncate" role="status">
-                {pictured ? (pictured === 'sent' ? text.preview.sent : text.preview.failed) : agent.working ? text.working(agent.name) : text.ready(agent.name)}
+                {pictured
+                  ? pictured === 'sent'
+                    ? text.preview.sent
+                    : text.preview.failed
+                  : comments.handed === 'sent'
+                    ? text.preview.commentsPut
+                    : comments.handed === 'refused'
+                      ? text.preview.commentsRefused
+                      : agent.working ? text.working(agent.name) : text.ready(agent.name)}
               </p>
               {work.changed.length > 0 && <span className="shrink-0 text-ink-soft">{text.changed(work.changed.length)}</span>}
             </>
