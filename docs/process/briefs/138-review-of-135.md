@@ -43,7 +43,26 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 ## Report
 
-(The worker writes this.)
+**Verdict: pass with should-fix.** Nothing found that sends a visitor to another port, another host name or another program, or that outlives its hours or Stop. Reviewed `3122bd242d`; `test_live.py` 89 passed, with `test_outside`/`test_mission_tool`/`test_publish` 215 passed (Linux).
+
+**Should-fix**
+1. `live.py:409-419` (`_answer_headers`): `Set-Cookie` with `Path=/` is passed. The stand-in's link is `<live host>/<id>/` (`standin/server.py:1124`), one origin for every link, so a program's cookie is sent back to every other link's program, and `Cookie` goes to the program (`live.py:89`). A program on one link can plant or steal cookies of another link's visitors ("cookies for another site"). `Location: /x` has the same cause: it leaves the link's prefix. Smallest fix: rewrite or add `Path=/<link id>/` on the cookie and prefix a path `Location` with it (the add-on knows `link.id`); say it in the contract so the real service does it too.
+2. `live.py:102-106,428-447` and tests: four rules have no test that fails when removed. `BODY_MAX`, `ANSWER_BODY_MAX` and `FORWARD_TIMEOUT_S` removed: all 89 pass. `authorization` added to `REQUEST_HEADERS`: all 89 pass (the stand-in strips it first, so the test never sees `_request` do it). Fix: call `handle()` with an `Authorization` header, an 11 MB body, a 26 MB answer and a program that stalls (small limits patched in).
+3. `live.py:435-447`: the time limit is checked only between 64 KB reads, and the socket timeout restarts on each byte. A program that drips bytes holds a worker (4 per link) for far over 25 s; Stop does not interrupt it. Fix: pass the remaining time to `conn.sock.settimeout` before each read.
+4. `live.py:498,513,602`: the open links live in the process that opened them. An Agent's link (in the Agent's process) is not in the dialog's `running()` and `stop` there sets no flag; only the service's close ends it, so with the service unreachable for the DELETE alone it keeps passing requests. The builder lists the process limit as debt; the "nothing passes after Stop even when the service is unreachable" claim holds only for a link opened by the same process. Fix: say it in the contract and the Report, or have the relay's `live_next` failure path end after N failures. Today the Agent's link is refused anyway (no sign-in in its process, brief 111's debt 3).
+
+**Notes**
+- `live.py:316-326,428`: the check "still the same program" runs before the connect, not after it. An Agent that kills the program and starts another on the port inside that window gets one visitor request. Smallest fix: after connecting, confirm the connection's local peer belongs to `link.pid`.
+- `live.py:310`: the Owner sees only the program's file name (`node`). A proxy to the engine's port named `node` looks the same. The design chose this; showing the script or first argument beside the name would help.
+- `_still_there` reads all sockets on every request (slow on Windows); four workers bound the harm.
+- `use_tool` returns the password to the Agent, so it is in that Session's record. By design.
+- Four 10 MB bodies at once can use about 500 MB in the engine's process.
+
+**Broke three rules, each caught:** `Set-Cookie` `Domain` check removed: `test_an_answers_headers_that_could_set_something_for_another_site_are_dropped`; `_still_there` made `True`: `test_another_program_on_the_port_after_the_start_gets_nothing`; non-loopback address accepted (`_reached_on`): `test_a_port_that_cannot_be_shown_is_refused[lan]`. Also caught: `//` path, `Forwarded` and `X-Forwarded-Host`, `Location` check, `Access-Control-*`, Stop flag, hours. Not caught: the four in finding 2. Files put back.
+
+**Held:** other port or host by any header, absolute path, `//`, `CONNECT`, `Upgrade` (not passed; `101` becomes 502); `Host` forced to `localhost:<port>`; redirects (`/\t/evil`, `\t//evil`, userinfo, `localhost:5173.evil`) refused; clock set back (monotonic, and the service ends it too); anything unreadable refuses (`psutil`, pid `None`, two listeners); the `/online/live` doors sit behind `_from_the_app`; no secret in a log or error; the dialog shows everything as text; no existing test weakened (only a mock and an import line gained), no dependency, no TODO. The `test_mission_tool.py` change cites the orchestrator's yes (not checked by me).
+
+**For Windows:** run `test_live.py` (it reads sockets through `psutil`); the real process name of the packaged app against `APP_NAMES` (`Joyfillia.exe`); `net_connections` as a normal user (listeners of `System` pid 4, `wslrelay`, Docker forwarders must refuse or be named); the engine's port, the dashboard's and the debug port refused on the real app; a page through the relay, its load time; suspend or hibernate against the 2-hour end.
 
 ## Verification
 
