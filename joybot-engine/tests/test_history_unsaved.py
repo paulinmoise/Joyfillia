@@ -136,7 +136,6 @@ def test_a_big_new_folder_still_being_added_does_not_keep_a_small_one_out(kept, 
         for number in range(100):
             (here / f"f{number}.txt").write_text(str(folder * 100 + number), encoding="utf-8")
     monkeypatch.setattr(history, "_FIRST", 200)
-    monkeypatch.setattr(history, "UNSAVED_SECONDS", 3)
     go_on = threading.Event()
     real = history._run
 
