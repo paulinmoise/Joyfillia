@@ -94,6 +94,19 @@ Slices, each test first: the address rules; the resolved name and redirects (the
 - **Departures, written in Approach:** a `.fetching` folder beside `.staging`; the words in `i18n/en/plugins.ts`; `api.ts` gains 2 calls.
 - **Surprising:** the commit hook needs `just` and `uv`, so I commit inside `scripts/run-in-hermes-env` with uv on PATH. `timer` is a first-set id, so it cannot be a test plugin's id.
 - **Branch:** `room/137-stage-6-a-plugin-from-a-link-builder-4j6i`.
+- **Send-back 1 (review 139), code `ab82f0a4c7`, merged with `origin/main`:**
+  - (1) `plugin_link` has its own runner, `_run`, and every git call goes through it. git's output is kept up to a byte cap and an entry cap. Its messages are counted and never kept, up to 1 MB and 10 000 lines. Past any cap, git and its children are ended and the look is refused in words. The listing is also held to 16 folders deep and 200 characters a path. Under a 4 GB memory limit the reviewer's repository (folders holding one another, 10^10 lines) and an endless stderr flood are each refused, with Python peaking under 64 MB.
+  - (2) `HOME`, `USERPROFILE`, `XDG_CONFIG_HOME` and `CURL_HOME` point at an empty folder in the fetch place. The global and system settings are an empty file, `NETRC` and every `GCM_*` variable are dropped, and `credential.helper=`, `credential.interactive=never` and `http.emptyAuth=false` are on the command line. A 401 server got no Authorization header; a plain git, as control, sent `Basic`.
+  - (3) One 15 s deadline covers the whole look-ahead: a timer shuts the TLS socket. Tested on a real TLS server that drips one header byte every 0.1 s; a second look then works.
+  - (4) The fetch place is watched while git runs and checked after; past the shelf's limit ×4 git is ended. Read-only files are made writable before removal.
+  - (5) A redirect to another owner on the same host is refused, naming where it moved. `Reached.address` carries the final address into the source and the sheet's maker.
+  - (6) A 6 000-character path is refused with a sentence, and a write error is a refusal, not a 500.
+  - (7) Added the three missing tests. Also from the notes: `fec0::/10` is not public, `bundleURI` is off, and device names, streams, trailing dots and short names are refused.
+  - My first round's test now patches `_run` in place of the old `_git`.
+  - I removed 16 rules one at a time (two at once where two guards hold the same rule); each made its test fail or hang past its limit.
+  - The look-ahead also no longer leans on `history`'s private names. It still uses the shelf's `_host` and `_DEVICES`, the shelf's own rules.
+- **Send-back 1, checks:** `test_plugin_link.py` → `172 passed, 1 skipped in 11.54s` (the skip is the Windows-only read-only test). `ruff check joybot-engine` (the repository's settings) → `All checks passed!`. vitest joybot → `145 passed`, `1789 passed`; typecheck exit 0; lint `0 errors, 411 warnings`; the engine diff printed nothing. Not run again: the whole add-on suite.
+- **Windows, added:** run `test_the_fetch_place_is_cleared_though_git_marks_its_files_read_only`. With the system settings now empty, Windows git is given `http.sslBackend=schannel`; this, and that the credential manager is never reached, wait for the real fetch.
 
 ## Verification
 
