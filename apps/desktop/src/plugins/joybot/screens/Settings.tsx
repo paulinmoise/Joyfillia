@@ -10,6 +10,7 @@ import { t } from '../i18n'
 import { emailApi } from '../settings/email'
 import { Help } from '../settings/Help'
 import { keysApi } from '../settings/keys'
+import { Light } from '../settings/Light'
 import { type Company, staffApi } from '../staff/api'
 import { cn } from '../ui/cn'
 import { AGENT_BG } from '../ui/components/agentColor'
@@ -66,6 +67,7 @@ export function Settings() {
         </div>
         <div className="flex w-[392px] max-w-full shrink-0 flex-col gap-3.5">
           <BudgetsCard agents={agents} refresh={refresh} spend={spend} unreachable={unreachable} />
+          <Light />
           <Help agents={agents} />
         </div>
       </div>

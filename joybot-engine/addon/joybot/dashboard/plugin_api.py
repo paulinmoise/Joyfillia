@@ -393,6 +393,35 @@ def health_report(logs: bool = Query(False, description="The Owner pressed to ad
     return _part("health").make_report(_root(), with_logs=logs).as_dict()
 
 
+# ── Stage 7, phase 6b: light mode on screen (brief 149) ──────────────────────
+# `attach.py` owns light mode (6a): whether it is on, the limit of Tasks, the count of Agents at work.
+# These doors only read it and pass the Owner's switch on. A body that is not exactly `{"on": yes, no
+# or null}` is refused before anything is written.
+
+_MOST_AT_WORK = 1000
+"""Names of Agents at work a screen may hand in: far more than a Company has."""
+
+
+@router.get("/light")
+def light_mode(
+    working: list[str] = Query([], max_length=_MOST_AT_WORK, description="The ids of the Agents the screen sees at work."),
+) -> dict:
+    """Light mode as the screens need it, with the count at work and how many wait when `working` is given."""
+    if any(not isinstance(name, str) or len(name) > 200 for name in working):
+        raise HTTPException(status_code=422, detail="An Agent's id is too long.")
+    return _part("attach").read_light_mode(_root(), working=working)
+
+
+@router.put("/light")
+def switch_light_mode(body: Any = Body(...)) -> dict:
+    """Switch light mode on or off, or give it back to the computer's memory (`null`)."""
+    if not isinstance(body, dict) or set(body) != {"on"} or not (body["on"] is None or isinstance(body["on"], bool)):
+        raise HTTPException(status_code=422, detail='Light mode is switched with {"on": true, false or null}.')
+    attach = _part("attach")
+    attach.write_light_mode(_root(), body["on"])
+    return attach.read_light_mode(_root())
+
+
 # ── Free's limits (stage 7, phase 3a) ─────────────────────────────────────────
 # `licence.py` owns every number and every sentence. A door that makes more asks it first and refuses
 # with 402 and the sentence as `detail`, which is how a screen tells "get Pro" from a mistake (422).
