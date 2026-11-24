@@ -32,7 +32,9 @@ import re
 import socket
 import ssl
 import subprocess
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -481,15 +483,38 @@ def fetch(address_text: Any, folder_text: Any, *, into: Path, network: Network |
 
 # ── to the shelf ─────────────────────────────────────────────────────────────
 
+_FETCH_NOW = threading.Lock()
+
+
+@contextmanager
+def _one_fetch() -> Iterator[None]:
+    """One fetch at a time on this computer: a second is refused, not queued."""
+    if not _FETCH_NOW.acquire(blocking=False):
+        raise Refused("Joyfillia is already fetching a plugin. Wait for it to finish, then try again.")
+    try:
+        yield
+    finally:
+        _FETCH_NOW.release()
+
+
 
 def look(shelf: _shelf.Shelf, address_text: Any, folder_text: Any = "", *, network: Network | None = None) -> dict:
     """Install from a link, up to the sheet: fetch the commit into the shelf's place for fetching and
     stage it. Returns what the install sheet shows, with `staged` and `commit`; the Owner's yes
     installs that copy (`Shelf.install_staged`), never fetched again."""
     address, folder = checked_address(address_text), checked_folder(folder_text)
+    with _one_fetch():
+        return _fetch_and_stage(shelf, address, folder, network, None)
+
+
+def _fetch_and_stage(shelf: _shelf.Shelf, address: Address, folder: str, network: Network | None, installed: str | None) -> dict:
+    """Fetch into a place of the shelf's and stage what was fetched; the place is cleared either way.
+    `installed` is the commit in use, for an update: the same commit fetched again stages nothing."""
     place = shelf.fetch_place()
     try:
         fetched = fetch(address.url, folder, into=place, network=network)
+        if installed is not None and fetched.commit == installed:
+            return {"up_to_date": True, "commit": fetched.commit}
         return shelf.stage_link(fetched.files, link=fetched.source, commit=fetched.commit)
     finally:
         shelf.drop_fetch_place(place)
@@ -503,11 +528,5 @@ def look_for_update(shelf: _shelf.Shelf, plugin_id: Any, *, network: Network | N
     if installed.came_from != "link":
         raise Refused(f"{installed.manifest.name} was not installed from a link, so there is nothing to look at for an update.")
     address, folder = read_source(installed.source)
-    place = shelf.fetch_place()
-    try:
-        fetched = fetch(address.url, folder, into=place, network=network)
-        if fetched.commit == installed.commit:
-            return {"up_to_date": True, "commit": fetched.commit}
-        return shelf.stage_link(fetched.files, link=fetched.source, commit=fetched.commit)
-    finally:
-        shelf.drop_fetch_place(place)
+    with _one_fetch():
+        return _fetch_and_stage(shelf, address, folder, network, installed.commit)

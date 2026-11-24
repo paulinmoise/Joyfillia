@@ -578,3 +578,77 @@ def test_only_a_plugin_from_a_link_looks_for_an_update(shelf, tmp_path):
     with pytest.raises(Refused):
         link.look_for_update(shelf, "egg-timer", network=network)
     assert network.asked == []
+
+
+def test_one_fetch_at_a_time(shelf, network):
+    with link._one_fetch():
+        with pytest.raises(Refused):
+            link.look(shelf, TIMER, "", network=network)
+    assert network.asked == []
+    assert link.look(shelf, TIMER, "", network=network)["commit"]
+
+
+# ── the add-on's doors ──────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def api():
+    import importlib.util
+
+    from conftest import ADDON_DIR
+
+    spec = importlib.util.spec_from_file_location("link_api_under_test", ADDON_DIR / "dashboard" / "plugin_api.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def client(root, monkeypatch, api, tmp_path, remote):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    monkeypatch.setattr(api, "_FIRST_SET", tmp_path / "no_first_set")
+    stand_in = StandIn({TIMER: remote})
+    monkeypatch.setattr(api._part("plugin_link"), "Internet", lambda: stand_in)
+    app = FastAPI()
+    app.include_router(api.router, prefix="/api/plugins/joybot")
+    with TestClient(app) as started:
+        started.base_url = str(started.base_url) + "/api/plugins/joybot"
+        started.stand_in = stand_in
+        yield started
+
+
+def test_the_link_door_shows_the_sheet_and_install_installs_that_commit(client, remote):
+    facts = client.post("/plugins/link/look", json={"address": TIMER, "folder": ""}).json()
+    assert facts["commit"] == git(remote, "rev-parse", "HEAD") and facts["came_from"] == "link"
+    installed = client.post("/plugins/install", json={"staged": facts["staged"], "seen": facts["fingerprint"]}).json()["plugin"]
+    assert (installed["commit"], installed["link"], installed["maker"]) == (facts["commit"], TIMER, "git.example.org/ana/timer")
+    assert client.stand_in.asked == [TIMER]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [{"address": REFUSED["ssh"]}, {"address": REFUSED["private"]}, {"address": 7}, {}, {"address": TIMER, "folder": "../up"}, {"address": TIMER, "folder": 3}],
+    ids=["ssh", "private", "number", "none", "folder-up", "folder-number"],
+)
+def test_the_link_door_refuses_an_address_off_the_rules_before_any_fetch(client, payload):
+    answer = client.post("/plugins/link/look", json=payload)
+    assert answer.status_code == 422 and isinstance(answer.json()["detail"], str)
+    assert client.stand_in.asked == []
+
+
+def test_the_update_door_says_up_to_date_then_shows_a_new_commit(client, remote):
+    facts = client.post("/plugins/link/look", json={"address": TIMER}).json()
+    client.post("/plugins/install", json={"staged": facts["staged"]})
+    assert client.post("/plugins/egg-timer/update/look").json() == {"up_to_date": True, "commit": facts["commit"]}
+    newer = commit(remote, {"plugin.json": plugin_json("2.0.0", hosts=("api.example.com",))})
+    looked = client.post("/plugins/egg-timer/update/look").json()
+    assert looked["commit"] == newer and looked["new"]["network"] == ["api.example.com"] and looked["update_of"] == "1.0.0"
+
+
+def test_the_update_door_does_not_know_a_plugin_that_is_not_installed(client):
+    assert client.post("/plugins/nothing-here/update/look").status_code == 404
+    assert client.stand_in.asked == []
