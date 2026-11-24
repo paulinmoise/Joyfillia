@@ -157,7 +157,12 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 142 | [Review of 136](briefs/142-review-of-136.md) | Opus 5.5, high | cloud | thr_dx3yiqxvfy | verified | its verdict read against the diff | 24 November 2026: verdicts read against the diff | |
 | 143 | [No WebRTC in the plugin box](briefs/143-no-webrtc-in-the-plugin-box.md) | Opus 5.5, high | local | thr_jkrpsjrc6g | reported: no wall found, no code kept | the network log read; the box's tests on Windows | 24 November 2026: Report read (two rounds, a table of cases); ruling in the ledger; the leak stays in known issues | |
 | 144 | [Review of 129](briefs/144-review-of-129.md) | Fable 5.2, high | cloud | thr_tsavz38kyh | running | its verdict read against the diff | | |
-
+| 145 | [Measuring first (stage 5, phase 1)](briefs/145-stage-5-measuring-first.md) | Opus 5.5, high | local, own worktree | (starting) | running | its file read against its commands | | |
+| 146 | [The rules for apps (stage 5, phase 4)](briefs/146-stage-5-the-rules-for-apps.md) | Opus 5.5, high | cloud, on 129's branch | (starting) | running | the checks in the brief, on Windows; a review by another model | | |
+| 147 | [The rules for Loops (stage 5, phase 6)](briefs/147-stage-5-the-rules-for-loops.md) | Opus 5.5, high | cloud, on 129's branch | (starting) | running | the checks in the brief, on Windows; a review by another model | | |
+| 148 | [The preview board (stage 6, phase 10)](briefs/148-stage-6-the-preview-board.md) | Opus 5.5, medium | cloud | (starting) | running | its tests on Windows; the real app beside the drawing | | |
+| 149 | [Light mode on screen (stage 7, phase 6b)](briefs/149-stage-7-light-mode-on-screen.md) | Opus 5.5, medium | cloud | (starting) | running | its tests on Windows; the real app | | |
+| 150 | [Sync, on the app's side (stage 7, phase 14b)](briefs/150-stage-7-sync.md) | Opus 5.5, high | cloud | (starting) | running | the checks in the brief, on Windows; a review by another model | | |
 ## Scheduled jobs
 
 Every scheduled or triggered job that exists, with its prompt, schedule, model, and the day the Owner approved it. None exists.
