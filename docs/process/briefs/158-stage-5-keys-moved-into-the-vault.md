@@ -133,7 +133,7 @@ Owner module, files and check as the plan says. Where the plan is silent, or the
 
 ### Report, round 4 (send back 2, review 165 round 2)
 
-1. **Commits:** COMMITS. Merged `origin/main` (only `VERSION` conflicted) and set VERSION to **106**. Every commit ran the hook. No screen file changed. Brief 159's three doors keep their names and shapes. Move's steps can now carry one more sentence (`IN_SETTINGS`).
+1. **Commits:** `11821963881` (merge of `origin/main`), `468144ef834` (the fix and its tests), `15cbc51192f` and this one (report). Merged `origin/main` (only `VERSION` conflicted) and set VERSION to **106**. Every commit ran the hook. No screen file changed. Brief 159's three doors keep their names and shapes. Move's steps can now carry one more sentence (`IN_SETTINGS`).
 2. **Block: the sweep deleted a key that never moved. Closed with one rule in `Keys.leftovers`:** a line is taken out only where that Agent's switch is on **and** the line holds exactly the Vault's own value. A line with another key is never deleted: that Agent's turns are held (`TURN_TWO_KEYS`) and the Owner is told once, until it is settled. With the switch off, the sweep touches nothing; a typed key goes to the old file (`save`/`forget` → "file"); `where` says not moved; and the AI accounts check reads the old file, as the engine does. The reviewer's four cases, each a test that failed before the fix:
    - the Owner's own entry under "OpenRouter key" with no Move;
    - the same value under that name with the switch off;
