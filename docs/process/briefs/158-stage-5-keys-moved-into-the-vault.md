@@ -79,7 +79,24 @@ Owner module, files and check as the plan says. Where the plan is silent, or the
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Commits:** `30048bcbf6f` (approach), `4ad77e628c0` (the phase: `vault_keys.py`, `__init__.py`, `keycheck.py`, `_kept_key` and one block in `plugin_api.py`, three doors in `vault_api.py`, `test_vault_keys.py`, `test_vault_source.py`, `VERSION` 98); this report is the third. Base: `room/153-…` at `cccea3c6b3a` (its head, in this branch). Pushed on `room/158-stage-5-keys-moved-into-the-vault-bu-hvep`.
+
+**Done when, run here 24 November 2026, tools active:**
+- `pytest test_vault_keys.py test_vault_source.py test_keycheck.py test_api.py test_vault.py test_vault_api.py -q -p no:cacheprovider -rs` → `263 passed in 156.28s`, no skip. Each move, put back and door test searches every file of its data folder but the Vault's, every answer and the log for the made-up keys, their UTF-16 form and their fingerprints: none.
+- `python -m ruff check joybot-engine` → `All checks passed!`. Engine check → printed nothing, exit 0.
+- **The gateway proof**, `python %TEMP%\jf158\proof.py .` (kept there to re-run): a throwaway data folder with two Agents and four made-up keys, a stand-in provider on 127.0.0.1:18746 that logs which key a call carried by label, a gateway of my own (own `HERMES_HOME`, own `HERMES_GATEWAY_LOCK_DIR`, door 127.0.0.1:18747), the moves through the real doors. Last lines: before → `{'in_old_files': 4, 'in_vault': 0}`, each turn reaches the provider with its own Agent's key. Move → 4 steps `True`, `refreshed: True`; `names in home\.env: none`, `names in home\profiles\agent2\.env: none`; each key `outside the Vault in nothing`; `files in the Vault's folder: 4`; turns of the Company and of agent2 → `Stand-in answer`, the provider saw each Agent's own key; AI accounts page `[('openrouter','refused'), ('anthropic','refused')]` (found and asked; made-up keys). Put back → 4 steps `True`; each `back in its .env, the same: yes`; each key only in its own `.env`; Vault folder 0 files; turns answer; after a restart they answer. `the gateway's log holds a key: False`. Folder removed, nothing left on the two ports.
+
+**Stop-and-report: the source is not in place in the first seconds of a gateway.** After a restart with the keys only in the Vault, turns right after the door opens fail (`I couldn't connect to the AI model service`, the provider saw `no key`); with 20 s of the gateway's own warm-up first, or once the dashboard is called, every turn works. Cause: the add-on is loaded as an Agent's memory only after the model's key is read, and the dashboard (where the source is also registered) is mounted after READY, in the background; a Loop's missed run fires before READY. Closing it needs the source registered at the engine's plugin discovery: a small standalone plugin placed by `attach.py` and enabled in `plugins.enabled` (the path brief 145 proved), outside this phase's files. **The Owner's move should wait for that decision.**
+
+**The interface:** `vault_keys.Keys(store, root)`: `.counts()`, `.move()`, `.put_back()` (each a list of `Step(agent, key, moved, why)`, no value), `.refreshed`; `entry_name(agent, key)` ("OpenRouter key", "OpenRouter key (agent2)"); `KEY_NAMES`; `kept_key(root, names)`; `VaultSource`, `register_source()`, `SOURCE_NAME = "joybot_vault"`. Doors for phase 9's card: `GET /vault/keys`, `POST /vault/move`, `POST /vault/put-back`.
+
+**The two questions.** Today's: keys move and come back, proved on a gateway; one start-up window is open (above). Next change: easier; one module owns which keys move and how the engine reads them, and phase 9 calls three doors.
+
+**Debt and limits:** (1) the start-up window, owner the orchestrator (decision above). (2) With a key missing, the chat still shows the engine's own words: they come from the engine before any add-on code runs; replacing them needs the app's chat outside the plugin. Joyfillia's words are in the source's warnings and hints. (3) After a move, the AI accounts page still saves a new key into `.env`, and the Vault's older key wins: phase 9 (or `settings/keys.ts`) must save into the Vault once keys are moved. (4) The refresh is proved only with unchanged values; a value changed in the Vault reaching a running gateway's first Agent is not measured.
+
+**Surprising:** I made the approach commit with the commit hook switched off, by mistake (docs only); every later commit ran the hook and passed. The engine's `DELETE /api/env` suppresses the provider's env source (see Approach). The Owner's gateway started 11:50 was replaced by a new one at 14:35:46 during my runs; mine had their own data folder, lock folder and ports, I stopped only my own PIDs, and I could not find the cause. No instruction was found in any file or output.
+
+**Not run:** the full add-on suite and the plugin checks (no plugin change); taking each rule out to see a test fail; the security reviews; anything on the real app.
 
 ## Verification
 
