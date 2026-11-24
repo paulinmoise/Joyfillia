@@ -1,6 +1,8 @@
 // An Agent's AgentMail key. JoyBot never keeps it: the key goes from the Settings field straight
 // to Hermes's own "save a key" call, which writes it to that Agent's key file. Hermes's list of
 // keys says only whether one is set, so nothing here can read a key back.
+// Stage 5, phase 7: once that Agent's keys are moved into the Vault, a typed key goes into the Vault
+// through JoyBot's own door instead (`bindKeysVault`), and the old file is not written.
 
 /** Hermes's own bridge to the engine's web API (`window.hermesDesktop.api`). */
 export type EngineApi = <T>(request: {
@@ -29,6 +31,64 @@ function engine(): EngineApi {
   }
 
   return api
+}
+
+/** Where JoyBot's own web API kept a key the Owner typed: in the Vault, or, when that Agent's keys were never
+ *  moved into it, nowhere yet, and the key goes to the engine's key file as before. */
+export type KeptIn = 'vault' | 'file'
+
+/** JoyBot's own doors for an Agent's keys once they are moved into the Vault (stage 5, phase 7). The rule of
+ *  which place keeps a key is the add-on's (`vault_keys.py`); this page only asks it first. */
+export interface VaultKeys {
+  save(agentId: string, keyName: string, value: string): Promise<KeptIn>
+  remove(agentId: string, keyName: string): Promise<KeptIn>
+  /** The names of that Agent's keys the Vault holds. Never a value. */
+  held(agentId: string): Promise<string[]>
+}
+
+let vault: VaultKeys | null = null
+
+/** Called once, from the plugin's `register`. Unbound, every key goes to the engine's key file. */
+export function bindKeysVault(next: VaultKeys | null): void {
+  vault = next
+}
+
+/** Asks the Vault first. A Vault that could not be asked is a failure, never a reason to write the old file: a
+ *  key written there after a move would be a second copy the Vault's own key beats. */
+async function viaVault(ask: (keys: VaultKeys) => Promise<KeptIn>, what: string): Promise<KeptIn> {
+  if (!vault) {
+    return 'file'
+  }
+
+  let kept: KeptIn | undefined
+
+  try {
+    kept = await ask(vault)
+  } catch {
+    kept = undefined
+  }
+
+  if (kept !== 'vault' && kept !== 'file') {
+    throw new Error(`the Vault did not ${what}`)
+  }
+
+  return kept
+}
+
+async function saveKey(agentId: string, keyName: string, value: string, what: string): Promise<void> {
+  if ((await viaVault(keys => keys.save(agentId, keyName, value), what)) === 'vault') {
+    return
+  }
+
+  await change({ path: KEYS_PATH, method: 'PUT', body: { key: keyName, value }, profile: agentId, priority: 'foreground' }, what)
+}
+
+async function removeKey(agentId: string, keyName: string, what: string): Promise<void> {
+  if ((await viaVault(keys => keys.remove(agentId, keyName), what)) === 'vault') {
+    return
+  }
+
+  await change({ path: KEYS_PATH, method: 'DELETE', body: { key: keyName }, profile: agentId, priority: 'foreground' }, what)
 }
 
 /** Runs one change. A failure is rethrown without the engine's own message, which could quote the key. */
@@ -93,10 +153,7 @@ export const keysApi = {
 
     const { keyName, model, provider } = STARTER_MODEL
 
-    await change(
-      { path: KEYS_PATH, method: 'PUT', body: { key: keyName, value }, profile: FIRST_AGENT, priority: 'foreground' },
-      'save the model key'
-    )
+    await saveKey(FIRST_AGENT, keyName, value, 'save the model key')
     await change(
       { path: '/api/model/set', method: 'POST', body: { scope: 'main', provider, model }, profile: FIRST_AGENT, priority: 'foreground' },
       'take the starter model'
@@ -111,11 +168,11 @@ export const keysApi = {
       throw new Error('the model key is empty')
     }
 
-    await change({ path: KEYS_PATH, method: 'PUT', body: { key: keyName, value }, profile: FIRST_AGENT, priority: 'foreground' }, 'save the model key')
+    await saveKey(FIRST_AGENT, keyName, value, 'save the model key')
   },
 
   async removeModelKey(keyName: string): Promise<void> {
-    await change({ path: KEYS_PATH, method: 'DELETE', body: { key: keyName }, profile: FIRST_AGENT, priority: 'foreground' }, 'remove the model key')
+    await removeKey(FIRST_AGENT, keyName, 'remove the model key')
   },
 
   /** The providers the Company can use, each with the models it offers, as the engine lists them for that Agent. */
@@ -140,7 +197,19 @@ export const keysApi = {
   async agentMail(agentId: string): Promise<boolean> {
     const listed = await engine()<null | Record<string, { is_set?: boolean }>>({ path: KEYS_PATH, profile: agentId })
 
-    return listed?.[AGENTMAIL_KEY]?.is_set === true
+    if (listed?.[AGENTMAIL_KEY]?.is_set === true) {
+      return true
+    }
+
+    if (!vault) {
+      return false
+    }
+
+    try {
+      return (await vault.held(agentId)).includes(AGENTMAIL_KEY)
+    } catch {
+      return false
+    }
   },
 
   /** Hands the key to the engine for that Agent only. */
@@ -151,16 +220,10 @@ export const keysApi = {
       throw new Error('the email key is empty')
     }
 
-    await change(
-      { path: KEYS_PATH, method: 'PUT', body: { key: AGENTMAIL_KEY, value }, profile: agentId, priority: 'foreground' },
-      'save the email key'
-    )
+    await saveKey(agentId, AGENTMAIL_KEY, value, 'save the email key')
   },
 
   async removeAgentMail(agentId: string): Promise<void> {
-    await change(
-      { path: KEYS_PATH, method: 'DELETE', body: { key: AGENTMAIL_KEY }, profile: agentId, priority: 'foreground' },
-      'remove the email key'
-    )
+    await removeKey(agentId, AGENTMAIL_KEY, 'remove the email key')
   }
 }

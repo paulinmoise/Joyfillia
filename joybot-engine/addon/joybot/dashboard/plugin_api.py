@@ -1081,8 +1081,12 @@ def check_a_key(payload: dict = Body(...)) -> dict:
 
 
 def _kept_key(names: tuple[str, ...]) -> str | None:
-    """The Company's key under the first of those names that is set, as the engine itself reads it.
+    """The Company's key under the first of those names that is set, as the engine itself reads it: from the
+    Vault through the same source the engine reads (stage 5, phase 7), then from the old file.
     It leaves this file only towards its own provider."""
+    in_vault = _part("vault_keys").kept_key(_root(), names)
+    if in_vault:
+        return in_vault
     from hermes_cli.config import get_env_value_prefer_dotenv
     from hermes_constants import reset_hermes_home_override, set_hermes_home_override
 
@@ -2161,6 +2165,16 @@ router.include_router(_part("dashboard.inbox_api").make_router(
 # ── Stage 5, phase 2, the Vault (dashboard/vault_api.py) ─────────────────────
 
 router.include_router(_part("dashboard.vault_api").make_router(store=_store, refusals=_refusals, from_the_app=_from_the_app))
+
+
+# ── Stage 5, phase 7, keys moved into the Vault (vault_keys.py; doors in dashboard/vault_api.py) ──
+# The engine reads the dashboard in the gateway's own process at its start, before any Agent is built (and so
+# before the add-on loads as an Agent's memory): the Vault's source is put in place here too, once.
+
+try:
+    _part("vault_keys").register_source()
+except Exception:
+    pass  # keys still in the old files keep working; moved ones are named on the Vault page
 
 
 # ── Stage 4, phase 9: saved prompts ──────────────────────────────────────────
