@@ -526,7 +526,7 @@ def test_the_settings_rule_that_fails_is_noted_and_holds_the_call(anywhere, root
         raise RuntimeError("broken")
 
     monkeypatch.setattr(guard.folder_rules, "settings_change", broken)
-    anywhere["base"] = str(root)
+    anywhere["base"] = str(root.parent)  # outside the data folder, which is Joyfillia's own (send back 1 of review 194)
 
     answer = run("echo x > notes.txt")
 

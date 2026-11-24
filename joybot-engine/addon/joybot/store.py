@@ -21,6 +21,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from . import witness
+
 STORE_FILE = "brain.db"
 PROBLEMS_FILE = "problems.jsonl"
 MAX_TEXT = 2000
@@ -921,6 +923,16 @@ class StoreMissing(FileNotFoundError):
     """The store's file is not there, and the caller asked that it not be made (`BrainStore(create=False)`)."""
 
 
+class StoreNotTheOne(StoreMissing):
+    """The witness says a store was made here, and this one is not it, or is gone or behind (`witness.py`). Nothing
+    is made: only the Owner's press starts a new store where one was witnessed."""
+
+
+STORE_ID_KEY, STORE_MADE_KEY, STORE_COUNT_KEY = "joyfillia.store.id", "joyfillia.store.made", "joyfillia.store.count"
+"""The store's own id, when it was made, and the count of spends and settings written: the same three the witness
+keeps (send back 1 of review 194)."""
+
+
 def _is_busy(error: sqlite3.OperationalError) -> bool:
     message = str(error).lower()
     return "locked" in message or "busy" in message
@@ -1024,17 +1036,84 @@ class BrainStore:
         create: bool = True,
         write_attempts: int = _WRITE_ATTEMPTS,
     ) -> None:
-        """`create=False`: a store that is not there raises `StoreMissing` and nothing is made (the guard's
-        hooks: a store that went missing is not one with no Budget, brief 183)."""
+        """`create=False`: a store that is not there, or is empty, raises `StoreMissing` and nothing is made (the
+        guard's hooks: a store that went missing is not one with no Budget, brief 183). Whatever `create` says, a
+        store the witness does not know as the one made here raises `StoreNotTheOne`, and nothing is made
+        (`witness.py`)."""
         self._folder = Path(folder)
         self._now = now
         self._lock = threading.RLock()
         self._write_attempts = max(1, write_attempts)
+        witnessed = witness.read(self._folder)  # a witness that cannot be read raises: it is not "none"
+        path = self._folder / STORE_FILE
+        empty = not path.is_file() or path.stat().st_size == 0
+        if empty and witnessed is not None:
+            raise StoreNotTheOne(witness.STORE_GONE)
         if create:
             self._folder.mkdir(parents=True, exist_ok=True)
-        elif not (self._folder / STORE_FILE).is_file():
-            raise StoreMissing(str(self._folder / STORE_FILE))
+        elif empty:
+            raise StoreMissing(str(path))
         self._db = self._open(attempts, wait_s, busy_ms, create)
+        try:
+            self._match_witness(witnessed)
+        except BaseException:
+            self._db.close()
+            raise
+
+    # ── the witness (send back 1 of review 194) ──────────────────────────────
+
+    def _seen(self, db: sqlite3.Connection) -> witness.Seen | None:
+        rows = dict(db.execute("SELECT key, value FROM settings WHERE key IN (?, ?, ?)",
+                               (STORE_ID_KEY, STORE_MADE_KEY, STORE_COUNT_KEY)).fetchall())
+        if STORE_ID_KEY not in rows:
+            return None
+        return witness.Seen(store=rows[STORE_ID_KEY], made=rows.get(STORE_MADE_KEY, ""),
+                            count=int(rows.get(STORE_COUNT_KEY) or 0))
+
+    def _match_witness(self, witnessed: witness.Seen | None) -> None:
+        with self._lock:
+            if self._db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'").fetchone() is None:
+                if witnessed is not None:
+                    raise StoreNotTheOne(witness.STORE_OTHER)
+                return  # a store from before the books (an upgrade's first step): witnessed once it has them
+            seen = self._seen(self._db)
+        if seen is None and witnessed is not None:
+            raise StoreNotTheOne(witness.STORE_OTHER)
+        if seen is None:
+            # A first start, or a store made before the witness: it gets its id now, and the witness its first word.
+            import uuid
+
+            def adopt(db: sqlite3.Connection) -> witness.Seen | None:
+                for key, value in ((STORE_ID_KEY, uuid.uuid4().hex), (STORE_MADE_KEY, self._now()), (STORE_COUNT_KEY, "0")):
+                    db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (key, value))
+                return self._seen(db)
+
+            seen = self.write(adopt)
+            witness.write(self._folder, seen)
+            return
+        reason = witness.verdict(witnessed, seen)
+        if reason is not None:
+            raise StoreNotTheOne(reason)
+        if witnessed is None or seen.count > witnessed.count:
+            witness.write(self._folder, seen)  # the witness was started afresh, or a write stopped before it
+
+    def counted(self, work: Callable[[sqlite3.Connection], object]):
+        """`write`, and the store's count up by one in the same step; then the witness is told. A witness that
+        cannot be written leaves the store ahead of it, which the store may be."""
+
+        def both(db: sqlite3.Connection):
+            result = work(db)
+            db.execute("UPDATE settings SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = ?",
+                       (STORE_COUNT_KEY,))
+            return result, self._seen(db)
+
+        result, seen = self.write(both)
+        if seen is not None:
+            try:
+                witness.write(self._folder, seen)
+            except OSError:
+                pass
+        return result
 
     # ── opening ──────────────────────────────────────────────────────────────
 

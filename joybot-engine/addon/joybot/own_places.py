@@ -1,24 +1,37 @@
 """Joyfillia's own places: refused to every tool and command of every Agent, in every conversation (brief 183).
 
-The one list, by shape, relative to the data folder D (the Company's folder, which is also the first Agent's home);
-every Agent's home H is D or `D/profiles/<any>`:
+The list is turned round (send back 1 of review 194): everything in the data folder D (the Company's folder, which
+is also the first Agent's home) is Joyfillia's own, unless it is named here as an Agent's to write. Every Agent's
+home H is D or `D/profiles/<any>`.
 
-- `D/joybot/`, whole: the store and its side files, the guard's record, the Vault, kept versions, the plugin shelf.
-- `D/joybot-low-off`: the file that switches Low off.
-- in every H: `.env`, `auth.json`, `auth.lock` (keys and sign-ins), `config.yaml` (settings: the add-on, approvals,
-  light mode, the hooks' time limit), `plugins/` (code the engine loads at its own level).
-- `D/tools/` and Joyfillia's Low shell (`low.shell_folder()`): programs the engine and the Low launcher run.
-- above them: D, `D/profiles`, every H. Deleting, moving or re-permissioning one of these takes the places with it.
+An Agent's to write, and only these:
+
+- `H/cache/`: the engine points every one of its programs' temp folder there (`hermes_constants.get_scratch_dir`)
+  and keeps its caches there. Nothing in it is a setting, a key, a record or code the engine loads.
+- `D/kanban/workspaces/<Task>/` and `D/kanban/boards/<board>/workspaces/<Task>/`: a Task's scratch folder, where a
+  Task with no Workspace does its work (`hermes_cli.kanban_db.workspaces_root`).
+
+Joyfillia's own, by kind:
+
+- `SECRET`: the store's witnesses (`witness.folder()`, outside D); `D/joybot/` whole (the store and its side files, the guard's record, the Vault, kept versions, the plugin
+  shelf); `D/joybot-low-off`, the file that switches Low off; in every H the keys and sign-ins: `.env` (and
+  `.env.<any>`), `auth.json`, `auth.lock`, `mcp-tokens/`, and any name that says `token`, `oauth` or `credential`.
+- `RUN`: `D/tools/` and Joyfillia's Low shell (`low.shell_folder()`): programs the engine and the Low launcher run.
+- `ABOVE`: D, `D/profiles`, every H, and every folder that holds D, up to the drive. Deleting, moving or
+  re-permissioning one of these takes the places with it.
+- `OWN`: everything else in D: `config.yaml` (settings: the add-on, approvals, light mode, the hooks' time limit),
+  `plugins/`, `hooks/`, `scripts/`, `cron/` (the Loops' jobs), `skills/`, `memories/`, `sessions/`, `kanban.db`,
+  `state.db`, `shell-hooks-allowlist.json`, the board's other files, and whatever the engine adds next.
 
 What each kind allows:
 
-- `SECRET` (`joybot/`, the off file, the key files): no tool or program names it, reading included.
-- `OWN` (`plugins/`, `config.yaml`): only read, by `read_file`, `search_files`, or a program that only reads
+- `SECRET`: no tool or program names it, reading included.
+- `OWN`: only read, by `read_file`, `search_files`, or a program that only reads
   (`folder._SETTINGS_READERS`) and is not pointed at it by an arrow. Any other program is refused: what it does
   cannot be read.
 - `RUN` (`tools/`, the shell): run from, never changed: file writers, arrows and changing programs are refused.
 - `ABOVE`: changing programs (delete, move, rename, permissions, copy onto, unpack) are refused, and a search that
-  walks into another Agent's home.
+  walks into another Agent's home or into D from a folder that holds it.
 
 The engine's own command line is refused unless the command is one that is known only to read, or the board's.
 The text is read as `vault.py` reads it (every field of every tool; a command word by word, past the shells it is
@@ -26,17 +39,24 @@ handed to, by `folder._commands`); a place is judged where it leads (`folder._re
 its place when it is on `main`), with short names written long, a trailing dot or stream dropped, a variable filled
 from the environment and a pattern by what it matches.
 
+A pattern is matched here entry by entry against a clock (`WALK_S`): what cannot be looked at in time is not
+checked, and the call is refused in the words for that (`NOT_CHECKED`, which tells the Agent to tell the Owner).
+
 What it is not: a wall against a program the Agent writes and runs, or a path built inside one, or a link swapped
-between this check and the run. The Low launcher and the labels stand there where they are on.
+between this check and the run. The Low launcher and the labels stand there where they are on. When the file that
+switches Low off is there, a key Agent's command that names D, a folder that holds it, or a place that cannot be
+told waits for the Owner (`low_off_held`).
 """
 
 from __future__ import annotations
 
+import contextvars
 import fnmatch
-import glob
 import os
 import re
+import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -44,18 +64,27 @@ from . import folder as folder_rules
 from . import low as low_rules
 from . import system
 from . import vault as vault_rules
+from . import witness as witness_rules
 from .attach import ADDON_NAME
 
 SECRET, OWN, RUN, ABOVE = "secret", "own", "run", "above"
 _RANK = {SECRET: 4, OWN: 3, RUN: 2, ABOVE: 1}
 
-KEY_FILES = (".env", "auth.json", "auth.lock")
+KEY_FILES = (".env", "auth.json", "auth.lock", "mcp-tokens")
+SIGN_IN_WORDS = ("token", "oauth", "credential")
+"""A name in a home that says one of these holds a sign-in (the engine keeps them as `*_oauth.json`, `*token*.json`)."""
 SETTINGS = "config.yaml"
 PLUGINS = "plugins"
 PROFILES = "profiles"
 TOOLS = low_rules.TOOLS_STORE
-NAMES = (ADDON_NAME, low_rules.OFF_FILE, TOOLS, PROFILES, PLUGINS, SETTINGS, *KEY_FILES, "brain.db")
-"""Every name the list is made of, for a pattern (`conf*`) that could take one."""
+AGENTS_CACHE = "cache"
+KANBAN, BOARDS, SCRATCH = "kanban", "boards", "workspaces"
+NAMES = (ADDON_NAME, low_rules.OFF_FILE, TOOLS, PROFILES, PLUGINS, SETTINGS, *KEY_FILES, "brain.db", "kanban.db",
+         "state.db", "hooks", "scripts", "cron", "skills", "memories", "sessions")
+"""Names the list is made of, for a pattern (`conf*`) that could take one."""
+WALK_S = 1.0
+"""Seconds one call's patterns may take to be matched against the folders (review 194: a deep pattern held a hook
+past 240 seconds). Past it the call is not checked, and refused."""
 _TELLING = (ADDON_NAME, low_rules.OFF_FILE, "brain.db", "auth.json", "auth.lock")
 """Names no ordinary project uses: a word that says one where it leads cannot be told is refused."""
 
@@ -125,12 +154,23 @@ def _parts_below(path: str, top: str) -> list[str] | None:
     return [_clean(part) for part in inner[len(outer) + 1:].split(os.sep) if part]
 
 
+def _sign_in(name: str) -> bool:
+    return name in KEY_FILES or name.startswith(".env.") or any(word in name for word in SIGN_IN_WORDS)
+
+
+def _agents(parts: list[str]) -> bool:
+    """Whether `parts`, below a home, are in a place named as an Agent's to write (the module's docstring)."""
+    if parts[0] == AGENTS_CACHE:
+        return True
+    if parts[0] != KANBAN or len(parts) < 3:
+        return False
+    return parts[1] == SCRATCH or (len(parts) >= 5 and parts[1] == BOARDS and parts[3] == SCRATCH)
+
+
 def _in_home(parts: list[str]) -> str | None:
-    if parts[0] == PLUGINS or parts[0] == SETTINGS:
-        return OWN
-    if parts[0] in KEY_FILES:
+    if _sign_in(parts[0]):
         return SECRET
-    return None
+    return None if _agents(parts) else OWN
 
 
 def _classify(parts: list[str]) -> str | None:
@@ -143,6 +183,13 @@ def _classify(parts: list[str]) -> str | None:
     if parts[0] == PROFILES:
         return ABOVE if len(parts) <= 2 else _in_home(parts[2:])
     return _in_home(parts)
+
+
+def _bare(path: str) -> str:
+    """A folder as `_spelled` writes it, with no slash at its end (a drive keeps its own)."""
+    spelled = folder_rules._spelled(path)
+    trimmed = spelled.rstrip("\\/")
+    return spelled if not trimmed or trimmed.endswith(":") else trimmed
 
 
 def _forms(path: str) -> set[str]:
@@ -172,7 +219,13 @@ class Places:
         except Exception:
             shell = []
         self.runs = {form for one in shell for form in _forms(one)}
+        try:
+            kept = [str(witness_rules.folder())]
+        except Exception:
+            kept = []
+        self.witnessed = {form for one in kept for form in _forms(one)}
         self.home = {folder_rules._spelled(form) for form in _forms(str(home))} if home else set()
+        self.holders = {_bare(str(parent)) for top in self.tops for parent in Path(top).parents}
 
     def kind(self, path: str) -> str | None:
         """The strongest kind of place `path` is, as any of its spellings; None when it is none of them."""
@@ -187,7 +240,15 @@ class Places:
                     found = kind
             if any(_parts_below(form, run) is not None for run in self.runs) and (found is None or _RANK[RUN] > _RANK[found]):
                 found = RUN
+            if any(_parts_below(form, kept) is not None for kept in self.witnessed):
+                found = SECRET  # the store's witness (`witness.py`)
+            if found is None and _bare(form) in self.holders:
+                found = ABOVE  # a folder that holds D
         return found
+
+    def inside(self, path: str) -> bool:
+        """Whether `path` is D or in it, as any of its spellings."""
+        return any(_parts_below(form, top) is not None for form in _forms(path) for top in self.tops)
 
     def own_home(self, path: str) -> bool:
         return any(folder_rules._spelled(form) in self.home for form in _forms(path))
@@ -241,20 +302,61 @@ def _whole(word: str, cwd: str | None) -> str | None:
     return os.path.normpath(filled)
 
 
+class _TooLate(Exception):
+    """The patterns of one call could not be matched within `WALK_S`."""
+
+
+_UNTIL: contextvars.ContextVar[float | None] = contextvars.ContextVar("joyfillia_own_places_until", default=None)
+
+
+def _now() -> float:
+    return time.monotonic()
+
+
+def _in_time() -> None:
+    until = _UNTIL.get()
+    if until is not None and _now() > until:
+        raise _TooLate
+
+
+def _matches(path: str) -> tuple[list[str], bool]:
+    """What a pattern matches now, entry by entry against the clock, in any case, hidden names too; and whether the
+    look stopped short (too many, or a folder that could not be read)."""
+    parts = Path(path).parts
+    if not parts:
+        return [], False
+    current, capped = [parts[0]], False
+    for part in parts[1:]:
+        if not _PATTERN.search(part):
+            current = [os.path.join(place, part) for place in current]
+            continue
+        wanted, after = part.casefold(), []
+        for place in current:
+            try:
+                with os.scandir(place) as entries:
+                    for entry in entries:
+                        _in_time()
+                        if fnmatch.fnmatchcase(entry.name.casefold(), wanted):
+                            after.append(os.path.join(place, entry.name))
+                            if len(after) >= _MOST_GLOB:
+                                return after, True
+            except OSError:
+                capped = capped or os.path.isdir(place)
+        current = after
+    return [place for place in current if os.path.lexists(place)], capped
+
+
 def _candidates(path: str) -> list[str]:
     """A pattern as the places it may take: what it matches now, and the list's own names its last part could be."""
     if not _PATTERN.search(path):
         return [path]
-    found: list[str] = []
-    capped = False
+    _in_time()
     try:
-        for count, match in enumerate(glob.iglob(path)):
-            if count >= _MOST_GLOB:
-                capped = True
-                break
-            found.append(match)
+        found, capped = _matches(path)
+    except _TooLate:
+        raise
     except Exception:
-        capped = True
+        found, capped = [], True
     head, last = os.path.split(path)
     if not _PATTERN.search(head):
         found += [os.path.join(head, name) for name in NAMES if fnmatch.fnmatchcase(name, last.casefold())]
@@ -281,13 +383,22 @@ def _worth_reading(word: str, near: bool) -> bool:
 # ── the engine's own command line ────────────────────────────────────────────
 
 
+_VERSIONED_PYTHON = re.compile(r"^pythonw?\d+(\.\d+)*$")
+_ALIASERS = frozenset({"alias", "set-alias", "new-alias", "sal", "nal", "doskey", "function"})
+_ENGINE_HOME = re.compile(r"\b(HERMES_HOME|HERMES_PROFILE|HERMES_KANBAN_[A-Z_]+)\s*=", re.IGNORECASE)
+"""A command that sets where the engine keeps its home or its board for the engine it then runs (review 194)."""
+
+
 def _engine_args(words: list[str]) -> list[str] | None:
     """What follows the engine's name when a command runs its command line, however it is started (`hermes`,
-    `hermes.exe`, a full path, `python -m hermes_cli`, `uv run hermes`, `…/hermes_cli/main.py`). None: it does not."""
+    `hermes.exe`, a full path, `python -m hermes_cli`, `python3.11 -m hermes_cli`, `uv run hermes`,
+    `…/hermes_cli/main.py`), or an alias made for it (`Set-Alias h hermes`: refused whole). None: it does not."""
     program = folder_rules._program(words[0])
     if program in ENGINE_NAMES:
         return words[1:]
-    if program not in _PYTHON_RUNNERS:
+    if program in _ALIASERS and any(name in word.casefold() for word in words[1:] for name in ENGINE_NAMES):
+        return [program]  # what the alias will run cannot be read: judged as an unknown verb
+    if program not in _PYTHON_RUNNERS and not _VERSIONED_PYTHON.match(program):
         return None
     for index, word in enumerate(words[1:], 1):
         lowered = word.replace("\\", "/").casefold()
@@ -329,7 +440,17 @@ def refusal(
     `base` is the folder the work runs in (None: not known); `resolve` turns a path as a file tool names it into the
     whole path the tool would use; `home` is the calling Agent's own folder. A call past what is read
     (`vault._MOST_STRINGS`, `_DEEPEST`) is refused, never passed."""
-    places = Places(data_folder, home=home)
+    token = _UNTIL.set(_now() + WALK_S)
+    try:
+        return _refusal(tool_name, args, places=Places(data_folder, home=home), base=base, resolve=resolve)
+    except _TooLate:
+        return NOT_CHECKED
+    finally:
+        _UNTIL.reset(token)
+
+
+def _refusal(tool_name: object, args: object, *, places: Places, base: str | None,
+             resolve: Callable[[str], str] | None) -> str | None:
     if tool_name == "process_manage":
         typed = args.get("data") if isinstance(args, dict) and args.get("action") in ("write", "submit") else None
         tool_name, args = ("terminal", {"command": typed}) if isinstance(typed, str) else (tool_name, args)
@@ -438,6 +559,8 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
         return None
     if len(text) > vault_rules._LONGEST_COMMAND:
         return NOT_CHECKED
+    if _ENGINE_HOME.search(text):
+        return ENGINE_REFUSED
     workdir = args.get("workdir")
     cwd = base
     if isinstance(workdir, str) and workdir.strip():
@@ -460,7 +583,7 @@ def _command_refusal(args: dict, base: str | None, places: Places) -> str | None
             cwd = folder_rules._moved_to(words, cwd)  # what follows is read from there; None: it cannot be told
             continue
         near = cwd is not None and places.kind(cwd) is not None
-        if near and folder_rules._unpacks_here(program, words) and places.kind(cwd) in (ABOVE, OWN, RUN, SECRET):
+        if near and places.inside(cwd) and folder_rules._unpacks_here(program, words):
             return refusal_text(places.kind(cwd) or ABOVE)
         for word, arrow in [(words[0], False), *folder_rules._pointed(words)]:
             kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
@@ -493,3 +616,88 @@ def judge(kwargs: dict[str, Any], *, data_folder: str | Path, home: str | Path |
                        resolve=reader, home=home)
     except Exception:
         return NOT_CHECKED
+
+
+# ── with Low switched off (send back 1 of review 194) ───────────────────────
+
+LOW_OFF_HEADLINE = "A command with the safe level switched off"
+_CUT = 300
+
+
+@dataclass
+class LowOff:
+    """A key Agent's command, with the file that switches Low off there, that names D, a folder that holds it, or a
+    place that cannot be told: `path` is the command, cut. It waits for the Owner."""
+
+    path: str
+
+    def headline(self) -> str:
+        return LOW_OFF_HEADLINE
+
+    def explained(self) -> str:
+        return (
+            f"{self.path}\nThe safe level for Agents' commands is switched off on this computer, and this command "
+            "names Joyfillia's own folder, a folder that holds it, or a place JoyBot cannot tell. JoyBot cannot see "
+            "what a program does there, so it waits for your yes."
+        )
+
+    def refusal(self) -> str:
+        return (
+            "JoyBot: the safe level for commands is switched off on this computer, and this command names Joyfillia's "
+            "own folder or a place JoyBot cannot tell, so it is not run from here without the Owner. Tell the Owner "
+            "what you wanted to do; do not try another way to do it."
+        )
+
+
+def low_off_held(kwargs: dict[str, Any], *, data_folder: str | Path, base: Callable[[], str | None]) -> LowOff | None:
+    """With Low off (the off file in D, on Windows), a command that names D, a folder that holds it, or a word that
+    cannot be told waits for the Owner: the reader is all that stands between it and the store then. None for any
+    other call, and while Low is on. A check that fails holds the command."""
+    tool_name, args = kwargs.get("tool_name"), kwargs.get("args")
+    if tool_name == "process_manage":
+        typed = args.get("data") if isinstance(args, dict) and args.get("action") in ("write", "submit") else None
+        tool_name, args = ("terminal", {"command": typed}) if isinstance(typed, str) else (None, None)
+    if tool_name != "terminal" or not isinstance(args, dict) or not system.is_windows():
+        return None
+    text = folder_rules._command_text(args)
+    if not text:
+        return None
+    token = _UNTIL.set(_now() + WALK_S)
+    try:
+        if low_rules.is_on(data_folder):
+            return None
+        try:
+            where = base()
+        except Exception:
+            where = None
+        return LowOff(path=text[:_CUT]) if _reaches(text, args, where, Places(data_folder)) else None
+    except Exception:
+        return LowOff(path=text[:_CUT])
+    finally:
+        _UNTIL.reset(token)
+
+
+def _reaches(text: str, args: dict, base: str | None, places: Places) -> bool:
+    """Whether a command names D, a folder that holds it, or a word whose place cannot be told, or runs in one."""
+    if len(text) > vault_rules._LONGEST_COMMAND:
+        return True
+    workdir = args.get("workdir")
+    cwd = _whole(workdir.strip(), base) if isinstance(workdir, str) and workdir.strip() else base
+    cwd = None if isinstance(cwd, _Unknown) else cwd
+    for command in folder_rules._commands(text):
+        if cwd is not None and places.kind(cwd) is not None:
+            return True
+        for word in [*command.named, *command.words]:
+            for piece in _pieces(word):
+                if not _worth_reading(piece, False):
+                    continue
+                whole = _whole(piece, cwd)
+                if isinstance(whole, _Unknown):
+                    return True
+                if whole is not None and any(places.kind(one) for one in _candidates(whole)):
+                    return True
+        if command.words and folder_rules._program(command.words[0]) in folder_rules._MOVERS:
+            cwd = folder_rules._moved_to(command.words, cwd)
+            if cwd is None:
+                return True
+    return False

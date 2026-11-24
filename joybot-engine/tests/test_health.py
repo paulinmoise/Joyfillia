@@ -930,3 +930,15 @@ def test_the_report_says_what_to_do_when_the_records_cannot_be_read(data):
     (data / "joybot" / "brain.db").write_bytes(b"not a database " * 100)
 
     assert "JoyBot's records: cannot be read. Every Agent waits." in _report(data).text
+
+
+def test_the_report_says_when_the_records_are_not_the_ones_kept_and_that_restarting_does_not_help(data):
+    part("store").BrainStore(data / "joybot").close()  # witnessed (send back 1 of review 194)
+    for name in ("brain.db", "brain.db-wal", "brain.db-shm"):
+        (data / "joybot" / name).unlink(missing_ok=True)
+
+    text = _report(data).text
+
+    assert "JoyBot's records: not the ones JoyBot kept: a store was made here and is not here now." in text
+    assert "restarting does not change it" in text
+    assert not (data / "joybot" / "brain.db").exists()

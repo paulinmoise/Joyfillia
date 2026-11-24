@@ -329,9 +329,11 @@ def _write(path: Path) -> dict | None:
 
 @pytest.mark.parametrize("where", ["plugins/joybot_vault/__init__.py", "config.yaml", "plugins/joybot/vault_keys.py"])
 def test_an_agent_changing_the_piece_or_its_switch_waits_for_the_owner(at_work, where):
+    # Brief 183 reverses the card: an Agent's plugins and settings are Joyfillia's own, refused with no card
+    # (ledger, 24 November 2026). The name is kept so the change reads in the history.
     answer = _write(at_work / where)
-    assert answer is not None and answer["action"] == "approve"
-    assert answer["message"].startswith("JoyBot: outside the Workspace's folder")
+    assert answer is not None and answer["action"] == "block"
+    assert answer["message"].startswith("JoyBot: that is Joyfillia's own")
 
 
 @pytest.mark.parametrize("where", ["plugins/joybot_vault/__init__.py", "config.yaml"])

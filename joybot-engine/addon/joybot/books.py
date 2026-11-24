@@ -291,13 +291,14 @@ class Books:
     def record_spend(
         self, *, call_id: str, agent: str, kind: str, model: str, provider: str,
         tokens: Mapping[str, int], cost_usd: float | None, billing: str | None = None, session_id: str = "",
-        task: str = "",
+        task: str = "", at: str | None = None,
     ) -> bool:
         """Count one model call. False when that call was already counted.
 
         `billing` says what kind of call it was: 'priced' (an amount is known), 'on_plan' (made on
         a subscription plan: it has no amount of its own) or 'unknown'. Left out, it follows the amount.
-        `task` is the Task on the task board the call was made inside, when it was made inside one."""
+        `task` is the Task on the task board the call was made inside, when it was made inside one. `at` is when it
+        was made, for a call written later than that (the guard keeps one while the store will not take it)."""
         call_id = _checked_id(call_id)
         if kind not in SPEND_KINDS:
             raise ValueError("A call is a turn's or a helper's.")
@@ -310,7 +311,7 @@ class Books:
         if billing == "priced" and amount is None:
             billing = "unknown"
         values = [
-            call_id, agent, self._now(), kind, model or "", provider or "",
+            call_id, agent, at or self._now(), kind, model or "", provider or "",
             *(_count(tokens.get(name)) for name in _TOKENS),
             amount, billing, session_id or "", task or "",
         ]
@@ -334,7 +335,7 @@ class Books:
                 values,
             ).rowcount > 0
 
-        return self._store.write(work)
+        return self._store.counted(work)  # the witness counts what was spent (send back 1 of review 194)
 
     def spent(self, *, since: str, sessions: Sequence[str] | None = None) -> Spent:
         """What was spent since `since` (UTC). A call with no known price is counted apart, never
@@ -515,9 +516,9 @@ class Books:
     def set_setting(self, key: str, value: str | None) -> None:
         """Keep `value` under `key`. None removes it, which is not the same as keeping ''."""
         if value is None:
-            self._store.write(lambda db: db.execute("DELETE FROM settings WHERE key = ?", (key,)))
+            self._store.counted(lambda db: db.execute("DELETE FROM settings WHERE key = ?", (key,)))
         else:
-            self._store.write(
+            self._store.counted(
                 lambda db: db.execute(
                     "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
                     (key, value),

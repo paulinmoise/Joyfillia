@@ -54,6 +54,13 @@ def no_limit_by_load(monkeypatch):
     monkeypatch.setattr(part("folder"), "READING_LIMIT", HELD)
 
 
+@pytest.fixture(autouse=True)
+def witnesses_of_its_own(tmp_path_factory, monkeypatch):
+    """Every test keeps the store's witnesses (send back 1 of review 194) in a folder of its own, never in the
+    computer's: a store a test makes is witnessed there, and nowhere else."""
+    monkeypatch.setenv(part("witness").HOME_ENV, str(tmp_path_factory.mktemp("witness")))
+
+
 @pytest.fixture
 def root(tmp_path: Path) -> Path:
     """An empty data folder."""

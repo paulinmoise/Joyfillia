@@ -46,7 +46,7 @@ from .mission_books import MissionBooks
 from .actions import card_text, summary
 from .online import URL_ENV
 from .outside import UNCHECKED, Send, classify, detail, handoff, handoff_send, rule_key
-from .store import BrainStore, _is_busy, note_problem, utc_now
+from .store import BrainStore, StoreNotTheOne, _is_busy, note_problem, utc_now
 
 _MARK = "_joybot_hooks_registered"
 _TOKENS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "reasoning_tokens")
@@ -68,6 +68,12 @@ STORE_UNREAD = (
     "JoyBot cannot read its records, so it cannot check the Budgets and the rules, and this did not run. Nothing "
     "was changed. Restart Joyfillia; if it still says this, copy the report in Health and send it."
 )
+STORE_NOT_THE_ONE = (
+    "JoyBot's records are not the ones it kept: they were emptied, removed or put back from an older copy, so the "
+    "Budgets and the rules cannot be checked, and this did not run. Nothing was changed. Restarting does not change "
+    "this; only the Owner can start JoyBot's records afresh."
+)
+"""Send back 1 of review 194: the witness says a store was made, and this one is not it (`witness.py`)."""
 TOOL_TAIL = " Do not try another way: tell the Owner."
 UNREAD_OPERATION = "open the books"
 BUSY_BECOMES_UNREAD_S = 60.0
@@ -85,9 +91,10 @@ _PENDING_NOTED: set[tuple[str, str]] = set()
 class _Unread(Exception):
     """The guard could not read what it needs to decide."""
 
-    def __init__(self, busy: bool) -> None:
+    def __init__(self, busy: bool, cause: BaseException | None = None) -> None:
         super().__init__("busy" if busy else "cannot read")
         self.busy = busy
+        self.cause = cause  # what the open raised, for words that say why (review 194)
 
 
 class _Late(Exception):
@@ -107,7 +114,7 @@ def _busy(error: BaseException | None) -> bool:
 def _unread() -> _Unread:
     """Why the books are None on this thread."""
     error = getattr(_LOCAL, "open_error", None)
-    return _Unread(busy=error is None or _busy(error))
+    return _Unread(busy=error is None or _busy(error), cause=error)
 
 
 def _tell_unread(error: BaseException | None) -> None:
@@ -120,6 +127,9 @@ def _words_for(error: BaseException | None) -> str:
     """The sentence that holds a call the guard could not decide."""
     if isinstance(error, _Late):
         return COULD_NOT_CHECK  # slow, not unreadable: never counted towards "cannot read its records"
+    if isinstance(getattr(error, "cause", None) or error, StoreNotTheOne):
+        _tell_unread(error)
+        return STORE_NOT_THE_ONE
     if _busy(error):
         now = _monotonic()
         since = _UNREAD["busy_since"]
@@ -141,7 +151,9 @@ def _flush_pending(books: Books, folder: str) -> None:
             if key not in _PENDING_NOTED:  # kept and tried again at each open; noted once
                 _PENDING_NOTED.add(key)
                 _note("count a model call", error)
-            return
+            if isinstance(error, (ValueError, TypeError)):
+                continue  # this record's own fault (review 194): it stays counted in memory; the others are written
+            return  # the store's: the next open tries them all again
         with _PENDING_LOCK:
             _PENDING.pop(key, None)
             _PENDING_NOTED.discard(key)
@@ -345,6 +357,7 @@ def _record(kind: str, kwargs: dict[str, Any]) -> None:
             call_id=call_id, agent=_agent(), kind=kind, model=model, provider=provider,
             tokens=dict(usage) if isinstance(usage, Mapping) else {}, cost_usd=cost,
             billing=billing, session_id=str(kwargs.get("session_id") or ""), task=_task(),
+            at=_stamp(),  # counted on the day it was made, however late it is written (review 194)
         )
     with _books():
         pass  # the open writes what is kept
@@ -1136,6 +1149,25 @@ def _launcher_held(kwargs: dict[str, Any]) -> dict | None:
     return None
 
 
+def _low_off(kwargs: dict[str, Any]) -> own_rules.LowOff | None:
+    """With Low switched off, a key Agent's command that names the data folder, a folder that holds it, or a place
+    that cannot be told waits for the Owner (send back 1 of review 194). An Agent on the plan is held by its own
+    program. Not known holds the command."""
+    if kwargs.get("tool_name") not in ("terminal", "process_manage"):
+        return None
+    task_id = str(kwargs.get("task_id") or "")
+    try:
+        if _thinks_on_plan():
+            return None
+        return own_rules.low_off_held(kwargs, data_folder=brain_root(_home()),
+                                      base=lambda: folder_rules.hermes_base(task_id))
+    except Exception as error:
+        _note("tell whether a command reaches Joyfillia's folder with Low off", error)
+        args = kwargs.get("args")
+        typed = args.get("command") if isinstance(args, dict) else None
+        return own_rules.LowOff(path=str(typed or kwargs.get("tool_name"))[:300])
+
+
 def _shut_at_low() -> bool:
     """Whether the calling Agent's commands start at Low (an Agent on a key, the off file absent).
     Not known is taken as yes: the shut fails closed."""
@@ -1458,7 +1490,7 @@ def _before_tool(**kwargs: Any) -> dict | None:
         if outside is not None and outside.notes:
             return {"action": "block", "message": outside.refusal()}  # never asked, never listed (stage 4, phase 2)
         # Stage 7, 7e: a change to Joyfillia's settings waits for the Owner, in a Workspace or outside one.
-        held = None if unread else folder_rules.settings_held(kwargs, brain_root(_home()), _note) or outside
+        held = None if unread else folder_rules.settings_held(kwargs, brain_root(_home()), _note) or _low_off(kwargs) or outside
         if held is not None:
             # A change outside the folder, or in its hidden history: the Owner is asked in the same
             # way. A command that also sends is asked about once, on this card, which names the send too.
@@ -1959,6 +1991,9 @@ def _tool_fallback(_why: BaseException | None = None, **kwargs: Any) -> dict:
         # A plugin's action that could not be judged is never made (stage 6, phase 4).
         return {"action": "block", "message": plugin_door.COULD_NOT_JUDGE}
     kwargs = _as_typed(kwargs)
+    if isinstance(_why, _Late):
+        # A hook out of time is not read again (review 194): the reading may be what took the time.
+        return _launcher_held(kwargs) or _tool_unread(_why)
     return _launcher_held(kwargs) or _own_places(kwargs) or _tool_unread(_why)
 
 
@@ -1995,12 +2030,34 @@ def _limit(hook: str) -> float:
     return in_time.LIMIT_S + _looks(hook)
 
 
+HOOK_TIME_SHORT = (
+    "The engine's settings give JoyBot's checks less time than they need, so this did not run. Nothing was "
+    "changed. The hooks' time limit in the engine's settings has to go back to 30 seconds."
+)
+
+
+def _engine_time_short(hook: str) -> bool:
+    """Whether the engine would stop waiting for `hook` before the guard's own limit for it (review 194): the engine
+    lets a turn go ahead when its hook is late (it refuses a tool call). Read as the engine reads it, at each call; not known is the engine's own
+    30 seconds. Zero is the engine waiting for as long as the hook takes."""
+    try:
+        from hermes_cli.plugins import _resolve_hook_callback_timeout
+
+        given = float(_resolve_hook_callback_timeout())
+    except Exception as error:
+        _note("read the engine's time limit for hooks", error)
+        return False
+    return 0 < given < _limit(hook)
+
+
 def _guarded(hook: str) -> Callable[..., Any]:
     """The callback for `hook`, looked up at call time, with any failure noted instead of raised.
     A failure never opens what the hook is there to hold: see `_FALLBACKS`."""
 
     def run(**kwargs: Any) -> Any:
         # Brief 183: every hook answers within `in_time.LIMIT_S`; a hook that raises or is late is never "go".
+        if hook == "pre_llm_call" and _engine_time_short(hook):
+            return {"action": "block", "message": HOOK_TIME_SHORT}  # a tool call the engine stops waiting for is refused by it
         try:
             done, answer = in_time.within(lambda: CALLBACKS[hook](**kwargs), _limit(hook))
             if done:

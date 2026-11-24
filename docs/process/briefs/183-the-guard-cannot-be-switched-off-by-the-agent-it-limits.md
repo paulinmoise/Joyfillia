@@ -208,6 +208,51 @@ The same reproduction (`repro.py`, outside the repository), run against the bran
 
 **Two questions.** Today's problem: yes, the three faults reproduce on main and not here. The next change: easier. One list in one module answers "is this ours" for every tool, one helper bounds every hook, and a failed rule has one way to answer; harder only in that every new rule in a hook must hold, not go, when what it reads fails (the INNER_PARTS test catches the ones named).
 
+### Send back 1 (25 November 2026, review 194: block)
+
+Origin/main merged to 125 first; `VERSION` **134**. Run on this Windows PC; the reviewer's Linux has no Low level. Names 196 and 184 use are unchanged (`own_places.refusal`, `judge`, `Places`, `NOT_CHECKED`, `ENGINE_REFUSED`, `_command_refusal`, `guard._own_places`); `Places.kind` now also answers ABOVE for the folders that hold the data folder, and SECRET for the witness's folder.
+
+**1. Rule 2 cannot be switched off by emptying the store.** New `witness.py`: a file outside the store, in `%LOCALAPPDATA%\Joyfillia\witness\` (not the Vault's folder: it is inside `joybot/`, which the reviewer removed whole). It keeps the store's id, when it was made, and a count that grows by one with every spend and setting (`BrainStore.counted`, used by `Books.record_spend` and `set_setting`). `BrainStore` checks it on every open, so the guard, an Agent's start, a Task and the dashboard all refuse to make a store where one was witnessed (`StoreNotTheOne`). A store emptied, removed, replaced by another, or put back from an older copy holds; an empty file is never opened as a new store. A first start with no store and no witness goes on. Low cannot write that folder (Medium label) and the file tools refuse it. Words: the guard says the records "are not the ones it kept … Restarting does not change this"; Health says "not the ones JoyBot kept: <why>". **What the Owner does today, in one true sentence:** nothing on a screen lifts it; he sends the Health report to whoever supports him, who removes that Company's witness file, and the next start makes empty records. **The press** (`witness.start_afresh`, called by nothing yet) needs a brief that does not exist: "the Owner's press to start JoyBot's records afresh", a design first (rule 1). Tests: `test_witness.py`, 14, through the hook: cut to zero bytes, `joybot/` removed, file removed then the next start, an older copy, another store, a witnessed store with its id taken out, an unreadable witness, the press, a first start.
+
+**2. Where the system's wall stands** (`test_low_wall.py`, Windows only, at Low through the launcher and Git's shell, on a throwaway data folder). Each of the reviewer's commands, for real:
+
+| Command at Low | What the system did |
+|---|---|
+| `rm` with a backslash in the path; a variable joined to a path; `env -C …/joybot rm`; `: >` the store; `rm -rf joybot`; `mv joybot` | refused; store intact |
+| `touch joybot-low-off`; write `cron/jobs.json`; plant `hooks/new.py`; write an Agent's `config.yaml`; write above the data folder | refused |
+| `python -c` with a path built from pieces; `python -m zipfile -e` over the settings | refused; settings intact |
+| `grep -r KEY` over a home and the data folder | refused reading; no key found |
+| reading every key, sign-in, the board, the Loops' jobs, a hook, the store | refused |
+
+**Which roads run an Agent's commands at Low** (from the engine's code: the tool middleware runs on every tool call of every `AIAgent`; the `skip_…` flags in `agent/tool_executor.py` only stop it running twice):
+
+| Road | At Low? |
+|---|---|
+| A key Agent: standing conversation, Workspace Session, a child it starts (`delegate_tool`), a Loop's run (`cron/scheduler.py`), a Task (a `hermes` process of its own that loads the same add-on) | **yes** |
+| An Agent on the plan | no: its program's own lock (Codex's sandbox; Claude Code in the Owner's own setup) |
+| The file tools (`write_file`, `patch`, `read_file`, `search_files`) | no: they run inside the engine. **The reader is the only thing in front of the store.** Closing it takes running them at Low too, or in a helper at Low |
+| An MCP server's tools | no: the server runs at the normal level. **Hole.** Closing it takes starting MCP servers through the Low launcher |
+| Any key Agent with `joybot-low-off` there | no: now a command that names the data folder, a folder that holds it, or a place that cannot be told asks the Owner (`own_places.low_off_held`). What a program does is still unseen: closing it is Low on |
+| The engine's own work (its hooks' scripts, maintenance) | no: not an Agent's command; what it runs is in `hooks/`, `scripts/`, `cron/`, now Joyfillia's own |
+
+**3. Reads at Low: a real hole, closed where the label is put.** Every file was shut except one: a key file moved into a home with its own label stayed readable at Low while `reads_shut` said shut (a Low program reaches a file by its path without listing the folders above). `low._to_check` now looks at every home's keys and sign-ins by name (`.env`, `auth.json`, `auth.lock`, `config.yaml`, `kanban.db`, `*token*`, `*oauth*`, `*credential*`, `mcp-tokens/`), so it is found and shut. Left: a file of another name moved in with its own label; closing it takes a walk of the whole folder (27 minutes the first time) or labelling where the app moves a file in.
+
+**4. The list turned round.** Everything in the data folder is Joyfillia's own unless named as an Agent's to write, and only two are: `<home>/cache/` (the engine points its temp folder there) and a Task's scratch folder (`kanban/workspaces/<Task>/`, `kanban/boards/<board>/workspaces/<Task>/`). Keys and sign-ins add `mcp-tokens/`, `.env.<any>` and names with token, oauth, credential. The folders that hold the data folder (the Owner's home and up) cannot be removed, moved, re-permissioned or searched whole. Tests through the file tools and commands for `hooks/`, `cron/jobs.json`, `scripts/`, `kanban.db`, `state.db`, the hooks' allow list, skills, memories, a file the engine adds next, four sign-ins, and the folder above.
+
+**5. The off file.** No tool makes it (file tools: refused, tested from a Workspace, the Owner's home and an Agent's home); no command at Low (refused by the system, tested). When it is there: the rule of 4 above, through the hook (`test_guard_fails_closed.py`).
+
+**6. A hook cannot hang.** Patterns are matched entry by entry against a 1 s clock (`own_places.WALK_S`, checked inside the walk); out of time is `NOT_CHECKED` (refused, "tell the Owner"; own places never card, decision 1). A hook out of time no longer reads the call again in its answer.
+
+**7. The Vault.** The three `test_vault_source.py::test_an_agent_changing_the_piece_or_its_switch_waits_for_the_owner` cases now expect a refusal with no card (decision 1); my first Report was wrong to say the Vault's files passed. All four Vault files pass (in the run below).
+
+**8. The rest.** Fixed: a kept model call that cannot be written no longer stops the others; a kept call is counted on the day it was made (`record_spend(at=…)`); the engine's command line started as `python3.11 -m hermes_cli`, through an alias, or with `HERMES_HOME=`/`HERMES_KANBAN_…=` is refused; a hooks time limit in the engine's settings under the turn hook's 4 s holds the turn (the engine refuses a late tool call itself); a store not the one kept has words of its own. Named, not done: Mission and Loop Budgets do not add kept calls (only the Company's and each Agent's do); other open errors still say "cannot read its records"; the note is still one per failing call.
+
+**Tests whose rule this reverses** (send back 1): `test_own_places.py`: `test_a_folder_above_the_places_…` and `test_a_pattern_is_judged_…` (writing and deleting in an Agent's home now refused), the "standing" cases moved to the Owner's home folder, where a standing conversation runs, and its whole-folder search narrowed to `Documents`; `test_guard_fails_closed.py`: the standing cases the same way, and `test_a_store_that_cannot_be_read_…[missing, unreadable]` now read the witness's words; `test_folder.py::test_the_settings_rule_that_fails_…` runs outside the data folder; `test_vault_source.py`: the three above.
+
+**Checks** (25 November, this PC, one run at a time; the whole suite is the orchestrator's at the join: mine was stopped at his word). The 20 files the change touches, the four Vault files among them (own places, the guard's failing closed, witness, Low's wall, Low, folder, Health, store, books, Budgets, guard, guard actions, review plan 3, Mission and Loop Budgets, the system seam, Vault x4): 1,722 passed, 28 skipped, 2 failed; both fixed and re-run: `test_books.py` (a store from before the books has no settings table: now witnessed once it has them; 85 passed) and `test_health.py::test_the_key_check_holds_…` (passes alone and in its file; it rests on a random made-up key; Health's only change is the records line). `test_witness.py` 14 passed after two more tests. Each new rule removed once: 28 of 28 make a test fail (two only after those two tests). Each new test was run against the old code first: 24 of 27 in `test_own_places.py` failed there (the 3 that passed were already true), and the moved-in key file test failed on the old `low.py`. `ruff check joybot-engine`: all passed. Engine diff since v0.23.1: prints nothing. The first build's 35 mutations were not run again.
+
+**Two questions.** Today's problem: yes for block 1 and the holes that were the reader's; the rest is named. The next change: easier: the wall is the system's and the table says where it is not; the store's trust is decided once, in `BrainStore`, for every opener.
+
 ## Verification
 
 (The orchestrator writes this.)

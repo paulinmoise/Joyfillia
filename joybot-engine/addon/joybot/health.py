@@ -417,16 +417,24 @@ def _fields(root: Path, memory: Memory) -> list[str]:
 
 
 _RECORDS_HELD = "Every Agent waits. Restart Joyfillia; if this line stays, send this report."
+_RECORDS_NOT_THE_ONE = (
+    "Every Agent waits, and restarting does not change it. Joyfillia has no button yet to start JoyBot's records "
+    "afresh (Budgets, spending and settings would begin empty again); until it has one, send this report to the one "
+    "who supports you."
+)
+"""Send back 1 of review 194: the witness says the store is not the one made (`witness.py`)."""
 
 
 def _records_line(root: Path) -> str:
     """Whether the store can be read, as the guard's hooks open it (brief 183): a store the guard cannot read holds
     every Agent, so the report says so and what to do. Never makes a missing store."""
     from . import in_time
-    from .store import StoreMissing, _is_busy
+    from .store import StoreMissing, StoreNotTheOne, _is_busy
 
     try:
         store = in_time.short_store(root / attach.ADDON_NAME)
+    except StoreNotTheOne as error:
+        return f"not the ones JoyBot kept: {error}. {_RECORDS_NOT_THE_ONE}"
     except StoreMissing:
         return f"missing. {_RECORDS_HELD}"
     except sqlite3.OperationalError as error:

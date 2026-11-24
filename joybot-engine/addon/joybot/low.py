@@ -395,19 +395,50 @@ def _tools_store(folder: str | Path) -> Path | None:
     return path if path.resolve() == path else None
 
 
+_HOME_SECRETS = (".env", "auth.json", "auth.lock", "config.yaml", "kanban.db")
+_SIGN_IN_FOLDER = "mcp-tokens"
+_SIGN_IN_WORDS = ("token", "oauth", "credential")
+
+
+def _home_secrets(home: Path) -> list[Path]:
+    """The files of one home that hold keys and sign-ins, by name (send back 1 of review 194). A Low program
+    reaches a file by its path even when it cannot list the folders above it, so each file's own label counts:
+    one moved in from elsewhere keeps the label it had."""
+    found = [home / name for name in _HOME_SECRETS if (home / name).is_file()]
+    try:
+        with os.scandir(home) as entries:
+            found += [Path(entry.path) for entry in entries if entry.is_file(follow_symlinks=False)
+                      and any(word in entry.name.casefold() for word in _SIGN_IN_WORDS)]
+    except OSError:
+        pass
+    try:
+        with os.scandir(home / _SIGN_IN_FOLDER) as entries:
+            found += [Path(entry.path) for entry in entries]
+    except OSError:
+        pass
+    return found
+
+
 def _to_check(folder: str | Path) -> list[Path]:
     """What a Low program must not read: the folder, every entry at its top but the tools store, the files
-    that hold secrets, and the tools store's names that can."""
+    that hold secrets in it and in every Agent's home, and the tools store's names that can."""
     base = Path(folder)
     tools = _tools_store(base)
     with os.scandir(base) as entries:
         top = [Path(entry.path) for entry in entries if tools is None or entry.name.casefold() != TOOLS_STORE]
-    found = [base, *top, *(base / name for name in _SECRET_FILES if (base / name).is_file())]
+    found = [base, *top, *(base / name for name in _SECRET_FILES if (base / name).is_file()), *_home_secrets(base)]
+    try:
+        with os.scandir(base / "profiles") as entries:
+            homes = [Path(entry.path) for entry in entries if entry.is_dir(follow_symlinks=False)]
+    except OSError:
+        homes = []
+    for home in homes:
+        found += [home, *_home_secrets(home)]
     if tools is not None:
         with os.scandir(tools) as entries:
             places = [tools, *(Path(entry.path) for entry in entries if entry.is_dir(follow_symlinks=False))]
         found += [place / name for place in places for name in _TOOLS_SECRETS if (place / name).is_file()]
-    return found
+    return list(dict.fromkeys(found))
 
 
 def _open_at_low(paths: list[Path]) -> list[Path]:

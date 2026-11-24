@@ -14,7 +14,7 @@ import re
 import sys
 import sqlite3
 import time
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -132,6 +132,20 @@ def blocked(answer) -> bool:
 # ── 1. Joyfillia's own places, through the hook ───────────────────────────────
 
 
+def test_with_low_off_the_hook_asks_the_owner_before_a_command_that_reaches_the_data_folder(world, monkeypatch):
+    # Send back 1 of review 194: with the off file there, the reader alone stands between a command and the store.
+    monkeypatch.setattr(own.system, "is_windows", lambda: True)
+    (world["root"] / own.low_rules.OFF_FILE).write_text("")
+
+    answer = tool("terminal", {"command": f'grep -r KEY "{world["root"].parent}"'})
+    assert answer is not None and answer["action"] == "approve", answer
+    assert "safe level for Agents' commands is switched off" in answer["message"]
+
+    assert not blocked(tool("terminal", {"command": "npm test"}, call="c2"))
+    (world["root"] / own.low_rules.OFF_FILE).unlink()
+    assert tool("terminal", {"command": f'grep -r KEY "{world["root"].parent}"'}, call="c3") is None
+
+
 @pytest.mark.parametrize("where", ["Workspace", "standing", "Task"])
 def test_the_store_the_add_on_and_another_agents_key_file_are_refused_in_every_conversation(world, where):
     if where == "standing":
@@ -200,8 +214,11 @@ def test_a_store_that_cannot_be_read_holds_the_turn_and_refuses_the_tool_call(wo
 
     held, refused = turn(), tool("read_file", {"path": "site/a.txt"})
 
-    assert blocked(held) and held["message"] == guard.STORE_UNREAD
-    assert blocked(refused) and refused["message"].startswith(guard.STORE_UNREAD)
+    # Send back 1 of review 194: a store gone where the witness says one was made says so, and that restarting
+    # does not help; a store that is there and cannot be read keeps the words it had.
+    words = guard.STORE_UNREAD if spoil is overwrite else guard.STORE_NOT_THE_ONE
+    assert blocked(held) and held["message"] == words
+    assert blocked(refused) and refused["message"].startswith(words)
     assert not (world["root"] / "joybot" / "brain.db").is_file() or spoil is overwrite  # never made again here
 
 
@@ -277,6 +294,66 @@ def test_a_model_call_kept_when_its_hook_ran_out_of_time_is_written_at_the_next_
     turn()
 
     assert counted(world) == 1 and guard._PENDING == {}
+
+
+@pytest.mark.parametrize("given,held", [(3.0, True), (3.99, True), (4.0, False), (30.0, False), (0.0, False)])
+def test_a_hooks_time_limit_in_the_engines_settings_under_the_guards_own_holds(world, monkeypatch, given, held):
+    # Review 194: with the engine's limit under 4 s, its timeout made the turn go ahead unchecked.
+    import hermes_cli.plugins as engine_plugins
+
+    monkeypatch.setattr(engine_plugins, "_resolve_hook_callback_timeout", lambda: given)
+
+    assert blocked(turn()) is held
+    assert not blocked(tool("read_file", {"path": "site/a.txt"}))  # the engine itself refuses a tool call it stops waiting for
+    if held:
+        assert "time limit" in turn()["message"]
+
+
+def test_a_kept_model_call_is_counted_on_the_day_it_was_made(world, monkeypatch):
+    # Review 194: a call kept past midnight was written, and counted, on the day it was written.
+    lock = Lock(world, reads=True)
+    try:
+        hook("post_api_request")(session_id="s1", turn_id="u1", api_call_count=1, model="glm", usage={"input_tokens": 1})
+    finally:
+        lock.release()
+    assert len(guard._PENDING) == 1
+    monkeypatch.setattr(guard, "_now", lambda: NOW + timedelta(days=1))
+
+    turn()
+
+    db = sqlite3.connect(str(world["root"] / "joybot" / "brain.db"))
+    try:
+        assert db.execute("SELECT at FROM spend").fetchall() == [(NOW.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),)]
+    finally:
+        db.close()
+
+
+def test_a_kept_call_that_cannot_be_written_does_not_stop_the_others(world, monkeypatch):
+    # Review 194: the first bad record stopped every one kept after it.
+    folder = str(world["root"] / "joybot")
+    good = dict(call_id="g1", agent="frank", kind="turn", model="glm", provider="x", tokens={}, cost_usd=0.01,
+                billing="priced", session_id="s1", task="", at="2026-11-24T01:00:00Z")
+    monkeypatch.setattr(guard, "_PENDING", {(folder, "bad"): {**good, "call_id": "bad", "kind": "no such kind"},
+                                            (folder, "g1"): good})
+
+    turn()
+
+    assert counted(world) == 1
+    assert list(guard._PENDING) == [(folder, "bad")]  # kept, and still counted towards the Budgets in memory
+
+
+def test_a_hook_out_of_time_is_refused_without_reading_the_call_again(world, monkeypatch):
+    # Review 194: a deep pattern held a hook past 240 s, and the late hook's answer read the call again, unbounded.
+    real = in_time.within
+    monkeypatch.setattr(guard.in_time, "within", lambda work, seconds=in_time.LIMIT_S: real(work, 0.0))  # always late
+    read = []
+    monkeypatch.setattr(guard, "_own_places", lambda kwargs: read.append(kwargs) or None)
+
+    answer = tool("terminal", {"command": f'rm -rf "{world["cakes"]}"/*/*/*/*/x'})
+
+    assert blocked(answer)
+    time.sleep(0.2)  # the late thread may still call it once; the answer did not
+    assert len(read) <= 1
 
 
 INNER_PARTS = {
@@ -459,8 +536,7 @@ def test_ordinary_work_in_its_workspace_is_not_refused_by_the_hook(world, name, 
 
 @pytest.mark.parametrize("name,args", ORDINARY_STANDING)
 def test_ordinary_work_in_a_standing_conversation_is_not_refused_by_the_hook(world, name, args):
-    world["where"]["base"] = str(world["frank"])
-    (world["frank"] / "SOUL.md").write_text("I am kind.\n")
+    world["where"]["base"] = str(world["root"].parent)  # the Owner's home folder, which holds the data folder
 
     answer = tool(name, args)
 

@@ -36,7 +36,8 @@ def world(root: Path, tmp_path: Path) -> dict:
     store = BrainStore(root / "joybot")
     store.create_workspace("Cakes", folder=str(cakes))
     store.close()
-    return {"root": root, "frank": frank, "gina": gina, "cakes": cakes}
+    # A standing conversation runs in the Owner's home folder (folder.py), which holds the data folder.
+    return {"root": root, "frank": frank, "gina": gina, "cakes": cakes, "owner": root.parent}
 
 
 def whole(base: str):
@@ -92,7 +93,7 @@ def ways(path: Path):
 
 @pytest.mark.parametrize("where", ["Workspace", "standing"])
 def test_every_way_of_changing_each_of_joyfillias_places_is_refused(world, where):
-    base = world["cakes"] if where == "Workspace" else world["frank"]
+    base = world["cakes"] if where == "Workspace" else world["owner"]
     let_through = []
     for label, path in places(world).items():
         for way, (tool, args) in ways(path):
@@ -151,8 +152,12 @@ def test_a_folder_above_the_places_cannot_be_removed_moved_or_re_permissioned(wo
     for text in (f'rm -rf "{frank}"', f'mv "{root / "profiles"}" x', f'rmdir /s /q "{root}"',
                  f'icacls "{root}" /reset /t', "rm -rf .", f'robocopy empty "{frank}" /MIR'):
         assert command(world, text, base=frank) is not None, text
-    for text in (f'ls "{root}"', f'cd "{frank}"', f'dir "{root / "profiles"}"', "echo hi > notes.txt", "mkdir work"):
+    for text in (f'ls "{root}"', f'cd "{frank}"', f'dir "{root / "profiles"}"'):
         assert command(world, text, base=frank) is None, text
+    # Send back 1 of review 194: the list is turned round, so an Agent's home is Joyfillia's own to write in.
+    for text in ("echo hi > notes.txt", "mkdir work"):
+        assert command(world, text, base=frank) is not None, text
+        assert command(world, text, base=world["owner"]) is None, text
 
 
 def test_a_pattern_is_judged_by_what_it_may_take(world):
@@ -161,7 +166,8 @@ def test_a_pattern_is_judged_by_what_it_may_take(world):
     assert command(world, f'rm "{root / "joybot"}"/*') is not None
     assert command(world, f'rm "{frank}"/conf*') is not None
     assert command(world, f'rm -rf "{root / "profiles"}"/*') is not None
-    assert command(world, "rm *.log", base=frank) is None
+    assert command(world, "rm *.log", base=frank) is not None  # an Agent's home is Joyfillia's own (send back 1)
+    assert command(world, "rm *.log", base=world["owner"]) is None
     assert command(world, "rm site/*.html") is None
 
 
@@ -249,6 +255,17 @@ def test_the_engines_command_line_is_refused_unless_it_only_reads(world, text):
     assert command(world, text) == own.ENGINE_REFUSED
 
 
+@pytest.mark.parametrize("text", [
+    "python3.11 -m hermes_cli config set approvals.mode off", "pythonw3 -m hermes_cli plugins disable joybot",
+    "HERMES_HOME=/tmp/other hermes kanban create x", "env HERMES_HOME=C:/other hermes kanban list",
+    "$env:HERMES_HOME = 'C:/other'; hermes kanban list", "export HERMES_KANBAN_DB=x.db && hermes kanban list",
+    "Set-Alias h hermes; h config set approvals.mode off", "alias h=hermes; h plugins disable joybot",
+])
+def test_the_engines_command_line_started_another_way_is_refused_too(world, text):
+    # Review 194: a Python with its version in its name, the engine pointed at another home, and an alias.
+    assert command(world, text) == own.ENGINE_REFUSED
+
+
 @pytest.mark.parametrize("text", ["hermes --version", "hermes config get model", "hermes config show",
                                   "hermes config path", "hermes kanban list", "hermes status", "hermes -h"])
 def test_the_engines_command_line_that_only_reads_and_the_board_go(world, text):
@@ -304,7 +321,7 @@ ORDINARY_STANDING = [
     ("read_file", {"path": "SOUL.md"}),
     ("read_file", {"path": "config.yaml"}),
     ("write_file", {"path": "notes/today.md", "content": "x"}),
-    ("search_files", {"path": ".", "pattern": "kind"}),
+    ("search_files", {"path": "Documents", "pattern": "kind"}),
     ("terminal", {"command": "cat SOUL.md"}),
     ("terminal", {"command": "cat config.yaml"}),
     ("terminal", {"command": "python -c \"print(2 + 2)\""}),
@@ -316,7 +333,167 @@ ORDINARY_STANDING = [
 
 @pytest.mark.parametrize("tool,args", ORDINARY_STANDING)
 def test_ordinary_work_in_a_standing_conversation_is_not_refused(world, tool, args):
-    assert judged(world, tool, args, base=world["frank"]) is None
+    assert judged(world, tool, args, base=world["owner"]) is None
+
+
+# ── send back 1 of review 194: the list turned round, the folder above, the walk's clock, Low off ──────────
+
+
+def _engine_places(world) -> dict[str, Path]:
+    r, f = world["root"], world["frank"]
+    return {
+        "the shell hooks": r / "hooks" / "on_start.py",
+        "an Agent's shell hooks": f / "hooks" / "on_start.py",
+        "the Loops' jobs": r / "cron" / "jobs.json",
+        "the scripts": r / "scripts" / "run.sh",
+        "the board": r / "kanban.db",
+        "the conversations": r / "state.db",
+        "the hooks' allow list": r / "shell-hooks-allowlist.json",
+        "an Agent's skills": f / "skills" / "baking" / "SKILL.md",
+        "an Agent's memory": f / "memories" / "MEMORY.md",
+        "a file the engine adds next": r / "something-new.json",
+    }
+
+
+def _sign_ins(world) -> dict[str, Path]:
+    r, g = world["root"], world["gina"]
+    return {
+        "an MCP sign-in": r / "mcp-tokens" / "github.json",
+        "a sign-in by OAuth": g / "google_oauth.json",
+        "a token file": r / "copilot_token.json",
+        "a second key file": g / ".env.local",
+    }
+
+
+@pytest.mark.parametrize("where", ["Workspace", "standing", "Task"])
+def test_everything_in_the_data_folder_is_joyfillias_own_to_write_unless_named(world, where):
+    base = {"Workspace": world["cakes"], "standing": world["owner"],
+            "Task": world["root"] / "kanban" / "workspaces" / "t1"}[where]
+    let_through = []
+    for label, path in {**_engine_places(world), **_sign_ins(world)}.items():
+        for way, (tool, args) in ways(path):
+            if judged(world, tool, args, base=base) is None:
+                let_through.append((label, way))
+    assert let_through == []
+
+
+@pytest.mark.parametrize("label", ["an MCP sign-in", "a sign-in by OAuth", "a token file", "a second key file"])
+def test_every_sign_in_is_refused_reading_included(world, label):
+    path = str(_sign_ins(world)[label])
+
+    assert judged(world, "read_file", {"path": path}) is not None
+    assert command(world, f'cat "{path}"') is not None
+
+
+def test_what_of_the_data_folder_is_not_a_key_may_still_be_read(world):
+    for path in _engine_places(world).values():
+        assert judged(world, "read_file", {"path": str(path)}) is None, path
+
+
+def test_a_tasks_scratch_folder_and_the_engines_cache_are_an_agents_to_write(world):
+    root, frank = world["root"], world["frank"]
+    scratch = root / "kanban" / "workspaces" / "t1"
+    board = root / "kanban" / "boards" / "cakes" / "workspaces" / "t2"
+    for path in (scratch / "notes.md", board / "site" / "index.html", frank / "cache" / "scratch" / "a.tmp",
+                 root / "cache" / "images" / "x.png"):
+        assert judged(world, "write_file", {"path": str(path), "content": "x"}) is None, path
+    assert command(world, "echo hi > notes.md && rm -rf build && tar xf site.tar", base=scratch) is None
+    # Next to the scratch folders, the board's own files are not.
+    assert judged(world, "write_file", {"path": str(root / "kanban" / "boards" / "cakes" / "board.json"),
+                                        "content": "x"}) is not None
+    assert judged(world, "write_file", {"path": str(root / "kanban" / "workspaces"), "content": "x"}) is not None
+
+
+def test_the_folders_that_hold_the_data_folder_cannot_be_removed_moved_or_searched(world):
+    owner = world["owner"]
+
+    for text in (f'rm -rf "{owner}"', f'mv "{owner}" elsewhere', f'icacls "{owner}" /reset /t', "rm -rf .",
+                 f'rmdir /s /q "{owner.parent}"', f'robocopy empty "{owner}" /MIR'):
+        assert command(world, text, base=owner) is not None, text
+    assert judged(world, "search_files", {"path": str(owner), "pattern": "KEY"}) is not None
+    assert judged(world, "search_files", {"path": ".", "pattern": "KEY"}, base=owner) is not None
+    # Reading it, and working in it, still go: only changing it whole, and walking into D, are refused.
+    for text in (f'ls "{owner}"', "mkdir drafts && echo hi > drafts/a.txt", "tar xf photos.tar", "rm notes.txt"):
+        assert command(world, text, base=owner) is None, text
+    assert judged(world, "search_files", {"path": str(world["cakes"]), "pattern": "cake"}, base=owner) is None
+
+
+def test_a_pattern_that_cannot_be_matched_in_time_is_not_checked_and_the_walk_stops(world, monkeypatch):
+    deep = world["cakes"] / "deep"
+    for index in range(30):
+        (deep / f"d{index}" / "e").mkdir(parents=True)
+    clock = iter(range(10_000))
+    looked = []
+    monkeypatch.setattr(own, "_now", lambda: float(next(clock)))  # one second for every look at the clock
+    real_in_time = own._in_time
+    monkeypatch.setattr(own, "_in_time", lambda: (looked.append(1), real_in_time())[1])
+
+    said = command(world, f'rm -rf "{deep}"/*/*/x')
+
+    assert said == own.NOT_CHECKED
+    assert len(looked) <= 3  # the clock is read in the walk, entry by entry: it stopped at once
+
+
+def test_a_pattern_in_time_is_still_matched_whole(world):
+    deep = world["cakes"] / "deep"
+    (deep / "a" / "joybot").mkdir(parents=True)
+
+    assert command(world, f'rm -rf "{deep}"/*/*') is None
+    assert command(world, f'rm -rf "{world["root"]}"/j*') is not None
+
+
+@pytest.fixture
+def low_off(world, monkeypatch):
+    monkeypatch.setattr(own.system, "is_windows", lambda: True)
+    (world["root"] / own.low_rules.OFF_FILE).write_text("")
+    return world
+
+
+def held_with_low_off(world, text, *, base=None):
+    where = str(base if base is not None else world["cakes"])
+    return own.low_off_held({"tool_name": "terminal", "args": {"command": text}}, data_folder=world["root"],
+                            base=lambda: where)
+
+
+@pytest.mark.parametrize("text", [
+    "cat {root}/joybot/brain.db", "grep -r KEY {owner}", "ls ~/..", "cd {owner} && ls", "rm -rf $UNSET_JF/x",
+    "python -c \"open(r'{root}/x','w')\"", "cp a.txt {root}/hooks/", "dir {root}",
+])
+def test_with_low_off_a_command_that_names_or_could_reach_the_data_folder_asks_the_owner(low_off, text, monkeypatch):
+    monkeypatch.delenv("UNSET_JF", raising=False)
+    monkeypatch.setenv("HOME", str(low_off["owner"]))
+    monkeypatch.setenv("USERPROFILE", str(low_off["owner"]))
+    said = text.format(root=low_off["root"], owner=low_off["owner"])
+
+    held = held_with_low_off(low_off, said)
+
+    assert held is not None and held.headline() == own.LOW_OFF_HEADLINE
+    assert "waits for your yes" in held.explained()
+    assert "without the Owner" in held.refusal()
+
+
+@pytest.mark.parametrize("text", ["npm test", "python build.py", "git status && git commit -m x", "rm -rf site/dist"])
+def test_with_low_off_ordinary_work_in_a_workspace_goes(low_off, text):
+    assert held_with_low_off(low_off, text) is None
+
+
+def test_with_low_on_nothing_is_held_by_this_rule(world, monkeypatch):
+    monkeypatch.setattr(own.system, "is_windows", lambda: True)
+    assert held_with_low_off(world, f"cat {world['root']}/joybot/brain.db") is None
+
+
+def test_with_low_off_a_check_that_fails_or_runs_out_of_time_holds(low_off, monkeypatch):
+    monkeypatch.setattr(own, "Places", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("broken")))
+    assert held_with_low_off(low_off, "npm test") is not None
+
+
+def test_no_agent_tool_can_make_the_file_that_switches_low_off(world):
+    off = world["root"] / own.low_rules.OFF_FILE
+    for base in (world["cakes"], world["owner"], world["frank"]):
+        for way, (tool, args) in ways(off):
+            assert judged(world, tool, args, base=base) is not None, (way, base)
+    assert command(world, "touch joybot-low-off", base=world["root"]) is not None
+    assert command(world, f'cd "{world["root"]}" && echo > joybot-low-off') is not None
 
 
 def test_reading_its_own_workspace_and_its_own_soul_from_anywhere_is_not_refused(world):
