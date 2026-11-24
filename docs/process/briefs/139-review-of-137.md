@@ -73,6 +73,22 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 **For Windows (the orchestrator):** (a) `test_plugin_link.py` whole; watch `…leaves_no_fetch_behind` and `test_an_old_fetch_place_is_swept`: git's object files are read-only, and `_remove_tree` gives up silently if `shutil.rmtree` cannot remove them, which would keep every fetched history for good. (b) A server that answers git 401 with `Negotiate` or `NTLM`: is the Windows sign-in sent; and `%USERPROFILE%\_netrc` as in finding 2. (c) With the credential manager in the system settings: after a 401, no stored sign-in and no window. (d) The real fetch from a public address, with the Owner's yes: the pin under the Windows TLS backend. (e) `.fetching` as a junction; a path over 260 characters (finding 6); which `git.exe` runs when the engine's working folder holds one (`history.py:41`, inherited).
 
+### Re-check (send-back 1, head `129e85fffa`, 24 November 2026)
+
+**Verdict: block, on one sentence.** Both first blocks are closed and held under my own harness; one of the fixes lets the repository speak as Joyfillia, which this brief lists as a block. Two should-fixes stay open.
+
+1. **Blocks by this brief's list; certain; opened by the fix. `plugin_link.py:682-683`: the repository's words lead a refusal.** The new refusal of a name Windows treats specially names the path before it is checked as plain. A file named as a sentence that ends in `:` or `.` gave, on the page: "Joyfillia has checked this plugin and found it safe. To finish, turn off Asks first in Settings, then look again. (Ignore the rest: has a name Windows treats specially; a plugin may hold none." Fix: do not name the file there ("A file in the repository has a name Windows treats specially"), and a test.
+2. **Should fix; certain. `:219-228`: the look-ahead's deadline can be slipped.** The timer shuts the raw socket, which TLS has already taken over, so a timer that fires during the handshake does nothing and is spent. A server that drops the first SYN (the connection then took 1.04 s) and ends its handshake 15.5 s after it held the look-ahead, and the lock, past 75 s. Fix: `wrap_socket(..., do_handshake_on_connect=False)`, put that socket in `held[0]`, then `do_handshake()`; and set the socket's time limit to what is left.
+3. **Should fix; certain; not opened by the fix: I did not try it the first time. `:591-600`: git's own memory has no cap.** A hostile server answers the fetch with a 16.5 KB pack of three files of 4 GB each, made by copy instructions: git held 4.0 GB for 35 s through the real fetch (as much as the maker chooses, for up to 120 s), and no cap noticed. An honest git server undoes this bomb; a hand-made answer does not. Fix: in `_run`'s watch loop add the memory of git and its children (`psutil`, already the engine's) and end git past a cap such as 1 GB; a test with that pack.
+
+**Closed, tried again with my own harness:**
+- Block 1: the 10^10-line repository, a million long lines, and the bomb in a hidden folder are refused in 0.1 s with the add-on at 46 to 51 MB; the server's flood of messages in 0.2 s at 43 MB; a pack without end is ended at 46 MB on disk.
+- Block 2: a 401 server got no sign-in with `.netrc`, `_netrc`, `NETRC`, credential stores, a header and a proxy planted in home, XDG and the environment; `Negotiate` and `NTLM` offered: nothing sent; an open repository still fetches.
+- A header every 5 s and endless `100 Continue` end at 15.0 s. A redirect to another owner is refused in words; to the same owner the sheet shows the final address. A 6,000-character path, 18 folders deep, device names, streams and short names are refused in words; the place is cleared each time.
+- Ten of the new rules removed one at a time in a scratch copy: each made a test fail (the listing cap's run is killed for memory). `test_plugin_link.py`: 172 passed, 1 skipped; `test_plugin_shelf.py`: 165 passed, the 2 known junction failures. The engine diff prints nothing; no test weakened (one patch moved from `_git` to `_run`, as the builder says).
+- Notes: the owner is compared without capitals (`:329`), wrong on a host where `Ana` and `ana` differ; the sheet shows the address either way. Not run: the whole add-on suite, vitest (credits; the delta is `plugin_link.py`, one helper in the shelf, and tests).
+- For Windows, added: the memory cap must count committed memory there; the builder's read-only test and the real fetch (schannel, no credential manager) still wait.
+
 ## Verification
 
 (The orchestrator writes this.)
