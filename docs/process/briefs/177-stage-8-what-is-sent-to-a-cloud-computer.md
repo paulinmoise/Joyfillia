@@ -71,7 +71,24 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Approach
 
-(The worker writes this, when asked above.)
+The plan's phase as written: owner `cloud_pack.py`, files `cloud_pack.py`, `test_cloud_pack.py`, `VERSION`, check `pytest test_cloud_pack.py`. Where the plan is silent:
+
+**One call.** `cloud_pack.make(into, *, store, data_folder, agent_id, workspace_id, token, token_kind, vault_match, sign_ins, company=False) -> Package` writes into `into` (must not exist yet, and must lie outside the Workspace, the data folder and every Agent's home) and returns `Package(folder, files, left_out)`; each `LeftOut` is a place (never a value) and a plain sentence. Anything it cannot read or judge is `Refused` (words safe to show) and the half-made folder is removed. `plan_sign_ins(addon_folder, user_home)` lists the plan sign-in files to hand it. Layout: `agent/` (settings), `workspace/` (its files), `memories.json`, `token`, `manifest.json` (what is inside, what was left out, the token's kind).
+
+**The Agent's settings, file by file** (its home: the data folder for the Chief of Staff, `profiles/<id>` otherwise, found by `attach.agent_homes`):
+- `config.yaml`, `profile.yaml`: **go, with lines taken out.** Read as YAML (a file that does not parse, is a link, or is over 1 MB: refused). Taken out, each named by its place: any setting whose name says key, token, secret, password, sign-in, credential, cookie, auth, or is `env` or `headers` (the whole block); any value the key check flags (a key's or sign-in's shape, a JWT, a password in an address, a long random value) or the Vault's match call finds. Written back as plain YAML, so comments do not travel.
+- `SOUL.md`: **goes whole** if the key check and the Vault find nothing in it; else stays, named.
+- Everything else in the home **stays**, named: `.env`, `auth.json` and every sign-in store, `memories/` (the engine's own notes, the Agent's Private notes: not the Brain), `skills/`, `plugins/`, `sessions/`, `state.db`, `logs/`, `cron/`, `profiles/` (other Agents), and anything unknown.
+
+**The Workspace's files.** Walked from its folder's real path; no link, junction or other reparse point is followed (each named, saying whether its real path leads outside); a hard link is left out (it may be a file outside); a folder whose real path is the data folder or an Agent's home, or a file that is a plan sign-in file, is left out. Left out by name and named: `.git` in every Windows spelling (the hidden store, through `folder._history_name`), `.worktrees`, `.env` files, the plan sign-in files' names, the usual credential folders (`.ssh`, `.aws`, …), and what `secretscan` leaves out. Each remaining file is packed alone by `secretscan.pack` with the Vault's match call, and what it returns is what is written; any finding leaves the file out, named with the check's sentence. Over 20 000 files or 500 MB: refused.
+
+**The Memories.** The Agent must be a Member or Reader of the Workspace, or refused. This Workspace's Memories go. **Departure, silent in the plan:** Company memory goes only when the caller passes `company=True`; nothing in the store records a Workspace's yes for it, and the rented machine is a new place, so the default is out. A Memory the key check or the Vault flags stays, named by its number.
+
+**The token.** Given by the caller, `token_kind` `key` or `credits`; refused if it is not one plain line, or if the Vault or a sign-in file holds it.
+
+**The net, last.** Every file written is read again: raw, as UTF-16 both ways, and every base64 run decoded; each reading is put to the Vault's match call and searched for every string taken from the plan sign-in files. Any hit: the whole package is removed and refused. `vault_match` is required: the Vault has no match call yet (stage 5's interface, `secretscan.VaultMatch`), so until it does the caller cannot make a package. That is the fail-closed way round, and named in the report.
+
+**Slices, each test first:** layout and token → settings → Workspace walk → links → Memories → the net → each rule removed once. **Risks:** a junction is proved only on Windows (test skips off Windows, listed); YAML that writes a value back escaped is why each value is checked before it is written, not only by the net. `VERSION` 108 as "Done when" says.
 
 ## Report
 
