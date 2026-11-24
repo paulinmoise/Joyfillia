@@ -33,7 +33,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import folder as folder_rules
 from . import low
+from .attach import ADDON_NAME
 from .store import BrainStore, utc_now
 
 FOLDER = "vault"
@@ -51,6 +53,17 @@ NOT_SAFE = ("The Vault's folder could not be shut to Agents' programs, so nothin
             "runs can read it now either.")
 ONLY_WINDOWS = "The Vault keeps values with Windows' own protection, so it works only on Windows."
 UNREADABLE = "The value of “{name}” could not be read. Use “Change” to type it again."
+LEFT_OPEN = ("The Vault's folder can be read by Agents' programs again (its protection was lost, as a copy or a restore "
+             "of the data folder can do), so no value was handed out. Joyfillia shuts it again the next time you add "
+             "or change a value in the Vault.")
+_SHOWN_NAME = 64
+"""A name the caller gave is written back at most this long, without control signs."""
+
+
+def _shown(word: object) -> str:
+    """A name someone gave, as it may be written back: plain signs only, cut short."""
+    plain = "".join(sign for sign in str(word) if not unicodedata.category(sign).startswith("C")).strip()
+    return plain if len(plain) <= _SHOWN_NAME else plain[:_SHOWN_NAME] + "…"
 
 
 class VaultRefused(ValueError):
@@ -63,7 +76,7 @@ class NotChosen(VaultRefused):
     def __init__(self, name: str, chosen: list[str]) -> None:
         self.chosen = chosen
         names = ", ".join(f"“{one}”" for one in chosen) if chosen else "none"
-        super().__init__(f"“{name}” is not chosen for this Workspace. Chosen for it: {names}.")
+        super().__init__(f"“{_shown(name)}” is not chosen for this Workspace. Chosen for it: {names}.")
 
 
 class NotSafe(VaultRefused):
@@ -140,7 +153,8 @@ def _checked_username(username: object) -> str:
 
 
 def _host_of(address: str) -> str | None:
-    """The host of an address or a bare host, in lower case and its plain-letters form; None if it has none."""
+    """The host of an address or a bare host, in lower case, as written: no trailing dot taken off, no other
+    letters turned into plain ones. None if it has none."""
     text = address.strip()
     if "://" not in text:
         text = "https://" + text
@@ -149,9 +163,28 @@ def _host_of(address: str) -> str | None:
         host = parts.hostname
         if parts.scheme not in ("http", "https") or not host or parts.username is not None or parts.password is not None:
             return None
-        return host.rstrip(".").encode("idna").decode("ascii").lower()
-    except (ValueError, UnicodeError):
+        return host.lower()
+    except ValueError:
         return None
+
+
+def _a_number(label: str) -> bool:
+    """Whether a part of a host reads as a number to a browser or to Windows: digits, or `0x` and hex digits
+    (the URL standard's "ends in a number"). `127.1`, `0x7f.0.0.1` and `0177.0.0.1` all reach this computer."""
+    return bool(re.fullmatch(r"[0-9]+|0x[0-9a-f]*", label))
+
+
+def _page_site(page: object) -> str | None:
+    """The site of a page a saved login may be typed into: https only, on its standard port. None otherwise."""
+    if not isinstance(page, str):
+        return None
+    try:
+        parts = urlsplit(page.strip())
+        if parts.scheme != "https" or parts.port not in (None, 443):
+            return None
+    except ValueError:
+        return None
+    return _host_of(page)
 
 
 def checked_host(address: object) -> str:
@@ -160,7 +193,7 @@ def checked_host(address: object) -> str:
     listen for it."""
     host = _host_of(address) if isinstance(address, str) else None
     if not host:
-        raise VaultRefused("Give the site's name, like api.example.com.")
+        raise VaultRefused("Give the site's name in plain letters, like api.example.com.")
     try:
         ipaddress.ip_address(host)
     except ValueError:
@@ -168,10 +201,98 @@ def checked_host(address: object) -> str:
     else:
         raise VaultRefused("Give the site's name, not its numbers.")
     labels = host.split(".")
+    if _a_number(labels[-1]):
+        raise VaultRefused("Give the site's name, not its numbers.")
     if (host in _LOCAL_NAMES or host.endswith(".localhost") or len(labels) < 2 or len(host) > 253
             or not all(re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels)):
         raise VaultRefused("Give the site's name, like api.example.com.")
     return host
+
+
+# ── the engine's own tools never reach the Vault's files (review 156, finding 4) ─────────────────
+#
+# Measured on a gateway of the worker's own (send back 1 of brief 153): the engine's `read_file` opens a Vault
+# file and answers that it is binary, with its size and no content. Its write, patch and search tools, and any
+# other tool, are not held by that, and a command runs at the normal level when the Low launcher is off. So the
+# guard asks `tool_refusal` before every tool call, and refuses any path into the Vault, however it is spelled.
+
+KEPT_OUT = ("The Vault's files are Joyfillia's own: no Agent's tool may open, change, list, search or copy them. "
+            "Use a Vault entry by its name instead.")
+_WALKERS = frozenset({"search_files"})
+"""Tools that go down into the folders below the one they are given: a folder above the Vault reaches it."""
+_PATH_WORDS = re.compile(r"[^\s\"'`<>|;&()=,]+")
+_MOST_STRINGS, _MOST_WORDS, _LONGEST_STRING = 200, 400, 200_000
+_NAMED = re.compile(r"(?:^|[\\/])" + ADDON_NAME + r"[\\/]+" + FOLDER + r"(?:[\\/]|$)", re.IGNORECASE)
+
+
+def folder_of(data_folder: str | Path) -> Path:
+    """The Vault's folder in a data folder (the one all Agents share)."""
+    return Path(data_folder) / ADDON_NAME / FOLDER
+
+
+def _forms(path: str, resolve: Callable[[str], str] | None) -> set[str]:
+    """The ways one path may be read: as written, with links and junctions followed, with short names written
+    long, and as the engine's file tools read it for this work (`resolve`). Case, either slash, `..` and the
+    long-path prefix are made one by `folder.inside`."""
+    forms = {path}
+    for turn in (os.path.realpath, folder_rules.long_form, resolve):
+        if turn is None:
+            continue
+        turned = set()
+        for one in forms:
+            try:
+                turned.add(str(turn(one)))
+            except Exception:
+                continue  # a reading that fails adds nothing; the others still count
+        forms |= turned
+    return forms
+
+
+def holds(path: str, *, data_folder: str | Path, resolve: Callable[[str], str] | None = None, walks: bool = False) -> bool:
+    """Whether `path` is the Vault's folder or anything in it, however it is spelled; with `walks`, a folder
+    above it as well (a tool that goes down into what is below reaches the Vault from there)."""
+    if not isinstance(path, str) or not path.strip() or "\x00" in path:
+        return False
+    vault = str(folder_of(data_folder))
+    vaults = _forms(vault, None)
+    for form in _forms(path.strip(), resolve):
+        for one in vaults:
+            if folder_rules.inside(form, one) or (walks and folder_rules.inside(one, form)):
+                return True
+    return False
+
+
+def _strings(value: object, found: list[str]) -> None:
+    if len(found) >= _MOST_STRINGS:
+        return
+    if isinstance(value, str):
+        found.append(value[:_LONGEST_STRING])
+    elif isinstance(value, dict):
+        for one in value.values():
+            _strings(one, found)
+    elif isinstance(value, (list, tuple)):
+        for one in value:
+            _strings(one, found)
+
+
+def tool_refusal(tool_name: object, args: object, *, data_folder: str | Path,
+                 resolve: Callable[[str], str] | None = None) -> str | None:
+    """`KEPT_OUT` when any text of a tool call names a path into the Vault: every field of every tool, read whole,
+    as the files a patch names, and word by word (a command). None otherwise. Not the wall against a program at
+    Low (the folder's label is); this keeps the engine's own tools, which run above Low, out."""
+    walks = tool_name in _WALKERS
+    found: list[str] = []
+    _strings(args, found)
+    found += folder_rules.named_paths("patch", args) if tool_name == "patch" else []
+    for text in found:
+        if _NAMED.search(text.replace("\"", "")):
+            return KEPT_OUT
+        words = [text, *(_PATH_WORDS.findall(text)[:_MOST_WORDS] if len(text.split()) > 1 or "\n" in text else [])]
+        for word in words:
+            if ("\\" in word or "/" in word or ":" in word or "~" in word) and holds(
+                    word, data_folder=data_folder, resolve=resolve, walks=walks):
+                return KEPT_OUT
+    return None
 
 
 # ── Windows' data protection, for the Owner's user ────────────────────────────────────────────
@@ -284,11 +405,13 @@ class Vault:
         if not isinstance(word, str) or not word.strip():
             raise LookupError("Say which entry of the Vault.")
         word = " ".join(word.strip().lstrip("$").split())
-        rows = self._store.read(
-            "SELECT id, name, kind, host, command_name, file FROM vault_entries WHERE name = ? COLLATE NOCASE"
-            " OR command_name = ?", (word, word.upper()))
+        columns = "SELECT id, name, kind, host, command_name, file FROM vault_entries WHERE "
+        # By its name first, then by its command name. `add` refuses a name that is another entry's command name,
+        # so the two never point at two entries.
+        rows = (self._store.read(columns + "name = ? COLLATE NOCASE", (word,))
+                or self._store.read(columns + "command_name = ?", (word.upper(),)))
         if not rows:
-            raise LookupError(f"There is nothing named “{word}” in the Vault.")
+            raise LookupError(f"There is nothing named “{_shown(word)}” in the Vault.")
         return rows[0]
 
     def _entry(self, row: tuple) -> Entry:
@@ -327,8 +450,9 @@ class Vault:
         command, file, now = command_name(name), secrets.token_hex(16) + _SUFFIX, self._now()
 
         def work(db: sqlite3.Connection) -> None:
-            same = db.execute("SELECT name FROM vault_entries WHERE name = ? COLLATE NOCASE OR command_name = ?",
-                              (name, command)).fetchone()
+            same = db.execute(
+                "SELECT name FROM vault_entries WHERE name = ? COLLATE NOCASE OR command_name = ? OR command_name = ?"
+                " OR upper(name) = ?", (name, command, name.upper(), command)).fetchone()
             if same:
                 raise VaultRefused(f"“{same[0]}” is already in the Vault under a name Agents would write the same way. "
                                    "Choose another name.")
@@ -345,14 +469,20 @@ class Vault:
 
     def change(self, name: str, value: str, *, host: str | None = None, username: str | None = None) -> Entry:
         """Replace the value (and the host, site or sign-in name) of an entry. Its Workspaces stay; a saved
-        login moved to another site loses its first-use yeses."""
+        login moved to another site, or given another sign-in name, loses its first-use yeses."""
         entry_id, kept_name, kind, old_host, _command, file = self._row(name)
         kept_host, payload = self._details(kind, value, host, username)
         now = self._now()
+        same_login = False
+        if kind == "login" and kept_host == old_host:
+            try:
+                same_login = self._read(kept_name, file).get("username") == payload["username"]
+            except VaultRefused:
+                pass
 
         def work(db: sqlite3.Connection) -> None:
             db.execute("UPDATE vault_entries SET host = ?, changed_at = ? WHERE id = ?", (kept_host, now, entry_id))
-            if kind == "login" and kept_host != old_host:
+            if kind == "login" and not same_login:
                 db.execute("DELETE FROM vault_yes WHERE entry_id = ?", (entry_id,))
             self._write(file, payload)
 
@@ -413,7 +543,7 @@ class Vault:
         try:
             row = self._row(name)
         except LookupError:
-            raise NotChosen(str(name).strip(), self.chosen(workspace_id)) from None
+            raise NotChosen(_shown(name), self.chosen(workspace_id)) from None
         if not self._store.read("SELECT 1 FROM vault_chosen WHERE entry_id = ? AND workspace_id = ?",
                                 (row[0], workspace_id)):
             raise NotChosen(row[1], self.chosen(workspace_id))
@@ -448,9 +578,18 @@ class Vault:
                                      (entry_id, str(agent_id).strip())))
 
     # ── the three ways a value leaves the Vault ───────────────────────────────
+    #
+    # Each asks Windows first whether a program at Low is still refused the folder and every file in it, and hands
+    # out nothing when it is not. The answer is not kept: a label lost a moment ago is seen at the next call.
+
+    def _still_shut(self) -> None:
+        # No folder yet holds no value: the lookup that follows says the name is not in the Vault.
+        if self._folder.exists() and not _shut(self._folder):
+            raise NotSafe(LEFT_OPEN)
 
     def for_secret_source(self, name: str) -> str:
         """A key, for the engine's secret source (phase 7): engine keys belong to no Workspace."""
+        self._still_shut()
         _id, kept_name, kind, _host, _command, file = self._row(name)
         if kind != "key":
             raise VaultRefused(f"“{kept_name}” is not a key.")
@@ -459,6 +598,7 @@ class Vault:
     def for_command(self, name: str, workspace_id: int) -> dict[str, str]:
         """A key or a password, for one command's environment (phase 8), under its command name, if the name is
         chosen for the Workspace. Whether the command may have it is the guard's to ask first."""
+        self._still_shut()
         entry = self.check(name, workspace_id)
         if entry.kind == "login":
             raise VaultRefused(f"“{entry.name}” is a saved login: it is typed into its site's page, never given to a command.")
@@ -467,13 +607,14 @@ class Vault:
 
     def for_page_field(self, name: str, workspace_id: int, page: str) -> SavedLogin:
         """A saved login, for its own site's page (phase 13), if the name is chosen for the Workspace and the
-        page's site is exactly the one it was saved for. Whether the Agent asks first is the guard's."""
+        page's site is exactly the one it was saved for, over https on its standard port. Whether the Agent asks
+        first is the guard's."""
+        self._still_shut()
         entry = self.check(name, workspace_id)
         if entry.kind != "login":
             raise VaultRefused(f"“{entry.name}” is not a saved login.")
-        site = _host_of(page) if isinstance(page, str) and urlsplit(page.strip()).scheme in ("http", "https") else None
-        if site is None or site != entry.host:
-            raise VaultRefused(f"“{entry.name}” was saved for {entry.host} only, so it is not typed into this page.")
+        if _page_site(page) != entry.host:
+            raise VaultRefused(f"“{entry.name}” is typed only into https://{entry.host}, so not into this page.")
         _id, kept_name, _kind, _host, _command, file = self._row(entry.name)
         payload = self._read(kept_name, file)
         return SavedLogin(site=entry.host, username=str(payload.get("username", "")), password=payload["value"])
