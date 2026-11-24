@@ -1,0 +1,24 @@
+:root {
+  --ink: #17141f;
+  --muted: #5e587a;
+  --line: #e6e1d8;
+  --field: 14px;
+  --tile: 9px;
+}
+* { box-sizing: border-box; }
+body { font: 14px/20px 'Figtree Variable', 'Figtree', system-ui, sans-serif; margin: 0; color: var(--ink); background: #fff; }
+main { padding: 16px; }
+h1 { font-size: 20px; line-height: 26px; letter-spacing: -0.01em; margin: 0 0 12px; }
+input { width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--field); font: inherit; color: inherit; }
+input:focus-visible, button:focus-visible { outline: 2px solid #3d8bff; outline-offset: 2px; }
+.note { color: var(--muted); font-size: 12px; line-height: 16px; min-height: 16px; margin: 8px 0; }
+.grid { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 8px; }
+.grid button { width: 100%; aspect-ratio: 1; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--tile); background: #fff; color: var(--ink); cursor: pointer; }
+.grid button:hover { background: #f1f0f5; }
+.grid button[aria-pressed='true'] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.grid svg { width: 24px; height: 24px; }
+.big { display: flex; gap: 16px; align-items: center; margin-top: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 20px; }
+.drawing { width: 96px; height: 96px; flex: none; display: grid; place-items: center; }
+.drawing svg { width: 96px; height: 96px; }
+.name { margin: 0 0 8px; font-weight: 600; overflow-wrap: anywhere; }
+.side button { padding: 8px 16px; border: 0; border-radius: 999px; background: var(--ink); color: #fff; font: inherit; cursor: pointer; }

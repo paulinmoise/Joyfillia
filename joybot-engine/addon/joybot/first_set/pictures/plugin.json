@@ -1,0 +1,8 @@
+{
+  "id": "pictures",
+  "name": "Pictures",
+  "description": "Open one picture you pick, then crop, turn, resize or change its kind.",
+  "version": "1.0.0",
+  "kind": "simple",
+  "reach": {"files": ["pick", "save"]}
+}

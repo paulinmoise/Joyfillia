@@ -73,7 +73,15 @@ The plan's tier for this phase, the design's threat model and its choices say wh
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Commit:** 45b918ac9d. Icons (9.3), QR codes (9.6), Pictures (9.5) under `joybot-engine/addon/joybot/first_set/<id>/`; `joybot-engine/tests/test_first_set.py` (one line per plugin in `PLUGINS`; my three under a comment); VERSION 92.
+**Checks seen:** `test_first_set.py` 15 passed; `ruff check joybot-engine` all passed; `node --check` on the three scripts ok; whole add-on suite 21 failed, 5638 passed, 116 skipped. All 21 are git/junction/Windows-path tests in files I did not touch (test_folder_history, history_copies, history_online, plan_board_path, plugin_shelf junctions, session_copies, team_api, team_hold). Not compared against `origin/main` (12 min run, not done); none is mine. `git diff --stat v0.23.1 -- agent ...` prints nothing.
+**Interface for later phases:** each plugin is a plain folder (`plugin.json`, `index.html`, `app.js`, `style.css`), kind simple. Icons `find_icons{words}` gives `{names}`; QR codes `make_qr{text}` gives `{svg}` (error if over 4000 chars); Pictures has no actions, `reach.files` pick+save. Pages use only `/kit/joyfillia.js` (`data`, `actions`, `kit.icons`, `kit.qr`, `files` if present). Kit drawings are rebuilt from a short list of shapes, never put in as markup.
+**Not done:**
+- The kit has no `files` (pick/save) and no door verb for it, and no `look()`. Pictures opens through `joyfillia.files.pick` if it ever exists (assumed answer `{name,type,bytes}`), else the page's own file input; "Save" needs `files.save` and says it cannot yet. Phase 8/files work must supply it, and the answer's shape is my guess.
+- Icons "Save" and QR "Save as picture" (design table) are left out: the plan gives these two no `reach.files`. Both have "Copy as drawing".
+- Not tried on the real app: page behaviour (tab, search, QR drawn, data kept after restart, actions from an Agent, Pictures crop/turn/resize), because no app or pnpm install here. Orchestrator to look at: each plugin as a tab, Icons search and copy, QR for a short link and a 1000-char text, Pictures open/turn/crop/resize/kind, reopen the app and see Icons' words, QR's text and Pictures' kind kept, `find_icons` and `make_qr` from an Agent, a picture of each.
+- No Windows-only tests written.
+
 
 ## Verification
 
