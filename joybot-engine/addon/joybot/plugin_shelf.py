@@ -23,6 +23,7 @@ import sqlite3
 import stat
 import sys
 import time
+import unicodedata
 import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -127,15 +128,35 @@ _OWN_NAMES = ("joyfla", "joybot")
 _MAKER_NAME = re.compile(r"[A-Za-z0-9 .,&'-]+")
 _MAKER_MARKS = re.compile(r"[ .,&'-]+")
 _LOOK_ALIKE = str.maketrans({"1": "l", "0": "o", "i": "l"})
+_OTHER_ALPHABETS = str.maketrans(
+    {
+        # Letters of other alphabets that are drawn like a Latin one (after case folding): Cyrillic, Greek and IPA.
+        "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c", "\u0443": "y", "\u0445": "x",
+        "\u0456": "i", "\u0457": "i", "\u0458": "j", "\u04cf": "l", "\u0501": "d", "\u051b": "q", "\u051d": "w",
+        "\u04bb": "h", "\u0455": "s", "\u0432": "b", "\u043d": "h", "\u0442": "t", "\u043a": "k", "\u043c": "m",
+        "\u03bf": "o", "\u03b9": "i", "\u03b1": "a", "\u03bd": "v", "\u03f3": "j", "\u03ba": "k", "\u03c1": "p",
+        "\u03c4": "t", "\u03c5": "u", "\u03b5": "e", "\u03b7": "n", "\u0131": "i", "\u0269": "i", "\u029d": "j",
+        "\u0251": "a", "\u0261": "g", "\u026a": "i", "\u029f": "l", "\u1d0f": "o", "\u0185": "b",
+    }
+)
 MAKER_LETTERS = "A maker's name may hold only the letters A to Z, digits, spaces and . , & ' -"
 MAKER_FORGED = "A maker in the store may not use Joyfillia's name"
+
+
+def _folded(name: str) -> str:
+    """`name` as the eye may read it in Latin letters: compatibility forms made plain (full-width, mathematical), case
+    folded, accents and other marks taken off, and letters of other alphabets drawn like a Latin one turned into it."""
+    plain = unicodedata.normalize("NFKD", unicodedata.normalize("NFKC", name).casefold())
+    return "".join(c for c in plain if not unicodedata.category(c).startswith("M")).translate(_OTHER_ALPHABETS)
 
 
 def looks_like_joyfillia(name: str) -> bool:
     """Whether a maker's name is, or looks like, Joyfillia's own (or JoyBot's), from the start of one of its
     words, in any case, with marks or spaces inside, `1` for `l`, `0` for `o` and a letter written twice:
-    "Joy Bot", "The J0yfi11ia team". Inside a word it is not: "Enjoy Bots Ltd" passes (review 133)."""
-    words = [w for w in _MAKER_MARKS.split(name.casefold().translate(_LOOK_ALIKE)) if w]
+    "Joy Bot", "The J0yfi11ia team". Inside a word it is not: "Enjoy Bots Ltd" passes (review 133). A name in other
+    alphabets is folded first (`_folded`): "J\u043eyfillia" with a Cyrillic o, full-width and mathematical letters, accents
+    (send back 2 of brief 162: the pay dialog asks the same question of a plugin's name)."""
+    words = [w for w in _MAKER_MARKS.split(_folded(name).translate(_LOOK_ALIKE)) if w]
     for start in range(len(words)):
         letters = re.sub(r"[^a-z]", "", "".join(words[start:]))
         if any(re.sub(r"(.)\1+", r"\1", letters).startswith(own) for own in _OWN_NAMES):

@@ -101,6 +101,8 @@ export const KIT_SCRIPT = `/* Joyfillia's kit for plugins. Served by Joyfillia a
         void poll()
       }
     }),
+    // Stage 6, phase 8a: asks Joyfillia to show "Pay the maker". It takes nothing and tells the plugin nothing of the answer.
+    checkout: () => door('checkout', {}).then(() => undefined),
     kit: Object.freeze({
       qr: text => door('kit.qr', { text }).then(answer => answer.svg),
       icons: words => door('kit.icons', { words }).then(answer => answer.icons)
