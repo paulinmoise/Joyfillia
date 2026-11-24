@@ -1250,9 +1250,22 @@ def test_173_sb1_a_part_after_a_pattern_whose_kind_cannot_be_told_is_judged_as_a
 
 @pytest.mark.skipif(os.name != "nt", reason="a long path prefix is Windows's")
 @pytest.mark.parametrize("prefix", ["\\\\?\\", "//?/"])
-def test_173_sb1_a_long_path_prefix_is_judged_where_it_leads_and_its_question_mark_is_no_pattern(junctioned, prefix):
+def test_173_sb1_a_long_path_prefix_is_judged_where_it_leads(junctioned, prefix):
     through = prefix + str(junctioned / "elsewhere" / "theirs.txt")
     mine = prefix + str(junctioned / "site" / "a.txt")
 
     assert hold(junctioned, "terminal", {"command": f'echo x > "{through}"'}) is not None
     assert hold(junctioned, "terminal", {"command": f'echo x > "{mine}"'}) is None
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a stream is NTFS's")
+@pytest.mark.parametrize("command", ["echo x > elsewhere:s", "echo x > elsewhere:s:$DATA", 'echo x > "elsewhere/:s"',
+                                     "echo x > ELSEWHERE.:s"])
+def test_173_sb1_a_stream_on_a_junction_is_written_on_the_folder_it_leads_to(junctioned, command):
+    # Measured: `cmd /c "echo x > elsewhere:s"` puts the stream on the Owner's folder (`dir /r` shows it there).
+    assert hold(junctioned, "terminal", {"command": command}) is not None
+
+
+def test_173_sb1_a_stream_on_a_file_of_the_folder_is_not_held(junctioned):
+    assert hold(junctioned, "terminal", {"command": "echo x > site/a.txt:s"}) is None
+    assert hold(junctioned, "terminal", {"command": "echo x > inlink:s"}) is None

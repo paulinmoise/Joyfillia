@@ -993,12 +993,11 @@ def _changed_places(args: Any, base: str) -> list[_Place]:
                 continue
             in_place = word in arrows or (program not in _NOT_IN_PLACE and (copied_onto is None or word in copied_onto))
             spellings = [word]
-            long_path = _LONG_PATH.match(word)  # `//?/C:\…`: its `?` is no pattern, its `\` no escape
-            if "\\" in word and not _DRIVE.match(word) and not word.startswith("\\\\") and not long_path:
-                spellings.append(word.replace("\\", ""))  # bash takes `else\where` as `elsewhere`
+            # bash takes `else\where` as `elsewhere`; a drive, a share or `//?/C:\…` is Windows's own spelling.
+            if "\\" in word and not _DRIVE.match(word) and not word.startswith("\\\\") and not _LONG_PATH.match(word):
+                spellings.append(word.replace("\\", ""))
             for spelled in spellings:
-                bare = spelled[long_path.end():] if long_path else spelled
-                place = _Place("", tree=tree, pattern=any(mark in bare for mark in _PATTERN), in_place=in_place,
+                place = _Place("", tree=tree, pattern=any(mark in spelled for mark in _PATTERN), in_place=in_place,
                                git=tree and program == "git")
                 for start in dict.fromkeys(start for start in (here, base) if start):
                     path = _place_for(spelled, start, program)
@@ -1403,6 +1402,11 @@ def _resolved(path: str, hops: int = 0) -> str:
     head, tail = os.path.split(path)
     if not tail or not head or head == path:
         raise FileNotFoundError(path)
+    name, colon, stream = tail.partition(":")
+    if colon and name:
+        # A stream (`elsewhere:s`) is written on the entry its name reaches: through a junction, the folder it
+        # leads to (measured, brief 173).
+        return _resolved(os.path.join(head, name), hops) + ":" + stream
     return os.path.join(_resolved(head, hops), tail)
 
 
