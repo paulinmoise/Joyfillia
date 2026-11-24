@@ -75,6 +75,18 @@ describe('Share to the web: Publish a copy', () => {
     expect(button('Publish').disabled).toBe(false)
   })
 
+  // Brief 140: signed out (or with the service off), the dialog says so as it opens, and offers no Publish.
+  it("says so as it opens when the add-on refuses the links because the Owner is signed out, and sends nothing", async () => {
+    api.links.mockRejectedValue(new Error(`GET /online/links 422: ${JSON.stringify({ detail: 'You are signed out. Sign in again.' })}`))
+    show()
+
+    expect((await screen.findByRole('alert')).textContent).toBe('You are signed out. Sign in again.')
+    await screen.findByText('12 files, 2.4 MB')
+    expect(button('Publish').disabled).toBe(true)
+    fireEvent.click(button('Publish'))
+    expect(api.publish).not.toHaveBeenCalled()
+  })
+
   it('cannot publish before the check has answered', () => {
     api.check.mockReturnValue(new Promise(() => {}))
     show()

@@ -493,6 +493,15 @@ def test_an_agent_updates_only_a_link_published_from_its_workspace(frank, store,
     assert done["ok"] is True and done["id"] == mine["id"]
 
 
+def test_an_agents_first_publish_with_a_link_that_holds_no_id_publishes_a_new_copy(frank, store, account, sent, site):
+    # Brief 140: the card read 'Updates the published link ""'; the card and the tool read the link one way.
+    said = json.loads(publish.use_tool(store, "frank", {"workspace": "Launch week", "files": ["index.html"], "title": "T", "link": '""'},
+                                       account=account))
+
+    assert said["ok"] is True
+    assert [(r["method"], r["path"]) for r in requests_to_links(sent)] == [("POST", "/v1/links/publish")]
+
+
 def test_the_links_name_their_workspace_and_frees_limit(site, account, store):
     link = publish.publish(account, publish.check(site, ["index.html"], workspace_id=3).id, "Ours", store=store)
 

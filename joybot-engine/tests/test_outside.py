@@ -367,6 +367,35 @@ def test_an_agents_publish_of_a_whole_folder_or_an_update_says_so():
     assert "abc123" in update.body and "Updates" in update.body
 
 
+# Brief 140: an Agent's first publish read 'Updates the published link "" with 1 file or folder', under
+# "JoyBot: sending outside". A publish is headed as one, and a link that holds no id is no link.
+
+
+def test_an_agents_publish_card_is_headed_as_publishing_a_copy():
+    card = card_of({"workspace": "Zz check", "files": ["notes.txt"], "title": "Notes"})
+
+    assert card.splitlines()[0] == outside.PUBLISH_MARK == "JoyBot: publishing a copy"
+    assert "A copy of 1 file or folder from Zz check: notes.txt." in card
+
+
+@pytest.mark.parametrize("link", ['""', "''", "", "  ", '" "'], ids=["double-quotes", "single-quotes", "empty", "spaces", "quoted-space"])
+def test_a_first_publish_with_a_link_that_holds_no_id_is_a_new_copy_not_an_update(link):
+    args = {"workspace": "Zz check", "files": ["notes.txt"], "title": "Notes", "link": link}
+
+    card = card_of(args)
+
+    assert outside.publish_link(args) is None
+    assert "Updates" not in card and '""' not in card
+    assert "A copy of 1 file or folder from Zz check: notes.txt." in card
+
+
+def test_an_update_names_its_link_on_the_card():
+    args = {"workspace": "Zz check", "files": ["notes.txt"], "title": "Notes", "link": "abc123"}
+
+    assert outside.publish_link(args) == "abc123"
+    assert "Updates the published link abc123 with 1 file or folder from Zz check: notes.txt." in card_of(args)
+
+
 @pytest.mark.parametrize("args", [None, "text", {"files": "index.html"}, {"title": 5, "files": [1, None]}], ids=["none", "text", "str", "odd"])
 def test_an_agents_publish_that_cannot_be_read_is_still_a_send(args):
     send = classify("publish_copy", args)

@@ -107,6 +107,34 @@ describe('a guided Session before it starts', () => {
     expect(h.setDraft).not.toHaveBeenCalled()
   })
 
+  // Brief 140: on a window 1300 by 870 the message box, laid over the bottom of the thread, covered Start.
+  // jsdom lays nothing out, so the test reads the rule that keeps it clear: the engine's own opening gets
+  // `padding-bottom: var(--composer-measured-height)` (styles.css, [data-slot='aui_intro']), and the
+  // guided page drawn in its place must leave the same room under its last button, inside the scroll
+  // container, so scrolling brings Start, Copy and "Change it first" above the box.
+  it('leaves room for the message box under Start, Copy and "Change it first", inside what scrolls', async () => {
+    setLooks({ keza: { name: 'Frank', mascot: 'frank' } })
+    await startGuided(ITEM, DRAFT.agentId, DRAFT.folder)
+
+    const { container } = render(
+      <div className="size-full overflow-y-auto" data-slot="aui_thread-viewport">
+        <div className="flex min-h-0 w-full flex-col items-center justify-center pt-[var(--composer-measured-height)]">
+          <NewSession draft={DRAFT} />
+        </div>
+      </div>
+    )
+
+    showInstruction()
+
+    const page = container.querySelector('[data-slot="joybot-guided-session"]') as HTMLElement
+    expect(page.closest('[data-slot="aui_thread-viewport"]')).toBeTruthy()
+    expect(page.className.split(/\s+/)).toContain('pb-[var(--composer-measured-height)]')
+
+    for (const name of ['Start', 'Copy', 'Change it first']) {
+      expect(page.contains(screen.getByRole('button', { name }))).toBe(true)
+    }
+  })
+
   it('says so and stays, when the message box does not take the instruction', async () => {
     h.submit.mockReturnValueOnce(false)
     await opened()

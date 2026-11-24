@@ -76,6 +76,18 @@ describe("the approval card for JoyBot's requests", () => {
     expect(screen.queryByRole('button', { name: /More approval options/ })).toBeNull()
   })
 
+  // JOYBOT: brief 140. A plugin's action that reaches nothing and an Agent's publish have their own first lines.
+  it.each([
+    ['a plugin\'s action', "JoyBot: a plugin's action\nThe plugin card-box: add_card\nWorkspace: Zz check\nInput: {}\nRequest 42", '<plugin_use> (plugin approval rule)'],
+    ['a publish', 'JoyBot: publishing a copy\nPublish a copy to a link anyone can open\nSubject: Notes\nA copy of 1 file or folder from Zz check: notes.txt.\nRequest 44', '<publish_copy> (plugin approval rule)']
+  ])('offers only Approve and Decline for %s', (_kind, description, command) => {
+    show({ command, description, choices: ['once', 'deny', 'session', 'always'] })
+
+    expect(screen.getByRole('button', { name: /Approve/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Decline/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /More approval options/ })).toBeNull()
+  })
+
   it('shows who it goes to and what it says', () => {
     show({ command: '<terminal> (plugin approval rule)', description: SEND })
 

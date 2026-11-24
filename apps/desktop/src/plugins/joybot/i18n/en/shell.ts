@@ -58,7 +58,9 @@ export const shell = {
       pages: 'Pages to preview',
       picture: 'Send a picture',
       sent: 'The picture is in the message box.',
-      failed: 'The picture could not be taken.'
+      failed: 'The picture could not be taken.',
+      share: 'Share',
+      shareWhat: (workspace: string) => `${workspace} · the whole folder`
     },
     files: {
       title: 'Files',
