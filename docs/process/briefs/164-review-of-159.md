@@ -43,7 +43,29 @@ Changing code, tests, or any file but "Report" in this brief (commit it on a bra
 
 ## Report
 
-(The worker writes this.)
+**Verdict: pass with should-fix.** No block: no typed value found anywhere but the password field and the add/change body. Range `origin/room/153-…zv7m...origin/room/159-…6jjm`, read in full. Run here (Linux, Node 26, pnpm 12): joybot vitest `157 files, 1914 passed`; `typecheck` exit 0; eslint on the changed files clean; engine diff against `v0.23.1` empty; no dependency, lockfile or add-on file changed; no secret, TODO or debug code; the diff only adds to existing tests.
+
+**Findings, most serious first**
+1. **Should-fix, certain. "Keys from before" is built on doors brief 158 did not make.** `settings/vault.ts:189` asks `GET /vault/keys-from-before` → `{left}`; 158's head has `GET /vault/keys` → `{in_old_files, in_vault}` (`dashboard/vault_api.py:118`). `done()` (`:113`) needs `{ok:true}`; 158's `/vault/move` and `/vault/put-back` answer `{steps, refreshed}`. Today the card is inert (404 → "cannot tell", no button): safe. Once 158 is merged, the card would still never offer the move, and a move run from elsewhere would be reported "failed". Also `left: 0` is drawn "All keys are in the Vault" and offers "Put them back" even when nothing was ever in the Vault (`in_vault` 0): a claim it cannot know. Smallest fix: in `keysFromBefore`/`done`, use 158's names and shapes (one module), say "moved" only when `in_old_files` is 0 **and** `in_vault` > 0, and add a test on 158's real shapes.
+2. **Should-fix, certain. A duplicate Workspace.** `WorkspaceDialog.tsx:97-102`: on "Create", the Workspace is made, then `vaultApi.choose` fails (a name removed meanwhile, the door down). The dialog stays on "Create" and says the refusal; the next press creates a second Workspace (or hits the Free limit). Smallest fix: keep the made Workspace's id in state and let the retry only `choose`, or refresh and close with the names left unticked said plainly.
+3. **Should-fix, likely. Text from the add-on is drawn as it comes.** `toEntry` and `refusalOf` (`settings/vault.ts:53`, `:80`) keep any string: a name, host, agent id or refusal with U+202E, zero-width or control characters is drawn as such (React escapes markup, so no injection). Today `vault.py` stops these at entry (names with category C, hosts of letters and digits only), but 158 now makes names from engine data, and no test plants hostile text. Smallest fix: one `plain()` in `settings/vault.ts` that refuses `/[\p{C}\p{Zl}\p{Zp}]/u` (answer unreadable; a refusal falls back to the fixed sentence) and a test with `<img onerror>` and U+202E.
+4. **Note, certain. A rule no test holds.** The change door's echo guard (`vault.ts` `change`, the `typed.value` passed to `door`) can be taken out and all 44 tests still pass. Add the `add` test's twin for `change`.
+5. **Note.** `choose` replaces the whole set from the list read when the dialog opened: a name added since is dropped from the Workspace on save (fails closed, never widens). Said, not fixed.
+6. **Note, strategic.** `LockIcon` lives in `screens/Vault.tsx`, and `shell/Bar.tsx` and `Sidebar.tsx` import it: the shell now pulls in the whole Vault screen. Move it to one small icon file before 10b copies the pattern.
+7. **Note.** "Put them back" (Keys from before) has no confirm and writes keys to a file any program can read. The drawing shows a quiet link, so as designed; a one-line "are you sure" is cheap.
+8. **Note.** The Change dialog (`VaultAddDialog.tsx`) widens a key to any site if the Owner empties the host. The line under the field says so; no confirm.
+
+**Outside the phase's file list:** `shell/Bar.tsx` (+ `Bar.vault.test.tsx`; the orchestrator's yes), and the tests `Sidebar.test.tsx`, `Settings.test.tsx`, `plugin.test.ts`, `WorkspaceDialog.vault.test.tsx` (additions only). Nothing else; the `docs/process` lines are the merge of `main`.
+
+**Three rules broken, put back, and what caught them**
+- Field not emptied in `takeValue` (`field.value = field.value`): 6 tests failed (`VaultAddDialog`: empties at once, Cancel, refusal, no sentence, add, change).
+- Refusal-echo guard removed from `refusalOf`: 1 failed ("does not repeat a refusal that would hold the value").
+- An unreadable "keys" answer taken as "moved": 3 failed ("cannot tell, and never says moved").
+- Also tried: `door` rethrowing the bridge's error (7 failed); choose sent on every save (2 failed); host sent for a password (1 failed). The change door's echo guard left out: **0 failed** (finding 4).
+
+**Held:** one `/vault*` caller (`settings/vault.ts`, via `brain/api.call`, which sends only to `/api/plugins/joybot`); the value only in the add/change body; the value field is uncontrolled, `type=password`, `autocomplete=new-password`, read once and emptied before the door answers, never filled back; an answer it cannot read is refused; a 500 or a bridge message never becomes a refusal; the app's failure log (`main.ts:16031`) holds method, path and the door's words, not the body; no `dangerouslySetInnerHTML`; ticks change only on a checkbox press, and names are left alone when the list was unreadable; move and put-back start only on a press and only once; the leak search reads React's live fibers, so it can fail (shown above).
+
+**For Windows / the real app:** (a) add a made-up key, refuse one (a bad site), then read `desktop.log` for the value; (b) the field after typing: no "save password" offer, Ctrl+Z does not bring the value back, the accessibility tree shows no text; (c) with a remote connection chosen, where does the value go (the door is the active backend's)? (d) the 413/415 refusals through the real bridge; (e) long and non-Latin names; (f) the picture beside JF-20; (g) the card once 158's doors match; (h) the add-on's `test_vault*` on Windows.
 
 ## Verification
 
