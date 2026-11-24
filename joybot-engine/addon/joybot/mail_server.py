@@ -36,6 +36,7 @@ Whatever cannot be read whole (an argument, the account, the server's answer, th
 from __future__ import annotations
 
 import datetime
+import email.header
 import email.policy
 import email.utils
 import imaplib
@@ -54,7 +55,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from email.message import EmailMessage
-from email.parser import BytesHeaderParser, BytesParser
+from email.parser import BytesParser
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -73,6 +74,8 @@ MOST_MESSAGE = 1_000_000
 MOST_BODY = 100_000
 """Characters of a message's text given back."""
 MOST_HEADER = 1_000
+MOST_RAW_HEADER = 4_096
+"""Characters of a stranger's header read before it is parsed: a header built to cost CPU is cut first."""
 MOST_HEAD = 16_384
 """Bytes of one message's head read for a search: a stranger's huge header cannot crowd out the rest."""
 MOST_PEOPLE = 100
@@ -118,6 +121,9 @@ LOOSE_TLS = "Mail connects only with certificates and host names checked."
 TOO_MUCH = "The mail server sent too much, or took too long, so Mail stopped reading. Nothing was changed."
 SERVER_UNREAD = "The mail server's answer could not be read, so Mail gives nothing back from it."
 FAILED = "Mail could not do this. Nothing was sent."
+TOO_MANY_FOUND = ("Too many messages match to list them: add a word to search for, a sender or a date from which "
+                  "to search.")
+NOT_JSON = "That line is not JSON Mail can read."
 NO_TOOL = "Mail has no tool called {tool}."
 ARGS_UNREAD = "Give the fields as an object."
 TAKES_ONLY = "{tool} takes only {fields}: nothing was done."
@@ -329,24 +335,33 @@ def _vault_login(name: str, host: str) -> Any:
 # ── reading a server, within bounds ──────────────────────────────────────────
 
 
+_clock = time.monotonic
+"""The one clock of every deadline here, held in the tests."""
+
+
+def _in_time(until: float) -> None:
+    if _clock() > until:
+        raise _Spent()
+
+
 class _Budget:
     """What one connection may still read, and until when. At the time limit the connection is shut, so a
     server that sends one byte at a time cannot hold a call."""
 
     def __init__(self) -> None:
-        self._left, self._end = MOST_BYTES, time.monotonic() + MOST_SECONDS
+        self._left, self._end = MOST_BYTES, _clock() + MOST_SECONDS
         self.spent = False
         self._timer: threading.Timer | None = None
 
     def take(self, count: int) -> None:
         self._left -= count
-        if self.spent or self._left < 0 or time.monotonic() > self._end:
+        if self.spent or self._left < 0 or _clock() > self._end:
             self.spent = True
             raise _Spent()
 
     def watch(self, connection: socket.socket) -> None:
         self.stop()
-        self._timer = threading.Timer(max(0.0, self._end - time.monotonic()), self._cut, (connection,))
+        self._timer = threading.Timer(max(0.0, self._end - _clock()), self._cut, (connection,))
         self._timer.daemon = True
         self._timer.start()
 
@@ -531,20 +546,43 @@ def _cut(text: object, most: int = MOST_HEADER) -> str:
     return text if len(text) <= most else text[:most] + "…"
 
 
-def _header(message: Any, name: str) -> str:
+def _raw(message: Any, name: str, until: float) -> str:
+    """A header as the stranger wrote it, cut to `MOST_RAW_HEADER` before anything parses it, unfolded."""
+    _in_time(until)
     try:
-        return _cut(message.get(name, ""))
+        value = message.get(name)
+        text = "" if value is None else str(value)
     except Exception:
         return "(could not be read)"
+    return re.sub(r"\r?\n[ \t]", " ", text[:MOST_RAW_HEADER])
 
 
-def _people(message: Any, name: str) -> list[dict[str, str]]:
+def _decoded(text: str) -> str:
+    """Encoded words (`=?utf-8?q?…?=`) as the letters they stand for; the text as it is when they cannot be read."""
     try:
-        values = [str(one) for one in message.get_all(name, [])]
-        return [{"name": _cut(person), "address": _cut(address)}
-                for person, address in email.utils.getaddresses(values)[:MOST_PEOPLE]]
+        return str(email.header.make_header(email.header.decode_header(text)))
+    except Exception:
+        return text
+
+
+def _header(message: Any, name: str, until: float) -> str:
+    return _cut(_decoded(_raw(message, name, until)))
+
+
+def _people(message: Any, name: str, until: float) -> list[dict[str, str]]:
+    raw = _raw(message, name, until)
+    try:
+        found = email.utils.getaddresses([raw])[:MOST_PEOPLE] if raw else []
     except Exception:
         return [{"name": "(could not be read)", "address": ""}]
+    return [{"name": _cut(_decoded(person)), "address": _cut(address)} for person, address in found]
+
+
+def _head(raw: bytes, until: float) -> dict[str, Any]:
+    """Who and what of a message's head. Parsed as raw text (`compat32`): no header is parsed whole."""
+    message = BytesParser(policy=email.policy.compat32).parsebytes(raw, headersonly=True)
+    return {"from": _people(message, "From", until), "to": _people(message, "To", until),
+            "subject": _header(message, "Subject", until), "date": _header(message, "Date", until)}
 
 
 class _Words(HTMLParser):
@@ -572,23 +610,31 @@ class _Words(HTMLParser):
 
 def _text_of(part: Any) -> str:
     try:
-        return str(part.get_content())
-    except Exception:
         payload = part.get_payload(decode=True)
-        return payload.decode("utf-8", "replace") if isinstance(payload, bytes) else ""
+        if not isinstance(payload, bytes):
+            return ""
+        try:
+            return payload.decode(part.get_content_charset() or "utf-8", "replace")
+        except LookupError:
+            return payload.decode("utf-8", "replace")
+    except Exception:
+        return ""
 
 
-def _letter(raw: bytes) -> dict[str, Any]:
-    """A message as data: who, what, its text and its attachments' names. Nothing in it is opened or run."""
-    message = BytesParser(policy=email.policy.default).parsebytes(raw)
+def _letter(raw: bytes, *, until: float) -> dict[str, Any]:
+    """A message as data: who, what, its text and its attachments' names. Nothing in it is opened or run. Read as
+    raw text (`compat32`), its headers cut before they are parsed, and stopped at the call's deadline."""
+    message = BytesParser(policy=email.policy.compat32).parsebytes(raw)
     plain, pages, attachments = [], [], []
     for n, part in enumerate(message.walk()):
+        _in_time(until)
         if n >= MOST_PARTS:
             break
         if part.is_multipart():
             continue
         try:
             name, disposition = part.get_filename(), part.get_content_disposition()
+            name = _decoded(name[:MOST_RAW_HEADER]) if name else name
         except Exception:
             name, disposition = "(could not be read)", "attachment"
         kind = part.get_content_type()
@@ -608,9 +654,9 @@ def _letter(raw: bytes) -> dict[str, Any]:
                 pass
             pages.append("".join(words.words))
     body = "\n".join(plain) if plain else "\n".join(pages)
-    return {"from": _people(message, "From"), "to": _people(message, "To"), "cc": _people(message, "Cc"),
-            "subject": _header(message, "Subject"), "date": _header(message, "Date"),
-            "body": body[:MOST_BODY], "attachments": attachments, "body_cut": len(body) > MOST_BODY}
+    return {"from": _people(message, "From", until), "to": _people(message, "To", until),
+            "cc": _people(message, "Cc", until), "subject": _header(message, "Subject", until),
+            "date": _header(message, "Date", until), "body": body[:MOST_BODY], "attachments": attachments, "body_cut": len(body) > MOST_BODY}
 
 
 # ── what is sent ─────────────────────────────────────────────────────────────
@@ -672,15 +718,28 @@ def _checked_letter(args: dict) -> _Letter:
     return _Letter(to=to, cc=cc, bcc=bcc, subject=subject, body=body)
 
 
+def _from_the_agent(letter: _Letter, *, draft: bool) -> dict[str, str]:
+    """Every header Mail writes from an Agent's words: the one list the message is built from and the key check
+    reads (with the body and, through to, cc and bcc, every address of the envelope)."""
+    said = {"To": ", ".join(letter.to)}
+    if letter.cc:
+        said["Cc"] = ", ".join(letter.cc)
+    if draft and letter.bcc:
+        said["Bcc"] = ", ".join(letter.bcc)  # kept in a draft for the Owner; never on a mail sent
+    said["Subject"] = letter.subject
+    return said
+
+
+def _leaving(letter: _Letter) -> str:
+    """Every word of an Agent's that can leave the computer in a send or a draft."""
+    return "\n".join([*_from_the_agent(letter, draft=True).values(), letter.body])
+
+
 def _message(sender: str, letter: _Letter, *, draft: bool) -> bytes:
     message = EmailMessage(policy=email.policy.SMTP)
     message["From"] = sender
-    message["To"] = ", ".join(letter.to)
-    if letter.cc:
-        message["Cc"] = ", ".join(letter.cc)
-    if draft and letter.bcc:
-        message["Bcc"] = ", ".join(letter.bcc)  # kept in a draft for the Owner; never on a mail sent
-    message["Subject"] = letter.subject
+    for name, value in _from_the_agent(letter, draft=draft).items():
+        message[name] = value
     message["Date"] = email.utils.formatdate(localtime=True)
     message["Message-ID"] = email.utils.make_msgid(domain=sender.rsplit("@", 1)[1])
     message.set_content(letter.body)
@@ -706,10 +765,11 @@ class Mail:
         self._tls = tls
         self._login = login or _vault_login
         self._resolve = resolve or _resolve
-        self._public = public or (lambda address: _part("apps")._public(address))
+        self._public = public or (lambda address: _part("apps").public(address))
         self._key_check = key_check or (lambda name, text: _part("secretscan").check_text(name, text))
         self._wrap = wrap or (lambda tool, text: _part("apps").wrap(tool, text))
         self._said: list[str] = []
+        self._until = 0.0
 
     # ── one call ──────────────────────────────────────────────────────────
 
@@ -723,6 +783,7 @@ class Mail:
         if any(not isinstance(key, str) or key not in allowed for key in args):
             raise Refused(TAKES_ONLY.format(tool=tool, fields=", ".join(allowed) if allowed else "nothing"))
         failed: Refused | None = None
+        self._until = _clock() + MOST_SECONDS
         try:
             return self._scrubbed(getattr(self, f"_{tool}")(args))
         except Refused as refused:
@@ -969,7 +1030,7 @@ class Mail:
                 box.literal = beyond[1]  # one literal, last on the line, after its key
                 typ, data = box.uid("SEARCH", "CHARSET", "UTF-8", *criteria, beyond[0])
             else:
-                typ, data = box.uid("SEARCH", *(criteria or ["ALL"]))
+                typ, data = self._searched(box, criteria or ["ALL"])
             if typ != "OK":
                 raise Refused(SERVER_UNREAD)
             numbers: set[int] = set()
@@ -992,11 +1053,22 @@ class Mail:
                     if uid not in fetched:
                         continue
                     head, size = fetched[uid]
-                    headers = BytesHeaderParser(policy=email.policy.default).parsebytes(head[:MOST_MESSAGE])
-                    messages.append({"folder": folder, "uid": uid, "from": _people(headers, "From"),
-                                     "to": _people(headers, "To"), "subject": _header(headers, "Subject"),
-                                     "date": _header(headers, "Date"), "size": size})
+                    messages.append({"folder": folder, "uid": uid, **_head(head[:MOST_HEAD], self._until),
+                                     "size": size})
         return self._wrapped("search_mail", {"folder": folder, "messages": messages, "more": len(newest) > most})
+
+    @staticmethod
+    def _searched(box: _IMAP, criteria: list[str]) -> tuple[str, list]:
+        try:
+            return box.uid("SEARCH", *criteria)
+        except imaplib.IMAP4.abort:
+            raise
+        except imaplib.IMAP4.error as problem:
+            if "got more than" in str(problem):  # the answer's one line passed imaplib's own limit
+                too_many = Refused(TOO_MANY_FOUND)
+            else:
+                raise
+        raise too_many
 
     def _read_message(self, args: dict) -> str:
         folder = self._folder_given(args)
@@ -1015,13 +1087,13 @@ class Mail:
             raise Refused(NO_MESSAGE.format(uid=uid, folder=folder))
         raw, size = fetched[uid]
         raw = raw[:MOST_MESSAGE]
-        letter = _letter(raw)
+        letter = _letter(raw, until=self._until)
         cut = letter.pop("body_cut") or len(raw) >= MOST_MESSAGE or (size is not None and size > len(raw))
         return self._wrapped("read_message", {"folder": folder, "uid": uid, **letter, "cut": bool(cut)})
 
     def _checked_for_keys(self, letter: _Letter) -> None:
         """What would leave the computer, through the key check: any finding refuses, by its kind only."""
-        findings = self._key_check("mail", f"{letter.subject}\n{letter.body}")
+        findings = self._key_check("mail", _leaving(letter))
         if findings:
             sentences = sorted({str(getattr(finding, "sentence", "") or "something it could not check")
                                 for finding in findings})
@@ -1116,6 +1188,15 @@ class _Server:
             return {"jsonrpc": "2.0", "id": ident, "error": {"code": -32601, "message": f"No method {str(method)[:64]!r}."}}
         return {"jsonrpc": "2.0", "id": ident, "result": result}
 
+    def line(self, raw: bytes) -> dict | None:
+        """The reply to one line of the wire. A line that is not JSON, or nested past what can be read, is refused
+        and the server goes on."""
+        try:
+            message = json.loads(raw)
+        except (ValueError, RecursionError):
+            return {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": NOT_JSON}}
+        return self.reply(message)
+
 
 def main(argv: list[str] | None = None) -> int:
     server = _Server(sys.argv[1:] if argv is None else argv)
@@ -1123,10 +1204,7 @@ def main(argv: list[str] | None = None) -> int:
     for line in sys.stdin.buffer:
         if not line.strip():
             continue
-        try:
-            reply = server.reply(json.loads(line))
-        except ValueError:
-            reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "That line is not JSON."}}
+        reply = server.line(line)
         if reply is not None:
             out.write(json.dumps(reply, ensure_ascii=False).encode("utf-8") + b"\n")
             out.flush()

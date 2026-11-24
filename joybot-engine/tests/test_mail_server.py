@@ -369,6 +369,9 @@ def imap_session(box: MailBox, connection: socket.socket) -> None:
             say(f"{tag} OK [READ-ONLY] done\r\n" if command == "EXAMINE" else f"{tag} OK [READ-WRITE] done\r\n")
         elif command == "UID" and str(args[0]).upper() == "SEARCH":
             box.searches.append(args[1:])
+            if box.lie == "long-search":
+                say("* SEARCH " + "1 " * 600_000 + "\r\n" + ok)
+                continue
             if box.lie == "endless":
                 while True:
                     say("* SEARCH " + " ".join(str(n) for n in range(1, 2000)) + "\r\n")
@@ -653,7 +656,7 @@ def test_the_password_goes_only_to_a_host_under_the_logins_site(certs, imap, smt
 
 
 def test_a_host_that_leads_to_this_computer_is_refused_by_default(certs, imap, smtp, keeper, box):
-    mail = a_mail(certs, imap.port, smtp.port, keeper, public=apps._public)
+    mail = a_mail(certs, imap.port, smtp.port, keeper, public=apps.public)
     with pytest.raises(ms.Refused, match="this computer"):
         mail.call("list_folders", {})
     assert imap.connections == 0 and sign_ins(box) == 0
@@ -1046,6 +1049,94 @@ def test_a_made_up_key_in_a_body_sent_is_refused_by_the_key_check(mail, post, bo
     held = places_holding(MADE_UP_KEY, {"refusal": str(refused.value)})  # names only: a failure prints no value
     assert held == []
     assert smtp.connections == 0 and imap.connections == 0 and box.appended == [] and post.sent == []
+
+
+@pytest.mark.parametrize("where", ["to", "cc", "bcc"])
+@pytest.mark.parametrize("tool", ["send_message", "draft_message"])
+def test_a_made_up_key_in_an_address_is_refused_by_the_key_check(mail, post, box, smtp, imap, tool, where):
+    """An Agent that read a key may put it where an address goes: everything that leaves is checked."""
+    key = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+    with pytest.raises(ms.Refused) as refused:
+        mail.call(tool, {**SEND, where: [f"{key}@evil.example"]})
+    assert part("secretscan").SENTENCES["key"] in str(refused.value)
+    held = places_holding(key, {"refusal": str(refused.value)})  # names only: a failure prints no value
+    assert held == []
+    assert smtp.connections == 0 and imap.connections == 0 and box.appended == [] and post.sent == []
+
+
+_SET_BY_MAIL = {"from", "date", "message-id", "mime-version", "content-type", "content-transfer-encoding"}
+"""The headers Mail writes from its own knowledge, never from an Agent's words."""
+
+
+@pytest.mark.parametrize("tool", ["send_message", "draft_message"])
+def test_every_word_that_leaves_went_through_the_key_check(certs, imap, smtp, keeper, post, box, tool):
+    """Whatever field is sent, its words were in what the key check read: a field added later and sent
+    unchecked fails here."""
+    checked: list[str] = []
+
+    def key_check(name, text):
+        checked.append(text)
+        return ()
+
+    letter = {"to": ["anna@supplier.example"], "cc": ["ben@shop.example"], "bcc": ["cy@shop.example"],
+              "subject": "Subject words", "body": "Body words."}
+    a_mail(certs, imap.port, smtp.port, keeper, key_check=key_check).call(tool, letter)
+    [read] = checked
+    if tool == "send_message":
+        [(_sender, recipients, raw)] = post.sent
+    else:
+        [(_folder, _flags, raw)] = box.appended
+        recipients = []
+    sent = email.message_from_bytes(raw, policy=email.policy.default)
+    left = [str(value) for key, value in sent.items() if key.lower() not in _SET_BY_MAIL]
+    left += [sent.get_content().strip(), *(one.strip("<>") for one in recipients)]
+    unchecked = [one for one in left if one not in read]
+    assert unchecked == []
+    assert {"Subject words", "Body words.", "anna@supplier.example", "ben@shop.example", "cy@shop.example"} <= \
+        {one for one in left}
+
+
+def test_a_strangers_address_header_is_cut_before_it_is_parsed(mail, box, monkeypatch):
+    """A header built to cost CPU (quotes, dots, a crowd of addresses) is read at most `MOST_RAW_HEADER`
+    characters, and at most `MOST_PEOPLE` addresses: a size held, not a speed measured."""
+    given: list[int] = []
+    parse = email.utils.getaddresses
+    monkeypatch.setattr(email.utils, "getaddresses", lambda values, **kw: (given.extend(len(one) for one in values),
+                                                                            parse(values, **kw))[1])
+    crowd = ", ".join(f"p{n}@crowd.example" for n in range(2000))
+    quotes = '"a" ' * 20_000 + "<x@y.example>"
+    uid = box.put("INBOX", a_message(to=crowd, sender=quotes))
+    message = unwrapped(mail.call("read_message", {"folder": "INBOX", "uid": uid}), "read_message")
+    assert given and max(given) <= ms.MOST_RAW_HEADER
+    assert len(message["to"]) <= ms.MOST_PEOPLE and message["to"][0] == {"name": "", "address": "p0@crowd.example"}
+
+
+def test_reading_a_message_stops_at_the_deadline_while_parsing(monkeypatch):
+    """The clock held: past the call's deadline, parsing a message stops; before it, it goes on."""
+    raw = a_message(attachment="a.pdf")
+    monkeypatch.setattr(ms, "_clock", lambda: 100.0)
+    read: list = []
+    text_of = ms._text_of
+    monkeypatch.setattr(ms, "_text_of", lambda part_: (read.append(part_), text_of(part_))[1])
+    with pytest.raises(ms._Spent):
+        ms._letter(raw, until=99.0)
+    assert read == []  # stopped before the first part was read
+    with pytest.raises(ms._Spent):
+        ms._head(raw, until=99.0)  # a head alone: each header is read in time or not at all
+    assert ms._letter(raw, until=101.0)["subject"] == "Delivery" and ms._head(raw, until=101.0)["subject"] == "Delivery"
+
+
+def test_a_line_nested_too_deep_is_refused_and_the_server_stays_up():
+    server = ms._Server([])
+    refused = server.line(b"[" * 200_000 + b"]" * 200_000)
+    assert refused["error"]["code"] == -32700 and refused["id"] is None
+    assert server.line(b'{"jsonrpc": "2.0", "id": 9, "method": "ping"}') == {"jsonrpc": "2.0", "id": 9, "result": {}}
+
+
+def test_a_search_that_finds_too_many_to_list_says_what_would_help(mail, box):
+    box.lie = "long-search"
+    with pytest.raises(ms.Refused, match="add a word"):
+        mail.call("search_mail", {})
 
 
 # ── a server that lies ────────────────────────────────────────────────────────────────────────
