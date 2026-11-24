@@ -113,6 +113,30 @@ Merged 129 at `86ffa4c2051`. Hold: `4bf05d17848`, `379b3cc0967`; save: `60da9579
 
 **Two questions.** Today: yes for every case above but `cmd //c`. Next change: easier on the whole: one list of places, one `_resolved`, one walk; `_tree_words` is one table to extend. Harder: `_changed_places` is now long; it should move with the reader when finding 9 gets its brief.
 
+### Send back 2 (review 180, round 2), 24 November
+
+`origin/main` merged twice (`7189c400100`, then the eleventh wave); `VERSION` 120. Hold `24a322faaba`; save `4bbfe9f3fc5`; `test_recheck_7` `5e6fe07cf1c`. Each test first, red, then green.
+
+| Item | Fix | Tests (`test_173_sb2_*`) |
+|---|---|---|
+| 1 home `..` | a home spelling (`~`, `$HOME`, `${HOME}`, `%USERPROFILE%`, `$env:USERPROFILE`) becomes the real home, then is judged like any whole path, `..` kept; `~+` is where the work runs; `~-`, `~name`, `!X!` join the spellings that cannot be told; a line-end backslash is read as bash reads it | 3 home spellings; 5 spellings |
+| 2 shortened switches | one helper `_long` (any start of a long switch: `--extr`, `--recurs`, `--direc`, `--target-dir`); `cp -rt site`; PowerShell's `copy`; `git mv`, `bisect`, `submodule`. rsync's `-t` no longer read as a target | 8 forms ask, 3 not held without a link |
+| 3 the walk | bounded by time (`WALK_LIMIT` 1 s, shared by the walks of one call), not a count; folder entries only, never into a link; past it: "… is too large to check for links that lead outside that folder in the time there is." | clock held: 300 entries not held for 6 commands; past the limit its own words |
+| 4 the network | a UNC, `//host`, `\\?\UNC\` or a drive mapped to a share asks with no lookup (`GetDriveTypeW`); a link whose target reads as one too (`lstat` + `readlink`, which stay local). All the reading of a call runs on its own thread with `READING_LIMIT` 2 s; past it: "could not be checked in time". An error inside is raised to the caller as before | no lookup recorded, also in a worker's copy; a lookup that never returns; an error raised through |
+| 5 two names | its own headline and sentence: "… is shared with other folders, so changing it here changes it there." | |
+| 6 Python 3.11 | `folder.is_junction` reads the entry's own attributes; the walk and the save use it (two older calls in the save raised on 3.11) | trees and the save with `os.path.isjunction` removed |
+| 7 `test_recheck_7` | the rule with the clock held; the speed only with `JOYFILLIA_SLOW_TESTS=1`; `_Walk` reads the clock through `time` | |
+
+**Item 3, measured (for you to decide):** a folder of 200 003 entries, no link: Windows itself lists it in 1.7–1.9 s here (bare `scandir`, load 25–45%), before any check. So every walk of it passes the 1 s limit: `git checkout -- .`, `git pull`, `git stash`, `git reset --hard`, `tar -xf`, `unzip`, `rm -rf node_modules` asked 5 of 5 with the "too large" sentence (each 1.0 s); `echo x > a.txt` 2 ms, not asked. About 100 000 entries fit in the limit. No walk can do 200 000 well under 2 s on this computer. In the suites (folders under 1 000 entries) no ordinary command asks: no test of ordinary work changed.
+
+**Reviewer's eight Windows cases** (Git's bash): asks: home `..` (file changed when run), `~+` (written), the line-end backslash, `cmd /v /c … !X!`, `powershell copy -Recurse`, `tar --extr`, `git mv` after `git add -A` (the Owner's file moved into `site`). **Not asked: `cmd //v //c … !X!`**, deleted it: nothing inside `cmd //c` is read (`outside.py:185`, round 1's finding). Two addresses that never answer: written, asks in 5 ms; two links to them, asks in 2 ms; the Agent is told the usual sentence with `dead1\f.txt` "is outside that folder".
+
+**Checks.** 24 new rules each removed once: all caught (two network tests first passed for the wrong reason and now run in a worker's copy too). On the merged head `e9db9292913`: Done-when set `1158 passed, 35 skipped in 991.62s`, 0 failed; 13 other hold suites `1257 passed`. Ruff clean; the engine check prints nothing. **Cost** (median of 30, round 2 → now): one file 1.34 → 1.97 ms; `ls` 0.22 → 0.71 (the reading thread); `rm elsewhere/theirs.txt` 1.39 → 3.43; at most +2 ms.
+
+**Not covered:** `cmd //c`; a value with a slash and the link deeper (`site/$X/x`); a lookup thread past its limit runs on until Windows answers (it holds no lock, the call has been asked); a Workspace that is itself on a share is judged with lookups, within the 2 s.
+
+**Two questions.** Today: the reviewer's block and items 2 to 7, yes; item 3 only up to about 100 000 entries here. Next change: easier: one reader of junctions, one `_long`, one clock, the limits as constants the tests hold. Harder: the reading thread is one more moving part in every call.
+
 ## Verification
 
 (The orchestrator writes this.)
