@@ -454,7 +454,9 @@ def an_item(tmp_path: Path, kind: str, ident: str, files: dict[str, str] | None 
     folder = tmp_path / f"item-{ident}-{len(list(tmp_path.iterdir()))}"
     for path, text in (files or {}).items():
         (folder / "files" / path).parent.mkdir(parents=True, exist_ok=True)
-        (folder / "files" / path).write_text(text, encoding="utf-8")
+        # The bytes are written as given: on Windows a text write turns each line end into two characters,
+        # and the look would show a file the test never packed.
+        (folder / "files" / path).write_text(text, encoding="utf-8", newline="\n")
     folder.mkdir(parents=True, exist_ok=True)
     item = {"id": ident, "kind": kind, "name": fields.pop("name", "An item"), "line": "Does one thing.",
             "adds": sorted(files or {}), "skills": [], "prompts": fields.pop("prompts", []), **fields}
