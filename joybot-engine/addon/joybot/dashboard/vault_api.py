@@ -29,11 +29,23 @@ _FIELDS = {
 }
 
 
+_TOO_LONG = "That request is too long for the Vault."
+
+
 async def _body(request: Request) -> dict:
-    """The request's JSON object. Refused in words that repeat nothing of it."""
-    raw = await request.body()
-    if len(raw) > _LONGEST_BODY:
-        raise HTTPException(status_code=422, detail="That request is too long for the Vault.")
+    """The request's JSON object. Refused in words that repeat nothing of it. Its type and its length are
+    checked before any of it is read: only JSON, as the app sends it (a page elsewhere cannot send JSON without
+    asking first, as it can send plain text), and never more than `_LONGEST_BODY` bytes, said or read."""
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        raise HTTPException(status_code=415, detail="The Vault takes requests from the app only.")
+    said = request.headers.get("content-length")
+    if said is not None and (not said.strip().isdigit() or int(said) > _LONGEST_BODY):
+        raise HTTPException(status_code=413, detail=_TOO_LONG)
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > _LONGEST_BODY:
+            raise HTTPException(status_code=413, detail=_TOO_LONG)
     try:
         payload = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
