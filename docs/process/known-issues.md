@@ -539,3 +539,17 @@ Nothing calls `cloud_pack.make` yet. Before the first caller, in the brief that 
 - **A folder input gives a plugin's page every file of the folder the Owner picks,** not one file. The entry above on the page's own file input said "a file". 198 tries a wall for the folder pick alone.
 - **The first set is never updated:** a fix to one of its plugins never reaches a computer that already has it. Needs a design (how the nine are updated, and what the Owner sees). For the Owner.
 - For Windows and the real app: the hostile fixture under the real sandbox (the cloud has none); the review's list of six, on `origin/room/192-security-review-of-stage-6-reviewer-mmfi`.
+
+## The guard's store: what stays open after brief 183 (25 November)
+
+- **The file tools and connector (MCP) tools do not run at Low.** For them the guard's path rule is the only thing before the store and the key files. Closing it: run the file tools at Low; start connector servers through the Low launcher. Each its own brief, tier 3.
+- **An Agent on the plan** does not run commands at Low (its own program's lock holds instead).
+- **No screen lifts the hold of a lost store.** `witness.start_afresh` exists and nothing calls it. Needs a drawing (Health: "Start afresh"). For the Owner. Until then: support removes that Company's record file.
+- A key file under another name, moved into an Agent's home with its own label, can still be read at Low. An Agent can no longer write in its own home outside `cache/`; a search over the whole home folder is refused: watch for ordinary work this stops.
+- Mission and Loop Budgets do not add model calls kept in memory while the store was away.
+
+## While a plugin holds the keyboard the app's shortcuts do not work (25 November, brief 195)
+
+- The box hands itself the keyboard with a blur then a focus, a workaround for the browser under the app (Electron 44.9.3). One function, `handKeyboardToGuest` in `plugins/Box.tsx`. Debt: look again when that version changes. A click outside the box gives the shortcuts back.
+- Turning the JoyBot plugin off and on in a running app brings the doubled comment message back until a restart.
+- Tabs of the preview that name deleted pages come from the engine app's own tab list: its own brief.
