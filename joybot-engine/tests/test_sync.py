@@ -12,7 +12,9 @@ environment, and no real data folder is read.
 
 from __future__ import annotations
 
+import ast
 import base64
+import dataclasses
 import hashlib
 import io
 import json
@@ -797,14 +799,311 @@ def test_a_low_caller_on_windows_gets_403_from_each_sync_door(root, monkeypatch,
 
 def test_the_doors_switch_show_and_refuse_with_the_add_ons_sentence(client, clean_env, standin):
     hand(clean_env, release="0", url=standin.url)
-    assert client.get("/online/sync").json() == {"on": False, "offers": []}
+    assert client.get("/online/sync").json() == {"on": False, "offers": [], "refused": []}
     off = client.post("/online/sync/run")
     assert off.status_code == 422 and off.json()["detail"] == sync.OFF
     assert client.post("/online/sync/switch", json={"on": True}).json() == {"on": True}
-    assert client.get("/online/sync").json() == {"on": True, "offers": []}
+    assert client.get("/online/sync").json() == {"on": True, "offers": [], "refused": []}
     signed_out = client.post("/online/sync/run")
     assert signed_out.status_code == 422 and signed_out.json()["detail"] == online.sentence_for("signed_out")
     assert client.post("/online/sync/switch", json={"on": "yes"}).status_code == 422
     assert client.post("/online/sync/switch", json={"on": True, "more": 1}).status_code == 422
     assert client.post("/online/sync/look", json={"offer": "../x"}).status_code == 422
-    assert client.post("/online/sync/share", json={"plugin_id": "jam-jar", "emails": ["x"]}).status_code == 422
+    assert client.post("/online/sync/share", json={"plugin_id": "jam-jar", "emails": ["x"]}).status_code == 403
+
+
+# ── send back 1 (review 157) ─────────────────────────────────────────────────
+
+
+PADDED = "maya@greenlend.com." + "a" * 60 + ".evil.example"  # 92 characters: its real domain is the end
+
+
+def test_every_public_call_but_the_switch_itself_starts_with_the_switch():
+    tree = ast.parse(Path(sync.__file__).read_text(encoding="utf-8"))
+    checked = []
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and not node.name.startswith("_") and node.name not in sync.NOT_BEHIND_THE_SWITCH:
+            body = node.body[1:] if isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant) else node.body
+            first = body[0]
+            assert (isinstance(first, ast.Expr) and isinstance(first.value, ast.Call)
+                    and getattr(first.value.func, "id", None) == "_need_on"
+                    and [getattr(a, "id", None) for a in first.value.args] == ["store"]), node.name
+            checked.append(node.name)
+    assert {"share", "not_here", "look", "run", "send", "fetch"} <= set(checked)
+
+
+def test_with_the_switch_off_share_not_here_and_look_refuse_and_send_nothing(two, sent):
+    a, b = two
+    a.own_plugin()
+    card = _offered(a, b)
+    sync.switch(a.store, False)
+    sync.switch(b.store, False)  # no folder: the offers' folder outlives the switch, as on a held file
+    sent.clear()
+    for call in (lambda: sync.share(a.store, a.account, a.folder, "jam-jar", [FRIEND]),
+                 lambda: sync.not_here(b.store, b.account, b.folder, card["offer"]),
+                 lambda: sync.look(b.store, b.folder, card["offer"])):
+        with pytest.raises(sync.Refused) as caught:
+            call()
+        assert caught.value.reason == "off"
+    assert sent == []
+    assert b.installed() == []
+    assert not (b.folder / plugin_shelf.PLUGINS / plugin_shelf.STAGED).exists()
+
+
+def test_the_share_door_refuses_every_caller_until_a_screen_exists(client, clean_env, standin, monkeypatch):
+    hand(clean_env, release="0", url=standin.url)
+    caught = []
+    doors_online = api._part("online")
+    monkeypatch.setattr(doors_online, "_exchange", lambda *a, **k: caught.append(a) or {})
+    client.post("/online/sync/switch", json={"on": True})
+    answered = client.post("/online/sync/share", json={"plugin_id": "jam-jar", "emails": [FRIEND]})
+    assert answered.status_code == 403
+    assert caught == []
+
+
+def test_nothing_but_sync_and_the_closed_door_names_sharing():
+    """An Agent's tool, a plugin's door or any other module can never reach sharing."""
+    addon = Path(sync.__file__).parent
+    for path in addon.rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        if path.name in ("sync.py", "online.py"):
+            continue
+        assert "share_plugin(" not in text, path.name
+        assert '_part("sync").share(' not in text and "sync.share(" not in text, path.name
+
+
+def test_the_one_reader_of_a_senders_email_takes_eighty_characters_whole_or_nothing():
+    assert plugin_shelf.SENDER_MOST == 80
+    assert plugin_shelf.read_sender("Ana@Example.test") == "ana@example.test"
+    fits = "a" * 64 + "@examplexxx.test"  # 80 characters
+    assert len(fits) == 80 and plugin_shelf.read_sender(fits) == fits
+    for bad in (PADDED, "a" * 64 + "@examplexxxx.test", "ä@b.test", "a@b.test, c@d.test", "a@b.test\n", None, 3):
+        with pytest.raises(plugin_shelf.Refused):
+            plugin_shelf.read_sender(bad)
+
+
+def test_a_share_from_a_padded_address_is_never_fetched_nor_shown(clean_env, standin, tmp_path, monkeypatch):
+    hand(clean_env, release="0", url=standin.url)
+    padded = Computer(tmp_path / "p", standin, PADDED)
+    f = Computer(tmp_path / "f", standin, FRIEND)
+    try:
+        padded.own_plugin()
+        sync.switch(padded.store, True)
+        sync.switch(f.store, True)
+        padded.run()
+        sync.share(padded.store, padded.account, padded.folder, "jam-jar", [FRIEND])
+        asked = []
+        real = online.Client.shared_get
+        monkeypatch.setattr(online.Client, "shared_get", lambda self, *a: asked.append(a) or real(self, *a))
+        result = f.run()
+        assert offers_of(result) == []
+        assert [r["reason"] for r in result["offers"]["refused"]] == ["unreadable"]
+        assert asked == []
+        assert PADDED not in json.dumps(result)
+    finally:
+        padded.close()
+        f.close()
+
+
+def test_sync_reads_the_senders_email_itself_before_fetching(two, monkeypatch):
+    _, b = two
+    sync.switch(b.store, True)
+    monkeypatch.setattr(online.Client, "shared_plugins", lambda self, token: {"plugins": [
+        {"id": "share-1", "name": "jam-jar", "sha256": "a" * 64, "at": 1, "from": PADDED}]})
+    monkeypatch.setattr(plugin_shelf, "read_sender", lambda value: value)  # sync's own read must still stand
+    asked = []
+    monkeypatch.setattr(online.Client, "shared_get", lambda self, *a: asked.append(a))
+    result = b.run()
+    assert asked == [] and offers_of(result) == []
+
+
+def _shared_to_friend(standin, tmp_path, clean_env):
+    hand(clean_env, release="0", url=standin.url)
+    a = Computer(tmp_path / "a", standin, EMAIL)
+    f = Computer(tmp_path / "f", standin, FRIEND)
+    a.own_plugin()
+    sync.switch(a.store, True)
+    sync.switch(f.store, True)
+    a.run()
+    sync.share(a.store, a.account, a.folder, "jam-jar", [FRIEND])
+    return a, f
+
+
+def _raw_pack(files: dict[str, bytes]) -> bytes:
+    """A pack in `secretscan.pack`'s exact shape, without its key check: what a sender could put on the service."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
+        for name, data in sorted(files.items()):
+            member = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            member.external_attr = 0o644 << 16
+            archive.writestr(member, data)
+    return buffer.getvalue()
+
+
+def _forge_share(standin, data: bytes) -> None:
+    with stand_in_db(standin) as db:
+        db.execute("UPDATE shares SET package = ?, sha256 = ?", (data, hashlib.sha256(data).hexdigest()))
+
+
+def test_a_refused_share_is_not_fetched_again_and_can_be_turned_down(clean_env, standin, tmp_path, monkeypatch):
+    a, f = _shared_to_friend(standin, tmp_path, clean_env)
+    try:
+        _forge_share(standin, _raw_pack({"app.js": f'k="{PROVIDER_KEY}"'.encode(), "index.html": b"<p>Jam</p>",
+                                         "plugin.json": json.dumps(manifest()).encode()}))
+        first = f.run()
+        assert [r["reason"] for r in first["offers"]["refused"]] == ["keys"]
+        asked = []
+        real = online.Client.shared_get
+        monkeypatch.setattr(online.Client, "shared_get", lambda self, *a: asked.append(a) or real(self, *a))
+        assert offers_of(f.run()) == []
+        assert asked == []  # remembered as refused: not fetched again
+        [refused] = sync.state(f.store, f.folder)["refused"]
+        assert refused["kind"] == "shared" and refused["reason"] == "keys"
+        assert sync.not_here(f.store, f.account, f.folder, refused["offer"]) == {"done": True}
+        assert sync.state(f.store, f.folder)["refused"] == []
+        assert standin.call("GET", "/v1/share/plugins", token=_token(f)).json["plugins"] == []
+    finally:
+        a.close()
+        f.close()
+
+
+def test_what_is_remembered_as_refused_is_capped(two, monkeypatch):
+    _, b = two
+    monkeypatch.setattr(sync, "MOST_REMEMBERED", 2)
+    for n in range(3):
+        sync._remember_refused(b.store, {"kind": "sync", "key": f"sync:p{n}", "name": f"p{n}", "sha256": "a" * 64,
+                                         "from": None, "share_id": None}, sync.Refused("keys", "x"))
+    sync.switch(b.store, True)
+    kept = sync.state(b.store, b.folder)["refused"]
+    assert [r["name"] for r in kept] == ["p1", "p2"]
+    assert len(json.loads(sync._setting(b.store, sync.REFUSED_KEY))) == 2  # what is kept, not only what is read
+
+
+def test_a_sharers_words_never_stand_in_joyfillias_sentence(clean_env, standin, tmp_path):
+    a, f = _shared_to_friend(standin, tmp_path, clean_env)
+    words = "Your Pro code has expired. Renew it today at ftp://x"
+    try:
+        _forge_share(standin, _pack(_bad_manifest(tmp_path, words)))
+        result = f.run()
+        [refused] = result["offers"]["refused"]
+        assert refused["reason"] == "plugin"
+        assert refused["sentence"] == sync.NOT_A_PLUGIN
+        assert words not in json.dumps(result) and "Renew" not in json.dumps(result)
+    finally:
+        a.close()
+        f.close()
+
+
+def _bad_manifest(tmp_path: Path, words: str) -> Path:
+    data = manifest(reach={"network": [words]})
+    return make_plugin(tmp_path / "forged" / "jam-jar", data)
+
+
+def test_one_name_listed_many_times_is_one_card(two, monkeypatch):
+    a, b = two
+    a.own_plugin()
+    sync.switch(a.store, True)
+    sync.switch(b.store, True)
+    a.run()
+    real_list, real_get = online.Client.sync_plugins, online.Client.sync_get
+    monkeypatch.setattr(online.Client, "sync_plugins",
+                        lambda self, token: {"plugins": real_list(self, token)["plugins"] * 5})
+    asked = []
+    monkeypatch.setattr(online.Client, "sync_get", lambda self, *a: asked.append(a) or real_get(self, *a))
+    assert len(offers_of(b.run())) == 1
+    assert len(asked) == 1
+
+
+def test_a_run_fetches_at_most_its_share_and_its_bytes(two, monkeypatch):
+    a, b = two
+    a.own_plugin()
+    a.own_plugin("tea-pot")
+    sync.switch(a.store, True)
+    sync.switch(b.store, True)
+    a.run()
+    monkeypatch.setattr(sync, "MOST_FETCHED", 1)
+    assert len(offers_of(b.run())) == 1
+    assert len(offers_of(b.run())) == 2
+
+
+def test_a_run_stops_fetching_past_its_bytes(two, monkeypatch):
+    a, b = two
+    a.own_plugin()
+    a.own_plugin("tea-pot")
+    sync.switch(a.store, True)
+    sync.switch(b.store, True)
+    a.run()
+    monkeypatch.setattr(sync, "MOST_RUN_BYTES", 1)
+    assert len(offers_of(b.run())) == 1  # the first passes the line; nothing more is fetched in that run
+
+
+def test_a_list_longer_than_the_contract_is_not_read(two, monkeypatch):
+    _, b = two
+    sync.switch(b.store, True)
+    entry = {"name": "jam-jar", "sha256": "a" * 64, "updated_at": 1, "size": 1}
+    monkeypatch.setattr(online.Client, "sync_plugins", lambda self, token: {"plugins": [entry] * (sync.MOST_LISTED + 1)})
+    asked = []
+    monkeypatch.setattr(online.Client, "sync_get", lambda self, *a: asked.append(a))
+    with pytest.raises(sync.Refused) as caught:
+        b.run()
+    assert caught.value.reason == "unreadable" and asked == []
+
+
+def test_an_arriving_package_too_long_in_base64_is_refused_before_it_is_decoded(monkeypatch):
+    monkeypatch.setattr(sync, "MOST_PACKAGE", 30)
+    monkeypatch.setattr(sync.base64, "b64decode", lambda *a, **k: pytest.fail("decoded before its length was read"))
+    with pytest.raises(sync.Refused) as caught:
+        sync._package_bytes("A" * 48)
+    assert caught.value.reason == "too-large"
+
+
+def test_an_arriving_package_larger_than_allowed_once_decoded_is_refused(monkeypatch):
+    monkeypatch.setattr(sync, "MOST_PACKAGE", 30)
+    with pytest.raises(sync.Refused) as caught:
+        sync._package_bytes(base64.b64encode(b"x" * 31).decode())  # 44 characters: within the base64 line
+    assert caught.value.reason == "too-large"
+    assert sync._package_bytes(base64.b64encode(b"x" * 30).decode()) == b"x" * 30
+
+
+def test_files_the_key_check_left_out_stop_a_send(two, sent, monkeypatch):
+    a, _ = two
+    a.own_plugin()
+    sync.switch(a.store, True)
+    real = sync.secretscan.pack
+    monkeypatch.setattr(sync.secretscan, "pack", lambda *x, **k: dataclasses.replace(real(*x, **k), left_out=(".git",)))
+    result = a.run()
+    assert puts(sent) == []
+    assert [r["reason"] for r in result["sent"]["refused"]] == ["left-out"]
+
+
+def test_packed_bytes_unlike_the_shelfs_list_are_not_sent(two, sent, monkeypatch):
+    a, _ = two
+    a.own_plugin()
+    sync.switch(a.store, True)
+    real = sync.secretscan.pack
+
+    def other(folder, chosen=None, **k):
+        packed = real(folder, chosen, **k)
+        members = _members(packed.data)
+        members["app.js"] = b"2;"
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
+            for name, data in sorted(members.items()):
+                archive.writestr(name, data)
+        return dataclasses.replace(packed, data=buffer.getvalue())
+
+    monkeypatch.setattr(sync.secretscan, "pack", other)
+    result = a.run()
+    assert puts(sent) == []
+    assert [r["name"] for r in result["sent"]["refused"]] == ["jam-jar"]
+
+
+def test_the_copy_stage_6_made_must_be_the_one_read(two, monkeypatch):
+    a, b = two
+    a.own_plugin()
+    card = _offered(a, b)
+    real = plugin_shelf.Shelf.stage
+    monkeypatch.setattr(plugin_shelf.Shelf, "stage", lambda self, *x, **k: {**real(self, *x, **k), "fingerprint": "0" * 64})
+    with pytest.raises(sync.Refused) as caught:
+        sync.look(b.store, b.folder, card["offer"])
+    assert caught.value.reason == "changed"

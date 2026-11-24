@@ -106,9 +106,19 @@ _DEVICES = frozenset({"CON", "PRN", "AUX", "NUL"} | {f"{kind}{n}" for kind in ("
 _TOKEN = re.compile(r"[0-9a-f]{32}")
 _STORE_ITEM = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _FINGERPRINT = re.compile(r"[0-9a-f]{64}")
-_SENDER = re.compile(r"[!-?A-~]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+")
+SENDER = re.compile(r"[!-?A-~]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+")
 """One email address, plain ASCII, in the shape `online.py` reads one; SENDER_MOST characters at most."""
-SENDER_MOST = 254
+SENDER_MOST = 80
+"""The one limit on a sender's email (review 157): what every screen shows whole. Longer is refused, never cut."""
+
+
+def read_sender(value: Any) -> str:
+    """The email of the person who shared a plugin, whole and in lower case: one plain-ASCII address of at most
+    SENDER_MOST characters, or refused. The one reader, for this shelf and for `sync.py`."""
+    if not isinstance(value, str) or len(value) > SENDER_MOST or not SENDER.fullmatch(value):
+        raise Refused("A shared plugin needs the one email address, of at most 80 plain characters, of the person who"
+                      " shared it.")
+    return value.lower()
 MOST_STORE_MAKER = 80
 _OWN_NAMES = ("joyfla", "joybot")
 """Joyfillia's own names as `looks_like_joyfillia` reads them: no maker from the store may hold either."""
@@ -757,9 +767,8 @@ class Shelf:
                 raise Refused("A plugin from your other computer, or shared with you, needs its package's fingerprint.")
             if came_from == "sync":
                 return MAKER_SYNC, "sync", None
-            if not isinstance(sender, str) or len(sender) > SENDER_MOST or not _SENDER.fullmatch(sender):
-                raise Refused("A shared plugin needs the one email address of the person who shared it.")
-            return sender.lower(), f"shared:{sender.lower()}", None
+            sender = read_sender(sender)
+            return sender, f"shared:{sender}", None
         if came_from != "workspace":
             raise Refused("Say where the plugin comes from: " + ", ".join(CAME_FROM) + ".")
         whole = Path(folder).resolve()

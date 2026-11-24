@@ -15,6 +15,8 @@ export const sync = {
         ? 'One plugin waits for you on the Approvals screen.'
         : `${n} plugins wait for you on the Approvals screen.`,
     notSent: 'Not sent:',
+    arrivedRefused: (n: number) =>
+      n === 1 ? 'One plugin that arrived could not be opened.' : `${n} plugins that arrived could not be opened.`,
     failed: 'That did not work. Try again.'
   },
   offer: {
@@ -28,6 +30,8 @@ export const sync = {
     notHere: 'Not here',
     installed: 'Installed.',
     unreadable: 'Joyfillia could not read this plugin, so it cannot be installed.',
+    refusedFromOther: 'A plugin from your other computer could not be opened.',
+    refusedShared: 'A plugin shared with you could not be opened.',
     failed: 'That did not work. Try again.',
     reach: {
       box: 'keep notes in its own box',

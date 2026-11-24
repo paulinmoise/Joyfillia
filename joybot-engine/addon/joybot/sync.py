@@ -35,12 +35,21 @@ is still exactly what was read, then hands it to stage 6's shelf, whose install 
 
 **For the screens and the phases after this one:**
 
+- Every public call but `is_on`, `switch` and `state` starts with the switch (`NOT_BEHIND_THE_SWITCH`; a test
+  reads this module). Off, each refuses with `Refused("off")` before anything else.
 - `is_on(store) -> bool`; `switch(store, on) -> {"on"}`.
 - `run(store, account, folder) -> {"on": True, "sent": {"sent", "same", "refused"}, "offers": {"offers",
   "refused"}}`; each refused entry is `{name, reason, sentence, findings}`.
-- `state(store, folder) -> {"on", "offers": [card]}`: no call to the service.
+- `state(store, folder) -> {"on", "offers": [card], "refused": [{offer, kind, name, reason, sentence}]}`: no call
+  to the service, no lock, nothing written. What arrived and was refused is remembered (MOST_REMEMBERED) and
+  not fetched again at that fingerprint; "Not here" takes it like a card. A run fetches at most MOST_FETCHED
+  packages and stops after MOST_RUN_BYTES; one name listed many times is one card.
 - `share(store, account, folder, plugin_id, emails) -> {"done": True}`: an own plugin this computer has
-  sent, and 1 to 20 emails; nothing else is sent.
+  sent, and 1 to 20 emails; nothing else is sent. No screen gives it the Owner's press yet, so its door
+  (`/online/sync/share`) refuses every caller.
+- A sender's email is read whole or not at all, by the shelf's one reader (`plugin_shelf.read_sender`, 80
+  characters). An arriving plugin stage 6's rules refuse gets one sentence of Joyfillia's own (`NOT_A_PLUGIN`),
+  never the shelf's words, which may quote the sender's manifest.
 - `not_here(store, account, folder, offer) -> {"done": True}`; `look(store, folder, offer) -> the install
   sheet's facts, with "staged"`.
 - `Refused` (a `ValueError`): `str()` is the sentence for the Owner, `reason` one of `off`, `switch`,
@@ -86,6 +95,14 @@ SENT_KEY = "sync.sent."
 """`sync.sent.<plugin id>`: the SHA-256 of the packed bytes this computer last sent for it."""
 NO_KEY = "sync.no."
 """`sync.no.sync:<name>` or `sync.no.shared:<share id>`: the fingerprint the Owner said "Not here" to."""
+REFUSED_KEY = "sync.refused"
+"""What arrived and was refused, newest last, at most MOST_REMEMBERED: not fetched again at that fingerprint,
+and answerable "Not here" like a card (review 157)."""
+MOST_REMEMBERED = 100
+
+NOT_BEHIND_THE_SWITCH = ("is_on", "switch", "state")
+"""The only public calls that do not start with the switch: the switch itself, and reading it. A test reads
+this module and fails when another public call does not begin with `_need_on(store)`."""
 
 KINDS = ("sync", "shared")
 MOST_LISTED = 100
@@ -93,13 +110,18 @@ MOST_LISTED = 100
 MOST_EMAILS = 20
 MOST_PACKAGE = secretscan.MOST_BYTES
 """The largest package the contract carries, in bytes."""
+MOST_FETCHED = 10
+"""Packages fetched in one run at most; the rest wait for the next run."""
+MOST_RUN_BYTES = 50 * 1024 * 1024
+"""Once a run has fetched this many bytes, it fetches nothing more."""
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _SHARE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _TOKEN = re.compile(r"[0-9a-f]{32}")
-_EMAIL = re.compile(r"[!-?A-~]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+")
-"""An email, in the shape `online.py` reads one (the contract's `email`), 254 characters at most."""
+_EMAIL = plugin_shelf.SENDER
+"""An email: one plain-ASCII address, in the shape `online.py` reads one."""
 _EMAIL_MAX = 254
+"""The contract's longest email, for the addresses the Owner types to share with."""
 _OFFER_KEYS = frozenset({"kind", "key", "name", "sha256", "from", "share_id", "fingerprint", "plugin", "at"})
 
 _ONE_AT_A_TIME = threading.Lock()
@@ -111,6 +133,10 @@ _PACKAGE_UNREADABLE = "This plugin came in a form Joyfillia cannot read, so it w
 _TOO_LARGE = "This plugin is larger than Joyfillia takes, so it was not opened."
 _NOT_WHAT_WAS_SENT = "This plugin is not the one your other computer sent (it changed on the way), so it was not opened."
 _CHANGED = "This plugin changed since Joyfillia read it, so it was not installed. Wait for the next card."
+NOT_A_PLUGIN = "This plugin is not in the shape Joyfillia takes, so it was not opened."
+"""The one sentence for an arriving plugin stage 6's rules refuse: the shelf's own words may quote the manifest,
+which is the sender's (review 157)."""
+_NOT_A_PACK = "This plugin did not come in the shape Joyfillia packs, so it was not opened."
 
 
 class Refused(ValueError):
@@ -277,7 +303,9 @@ def _emails(value: Any) -> list[str]:
 
 
 def share(store, account, folder: Path, plugin_id: Any, emails: Any) -> dict:
-    """Share an own plugin this computer has sent with named people: its name and their emails, nothing else."""
+    """Share an own plugin this computer has sent with named people: its name and their emails, nothing else.
+    No screen gives the Owner's press for it yet, so its door refuses every caller (review 157)."""
+    _need_on(store)
     emails = _emails(emails)
     shelf = plugin_shelf.Shelf(store, Path(folder))
     not_own = Refused("own", "Only a plugin you made, already on your other computers, can be shared.")
@@ -302,9 +330,13 @@ def _offers_folder(folder: Path) -> Path:
 
 
 def _readable_email(value: Any) -> str:
-    if not isinstance(value, str) or len(value) > _EMAIL_MAX or not _EMAIL.fullmatch(value):
+    """A sender's email as sync reads it itself, then as the shelf's one reader does: whole, or not at all."""
+    if not isinstance(value, str) or len(value) > plugin_shelf.SENDER_MOST or not _EMAIL.fullmatch(value):
         raise _Unreadable
-    return value.lower()
+    try:
+        return plugin_shelf.read_sender(value)
+    except plugin_shelf.Refused:
+        raise _Unreadable from None
 
 
 class _Unreadable(Exception):
@@ -397,8 +429,8 @@ def _open(data: bytes, want: dict, offers: Path, vault_match) -> dict:
         package = place / PACKAGE
         try:
             secretscan.unpack(data, package, most_entries=plugin_shelf.MOST_FILES, most_bytes=plugin_shelf.MOST_BYTES)
-        except ValueError as why:
-            raise Refused("unpack", str(why)) from None
+        except ValueError:
+            raise Refused("unpack", _NOT_A_PACK) from None
         checked = secretscan.pack(package, vault_match=vault_match)
         if checked.left_out:
             raise Refused("left-out", "This plugin holds files Joyfillia does not check, so it was not opened.")
@@ -407,8 +439,8 @@ def _open(data: bytes, want: dict, offers: Path, vault_match) -> dict:
             raise Refused("keys", "This plugin holds what looks like a key or a password, so it was not opened.", found)
         try:
             read = plugin_shelf.check_folder(package)
-        except plugin_shelf.Refused as why:
-            raise Refused("plugin", str(why)) from None
+        except plugin_shelf.Refused:
+            raise Refused("plugin", NOT_A_PLUGIN) from None
         if read.manifest.id != want["name"]:
             raise Refused("name", "This plugin came under another name than its own, so it was not opened.")
         offer = {**want, "fingerprint": read.fingerprint, "plugin": read.manifest.as_dict(), "at": time.time()}
@@ -421,8 +453,8 @@ def _open(data: bytes, want: dict, offers: Path, vault_match) -> dict:
             shutil.rmtree(place, ignore_errors=True)
 
 
-def _kept_offers(folder: Path) -> list[dict]:
-    """The offers waiting, each read whole; one that cannot be read is thrown away."""
+def _read_offers(folder: Path, *, tidy: bool) -> list[dict]:
+    """The offers waiting, each read whole; one that cannot be read is left out, and thrown away when `tidy`."""
     offers = _offers_folder(folder)
     if not offers.is_dir():
         return []
@@ -435,10 +467,19 @@ def _kept_offers(folder: Path) -> list[dict]:
             if not isinstance(offer, dict) or set(offer) != _OFFER_KEYS or offer["kind"] not in KINDS:
                 raise _Unreadable
         except (_Unreadable, OSError, ValueError):
-            shutil.rmtree(place, ignore_errors=True)
+            if tidy:
+                shutil.rmtree(place, ignore_errors=True)
             continue
         kept.append({**offer, "token": place.name})
     return sorted(kept, key=lambda offer: (offer["at"], offer["token"]))
+
+
+def _kept_offers(folder: Path) -> list[dict]:
+    return _read_offers(folder, tidy=True)
+
+
+def _readable_offers(folder: Path) -> list[dict]:
+    return _read_offers(folder, tidy=False)
 
 
 def _card(offer: dict) -> dict:
@@ -458,20 +499,33 @@ def fetch(store, account, folder: Path, *, vault_match: secretscan.VaultMatch | 
     installed = _installed_at(shelf)
     offers = _offers_folder(folder)
     waiting = {(o["kind"], o["key"], o["sha256"]): o for o in _kept_offers(folder)}
-    still = set()
+    remembered = {(r["key"], r["sha256"]) for r in _remembered(store)}
+    still, seen = set(), set()
+    fetched = taken = 0
     for want in wanted:
+        once = (want["kind"], want["key"]) if want["kind"] == "sync" else (want["kind"], want["from"], want["name"])
+        if once in seen:  # one name listed many times is one card
+            continue
+        seen.add(once)
         if ((want["kind"] == "sync" and _setting(store, SENT_KEY + want["name"]) == want["sha256"])
                 or _setting(store, NO_KEY + want["key"]) == want["sha256"]
+                or (want["key"], want["sha256"]) in remembered
                 or (want["name"], want["sha256"]) in installed):
             continue
         ident = (want["kind"], want["key"], want["sha256"])
         still.add(ident)
         if ident in waiting:
             continue
+        if fetched >= MOST_FETCHED or taken >= MOST_RUN_BYTES:
+            continue  # its turn comes at the next run
+        fetched += 1
         try:
-            _open(_fetched(account, want), want, offers, vault_match)
+            data = _fetched(account, want)
+            taken += len(data)
+            _open(data, want, offers, vault_match)
         except Refused as why:
             refused.append(why.as_dict(want["name"]))
+            _remember_refused(store, want, why)
     for ident, offer in waiting.items():
         if ident not in still:
             shutil.rmtree(offers / offer["token"], ignore_errors=True)
@@ -480,6 +534,7 @@ def fetch(store, account, folder: Path, *, vault_match: secretscan.VaultMatch | 
 
 def run(store, account, folder: Path, *, vault_match: secretscan.VaultMatch | None = None) -> dict:
     """Send what changed, then read what waits: what `POST /online/sync/run` does."""
+    _need_on(store)
     with _ONE_AT_A_TIME:
         _need_on(store)
         sent = send(store, account, folder, vault_match=vault_match)
@@ -488,34 +543,74 @@ def run(store, account, folder: Path, *, vault_match: secretscan.VaultMatch | No
 
 
 def state(store, folder: Path) -> dict:
-    """The switch and the cards waiting, from this computer alone."""
-    on = is_on(store)
-    with _ONE_AT_A_TIME:
-        installed = _installed_at(plugin_shelf.Shelf(store, Path(folder)))
-        cards = []
-        for offer in _kept_offers(folder) if on else []:
-            if (offer["name"], offer["sha256"]) in installed:  # installed since: the card has done its work
-                shutil.rmtree(_offers_folder(folder) / offer["token"], ignore_errors=True)
-            else:
-                cards.append(_card(offer))
-    return {"on": on, "offers": cards}
+    """The switch, the cards waiting and what arrived and was refused, from this computer alone. It reads without
+    the lock a run holds, so a screen is never kept waiting on the service; it writes nothing."""
+    if not is_on(store):
+        return {"on": False, "offers": [], "refused": []}
+    installed = _installed_at(plugin_shelf.Shelf(store, Path(folder)))
+    cards = [_card(offer) for offer in _readable_offers(folder) if (offer["name"], offer["sha256"]) not in installed]
+    refused = [{"offer": r["token"], "kind": r["kind"], "name": r["name"], "reason": r["reason"],
+                "sentence": r["sentence"]} for r in _remembered(store)]
+    return {"on": True, "offers": cards, "refused": refused}
+
+
+# ── what arrived and was refused, remembered ─────────────────────────────────
+
+_REMEMBERED_KEYS = frozenset({"token", "kind", "key", "name", "sha256", "share_id", "reason", "sentence"})
+
+
+def _remembered(store) -> list[dict]:
+    """What was refused on arrival, newest last; anything kept that cannot be read whole is left out."""
+    try:
+        kept = json.loads(_setting(store, REFUSED_KEY) or "[]")
+    except ValueError:
+        return []
+    if not isinstance(kept, list):
+        return []
+    return [one for one in kept if isinstance(one, dict) and set(one) == _REMEMBERED_KEYS
+            and one["kind"] in KINDS and isinstance(one["token"], str) and _TOKEN.fullmatch(one["token"])][-MOST_REMEMBERED:]
+
+
+def _keep_remembered(store, kept: list[dict]) -> None:
+    _put(store, REFUSED_KEY, json.dumps(kept[-MOST_REMEMBERED:]))
+
+
+def _remember_refused(store, want: dict, why: Refused) -> None:
+    """Remember a refused arrival by its key and fingerprint, with Joyfillia's own sentence for it."""
+    kept = [one for one in _remembered(store) if one["key"] != want["key"]]
+    kept.append({"token": uuid.uuid4().hex, "kind": want["kind"], "key": want["key"], "name": want["name"],
+                 "sha256": want["sha256"], "share_id": want["share_id"], "reason": why.reason, "sentence": str(why)})
+    _keep_remembered(store, kept)
+
+
+_NOT_WAITING = "That plugin is not waiting here. Look at the cards again."
 
 
 def _offer(folder: Path, token: Any) -> dict:
     if not isinstance(token, str) or not _TOKEN.fullmatch(token):
-        raise Refused("offer", "That plugin is not waiting here. Look at the cards again.")
+        raise Refused("offer", _NOT_WAITING)
     for offer in _kept_offers(folder):
         if offer["token"] == token:
             return offer
-    raise Refused("offer", "That plugin is not waiting here. Look at the cards again.")
+    raise Refused("offer", _NOT_WAITING)
 
 
 def not_here(store, account, folder: Path, token: Any) -> dict:
-    """The Owner's "Not here": remembered by name and fingerprint; a share is taken off the service's list."""
+    """The Owner's "Not here", on a card or on something refused: remembered by name and fingerprint; a share is
+    taken off the service's list."""
+    _need_on(store)
     with _ONE_AT_A_TIME:
-        offer = _offer(folder, token)
+        if not isinstance(token, str) or not _TOKEN.fullmatch(token):
+            raise Refused("offer", _NOT_WAITING)
+        kept = _remembered(store)
+        refused = [one for one in kept if one["token"] == token]
+        if refused:
+            offer = refused[0]
+            _keep_remembered(store, [one for one in kept if one["token"] != token])
+        else:
+            offer = _offer(folder, token)
+            shutil.rmtree(_offers_folder(folder) / offer["token"], ignore_errors=True)
         _put(store, NO_KEY + offer["key"], offer["sha256"])
-        shutil.rmtree(_offers_folder(folder) / offer["token"], ignore_errors=True)
     if offer["kind"] == "shared":
         account.call(lambda client, t: client.shared_delete(t, offer["share_id"]))
     return {"done": True}
@@ -524,6 +619,7 @@ def not_here(store, account, folder: Path, token: Any) -> dict:
 def look(store, folder: Path, token: Any) -> dict:
     """The Owner's "Install" on a card: the opened folder, checked to be exactly what was read, handed to
     stage 6's shelf for its install sheet. Nothing is installed here."""
+    _need_on(store)
     with _ONE_AT_A_TIME:
         offer = _offer(folder, token)
         package = _offers_folder(folder) / offer["token"] / PACKAGE
@@ -535,5 +631,8 @@ def look(store, folder: Path, token: Any) -> dict:
             raise Refused("changed", _CHANGED)
         # Stage 6's shelf copies the folder, checks the copy again and holds the install to it; its sheet shows
         # the true source (`sync`, or `shared` by the sender's email) and its yes is `/plugins/install`.
-        return plugin_shelf.Shelf(store, Path(folder)).stage(
+        sheet = plugin_shelf.Shelf(store, Path(folder)).stage(
             package, came_from=offer["kind"], commit=offer["sha256"], sender=offer["from"] or "")
+        if sheet.get("fingerprint") != offer["fingerprint"]:  # the copy the shelf made must be the one read
+            raise Refused("changed", _CHANGED)
+        return sheet

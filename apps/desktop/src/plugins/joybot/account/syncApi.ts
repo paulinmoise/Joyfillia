@@ -3,7 +3,7 @@
 // card that is not plainly the add-on's shape is left out, never guessed at. A plugin's name, its hosts and
 // a sender's email are someone else's words, cut to a length and drawn as text.
 import { call } from '../brain/api'
-import { hostShown, type Look, parseLook, plain } from '../plugins/sheetApi'
+import { hostShown, type Look, parseLook, plain, wholeSender } from '../plugins/sheetApi'
 
 export interface OfferReach {
   network: string[]
@@ -22,9 +22,17 @@ export interface SyncOffer {
   reach: OfferReach
 }
 
+/** Something that arrived and was refused: answerable "Not here". `sentence` is the add-on's own. */
+export interface SyncRefusedOffer {
+  offer: string
+  kind: 'shared' | 'sync'
+  sentence: string
+}
+
 export interface SyncState {
   on: boolean
   offers: SyncOffer[]
+  refused: SyncRefusedOffer[]
 }
 
 export interface SyncRefused {
@@ -34,13 +42,16 @@ export interface SyncRefused {
 
 export interface SyncRun {
   sent: string[]
+  /** Only the Owner's own plugins that were not sent: their id and the add-on's sentence. */
   notSent: SyncRefused[]
+  /** How many plugins that arrived were refused; their words are never shown here. */
+  arrivedRefused: number
   offers: SyncOffer[]
 }
 
 const TOKEN = /^[0-9a-f]{32}$/
-const EMAIL = /^[!-?A-~]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+$/
-const LONGEST = { name: 60, version: 20, email: 254, host: 120, sentence: 300 } as const
+const ID = /^[a-z0-9][a-z0-9-]{2,39}$/
+const LONGEST = { name: 60, version: 20, host: 120, sentence: 300 } as const
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -89,10 +100,7 @@ export function parseOffer(raw: unknown): null | SyncOffer {
   const account = reach.account === null ? null : isObject(reach.account) ? host(reach.account.host) : undefined
   const checkout = checkoutHost(reach.checkout)
 
-  const from =
-    raw.kind === 'shared' && typeof raw.from === 'string' && raw.from.length <= LONGEST.email && EMAIL.test(raw.from)
-      ? raw.from
-      : null
+  const from = raw.kind === 'shared' ? wholeSender(raw.from) : null
 
   if (
     typeof raw.offer !== 'string' ||
@@ -137,11 +145,12 @@ function refusedOf(value: unknown): SyncRefused[] {
     return []
   }
 
+  // A plugin's id is plain (lower-case letters, digits, dashes): it cannot make a sentence. Anything else is left out.
   return value.flatMap(item =>
     isObject(item) && typeof item.sentence === 'string' && item.sentence
       ? [
           {
-            name: typeof item.name === 'string' && item.name ? plain(item.name, LONGEST.name) : null,
+            name: typeof item.name === 'string' && ID.test(item.name) ? item.name : null,
             sentence: plain(item.sentence, LONGEST.sentence)
           }
         ]
@@ -149,10 +158,27 @@ function refusedOf(value: unknown): SyncRefused[] {
   )
 }
 
+function refusedOffersOf(value: unknown): SyncRefusedOffer[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value.flatMap(item =>
+    isObject(item) &&
+    typeof item.offer === 'string' &&
+    TOKEN.test(item.offer) &&
+    (item.kind === 'sync' || item.kind === 'shared') &&
+    typeof item.sentence === 'string' &&
+    item.sentence
+      ? [{ offer: item.offer, kind: item.kind, sentence: plain(item.sentence, LONGEST.sentence) }]
+      : []
+  )
+}
+
 export function parseState(raw: unknown): SyncState {
-  return isObject(raw)
-    ? { on: raw.on === true, offers: raw.on === true ? offersOf(raw.offers) : [] }
-    : { on: false, offers: [] }
+  return isObject(raw) && raw.on === true
+    ? { on: true, offers: offersOf(raw.offers), refused: refusedOffersOf(raw.refused) }
+    : { on: false, offers: [], refused: [] }
 }
 
 export function parseRun(raw: unknown): SyncRun {
@@ -161,7 +187,8 @@ export function parseRun(raw: unknown): SyncRun {
 
   return {
     sent: (texts(sent.sent) ?? []).map(name => plain(name, LONGEST.name)),
-    notSent: [...refusedOf(sent.refused), ...refusedOf(offers.refused)],
+    notSent: refusedOf(sent.refused),
+    arrivedRefused: Array.isArray(offers.refused) ? offers.refused.length : 0,
     offers: offersOf(offers.offers)
   }
 }

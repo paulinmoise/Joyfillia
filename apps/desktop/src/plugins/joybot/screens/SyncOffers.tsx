@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { saidWhy } from '../account/api'
-import { type OfferReach, syncApi, type SyncOffer } from '../account/syncApi'
+import { type OfferReach, syncApi, type SyncOffer, type SyncRefusedOffer } from '../account/syncApi'
 import { sync as words } from '../i18n/en/sync'
 import { InstallSheet } from '../plugins/InstallSheet'
 import { installLook, type Look } from '../plugins/sheetApi'
@@ -31,30 +31,39 @@ export function canDo(reach: OfferReach): string {
  */
 export function SyncOffers() {
   const [offers, setOffers] = useState<SyncOffer[]>([])
+  const [refused, setRefused] = useState<SyncRefusedOffer[]>([])
   const [looking, setLooking] = useState<{ look: Look | null; name: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<null | string>(null)
 
-  const read = useCallback(async () => {
+  const show = useCallback(async () => {
     const state = await syncApi.state()
 
-    if (!state.on) {
-      setOffers([])
+    setOffers(state.offers)
+    setRefused(state.refused)
 
+    return state.on
+  }, [])
+
+  const read = useCallback(async () => {
+    if (!(await show())) {
       return
     }
 
-    setOffers(state.offers)
-
     try {
-      setOffers((await syncApi.run()).offers)
+      await syncApi.run()
     } catch {
       // Signed out or the service is away: the cards already read still wait.
     }
-  }, [])
+
+    await show()
+  }, [show])
 
   useEffect(() => {
-    read().catch(() => setOffers([]))
+    read().catch(() => {
+      setOffers([])
+      setRefused([])
+    })
   }, [read])
 
   const act = async (work: () => Promise<void>) => {
@@ -77,10 +86,11 @@ export function SyncOffers() {
       setLooking({ look, name: offer.name })
     })
 
-  const notHere = (offer: SyncOffer) =>
+  const notHere = (offer: string) =>
     act(async () => {
-      await syncApi.notHere(offer.offer)
-      setOffers(current => current.filter(item => item.offer !== offer.offer))
+      await syncApi.notHere(offer)
+      setOffers(current => current.filter(item => item.offer !== offer))
+      setRefused(current => current.filter(item => item.offer !== offer))
     })
 
   const yes = (shown: { staged: string; seen: string }) =>
@@ -88,10 +98,10 @@ export function SyncOffers() {
       setLooking(null)
       await installLook(shown)
       setSaid(text.installed)
-      setOffers((await syncApi.state()).offers)
+      await show()
     })
 
-  if (offers.length === 0 && !said) {
+  if (offers.length === 0 && refused.length === 0 && !said) {
     return null
   }
 
@@ -126,7 +136,21 @@ export function SyncOffers() {
                 <Button disabled={busy} onClick={() => void install(offer)} size="md">
                   {text.install}
                 </Button>
-                <Button disabled={busy} onClick={() => void notHere(offer)} size="md" variant="outline">
+                <Button disabled={busy} onClick={() => void notHere(offer.offer)} size="md" variant="outline">
+                  {text.notHere}
+                </Button>
+              </div>
+            </Glass>
+          </li>
+        ))}
+        {refused.map(item => (
+          <li key={item.offer}>
+            {/* Refused on arrival: only Joyfillia's words, and "Not here" so it does not come back. */}
+            <Glass className="flex flex-col gap-2 px-4 py-3.5">
+              <p className="text-body">{item.kind === 'shared' ? text.refusedShared : text.refusedFromOther}</p>
+              <p className="text-body text-ink-soft">{item.sentence}</p>
+              <div className="flex gap-2">
+                <Button disabled={busy} onClick={() => void notHere(item.offer)} size="md" variant="outline">
                   {text.notHere}
                 </Button>
               </div>

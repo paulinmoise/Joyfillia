@@ -67,3 +67,23 @@ describe('Your plugins on your other computers (D1, card 5)', () => {
     expect(api.run).not.toHaveBeenCalled()
   })
 })
+
+describe('Your account says only Joyfillia’s words about what arrived', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('counts what arrived and was refused, apart from "Not sent"', async () => {
+    api.state.mockResolvedValue({ on: false, offers: [], refused: [] })
+    api.switchTo.mockResolvedValue(true)
+    api.run.mockResolvedValue({ sent: [], notSent: [], arrivedRefused: 2, offers: [] })
+    render(<SyncCard signedIn />)
+    const toggle = await screen.findByRole('switch', { name: text.switch })
+
+    await waitFor(() => expect(toggle.hasAttribute('disabled')).toBe(false))
+    fireEvent.click(toggle)
+    expect(await screen.findByText(text.arrivedRefused(2))).toBeTruthy()
+    expect(screen.queryByText(text.notSent)).toBeNull()
+  })
+})

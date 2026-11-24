@@ -69,6 +69,15 @@ const unsafe = (character: string) => {
 const stripped = (value: string) => Array.from(value).filter(character => !unsafe(character)).join('')
 
 /** A word from a manifest, as plain text of at most `longest` characters (counting the "…"). */
+/** The one limit on a sharer's email, as the add-on reads it (`plugin_shelf.SENDER_MOST`): shown whole or not at all. */
+export const SENDER_MOST = 80
+const SENDER = /^[!-?A-~]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+$/
+
+/** A sharer's email, whole: one plain address of at most SENDER_MOST characters, else null. Never cut (review 157). */
+export function wholeSender(value: unknown): null | string {
+  return typeof value === 'string' && value.length <= SENDER_MOST && SENDER.test(value) ? value : null
+}
+
 export function plain(value: string, longest: number): string {
   const clean = stripped(value)
   const characters = Array.from(clean)
@@ -163,6 +172,8 @@ export function parseLook(raw: unknown): Look | null {
     typeof raw.maker !== 'string' ||
     !raw.maker ||
     !(CAME_FROM as readonly unknown[]).includes(raw.came_from) ||
+    // A sharer's email is shown whole or the sheet is unreadable: a cut address hides its real end.
+    (raw.came_from === 'shared' && wholeSender(raw.maker) === null) ||
     typeof plugin.name !== 'string' ||
     typeof plugin.version !== 'string' ||
     !isObject(reach) ||

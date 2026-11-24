@@ -88,6 +88,7 @@ export function SyncCard({ signedIn }: { signedIn: boolean }) {
         <div className="flex flex-col gap-1 text-small" role="status">
           {result.sent.length > 0 && <p>{text.sent(result.sent.length)}</p>}
           {result.offers.length > 0 && <p>{text.waiting(result.offers.length)}</p>}
+          {result.arrivedRefused > 0 && <p>{text.arrivedRefused(result.arrivedRefused)}</p>}
           {result.notSent.length > 0 && (
             <>
               <p className="font-semibold">{text.notSent}</p>

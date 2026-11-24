@@ -51,7 +51,7 @@ const LOOK = {
 }
 
 function on(offers: SyncOffer[]) {
-  api.state.mockResolvedValue({ on: true, offers })
+  api.state.mockResolvedValue({ on: true, offers, refused: [] })
   api.run.mockResolvedValue({ sent: [], notSent: [], offers })
 }
 
@@ -62,7 +62,7 @@ describe('plugins for this computer, on the Approvals screen', () => {
   })
 
   it('shows nothing, and sends nothing, while sync is off', async () => {
-    api.state.mockResolvedValue({ on: false, offers: [] })
+    api.state.mockResolvedValue({ on: false, offers: [], refused: [] })
     const { container } = render(<SyncOffers />)
 
     await waitFor(() => expect(api.state).toHaveBeenCalled())
@@ -113,5 +113,30 @@ describe('plugins for this computer, on the Approvals screen', () => {
     expect(canDo({ network: ['api.example.com'], account: null, files: ['save'], checkout: null })).toBe(
       `${text.reach.talksTo('api.example.com')}; ${text.reach.save}`
     )
+  })
+})
+
+describe('what arrived and was refused, on the Approvals screen', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('shows Joyfillia’s words only and takes "Not here"', async () => {
+    const token = 'd'.repeat(32)
+
+    api.state.mockResolvedValue({
+      on: true,
+      offers: [],
+      refused: [{ offer: token, kind: 'shared', sentence: 'It holds a key.' }]
+    })
+    api.run.mockResolvedValue({ sent: [], notSent: [], arrivedRefused: 0, offers: [] })
+    api.notHere.mockResolvedValue(undefined)
+    render(<SyncOffers />)
+    expect(await screen.findByText(text.refusedShared)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: text.install })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: text.notHere }))
+    await waitFor(() => expect(api.notHere).toHaveBeenCalledWith(token))
+    await waitFor(() => expect(screen.queryByText(text.refusedShared)).toBeNull())
   })
 })

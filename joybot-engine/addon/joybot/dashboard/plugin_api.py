@@ -2648,14 +2648,14 @@ def sync_run() -> dict:
         return _part("sync").run(store, account, _folder())
 
 
+SHARING_CLOSED = "Sharing a plugin with people has no screen yet, so Joyfillia does not share from here."
+
+
 @router.post("/online/sync/share")
 def sync_share(payload: Any = Body(None)) -> dict:
-    """Share an own plugin already on the Owner's other computers with 1 to 20 people, by their email."""
-    fields = _only(payload, ("plugin_id", "emails"))
-    online = _part("online")
-    with _store() as store, _sync_refusals():
-        account = online.Account(online.Client(), online.account_vault(), store)
-        return _part("sync").share(store, account, _folder(), fields["plugin_id"], fields["emails"])
+    """Closed to every caller (review 157): sharing sends the Owner's plugin to an address of the caller's choosing,
+    so it waits for a screen with the Owner's own press. `sync.share` is ready for that screen."""
+    raise HTTPException(status_code=403, detail=SHARING_CLOSED)
 
 
 @router.post("/online/sync/not-here")
