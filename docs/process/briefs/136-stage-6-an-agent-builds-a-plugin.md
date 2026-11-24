@@ -79,7 +79,20 @@ The plan's phase as written: owner `plugin_shelf.py` (start, check, install), `p
 
 ## Report
 
-(The worker writes this. 30 lines at most.)
+**Built** (commits `ca402f7119` add-on, `dfa376b4dc` screens; approach `941296c417`). Today's problem: solved for the add-on and the draft box; the screens are built and tested, two wirings wait (below). Next change: easier: one owner per rule, and the interface below is all later phases need.
+- **Interface.** `plugin_shelf`: `start / check / install_asked(store, home, args, agent=)` (the three tools, strings for the Agent), `TOOL_SCHEMAS`, `ask_install(...) -> InstallAsk` and `install_card` (the guard's only calls), `Shelf.write_draft(folder, id)` (`.drafts/<id>/` + `files.json`), `Shelf.mark_asked / asked / drop_staged`, `VAULT_BUILT`, `CONTRACT`. Route `GET /plugins/asked` (staged installs Agents asked for: the sheet's facts, `staged`, `request`). Renderer: `pluginPartition(id, ws, draft)`, `pluginsOpen().drafts`, `stopOutOfSight(id, ws, now, draft)`, `<Box draft>`, `NewPlugin`, `NewPluginHere`, `requestFor`, `DrawingCard`, `isDrawingPicture`.
+- **Rules held, each a test** (`test_plugin_build.py`, 35): starting points pass the shelf as written; account refused until the Vault; folder outside the Workspace or in one the Agent is not in refused; folder must be named by its id; draft of an installed id gets the draft stamp and none of its data, the installed box takes nothing; draft data left by a crash dropped when the check opens the box; page error with an instruction comes back escaped inside the frame, and so do refusals naming the plugin's files; no example or no answer fails; paused refuses; `plugin_install` raises one card, stages, installs nothing (the tool only reports), refused in a Task and for a broken folder; read only may `plugin_check`, not start or install; a staged copy changed after asking is not offered.
+- **Departures.** (1) Page errors outside an action have no channel from the box to the add-on (box and kit are phases 1/3): the check returns the shelf's refusals, each handler's error, and "did not answer". (2) My three tools sit before `plugins_list, plugin_use` in the tool list, because `test_plugin_guard.py` pins those two as last. (3) Draft boxes are a list of their own (`drafts`), not inside `outOfSight`, because `open.test.ts` pins `outOfSight` without drafts.
+
+**Not done**
+- "New plugin…" in the Plugins menu: `PluginTabs.test.tsx:205` pins the menu items exactly; adding the item changes that test. Needs your yes; then one `<button role="menuitem">` opening `NewPluginHere`.
+- Start sends to the Session's message box (Owner presses Send), and offers only the Session's Agent: sending as his message, or to another Member, needs an export from `hermes.tsx` (not this phase's file).
+- The drawing card is not mounted and has no picture source: capturing a hidden draft box needs the main process (box file). The sheet is not opened from the Approvals card: `GET /plugins/asked` gives it what it needs; the Approvals screen is not this phase's file.
+- The real-app walk and pictures: not run (no app here). No Windows-only tests added.
+
+**Debt.** A draft's actions count against the installed plugin's 60 a minute (the door counts by id). `.drafts/<id>` is one folder for every Workspace (the fixed layout): two Workspaces checking one id at once overwrite each other's draft. Owner: plugin_door / the plan; revisit with phase 12.
+
+**Checks** (this session, Linux): `pytest test_plugin_build.py` → `35 passed in 7.45s`. Plugins' vitest → `Test Files 10 passed (10) / Tests 205 passed (205)`; whole joybot project → `146 passed / 1802 passed`. `pnpm run typecheck` passes (needs `NODE_OPTIONS=--max-old-space-size=8192` here, else node aborts); `pnpm run lint` → `0 errors`. Engine `git diff --stat v0.23.1 …` prints nothing. Add-on suite: branch `20 failed, 5020 passed, 107 skipped`; `origin/main` in the same place `23 failed, 4982 passed, 107 skipped`. Every failure is a git, junction or long-path test. Three show only on the branch (`test_history_copies` unsaved work; `test_team_api` clash `[paths0]`, `[paths2]`), but they also flip on their own: rerun alone they gave 5 failed and then 4 failed out of 7, and main fails other cases of the same tests. None are mine. `main` had not moved, so no merge was needed.
 
 ## Verification
 
