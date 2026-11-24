@@ -49,7 +49,7 @@ from pathlib import Path
 from . import folder as folder_rules
 from . import plan, secretscan
 from . import vault as vault_part
-from .attach import agent_homes
+from .attach import ADDON_NAME, agent_homes
 
 FORMAT = 1
 """The package's layout, written in its manifest."""
@@ -85,26 +85,42 @@ only the settings in `ALLOWED`. `whole`: the file as it is, or not at all."""
 
 ALLOWED = {
     # which model the Agent thinks with, and whose: the machine asks that model with the token made for it
-    ("config.yaml", ("model",)): "word",
-    ("config.yaml", ("model", "default")): "word",
-    ("config.yaml", ("model", "provider")): "word",
+    ("config.yaml", ("model",)): "model",
+    ("config.yaml", ("model", "default")): "model",
+    ("config.yaml", ("model", "provider")): "provider",
     # the kinds of tools the Owner gave it: the machine gives it no more
-    ("config.yaml", ("toolsets",)): "words",
+    ("config.yaml", ("toolsets",)): "toolsets",
     # the limits the Owner set on a turn: how many steps, how hard it thinks
-    ("config.yaml", ("agent", "max_turns")): "count",
-    ("config.yaml", ("agent", "reasoning_effort")): "word",
-    # who the Agent is to the Owner: its name, role and character, as the screens show them
-    ("profile.yaml", ("ui_meta", "joybot", "name")): "line",
-    ("profile.yaml", ("ui_meta", "joybot", "role")): "line",
-    ("profile.yaml", ("ui_meta", "joybot", "mascot")): "word",
+    ("config.yaml", ("agent", "max_turns")): "turns",
+    ("config.yaml", ("agent", "reasoning_effort")): "effort",
+    # who the Agent is to the Owner: its name, role and character, as the screens show them (free text he wrote)
+    ("profile.yaml", ("ui_meta", "joybot", "name")): "text",
+    ("profile.yaml", ("ui_meta", "joybot", "role")): "text",
+    ("profile.yaml", ("ui_meta", "joybot", "mascot")): "text",
 }
-"""The only settings that go, each with the one kind of value it may have. Anything else stays and is named."""
+"""The only settings that go, each with what its value may be (`_of_kind`). Anything else stays and is named.
 
-_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:+\-]{0,99}(?:/[A-Za-z0-9][A-Za-z0-9._:+\-]{0,99}){0,3}")
-_LONGEST_LINE, _MOST_WORDS, _MOST_COUNT = 200, 64, 1_000_000
+- `model`: the engine keeps no list of every model's name, so a short pattern: letters, digits, `.`, `-` and `:`,
+  at most three `/`, at most `_LONGEST_MODEL` signs, no run of `_LONGEST_RUN` letters and digits.
+- `provider`: one of the engine's own providers (`hermes_cli.models_catalog_static.CANONICAL_PROVIDERS`) or
+  Joyfillia's (the plan's, the credits').
+- `toolsets`: a list of the engine's own toolsets (`toolsets.TOOLSETS`).
+- `effort`: one of the engine's efforts (`hermes_constants.VALID_REASONING_EFFORTS`) or `none`.
+- `turns`: empty, or a whole number from 1 to `_MOST_TURNS`.
+- `text`: what the Owner wrote: at most `_LONGEST_TEXT` signs on one line, with no `=`, no address, no `@` or backslash,
+  no word of a secret's name, and no run of `_LONGEST_RUN` letters and digits.
+An engine list that cannot be read is empty: nothing of that kind goes."""
+
+_LONGEST_MODEL, _LONGEST_TEXT, _LONGEST_RUN, _MOST_TURNS, _MOST_TOOLSETS = 64, 80, 16, 1000, 64
+_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9.:\-]*(?:/[A-Za-z0-9][A-Za-z0-9.:\-]*){0,3}")
+_A_RUN = re.compile(r"[A-Za-z0-9]{" + str(_LONGEST_RUN) + ",}")
+_AN_ADDRESS = re.compile(r"://|\bwww\.|[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+/", re.IGNORECASE)
+_SECRET_WORD = re.compile(r"\b(?:pass(?:word|wd|phrase)?|pwd|secrets?|tokens?|api[ _\-]?keys?|apikeys?|credentials?"
+                          r"|bearer|authori[sz]ation)\b", re.IGNORECASE)
 
 OWN_SECRET_FILES = (".env", "auth.json", ".anthropic_oauth.json", ".op.env")
-"""Files of the Agent's home whose values are searched for in the package (none of them goes)."""
+"""Files of every Agent's home (the data folder's too) whose values are searched for in the package; with them,
+every file store of the engine's own list (`hermes_cli.profiles.PROFILE_CREDENTIAL_PATHS`). None of them goes."""
 SIGN_IN_NAMES = frozenset({
     "auth.json", ".credentials.json", "credentials.json", "oauth_creds.json", ".anthropic_oauth.json",
     "google_token.json", "google_client_secret.json",
@@ -223,19 +239,33 @@ def _secretish(text: str, shortest: int) -> bool:
     return len(text) >= 20 or (bool(re.search(r"[A-Za-z]", text)) and bool(re.search(r"[0-9]", text)))
 
 
-def _strings_of(value: object, found: set[str], shortest: int) -> None:
+_KEY_NAMED = re.compile(r"(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_\-]?key|access[_\-]?key|private[_\-]?key"
+                        r"|(?:^|[_\-.])key)$", re.IGNORECASE)
+"""A name whose value is a key, a token or a password: its whole value is searched for however plain it looks."""
+_SHORTEST_WHOLE = 6
+_NOT_A_SECRET = frozenset({"true", "false", "none", "null", "changeme", "required", "optional", "undefined"})
+
+
+def _whole_value(name: str, value: str) -> bool:
+    """Whether a key file's value is searched for as a whole because its name says it is a key (a short plain
+    password under `SHOP_PASSWORD`, say), whatever `_secretish` says of it."""
+    return (bool(_KEY_NAMED.search(name)) and len(value) >= _SHORTEST_WHOLE and value.casefold() not in _NOT_A_SECRET
+            and not any(sign.isspace() for sign in value))
+
+
+def _strings_of(value: object, found: set[str], shortest: int, name: str = "") -> None:
     if isinstance(value, str):
-        if _secretish(value, shortest):
+        if _secretish(value, shortest) or _whole_value(name, value):
             found.add(value)
     elif isinstance(value, dict):
-        for one in value.values():
-            _strings_of(one, found, shortest)
+        for key, one in value.items():
+            _strings_of(one, found, shortest, str(key))
     elif isinstance(value, list):
         for one in value:
-            _strings_of(one, found, shortest)
+            _strings_of(one, found, shortest, name)
 
 
-_ENV_LINE = re.compile(r"^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_.\-]*\s*=\s*(.*?)\s*$")
+_ENV_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.\-]*)\s*=\s*(.*?)\s*$")
 
 
 def _file_strings(paths: Iterable[str | os.PathLike], shortest: int, what: str) -> set[str]:
@@ -268,9 +298,10 @@ def _file_strings(paths: Iterable[str | os.PathLike], shortest: int, what: str) 
             continue
         except ValueError:
             pass
-        values = [match.group(1).strip("\"'") for match in map(_ENV_LINE.match, text.splitlines()) if match]
+        values = [(match.group(1), match.group(2).strip("\"'")) for match in map(_ENV_LINE.match, text.splitlines())
+                  if match]
         if values:
-            found.update(value for value in values if _secretish(value, shortest))
+            found.update(value for name, value in values if _secretish(value, shortest) or _whole_value(name, value))
         else:
             found.update(value for value in run.findall(text) if _secretish(value, shortest))
     return found
@@ -437,17 +468,53 @@ class _Unreadable(Exception):
     pass
 
 
+def _engine_providers() -> frozenset[str]:
+    try:
+        from hermes_cli.models_catalog_static import CANONICAL_PROVIDERS
+
+        from .online import CREDITS_PROVIDER
+        return frozenset({one.slug for one in CANONICAL_PROVIDERS} | {plan.PROVIDER, CREDITS_PROVIDER, "auto"})
+    except Exception:
+        return frozenset()
+
+
+def _engine_toolsets() -> frozenset[str]:
+    try:
+        import toolsets
+
+        return frozenset(toolsets.TOOLSETS) | {"all"}
+    except Exception:
+        return frozenset()
+
+
+def _engine_efforts() -> frozenset[str]:
+    try:
+        from hermes_constants import VALID_REASONING_EFFORTS
+
+        return frozenset(VALID_REASONING_EFFORTS) | {"none"}
+    except Exception:
+        return frozenset()
+
+
 def _of_kind(kind: str, value: object) -> bool:
-    if kind == "word":
-        return isinstance(value, str) and "//" not in value and bool(_WORD.fullmatch(value))
-    if kind == "words":
-        return (isinstance(value, list) and len(value) <= _MOST_WORDS
-                and all(_of_kind("word", one) for one in value))
-    if kind == "count":
-        return value is None or (isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= _MOST_COUNT)
-    if kind == "line":
-        return (isinstance(value, str) and 0 < len(value) <= _LONGEST_LINE and "://" not in value
-                and not any(sign in value for sign in "@\\") and value.isprintable())
+    """Whether a listed setting's value is what its name can be (see `ALLOWED`)."""
+    if kind == "model":
+        return (isinstance(value, str) and len(value) <= _LONGEST_MODEL and bool(_MODEL.fullmatch(value))
+                and not _A_RUN.search(value))
+    if kind == "provider":
+        return isinstance(value, str) and value in _engine_providers()
+    if kind == "toolsets":
+        known = _engine_toolsets()
+        return (isinstance(value, list) and len(value) <= _MOST_TOOLSETS
+                and all(isinstance(one, str) and one in known for one in value))
+    if kind == "effort":
+        return isinstance(value, str) and value in _engine_efforts()
+    if kind == "turns":
+        return value is None or (isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= _MOST_TURNS)
+    if kind == "text":
+        return (isinstance(value, str) and 0 < len(value) <= _LONGEST_TEXT and value.isprintable()
+                and not any(sign in value for sign in "=@\\") and not _AN_ADDRESS.search(value)
+                and not _SECRET_WORD.search(value) and not _A_RUN.search(value))
     return False
 
 
@@ -518,7 +585,7 @@ def _kept(file: str, value: object, path: tuple[str, ...], place: list[str], lef
         raise _Unreadable
     search.tick()
     kind = ALLOWED.get((file, path))
-    if kind is not None and not (kind == "word" and isinstance(value, dict)):
+    if kind is not None and not (kind == "model" and isinstance(value, dict)):
         why = None
         if not _of_kind(kind, value):
             why = WHY["wrong-kind"]
@@ -790,6 +857,34 @@ def _checked_token(token: object, kind: object) -> str:
     return token
 
 
+def _place_refusal(real_target: str, root: str, joyfillia: tuple[str, ...]) -> str | None:
+    """Why the package may not be made at `real_target`: inside the Workspace (it would be walked into itself) or
+    inside Joyfillia's data folder. None otherwise. The walk leaves the package's folder out as a second wall."""
+    if any(folder_rules.inside(real_target, place) for place in (root, *joyfillia)):
+        return "The package cannot be made inside the Workspace or Joyfillia's data folder."
+    return None
+
+
+def _key_files(homes: Iterable[str | os.PathLike]) -> list[Path]:
+    """Every key and sign-in file of every home (the data folder's, every Agent's): `OWN_SECRET_FILES` and the
+    files of the engine's own list of credential stores. A store that is a folder is not read file by file: it
+    never goes, and a value of it found in a Workspace is the Vault's and the key check's to find."""
+    names = set(OWN_SECRET_FILES)
+    try:
+        from hermes_cli.profiles import PROFILE_CREDENTIAL_PATHS
+
+        names |= set(PROFILE_CREDENTIAL_PATHS)
+    except Exception:
+        pass
+    found = []
+    for home in homes:
+        for name in sorted(names):
+            path = Path(home, *name.split("/"))
+            if name in OWN_SECRET_FILES or path.is_file():
+                found.append(path)
+    return found
+
+
 def _vault_match(store) -> Callable[[str], Iterable[tuple[int, int]]]:
     """The Vault's own match call, asked of `vault.py`: never a stand-in. Refused while it has none."""
     if not callable(getattr(vault_part.Vault, MATCH_CALL, None)):
@@ -808,9 +903,11 @@ def make(into: str | os.PathLike, *, store, data_folder: str | os.PathLike, agen
     `sign_ins` are the plans' sign-in files (`plan_sign_ins`); `user_home` is the user's own folder (its path and
     name are personal data). Company memory goes only with `company=True`. The Vault is asked by its own match
     call. Refused, with nothing left behind, when anything cannot be read or judged."""
+    data = os.path.realpath(os.fspath(data_folder))
+    if not _same(os.path.realpath(os.fspath(store.folder)), os.path.join(data, ADDON_NAME)):
+        raise Refused("The Brain given is not this data folder's own, so nothing was made.")
     vault_match = _vault_match(store)
     token = _checked_token(token, token_kind)
-    data = os.path.realpath(os.fspath(data_folder))
     homes = agent_homes(Path(data))
     if not isinstance(agent_id, str) or agent_id not in homes:
         raise Refused("That Agent is not in this Company.")
@@ -840,8 +937,8 @@ def make(into: str | os.PathLike, *, store, data_folder: str | os.PathLike, agen
     search = _Search(vault_match, homes=homes_seen, names=names, until=_now() + MOST_SECONDS)
     sign_in_list = [Path(one) for one in sign_ins]
     search.secrets |= _file_strings(sign_in_list, _SHORTEST_SIGN_IN, "A plan's sign-in file")
-    search.secrets |= _file_strings([home / one for one in OWN_SECRET_FILES], _SHORTEST_OWN,
-                                    "One of the Agent's key files")
+    search.secrets |= _file_strings(_key_files(homes.values()), _SHORTEST_OWN,
+                                    "One of the Agents' key files")
     sign_in_paths = tuple(os.path.realpath(one) for one in sign_in_list)
     sign_in_names = SIGN_IN_NAMES | {_plain(one.name) for one in sign_in_list}
 
@@ -867,8 +964,9 @@ def make(into: str | os.PathLike, *, store, data_folder: str | os.PathLike, agen
     if os.path.lexists(target) or not target.parent.is_dir():
         raise Refused("Give a new folder for the package, in a folder that exists.")
     real_target = os.path.join(os.path.realpath(target.parent), target.name)
-    if any(folder_rules.inside(real_target, place) for place in (root, *joyfillia)):
-        raise Refused("The package cannot be made inside the Workspace or Joyfillia's data folder.")
+    refusal = _place_refusal(real_target, root, joyfillia)
+    if refusal:
+        raise Refused(refusal)
     places.append((real_target, WHY["package"]))
     try:
         os.mkdir(target)

@@ -355,7 +355,8 @@ def test_a_listed_setting_shaped_like_a_key_stays(company):
     write(company.homes["ada"] / "config.yaml", f"model:\n  default: {key}\n")
     package = company.make()
     assert_nowhere(package.folder, key)
-    assert left(package, "agent/config.yaml › model › default")[0].why == pack.WHY["secret-value"]
+    # a key's run of letters and digits is no model's name: the kind rule stops it first, the shape rule second
+    assert left(package, "agent/config.yaml › model › default")[0].why in (pack.WHY["wrong-kind"], pack.WHY["secret-value"])
 
 
 def test_the_agents_own_record_goes_with_only_its_name_role_and_character(company):
@@ -660,16 +661,18 @@ HEX40 = "0123456789abcdef0123456789abcdef01234567"
     ("profile.yaml", "ui_meta:\n  joybot:\n    role: token=abcd1234efgh5678\n", "ui_meta › joybot › role"),
     ("profile.yaml", "ui_meta:\n  joybot:\n    role: see hooks.example.com/x?key=abcd\n", "ui_meta › joybot › role"),
     ("profile.yaml", "ui_meta:\n  joybot:\n    role: the password is hunter\n", "ui_meta › joybot › role"),
+    ("profile.yaml", "ui_meta:\n  joybot:\n    role: level=3 helper\n", "ui_meta › joybot › role"),
+    ("profile.yaml", "ui_meta:\n  joybot:\n    role: see hooks.example.com/x\n", "ui_meta › joybot › role"),
     ("profile.yaml", "ui_meta:\n  joybot:\n    name: " + "Ada " * 21 + "\n", "ui_meta › joybot › name"),
     ("profile.yaml", "ui_meta:\n  joybot:\n    mascot: abcdefghijklmnop1234\n", "ui_meta › joybot › mascot"),
 ], ids=["model-hex", "model-plain-hex", "provider", "toolset", "effort", "turns", "role-equals", "role-url",
-        "role-password", "name-long", "mascot-run"])
+        "role-password", "role-equals-only", "role-address-only", "name-long", "mascot-run"])
 def test_a_listed_value_that_is_not_what_its_name_can_be_stays(company, file, text, place):
     write(company.homes["ada"] / file, text)
     package = company.make()
     found = left(package, f"agent/{file} › {place}")
     assert found and found[0].why in (pack.WHY["wrong-kind"], pack.WHY["secret-value"]), place
-    for planted in (HEX40, "hunter2-xyzcorp-abcd", "abcd1234efgh5678", "hooks.example.com", "password is",
+    for planted in (HEX40, "hunter2-xyzcorp-abcd", "abcd1234efgh5678", "hooks.example.com", "password is", "level=3",
                     "abcdefghijklmnop1234", "999999"):
         assert_nowhere(package.folder, planted)
 
@@ -851,14 +854,16 @@ def test_the_users_name_email_home_and_computer_do_not_go(company, monkeypatch):
     write(company.homes["ada"] / "config.yaml",
           "model:\n  default: model-of-ada\nagent:\n  reasoning_effort: desktop-jf01\n"
           f"user:\n  name: Marigold\n  email: marigold@example.com\nterminal:\n  cwd: {home}/projects\n")
-    write(company.homes["ada"] / "profile.yaml", "ui_meta:\n  joybot:\n    name: Ada\n    role: Works for Marigold\n")
+    write(company.homes["ada"] / "profile.yaml",
+          "ui_meta:\n  joybot:\n    name: Ada\n    role: Works for Marigold\n    mascot: Desktop-JF01 owl\n")
     package = company.make()
     for planted in ("marigold@example.com", home, "Works for Marigold", "desktop-jf01"):
         assert_nowhere(package.folder, planted)
     assert left(package, "agent/config.yaml › user")[0].why == pack.WHY["not-listed"]
     assert left(package, "agent/config.yaml › terminal")[0].why == pack.WHY["not-listed"]
     assert left(package, "agent/profile.yaml › ui_meta › joybot › role")[0].why == pack.WHY["personal"]
-    assert left(package, "agent/config.yaml › agent › reasoning_effort")[0].why == pack.WHY["personal"]
+    assert left(package, "agent/config.yaml › agent › reasoning_effort")[0].why == pack.WHY["wrong-kind"]
+    assert left(package, "agent/profile.yaml › ui_meta › joybot › mascot")[0].why == pack.WHY["personal"]
     assert "Ada" in (package.folder / "agent" / "profile.yaml").read_text(encoding="utf-8")
 
 
@@ -979,11 +984,12 @@ def test_without_the_kind_rule_a_hook_address_leaks(company, monkeypatch):
     assert "plainhook202" in (company.make().folder / "agent" / "profile.yaml").read_text(encoding="utf-8")
 
 
-def test_without_the_shape_rule_a_key_setting_leaks(company, monkeypatch):
+def test_without_the_shape_rule_a_key_in_a_memory_leaks(company, monkeypatch):
     key = "sk-" + made_up(40)
-    write(company.homes["ada"] / "config.yaml", f"model:\n  default: {key}\n")
+    company.store.record(text=f"Use {key}.", layer="workspace", workspace_id=company.shop, recorded_by="ada",
+                         stated_by_owner=False, source_kind="conversation")
     _without(monkeypatch, "_shaped", lambda text: False)
-    assert key in (company.make().folder / "agent" / "config.yaml").read_text(encoding="utf-8")
+    assert key in (company.make().folder / "memories.json").read_text(encoding="utf-8")
 
 
 def test_without_the_vault_rule_the_net_refuses(company, monkeypatch):
@@ -1085,6 +1091,6 @@ def test_without_the_own_key_files_an_env_value_in_a_note_goes(company, monkeypa
     own = "plainenvkey" + made_up(12)
     write(company.homes["ada"] / ".env", f"SOME_PROVIDER_KEY={own}\n")
     write(company.folder / "pasted.txt", f"{own}\n")
-    _without(monkeypatch, "OWN_SECRET_FILES", ())
+    _without(monkeypatch, "_key_files", lambda homes: [])
     with pytest.raises(AssertionError):
         assert_nowhere(company.make().folder, own)
