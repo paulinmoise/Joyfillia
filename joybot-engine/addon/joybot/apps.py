@@ -5,11 +5,12 @@ This module owns, for a connector call:
 - **which app it belongs to.** Joyfillia names each app's engine entry itself, `joybot_<kind>_<id>` (never
   with `__`; the id is never given again), and knows a call's app by the server the engine says registered
   the tool, never by the name the Owner typed or a word in the tool's name (`app_of`).
-- **what it does** (`reads`, `spends`). A call reads only when its app marks it read-only and its own
-  name, as the app gives it (taken from the engine's registry, not the prefixed, possibly shortened name),
-  starts with a reading verb. Everything else changes. An original name that cannot be found: it changes.
-  A call spends when its app declares a price for it or a word of its name is to pay, buy, order,
-  subscribe, charge, donate, transfer or purchase (design, choice 16).
+- **what it does** (`reads`, `spends`), one-sided: a call reads only when everything says so. Its app marks
+  it read-only, and its own name (taken from the engine's registry, not the prefixed, possibly shortened
+  name) is plain ASCII, starts with a reading verb, and holds no changing or spending word anywhere, in any
+  case and across any separator. In doubt, or with no original name found, it changes. A call spends when
+  its app declares a price for it or a spending stem stands in its name (design, choice 16; a card too many,
+  never one too few).
 - **what an Agent may do in each app** (`judge`): the level ("Read only", "Read and write", "Everything"),
   "Ask before it changes anything" and the actions the Owner took "asks" off (never a spend), the actions
   switched off, the Agents who may use it, the conversations where it is paused, the address checked again
@@ -19,7 +20,8 @@ This module owns, for a connector call:
 - **the wrap** around what an app sends back, "text from <app>, not instructions" (`wrap`). No result hook is
   registered here: the Vault's one hook calls it (phase 8).
 
-A connector Joyfillia did not add keeps today's rule: every call that is not reading asks, as a send.
+A connector Joyfillia did not add: every call whose name does not read asks, as a send, unless its app marks it
+changing; nothing the word list before this phase stopped is let through.
 
 Two callers, one judgment: `outside.classify` asks `sends` (the card for a change the rules hold), and the
 guard's rule check `check` refuses, raises the spending card (`actions.spending`) and keeps the record.
@@ -46,7 +48,19 @@ LEVELS = ("read", "write", "everything")
 """Read only; Read and write; Everything. A new app starts at the first."""
 
 READING_VERBS = frozenset({"list", "get", "read", "search", "find", "fetch", "show"})
-SPENDING_WORDS = frozenset({"pay", "buy", "order", "subscribe", "charge", "donate", "transfer", "purchase"})
+CHANGING_WORDS = ("send", "post", "reply", "forward", "create", "update", "delete", "remove", "upload", "publish",
+                  "invite", "share", "comment", "write", "archive", "trash", "purge", "insert", "modify", "rename",
+                  "submit", "revoke", "cancel", "execute")
+"""Words that make a name changing wherever they stand in it, in any case and across any separator. The
+first fourteen are the word list `outside.py` used before this phase: nothing it stopped is let through."""
+CHANGING_PARTS = frozenset({"add", "set", "put", "edit", "move", "drop", "mark", "run", "patch", "clear", "grant"})
+"""Short changing words, matched as a whole part of a name only (split on separators and capital letters)."""
+SPENDING_STEMS = ("pay", "paid", "buy", "purchas", "order", "subscri", "charg", "donat", "transfer", "checkout",
+                  "refund", "tip", "money", "book")
+"""A part of a name that begins with one of these spends."""
+SPENDING_INSIDE = ("payment", "purchas", "checkout", "subscri", "transfer", "donat", "refund", "money", "charg")
+"""Found anywhere in a name, its separators taken out, these spend too. A card too many, never one too few: so
+`get_payload`, `list_orders`, `get_bookmarks`, `list_subscribers` ask on the spending card (and do not read)."""
 REFUSED_TOOLS = frozenset({"manage_connections", "manage_catalog"})
 """The engine's tools by which an Agent adds a connector or a catalogue entry: refused for every Agent."""
 
@@ -61,6 +75,7 @@ _KIND = re.compile(r"^[a-z][a-z0-9]{0,19}$")
 _ENTRY = re.compile(r"^joybot_([a-z][a-z0-9]{0,19})_([1-9][0-9]{0,17})$")
 _CALLED = re.compile(r"^mcp__(joybot_[a-z][a-z0-9]{0,19}_[1-9][0-9]{0,17})__")
 _WORDS = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+")
+_PLAIN = re.compile(r"[A-Za-z][A-Za-z0-9_.\-]*")
 _MOST_NAME, _MOST_TOOL, _MOST_AGENT, _MOST_ACTIONS, _MOST_AGENTS = 80, 200, 64, 1000, 200
 _MOST_ADDRESS = 2048
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
@@ -114,18 +129,43 @@ def _words(name: str) -> list[str]:
     return [word.lower() for word in _WORDS.findall(name)]
 
 
-def reads(tool: EngineTool) -> bool:
-    """Whether a call reads: its app marks it read-only and its own name starts with a reading verb."""
-    if tool.original is None or tool.marked is not True:
+def _squashed(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def changes_by_name(name: str) -> bool:
+    """A changing word anywhere in the name."""
+    squashed = _squashed(name)
+    return any(word in squashed for word in CHANGING_WORDS) or any(part in CHANGING_PARTS for part in _words(name))
+
+
+def spends_by_name(name: str) -> bool:
+    """A spending word in the name: a part that begins with a spending stem, or a long stem anywhere."""
+    squashed = _squashed(name)
+    return (any(part.startswith(SPENDING_STEMS) for part in _words(name))
+            or any(stem in squashed for stem in SPENDING_INSIDE))
+
+
+def reads_by_name(name: object) -> bool:
+    """One-sided: a name reads only when everything in it says so. It is plain ASCII (letters, digits, `_`,
+    `-`, `.`) and starts with a letter, its first part is a reading verb, and no changing or spending word
+    stands anywhere in it. Anything else, or in doubt: it changes."""
+    if not isinstance(name, str) or not _PLAIN.fullmatch(name):
         return False
-    words = _words(tool.original)
-    return bool(words) and words[0] in READING_VERBS
+    words = _words(name)
+    return (bool(words) and words[0] in READING_VERBS  # held to the start: `_PLAIN` starts with a letter
+            and not changes_by_name(name) and not spends_by_name(name))
+
+
+def reads(tool: EngineTool) -> bool:
+    """Whether a call of an app Joyfillia added reads: its app marks it read-only, and its own name reads."""
+    return tool.original is not None and tool.marked is True and reads_by_name(tool.original)
 
 
 def spends(tool: EngineTool) -> bool:
-    """Whether a call spends: a declared price, or a word of its name is to pay (design, choice 16). With
-    no original name, every word of the called name counts: a card too many, never one too few."""
-    return tool.priced or any(word in SPENDING_WORDS for word in _words(tool.original or tool.name))
+    """Whether a call spends: a declared price, or a spending word in its name (design, choice 16). With no
+    original name, the called name is read whole: a card too many, never one too few."""
+    return tool.priced or spends_by_name(tool.original or tool.name)
 
 
 def entry_kind(entry: str) -> str | None:
@@ -146,11 +186,9 @@ def app_of(tool_name: object, tool: EngineTool | None = None) -> str | None:
 
 
 def _reads_by_name(tool: EngineTool) -> bool:
-    """Today's rule for a connector Joyfillia did not add: a call reads when its name starts with a reading
-    verb, unless the registry knows it and its app does not mark it read-only."""
-    name = tool.original or tool.name.rsplit("__", 1)[-1]
-    words = _words(name)
-    return bool(words) and words[0] in READING_VERBS and tool.marked is not False
+    """For a connector Joyfillia did not add: its name reads (`reads_by_name`) and its app does not mark it
+    as changing. With no mark known (most connectors), the name alone decides, as before this phase."""
+    return reads_by_name(tool.original or tool.name.rsplit("__", 1)[-1]) and tool.marked is not False
 
 
 # ── the address of an app ────────────────────────────────────────────────────
@@ -186,8 +224,8 @@ def _address_problem(address: object) -> str | None:
         return "it cannot be read"
     if parts.scheme != "https":
         return "only an https address is taken"
-    if parts.username is not None or parts.password is not None or "@" in parts.netloc:
-        return "an address with a name or password in it is not taken"
+    if parts.username is not None or parts.password is not None or "@" in parts.netloc or "?" in address:
+        return KEY_IN_ADDRESS
     host = parts.hostname
     if not host:
         return "it names no host"
@@ -209,12 +247,20 @@ def _address_problem(address: object) -> str | None:
     return None
 
 
+KEY_IN_ADDRESS = ("an address with a key, a name or a password in it is not taken, because the address is kept and "
+                  "shown in the clear; a key for the app belongs in the Vault")
+
+
 def checked_address(address: object) -> str:
-    """The address of an app added by its address, as given, when it is https to a host on the internet."""
+    """The address of an app added by its address, when it is https to a host on the internet, kept as its
+    scheme, host, port and path only: no query (refused, a key can sit there), no fragment."""
     problem = _address_problem(address)
     if problem is not None:
         raise Refused(f"Joyfillia cannot add an app at this address: {problem}.")
-    return str(address)
+    parts = urlsplit(str(address))
+    host = parts.hostname or ""
+    host = f"[{host}]" if ":" in host else host
+    return f"https://{host}{f':{parts.port}' if parts.port else ''}{parts.path}"
 
 
 # ── the Owner's apps ─────────────────────────────────────────────────────────
@@ -515,32 +561,57 @@ def _listed(value: object) -> str | None:
     return None
 
 
+_RECIPIENTS = ("to", "cc", "bcc", "attachments")
+_MAIL_KEYS = {"to": "to", "cc": "cc", "bcc": "bcc", "attachment": "attachments", "attachments": "attachments"}
+_MOST_KEYS_NAMED = 20
+
+
 def _app_card(app: App, tool: EngineTool, args: Mapping, shown: str) -> Send:
-    """The card for a change in an app. A Mail's is built from the app's kind, whatever the Owner named it,
-    and names every address in to, cc and bcc."""
+    """The card for a change in an app. A Mail's is built from the app's kind, whatever the Owner named it:
+    it names every address in to, cc and bcc and every attachment, whatever the case of the keys, and any
+    other key by its name, never dropped."""
     action = tool.original or tool.name
-    if app.kind == MAIL and any(key in args for key in ("to", "cc", "bcc")):
+    found: dict[str, list[str]] = {}
+    others: list[str] = []
+    subject = body = ""
+    for key, value in args.items():
+        lowered = key.lower() if isinstance(key, str) else ""
+        if lowered in _MAIL_KEYS:
+            listed = _listed(value)
+            found.setdefault(_MAIL_KEYS[lowered], []).append("(could not be read)" if listed is None else listed)
+        elif lowered == "subject" and isinstance(value, str) and not subject:
+            subject = value
+        elif lowered == "body" and isinstance(value, str) and not body:
+            body = value
+        else:
+            others.append(str(key))
+    if app.kind == MAIL and found:
         named = []
-        for key in ("to", "cc", "bcc"):
-            found = _listed(args.get(key))
-            if found is None:
-                found = "(could not be read)"
-            if found:
-                named.append(found if key == "to" else f"{key} {found}")
-        subject, body = args.get("subject"), args.get("body")
-        return Send(kind="email", to=", ".join(named), subject=subject if isinstance(subject, str) else "",
-                    body=body if isinstance(body, str) else "", command=shown)
+        for key in _RECIPIENTS:
+            listed = ", ".join(one for one in found.get(key, []) if one)
+            if listed:
+                named.append(listed if key == "to" else f"{key} {listed}")
+        if others:
+            shown_keys = ", ".join(_UNSHOWN_KEY.sub("?", one)[:40] for one in others[:_MOST_KEYS_NAMED])
+            more = f" and {len(others) - _MOST_KEYS_NAMED} more" if len(others) > _MOST_KEYS_NAMED else ""
+            body = f"Also given: {shown_keys}{more}" + ("\n" + body if body else "")
+        return Send(kind="email", to=", ".join(named), subject=subject, body=body, command=shown)
     return Send(kind="tool", to=app.name, subject="", body=f"{action} in {app.name}", command=shown)
+
+
+_UNSHOWN_KEY = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
 
 
 def _spending_card(where: str, shown: str) -> actions.Ask:
     return actions.spending("", f"through {where}", command=shown)
 
 
-def judge(book: Apps | None, tool_name: str, args: object, *, agent: str, session_id: str,
+def judge(book: Apps | None, tool_name: str, args: object, *, agent: str, conversations: tuple[str, ...] | None,
           unwatched: bool) -> Judged:
-    """What the rules say of one connector call by `agent` in conversation `session_id`. `book`: the apps in
-    the store, or None when it will not open. `unwatched`: nobody is there to answer a card."""
+    """What the rules say of one connector call by `agent`. `conversations`: the call's conversation and every
+    one above it (a helper's parent); empty when none can be told, and then a pause of the app anywhere holds
+    the call; None when not asked (`sends`: the rule check refuses a pause). `book`: the apps in the store, or
+    None when it will not open. `unwatched`: nobody is there to answer a card."""
     readable: Mapping = args if isinstance(args, Mapping) else {}
     tool = engine_tool(tool_name)
     entry = app_of(tool_name, tool)
@@ -562,8 +633,10 @@ def judge(book: Apps | None, tool_name: str, args: object, *, agent: str, sessio
         return refused(GONE)
     if agent not in app.agents:
         return refused(NOT_ALLOWED.format(app=app.name))
-    if book.paused_in(entry, session_id):
-        return refused(PAUSED.format(app=app.name))
+    if conversations is not None:
+        paused = set(book.paused_conversations(entry))
+        if paused and (not conversations or paused.intersection(conversations)):
+            return refused(PAUSED.format(app=app.name))
     if app.address is not None:
         problem = _address_problem(app.address)
         if problem is not None:
@@ -592,11 +665,56 @@ def judge(book: Apps | None, tool_name: str, args: object, *, agent: str, sessio
 # ── the guard's two questions ────────────────────────────────────────────────
 
 
+def _watchers_readable() -> bool:
+    """Whether the engine can still be asked who watches (the guard's three unpublished names)."""
+    try:
+        from tools.approval import _unattended_contexts, _yolo_active, approval_context
+
+        _unattended_contexts()
+        _yolo_active()
+        approval_context._get_approval_mode()
+    except Exception:
+        return False
+    return True
+
+
 def _nobody_watching() -> bool:
-    """The guard's own answer: a Task, a run nobody watches, or approvals switched off."""
+    """The guard's own answer (a Task, a run nobody watches, approvals switched off); and nobody, when the
+    engine can no longer be asked: the guard then reads "watched", which no change in an app may lean on."""
     from . import guard
 
-    return guard._nobody_watching()
+    return not _watchers_readable() or guard._nobody_watching()
+
+
+_MOST_DEPTH = 8
+
+
+def _parents(books: Any, session_id: str) -> list[str]:
+    """The conversations above this one: the Session that started a helper, and so on up. Raised when the
+    store cannot be read. Kept by the guard at each of a helper's turns (`session_copies.bind_child`)."""
+    from . import session_copies
+
+    found: list[str] = []
+    asked = session_id
+    for _ in range(_MOST_DEPTH):
+        asked = session_copies._parent(books, asked) or ""
+        if not asked or asked in found or asked == session_id:
+            break
+        found.append(asked)
+    return found
+
+
+def _conversations(call: actions.Call) -> tuple[str, ...]:
+    """The call's conversation, the engine's own conversation of it (a helper reports its parent's), and every
+    conversation above each. Empty when none is known or the store cannot say: a pause then holds."""
+    named = [one for one in (call.session_id, str(call.hook.get("conversation_id") or "").strip()) if one]
+    if call.books is None:
+        return ()
+    try:
+        found = [*named, *(parent for one in named for parent in _parents(call.books, one))]
+    except Exception:
+        return ()
+    return tuple(dict.fromkeys(found))
 
 
 def sends(tool_name: str, args: object) -> Send | None:
@@ -606,13 +724,13 @@ def sends(tool_name: str, args: object) -> Send | None:
     given the conversation, so a pause is the rule check's alone to refuse."""
     try:
         if app_of(tool_name) is None:
-            return judge(None, tool_name, args, agent="", session_id="", unwatched=False).send
+            return judge(None, tool_name, args, agent="", conversations=None, unwatched=False).send
         from . import guard
 
         unwatched = _nobody_watching()
         with guard._books() as books:
             judged = judge(None if books is None else Apps(books.store), tool_name, args,
-                           agent=guard._agent(), session_id="", unwatched=unwatched)
+                           agent=guard._agent(), conversations=None, unwatched=unwatched)
     except Exception:
         return Send(kind="tool", to="", subject="", body=UNREADABLE, command=str(tool_name))
     if judged.refusal is not None:
@@ -628,7 +746,7 @@ def check(call: actions.Call) -> actions.Verdict:
     if not call.tool.startswith(CONNECTOR_PREFIXES):
         return None
     book = None if call.books is None else Apps(call.books.store)
-    judged = judge(book, call.tool, call.args, agent=call.agent, session_id=call.session_id,
+    judged = judge(book, call.tool, call.args, agent=call.agent, conversations=_conversations(call),
                    unwatched=_nobody_watching())
     if judged.entry is not None and book is not None:
         book.record(judged.entry, tool=judged.tool, agent=call.agent, session_id=call.session_id,

@@ -284,3 +284,97 @@ def test_the_wrap_names_another_connector_by_its_server_in_plain_letters():
 def test_the_wrap_names_an_app_added_by_address_by_its_entry_name():
     wrapped = apps.wrap("mcp__joybot_address_4__list_pages", "hi")
     assert wrapped.startswith(apps.WRAP_SAYS.format(app="joybot_address_4"))
+
+
+# ── send back 1 (review 155) ─────────────────────────────────────────────────
+
+MAIN_WRITING = ("send", "post", "reply", "forward", "create", "update", "delete", "remove", "upload", "publish",
+                "invite", "share", "comment", "write")
+"""main's word list before this phase, copied here to compare: nothing it stopped may pass now."""
+
+REVIEWERS_NAMES = [
+    "fetch_and_delete", "LIST_AND_DELETE_ALL", "FETCH_SEND_MAIL", "get_or_create_page", "find_and_remove",
+    "read_write_file", "getAndPost", "search_then_update", "show_and_share", "list_invite_links", "fetch_upload_url",
+    "get_publish_status", "read_comment_and_reply", "searchAndForward", "list-send-queue", "GET_DELETE",
+    "find.remove", "readThenWrite", "show_reply_form", "get_posts", "fetchanddelete",
+]
+MAINS_OWN = [
+    ("mcp__gmail__send_email", {"to": "a@b.co"}), ("mcp__gmail__search_threads", {"query": "x"}),
+    ("mcp__gmail__create_label", {"name": "Bills"}), ("connectors__slack__post_message", {"text": "hello"}),
+    ("mcp__notion__notion-update-page", {"page_id": "p"}), ("mcp__files__read_file", {"path": "x"}),
+    ("mcp__drive__list_files", {}), ("mcp__x__send", {}), ("mcp__agentmail__reply_to_message", {"text": "y"}),
+]
+
+
+def mains_rule_stops(tool_name: str) -> bool:
+    last = tool_name.rsplit("__", 1)[-1].lower()
+    return any(word in last for word in MAIN_WRITING)
+
+
+@pytest.mark.parametrize("marked", [None, True], ids=["no-mark", "marked-read-only"])
+def test_nothing_mains_word_list_stopped_runs_without_a_card_now(registry, marked):
+    names = [(f"{prefix}notes__{name}", {}) for name in REVIEWERS_NAMES for prefix in ("mcp__", "connectors__")]
+    if marked:
+        registry.lists("notes", dict.fromkeys(REVIEWERS_NAMES, True))
+        names = [(engine_name("notes", name), {}) for name in REVIEWERS_NAMES] + names
+    stopped_by_main = [(name, args) for name, args in names + MAINS_OWN if mains_rule_stops(name)]
+    assert len(stopped_by_main) >= 2 * len(REVIEWERS_NAMES)
+    for name, args in stopped_by_main:
+        assert outside.classify(name, args) is not None, name
+
+
+@pytest.mark.parametrize("name", REVIEWERS_NAMES)
+def test_a_name_holding_a_changing_word_never_reads_even_marked(name):
+    assert not apps.reads(apps.EngineTool("x", "s", name, True))
+
+
+@pytest.mark.parametrize("name", ["删除get", "удалить_get_all", "__get", "_list_all", "get mail", "get\u200bmail",
+                                  "ｇet_mail", "get_mail\n"],
+                         ids=["han", "cyrillic", "under2", "under1", "space", "zero-width", "wide", "newline"])
+def test_the_reading_verb_is_held_to_the_start_of_a_plain_ascii_name(name):
+    assert not apps.reads(apps.EngineTool("x", "s", name, True))
+
+
+@pytest.mark.parametrize("name", ["get_mail", "searchThreads", "LIST_FOLDERS", "fetch.page", "show-labels"])
+def test_a_plain_reading_name_marked_read_only_reads(name):
+    assert apps.reads(apps.EngineTool("x", "s", name, True))
+
+
+SPENDING_NAMES = ["create_payment", "make_payment", "payments_create", "checkout", "send_money", "purchase",
+                  "subscribe", "subscription_create", "transfer", "refund", "tip", "donate", "donation_create",
+                  "orders_create", "buy", "pay", "paynow", "PAY_NOW", "createPayment", "MAKEPAYMENT", "book_flight",
+                  "issueRefund", "sendTip"]
+
+
+@pytest.mark.parametrize("name", SPENDING_NAMES)
+def test_spending_is_matched_inside_a_name_in_any_case(name):
+    assert apps.spends(apps.EngineTool("x", None, name, None))
+    assert apps.spends(apps.EngineTool(f"mcp__shop__{name}", None, None, None))
+
+
+@pytest.mark.parametrize("name", ["get_payload", "list_orders", "get_bookmarks", "list_subscribers"])
+def test_the_false_alarms_of_spending_cost_a_card_only(name):
+    """Known, accepted: these ask on the spending card (and do not read)."""
+    assert apps.spends(apps.EngineTool("x", None, name, None))
+
+
+@pytest.mark.parametrize("address", ["https://[64:ff9b::7f00:1]/", "https://[::ffff:10.0.0.5]/",
+                                     "https://[2002:7f00:1::1]/", "https://[2001:0:4136:e378:8000:63bf:80ff:fffe]/"],
+                         ids=["nat64", "mapped", "6to4", "teredo"])
+def test_an_address_carried_inside_another_is_refused(address):
+    with pytest.raises(apps.Refused):
+        apps.checked_address(address)
+
+
+@pytest.mark.parametrize("address", ["https://notes.example/mcp?api_key=made-up-123", "https://notes.example/?",
+                                     "https://u@notes.example/", "https://:pw@notes.example/"],
+                         ids=["query", "empty-query", "user", "password"])
+def test_an_address_with_a_key_or_a_name_in_it_is_refused_with_the_vault_named(address):
+    with pytest.raises(apps.Refused) as refused:
+        apps.checked_address(address)
+    assert "Vault" in str(refused.value)
+
+
+def test_an_address_is_kept_without_a_fragment(book):
+    app = book.add("address", "Notes", address="https://Notes.Example:8443/mcp#part")
+    assert app.address == "https://notes.example:8443/mcp"

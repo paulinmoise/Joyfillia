@@ -174,3 +174,9 @@ def test_a_caller_below_medium_gets_403_from_each_apps_door(root, monkeypatch, m
     answer = started.request(method, PREFIX + path.replace("{entry}", "joybot_mail_1"), json={})
     assert answer.status_code == 403
     assert answer.json()["detail"] == loaded.ONLY_FROM_THE_APP
+
+
+def test_an_address_with_a_query_is_refused_and_never_kept(client):
+    answer = add(client, address="https://notes.example/mcp?api_key=made-up-123")
+    assert answer.status_code == 422 and "Vault" in answer.json()["detail"]
+    assert "made-up-123" not in repr(client.get("/apps").json())

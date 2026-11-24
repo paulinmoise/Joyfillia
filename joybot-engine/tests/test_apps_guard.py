@@ -337,3 +337,54 @@ def test_a_call_reads_only_when_it_read_both_when_saved_and_now(mail, book, stor
         "UPDATE app_actions SET read_only = 1, reads = ?, is_on = 1 WHERE entry = ? AND tool = ?",
         (reads, mail.entry, tool)))
     assert call(tool, {}) == {"action": "block", "message": apps.READ_ONLY.format(app="Work")}
+
+
+# ── send back 1 (review 155) ─────────────────────────────────────────────────
+
+
+def child_call(tool, args=None, *, session, conversation, call_id="k1"):
+    return guard.before_tool(tool_name=engine_name("joybot_mail_1", tool), args=args or {}, tool_call_id=call_id,
+                             session_id=session, conversation_id=conversation)
+
+
+def test_a_helpers_call_is_held_while_its_parents_conversation_is_paused(mail, book):
+    book.set_paused(mail.entry, "s1", True)
+    # the engine names a helper's conversation by its parent's (`conversation_id`)
+    assert child_call("search_mail", session="h1", conversation="s1")["action"] == "block"
+    assert child_call("search_mail", session="h2", conversation="s2") is None
+
+
+def test_a_helper_bound_to_a_paused_parent_is_held_even_without_the_conversation(mail, book, store):
+    session_copies = part("session_copies")
+    book.set_paused(mail.entry, "s1", True)
+    session_copies.bind_child(Books(store), "h9", "s1")
+    assert child_call("search_mail", session="h9", conversation="")["action"] == "block"
+
+
+def test_a_call_with_no_conversation_is_held_while_the_app_is_paused_anywhere(mail, book):
+    assert call("search_mail", {}, session="") is None
+    book.set_paused(mail.entry, "s7", True)
+    assert call("search_mail", {}, session="") == {"action": "block", "message": apps.PAUSED.format(app="Work")}
+
+
+def test_a_parent_that_cannot_be_read_holds_the_call_while_the_app_is_paused(mail, book, monkeypatch):
+    book.set_paused(mail.entry, "s7", True)
+    monkeypatch.setattr(apps, "_parents", lambda books, session: (_ for _ in ()).throw(RuntimeError("no store")))
+    assert call("search_mail", {}, session="s1")["action"] == "block"
+
+
+def test_nobody_watching_that_cannot_be_read_counts_as_nobody_watching(mail, book, monkeypatch):
+    book.save(mail.entry, ask_changes=False)
+    monkeypatch.setattr(apps, "_watchers_readable", lambda: False)
+    answer = call("send_message", SEND)
+    assert answer["action"] == "block" and "nobody is there to approve it" in answer["message"]
+    assert call("search_mail", {}, call_id="c2") is None  # reading still runs
+
+
+def test_the_mail_card_names_recipients_and_attachments_whatever_the_case_and_every_other_key(mail):
+    answer = call("send_message", {"To": "anna@example.com", "CC": ["ben@example.com"], "Bcc": "cy@example.com",
+                                   "Attachments": ["C:/secret.pdf"], "subject": "S", "body": "B", "reply_to": "z@x"})
+    card = answer["message"]
+    first = card.split("\n")[1]
+    assert first == "Email to anna@example.com, cc ben@example.com, bcc cy@example.com, attachments C:/secret.pdf"
+    assert "reply_to" in card
